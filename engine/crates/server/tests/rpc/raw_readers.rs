@@ -1,6 +1,6 @@
 //! The readers of pictures that are not the pool of the monitors, on camera raw through the real
 //! engine, the fake plugin of the tests and the DNGs that the tests write
-//! (`columbina_libraw::synthetic`): the source monitor loads, seeks and steps through media of a
+//! (`clavilux_libraw::synthetic`): the source monitor loads, seeks and steps through media of a
 //! plugin and a sequence of `CinemaDNG`, at the tier of the size of the first timeline, and
 //! develops it anew when its settings change; the stabilizer measures such media; a wipe takes a
 //! DNG for its still; and a thumbnail of media of a plugin is developed.
@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use columbina_media::columbina_libraw::synthetic::Dng;
+use clavilux_media::clavilux_libraw::synthetic::Dng;
 use serde_json::{json, Value};
 
 use super::{clip, project, project_dir, start_in, Client, Engine, Started, Stderr, WAIT};
@@ -24,7 +24,7 @@ async fn engine_with(dir: &Path, plugins: &Path, args: &[&str]) -> Engine {
         dir,
         &args,
         Stderr::Read,
-        &[("COLUMBINA_PLUGINS", plugins.as_os_str())],
+        &[("CLAVILUX_PLUGINS", plugins.as_os_str())],
     )
     .await
     {
@@ -38,13 +38,13 @@ fn install(plugins: &Path) {
     let dir = plugins.join("fake-raw");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
-        env!("CARGO_BIN_EXE_columbina-fake-plugin"),
+        env!("CARGO_BIN_EXE_clavilux-fake-plugin"),
         dir.join("fake-raw.exe"),
     )
     .unwrap();
     let manifest = json!({
         "manifest": 1, "id": "fake-raw", "name": "Fake RAW", "version": "0.1.0",
-        "executable": "fake-raw.exe", "args": [], "protocol": 1, "vendor": "Columbina",
+        "executable": "fake-raw.exe", "args": [], "protocol": 1, "vendor": "Clavilux",
         "formats": [{"id": "fraw", "name": "Fake RAW", "extensions": ["fraw"]}],
     });
     std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
@@ -196,7 +196,7 @@ async fn the_source_monitor_shows_camera_raw_of_a_plugin_through_it_and_develops
 
     // Its settings set anew develop the frame shown anew, with them.
     seek(&mut client, 5).await;
-    let before = if columbina_compose::gpu_for_tests().is_some() {
+    let before = if clavilux_compose::gpu_for_tests().is_some() {
         Some(source_digest(&mut client).await)
     } else {
         None
@@ -333,7 +333,7 @@ async fn a_thumbnail_of_camera_raw_of_a_plugin_is_developed_through_it() {
 
 #[tokio::test]
 async fn a_wipe_takes_a_dng_for_its_still_developed_as_its_file_says() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let plugins = tempfile::tempdir().unwrap();

@@ -3,11 +3,11 @@
 use std::io;
 use std::path::Path;
 
-use columbina_cache::{
+use clavilux_cache::{
     cached, found, presence_of_clip, presence_of_span, Budget, Engine, Entry, Format, Key, Keys,
     Kind, Outside, Presence, Reader, Run, Store, Volume,
 };
-use columbina_model::project::{Clip, Project};
+use clavilux_model::project::{Clip, Project};
 
 /// A volume with all the room in the world.
 struct Roomy;

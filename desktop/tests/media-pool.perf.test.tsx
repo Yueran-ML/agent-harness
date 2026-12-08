@@ -38,7 +38,7 @@ const bin = (id: string) => document.querySelector<HTMLElement>(`[data-bin="${id
 const field = () => document.querySelector<HTMLInputElement>('[data-test="pool-search-field"]')!;
 const told = (what: string, times: readonly number[]) => {
   const { p50, p95, max } = spread(times);
-  if (process.env.COLUMBINA_PERF) console.info(`media pool perf: ${what}: ${times.length} times, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
+  if (process.env.CLAVILUX_PERF) console.info(`media pool perf: ${what}: ${times.length} times, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
   return { p50, p95, max };
 };
 
@@ -96,7 +96,7 @@ describe.each([
     }
     expect(times.length).toBeGreaterThanOrEqual(40);
     expect(rows()).toBeLessThanOrEqual(50);
-    if (process.env.COLUMBINA_PERF) console.info(`media pool perf: the first keystroke in a bin of ${count}: ${first.toFixed(2)} ms`);
+    if (process.env.CLAVILUX_PERF) console.info(`media pool perf: the first keystroke in a bin of ${count}: ${first.toFixed(2)} ms`);
     expect(first).toBeLessThan(toOpen);
     expect(told(`a keystroke in a bin of ${count}`, times).p95).toBeLessThan(toType);
     // Fifty keystrokes, each with the moment that the pool waits after it: more than the five seconds that a test is given.

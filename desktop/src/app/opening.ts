@@ -8,7 +8,7 @@ import type { Key } from './keys';
  * The name under which it is kept. An older version kept the state of a
  * switch under another name, and that switch began as on: nobody chose it.
  */
-export const openingStorageKey = 'columbina-opening';
+export const openingStorageKey = 'clavilux-opening';
 
 /** What is kept: that the opening has been on the screen, or that it is wanted at every start. */
 export type KeptOpening = 'seen' | 'always';

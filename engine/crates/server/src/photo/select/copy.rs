@@ -14,10 +14,10 @@
 
 use std::sync::Arc;
 
-use columbina_model::grade::Composite;
-use columbina_model::layers::{self, Affine, Hash, Layer, LayerContent};
-use columbina_model::{Look, Project};
-use columbina_pixels::{read_r8, read_rgba, write_rgba, Format, Plane, Store, TileSet, TILE};
+use clavilux_model::grade::Composite;
+use clavilux_model::layers::{self, Affine, Hash, Layer, LayerContent};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{read_r8, read_rgba, write_rgba, Format, Plane, Store, TileSet, TILE};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};

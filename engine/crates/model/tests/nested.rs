@@ -1,10 +1,10 @@
 //! A clip that is cut from a track of another timeline (`Source::Nested`): how it is written
 //! and read, what it may name, and what is refused of it.
 
-use columbina_model::footage::footage;
-use columbina_model::resolve::video_at;
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::footage::footage;
+use clavilux_model::resolve::video_at;
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, expand, Angle, Clip, Edge, Edit, EditError, Expansion, Invalid, Marker, Multicam, Op,
     OpError, Project, Rate, Source, SyncBy, Time, Timeline, Track, TrackKind,
 };

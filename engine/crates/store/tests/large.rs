@@ -8,16 +8,16 @@
 //! name, in a release build:
 //!
 //! ```text
-//! cargo test --release -p columbina-store --test large -- --include-ignored --nocapture
+//! cargo test --release -p clavilux-store --test large -- --include-ignored --nocapture
 //! ```
 
-use columbina_model::count;
-use columbina_model::samples::bounds::Bounds;
-use columbina_model::samples::large::{written, Size, Spec};
-use columbina_model::samples::session::{session, Step};
-use columbina_model::{Change, History, Op};
-use columbina_store::samples::write_large;
-use columbina_store::Store;
+use clavilux_model::count;
+use clavilux_model::samples::bounds::Bounds;
+use clavilux_model::samples::large::{written, Size, Spec};
+use clavilux_model::samples::session::{session, Step};
+use clavilux_model::{Change, History, Op};
+use clavilux_store::samples::write_large;
+use clavilux_store::Store;
 
 /// The seed of the projects of the benchmarks.
 const SEED: u64 = 6;

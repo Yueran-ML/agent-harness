@@ -409,7 +409,7 @@ impl RawDecoder {
 mod tests {
     use std::collections::BTreeMap;
 
-    use columbina_model::{Facts, Time};
+    use clavilux_model::{Facts, Time};
 
     use super::*;
     use crate::raw::{Cancel, RawAudio, RawFrame, RawPixels, RawRequest, RawSettings, Tier};

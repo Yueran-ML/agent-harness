@@ -1,18 +1,18 @@
 //! The stages of colour of a frame: pictures decoded by their own matrix and range, and the input
 //! transform, grade, timeline grade and output transform done where the order of `DaVinci
-//! Resolve` puts them. Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU`
+//! Resolve` puts them. Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU`
 //! is 1.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     gpu_for_tests, ColorOp, ColorRange, ComposeError, Compositor, Gpu, LayerColor, OpTexture,
     Scene, SceneLayer, Source, Stage, Target, Text, TextureKind, Transform, YuvCoding, YuvMatrix,
 };
-use columbina_media::{NativePicture, Picture};
-use columbina_model::project::{Rgba, Styled, TextAlign};
+use clavilux_media::{NativePicture, Picture};
+use clavilux_model::project::{Rgba, Styled, TextAlign};
 
 /// The codes of R'G'B' from 0 to 1, made Y'CbCr by `coding`, in 8 bits or 10.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -74,8 +74,8 @@ fn layer(source: Source, opacity: f32, color: LayerColor) -> SceneLayer {
         transform: Transform::NONE,
         opacity,
         color,
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -276,13 +276,13 @@ fn busy(color: &LayerColor, grade: &Stage, output: &Stage) -> Scene {
                 },
                 opacity: 0.9,
                 color: color.clone(),
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             },
             layer(Source::Color([0.2, 0.5, 0.9, 0.5]), 0.8, color.clone()),
             layer(
                 Source::Title(Text {
-                    text: "Columbina".into(),
+                    text: "Clavilux".into(),
                     style,
                 }),
                 1.0,
@@ -411,8 +411,8 @@ fn layers_graded_alike_read_their_own_parameters_and_change_them_from_frame_to_f
         },
         opacity: 1.0,
         color: gain(value),
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     };
     for (left, right) in [(0.5, 0.25), (0.75, 1.0)] {
         let shown = preview(
@@ -640,8 +640,8 @@ fn how_long_frames_with_stages_of_colour_take() {
                     },
                     opacity: 0.8,
                     color: color.clone(),
-                    crop: columbina_compose::Crop::NONE,
-                    composite: columbina_compose::Composite::Normal,
+                    crop: clavilux_compose::Crop::NONE,
+                    composite: clavilux_compose::Composite::Normal,
                 },
                 layer(Source::Color([0.0, 0.0, 0.0, 0.3]), 1.0, color.clone()),
             ]

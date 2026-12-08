@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from columbina.workflows.keys import KEY_VERSION, CallContent, Keys, digest
+from clavilux.workflows.keys import KEY_VERSION, CallContent, Keys, digest
 
 
 def content() -> CallContent:

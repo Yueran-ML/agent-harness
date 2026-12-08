@@ -10,7 +10,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { EngineBridge } from '../bridge';
 import { callEngine, type ViewDisplay } from './engine';
 
-const KEY = 'columbina-studio-viewer-hdr';
+const KEY = 'clavilux-studio-viewer-hdr';
 
 /** The choice kept: allowed, unless the user turned it off. */
 export function storedViewerHdr(): boolean {

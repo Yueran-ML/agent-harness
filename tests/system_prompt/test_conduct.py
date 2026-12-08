@@ -7,21 +7,21 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-import columbina.fs
-import columbina.sandbox
-import columbina.session
-import columbina.system_prompt
-import columbina.tools
-from columbina.builtin_tools import edit, glob, grep, read, write
-from columbina.compaction.basic.trim import cuts, located
-from columbina.fs import Access, Fingerprint, Fs, locate
-from columbina.kernel import Context
-from columbina.llm import AssistantMessage, TextBlock, ToolCallBlock, ToolMessage, Usage
-from columbina.session import CORE_EVENTS, AssistantMessageEvent, Session, ToolResultEvent
-from columbina.spill import Saved
-from columbina.system_prompt import SYSTEM_PROMPT, SystemPrompt, conduct
-from columbina.system_prompt.conduct import SECTIONS, Config, cut
-from columbina.tools import TOOLS, ToolFailure
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.session
+import clavilux.system_prompt
+import clavilux.tools
+from clavilux.builtin_tools import edit, glob, grep, read, write
+from clavilux.compaction.basic.trim import cuts, located
+from clavilux.fs import Access, Fingerprint, Fs, locate
+from clavilux.kernel import Context
+from clavilux.llm import AssistantMessage, TextBlock, ToolCallBlock, ToolMessage, Usage
+from clavilux.session import CORE_EVENTS, AssistantMessageEvent, Session, ToolResultEvent
+from clavilux.spill import Saved
+from clavilux.system_prompt import SYSTEM_PROMPT, SystemPrompt, conduct
+from clavilux.system_prompt.conduct import SECTIONS, Config, cut
+from clavilux.tools import TOOLS, ToolFailure
 from support.loop import context
 
 HEADINGS = [
@@ -37,7 +37,7 @@ NAMES = ["work", "changes", "care", "tools", "program", "words"]
 
 async def said(ctx: Context, base: str = "", **config: object) -> str:
     """The system prompt of an agent whose spec holds ``base``, with the conduct loaded."""
-    await ctx.plugin(columbina.system_prompt)
+    await ctx.plugin(clavilux.system_prompt)
     await ctx.plugin(conduct, Config.model_validate(config))
     return await ctx.use(SYSTEM_PROMPT).render(ctx, base)
 
@@ -103,7 +103,7 @@ def test_nothing_is_left_out_unless_the_config_says_so() -> None:
 
 
 async def test_the_sections_leave_with_the_plugin(ctx: Context) -> None:
-    await ctx.plugin(columbina.system_prompt)
+    await ctx.plugin(clavilux.system_prompt)
     fiber = await ctx.plugin(conduct, Config())
     assert len(ctx.use(SYSTEM_PROMPT).sections) == len(NAMES)
 
@@ -129,7 +129,7 @@ def test_the_text_is_cut_at_its_headings_into_sections_a_step_apart() -> None:
 
 
 def test_the_file_that_is_shipped_holds_the_sections() -> None:
-    shipped = resources.files("columbina.system_prompt").joinpath("conduct.md")
+    shipped = resources.files("clavilux.system_prompt").joinpath("conduct.md")
 
     assert cut(shipped.read_text(encoding="utf-8")) == SECTIONS
 
@@ -243,10 +243,10 @@ async def test_the_tools_that_only_read_are_the_ones_that_run_side_by_side(
 ) -> None:
     assert "Those that only read are run side by side." in SECTIONS["tools"].text
 
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
     for tool in (read, glob, grep, write, edit):
         await ctx.plugin(tool)
     registry = ctx.use(TOOLS).registry

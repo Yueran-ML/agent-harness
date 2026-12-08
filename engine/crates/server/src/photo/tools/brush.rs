@@ -19,10 +19,10 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_model::layers::{self, Affine, Hash, Layer, LayerContent, Mask};
-use columbina_model::{Look, Project};
-use columbina_pixels::{Digest, PixelsError, Store, TileSet};
-use columbina_view::{Button, Cursor, PointerKind};
+use clavilux_model::layers::{self, Affine, Hash, Layer, LayerContent, Mask};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{Digest, PixelsError, Store, TileSet};
+use clavilux_view::{Button, Cursor, PointerKind};
 use serde::Deserialize;
 use serde_json::Value;
 

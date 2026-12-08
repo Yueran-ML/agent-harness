@@ -1,5 +1,5 @@
 [package]
-name = "columbina-cache"
+name = "clavilux-cache"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 # What a key is made of: the clips, the media and the settings of a project, as they are written.
-columbina-model = { path = "../model" }
+clavilux-model = { path = "../model" }
 # The check of what an entry holds, read back before it is trusted: the version that the lock
 # already has.
 crc32fast = "1"
@@ -22,5 +22,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 # Project::sample, a small project whose keys the tests take.
-columbina-model = { path = "../model", features = ["sample"] }
+clavilux-model = { path = "../model", features = ["sample"] }
 tempfile.workspace = true

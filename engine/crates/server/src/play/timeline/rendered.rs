@@ -1,6 +1,6 @@
 //! The renderer of the render cache (`crate::cache_render`) makes the very pictures that the
 //! monitor gives back when playback stops: the same key, and the same half floats to the bit.
-//! Without an adapter the test is skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! Without an adapter the test is skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 //!
 //! Bounds that are guesses until run: how long the keys and the writer are waited for
 //! ([`WAITED`]).
@@ -8,9 +8,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use columbina_cache::payload;
-use columbina_cache::{Budget, Format, Kind as EntryKind, Store, Volume};
-use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+use clavilux_cache::payload;
+use clavilux_cache::{Budget, Format, Kind as EntryKind, Store, Volume};
+use clavilux_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
 
 use super::grades::{colour, monitor, timeline_of, ORANGE};
 use super::*;
@@ -67,7 +67,7 @@ fn over_blue() -> Composition {
 
 #[test]
 fn the_renderer_makes_the_picture_that_the_monitor_writes_where_playback_stops_to_the_bit() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -118,7 +118,7 @@ fn the_renderer_makes_the_picture_that_the_monitor_writes_where_playback_stops_t
     let made = Made {
         table,
         project,
-        engine: columbina_cache::Engine::of_this_build(gpu.is_software()),
+        engine: clavilux_cache::Engine::of_this_build(gpu.is_software()),
         most: gpu.device().limits().max_texture_dimension_2d,
         roots: worker.grading.places().roots.clone(),
     };

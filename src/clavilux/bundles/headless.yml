@@ -1,0 +1,23 @@
+# What `clavilux run` loads: the base program and the frontend that runs one
+# task. Nobody is there to be asked, so a call that needs a yes does not run
+# unless a rule allows it.
+extends: base
+patch:
+  # Nobody is there to answer: the tool waits for a run, the agents of a run ask nobody, and
+  # a run starts without a question, within the caps on what it may spend.
+  - id: workflows
+    config:
+      home: ${CLAVILUX_HOME}/runs
+      saved: ${CLAVILUX_HOME}/workflows
+      settings: ${CLAVILUX_HOME}/workflows.yml
+      background: false
+      approvals: never
+      consent: false
+  - insert:
+      - id: frontend
+        plugin: clavilux.apps.headless
+        config:
+          model:
+            provider: deepseek
+            model: ${CLAVILUX_MODEL:-deepseek-flash}
+            context_window: ${CLAVILUX_CONTEXT_WINDOW:-1048576}

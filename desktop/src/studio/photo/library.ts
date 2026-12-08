@@ -14,8 +14,8 @@ import {
 } from '../photos';
 
 /** Internal drags of the page name ids of the engine's session, as the media pool's do (`MEDIA_DRAG`). */
-export const ALBUM_DRAG = 'application/x-columbina-album';
-export const PHOTO_DRAG = 'application/x-columbina-photos';
+export const ALBUM_DRAG = 'application/x-clavilux-album';
+export const PHOTO_DRAG = 'application/x-clavilux-photos';
 
 /** The album that a drag of an album names, where it is of this session. */
 export function draggedAlbum(data: Pick<DataTransfer, 'getData'>, session: number): string | null {

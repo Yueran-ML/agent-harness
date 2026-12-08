@@ -2,10 +2,10 @@
 //! smoothing, the transforms, the rings and the seqlock, counted by an allocator of this test
 //! binary's own.
 
-use columbina_audio::fft::RealFft;
-use columbina_audio::rt::{messages, samples, seqlock, Domain, Smoothed};
-use columbina_audio::testing::{noise, realtime, CountingAllocator, Delay, Reference};
-use columbina_audio::{Automated, Automation, Block, Layout, Node, ParamId, Planar, Spec};
+use clavilux_audio::fft::RealFft;
+use clavilux_audio::rt::{messages, samples, seqlock, Domain, Smoothed};
+use clavilux_audio::testing::{noise, realtime, CountingAllocator, Delay, Reference};
+use clavilux_audio::{Automated, Automation, Block, Layout, Node, ParamId, Planar, Spec};
 
 mod session;
 
@@ -113,8 +113,8 @@ fn ten_seconds_of_the_work_of_the_thread_of_the_mix_take_no_memory() {
 
 #[test]
 fn the_graph_of_a_timeline_plays_ten_seconds_with_no_memory() {
-    use columbina_audio::feed::FeedError;
-    use columbina_audio::graph::{Graph, Live, Options, Owner, Purpose};
+    use clavilux_audio::feed::FeedError;
+    use clavilux_audio::graph::{Graph, Live, Options, Owner, Purpose};
     let project = session::sixteen_tracks();
     let mut graph = Graph::build(&project, 0, Options::new(512, Purpose::Preview)).unwrap();
     let fader = graph
@@ -201,7 +201,7 @@ fn the_graph_of_a_timeline_plays_ten_seconds_with_no_memory() {
 
 #[test]
 fn ten_seconds_of_a_session_of_sixteen_tracks_take_no_memory_on_the_threads_of_the_sound() {
-    use columbina_audio::graph::{Live, Owner};
+    use clavilux_audio::graph::{Live, Owner};
     use session::{Sim, Tone};
     let project = session::sixteen_tracks();
     // Another graph to swap in: an equalizer of A3 off, which takes its node out.
@@ -308,7 +308,7 @@ fn ten_seconds_of_a_session_of_sixteen_tracks_take_no_memory_on_the_threads_of_t
 
 #[test]
 fn a_session_at_speeds_and_one_of_grains_of_scrubbing_take_no_memory_on_the_threads_of_the_sound() {
-    use columbina_audio::graph::Owner;
+    use clavilux_audio::graph::Owner;
     use session::{Sim, Tone};
     // Sixteen tracks played backward at 3, changed to 8 forward while they play (T18); then a
     // session of grains of one track, each next swapped in while the one before sounds.
@@ -349,7 +349,7 @@ fn a_session_at_speeds_and_one_of_grains_of_scrubbing_take_no_memory_on_the_thre
         let grain = (tick % 3 == 0).then(|| {
             let at = grains.counters.mixed() + 960;
             let (warp, place) = (grains.warp, 96_000 + 997 * i64::from(tick));
-            grains.warp = columbina_audio::graph::Warp::new(1, at, place);
+            grains.warp = clavilux_audio::graph::Warp::new(1, at, place);
             let run = grains.run_of(&project, at);
             grains.warp = warp;
             (Box::new(run.with_grain(Sim::grain_at(at))), at)

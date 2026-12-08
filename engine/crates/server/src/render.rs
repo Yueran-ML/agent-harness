@@ -25,18 +25,18 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use columbina_compose::flow::Pair;
-use columbina_compose::{
+use clavilux_compose::flow::Pair;
+use clavilux_compose::{
     Compositor, Fusion, Inner, LayerColor, Sampling, Scaling, Scene, SceneLayer, Source, Target,
     Text, Transform, YuvCoding,
 };
-use columbina_media::{
+use clavilux_media::{
     BitRate, Codec, ColorTags, DnxProfile, EncoderPath, Hardware, Mastering, MediaError,
     NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter, Timecode, Tracks,
     VideoOptions, VideoSettings, Writer,
 };
-use columbina_model::fusion::{self, Fused};
-use columbina_model::{resolve, Project, TrackKind};
+use clavilux_model::fusion::{self, Fused};
+use clavilux_model::{resolve, Project, TrackKind};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -97,7 +97,7 @@ pub struct Request {
     /// long as the range does, and each of its frames shows the timeline at its own time.
     /// Left out, the rate of the timeline.
     #[serde(default)]
-    rate: Option<columbina_model::Rate>,
+    rate: Option<clavilux_model::Rate>,
     /// How a frame of a film of another rate is made of the frames of the timeline about its
     /// time: the nearest, the two mixed, or the two moved along the motion between them and
     /// mixed. Left out, the nearest. It goes with `rate`.
@@ -194,8 +194,8 @@ const FRAME_RATES: (u32, u32) = (1, 240);
 /// second, of a timeline of `from`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Retimed {
-    from: columbina_model::Rate,
-    to: columbina_model::Rate,
+    from: clavilux_model::Rate,
+    to: clavilux_model::Rate,
     conversion: RateConversion,
 }
 
@@ -450,7 +450,7 @@ pub struct Renders {
     state: Mutex<State>,
     /// The store of the render cache of the project, where it could be opened: what an export
     /// that asks for it reads (`use_render_cache`).
-    cache: Mutex<Option<Arc<Mutex<columbina_cache::Store>>>>,
+    cache: Mutex<Option<Arc<Mutex<clavilux_cache::Store>>>>,
     /// The hooks of what models make (video spec §7.8), which each export draws its clips with:
     /// what is not made yet, an export makes there and then.
     video: Mutex<crate::video_ai::Hooks>,
@@ -506,7 +506,7 @@ impl Renders {
 
     /// The store of the render cache of the project, which the exports that ask for it read
     /// from now on; none where it could not be opened.
-    pub(crate) fn use_cache(&self, store: Option<Arc<Mutex<columbina_cache::Store>>>) {
+    pub(crate) fn use_cache(&self, store: Option<Arc<Mutex<clavilux_cache::Store>>>) {
         *self.cache.lock().unwrap_or_else(PoisonError::into_inner) = store;
     }
 
@@ -1031,14 +1031,14 @@ impl Plan {
             bits,
         });
         if codec == Some(Codec::DnxHr)
-            && (width < columbina_media::DNXHR_LEAST.0 || height < columbina_media::DNXHR_LEAST.1)
+            && (width < clavilux_media::DNXHR_LEAST.0 || height < clavilux_media::DNXHR_LEAST.1)
         {
             return Err(Fault::params(
                 "size: dnxhr is written at least 256 pixels wide and 120 high",
             )
             .with_data(json!({"reason": "size"})));
         }
-        if container == sound::Container::Mxf && !columbina_media::mxf_takes(rate) {
+        if container == sound::Container::Mxf && !clavilux_media::mxf_takes(rate) {
             return Err(Fault::params(
                 "an .mxf is written at 24, 25, 30, 48, 50, 60, 72, 75, 90, 96, 100 or 120 frames \
                  a second, or at 1000/1001 of one of those but 25, 50, 75 and 100: the film \
@@ -1155,7 +1155,7 @@ impl Plan {
     /// with its last.
     fn sample_after(
         &self,
-        timeline: &columbina_model::Timeline,
+        timeline: &clavilux_model::Timeline,
         done: i64,
         rate: u32,
     ) -> Result<i64, String> {
@@ -1309,7 +1309,7 @@ impl Worker {
             &str,
             Option<(i64, i64)>,
             crate::session::Kind,
-            &columbina_infer::Cancel,
+            &clavilux_infer::Cancel,
         ) -> Result<(), crate::photo::jobs::JobFailure>;
         let stages: [(&str, Ensure); 2] = [
             (
@@ -1446,7 +1446,7 @@ impl Worker {
     fn mix(
         &mut self,
         project: &Arc<Project>,
-        timeline: &columbina_model::Timeline,
+        timeline: &clavilux_model::Timeline,
     ) -> Result<Option<sound::Mix>, String> {
         let Some(plan) = self.plan.sound.clone() else {
             return Ok(None);
@@ -1496,7 +1496,7 @@ impl Worker {
                 self.normalization = Some(sound::told(normalizing, found));
                 found.finish
             }
-            None => columbina_audio::deliver::Finish::default(),
+            None => clavilux_audio::deliver::Finish::default(),
         };
         sound::Mix::start(project, self.plan.timeline, &plan, finish, at, &video).map(Some)
     }
@@ -1507,7 +1507,7 @@ impl Worker {
     fn mixes(
         &mut self,
         project: &Arc<Project>,
-        timeline: &columbina_model::Timeline,
+        timeline: &clavilux_model::Timeline,
     ) -> Result<Vec<sound::Mix>, String> {
         let Some(first) = self.mix(project, timeline)? else {
             return Ok(Vec::new());
@@ -1517,7 +1517,7 @@ impl Worker {
             let at = sample_at(timeline, self.plan.range.start, timeline.sample_rate)?;
             let index = self.plan.timeline;
             for bus in &plan.more {
-                let finish = columbina_audio::deliver::Finish::default();
+                let finish = clavilux_audio::deliver::Finish::default();
                 mixes.push(sound::Mix::of_bus(
                     project,
                     index,
@@ -1750,7 +1750,7 @@ impl Worker {
 
     /// The card, a compositor and a picture of the size of the timeline to draw on with them,
     /// its chroma sampled as the encoder of the film takes it ([`sampling_of`]).
-    fn drawing(&self, timeline: &columbina_model::Timeline) -> Result<Drawing, String> {
+    fn drawing(&self, timeline: &clavilux_model::Timeline) -> Result<Drawing, String> {
         let gpu = self.graphics.gpu().map_err(|error| error.to_string())?;
         let compositor = Compositor::new(Arc::clone(&gpu));
         let bits = self.plan.video.map_or(8, |video| video.bits);
@@ -1852,7 +1852,7 @@ impl Worker {
     fn burned(
         &self,
         drawing: &Drawing,
-        timeline: &columbina_model::Timeline,
+        timeline: &clavilux_model::Timeline,
         clips: &[String],
         (frame, number): (i64, i64),
     ) -> Option<Scene> {
@@ -1889,7 +1889,7 @@ impl Worker {
     fn draw(
         &mut self,
         drawing: &mut Drawing,
-        timeline: &columbina_model::Timeline,
+        timeline: &clavilux_model::Timeline,
         (told, frame, number): (&mut Told, i64, i64),
         (hooks, wanted): (&Hooks, Wanted),
         shot: &mut Shot,
@@ -1946,7 +1946,7 @@ impl Worker {
 
     /// A drawing on a card made in place of one that was lost, waited for until one can be made
     /// or the export is cancelled.
-    fn restore(&mut self, timeline: &columbina_model::Timeline) -> Result<Drawing, String> {
+    fn restore(&mut self, timeline: &clavilux_model::Timeline) -> Result<Drawing, String> {
         let since = Instant::now();
         let mut why = String::from("every card made was lost at once");
         loop {
@@ -2191,8 +2191,8 @@ fn b_frames_can_be(
     let codec = video.codec;
     let lacking = match named {
         Some(encoder) if !encoder.has_b_frames(codec) => Some(encoder),
-        Some(encoder) => columbina_media::lacks_b_frames(&[encoder], video, options),
-        None => columbina_media::lacks_b_frames(EncoderPath::of(codec), video, options),
+        Some(encoder) => clavilux_media::lacks_b_frames(&[encoder], video, options),
+        None => clavilux_media::lacks_b_frames(EncoderPath::of(codec), video, options),
     };
     match lacking {
         None => Ok(()),
@@ -2211,7 +2211,7 @@ fn b_frames_can_be(
 /// picture of `rate` frames a second: none where it is not written so, names no time of the day
 /// or no frame of the second, drops frames at a rate that drops none, or is one of the numbers
 /// that are dropped (the first two of a minute that is not a tenth, four at 59.94).
-fn timecode_of(said: &str, rate: columbina_model::Rate) -> Option<Timecode> {
+fn timecode_of(said: &str, rate: clavilux_model::Rate) -> Option<Timecode> {
     let bytes = said.as_bytes();
     if bytes.len() != 11 || bytes[2] != b':' || bytes[5] != b':' {
         return None;
@@ -2257,7 +2257,7 @@ impl File {
 }
 
 /// Whether `timeline` has a clip of sound that is on, on a track of sound that is on.
-fn has_sound(timeline: &columbina_model::Timeline) -> bool {
+fn has_sound(timeline: &clavilux_model::Timeline) -> bool {
     timeline.tracks.iter().any(|track| {
         track.kind == TrackKind::Audio
             && track.enabled
@@ -2267,7 +2267,7 @@ fn has_sound(timeline: &columbina_model::Timeline) -> bool {
 
 /// The sample at `rate` of the start of frame `frame` of `timeline` (counted from its start, or
 /// from the start of the export), to the sample below.
-fn sample_at(timeline: &columbina_model::Timeline, frame: i64, rate: u32) -> Result<i64, String> {
+fn sample_at(timeline: &clavilux_model::Timeline, frame: i64, rate: u32) -> Result<i64, String> {
     i64::try_from(
         i128::from(frame) * i128::from(rate) * i128::from(timeline.rate.den)
             / i128::from(timeline.rate.num),
@@ -2305,12 +2305,12 @@ const WAIT_LOOKS: Duration = Duration::from_millis(50);
 /// is set as soon as `cancelled` is (the export cancelled meanwhile): a thread of its own looks
 /// at it every [`WAIT_LOOKS`] while `wait` runs. Where no such thread can be made, the wait is
 /// not cut short.
-fn waiting<T>(cancelled: &AtomicBool, wait: impl FnOnce(&columbina_infer::Cancel) -> T) -> T {
-    let cancel = columbina_infer::Cancel::new();
+fn waiting<T>(cancelled: &AtomicBool, wait: impl FnOnce(&clavilux_infer::Cancel) -> T) -> T {
+    let cancel = clavilux_infer::Cancel::new();
     let over = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let _watcher = std::thread::Builder::new()
-            .name("columbina-export-wait".into())
+            .name("clavilux-export-wait".into())
             .spawn_scoped(scope, || {
                 while !over.load(Ordering::Acquire) {
                     if cancelled.load(Ordering::Acquire) {
@@ -2333,7 +2333,7 @@ struct Drawing {
     /// For whom the grades were given the hooks that their planes are asked through (video
     /// spec §11.5), once; none until then.
     graded_for: Option<Wanted>,
-    gpu: Arc<columbina_compose::Gpu>,
+    gpu: Arc<clavilux_compose::Gpu>,
     compositor: Compositor,
     target: Target,
     /// What is burned in is composed into this, over the pictures of `target`, and the frame
@@ -2381,7 +2381,7 @@ impl Drawing {
 )]
 pub(crate) fn scene(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    timeline: &clavilux_model::Timeline,
     frame: i64,
     sources: &Sources,
 ) -> Result<(Scene, Vec<String>), String> {
@@ -2392,7 +2392,7 @@ pub(crate) fn scene(
 /// each layer shows of media, and whether a picture of it was a stand-in.
 pub(crate) fn scene_told(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    timeline: &clavilux_model::Timeline,
     frame: i64,
     sources: &Sources,
 ) -> Result<Told, String> {
@@ -2467,7 +2467,7 @@ pub(crate) fn towards(layers: &mut [resolve::Layer], after: &[resolve::Layer], n
 /// a clip of picture, is off, or is not seen at the frame.
 pub(crate) fn clip_layers(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    timeline: &clavilux_model::Timeline,
     clip: &str,
     frame: i64,
 ) -> Vec<resolve::Layer> {
@@ -2498,7 +2498,7 @@ pub(crate) fn clip_layers(
 )]
 pub(crate) fn scene_of(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    timeline: &clavilux_model::Timeline,
     layers: Vec<resolve::Layer>,
     sources: &Sources,
 ) -> Result<(Scene, Vec<String>), String> {
@@ -2507,7 +2507,7 @@ pub(crate) fn scene_of(
 
 /// What a layer of a composition kept in the render cache shows, where it is drawn from the
 /// cache ([`crate::play::cache::Exporting::drawn`]).
-type Cached<'a> = dyn Fn(&resolve::Layer) -> Option<Arc<columbina_compose::Ready>> + 'a;
+type Cached<'a> = dyn Fn(&resolve::Layer) -> Option<Arc<clavilux_compose::Ready>> + 'a;
 
 /// The scene of `layers`, as [`scene_of`] makes it, each layer that comes out of a composition
 /// drawn from what `cached` gives of it, where it gives one: of that layer, nothing is read.
@@ -2519,7 +2519,7 @@ type Cached<'a> = dyn Fn(&resolve::Layer) -> Option<Arc<columbina_compose::Ready
 )]
 pub(crate) fn scene_of_with(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    timeline: &clavilux_model::Timeline,
     layers: Vec<resolve::Layer>,
     sources: &Sources,
     cached: &Cached<'_>,
@@ -2537,8 +2537,8 @@ pub(crate) fn scene_of_with(
 pub(crate) struct Told {
     pub scene: Scene,
     pub clips: Vec<String>,
-    pub sources: Vec<Option<(columbina_model::Id, i64)>>,
-    pub stabilize: Vec<Option<columbina_model::stabilize::Matrix>>,
+    pub sources: Vec<Option<(clavilux_model::Id, i64)>>,
+    pub stabilize: Vec<Option<clavilux_model::stabilize::Matrix>>,
     pub provisional: bool,
 }
 
@@ -2582,7 +2582,7 @@ fn kept_of<T>(items: &mut Vec<T>, kept: &[bool]) {
 }
 
 /// The media of id `media` of `project`: the first of its id.
-fn media_named<'p>(project: &'p Project, media: &str) -> Option<&'p columbina_model::Media> {
+fn media_named<'p>(project: &'p Project, media: &str) -> Option<&'p clavilux_model::Media> {
     project
         .media
         .iter()
@@ -2592,9 +2592,9 @@ fn media_named<'p>(project: &'p Project, media: &str) -> Option<&'p columbina_mo
 
 /// The clip of id `clip` of the tracks of picture of `timeline`: the first in their order.
 pub(crate) fn clip_in<'t>(
-    timeline: &'t columbina_model::Timeline,
+    timeline: &'t clavilux_model::Timeline,
     clip: &str,
-) -> Option<&'t columbina_model::Clip> {
+) -> Option<&'t clavilux_model::Clip> {
     timeline
         .tracks
         .iter()
@@ -2610,7 +2610,7 @@ pub(crate) fn clip_in<'t>(
 pub(crate) fn shown_by(
     project: &Project,
     layer: &resolve::Layer,
-) -> Option<(columbina_model::Id, i64)> {
+) -> Option<(clavilux_model::Id, i64)> {
     let resolve::Content::Media { media, tick } = &layer.content else {
         return None;
     };
@@ -2620,7 +2620,7 @@ pub(crate) fn shown_by(
         Some(blend) if blend.weight >= 0.5 => blend.tick,
         _ => *tick,
     };
-    let frame = columbina_model::span::media_frame(tick, video.rate, found.facts.duration);
+    let frame = clavilux_model::span::media_frame(tick, video.rate, found.facts.duration);
     Some((media.clone(), frame))
 }
 
@@ -2634,7 +2634,7 @@ pub(crate) fn shown_by(
 )]
 pub(crate) fn scene_of_told(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    timeline: &clavilux_model::Timeline,
     layers: Vec<resolve::Layer>,
     sources: &Sources,
     cached: &Cached<'_>,
@@ -2759,11 +2759,11 @@ pub(crate) fn scene_of_told(
 /// A picture cannot be read, or the pool of decoders is busy.
 fn media_layer(
     project: &Project,
-    timeline: &columbina_model::Timeline,
-    (media, tick): (&columbina_model::Media, i64),
+    timeline: &clavilux_model::Timeline,
+    (media, tick): (&clavilux_model::Media, i64),
     (clip, blend, morph): (&str, Option<resolve::Blend>, Option<&resolve::Morph>),
     (sources, hooks, wanted): (&Sources, &Hooks, Wanted),
-) -> Result<(draw::Drawn, Option<(columbina_model::Id, i64)>), String> {
+) -> Result<(draw::Drawn, Option<(clavilux_model::Id, i64)>), String> {
     let busy = "the export decoder pool is busy";
     let read = sources
         .picture_of(Some(project), media, clip, tick, false, false, None)
@@ -2851,7 +2851,7 @@ static UNKNOWN_NODE_TOLD: AtomicBool = AtomicBool::new(false);
 )]
 pub(crate) fn composed(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    timeline: &clavilux_model::Timeline,
     clip: &str,
     source: Source,
     composition: Fused,
@@ -2890,17 +2890,17 @@ pub(crate) fn composed(
 }
 
 /// The planes of a composition at a frame, by the keys of `compose::Fusion::planes`.
-type Planes = std::collections::BTreeMap<String, Arc<columbina_compose::plane::Plane>>;
+type Planes = std::collections::BTreeMap<String, Arc<clavilux_compose::plane::Plane>>;
 
 /// The planes of the nodes of models of `composition`, of the clip `clip` of `timeline` at its
 /// source frame `frame`, as `hooks` give them for `wanted` (`video_ai::planes::plane`, with
 /// `fusion`), each by the key that its node reads it by
-/// (`columbina_compose::fusion::planes_of`); and whether one was pending. None of a clip cut from
+/// (`clavilux_compose::fusion::planes_of`); and whether one was pending. None of a clip cut from
 /// no media, whose nodes have no plane.
 fn composition_planes(
     project: &Project,
-    timeline: &columbina_model::Timeline,
-    clip: &columbina_model::Clip,
+    timeline: &clavilux_model::Timeline,
+    clip: &clavilux_model::Clip,
     composition: &Fused,
     frame: i64,
     hooks: &crate::video_ai::Hooks,
@@ -2920,7 +2920,7 @@ fn composition_planes(
         return (planes, pending);
     };
     for node in &composition.nodes {
-        for (kind, key) in columbina_compose::fusion::planes_of(&node.kind, &node.id) {
+        for (kind, key) in clavilux_compose::fusion::planes_of(&node.kind, &node.id) {
             let ask = crate::video_ai::planes::PlaneAsk {
                 project,
                 timeline: &timeline.id,
@@ -2946,23 +2946,23 @@ fn composition_planes(
 }
 
 /// The plane `plane` of a node of `kind` as its pass reads it: a Magic Mask's matte through the
-/// Erode/Dilate and the Blur of its Matte tab (`columbina_compose::fusion::refined_matte`), kept
+/// Erode/Dilate and the Blur of its Matte tab (`clavilux_compose::fusion::refined_matte`), kept
 /// in memory by its own id with the planes of video AI, so that a frame drawn again does not make
 /// it again; any other as it is.
 fn matted(
-    plane: Arc<columbina_compose::plane::Plane>,
+    plane: Arc<clavilux_compose::plane::Plane>,
     kind: &fusion::FusedKind,
-) -> Arc<columbina_compose::plane::Plane> {
+) -> Arc<clavilux_compose::plane::Plane> {
     let fusion::FusedKind::MagicMask { settings, .. } = kind else {
         return plane;
     };
-    let Some(id) = columbina_compose::fusion::matte_id(plane.id, settings) else {
+    let Some(id) = clavilux_compose::fusion::matte_id(plane.id, settings) else {
         return plane;
     };
     if let Some(kept) = crate::video_ai::planes::kept(id) {
         return kept;
     }
-    let Some(refined) = columbina_compose::fusion::refined_matte(&plane, settings) else {
+    let Some(refined) = clavilux_compose::fusion::refined_matte(&plane, settings) else {
         return plane;
     };
     let refined = Arc::new(refined);
@@ -3010,7 +3010,7 @@ pub(crate) fn picture_source(
     second: Option<Second>,
     rotation: i16,
 ) -> Source {
-    use columbina_compose::yuv::Layout;
+    use clavilux_compose::yuv::Layout;
     match second {
         Some(second) if Layout::of(&second.picture) == Layout::of(&first) => Source::Between {
             first,
@@ -3048,8 +3048,8 @@ pub(crate) fn picture_layer(picture: Arc<NativePicture>, rotation: i16) -> Scene
         source: Source::Picture(picture, rotation),
         transform: Transform::NONE,
         opacity: 1.0,
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -3174,7 +3174,7 @@ mod tests {
 
     #[test]
     fn an_export_goes_on_from_the_frame_it_was_at_with_a_new_card_when_the_card_is_lost() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -3185,8 +3185,8 @@ mod tests {
             .tracks
             .retain(|track| track.kind == TrackKind::Video);
         let picture = &mut timeline.tracks[0].clips[0];
-        picture.source = columbina_model::Source::Color {
-            color: columbina_model::Rgba([255, 0, 0, 255]),
+        picture.source = clavilux_model::Source::Color {
+            color: clavilux_model::Rgba([255, 0, 0, 255]),
         };
         picture.length = 12;
         let request = Request {
@@ -3210,10 +3210,10 @@ mod tests {
         assert_eq!(worker.frame, 12);
         assert!(worker.message.unwrap().contains("made again 1 time(s)"));
         let mut decoder =
-            columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+            clavilux_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
         for frame in 0..12 {
             let raw = decoder.decoded_at(frame).unwrap();
-            let rgba = columbina_media::Converter::new()
+            let rgba = clavilux_media::Converter::new()
                 .rgba_scaled(&raw, 64, 36)
                 .unwrap();
             let pixel = rgba.data.as_chunks::<4>().0[64 * 18 + 32];
@@ -3223,14 +3223,14 @@ mod tests {
     }
 
     /// A grade of one corrector, set by `set`.
-    fn corrector(set: impl FnOnce(&mut columbina_model::Corrector)) -> columbina_model::Grade {
-        use columbina_model::{Kind, Link, Node, NodeKind};
+    fn corrector(set: impl FnOnce(&mut clavilux_model::Corrector)) -> clavilux_model::Grade {
+        use clavilux_model::{Kind, Link, Node, NodeKind};
         let mut node = Node::new("n1", Kind::Corrector);
         let NodeKind::Corrector(settings) = &mut node.kind else {
             unreachable!("a corrector")
         };
         set(settings);
-        columbina_model::Grade {
+        clavilux_model::Grade {
             nodes: vec![node],
             links: vec![Link::rgb("source", "n1"), Link::rgb("n1", "output")],
         }
@@ -3238,10 +3238,10 @@ mod tests {
 
     #[test]
     fn an_export_is_graded_as_the_monitor_grades_it() {
-        use columbina_compose::grade::{evaluate, GradeOptions};
-        use columbina_model::{Group, Interp, Key, Param};
+        use clavilux_compose::grade::{evaluate, GradeOptions};
+        use clavilux_model::{Group, Interp, Key, Param};
         const ORANGE: [u8; 4] = [200, 110, 40, 255];
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -3275,8 +3275,8 @@ mod tests {
             .tracks
             .retain(|track| track.kind == TrackKind::Video);
         let clip = &mut timeline.tracks[0].clips[0];
-        clip.source = columbina_model::Source::Color {
-            color: columbina_model::Rgba(ORANGE),
+        clip.source = clavilux_model::Source::Color {
+            color: clavilux_model::Rgba(ORANGE),
         };
         (clip.start, clip.length) = (2, 10);
         clip.grade = own.clone();
@@ -3299,10 +3299,10 @@ mod tests {
         worker.run().unwrap();
         assert_eq!(worker.missing, []);
         let mut decoder =
-            columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+            clavilux_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
         for frame in 0..10_u8 {
             let raw = decoder.decoded_at(i64::from(frame)).unwrap();
-            let rgba = columbina_media::Converter::new()
+            let rgba = clavilux_media::Converter::new()
                 .rgba_scaled(&raw, 64, 36)
                 .unwrap();
             let got = rgba.data.as_chunks::<4>().0[64 * 18 + 32];
@@ -3345,11 +3345,11 @@ mod tests {
         worker.plan = Plan::new(project.clone(), request, dir.path()).unwrap();
         worker.run().unwrap();
         let mut decoder =
-            columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+            clavilux_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
         (0..frames)
             .map(|frame| {
                 let raw = decoder.decoded_at(frame).unwrap();
-                columbina_media::Converter::new()
+                clavilux_media::Converter::new()
                     .rgba_scaled(&raw, width, height)
                     .unwrap()
                     .data
@@ -3359,16 +3359,16 @@ mod tests {
 
     #[test]
     fn an_export_grades_a_clip_of_media_at_the_frame_of_the_picture_it_shows() {
-        use columbina_compose::grade::{evaluate, GradeOptions};
-        use columbina_model::keyframes::KeyClock;
-        use columbina_model::{Clip, Interp, Key, Param, Speed, Time};
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_compose::grade::{evaluate, GradeOptions};
+        use clavilux_model::keyframes::KeyClock;
+        use clavilux_model::{Clip, Interp, Key, Param, Speed, Time};
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let Some(made) = test_media::media(Sample::Fhd) else {
             return;
         };
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         let (width, height) = (1920, 1080);
         let mut project = Project::sample();
         project.media[0].path = made.path.to_string_lossy().into_owned();
@@ -3404,7 +3404,7 @@ mod tests {
         let mut clip = Clip::of_media("c1", "m1", from, 0, 20);
         clip.speed = Speed { num: 2, den: 1 };
         clip.reverse = true;
-        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip.clone()]);
+        timeline.tracks[0].clips = clavilux_model::shared::shared(vec![clip.clone()]);
         let ungraded = exported(&project, 20, width, height);
         project.timelines[0].tracks[0].clips[0].grade = fading.clone();
         let graded = exported(&project, 20, width, height);
@@ -3466,16 +3466,16 @@ mod tests {
     /// freeze, and backward, as the timeline monitor shows it.
     #[test]
     fn an_export_shows_the_pictures_along_the_speed_points_of_a_clip() {
-        use columbina_model::keyframes::KeyClock;
-        use columbina_model::retime::{Retime, SignedSpeed, SpeedPoint};
-        use columbina_model::{span, Clip, Time};
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_model::keyframes::KeyClock;
+        use clavilux_model::retime::{Retime, SignedSpeed, SpeedPoint};
+        use clavilux_model::{span, Clip, Time};
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let Some(made) = test_media::media(Sample::Fhd) else {
             return;
         };
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         let (width, height) = (1920, 1080);
         let mut project = Project::sample();
         project.media[0].path = made.path.to_string_lossy().into_owned();
@@ -3504,7 +3504,7 @@ mod tests {
                 })
                 .collect(),
         }));
-        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip.clone()]);
+        timeline.tracks[0].clips = clavilux_model::shared::shared(vec![clip.clone()]);
         let path: Vec<i64> = (22..30)
             .chain([30; 6])
             .chain((0..10).map(|k| 28 - 2 * k))
@@ -3535,9 +3535,9 @@ mod tests {
     /// the timeline monitor shows it.
     #[test]
     fn an_export_shows_a_title_where_the_keys_of_its_style_put_it_at_each_frame() {
-        use columbina_model::project::{Rgba, TextAlign, TitleStyle};
-        use columbina_model::{Clip, Interp, Key, Param};
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_model::project::{Rgba, TextAlign, TitleStyle};
+        use clavilux_model::{Clip, Interp, Key, Param};
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let (width, height) = (640, 360);
@@ -3554,8 +3554,8 @@ mod tests {
             value,
             interp: Interp::Linear,
         };
-        let title = columbina_model::Source::Title {
-            text: "Columbina".into(),
+        let title = clavilux_model::Source::Title {
+            text: "Clavilux".into(),
             style: TitleStyle {
                 font: String::new(),
                 size: 48.0.into(),
@@ -3570,7 +3570,7 @@ mod tests {
             },
         };
         timeline.tracks[0].clips =
-            columbina_model::shared::shared(vec![Clip::new("c1", title, 0, 5)]);
+            clavilux_model::shared::shared(vec![Clip::new("c1", title, 0, 5)]);
         let frames = exported(&project, 5, width, height);
         // The row halfway between the first and the last that the letters light.
         let middle = |rgba: &[u8]| {
@@ -3611,10 +3611,10 @@ mod tests {
     /// fifth is black, then grey, then white, lighter at each frame.
     #[test]
     fn an_export_draws_the_composition_of_a_clip_as_its_keys_make_it_at_each_frame() {
-        use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
-        use columbina_model::project::Rgba;
-        use columbina_model::{Clip, Interp, Key, Param};
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+        use clavilux_model::project::Rgba;
+        use clavilux_model::{Clip, Interp, Key, Param};
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let (width, height) = (640, 360);
@@ -3647,12 +3647,12 @@ mod tests {
             ],
         };
         composition.sort_links();
-        let white = columbina_model::Source::Color {
+        let white = clavilux_model::Source::Color {
             color: Rgba([255, 255, 255, 255]),
         };
         let mut clip = Clip::new("c1", white, 0, 5);
         clip.fusion = Some(composition);
-        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
+        timeline.tracks[0].clips = clavilux_model::shared::shared(vec![clip]);
         let frames = exported(&project, 5, width, height);
         // The red of the pixel in the middle of each frame.
         let middle = ((height / 2 * width + width / 2) * 4) as usize;
@@ -3679,10 +3679,10 @@ mod tests {
     /// shows, is exported as the clip without a composition is, frame for frame.
     #[test]
     fn an_export_of_a_clip_with_the_composition_that_it_has_at_first_is_that_of_the_clip() {
-        use columbina_model::fusion::Composition;
-        use columbina_model::project::{Rgba, TextAlign, TitleStyle};
-        use columbina_model::Clip;
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_model::fusion::Composition;
+        use clavilux_model::project::{Rgba, TextAlign, TitleStyle};
+        use clavilux_model::Clip;
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let (width, height) = (640, 360);
@@ -3692,8 +3692,8 @@ mod tests {
         timeline
             .tracks
             .retain(|track| track.kind == TrackKind::Video);
-        let title = columbina_model::Source::Title {
-            text: "Columbina".into(),
+        let title = clavilux_model::Source::Title {
+            text: "Clavilux".into(),
             style: TitleStyle {
                 font: String::new(),
                 size: 48.0.into(),
@@ -3708,7 +3708,7 @@ mod tests {
             },
         };
         timeline.tracks[0].clips =
-            columbina_model::shared::shared(vec![Clip::new("c1", title, 0, 2)]);
+            clavilux_model::shared::shared(vec![Clip::new("c1", title, 0, 2)]);
         let plain = exported(&project, 2, width, height);
         // The title is seen.
         assert!(plain[0]
@@ -3727,15 +3727,15 @@ mod tests {
     /// every frame shows one picture, as it always did.
     #[test]
     fn an_export_mixes_the_two_pictures_that_a_frame_of_a_clip_lies_between() {
-        use columbina_model::retime::RetimeProcess;
-        use columbina_model::{Clip, Speed, Time};
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_model::retime::RetimeProcess;
+        use clavilux_model::{Clip, Speed, Time};
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let Some(made) = test_media::media(Sample::Fhd) else {
             return;
         };
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         let (width, height) = (1920, 1080);
         let mut project = Project::sample();
         project.media[0].path = made.path.to_string_lossy().into_owned();
@@ -3754,7 +3754,7 @@ mod tests {
         };
         let mut clip = Clip::of_media("c1", "m1", from, 0, 12);
         clip.speed = Speed { num: 1, den: 2 };
-        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
+        timeline.tracks[0].clips = clavilux_model::shared::shared(vec![clip]);
         let nearest = exported(&project, 12, width, height);
         project.timelines[0].tracks[0].clips[0].retime_process = RetimeProcess::FrameBlend;
         let mixed = exported(&project, 12, width, height);
@@ -3786,10 +3786,10 @@ mod tests {
     /// The sample with the numbered media of `Sample::Fhd` from its picture 4, 12 frames of c1
     /// at half the speed on a timeline of 1920 × 1080 of picture alone, retimed by `process`:
     /// the places 4, 4.5, 5 and so on to 9.5. None where the media cannot be made.
-    fn slowed(process: columbina_model::retime::RetimeProcess) -> Option<Project> {
-        use columbina_model::{Clip, Speed, Time};
+    fn slowed(process: clavilux_model::retime::RetimeProcess) -> Option<Project> {
+        use clavilux_model::{Clip, Speed, Time};
         let made = test_media::media(Sample::Fhd)?;
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         let mut project = Project::sample();
         project.media[0].path = made.path.to_string_lossy().into_owned();
         project.media[0].facts = facts.clone();
@@ -3806,7 +3806,7 @@ mod tests {
         let mut clip = Clip::of_media("c1", "m1", from, 0, 12);
         clip.speed = Speed { num: 1, den: 2 };
         clip.retime_process = process;
-        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
+        timeline.tracks[0].clips = clavilux_model::shared::shared(vec![clip]);
         Some(project)
     }
 
@@ -3817,13 +3817,13 @@ mod tests {
     /// alone either way.
     #[test]
     fn a_clip_retimed_by_optical_flow_hands_the_compositor_two_pictures_known_by_their_frames() {
-        use columbina_model::retime::RetimeProcess;
+        use clavilux_model::retime::RetimeProcess;
         let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
             return;
         };
         // With the render cache off, as a clip of Optical Flow is drawn directly: else its
         // pictures are the source of the composition that holds them (RC16).
-        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        project.cache.mode = clavilux_model::render_cache::CacheMode::Off;
         let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
         let source_at = |project: &Project, frame: i64| {
             let (mut shown, _) = scene(project, &project.timelines[0], frame, &sources).unwrap();
@@ -3863,19 +3863,19 @@ mod tests {
     /// clip reads it.
     #[test]
     fn a_clip_cut_from_another_timeline_hands_the_compositor_the_scene_of_its_track() {
-        use columbina_model::{Clip, Time, Timeline, Track};
-        let Some(mut project) = slowed(columbina_model::retime::RetimeProcess::Nearest) else {
+        use clavilux_model::{Clip, Time, Timeline, Track};
+        let Some(mut project) = slowed(clavilux_model::retime::RetimeProcess::Nearest) else {
             return;
         };
         // The clip of [`slowed`], its media from picture 4 at half its speed, moved to track
         // `V9` of `t9`, of 1280 × 720; and in its place `c4`, cut from that track from its
         // frame 2.
         let inner =
-            columbina_model::Shared::into_inner(project.timelines[0].tracks[0].clips.remove(0));
+            clavilux_model::Shared::into_inner(project.timelines[0].tracks[0].clips.remove(0));
         let rate = project.timelines[0].rate;
         let mut other = Timeline::new("t9", "Angles", rate);
         (other.width, other.height) = (1280, 720);
-        other.tracks = columbina_model::shared::shared(vec![
+        other.tracks = clavilux_model::shared::shared(vec![
             Track::new("V9", TrackKind::Video).with_clips(vec![inner])
         ]);
         project.timelines.push(other.into());
@@ -3884,7 +3884,7 @@ mod tests {
             scale: rate.num * 1024,
         };
         let nested = Clip::of_nested("c4", "t9", "V9", begins, 0, 10);
-        project.timelines[0].tracks[0].clips = columbina_model::shared::shared(vec![nested]);
+        project.timelines[0].tracks[0].clips = clavilux_model::shared::shared(vec![nested]);
         let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
         // Frame 1 of the timeline is frame 3 of `t9`, where `c1` shows the place 5.5 of its
         // media: picture 5, by Nearest.
@@ -3911,8 +3911,8 @@ mod tests {
     /// which nothing moves: the frame between two is the two mixed by halves there.
     #[test]
     fn an_export_moves_the_two_pictures_that_a_frame_lies_between_along_their_flows() {
-        use columbina_model::retime::RetimeProcess;
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_model::retime::RetimeProcess;
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let Some(mut project) = slowed(RetimeProcess::Nearest) else {
@@ -3921,7 +3921,7 @@ mod tests {
         // With the render cache off, as a clip of Optical Flow is drawn directly and its frames
         // on a picture are those of Nearest to the bit: else it is drawn through an intermediate
         // picture of its source (RC16).
-        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        project.cache.mode = clavilux_model::render_cache::CacheMode::Off;
         let (width, height) = (1920, 1080);
         let nearest = exported(&project, 12, width, height);
         project.timelines[0].tracks[0].clips[0].retime_process = RetimeProcess::OpticalFlow;
@@ -3984,11 +3984,11 @@ mod tests {
             })
             .collect();
         let mut decoder =
-            columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+            clavilux_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
         let pictures = (0..frames)
             .map(|frame| {
                 let raw = decoder.decoded_at(frame).unwrap();
-                columbina_media::Converter::new().native(&raw).unwrap()
+                clavilux_media::Converter::new().native(&raw).unwrap()
             })
             .collect();
         (pictures, named)
@@ -3997,19 +3997,19 @@ mod tests {
     /// A timeline of 64 × 36 of picture alone: nothing for two frames, then four frames of an
     /// orange that lies over its left half.
     fn half_orange() -> Project {
-        use columbina_model::{Clip, Param};
+        use clavilux_model::{Clip, Param};
         let mut project = Project::sample();
         let timeline = &mut project.timelines[0];
         (timeline.width, timeline.height) = (64, 36);
         timeline
             .tracks
             .retain(|track| track.kind == TrackKind::Video);
-        let orange = columbina_model::Source::Color {
-            color: columbina_model::Rgba([200, 110, 40, 255]),
+        let orange = clavilux_model::Source::Color {
+            color: clavilux_model::Rgba([200, 110, 40, 255]),
         };
         let mut clip = Clip::new("c1", orange, 2, 4);
         clip.crop.right = Param::Fixed(0.5);
-        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
+        timeline.tracks[0].clips = clavilux_model::shared::shared(vec![clip]);
         project
     }
 
@@ -4031,8 +4031,8 @@ mod tests {
 
     #[test]
     fn an_export_of_prores_4444_with_alpha_is_nothing_where_the_timeline_has_nothing() {
-        use columbina_media::{Alpha, PictureFormat};
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_media::{Alpha, PictureFormat};
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let project = half_orange();
@@ -4075,8 +4075,8 @@ mod tests {
 
     #[test]
     fn an_export_of_prores_is_of_the_profile_asked_for_or_of_that_of_its_quality() {
-        use columbina_media::{Alpha, PictureFormat};
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_media::{Alpha, PictureFormat};
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let project = half_orange();
@@ -4216,7 +4216,7 @@ mod tests {
                     codec: codec.into(),
                     width: 64,
                     height: 36,
-                    rate: columbina_model::Rate { num: 25, den: 1 },
+                    rate: clavilux_model::Rate { num: 25, den: 1 },
                     bits,
                     quality: Quality::High,
                 })
@@ -4431,7 +4431,7 @@ mod tests {
             );
         }
         // At 29.97 frames a second frames may be dropped, and a second has 30.
-        let ntsc = columbina_model::Rate {
+        let ntsc = clavilux_model::Rate {
             num: 30000,
             den: 1001,
         };
@@ -4460,7 +4460,7 @@ mod tests {
         ] {
             assert_eq!(timecode_of(said, ntsc).is_some(), counted, "{said}");
         }
-        let fast = columbina_model::Rate {
+        let fast = clavilux_model::Rate {
             num: 60000,
             den: 1001,
         };
@@ -4515,10 +4515,10 @@ mod tests {
     /// The first frame of the film at `path` as the decoder of the processor reads it, and how
     /// many frames the film has.
     fn first_frame(path: &Path) -> (NativePicture, u64) {
-        let mut decoder = columbina_media::VideoDecoder::open(path, Hardware::Off).unwrap();
+        let mut decoder = clavilux_media::VideoDecoder::open(path, Hardware::Off).unwrap();
         let raw = decoder.decoded_at(0).unwrap();
-        let picture = columbina_media::Converter::new().native(&raw).unwrap();
-        let frames = columbina_media::frame_count(path).unwrap().unwrap();
+        let picture = clavilux_media::Converter::new().native(&raw).unwrap();
+        let frames = clavilux_media::frame_count(path).unwrap().unwrap();
         (picture, frames)
     }
 
@@ -4543,8 +4543,8 @@ mod tests {
 
     #[test]
     fn an_export_is_scaled_to_the_size_asked_for_as_it_is_asked() {
-        use columbina_media::Alpha;
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_media::Alpha;
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -4604,7 +4604,7 @@ mod tests {
     /// that names no size, byte for byte: nothing is scaled, and the file is what it always was.
     #[test]
     fn an_export_at_the_size_of_its_timeline_is_the_export_that_names_no_size_to_the_byte() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -4614,8 +4614,8 @@ mod tests {
         // whose first frame carries an SEI of Apple's own with a number that changes from one
         // encoding to the next, though its pictures do not.
         for (codec, name) in [(Codec::H264, "h264"), (Codec::Hevc, "hevc")] {
-            if columbina_media::encoders_for(codec).iter().any(|encoder| {
-                !encoder.is_fallback() && *encoder != columbina_media::EncoderPath::VideoToolbox
+            if clavilux_media::encoders_for(codec).iter().any(|encoder| {
+                !encoder.is_fallback() && *encoder != clavilux_media::EncoderPath::VideoToolbox
             }) {
                 codecs.push((name, "mp4"));
             }
@@ -4644,7 +4644,7 @@ mod tests {
     /// which every machine has; not into `QuickTime`, and with no profile to name.
     #[test]
     fn av1_is_exported_into_mp4_by_the_card_or_the_processor() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -4675,17 +4675,17 @@ mod tests {
         // The film: of the size of a timeline of 320 × 180, its four frames, coded as AV1.
         let path = exported_at(dir.path(), (320, 180), &asked("made.mp4"));
         assert_eq!(path.extension().unwrap(), "mp4");
-        let facts = columbina_media::probe(&path).unwrap();
+        let facts = clavilux_media::probe(&path).unwrap();
         let video = facts.video.unwrap();
         assert_eq!(
             (video.codec.as_str(), video.width, video.height, video.bits),
             ("av1", 320, 180, 8)
         );
-        assert_eq!(columbina_media::frame_count(&path).unwrap(), Some(4));
+        assert_eq!(clavilux_media::frame_count(&path).unwrap(), Some(4));
         // Its first frame is the orange over the left half, black beside it.
-        let mut decoder = columbina_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
+        let mut decoder = clavilux_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
         let raw = decoder.decoded_at(0).unwrap();
-        let rgba = columbina_media::Converter::new()
+        let rgba = clavilux_media::Converter::new()
             .rgba_scaled(&raw, 320, 180)
             .unwrap();
         let pixel = |x: usize, y: usize| rgba.data.as_chunks::<4>().0[320 * y + x];
@@ -4705,7 +4705,7 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines, reason = "each profile, then each refusal")]
     fn dnxhr_is_exported_into_quicktime_and_mxf_in_the_profile_asked_for() {
-        use columbina_media::PictureFormat;
+        use clavilux_media::PictureFormat;
         let dir = tempfile::tempdir().unwrap();
         let asked = |leaf: &str, profile: Option<&str>| {
             let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
@@ -4720,7 +4720,7 @@ mod tests {
             let mut project = half_orange();
             let timeline = &mut project.timelines[0];
             (timeline.width, timeline.height) = size;
-            timeline.rate = columbina_model::Rate { num: rate, den: 1 };
+            timeline.rate = clavilux_model::Rate { num: rate, den: 1 };
             project
         };
         let reason = |project: Project, asked: serde_json::Value| {
@@ -4806,7 +4806,7 @@ mod tests {
         // Nothing was written or taken away.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         // The compression id that the first frame of a film of DNxHR names.
@@ -4834,7 +4834,7 @@ mod tests {
             let path = exported_at(dir.path(), (320, 180), &asked(leaf, profile));
             assert_eq!(path, dir.path().join(leaf));
             assert_eq!(cid(&path), wanted.cid(), "{leaf}");
-            let facts = columbina_media::probe(&path).unwrap();
+            let facts = clavilux_media::probe(&path).unwrap();
             let video = facts.video.unwrap();
             assert_eq!(
                 (video.codec.as_str(), video.width, video.height, video.bits),
@@ -4842,15 +4842,15 @@ mod tests {
                 "{leaf}"
             );
             assert_eq!(
-                columbina_media::gop(&path, 1000).unwrap().packets,
+                clavilux_media::gop(&path, 1000).unwrap().packets,
                 4,
                 "{leaf}"
             );
             // Its first frame: the orange over the left half, black beside it, its chroma
             // kept as the profile has it.
-            let mut decoder = columbina_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
+            let mut decoder = clavilux_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
             let raw = decoder.decoded_at(0).unwrap();
-            let picture = columbina_media::Converter::new().native(&raw).unwrap();
+            let picture = clavilux_media::Converter::new().native(&raw).unwrap();
             let format = if wanted.is_444() {
                 PictureFormat::P416
             } else {
@@ -4882,7 +4882,7 @@ mod tests {
     /// [`half_orange`] with a track of subtitles S1 in English, of two cues, the second
     /// running past the end of the clip.
     fn subtitled() -> Project {
-        use columbina_model::{Cue, Track};
+        use clavilux_model::{Cue, Track};
         let mut project = half_orange();
         let mut track = Track::new("S1", TrackKind::Subtitle);
         track.language = "en".into();
@@ -4968,7 +4968,7 @@ mod tests {
         assert!(serde_json::from_value::<Request>(asked("a.mov", Some(json!(["ass"])))).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         // The first four frames of the film, its clip from the first frame on.
@@ -5026,7 +5026,7 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines, reason = "each rate, then each refusal")]
     fn a_film_of_another_rate_shows_the_timeline_at_the_time_of_each_of_its_frames() {
-        let rate = |num, den| columbina_model::Rate { num, den };
+        let rate = |num, den| clavilux_model::Rate { num, den };
         let retimed = |from, to, conversion| Retimed {
             from,
             to,
@@ -5316,7 +5316,7 @@ mod tests {
         assert!(both.burn.is_some() && !both.embed);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         // The pictures of a film of 640 × 360 of the timeline of 64 × 36, its clip from the
@@ -5329,11 +5329,11 @@ mod tests {
             worker.plan = Plan::new(project, request, dir.path()).unwrap();
             worker.run().unwrap();
             let mut decoder =
-                columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+                clavilux_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
             let mut pictures: Vec<NativePicture> = Vec::new();
             for frame in 0..4 {
                 let raw = decoder.decoded_at(frame).unwrap();
-                pictures.push(columbina_media::Converter::new().native(&raw).unwrap());
+                pictures.push(clavilux_media::Converter::new().native(&raw).unwrap());
             }
             pictures
         };
@@ -5385,7 +5385,7 @@ mod tests {
     /// [`subtitled`] with a clip of blue after the orange on its track (frames 6 to 8), and a
     /// second track of picture, V9, with a clip of white over both.
     fn two_clips_under_white() -> Project {
-        use columbina_model::{Clip, Rgba, Source, Track};
+        use clavilux_model::{Clip, Rgba, Source, Track};
         let mut project = subtitled();
         let timeline = &mut project.timelines[0];
         let blue = Source::Color {
@@ -5398,7 +5398,7 @@ mod tests {
             color: Rgba([255, 255, 255, 255]),
         };
         let mut over = Track::new("V9", TrackKind::Video);
-        over.clips = columbina_model::shared::shared(vec![Clip::new("c9", white, 0, 9)]);
+        over.clips = clavilux_model::shared::shared(vec![Clip::new("c9", white, 0, 9)]);
         timeline.tracks.push(over.into());
         project
     }
@@ -5503,7 +5503,7 @@ mod tests {
         );
         std::fs::remove_file(dir.path().join("film_002.mov")).unwrap();
 
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let told = Arc::new(Mutex::new(Vec::new()));
@@ -5554,7 +5554,7 @@ mod tests {
 
     #[test]
     fn an_export_says_the_timecode_of_its_first_frame_where_one_is_asked_for() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -5616,11 +5616,11 @@ mod tests {
             codec: Codec::H264,
             width: 1280,
             height: 720,
-            rate: columbina_model::Rate { num: 25, den: 1 },
+            rate: clavilux_model::Rate { num: 25, den: 1 },
             bits: 8,
             quality: Quality::Medium,
         };
-        if !columbina_media::opens(fallback, &picture, &VideoOptions::default()) {
+        if !clavilux_media::opens(fallback, &picture, &VideoOptions::default()) {
             return;
         }
         let told = Arc::new(Mutex::new(Vec::new()));
@@ -5693,7 +5693,7 @@ mod tests {
         writer.finish().unwrap();
         outputs.publish().unwrap();
         assert_eq!(
-            columbina_media::probe(&worker.plan.path)
+            clavilux_media::probe(&worker.plan.path)
                 .unwrap()
                 .video
                 .unwrap()
@@ -5741,8 +5741,8 @@ mod tests {
     }
 
     /// A grade whose source node has `UltraNR` (video spec §10.5).
-    fn denoising() -> columbina_model::Grade {
-        use columbina_model::grade::ai::{MotionEffects, NrRadius, SpatialMode, SpatialNr};
+    fn denoising() -> clavilux_model::Grade {
+        use clavilux_model::grade::ai::{MotionEffects, NrRadius, SpatialMode, SpatialNr};
         corrector(|settings| {
             settings.motion = Some(MotionEffects {
                 spatial: Some(SpatialNr {
@@ -5766,15 +5766,15 @@ mod tests {
     fn an_export_of_standard_or_enhanced_estimation_is_that_of_optical_flow_to_the_bit() {
         use std::hash::{DefaultHasher, Hash, Hasher};
 
-        use columbina_model::motion::{FrameInterpolation, Motion, MotionEstimation, MotionRange};
-        use columbina_model::retime::RetimeProcess;
-        if columbina_compose::gpu_for_tests().is_none() {
+        use clavilux_model::motion::{FrameInterpolation, Motion, MotionEstimation, MotionRange};
+        use clavilux_model::retime::RetimeProcess;
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
             return;
         };
-        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        project.cache.mode = clavilux_model::render_cache::CacheMode::Off;
         let (width, height) = (1920, 1080);
         let hashes = |project: &Project| -> Vec<u64> {
             exported(project, 2, width, height)
@@ -5814,15 +5814,15 @@ mod tests {
     /// source frame that the layer is told to show is the nearer of the two.
     #[test]
     fn an_export_makes_the_in_between_of_speed_warp_there_and_then_and_keeps_it() {
-        use columbina_model::motion::{Motion, MotionEstimation};
-        use columbina_model::retime::RetimeProcess;
+        use clavilux_model::motion::{Motion, MotionEstimation};
+        use clavilux_model::retime::RetimeProcess;
 
         use crate::video_ai::made::speed_warp;
         use crate::video_ai::store::Series;
         let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
             return;
         };
-        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        project.cache.mode = clavilux_model::render_cache::CacheMode::Off;
         project.timelines[0].tracks[0].clips[0].ai.motion = Some(Motion {
             estimation: Some(MotionEstimation::SpeedWarpBetter),
             range: None,
@@ -5839,7 +5839,7 @@ mod tests {
         let Source::Picture(made, _) = &told.scene.layers[0].source else {
             panic!("the in-between, made");
         };
-        assert_eq!(made.format, columbina_media::PictureFormat::RgbaF16);
+        assert_eq!(made.format, clavilux_media::PictureFormat::RgbaF16);
         let clip = &project.timelines[0].tracks[0].clips[0];
         let device = parts.ai.device_of(speed_warp::MODEL);
         let id = speed_warp::warp_id(&project, clip, &project.media[0], device);
@@ -5859,17 +5859,17 @@ mod tests {
     /// drawn as it always was.
     #[test]
     fn a_clip_cut_from_another_timeline_draws_the_clips_inside_through_the_seam_of_models() {
-        use columbina_model::{Clip, Time, Timeline, Track};
-        let Some(mut project) = slowed(columbina_model::retime::RetimeProcess::Nearest) else {
+        use clavilux_model::{Clip, Time, Timeline, Track};
+        let Some(mut project) = slowed(clavilux_model::retime::RetimeProcess::Nearest) else {
             return;
         };
         let mut inner =
-            columbina_model::Shared::into_inner(project.timelines[0].tracks[0].clips.remove(0));
+            clavilux_model::Shared::into_inner(project.timelines[0].tracks[0].clips.remove(0));
         inner.grade = denoising();
         let rate = project.timelines[0].rate;
         let mut other = Timeline::new("t9", "Angles", rate);
         (other.width, other.height) = (1280, 720);
-        other.tracks = columbina_model::shared::shared(vec![
+        other.tracks = clavilux_model::shared::shared(vec![
             Track::new("V9", TrackKind::Video).with_clips(vec![inner])
         ]);
         project.timelines.push(other.into());
@@ -5878,7 +5878,7 @@ mod tests {
             scale: rate.num * 1024,
         };
         let nested = Clip::of_nested("c4", "t9", "V9", begins, 0, 10);
-        project.timelines[0].tracks[0].clips = columbina_model::shared::shared(vec![nested]);
+        project.timelines[0].tracks[0].clips = clavilux_model::shared::shared(vec![nested]);
         let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
         let told = scene_told(&project, &project.timelines[0], 1, &sources).unwrap();
         assert_eq!(told.clips, ["c4"]);
@@ -5891,7 +5891,7 @@ mod tests {
         );
         // Without UltraNR inside: as it always was.
         let mut plain = project.clone();
-        plain.timelines[1].tracks[0].clips[0].grade = columbina_model::Grade::default();
+        plain.timelines[1].tracks[0].clips[0].grade = clavilux_model::Grade::default();
         let told = scene_told(&plain, &plain.timelines[0], 1, &sources).unwrap();
         assert!(!told.provisional);
     }

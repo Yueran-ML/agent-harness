@@ -2,7 +2,7 @@
 //! grade has such an operation is drawn into a texture of its own first, at the size of its
 //! picture, filtered, and then graded and laid on the canvas; a layer without one is drawn in one
 //! pass as before, to the bit. Midtone Detail (p. 3063) is the first of them. Without an adapter
-//! the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -13,15 +13,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use columbina_compose::grade::{evaluate_picture, stage_of, GradeOptions, NoLuts};
-use columbina_compose::neighbourhood::{self, half, Image};
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::grade::{evaluate_picture, stage_of, GradeOptions, NoLuts};
+use clavilux_compose::neighbourhood::{self, half, Image};
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorOp, ColorRange, Compositor, Filter, Gpu, LayerColor,
     Neighbourhood, Scene, SceneLayer, Source, Stage, Target, Transform,
 };
-use columbina_media::{NativePicture, Picture, PictureFormat};
-use columbina_model::grade::{
+use clavilux_media::{NativePicture, Picture, PictureFormat};
+use clavilux_model::grade::{
     Composite, Corrector, Grade, Interp, Key, LayerMixer, Link, Node, NodeKind, ParallelMixer,
     Param, Port, OUTPUT, SOURCE,
 };
@@ -156,8 +156,8 @@ fn layer(source: Source, transform: Transform, opacity: f32, grade: Stage) -> Sc
             grade,
             ..LayerColor::default()
         },
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -218,7 +218,7 @@ fn six_nodes() -> Grade {
             corrector("n1", |c| {
                 c.primaries.contrast = fixed(1.2);
                 c.primaries.lift.y = fixed(0.03);
-                c.curves.y.points = columbina_model::grade::fixed_points(&[
+                c.curves.y.points = clavilux_model::grade::fixed_points(&[
                     [0.0, 0.0],
                     [0.3, 0.25],
                     [0.7, 0.78],
@@ -228,7 +228,7 @@ fn six_nodes() -> Grade {
             corrector("n2", |c| {
                 c.primaries.saturation = fixed(65.0);
                 c.hsl.hue_vs_lum =
-                    columbina_model::grade::fixed_points(&[[0.0, -0.3], [0.3, 0.0], [0.6, 0.2]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, -0.3], [0.3, 0.0], [0.6, 0.2]]);
                 c.soft_clip.high_soft.r = fixed(20.0);
             }),
             corrector("n3", |c| c.log.shadow.b = fixed(0.1)),
@@ -244,7 +244,7 @@ fn six_nodes() -> Grade {
                 }),
             ),
             corrector("n6", |c| {
-                c.hsl.sat_vs_lum = columbina_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.15]]);
+                c.hsl.sat_vs_lum = clavilux_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.15]]);
             }),
         ],
         vec![
@@ -333,7 +333,7 @@ fn graded_scene() -> Scene {
 
 /// A graded frame without operations on neighbourhoods is the frame that the compositor made
 /// before they came in, to the bit: kept in `tests/golden/graded.rgba16f` (written with
-/// `COLUMBINA_WRITE_GOLDEN=1` by the compositor of `26c4e96`, on the card of the machine that
+/// `CLAVILUX_WRITE_GOLDEN=1` by the compositor of `26c4e96`, on the card of the machine that
 /// wrote it, an NVIDIA one, by Direct3D 12 and FXC; and written again once Lum Mix took the
 /// master ring as one move of Y, R, G and B, which its Y-only Lift changes). By another API than
 /// Direct3D 12, it is that frame within a code of 8 bits.
@@ -347,7 +347,7 @@ fn a_frame_graded_without_neighbourhoods_is_drawn_as_it_was_to_the_bit() {
     let values = halves(&gpu, &target);
     let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
     let file = golden("graded.rgba16f");
-    if std::env::var("COLUMBINA_WRITE_GOLDEN").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_GOLDEN").as_deref() == Ok("1") {
         std::fs::write(&file, &bytes).unwrap();
         return;
     }
@@ -663,7 +663,7 @@ fn detailed_grades() -> Vec<(&'static str, Grade)> {
         }),
         corrector("n2", |c| {
             c.primaries.saturation = fixed(70.0);
-            c.hsl.hue_vs_sat = columbina_model::grade::fixed_points(&[[0.0, -0.3], [0.5, 0.2]]);
+            c.hsl.hue_vs_sat = clavilux_model::grade::fixed_points(&[[0.0, -0.3], [0.5, 0.2]]);
         }),
         corrector("n3", |c| {
             c.primaries.gain.r = fixed(1.1);
@@ -682,7 +682,7 @@ fn detailed_grades() -> Vec<(&'static str, Grade)> {
             mixer("pm", NodeKind::ParallelMixer(ParallelMixer { inputs: 2 })),
             corrector("n5", |c| {
                 c.curves.y.points =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.02], [0.5, 0.55], [1.0, 0.97]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.02], [0.5, 0.55], [1.0, 0.97]]);
             }),
         ],
         vec![
@@ -724,7 +724,7 @@ fn detailed_grades() -> Vec<(&'static str, Grade)> {
         corrector("n1", |c| {
             c.primaries.contrast = fixed(1.3);
             c.curves.y.points =
-                columbina_model::grade::fixed_points(&[[0.0, 0.0], [0.4, 0.35], [1.0, 1.0]]);
+                clavilux_model::grade::fixed_points(&[[0.0, 0.0], [0.4, 0.35], [1.0, 1.0]]);
         }),
         corrector("n2", |c| c.log.midtone.r = fixed(0.08)),
         corrector("n3", |c| {

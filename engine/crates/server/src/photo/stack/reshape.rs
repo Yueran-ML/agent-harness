@@ -1,6 +1,6 @@
 //! The field of a reshape layer (photo spec §13.4, BE2): the backward map `u(x) = x + D(x)` of its
 //! eyes, face, chin and body over the whole picture, at the corners of cells of `FIELD_CELL`
-//! picture pixels, made by `columbina_warp::reshape::field` from the analysis of the picture and
+//! picture pixels, made by `clavilux_warp::reshape::field` from the analysis of the picture and
 //! the layer's settings, with what its checks found: the straight lines about the body that the
 //! warp bends (`bent`, §13.4.4) and the faces of other people in the band of the legs
 //! (`legs_faces`, §13.4.5). The stack warps the composite below the layer by it, its displacement
@@ -19,14 +19,14 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use columbina_media::{photo, NativePicture};
-use columbina_model::beauty::Reshape;
-use columbina_model::layers::Hash;
-use columbina_model::photo_analysis::{Analysis, Person};
-use columbina_model::{Look, Media};
-use columbina_pixels::{read_r8, Digest, Format, Plane, Rect, Store};
-use columbina_warp::reshape::{self, legs, Grey, Own, Pictures, Scene, Settings};
-use columbina_warp::{samples, Field, CELL};
+use clavilux_media::{photo, NativePicture};
+use clavilux_model::beauty::Reshape;
+use clavilux_model::layers::Hash;
+use clavilux_model::photo_analysis::{Analysis, Person};
+use clavilux_model::{Look, Media};
+use clavilux_pixels::{read_r8, Digest, Format, Plane, Rect, Store};
+use clavilux_warp::reshape::{self, legs, Grey, Own, Pictures, Scene, Settings};
+use clavilux_warp::{samples, Field, CELL};
 
 use super::beauty::analysis_of;
 use super::{cache, StackParts};
@@ -79,7 +79,7 @@ impl Ready {
     /// The field of these settings and this picture, if the last preparation drew one.
     pub(crate) fn field(
         &self,
-        project: &columbina_model::Project,
+        project: &clavilux_model::Project,
         photo: &str,
         layer: &Reshape,
     ) -> Option<&Field> {
@@ -513,9 +513,9 @@ mod tests {
     //! | the eyes reshape magnifies the planted eye centre | the share of `1 − 1/M` that a point near the centre moves by | 0.7 to 1.1 of `(1 − ρ)²` |
     //! | a frame line beside it halves that | the share of the enlargement left | 0.35 to 0.65 |
 
-    use columbina_model::beauty::{FaceShape, Style};
-    use columbina_model::photo_analysis::mesh;
-    use columbina_pixels::TileSet;
+    use clavilux_model::beauty::{FaceShape, Style};
+    use clavilux_model::photo_analysis::mesh;
+    use clavilux_pixels::TileSet;
 
     use super::super::beauty::samples::{analysis, face, KEY};
     use super::*;
@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn a_field_made_without_a_mask_is_kept_until_the_mask_can_be_read() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();

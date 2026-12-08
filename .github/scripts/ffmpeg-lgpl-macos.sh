@@ -31,7 +31,7 @@
 # ffmpeg-lgpl-macos.sh --prefix DIR [--work-dir DIR] [--tarball FILE] [--sources DIR] [--jobs N]
 #
 #   --prefix    The directory to install into, which FFMPEG_DIR names for the build of the engine,
-#               and --ffmpeg= or COLUMBINA_FFMPEG_LGPL (else FFMPEG_DIR) for the packaging.
+#               and --ffmpeg= or CLAVILUX_FFMPEG_LGPL (else FFMPEG_DIR) for the packaging.
 #   --work-dir  Where the sources are unpacked (src/), built (build/, codecs/) and, without
 #               --tarball or --sources, downloaded. A folder of the system's temporary files by
 #               default.
@@ -49,7 +49,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=ffmpeg-pins.sh
 . "$here/ffmpeg-pins.sh"
 version=$ffmpeg_version
-url="${COLUMBINA_FFMPEG_SOURCE_URL:-$ffmpeg_url}"
+url="${CLAVILUX_FFMPEG_SOURCE_URL:-$ffmpeg_url}"
 
 prefix=
 work=

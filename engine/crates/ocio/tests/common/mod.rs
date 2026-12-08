@@ -6,8 +6,8 @@
 
 use std::fmt::Write as _;
 
-use columbina_ocio::gpu::GpuOp;
-use columbina_ocio::{catalogue, Config, Direction, Processor, Referred};
+use clavilux_ocio::gpu::GpuOp;
+use clavilux_ocio::{catalogue, Config, Direction, Processor, Referred};
 
 /// A processor to try, and what its input and output are.
 pub struct Case {
@@ -138,8 +138,8 @@ pub fn program(ops: &[&GpuOp]) -> String {
         body = body.replace("$S", "colour_sampler");
         for texture in &op.textures {
             let kind = match texture.dimension {
-                columbina_lut::gpu::Dimension::D2 => "texture_2d<f32>",
-                columbina_lut::gpu::Dimension::D3 => "texture_3d<f32>",
+                clavilux_lut::gpu::Dimension::D2 => "texture_2d<f32>",
+                clavilux_lut::gpu::Dimension::D3 => "texture_3d<f32>",
             };
             let _ = writeln!(
                 code,

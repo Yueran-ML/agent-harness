@@ -4,8 +4,8 @@ import ast
 
 import pytest
 
-from columbina.workflows.script import Meta, PhaseMeta
-from columbina.workflows.script.meta import meta_of
+from clavilux.workflows.script import Meta, PhaseMeta
+from clavilux.workflows.script.meta import meta_of
 
 
 def read(value: object) -> tuple[Meta | None, list[str]]:

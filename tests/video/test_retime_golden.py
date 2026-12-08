@@ -6,7 +6,7 @@ tests of ``test_retime.py`` hold the same functions to numbers copied by hand fr
 the engine; these are not copied.
 
 The engine counts in 64 bits and gives the largest count there is where one would be too large;
-the readers here do not (see :mod:`columbina.video.retime`), so what they count is brought within
+the readers here do not (see :mod:`clavilux.video.retime`), so what they count is brought within
 64 bits before it is compared (:func:`within`).
 """
 
@@ -18,11 +18,11 @@ from typing import Any
 
 import pytest
 
-from columbina.video.clip_keys import KeyClock
-from columbina.video.duck_keys import sample_at, source_at
-from columbina.video.edits import Rate
-from columbina.video.retime import Course, course_of
-from columbina.video.span import Placed, placed, source_span, source_tick
+from clavilux.video.clip_keys import KeyClock
+from clavilux.video.duck_keys import sample_at, source_at
+from clavilux.video.edits import Rate
+from clavilux.video.retime import Course, course_of
+from clavilux.video.span import Placed, placed, source_span, source_tick
 
 ENGINE_DATA = Path(__file__).resolve().parents[2] / "engine" / "crates" / "model" / "tests" / "data"
 CASES: list[dict[str, Any]] = json.loads((ENGINE_DATA / "retime.json").read_text(encoding="utf-8"))

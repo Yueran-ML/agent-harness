@@ -97,8 +97,8 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
   return <article className="mixer-strip" data-mixer-strip={strip.key} data-selected={selected || undefined} data-disabled={!strip.enabled || undefined}
     data-recording={automationState==='write'||undefined} data-preview={automationState==='preview'||undefined}
     data-automated={automationState==='read'||undefined} data-trim={trim||undefined} aria-label={strip.name} onClick={event => { if (event.target === event.currentTarget) onSelect(event); }}
-    onDragOver={event => { if (event.dataTransfer.types.includes('application/x-columbina-mixer-order')) event.preventDefault(); }}
-    onDrop={event => { const raw = event.dataTransfer.getData('application/x-columbina-mixer-order'); if (!raw) return; event.preventDefault(); try { const keys: unknown = JSON.parse(raw); if (Array.isArray(keys) && keys.every(k => typeof k === 'string')) onReorder?.(keys, strip.key); } catch { /* Ignore unrelated drags. */ } }}>
+    onDragOver={event => { if (event.dataTransfer.types.includes('application/x-clavilux-mixer-order')) event.preventDefault(); }}
+    onDrop={event => { const raw = event.dataTransfer.getData('application/x-clavilux-mixer-order'); if (!raw) return; event.preventDefault(); try { const keys: unknown = JSON.parse(raw); if (Array.isArray(keys) && keys.every(k => typeof k === 'string')) onReorder?.(keys, strip.key); } catch { /* Ignore unrelated drags. */ } }}>
     <div className="mixer-strip-color" style={{ background: strip.color }}><StripCopy context={processorContext}>{strip.kind === 'track' ? 'A' : 'B'}{strip.number}</StripCopy></div>
     <dl className="mixer-summary">
       <div data-core data-section="input"><dt>{t('Input')}</dt><dd><button type="button" aria-label={`${t('Path Settings')} ${strip.name}`} onClick={event => {
@@ -126,7 +126,7 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
     {sendsOpen && <SendWindow context={processorContext} stripKey={strip.key} onClose={() => setSendsOpen(false)} />}
     {duckerOpen && createPortal(<aside role="dialog" aria-label={`${t('Ducker')} ${strip.name}`} className="processor-window" style={{ left: 100, top: 100 }}><button type="button" aria-label={t('Close processor')} onClick={() => setDuckerOpen(false)}>×</button><DuckerPanel {...processorContext} /></aside>, document.body)}
     {renaming ? <NameField name={strip.name} onCancel={() => setRenaming(false)} onCommit={onRename} />
-      : <button type="button" className="mixer-name" draggable onDragStart={event => event.dataTransfer.setData('application/x-columbina-mixer-order', JSON.stringify(selectedKeys.includes(strip.key) ? selectedKeys : [strip.key]))} onClick={event => onSelect(event)} onDoubleClick={() => { if (!strip.locked) setRenaming(true); }}>{strip.name}</button>}
+      : <button type="button" className="mixer-name" draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify(selectedKeys.includes(strip.key) ? selectedKeys : [strip.key]))} onClick={event => onSelect(event)} onDoubleClick={() => { if (!strip.locked) setRenaming(true); }}>{strip.name}</button>}
     {automation?.enabled&&<div className="mixer-arm"><button disabled={strip.locked} aria-pressed={strip.arm===true}
       data-writing={automation.writing(of) ?? undefined}
       onClick={e=>onArm?.(strip.arm!==true,e)} onContextMenu={e=>{e.preventDefault();setMenu({ kind: 'arm', x: e.clientX, y: e.clientY });}}>{t('Arm')}</button>

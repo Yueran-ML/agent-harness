@@ -10,7 +10,7 @@
 //! holds, and keeps the picture held where nothing changed.
 //!
 //! Those that draw need a graphics card (or the system's software adapter): without one they are
-//! skipped, as the compositor's are (`columbina_compose::gpu_for_tests`). None has been run yet.
+//! skipped, as the compositor's are (`clavilux_compose::gpu_for_tests`). None has been run yet.
 //!
 //! The bounds of these tests that are guesses until they are run:
 //!
@@ -22,10 +22,10 @@
 
 use std::path::Path;
 
-use columbina_model::grade::{Kind, Link, Node, NodeKind, Param};
-use columbina_model::photo::{Frame, Photo};
-use columbina_model::Media;
-use columbina_view::Button;
+use clavilux_model::grade::{Kind, Link, Node, NodeKind, Param};
+use clavilux_model::photo::{Frame, Photo};
+use clavilux_model::Media;
+use clavilux_view::Button;
 
 use super::*;
 use crate::photo::draw::Output;
@@ -241,10 +241,10 @@ fn bits(floats: &[f32]) -> Vec<u32> {
 #[test]
 fn a_face_clicked_through_the_monitor_is_told_to_the_page_and_cleared_without_an_edit() {
     use crate::photo::stack::beauty::samples;
-    use columbina_model::beauty::{Beauty, Style};
-    use columbina_model::layers::{Hash, LayerContent};
+    use clavilux_model::beauty::{Beauty, Style};
+    use clavilux_model::layers::{Hash, LayerContent};
 
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -261,11 +261,11 @@ fn a_face_clicked_through_the_monitor_is_told_to_the_page_and_cleared_without_an
         )),
         ..Beauty::styled(Style::Natural, 0.0)
     };
-    let mut layer = columbina_model::layers::Layer::grade();
+    let mut layer = clavilux_model::layers::Layer::grade();
     layer.id = "y1".into();
     layer.content = LayerContent::Beauty(Box::new(beauty));
     project.photos[0].current_mut().unwrap().layers =
-        vec![layer, columbina_model::layers::Layer::grade()];
+        vec![layer, clavilux_model::layers::Layer::grade()];
     let project = Arc::new(project);
     let (mut worker, _orders) = worker(dir.path(), None);
     worker.photo = Some("p1".into());
@@ -699,7 +699,7 @@ fn the_page_s_own_marks_are_given_back_once_the_tool_is_unbound() {
 
 #[test]
 fn showing_another_photo_ends_the_binding_and_says_ended_with_the_reason_photo() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -751,7 +751,7 @@ fn showing_another_photo_ends_the_binding_and_says_ended_with_the_reason_photo()
 #[test]
 fn a_pending_look_is_drawn_until_a_project_of_the_revision_of_its_commit_is_and_the_scopes_wait_for_the_sharp_picture(
 ) {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -812,7 +812,7 @@ fn a_pending_look_is_drawn_until_a_project_of_the_revision_of_its_commit_is_and_
 )]
 fn a_partial_redraw_never_hands_the_view_a_picture_it_holds_and_keeps_that_picture_where_nothing_changed(
 ) {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -953,7 +953,7 @@ fn a_partial_redraw_never_hands_the_view_a_picture_it_holds_and_keeps_that_pictu
 
 #[test]
 fn a_stroke_is_handed_on_with_the_revision_of_its_first_press() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();

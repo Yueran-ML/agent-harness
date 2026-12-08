@@ -5,7 +5,7 @@
 //! # Where they work
 //!
 //! On linear light, where 1.0 is 100 nits: the scale of OCIO's configs, whose curves of PQ put 1.0
-//! at 100 nits and whose encodings of SDR put white at 1.0 (`columbina_ocio`). Colour
+//! at 100 nits and whose encodings of SDR put white at 1.0 (`clavilux_ocio`). Colour
 //! management converts a picture into such a space (linear Rec.2020), does these, and converts
 //! it on; a DRT is told the luma coefficients of that space.
 //!

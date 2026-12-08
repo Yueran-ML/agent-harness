@@ -1,6 +1,6 @@
 //! What the timeline monitor compares its frame with: a wipe against a reference, or a split
 //! screen of several pictures (`viewer.wipe`, `viewer.split`; RM20 p2999–3006, p3260–3261). The
-//! pictures are put together on the card by [`columbina_compose::wipe`]; this module says what
+//! pictures are put together on the card by [`clavilux_compose::wipe`]; this module says what
 //! the references are and draws them. Only the monitor does: an export never compares.
 //!
 //! # References
@@ -49,11 +49,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use columbina_compose::wipe::{Split, Style, Wipe, Wiper, MOST_TILES};
-use columbina_compose::{Compositor, Gpu, Scene, Target};
-use columbina_media::{Converter, Hardware, NativePicture, VideoDecoder};
-use columbina_model::project::TrackKind;
-use columbina_model::{resolve, Project};
+use clavilux_compose::wipe::{Split, Style, Wipe, Wiper, MOST_TILES};
+use clavilux_compose::{Compositor, Gpu, Scene, Target};
+use clavilux_media::{Converter, Hardware, NativePicture, VideoDecoder};
+use clavilux_model::project::TrackKind;
+use clavilux_model::{resolve, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue, Value};
 
@@ -732,8 +732,8 @@ fn read_still(path: &Path) -> Result<NativePicture, String> {
 /// The clips of picture of a timeline that are seen, in the order of the thumbnail timeline:
 /// by their start, then by their track from V1 up; each with the number of its track.
 pub(crate) fn clips_in_order(
-    timeline: &columbina_model::Timeline,
-) -> Vec<(usize, &columbina_model::Clip)> {
+    timeline: &clavilux_model::Timeline,
+) -> Vec<(usize, &clavilux_model::Clip)> {
     let mut clips: Vec<_> = timeline
         .tracks
         .iter()
@@ -752,7 +752,7 @@ pub(crate) fn clips_in_order(
 }
 
 /// A frame of a clip `offset` frames from its first, held within it.
-fn within(clip: &columbina_model::Clip, offset: i64) -> i64 {
+fn within(clip: &clavilux_model::Clip, offset: i64) -> i64 {
     clip.start + offset.clamp(0, (clip.length - 1).max(0))
 }
 

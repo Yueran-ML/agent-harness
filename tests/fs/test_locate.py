@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from columbina.fs import Located, locate, paths
-from columbina.tools import ToolFailure
+from clavilux.fs import Located, locate, paths
+from clavilux.tools import ToolFailure
 from support.links import link_directory
 from support.names import short_name
 from support.spellings import needs_accents_ignored, needs_case_ignored

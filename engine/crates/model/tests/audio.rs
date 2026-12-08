@@ -1,10 +1,10 @@
 //! The sound of schema 4: what is read where it is left out and written back as it was, what is
 //! refused and why, and how a muted, soloed, keyed, faded or crossfaded clip is heard.
 
-use columbina_model::audio::fx::{Ducker, GainFx};
-use columbina_model::resolve::audio_between;
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::audio::fx::{Ducker, GainFx};
+use clavilux_model::resolve::audio_between;
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, AudioFade, AudioKey, AudioParam, Bus, ChannelMap, CrossfadeLevel, Effect, Insert,
     KeyInterp, Op, OpError, Output, Project, Send, SourceRef, Strip, Time, Track, TrackFormat,
     TrackKind, Vca,
@@ -32,7 +32,7 @@ fn refused(change: impl FnOnce(&mut serde_json::Value)) -> OpError {
     let mut value = serde_json::to_value(Project::sample()).unwrap();
     change(&mut value);
     match Project::from_value(value) {
-        Err(columbina_model::ReadError::Invalid(invalid)) => invalid.error,
+        Err(clavilux_model::ReadError::Invalid(invalid)) => invalid.error,
         other => panic!("not refused as invalid: {other:?}"),
     }
 }
@@ -153,7 +153,7 @@ fn routing_and_strips_that_cannot_be_played_are_refused_with_their_reasons() {
             on: true,
             pre: false,
             level_db: 0.0,
-            pan: columbina_model::Pan::default(),
+            pan: clavilux_model::Pan::default(),
         }];
         value["timelines"][0]["buses"] = serde_json::to_value([a, b]).unwrap();
     });
@@ -191,7 +191,7 @@ fn routing_and_strips_that_cannot_be_played_are_refused_with_their_reasons() {
     let error = refused(|value| {
         let map = ChannelMap {
             remix: None,
-            source: columbina_model::ChannelSources::default(),
+            source: clavilux_model::ChannelSources::default(),
             enabled: true,
             mute: false,
             level_db: 0.0,
@@ -222,8 +222,8 @@ fn routing_and_strips_that_cannot_be_played_are_refused_with_their_reasons() {
             mute: false,
             solo: false,
             vcas: vec![of.into()],
-            automation_arm: columbina_model::AutomationArm::Unarmed,
-            lanes: columbina_model::Lanes::default(),
+            automation_arm: clavilux_model::AutomationArm::Unarmed,
+            lanes: clavilux_model::Lanes::default(),
         };
         value["timelines"][0]["vcas"] =
             serde_json::to_value([vca("VCA1", "VCA2"), vca("VCA2", "VCA1")]).unwrap();
@@ -278,10 +278,10 @@ fn a_track_that_a_ducker_names_is_not_taken_away_and_one_that_ducks_is_added_bac
     assert_eq!(project, added);
     // A member of a group of tracks stays while the group names it.
     let mut grouped = Project::sample();
-    grouped.timelines[0].track_groups = vec![columbina_model::TrackGroup {
+    grouped.timelines[0].track_groups = vec![clavilux_model::TrackGroup {
         id: "TG1".into(),
         name: "Dialogue".into(),
-        color: columbina_model::Rgba([0, 0, 0, 255]),
+        color: clavilux_model::Rgba([0, 0, 0, 255]),
         members: vec!["A1".into()],
         all_tracks: false,
         linked: vec![],
@@ -359,7 +359,7 @@ fn a_gain_of_keyframes_is_heard_at_the_time_of_the_source_that_each_sample_reads
     assert!(near(heard_at(&project, 200_000).unwrap(), 1.0));
     // Played twice as fast, second 2 of the source is heard at second 1 of the timeline.
     let clip = &mut project.timelines[0].tracks[1].clips[0];
-    clip.speed = columbina_model::Speed { num: 2, den: 1 };
+    clip.speed = clavilux_model::Speed { num: 2, den: 1 };
     clip.length = 50;
     project.validate().unwrap();
     assert!(near(heard_at(&project, 48_000).unwrap(), 10f64.powf(-0.5)));
@@ -410,7 +410,7 @@ fn a_track_is_heard_through_buses_that_are_not_muted_and_as_buses_are_soloed() {
     t.buses.push(b2);
     t.tracks[1].audio.strip.outputs = vec![output("B2")];
     let mut a2 = Track::new("A2", TrackKind::Audio);
-    a2.clips = shared(vec![columbina_model::Clip::of_media(
+    a2.clips = shared(vec![clavilux_model::Clip::of_media(
         "c9",
         "m1",
         Time {
@@ -433,7 +433,7 @@ fn a_track_is_heard_through_buses_that_are_not_muted_and_as_buses_are_soloed() {
     project.timelines[0].buses[1].mute = true;
     assert_eq!(heard(&project), ["A2"]);
     let sources: Vec<String> =
-        columbina_model::resolve::sources_between(&project.timelines[0], &project, 0, 1000)
+        clavilux_model::resolve::sources_between(&project.timelines[0], &project, 0, 1000)
             .into_iter()
             .map(|piece| piece.track)
             .collect();
@@ -464,7 +464,7 @@ fn a_track_is_heard_through_buses_that_are_not_muted_and_as_buses_are_soloed() {
 
 #[test]
 fn a_track_added_without_a_strip_goes_to_bus_1_if_there_is_one_and_else_to_none() {
-    use columbina_model::edit::{expand, Edit};
+    use clavilux_model::edit::{expand, Edit};
     let added = json!({ "op": "add_track", "timeline": "t1", "track": {
         "id": "", "kind": "audio", "name": "x", "enabled": true, "locked": false,
         "clips": [], "transitions": [],
@@ -540,7 +540,7 @@ fn a_track_added_without_a_strip_goes_to_bus_1_if_there_is_one_and_else_to_none(
 #[test]
 #[allow(clippy::too_many_lines, reason = "a path of each kind of setting")]
 fn lanes_are_of_the_settings_of_their_strip_by_their_paths_and_kinds() {
-    use columbina_model::{Lane, LaneKind, LanePoint};
+    use clavilux_model::{Lane, LaneKind, LanePoint};
     let lane = |kind| Lane {
         points: vec![LanePoint {
             at: Time {
@@ -561,7 +561,7 @@ fn lanes_are_of_the_settings_of_their_strip_by_their_paths_and_kinds() {
         on: true,
         pre: false,
         level_db: 0.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     }];
     strip.inserts = vec![
         Insert {
@@ -572,8 +572,8 @@ fn lanes_are_of_the_settings_of_their_strip_by_their_paths_and_kinds() {
         2
     ];
     for effect in [
-        Effect::Limiter(columbina_model::audio::fx::LimiterFx::default()),
-        Effect::DeEsser(columbina_model::audio::fx::DeEsserFx::default()),
+        Effect::Limiter(clavilux_model::audio::fx::LimiterFx::default()),
+        Effect::DeEsser(clavilux_model::audio::fx::DeEsserFx::default()),
     ] {
         strip.inserts.push(Insert {
             id: String::new(),
@@ -618,7 +618,7 @@ fn lanes_are_of_the_settings_of_their_strip_by_their_paths_and_kinds() {
     // Each lane at the value that its setting has (T14 holds a lane to the range of its
     // setting: a frequency of 0 Hz is refused), or 0 where there is no setting.
     let fits = |path: &str, kind| {
-        use columbina_model::audio::automation::{fixed_value, view, Owner};
+        use clavilux_model::audio::automation::{fixed_value, view, Owner};
         let mut project = project.clone();
         let audio = &project.timelines[0].tracks[1].audio;
         let set = fixed_value(
@@ -669,14 +669,14 @@ fn lanes_are_of_the_settings_of_their_strip_by_their_paths_and_kinds() {
     }
     // A VCA has its fader and its mute.
     let mut vca = project.clone();
-    vca.timelines[0].vcas = vec![columbina_model::Vca {
+    vca.timelines[0].vcas = vec![clavilux_model::Vca {
         id: "VCA1".into(),
         name: "Music".into(),
         fader_db: 0.0,
         mute: false,
         solo: false,
         vcas: vec![],
-        automation_arm: columbina_model::AutomationArm::Unarmed,
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
         lanes: [("fader_db".to_owned(), lane(LaneKind::Continuous))].into(),
     }];
     vca.validate().unwrap();
@@ -696,8 +696,8 @@ fn vcas_named_twice_or_with_their_masters_a_bus_named_as_a_track_and_levels_of_a
         mute: false,
         solo: false,
         vcas: of.iter().map(|&v| v.into()).collect(),
-        automation_arm: columbina_model::AutomationArm::Unarmed,
-        lanes: columbina_model::Lanes::default(),
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
+        lanes: clavilux_model::Lanes::default(),
     };
     let with = |vcas: Vec<Vca>, strip: &'static [&'static str]| {
         move |value: &mut serde_json::Value| {
@@ -757,7 +757,7 @@ fn vcas_named_twice_or_with_their_masters_a_bus_named_as_a_track_and_levels_of_a
     });
     assert_eq!(error, OpError::OutOfRange { what: "level" });
     // A new pan sends nothing to the LFE.
-    assert_eq!(columbina_model::Pan::default().lfe_db, -100.0);
+    assert_eq!(clavilux_model::Pan::default().lfe_db, -100.0);
 }
 
 #[test]
@@ -874,7 +874,7 @@ fn fades_of(project: &Project) -> Vec<(i64, i64, Option<Time>, Option<Time>)> {
 
 #[test]
 fn a_blade_leaves_no_fade_at_the_cut_and_cuts_a_fade_too_long_for_its_half() {
-    use columbina_model::edit::{expand, Edit};
+    use clavilux_model::edit::{expand, Edit};
     let blade = |project: &mut Project, at| {
         expand(
             project,
@@ -921,8 +921,8 @@ fn a_blade_leaves_no_fade_at_the_cut_and_cuts_a_fade_too_long_for_its_half() {
 
 #[test]
 fn a_trim_shortens_a_fade_of_sound_that_the_clip_no_longer_holds() {
-    use columbina_model::edit::{expand, Edit};
-    use columbina_model::Edge;
+    use clavilux_model::edit::{expand, Edit};
+    use clavilux_model::Edge;
     let mut project = Project::sample();
     let clip = &mut project.timelines[0].tracks[1].clips[0];
     // Fades of 1.5 s and 2 s on a clip of 4 s: trimmed to 3 s from its start, the fade in goes
@@ -964,7 +964,7 @@ fn a_new_crossfade_is_on_straight_lines_and_one_of_3_db_at_equal_power() {
     let timeline = &mut project.timelines[0];
     let a1 = &mut timeline.tracks[1];
     a1.clips[0].length = 50;
-    let mut right = columbina_model::Clip::of_media(
+    let mut right = clavilux_model::Clip::of_media(
         "c9",
         "m1",
         Time {
@@ -976,13 +976,13 @@ fn a_new_crossfade_is_on_straight_lines_and_one_of_3_db_at_equal_power() {
     );
     right.link = None;
     a1.clips.push(right.into());
-    a1.transitions = vec![columbina_model::Transition {
+    a1.transitions = vec![clavilux_model::Transition {
         id: "x9".into(),
-        kind: columbina_model::TransitionKind::Crossfade,
+        kind: clavilux_model::TransitionKind::Crossfade,
         left: "c2".into(),
         right: "c9".into(),
         length: 10,
-        align: columbina_model::Alignment::Center,
+        align: clavilux_model::Alignment::Center,
         fade_in_level_db: CrossfadeLevel::default(),
         fade_out_level_db: CrossfadeLevel::default(),
         smooth: None,
@@ -1011,7 +1011,7 @@ fn a_new_crossfade_is_on_straight_lines_and_one_of_3_db_at_equal_power() {
 
 #[test]
 fn a_lane_that_jumps_at_its_first_point_has_there_the_value_that_it_leaves_with() {
-    let lane: columbina_model::audio::Lane = serde_json::from_value(json!({
+    let lane: clavilux_model::audio::Lane = serde_json::from_value(json!({
         "kind": "continuous",
         "points": [
             {"at": {"ticks": 0, "scale": 48000}, "value": -10.0},
@@ -1047,8 +1047,7 @@ fn a_bus_has_the_channels_of_its_format() {
         ("7.0", 7),
         ("7.1", 8),
     ] {
-        let format: columbina_model::audio::BusFormat =
-            serde_json::from_value(json!(name)).unwrap();
+        let format: clavilux_model::audio::BusFormat = serde_json::from_value(json!(name)).unwrap();
         assert_eq!(format.channels(), channels, "{name}");
     }
 }
@@ -1062,7 +1061,7 @@ fn a_group_holds_its_members_or_every_track_of_sound_that_there_is() {
         (picture.kind, sound.kind),
         (TrackKind::Video, TrackKind::Audio)
     );
-    let group = |all: bool, members: &[&str]| -> columbina_model::audio::TrackGroup {
+    let group = |all: bool, members: &[&str]| -> clavilux_model::audio::TrackGroup {
         serde_json::from_value(json!({
             "id": "TG1", "name": "Group", "members": members, "all_tracks": all,
         }))
@@ -1090,8 +1089,8 @@ fn vca(n: u32, of: Option<u32>) -> Vca {
             .map(|master| format!("VCA{master}"))
             .into_iter()
             .collect(),
-        automation_arm: columbina_model::AutomationArm::Unarmed,
-        lanes: columbina_model::Lanes::default(),
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
+        lanes: clavilux_model::Lanes::default(),
     }
 }
 
@@ -1117,7 +1116,7 @@ fn a_timeline_has_up_to_64_buses_and_64_vcas_and_vcas_up_to_6_deep() {
 #[test]
 fn a_sidechain_from_a_track_that_is_not_there_is_refused() {
     let mut project = Project::sample();
-    let mut limiter = columbina_model::audio::fx::LimiterFx::default();
+    let mut limiter = clavilux_model::audio::fx::LimiterFx::default();
     limiter.sidechain.source = Some(SourceRef::Track("A9".into()));
     project.timelines[0].tracks[1].audio.strip.inserts = vec![Insert {
         id: "fx1".into(),

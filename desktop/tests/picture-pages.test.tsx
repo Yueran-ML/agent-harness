@@ -54,7 +54,7 @@ const GIB = 1024 ** 3;
 // --- A project: media of a moving picture, a still, camera raw and sound alone; a timeline of a clip of each.
 
 const still: Media = { ...interview, id: 'm2', name: 'Still', facts: { ...interview.facts, video: { ...interview.facts.video!, still: true } } };
-const negative: Media = { ...interview, id: 'm3', name: 'Negative', read_by: 'columbina.fake-raw' };
+const negative: Media = { ...interview, id: 'm3', name: 'Negative', read_by: 'clavilux.fake-raw' };
 const song: Media = { ...interview, id: 'm4', name: 'Song', facts: { ...interview.facts, video: null } };
 const of = (id: string, media: string, start: number, fields: Partial<Clip> = {}): Clip =>
   clip(id, start, 100, { source: { kind: 'media', media, in: { ticks: 0, scale: 25 } }, ...fields });

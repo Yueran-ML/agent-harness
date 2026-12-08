@@ -1,4 +1,4 @@
-"""``columbina sessions stats``: how the tasks of the stored sessions went."""
+"""``clavilux sessions stats``: how the tasks of the stored sessions went."""
 
 import asyncio
 import json
@@ -7,21 +7,21 @@ from pathlib import Path
 
 import pytest
 
-import columbina.agent
-import columbina.session
-from columbina import verdicts
-from columbina.apps.launcher import main
-from columbina.apps.sessions import counted_sessions
-from columbina.kernel import Context
-from columbina.session import (
+import clavilux.agent
+import clavilux.session
+from clavilux import verdicts
+from clavilux.apps.launcher import main
+from clavilux.apps.sessions import counted_sessions
+from clavilux.kernel import Context
+from clavilux.session import (
     SESSIONS,
     EventData,
     SessionError,
     TurnEndEvent,
     TurnStartEvent,
 )
-from columbina.session.store import SESSION_FILE, workspace_key
-from columbina.verdicts import VerdictEvent
+from clavilux.session.store import SESSION_FILE, workspace_key
+from clavilux.verdicts import VerdictEvent
 
 
 def written(home: Path, work: Path, session_id: str, *happened: EventData) -> None:
@@ -30,8 +30,8 @@ def written(home: Path, work: Path, session_id: str, *happened: EventData) -> No
     async def write() -> None:
         ctx = Context()
         try:
-            await ctx.plugin(columbina.session, {"root": home / "sessions"})
-            await ctx.plugin(columbina.agent)
+            await ctx.plugin(clavilux.session, {"root": home / "sessions"})
+            await ctx.plugin(clavilux.agent)
             await ctx.plugin(verdicts)
             session = ctx.use(SESSIONS).create(ctx, work, session_id=session_id)
             for data in happened:
@@ -112,7 +112,7 @@ def test_what_cannot_be_read_is_passed_over(
     (store / "a file").write_text("", encoding="utf-8")
     (home / "sessions" / "not a directory").write_text("", encoding="utf-8")
 
-    with caplog.at_level(logging.WARNING, "columbina.session"):
+    with caplog.at_level(logging.WARNING, "clavilux.session"):
         code, out, _ = counted_by_main("--cwd", str(work), "--all", "--json", capsys=capsys)
 
     assert code == 0
@@ -130,7 +130,7 @@ def test_a_store_that_is_not_there_counts_nothing(
 
 
 async def test_sessions_in_memory_cannot_be_counted(ctx: Context, tmp_path: Path) -> None:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
 
     with pytest.raises(SessionError, match="sessions are kept in memory"):
         counted_sessions(ctx, tmp_path, everywhere=False, days=1, now_ms=0)
@@ -139,7 +139,7 @@ async def test_sessions_in_memory_cannot_be_counted(ctx: Context, tmp_path: Path
 async def test_without_the_plugin_of_the_prices_the_known_ones_count(
     ctx: Context, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
 
     tally = counted_sessions(ctx, tmp_path, everywhere=True, days=1, now_ms=0)
 

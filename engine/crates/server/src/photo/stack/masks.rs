@@ -2,13 +2,13 @@
 //! the layer's mask (0 to 1), or 1 where it has none or its mask is not enabled.
 //!
 //! A mask is an `r8` set of cell 1 of the picture's size, in picture space: at a level of the
-//! pyramid it is read from its own pyramid (`Store::mips`, through `columbina_pixels::read_r8`),
+//! pyramid it is read from its own pyramid (`Store::mips`, through `clavilux_pixels::read_r8`),
 //! whose means count only what lies inside the set as the background's levels count only what
 //! lies inside the picture, so that a mask meets the background at its right and bottom edges as
 //! it does inside. Outside the set a mask is its fill; one that cannot be read is no mask.
 
-use columbina_model::layers::Layer;
-use columbina_pixels::{Format, Plane};
+use clavilux_model::layers::Layer;
+use clavilux_pixels::{Format, Plane};
 
 use super::compose::{Place, Run};
 
@@ -38,7 +38,7 @@ impl Shares {
     }
 
     /// The scale of a warp's displacement at each pixel of a place of `width` × `height`
-    /// (`columbina_warp::sample::backward`): none where it is 1 everywhere.
+    /// (`clavilux_warp::sample::backward`): none where it is 1 everywhere.
     #[must_use]
     pub(super) fn scale(&self, width: u32, height: u32) -> Option<Plane<f32>> {
         match self {

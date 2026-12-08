@@ -13,7 +13,7 @@
 //! selects the greys that it keys.
 //!
 //! The tests that draw need a graphics card (or the software adapter of the system): without one
-//! they are skipped, as the photos' are (`columbina_compose::gpu_for_tests`).
+//! they are skipped, as the photos' are (`clavilux_compose::gpu_for_tests`).
 //!
 //! Bounds of this file that are guesses until the tests run:
 //!
@@ -27,12 +27,12 @@
 
 use std::path::Path;
 
-use columbina_model::beauty::{Reshape, Style};
-use columbina_model::grade::{Composite, Param, QualifierMode, Range as Band};
-use columbina_model::layers::{LayerContent, Selection};
-use columbina_model::photo_effects::{Effects, SHARPEN_DEFAULT};
-use columbina_model::{Frame, History, Op};
-use columbina_pixels::{read_rgba, write_rgba, Placed};
+use clavilux_model::beauty::{Reshape, Style};
+use clavilux_model::grade::{Composite, Param, QualifierMode, Range as Band};
+use clavilux_model::layers::{LayerContent, Selection};
+use clavilux_model::photo_effects::{Effects, SHARPEN_DEFAULT};
+use clavilux_model::{Frame, History, Op};
+use clavilux_pixels::{read_rgba, write_rgba, Placed};
 
 use super::*;
 use crate::photo::tests as photos;
@@ -534,7 +534,7 @@ fn the_bounds_of_a_selection_are_said_in_output_pixels_within_the_photo() {
     let cropped = placed(
         (30, 10),
         &Frame {
-            crop: Some(columbina_model::Rect {
+            crop: Some(clavilux_model::Rect {
                 x: 0.0,
                 y: 0.0,
                 width: 10.0,
@@ -839,7 +839,7 @@ fn a_cut_is_one_step_and_an_undo_puts_the_pixels_back() {
 
 #[test]
 fn selected_without_persisting_stages_the_mask_and_applies_nothing() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -904,7 +904,7 @@ fn selected_without_persisting_stages_the_mask_and_applies_nothing() {
 
 #[test]
 fn a_wand_click_on_a_photo_of_two_like_regions_selects_one_or_both() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -957,7 +957,7 @@ fn a_wand_click_on_a_photo_of_two_like_regions_selects_one_or_both() {
 
 #[test]
 fn the_range_of_a_qualifier_on_a_gradient_selects_the_greys_that_it_keys() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();

@@ -9,8 +9,8 @@
     reason = "the confidence that words made one keep is one of theirs, to the bit"
 )]
 
-use columbina_model::transcript::{Transcript, TranscriptChange, Word, TRANSCRIPT_VERSION};
-use columbina_model::OpError;
+use clavilux_model::transcript::{Transcript, TranscriptChange, Word, TRANSCRIPT_VERSION};
+use clavilux_model::OpError;
 use serde_json::json;
 
 /// What a change that does not fit the words is refused with.

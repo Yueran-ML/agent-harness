@@ -55,7 +55,7 @@ async function opened(given: { service?: string | null; language?: string; theme
     openPage: vi.fn(async (_address: string) => {}),
     close: vi.fn(async () => {}),
   };
-  vi.stubGlobal('columbinaKey', shell);
+  vi.stubGlobal('claviluxKey', shell);
   render(<KeyApp />);
   await settled();
   return shell;
@@ -82,7 +82,7 @@ describe('the window for the key', () => {
     expect(document.activeElement).toBe(one('key-key'));
     expect(marked('key-name')).toEqual([]);
     expect((one('key-store') as HTMLButtonElement).disabled).toBe(false);
-    expect(one('key-page').textContent).toContain('The key goes from this window to Columbina');
+    expect(one('key-page').textContent).toContain('The key goes from this window to Clavilux');
     // The keyboard stays where the user put it, whatever is written.
     one('key-model').focus();
     write('key-model', 'deepseek-other');
@@ -123,9 +123,9 @@ describe('the window for the key', () => {
     expect(shell.store.mock.calls).toEqual([[{ service: 'deepseek', model: 'deepseek-flash', context_window: 1_048_576, api_key: KEY }]]);
     const done = one('key-done');
     expect([...done.querySelectorAll('p')].map(said => said.textContent)).toEqual([
-      'Columbina talks to DeepSeek now, with the model deepseek-flash.',
+      'Clavilux talks to DeepSeek now, with the model deepseek-flash.',
       'The key is in the keyring of the system.',
-      'Columbina looks for the key with every request, so it needs no new start.',
+      'Clavilux looks for the key with every request, so it needs no new start.',
     ]);
     // The form is gone, and with it the field that held the key.
     expect(marked('key-key')).toEqual([]);
@@ -142,7 +142,7 @@ describe('the window for the key', () => {
     write('key-key', KEY);
     await store();
     expect(shell.store).toHaveBeenCalledTimes(1);
-    expect(one('key-when').textContent).toBe('Columbina looks for the key with every request, so it needs no new start.');
+    expect(one('key-when').textContent).toBe('Clavilux looks for the key with every request, so it needs no new start.');
   });
 
   it('says that a new start is needed where more than a key was stored', async () => {
@@ -152,8 +152,8 @@ describe('the window for the key', () => {
     write('key-key', KEY);
     await store();
     expect([...one('key-done').querySelectorAll('p')].map(said => said.textContent)).toEqual([
-      'Columbina talks to DeepSeek now, with the model deepseek-other.',
-      'What was stored is used once Columbina is started again.',
+      'Clavilux talks to DeepSeek now, with the model deepseek-other.',
+      'What was stored is used once Clavilux is started again.',
     ]);
   });
 
@@ -163,7 +163,7 @@ describe('the window for the key', () => {
     write('key-key', KEY);
     await store();
     const warned = one('key-done').querySelector('[data-tone="warn"]');
-    expect(warned?.textContent).toBe('No keyring took the key. It lies in a file in the folder of Columbina, as it is and not encrypted.');
+    expect(warned?.textContent).toBe('No keyring took the key. It lies in a file in the folder of Clavilux, as it is and not encrypted.');
     expect(one('key-done').textContent).not.toContain('The key is in the keyring of the system.');
   });
 
@@ -245,8 +245,8 @@ describe('the window for the key', () => {
     await store();
     expect(shell.store.mock.calls).toEqual([[{ service: 'openai', model: 'gpt-test', context_window: 128_000 }]]);
     // Another service than the one in use was chosen: that is more than a key.
-    expect(one('key-when').textContent).toBe('What was stored is used once Columbina is started again.');
-    expect(one('key-done').querySelector('p')?.textContent).toBe('Columbina talks to OpenAI now, with the model gpt-test.');
+    expect(one('key-when').textContent).toBe('What was stored is used once Clavilux is started again.');
+    expect(one('key-done').querySelector('p')?.textContent).toBe('Clavilux talks to OpenAI now, with the model gpt-test.');
   });
 
   it('has no field for a key where the service asks for none', async () => {
@@ -254,7 +254,7 @@ describe('the window for the key', () => {
     choose('lab');
     expect(marked('key-key')).toEqual([]);
     expect(one('key-note').textContent).toBe('This service asks for no key.');
-    expect(one('key-page').textContent).not.toContain('The key goes from this window to Columbina');
+    expect(one('key-page').textContent).not.toContain('The key goes from this window to Clavilux');
     expect(field('key-window').value).toBe('');
     // The address of the service stands under its name.
     expect(document.querySelector('.key-under.mono')?.textContent).toBe('http://10.0.0.5:8000/v1');
@@ -262,7 +262,7 @@ describe('the window for the key', () => {
     await store();
     expect(shell.store.mock.calls).toEqual([[{ service: 'lab', model: 'lab-model' }]]);
     // A service of the user's own is called by the name that the user gave it.
-    expect(one('key-done').querySelector('p')?.textContent).toBe('Columbina talks to lab now, with the model lab-model.');
+    expect(one('key-done').querySelector('p')?.textContent).toBe('Clavilux talks to lab now, with the model lab-model.');
   });
 
   it('says where the key of a service comes from that has one in a variable or for another address', async () => {
@@ -298,7 +298,7 @@ describe('the window for the key', () => {
     expect(shell.store.mock.calls).toEqual([[
       { service: 'my-lab_2', base_url: 'http://10.0.0.9/v1', model: 'a-model', context_window: 32_000, api_key: KEY },
     ]]);
-    expect(one('key-when').textContent).toBe('What was stored is used once Columbina is started again.');
+    expect(one('key-when').textContent).toBe('What was stored is used once Clavilux is started again.');
   });
 
   it('says under the name what a name of one\'s own may be, and marks one that cannot be a name', async () => {
@@ -359,7 +359,7 @@ describe('the window for the key', () => {
       store: vi.fn(async () => ({})),
       close: vi.fn(async () => {}),
     };
-    vi.stubGlobal('columbinaKey', shell);
+    vi.stubGlobal('claviluxKey', shell);
     render(<KeyApp />);
     expect(document.querySelector('[role="status"]')?.textContent).toBe('Reading what is set up.');
     await settled();

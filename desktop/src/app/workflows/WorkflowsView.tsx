@@ -186,7 +186,7 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
     </dl>
     {run.unpriced.length > 0 && <p>{colonAfter(labels['Not priced'])}{run.unpriced.join(', ')}</p>}
     {run.fallback.unknown && <p className="workflow-held">{words.hint.workflows['Some prices are unknown; the token ceiling applies, but dollar cost cannot be bounded.']}</p>}
-    {elsewhere && <p className="workflow-held">{words.hint.workflows['This run is held by another window of Columbina.']}</p>}
+    {elsewhere && <p className="workflow-held">{words.hint.workflows['This run is held by another window of Clavilux.']}</p>}
     {run.status === 'paused' && <p>{words.hint.workflows['The run is paused: no agent begins, and the agents at work stop before their next step.']}</p>}
     {run.held && <div className="workflow-held" role="status">
       <p>{words.hint.workflows[heldKey(run.held)]}</p>

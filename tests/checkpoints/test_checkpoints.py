@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, JsonValue
 
-import columbina.checkpoints
-import columbina.commands
-import columbina.session
-from columbina.agent import Agent
-from columbina.checkpoints import (
+import clavilux.checkpoints
+import clavilux.commands
+import clavilux.session
+from clavilux.agent import Agent
+from clavilux.checkpoints import (
     CHECKPOINTS,
     CheckpointError,
     CheckpointEvent,
@@ -21,12 +21,12 @@ from columbina.checkpoints import (
     Config,
     checkpoints_of,
 )
-from columbina.commands import COMMANDS, SWITCH, Commands, Opener
-from columbina.commands import rewind as rewind_command
-from columbina.kernel import Context
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import TurnStartEvent
-from columbina.tools import Tool, ToolRun
+from clavilux.commands import COMMANDS, SWITCH, Commands, Opener
+from clavilux.commands import rewind as rewind_command
+from clavilux.kernel import Context
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import TurnStartEvent
+from clavilux.tools import Tool, ToolRun
 from support.loop import Harness, idle
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not here")
@@ -60,8 +60,8 @@ async def loaded(harness: Harness, tmp_path: Path) -> Commands:
         harness.ctx,
         Tool(name="change", description="Change.", parameters=Change, execute=changed),
     )
-    await harness.ctx.plugin(columbina.checkpoints, {"home": str(tmp_path / "checkpoints")})
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.checkpoints, {"home": str(tmp_path / "checkpoints")})
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(rewind_command)
     return harness.ctx.use(COMMANDS)
 
@@ -252,7 +252,7 @@ async def test_without_git_nothing_is_kept_and_the_log_says_so_once(
     harness.ctx.use(CHECKPOINTS)._find = lambda outside: None  # type: ignore[attr-defined]
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."))
 
-    with caplog.at_level(logging.WARNING, "columbina.checkpoints"):
+    with caplog.at_level(logging.WARNING, "clavilux.checkpoints"):
         await turn(agent, "Go.")
         await turn(agent, "Again.")
 
@@ -304,8 +304,8 @@ async def test_git_is_not_told_where_to_look_by_the_environment(
 
 
 async def test_the_plugin_provides_the_checkpoints(ctx: Context, tmp_path: Path) -> None:
-    await ctx.plugin(columbina.session)
-    await ctx.plugin(columbina.checkpoints, {"home": str(tmp_path)})
+    await ctx.plugin(clavilux.session)
+    await ctx.plugin(clavilux.checkpoints, {"home": str(tmp_path)})
 
     assert isinstance(ctx.use(CHECKPOINTS), Checkpoints)
 

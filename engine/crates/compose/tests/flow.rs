@@ -2,17 +2,17 @@
 //! mixed: what a clip that is retimed by Optical Flow shows at a frame whose place in its source
 //! lies between two pictures. The pictures are of a smooth texture of grey, moved or made
 //! brighter, so that the picture that should lie between them is known. Without an adapter the
-//! tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1; the one that holds what is drawn to
+//! tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1; the one that holds what is drawn to
 //! that picture is skipped on the software adapter too.
 
 use std::sync::Arc;
 
-use columbina_compose::flow::{Pair, KEPT};
-use columbina_compose::{
+use clavilux_compose::flow::{Pair, KEPT};
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorRange, Composite, Compositor, Crop, Gpu, LayerColor, Scene,
     SceneLayer, Source, Target, Transform, YuvCoding, YuvMatrix,
 };
-use columbina_media::{Alpha, NativePicture, PictureFormat};
+use clavilux_media::{Alpha, NativePicture, PictureFormat};
 
 const WIDTH: u32 = 256;
 const HEIGHT: u32 = 192;

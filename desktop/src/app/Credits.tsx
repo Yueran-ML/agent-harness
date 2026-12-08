@@ -11,7 +11,7 @@ export type Credit = {
   licence: string;
   /** Its page, which a click on its name opens in the browser of the system. */
   page: string;
-  /** What Columbina does with it. */
+  /** What Clavilux does with it. */
   use: CreditsSentence;
   /** What its licence or its makers ask to be said of it, where they ask something. */
   notices?: readonly CreditsSentence[];
@@ -21,8 +21,8 @@ export type Credit = {
   id?: string;
 };
 
-/** Who holds the copyright of Columbina, as its LICENSE says. */
-export const COLUMBINA_COPYRIGHT = 'Copyright (c) 2026 Yueran Ma';
+/** Who holds the copyright of Clavilux, as its LICENSE says. */
+export const CLAVILUX_COPYRIGHT = 'Copyright (c) 2026 Yueran Ma';
 
 /** The licence of the FFmpeg of the engine, where the package does not say another. */
 export const FFMPEG_LICENCE = 'LGPL-2.1-or-later';
@@ -137,8 +137,8 @@ function Row({ credit, onOpen }: { credit: Credit; onOpen: (url: string) => void
 
 /**
  * The credits and licences, which end the settings: the software and the data of others that
- * Columbina brings (what a package says it brings, `bundled`, or everything from the checkout), and
- * the models that it downloads when they are first used, each with its licence, what Columbina does
+ * Clavilux brings (what a package says it brings, `bundled`, or everything from the checkout), and
+ * the models that it downloads when they are first used, each with its licence, what Clavilux does
  * with it, and what its licence or its makers ask to be said (the attribution of the database of
  * Lensfun, the training data of MI-GAN, the Independent JPEG Group). The names, the licences and the
  * pages are not translated; the words are those of `messages/credits.ts`. The whole notices are in
@@ -151,7 +151,7 @@ export function Credits({ onOpen, bundled = null }: { onOpen: (url: string) => v
   const hints = words.hint.app.credits;
   return <section className="setting" data-test="credits">
     <h3>{labels['Credits and licenses']}</h3>
-    <p className="caption">{hints['Columbina is made with the software and the data of others, each under its own license.']}</p>
+    <p className="caption">{hints['Clavilux is made with the software and the data of others, each under its own license.']}</p>
     <ul className="credits" data-test="credits-software">
       {broughtSoftware(bundled).map(credit => <Row key={credit.name} credit={credit} onOpen={onOpen} />)}
     </ul>

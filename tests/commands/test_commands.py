@@ -5,15 +5,15 @@ import logging
 
 import pytest
 
-import columbina.commands
-from columbina.agent import Agent
-from columbina.commands import COMMANDS, Command, Commands, is_command
-from columbina.kernel import Context, Plugin, RegistryConflictError
+import clavilux.commands
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS, Command, Commands, is_command
+from clavilux.kernel import Context, Plugin, RegistryConflictError
 from support.loop import Harness
 
 
 async def commands(harness: Harness) -> Commands:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     return harness.ctx.use(COMMANDS)
 
 
@@ -101,7 +101,7 @@ async def test_a_command_that_fails_says_so_and_the_program_goes_on(
     known.registry.add(harness.ctx, "break", Command(broken, "Fail."))
     agent = await harness.agent()
 
-    with caplog.at_level(logging.ERROR, logger="columbina.commands"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.commands"):
         shown = await known.run(agent, "/break now")
 
     assert shown == "The command /break failed: RuntimeError: the disk is full"
@@ -123,7 +123,7 @@ async def test_a_command_whose_work_was_stopped_says_so_and_the_program_goes_on(
     known.registry.add(harness.ctx, "wait", Command(waits_for_what_is_stopped, "Wait."))
     agent = await harness.agent()
 
-    with caplog.at_level(logging.ERROR, logger="columbina.commands"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.commands"):
         shown = await known.run(agent, "/WAIT now")
 
     assert shown == "The command /wait was stopped."
@@ -190,7 +190,7 @@ async def test_two_commands_cannot_have_one_name(harness: Harness) -> None:
 
 
 async def test_the_commands_leave_with_their_plugin(harness: Harness) -> None:
-    loaded = await harness.ctx.plugin(columbina.commands)
+    loaded = await harness.ctx.plugin(clavilux.commands)
 
     await loaded.dispose()
 

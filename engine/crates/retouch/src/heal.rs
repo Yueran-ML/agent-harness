@@ -5,7 +5,7 @@
 //! solution of Laplace's equation inside M that is D − S on M's boundary: the result S + g has
 //! D's colour at the seam and S's texture inside. This module makes S ([`shifted`]), the problem
 //! of g ([`boundary_problem`]: its values and which of them are known, what
-//! `columbina_compose::poisson` solves), and lays S + g into D ([`laid`]).
+//! `clavilux_compose::poisson` solves), and lays S + g into D ([`laid`]).
 //!
 //! M is the soft mask of a stroke: a pixel is in it where it is not 0, and S + g is laid in by
 //! its value, so that the brush's soft edge stays soft.
@@ -59,7 +59,7 @@ pub fn shifted(source: &Plane<[f32; 4]>, offset: (i64, i64), rect: [i64; 4]) -> 
 
 /// The problem of the Laplace correction g of `src` laid into `dest` within `mask` (§9.2), all
 /// three of one size: the values of g and which of them are known, as
-/// `columbina_compose::poisson::Problem` takes them. Inside the mask (not 0) g is unknown
+/// `clavilux_compose::poisson::Problem` takes them. Inside the mask (not 0) g is unknown
 /// (known 0) and starts at 0; everywhere else it is known (1) and is `dest − src`, so that the
 /// ring about the hole holds g's boundary values and nothing outside it is solved. Where the
 /// sizes differ, everything is known and g is 0: no correction.

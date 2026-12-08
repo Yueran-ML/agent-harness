@@ -2,10 +2,10 @@
 //! own speed as the first engine read it, in order, within what it shows, and as far as its
 //! speed takes it.
 
-use columbina_model::span::{
+use clavilux_model::span::{
     frames_for_span, source_sample, source_span, source_tick, ticks_of_scaled,
 };
-use columbina_model::{Clip, Rate, Speed, Time};
+use clavilux_model::{Clip, Rate, Speed, Time};
 use proptest::prelude::*;
 
 const RATES: [Rate; 5] = [

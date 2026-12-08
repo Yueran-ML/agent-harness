@@ -3,7 +3,7 @@
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.llm import (
+from clavilux.llm import (
     AssistantMessage,
     CallConfig,
     LlmRequest,

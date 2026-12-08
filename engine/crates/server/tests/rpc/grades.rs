@@ -5,9 +5,9 @@ use std::path::Path;
 
 use std::time::Duration;
 
-use columbina_media::{Converter, Hardware, VideoDecoder};
-use columbina_model::grade::{Composite, LayerMixer};
-use columbina_model::{Corrector, Grade, Interp, Key, Link, Node, NodeKind, Param};
+use clavilux_media::{Converter, Hardware, VideoDecoder};
+use clavilux_model::grade::{Composite, LayerMixer};
+use clavilux_model::{Corrector, Grade, Interp, Key, Link, Node, NodeKind, Param};
 use serde_json::{json, Value};
 
 use super::{clip, engine, project, project_dir, support, transport_engine_with, Client};
@@ -85,7 +85,7 @@ fn middle(path: &Path) -> [u8; 4] {
 
 #[tokio::test]
 async fn a_grade_is_seen_in_the_monitor_and_the_export_and_its_undo_takes_it_away() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -199,7 +199,7 @@ fn six_nodes(seed: f64) -> Grade {
             node("primary", &|c| {
                 c.primaries.contrast = contrast.clone();
                 c.primaries.lift.y = Param::Fixed(0.02);
-                c.curves.y.points = columbina_model::grade::fixed_points(&[
+                c.curves.y.points = clavilux_model::grade::fixed_points(&[
                     [0.0, 0.0],
                     [0.3, 0.25],
                     [0.7, 0.75],
@@ -209,7 +209,7 @@ fn six_nodes(seed: f64) -> Grade {
             node("saturated", &|c| {
                 c.primaries.saturation = Param::Fixed(60.0);
                 c.hsl.hue_vs_sat =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
                 c.soft_clip.high_soft.r = Param::Fixed(20.0);
             }),
             node("shadows", &|c| c.log.shadow.b = Param::Fixed(0.1)),
@@ -229,7 +229,7 @@ fn six_nodes(seed: f64) -> Grade {
                 }),
             },
             node("finish", &|c| {
-                c.hsl.sat_vs_lum = columbina_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
+                c.hsl.sat_vs_lum = clavilux_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
             }),
         ],
         links: vec![
@@ -325,7 +325,7 @@ async fn plays(client: &mut Client, scale: &Value, graded: bool) -> (f64, i64, i
 #[tokio::test]
 #[ignore = "a measure of time: run it on its own, in release, under the lock of the card"]
 async fn a_timeline_of_4k_of_three_graded_layers_and_a_graded_timeline_plays_at_30p() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -374,7 +374,7 @@ async fn a_timeline_of_4k_of_three_graded_layers_and_a_graded_timeline_plays_at_
 /// paused, the frame measured is drawn with the grade as it is.
 #[tokio::test]
 async fn a_grade_whose_shape_changes_while_it_plays_holds_no_frame_up() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -500,19 +500,19 @@ async fn told_too_long(client: &mut Client) -> Value {
 )]
 #[tokio::test]
 async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_card_draws_it() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     // The engine chooses the compiler of its shaders as this process does (neither has DXC
     // beside it, so only the variable names it): the bound of WARP's, and of FXC on a card.
     // Another software adapter (llvmpipe) draws it as a card does.
-    let compiler = gpu.shader_compiler().map(columbina_compose::Compiler::of);
+    let compiler = gpu.shader_compiler().map(clavilux_compose::Compiler::of);
     let software = gpu.is_software() && compiler.is_some();
     drop(gpu);
-    let most = columbina_compose::software::most(
-        compiler.unwrap_or(columbina_compose::Compiler::Fxc),
-        columbina_compose::Drawn::Layer,
-        columbina_compose::Correctors {
+    let most = clavilux_compose::software::most(
+        compiler.unwrap_or(clavilux_compose::Compiler::Fxc),
+        clavilux_compose::Drawn::Layer,
+        clavilux_compose::Correctors {
             all: 1,
             qualified: 0,
             with_models: 0,

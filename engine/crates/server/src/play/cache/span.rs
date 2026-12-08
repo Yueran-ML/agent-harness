@@ -1,7 +1,7 @@
 //! The render cache of spans as the timeline monitor reads and writes it (plan of phase 6, RC11;
 //! `studio6-research-cache` §3.4 and §7.1): the picture of the timeline once every layer is on
 //! it, before the grade of the timeline, the subtitles and the output transform, kept to the
-//! bit ([`columbina_cache::Keys::span_frame`] is its key).
+//! bit ([`clavilux_cache::Keys::span_frame`] is its key).
 //!
 //! - **Drawn from a span.** Where the store has a lossless entry of the span of the frame shown
 //!   (as [`Reader::Player`] finds it), the frame is drawn by putting that canvas back
@@ -25,7 +25,7 @@
 //!   the monitor tells, [`Side::late_span`], and the renderer in the background makes): when
 //!   playback stops, the frame shown, drawn exactly and of originals alone, as the timeline shows it,
 //!   gives back its canvas, which the writer of the cache writes as an entry of
-//!   [`columbina_cache::Kind::Span`], always lossless, since a canvas is put back only to the
+//!   [`clavilux_cache::Kind::Span`], always lossless, since a canvas is put back only to the
 //!   bit. Not of a frame that shows a clip cut from another timeline: the compositor of the
 //!   monitor draws such a picture without waiting for its pipelines, and does not tell whether
 //!   it drew its inside with stand-ins. The renderer in the background writes the rest
@@ -33,12 +33,12 @@
 
 use std::sync::{mpsc, Arc, Mutex};
 
-use columbina_cache::{gate, Format, Index, Key, Keys, Reader, Store};
-use columbina_compose::{LayerColor, Ready, Scene, SceneLayer, Source as LayerSource};
-use columbina_model::footage::footage;
-use columbina_model::keyframes::KeyClock;
-use columbina_model::project::{Clip, Project, Source as ClipSource, Timeline, TrackKind};
-use columbina_model::resolve;
+use clavilux_cache::{gate, Format, Index, Key, Keys, Reader, Store};
+use clavilux_compose::{LayerColor, Ready, Scene, SceneLayer, Source as LayerSource};
+use clavilux_model::footage::footage;
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::project::{Clip, Project, Source as ClipSource, Timeline, TrackKind};
+use clavilux_model::resolve;
 use serde_json::json;
 
 use super::{lock, lock_within_patience, read_entry, try_lock, Lookup, Mode, Side, Table};
@@ -245,7 +245,7 @@ impl Spanning {
         let held = Arc::new(Mutex::new(Held::default()));
         let (asks, ask_box) = mpsc::channel::<Vec<Key>>();
         let started = std::thread::Builder::new()
-            .name("columbina-cache-spans".into())
+            .name("clavilux-cache-spans".into())
             .spawn({
                 let held = Arc::clone(&held);
                 move || read_ahead(&ask_box, &store, &held)
@@ -503,8 +503,8 @@ pub(crate) fn shadow(indexed: &resolve::Snapshot, frame: i64, layers: &[resolve:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::project::{Track, Transition};
-    use columbina_model::Rgba;
+    use clavilux_model::project::{Track, Transition};
+    use clavilux_model::Rgba;
 
     /// A canvas of `width` × `height`, every half float `value`.
     fn canvas(width: u32, height: u32, value: u16) -> Arc<Ready> {
@@ -610,7 +610,7 @@ mod tests {
     /// A volume that has room.
     struct Roomy;
 
-    impl columbina_cache::Volume for Roomy {
+    impl clavilux_cache::Volume for Roomy {
         fn free_bytes(&self, _dir: &std::path::Path) -> std::io::Result<u64> {
             Ok(u64::MAX / 4)
         }
@@ -619,7 +619,7 @@ mod tests {
     #[test]
     fn a_span_is_wanted_until_the_store_has_it_and_an_entry_that_is_no_canvas_is_deleted() {
         let dir = tempfile::tempdir().unwrap();
-        let opened = Store::open(dir.path(), columbina_cache::Budget::default()).unwrap();
+        let opened = Store::open(dir.path(), clavilux_cache::Budget::default()).unwrap();
         let store = Arc::new(Mutex::new(opened));
         let mut side = Side::default();
         side.attach(Some(super::super::Cache {
@@ -629,12 +629,12 @@ mod tests {
             hub: None,
         }));
         let project = Arc::new(marked_and_raw());
-        let roots = columbina_lut::Roots {
+        let roots = clavilux_lut::Roots {
             project: None,
             library: Vec::new(),
         };
-        let engine = columbina_cache::Engine::of_this_build(true);
-        let mut memo = columbina_cache::key::Memo::default();
+        let engine = clavilux_cache::Engine::of_this_build(true);
+        let mut memo = clavilux_cache::key::Memo::default();
         let made = Table::of_timeline(&project, 0, (engine, 8192), &roots, &mut memo);
         let table = Arc::new(made.expect("the timeline is there"));
         let key = side
@@ -653,9 +653,9 @@ mod tests {
 
         // Written, it is no longer wanted, and the readers of the tracks skip the frame.
         let frames = [key];
-        let entry = columbina_cache::Entry {
+        let entry = clavilux_cache::Entry {
             key,
-            kind: columbina_cache::Kind::Span,
+            kind: clavilux_cache::Kind::Span,
             format: Format::Lossless,
             frames: &frames,
             payload: &[1, 2, 3],
@@ -684,12 +684,12 @@ mod tests {
     fn the_frames_of_spans_are_those_of_the_clips_marked_and_none_over_camera_raw() {
         let mut project = marked_and_raw();
         let timeline = project.timelines[0].clone();
-        let engine = columbina_cache::Engine::of_this_build(true);
+        let engine = clavilux_cache::Engine::of_this_build(true);
         let keys = Keys::of(
             &project,
             &timeline,
             engine,
-            &columbina_cache::Outside::default(),
+            &clavilux_cache::Outside::default(),
         );
         let spans = Spans::of(&project, &timeline, &keys);
         assert_eq!(spans.marked(), [(0, 20)]);

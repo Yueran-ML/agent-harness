@@ -14,7 +14,7 @@ const repository = path.resolve(desktop, '..');
 
 const directories: string[] = [];
 async function folder() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'columbina-libraw-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'clavilux-libraw-'));
   directories.push(directory);
   return directory;
 }

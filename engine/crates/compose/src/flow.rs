@@ -1,7 +1,7 @@
 //! The flows between two pictures of one media, on the card: how far each point of the first
 //! moves to be in the second (forward), and each point of the second to be in the first
 //! (backward). A clip that is retimed by Optical Flow
-//! ([`columbina_model::retime::RetimeProcess::OpticalFlow`]) shows at a frame between two
+//! ([`clavilux_model::retime::RetimeProcess::OpticalFlow`]) shows at a frame between two
 //! pictures each of them moved along these to where it would be at the frame, and mixed then
 //! ([`crate::Source::Between`], `flow_between.wgsl`).
 //!
@@ -239,10 +239,10 @@ impl Work {
             })
         };
         Some(Work {
-            luma: buffer("columbina flow luma", luma),
-            even: buffer("columbina flow even", even),
-            odd: buffer("columbina flow odd", odd),
-            patches: buffer("columbina flow patches", patches),
+            luma: buffer("clavilux flow luma", luma),
+            even: buffer("clavilux flow even", even),
+            odd: buffer("clavilux flow odd", odd),
+            patches: buffer("clavilux flow patches", patches),
             used: 0,
         })
     }
@@ -295,7 +295,7 @@ fn planes_layout(device: &wgpu::Device, texel: Texel) -> wgpu::BindGroupLayout {
         count: None,
     };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina flow pictures"),
+        label: Some("clavilux flow pictures"),
         entries: &[plane(0), plane(1)],
     })
 }
@@ -325,7 +325,7 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         view_dimension: wgpu::TextureViewDimension::D2,
     };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina flow"),
+        label: Some("clavilux flow"),
         entries: &[
             entry(0, uniform),
             entry(1, storage),
@@ -349,7 +349,7 @@ fn shader(texel: Texel) -> String {
 fn module(device: &wgpu::Device, source: String) -> Result<wgpu::ShaderModule, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina flow"),
+        label: Some("clavilux flow"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     match pollster::block_on(scope.pop()) {
@@ -368,7 +368,7 @@ fn pipeline(
 ) -> Result<wgpu::ComputePipeline, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina flow"),
+        label: Some("clavilux flow"),
         bind_group_layouts: layouts,
         immediate_size: 0,
     });
@@ -405,7 +405,7 @@ fn bind(
 ) -> wgpu::BindGroup {
     let (coarse, dense) = levels;
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("columbina flow"),
+        label: Some("clavilux flow"),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
@@ -595,7 +595,7 @@ impl Card {
         work.used = frame;
         let slot = self.slot as usize;
         let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina flow levels"),
+            label: Some("clavilux flow levels"),
             size: (slot * levels.len()) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -625,7 +625,7 @@ impl Card {
         let [first, second] = [pictures.first, pictures.second]
             .map(|plane| plane.create_view(&wgpu::TextureViewDescriptor::default()));
         let planes = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina flow pictures"),
+            label: Some("clavilux flow pictures"),
             layout: &self.planes_layouts[&pictures.texel],
             entries: &[
                 wgpu::BindGroupEntry {
@@ -660,7 +660,7 @@ impl Card {
         let offset = |level: usize| slot * u32::try_from(level).unwrap_or(0);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("columbina flow"),
+                label: Some("clavilux flow"),
                 timestamp_writes: None,
             });
             for job in jobs {
@@ -706,7 +706,7 @@ impl Card {
 /// A texture of flows of `size`, which the passes write and the layer reads.
 fn flows_texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina flows"),
+        label: Some("clavilux flows"),
         size: wgpu::Extent3d {
             width: size.0,
             height: size.1,
@@ -850,10 +850,10 @@ mod tests {
             crate::yuv::Layout {
                 width: 256,
                 height: 192,
-                format: columbina_media::PictureFormat::RgbaF16,
+                format: clavilux_media::PictureFormat::RgbaF16,
                 bits: 16,
                 chroma_location: 0,
-                alpha: columbina_media::Alpha::Opaque,
+                alpha: clavilux_media::Alpha::Opaque,
                 mirrored: false,
             },
             Texel::Float,

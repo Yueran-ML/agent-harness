@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use columbina_model::{Project, ReadError};
+use clavilux_model::{Project, ReadError};
 
 use crate::journal::{self, Digest, Held, JOURNAL_FILE};
 
@@ -185,7 +185,7 @@ impl Store {
     /// refused, and left as it is.
     ///
     /// A project of an earlier schema, 1, 2 or 3, is read into the schema of this engine (see
-    /// `columbina_model::upgrade`), and is written in it when it is first saved. Before that,
+    /// `clavilux_model::upgrade`), and is written in it when it is first saved. Before that,
     /// the first time that it is opened, its file is copied as it is to
     /// `project.schema<N>.json`, where `N` is its schema, written whole or not at all, so that
     /// an engine of that schema can still open it. Where that file holds another project of that

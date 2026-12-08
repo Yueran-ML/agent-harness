@@ -126,7 +126,7 @@ export function isYes(key: Key): boolean {
  */
 export function redoesByY(key: Key, letter: string): boolean {
   if (letter !== 'y' || !key.ctrl || key.meta || key.alt || key.shift || key.composing) return false;
-  return !(typeof window !== 'undefined' && window.columbina?.platform === 'darwin');
+  return !(typeof window !== 'undefined' && window.clavilux?.platform === 'darwin');
 }
 
 /** For this long after a question appears, nothing answers it. */

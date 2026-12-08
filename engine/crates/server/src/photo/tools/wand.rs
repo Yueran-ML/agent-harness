@@ -13,7 +13,7 @@
 //! returns the one `set_photo_selection` of what it found: one step. Nothing of it is worked out
 //! on the monitor's thread, and it draws nothing there.
 
-use columbina_view::{Cursor, PointerKind};
+use clavilux_view::{Cursor, PointerKind};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -209,7 +209,7 @@ mod tests {
     //! wand bound commits as it is pressed and draws nothing.
     //!
     //! The tests that draw need a graphics card (or the software adapter of the system): without
-    //! one they are skipped (`columbina_compose::gpu_for_tests`).
+    //! one they are skipped (`clavilux_compose::gpu_for_tests`).
     //!
     //! Bounds of this file that are guesses until the tests run:
     //!
@@ -217,9 +217,9 @@ mod tests {
     //! |---|---|---|
     //! | 255 and 0 four pixels within and beyond the edges of what is found | `a_wand_click_with_shift_adds_what_it_finds_to_the_selection` | the ramp of a pixel at an anti-aliased edge (a feather of σ ½) reaches no farther |
 
-    use columbina_model::layers::Hash;
-    use columbina_model::Frame;
-    use columbina_pixels::Digest;
+    use clavilux_model::layers::Hash;
+    use clavilux_model::Frame;
+    use clavilux_pixels::Digest;
     use serde_json::json;
 
     use super::*;
@@ -363,9 +363,8 @@ mod tests {
             return;
         };
         let tool = wand(Settings::default(), None);
-        let across = |mask: &columbina_pixels::Plane<u8>| {
-            [mask.at(10, 16), mask.at(24, 16), mask.at(40, 16)]
-        };
+        let across =
+            |mask: &clavilux_pixels::Plane<u8>| [mask.at(10, 16), mask.at(24, 16), mask.at(40, 16)];
         // A click finds the red that it is on, which the blue keeps from the other red.
         let left = tool
             .click(fixture.begun(), &down([5.0, 5.0]), (64, 32))

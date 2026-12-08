@@ -11,8 +11,8 @@
               values that floats hold exactly, and places named for their two directions"
 )]
 
-use columbina_raw::colour::{xyz_from_rgb, D65, REC2020};
-use columbina_raw::{
+use clavilux_raw::colour::{xyz_from_rgb, D65, REC2020};
+use clavilux_raw::{
     develop, Area, CameraColour, Cfa, Channel, Demosaic, Develop, Developed, Highlights, Mosaic,
     Sensor, SensorLevels, XTrans,
 };
@@ -350,7 +350,7 @@ fn a_mosaic_behind_xtrans_of_less_than_a_period_is_refused() {
     let how = Develop::as_shot(&sensor, Demosaic::Menon).unwrap();
     assert_eq!(
         develop(&mosaic, &sensor, &how),
-        Err(columbina_raw::RawError::TooSmall {
+        Err(clavilux_raw::RawError::TooSmall {
             width: 5,
             height: 8
         })

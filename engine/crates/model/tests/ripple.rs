@@ -2,8 +2,8 @@
 
 use std::time::Instant;
 
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, Alignment, Clip, Cue, Edit, History, Material, Op, OpError, Project, Rate, Rgba, Source,
     Timeline, Track, TrackKind, Transition, TransitionKind, LARGEST,
 };
@@ -30,8 +30,8 @@ fn sequence(count: i64) -> Project {
                 kind: TransitionKind::Dissolve,
                 length: 10,
                 align: Alignment::Center,
-                fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-                fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+                fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
                 smooth: None,
             });
         }
@@ -289,7 +289,7 @@ fn rippling_a_chain_moves_its_transitions_without_detaching_them() {
 }
 
 #[test]
-#[ignore = "manual release timing: cargo test -p columbina-model --release --test ripple measure -- --ignored --nocapture"]
+#[ignore = "manual release timing: cargo test -p clavilux-model --release --test ripple measure -- --ignored --nocapture"]
 fn measure_inserting_before_a_long_chain_of_transitions() {
     for count in [1998, 6000] {
         let mut history = History::new(sequence(count));

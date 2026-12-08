@@ -18,7 +18,7 @@ import { media as film } from './timeline-fixture';
 beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const on = (platform: string) => vi.stubGlobal('columbina', { platform });
+const on = (platform: string) => vi.stubGlobal('clavilux', { platform });
 const photos: Photo[] = Array.from({ length: 50 }, (_, at) => ({ ...newPhoto(`m${at}`), id: `p${at}` }));
 const stills: ReadonlyMap<string, Media> = new Map(photos.map(photo => [photo.media, { ...film, id: photo.media, name: `${photo.id}.jpg` }]));
 /** Pictures that are asked for and never come. */

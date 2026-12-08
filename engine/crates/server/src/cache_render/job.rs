@@ -7,7 +7,7 @@
 //! done unasked), and it is not paused by the switch of the background work. Like a proxy that
 //! is asked for, it goes on while the user works; unlike one, it waits while the window of the
 //! studio is not in front ([`goes_on`]), so that nothing runs while the user is elsewhere (the
-//! fans, plan Q34). Its entries are the user's ([`columbina_cache::Kind::User`]), deleted for
+//! fans, plan Q34). Its entries are the user's ([`clavilux_cache::Kind::User`]), deleted for
 //! room last. A clip marked Render Cache Fusion Output Off is never cached, even so.
 //!
 //! What models make of the pictures of its frames (Speed Warp's in-betweens, the morphs of

@@ -2,7 +2,7 @@
 //!
 //! A node names a LUT by a path relative to the folder of the project or to a folder of the
 //! library ([`crate::grading::library`]), looked for in that order, the first found being the one
-//! (`columbina_lut::Roots::resolve`). The list gives each root, and the `.cube` files under
+//! (`clavilux_lut::Roots::resolve`). The list gives each root, and the `.cube` files under
 //! each, by the names that a node would give them, `/` between folders.
 //!
 //! What is listed is only what is in the roots: a folder asked for is a path within them, of
@@ -11,7 +11,7 @@
 //! roots is seen. The folder `cache` of the project, the engine's own, is not looked in. A file
 //! whose name begins with `._` is not listed: it is the `AppleDouble` file that macOS writes
 //! beside a LUT on a volume that keeps no extended attributes, and no LUT
-//! ([`columbina_media::is_apple_double`]).
+//! ([`clavilux_media::is_apple_double`]).
 //!
 //! # What each file is
 //!
@@ -20,7 +20,7 @@
 //! (p. 3412) and show a file that cannot be used as such. Reading every file at every list would
 //! be slow for a large library (a cube of 65³ is some 8 MB of text), so:
 //!
-//! - a file is parsed whole (by `columbina_lut::parse_cube`, the reader that grades it) once,
+//! - a file is parsed whole (by `clavilux_lut::parse_cube`, the reader that grades it) once,
 //!   and what came of it is kept by its path, its size and the time it was written, as
 //!   `LutCache` keys what it read; while they stay the same the file is not read again. The
 //!   tables themselves are not kept (they are dropped once parsed), so a list takes nothing from
@@ -29,7 +29,7 @@
 //!   [`CHECK_TIME`] has passed since the list began; nor is one longer than [`CHECK_MOST_BYTES`].
 //!   Such a file is `unchecked`, its kind read from its keywords alone (the head of the file up
 //!   to its first row, at most [`HEAD_BYTES`]), and the next list goes on where this one stopped;
-//! - a file longer than any LUT that the engine reads (`columbina_lut::cache::MAX_FILE_BYTES`) is
+//! - a file longer than any LUT that the engine reads (`clavilux_lut::cache::MAX_FILE_BYTES`) is
 //!   an `error` without being read.
 
 use std::collections::HashMap;
@@ -218,7 +218,7 @@ fn declared_in(path: &Path) -> Option<Kind> {
 
 /// Parse the file at `path`, whose size is `size`, for what it is.
 fn check(path: &Path, size: u64) -> Checked {
-    let max = columbina_lut::cache::MAX_FILE_BYTES;
+    let max = clavilux_lut::cache::MAX_FILE_BYTES;
     if size > max {
         return Checked {
             kind: declared_in(path),
@@ -243,7 +243,7 @@ fn check(path: &Path, size: u64) -> Checked {
             status: Status::Unchecked,
         };
     }
-    match columbina_lut::parse_cube(&bytes) {
+    match clavilux_lut::parse_cube(&bytes) {
         Ok(lut) => Checked {
             kind: Kind::of(lut.shaper().is_some(), lut.cube().is_some()),
             status: Status::Ok,
@@ -478,7 +478,7 @@ fn walk(
                 }
                 stack.push((entry.path(), relative, depth + 1));
             } else if kind.is_file()
-                && !columbina_media::is_apple_double(name)
+                && !clavilux_media::is_apple_double(name)
                 && Path::new(name)
                     .extension()
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("cube"))
@@ -646,8 +646,8 @@ mod tests {
     }
 
     /// How long a library of cubes of 33³ and 65³ takes to list the first time (every file
-    /// parsed) and the next (none). `cargo test --release -p columbina-server --bin
-    /// columbina-engine how_long -- --ignored --nocapture`.
+    /// parsed) and the next (none). `cargo test --release -p clavilux-server --bin
+    /// clavilux-engine how_long -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measure of time"]
     fn how_long_a_library_takes_to_check() {

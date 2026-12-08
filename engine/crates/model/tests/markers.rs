@@ -3,8 +3,8 @@
 //! own, and the timecode and the reel of media, and the time reference of media of sound
 //! alone; and that a project without them is written as it was.
 
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, apply_done, expand, Change, Clip, Edit, History, Marker, MarkerColor, Op, OpError,
     Project, Rate, Rgba, Source, Time, Timecode, TransactionError, LARGEST,
 };
@@ -498,7 +498,7 @@ fn a_marker_that_may_not_be_is_refused_and_the_project_is_left_as_it_was() {
 #[test]
 fn a_timeline_and_a_clip_have_no_more_markers_than_they_may() {
     let mut project = Project::sample();
-    let most = i64::try_from(columbina_model::marker::MOST_MARKERS).unwrap();
+    let most = i64::try_from(clavilux_model::marker::MOST_MARKERS).unwrap();
     let markers: Vec<serde_json::Value> = (0..most).map(|at| json!({"id": "", "at": at})).collect();
     done(
         &mut project,
@@ -812,7 +812,7 @@ fn a_clip_and_a_timeline_that_are_added_whole_bring_their_markers() {
     let mut clip = Clip::of_media(
         "",
         "m1",
-        columbina_model::Time {
+        clavilux_model::Time {
             ticks: 0,
             scale: 15360,
         },
@@ -842,11 +842,11 @@ fn a_clip_and_a_timeline_that_are_added_whole_bring_their_markers() {
     assert_eq!(ids(&clip.markers), ["mine", "r5", "r4"]);
     assert_eq!(project.next_id, 6);
     // A track with such a clip, and a timeline with markers of its own.
-    let mut track = columbina_model::Track::new("", columbina_model::TrackKind::Video);
+    let mut track = clavilux_model::Track::new("", clavilux_model::TrackKind::Video);
     let mut on_track = Clip::of_media(
         "",
         "m1",
-        columbina_model::Time {
+        clavilux_model::Time {
             ticks: 0,
             scale: 15360,
         },
@@ -855,7 +855,7 @@ fn a_clip_and_a_timeline_that_are_added_whole_bring_their_markers() {
     );
     on_track.markers = vec![Marker::at("", 0)];
     track.clips = shared(vec![on_track]);
-    let mut timeline = columbina_model::Timeline::new("", "Cut 2", RATE);
+    let mut timeline = clavilux_model::Timeline::new("", "Cut 2", RATE);
     timeline.tracks = shared(vec![track]);
     timeline.markers = vec![Marker::at("", 80), Marker::at("", 8)];
     timeline.start_timecode = Timecode::hour(RATE);
@@ -885,7 +885,7 @@ fn a_clip_and_a_timeline_that_are_added_whole_bring_their_markers() {
     let mut wrong = Clip::of_media(
         "",
         "m1",
-        columbina_model::Time {
+        clavilux_model::Time {
             ticks: 0,
             scale: 15360,
         },
@@ -1167,7 +1167,7 @@ fn the_facts_of_media_say_the_timecode_of_its_first_frame_and_its_reel() {
     );
     assert_eq!(project, Project::sample());
     // Sound alone has no frames to count a timecode in, but may have a reel.
-    let mut sound = columbina_model::Media::clone(&Project::sample().media[0]);
+    let mut sound = clavilux_model::Media::clone(&Project::sample().media[0]);
     sound.id = String::new();
     sound.facts.video = None;
     done(
@@ -1196,7 +1196,7 @@ fn the_facts_of_media_of_sound_alone_say_the_time_reference_of_its_sound() {
         .unwrap()
         .contains("time_reference"));
     // Sound alone, as a recorder writes it: m3, of 48000 samples a second.
-    let mut sound = columbina_model::Media::clone(&project.media[0]);
+    let mut sound = clavilux_model::Media::clone(&project.media[0]);
     sound.id = String::new();
     sound.facts.video = None;
     done(

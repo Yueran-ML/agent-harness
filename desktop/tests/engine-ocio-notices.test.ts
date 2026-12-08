@@ -11,7 +11,7 @@ const repository = path.resolve(desktop, '..');
 
 const directories: string[] = [];
 async function folder() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'columbina-ocio-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'clavilux-ocio-'));
   directories.push(directory);
   return directory;
 }

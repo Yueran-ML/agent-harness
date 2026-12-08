@@ -156,7 +156,7 @@ function fakeEngine(timelines: Timeline[] = [cuts()], pool: { media: Media[]; bi
     timeline: { monitor: 'timeline', timeline: null, frame: null, shown: null, last: null, speed: 1, playing: false, proxies: true, exact: true, sound: 'off', source: null, late: 0 },
   };
   const bridge = {
-    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
+    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return new Promise(() => {});
@@ -732,14 +732,14 @@ describe('the Cut page', () => {
     expect(action).toHaveBeenCalledWith({ kind: 'place', edit: 'smart_insert' });
   });
   it('names the keys of its buttons as a Mac writes them', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     render(<EditButtons onAction={() => {}} timeline source />);
     const title = (name: string) => screen.getByRole('button', { name }).title;
     expect(['Smart insert', 'Append', 'Ripple overwrite', 'Dissolve'].map(name => / \([^()]+\)$/.exec(title(name))?.[0]))
       .toEqual([' (F9)', ' (⇧F12)', ' (⇧F10)', ' (⌘T)']);
   });
   it('names the keys of its buttons as Windows writes them, on Windows', () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     render(<EditButtons onAction={() => {}} timeline source />);
     const title = (name: string) => screen.getByRole('button', { name }).title;
     expect(['Smart insert', 'Append', 'Ripple overwrite', 'Dissolve'].map(name => / \([^()]+\)$/.exec(title(name))?.[0]))

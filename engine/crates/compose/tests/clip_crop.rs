@@ -3,21 +3,21 @@
 //! one that cuts no side, is drawn as it was, to the bit. A composite mode blends a layer with
 //! the canvas under it: held to the maths of the Layer Mixer of a grade on the processor
 //! (`grade::maths::composite`), laid over what is under it as the W3C lays a blended colour over
-//! a backdrop. Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! a backdrop. Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 #![allow(clippy::too_many_lines, reason = "scenes, and what they are to show")]
 
 use std::sync::Arc;
 
-use columbina_compose::geometry::{fit, placement};
-use columbina_compose::grade::{layout, maths, REC709_LUMA};
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::geometry::{fit, placement};
+use clavilux_compose::grade::{layout, maths, REC709_LUMA};
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     gpu_for_tests, ColorOp, Composite, Compositor, Crop, Gpu, LayerColor, Scene, SceneLayer,
     Source, Stage, Target, Text, Transform,
 };
-use columbina_media::{NativePicture, Picture};
-use columbina_model::project::{Cropped, Rgba, Styled, TextAlign};
+use clavilux_media::{NativePicture, Picture};
+use clavilux_model::project::{Cropped, Rgba, Styled, TextAlign};
 
 /// The colour under the layers that are cut, and the colour of those layers.
 const UNDER: [f32; 3] = [0.2, 0.5, 0.8];

@@ -1,4 +1,4 @@
-"""The assistant in Feishu at the command line: ``columbina feishu``."""
+"""The assistant in Feishu at the command line: ``clavilux feishu``."""
 
 import io
 import json
@@ -12,13 +12,13 @@ from typing import cast
 
 import pytest
 
-from columbina.apps import launcher
-from columbina.apps.launcher import main
-from columbina.feishu import setup as feishu_setup
-from columbina.feishu import store
-from columbina.feishu.app import Host
-from columbina.kernel import Entry
-from columbina.session.lock import acquire
+from clavilux.apps import launcher
+from clavilux.apps.launcher import main
+from clavilux.feishu import setup as feishu_setup
+from clavilux.feishu import store
+from clavilux.feishu.app import Host
+from clavilux.kernel import Entry
+from clavilux.session.lock import acquire
 from support.fake_feishu import SECRET
 from support.vault import Memory
 
@@ -195,7 +195,7 @@ def test_an_assistant_that_does_not_run_is_said_to_a_person(
 
     out = capsys.readouterr().out
     assert "The app cli_a1b2c3d4 in feishu is set up." in out
-    where = home.parent / "Columbina" / "feishu"
+    where = home.parent / "Clavilux" / "feishu"
     assert f"Its assistant works in {where}, and changes no file there." in out
     assert "Its assistant does not run." in out
     assert "Nobody has paired with it yet." in out
@@ -285,7 +285,7 @@ def test_the_profile_of_the_assistant_is_printed(
     assert main(["feishu", "--dump-config"]) == 0
 
     out = capsys.readouterr().out
-    assert "plugin: columbina.feishu.bot" in out
+    assert "plugin: clavilux.feishu.bot" in out
     assert "preset: read-only" in out
 
 
@@ -312,13 +312,13 @@ def test_the_assistant_works_beside_the_home_of_the_program_or_where_it_is_told(
     assert main(["feishu"]) == 0
 
     (entries, beside), (_, told) = runs
-    assert beside[store.ASSISTANT_HOME] == str(home.parent / "Columbina" / "feishu")
+    assert beside[store.ASSISTANT_HOME] == str(home.parent / "Clavilux" / "feishu")
     assert told[store.ASSISTANT_HOME] == str(home / "mine")
     frontend = cast("dict[str, object]", entries["frontend"].config)
     skills = cast("dict[str, object]", entries["skills"].config)
     assert (frontend["cwd"], skills["home"]) == (
-        "${COLUMBINA_FEISHU_HOME}",
-        "${COLUMBINA_FEISHU_HOME}/skills",
+        "${CLAVILUX_FEISHU_HOME}",
+        "${CLAVILUX_FEISHU_HOME}/skills",
     )
 
 
@@ -346,7 +346,7 @@ def test_an_assistant_whose_agent_may_change_files_has_the_tools_for_it(
     # The rules of the user hold for it, as for every other agent.
     for loaded in (reads, writes):
         permissions = cast("dict[str, object]", loaded["permissions"].config)
-        assert permissions["user_file"] == "${COLUMBINA_HOME}/permissions.yml"
+        assert permissions["user_file"] == "${CLAVILUX_HOME}/permissions.yml"
 
 
 def test_a_profile_that_is_named_is_the_one_loaded(
@@ -358,7 +358,7 @@ def test_a_profile_that_is_named_is_the_one_loaded(
     assert main(["feishu", "--profile", "cli"]) == 0
 
     ((entries, _),) = runs
-    assert entries["frontend"].plugin != "columbina.feishu.bot"
+    assert entries["frontend"].plugin != "clavilux.feishu.bot"
 
 
 def test_an_app_that_cannot_be_read_lets_the_agent_change_nothing(
@@ -469,9 +469,9 @@ def test_a_program_runs_the_assistant_and_stops_it_by_closing_the_input(home: Pa
         for name, value in os.environ.items()
         if name.lower() not in {"http_proxy", "https_proxy", "all_proxy"}
     }
-    env["COLUMBINA_FEISHU_API"] = nowhere
+    env["CLAVILUX_FEISHU_API"] = nowhere
     child = subprocess.Popen(
-        [sys.executable, "-m", "columbina", "feishu", "--json"],
+        [sys.executable, "-m", "clavilux", "feishu", "--json"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

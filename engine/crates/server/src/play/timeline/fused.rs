@@ -4,8 +4,8 @@
 //! is not on the clip; drawn again as the composition is edited; shown in place of the other
 //! modes of the viewer; and never in a still.
 
-use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
-use columbina_model::Track;
+use clavilux_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+use clavilux_model::Track;
 
 use super::grades::{colour, grey, monitor, near, pixel, shown, timeline_of, ORANGE, TEAL};
 use super::*;
@@ -73,7 +73,7 @@ fn settled(monitor: &mut Worker) -> Vec<u8> {
 
 #[test]
 fn the_fusion_view_shows_the_picture_of_a_node_alone_fitted_and_not_graded() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -138,7 +138,7 @@ fn the_fusion_view_shows_the_picture_of_a_node_alone_fitted_and_not_graded() {
 
 #[test]
 fn the_fusion_view_is_black_off_its_clip_and_follows_an_edit_of_the_composition() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -205,7 +205,7 @@ fn the_fusion_view_is_black_off_its_clip_and_follows_an_edit_of_the_composition(
 
 #[test]
 fn the_fusion_view_is_shown_in_place_of_the_other_modes_and_a_still_is_of_the_timeline() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -215,7 +215,7 @@ fn the_fusion_view_is_shown_in_place_of_the_other_modes_and_a_still_is_of_the_ti
     // A Highlight mode, Bypass Color and a split screen are on.
     monitor.status.highlight = Some(Highlight {
         mode: crate::highlight::Mode::Bw,
-        grade: columbina_model::grade::Target::Clip {
+        grade: clavilux_model::grade::Target::Clip {
             timeline: "t1".into(),
             clip: "c1".into(),
         },

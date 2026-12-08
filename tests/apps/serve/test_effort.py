@@ -10,23 +10,23 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-import columbina.subagents
-import columbina.subagents.spawn
-import columbina.system_prompt
+import clavilux.subagents
+import clavilux.subagents.spawn
+import clavilux.system_prompt
 from apps.serve.test_workflows import installed
-from columbina.agent import PRE_STEP, Agent, StepDecision, StepInfo
-from columbina.apps import FRONTEND, common
-from columbina.apps.effort import LEFT, ULTRA, EffortHolder, Reasoning, Style, offered
-from columbina.apps.serve import server
-from columbina.commands import COMMANDS
-from columbina.compaction import SUMMARY_SOURCE
-from columbina.kernel import Next
-from columbina.llm import LLM, LlmRequest
-from columbina.llm.adapters import anthropic_messages, openai_chat
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import AssistantMessageEvent, UserMessageEvent
-from columbina.subagents import SUBAGENTS, Task
-from columbina.tools import Tool, ToolRun
+from clavilux.agent import PRE_STEP, Agent, StepDecision, StepInfo
+from clavilux.apps import FRONTEND, common
+from clavilux.apps.effort import LEFT, ULTRA, EffortHolder, Reasoning, Style, offered
+from clavilux.apps.serve import server
+from clavilux.commands import COMMANDS
+from clavilux.compaction import SUMMARY_SOURCE
+from clavilux.kernel import Next
+from clavilux.llm import LLM, LlmRequest
+from clavilux.llm.adapters import anthropic_messages, openai_chat
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import AssistantMessageEvent, UserMessageEvent
+from clavilux.subagents import SUBAGENTS, Task
+from clavilux.tools import Tool, ToolRun
 from support.loop import Harness, context, user
 from support.served import Served, loaded
 from support.thinking import Thinking, instructions_now, system_text, told_of_the_effort
@@ -285,7 +285,7 @@ async def test_a_level_that_the_service_does_not_take_stands_for_the_default(
 async def test_ultra_tells_the_agent_of_the_conversation_how_to_work_and_no_other(
     served: Served,
 ) -> None:
-    await served.harness.ctx.plugin(columbina.system_prompt)
+    await served.harness.ctx.plugin(clavilux.system_prompt)
     await served.opened()
 
     before = await asked(served, "Hello.")
@@ -426,8 +426,8 @@ async def test_a_subagent_is_not_told_how_the_agent_of_the_conversation_works(
     served: Served,
 ) -> None:
     harness = served.harness
-    await harness.ctx.plugin(columbina.subagents)
-    await harness.ctx.plugin(columbina.subagents.spawn)
+    await harness.ctx.plugin(clavilux.subagents)
+    await harness.ctx.plugin(clavilux.subagents.spawn)
     await served.opened()
     await said(served, "/effort ultra")
     parent = await asked(served, "Plan the work.")

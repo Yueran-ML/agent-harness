@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use columbina_cache::{
+use clavilux_cache::{
     Budget, CacheError, Entry, Format, Key, Kind, Store, Volume, Why, RENDER_DIR,
 };
 

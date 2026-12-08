@@ -5,10 +5,10 @@
 //! timeline monitor shows it.
 use std::sync::Arc;
 
-use columbina_compose::{Compositor, Target};
-use columbina_media::{Converter, Hardware, VideoDecoder};
-use columbina_model::shared::shared;
-use columbina_model::{Project, Timecode};
+use clavilux_compose::{Compositor, Target};
+use clavilux_media::{Converter, Hardware, VideoDecoder};
+use clavilux_model::shared::shared;
+use clavilux_model::{Project, Timecode};
 use serde_json::{json, Value};
 
 use super::{
@@ -154,14 +154,14 @@ fn bursts(seconds: u32) -> Vec<f64> {
 }
 
 /// The sample's media `m1` as `id`, of sound alone, of `seconds` seconds in the file `path`.
-fn recording(id: &str, path: &std::path::Path, seconds: i64) -> columbina_model::Media {
-    let mut media = columbina_model::Media::clone(&Project::sample().media[0]);
+fn recording(id: &str, path: &std::path::Path, seconds: i64) -> clavilux_model::Media {
+    let mut media = clavilux_model::Media::clone(&Project::sample().media[0]);
     id.clone_into(&mut media.id);
     media.path = path.to_string_lossy().into_owned();
     media.name = format!("{id}.wav");
     media.facts.video = None;
     media.facts.timecode = None;
-    media.facts.duration = columbina_model::Time {
+    media.facts.duration = clavilux_model::Time {
         ticks: seconds * 48_000,
         scale: 48_000,
     };
@@ -346,7 +346,7 @@ fn synced_project_dir() -> tempfile::TempDir {
         drop_frame: false,
     });
     let mut first = recording("m50", &dir.path().join("a.wav"), 600);
-    first.facts.time_reference = Some(columbina_model::Time {
+    first.facts.time_reference = Some(clavilux_model::Time {
         ticks: (3600 - 5) * 48_000,
         scale: 48_000,
     });
@@ -376,7 +376,7 @@ async fn a_multicam_clip_cut_to_another_angle_is_exported_as_the_timeline_monito
     /// Of the first angle: 5, 17 and 29, the last before the cut. Of the second: 30, the first,
     /// 31, 44 and 59, the last.
     const FRAMES: [i64; 7] = [5, 17, 29, 30, 31, 44, 59];
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let Some((codec, leaf, tolerance)) = phase4_export::codec("multicam") else {

@@ -95,7 +95,7 @@ function Marks({ marks, test }: { marks: readonly Mark[]; test: string }) {
  *   commandsAsked: How often the list of commands was asked for from outside the field.
  *   models: The models of the services, as the page knows them.
  *   onChooseModel: Have the service process ask another model.
- *   onSwitchService: Have Columbina go on with a model of another service that is set up. Without
+ *   onSwitchService: Have Clavilux go on with a model of another service that is set up. Without
  *     it only the models of the service in use are offered.
  *   onChooseEffort: Have the model think as hard as another level says. Without it no level is offered.
  *   onModelSettings: Open the settings at the model.
@@ -278,7 +278,7 @@ export function Composer({
   // settings when it started, so they are read again with each greeting.
   const [keyword, setKeyword] = useState(true);
   useEffect(() => {
-    void window.columbina?.workflowSettings?.()
+    void window.clavilux?.workflowSettings?.()
       .then(found => setKeyword(found.state === 'other' || found.settings.keyword !== false)).catch(() => {});
   }, [hello]);
   const marks = workflows && !running && !isCommand(draft)

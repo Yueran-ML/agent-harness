@@ -2,18 +2,18 @@
 //! layer drawn from the picture that its composition gave back is the layer that the
 //! composition draws, and a frame drawn from the canvas that it gave back is the frame drawn
 //! from its layers, to the bit, with and without a grade of the timeline and subtitles over
-//! it. Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! it. Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     gpu_for_tests, ColorOp, ColorRange, ComposeError, Composite, Compositor, Crop, Fusion, Gpu,
     LayerColor, Read, ReadBack, Ready, Scene, SceneLayer, Source, Stage, Target, Text, Transform,
     YuvCoding, YuvMatrix,
 };
-use columbina_media::{Alpha, NativePicture, PictureFormat};
-use columbina_model::fusion::{Fused, FusedKind, FusedNode, Transformed};
-use columbina_model::project::{Rgba, Styled, TextAlign};
+use clavilux_media::{Alpha, NativePicture, PictureFormat};
+use clavilux_model::fusion::{Fused, FusedKind, FusedNode, Transformed};
+use clavilux_model::project::{Rgba, Styled, TextAlign};
 
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 8;

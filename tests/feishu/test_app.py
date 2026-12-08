@@ -1,8 +1,8 @@
-"""Where Feishu is: ``columbina.feishu.app``."""
+"""Where Feishu is: ``clavilux.feishu.app``."""
 
 import pytest
 
-from columbina.feishu.app import DOMAINS, FeishuError, Host, host
+from clavilux.feishu.app import DOMAINS, FeishuError, Host, host
 
 
 def test_there_are_two_places_an_app_can_be_in() -> None:
@@ -23,7 +23,7 @@ def test_the_console_is_where_the_user_makes_the_app() -> None:
     "api", ["http://127.0.0.1:8123", "http://localhost:8123/", "https://feishu.example"]
 )
 def test_a_variable_puts_feishu_elsewhere(api: str) -> None:
-    found = host("feishu", {"COLUMBINA_FEISHU_API": api})
+    found = host("feishu", {"CLAVILUX_FEISHU_API": api})
 
     assert found.api == api.rstrip("/")
     assert found.console == "https://open.feishu.cn/app"
@@ -32,7 +32,7 @@ def test_a_variable_puts_feishu_elsewhere(api: str) -> None:
 @pytest.mark.parametrize("api", ["http://feishu.example", "ftp://127.0.0.1"])
 def test_feishu_is_not_reached_without_encryption_unless_it_is_on_this_machine(api: str) -> None:
     with pytest.raises(FeishuError) as refused:
-        host("lark", {"COLUMBINA_FEISHU_API": api})
+        host("lark", {"CLAVILUX_FEISHU_API": api})
 
     assert refused.value.code == "SETUP"
     assert api in str(refused.value)

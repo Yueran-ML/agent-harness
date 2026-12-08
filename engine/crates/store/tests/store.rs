@@ -2,8 +2,8 @@
 
 use std::fs;
 
-use columbina_model::Project;
-use columbina_store::{
+use clavilux_model::Project;
+use clavilux_store::{
     old_schema_file, old_schema_file_of, schema_1_file_of, Store, StoreError, CACHE_DIR,
     PROJECT_FILE, PROJECT_TMP, SCHEMA_1_FILE,
 };
@@ -265,11 +265,8 @@ fn a_project_of_schema_2_is_upgraded_and_its_file_is_kept_once_beside_it() {
 
     let (store, project) = Store::open(dir.path()).unwrap();
 
-    assert_eq!(project.schema, columbina_model::SCHEMA);
-    assert_eq!(
-        project.timelines[0].grade,
-        columbina_model::Grade::default()
-    );
+    assert_eq!(project.schema, clavilux_model::SCHEMA);
+    assert_eq!(project.timelines[0].grade, clavilux_model::Grade::default());
     let kept = dir.path().join(old_schema_file(2));
     assert_eq!(kept.file_name().unwrap(), "project.schema2.json");
     assert_eq!(fs::read_to_string(&kept).unwrap(), SCHEMA_2);
@@ -304,7 +301,7 @@ fn a_project_of_schema_4_is_upgraded_and_its_file_is_kept_once_beside_it() {
 
     let (store, project) = Store::open(dir.path()).unwrap();
 
-    assert_eq!(project.schema, columbina_model::SCHEMA);
+    assert_eq!(project.schema, clavilux_model::SCHEMA);
     let kept = dir.path().join(old_schema_file(4));
     assert_eq!(kept.file_name().unwrap(), "project.schema4.json");
     assert_eq!(fs::read_to_string(&kept).unwrap(), SCHEMA_4);
@@ -332,7 +329,7 @@ fn a_project_of_schema_5_is_upgraded_with_no_photos_and_its_file_is_kept_once_be
 
     let (store, project) = Store::open(dir.path()).unwrap();
 
-    assert_eq!(project.schema, columbina_model::SCHEMA);
+    assert_eq!(project.schema, clavilux_model::SCHEMA);
     assert!(project.photos.is_empty() && project.albums.is_empty());
     let kept = dir.path().join(old_schema_file(5));
     assert_eq!(kept.file_name().unwrap(), "project.schema5.json");
@@ -340,7 +337,7 @@ fn a_project_of_schema_5_is_upgraded_with_no_photos_and_its_file_is_kept_once_be
     store.save(&project).unwrap();
     // Saved, it is what it was but for its schema.
     let mut was: serde_json::Value = serde_json::from_str(SCHEMA_5).unwrap();
-    was["schema"] = columbina_model::SCHEMA.into();
+    was["schema"] = clavilux_model::SCHEMA.into();
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join(PROJECT_FILE)).unwrap()).unwrap();
     assert_eq!(saved, was);
@@ -365,10 +362,10 @@ fn a_project_of_schema_3_is_upgraded_and_its_file_is_kept_once_beside_it() {
 
     let (store, project) = Store::open(dir.path()).unwrap();
 
-    assert_eq!(project.schema, columbina_model::SCHEMA);
+    assert_eq!(project.schema, clavilux_model::SCHEMA);
     assert_eq!(
         project.timelines[0].buses,
-        columbina_model::audio::first_buses()
+        clavilux_model::audio::first_buses()
     );
     let kept = dir.path().join(old_schema_file(3));
     assert_eq!(kept.file_name().unwrap(), "project.schema3.json");
@@ -394,7 +391,7 @@ fn a_project_of_schema_1_is_upgraded_and_its_file_is_kept_once_beside_it() {
 
     let (store, project) = Store::open(dir.path()).unwrap();
 
-    assert_eq!(project.schema, columbina_model::SCHEMA);
+    assert_eq!(project.schema, clavilux_model::SCHEMA);
     let kept = dir.path().join(SCHEMA_1_FILE);
     assert_eq!(fs::read_to_string(&kept).unwrap(), SCHEMA_1);
     // The project is written in the schema of the engine only when it is saved.
@@ -424,7 +421,7 @@ fn a_project_of_schema_1_that_was_kept_before_is_not_kept_again() {
     // An engine that opened it before ended without saving it.
     let (_, project) = Store::open(dir.path()).unwrap();
 
-    assert_eq!(project.schema, columbina_model::SCHEMA);
+    assert_eq!(project.schema, clavilux_model::SCHEMA);
     assert_eq!(fs::read_to_string(&kept).unwrap(), SCHEMA_1);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3, "and cache/");
 }

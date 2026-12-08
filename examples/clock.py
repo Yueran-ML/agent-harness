@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel
 
-from columbina.kernel import Context
-from columbina.tools import TOOLS, Tool, ToolRun
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, Tool, ToolRun
 
 name = "clock"
 inject = (TOOLS,)

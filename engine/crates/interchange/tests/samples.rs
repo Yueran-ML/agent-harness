@@ -6,12 +6,12 @@
 //! Every sample is read without a failure, and what a reader makes of several is told by
 //! hand.
 
-use columbina_interchange::edl::{self, EdlError, Options};
-use columbina_interchange::fcpxml;
-use columbina_interchange::ir::{Content, Item, Note, Timeline, Timing, Track, TrackKind};
-use columbina_interchange::otio;
-use columbina_model::retime::SignedSpeed;
-use columbina_model::{Rate, Time};
+use clavilux_interchange::edl::{self, EdlError, Options};
+use clavilux_interchange::fcpxml;
+use clavilux_interchange::ir::{Content, Item, Note, Timeline, Timing, Track, TrackKind};
+use clavilux_interchange::otio;
+use clavilux_model::retime::SignedSpeed;
+use clavilux_model::{Rate, Time};
 
 /// The samples of OTIO: of the SVG adapter, and the one of the CMX 3600 adapter.
 const OTIO: [(&str, &str); 5] = [

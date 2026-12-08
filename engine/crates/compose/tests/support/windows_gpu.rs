@@ -1,5 +1,5 @@
 use super::*;
-use columbina_model::grade::{Window, WindowBezierPoint, WindowPoint, WindowShape};
+use clavilux_model::grade::{Window, WindowBezierPoint, WindowPoint, WindowShape};
 
 /// Manual wall-clock evidence, with shader warm-up excluded. No CI latency assertion.
 #[test]
@@ -10,7 +10,7 @@ use columbina_model::grade::{Window, WindowBezierPoint, WindowPoint, WindowShape
     reason = "reading nonnegative integer addresses from the packed shader parameters"
 )]
 fn windows_gpu_4k_steady_state_timing() {
-    use columbina_compose::grade::Prepared;
+    use clavilux_compose::grade::Prepared;
     use std::time::{Duration, Instant};
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
@@ -53,7 +53,7 @@ fn windows_gpu_4k_steady_state_timing() {
             let pack_time = begin.elapsed();
             if frame == 0 && label != "no windows" {
                 let params = &ops.last().unwrap().params;
-                let block = columbina_compose::grade::layout::CORRECTOR as usize;
+                let block = clavilux_compose::grade::layout::CORRECTOR as usize;
                 let first = block + params[block][0] as usize;
                 for i in 0..params[block][1] as usize {
                     let tree = params[first + i * 4 + 3];
@@ -262,8 +262,8 @@ fn windows_gpu_uniform_colour_neighbourhood_reads_the_preceding_spatial_result()
 
 #[test]
 fn windows_gpu_qualifier_external_key_mixers_and_highlight_share_the_same_mask() {
-    use columbina_compose::grade::{evaluate_picture_showing, Look, Prepared, Show};
-    use columbina_model::grade::{KeyMixer, Qualifier};
+    use clavilux_compose::grade::{evaluate_picture_showing, Look, Prepared, Show};
+    use clavilux_model::grade::{KeyMixer, Qualifier};
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let (w, h) = (80, 48);
@@ -370,8 +370,8 @@ fn windows_gpu_qualifier_external_key_mixers_and_highlight_share_the_same_mask()
 
 #[test]
 fn windows_gpu_follow_clip_placement_and_animated_values_without_compiling() {
-    use columbina_compose::geometry::{fit, placement};
-    use columbina_compose::grade::Prepared;
+    use clavilux_compose::geometry::{fit, placement};
+    use clavilux_compose::grade::Prepared;
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let (w, h) = (128, 80);
@@ -450,7 +450,7 @@ fn windows_gpu_follow_clip_placement_and_animated_values_without_compiling() {
 
 #[test]
 fn windows_gpu_mix_with_windowless_pre_and_post_clip_grades() {
-    use columbina_compose::grade::stage_of_grades;
+    use clavilux_compose::grade::stage_of_grades;
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let (w, h) = (80, 48);
@@ -492,8 +492,8 @@ fn windows_gpu_mix_with_windowless_pre_and_post_clip_grades() {
 
 #[test]
 fn windows_gpu_title_uses_its_transparent_canvas_before_visible_texture_cropping() {
-    use columbina_compose::Text;
-    use columbina_model::project::{Rgba, Styled, TextAlign};
+    use clavilux_compose::Text;
+    use clavilux_model::project::{Rgba, Styled, TextAlign};
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let grade = serial(vec![corrector("w", |c| {
@@ -570,8 +570,8 @@ fn windows_gpu_title_uses_its_transparent_canvas_before_visible_texture_cropping
 
 #[test]
 fn windows_gpu_title_neighbourhood_keeps_window_canvas_mapping_when_cropped() {
-    use columbina_compose::Text;
-    use columbina_model::project::{Rgba, Styled, TextAlign};
+    use clavilux_compose::Text;
+    use clavilux_model::project::{Rgba, Styled, TextAlign};
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let grade = serial(vec![
@@ -636,7 +636,7 @@ fn windows_gpu_title_neighbourhood_keeps_window_canvas_mapping_when_cropped() {
 
 #[test]
 fn windows_gpu_mixed_grades_keep_pipelines_when_prior_window_tails_change() {
-    use columbina_compose::grade::{stage_of_grades, Luts};
+    use clavilux_compose::grade::{stage_of_grades, Luts};
     struct ParameterLut;
     impl Luts for ParameterLut {
         fn lut(&self, name: &str) -> Option<ColorOp> {
@@ -790,7 +790,7 @@ fn windows_gpu_mixed_grades_keep_pipelines_when_prior_window_tails_change() {
 /// processor, with the homography in the parameters and no pipeline of its own.
 #[test]
 fn windows_gpu_tracked_windows_match_cpu_through_their_homography() {
-    use columbina_model::grade::window::tracking::{Motion, TrackData, WindowTracking};
+    use clavilux_model::grade::window::tracking::{Motion, TrackData, WindowTracking};
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let (w, h) = (96, 64);

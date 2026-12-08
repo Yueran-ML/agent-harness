@@ -29,7 +29,7 @@ pub mod store;
 use std::ffi::OsStr;
 use std::path::Path;
 
-use columbina_model::{Change, Op, OpError, TransactionError};
+use clavilux_model::{Change, Op, OpError, TransactionError};
 use serde_json::value::RawValue;
 
 pub use parts::{Hooks, VideoParts};

@@ -82,7 +82,7 @@ fn quarters(n: u32) -> f32 {
 
 #[test]
 fn a_digest_is_written_as_64_lowercase_hexadecimal_digits() {
-    let digest = Digest::of(b"columbina");
+    let digest = Digest::of(b"clavilux");
     let hex = digest.hex();
     assert_eq!(hex.len(), 64);
     assert_eq!(Digest::parse(&hex), Some(digest));

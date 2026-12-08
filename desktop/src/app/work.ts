@@ -51,7 +51,7 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 const whole = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) ? value : null);
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** Read the tasks that `columbina schedules list --json` answers. What it does not say is left out. */
+/** Read the tasks that `clavilux schedules list --json` answers. What it does not say is left out. */
 export function schedulesOf(answer: unknown): Schedule[] {
   const found: Schedule[] = [];
   for (const each of list(record(answer).schedules)) {
@@ -77,7 +77,7 @@ export function schedulesOf(answer: unknown): Schedule[] {
   return found;
 }
 
-/** Read the worktrees that `columbina worktrees list --json` answers. */
+/** Read the worktrees that `clavilux worktrees list --json` answers. */
 export function worktreesOf(answer: unknown): Worktree[] {
   const found: Worktree[] = [];
   for (const each of list(record(answer).worktrees)) {
@@ -90,7 +90,7 @@ export function worktreesOf(answer: unknown): Worktree[] {
   return found;
 }
 
-/** Read the groups that `columbina qq --groups --json` answers. */
+/** Read the groups that `clavilux qq --groups --json` answers. */
 export function groupsOf(answer: unknown): Group[] {
   const found: Group[] = [];
   for (const each of list(record(answer).groups)) {
@@ -170,7 +170,7 @@ export function failureOf(problem: unknown): string {
  * are one folder, as a volume may be formatted to tell the cases apart: there the page asks the shell (`sameFolder` of the
  * bridge), which asks the disk.
  */
-export function sameFolder(one: string, other: string, platform = window.columbina?.platform): boolean {
+export function sameFolder(one: string, other: string, platform = window.clavilux?.platform): boolean {
   const key = (folder: string) => {
     const plain = folder.replace(/[\\/]+$/, '');
     return platform === 'win32' ? plain.replace(/\//g, '\\').toLowerCase() : plain;

@@ -9,8 +9,8 @@
 //!   ([`crate::probe::Probe::draw_luma`]), display R'G'B'.
 //! - **The point** is given in shares of the timeline's picture at `from` (the Tracker Object, as
 //!   the page placed it there), and followed from there frame by frame forward: by `IntelliTrack`
-//!   (the predictor of [`super::intellitrack`], refined by `columbina_track::run_intelli`) where
-//!   one of its models is installed, else by the point tracker of `columbina-track`.
+//!   (the predictor of [`super::intellitrack`], refined by `clavilux_track::run_intelli`) where
+//!   one of its models is installed, else by the point tracker of `clavilux-track`.
 //! - **The pan** of each frame is where the point is across the picture, `x` of 0 to 1 made
 //!   `2x − 1` (left −1, right 1). A frame where the point is lost (hidden, or no longer found)
 //!   keeps the pan of the frame before.
@@ -18,11 +18,11 @@
 //!   lane's scale (the timeline's sample rate for a new lane), thinned as a drawing is (no point
 //!   within 0.01 of the line through the points kept about it, C-A4), and put in place of the lane
 //!   over the range as a Paste of the range puts its points
-//!   (`columbina_model::audio::automation::pasted`): joined over 10 ms at each end, within the
+//!   (`clavilux_model::audio::automation::pasted`): joined over 10 ms at each end, within the
 //!   range, to the lane as it was, or to the strip's pan where the track has no lane of it, so that
 //!   nothing outside the range changes. One step: `set_lane` where the track had no lane of
 //!   `pan.x`, else one `splice_lane` of the points that change.
-//! - **Left–Right only** (`axis` `x`): Columbina's panner has no height (Down–Up), and Front–Back
+//! - **Left–Right only** (`axis` `x`): Clavilux's panner has no height (Down–Up), and Front–Back
 //!   is written by hand only, as in Resolve (the Manual mode of the page).
 //! - **Without a range**, nothing is tracked (the manual's note): the reason is `no_range`.
 //!
@@ -34,15 +34,15 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use columbina_infer::{Cancel, Device, Runtime};
-use columbina_model::audio::automation::{pasted, point, thinned, tolerance_of, Shape};
-use columbina_model::resolve::samples_at;
-use columbina_model::{
+use clavilux_infer::{Cancel, Device, Runtime};
+use clavilux_model::audio::automation::{pasted, point, thinned, tolerance_of, Shape};
+use clavilux_model::resolve::samples_at;
+use clavilux_model::{
     Id, Lane as AutomationLane, LaneKind, LanePoint, LaneScale, LanesOf, Op, Project, Rate,
     Timeline, Track, TrackKind,
 };
-use columbina_pixels::Plane;
-use columbina_track::{
+use clavilux_pixels::Plane;
+use clavilux_track::{
     run_intelli, run_watching, Coarse, Components, Direction, Job, Luma, PointOptions, Region,
     Step, TrackData, TrackError, Tracker,
 };
@@ -745,10 +745,10 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::AtomicBool;
 
-    use columbina_infer::paths::AI_HOME_VARIABLE;
-    use columbina_infer::{Paths, Registry};
-    use columbina_model::grade::{Interp, Key, Param};
-    use columbina_model::{Clip, Rgba, Source, Transform};
+    use clavilux_infer::paths::AI_HOME_VARIABLE;
+    use clavilux_infer::{Paths, Registry};
+    use clavilux_model::grade::{Interp, Key, Param};
+    use clavilux_model::{Clip, Rgba, Source, Transform};
 
     use super::*;
     use crate::session::Kind;
@@ -1433,7 +1433,7 @@ mod tests {
     #[test]
     fn a_square_moving_on_a_timeline_that_the_probe_draws_gives_a_rising_pan_x_lane() {
         // The probe draws on the card: without one (or the system's software adapter), skipped.
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();

@@ -14,21 +14,21 @@
 
 use std::collections::BTreeMap;
 
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     Composition, Fused, FusedKind, FusedNode, Input, Kind, Link, Node, MEDIA_IN, MEDIA_OUT,
     STABILIZER,
 };
-use columbina_model::keyframes::{aligned_stabilize, Align, KeyBase};
-use columbina_model::resolve::{fused_for, video_at};
-use columbina_model::stabilize::{
+use clavilux_model::keyframes::{aligned_stabilize, Align, KeyBase};
+use clavilux_model::resolve::{fused_for, video_at};
+use clavilux_model::stabilize::{
     motion_of, moves, numbers_of, transform_of, Analysis, Matrix, Method, IDENTITY,
 };
-use columbina_model::{
+use clavilux_model::{
     apply_done, expand, Change, Clip, Edit, History, Op, Project, Rate, Speed, Stabilize, Time,
     TransactionError,
 };
-use columbina_track::stabilize::{path, stabilized};
-use columbina_track::{Mat3, Motion};
+use clavilux_track::stabilize::{path, stabilized};
+use clavilux_track::{Mat3, Motion};
 use serde_json::{json, Value};
 
 /// The size of the frames that the analyses of the tests measured.
@@ -293,7 +293,7 @@ fn a_clip_without_a_stabilizer_is_given_one_and_unknown_or_wild_controls_are_ref
     let wild = settings_op(&json!({"cropping_ratio": -0.5}));
     assert_eq!(
         apply_done(&mut project, wild).map(|_| ()),
-        Err(columbina_model::OpError::OutOfRange {
+        Err(clavilux_model::OpError::OutOfRange {
             what: "stabilize.cropping_ratio"
         })
     );

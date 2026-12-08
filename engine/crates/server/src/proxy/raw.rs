@@ -1,4 +1,4 @@
-//! Proxies of camera raw: a file that a plugin reads ([`columbina_media::raw`]) cannot be read by
+//! Proxies of camera raw: a file that a plugin reads ([`clavilux_media::raw`]) cannot be read by
 //! `ffmpeg`, so its proxy is made from frames developed through the plugin's source, at the
 //! smallest tier that covers the size of the proxy ([`RawFacts::tier_for`]), in words of 16 bits,
 //! and written to the standard input of the same `ffmpeg` that makes every other proxy, which
@@ -8,7 +8,7 @@
 //!
 //! A proxy of camera raw is developed with the settings in force at the level of its media: what
 //! the media sets over what the project sets for the source that read it
-//! ([`columbina_model::raw::in_force`] with no clip). What a clip of it sets alone is not baked
+//! ([`clavilux_model::raw::in_force`] with no clip). What a clip of it sets alone is not baked
 //! in: the proxy is that of the media. The settings are named in the proxy's file by a key of
 //! them, the first 12 hex digits of the SHA-256 of their JSON (`<media>-<digest>-r<key>.mov`); a
 //! proxy whose key is not that of the settings now in force is not read ([`current`]), and is
@@ -24,12 +24,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_media::raw::{
+use clavilux_media::raw::{
     self, RawClip, RawFacts, RawPixels, RawRequest, RawSettings, RawSource, Route, Tier,
 };
-use columbina_media::{NativePicture, Rate};
-use columbina_model::raw::CameraRaw;
-use columbina_model::{Media, Project, Proxy};
+use clavilux_media::{NativePicture, Rate};
+use clavilux_model::raw::CameraRaw;
+use clavilux_model::{Media, Project, Proxy};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
@@ -54,7 +54,7 @@ pub(super) struct Known {
 pub fn settings_of(project: Option<&Project>, media: &Media, source: &str) -> CameraRaw {
     project.map_or_else(
         || media.raw.clone().unwrap_or_default(),
-        |project| columbina_model::raw::in_force(project, media, None, source),
+        |project| clavilux_model::raw::in_force(project, media, None, source),
     )
 }
 
@@ -331,7 +331,7 @@ pub(super) fn arguments(
 }
 
 /// The frames that a proxy of `frames` frames numbered from 0 has at its start and at its end,
-/// as [`columbina_media::frame_numbers`] gives them.
+/// as [`clavilux_media::frame_numbers`] gives them.
 #[must_use]
 pub(super) fn numbers_of(frames: i64) -> (Vec<i64>, Vec<i64>) {
     let checked = i64::try_from(CHECKED_FRAMES).unwrap_or(i64::MAX);
@@ -349,10 +349,10 @@ fn checked(
     rate: Rate,
     frames: i64,
 ) -> Result<(u32, u32, String, Option<u64>), String> {
-    let facts = columbina_media::probe(part)
+    let facts = clavilux_media::probe(part)
         .map_err(|error| format!("the proxy cannot be read: {error}"))?;
     let video = facts.video.ok_or("the proxy has no picture")?;
-    let numbers = columbina_media::frame_numbers(part, rate, CHECKED_FRAMES)
+    let numbers = clavilux_media::frame_numbers(part, rate, CHECKED_FRAMES)
         .map_err(|error| format!("the proxy cannot be read: {error}"))?;
     let expected = numbers_of(frames);
     if numbers != expected {
@@ -363,7 +363,7 @@ fn checked(
         ));
     }
     let counted = u64::try_from(frames).ok();
-    let made = columbina_media::frame_count(part)
+    let made = clavilux_media::frame_count(part)
         .map_err(|error| format!("the proxy cannot be read: {error}"))?;
     if made.is_some() && made != counted {
         return Err(format!(
@@ -371,7 +371,7 @@ fn checked(
             made.unwrap_or_default()
         ));
     }
-    let gop = columbina_media::gop(part, GOP_PACKETS)
+    let gop = clavilux_media::gop(part, GOP_PACKETS)
         .map_err(|error| format!("the proxy cannot be read: {error}"))?;
     if !gop.all_intra() {
         return Err("the frames of the proxy are not all key frames".into());
@@ -402,10 +402,10 @@ pub(super) fn encode(
     let Some(ffmpeg) = &inner.ffmpeg else {
         return Err(Failure::now(
             "there is no ffmpeg to make proxies with: none beside the engine, and \
-             COLUMBINA_PROXY_FFMPEG names none",
+             CLAVILUX_PROXY_FFMPEG names none",
         ));
     };
-    let identity = columbina_media::identity(&job.source)
+    let identity = clavilux_media::identity(&job.source)
         .map_err(|error| Failure::now(format!("the file of the media cannot be read: {error}")))?;
     if identity.digest != job.digest {
         return Err(Failure::now(

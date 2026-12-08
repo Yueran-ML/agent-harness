@@ -14,13 +14,13 @@
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     Composite, Crop, LayerColor, Part, Scene, SceneLayer, Source, Stage, Target, Transform,
     YuvCoding,
 };
-use columbina_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
-use columbina_model::grade::Grade;
-use columbina_pixels::Plane;
+use clavilux_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
+use clavilux_model::grade::Grade;
+use clavilux_pixels::Plane;
 
 use super::cache::size_of;
 use super::compose::{by_rows, Place};
@@ -29,11 +29,11 @@ use crate::probe::drawing;
 use crate::rpc::Fault;
 
 /// The rows of the frame that the reach of a neighbourhood is said in
-/// (`columbina_compose::color::REFERENCE_HEIGHT`).
+/// (`clavilux_compose::color::REFERENCE_HEIGHT`).
 const REFERENCE: f64 = 1080.0;
 
 /// Where `place` lies in the whole picture of `shape` as it is shown upright, as the compositor
-/// draws a part of it (`columbina_compose::Part`), and as `geometry::place` makes it of a part of
+/// draws a part of it (`clavilux_compose::Part`), and as `geometry::place` makes it of a part of
 /// a picture whose frame changes nothing.
 #[must_use]
 #[allow(

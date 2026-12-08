@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from columbina.plain_yaml import PlainYamlError, load
+from clavilux.plain_yaml import PlainYamlError, load
 
 
 def refused(text: str) -> PlainYamlError:

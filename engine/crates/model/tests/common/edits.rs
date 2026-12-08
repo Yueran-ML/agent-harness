@@ -9,8 +9,8 @@
 //! An edit is made of numbers, against the project as it is then: it names clips, cuts, frames
 //! and tracks of the project most of the time, and now and then ones that are not there.
 
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, apply_done, Alignment, AudioFacts, AudioFade, AudioParam, ChannelMap, ChannelSource,
     ChannelSources, Clip, CopyOf, CueItem, Edge, Edit, Facts, Identity, Material, Media, Op,
     Project, Rate, Rgba, Source, Speed, Straddling, TextAlign, Time, Timeline, TitleStyle, Track,
@@ -81,12 +81,12 @@ fn media() -> Vec<Media> {
         bin: None,
         mark_in: None,
         mark_out: None,
-        color_override: columbina_model::ColorOverride::default(),
+        color_override: clavilux_model::ColorOverride::default(),
         audio_config: None,
-        slate: columbina_model::Slate::default(),
+        slate: clavilux_model::Slate::default(),
         raw: None,
         read_by: None,
-        ai: columbina_model::ai::MediaAi::default(),
+        ai: clavilux_model::ai::MediaAi::default(),
     };
     vec![
         make("m1", 20 * 15360, 15360, true, true),
@@ -273,7 +273,7 @@ pub fn project_of(recipe: &Recipe) -> Project {
             if kind == TrackKind::Subtitle {
                 track.enabled = ["", "S1", "S2"][recipe.shown] == *id;
             }
-            columbina_model::Shared::new(track)
+            clavilux_model::Shared::new(track)
         })
         .collect();
     let mut project = Project {
@@ -389,8 +389,8 @@ pub fn project_of(recipe: &Recipe) -> Project {
             right,
             length,
             align: [Alignment::Center, Alignment::Start, Alignment::End][usize::from(align)],
-            fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-            fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+            fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+            fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
             smooth: None,
         };
         // A fade at the cut is taken off first, as an editor would.
@@ -423,7 +423,7 @@ pub fn project_of(recipe: &Recipe) -> Project {
         let op = Op::AddCue {
             timeline: "t1".into(),
             track: TRACKS[5 + track].into(),
-            cue: columbina_model::Cue {
+            cue: clavilux_model::Cue {
                 id: String::new(),
                 start,
                 length,
@@ -576,7 +576,7 @@ fn fades(
 fn media_source(project: &Project, piece: &Piece, rate: Rate, media: usize) -> Source {
     let media = &project.media[media];
     let duration = media.facts.duration;
-    let span = columbina_model::span::ticks_of_scaled(
+    let span = clavilux_model::span::ticks_of_scaled(
         piece.length + 30,
         SPEEDS[piece.speed],
         rate,
@@ -994,8 +994,8 @@ pub fn edit_of(project: &Project, making: &Making) -> Edit {
             align: m
                 .flag(2)
                 .then_some([Alignment::Center, Alignment::Start, Alignment::End][m.b % 3]),
-            fade_in_level_db: m.flag(4).then_some(columbina_model::CrossfadeLevel::Plus3),
-            fade_out_level_db: m.flag(5).then_some(columbina_model::CrossfadeLevel::Minus3),
+            fade_in_level_db: m.flag(4).then_some(clavilux_model::CrossfadeLevel::Plus3),
+            fade_out_level_db: m.flag(5).then_some(clavilux_model::CrossfadeLevel::Minus3),
             smooth: None,
         },
         21 => Edit::SetSpeed {
@@ -1084,7 +1084,7 @@ fn media_time_of(project: &Project, clip: &str, n: usize) -> Time {
         .unwrap_or_default();
     let within = found.and_then(|c| {
         let start = c.source_in()?;
-        let span = columbina_model::span::source_span(c, project.timelines[0].rate, start.scale);
+        let span = clavilux_model::span::source_span(c, project.timelines[0].rate, start.scale);
         let share = i64::try_from(n % 5).unwrap();
         Some(Time {
             ticks: start.ticks + span * share / 4,

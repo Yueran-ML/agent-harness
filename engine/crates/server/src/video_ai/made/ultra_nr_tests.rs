@@ -13,9 +13,9 @@
 
 use std::sync::atomic::AtomicBool;
 
-use columbina_model::grade::ai::{MotionEffects, NrRadius, SpatialMode};
-use columbina_model::grade::{Link, Node, NodeKind, OUTPUT, SOURCE};
-use columbina_model::{Corrector, Grade, Time};
+use clavilux_model::grade::ai::{MotionEffects, NrRadius, SpatialMode};
+use clavilux_model::grade::{Link, Node, NodeKind, OUTPUT, SOURCE};
+use clavilux_model::{Corrector, Grade, Time};
 
 use super::*;
 use crate::play::sources::Provenance;

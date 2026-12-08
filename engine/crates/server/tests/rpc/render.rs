@@ -3,10 +3,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     Compositor, LayerColor, Scene, SceneLayer, Source, Target, Text, Transform, YuvCoding,
 };
-use columbina_media::{AudioDecoder, Codec, Converter, Hardware, NativePicture, VideoDecoder};
+use clavilux_media::{AudioDecoder, Codec, Converter, Hardware, NativePicture, VideoDecoder};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -169,7 +169,7 @@ async fn render_names_a_missing_timeline_and_refuses_a_revision_that_is_not_the_
     assert_eq!(std::fs::read_to_string(&part).unwrap(), "left by a crash");
     assert!(!path.with_extension("srt").exists());
     // At the project's revision it is taken, as it is with none.
-    if columbina_compose::gpu_for_tests().is_some() {
+    if clavilux_compose::gpu_for_tests().is_some() {
         params["revision"] = revision;
         let job = client.result("render.start", Some(params)).await["job"].clone();
         let done = finished(&mut client, &job).await;
@@ -182,7 +182,7 @@ async fn render_names_a_missing_timeline_and_refuses_a_revision_that_is_not_the_
 
 #[tokio::test]
 async fn render_works_headlessly_with_clipped_srt_and_no_burned_subtitles() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -210,10 +210,10 @@ async fn render_works_headlessly_with_clipped_srt_and_no_burned_subtitles() {
     );
     assert!(!output.path().join("cut.mov.part").exists());
     let mut decoder =
-        columbina_media::VideoDecoder::open(&path, columbina_media::Hardware::Off).unwrap();
+        clavilux_media::VideoDecoder::open(&path, clavilux_media::Hardware::Off).unwrap();
     for frame in 0..20 {
         let raw = decoder.decoded_at(frame).unwrap();
-        let rgba = columbina_media::Converter::new()
+        let rgba = clavilux_media::Converter::new()
             .rgba_scaled(&raw, 320, 180)
             .unwrap();
         assert!(rgba
@@ -233,7 +233,7 @@ async fn render_works_headlessly_with_clipped_srt_and_no_burned_subtitles() {
 /// one that can be is rendered as it asks.
 #[tokio::test]
 async fn render_takes_the_settings_of_the_picture_and_refuses_what_cannot_be() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -293,7 +293,7 @@ async fn render_takes_the_settings_of_the_picture_and_refuses_what_cannot_be() {
         (done["frames"].as_i64(), done["frame"].as_i64()),
         (Some(50), Some(50))
     );
-    let facts = columbina_media::probe(&path).unwrap();
+    let facts = clavilux_media::probe(&path).unwrap();
     let video = facts.video.unwrap();
     assert_eq!(
         (video.width, video.height, video.codec.as_str()),
@@ -306,7 +306,7 @@ async fn render_takes_the_settings_of_the_picture_and_refuses_what_cannot_be() {
     for frame in [0, 19] {
         let raw = decoder.decoded_at(frame).unwrap();
         let picture = Converter::new().native(&raw).unwrap();
-        assert_eq!(picture.alpha, columbina_media::Alpha::Straight);
+        assert_eq!(picture.alpha, clavilux_media::Alpha::Straight);
         // The red of the timeline, opaque all over.
         for (x, y) in [(0, 0), (80, 45), (159, 89)] {
             assert!(picture.alpha_at(x, y) > 1.0 - 1e-9, "at ({x}, {y})");
@@ -331,7 +331,7 @@ async fn render_takes_the_settings_of_the_picture_and_refuses_what_cannot_be() {
 
 #[tokio::test]
 async fn render_cancellation_keeps_previous_files_and_releases_the_single_job_slot() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -496,7 +496,7 @@ async fn render_writes_an_srt_of_each_chosen_track_of_subtitles_shown_or_hidden(
         -32602
     );
     assert!(std::fs::read_dir(output.path()).unwrap().next().is_none());
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     // S1 (zh) and S3 (fr) are chosen, both hidden; S2 (en), which is shown, is not.
@@ -533,7 +533,7 @@ async fn cut(client: &mut Client, scale: i64) -> (Value, Value) {
     third["source"]["in"] = json!({"ticks":0,"scale":scale});
     let style = json!({"font":"", "size":28,"color":"#ffffffff","x":0.5,"y":0.5,"align":"center"});
     let mut title = clip("$title", "unused", 40, 15);
-    title["source"] = json!({"kind":"title","text":"Columbina","style":style});
+    title["source"] = json!({"kind":"title","text":"Clavilux","style":style});
     let mut left = clip("$left", "m1", 0, 85);
     left["source"]["in"] = json!({"ticks":0,"scale":scale});
     left["gain_db"] = json!(-6.0);
@@ -588,8 +588,8 @@ fn reference(frame: i64, decoder: &mut VideoDecoder, style: &Value) -> Scene {
             source: Source::Picture(Arc::new(picture), 0),
             transform: Transform::NONE,
             opacity,
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         }
     };
     let mut scene = Scene {
@@ -606,17 +606,17 @@ fn reference(frame: i64, decoder: &mut VideoDecoder, style: &Value) -> Scene {
     if (40..55).contains(&frame) {
         scene.layers.push(SceneLayer {
             source: Source::Title(Text {
-                text: "Columbina".into(),
+                text: "Clavilux".into(),
                 // The style has no keys: it is what it is at any frame.
-                style: serde_json::from_value::<columbina_model::TitleStyle>(style.clone())
+                style: serde_json::from_value::<clavilux_model::TitleStyle>(style.clone())
                     .unwrap()
                     .at(0.0),
             }),
             transform: Transform::NONE,
             opacity: 1.0,
             color: LayerColor::default(),
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         });
     }
     scene
@@ -658,20 +658,20 @@ fn check_audio(path: &Path) {
     reason = "one complete export compared frame by frame with independent source positions and preview"
 )]
 async fn render_h264_matches_preview_original_frames_dissolve_titles_and_stereo_mix() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     // An encoder of the graphics card: what Media Foundation, or VideoToolbox allowed the
     // processor, writes where there is none has a loss of its own, which this film is not held to;
     // and so has the VideoToolbox of a Mac that is a virtual machine, the host's, lent through the
     // hypervisor.
-    if columbina_media::virtual_machine()
-        || columbina_media::encoders_for(Codec::H264)
+    if clavilux_media::virtual_machine()
+        || clavilux_media::encoders_for(Codec::H264)
             .iter()
             .all(|encoder| encoder.is_fallback())
     {
         assert!(
-            std::env::var_os("COLUMBINA_REQUIRE_GPU").is_none(),
+            std::env::var_os("CLAVILUX_REQUIRE_GPU").is_none(),
             "a hardware H264 encoder is required"
         );
         return;
@@ -719,7 +719,7 @@ async fn render_h264_matches_preview_original_frames_dissolve_titles_and_stereo_
     let done = finished(&mut client, &job).await;
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(done["frame"], 85);
-    let facts = columbina_media::probe(&path).unwrap();
+    let facts = clavilux_media::probe(&path).unwrap();
     assert_eq!(facts.video.as_ref().unwrap().codec, "h264");
     assert_eq!(facts.audio.as_ref().unwrap().rate, 48000);
     let mut original =
@@ -781,8 +781,8 @@ async fn render_h264_matches_preview_original_frames_dissolve_titles_and_stereo_
                         source: Source::Picture(Arc::new(picture), 0),
                         transform: Transform::NONE,
                         opacity: 1.0,
-                        crop: columbina_compose::Crop::NONE,
-                        composite: columbina_compose::Composite::Normal,
+                        crop: clavilux_compose::Crop::NONE,
+                        composite: clavilux_compose::Composite::Normal,
                     }],
                     ..Scene::default()
                 },
@@ -826,7 +826,7 @@ fn onset(sound: &[f32], around: usize, window: usize) -> Option<usize> {
 
 #[tokio::test]
 async fn render_puts_each_sound_at_the_frame_of_its_picture() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -886,7 +886,7 @@ async fn render_puts_each_sound_at_the_frame_of_its_picture() {
 
 #[tokio::test]
 async fn render_uses_originals_and_keeps_its_snapshot_when_the_timeline_is_deleted() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -909,20 +909,20 @@ async fn render_uses_originals_and_keeps_its_snapshot_when_the_timeline_is_delet
     std::fs::create_dir_all(&proxies).unwrap();
     let digest = media["identity"]["digest"].as_str().unwrap();
     let proxy = proxies.join(format!("m1-{}.mov", &digest[..12]));
-    let mut writer = columbina_media::Writer::create(
+    let mut writer = clavilux_media::Writer::create(
         &proxy,
-        columbina_media::VideoSettings {
+        clavilux_media::VideoSettings {
             codec: Codec::ProRes,
             width: 64,
             height: 36,
-            rate: columbina_model::Rate { num: 25, den: 1 },
+            rate: clavilux_model::Rate { num: 25, den: 1 },
             bits: 8,
-            quality: columbina_media::Quality::Small,
+            quality: clavilux_media::Quality::Small,
         },
         None,
     )
     .unwrap();
-    let black = columbina_media::Picture {
+    let black = clavilux_media::Picture {
         width: 64,
         height: 36,
         bits: 8,

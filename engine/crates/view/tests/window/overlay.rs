@@ -1,7 +1,7 @@
 use super::viewport::until_presentation;
 use super::*;
-use columbina_view::window_overlay::{Affine, Shape, ShapeKind, Style, WindowOverlay};
-use columbina_view::Viewport;
+use clavilux_view::window_overlay::{Affine, Shape, ShapeKind, Style, WindowOverlay};
+use clavilux_view::Viewport;
 
 fn overlay(x: f64) -> Arc<WindowOverlay> {
     Arc::new(WindowOverlay {
@@ -62,7 +62,7 @@ fn texture(gpu: &Gpu, colour: [u8; 4]) -> Arc<wgpu::Texture> {
 #[test]
 #[ignore = "needs a Windows desktop: run with --ignored"]
 fn a_single_view_releases_its_last_surface_submission_before_device_replacement() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(800, 300, 180, 180);
     let first_gpu = gpu();
     let view = sdr_view(
@@ -104,7 +104,7 @@ fn a_single_view_releases_its_last_surface_submission_before_device_replacement(
 #[test]
 #[ignore = "needs a Windows desktop: run with --ignored; PrintWindow is not real mouse input"]
 fn overlay_and_texture_stay_in_the_same_frame_through_pending_redraw_and_device_change() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(800, 300, 180, 180);
     let first_gpu = gpu();
     let view = sdr_view(

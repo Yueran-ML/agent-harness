@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const on = (platform: string) => vi.stubGlobal('columbina', { platform });
+const on = (platform: string) => vi.stubGlobal('clavilux', { platform });
 /** Turns of the wheel over an element, one event each, with the keys and the place given for each. */
 const turn = (element: Element, count: number, init: WheelEventInit) => { for (let at = 0; at < count; at++) fireEvent.wheel(element, init); };
 /** What a view shows after a swipe on macOS, and after three notches on Windows, each over a view mounted afresh. */

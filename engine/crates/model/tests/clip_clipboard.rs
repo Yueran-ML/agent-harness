@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use columbina_model::edit::{copy_clips, ClipClipboard};
-use columbina_model::{apply, Clip, Edit, History, Project, Rate, Time, Track, TrackKind};
+use clavilux_model::edit::{copy_clips, ClipClipboard};
+use clavilux_model::{apply, Clip, Edit, History, Project, Rate, Time, Track, TrackKind};
 use serde_json::json;
 
 fn project() -> Project {
@@ -21,7 +21,7 @@ fn project() -> Project {
     voice.length = 150;
     p.timelines[0].tracks.push(
         Track::new("A2", TrackKind::Audio)
-            .with_clips(vec![columbina_model::Shared::into_inner(voice)])
+            .with_clips(vec![clavilux_model::Shared::into_inner(voice)])
             .into(),
     );
     for track in ["A1", "A2"] {
@@ -117,7 +117,7 @@ fn a_snapshot_survives_cut_and_retains_the_playhead_anchor_settings_and_automati
         .iter()
         .all(|c| c.clip.start == 60 && c.clip.length == 30));
     let id = p.timelines[0].tracks[1].clips[0].id.clone();
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut p,
         serde_json::from_value(
             json!({"edit":"lift","timeline":"t1","clips":[id],"linked":false,"grouped":true}),
@@ -170,8 +170,8 @@ fn captured_values_do_not_follow_later_source_changes_and_paste_can_be_repeated(
     let clipboard = copy(&p, None, false);
     let captured = clipboard.clips[0].clip.clone();
     p.timelines[0].tracks[1].clips[0].gain_db = serde_json::from_value(json!(-20)).unwrap();
-    columbina_model::expand(&mut p, paste(clipboard.clone(), 225, BTreeMap::new())).unwrap();
-    columbina_model::expand(&mut p, paste(clipboard, 325, BTreeMap::new())).unwrap();
+    clavilux_model::expand(&mut p, paste(clipboard.clone(), 225, BTreeMap::new())).unwrap();
+    clavilux_model::expand(&mut p, paste(clipboard, 325, BTreeMap::new())).unwrap();
     let clips = &p.timelines[0].tracks[1].clips;
     for start in [200, 300] {
         let inserted = clips.iter().find(|c| c.start == start).unwrap();
@@ -225,7 +225,7 @@ fn invalid_later_content_rolls_back_earlier_overwrites_and_insertions() {
     );
     clipboard.clips.push(bad);
     let before = p.clone();
-    assert!(columbina_model::expand(&mut p, paste(clipboard, 75, BTreeMap::new())).is_err());
+    assert!(clavilux_model::expand(&mut p, paste(clipboard, 75, BTreeMap::new())).is_err());
     assert_eq!(p, before);
 }
 
@@ -250,7 +250,7 @@ fn locked_wrong_kind_negative_position_and_malformed_lanes_are_refused_atomicall
         let before = p.clone();
         let saved: ClipClipboard = serde_json::from_value(captured).unwrap();
         assert!(
-            columbina_model::expand(&mut p, paste(saved, at, tracks)).is_err(),
+            clavilux_model::expand(&mut p, paste(saved, at, tracks)).is_err(),
             "scenario {scenario}"
         );
         assert_eq!(p, before);
@@ -266,11 +266,11 @@ fn disabled_groups_and_follows_edit_keep_their_independent_meanings() {
     assert_eq!(clipboard.clips.len(), 1);
     p.timelines[0].audio.follows_edit = false;
     let lanes = p.timelines[0].tracks[1].audio.lanes.clone();
-    columbina_model::expand(&mut p, paste(clipboard, 225, BTreeMap::new())).unwrap();
+    clavilux_model::expand(&mut p, paste(clipboard, 225, BTreeMap::new())).unwrap();
     assert_eq!(p.timelines[0].tracks[1].audio.lanes, lanes);
     assert_eq!(
         copy(&p, None, false).clips[0].lanes,
-        Vec::<columbina_model::edit::ClipLane>::new()
+        Vec::<clavilux_model::edit::ClipLane>::new()
     );
 }
 
@@ -289,7 +289,7 @@ fn linked_selection_pastes_a_fresh_link_group_and_roundtrips_as_json() {
     let encoded = serde_json::to_vec(&clipboard).unwrap();
     let decoded: ClipClipboard = serde_json::from_slice(&encoded).unwrap();
     assert_eq!(decoded, clipboard);
-    columbina_model::expand(&mut p, paste(decoded, 225, BTreeMap::new())).unwrap();
+    clavilux_model::expand(&mut p, paste(decoded, 225, BTreeMap::new())).unwrap();
     let video = p.timelines[0].tracks[0]
         .clips
         .iter()
@@ -390,7 +390,7 @@ fn transition_capture_requires_both_sides_and_ranges_use_existing_trim_fitting()
         false,
     )
     .unwrap();
-    columbina_model::expand(&mut p, paste(clipboard, 250, BTreeMap::new())).unwrap();
+    clavilux_model::expand(&mut p, paste(clipboard, 250, BTreeMap::new())).unwrap();
     let transitions = &p.timelines[0].tracks[1].transitions;
     assert_eq!(transitions.len(), 2);
     assert_eq!(transitions[1].length, 4);
@@ -426,12 +426,12 @@ fn transition_duration_converts_to_destination_rate_and_invalid_indices_are_atom
         at: 300,
         tracks: BTreeMap::new(),
     };
-    columbina_model::expand(&mut p, edit).unwrap();
+    clavilux_model::expand(&mut p, edit).unwrap();
     assert_eq!(p.timelines[1].tracks[1].transitions[0].length, 20);
     let before = p.clone();
     let mut invalid = clipboard;
     invalid.transitions[0].right = invalid.clips.len();
-    assert!(columbina_model::expand(&mut p, paste(invalid, 100, BTreeMap::new())).is_err());
+    assert!(clavilux_model::expand(&mut p, paste(invalid, 100, BTreeMap::new())).is_err());
     assert_eq!(p, before);
 }
 

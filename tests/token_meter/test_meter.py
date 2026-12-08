@@ -4,10 +4,10 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-import columbina.session
-import columbina.token_meter
-from columbina.kernel import Context
-from columbina.llm import (
+import clavilux.session
+import clavilux.token_meter
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     CallConfig,
     LlmFailure,
@@ -19,7 +19,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     SESSIONS,
     AssistantAttemptEvent,
     AssistantMessageEvent,
@@ -31,7 +31,7 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.token_meter import (
+from clavilux.token_meter import (
     TOKEN_METER,
     Measure,
     TokenMeter,
@@ -64,7 +64,7 @@ def reply(
 
 @pytest.fixture
 async def session(ctx: Context) -> Session:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     return ctx.use(SESSIONS).create(ctx, ".", session_id="s-1")
 
 
@@ -306,7 +306,7 @@ async def test_measuring_on_the_way_comes_to_the_same_as_measuring_at_the_end(
 ) -> None:
     ctx = Context()
     try:
-        await ctx.plugin(columbina.session)
+        await ctx.plugin(clavilux.session)
         log = ctx.use(SESSIONS).create(ctx, ".", session_id="s-1")
         on_the_way = TokenMeter()
         for what, size in steps:
@@ -331,7 +331,7 @@ async def test_measuring_on_the_way_comes_to_the_same_as_measuring_at_the_end(
 
 
 async def test_the_plugin_provides_the_estimate(ctx: Context, session: Session) -> None:
-    await ctx.plugin(columbina.token_meter)
+    await ctx.plugin(clavilux.token_meter)
 
     meter = ctx.use(TOKEN_METER)
 

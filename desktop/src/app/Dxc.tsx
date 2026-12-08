@@ -34,14 +34,14 @@ export function dxcToAsk(dxc: DxcTerms | null): boolean {
 export function useDxc(): { dxc: DxcTerms | null; choose: (choice: DxcChoice) => Promise<void> } {
   const [dxc, setDxc] = useState<DxcTerms | null>(null);
   useEffect(() => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge?.dxc) return undefined;
     let gone = false;
     void bridge.dxc().then((answer) => { if (!gone) setDxc(dxcOf(answer)); }).catch(() => {});
     return () => { gone = true; };
   }, []);
   const choose = useCallback(async (choice: DxcChoice) => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge?.setDxc) return;
     const told = dxcOf(await bridge.setDxc(choice));
     if (told !== null) setDxc(told);

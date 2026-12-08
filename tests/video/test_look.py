@@ -8,10 +8,10 @@ from typing import Any, cast
 
 import pytest
 
-from columbina import pictures
-from columbina.fs import Access
-from columbina.kernel import Context
-from columbina.video import Config, Videos, look, tools_of
+from clavilux import pictures
+from clavilux.fs import Access
+from clavilux.kernel import Context
+from clavilux.video import Config, Videos, look, tools_of
 from support import fake_engine
 from support.desk import Desk
 from support.fake_engine import Fake, served
@@ -39,7 +39,7 @@ def film(fake: Fake) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         film(fake)
         yield desk, fake
 
@@ -238,10 +238,10 @@ async def test_the_sandbox_lets_the_tool_reach_the_studio_project(
     ctx: Context, tmp_path: Path
 ) -> None:
     desk = await desk_of(ctx, tmp_path)
-    (desk.work / ".columbina" / "studio").mkdir(parents=True)
+    (desk.work / ".clavilux" / "studio").mkdir(parents=True)
     desk.sandbox.set_mode(desk.session, "workspace-write")
-    studio = desk.fs.locate(desk.session, desk.work, ".columbina/studio")
-    settings = desk.fs.locate(desk.session, desk.work, ".columbina/permissions.yml")
+    studio = desk.fs.locate(desk.session, desk.work, ".clavilux/studio")
+    settings = desk.fs.locate(desk.session, desk.work, ".clavilux/permissions.yml")
 
     def access(tool: str, where: Any) -> Access:
         return Access(session=desk.session, cwd=desk.work, where=where, kind="write", tool=tool)

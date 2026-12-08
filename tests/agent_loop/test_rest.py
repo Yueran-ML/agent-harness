@@ -5,8 +5,8 @@ import logging
 
 import pytest
 
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import SessionStoreError
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import SessionStoreError
 from support.loop import Harness, idle
 
 
@@ -103,11 +103,11 @@ async def test_an_agent_that_has_stopped_for_good_is_at_rest_and_says_why_to_who
     agent = await harness.agent(Reply(text="One.", hold=True))
     agent.followup("Go.")
     await asyncio.wait_for(harness.model.held(), timeout=5)
-    monkeypatch.setattr("columbina.session.store.encode_event", full)
+    monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
     harness.model.release()
     with (
-        caplog.at_level(logging.CRITICAL, logger="columbina.agent_loop"),
+        caplog.at_level(logging.CRITICAL, logger="clavilux.agent_loop"),
         pytest.raises(SessionStoreError, match="No space left on device"),
     ):
         await idle(agent)

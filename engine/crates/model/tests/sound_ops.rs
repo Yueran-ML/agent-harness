@@ -9,8 +9,8 @@
     reason = "an operation is given as a client gives it; a test of a chain of steps"
 )]
 
-use columbina_model::audio::fx::{GainFx, LimiterFx};
-use columbina_model::{
+use clavilux_model::audio::fx::{GainFx, LimiterFx};
+use clavilux_model::{
     apply, apply_done, Bus, ChannelMap, ClipPitch, CrossfadeLevel, Effect, Equalizer, Insert,
     InsertsOf, Op, OpError, Project, Track, TrackGroup, TrackKind, Transition, TransitionKind, Vca,
 };
@@ -691,7 +691,7 @@ fn set_clip_sets_the_sound_of_schema_4_of_a_clip() {
     eq.bands[1].gain_db = 4.0;
     let channel = ChannelMap {
         remix: None,
-        source: columbina_model::ChannelSources::default(),
+        source: clavilux_model::ChannelSources::default(),
         enabled: true,
         mute: false,
         level_db: -3.0,
@@ -761,9 +761,9 @@ fn the_levels_of_a_crossfade_are_set_and_a_dissolve_has_none() {
     half.id = "c3".into();
     half.start = 50;
     half.length = 50;
-    half.source = columbina_model::Source::Media {
+    half.source = clavilux_model::Source::Media {
         media: "m1".into(),
-        source_in: columbina_model::Time {
+        source_in: clavilux_model::Time {
             ticks: 2 * 15360,
             scale: 15360,
         },
@@ -775,7 +775,7 @@ fn the_levels_of_a_crossfade_are_set_and_a_dissolve_has_none() {
         left: "c2".into(),
         right: "c3".into(),
         length: 10,
-        align: columbina_model::Alignment::Center,
+        align: clavilux_model::Alignment::Center,
         fade_in_level_db: CrossfadeLevel::Zero,
         fade_out_level_db: CrossfadeLevel::Zero,
         smooth: None,
@@ -867,8 +867,8 @@ fn the_ids_of_the_engine_skip_none_and_a_bus_vca_or_group_given_one_keeps_it() {
                 mute: false,
                 solo: false,
                 vcas: vec![],
-                automation_arm: columbina_model::AutomationArm::Unarmed,
-                lanes: columbina_model::Lanes::default(),
+                automation_arm: clavilux_model::AutomationArm::Unarmed,
+                lanes: clavilux_model::Lanes::default(),
             },
             index: Some(0),
         },
@@ -880,7 +880,7 @@ fn the_ids_of_the_engine_skip_none_and_a_bus_vca_or_group_given_one_keeps_it() {
     let group = TrackGroup {
         id: "TG3".into(),
         name: "g".into(),
-        color: columbina_model::Rgba([0, 0, 0, 255]),
+        color: clavilux_model::Rgba([0, 0, 0, 255]),
         members: vec!["A1".into()],
         all_tracks: false,
         linked: vec![],
@@ -996,7 +996,7 @@ fn a_bus_after_the_largest_number_is_given_no_id() {
         },
         index: None,
     };
-    let last = columbina_model::LARGEST;
+    let last = clavilux_model::LARGEST;
     applied(&mut project, bus(&format!("B{}", last - 1)));
     let (done, _) = applied(&mut project, bus(""));
     let Op::AddBus { bus: made, .. } = done else {

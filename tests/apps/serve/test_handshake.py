@@ -5,10 +5,10 @@ import logging
 
 import pytest
 
-import columbina
-from columbina.agent import Agent
-from columbina.apps.serve import wire as wire_module
-from columbina.apps.serve.rpc import (
+import clavilux
+from clavilux.agent import Agent
+from clavilux.apps.serve import wire as wire_module
+from clavilux.apps.serve.rpc import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
     INVALID_REQUEST,
@@ -16,13 +16,13 @@ from columbina.apps.serve.rpc import (
     NOT_INITIALIZED,
     PARSE_ERROR,
 )
-from columbina.commands import COMMANDS, Command
-from columbina.session import Sessions
+from clavilux.commands import COMMANDS, Command
+from clavilux.session import Sessions
 from support.loop import Harness
 from support.served import Served, loaded
 from support.wires import Far
 
-LOGGER = "columbina.apps.serve.server"
+LOGGER = "clavilux.apps.serve.server"
 NOT_GREETED = "Nothing was asked for yet with initialize, and that comes first."
 
 
@@ -38,7 +38,7 @@ async def test_the_first_answer_says_what_the_program_is_and_what_it_can_be_told
 
     assert hello == {
         "protocol": 1,
-        "server": {"name": "columbina", "version": columbina.__version__},
+        "server": {"name": "clavilux", "version": clavilux.__version__},
         "cwd": str(served.harness.cwd),
         # By their names, and without the slash.
         "commands": [
@@ -368,6 +368,6 @@ async def test_a_process_without_standard_input_and_output_cannot_serve_and_says
 
     assert await asyncio.wait_for(running, 10) == 2
     assert capsys.readouterr().err == (
-        "columbina: serve talks over its standard input and output, and this process has "
+        "clavilux: serve talks over its standard input and output, and this process has "
         "none: [Errno 9] Bad file descriptor\n"
     )

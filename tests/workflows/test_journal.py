@@ -9,7 +9,7 @@ from typing import BinaryIO, cast
 
 import pytest
 
-from columbina.workflows.journal import (
+from clavilux.workflows.journal import (
     BegunLine,
     DeliveredLine,
     EndedLine,
@@ -21,7 +21,7 @@ from columbina.workflows.journal import (
     StartedLine,
     read_journal,
 )
-from columbina.workflows.records import UsageRecord, WorktreeLine
+from clavilux.workflows.records import UsageRecord, WorktreeLine
 
 
 def issued(key: str = "k", index: int = 0) -> IssuedLine:
@@ -219,7 +219,7 @@ async def test_sync_waits_for_worker_after_repeated_cancellation(
         entered.set()
         released.wait(5)
 
-    monkeypatch.setattr("columbina.workflows.journal.synced", sync)
+    monkeypatch.setattr("clavilux.workflows.journal.synced", sync)
     journal = JournalFile.create(tmp_path / "journal")
     running = asyncio.create_task(journal.sync())
     await asyncio.to_thread(entered.wait, 5)
@@ -240,7 +240,7 @@ async def test_sync_worker_error_is_reported(
     def sync(descriptor: int) -> None:
         raise OSError("disk failure")
 
-    monkeypatch.setattr("columbina.workflows.journal.synced", sync)
+    monkeypatch.setattr("clavilux.workflows.journal.synced", sync)
     journal = JournalFile.create(tmp_path / "journal")
     with pytest.raises(JournalError, match="disk failure"):
         await journal.sync()

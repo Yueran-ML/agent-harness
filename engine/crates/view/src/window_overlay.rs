@@ -2,8 +2,8 @@
 //! never CSS pixels. The producer chooses the active OSC and supplies no overlay for Split.
 
 use crate::ViewportMap;
-use columbina_compose::grade::curve::{self, Anchor, CurveSegment};
-use columbina_compose::wipe::Wipe;
+use clavilux_compose::grade::curve::{self, Anchor, CurveSegment};
+use clavilux_compose::wipe::Wipe;
 
 mod offset;
 pub(crate) mod render;

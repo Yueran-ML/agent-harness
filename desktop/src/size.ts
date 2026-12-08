@@ -2,7 +2,7 @@
 export const sizes = ['small', 'standard', 'large'] as const;
 export type SizeId = typeof sizes[number];
 
-export const sizeStorageKey = 'columbina-size';
+export const sizeStorageKey = 'clavilux-size';
 
 /** The size that was chosen last, or the standard one. */
 export function initialSize(): SizeId {

@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from columbina.video import editing, edits
+from clavilux.video import editing, edits
 
 ROOT = Path(__file__).resolve().parents[2]
 PROTOCOL = (ROOT / "engine" / "PROTOCOL.md").read_text(encoding="utf-8")

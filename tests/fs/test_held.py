@@ -10,7 +10,7 @@ from typing import BinaryIO, cast
 
 import pytest
 
-from columbina.fs import bound
+from clavilux.fs import bound
 from support.links import link_directory, link_file
 
 

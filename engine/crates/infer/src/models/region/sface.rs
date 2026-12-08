@@ -10,7 +10,7 @@
 //! faces is the dot product of their embeddings; two faces whose cosine is at least
 //! [`SAME_PERSON`] are of one person, as `OpenCV` tells them.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{floats_named, planar, RGB};
 use crate::error::InferError;

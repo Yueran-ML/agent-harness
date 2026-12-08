@@ -12,7 +12,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 const key = (value: string, fields: Partial<Key> = {}): Key => ({ key: value, ctrl: false, meta: false, shift: false, alt: false, composing: false, repeat: false, ...fields });
 
 it('links the clips chosen by ⌥⌘L and clears the In and Out points by ⌥X on a Mac, as Option types ¬ and ≈ with those letters', () => {
-  vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+  vi.stubGlobal('window', { clavilux: { platform: 'darwin' } });
   expect(editKey(key('¬', { code: 'KeyL', meta: true, alt: true }))).toEqual({ kind: 'link' });
   expect(editKey(key('≈', { code: 'KeyX', alt: true }))).toEqual({ kind: 'mark', edge: 'clear' });
   // Control with Option links as well, as Ctrl+Alt+L does elsewhere.
@@ -23,7 +23,7 @@ it('links the clips chosen by ⌥⌘L and clears the In and Out points by ⌥X o
 });
 
 it('takes no other letter held with Option on a Mac for one of these keys, whatever it types', () => {
-  vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+  vi.stubGlobal('window', { clavilux: { platform: 'darwin' } });
   // ⌥E is a dead key, ⌥⌘E types ´, and ⇧⌥⌘L types Ò, which with Shift is no link.
   expect(editKey(key('Dead', { code: 'KeyE', alt: true }))).toBeNull();
   expect(editKey(key('´', { code: 'KeyE', meta: true, alt: true }))).toBeNull();
@@ -39,7 +39,7 @@ it('takes no other letter held with Option on a Mac for one of these keys, whate
 
 it('knows a letter held with Alt by what it types on Windows and on Linux, wherever it lies', () => {
   for (const platform of ['win32', 'linux']) {
-    vi.stubGlobal('window', { columbina: { platform } });
+    vi.stubGlobal('window', { clavilux: { platform } });
     // On a Dvorak keyboard the key where a US keyboard has L types N, and the one where it has X types Q.
     expect(editKey(key('n', { code: 'KeyL', ctrl: true, alt: true })), platform).toBeNull();
     expect(editKey(key('q', { code: 'KeyX', alt: true })), platform).toBeNull();

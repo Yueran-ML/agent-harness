@@ -31,14 +31,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_compose::{
+use clavilux_compose::{
     Composite, Compositor, Crop, Inner as SceneInner, LayerColor, Scene, SceneLayer,
     Source as LayerSource, Target, Text, Transform,
 };
-use columbina_media::Hardware;
-use columbina_model::multicam::Multicam;
-use columbina_model::project::{Rgba, Styled, TextAlign, TitleBackground, TrackKind};
-use columbina_model::{resolve, Project, Timeline};
+use clavilux_media::Hardware;
+use clavilux_model::multicam::Multicam;
+use clavilux_model::project::{Rgba, Styled, TextAlign, TitleBackground, TrackKind};
+use clavilux_model::{resolve, Project, Timeline};
 use serde::{Deserialize, Serialize};
 
 use super::ahead::{Request, TrackReader, Want};
@@ -338,7 +338,7 @@ impl Pace {
 }
 
 /// The share of a frame of a timeline of `rate` played at `speed` that the grid may take.
-pub(crate) fn budget(rate: columbina_model::Rate, speed: i32) -> Duration {
+pub(crate) fn budget(rate: clavilux_model::Rate, speed: i32) -> Duration {
     let frames = f64::from(rate.num.max(1)) * f64::from(speed.unsigned_abs().max(1));
     Duration::from_secs_f64(SHARE_OF_A_FRAME * f64::from(rate.den.max(1)) / frames)
 }
@@ -872,8 +872,8 @@ fn name_layer(name: &str, side: u8, at: usize, height: u32) -> SceneLayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::project::{Clip, Source, Track};
-    use columbina_model::{Angle, Rate, SyncBy, Time};
+    use clavilux_model::project::{Clip, Source, Track};
+    use clavilux_model::{Angle, Rate, SyncBy, Time};
 
     /// The colour of angle `n` of the samples below.
     fn colour(n: u8) -> Rgba {
@@ -904,7 +904,7 @@ mod tests {
                     20,
                     500,
                 );
-                columbina_model::Shared::new(
+                clavilux_model::Shared::new(
                     Track::new(format!("V{n}"), TrackKind::Video).with_clips(vec![early, late]),
                 )
             })
@@ -932,7 +932,7 @@ mod tests {
             5,
             400,
         );
-        edit.tracks = columbina_model::shared::shared(vec![
+        edit.tracks = clavilux_model::shared::shared(vec![
             Track::new("E1", TrackKind::Video).with_clips(vec![cut])
         ]);
         project.timelines.push(container.into());
@@ -1143,7 +1143,7 @@ mod tests {
             };
         }
         let media = &mut project.media[0];
-        media.proxy = Some(columbina_model::Proxy {
+        media.proxy = Some(clavilux_model::Proxy {
             path: "C:/media/no-such-proxy.mp4".into(),
             width: 1920,
             height: 1080,
@@ -1208,7 +1208,7 @@ mod tests {
     fn of_films(
         dir: &std::path::Path,
         name: &str,
-        facts: &columbina_model::project::Facts,
+        facts: &clavilux_model::project::Facts,
         angles: usize,
     ) -> Arc<Project> {
         let video = facts.video.as_ref().expect("a film of picture");
@@ -1228,7 +1228,7 @@ mod tests {
                 media.name = format!("{name}-{n}.mp4");
                 media.facts = facts.clone();
                 media.proxy = None;
-                columbina_model::Shared::new(media)
+                clavilux_model::Shared::new(media)
             })
             .collect();
         let mut container = Timeline::new("mc", "Multicam 1", rate);
@@ -1240,7 +1240,7 @@ mod tests {
         container.tracks = (0..angles)
             .map(|n| {
                 let clip = Clip::of_media(format!("c{n}"), format!("m{n}"), from, 0, frames);
-                columbina_model::Shared::new(
+                clavilux_model::Shared::new(
                     Track::new(format!("V{n}"), TrackKind::Video).with_clips(vec![clip]),
                 )
             })
@@ -1269,7 +1269,7 @@ mod tests {
             0,
             frames,
         );
-        edit.tracks = columbina_model::shared::shared(vec![
+        edit.tracks = clavilux_model::shared::shared(vec![
             Track::new("E1", TrackKind::Video).with_clips(vec![cut])
         ]);
         project.timelines = vec![container.into(), edit.into()];
@@ -1281,7 +1281,7 @@ mod tests {
     /// a key frame every 2 s, as media that is given no proxy is. A measurement for Q13 (whether
     /// 4脳4 may be offered), not a test; the picture of the timeline is not drawn beside it. Run it
     /// alone, in release, under the lock of the card:
-    /// `cargo test --release --package columbina-server --bin columbina-engine -- --ignored
+    /// `cargo test --release --package clavilux-server --bin clavilux-engine -- --ignored
     /// --nocapture how_the_grid_keeps_up`.
     #[test]
     #[ignore = "a measure of time: run it on its own, in release, under the lock of the card"]
@@ -1334,7 +1334,7 @@ mod tests {
             for n in 1..16 {
                 std::fs::copy(&first, dir.path().join(format!("{name}-{n}.mp4"))).unwrap();
             }
-            let facts = columbina_media::probe(&first).unwrap();
+            let facts = clavilux_media::probe(&first).unwrap();
             for side in [2_u8, 3, 4] {
                 let project = of_films(dir.path(), name, &facts, cells(side));
                 let mut grid = grid(side);

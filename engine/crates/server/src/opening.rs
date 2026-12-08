@@ -21,7 +21,7 @@
 
 use std::path::Path;
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::{json, Value};
 
 use crate::log::log;
@@ -110,9 +110,9 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use columbina_model::super_scale::{Scaled, SuperScale};
-    use columbina_model::{History, Media, Op, Proxy};
-    use columbina_store::{Saver, Store, JOURNAL_FILE, PROJECT_FILE};
+    use clavilux_model::super_scale::{Scaled, SuperScale};
+    use clavilux_model::{History, Media, Op, Proxy};
+    use clavilux_store::{Saver, Store, JOURNAL_FILE, PROJECT_FILE};
 
     use super::*;
 

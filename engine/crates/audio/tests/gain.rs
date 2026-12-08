@@ -10,11 +10,11 @@
 
 mod common;
 
-use columbina_audio::fx::gain::{settle_for, Gain, Param, Settings};
-use columbina_audio::testing::{
+use clavilux_audio::fx::gain::{settle_for, Gain, Param, Settings};
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, ramp_samples, CountingAllocator, Run,
 };
-use columbina_audio::{Layout, Node, Spec};
+use clavilux_audio::{Layout, Node, Spec};
 use common::{no_zipper, process, realtime_work, sine_at, RATE};
 
 #[global_allocator]
@@ -216,16 +216,16 @@ fn its_parameters_are_those_of_the_model_and_bad_values_are_kept_out() {
     }
     set.prepare(&spec).unwrap();
     set.reset();
-    let set = columbina_audio::testing::render(&mut set, &spec, &run, |left| left);
+    let set = clavilux_audio::testing::render(&mut set, &spec, &run, |left| left);
     assert_eq!(set, process(Gain::new(&settings), &spec, &run));
     // Out of range, not a number, unknown: kept in, or ignored.
     let mut odd = gain(0.0);
     odd.set(Param::GainDb.id(), 100.0);
     odd.set(Param::GainDb.id(), f32::NAN);
-    odd.set(columbina_audio::ParamId(99), 1.0);
+    odd.set(clavilux_audio::ParamId(99), 1.0);
     odd.prepare(&spec).unwrap();
     odd.reset();
-    let odd = columbina_audio::testing::render(&mut odd, &spec, &run, |left| left);
+    let odd = clavilux_audio::testing::render(&mut odd, &spec, &run, |left| left);
     assert_eq!(odd, process(gain(24.0), &spec, &run));
     // What a gain cannot take.
     let mut node = gain(0.0);

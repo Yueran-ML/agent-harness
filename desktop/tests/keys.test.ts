@@ -326,7 +326,7 @@ describe('Ctrl+Y in the studio', () => {
 
   it('redoes on Windows and Linux, alone and by its letter only', () => {
     for (const platform of ['win32', 'linux']) {
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       expect(redoesByY(key('y', { ctrl: true }), 'y')).toBe(true);
       expect(redoesByY(key('z', { ctrl: true }), 'z')).toBe(false);
       for (const fields of [{ shift: true }, { alt: true }, { meta: true }, { composing: true }]) {
@@ -337,7 +337,7 @@ describe('Ctrl+Y in the studio', () => {
   });
 
   it('does nothing on macOS, where only Cmd+Shift+Z redoes', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect(redoesByY(key('y', { ctrl: true }), 'y')).toBe(false);
   });
 });
@@ -347,7 +347,7 @@ describe('a shortcut as the system writes it', () => {
 
   it('is written as Windows writes it on Windows and Linux, with the Control key itself written Ctrl', () => {
     for (const platform of ['win32', 'linux']) {
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       expect(modifier()).toBe('Ctrl');
       expect(shortcut('B')).toBe('Ctrl+B');
       expect(shortcut('Shift+B')).toBe('Ctrl+Shift+B');
@@ -360,7 +360,7 @@ describe('a shortcut as the system writes it', () => {
   });
 
   it('is written with the signs of a Mac on macOS, ⌘ for Ctrl and ⌃ for the Control key, in the order of the Mac and with no plus', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect(modifier()).toBe('⌘');
     expect(shortcut('B')).toBe('⌘B');
     expect(shortcut('Shift+B')).toBe('⇧⌘B');
@@ -375,7 +375,7 @@ describe('a shortcut as the system writes it', () => {
   });
 
   it('is written with ⌦ for Delete and ⌫ for Backspace on macOS, where the key marked delete is Backspace', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect(shortcutOf('Delete')).toBe('⌦');
     expect(shortcutOf('Backspace')).toBe('⌫');
     expect(shortcutOf('Shift+Delete')).toBe('⇧⌦');
@@ -387,7 +387,7 @@ describe('a shortcut as the system writes it', () => {
 
   it('is written with Delete and Backspace by their names on Windows and Linux, and without the application', () => {
     for (const platform of ['win32', 'linux', undefined]) {
-      vi.stubGlobal('columbina', platform === undefined ? undefined : { platform });
+      vi.stubGlobal('clavilux', platform === undefined ? undefined : { platform });
       expect(shortcutOf('Delete'), platform).toBe('Delete');
       expect(shortcutOf('Backspace'), platform).toBe('Backspace');
       expect(shortcutOf('Shift+Delete'), platform).toBe('Shift+Delete');
@@ -399,18 +399,18 @@ describe('a shortcut as the system writes it', () => {
   });
 
   it('is written ⌫ and named Backspace on macOS where Delete and Backspace both delete, and is Delete elsewhere', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect([deletingKey(), shortcutOf(deletingKey()), ariaShortcutOf(deletingKey())]).toEqual(['Backspace', '⌫', 'Backspace']);
     for (const platform of ['win32', 'linux', undefined]) {
-      vi.stubGlobal('columbina', platform === undefined ? undefined : { platform });
+      vi.stubGlobal('clavilux', platform === undefined ? undefined : { platform });
       expect([deletingKey(), shortcutOf(deletingKey()), ariaShortcutOf(deletingKey())], platform).toEqual(['Delete', 'Delete', 'Delete']);
     }
   });
 
   it('is written as the system writes it in the floating window of the video scopes, whose own bridge names the system', () => {
-    vi.stubGlobal('columbinaScopes', { platform: 'darwin' });
+    vi.stubGlobal('claviluxScopes', { platform: 'darwin' });
     expect(shortcutOf('Ctrl+Shift+W')).toBe('⇧⌘W');
-    vi.stubGlobal('columbinaScopes', { platform: 'win32' });
+    vi.stubGlobal('claviluxScopes', { platform: 'win32' });
     expect(shortcutOf('Ctrl+Shift+W')).toBe('Ctrl+Shift+W');
   });
 });
@@ -420,7 +420,7 @@ describe('a shortcut as a reader is told it', () => {
 
   it('names Ctrl Control on Windows and Linux, joins the keys by a plus, and names the keys written by a sign', () => {
     for (const platform of ['win32', 'linux']) {
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       expect(ariaShortcutOf('Ctrl+Alt+G')).toBe('Control+Alt+G');
       expect(ariaShortcutOf('Control+W')).toBe('Control+W');
       expect(ariaShortcutOf('Ctrl+Shift+I')).toBe('Control+Shift+I');
@@ -434,7 +434,7 @@ describe('a shortcut as a reader is told it', () => {
   });
 
   it('names Ctrl Meta on macOS, where ⌘ is held in its place, and the Control key itself Control', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect(ariaShortcutOf('Ctrl+Alt+G')).toBe('Meta+Alt+G');
     expect(ariaShortcutOf('Control+W')).toBe('Control+W');
     expect(ariaShortcutOf('Ctrl+Shift+I')).toBe('Meta+Shift+I');
@@ -446,14 +446,14 @@ describe('a shortcut as a reader is told it', () => {
 
   it('names Delete and Backspace as the events of the keyboard name them on every system, though a Mac writes them by signs', () => {
     for (const platform of ['darwin', 'win32', 'linux']) {
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       expect(ariaShortcutOf('Delete'), platform).toBe('Delete');
       expect(ariaShortcutOf('Backspace'), platform).toBe('Backspace');
       expect(ariaShortcutOf('Shift+Delete'), platform).toBe('Shift+Delete');
     }
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect(ariaShortcutOf('Ctrl+Backspace')).toBe('Meta+Backspace');
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     expect(ariaShortcutOf('Ctrl+Backspace')).toBe('Control+Backspace');
   });
 });

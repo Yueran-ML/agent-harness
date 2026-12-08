@@ -5,11 +5,11 @@
 
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::graph::{Graph, Options, Purpose};
-use columbina_audio::testing::Rng;
-use columbina_model::audio::fx::GainFx;
-use columbina_model::{
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::graph::{Graph, Options, Purpose};
+use clavilux_audio::testing::Rng;
+use clavilux_model::audio::fx::GainFx;
+use clavilux_model::{
     Bus, Effect, Insert, Lane, LaneKind, LanePoint, Output, Project, Send, Time, TrackKind, Vca,
 };
 
@@ -197,8 +197,8 @@ fn routed() -> Project {
         mute: false,
         solo: false,
         vcas: vec![],
-        automation_arm: columbina_model::AutomationArm::Unarmed,
-        lanes: columbina_model::Lanes::new(),
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
+        lanes: clavilux_model::Lanes::new(),
     });
     let strip = &mut timeline.tracks[0].audio.strip;
     strip.inserts.push(Insert {
@@ -246,7 +246,7 @@ fn the_lanes_of_a_bus_a_vca_a_send_and_an_insert_are_heard() {
         on: true,
         pre: true,
         level_db: -100.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     });
     audio.lanes.insert("send.B2.level_db".into(), step(0.0));
     assert!((at_one(&project) - 0.5).abs() < 1e-6, "send");
@@ -263,7 +263,7 @@ fn the_output_with_lanes_depends_neither_on_its_blocks_nor_on_where_a_run_starts
         on: true,
         pre: false,
         level_db: -6.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     });
     for (path, value) in [
         (
@@ -332,7 +332,7 @@ fn the_output_with_lanes_depends_neither_on_its_blocks_nor_on_where_a_run_starts
 /// A1 and A2 with every effect between them, Dynamics, an equalizer, a Ducker, sends and
 /// outputs; B2 with an insert; both buses with Dynamics and an equalizer; and a VCA.
 fn everything() -> Project {
-    use columbina_model::audio::fx::{
+    use clavilux_model::audio::fx::{
         DeEsserFx, DeHummerFx, LimiterFx, NoiseReductionFx, PitchFx, SoftClipperFx, StereoWidthFx,
     };
     let mut project = routed();
@@ -351,7 +351,7 @@ fn everything() -> Project {
         on: true,
         pre: false,
         level_db: -6.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     };
     for (r, effects) in [
         (
@@ -383,10 +383,10 @@ fn everything() -> Project {
         strip.eq.on = true;
         strip.sends = vec![send("B2")];
     }
-    timeline.tracks[0].audio.strip.track_fx = Some(columbina_model::audio::fx::Ducker {
+    timeline.tracks[0].audio.strip.track_fx = Some(clavilux_model::audio::fx::Ducker {
         on: true,
-        sources: vec![columbina_model::SourceRef::Track("A2".into())],
-        ..columbina_model::audio::fx::Ducker::default()
+        sources: vec![clavilux_model::SourceRef::Track("A2".into())],
+        ..clavilux_model::audio::fx::Ducker::default()
     });
     timeline.buses[1].strip.inserts = vec![insert("fx1", Effect::Gain(GainFx { gain_db: 0.0 }))];
     // Dynamics and an equalizer are built where they are on (or a lane turns them on).
@@ -400,8 +400,8 @@ fn everything() -> Project {
 
 #[test]
 fn every_setting_that_a_lane_may_be_of_is_one_that_the_graph_moves() {
-    use columbina_audio::graph::Owner;
-    use columbina_model::audio::automation::{no_lane, paths, Owner as ModelOwner};
+    use clavilux_audio::graph::Owner;
+    use clavilux_model::audio::automation::{no_lane, paths, Owner as ModelOwner};
     let project = everything();
     let graph = built(&project);
     let timeline = &project.timelines[0];
@@ -499,7 +499,7 @@ fn with_effects_in_off_the_lane_of_the_switch_of_an_insert_turns_none_on() {
 
 #[test]
 fn a_lane_names_what_it_is_of_and_says_whether_a_new_graph_is_needed_for_another() {
-    use columbina_audio::graph::{lanes_need_a_new_graph, Owner};
+    use clavilux_audio::graph::{lanes_need_a_new_graph, Owner};
     let mut project = routed();
     let timeline = &mut project.timelines[0];
     // A second output, so that the pan is read after each output's delay.
@@ -549,7 +549,7 @@ fn a_lane_names_what_it_is_of_and_says_whether_a_new_graph_is_needed_for_another
 
 #[test]
 fn the_lanes_of_a_track_a_bus_or_a_vca_whose_arm_is_off_are_not_played_and_safe_ones_are() {
-    use columbina_model::AutomationArm;
+    use clavilux_model::AutomationArm;
     let at_one = |project: &Project| f64::from(heard(project, 2000, 0.5)[1000]);
     let step = |value| lane(LaneKind::Continuous, 48_000, &[(0, value)]);
     for (arm, plays) in [

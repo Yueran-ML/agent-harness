@@ -22,7 +22,7 @@ import pytest
 __all__ = ["CLIENT_ID", "PICTURE", "SLUG", "Asked", "FakeGitHub", "github", "serving"]
 
 CLIENT_ID = "Iv23liFakeClient"
-SLUG = "columbina-test"
+SLUG = "clavilux-test"
 PICTURE = b"\x89PNG\r\n\x1a\nnot really a picture"
 _HOURS_8 = 28_800
 _MONTHS_6 = 15_897_600
@@ -311,10 +311,10 @@ def serving() -> Generator[FakeGitHub]:
 
 @pytest.fixture
 def github(monkeypatch: pytest.MonkeyPatch) -> Generator[FakeGitHub]:
-    """A GitHub on this machine, and Columbina pointed at it, with an app of the tests."""
+    """A GitHub on this machine, and Clavilux pointed at it, with an app of the tests."""
     with serving() as fake:
-        monkeypatch.setenv("COLUMBINA_GITHUB_CLIENT_ID", CLIENT_ID)
-        monkeypatch.setenv("COLUMBINA_GITHUB_SLUG", SLUG)
-        monkeypatch.setenv("COLUMBINA_GITHUB_WEB", fake.address)
-        monkeypatch.setenv("COLUMBINA_GITHUB_API", fake.address)
+        monkeypatch.setenv("CLAVILUX_GITHUB_CLIENT_ID", CLIENT_ID)
+        monkeypatch.setenv("CLAVILUX_GITHUB_SLUG", SLUG)
+        monkeypatch.setenv("CLAVILUX_GITHUB_WEB", fake.address)
+        monkeypatch.setenv("CLAVILUX_GITHUB_API", fake.address)
         yield fake

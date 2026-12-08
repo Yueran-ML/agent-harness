@@ -19,8 +19,8 @@
 
 use std::sync::Arc;
 
-use columbina_model::grade::Target as GradeTarget;
-use columbina_model::Project;
+use clavilux_model::grade::Target as GradeTarget;
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -290,15 +290,15 @@ mod tests {
         let grade = GradeTarget::Timeline {
             timeline: project.timelines[0].id.clone(),
         };
-        let node = serde_json::to_value(columbina_model::Node::corrector("n1")).unwrap();
-        let add: columbina_model::Op = serde_json::from_value(json!({
+        let node = serde_json::to_value(clavilux_model::Node::corrector("n1")).unwrap();
+        let add: clavilux_model::Op = serde_json::from_value(json!({
             "op": "add_node", "grade": grade, "node": node, "links": [
                 {"from": "source", "to": "n1", "kind": "rgb", "input": 0},
                 {"from": "n1", "to": "output", "kind": "rgb", "input": 0},
             ],
         }))
         .unwrap();
-        columbina_model::apply(&mut project, add).unwrap();
+        clavilux_model::apply(&mut project, add).unwrap();
         let project = Arc::new(project);
         let preview = Preview {
             grade: grade.clone(),

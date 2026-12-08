@@ -18,7 +18,7 @@ afterEach(() => {
 
 const SECRET = 'made-up-secret-0123456789';
 const set = {
-  set_up: true, app_id: '102030405', paired: true, folder: 'C:/me/Columbina/qq',
+  set_up: true, app_id: '102030405', paired: true, folder: 'C:/me/Clavilux/qq',
   running: false, state: null, code: null, error: null,
 };
 
@@ -49,7 +49,7 @@ async function opened(given: { language?: string; theme?: unknown; status?: unkn
     openPage: vi.fn(async (_address: string) => {}),
     close: vi.fn(async () => {}),
   };
-  vi.stubGlobal('columbinaQq', shell);
+  vi.stubGlobal('claviluxQq', shell);
   render(<QqApp />);
   await settled();
   return shell;
@@ -73,7 +73,7 @@ describe('the window for the bot of QQ', () => {
       'Once the bot is stored here, start the assistant in the settings.',
       'Find the bot in QQ and send it the code in a direct message. Put it in a group, and anyone can mention it there.',
     ]);
-    expect(one('qq-page').textContent).toContain('The AppSecret goes from this window to Columbina');
+    expect(one('qq-page').textContent).toContain('The AppSecret goes from this window to Clavilux');
     // The window of Feishu asks for permissions, and this one for none.
     expect(document.querySelector('.setup-scopes')).toBeNull();
   });
@@ -133,7 +133,7 @@ describe('the window for the bot of QQ', () => {
     write('qq-secret', SECRET);
     await store();
     expect(one('qq-done').querySelector('[data-tone="warn"]')?.textContent)
-      .toBe('No keyring took the AppSecret. It lies in a file in the folder of Columbina, as it is and not encrypted.');
+      .toBe('No keyring took the AppSecret. It lies in a file in the folder of Clavilux, as it is and not encrypted.');
   });
 
   it('says what the program says is wrong, and keeps the form', async () => {
@@ -204,7 +204,7 @@ describe('the window for the bot of QQ', () => {
     await opened({ status: null });
     expect(document.querySelector('[role="alert"]')?.textContent).toBe('That did not go through.');
     cleanup();
-    vi.stubGlobal('columbinaQq', {
+    vi.stubGlobal('claviluxQq', {
       context: vi.fn(async () => { throw new Error('The setup program did not end in time.'); }),
       store: vi.fn(), openPage: vi.fn(), close: vi.fn(),
     });

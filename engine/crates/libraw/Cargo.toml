@@ -1,5 +1,5 @@
 [package]
-name = "columbina-libraw"
+name = "clavilux-libraw"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -11,8 +11,8 @@ workspace = true
 
 [dependencies]
 # What a raw file is made into: the mosaic of its sensor and what its file says of it, which
-# the engine develops itself (columbina_raw::develop and its card).
-columbina-raw = { path = "../raw" }
+# the engine develops itself (clavilux_raw::develop and its card).
+clavilux-raw = { path = "../raw" }
 thiserror.workspace = true
 
 [build-dependencies]

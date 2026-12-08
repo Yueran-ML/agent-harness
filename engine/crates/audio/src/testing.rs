@@ -34,8 +34,8 @@ use crate::rt::{flush, Domain, Smoothed};
 ///
 /// ```ignore
 /// #[global_allocator]
-/// static ALLOCATOR: columbina_audio::testing::CountingAllocator =
-///     columbina_audio::testing::CountingAllocator;
+/// static ALLOCATOR: clavilux_audio::testing::CountingAllocator =
+///     clavilux_audio::testing::CountingAllocator;
 /// ```
 #[derive(Debug)]
 pub struct CountingAllocator;
@@ -131,7 +131,7 @@ pub fn realtime<R>(section: impl FnOnce() -> R) -> (R, Allocations) {
     )
 }
 
-/// The count of the allocations of C++ on this thread (those of the stretch, `columbina-stretch`
+/// The count of the allocations of C++ on this thread (those of the stretch, `clavilux-stretch`
 /// with `count-allocations`), armed for a section of [`realtime`].
 struct Cpp {
     #[cfg(feature = "testing")]
@@ -143,10 +143,10 @@ struct Cpp {
 impl Cpp {
     #[cfg(feature = "testing")]
     fn arm() -> Cpp {
-        let was = columbina_stretch::allocations::arm(true);
+        let was = clavilux_stretch::allocations::arm(true);
         Cpp {
             was,
-            before: columbina_stretch::allocations::counted(),
+            before: clavilux_stretch::allocations::counted(),
         }
     }
 
@@ -158,8 +158,8 @@ impl Cpp {
     /// The allocations and frees of C++ since [`Cpp::arm`], the count put back as it was.
     #[cfg(feature = "testing")]
     fn disarm(self) -> (usize, usize) {
-        let after = columbina_stretch::allocations::counted();
-        let _ = columbina_stretch::allocations::arm(self.was);
+        let after = clavilux_stretch::allocations::counted();
+        let _ = clavilux_stretch::allocations::arm(self.was);
         (after.0 - self.before.0, after.1 - self.before.1)
     }
 

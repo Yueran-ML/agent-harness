@@ -431,7 +431,7 @@ describe('the Scene Detect window', () => {
   it('tells a reader the key of Delete as the system has it: Backspace on macOS, which deletes the cut as Delete does, and Delete elsewhere', async () => {
     for (const [platform, named] of [['darwin', 'Backspace'], ['win32', 'Delete'], ['linux', 'Delete']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const shell = shellOf();
       shell.mount(ctx => <SceneDetectWindow ctx={ctx} onClose={() => {}} media="m1" />);
       await settle();

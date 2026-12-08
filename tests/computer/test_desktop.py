@@ -5,10 +5,10 @@ import zlib
 
 import pytest
 
-from columbina.computer import desktop, png
-from columbina.computer.desktop import KEYS, DesktopError, keys_of
-from columbina.computer.macos import CODES
-from columbina.computer.x11 import keysym_of
+from clavilux.computer import desktop, png
+from clavilux.computer.desktop import KEYS, DesktopError, keys_of
+from clavilux.computer.macos import CODES
+from clavilux.computer.x11 import keysym_of
 
 # Keys
 

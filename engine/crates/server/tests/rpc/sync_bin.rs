@@ -2,7 +2,7 @@
 //! lists the media in sync with the clip under the playhead, each with its frame there, and the
 //! edit `source_overwrite` puts one of them over that clip in sync, as one step of undo, or is
 //! refused with a reason that the desktop words.
-use columbina_model::{Project, Timecode};
+use clavilux_model::{Project, Timecode};
 use serde_json::{json, Value};
 
 use super::{engine, project, project_dir, Client};

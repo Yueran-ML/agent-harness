@@ -188,7 +188,7 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
       const keys=[...event.currentTarget.querySelectorAll<HTMLElement>('[data-mixer-strip]')].filter(el=>{const r=el.getBoundingClientRect();return r.right>=rect.left && r.left<=rect.left+rect.width && r.bottom>=rect.top && r.top<=rect.top+rect.height;}).map(el=>el.dataset.mixerStrip!);
       onSelect([...new Set([...start.selected,...keys])]);
     }} onPointerUp={() => {box.current=null;setBoxRect(null);}} onPointerCancel={() => {box.current=null;setBoxRect(null);}}>{layout.single ? <div className="mixer-region">{order.map(drawItem)}</div> : <><div className="mixer-region mixer-tracks" aria-label={t('Tracks')}>{order.slice(0,order.indexOf(MIXER_DIVIDER)).map(drawItem)}</div>
-      <div role="separator" aria-label={t('Mixer divider')} className="mixer-divider" draggable onDragStart={event => event.dataTransfer.setData('application/x-columbina-mixer-order', JSON.stringify([MIXER_DIVIDER]))} />
+      <div role="separator" aria-label={t('Mixer divider')} className="mixer-divider" draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify([MIXER_DIVIDER]))} />
       <div className="mixer-region mixer-buses" aria-label={t('Buses')}>{order.slice(order.indexOf(MIXER_DIVIDER)+1).map(drawItem)}</div></>}</div>
     {boxRect && <div className="mixer-selection-box" style={boxRect} />}
     {routing === 'format' && <BusFormat bridge={bridge} session={session} revision={revision} timeline={timeline} onClose={() => setRouting(null)} />}

@@ -1,4 +1,4 @@
-"""A token for the API of GitHub that holds: ``columbina.github.session``."""
+"""A token for the API of GitHub that holds: ``clavilux.github.session``."""
 
 import asyncio
 import os
@@ -9,10 +9,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from columbina.github import store
-from columbina.github.app import App, GitHubError, app
-from columbina.github.session import EARLY, access_token
-from columbina.github.store import Tokens
+from clavilux.github import store
+from clavilux.github.app import App, GitHubError, app
+from clavilux.github.session import EARLY, access_token
+from clavilux.github.store import Tokens
 from support.fake_github import FakeGitHub, github
 
 __all__ = ["github"]
@@ -224,4 +224,4 @@ async def test_nobody_signed_in_is_told_how_to_sign_in(
         await access_token(home, here, http)
 
     assert refused.value.code == "SIGNED_OUT"
-    assert "columbina login github" in str(refused.value)
+    assert "clavilux login github" in str(refused.value)

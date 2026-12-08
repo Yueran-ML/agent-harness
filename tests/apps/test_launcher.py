@@ -1,4 +1,4 @@
-"""The command line: ``columbina run`` loads a profile, runs one task, and reports."""
+"""The command line: ``clavilux run`` loads a profile, runs one task, and reports."""
 
 import asyncio
 import io
@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 import yaml
 
-import columbina
-from columbina.apps.launcher import main
-from columbina.apps.serve import wire as wire_module
-from columbina.session import TurnEndEvent, UserMessageEvent
-from columbina.session.store import SESSION_FILE
-from columbina.tools import pipeline
+import clavilux
+from clavilux.apps.launcher import main
+from clavilux.apps.serve import wire as wire_module
+from clavilux.session import TurnEndEvent, UserMessageEvent
+from clavilux.session.store import SESSION_FILE
+from clavilux.tools import pipeline
 from support.launch import lines, profile, stored
 from support.wires import Far
 
@@ -80,7 +80,7 @@ def test_skills_are_looked_for_where_other_tools_keep_theirs_in_the_home_of_the_
         encoding="utf-8",
     )
     # Nothing names the place, so it is the one in the home of the user.
-    monkeypatch.delenv("COLUMBINA_AGENTS_HOME")
+    monkeypatch.delenv("CLAVILUX_AGENTS_HOME")
     monkeypatch.setenv("HOME", str(user))
     monkeypatch.setenv("USERPROFILE", str(user))
 
@@ -212,7 +212,7 @@ def test_a_run_that_fails_says_why_and_exits_with_one(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == ""
-    assert captured.err == "columbina: the turn ended with an error: AUTH: the key is not valid\n"
+    assert captured.err == "clavilux: the turn ended with an error: AUTH: the key is not valid\n"
 
 
 def test_a_failed_run_ends_its_json_with_the_reason(
@@ -246,7 +246,7 @@ def test_a_reply_that_was_cut_off_is_printed_but_the_run_does_not_count_as_done(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == "This sentence never comes to its\n"
-    assert captured.err == "columbina: the turn ended early: max-tokens\n"
+    assert captured.err == "clavilux: the turn ended early: max-tokens\n"
 
 
 def test_a_reply_that_was_cut_off_and_went_on_is_printed_whole_and_the_run_is_done(
@@ -395,71 +395,71 @@ def test_the_composition_can_be_printed_instead_of_run(
     ]
     assert entries["pets"] == {
         "id": "pets",
-        "plugin": "columbina.pets",
-        "config": {"file": "${COLUMBINA_PET_STATE:-}"},
+        "plugin": "clavilux.pets",
+        "config": {"file": "${CLAVILUX_PET_STATE:-}"},
     }
     # The tools that edit video are there where somebody asks for them.
     assert entries["video"] == {
         "id": "video",
-        "plugin": "columbina.video",
+        "plugin": "clavilux.video",
         "config": {
-            "enabled": "${COLUMBINA_VIDEO:-0}",
-            "whisper_model": "${COLUMBINA_WHISPER_MODEL:-}",
-            "engine": "${COLUMBINA_ENGINE:-}",
+            "enabled": "${CLAVILUX_VIDEO:-0}",
+            "whisper_model": "${CLAVILUX_WHISPER_MODEL:-}",
+            "engine": "${CLAVILUX_ENGINE:-}",
         },
     }
     # The adapters of other services are made from the stored keys, and a headless run lets
     # no other service receive the prompts of a workflow: only the user's config.yml can.
     assert entries["llm-others"] == {
         "id": "llm-others",
-        "plugin": "columbina.llm.others",
-        "config": {"keys": "${COLUMBINA_HOME}/credentials.json"},
+        "plugin": "clavilux.llm.others",
+        "config": {"keys": "${CLAVILUX_HOME}/credentials.json"},
     }
     assert "allowed_services" not in entries["workflows"]["config"]
     # And so is the tool that uses the pointer and the keyboard of the machine.
     assert entries["computer"] == {
         "id": "computer",
-        "plugin": "columbina.computer",
-        "config": {"enabled": "${COLUMBINA_COMPUTER:-0}"},
+        "plugin": "clavilux.computer",
+        "config": {"enabled": "${CLAVILUX_COMPUTER:-0}"},
     }
     assert entries["spill"] == {
         "id": "spill",
-        "plugin": "columbina.spill.local",
-        "config": {"root": "${COLUMBINA_HOME}/spill"},
+        "plugin": "clavilux.spill.local",
+        "config": {"root": "${CLAVILUX_HOME}/spill"},
     }
     assert entries["session"] == {
         "id": "session",
-        "plugin": "columbina.session",
-        "config": {"root": "${COLUMBINA_HOME}/sessions"},
+        "plugin": "clavilux.session",
+        "config": {"root": "${CLAVILUX_HOME}/sessions"},
     }
     assert entries["model"]["config"]["api_key_env"] == "DEEPSEEK_API_KEY"
     assert entries["permissions"] == {
         "id": "permissions",
-        "plugin": "columbina.permissions",
-        "config": {"preset": "workspace-write", "user_file": "${COLUMBINA_HOME}/permissions.yml"},
+        "plugin": "clavilux.permissions",
+        "config": {"preset": "workspace-write", "user_file": "${CLAVILUX_HOME}/permissions.yml"},
     }
-    assert entries["context-instructions"]["config"] == {"user_file": "${COLUMBINA_HOME}/AGENTS.md"}
+    assert entries["context-instructions"]["config"] == {"user_file": "${CLAVILUX_HOME}/AGENTS.md"}
     assert entries["context-reasoning-language"]["config"] == {
-        "file": "${COLUMBINA_HOME}/reasoning-language"
+        "file": "${CLAVILUX_HOME}/reasoning-language"
     }
     # What the user adds to the program lies in the home of the program too. Skills are also
     # looked for where the user keeps those that other tools read.
     assert entries["skills"]["config"] == {
-        "home": "${COLUMBINA_HOME}/skills",
-        "user": "${COLUMBINA_AGENTS_HOME}/skills",
+        "home": "${CLAVILUX_HOME}/skills",
+        "user": "${CLAVILUX_AGENTS_HOME}/skills",
     }
     assert entries["hooks"]["config"] == {
-        "user_file": "${COLUMBINA_HOME}/hooks.json",
-        "trust_file": "${COLUMBINA_HOME}/trusted-hooks.json",
+        "user_file": "${CLAVILUX_HOME}/hooks.json",
+        "trust_file": "${CLAVILUX_HOME}/trusted-hooks.json",
     }
-    assert entries["subagents"]["config"] == {"home": "${COLUMBINA_HOME}/agents"}
-    assert entries["mcp"]["config"] == {"log_dir": "${COLUMBINA_HOME}/logs"}
+    assert entries["subagents"]["config"] == {"home": "${CLAVILUX_HOME}/agents"}
+    assert entries["mcp"]["config"] == {"log_dir": "${CLAVILUX_HOME}/logs"}
     # The model is another one. How much it takes stays as the profile has it.
     assert entries["frontend"]["config"] == {
         "model": {
             "provider": "deepseek",
             "model": "deepseek-fast",
-            "context_window": "${COLUMBINA_CONTEXT_WINDOW:-1048576}",
+            "context_window": "${CLAVILUX_CONTEXT_WINDOW:-1048576}",
         },
         "task": "Do it.",
         "cwd": str(work),
@@ -489,7 +489,7 @@ def test_the_command_line_names_the_preset_and_adds_rules_that_allow(
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert entries["permissions"]["config"] == {
         "preset": "read-only",
-        "user_file": "${COLUMBINA_HOME}/permissions.yml",
+        "user_file": "${CLAVILUX_HOME}/permissions.yml",
         "allow": ["run(git status*)", "grep"],
     }
 
@@ -621,7 +621,7 @@ def test_a_patch_changes_the_profile(
     main(["run", "Do it.", "--cwd", str(work), "--patch", str(patch), "--dump-config"])
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
-    assert entries["retry"] == {"id": "retry", "plugin": "columbina.retry", "disabled": True}
+    assert entries["retry"] == {"id": "retry", "plugin": "clavilux.retry", "disabled": True}
 
 
 def test_the_patch_of_the_user_comes_before_the_patches_of_the_command(
@@ -649,7 +649,7 @@ def test_the_model_can_come_from_the_environment(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_MODEL", "deepseek-from-env")
+    monkeypatch.setenv("CLAVILUX_MODEL", "deepseek-from-env")
 
     main(
         [
@@ -678,7 +678,7 @@ def test_a_profile_that_does_not_exist_is_refused(
     assert code == 2
     assert captured.out == ""
     assert captured.err == (
-        "columbina: there is no profile 'nowhere'. The profiles that come with Columbina are: "
+        "clavilux: there is no profile 'nowhere'. The profiles that come with Clavilux are: "
         "acp, base, chat, cli, feishu, feishu-writable, headless, minimal, qq, serve, wecom, "
         "wecom-writable\n"
     )
@@ -691,7 +691,7 @@ def test_a_profile_without_a_frontend_cannot_run_a_task(
 
     assert code == 2
     assert capsys.readouterr().err == (
-        "columbina: the profile has no entry 'frontend', so there is nothing to run the task\n"
+        "clavilux: the profile has no entry 'frontend', so there is nothing to run the task\n"
     )
 
 
@@ -707,7 +707,7 @@ def test_the_bundle_leaves_it_to_the_environment_what_runs_the_commands(
     main(["run", "Do it.", "--cwd", str(work), "--dump-config"])
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
-    assert entries["sandbox"]["config"] == {"provider": "${COLUMBINA_SANDBOX:-none}"}
+    assert entries["sandbox"]["config"] == {"provider": "${CLAVILUX_SANDBOX:-none}"}
 
 
 @pytest.mark.parametrize("command", [["run", "Do it."], [], ["serve"]])
@@ -731,8 +731,8 @@ def test_every_program_brings_the_tools_of_github(
     assert code == 0
     assert entries["github"] == {
         "id": "github",
-        "plugin": "columbina.github.tools",
-        "config": {"home": "${COLUMBINA_HOME}"},
+        "plugin": "clavilux.github.tools",
+        "config": {"home": "${CLAVILUX_HOME}"},
     }
 
 
@@ -792,7 +792,7 @@ def test_what_runs_the_commands_cannot_be_named_for_a_program_without_a_sandbox(
     assert code == 2
     assert captured.out == ""
     assert captured.err == (
-        "columbina: the profile has no entry 'sandbox', or it is disabled, so --sandbox has "
+        "clavilux: the profile has no entry 'sandbox', or it is disabled, so --sandbox has "
         "nothing to change\n"
     )
 
@@ -821,7 +821,7 @@ def test_a_preset_or_a_rule_needs_permissions_to_go_to(
     assert code == 2
     assert captured.out == ""
     assert captured.err == (
-        "columbina: the profile has no entry 'permissions', or it is disabled, so --permission "
+        "clavilux: the profile has no entry 'permissions', or it is disabled, so --permission "
         "and --allow have nothing to change\n"
     )
 
@@ -860,7 +860,7 @@ def test_a_rule_that_cannot_be_read_stops_the_run(
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert "columbina: permissions (columbina.permissions) failed: " in captured.err
+    assert "clavilux: permissions (clavilux.permissions) failed: " in captured.err
     assert "read(notes.txt" in captured.err
 
 
@@ -890,7 +890,7 @@ def test_a_config_that_the_command_line_cannot_add_to_is_refused(
     code = main(["run", "Do it.", "--profile", odd, "--cwd", str(work), "--allow", "glob"])
 
     assert code == 2
-    assert capsys.readouterr().err == f"columbina: {said}\n"
+    assert capsys.readouterr().err == f"clavilux: {said}\n"
 
 
 def test_a_frontend_that_is_switched_off_cannot_run_a_task(
@@ -903,7 +903,7 @@ def test_a_frontend_that_is_switched_off_cannot_run_a_task(
 
     assert code == 2
     assert capsys.readouterr().err == (
-        "columbina: the entry 'frontend' is disabled, so there is nothing to run the task\n"
+        "clavilux: the entry 'frontend' is disabled, so there is nothing to run the task\n"
     )
 
 
@@ -927,8 +927,7 @@ def test_an_entry_called_frontend_that_is_no_frontend_cannot_run_a_task(
     assert code == 2
     assert captured.out == ""
     assert captured.err == (
-        "columbina: the entry 'frontend' loads idle_plugin, "
-        "which provides nothing to run the task\n"
+        "clavilux: the entry 'frontend' loads idle_plugin, which provides nothing to run the task\n"
     )
 
 
@@ -943,7 +942,7 @@ def test_a_patch_that_cannot_be_applied_is_refused(
     captured = capsys.readouterr()
     assert code == 2
     assert "nowhere" in captured.err
-    assert captured.err.startswith("columbina: ")
+    assert captured.err.startswith("clavilux: ")
 
 
 def test_a_patch_file_that_is_not_there_is_refused(
@@ -974,9 +973,9 @@ def test_a_plugin_that_does_not_load_stops_the_run(
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert "columbina: tools (columbina.tools) failed: ValidationError" in captured.err
+    assert "clavilux: tools (clavilux.tools) failed: ValidationError" in captured.err
     assert (
-        "columbina: tool-read (columbina.builtin_tools.read) is waiting for the service 'tools'"
+        "clavilux: tool-read (clavilux.builtin_tools.read) is waiting for the service 'tools'"
         in (captured.err)
     )
 
@@ -994,12 +993,12 @@ def test_the_version_can_be_asked_for(capsys: pytest.CaptureFixture[str]) -> Non
         main(["--version"])
 
     assert stopped.value.code == 0
-    assert capsys.readouterr().out == f"columbina {columbina.__version__}\n"
+    assert capsys.readouterr().out == f"clavilux {clavilux.__version__}\n"
 
 
 NOT_A_TERMINAL = (
-    "columbina: this is not a terminal, and the conversation needs one. "
-    "`columbina run TASK` gives an agent one task without it.\n"
+    "clavilux: this is not a terminal, and the conversation needs one. "
+    "`clavilux run TASK` gives an agent one task without it.\n"
 )
 
 
@@ -1049,12 +1048,12 @@ def test_the_program_of_a_conversation_can_be_printed_instead_of_run(
     ]
     assert entries["frontend"] == {
         "id": "frontend",
-        "plugin": "columbina.apps.cli",
+        "plugin": "clavilux.apps.cli",
         "config": {
             "model": {
                 "provider": "deepseek",
                 "model": "other",
-                "context_window": "${COLUMBINA_CONTEXT_WINDOW:-1048576}",
+                "context_window": "${CLAVILUX_CONTEXT_WINDOW:-1048576}",
             },
             "cwd": str(work),
             "resume": True,
@@ -1072,8 +1071,8 @@ def test_a_conversation_takes_the_preset_the_rules_and_the_session_of_the_comman
     assert entries["frontend"]["config"] == {
         "model": {
             "provider": "deepseek",
-            "model": "${COLUMBINA_MODEL:-deepseek-flash}",
-            "context_window": "${COLUMBINA_CONTEXT_WINDOW:-1048576}",
+            "model": "${CLAVILUX_MODEL:-deepseek-flash}",
+            "context_window": "${CLAVILUX_CONTEXT_WINDOW:-1048576}",
         },
         "cwd": str(work),
         "session_id": "mine",
@@ -1089,7 +1088,7 @@ def test_a_session_cannot_be_both_named_and_looked_for(
 
     assert code == 2
     assert capsys.readouterr().err == (
-        "columbina: --continue takes up the session that was used last, and --session-id names "
+        "clavilux: --continue takes up the session that was used last, and --session-id names "
         "one: give one of the two\n"
     )
 
@@ -1159,18 +1158,18 @@ def test_a_conversation_in_no_project_changes_nothing_and_is_told_where_it_is(
     assert [entry for entry in on if entries[entry].get("disabled")] == []
     assert entries["permissions"]["config"] == {
         "preset": "read-only",
-        "user_file": "${COLUMBINA_HOME}/permissions.yml",
+        "user_file": "${CLAVILUX_HOME}/permissions.yml",
     }
     assert entries["system-prompt-conduct"]["config"] == {"leave_out": ["changes"]}
     frontend = entries["frontend"]["config"]
     assert frontend["cwd"] == str(work)
     assert frontend["system_prompt"].startswith(
-        "You are Columbina, an assistant whom the user talks with. This conversation belongs to "
+        "You are Clavilux, an assistant whom the user talks with. This conversation belongs to "
         "no project: the directory that you are in holds nothing of the user's work."
     )
     assert frontend["system_prompt"].endswith(
         "Where something needs the files of a project, say that the user can open the project "
-        "in Columbina."
+        "in Clavilux."
     )
 
 
@@ -1212,12 +1211,12 @@ def test_the_program_that_serves_can_be_printed_instead_of_run(
     ]
     assert entries["frontend"] == {
         "id": "frontend",
-        "plugin": "columbina.apps.serve",
+        "plugin": "clavilux.apps.serve",
         "config": {
             "model": {
                 "provider": "deepseek",
                 "model": "other",
-                "context_window": "${COLUMBINA_CONTEXT_WINDOW:-1048576}",
+                "context_window": "${CLAVILUX_CONTEXT_WINDOW:-1048576}",
             },
             "cwd": str(work),
         },
@@ -1338,7 +1337,7 @@ def test_a_process_without_standard_input_and_output_cannot_serve(
     assert code == 2
     assert captured.out == ""
     assert captured.err == (
-        "columbina: 'columbina serve' talks over its standard input and output, and this "
+        "clavilux: 'clavilux serve' talks over its standard input and output, and this "
         "process has none: [Errno 9] Bad file descriptor\n"
     )
     # Nothing was loaded for it.
@@ -1364,7 +1363,7 @@ def test_a_task_loads_the_program_without_an_interface_unless_a_profile_is_named
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert code == 0
-    assert entries["frontend"]["plugin"] == "columbina.apps.headless"
+    assert entries["frontend"]["plugin"] == "clavilux.apps.headless"
     assert "commands" not in entries
 
 
@@ -1404,8 +1403,8 @@ def test_a_working_directory_that_is_not_there_is_refused_before_anything_runs(
     assert codes == [2, 2]
     assert captured.out == ""
     assert captured.err == (
-        f"columbina: the working directory {str(missing)!r} is not a directory\n"
-        f"columbina: the working directory {str(a_file)!r} is not a directory\n"
+        f"clavilux: the working directory {str(missing)!r} is not a directory\n"
+        f"clavilux: the working directory {str(a_file)!r} is not a directory\n"
     )
     # No session was begun.
     assert not home.exists()
@@ -1453,7 +1452,7 @@ def test_what_is_logged_during_a_run_cannot_steer_a_terminal(
     # The directory of the data can have any name. The log names a file in it when it cuts
     # off a line that a run before this one did not finish.
     home = tmp_path / f"home{OVERRIDE}x"
-    monkeypatch.setenv("COLUMBINA_HOME", str(home))
+    monkeypatch.setenv("CLAVILUX_HOME", str(home))
     arguments = ["run", "Hello?", "--cwd", str(work), "--session-id", "s-1"]
     main([*arguments, "--profile", profile(tmp_path, {"text": "One."})])
     (file,) = home.rglob(SESSION_FILE)
@@ -1467,7 +1466,7 @@ def test_what_is_logged_during_a_run_cannot_steer_a_terminal(
     assert code == 0
     assert captured.out == "Two." + chr(10)
     assert OVERRIDE not in captured.err
-    assert "columbina: cut an unfinished line of 10 bytes off the end of " in captured.err
+    assert "clavilux: cut an unfinished line of 10 bytes off the end of " in captured.err
     assert f"home{STAND_IN}x" in captured.err
 
 
@@ -1483,14 +1482,14 @@ def test_what_is_logged_before_a_conversation_begins_cannot_steer_a_terminal(
     home = tmp_path / f"home{OVERRIDE}x"
     home.mkdir()
     (home / "permissions.yml").write_text("deny: [", encoding="utf-8")
-    monkeypatch.setenv("COLUMBINA_HOME", str(home))
+    monkeypatch.setenv("CLAVILUX_HOME", str(home))
 
     code = main(["chat", "--cwd", str(work)])
 
     captured = capsys.readouterr()
     assert code == 2
     assert OVERRIDE not in captured.err
-    assert "columbina: plugin 'permissions' failed to load" in captured.err
+    assert "clavilux: plugin 'permissions' failed to load" in captured.err
     assert f"home{STAND_IN}x" in captured.err
 
 

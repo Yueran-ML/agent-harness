@@ -3,19 +3,19 @@
 //! is synced with the recording that overlaps it most by timecode (the time reference of a
 //! Broadcast Wave file), at once, or that its sound matches surest, as a job
 //! ([`super::sync_job`]). A synced picture becomes a synced clip: the same container as a
-//! multicam clip ([`columbina_model::multicam`]), a timeline of the picture on `V1` and the
+//! multicam clip ([`clavilux_model::multicam`]), a timeline of the picture on `V1` and the
 //! recording where it was found, one angle that has both; with `append` the picture's own sound
 //! is kept as a second angle of sound alone. The media are not changed. All the synced clips
 //! are added in one transaction, one step of undo.
 
 use std::time::Instant;
 
-use columbina_model::multicam::LONGEST_ANGLE_NAME;
-use columbina_model::project::{Clip, Media, Timeline, Track, TrackKind};
-use columbina_model::shared::shared;
-use columbina_model::span::frames_for_span;
-use columbina_model::{Angle, Change, Multicam, Op, Rate, Shared, Speed, SyncBy, Time, Timecode};
-use columbina_sync::{
+use clavilux_model::multicam::LONGEST_ANGLE_NAME;
+use clavilux_model::project::{Clip, Media, Timeline, Track, TrackKind};
+use clavilux_model::shared::shared;
+use clavilux_model::span::frames_for_span;
+use clavilux_model::{Angle, Change, Multicam, Op, Rate, Shared, Speed, SyncBy, Time, Timecode};
+use clavilux_sync::{
     by_timecode, flicks_of, framed, overlap, Clock, Outcome, Pair, Reason, FLICKS,
 };
 use serde::Deserialize;

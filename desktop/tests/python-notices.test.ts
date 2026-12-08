@@ -89,7 +89,7 @@ describe('the libraries of the Python', () => {
   });
 
   it('are of the release of python-build-standalone that the file BUILD of the Python names', () => {
-    const python = mkdtempSync(path.join(tmpdir(), 'columbina-python-'));
+    const python = mkdtempSync(path.join(tmpdir(), 'clavilux-python-'));
     folders.push(python);
     expect(() => checkBuild(python)).toThrow('no file BUILD');
     writeFileSync(path.join(python, 'BUILD'), '20260310');
@@ -122,7 +122,7 @@ describe('the packages installed in the Python', () => {
   });
 
   it('are named with their licence and the licence files of their .dist-info, and those without one are named apart', () => {
-    const site = mkdtempSync(path.join(tmpdir(), 'columbina-site-'));
+    const site = mkdtempSync(path.join(tmpdir(), 'clavilux-site-'));
     folders.push(site);
     const put = (info: string, files: Record<string, string>) => {
       for (const [name, text] of Object.entries(files)) {

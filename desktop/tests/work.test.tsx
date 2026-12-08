@@ -6,7 +6,7 @@
  */
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ColumbinaBridge } from '../src/bridge';
+import type { ClaviluxBridge } from '../src/bridge';
 import App from '../src/app/App';
 import { Conversation } from '../src/app/Conversation';
 import { openingStorageKey } from '../src/app/opening';
@@ -43,7 +43,7 @@ beforeEach(likeABrowser);
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  delete window.columbina;
+  delete window.clavilux;
 });
 
 const marked = (name: string) => [...document.querySelectorAll<HTMLElement>(`[data-test="${name}"]`)];
@@ -54,8 +54,8 @@ const one = (name: string) => {
 };
 
 /** A shell that answers what a test says, and nothing else. */
-function shellWith(calls: Partial<ColumbinaBridge>): void {
-  window.columbina = { keepOpen: async () => {}, closeAfterRuns: async () => {}, ...calls } as ColumbinaBridge;
+function shellWith(calls: Partial<ClaviluxBridge>): void {
+  window.clavilux = { keepOpen: async () => {}, closeAfterRuns: async () => {}, ...calls } as ClaviluxBridge;
 }
 
 const kept = (turn: number): Written => ['checkpoint', { turn, commit: 'c0ffee' }];
@@ -75,8 +75,8 @@ describe('what the shell answers', () => {
       { id: 't2', name: 'Often', cwd: '/w', prompt: '', every: 'minutes', minutes: 10, at: null, weekday: null, missed: 'run', enabled: true, last: null, lastEnd: null, lastSession: null },
     ]);
     expect(schedulesOf(null)).toEqual([]);
-    expect(worktreesOf({ worktrees: [{ name: 'a', path: '/p/a', branch: 'columbina/a' }, { name: 'b' }] }))
-      .toEqual([{ name: 'a', path: '/p/a', branch: 'columbina/a' }]);
+    expect(worktreesOf({ worktrees: [{ name: 'a', path: '/p/a', branch: 'clavilux/a' }, { name: 'b' }] }))
+      .toEqual([{ name: 'a', path: '/p/a', branch: 'clavilux/a' }]);
     expect(groupsOf({ groups: [{ id: 'G1', name: null, memory: 4, most: 4000 }, { id: 'G2', name: 'Home' }, { name: 'x' }] }))
       .toEqual([{ id: 'G1', name: null, memory: 4, most: 4000 }, { id: 'G2', name: 'Home', memory: 0, most: 0 }]);
   });
@@ -91,7 +91,7 @@ describe('what the shell answers', () => {
   });
 
   it('says what failed without the channel that it came through', () => {
-    expect(failureOf(new Error("Error invoking remote method 'columbina:worktrees': Error: git failed: no"))).toBe('git failed: no');
+    expect(failureOf(new Error("Error invoking remote method 'clavilux:worktrees': Error: git failed: no"))).toBe('git failed: no');
     expect(failureOf('plain')).toBe('plain');
   });
 });
@@ -165,12 +165,12 @@ describe('the status line', () => {
     shown({ spent: {}, unpriced: ['local/llama-3', 'my/model'] });
     expect(marked('status-money')).toEqual([]);
     expect(one('status-unpriced').textContent).toBe('Not priced');
-    expect(one('status-unpriced').title).toBe('Columbina knows no price for local/llama-3, my/model, so what their requests cost is not counted.');
+    expect(one('status-unpriced').title).toBe('Clavilux knows no price for local/llama-3, my/model, so what their requests cost is not counted.');
     cleanup();
     shown({ spent: { USD: 0.25 }, unpriced: ['local/llama-3'] });
     expect(one('status-money').textContent).toBe('~$0.25');
     expect(one('status-unpriced-mark').getAttribute('aria-label')).toBe('Some models are not priced');
-    expect(one('status-money').title).toContain('Columbina knows no price for local/llama-3');
+    expect(one('status-money').title).toContain('Clavilux knows no price for local/llama-3');
     expect(marked('status-unpriced')).toEqual([]);
     cleanup();
     // Every model priced, or no prices known at all: nothing is said of it.
@@ -238,7 +238,7 @@ describe('the tasks that run at set times', () => {
   };
 
   it('are listed, switched off and removed, and one is added in the folder of the project', async () => {
-    const schedules = vi.fn(async (asked: Parameters<ColumbinaBridge['schedules']>[0]) => (asked.what === 'list' ? listed : {}));
+    const schedules = vi.fn(async (asked: Parameters<ClaviluxBridge['schedules']>[0]) => (asked.what === 'list' ? listed : {}));
     shellWith({ schedules });
     const workspace = workspaceWith();
     render(<Schedules workspace={workspace} language="en" />);
@@ -276,9 +276,9 @@ describe('the tasks that run at set times', () => {
   });
 
   it('run in another folder that is chosen, and say what could not be done', async () => {
-    const schedules = vi.fn(async (asked: Parameters<ColumbinaBridge['schedules']>[0]) => {
+    const schedules = vi.fn(async (asked: Parameters<ClaviluxBridge['schedules']>[0]) => {
       if (asked.what === 'list') return { schedules: [] };
-      throw new Error("Error invoking remote method 'columbina:schedules': Error: the disk is full");
+      throw new Error("Error invoking remote method 'clavilux:schedules': Error: the disk is full");
     });
     shellWith({ schedules });
     const workspace = workspaceWith({ chat: true, pickFolder: vi.fn(async () => 'G:\\elsewhere') });
@@ -305,7 +305,7 @@ describe('the tasks that run at set times', () => {
 
   it('are changed in the form that adds one, which holds the task as it is, and then adds again', async () => {
     const hourly = { schedules: [{ ...listed.schedules[0], every: 'hour', at: ':15', missed: 'skip' }] };
-    const schedules = vi.fn(async (asked: Parameters<ColumbinaBridge['schedules']>[0]) => (asked.what === 'list' ? hourly : {}));
+    const schedules = vi.fn(async (asked: Parameters<ClaviluxBridge['schedules']>[0]) => (asked.what === 'list' ? hourly : {}));
     shellWith({ schedules });
     render(<Schedules workspace={workspaceWith({ folder: 'F:\\home' })} language="en" />);
     await waitFor(() => expect(marked('schedule')).toHaveLength(1));
@@ -340,7 +340,7 @@ describe('the tasks that run at set times', () => {
   });
 
   it('run at once by the service of the project, and say why one did not', async () => {
-    const schedules = vi.fn(async (asked: Parameters<ColumbinaBridge['schedules']>[0]) => (asked.what === 'list' ? listed : {}));
+    const schedules = vi.fn(async (asked: Parameters<ClaviluxBridge['schedules']>[0]) => (asked.what === 'list' ? listed : {}));
     shellWith({ schedules });
     const runSchedule = vi.fn<Workspace['runSchedule']>(async () => 's-run');
     render(<Schedules workspace={workspaceWith({ runSchedule })} language="en" />);
@@ -484,11 +484,11 @@ describe('the conversation of a run of a task at set times, opened from the sett
 });
 
 describe('the worktrees of a project', () => {
-  const found = { worktrees: [{ name: 'fix', path: 'F:\\work\\.columbina\\worktrees\\fix', branch: 'columbina/fix' }] };
+  const found = { worktrees: [{ name: 'fix', path: 'F:\\work\\.clavilux\\worktrees\\fix', branch: 'clavilux/fix' }] };
 
   it('are made for a task, which is opened there, and merged after a yes', async () => {
-    const worktrees = vi.fn(async (asked: Parameters<ColumbinaBridge['worktrees']>[0]) => (
-      asked.what === 'add' ? { name: 'new-task', path: 'F:\\work\\.columbina\\worktrees\\new-task' } : found));
+    const worktrees = vi.fn(async (asked: Parameters<ClaviluxBridge['worktrees']>[0]) => (
+      asked.what === 'add' ? { name: 'new-task', path: 'F:\\work\\.clavilux\\worktrees\\new-task' } : found));
     shellWith({ worktrees });
     const workspace = workspaceWith();
     render(<Worktrees workspace={workspace} />);
@@ -498,7 +498,7 @@ describe('the worktrees of a project', () => {
     fireEvent.change(one('worktree-name'), { target: { value: 'New task' } });
     await act(async () => { fireEvent.click(one('worktree-make')); });
     expect(worktrees).toHaveBeenCalledWith({ what: 'add', cwd: 'F:\\work', name: 'New task', force: false });
-    expect(workspace.openFolder).toHaveBeenCalledWith('F:\\work\\.columbina\\worktrees\\new-task');
+    expect(workspace.openFolder).toHaveBeenCalledWith('F:\\work\\.clavilux\\worktrees\\new-task');
 
     fireEvent.click(one('worktree-merge'));
     expect(one('worktree-ask').textContent).toContain('Merge the work of fix');
@@ -507,18 +507,18 @@ describe('the worktrees of a project', () => {
   });
 
   it('are removed with their work, but not the one that is open, and say what failed', async () => {
-    const worktrees = vi.fn(async (asked: Parameters<ColumbinaBridge['worktrees']>[0]) => {
+    const worktrees = vi.fn(async (asked: Parameters<ClaviluxBridge['worktrees']>[0]) => {
       if (asked.what === 'remove') throw new Error('git failed: it is locked');
-      return { worktrees: [...found.worktrees, { name: 'open', path: 'f:/work/.columbina/worktrees/open/', branch: 'columbina/open' }] };
+      return { worktrees: [...found.worktrees, { name: 'open', path: 'f:/work/.clavilux/worktrees/open/', branch: 'clavilux/open' }] };
     });
     shellWith({ worktrees });
-    render(<Worktrees workspace={workspaceWith({ folder: 'F:\\work\\.columbina\\worktrees\\open' })} />);
+    render(<Worktrees workspace={workspaceWith({ folder: 'F:\\work\\.clavilux\\worktrees\\open' })} />);
     await waitFor(() => expect(marked('worktree')).toHaveLength(2));
     // The worktree that is open is shown as such, and cannot be ended from inside it.
     expect(marked('worktree-remove')).toHaveLength(1);
     fireEvent.click(one('worktree-remove'));
     await act(async () => { fireEvent.click(one('worktree-yes')); });
-    expect(worktrees).toHaveBeenCalledWith({ what: 'remove', cwd: 'F:\\work\\.columbina\\worktrees\\open', name: 'fix', force: true });
+    expect(worktrees).toHaveBeenCalledWith({ what: 'remove', cwd: 'F:\\work\\.clavilux\\worktrees\\open', name: 'fix', force: true });
     expect(one('worktrees-failed').textContent).toBe('The worktree could not be changed. git failed: it is locked');
   });
 
@@ -538,7 +538,7 @@ describe('the worktrees of a project', () => {
 describe('the groups of the assistant in QQ', () => {
   it('are named, and their memories are read and forgotten after a yes', async () => {
     let groups = [{ id: 'G1', name: null, memory: 4, most: 4000 }];
-    const qqGroups = vi.fn(async (asked: Parameters<ColumbinaBridge['qqGroups']>[0]) => {
+    const qqGroups = vi.fn(async (asked: Parameters<ClaviluxBridge['qqGroups']>[0]) => {
       if (asked.what === 'memory') return { id: 'G1', memory: 'cat\n' };
       if (asked.what === 'forget') groups = [{ ...groups[0], memory: 0 }];
       if (asked.what === 'name') groups = [{ ...groups[0], name: asked.name! as unknown as null }];
@@ -565,7 +565,7 @@ describe('the groups of the assistant in QQ', () => {
   });
 
   it('say what failed, and are nothing where the program cannot be asked', async () => {
-    const qqGroups = vi.fn(async (asked: Parameters<ColumbinaBridge['qqGroups']>[0]) => {
+    const qqGroups = vi.fn(async (asked: Parameters<ClaviluxBridge['qqGroups']>[0]) => {
       if (asked.what === 'list') return { groups: [{ id: 'G1', name: 'Home', memory: 0, most: 4000 }] };
       throw new Error('no bot of QQ is set up');
     });

@@ -1,4 +1,4 @@
-"""``columbina worktrees``: the worktrees of the tasks of a project, from the command line."""
+"""``clavilux worktrees``: the worktrees of the tasks of a project, from the command line."""
 
 import json
 import sys
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from columbina import programs
-from columbina.apps.launcher import main
+from clavilux import programs
+from clavilux.apps.launcher import main
 from support.git_repos import apart, git, needs_git
 
 pytestmark = needs_git
@@ -37,12 +37,12 @@ def test_a_task_is_given_a_worktree_and_ended_from_the_command_line(
     made = json.loads(capsys.readouterr().out)
     assert (made["name"], made["branch"], made["done"]) == (
         "write-notes",
-        "columbina/write-notes",
+        "clavilux/write-notes",
         "add",
     )
     (Path(made["path"]) / "notes.txt").write_text("notes\n", encoding="utf-8")
     assert main(["worktrees", "list", *where]) == 0
-    assert capsys.readouterr().out.startswith("write-notes  columbina/write-notes  ")
+    assert capsys.readouterr().out.startswith("write-notes  clavilux/write-notes  ")
     assert main(["worktrees", "list", *where, "--json"]) == 0
     assert [one["name"] for one in json.loads(capsys.readouterr().out)["worktrees"]] == [
         "write-notes"
@@ -50,7 +50,7 @@ def test_a_task_is_given_a_worktree_and_ended_from_the_command_line(
 
     assert main(["worktrees", "merge", "write-notes", *where]) == 0
     assert capsys.readouterr().out == (
-        "Merged columbina/write-notes into the project, and took write-notes away.\n"
+        "Merged clavilux/write-notes into the project, and took write-notes away.\n"
     )
     assert (project / "notes.txt").is_file()
 
@@ -67,9 +67,9 @@ def test_a_task_is_dropped_from_the_command_line(
     assert main(["worktrees", "add", "try"]) == 0
     said = capsys.readouterr().out
     assert said.startswith("Made try at ")
-    assert said.endswith(", on the branch columbina/try. Copied into it: .env.\n")
+    assert said.endswith(", on the branch clavilux/try. Copied into it: .env.\n")
     assert main(["worktrees", "remove", "try", "--force"]) == 0
-    assert capsys.readouterr().out == "Took try away, with its branch columbina/try.\n"
+    assert capsys.readouterr().out == "Took try away, with its branch clavilux/try.\n"
 
 
 def test_what_the_command_line_cannot_do_is_said(
@@ -78,7 +78,7 @@ def test_what_the_command_line_cannot_do_is_said(
     del home
     where = ["--cwd", str(project)]
     assert main(["worktrees", "remove", "none", *where]) == 2
-    assert capsys.readouterr().out == "columbina: there is no worktree none\n"
+    assert capsys.readouterr().out == "clavilux: there is no worktree none\n"
     assert main(["worktrees", "merge", "none", *where, "--json"]) == 2
     assert json.loads(capsys.readouterr().out) == {"error": "there is no worktree none"}
 
@@ -92,7 +92,7 @@ def test_what_the_command_line_cannot_do_is_said(
         if sys.platform == "darwin"
         else "git is not on the search path"
     )
-    assert capsys.readouterr().out == f"columbina: {missing}\n"
+    assert capsys.readouterr().out == f"clavilux: {missing}\n"
 
 
 def test_legacy_worktree_can_be_merged_only_into_an_explicit_checkout_from_cli(
@@ -105,14 +105,14 @@ def test_legacy_worktree_can_be_merged_only_into_an_explicit_checkout_from_cli(
     made = json.loads(capsys.readouterr().out)
     child = Path(made["path"])
     admin = Path(git(child, "rev-parse", "--absolute-git-dir"))
-    (admin / "columbina-parent.json").unlink()
+    (admin / "clavilux-parent.json").unlink()
     (child / "result.txt").write_text("legacy change", encoding="utf-8")
     command = ["worktrees", "merge", "legacy", "--cwd", str(project)]
     assert main(command) == 2
     assert "--target" in capsys.readouterr().out
     assert child.is_dir()
     assert main([*command, "--target", str(parent)]) == 0
-    assert "Merged columbina/legacy" in capsys.readouterr().out
+    assert "Merged clavilux/legacy" in capsys.readouterr().out
     assert (parent / "result.txt").read_text(encoding="utf-8") == "legacy change"
     assert not (project / "result.txt").exists()
     assert not child.exists()

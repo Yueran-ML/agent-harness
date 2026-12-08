@@ -3,10 +3,10 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use columbina_audio::analysis::{alone, run_strips};
-use columbina_audio::graph::{Graph, Options, Owner, Point, Purpose};
-use columbina_model::audio::fx::{Effect, NoiseMode};
-use columbina_model::{AudioParam, Insert, Lanes, Project, Stage, Strip, Timeline, TrackKind};
+use clavilux_audio::analysis::{alone, run_strips};
+use clavilux_audio::graph::{Graph, Options, Owner, Point, Purpose};
+use clavilux_model::audio::fx::{Effect, NoiseMode};
+use clavilux_model::{AudioParam, Insert, Lanes, Project, Stage, Strip, Timeline, TrackKind};
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 
@@ -232,7 +232,7 @@ pub(super) fn run(
         return Ok(None);
     }
     let borrowed: Vec<&[f32]> = pcm.iter().map(Vec::as_slice).collect();
-    let profile = columbina_audio::fx::denoise::learn(&borrowed)
+    let profile = clavilux_audio::fx::denoise::learn(&borrowed)
         .ok_or("the selected range has no complete FFT window")?;
     if stop.load(Ordering::Acquire) {
         return Ok(None);
@@ -265,7 +265,7 @@ pub(super) fn run(
 mod tests {
     use super::super::check_revision;
     use super::*;
-    use columbina_model::audio::fx::{GainFx, NoiseReductionFx};
+    use clavilux_model::audio::fx::{GainFx, NoiseReductionFx};
     fn chain() -> Vec<Insert> {
         vec![
             Insert {
@@ -318,7 +318,7 @@ mod tests {
         let mut feed = |_: usize,
                         range: Range<i64>,
                         out: &mut [&mut [f32]]|
-         -> Result<(), columbina_audio::feed::FeedError> {
+         -> Result<(), clavilux_audio::feed::FeedError> {
             for channel in out {
                 for (n, x) in channel.iter_mut().enumerate() {
                     *x = ((range.start + n as i64) as f32 * 0.071).sin() * 0.05;
@@ -338,7 +338,7 @@ mod tests {
             },
         )
         .unwrap();
-        columbina_audio::fx::denoise::learn(&[&pcm]).unwrap()
+        clavilux_audio::fx::denoise::learn(&[&pcm]).unwrap()
     }
     #[test]
     fn summed_analysis_targets_cannot_be_learned() {

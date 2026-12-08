@@ -1,4 +1,4 @@
-"""``columbina schedules``: the tasks that run at set times, listed, added and changed."""
+"""``clavilux schedules``: the tasks that run at set times, listed, added and changed."""
 
 import datetime
 import json
@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.schedules.store import FILE, Schedule, Schedules, changed, read
+from clavilux.apps.launcher import main
+from clavilux.schedules.store import FILE, Schedule, Schedules, changed, read
 from support.spellings import needs_case_ignored
 
 MONDAY_9 = round(datetime.datetime(2026, 10, 26, 9, 0).astimezone().timestamp() * 1000)

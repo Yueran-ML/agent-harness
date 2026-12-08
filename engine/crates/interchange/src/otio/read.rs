@@ -33,12 +33,12 @@
 //!
 //! # A file of the studio
 //!
-//! What the studio wrote under `metadata["columbina"]` is read in place of what the other
+//! What the studio wrote under `metadata["clavilux"]` is read in place of what the other
 //! fields say less exactly, and what has no other place is read from there alone: so a file
 //! that the studio wrote is read back as the timeline that it was written from.
 
-use columbina_model::retime::{SignedSpeed, SpeedPoint};
-use columbina_model::{Rate, Time};
+use clavilux_model::retime::{SignedSpeed, SpeedPoint};
+use clavilux_model::{Rate, Time};
 use serde_json::{Map, Value};
 
 use super::{path_of_url, OWN};

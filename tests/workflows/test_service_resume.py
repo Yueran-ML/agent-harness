@@ -11,16 +11,16 @@ from typing import Literal
 
 import pytest
 
-from columbina.permissions import PERMISSIONS, Permissions, PolicyLease, RuleSet
-from columbina.plan import PlanModeEvent
-from columbina.sandbox import SANDBOX
-from columbina.session import Session, UserMessageEvent
-from columbina.session.lock import FileLock
-from columbina.workflows.config import SWITCHED_OFF, Config
-from columbina.workflows.directives import TASK, TaskState
-from columbina.workflows.events import WorkflowStartedEvent
-from columbina.workflows.journal import BegunLine, IssuedLine, JournalLine, read_journal
-from columbina.workflows.records import (
+from clavilux.permissions import PERMISSIONS, Permissions, PolicyLease, RuleSet
+from clavilux.plan import PlanModeEvent
+from clavilux.sandbox import SANDBOX
+from clavilux.session import Session, UserMessageEvent
+from clavilux.session.lock import FileLock
+from clavilux.workflows.config import SWITCHED_OFF, Config
+from clavilux.workflows.directives import TASK, TaskState
+from clavilux.workflows.events import WorkflowStartedEvent
+from clavilux.workflows.journal import BegunLine, IssuedLine, JournalLine, read_journal
+from clavilux.workflows.records import (
     AgentRecord,
     CountsRecord,
     IsolationRecord,
@@ -30,11 +30,11 @@ from columbina.workflows.records import (
     RunStoreError,
     new_run_id,
 )
-from columbina.workflows.run import Run
-from columbina.workflows.script import MAX_SOURCE, ScriptInvalid
-from columbina.workflows.service import Workflows, ceilings
-from columbina.workflows.spending import SpendScope, TaskSpendStore
-from columbina.workflows.types import Edit, EditsInvalid, RunError, RunSource
+from clavilux.workflows.run import Run
+from clavilux.workflows.script import MAX_SOURCE, ScriptInvalid
+from clavilux.workflows.service import Workflows, ceilings
+from clavilux.workflows.spending import SpendScope, TaskSpendStore
+from clavilux.workflows.types import Edit, EditsInvalid, RunError, RunSource
 from support.loop import Harness, user
 from support.workflows import script
 from workflows.test_records import sample
@@ -352,7 +352,7 @@ async def test_missing_recorded_lease_still_requires_fresh_policy(desk: Desk) ->
 async def test_old_and_current_rule_denials_both_survive_resume(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.permissions.rules import parse_rule
+    from clavilux.permissions.rules import parse_rule
 
     permissions = desk.harness.ctx.get(PERMISSIONS)
     assert permissions is not None

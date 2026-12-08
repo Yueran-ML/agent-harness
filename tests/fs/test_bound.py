@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from columbina.fs import bound
-from columbina.fs.bound import MovedError, NotAFileError, open_for_reading
+from clavilux.fs import bound
+from clavilux.fs.bound import MovedError, NotAFileError, open_for_reading
 from support.links import link_directory
 from support.spellings import needs_accents_ignored, needs_case_ignored
 

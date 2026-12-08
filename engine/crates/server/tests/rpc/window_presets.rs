@@ -14,7 +14,7 @@ async fn engine_with(dir: &Path, presets: &Path) -> Engine {
         dir,
         &[],
         Stderr::Read,
-        &[("COLUMBINA_WINDOW_PRESETS", presets.as_os_str())],
+        &[("CLAVILUX_WINDOW_PRESETS", presets.as_os_str())],
     )
     .await
     {
@@ -38,7 +38,7 @@ async fn graded(client: &mut Client, windows: Value) -> (Value, Value) {
         .await;
     let target =
         json!({"level":"clip","timeline":made["names"]["$timeline"],"clip":made["names"]["$clip"]});
-    let mut node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    let mut node = serde_json::to_value(clavilux_model::Node::corrector("$node")).unwrap();
     node["params"]["windows"] = windows;
     let added = client
         .apply(json!([{"op":"add_node","grade":target,"node":node,"links":[

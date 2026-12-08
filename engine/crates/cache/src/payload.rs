@@ -2,7 +2,7 @@
 //! [`crate::Store::read`] gives it back. The store checks the whole of it against its header
 //! (its length and its CRC) and knows nothing of what is in it; this is what is in it.
 //!
-//! A picture is what the compositor gave back of a frame (`columbina_compose::Ready`): half
+//! A picture is what the compositor gave back of a frame (`clavilux_compose::Ready`): half
 //! floats of R, G, B and A, premultiplied, as the card stores them, nothing clamped or
 //! rounded; and, of the picture of the source side of a clip, the size of the composition that
 //! it is fitted by and two things that it says of its source.

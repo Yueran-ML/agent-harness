@@ -14,7 +14,7 @@ use crate::marks::{DotKind, Dots, Marks, Ring};
 use crate::window_overlay::render::OverlayPainter;
 use crate::window_overlay::{Affine, Bezier, Shape, ShapeKind, Style, WindowOverlay};
 use crate::Viewport;
-use columbina_compose::wipe::{Style as WipeStyle, Wipe};
+use clavilux_compose::wipe::{Style as WipeStyle, Wipe};
 
 fn overlay() -> WindowOverlay {
     WindowOverlay {
@@ -261,7 +261,7 @@ fn window_overlay_gpu_matches_rotated_zoomed_geometry_and_extreme_legal_viewport
 
 #[test]
 fn window_overlay_bilinear_footprint_follows_actual_composed_image_samples() {
-    let Some(shared) = columbina_compose::gpu_for_tests() else {
+    let Some(shared) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let gpu = super::tests::Gpu {
@@ -272,8 +272,8 @@ fn window_overlay_bilinear_footprint_follows_actual_composed_image_samples() {
         solid_source(&gpu, [255, 0, 0, 255]),
         solid_source(&gpu, [0, 0, 0, 255]),
     );
-    let composed = columbina_compose::Target::preview(&shared, 120, 80).unwrap();
-    let wiper = columbina_compose::wipe::Wiper::new(shared);
+    let composed = clavilux_compose::Target::preview(&shared, 120, 80).unwrap();
+    let wiper = clavilux_compose::wipe::Wiper::new(shared);
     let mut painter = Painter::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba16Float);
     painter.use_texture(composed.texture()).unwrap();
     let controls = OverlayPainter::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
@@ -782,7 +782,7 @@ fn round_curve(id: &str, count: u32, radius: f64, closed: bool, to_canvas: Affin
         curve: Some(Bezier {
             handles: anchors.iter().map(|a| [a.1, a.2]).collect(),
             closed,
-            tolerance: columbina_compose::grade::curve::tolerance(1.0),
+            tolerance: clavilux_compose::grade::curve::tolerance(1.0),
         }),
         radius: 0.25,
         kind: ShapeKind::Curve,

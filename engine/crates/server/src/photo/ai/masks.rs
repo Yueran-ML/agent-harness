@@ -1,7 +1,7 @@
 //! A model's mask made a mask of the picture (photo plan P19, P21; spec §12.6): the mask, in the
 //! pixels of the picture that the model was given (`photo::pictures`, whose affine takes those
 //! pixels to the picture's), upsampled to the picture, refined by the guided filter
-//! (`columbina_retouch::filter::guided`) with the luma of the picture itself, so that its edges
+//! (`clavilux_retouch::filter::guided`) with the luma of the picture itself, so that its edges
 //! are the picture's and not the model's coarser ones, and made bytes: thresholded at one half
 //! for a selection ([`Edge::Hard`]), kept as it is for the mask of a layer ([`Edge::Soft`]).
 //!
@@ -18,9 +18,9 @@
               made bytes once rounded and held to 0..=255"
 )]
 
-use columbina_model::layers::{Affine, Hash};
-use columbina_pixels::{write_r8, Format, Plane, Rect, Store, TileSet};
-use columbina_retouch::filter;
+use clavilux_model::layers::{Affine, Hash};
+use clavilux_pixels::{write_r8, Format, Plane, Rect, Store, TileSet};
+use clavilux_retouch::filter;
 
 use crate::photo::jobs::JobFailure;
 
@@ -357,8 +357,8 @@ mod tests {
 
     use std::cell::{Cell, RefCell};
 
-    use columbina_model::layers::Affine;
-    use columbina_pixels::{read_r8, Digest, Format, Plane, Rect, Store};
+    use clavilux_model::layers::Affine;
+    use clavilux_pixels::{read_r8, Digest, Format, Plane, Rect, Store};
 
     use super::{
         byte, is_empty, luma, luma_over, persisted, refined, upsampled, whole, Edge, ModelMask,

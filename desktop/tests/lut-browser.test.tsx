@@ -35,7 +35,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; localStorage.clear(); forgetFavorites(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; localStorage.clear(); forgetFavorites(); });
 
 const C1: Target = { level: 'clip', timeline: 't1', clip: 'c1' };
 const words = { none: 'None', favorites: 'Favorites', broken: 'cannot be read' };
@@ -162,7 +162,7 @@ describe('the LUT browser', () => {
     fireEvent.click(within(tile('Film/Kodak 2383.cube')).getByRole('button', { name: 'Add to Favorites' }));
     fireEvent.contextMenu(tile('Film/Fuji 3513.cube'), { clientX: 50, clientY: 50 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add to Favorites' }));
-    expect(JSON.parse(localStorage.getItem('columbina-studio-lut-favorites')!)).toEqual(['Film/Fuji 3513.cube', 'Film/Kodak 2383.cube']);
+    expect(JSON.parse(localStorage.getItem('clavilux-studio-lut-favorites')!)).toEqual(['Film/Fuji 3513.cube', 'Film/Kodak 2383.cube']);
     fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
     expect(tiles()).toEqual(['Film/Fuji 3513.cube', 'Film/Kodak 2383.cube']);
     fireEvent.click(within(tile('Film/Fuji 3513.cube')).getByRole('button', { name: 'Remove from Favorites' }));

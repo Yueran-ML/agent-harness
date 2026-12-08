@@ -60,7 +60,7 @@ async fn each_lut_listed_says_its_kind_and_whether_it_parses() {
         dir.path(),
         &["--headless"],
         Stderr::Read,
-        &[("COLUMBINA_LUTS", library.path().as_os_str())],
+        &[("CLAVILUX_LUTS", library.path().as_os_str())],
     )
     .await;
     let Started::Listening(engine) = started else {

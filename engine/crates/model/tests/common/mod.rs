@@ -4,9 +4,9 @@
 
 use std::collections::HashSet;
 
-use columbina_model::shared::shared;
-use columbina_model::span::{source_span, source_tick};
-use columbina_model::{
+use clavilux_model::shared::shared;
+use clavilux_model::span::{source_span, source_tick};
+use clavilux_model::{
     apply, Alignment, Bin, Clip, Cue, Marker, MarkerColor, Media, Op, Project, Proxy, Rate, Rgba,
     Source, Speed, TextAlign, Time, Timecode, Timeline, TitleStyle, Track, TrackKind, Transform,
     Transition, TransitionKind, LARGEST,
@@ -18,10 +18,10 @@ pub mod grades;
 pub mod sounds;
 
 /// The levels of a side of a crossfade.
-const LEVELS: [columbina_model::CrossfadeLevel; 3] = [
-    columbina_model::CrossfadeLevel::Minus3,
-    columbina_model::CrossfadeLevel::Zero,
-    columbina_model::CrossfadeLevel::Plus3,
+const LEVELS: [clavilux_model::CrossfadeLevel; 3] = [
+    clavilux_model::CrossfadeLevel::Minus3,
+    clavilux_model::CrossfadeLevel::Zero,
+    clavilux_model::CrossfadeLevel::Plus3,
 ];
 
 /// The rates of the timelines that are added.
@@ -555,7 +555,7 @@ fn set_clip_of(
             ..Transform::NONE
         }
     } else {
-        columbina_model::Placed {
+        clavilux_model::Placed {
             x: 0.125,
             y: -0.25,
             scale: 1.5,
@@ -901,7 +901,7 @@ fn proxy_op_of(project: &Project, spec: &Spec) -> Op {
             id: pick(&ids, spec.b, "m99"),
             layout: bit(spec, 0).then(|| "stereo".into()),
             streams: bit(spec, 1).then(|| {
-                vec![columbina_model::AudioStream {
+                vec![clavilux_model::AudioStream {
                     index: u32::try_from(spec.a % 3).unwrap(),
                     channels: 2,
                     layout: bit(spec, 2).then(|| "stereo".into()),
@@ -953,7 +953,7 @@ fn track_of(project: &Project, rate: Rate, spec: &Spec) -> Track {
         let sound = &mut track.audio;
         (sound.mute, sound.solo) = (bit(spec, 1), bit(spec, 2));
         if bit(spec, 3) {
-            (sound.format, sound.channels) = (columbina_model::TrackFormat::Mono, 1);
+            (sound.format, sound.channels) = (clavilux_model::TrackFormat::Mono, 1);
         }
         if bit(spec, 4) {
             sound.strip.fader_db = -6.0;
@@ -1134,8 +1134,8 @@ pub fn tidy() -> Project {
                 right: "c5".into(),
                 length: 10,
                 align: Alignment::Center,
-                fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-                fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+                fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
                 smooth: None,
             },
         },
@@ -1359,8 +1359,8 @@ pub fn check(project: &Project) {
 
 /// Whether the links of a grade go round in no loop: the nodes can be taken one by one, each
 /// once nothing that goes into it is left.
-fn goes_forward(grade: &columbina_model::Grade) -> bool {
-    let mut left: Vec<&columbina_model::Link> = grade
+fn goes_forward(grade: &clavilux_model::Grade) -> bool {
+    let mut left: Vec<&clavilux_model::Link> = grade
         .links
         .iter()
         .filter(|l| l.from != "source" && l.to != "output")
@@ -1388,8 +1388,8 @@ fn engine_number(id: &str) -> Option<u64> {
 
 /// A gain to set: now and then keyframes, from it to 0 dB over a second of the source, in order
 /// or (to be refused) not.
-fn keyed(spec: &Spec, gain_db: f64) -> columbina_model::AudioParam {
-    use columbina_model::{AudioKey, AudioParam, KeyInterp};
+fn keyed(spec: &Spec, gain_db: f64) -> clavilux_model::AudioParam {
+    use clavilux_model::{AudioKey, AudioParam, KeyInterp};
     let key = |seconds: i64, value| AudioKey {
         at: Time {
             ticks: seconds * 48000,

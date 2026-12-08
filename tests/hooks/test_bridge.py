@@ -11,16 +11,16 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel, ValidationError
 
-import columbina.agent
-import columbina.agent_loop
-import columbina.approval
-import columbina.fs
-import columbina.hooks
-import columbina.llm
-import columbina.session
-import columbina.tools
-from columbina import process, shells
-from columbina.agent import (
+import clavilux.agent
+import clavilux.agent_loop
+import clavilux.approval
+import clavilux.fs
+import clavilux.hooks
+import clavilux.llm
+import clavilux.session
+import clavilux.tools
+from clavilux import process, shells
+from clavilux.agent import (
     AGENTS,
     PRE_STEP,
     Agent,
@@ -30,17 +30,17 @@ from columbina.agent import (
     StepDecision,
     StepInfo,
 )
-from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
-from columbina.fs import FS
-from columbina.hooks import MOMENT, HookInvokedEvent, HookResultEvent, Moment
-from columbina.hooks.config import Hook, trust
-from columbina.hooks.run import Result, read
-from columbina.kernel import Context, Next
-from columbina.llm import LLM, LlmRequest, ToolCallBlock, UserMessage
-from columbina.llm.adapters.scripted import Call, Reply, Scripted
-from columbina.project_policy import ProjectOrigins
-from columbina.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
-from columbina.tools import (
+from clavilux.approval import APPROVAL_ASK, ApprovalRequest, Outcome
+from clavilux.fs import FS
+from clavilux.hooks import MOMENT, HookInvokedEvent, HookResultEvent, Moment
+from clavilux.hooks.config import Hook, trust
+from clavilux.hooks.run import Result, read
+from clavilux.kernel import Context, Next
+from clavilux.llm import LLM, LlmRequest, ToolCallBlock, UserMessage
+from clavilux.llm.adapters.scripted import Call, Reply, Scripted
+from clavilux.project_policy import ProjectOrigins
+from clavilux.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
+from clavilux.tools import (
     POST_EXECUTE,
     PRE_EXECUTE,
     Block,
@@ -103,7 +103,7 @@ class Where(BaseModel):
 def ran(monkeypatch: pytest.MonkeyPatch) -> Ran:
     monkeypatch.setattr(shells, "find", lambda: "the-shell")
     stand_in = Ran()
-    monkeypatch.setattr(columbina.hooks, "run", stand_in.run)
+    monkeypatch.setattr(clavilux.hooks, "run", stand_in.run)
     return stand_in
 
 
@@ -128,7 +128,7 @@ async def working(
     """Load the plugin with a hook file of the user, and return an agent with three tools."""
     hooks_file(tmp_path / "home" / "hooks.json", hooks)
     await harness.ctx.plugin(
-        columbina.hooks, {"user_file": tmp_path / "home" / "hooks.json", **config}
+        clavilux.hooks, {"user_file": tmp_path / "home" / "hooks.json", **config}
     )
 
     async def note(args: Text, run: ToolRun) -> str:
@@ -210,7 +210,7 @@ def logged(caplog: pytest.LogCaptureFixture, level: int = logging.WARNING) -> li
     return [
         record.getMessage()
         for record in caplog.records
-        if record.name == "columbina.hooks" and record.levelno == level
+        if record.name == "clavilux.hooks" and record.levelno == level
     ]
 
 
@@ -378,7 +378,7 @@ async def test_a_hook_is_told_the_file_of_this_machine_for_a_path_of_the_place_o
     def there(session: object) -> str:
         return "/workspace"
 
-    await harness.ctx.plugin(columbina.fs)
+    await harness.ctx.plugin(clavilux.fs)
     harness.ctx.use(FS).names.add(harness.ctx, "container", there)
     agent = await working(
         harness,
@@ -456,7 +456,7 @@ async def test_a_hook_that_lets_a_call_through_does_not_get_it_past_the_other_ch
 
 async def asking(harness: Harness, answer: str | None) -> list[ApprovalRequest]:
     """Load the approval, with somebody who gives this answer, or with nobody."""
-    await harness.ctx.plugin(columbina.approval, {"policy": "ask"})
+    await harness.ctx.plugin(clavilux.approval, {"policy": "ask"})
     asked: list[ApprovalRequest] = []
 
     async def somebody(request: ApprovalRequest) -> Outcome:
@@ -717,7 +717,7 @@ async def test_a_hook_is_stopped_with_the_turn_that_it_runs_in(
     agent = await working(
         harness, tmp_path, at("PreToolUse", "before"), calls("note", text="x"), Reply(text="Done.")
     )
-    monkeypatch.setattr(columbina.hooks, "run", never)
+    monkeypatch.setattr(clavilux.hooks, "run", never)
     agent.followup("Go on.")
     await asyncio.wait_for(reached.wait(), timeout=5)
 
@@ -799,7 +799,7 @@ async def turn_again(agent: Agent, harness: Harness) -> None:
 async def test_without_a_hook_file_nothing_happens(
     harness: Harness, tmp_path: Path, ran: Ran, caplog: pytest.LogCaptureFixture
 ) -> None:
-    await harness.ctx.plugin(columbina.hooks, {"user_file": tmp_path / "nowhere" / "hooks.json"})
+    await harness.ctx.plugin(clavilux.hooks, {"user_file": tmp_path / "nowhere" / "hooks.json"})
     agent = await harness.agent(Reply(text="Hello!"))
 
     await turn(agent)
@@ -811,7 +811,7 @@ async def test_without_a_hook_file_nothing_happens(
 
 
 def project_file(harness: Harness) -> Path:
-    return Path(os.path.realpath(harness.cwd)) / ".columbina" / "hooks.json"
+    return Path(os.path.realpath(harness.cwd)) / ".clavilux" / "hooks.json"
 
 
 async def test_the_hooks_of_a_project_run_only_once_its_file_is_trusted(
@@ -833,8 +833,8 @@ async def test_the_hooks_of_a_project_run_only_once_its_file_is_trusted(
     assert [command for _, command, _ in ran.calls] == ["of-the-user", "of-the-user"]
     assert logged(caplog) == [
         f"the hooks of this project are not run: the file {project_file(harness)} is not "
-        "trusted as it is now. 'columbina hooks list' shows what it would run, and "
-        "'columbina hooks trust' trusts it"
+        "trusted as it is now. 'clavilux hooks list' shows what it would run, and "
+        "'clavilux hooks trust' trusts it"
     ]
 
     # The user looks at the file and says that it may run. Its hooks come after their own.
@@ -911,9 +911,9 @@ async def test_a_file_of_a_project_that_cannot_be_used_is_said_whoever_trusts_it
 @pytest.mark.parametrize("which", ["user_file", "trust_file"])
 def test_the_files_of_the_hooks_are_given_by_their_whole_paths(which: str) -> None:
     with pytest.raises(ValidationError, match=r"hooks\.json does not begin at a root"):
-        columbina.hooks.Config.model_validate({which: "hooks.json"})
+        clavilux.hooks.Config.model_validate({which: "hooks.json"})
 
-    assert getattr(columbina.hooks.Config.model_validate({which: None}), which) is None
+    assert getattr(clavilux.hooks.Config.model_validate({which: None}), which) is None
 
 
 async def test_the_hook_file_of_a_project_can_be_left_unread(
@@ -949,7 +949,7 @@ async def test_the_hooks_of_a_project_count_without_a_hook_file_of_the_user(
     content = hooks_file(project_file(harness), at("UserPromptSubmit", "of-the-project"))
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_bytes(trust(None, project_file(harness), content))
-    await harness.ctx.plugin(columbina.hooks, {"trust_file": record})
+    await harness.ctx.plugin(clavilux.hooks, {"trust_file": record})
     agent = await harness.agent(Reply(text="Hello!"))
 
     await turn(agent)
@@ -964,7 +964,7 @@ async def test_a_hook_file_that_cannot_be_read_is_said_and_stops_nothing(
     of_the_user = tmp_path / "home" / "hooks.json"
     of_the_user.mkdir(parents=True)
     project_file(harness).mkdir(parents=True)
-    await harness.ctx.plugin(columbina.hooks, {"user_file": of_the_user})
+    await harness.ctx.plugin(clavilux.hooks, {"user_file": of_the_user})
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."))
 
     await turn(agent)
@@ -997,15 +997,15 @@ async def test_a_result_that_something_else_withheld_is_not_shown_to_a_hook(
 async def test_where_sessions_are_kept_in_memory_a_hook_is_told_no_file(
     ctx: Context, tmp_path: Path, ran: Ran
 ) -> None:
-    await ctx.plugin(columbina.session)
-    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 5})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.agent)
-    await ctx.plugin(columbina.agent_loop)
+    await ctx.plugin(clavilux.session)
+    await ctx.plugin(clavilux.llm, {"idle_timeout_seconds": 5})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.agent)
+    await ctx.plugin(clavilux.agent_loop)
     model = Scripted([Reply(text="Hello!")])
     ctx.use(LLM).adapters.add(ctx, "scripted", model)
     hooks_file(tmp_path / "hooks.json", at("UserPromptSubmit", "check"))
-    await ctx.plugin(columbina.hooks, {"user_file": tmp_path / "hooks.json"})
+    await ctx.plugin(clavilux.hooks, {"user_file": tmp_path / "hooks.json"})
     spec = AgentSpec.model_validate({"cwd": tmp_path, "model": MODEL, "system_prompt": "Be kind."})
     agent = await ctx.use(AGENTS).create(ctx, spec, session_id="s-1")
 
@@ -1121,7 +1121,7 @@ async def test_a_note_of_a_hook_that_cannot_be_written_is_left_out_and_the_turn_
     def refuses(source: str, text: str) -> UserMessageEvent:
         raise RuntimeError("No note can be made.")
 
-    monkeypatch.setattr(columbina.hooks, "_note", refuses)
+    monkeypatch.setattr(clavilux.hooks, "_note", refuses)
 
     await turn(agent)
 
@@ -1147,7 +1147,7 @@ async def test_an_input_that_a_hook_stops_is_stopped_even_if_no_note_can_take_it
     def refuses(source: str, text: str) -> UserMessageEvent:
         raise RuntimeError("No note can be made.")
 
-    monkeypatch.setattr(columbina.hooks, "_note", refuses)
+    monkeypatch.setattr(clavilux.hooks, "_note", refuses)
 
     await turn(agent, "The key is 12345.")
 
@@ -1184,7 +1184,7 @@ async def test_what_a_hook_answered_stands_though_its_run_cannot_be_written_into
     def refuses(**fields: object) -> HookResultEvent:
         raise RuntimeError("Nothing can be written.")
 
-    monkeypatch.setattr(columbina.hooks, "HookResultEvent", refuses)
+    monkeypatch.setattr(clavilux.hooks, "HookResultEvent", refuses)
 
     await turn(agent)
 
@@ -1220,7 +1220,7 @@ async def test_what_cannot_be_told_to_the_hooks_of_a_moment_leaves_the_turn_alon
     def refuses(*told: object) -> bytes:
         raise RuntimeError("Nothing can be told.")
 
-    monkeypatch.setattr(columbina.hooks, "payload", refuses)
+    monkeypatch.setattr(clavilux.hooks, "payload", refuses)
     agent = await working(harness, tmp_path, at("UserPromptSubmit", "check"))
 
     await turn(agent)
@@ -1372,7 +1372,7 @@ async def test_every_input_that_a_step_takes_up_is_looked_at_though_one_of_them_
 async def test_a_hook_has_the_one_asked_who_answers_for_the_agent_that_makes_the_call(
     harness: Harness, tmp_path: Path, ran: Ran
 ) -> None:
-    await harness.ctx.plugin(columbina.approval, {"policy": "ask"})
+    await harness.ctx.plugin(clavilux.approval, {"policy": "ask"})
     ran.answers["before"] = Result(decision="ask", exit_code=0)
     one = await working(
         harness,
@@ -1458,8 +1458,8 @@ async def test_isolated_hooks_come_from_the_actual_parents_uncommitted_policy(
     git(common, "init")
     (common / "src").mkdir()
     (common / "src" / "source.txt").write_text("Source.", encoding="utf-8")
-    hooks_file(common / ".columbina" / "hooks.json", at("PreToolUse", "committed hook"))
-    git(common, "add", "src/source.txt", ".columbina/hooks.json")
+    hooks_file(common / ".clavilux" / "hooks.json", at("PreToolUse", "committed hook"))
+    git(common, "add", "src/source.txt", ".clavilux/hooks.json")
     git(common, "commit", "-m", "Initial policy")
     parent_top = tmp_path / "parent" if linked else common
     if linked:
@@ -1467,8 +1467,8 @@ async def test_isolated_hooks_come_from_the_actual_parents_uncommitted_policy(
     child_top = tmp_path / "child"
     git(common, "worktree", "add", "-b", "child", str(child_top), "main")
     parent_cwd, child_cwd = parent_top / "src", child_top / "src"
-    parent_file = parent_top / ".columbina" / "hooks.json"
-    child_file = child_top / ".columbina" / "hooks.json"
+    parent_file = parent_top / ".clavilux" / "hooks.json"
+    child_file = child_top / ".clavilux" / "hooks.json"
     parent_content = hooks_file(parent_file, at("PreToolUse", "current parent hook"))
     child_content = hooks_file(child_file, at("PreToolUse", "child hook"))
     record = tmp_path / "home" / "trusted.json"
@@ -1487,7 +1487,7 @@ async def test_isolated_hooks_come_from_the_actual_parents_uncommitted_policy(
         delegation_depth=1,
     )
     origin = ProjectOrigins(parent_cwd, parent_top, common, child_cwd)
-    child.ctx.effect(lambda: columbina.hooks.ORIGINS.install(child.session, origin))
+    child.ctx.effect(lambda: clavilux.hooks.ORIGINS.install(child.session, origin))
     await parent.close()
 
     await turn(child, "Note this.")
@@ -1498,7 +1498,7 @@ async def test_isolated_hooks_come_from_the_actual_parents_uncommitted_policy(
     assert child.cwd == child_cwd
     assert results(child) == [("noted x", None)]
     await child.close()
-    assert columbina.hooks.ORIGINS.get(child.session) is None
+    assert clavilux.hooks.ORIGINS.get(child.session) is None
 
 
 async def test_a_changed_parent_hook_loses_trust_before_the_next_tool_in_the_same_turn(
@@ -1507,7 +1507,7 @@ async def test_a_changed_parent_hook_loses_trust_before_the_next_tool_in_the_sam
     parent_top = tmp_path / "parent"
     parent_top.mkdir()
     (parent_top / ".git").mkdir()
-    file = parent_top / ".columbina" / "hooks.json"
+    file = parent_top / ".clavilux" / "hooks.json"
     content = hooks_file(file, at("PreToolUse", "trusted parent hook"))
     record = tmp_path / "home" / "trusted.json"
     record.parent.mkdir()
@@ -1522,7 +1522,7 @@ async def test_a_changed_parent_hook_loses_trust_before_the_next_tool_in_the_sam
         trust_file=record,
     )
     origin = ProjectOrigins(parent_top, parent_top, parent_top, agent.cwd)
-    agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, origin))
+    agent.ctx.effect(lambda: clavilux.hooks.ORIGINS.install(agent.session, origin))
 
     def change(_: dict[str, Any]) -> Result:
         hooks_file(file, at("PreToolUse", "changed parent hook"))
@@ -1543,8 +1543,8 @@ async def test_disposing_parent_origins_discards_the_cached_parent_hooks(
     parent.mkdir()
     (parent / ".git").mkdir()
     (harness.cwd / ".git").mkdir()
-    parent_file = parent / ".columbina" / "hooks.json"
-    child_file = harness.cwd / ".columbina" / "hooks.json"
+    parent_file = parent / ".clavilux" / "hooks.json"
+    child_file = harness.cwd / ".clavilux" / "hooks.json"
     parent_content = hooks_file(parent_file, at("PreToolUse", "parent"))
     child_content = hooks_file(child_file, at("PreToolUse", "child"))
     record = tmp_path / "home" / "trusted.json"
@@ -1554,7 +1554,7 @@ async def test_disposing_parent_origins_discards_the_cached_parent_hooks(
         harness, tmp_path, {}, calls("note"), calls("note"), Reply(text="Done."), trust_file=record
     )
     origin = ProjectOrigins(parent, parent, parent, agent.cwd)
-    remove = columbina.hooks.ORIGINS.install(agent.session, origin)
+    remove = clavilux.hooks.ORIGINS.install(agent.session, origin)
 
     def dispose(_: dict[str, Any]) -> Result:
         remove()
@@ -1579,7 +1579,7 @@ async def test_replacing_origins_before_the_next_call_uses_the_new_parents_trust
     for parent in parents:
         parent.mkdir()
         (parent / ".git").mkdir()
-        file = parent / ".columbina" / "hooks.json"
+        file = parent / ".clavilux" / "hooks.json"
         content = hooks_file(file, at("PreToolUse", parent.name))
         trusted_files = trust(trusted_files, file, content)
     assert trusted_files is not None
@@ -1588,10 +1588,10 @@ async def test_replacing_origins_before_the_next_call_uses_the_new_parents_trust
         harness, tmp_path, {}, calls("note"), calls("note"), Reply(text="Done."), trust_file=record
     )
     first, second = (ProjectOrigins(parent, parent, parent, agent.cwd) for parent in parents)
-    agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, first))
+    agent.ctx.effect(lambda: clavilux.hooks.ORIGINS.install(agent.session, first))
 
     def replace_origin(_: dict[str, Any]) -> Result:
-        agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, second))
+        agent.ctx.effect(lambda: clavilux.hooks.ORIGINS.install(agent.session, second))
         return Result(exit_code=0)
 
     ran.answers["first"] = replace_origin
@@ -1703,8 +1703,8 @@ async def test_the_hooks_of_a_workflow_in_a_project_run_only_while_its_file_is_t
     assert ran.places == [(harness.cwd, Path(os.path.realpath(harness.cwd)), 10000)]
     assert logged(caplog) == [
         f"the hooks of this project are not run: the file {project_file(harness)} is not "
-        "trusted as it is now. 'columbina hooks list' shows what it would run, and "
-        "'columbina hooks trust' trusts it"
+        "trusted as it is now. 'clavilux hooks list' shows what it would run, and "
+        "'clavilux hooks trust' trusts it"
     ]
 
 

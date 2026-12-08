@@ -1,5 +1,5 @@
 //! T20: changing track presentation preserves its identity and all its sound references.
-use columbina_model::{apply, apply_done, Op, Project, Track, TrackKind};
+use clavilux_model::{apply, apply_done, Op, Project, Track, TrackKind};
 use serde_json::json;
 
 fn op(value: serde_json::Value) -> Op {

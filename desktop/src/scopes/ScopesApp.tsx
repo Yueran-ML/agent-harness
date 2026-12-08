@@ -1,7 +1,7 @@
 /**
  * The floating window of the video scopes of the Color page, as a window of its own (Reference
  * Manual 20, pp. 3007–3008, 3018–3019; T19): 1, 2, 4 or 9 panes of the timeline viewer's scopes,
- * each with its own settings, kept on this computer with the docked one's (`columbina-scopes`).
+ * each with its own settings, kept on this computer with the docked one's (`clavilux-scopes`).
  * The shell opens it over the main window, so the engine's view of the viewer never covers it,
  * and it may go to another display. It reaches the engine for its own scopes alone, and closes
  * with its button, Ctrl+Shift+W or the main window.
@@ -21,7 +21,7 @@ import type { ScopesWindowContext } from './bridge';
 const KEEP_MS = 300;
 
 export function ScopesApp() {
-  const shell = window.columbinaScopes;
+  const shell = window.claviluxScopes;
   const [context, setContext] = useState<ScopesWindowContext | null>(null);
   const [settings, setSettings] = useState<ScopesSettings>(loadScopes);
   const shown = usePageShown();

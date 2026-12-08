@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 
-import columbina.fs
-from columbina.fs import bound
-from columbina.kernel import Context
-from columbina.session import SESSIONS, ToolError
-from columbina.tools import Deny, Invocation
+import clavilux.fs
+from clavilux.fs import bound
+from clavilux.kernel import Context
+from clavilux.session import SESSIONS, ToolError
+from clavilux.tools import Deny, Invocation
 from support.desk import Desk
 from support.held import HeldWrite
 from support.links import link_directory, unlink_directory
@@ -168,7 +168,7 @@ async def test_a_session_that_is_read_only_writes_nothing(desk: Desk) -> None:
     [
         ("../outside.txt", "OUTSIDE_WORKING_DIRECTORY"),
         (".git/hooks/pre-commit", "PROTECTED"),
-        (".columbina/permissions.yml", "PROTECTED"),
+        (".clavilux/permissions.yml", "PROTECTED"),
     ],
 )
 async def test_nothing_is_written_where_the_mode_does_not_allow_it(
@@ -316,7 +316,7 @@ async def test_a_write_whose_thread_does_not_end_is_let_go_of_and_writes_nothing
     (desk.work / "notes.txt").write_bytes(b"old\n")
     await desk.have_read("notes.txt")
     held = HeldWrite(monkeypatch)
-    monkeypatch.setattr(columbina.fs, "_LET_GO_SECONDS", 0.05)
+    monkeypatch.setattr(clavilux.fs, "_LET_GO_SECONDS", 0.05)
     writing = asyncio.ensure_future(desk.call("write", path="notes.txt", content="late\n"))
     assert await asyncio.to_thread(held.reached.wait, 20)
 

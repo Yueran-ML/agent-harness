@@ -1,0 +1,56 @@
+# What `clavilux serve` loads: the base program, the commands that a person gives the
+# program itself, and the interface that another program holds a conversation
+# through, such as a desktop application. It is the program of the terminal
+# but for one command: nothing tells whoever is served yet that a conversation
+# went over to a copy of its session, so `/fork` is left out.
+extends: base
+patch:
+  - insert:
+      - id: commands
+        plugin: clavilux.commands
+      - id: command-tools
+        plugin: clavilux.commands.tools
+      - id: command-permissions
+        plugin: clavilux.commands.permissions
+      - id: command-sessions
+        plugin: clavilux.commands.sessions
+      - id: command-compact
+        plugin: clavilux.commands.compact
+      - id: command-context
+        plugin: clavilux.commands.context
+      - id: command-verdict
+        plugin: clavilux.commands.verdict
+      - id: command-rewind
+        plugin: clavilux.commands.rewind
+      - id: command-plan
+        plugin: clavilux.commands.plan
+      - id: command-export
+        plugin: clavilux.commands.export
+        config:
+          home: ${CLAVILUX_HOME}
+      - id: command-todos
+        plugin: clavilux.commands.todos
+      - id: command-skills
+        plugin: clavilux.commands.skills
+      - id: command-mcp
+        plugin: clavilux.commands.mcp
+      - id: command-workflows
+        plugin: clavilux.commands.workflows
+      # The tasks that run at set times, while the service runs: `clavilux schedules`.
+      - id: schedules
+        plugin: clavilux.schedules
+        config:
+          home: ${CLAVILUX_HOME}
+          model:
+            provider: deepseek
+            model: ${CLAVILUX_MODEL:-deepseek-flash}
+            context_window: ${CLAVILUX_CONTEXT_WINDOW:-1048576}
+      - id: frontend
+        plugin: clavilux.apps.serve
+        config:
+          model:
+            provider: deepseek
+            model: ${CLAVILUX_MODEL:-deepseek-flash}
+            # How many tokens the model takes. The service says so itself when
+            # it refuses a request as too long.
+            context_window: ${CLAVILUX_CONTEXT_WINDOW:-1048576}

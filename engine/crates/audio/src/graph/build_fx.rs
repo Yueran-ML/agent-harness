@@ -3,8 +3,8 @@
 //! it, its lanes found by the paths of its parameters (`Param::path`), and its settling worked out
 //! for the slowest values that its lanes take (T4b's review, P3-11).
 
-use columbina_model::audio::fx::{EssRange, NoiseBand, NoiseMode, Reaction};
-use columbina_model::{Effect, Lane};
+use clavilux_model::audio::fx::{EssRange, NoiseBand, NoiseMode, Reaction};
+use clavilux_model::{Effect, Lane};
 
 use crate::fx::{deesser, dehummer, denoise, gain, limiter, pitch, soft_clip, width};
 use crate::node::{Node, ParamId};

@@ -1,11 +1,11 @@
-//! The transforms of `OpenColorIO` ([`columbina_ocio`]) as operations of a stage of colour
+//! The transforms of `OpenColorIO` ([`clavilux_ocio`]) as operations of a stage of colour
 //! ([`ColorOp`]) on one card: the input transforms of colour management (the space of media into
 //! the timeline's) and its output transforms (the timeline's into the output's, an ACES output
 //! transform among them).
 //!
 //! The ocio crate gives an operation as plain data ([`GpuOp`]): its WGSL, its parameters and the
 //! bytes of its textures (OCIO's tables, each of half floats in two textures that are added, so
-//! that a table keeps about 22 bits of its values, `columbina_ocio::gpu`). Here those textures
+//! that a table keeps about 22 bits of its values, `clavilux_ocio::gpu`). Here those textures
 //! are put on the card and the operation is wrapped as the compositor takes it, once for each
 //! transform: [`CardOps`] keeps what it made by OCIO's identifier of what a processor does
 //! ([`Processor::cache_id`]), so that two processors that do the same (a space into itself, the
@@ -19,14 +19,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_lut::gpu::{Dimension, TexelFormat, TextureData};
-pub use columbina_ocio::gpu::{GpuOp, GpuOptions, GpuPath};
-pub use columbina_ocio::{catalogue, Config, Direction, Error, Processor, Referred};
+use clavilux_lut::gpu::{Dimension, TexelFormat, TextureData};
+pub use clavilux_ocio::gpu::{GpuOp, GpuOptions, GpuPath};
+pub use clavilux_ocio::{catalogue, Config, Direction, Error, Processor, Referred};
 
 use crate::color::{ColorOp, OpTexture, TextureKind};
 use crate::Gpu;
 
-/// The config of the engine's colour management, [`Config::columbina`]: the built-in ACES
+/// The config of the engine's colour management, [`Config::clavilux`]: the built-in ACES
 /// studio config with the spaces of the catalogue that it lacks. Made the first time it is asked
 /// for, and kept for the process.
 ///
@@ -34,11 +34,11 @@ use crate::Gpu;
 /// OCIO's, where the config cannot be made (which no build that passed its tests does).
 pub fn config() -> Result<Config, Error> {
     static CONFIG: OnceLock<Result<Config, Error>> = OnceLock::new();
-    CONFIG.get_or_init(Config::columbina).clone()
+    CONFIG.get_or_init(Config::clavilux).clone()
 }
 
 /// One of OCIO's built-in configs by its URI (the ACES 1.3 and 2.0 studio configs that the ODTs
-/// of ACES are of, `columbina_model::color_management::AcesVersion::config`), each made once for
+/// of ACES are of, `clavilux_model::color_management::AcesVersion::config`), each made once for
 /// the process.
 ///
 /// # Errors
@@ -167,7 +167,7 @@ pub fn upload(gpu: &Gpu, data: &TextureData) -> OpTexture {
         depth_or_array_layers: data.depth,
     };
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina ocio"),
+        label: Some("clavilux ocio"),
         size,
         mip_level_count: 1,
         sample_count: 1,

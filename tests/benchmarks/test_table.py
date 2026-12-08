@@ -21,7 +21,7 @@ def line(
     cached: int = 0,
     written: int = 0,
 ) -> dict[str, Any]:
-    # As Columbina counts them: what was put in and not read from a cache, apart from the rest.
+    # As Clavilux counts them: what was put in and not read from a cache, apart from the rest.
     usage = {
         "input_tokens": put,
         "output_tokens": out,

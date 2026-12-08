@@ -15,19 +15,19 @@
     reason = "an operation is given as a client gives it; a chain of steps, or refusals"
 )]
 
-use columbina_model::beauty::{
+use clavilux_model::beauty::{
     Beauty, BeautyItem, Blemishes, FaceBeauty, FaceShape, Reshape, ReshapeItem, Spot, Style,
 };
-use columbina_model::grade::{BasicChange, Composite, Interp, Key, Kind, Link, Node, Param};
-use columbina_model::layers::{
+use clavilux_model::grade::{BasicChange, Composite, Interp, Key, Kind, Link, Node, Param};
+use clavilux_model::layers::{
     adjust_grade, growth, hashes, hashes_of_op, Affine, Hash, Layer, LayerContent, Mask, Needs,
     Selection, Smooth, GRADE_LAYER, MOST_LAYERS,
 };
-use columbina_model::lens::{Lens, LensProfile, Transform, Upright};
-use columbina_model::photo_analysis::{band_of, Analysis, Person, ANALYSIS_VERSION};
-use columbina_model::photo_effects::{Effects, Sharpen, GRAIN_DEFAULT, SHARPEN_DEFAULT};
-use columbina_model::photo_settings::{CopiedFrame, Settings};
-use columbina_model::{
+use clavilux_model::lens::{Lens, LensProfile, Transform, Upright};
+use clavilux_model::photo_analysis::{band_of, Analysis, Person, ANALYSIS_VERSION};
+use clavilux_model::photo_effects::{Effects, Sharpen, GRAIN_DEFAULT, SHARPEN_DEFAULT};
+use clavilux_model::photo_settings::{CopiedFrame, Settings};
+use clavilux_model::{
     apply, apply_done, expand, Edit, EditError, Frame, Grade, History, Look, Media, Op, OpError,
     Photo, PhotoPlace, Project, Rect, Target, TransactionError,
 };
@@ -748,7 +748,7 @@ fn nothing_done(project: &Project, op: Op) -> Option<TransactionError> {
     let mut history = History::new(project.clone());
     history
         .change(
-            vec![columbina_model::Change::Op(op)],
+            vec![clavilux_model::Change::Op(op)],
             "desktop",
             |change, _| change,
         )
@@ -1973,7 +1973,7 @@ fn settings_are_checked_with_their_new_parts() {
     assert_eq!(
         range_of(Settings {
             effects: Some(Some(Effects {
-                grain: Some(columbina_model::photo_effects::Grain {
+                grain: Some(clavilux_model::photo_effects::Grain {
                     amount: -0.5,
                     ..GRAIN_DEFAULT
                 }),
@@ -2205,7 +2205,7 @@ fn an_analysis_names_the_masks_of_its_people_and_its_parts_and_is_read_as_it_is_
     let mut masked = person("b1", 10.0, [1.0, 1.0], [2.0, 2.0], 1.0);
     masked.mask = Some(hash(1));
     let mut made = analysis([10, 10], [0, 0], vec![masked]);
-    made.parts = Some(columbina_model::photo_analysis::Parts {
+    made.parts = Some(clavilux_model::photo_analysis::Parts {
         background: hash(2),
         hair: hash(3),
         body_skin: hash(4),

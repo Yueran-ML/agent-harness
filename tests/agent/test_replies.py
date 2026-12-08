@@ -1,8 +1,8 @@
 """What a model said, reply by reply."""
 
-from columbina.agent import CUT_OFF, replies
-from columbina.llm import AssistantMessage, TextBlock, ToolCallBlock, Usage, UserMessage
-from columbina.session import AssistantMessageEvent, EventData, TurnEndEvent, UserMessageEvent
+from clavilux.agent import CUT_OFF, replies
+from clavilux.llm import AssistantMessage, TextBlock, ToolCallBlock, Usage, UserMessage
+from clavilux.session import AssistantMessageEvent, EventData, TurnEndEvent, UserMessageEvent
 
 
 def reply(text: str, *, cut: bool = False) -> AssistantMessageEvent:

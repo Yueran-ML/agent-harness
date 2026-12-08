@@ -7,8 +7,8 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use columbina_media::{probe, Rate};
-use columbina_model::Timecode;
+use clavilux_media::{probe, Rate};
+use clavilux_model::Timecode;
 
 /// What a file is made with: the rate of its picture, its extension, the encoder of its
 /// picture, and the options that say its timecode and its reel.
@@ -23,15 +23,15 @@ struct Made<'a> {
 /// if there is no ffmpeg and it is not required: the test is then to be skipped.
 ///
 /// # Panics
-/// If ffmpeg is required (`COLUMBINA_REQUIRE_FFMPEG=1`) and is not there, or cannot make the
+/// If ffmpeg is required (`CLAVILUX_REQUIRE_FFMPEG=1`) and is not there, or cannot make the
 /// file: the encoders here are those of every build of ffmpeg.
 fn made(directory: &Path, file: &Made) -> Option<PathBuf> {
     let Some(program) = support::ffmpeg_program() else {
         assert!(
-            std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
-            "COLUMBINA_REQUIRE_FFMPEG is 1, and there is no ffmpeg on PATH or in COLUMBINA_FFMPEG"
+            std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+            "CLAVILUX_REQUIRE_FFMPEG is 1, and there is no ffmpeg on PATH or in CLAVILUX_FFMPEG"
         );
-        eprintln!("skipped: there is no ffmpeg on PATH or in COLUMBINA_FFMPEG");
+        eprintln!("skipped: there is no ffmpeg on PATH or in CLAVILUX_FFMPEG");
         return None;
     };
     let path = directory.join(file.name);

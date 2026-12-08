@@ -7,18 +7,18 @@
 //! partly opaque lie over each other, a pixel of a preview may so be 2 of 255 off what was kept
 //! (closer to the export); a few are, and all others are within 1.
 //!
-//! The frames were written by the compositor of phase 1 with `COLUMBINA_WRITE_GOLDEN=1`, on the
+//! The frames were written by the compositor of phase 1 with `CLAVILUX_WRITE_GOLDEN=1`, on the
 //! card of the machine that wrote them (an NVIDIA one, by Direct3D 12). No text is drawn: what
 //! letters look like depends on the fonts of the system.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     gpu_for_tests, Compositor, LayerColor, Scene, SceneLayer, Source, Target, Transform,
 };
-use columbina_media::{NativePicture, Picture};
+use clavilux_media::{NativePicture, Picture};
 
 /// The codes of BT.709 of limited range of R'G'B' from 0 to 1.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -94,8 +94,8 @@ fn layer(source: Source, transform: Transform, opacity: f32) -> SceneLayer {
         transform,
         opacity,
         color: LayerColor::default(),
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -203,11 +203,11 @@ fn path(name: &str) -> PathBuf {
 }
 
 /// Compare `bytes` with the frame kept as `name`, as values of `size` bytes (1, or 2 little-endian),
-/// within `most`; or keep them, with `COLUMBINA_WRITE_GOLDEN=1`. Gives the largest difference,
+/// within `most`; or keep them, with `CLAVILUX_WRITE_GOLDEN=1`. Gives the largest difference,
 /// and how many values are off by more than `most / 2`.
 fn against(name: &str, bytes: &[u8], size: usize, most: u16) -> (u16, usize) {
     let file = path(name);
-    if std::env::var("COLUMBINA_WRITE_GOLDEN").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_GOLDEN").as_deref() == Ok("1") {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, bytes).unwrap();
         return (0, 0);

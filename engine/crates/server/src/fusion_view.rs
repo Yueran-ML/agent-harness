@@ -20,7 +20,7 @@
 //! the timeline are left out). No other layer is drawn, and no subtitle. The picture is of the
 //! size of the composition (the model's `fusion::size_of`), fitted whole into the frame of the
 //! timeline, in its middle
-//! (`columbina_compose::geometry::fitted`), over black: where the two are not of one shape
+//! (`clavilux_compose::geometry::fitted`), over black: where the two are not of one shape
 //! there is black at its sides, or above and below it, and what is transparent in it shows
 //! black. The source of the clip goes through its input transform before the composition, as
 //! it always does, and the frame through the output transform of the project after it: the
@@ -38,10 +38,10 @@
 //! are not drawn over it. A still that is grabbed is of the frame of the timeline as it is
 //! graded, not of the view.
 
-use columbina_compose::geometry;
-use columbina_model::grade::Composite;
-use columbina_model::project::{Cropped, Placed, TrackKind};
-use columbina_model::{fusion, resolve, Clip, Project, Timeline};
+use clavilux_compose::geometry;
+use clavilux_model::grade::Composite;
+use clavilux_model::project::{Cropped, Placed, TrackKind};
+use clavilux_model::{fusion, resolve, Clip, Project, Timeline};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -287,7 +287,7 @@ impl Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::fusion::{Composition, Input, Kind, Link, Node};
+    use clavilux_model::fusion::{Composition, Input, Kind, Link, Node};
 
     fn read(params: &Value) -> Result<Option<View>, Fault> {
         let raw = RawValue::from_string(params.to_string()).unwrap();

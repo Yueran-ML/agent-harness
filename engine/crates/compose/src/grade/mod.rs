@@ -1,4 +1,4 @@
-//! Grades on the card: the graph of nodes of a grade (`columbina_model::grade`), at a frame,
+//! Grades on the card: the graph of nodes of a grade (`clavilux_model::grade`), at a frame,
 //! made into an operation of colour ([`crate::ColorOp`]) of a [`Stage`], as the Color page of
 //! `DaVinci Resolve` does it (Reference Manual of Resolve 20, Chapters 131–147).
 //!
@@ -8,7 +8,7 @@
 //! order in which each comes after what it reads, and its library the maths of the nodes
 //! (`corrector.wgsl`). The **shape** of the graph (the kinds of its nodes, its links, which nodes
 //! are enabled, the composite mode of a layer mixer, which LUTs there are) makes the body; the
-//! **settings** of its nodes, each [`columbina_model::grade::Param`] taken at the frame, are its
+//! **settings** of its nodes, each [`clavilux_model::grade::Param`] taken at the frame, are its
 //! parameters. So a slider dragged or a keyframe played changes only numbers, and the shader is
 //! the same; a node added, removed, linked, enabled or disabled makes another. The points of the
 //! curves are parameters too (a block says where they are and how many), so a curve can be edited
@@ -162,7 +162,7 @@
 //! 13. **Shot Match** (p. 3048), "applied invisibly, as the very last adjustment to the node …
 //!     similar to a LUT": on each channel `S(gain · x^gamma + offset)`, the power of the sign of
 //!     `x`, and `S` the S-curve of step 6 with the match's own contrast and pivot, whatever
-//!     [`GradeOptions::s_curve_contrast`] says (`columbina_model::grade::ShotMatch`). A node
+//!     [`GradeOptions::s_curve_contrast`] says (`clavilux_model::grade::ShotMatch`). A node
 //!     without one, or with one at its neutral settings, leaves it out.
 //! 14. **The Blur palette** (pp. 3454–3456): Blur, Sharpen and Mist of what the node made, before
 //!     its key, through neighbourhoods of it ([`blur`]). At rest it reads none and has no
@@ -181,7 +181,7 @@
 //! # The node of the Photo tab
 //!
 //! The grade of a photo may begin with the node of the Photo tab
-//! (`columbina_model::grade::basic`): Lightroom's Basic sliders, Temperature to Saturation, as one
+//! (`clavilux_model::grade::basic`): Lightroom's Basic sliders, Temperature to Saturation, as one
 //! step of the graph, its maths in [`basic`] and `basic.wgsl` (what each slider does is told
 //! there). Its picture is what it made, with a full key; at rest it is a pass, to the bit.
 //!
@@ -202,13 +202,13 @@ mod windows;
 
 use std::sync::Arc;
 
-use columbina_model::grade::Grade;
+use clavilux_model::grade::Grade;
 
 use crate::neighbourhood::{self, Image};
 use crate::plane::Plane;
 use crate::{ColorOp, Stage};
 /// The cache and the folders that [`CardLuts`] reads LUTs by, from the LUT crate.
-pub use columbina_lut::{LutCache, Roots};
+pub use clavilux_lut::{LutCache, Roots};
 use effects::{Codes, PlaneKind};
 use graph::Plan;
 pub use luts::{CardLuts, TEXTURE_BUDGET};

@@ -4,10 +4,10 @@
 //! of the style of a title, the size of its letters and the place of its anchor, which are set
 //! by the same operations on a clip that is a title.
 
-use columbina_model::catalog;
-use columbina_model::grade::{Interp, Key, Param};
-use columbina_model::resolve::{video_at, Content};
-use columbina_model::{
+use clavilux_model::catalog;
+use clavilux_model::grade::{Interp, Key, Param};
+use clavilux_model::resolve::{video_at, Content};
+use clavilux_model::{
     apply, apply_done, Clip, Op, OpError, Placed, Project, Rgba, Source, Speed, Styled, TextAlign,
     TitleStyle, Transform,
 };
@@ -378,8 +378,8 @@ fn the_keys_of_a_clip_of_no_source_count_its_own_frames_from_its_first() {
 
 #[test]
 fn a_crop_and_a_composite_mode_are_set_whole_and_a_crop_is_keyed_and_read_at_the_frame() {
-    use columbina_model::grade::Composite;
-    use columbina_model::{Crop, Cropped};
+    use clavilux_model::grade::Composite;
+    use clavilux_model::{Crop, Cropped};
     let mut project = Project::sample();
     assert_eq!(
         (c1(&project).crop.clone(), c1(&project).composite),
@@ -468,8 +468,8 @@ fn seen_at(project: &Project, frames: &[i64]) -> Vec<(f64, f64)> {
 /// Apply an edit, and check that its inverse takes the project back.
 fn edited(project: &mut Project, edit: Value) {
     let before = project.clone();
-    let edit: columbina_model::Edit = serde_json::from_value(edit).unwrap();
-    let expansion = columbina_model::expand(project, edit).unwrap();
+    let edit: clavilux_model::Edit = serde_json::from_value(edit).unwrap();
+    let expansion = clavilux_model::expand(project, edit).unwrap();
     let mut undone = project.clone();
     for inverse in expansion.inverse.iter().rev() {
         apply(&mut undone, inverse.clone()).unwrap();
@@ -669,7 +669,7 @@ fn with_a_title() -> Project {
 /// new one: a stroke 4 pixels wide, a shadow moved 4 right and 4 down and blurred by 4, and a
 /// box 16 beyond its lines with corners of 8.
 fn with_a_dressed_title() -> Project {
-    use columbina_model::{TitleBackground, TitleShadow, TitleStroke};
+    use clavilux_model::{TitleBackground, TitleShadow, TitleStroke};
     let mut project = with_a_title();
     let clip = &mut project.timelines[0].tracks[0].clips[1];
     let Source::Title { style, .. } = &mut clip.source else {

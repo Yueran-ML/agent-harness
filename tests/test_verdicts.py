@@ -2,19 +2,19 @@
 
 import pytest
 
-import columbina.commands
-from columbina import verdicts
-from columbina.agent import Agent
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import verdict as verdict_command
-from columbina.llm.adapters.scripted import Reply
-from columbina.verdicts import VerdictEvent, judge, last_turn
+import clavilux.commands
+from clavilux import verdicts
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import verdict as verdict_command
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.verdicts import VerdictEvent, judge, last_turn
 from support.loop import Harness, idle
 
 
 async def loaded(harness: Harness) -> Commands:
     await harness.ctx.plugin(verdicts)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(verdict_command)
     return harness.ctx.use(COMMANDS)
 

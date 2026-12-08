@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from columbina.video.engine import (
+from clavilux.video.engine import (
     FAILED,
     UNEXPECTED,
     Engine,

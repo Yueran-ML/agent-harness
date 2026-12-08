@@ -1,6 +1,6 @@
 //! The numbers of frames, and the rate that they are counted by.
 
-use columbina_model::Rate;
+use clavilux_model::Rate;
 
 /// The standard rates, one of which is taken for a picture whose frames come at changing times:
 /// those of the editing of Python, and the faster ones of phones.

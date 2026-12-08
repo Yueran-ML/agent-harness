@@ -94,7 +94,7 @@ export function useListedLuts(bridge: Pick<EngineBridge, 'call'> & Partial<Pick<
 
 // The favorites, in the preferences of this computer.
 
-const FAVORITES_KEY = 'columbina-studio-lut-favorites';
+const FAVORITES_KEY = 'clavilux-studio-lut-favorites';
 const favoriteListeners = new Set<() => void>();
 let favoritesKept: ReadonlySet<string> | null = null;
 

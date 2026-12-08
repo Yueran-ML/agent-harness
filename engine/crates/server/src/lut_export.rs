@@ -9,7 +9,7 @@
 //! sharpening or blurring) … completely ignored, as will all other correction operations made
 //! within these nodes" (p. 3413). So the cube is what the grade does to each colour on its own:
 //! every node that works on a pixel alone, by the same maths as the card's reference on the
-//! processor (`columbina_compose::grade::evaluate_with`), the Primaries in both their modes, the
+//! processor (`clavilux_compose::grade::evaluate_with`), the Primaries in both their modes, the
 //! curves (custom and HSL), Soft Clip, Shot Match and the LUT of a node (the same LUT that the
 //! card reads, between its points as the project says), through the node's key settings and the
 //! mixers as the grade links them. A node whose result depends on the pixels about each one, as
@@ -38,13 +38,13 @@ use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use columbina_compose::grade::{evaluate_with, GradeOptions, Luts};
-use columbina_compose::ColorOp;
-use columbina_lut::{Domain, Interpolation, Lut, Lut3d};
-use columbina_model::grade::{Grade, Link, Node, NodeKind, Target, OUTPUT, SOURCE};
-use columbina_model::keyframes::KeyClock;
-use columbina_model::project::TrackKind;
-use columbina_model::{Param, Project};
+use clavilux_compose::grade::{evaluate_with, GradeOptions, Luts};
+use clavilux_compose::ColorOp;
+use clavilux_lut::{Domain, Interpolation, Lut, Lut3d};
+use clavilux_model::grade::{Grade, Link, Node, NodeKind, Target, OUTPUT, SOURCE};
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::project::TrackKind;
+use clavilux_model::{Param, Project};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -132,8 +132,8 @@ pub fn export(
     )
     .map_err(|message| Fault::new(rpc::CANNOT_READ, message))?;
     let title = match &request.node {
-        Some(node) => format!("Columbina: node {node} of {}", described(&request.grade)),
-        None => format!("Columbina: {}", described(&request.grade)),
+        Some(node) => format!("Clavilux: node {node} of {}", described(&request.grade)),
+        None => format!("Clavilux: {}", described(&request.grade)),
     };
     let text = Lut::new(Some(title), None, Some(cube))
         .and_then(|lut| lut.to_cube())
@@ -244,7 +244,7 @@ fn grade_at<'p>(
         // The grade of an adjustment layer of the current version of a photo, which has no keys
         // either.
         Target::Layer { photo, layer } => (
-            columbina_model::layers::adjust_grade(project, photo, layer)
+            clavilux_model::layers::adjust_grade(project, photo, layer)
                 .map_err(|error| layer_refused(&error))?,
             0.0,
         ),
@@ -252,13 +252,13 @@ fn grade_at<'p>(
 }
 
 /// The refusal of the grade of an adjustment layer that the model gives
-/// (`columbina_model::layers::adjust_grade`), in the shape of this method's refusals: a photo or a
+/// (`clavilux_model::layers::adjust_grade`), in the shape of this method's refusals: a photo or a
 /// layer that is not there is `missing` with its id under its kind (`{"reason": "missing",
 /// "layer": "y3"}`), any other as the model writes it, by its reason and its fields (a layer of
 /// another kind: `out_of_range` `layer_grade`).
-fn layer_refused(error: &columbina_model::OpError) -> Fault {
+fn layer_refused(error: &clavilux_model::OpError) -> Fault {
     match error {
-        columbina_model::OpError::Missing { what, id } => refused(
+        clavilux_model::OpError::Missing { what, id } => refused(
             format!("there is no {what} {id}"),
             json!({"reason": "missing", (*what): id}),
         ),
@@ -588,7 +588,7 @@ pub fn write_whole(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
         .parent()
         .ok_or_else(|| refused("the path is not of a file in a folder"))?;
     let mut file = tempfile::Builder::new()
-        .prefix(".columbina-")
+        .prefix(".clavilux-")
         .suffix(".part")
         .tempfile_in(parent)?;
     file.write_all(bytes)?;
@@ -648,8 +648,8 @@ fn name_of(path: &Path, places: &LutPlaces) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_lut::parse_cube;
-    use columbina_model::{Corrector, Param};
+    use clavilux_lut::parse_cube;
+    use clavilux_model::{Corrector, Param};
 
     fn places(dir: &Path) -> LutPlaces {
         LutPlaces::with_library(dir, vec![])
@@ -739,7 +739,7 @@ mod tests {
             let at = |i: usize| (i as f64 / (size - 1) as f64) as f32;
             for (r, g, b) in [(0, 0, 0), (size - 1, 3, 7), (5, size / 2, size - 1)] {
                 let wanted =
-                    columbina_compose::grade::evaluate(grade, 0.0, &options, [at(r), at(g), at(b)]);
+                    clavilux_compose::grade::evaluate(grade, 0.0, &options, [at(r), at(g), at(b)]);
                 assert_eq!(cube.at(r, g, b), wanted);
             }
             // Between the points: within the grade at the corners of its cell, and nearer the
@@ -749,7 +749,7 @@ mod tests {
                 #[allow(clippy::cast_precision_loss)]
                 let x = |k: u32| ((i * 7919 + k * 104_729) % 1000) as f32 / 999.0;
                 let rgb = [x(1), x(2), x(3)];
-                let wanted = columbina_compose::grade::evaluate(grade, 0.0, &options, rgb);
+                let wanted = clavilux_compose::grade::evaluate(grade, 0.0, &options, rgb);
                 let read = lut.eval(rgb, Interpolation::Trilinear);
                 #[allow(
                     clippy::cast_possible_truncation,
@@ -826,7 +826,7 @@ mod tests {
         let NodeKind::Corrector(c) = &mut grade.nodes[1].kind else {
             unreachable!()
         };
-        c.qualifier = Some(columbina_model::Qualifier::default());
+        c.qualifier = Some(clavilux_model::Qualifier::default());
         let project = project_with(grade);
         let answer = export(
             &project,
@@ -844,7 +844,7 @@ mod tests {
 
     #[test]
     fn a_node_whose_blur_palette_changes_the_picture_is_left_out_and_one_at_rest_is_baked() {
-        use columbina_model::grade::BlurMode;
+        use clavilux_model::grade::BlurMode;
         let mut grade = graded();
         let NodeKind::Corrector(c) = &mut grade.nodes[1].kind else {
             unreachable!()
@@ -858,8 +858,8 @@ mod tests {
         assert!(alone(&grade, "n2").is_ok());
         // Mix in the Mist mode, or a Radius off 0.5: the whole node is left out.
         for set in [
-            |c: &mut columbina_model::Corrector| c.blur.mode = BlurMode::Mist,
-            |c: &mut columbina_model::Corrector| c.blur.radius.g = 0.3.into(),
+            |c: &mut clavilux_model::Corrector| c.blur.mode = BlurMode::Mist,
+            |c: &mut clavilux_model::Corrector| c.blur.radius.g = 0.3.into(),
         ] {
             let mut grade = grade.clone();
             let NodeKind::Corrector(c) = &mut grade.nodes[1].kind else {
@@ -878,7 +878,7 @@ mod tests {
 
     #[test]
     fn complete_windows_exclude_the_whole_node_even_when_collapsed_or_transparent() {
-        use columbina_model::grade::{Window, WindowShape};
+        use clavilux_model::grade::{Window, WindowShape};
         let mut grade = graded();
         let NodeKind::Corrector(c) = &mut grade.nodes[1].kind else {
             unreachable!()
@@ -898,7 +898,7 @@ mod tests {
         let NodeKind::Corrector(c) = &mut grade.nodes[1].kind else {
             unreachable!()
         };
-        c.qualifier = Some(columbina_model::Qualifier::default());
+        c.qualifier = Some(clavilux_model::Qualifier::default());
         let (baked, ignored) = without_filters(&grade);
         assert!(
             !baked.nodes[1].enabled,
@@ -1134,7 +1134,7 @@ mod tests {
         let mut project = project_with(grade.clone());
         project
             .photos
-            .push(columbina_model::Photo::new("p1", "m1").into());
+            .push(clavilux_model::Photo::new("p1", "m1").into());
         project.photos[0].current_mut().unwrap().layers = serde_json::from_value(json!([
             {"id": "y5", "content": {"kind": "adjust", "grade": grade}},
             {"id": "y6", "content": {"kind": "pixel", "pixels": "0".repeat(64)}},

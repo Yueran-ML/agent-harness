@@ -2,7 +2,7 @@
 //! bits after a reset, a pitch moved by an octave, a speed changed with the pitch kept, and no
 //! memory taken where the sound is made.
 
-use columbina_stretch::{allocations, Config, Error, Stretch, MAX_CHANNELS};
+use clavilux_stretch::{allocations, Config, Error, Stretch, MAX_CHANNELS};
 
 const RATE: u32 = 48_000;
 

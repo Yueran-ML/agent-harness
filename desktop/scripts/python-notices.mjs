@@ -267,7 +267,7 @@ const plain = (text) => text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace
  */
 export function pythonNoticesText({ python, build = PYTHON_BUILD, components, texts, vcruntime = false, wheels }) {
   const lines = [
-    'Third-party software in the Python of Columbina',
+    'Third-party software in the Python of Clavilux',
     '===============================================',
     '',
     `The Python of the application (resources/python) is CPython ${python} of python-build-standalone`,

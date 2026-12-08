@@ -6,7 +6,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 artwork="$here/../public/columbina-icon.png"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-set="$work/columbina.iconset"
+set="$work/clavilux.iconset"
 mkdir "$set"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$artwork" --out "$set/icon_${size}x${size}.png" > /dev/null

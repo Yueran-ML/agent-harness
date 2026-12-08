@@ -1,6 +1,6 @@
 // Keep the source clip, slow its last three seconds, and take its sound away, on every system (`npm run assets:extend`).
 // FFmpeg and FFprobe must be on PATH. The source and what is made of it lie outside Git, in a directory of artwork given as
-// the first argument, by COLUMBINA_ASSET_DIR or by assets.local.json (ASSETS.md).
+// the first argument, by CLAVILUX_ASSET_DIR or by assets.local.json (ASSETS.md).
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +18,7 @@ for (const tool of ['ffmpeg', 'ffprobe']) {
 }
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-let assetDirectory = process.argv[2] || process.env.COLUMBINA_ASSET_DIR;
+let assetDirectory = process.argv[2] || process.env.CLAVILUX_ASSET_DIR;
 if (!assetDirectory) {
   try {
     assetDirectory = JSON.parse(await readFile(path.join(desktop, 'assets.local.json'), 'utf8')).assetDirectory;
@@ -28,7 +28,7 @@ if (!assetDirectory) {
 }
 if (typeof assetDirectory !== 'string' || !path.isAbsolute(assetDirectory)) {
   throw new Error('Give an external artwork directory by its absolute path as the first argument, '
-    + 'or set COLUMBINA_ASSET_DIR or assets.local.json to one. See ASSETS.md.');
+    + 'or set CLAVILUX_ASSET_DIR or assets.local.json to one. See ASSETS.md.');
 }
 const sourcePath = path.join(assetDirectory, 'columbina-intro.mp4');
 const outputPath = path.join(assetDirectory, 'columbina-intro-extended.mp4');

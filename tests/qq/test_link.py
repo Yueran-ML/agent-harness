@@ -1,4 +1,4 @@
-"""The gateway of QQ: ``columbina.qq.link``."""
+"""The gateway of QQ: ``clavilux.qq.link``."""
 
 import asyncio
 import json
@@ -9,9 +9,9 @@ from typing import Any
 import httpx
 import pytest
 
-from columbina.qq import link as link_module
-from columbina.qq.app import Api, QqError
-from columbina.qq.link import GROUP, INTENTS, Link
+from clavilux.qq import link as link_module
+from clavilux.qq.app import Api, QqError
+from clavilux.qq.link import GROUP, INTENTS, Link
 from support.fake_qq import APP_ID, GATEWAY, SECRET, TOKEN, FakeApi, FakeSocket, Opened
 
 

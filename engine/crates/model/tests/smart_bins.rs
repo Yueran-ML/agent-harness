@@ -4,9 +4,9 @@
 //!
 //! No bound of these tests is guessed: every answer is told exactly.
 
-use columbina_model::smart_bin::{matches, SmartBin};
-use columbina_model::sound_class::SoundClass;
-use columbina_model::{Project, Rate, Shared, Time};
+use clavilux_model::smart_bin::{matches, SmartBin};
+use clavilux_model::sound_class::SoundClass;
+use clavilux_model::{Project, Rate, Shared, Time};
 use serde_json::{json, Value};
 
 /// A class of sound, as the project writes it.

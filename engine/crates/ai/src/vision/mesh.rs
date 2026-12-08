@@ -45,8 +45,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use columbina_model::grade::ai::FaceKey;
-use columbina_model::photo_analysis::mesh as landmark;
+use clavilux_model::grade::ai::FaceKey;
+use clavilux_model::photo_analysis::mesh as landmark;
 
 use crate::filter::OneEuro;
 

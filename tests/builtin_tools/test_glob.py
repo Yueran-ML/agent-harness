@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 
-from columbina.builtin_tools import glob
-from columbina.builtin_tools.glob import matcher
-from columbina.fs import Access, Refuse, bound
-from columbina.kernel import Context
-from columbina.tools import Deny, Invocation, ToolFailure
+from clavilux.builtin_tools import glob
+from clavilux.builtin_tools.glob import matcher
+from clavilux.fs import Access, Refuse, bound
+from clavilux.kernel import Context
+from clavilux.tools import Deny, Invocation, ToolFailure
 from support.desk import Desk
 from support.links import link_directory, unlink_directory
 

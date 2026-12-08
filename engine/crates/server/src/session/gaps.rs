@@ -7,8 +7,8 @@
 
 use std::path::Path;
 
-use columbina_media::cinema_dng::{self, Sequence};
-use columbina_model::Media;
+use clavilux_media::cinema_dng::{self, Sequence};
+use clavilux_model::Media;
 use serde::Serialize;
 
 /// A sequence taken in with frames missing, as `media.import` tells it.

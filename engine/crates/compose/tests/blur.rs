@@ -2,7 +2,7 @@
 //! (`grade::evaluate_picture`) in grades of every shape, with keys and windows, on layers and on
 //! the canvas; a palette that does nothing draws the frame as before, to the bit; a palette
 //! keyframed makes no shader from frame to frame; and what it costs at 4K. Without an adapter
-//! the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -12,15 +12,15 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::{evaluate_picture, stage_of, GradeOptions, NoLuts};
-use columbina_compose::neighbourhood::half;
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::grade::{evaluate_picture, stage_of, GradeOptions, NoLuts};
+use clavilux_compose::neighbourhood::half;
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorRange, Compositor, Gpu, LayerColor, Scene, SceneLayer,
     Source, Stage, Target, Transform,
 };
-use columbina_media::{NativePicture, Picture, PictureFormat};
-use columbina_model::grade::{
+use clavilux_media::{NativePicture, Picture, PictureFormat};
+use clavilux_model::grade::{
     Blur, BlurMode, Corrector, Grade, Interp, Key, Link, Node, NodeKind, ParallelMixer, Param,
     Port, Qualifier, Window, WindowShape, OUTPUT, SOURCE,
 };
@@ -92,8 +92,8 @@ fn layer(source: Source, transform: Transform, opacity: f32, grade: Stage) -> Sc
             grade,
             ..LayerColor::default()
         },
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -583,7 +583,7 @@ fn a_blur_palette_that_does_nothing_draws_the_frame_as_before_to_the_bit() {
             corrector("n1", |c| {
                 c.primaries.contrast = fixed(1.2);
                 c.curves.y.points =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.0], [0.3, 0.25], [1.0, 1.0]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.0], [0.3, 0.25], [1.0, 1.0]]);
                 if quiet {
                     c.blur.mode = BlurMode::Mist;
                     c.blur.linked.ratio = false;

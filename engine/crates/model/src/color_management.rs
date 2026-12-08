@@ -6,7 +6,7 @@
 //!
 //! # Names
 //!
-//! A colour space is named as the catalogue of the engine names it (`columbina_ocio::catalogue`,
+//! A colour space is named as the catalogue of the engine names it (`clavilux_ocio::catalogue`,
 //! by the names of Resolve's menus), and is kept by that name, never by the name of the space of
 //! OCIO that it is, so that a project need not change when the catalogue maps a name otherwise.
 //! [`spaces`] are those names: the 48 spaces of media, each a gamut but Camera Native and a gamma

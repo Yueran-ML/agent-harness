@@ -1,4 +1,4 @@
-use columbina_model::{ChannelMap, History, Project};
+use clavilux_model::{ChannelMap, History, Project};
 use serde_json::json;
 
 #[test]
@@ -32,7 +32,7 @@ fn automatic_outputs_validate_ranges_and_cannot_also_pick_native_sources() {
         let map: ChannelMap =
             serde_json::from_value(json!({"remix":{"channels":count,"channel":channel}})).unwrap();
         assert_eq!(
-            columbina_model::audio::check_channel_maps(&[map]).is_ok(),
+            clavilux_model::audio::check_channel_maps(&[map]).is_ok(),
             valid
         );
     }
@@ -40,7 +40,7 @@ fn automatic_outputs_validate_ranges_and_cannot_also_pick_native_sources() {
         json!({"source":{"stream":0,"channel":0},"remix":{"channels":2,"channel":0}}),
     )
     .unwrap();
-    assert!(columbina_model::audio::check_channel_maps(&[map]).is_err());
+    assert!(clavilux_model::audio::check_channel_maps(&[map]).is_err());
 }
 
 #[test]

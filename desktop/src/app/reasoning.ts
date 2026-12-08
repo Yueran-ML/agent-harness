@@ -1,6 +1,6 @@
 /**
  * The language that the model reasons in, as the user chose it in the settings. The program keeps
- * a language of its own, which `columbina reasoning-language` sets. The page tells it the one that
+ * a language of its own, which `clavilux reasoning-language` sets. The page tells it the one that
  * the choice leads to, when that is another one than it told it last.
  */
 
@@ -12,8 +12,8 @@ export type ReasoningLanguage = 'zh' | 'en' | 'ja' | 'none';
 
 export const reasoningChoices: readonly ReasoningChoice[] = ['interface', 'zh', 'en', 'none'];
 
-const choiceKey = 'columbina-reasoning-language';
-const toldKey = 'columbina-reasoning-language-told';
+const choiceKey = 'clavilux-reasoning-language';
+const toldKey = 'clavilux-reasoning-language-told';
 
 function read(key: string): string | null {
   try {

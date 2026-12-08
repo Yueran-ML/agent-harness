@@ -12,10 +12,10 @@
 //!   (liquify or reshape) below the grade layer, so that what it repairs is warped with the
 //!   picture, or directly below the grade layer where there is none.
 
-use columbina_model::grade::Composite;
-use columbina_model::layers::{self, Affine, Hash, Layer, LayerContent, Mask};
-use columbina_model::Look;
-use columbina_pixels::{Format, TileSet};
+use clavilux_model::grade::Composite;
+use clavilux_model::layers::{self, Affine, Hash, Layer, LayerContent, Mask};
+use clavilux_model::Look;
+use clavilux_pixels::{Format, TileSet};
 
 use super::{ToolRefusal, ToolSpec};
 

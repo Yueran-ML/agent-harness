@@ -12,26 +12,26 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.agent import Agent
-from columbina.kernel import Context
-from columbina.llm import Usage
-from columbina.prices import SpentElsewhereEvent
-from columbina.session import Session
-from columbina.workflows.agents import WorkflowAgents
-from columbina.workflows.config import Config
-from columbina.workflows.events import WORKFLOW_EVENTS
-from columbina.workflows.isolation import IsolationUsage
-from columbina.workflows.mode import Mode
-from columbina.workflows.records import ConsentedRecord, RunStore
-from columbina.workflows.run import Run
-from columbina.workflows.script import Script
-from columbina.workflows.service import Workflows
-from columbina.workflows.types import AgentRef, AgentRunner, Edit, RunError, RunSource, RunStatus
-from columbina.workflows.views import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.agent import Agent
+from clavilux.kernel import Context
+from clavilux.llm import Usage
+from clavilux.prices import SpentElsewhereEvent
+from clavilux.session import Session
+from clavilux.workflows.agents import WorkflowAgents
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import WORKFLOW_EVENTS
+from clavilux.workflows.isolation import IsolationUsage
+from clavilux.workflows.mode import Mode
+from clavilux.workflows.records import ConsentedRecord, RunStore
+from clavilux.workflows.run import Run
+from clavilux.workflows.script import Script
+from clavilux.workflows.service import Workflows
+from clavilux.workflows.types import AgentRef, AgentRunner, Edit, RunError, RunSource, RunStatus
+from clavilux.workflows.views import (
     AgentRow,
     BudgetView,
     Counts,
@@ -252,7 +252,7 @@ class Served:
 
 async def served(harness: Harness) -> Served:
     """Make the real service of workflows, with what it needs around it."""
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval, clavilux.permissions):
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS, SpentElsewhereEvent)
     runner = Runner()

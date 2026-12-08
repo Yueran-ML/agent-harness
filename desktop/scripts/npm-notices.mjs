@@ -131,7 +131,7 @@ const RULE = '-'.repeat(78);
 /** The text of the notices file of these packages, which ends with a new line. */
 export function noticesText(packages) {
   const lines = [
-    'Third-party software in the page of Columbina',
+    'Third-party software in the page of Clavilux',
     '=============================================',
     '',
     'The page of the application (dist/ in resources/app) is built with Vite, which bundles into it',
@@ -162,7 +162,7 @@ export function noticesText(packages) {
 export function npmNotices() {
   let root = process.cwd();
   return {
-    name: 'columbina-npm-notices',
+    name: 'clavilux-npm-notices',
     apply: 'build',
     configResolved(config) { root = config.root; },
     generateBundle(_options, bundle) {

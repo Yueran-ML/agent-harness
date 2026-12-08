@@ -45,16 +45,16 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
-use columbina_media::{Converter, Hardware, MediaError, VideoDecoder};
-use columbina_model::grade::window::tracking::{Mode, WindowTracking};
-use columbina_model::grade::window::{bounds, DEFAULT_EXTENT};
-use columbina_model::grade::{
+use clavilux_media::{Converter, Hardware, MediaError, VideoDecoder};
+use clavilux_model::grade::window::tracking::{Mode, WindowTracking};
+use clavilux_model::grade::window::{bounds, DEFAULT_EXTENT};
+use clavilux_model::grade::{
     Bounds, Corrector, NodeKind, Param, Target, Window, WindowPoint, WindowShape,
 };
-use columbina_model::keyframes::KeyClock;
-use columbina_model::span::Reading;
-use columbina_model::{Clip, Media, Source, Timeline, VideoFacts};
-use columbina_track::{
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::span::Reading;
+use clavilux_model::{Clip, Media, Source, Timeline, VideoFacts};
+use clavilux_track::{
     CloudOptions, Component, Components, Direction, Job, Luma, PointOptions, Region, Step,
     TrackData, TrackError, Tracker,
 };
@@ -302,7 +302,7 @@ enum Edit {
 
 /// The corrector of `target`'s grade with the node `node`.
 fn corrector<'a>(
-    project: &'a columbina_model::Project,
+    project: &'a clavilux_model::Project,
     target: &Target,
     node: &str,
 ) -> Option<&'a Corrector> {
@@ -323,10 +323,10 @@ fn corrector<'a>(
 }
 
 fn clip_of<'a>(
-    project: &'a columbina_model::Project,
+    project: &'a clavilux_model::Project,
     timeline: &str,
     clip: &str,
-) -> Option<(&'a columbina_model::Timeline, &'a Clip)> {
+) -> Option<(&'a clavilux_model::Timeline, &'a Clip)> {
     let timeline = project.timelines.iter().find(|t| t.id == timeline)?;
     let clip = timeline
         .tracks
@@ -339,7 +339,7 @@ fn clip_of<'a>(
 /// The windows of the node with `window` made `change` of, as an operation: it is given the
 /// window, with its tracking (none made one), and the windows as they were.
 fn set_tracking(
-    project: &columbina_model::Project,
+    project: &clavilux_model::Project,
     target: &Target,
     node: &str,
     window: &str,
@@ -401,7 +401,7 @@ struct Plan {
     reason = "sizes of pictures within 16384, frames within the model's; one check of a request"
 )]
 fn plan(
-    project: &columbina_model::Project,
+    project: &clavilux_model::Project,
     request: &Start,
     owner: u64,
     kind: Kind,
@@ -565,7 +565,7 @@ fn backward_at(clip: &Clip, k: i64) -> bool {
 /// The media of `clip` and its moving picture, which a track reads; or, by `untrackable`, why
 /// it has none: a title or a colour, media that the project has not, or a still.
 fn picture_of<'a>(
-    project: &'a columbina_model::Project,
+    project: &'a clavilux_model::Project,
     clip: &Clip,
     untrackable: &dyn Fn(&str) -> Fault,
 ) -> Result<(&'a Media, &'a VideoFacts), Fault> {
@@ -611,7 +611,7 @@ struct Shown {
 /// where `frame`, the playhead as the keys count frames, is not among them (`frame`), and, by
 /// `untrackable`, where the clip shows none.
 fn shown_frames(
-    project: &columbina_model::Project,
+    project: &clavilux_model::Project,
     timeline: &Timeline,
     clip: &Clip,
     picture: (&Media, &VideoFacts),
@@ -636,7 +636,7 @@ fn shown_frames(
     reason = "the frames of a sum of ticks and rates"
 )]
 fn shown_of(
-    project: &columbina_model::Project,
+    project: &clavilux_model::Project,
     timeline: &Timeline,
     clip: &Clip,
     picture: (&Media, &VideoFacts),
@@ -894,7 +894,7 @@ impl State {
         owner: u64,
         kind: Kind,
         gesture: &mut OwnedGesture,
-        work: impl FnOnce(&columbina_model::Project) -> Result<Value, Fault>,
+        work: impl FnOnce(&clavilux_model::Project) -> Result<Value, Fault>,
     ) -> Result<(u64, usize), Fault> {
         let now = Instant::now();
         // Only a gesture that is still the track's own is kept from going idle by its write (a
@@ -1096,7 +1096,7 @@ fn run(state: &Arc<Mutex<State>>, plan: &Plan, mut gesture: OwnedGesture, stop: 
                 // Each frame's picture read and the model asked where the crosshairs are; a model
                 // that fails stops the track.
                 let mut coarse = |frame: i64, points: &[[f64; 2]]| sight.asked(frame, points, stop);
-                columbina_track::run_intelli(
+                clavilux_track::run_intelli(
                     &plan.track,
                     &mut data,
                     &mut read,
@@ -1105,7 +1105,7 @@ fn run(state: &Arc<Mutex<State>>, plan: &Plan, mut gesture: OwnedGesture, stop: 
                     &mut watch,
                 )
             } else {
-                columbina_track::run_watching(&plan.track, &mut data, &mut read, stop, &mut watch)
+                clavilux_track::run_watching(&plan.track, &mut data, &mut read, stop, &mut watch)
             }
         }
     };
@@ -1293,7 +1293,7 @@ fn components(which: Option<&Vec<Component>>) -> Vec<Component> {
     which.map_or_else(|| Component::ALL.to_vec(), Clone::clone)
 }
 
-fn edit(project: &columbina_model::Project, request: &EditRequest) -> Result<Value, Fault> {
+fn edit(project: &clavilux_model::Project, request: &EditRequest) -> Result<Value, Fault> {
     let analysis = analysis_of(project, &request.grade);
     set_tracking(
         project,
@@ -1364,11 +1364,11 @@ fn edit(project: &columbina_model::Project, request: &EditRequest) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::grade::{Link, Node};
-    use columbina_model::History;
+    use clavilux_model::grade::{Link, Node};
+    use clavilux_model::History;
 
-    fn project(window: Window) -> columbina_model::Project {
-        let mut project = columbina_model::Project::sample();
+    fn project(window: Window) -> clavilux_model::Project {
+        let mut project = clavilux_model::Project::sample();
         let mut node = Node::corrector("n1");
         let NodeKind::Corrector(c) = &mut node.kind else {
             unreachable!()
@@ -1388,7 +1388,7 @@ mod tests {
     }
 
     /// The window `w1` as `edit` writes it, or why it is refused.
-    fn edited(project: &columbina_model::Project, edit: &Value) -> Result<Window, Fault> {
+    fn edited(project: &clavilux_model::Project, edit: &Value) -> Result<Window, Fault> {
         let request: EditRequest =
             serde_json::from_value(json!({"grade":clip(),"node":"n1","window":"w1","edit":edit}))
                 .unwrap();
@@ -1471,12 +1471,12 @@ mod tests {
         let mut data = TrackData::new([639.5, 359.5], [1280, 720]);
         for f in 0..frames {
             let t = f as f64;
-            let motion = columbina_track::Motion {
+            let motion = clavilux_track::Motion {
                 pan: (t / 37.0).sin() * 41.3,
                 tilt: (t / 53.0).cos() * 17.9,
                 zoom: 1.0 + (t / 91.0).sin() * 0.031,
                 rotate: (t / 71.0).sin() * 0.0123,
-                ..columbina_track::Motion::IDENTITY
+                ..clavilux_track::Motion::IDENTITY
             };
             data.set_sample(f, motion, 0.97);
         }
@@ -1559,7 +1559,7 @@ mod tests {
     /// which a clip with speed points does segment by segment.
     #[test]
     fn a_track_goes_the_way_that_the_clip_plays_where_it_shows_the_picture() {
-        use columbina_model::retime::{Retime, SignedSpeed, SpeedPoint};
+        use clavilux_model::retime::{Retime, SignedSpeed, SpeedPoint};
         let direction = |length: i64, points: &[(i64, i64)]| {
             let mut project = project(Window::new("w1", WindowShape::circular()));
             let clip = &mut project.timelines[0].tracks[0].clips[0];
@@ -1614,7 +1614,7 @@ mod tests {
                 "frame":12,"direction":"forward","tracker":tracker}))
             .unwrap()
         };
-        let planned = |project: &columbina_model::Project, tracker: &str| {
+        let planned = |project: &clavilux_model::Project, tracker: &str| {
             plan(project, &asked(tracker), 7, Kind::Desktop, "track-1".into())
         };
         let intelli = planned(&project, "intelli").unwrap();
@@ -1663,7 +1663,7 @@ mod tests {
     /// The cost of writing a track of 10 000 frames into its window, as a track does: the
     /// operation's size and the time the engine is held for it (no saver and no transport here).
     #[test]
-    #[ignore = "a measurement: cargo test --bin columbina-engine -- --ignored --nocapture write_of_a_long_track"]
+    #[ignore = "a measurement: cargo test --bin clavilux-engine -- --ignored --nocapture write_of_a_long_track"]
     fn the_cost_of_a_write_of_a_long_track() {
         let mut state = crate::session::tests::state();
         state.history = History::new(project(Window::new("w1", WindowShape::circular())));

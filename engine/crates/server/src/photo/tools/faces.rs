@@ -16,11 +16,11 @@
 
 use std::sync::Arc;
 
-use columbina_model::layers::{Hash, LayerContent};
-use columbina_model::photo_analysis::{mesh, Analysis, Face};
-use columbina_model::{Look, Project};
-use columbina_pixels::Store;
-use columbina_view::{Button, Cursor, PointerKind};
+use clavilux_model::layers::{Hash, LayerContent};
+use clavilux_model::photo_analysis::{mesh, Analysis, Face};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::Store;
+use clavilux_view::{Button, Cursor, PointerKind};
 use serde_json::Value;
 
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
@@ -243,9 +243,9 @@ fn closed(outlines: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::beauty::{Beauty, Blemishes, Spot, Style};
-    use columbina_model::grade::Composite;
-    use columbina_model::layers::Layer;
+    use clavilux_model::beauty::{Beauty, Blemishes, Spot, Style};
+    use clavilux_model::grade::Composite;
+    use clavilux_model::layers::Layer;
 
     use super::*;
     use crate::photo::stack::beauty::samples::{analysis, face, KEY};

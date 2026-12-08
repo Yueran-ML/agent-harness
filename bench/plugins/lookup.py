@@ -12,8 +12,8 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from bench.grade import LOOKUP, SUBMIT_ANSWER, named
-from columbina.kernel import Context
-from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun
 
 __all__ = ["Config", "apply", "inject", "name"]
 

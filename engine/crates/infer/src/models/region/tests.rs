@@ -24,7 +24,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{dfine, sface, tapir, video_seg, vittrack, yunet};
 use crate::error::InferError;

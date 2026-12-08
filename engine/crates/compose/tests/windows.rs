@@ -4,11 +4,11 @@
     clippy::float_cmp,
     reason = "small test image dimensions and exact hard-mask zero/one values"
 )]
-use columbina_compose::grade::{
+use clavilux_compose::grade::{
     evaluate, evaluate_picture, evaluate_picture_showing, GradeOptions, Look, NoLuts, Prepared,
     Show,
 };
-use columbina_model::grade::{
+use clavilux_model::grade::{
     Grade, Link, Node, NodeKind, Port, Window, WindowBezierPoint, WindowCombine, WindowPoint,
     WindowShape, OUTPUT, SOURCE,
 };
@@ -39,7 +39,7 @@ fn grade(shape: WindowShape) -> Grade {
     }
 }
 
-fn corrector(g: &mut Grade) -> &mut columbina_model::grade::Corrector {
+fn corrector(g: &mut Grade) -> &mut clavilux_model::grade::Corrector {
     let NodeKind::Corrector(c) = &mut g.nodes[0].kind else {
         unreachable!()
     };
@@ -211,7 +211,7 @@ fn qualifier_window_then_external_key_use_their_separate_matte_switches() {
     });
     let c = corrector(&mut g);
     c.windows[0].opacity = 50.0.into();
-    c.qualifier = Some(columbina_model::Qualifier::default());
+    c.qualifier = Some(clavilux_model::Qualifier::default());
     c.key.qualifier.gain = 0.25.into();
     let mut external = Node::corrector("ext");
     let NodeKind::Corrector(c) = &mut external.kind else {
@@ -316,7 +316,7 @@ fn circular_window_limits_the_grade_in_landscape_and_portrait() {
 /// a turn about the anchor that a rotated window of another aspect follows.
 #[test]
 fn a_tracked_window_keys_where_the_track_moves_it_after_its_own_transform() {
-    use columbina_model::grade::window::tracking::{Motion, TrackData, WindowTracking};
+    use clavilux_model::grade::window::tracking::{Motion, TrackData, WindowTracking};
     let (w, h) = (80, 40);
     let mut g = grade(WindowShape::Circular {
         softness: 0.0.into(),
@@ -379,7 +379,7 @@ fn a_tracked_window_keys_where_the_track_moves_it_after_its_own_transform() {
 /// points behind the vanishing line take nothing.
 #[test]
 fn a_perspective_track_keys_through_the_homography() {
-    use columbina_model::grade::window::tracking::{Motion, TrackData, WindowTracking};
+    use clavilux_model::grade::window::tracking::{Motion, TrackData, WindowTracking};
     let (w, h) = (80, 40);
     let mut g = grade(WindowShape::Gradient {
         softness: 0.0.into(),

@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-import columbina.commands
-from columbina.agent import Agent
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import export as export_command
-from columbina.export import RESULT_MOST, About, exported
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import (
+import clavilux.commands
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import export as export_command
+from clavilux.export import RESULT_MOST, About, exported
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import (
     EventData,
     SessionEvent,
     TurnStartEvent,
@@ -31,7 +31,7 @@ def test_markdown_tells_what_was_said_and_done() -> None:
     assert "Be brief." not in page
     assert "## Turn 1\n\n**You:**\n\nFix <b>calc.py</b> & say why.\n" in page
     assert (
-        '**Columbina:**\n\nI will read it.\n\nCall of `read`:\n\n```\n{\n "path": "calc.py"\n}\n```'
+        '**Clavilux:**\n\nI will read it.\n\nCall of `read`:\n\n```\n{\n "path": "calc.py"\n}\n```'
         in page
     )
     assert "Call of `shell`:\n\n````\nnot json ```\n````" in page
@@ -41,7 +41,7 @@ def test_markdown_tells_what_was_said_and_done() -> None:
     assert "**Summary of the earlier part:**\n\nEarlier, calc.py was fixed." in page
     assert "*The turn ended early: error: AUTH: no key*" in page
     assert "*The turn ended early: aborted*" in page
-    assert page.count("**Columbina:**") == 2
+    assert page.count("**Clavilux:**") == 2
 
 
 def test_html_stands_alone_and_escapes_what_was_said() -> None:
@@ -73,7 +73,7 @@ def test_a_session_without_requests_names_no_model() -> None:
 
 
 async def loaded(harness: Harness, home: Path) -> Commands:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(export_command, {"home": str(home)})
     return harness.ctx.use(COMMANDS)
 

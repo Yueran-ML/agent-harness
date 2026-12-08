@@ -7,7 +7,7 @@
 //!
 //! The tests whose names end in `_on_the_card` need a graphics card (or the software adapter of
 //! the system): without one they are skipped, as the compositor's are
-//! (`columbina_compose::gpu_for_tests`).
+//! (`clavilux_compose::gpu_for_tests`).
 
 use std::fs::File;
 use std::io::BufReader;
@@ -16,12 +16,12 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_media::photo::{Converter, Space};
-use columbina_model::beauty::{Beauty, Reshape, Style};
-use columbina_model::grade::{Composite, Grade};
-use columbina_model::layers::{Affine, Hash, Layer, LayerContent};
-use columbina_model::photo::{Location, Photo, Taken};
-use columbina_model::{Look, Project};
+use clavilux_media::photo::{Converter, Space};
+use clavilux_model::beauty::{Beauty, Reshape, Style};
+use clavilux_model::grade::{Composite, Grade};
+use clavilux_model::layers::{Affine, Hash, Layer, LayerContent};
+use clavilux_model::photo::{Location, Photo, Taken};
+use clavilux_model::{Look, Project};
 use exif::{Context, In, Tag, Value as ExifValue};
 use serde_json::{json, Value};
 
@@ -290,7 +290,7 @@ fn names_do_not_collide_and_nothing_is_written_over_unless_asked() {
     assert!(
         !files_in(&folder)
             .iter()
-            .any(|name| name.starts_with(".columbina-photo-")),
+            .any(|name| name.starts_with(".clavilux-photo-")),
         "{:?}",
         files_in(&folder)
     );
@@ -320,11 +320,11 @@ fn the_clock_of_a_time_is_its_day_and_hour_where_it_was_taken() {
     assert_eq!(clock(1_700_000_000, Some(-300)), (2023, 11, 14, 17, 13, 20));
     assert_eq!(clock(1_700_000_000, Some(600)), (2023, 11, 15, 8, 13, 20));
     assert_eq!(
-        clock(columbina_model::photo::EARLIEST_TIME, None),
+        clock(clavilux_model::photo::EARLIEST_TIME, None),
         (1, 1, 1, 0, 0, 0)
     );
     assert_eq!(
-        clock(columbina_model::photo::LATEST_TIME, None),
+        clock(clavilux_model::photo::LATEST_TIME, None),
         (9999, 12, 31, 23, 59, 59)
     );
     assert_eq!(
@@ -367,7 +367,7 @@ fn xmp_says_the_title_caption_keywords_and_time_escaped() {
     assert!(
         xmp.contains("<photoshop:DateCreated>1970-01-01T01:00:00+01:00</photoshop:DateCreated>")
     );
-    assert!(xmp.contains("<xmp:CreatorTool>Columbina</xmp:CreatorTool>"));
+    assert!(xmp.contains("<xmp:CreatorTool>Clavilux</xmp:CreatorTool>"));
 }
 
 // How a version was made, as the XMP of a photo marked as retouched says it.
@@ -718,7 +718,7 @@ fn the_exif_written_keeps_the_originals_but_what_the_export_changes_and_the_phot
     assert_eq!(text(&made, Tag::Model).as_deref(), Some("T1"));
     assert!(made.get_field(Tag::XResolution, In::PRIMARY).is_some());
     assert_eq!(number(&made, Tag::Orientation), Some(1));
-    assert_eq!(text(&made, Tag::Software).as_deref(), Some("Columbina"));
+    assert_eq!(text(&made, Tag::Software).as_deref(), Some("Clavilux"));
     assert_eq!(
         text(&made, Tag::ImageDescription).as_deref(),
         Some("Lake & <sky>")
@@ -1108,8 +1108,8 @@ fn gradient_photo(path: &Path) -> Project {
     graded(
         &framed(
             &project(path, (300, 200), 0, false),
-            columbina_model::photo::Frame {
-                crop: Some(columbina_model::photo::Rect {
+            clavilux_model::photo::Frame {
+                crop: Some(clavilux_model::photo::Rect {
                     x: 10.0,
                     y: 20.0,
                     width: 170.0,
@@ -1127,7 +1127,7 @@ fn gradient_photo(path: &Path) -> Project {
 
 #[test]
 fn a_photo_exported_in_tiles_is_the_photo_exported_whole_on_the_card() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1183,7 +1183,7 @@ fn a_photo_exported_in_tiles_is_the_photo_exported_whole_on_the_card() {
 
 #[test]
 fn each_size_is_written_at_its_size_on_the_card() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1256,7 +1256,7 @@ fn working_of(rgb: [u8; 3]) -> [f32; 3] {
 #[test]
 #[allow(clippy::too_many_lines, reason = "one case after another")]
 fn each_format_is_tagged_with_its_profile_and_holds_the_colours_drawn_on_the_card() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1345,7 +1345,7 @@ fn holds(bytes: &[u8], needle: &[u8]) -> bool {
 #[test]
 #[allow(clippy::too_many_lines, reason = "one case after another")]
 fn the_exif_of_the_original_is_kept_and_its_gps_left_out_when_asked_on_the_card() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1470,7 +1470,7 @@ fn the_exif_of_the_original_is_kept_and_its_gps_left_out_when_asked_on_the_card(
 
 #[test]
 fn a_photo_marked_as_retouched_says_in_its_xmp_how_it_was_made_on_the_card() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1514,7 +1514,7 @@ fn a_photo_marked_as_retouched_says_in_its_xmp_how_it_was_made_on_the_card() {
 
 #[test]
 fn names_of_an_export_come_from_the_original_and_do_not_collide_on_the_card() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1647,7 +1647,7 @@ fn the_paths_that_an_export_tells_are_written_as_other_programs_write_them() {
     let fault = gone.staged().unwrap_err();
     let message = &fault.message;
     assert!(message.contains("(os error "), "{message}");
-    assert!(!message.contains(".columbina-photo-"), "{message}");
+    assert!(!message.contains(".clavilux-photo-"), "{message}");
     assert!(!message.contains(r"\\?\"), "{message}");
     let path = folder.join("gone");
     assert_eq!(fault.data, Some(json!({"reason": "write", "path": path})));
@@ -1656,7 +1656,7 @@ fn the_paths_that_an_export_tells_are_written_as_other_programs_write_them() {
 #[test]
 #[allow(clippy::too_many_lines, reason = "one case after another")]
 fn an_export_of_photos_is_a_job_of_the_queue_that_tells_of_itself_and_is_cancelled_on_the_card() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -1767,7 +1767,7 @@ fn an_export_of_photos_is_a_job_of_the_queue_that_tells_of_itself_and_is_cancell
     assert!(
         !files
             .iter()
-            .any(|name| name.starts_with(".columbina-photo-")),
+            .any(|name| name.starts_with(".clavilux-photo-")),
         "{files:?}"
     );
     // Cancelling a job that has ended does nothing; one that is not there is refused.

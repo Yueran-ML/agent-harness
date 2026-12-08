@@ -22,7 +22,7 @@
 //!
 //! # The garbage
 //!
-//! It runs only where the variable `COLUMBINA_PIXELS_GARBAGE` is `1`. Else the files that nothing
+//! It runs only where the variable `CLAVILUX_PIXELS_GARBAGE` is `1`. Else the files that nothing
 //! names any more stay, and `pixels` only grows: a `project.json` that is missing or older (a
 //! checkout of git, a copy put back), or a folder that a sync has brought only in part, names too
 //! little, and what the garbage deletes for that cannot be had back. Where it runs, it guards
@@ -35,10 +35,10 @@
 //!   ([`required_of`]), or a tile of a set that is kept, or where any file cannot be looked at
 //!   for another reason than that it is not there.
 //! - It deletes a file only once it has been unnamed for 30 days
-//!   ([`columbina_pixels::UNNAMED_FOR`]): the first collection that sees a file unnamed writes
+//!   ([`clavilux_pixels::UNNAMED_FOR`]): the first collection that sees a file unnamed writes
 //!   when into `pixels/index/unnamed.json`, and a later one deletes it once 30 days have passed
 //!   since by the clock, seen unnamed by collections no more than a week apart
-//!   ([`columbina_pixels::SEEN_WITHIN`]); one that is named again in between leaves the record,
+//!   ([`clavilux_pixels::SEEN_WITHIN`]); one that is named again in between leaves the record,
 //!   on every path, a collection that fails too. So an older
 //!   `project.json` that is put back on day 29 deletes nothing that the newer one named.
 //!
@@ -56,12 +56,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 
-use columbina_infer::Registry;
-use columbina_model::layers::{hashes_of_op, Hash, Needs, FIELD_CELL};
-use columbina_model::lens::Lens;
-use columbina_model::raw::CameraRaw;
-use columbina_model::{Change, Look, Media, Op, Photo, Project};
-use columbina_pixels::{Collected, Digest, Format, PixelsError, Store, TileSet};
+use clavilux_infer::Registry;
+use clavilux_model::layers::{hashes_of_op, Hash, Needs, FIELD_CELL};
+use clavilux_model::lens::Lens;
+use clavilux_model::raw::CameraRaw;
+use clavilux_model::{Change, Look, Media, Op, Photo, Project};
+use clavilux_pixels::{Collected, Digest, Format, PixelsError, Store, TileSet};
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -75,7 +75,7 @@ use crate::session::Engine;
 
 /// The variable that asks for the garbage of the store, where it is `1`. The module says why the
 /// garbage is off otherwise.
-pub const GARBAGE_VARIABLE: &str = "COLUMBINA_PIXELS_GARBAGE";
+pub const GARBAGE_VARIABLE: &str = "CLAVILUX_PIXELS_GARBAGE";
 
 /// How long after the project is opened the garbage of its store is collected (photo spec §5.6),
 /// where it is asked for.
@@ -484,7 +484,7 @@ pub fn check_named(
             return Err(missing_pixels(one));
         }
         let Some(form) = form_of(one.needs) else {
-            if store.has(columbina_pixels::Kind::Analysis, &digest) {
+            if store.has(clavilux_pixels::Kind::Analysis, &digest) {
                 continue;
             }
             return Err(missing_pixels(one));
@@ -635,7 +635,7 @@ pub fn required_of(project: &Project, into: &mut HashSet<Digest>) {
     };
     for photo in &project.photos {
         for look in &photo.versions {
-            for hash in columbina_model::layers::hashes(look) {
+            for hash in clavilux_model::layers::hashes(look) {
                 add(hash.0.as_str());
             }
         }
@@ -771,7 +771,7 @@ pub fn start_garbage(garbage: Garbage) {
         return;
     }
     let spawned = std::thread::Builder::new()
-        .name("columbina-pixels-garbage".into())
+        .name("clavilux-pixels-garbage".into())
         .spawn(move || garbage.run());
     if let Err(error) = spawned {
         log(
@@ -791,11 +791,11 @@ mod tests {
     use std::path::Path;
     use std::time::{Duration, SystemTime};
 
-    use columbina_model::layers::{Hash, Layer, LayerContent, Needs, Selection};
-    use columbina_model::lens::{Lens, Transform};
-    use columbina_model::raw::{CameraRaw, RawValue};
-    use columbina_model::{Composite, Look, Op, Project};
-    use columbina_pixels::{Digest, Format, Kind, PixelsError, Store, Tile, TileSet};
+    use clavilux_model::layers::{Hash, Layer, LayerContent, Needs, Selection};
+    use clavilux_model::lens::{Lens, Transform};
+    use clavilux_model::raw::{CameraRaw, RawValue};
+    use clavilux_model::{Composite, Look, Op, Project};
+    use clavilux_pixels::{Digest, Format, Kind, PixelsError, Store, Tile, TileSet};
     use serde_json::{json, Value};
 
     use super::{
@@ -1189,7 +1189,7 @@ mod tests {
             let seen = collect_garbage(&store, &project, &project, &steps, later, at).unwrap();
             assert_eq!((seen.files, seen.waiting), (0, 1), "day {days}");
         }
-        let month = later + columbina_pixels::UNNAMED_FOR;
+        let month = later + clavilux_pixels::UNNAMED_FOR;
         let collected = collect_garbage(&store, &project, &project, &steps, later, month).unwrap();
         assert_eq!((collected.files, collected.waiting), (1, 0));
         for kept in [opened, redo, touched] {
@@ -1215,7 +1215,7 @@ mod tests {
         required_of(&project, &mut required);
         assert_eq!(required, HashSet::from([absent]));
         let later = SystemTime::now() + Duration::from_hours(1);
-        let month = later + columbina_pixels::UNNAMED_FOR;
+        let month = later + clavilux_pixels::UNNAMED_FOR;
         for at in [later, month] {
             let refused = collect_garbage(&store, &project, &project, b"", later, at);
             assert!(
@@ -1238,7 +1238,7 @@ mod tests {
             &project,
             b"",
             SystemTime::UNIX_EPOCH,
-            SystemTime::now() + columbina_pixels::UNNAMED_FOR,
+            SystemTime::now() + clavilux_pixels::UNNAMED_FOR,
         )
         .unwrap();
         assert_eq!(collected.files, 0);

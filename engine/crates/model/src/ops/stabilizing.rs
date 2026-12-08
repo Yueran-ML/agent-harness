@@ -101,7 +101,7 @@ mod tests {
     use super::*;
     use crate::ops::{apply, apply_done};
     use crate::stabilize::{numbers_of, Analysis, Method};
-    use columbina_track::Motion;
+    use clavilux_track::Motion;
 
     fn set(clip: &str, value: Option<Stabilize>) -> Op {
         Op::SetStabilize {

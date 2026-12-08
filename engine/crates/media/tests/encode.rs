@@ -2,7 +2,7 @@
 //! back: every frame, with the number that it carries, and the sound at its pitch.
 //!
 //! An encoder of the graphics card that this machine lacks is skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is `1`: then NVENC must open, for H.264 and for HEVC (VideoToolbox on
+//! `CLAVILUX_REQUIRE_GPU` is `1`: then NVENC must open, for H.264 and for HEVC (VideoToolbox on
 //! macOS).
 
 mod support;
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use columbina_media::{
+use clavilux_media::{
     encoders_for, gop, probe, Alpha, AudioCodec, AudioDecoder, AudioSettings, BitRate, Codec,
     ColorTags, Converter, DnxProfile, EncoderPath, Hardware, NativePicture, Picture, PictureFormat,
     ProResProfile, Profile, Quality, Rate, Samples, TextCue, TextTrack, Timecode, Tracks,
@@ -20,7 +20,7 @@ use columbina_media::{
 use support::number_in;
 
 fn gpu_required() -> bool {
-    std::env::var("COLUMBINA_REQUIRE_GPU").as_deref() == Ok("1")
+    std::env::var("CLAVILUX_REQUIRE_GPU").as_deref() == Ok("1")
 }
 
 /// The encoder of the graphics that must open for H.264 and HEVC where the graphics card is
@@ -113,7 +113,7 @@ fn encoders(codec: Codec) -> Vec<EncoderPath> {
     if gpu_required() && codec != Codec::ProRes {
         assert!(
             found.contains(&REQUIRED),
-            "COLUMBINA_REQUIRE_GPU is 1, and {REQUIRED} does not open for {codec:?}"
+            "CLAVILUX_REQUIRE_GPU is 1, and {REQUIRED} does not open for {codec:?}"
         );
     }
     found
@@ -291,7 +291,7 @@ fn striped(width: u32, height: u32, format: PictureFormat) -> NativePicture {
         luma_stride,
         chroma_stride,
         chroma_location: 1,
-        range: columbina_media::ColorRange::Limited,
+        range: clavilux_media::ColorRange::Limited,
         ..NativePicture::default()
     }
 }
@@ -1301,7 +1301,7 @@ fn media_foundation_writes_h264_and_hevc_of_8_bits_where_windows_has_it() {
             ..settings
         };
         if codec == Codec::Hevc {
-            assert!(!columbina_media::opens(mf, &ten, &VideoOptions::default()));
+            assert!(!clavilux_media::opens(mf, &ten, &VideoOptions::default()));
         }
     }
     eprintln!("Media Foundation wrote {wrote:?}");
@@ -1356,7 +1356,7 @@ fn videotoolbox_allowed_the_processor_writes_what_the_graphics_of_a_mac_does_not
         quality: Quality::Medium,
     };
     let plain = VideoOptions::default();
-    let found = columbina_media::encoders_for_picture(&wide, &plain);
+    let found = clavilux_media::encoders_for_picture(&wide, &plain);
     assert_eq!(
         found,
         [software],
@@ -1727,7 +1727,7 @@ fn hevc_encoders() -> Vec<EncoderPath> {
     reason = "each encoder in turn: its file, then its stream"
 )]
 fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
-    use columbina_media::{ColorTags, ContentLight, Mastering};
+    use clavilux_media::{ColorTags, ContentLight, Mastering};
     let _one = one_at_a_time();
     let directory = tempfile::tempdir().unwrap();
     let pq = ColorTags {

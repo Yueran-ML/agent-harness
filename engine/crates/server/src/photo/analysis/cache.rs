@@ -13,10 +13,10 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use columbina_model::layers::{Hash, LayerContent};
-use columbina_model::photo_analysis::{Analysis, Face, Parts, Person, ANALYSIS_VERSION};
-use columbina_model::Look;
-use columbina_pixels::{write_r8, Digest, Format, PixelsError, Plane, Store, TileSet};
+use clavilux_model::layers::{Hash, LayerContent};
+use clavilux_model::photo_analysis::{Analysis, Face, Parts, Person, ANALYSIS_VERSION};
+use clavilux_model::Look;
+use clavilux_pixels::{write_r8, Digest, Format, PixelsError, Plane, Store, TileSet};
 use serde_json::json;
 
 use super::{detect, parts, people};

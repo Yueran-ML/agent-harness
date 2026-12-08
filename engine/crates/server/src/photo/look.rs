@@ -22,7 +22,7 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -645,7 +645,7 @@ mod tests {
 
     #[test]
     fn a_look_is_drawn_at_its_size_and_its_bits_with_the_stats_of_its_values() {
-        let Some(_gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(_gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();

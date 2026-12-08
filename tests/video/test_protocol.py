@@ -3,7 +3,7 @@
 Every method that :class:`Engine` calls, every notification that it reads and every method that the
 fake engine answers is one of the protocol; the fake engine answers every method that the client
 calls, but those that are tested against the engine only; every edit and operation that
-:mod:`columbina.video.edits` writes is one of the protocol; and every operation that names a
+:mod:`clavilux.video.edits` writes is one of the protocol; and every operation that names a
 timeline is one whose timeline ``video_edit`` fills (``_TIMELINE_OPERATIONS``), or one that the
 agent is given an edit for.
 """
@@ -12,8 +12,8 @@ import inspect
 import re
 from pathlib import Path
 
-from columbina.video import editing, edits
-from columbina.video import engine as client
+from clavilux.video import editing, edits
+from clavilux.video import engine as client
 from support import fake_engine
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,7 +63,7 @@ ONLY_WITH_THE_ENGINE = {
 }  # fmt: skip
 """Methods of the client that the fake engine does not answer: the Gallery is tested against the
 engine in ``tests/video/test_stills.py``, Generate LUT in ``tests/video/test_engine.py``
-(``COLUMBINA_REQUIRE_ENGINE=1``)."""
+(``CLAVILUX_REQUIRE_ENGINE=1``)."""
 
 LEFT_TO_EDITS = {
     "add_cue", "add_transition", "move_clip", "remove_cue", "remove_transition", "set_clip_group",

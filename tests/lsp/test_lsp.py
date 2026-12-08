@@ -9,16 +9,16 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-import columbina.fs
-import columbina.lsp
-import columbina.tools
-from columbina.fs import Fs
-from columbina.kernel import Context
-from columbina.llm import ToolCallBlock
-from columbina.lsp import Config, Language, LspArgs, Servers, lsp_tool, told
-from columbina.lsp.client import Diagnostic, LspError, Server, path_of, uri_of
-from columbina.session import Session
-from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun, Tools
+import clavilux.fs
+import clavilux.lsp
+import clavilux.tools
+from clavilux.fs import Fs
+from clavilux.kernel import Context
+from clavilux.llm import ToolCallBlock
+from clavilux.lsp import Config, Language, LspArgs, Servers, lsp_tool, told
+from clavilux.lsp.client import Diagnostic, LspError, Server, path_of, uri_of
+from clavilux.session import Session
+from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun, Tools
 from support.spellings import needs_case_ignored
 
 FAKE = str(Path(__file__).parents[1] / "support" / "fake_lsp.py")
@@ -35,7 +35,7 @@ def fake_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
     def found(name: str, search: str, outside: object = (), **more: object) -> str | None:
         return sys.executable if name == "fake-server" else None
 
-    monkeypatch.setattr("columbina.programs.found", found)
+    monkeypatch.setattr("clavilux.programs.found", found)
 
 
 @pytest.fixture
@@ -172,10 +172,10 @@ async def wrote(args: Write, run: ToolRun) -> str:
 
 
 async def loaded(ctx: Context, **config: object) -> Tools:
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
     await ctx.plugin(
-        columbina.lsp,
+        clavilux.lsp,
         {"languages": [language().model_dump()], "seconds": 5, "settle_seconds": 0.2, **config},
     )
     tools = ctx.use(TOOLS)
@@ -403,10 +403,10 @@ async def test_a_server_that_cannot_be_written_to_is_done_with(
 async def test_withheld_sessions_get_neither_tool_answers_nor_after_write_diagnostics(
     ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.lsp)
-    servers = ctx.use(columbina.lsp.LSP)
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.lsp)
+    servers = ctx.use(clavilux.lsp.LSP)
 
     async def no_diagnostics(root: Path, path: Path) -> tuple[Diagnostic, ...] | None:
         pytest.fail("a withheld session requested diagnostics")
@@ -488,7 +488,7 @@ async def test_release_forgets_failed_roots(
         return None
 
     with monkeypatch.context() as patch:
-        patch.setattr("columbina.programs.found", missing)
+        patch.setattr("clavilux.programs.found", missing)
         assert await servers.of(tmp_path, tmp_path / "a.py") is None
     assert await servers.of(tmp_path, tmp_path / "a.py") is None
     await servers.release(tmp_path)

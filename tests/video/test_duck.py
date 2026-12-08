@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from columbina.video.duck import Duck, quiet_ranges, speech
-from columbina.video.edits import Rate
-from columbina.video.engine import Applied, Engine, EngineError
-from columbina.video.transcript import Transcript, Word
-from columbina.video.words import Words, keep_words
+from clavilux.video.duck import Duck, quiet_ranges, speech
+from clavilux.video.edits import Rate
+from clavilux.video.engine import Applied, Engine, EngineError
+from clavilux.video.transcript import Transcript, Word
+from clavilux.video.words import Words, keep_words
 
 
 def project() -> dict[str, Any]:

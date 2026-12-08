@@ -8,12 +8,12 @@ from typing import Literal
 
 import pytest
 
-import columbina.tools
-import columbina.video
-from columbina.kernel import Context
-from columbina.tools import TOOLS
-from columbina.video import VIDEOS, Config, Videos, edits
-from columbina.video.transcribe import Whisper
+import clavilux.tools
+import clavilux.video
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS
+from clavilux.video import VIDEOS, Config, Videos, edits
+from clavilux.video.transcribe import Whisper
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio_tools import desk_of, result
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.usefixtures("studio_here")
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         yield desk, fake
 
 
@@ -36,7 +36,7 @@ async def test_edit_batch_and_human_undo_share_one_project(studio: tuple[Desk, F
     assert changed["names"]["$film"] == "t1"
     assert fake.asked.count("transaction.apply") == 1
     assert len(fake.steps) == 1
-    assert not (desk.work / ".columbina/studio/timeline.json").exists()
+    assert not (desk.work / ".clavilux/studio/timeline.json").exists()
     fake.change_by("desktop")
     result(await desk.call("video_undo"))
     assert len(fake.project["timelines"]) == 1
@@ -49,7 +49,7 @@ async def test_edit_batch_and_human_undo_share_one_project(studio: tuple[Desk, F
 async def test_first_default_studio_call_migrates_once_and_returns_its_report(
     studio: tuple[Desk, Fake],
 ) -> None:
-    from columbina.video.legacy import Manifest, Timeline
+    from clavilux.video.legacy import Manifest, Timeline
 
     desk, fake = studio
     old = desk.work / "Old Film"
@@ -71,8 +71,8 @@ async def test_first_default_studio_call_migrates_once_and_returns_its_report(
 async def test_an_old_project_that_cannot_be_migrated_stands_in_the_way_of_no_call(
     studio: tuple[Desk, Fake], tmp_path: Path
 ) -> None:
-    from columbina.video.legacy import Asset, Manifest, Timeline
-    from columbina.video.project import Identity
+    from clavilux.video.legacy import Asset, Manifest, Timeline
+    from clavilux.video.project import Identity
 
     desk, fake = studio
     broken = desk.work / "Broken"
@@ -127,8 +127,8 @@ async def test_a_migration_that_takes_too_long_is_left_for_the_command(
 ) -> None:
     import asyncio
 
-    import columbina.video.migrate
-    from columbina.video.legacy import Manifest, Timeline
+    import clavilux.video.migrate
+    from clavilux.video.legacy import Manifest, Timeline
 
     desk, _fake = studio
     old = desk.work / "Old Film"
@@ -140,12 +140,12 @@ async def test_a_migration_that_takes_too_long_is_left_for_the_command(
         await asyncio.sleep(30)
         return []
 
-    monkeypatch.setattr(columbina.video.migrate, "migrate", slow)
-    monkeypatch.setattr(columbina.video, "_MIGRATION_SECONDS", 0.2)
+    monkeypatch.setattr(clavilux.video.migrate, "migrate", slow)
+    monkeypatch.setattr(clavilux.video, "_MIGRATION_SECONDS", 0.2)
 
     told = result(await desk.call("video_info"))
 
-    assert "columbina video migrate" in told["migrations"][0]["error"]
+    assert "clavilux video migrate" in told["migrations"][0]["error"]
     assert told["timelines"] == []
 
 
@@ -215,8 +215,8 @@ async def test_paths_outside_workspace_are_checked_before_engine_mutation(
 
 
 async def test_the_tools_are_given_only_where_the_config_says_so(ctx: Context) -> None:
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.video, {"enabled": False})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.video, {"enabled": False})
     assert not [name for name in ctx.use(TOOLS).registry if name.startswith("video_")]
     assert ctx.get(VIDEOS) is None
 
@@ -237,9 +237,9 @@ def test_a_model_of_faster_whisper_is_what_transcribes() -> None:
 
 
 async def seed_story(desk: Desk, fake: Fake) -> str:
-    from columbina.video.transcribe import transcript_of
-    from columbina.video.transcript import Word
-    from columbina.video.words import Words, keep_words
+    from clavilux.video.transcribe import transcript_of
+    from clavilux.video.transcript import Word
+    from clavilux.video.words import Words, keep_words
     from support.studio import clip_of, timeline_of, track_of
 
     (desk.work / "talk.wav").write_bytes(b"fake audio")
@@ -312,9 +312,9 @@ async def test_cached_transcript_subtitles_and_correction(studio: tuple[Desk, Fa
 async def test_subtitles_tell_every_transcribed_media_of_the_dialogue_and_never_overlap(
     studio: tuple[Desk, Fake],
 ) -> None:
-    from columbina.video.transcribe import transcript_of
-    from columbina.video.transcript import Word
-    from columbina.video.words import Words, keep_words
+    from clavilux.video.transcribe import transcript_of
+    from clavilux.video.transcript import Word
+    from clavilux.video.words import Words, keep_words
     from support.studio import clip_of, timeline_of, track_of
 
     desk, fake = studio
@@ -378,7 +378,7 @@ async def test_subtitles_tell_every_transcribed_media_of_the_dialogue_and_never_
 
 
 async def test_default_render_path_progress_and_no_history_step(studio: tuple[Desk, Fake]) -> None:
-    from columbina.video import VIDEO_PROGRESS, RenderProgress
+    from clavilux.video import VIDEO_PROGRESS, RenderProgress
 
     desk, fake = studio
     await seed_story(desk, fake)
@@ -431,11 +431,11 @@ async def test_explicit_project_and_missing_engine(ctx: Context, tmp_path: Path)
 async def test_real_engine_tool_workflow(
     ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.video.media import located, probed
-    from columbina.video.transcribe import Scripted
+    from clavilux.video.media import located, probed
+    from clavilux.video.transcribe import Scripted
     from support.media import made, real, real_engine
 
-    monkeypatch.setenv("COLUMBINA_AI_HOME", str(tmp_path / "no-models"))
+    monkeypatch.setenv("CLAVILUX_AI_HOME", str(tmp_path / "no-models"))
     desk = await desk_of(ctx, tmp_path, engine=real_engine())
     source = made(
         desk.work,
@@ -523,7 +523,7 @@ async def test_real_engine_tool_workflow(
     assert facts.video is not None
     assert (facts.video.width, facts.video.height) == (160, 120)
     assert facts.audio is not None
-    assert not (desk.work / ".columbina/studio/timeline.json").exists()
+    assert not (desk.work / ".clavilux/studio/timeline.json").exists()
 
 
 async def test_concurrent_desktop_change_refuses_precomputed_text_cut(
@@ -554,7 +554,7 @@ async def test_info_does_not_create_a_project_in_read_only_mode(
     failed = await desk.call("video_info")
     assert failed.error is not None
     assert failed.error.code == "READ_ONLY"
-    assert not (desk.work / ".columbina/studio").exists()
+    assert not (desk.work / ".clavilux/studio").exists()
 
 
 async def test_committed_cut_is_reported_even_if_story_refresh_loses_its_track(
@@ -579,7 +579,7 @@ async def test_render_failure_and_cancellation_do_not_change_timeline(
 ) -> None:
     import asyncio
 
-    from columbina.tools import ToolRun
+    from clavilux.tools import ToolRun
 
     desk, fake = studio
     await seed_story(desk, fake)
@@ -618,7 +618,7 @@ async def test_a_render_given_up_on_before_its_start_is_answered_is_still_cancel
 ) -> None:
     import asyncio
 
-    from columbina.tools import ToolRun
+    from clavilux.tools import ToolRun
 
     desk, fake = studio
     await seed_story(desk, fake)
@@ -655,9 +655,9 @@ async def test_a_long_talk_is_told_and_cut_within_the_time_of_a_call(
 ) -> None:
     import time
 
-    from columbina.video.transcribe import transcript_of
-    from columbina.video.transcript import Word
-    from columbina.video.words import Words, keep_words
+    from clavilux.video.transcribe import transcript_of
+    from clavilux.video.transcript import Word
+    from clavilux.video.words import Words, keep_words
     from support.studio import clip_of, timeline_of, track_of
 
     desk, fake = studio
@@ -718,10 +718,10 @@ async def test_applying_before_a_story_is_written_says_to_write_it_first(
 async def test_the_engine_takes_subtitles_of_words_timed_to_overlap(
     ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.video.transcribe import Scripted
+    from clavilux.video.transcribe import Scripted
     from support.media import made, real_engine
 
-    monkeypatch.setenv("COLUMBINA_AI_HOME", str(tmp_path / "no-models"))
+    monkeypatch.setenv("CLAVILUX_AI_HOME", str(tmp_path / "no-models"))
     desk = await desk_of(ctx, tmp_path, engine=real_engine())
     source = made(
         desk.work,
@@ -766,7 +766,7 @@ async def test_the_engine_takes_subtitles_of_words_timed_to_overlap(
     info = result(await desk.call("video_info", timeline=names["$film"]))
     cues = info["timelines"][0]["tracks"][1]["cues"]
     assert [(one["start"], one["length"]) for one in cues] == [(0, 23), (23, 24)]
-    assert not list((desk.work / ".columbina/studio/analysis").glob("audio-*.wav"))
+    assert not list((desk.work / ".clavilux/studio/analysis").glob("audio-*.wav"))
 
 
 async def test_media_added_by_an_edit_is_read_only_where_allowed_and_by_its_whole_path(
@@ -903,7 +903,7 @@ async def test_a_text_cut_read_before_the_engine_was_reached_again_is_refused(
 async def test_a_migration_the_engine_refuses_leaves_nothing_to_find_later(
     studio: tuple[Desk, Fake],
 ) -> None:
-    from columbina.video.legacy import Manifest, Timeline
+    from clavilux.video.legacy import Manifest, Timeline
 
     desk, fake = studio
     old = desk.work / "Old Film"
@@ -925,15 +925,15 @@ async def test_a_migration_the_engine_refuses_leaves_nothing_to_find_later(
 async def test_a_migration_that_fails_as_a_whole_is_reported_and_the_call_goes_on(
     studio: tuple[Desk, Fake], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import columbina.video.migrate
-    from columbina.video.project import ProjectError
+    import clavilux.video.migrate
+    from clavilux.video.project import ProjectError
 
     desk, _fake = studio
 
     async def held(*args: object, **kwargs: object) -> list[dict[str, object]]:
         raise ProjectError("another client is migrating this Studio project; try again later")
 
-    monkeypatch.setattr(columbina.video.migrate, "migrate", held)
+    monkeypatch.setattr(clavilux.video.migrate, "migrate", held)
 
     told = result(await desk.call("video_info"))
 
@@ -1026,7 +1026,7 @@ async def test_the_edits_of_speed_points_are_sent_and_told_and_what_is_wrong_is_
 
 
 def test_the_tool_tells_that_the_blade_cuts_subtitles_too_and_what_the_halves_say() -> None:
-    tools = columbina.video.tools_of(Videos(Config(), None))
+    tools = clavilux.video.tools_of(Videos(Config(), None))
     (tool,) = [one for one in tools if one.name == "video_edit"]
     told = " ".join(tool.schema.description.split())
     for said in (
@@ -1037,7 +1037,7 @@ def test_the_tool_tells_that_the_blade_cuts_subtitles_too_and_what_the_halves_sa
 
 
 def test_the_tool_tells_what_the_edits_of_speed_points_do() -> None:
-    tools = columbina.video.tools_of(Videos(Config(), None))
+    tools = clavilux.video.tools_of(Videos(Config(), None))
     (tool,) = [one for one in tools if one.name == "video_edit"]
     told = tool.schema.description
     for name in (
@@ -1051,7 +1051,7 @@ def test_the_tool_tells_what_the_edits_of_speed_points_do() -> None:
 
 
 def test_the_tool_tells_a_clip_of_a_multicam_clip_as_the_engine_takes_it() -> None:
-    tools = columbina.video.tools_of(Videos(Config(), None))
+    tools = clavilux.video.tools_of(Videos(Config(), None))
     (tool,) = [one for one in tools if one.name == "video_edit"]
     told = " ".join(tool.schema.description.split())
     assert "a track of another timeline that is a multicam clip" in told

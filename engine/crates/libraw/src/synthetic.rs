@@ -125,7 +125,7 @@ impl Dng {
             frame_rate: None,
             time_code: None,
             reel: None,
-            make: "Columbina".to_owned(),
+            make: "Clavilux".to_owned(),
             model: "Synthetic".to_owned(),
             linear: false,
             exif: Exif::default(),

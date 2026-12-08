@@ -1,6 +1,6 @@
 //! The EBU loudness test set itself (convention 6): it may not be passed on, so it never enters
 //! the repository; a developer who has it puts it outside and names its folder in
-//! `COLUMBINA_EBU_SET`. Without it, these tests pass without reading anything; they are not run
+//! `CLAVILUX_EBU_SET`. Without it, these tests pass without reading anything; they are not run
 //! in CI. The cases are told by the names of the files (`…3341-<case>[-<file>]…`,
 //! `…3342-<case>…`; Tech 3341 V4 and Tech 3342 V4 give what each must read).
 
@@ -14,9 +14,9 @@
 
 use std::path::{Path, PathBuf};
 
-use columbina_audio::analysis::analyze;
-use columbina_audio::loudness::{loudness_tap, Loudness};
-use columbina_audio::Layout;
+use clavilux_audio::analysis::analyze;
+use clavilux_audio::loudness::{loudness_tap, Loudness};
+use clavilux_audio::Layout;
 
 /// A WAV read: its rate and its channels, planar.
 struct Wav {
@@ -82,10 +82,10 @@ fn read_wav(path: &Path) -> Wav {
     Wav { rate, channels }
 }
 
-/// The files of the set, if `COLUMBINA_EBU_SET` names a folder.
+/// The files of the set, if `CLAVILUX_EBU_SET` names a folder.
 fn files() -> Vec<PathBuf> {
-    let Ok(folder) = std::env::var("COLUMBINA_EBU_SET") else {
-        eprintln!("COLUMBINA_EBU_SET is not set: the EBU set is not read");
+    let Ok(folder) = std::env::var("CLAVILUX_EBU_SET") else {
+        eprintln!("CLAVILUX_EBU_SET is not set: the EBU set is not read");
         return Vec::new();
     };
     let mut files: Vec<PathBuf> = std::fs::read_dir(folder)

@@ -20,8 +20,8 @@ const app = (given: Partial<App> = {}): Extract<Assistant, { kind: 'app' }> => (
 
 describe('the folder of the assistant, as the shell says it', () => {
   it('is named, with whether its agent may change the files there', () => {
-    expect(assistantOf('feishu', { ...status, folder: 'C:/me/Columbina/feishu', writable: true }))
-      .toMatchObject({ folder: 'C:/me/Columbina/feishu', writable: true });
+    expect(assistantOf('feishu', { ...status, folder: 'C:/me/Clavilux/feishu', writable: true }))
+      .toMatchObject({ folder: 'C:/me/Clavilux/feishu', writable: true });
     // Where nothing that could be one is said, there is none, and nothing may be changed.
     expect(assistantOf('feishu', { ...status, folder: 7, writable: 'yes' })).toMatchObject({ folder: null, writable: false });
     expect(assistantOf('feishu', status)).toMatchObject({ folder: null, writable: false });
@@ -135,17 +135,17 @@ describe('what the assistant that the application runs says of itself', () => {
 
 describe('the assistant in WeCom', () => {
   const bot = {
-    set_up: true, bot_id: 'aibTestBot0123', paired: false, folder: 'C:/me/Columbina/wecom', writable: false,
+    set_up: true, bot_id: 'aibTestBot0123', paired: false, folder: 'C:/me/Clavilux/wecom', writable: false,
     running: false, state: null, code: null, error: null, own: false, on: false, ended: null,
   };
   const ofBot = (given: Partial<App> = {}) => app({
     platform: 'wecom', id: 'aibTestBot0123', console: 'https://work.weixin.qq.com/wework_admin/frame',
-    folder: 'C:/me/Columbina/wecom', ...given,
+    folder: 'C:/me/Clavilux/wecom', ...given,
   });
 
   it('is a bot, named by its Bot ID, with the admin console of WeCom', () => {
     expect(assistantOf('wecom', bot)).toEqual(ofBot());
-    expect(assistantOf('wecom', { set_up: false, running: false, folder: 'C:/me/Columbina/wecom', ended: null }))
+    expect(assistantOf('wecom', { set_up: false, running: false, folder: 'C:/me/Clavilux/wecom', ended: null }))
       .toEqual({ kind: 'none', ended: null });
   });
 
@@ -327,13 +327,13 @@ describe('the window for the bot', () => {
 
 describe('the assistant in QQ', () => {
   const bot = {
-    set_up: true, app_id: '102030405', paired: false, folder: 'C:/me/Columbina/qq',
+    set_up: true, app_id: '102030405', paired: false, folder: 'C:/me/Clavilux/qq',
     running: false, state: null, code: null, error: null, own: false, on: false, ended: null,
   };
 
   it('is a bot, named by its AppID, with the open platform of QQ, whose agents change nothing', () => {
     expect(assistantOf('qq', bot)).toEqual(app({
-      platform: 'qq', id: '102030405', console: 'https://q.qq.com/', folder: 'C:/me/Columbina/qq', writable: false,
+      platform: 'qq', id: '102030405', console: 'https://q.qq.com/', folder: 'C:/me/Clavilux/qq', writable: false,
     }));
     // Neither a platform nor a Bot ID makes it another.
     expect(assistantOf('qq', { ...bot, domain: 'lark', bot_id: 'aibTestBot0123' })).toMatchObject({ platform: 'qq', id: '102030405' });

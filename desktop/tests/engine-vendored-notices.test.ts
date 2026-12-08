@@ -55,7 +55,7 @@ it('tells of Signalsmith Stretch and Linear in THIRD_PARTY_ENGINE.md', async () 
 });
 
 it('copies the license files into licenses/<name>/ and lists each with its version', async () => {
-  const out = await mkdtemp(path.join(tmpdir(), 'columbina-vendored-'));
+  const out = await mkdtemp(path.join(tmpdir(), 'clavilux-vendored-'));
   directories.push(out);
   const list = await writeVendoredNotices({ out });
   for (const part of VENDORED_PARTS) {

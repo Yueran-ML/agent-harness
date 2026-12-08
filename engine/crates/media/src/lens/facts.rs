@@ -10,7 +10,7 @@
 //!
 //! Of a raw file of a camera (every one that [`crate::raw_still::is_raw`] takes, a DNG too) whose
 //! EXIF does not say its camera or its lens, as of Canon's CR3, which is not a TIFF, what it lacks
-//! is taken from what `LibRaw` reads of the file ([`columbina_libraw::metadata`]): the camera's
+//! is taken from what `LibRaw` reads of the file ([`clavilux_libraw::metadata`]): the camera's
 //! maker and model, the lens and its maker, the focal length, the focal length in 35 mm film and
 //! the aperture. The distance is EXIF's alone. Of Sigma's X3F nothing is read, and everything is
 //! missing: `LibRaw` is built without its library of X3F (`USE_X3FTOOLS`) and does not open it.
@@ -18,7 +18,7 @@
 use std::io::{BufReader, Cursor, Read};
 use std::path::Path;
 
-use columbina_libraw::Metadata;
+use clavilux_libraw::Metadata;
 use exif::{In, Tag, Value};
 
 /// What the file of a photograph says of its camera and its lens; each none where it does not
@@ -176,12 +176,12 @@ pub fn facts_of_file(path: &Path) -> Facts {
     if BufReader::new(file).read_to_end(&mut bytes).is_err() {
         return Facts::default();
     }
-    facts_of_bytes(path, bytes, |bytes| columbina_libraw::metadata(bytes).ok())
+    facts_of_bytes(path, bytes, |bytes| clavilux_libraw::metadata(bytes).ok())
 }
 
 /// What `bytes`, the whole of the file at `path`, say of its camera and its lens: their EXIF,
 /// and, of a raw file of a camera whose EXIF does not say its camera or its lens, what `libraw`
-/// reads of the bytes ([`columbina_libraw::metadata`]; a fake in the tests) in place of what the
+/// reads of the bytes ([`clavilux_libraw::metadata`]; a fake in the tests) in place of what the
 /// EXIF lacks ([`completed`]).
 fn facts_of_bytes(
     path: &Path,

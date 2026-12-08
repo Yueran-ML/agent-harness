@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.tools import TOOLS, ToolRun
-from columbina.video import VIDEOS
-from columbina.video.engine import (
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, ToolRun
+from clavilux.video import VIDEOS
+from clavilux.video.engine import (
     Changes,
     Engine,
     EngineError,
@@ -64,7 +64,7 @@ async def studio(
     tmp_path: Path,
 ) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         fake.project["timelines"] = [
             {
                 "id": "t1",
@@ -327,7 +327,7 @@ async def test_loudness_is_long_and_uses_studio_permissions(
     result(await desk.call("video_loudness", action="measure", target="main"))
     assert "audio.analyze" in fake.asked
     failed = await desk.call(
-        "video_loudness", action="measure", target="main", project=".columbina/elsewhere"
+        "video_loudness", action="measure", target="main", project=".clavilux/elsewhere"
     )
     assert failed.error is not None
 
@@ -360,7 +360,7 @@ async def test_tool_cancellation_stops_the_job(
     editor = await ctx.use(VIDEOS).editor(
         ToolRun("inspect", desk.work, desk.session), "video_loudness"
     )
-    from columbina.video.audio import Loudness
+    from clavilux.video.audio import Loudness
 
     started = asyncio.Event()
     sound = fake._sound  # pyright: ignore[reportPrivateUsage]
@@ -509,7 +509,7 @@ async def test_audio_info_is_a_compact_snapshot_without_analysis_or_asset_io(
     timeline["tracks"].append({"id": "V1", "kind": "video", "clips": []})
     timeline["vcas"] = [{"id": "VCA2", "name": "Voices"}]
     timeline["track_groups"] = [{"id": "TG2", "name": "Speakers", "members": ["A1"]}]
-    from columbina.video import grading, words
+    from clavilux.video import grading, words
 
     def unwanted(*args: Any, **kwargs: Any) -> Any:
         pytest.fail("audio info must not inspect LUTs or transcripts")

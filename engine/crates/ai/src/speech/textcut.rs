@@ -1,16 +1,16 @@
 //! Text-based editing of a timeline (video spec §12.4, Reference Manual 20, pp. 857–861): the
 //! words that a timeline plays, at its frames, and the frames that cutting some of them takes
 //! out of it. The rules are those of the agent's `textcut.py` and `story.py`, counted as the
-//! engine counts where a clip reads its media ([`columbina_model::span`]).
+//! engine counts where a clip reads its media ([`clavilux_model::span`]).
 //!
 //! # The words of a clip
 //!
 //! A clip of media plays the words of its media's transcript whose middle it shows: the middle
 //! lies from the lowest place of its media that a frame of the clip shows to where the highest
-//! one ends ([`columbina_model::span::shown`]). So a word that a blade cuts through is a word of
+//! one ends ([`clavilux_model::span::shown`]). So a word that a blade cuts through is a word of
 //! the clip that plays its middle only, and a word that a trim leaves only its head or its tail
 //! of is a word of no clip. Its frames are those of the clip whose place in the media
-//! ([`columbina_model::span::Reading::tick`]) lies within the word, from its start to its end:
+//! ([`clavilux_model::span::Reading::tick`]) lies within the word, from its start to its end:
 //! at the speed of the clip and in its direction, or along its speed points the first time that
 //! their path comes by the word, with the frames of a freeze that holds a picture of it. A word
 //! that the place of no frame lies within, as one shorter than a frame at a high speed, is told
@@ -41,11 +41,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use columbina_model::project::{Clip, Id, Media, Project, Timeline, Track, TrackKind};
-use columbina_model::retime::SignedSpeed;
-use columbina_model::span::{self, Reading};
-use columbina_model::time::Rate;
-use columbina_model::transcript::Transcript;
+use clavilux_model::project::{Clip, Id, Media, Project, Timeline, Track, TrackKind};
+use clavilux_model::retime::SignedSpeed;
+use clavilux_model::span::{self, Reading};
+use clavilux_model::time::Rate;
+use clavilux_model::transcript::Transcript;
 use serde::Serialize;
 
 /// The pause kept beside a word that stays where the words beside it are cut: `LEAD_US` of the
@@ -370,7 +370,7 @@ impl Places {
 
     /// The first run of [`Places::runs`]; where there is none, the frame where it would begin,
     /// twice: of a clip with speed points, the first frame in which the place `low` is on show
-    /// ([`columbina_model::retime::Course::frame_of`]).
+    /// ([`clavilux_model::retime::Course::frame_of`]).
     #[must_use]
     pub fn first_run(&self, low: i64, high: i64) -> (i64, i64) {
         let mut nowhere = None;
@@ -560,8 +560,8 @@ mod tests {
     //! Bounds: none here is a guess; every frame is counted by hand in the comments.
 
     use super::*;
-    use columbina_model::shared::Shared;
-    use columbina_model::time::{Speed, Time};
+    use clavilux_model::shared::Shared;
+    use clavilux_model::time::{Speed, Time};
     use serde_json::json;
 
     const PAL: Rate = Rate { num: 25, den: 1 };
@@ -652,7 +652,7 @@ mod tests {
 
     fn timeline(tracks: Vec<Track>) -> Timeline {
         let mut timeline = Timeline::new("t1", "Talk", PAL);
-        timeline.tracks = columbina_model::shared::shared(tracks);
+        timeline.tracks = clavilux_model::shared::shared(tracks);
         timeline
     }
 
@@ -777,8 +777,8 @@ mod tests {
     fn a_clip_whose_media_has_no_transcript_is_pending_and_a_clip_of_nothing_is_not_read() {
         let colour = Clip::new(
             "c9",
-            columbina_model::project::Source::Color {
-                color: columbina_model::project::Rgba([0, 0, 0, 255]),
+            clavilux_model::project::Source::Color {
+                color: clavilux_model::project::Rgba([0, 0, 0, 255]),
             },
             200,
             10,

@@ -1,7 +1,7 @@
 {
-  "name": "columbina-desktop",
-  "productName": "Columbina",
-  "description": "Columbina desktop agent workspace",
+  "name": "clavilux-desktop",
+  "productName": "Clavilux",
+  "description": "Clavilux desktop agent workspace",
   "private": true,
   "version": "0.2.0",
   "type": "module",

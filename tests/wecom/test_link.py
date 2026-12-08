@@ -1,4 +1,4 @@
-"""The long connection to WeCom: ``columbina.wecom.link``."""
+"""The long connection to WeCom: ``clavilux.wecom.link``."""
 
 import asyncio
 import json
@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from columbina.net import proxy_for
-from columbina.wecom import link as link_module
-from columbina.wecom.app import WecomError
-from columbina.wecom.link import EVENT, MESSAGE, RESPOND, SEND, Link, request_id
+from clavilux.net import proxy_for
+from clavilux.wecom import link as link_module
+from clavilux.wecom.app import WecomError
+from clavilux.wecom.link import EVENT, MESSAGE, RESPOND, SEND, Link, request_id
 from support.fake_wecom import (
     BOT_ID,
     PLACE,
@@ -264,7 +264,7 @@ async def test_the_connection_goes_through_the_proxy_of_the_environment() -> Non
 async def test_a_connection_that_cannot_be_closed_politely_is_left(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.INFO, logger="columbina.wecom.link")
+    caplog.set_level(logging.INFO, logger="clavilux.wecom.link")
     socket = FakeSocket()
     socket.closing = OSError(f"gone, with {SECRET}")
     rig = Rig(socket)

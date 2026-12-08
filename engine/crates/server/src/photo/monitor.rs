@@ -5,7 +5,7 @@
 //! ([`super::geometry::seen`]): the whole photo, at up to twice the size it is seen at, or, where
 //! that would be more than twice the view each way (zoomed in), the part of it that is seen and
 //! half as much again about it; and hands the view that part of the picture of the photo
-//! ([`columbina_view::View::present_texture_region`]), so that the view lays it out, zooms, pans
+//! ([`clavilux_view::View::present_texture_region`]), so that the view lays it out, zooms, pans
 //! and maps the pointer by the photo's pixels (or, of a photo longer than 16384 pixels, by those
 //! of the photo made 16384 long, [`super::geometry::shown_scale`]). It draws again as the view is
 //! zoomed, panned, placed or attached, as the photo or the project changes, and as the card is
@@ -56,14 +56,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_compose::grade::{GradeOptions, Look as NodeLook, NoLuts, Prepared, Show};
-use columbina_compose::wipe::Wiper;
-use columbina_compose::{overlay, Gpu, Stage, Target};
-use columbina_model::grade::{Grade, Target as GradeTarget};
-use columbina_model::{Look, Project};
-use columbina_pixels::Store;
-use columbina_view::marks::Marks;
-use columbina_view::{Cursor, Pointer, PointerKind, Region, Viewport};
+use clavilux_compose::grade::{GradeOptions, Look as NodeLook, NoLuts, Prepared, Show};
+use clavilux_compose::wipe::Wiper;
+use clavilux_compose::{overlay, Gpu, Stage, Target};
+use clavilux_model::grade::{Grade, Target as GradeTarget};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::Store;
+use clavilux_view::marks::Marks;
+use clavilux_view::{Cursor, Pointer, PointerKind, Region, Viewport};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -99,7 +99,7 @@ pub const STROKE_EVERY: Duration = Duration::from_millis(16);
 
 /// How often the marching ants of a selection move (photo spec §7.5), how far each time in
 /// device pixels, and after how far they are where they began: a dash of the view's ants is
-/// [`columbina_view::marks::DASH`] long, light and dark in turn.
+/// [`clavilux_view::marks::DASH`] long, light and dark in turn.
 const ANTS_EVERY: Duration = Duration::from_millis(120);
 const ANTS_STEP: f32 = 1.0;
 const ANTS_ROUND: f32 = 8.0;
@@ -306,7 +306,7 @@ impl Monitor {
         let told = Arc::new(Mutex::new(Told::default()));
         let worker = Worker::new(parts, received, Arc::clone(&told));
         if let Err(error) = std::thread::Builder::new()
-            .name("columbina-photo".into())
+            .name("clavilux-photo".into())
             .spawn(move || worker.run())
         {
             log(
@@ -736,7 +736,7 @@ impl Worker {
             compared: Vec::new(),
             revision: 0,
             bound: None,
-            most_staged: columbina_pixels::MOST_STAGED,
+            most_staged: clavilux_pixels::MOST_STAGED,
             pended: None,
             tool_tint: None,
             serial: 0,
@@ -1866,7 +1866,7 @@ impl Worker {
             .and_then(|bound| bound.spec.layer.clone());
         let up = Pointer {
             kind: PointerKind::Up,
-            button: Some(columbina_view::Button::Left),
+            button: Some(clavilux_view::Button::Left),
             buttons: 0,
             ..pointer
         };
@@ -1930,7 +1930,7 @@ impl Worker {
         } else if first.kind != PointerKind::Down {
             let down = Pointer {
                 kind: PointerKind::Down,
-                button: Some(columbina_view::Button::Left),
+                button: Some(clavilux_view::Button::Left),
                 buttons: 1,
                 ..next.boundary
             };
@@ -2345,7 +2345,7 @@ impl Worker {
         let _turn = graphics.draw_turn(true);
         let drawer = self.drawer.as_mut().expect("made as the picture was drawn");
         let copied =
-            |error: columbina_compose::ComposeError| crate::probe::drawing(&error.to_string());
+            |error: clavilux_compose::ComposeError| crate::probe::drawing(&error.to_string());
         let into = pooled(&mut self.viewed, &gpu, last.size())?;
         overlay::copy_part(&gpu, &last, (0, 0), &into, (0, 0), last.size()).map_err(copied)?;
         let mut missing = false;

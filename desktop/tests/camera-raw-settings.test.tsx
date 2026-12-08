@@ -97,7 +97,7 @@ describe('the Camera Raw panel of the Project Settings', () => {
       ops: [{ op: 'set_raw_default', source: 'blackmagic-raw', raw: { highlight_recovery: true } }],
     });
     expect(call).toHaveBeenCalledWith('raw.configure', { sidecars: false });
-    expect(localStorage.getItem('columbina-studio-raw-sidecars')).toBe('false');
+    expect(localStorage.getItem('clavilux-studio-raw-sidecars')).toBe('false');
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -113,7 +113,7 @@ describe('the Camera Raw panel of the Project Settings', () => {
     fireEvent.click(screen.getByTestId('settings-save'));
     await settle();
     expect(call).toHaveBeenCalledWith('raw.configure', { prores_raw: false });
-    expect(localStorage.getItem('columbina-studio-raw-prores')).toBe('false');
+    expect(localStorage.getItem('clavilux-studio-raw-prores')).toBe('false');
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -167,7 +167,7 @@ describe('the line beneath the panels of the Project Settings', () => {
     try {
       for (const [platform, click] of Object.entries(named)) {
         cleanup();
-        vi.stubGlobal('columbina', { platform });
+        vi.stubGlobal('clavilux', { platform });
         settingsWith([]);
         await settle();
         fireEvent.click(screen.getByTestId('settings-panel-color'));

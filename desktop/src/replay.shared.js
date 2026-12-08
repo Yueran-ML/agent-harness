@@ -276,7 +276,7 @@ export function createReplayService(output, options = {}) {
       if (initialized) { fail(id, 1000, 'The service has already been initialized.'); return; }
       if (!Number.isInteger(params.protocol) || params.protocol < 1) { fail(id, -32602, 'This protocol version is not supported.'); return; }
       initialized = true;
-      reply(id, { protocol: 1, server: { name: 'columbina-replay', version: '0.1.0' }, cwd, commands: copy(commands), features: ['workflows'] }); return;
+      reply(id, { protocol: 1, server: { name: 'clavilux-replay', version: '0.1.0' }, cwd, commands: copy(commands), features: ['workflows'] }); return;
     }
     if (!initialized) { fail(id, 1000, 'Initialize the service first.'); return; }
     if (method === 'shutdown') { cancel(); reply(id, {}); closed = true; options.onShutdown?.(); return; }

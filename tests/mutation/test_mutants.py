@@ -83,7 +83,7 @@ def test_the_tests_that_a_set_names_exist() -> None:
 def test_a_mutant_runs_on_the_platforms_that_it_names_or_on_every_one(
     monkeypatch: pytest.MonkeyPatch, platform: str, running: list[str]
 ) -> None:
-    fault = mutant("a fault", "src/columbina/places.py", "a", "b")
+    fault = mutant("a fault", "src/clavilux/places.py", "a", "b")
     faults = {
         "every": fault,
         "posix": on_posix(fault),

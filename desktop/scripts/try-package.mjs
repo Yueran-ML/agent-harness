@@ -1,5 +1,5 @@
 // Try the package that electron/package.mjs made on this system, as someone who downloads it would
-// have it: the pages and the three visual files are in it, and its Python runs Columbina on its own.
+// have it: the pages and the three visual files are in it, and its Python runs Clavilux on its own.
 // The Python is given a home of its own, a keyring that keeps nothing and a scripted model, so no key
 // and no service of a model is needed. It answers a task, and it greets and leaves as the window has
 // it do. Nothing of this is written into the package. Before that, its licences and notices are
@@ -18,7 +18,7 @@ import { CREDITS_FILE, LICENCES_FOLDER } from './package-licences.mjs';
 
 /** The files of the folder of the licences that every package has. */
 const LICENCE_FILES = [
-  'README.txt', 'Columbina-LICENSE.txt', 'Electron-LICENSE.txt', 'Chromium-LICENSES.html', 'npm-THIRD-PARTY-NOTICES.txt',
+  'README.txt', 'Clavilux-LICENSE.txt', 'Electron-LICENSE.txt', 'Chromium-LICENSES.html', 'npm-THIRD-PARTY-NOTICES.txt',
   'Python-LICENSE.txt', 'Python-THIRD-PARTY-NOTICES.txt', 'ASSET-NOTICES.txt', CREDITS_FILE,
 ];
 
@@ -29,12 +29,12 @@ const systems = {
 const system = systems[process.platform];
 if (!system || process.arch !== system.arch) throw new Error(`There is no package for ${process.platform} ${process.arch}.`);
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const folder = path.join(desktop, 'release', `Columbina-${process.platform}-${system.arch}`);
-const application = process.platform === 'darwin' ? path.join(folder, 'Columbina.app') : folder;
+const folder = path.join(desktop, 'release', `Clavilux-${process.platform}-${system.arch}`);
+const application = process.platform === 'darwin' ? path.join(folder, 'Clavilux.app') : folder;
 const resources = process.platform === 'darwin' ? path.join(application, 'Contents', 'Resources') : path.join(folder, 'resources');
 const python = path.join(resources, 'python', ...system.python);
 // What the shell starts the service with, before the command.
-const flags = ['-I', '-B', '-m', 'columbina'];
+const flags = ['-I', '-B', '-m', 'clavilux'];
 
 /** Say what failed, and stop. */
 function fail(why) {
@@ -58,11 +58,11 @@ async function listing(root) {
   return files;
 }
 
-/** What the Python of the package writes for a command of Columbina, once it has ended well. */
+/** What the Python of the package writes for a command of Clavilux, once it has ended well. */
 function said(args, options) {
   const result = spawnSync(python, [...flags, ...args], { encoding: 'utf8', timeout: 120_000, ...options });
   if (result.error) throw result.error;
-  if (result.status !== 0) fail(`columbina ${args[0]} ended with ${result.status ?? result.signal}:\n${result.stderr}`);
+  if (result.status !== 0) fail(`clavilux ${args[0]} ended with ${result.status ?? result.signal}:\n${result.stderr}`);
   return result.stdout.trim();
 }
 
@@ -98,15 +98,15 @@ await checkPackageAssets(page);
 
 // The licences and notices: gathered in resources/licenses (scripts/package-licences.mjs), with those of
 // the engine and what credits.json says it brings beside them; on Windows the LICENSE.txt at the top of
-// the package is Columbina's, and Electron's LICENSE is no longer there.
+// the package is Clavilux's, and Electron's LICENSE is no longer there.
 const licences = path.join(resources, LICENCES_FOLDER);
 for (const name of LICENCE_FILES) await stat(path.join(licences, name)).catch(() => fail(`it has no ${LICENCES_FOLDER}/${name}`));
 await stat(path.join(page, NOTICES_FILE)).catch(() => fail(`its page has no ${NOTICES_FILE}`));
-const columbinaLicence = await readFile(path.join(desktop, '..', 'LICENSE'), 'utf8');
-if (await readFile(path.join(licences, 'Columbina-LICENSE.txt'), 'utf8') !== columbinaLicence) fail('its Columbina-LICENSE.txt is not the LICENSE of the repository');
+const claviluxLicence = await readFile(path.join(desktop, '..', 'LICENSE'), 'utf8');
+if (await readFile(path.join(licences, 'Clavilux-LICENSE.txt'), 'utf8') !== claviluxLicence) fail('its Clavilux-LICENSE.txt is not the LICENSE of the repository');
 if (process.platform === 'win32') {
-  if (await readFile(path.join(folder, 'LICENSE.txt'), 'utf8').catch(() => null) !== columbinaLicence) fail('the LICENSE.txt at its top is not that of Columbina');
-  if (await stat(path.join(folder, 'LICENSE')).then(() => true, () => false)) fail('the LICENSE of Electron is still at its top, where it would be taken for that of Columbina');
+  if (await readFile(path.join(folder, 'LICENSE.txt'), 'utf8').catch(() => null) !== claviluxLicence) fail('the LICENSE.txt at its top is not that of Clavilux');
+  if (await stat(path.join(folder, 'LICENSE')).then(() => true, () => false)) fail('the LICENSE of Electron is still at its top, where it would be taken for that of Clavilux');
 }
 const credits = JSON.parse(await readFile(path.join(licences, CREDITS_FILE), 'utf8'));
 const engineLicences = path.join(resources, 'engine', 'licenses');
@@ -119,7 +119,7 @@ if (credits.lensfun !== (await readdir(path.join(resources, 'lensfun')).catch(()
 
 // Nothing that names the computer it was made on, no symbols, no tests of CPython, no key
 // (scripts/package-hygiene.mjs). An engine built without --remap-path-prefix names the crates of Cargo:
-// COLUMBINA_PACKAGE_HYGIENE=warn says so and goes on, for a package tried on the computer that made it.
+// CLAVILUX_PACKAGE_HYGIENE=warn says so and goes on, for a package tried on the computer that made it.
 const cargoHome = process.env.CARGO_HOME || path.join(homedir(), '.cargo');
 const problems = await hygieneProblems({
   root: application,
@@ -129,21 +129,21 @@ const problems = await hygieneProblems({
 });
 if (problems.length > 0) {
   const said = `${problems.length} files are not clean:\n${problems.slice(0, 40).join('\n')}${problems.length > 40 ? '\n…' : ''}`;
-  if (process.env.COLUMBINA_PACKAGE_HYGIENE === 'warn') console.warn(`The package is not clean, and this is allowed by COLUMBINA_PACKAGE_HYGIENE=warn: ${said}`);
+  if (process.env.CLAVILUX_PACKAGE_HYGIENE === 'warn') console.warn(`The package is not clean, and this is allowed by CLAVILUX_PACKAGE_HYGIENE=warn: ${said}`);
   else fail(said);
 }
 
 const before = await listing(path.join(resources, 'python'));
-const work = await mkdtemp(path.join(tmpdir(), 'columbina-try-'));
+const work = await mkdtemp(path.join(tmpdir(), 'clavilux-try-'));
 let version;
 try {
   const project = path.join(work, 'project');
   await mkdir(project);
-  const env = { ...process.env, COLUMBINA_HOME: path.join(work, 'home'), PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring' };
+  const env = { ...process.env, CLAVILUX_HOME: path.join(work, 'home'), PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring' };
   for (const name of Object.keys(env)) if (/KEY|TOKEN|SECRET/.test(name) && name !== 'PYTHON_KEYRING_BACKEND') delete env[name];
 
   version = said(['--version'], { env });
-  if (!/^columbina \d+\.\d+\.\d+/.test(version)) fail(`it says its version is ${JSON.stringify(version)}`);
+  if (!/^clavilux \d+\.\d+\.\d+/.test(version)) fail(`it says its version is ${JSON.stringify(version)}`);
 
   // The assistant in Feishu: its command answers, and its Python has the package of its connection.
   const feishu = JSON.parse(said(['feishu', '--status', '--json'], { env }));
@@ -160,7 +160,7 @@ try {
   const patch = path.join(work, 'patch.yml');
   await writeFile(patch, [
     '- id: model',
-    '  plugin: columbina.llm.adapters.scripted',
+    '  plugin: clavilux.llm.adapters.scripted',
     '  config:',
     '    provider: deepseek',
     '    replies:',
@@ -173,7 +173,7 @@ try {
   const [greeted, left, ...more] = await greetAndLeave({ env, cwd: project });
   // The folder is named as the service finds it, which may be another spelling of the same folder.
   const greetedIn = typeof greeted?.result?.cwd === 'string' ? path.basename(greeted.result.cwd) : null;
-  if (greeted?.id !== 1 || greeted.result?.server?.name !== 'columbina' || greetedIn !== 'project') {
+  if (greeted?.id !== 1 || greeted.result?.server?.name !== 'clavilux' || greetedIn !== 'project') {
     fail(`the service greeted with ${JSON.stringify(greeted)}`);
   }
   if (left?.id !== 2 || 'error' in left || more.length > 0) fail(`the service left with ${JSON.stringify([left, ...more])}`);

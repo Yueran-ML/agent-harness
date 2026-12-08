@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from pydantic import JsonValue
 
-import columbina.session
-from columbina.kernel import Context
-from columbina.llm import AssistantMessage, LlmFailure, TextBlock, ToolMessage, Usage
-from columbina.session import (
+import clavilux.session
+from clavilux.kernel import Context
+from clavilux.llm import AssistantMessage, LlmFailure, TextBlock, ToolMessage, Usage
+from clavilux.session import (
     CORE_EVENTS,
     SESSIONS,
     TOOLS_USED,
@@ -153,7 +153,7 @@ async def test_a_projection_does_not_keep_a_session_alive(ctx: Context) -> None:
 async def test_a_resumed_session_is_folded_from_its_first_event(
     ctx: Context, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path})
+    await ctx.plugin(clavilux.session, {"root": tmp_path})
     sessions = ctx.use(SESSIONS)
     first = sessions.create(ctx, tmp_path, session_id="s-1")
     first.append(TurnStartEvent(turn=1))

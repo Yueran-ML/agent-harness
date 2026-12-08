@@ -237,7 +237,7 @@ async function pointsOfLane() {
   return { writes, click, again };
 }
 it('takes ⌘ for Ctrl with a click on a point on a Mac, which holds it in its place: ⌥⌘ deletes the point, and ⌘ adds it to those chosen', async () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const { writes, click, again } = await pointsOfLane();
   click(1, { metaKey: true, altKey: true }); await settle();
   expect(writes().at(-1)![1].ops[0]).toMatchObject({ edit: 'lane_points', action: 'remove', at: [{ ticks: 96000, scale: 48000 }] });
@@ -247,7 +247,7 @@ it('takes ⌘ for Ctrl with a click on a point on a Mac, which holds it in its p
   expect(writes().at(-1)![1].ops[0]).toMatchObject({ edit: 'lane_points', action: 'remove', at: [{ ticks: 48000, scale: 48000 }, { ticks: 96000, scale: 48000 }] });
 });
 it('takes the Windows key for no Ctrl with a click on a point on Windows: with Alt it adds a point, and alone it chooses the point clicked alone', async () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   const { writes, click, again } = await pointsOfLane();
   click(1, { metaKey: true, altKey: true }); await settle();
   expect(writes().at(-1)![1].ops[0]).toMatchObject({ edit: 'lane_points', action: 'add' });

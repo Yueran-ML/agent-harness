@@ -34,7 +34,7 @@
 //! # Where this crate stands
 //!
 //! It is pure: it reads files and makes numbers and text, and depends on no card and on no
-//! other crate of the engine. The compositor (`columbina-compose`) depends on it, not the
+//! other crate of the engine. The compositor (`clavilux-compose`) depends on it, not the
 //! other way: [`gpu::GpuLut`] is the plain data of an operation of colour (the WGSL of its body,
 //! its parameters, and the bytes of its textures), which compose uploads and wraps in its own
 //! `ColorOp` with [`gpu::WGSL`] as the library. So the crate has no cycle with compose, and it

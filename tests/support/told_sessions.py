@@ -1,8 +1,8 @@
 """A session in which a little of everything is said, for the pages that tell one."""
 
-from columbina.compaction import SUMMARY_SOURCE
-from columbina.export import RESULT_MOST
-from columbina.llm import (
+from clavilux.compaction import SUMMARY_SOURCE
+from clavilux.export import RESULT_MOST
+from clavilux.llm import (
     AssistantMessage,
     CallConfig,
     TextBlock,
@@ -11,7 +11,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     AssistantMessageEvent,
     EventData,
     RequestHeaderEvent,

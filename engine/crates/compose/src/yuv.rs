@@ -16,8 +16,8 @@
 //! as the half floats that it is developed into ([`PictureFormat::drawn`]), and is developed on
 //! the card into the plane of those textures ([`develop_into`]) where another is uploaded.
 
-use columbina_media::columbina_raw::Developer;
-use columbina_media::{Alpha, NativePicture, Picture, PictureFormat, YuvMatrix};
+use clavilux_media::clavilux_raw::Developer;
+use clavilux_media::{Alpha, NativePicture, Picture, PictureFormat, YuvMatrix};
 
 use crate::color::{ColorRange, YuvCoding};
 use crate::geometry::quarter_turns;
@@ -408,14 +408,14 @@ pub fn plane_textures(
     };
     let (alpha_width, alpha_height) = if alpha_plane { (width, height) } else { (1, 1) };
     PlaneTextures {
-        luma: texture("columbina luma", width, height, luma_format),
+        luma: texture("clavilux luma", width, height, luma_format),
         chroma: texture(
-            "columbina chroma",
+            "clavilux chroma",
             chroma_width,
             chroma_height,
             chroma_format,
         ),
-        alpha: texture("columbina alpha", alpha_width, alpha_height, alpha_format),
+        alpha: texture("clavilux alpha", alpha_width, alpha_height, alpha_format),
     }
 }
 
@@ -489,7 +489,7 @@ pub fn develop_into(
         ));
     }
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("columbina developed"),
+        label: Some("clavilux developed"),
     });
     encoder.copy_texture_to_texture(made.as_image_copy(), textures.luma.as_image_copy(), size);
     queue.submit([encoder.finish()]);
@@ -1060,11 +1060,11 @@ mod tests {
 
     #[test]
     fn a_mosaic_is_laid_out_as_the_half_floats_that_it_develops_into() {
-        use columbina_media::columbina_raw::colour::IDENTITY;
-        use columbina_media::columbina_raw::{
+        use clavilux_media::clavilux_raw::colour::IDENTITY;
+        use clavilux_media::clavilux_raw::{
             CameraColour, Cfa, Demosaic, Develop, Mosaic, Sensor, SensorLevels,
         };
-        use columbina_media::RawMosaic;
+        use clavilux_media::RawMosaic;
         use std::sync::Arc;
         let sensor = Sensor {
             levels: SensorLevels::uniform(0.0, 4095.0),

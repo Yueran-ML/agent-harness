@@ -2,16 +2,16 @@ from pathlib import Path
 
 import pytest
 
-import columbina.tools
-from columbina.kernel import Context
-from columbina.session import CORE_EVENTS, Session
-from columbina.tools import TOOLS, ToolRun, Tools
+import clavilux.tools
+from clavilux.kernel import Context
+from clavilux.session import CORE_EVENTS, Session
+from clavilux.tools import TOOLS, ToolRun, Tools
 
 
 @pytest.fixture
 async def tools(ctx: Context) -> Tools:
     """The tool service, loaded as a plugin."""
-    await ctx.plugin(columbina.tools)
+    await ctx.plugin(clavilux.tools)
     return ctx.use(TOOLS)
 
 

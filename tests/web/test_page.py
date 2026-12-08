@@ -1,6 +1,6 @@
 """A page of the web as text that a model reads."""
 
-from columbina.web.page import text_of
+from clavilux.web.page import text_of
 
 HERE = "https://example.com/docs/page.html"
 

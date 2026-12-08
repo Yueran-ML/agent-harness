@@ -10,7 +10,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { EngineBridge } from '../bridge';
 import { callEngine } from './engine';
 
-const KEY = 'columbina-studio-raw-sidecars';
+const KEY = 'clavilux-studio-raw-sidecars';
 
 /** The choice kept: written, unless the user turned it off. */
 export function storedRawSidecars(): boolean {

@@ -1369,10 +1369,7 @@ fn the_registry_as_built_holds_every_video_model_with_its_devices_memory_and_lic
     }
     for id in CONVERTED {
         let notice = registry.model(id).unwrap().notice.clone().unwrap();
-        assert!(
-            notice.contains("by the Columbina project"),
-            "{id}: {notice}"
-        );
+        assert!(notice.contains("by the Clavilux project"), "{id}: {notice}");
     }
 }
 

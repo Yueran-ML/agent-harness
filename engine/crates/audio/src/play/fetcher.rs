@@ -309,7 +309,7 @@ impl Fetcher {
             let stop = Arc::clone(&started.stop);
             LIVE.fetch_add(1, Ordering::AcqRel);
             let thread = std::thread::Builder::new()
-                .name("columbina-sound-ahead".into())
+                .name("clavilux-sound-ahead".into())
                 .spawn(move || {
                     while !stop.load(Ordering::Acquire) && !fetch.abandoned() {
                         if fetch.pass(feed.as_mut(), 4) == 0 {

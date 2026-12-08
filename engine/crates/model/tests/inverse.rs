@@ -4,7 +4,7 @@
 
 mod common;
 
-use columbina_model::{apply, apply_done, Project};
+use clavilux_model::{apply, apply_done, Project};
 use common::{check, messy, op_of, spec, tidy};
 use proptest::prelude::*;
 

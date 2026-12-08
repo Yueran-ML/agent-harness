@@ -2,24 +2,24 @@
 
 from mutation.mutants import MutantSet, mutant, on_macos, on_windows
 
-MEDIA = "src/columbina/video/media.py"
-PROJECT = "src/columbina/video/project.py"
-TIMELINE = "src/columbina/video/legacy.py"
-TRANSCRIBE = "src/columbina/video/transcribe.py"
-STORY = "src/columbina/video/story.py"
-EDITS = "src/columbina/video/edits.py"
-TEXTCUT = "src/columbina/video/textcut.py"
-MIGRATE = "src/columbina/video/migrate.py"
-WORDS = "src/columbina/video/words.py"
-EDITING = "src/columbina/video/editing.py"
-VIDEO_PLUGIN = "src/columbina/video/__init__.py"
-ENGINE = "src/columbina/video/engine.py"
-VIDEO_COMMAND = "src/columbina/apps/video_command.py"
-APPLE_FOLDER = "src/columbina/video/apple_photos/folder.py"
-WORKTREES = "src/columbina/worktrees.py"
-ISOLATION = "src/columbina/workflows/isolation.py"
-WALK = "src/columbina/fs/walk.py"
-ACP = "src/columbina/apps/acp.py"
+MEDIA = "src/clavilux/video/media.py"
+PROJECT = "src/clavilux/video/project.py"
+TIMELINE = "src/clavilux/video/legacy.py"
+TRANSCRIBE = "src/clavilux/video/transcribe.py"
+STORY = "src/clavilux/video/story.py"
+EDITS = "src/clavilux/video/edits.py"
+TEXTCUT = "src/clavilux/video/textcut.py"
+MIGRATE = "src/clavilux/video/migrate.py"
+WORDS = "src/clavilux/video/words.py"
+EDITING = "src/clavilux/video/editing.py"
+VIDEO_PLUGIN = "src/clavilux/video/__init__.py"
+ENGINE = "src/clavilux/video/engine.py"
+VIDEO_COMMAND = "src/clavilux/apps/video_command.py"
+APPLE_FOLDER = "src/clavilux/video/apple_photos/folder.py"
+WORKTREES = "src/clavilux/worktrees.py"
+ISOLATION = "src/clavilux/workflows/isolation.py"
+WALK = "src/clavilux/fs/walk.py"
+ACP = "src/clavilux/apps/acp.py"
 
 _MEDIA = (
     mutant(
@@ -516,7 +516,7 @@ _WORKTREES = (
     on_windows(
         mutant(
             "a read-only copy temporary is left after publication fails",
-            "src/columbina/fs/bound.py",
+            "src/clavilux/fs/bound.py",
             "                    directory.writable(beside, created)\n",
             "                    pass\n",
         )
@@ -524,7 +524,7 @@ _WORKTREES = (
     on_windows(
         mutant(
             "copy cleanup changes the attributes of a replacement inode",
-            "src/columbina/fs/bound.py",
+            "src/clavilux/fs/bound.py",
             "                if os.path.samestat(created, current):\n",
             "                if True:\n",
         )
@@ -576,19 +576,19 @@ _WORKTREES = (
     ),
     mutant(
         "a child directory is released before its entries are used",
-        "src/columbina/fs/bound.py",
+        "src/clavilux/fs/bound.py",
         "            yield Directory(held)\n",
         "            held.close()\n            yield Directory(held)\n",
     ),
     mutant(
         "a newly opened child may be a replacement inode",
-        "src/columbina/fs/bound.py",
+        "src/clavilux/fs/bound.py",
         "            if not os.path.samestat(status, held.stat()):\n",
         "            if False:\n",
     ),
     mutant(
         "a bounded directory read accepts an unlimited negative size",
-        "src/columbina/fs/bound.py",
+        "src/clavilux/fs/bound.py",
         "        if at_most < 0:\n",
         "        if False:\n",
     ),
@@ -701,7 +701,7 @@ _WORKTREES = (
     mutant(
         "the history of the repository is copied into a worktree",
         WORKTREES,
-        '        if child.name in (".git", ".columbina"):',
+        '        if child.name in (".git", ".clavilux"):',
         "        if False:",
     ),
     mutant(
@@ -738,7 +738,7 @@ _WORKTREES = (
     mutant(
         "a search goes into the worktrees of tasks",
         WALK,
-        '                or (entry.name == "worktrees" and directory.path.name == ".columbina")',
+        '                or (entry.name == "worktrees" and directory.path.name == ".clavilux")',
         "                or False",
     ),
 )

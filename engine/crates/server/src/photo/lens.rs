@@ -1,7 +1,7 @@
 //! The lens corrections of photos drawn (photo plan P10): the correction of the current version
-//! of a photo ([`correction`]), found from its lens settings (`columbina_model::lens`), the
+//! of a photo ([`correction`]), found from its lens settings (`clavilux_model::lens`), the
 //! database of Lensfun that is installed ([`database`]) and what the photo's file says of its
-//! lens (`columbina_media::lens::facts`, and the opcodes of a DNG); the part of a level of its
+//! lens (`clavilux_media::lens::facts`, and the opcodes of a DNG); the part of a level of its
 //! pyramid that a layer draws, corrected ([`corrected_part`]); and `photo.lens`, what is known of
 //! the lens of a photo for its Lens section ([`info`]).
 //!
@@ -13,13 +13,13 @@
 //! hold the card to): each of its pixels is the
 //! point of the corrected picture at its centre, whose red, green and blue are read from the
 //! level by the two by two pixels about where the correction says they come from
-//! ([`columbina_media::lens::Correction::lookup`]), times their gains. The whole level is in
+//! ([`clavilux_media::lens::Correction::lookup`]), times their gains. The whole level is in
 //! memory, so whatever part of the picture taken a part of the corrected picture comes from is
 //! read, however far the correction moves it (on the card, the window that it reads is found
-//! by the correction: `columbina_compose::lens::window_of`); a point that comes from outside
+//! by the correction: `clavilux_compose::lens::window_of`); a point that comes from outside
 //! the picture taken is transparent.
 //!
-//! The database is read once, from the folders that `columbina_media::lens::lensfun::folders`
+//! The database is read once, from the folders that `clavilux_media::lens::lensfun::folders`
 //! names, the first time that it is wanted; what a file says of its lens is kept by its path and
 //! its stamp.
 
@@ -27,12 +27,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_compose::lens::{window_of, LensPass, Part, Window};
-use columbina_compose::{ComposeError, Gpu};
-use columbina_media::lens::{self, lensfun, Correction, Embedded, Facts, Profiled};
-use columbina_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
-use columbina_model::lens::{Lens as Settings, LensProfile, Transform};
-use columbina_model::{Look, Media, Project};
+use clavilux_compose::lens::{window_of, LensPass, Part, Window};
+use clavilux_compose::{ComposeError, Gpu};
+use clavilux_media::lens::{self, lensfun, Correction, Embedded, Facts, Profiled};
+use clavilux_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
+use clavilux_model::lens::{Lens as Settings, LensProfile, Transform};
+use clavilux_model::{Look, Media, Project};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -51,7 +51,7 @@ const FILES_KEPT: usize = 256;
 pub fn database() -> &'static lensfun::Database {
     static DATABASE: OnceLock<lensfun::Database> = OnceLock::new();
     DATABASE.get_or_init(|| {
-        let home = crate::gallery::columbina_home();
+        let home = crate::gallery::clavilux_home();
         lensfun::Database::load(&lensfun::folders(home.as_deref()))
     })
 }
@@ -83,7 +83,7 @@ pub fn file_lens(path: &Path) -> Arc<FileLens> {
             return Arc::clone(read);
         }
     }
-    let embedded = if columbina_media::cinema_dng::is_dng(path) {
+    let embedded = if clavilux_media::cinema_dng::is_dng(path) {
         lens::dng::embedded_of_file(path)
     } else {
         Embedded::default()
@@ -120,7 +120,7 @@ fn automatic<'d>(
 }
 
 /// The matrix that takes a direction of the picture as it is stored to the one shown, as
-/// `columbina_media::lens::transform_inverse` takes it, of `dihedral`.
+/// `clavilux_media::lens::transform_inverse` takes it, of `dihedral`.
 fn upright_matrix(dihedral: Dihedral) -> [[f64; 2]; 2] {
     let column = |x: f64, y: f64| {
         let (a, b) = dihedral.apply((x + 1.0, y + 1.0), (2.0, 2.0));
@@ -131,7 +131,7 @@ fn upright_matrix(dihedral: Dihedral) -> [[f64; 2]; 2] {
 }
 
 /// The matrix that takes a direction of the stored picture of `media` to the one that `look`
-/// shows, as `columbina_media::lens::transform_inverse` takes it: the turn and the mirror of its
+/// shows, as `clavilux_media::lens::transform_inverse` takes it: the turn and the mirror of its
 /// media, then the turns and the flips of its frame. The Transform is made in this orientation.
 #[must_use]
 pub fn shown_matrix(media: &Media, look: &Look) -> [[f64; 2]; 2] {
@@ -146,7 +146,7 @@ pub fn shown_matrix(media: &Media, look: &Look) -> [[f64; 2]; 2] {
 /// The correction of `still`, the picture of `media`, by the lens settings of `look`; none where
 /// it has none, or they change nothing. Where they constrain the crop, the picture corrected is
 /// enlarged about its middle until no edge of nothing shows
-/// (`columbina_media::lens::Correction::constrain_scale`): a scale folded into the Transform's.
+/// (`clavilux_media::lens::Correction::constrain_scale`): a scale folded into the Transform's.
 #[must_use]
 pub fn correction(media: &Media, still: &Still, look: &Look) -> Option<Correction> {
     let settings = look.lens.as_ref()?;
@@ -345,7 +345,7 @@ pub fn corrected_part(
     }
 }
 
-/// [`corrected_part`] drawn on the card by `pass` (`columbina_compose::lens`): the window of
+/// [`corrected_part`] drawn on the card by `pass` (`clavilux_compose::lens`): the window of
 /// the level that the part reads uploaded, the part drawn by `lens.wgsl` and read back.
 ///
 /// # Errors
@@ -507,7 +507,7 @@ pub fn info(project: &Project, asked: &Asked) -> Result<Value, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::lens::{Lens as Settings, Transform};
+    use clavilux_model::lens::{Lens as Settings, Transform};
 
     /// A still of `width` × `height` whose red is its column, green its row and blue 1, opaque.
     fn ramp(width: u32, height: u32) -> Still {
@@ -621,7 +621,7 @@ mod tests {
     #[test]
     fn a_look_without_lens_settings_or_with_none_that_change_anything_has_no_correction() {
         let still = ramp(8, 8);
-        let media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let media = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
         let mut look = Look::new("Version 1");
         assert_eq!(correction(&media, &still, &look), None);
         look.lens = Some(Settings {
@@ -641,7 +641,7 @@ mod tests {
     #[test]
     fn a_lens_that_constrains_its_crop_is_corrected_enlarged_until_no_edge_of_nothing_shows() {
         let still = ramp(60, 40);
-        let media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let media = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
         let turned = Settings {
             profile: LensProfile::None,
             transform: Transform {
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn constraining_a_correction_that_leaves_no_edge_of_nothing_changes_nothing() {
         let still = ramp(40, 30);
-        let media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let media = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
         let vignetted = Settings {
             profile: LensProfile::None,
             manual_vignetting: 0.5,
@@ -711,7 +711,7 @@ mod tests {
 
     #[test]
     fn the_transform_is_made_in_the_picture_as_the_frame_turns_and_flips_it() {
-        let media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let media = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
         let mut look = Look::new("Version 1");
         assert_eq!(shown_matrix(&media, &look), [[1.0, 0.0], [0.0, 1.0]]);
         look.frame.turns = 1;

@@ -7,7 +7,7 @@
 //!
 //! Finding the plane in the pictures of a clip, and so writing its path, is not done here: the
 //! path is a setting, and is set as one. The engine's track of the node fits the motion of the
-//! features of the region by the cloud tracker of `columbina_track`.
+//! features of the region by the cloud tracker of `clavilux_track`.
 //!
 //! # Units
 //!
@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use columbina_track::{fitted, Components, Mat3, Model};
+use clavilux_track::{fitted, Components, Mat3, Model};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{bounds, Place};
@@ -98,7 +98,7 @@ impl PlanarMotion {
     }
 
     /// The parts of a motion that are kept, by the boxes by which the window tracker names them
-    /// (`columbina_track::Components`).
+    /// (`clavilux_track::Components`).
     #[must_use]
     pub fn components(self) -> Components {
         let all = Components::ALL;

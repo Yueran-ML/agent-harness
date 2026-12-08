@@ -26,7 +26,7 @@ const one = (name: string) => {
 };
 const field = (name: string) => one(`workflow-${name}`) as HTMLInputElement | HTMLTextAreaElement;
 const write = (name: string, text: string) => { fireEvent.change(field(name), { target: { value: text } }); };
-const FILE = 'C:\\Users\\me\\.columbina\\workflows.yml';
+const FILE = 'C:\\Users\\me\\.clavilux\\workflows.yml';
 
 /** A shell that keeps the settings of workflows as the main process does, and what it was handed. */
 function shell(first: WorkflowSettingsRead) {
@@ -38,7 +38,7 @@ function shell(first: WorkflowSettingsRead) {
       return now;
     }),
   };
-  vi.stubGlobal('columbina', bridge);
+  vi.stubGlobal('clavilux', bridge);
   return bridge;
 }
 
@@ -51,7 +51,7 @@ describe('the part of the settings for workflows', () => {
   it('is not there without a shell that keeps them', async () => {
     await drawn();
     expect(marked('workflow-settings')).toEqual([]);
-    vi.stubGlobal('columbina', { setTheme: vi.fn() });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn() });
     await drawn();
     expect(marked('workflow-settings')).toEqual([]);
   });
@@ -68,7 +68,7 @@ describe('the part of the settings for workflows', () => {
     expect(field('quiet').placeholder).toBe('23:00-08:00');
     expect(one('workflow-file').textContent).toBe(FILE);
     expect(one('workflow-settings').textContent)
-      .toContain('Columbina reads these settings when it starts, so a change counts from the next start.');
+      .toContain('Clavilux reads these settings when it starts, so a change counts from the next start.');
   });
 
   it('tells the settings of changes that are not saved, with what saves them, until they are saved', async () => {
@@ -132,7 +132,7 @@ describe('the part of the settings for workflows', () => {
       enabled: true, keyword: false, heavy: ['make *', 'cargo test*'], quiet_hours: '22:30-07:15', caps: { USD: 12.5, CNY: 80 },
       allowed_services: ['openai', 'deepseek'], fallback_tokens: 500000, guideline: 6, concurrent: 3,
     });
-    expect(one('workflow-saved').textContent).toContain('The settings were saved. They count from the next start of Columbina.');
+    expect(one('workflow-saved').textContent).toContain('The settings were saved. They count from the next start of Clavilux.');
     fireEvent.click(one('workflow-restart'));
     expect(workspace.reconnect).toHaveBeenCalledOnce();
     // What was saved is shown as the file now holds it, and a change takes the note away.
@@ -246,7 +246,7 @@ describe('the part of the settings for workflows', () => {
   });
 });
 
-const offering: Hello = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands: [], features: ['workflows'] };
+const offering: Hello = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands: [], features: ['workflows'] };
 
 /** The composer with what is written in it kept, as the page keeps it. */
 function Held() {

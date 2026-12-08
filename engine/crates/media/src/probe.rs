@@ -3,8 +3,8 @@
 use std::io::Read as _;
 use std::path::Path;
 
-use columbina_model::project::LONGEST_REEL;
-use columbina_model::{
+use clavilux_model::project::LONGEST_REEL;
+use clavilux_model::{
     AudioFacts, AudioStream, ColorFacts, Facts, Rate, Time, Timecode, VideoFacts,
 };
 use ff::format::context::Input;
@@ -550,7 +550,7 @@ pub fn frame_count(path: &Path) -> Result<Option<u64>, MediaError> {
 }
 
 /// The demuxers of libav that a file may be read with: those of the editing of Python
-/// (`columbina.video.media.DEMUXERS`), and what that list lacks: MPEG-PS (`mpeg`, of DVDs and
+/// (`clavilux.video.media.DEMUXERS`), and what that list lacks: MPEG-PS (`mpeg`, of DVDs and
 /// cameras), MXF (`mxf`, of broadcast and cinema cameras: `OP1a`, and `OP-Atom`, whose essence is
 /// in the file read), and stills of TIFF and `OpenEXR` (`tiff_pipe`, `exr_pipe`, a picture each,
 /// as PNG). It is a list of what may be read, not of what may not: a list of other files, such as

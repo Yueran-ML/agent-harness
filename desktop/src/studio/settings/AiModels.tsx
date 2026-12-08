@@ -64,7 +64,7 @@ const REFUSALS: Readonly<Record<string, PhotoAiSentence>> = {
 
 /** Why models do not run as wanted, by the problem that the engine tells of its runtime; any other is shown as it is told. */
 const PROBLEMS: Readonly<Record<string, PhotoAiSentence>> = {
-  no_runtime: 'The runtime for the processor is not in this installation of Columbina.',
+  no_runtime: 'The runtime for the processor is not in this installation of Clavilux.',
   old_runtime: 'The runtime for the processor is older than the engine takes.',
   runtime_failed: 'The runtime could not be loaded.',
   gpu_missing: 'The graphics card is wanted, but its runtime is not installed: models run on the processor.',

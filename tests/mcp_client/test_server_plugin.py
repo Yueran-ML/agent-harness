@@ -12,26 +12,26 @@ import httpx2
 import pytest
 from pydantic import BaseModel
 
-import columbina.commands
-import columbina.mcp
-import columbina.system_prompt
-from columbina.agent import Agent
-from columbina.commands import COMMANDS
-from columbina.commands import mcp as mcp_command
-from columbina.kernel import Fiber
-from columbina.llm import SystemMessage, TextBlock
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.mcp import MCP, Mcp
-from columbina.mcp import server as server_plugin
-from columbina.mcp.server import ServerError, reach
-from columbina.session import ToolResultEvent
-from columbina.tools import JsonArguments, Tool, ToolRun
+import clavilux.commands
+import clavilux.mcp
+import clavilux.system_prompt
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS
+from clavilux.commands import mcp as mcp_command
+from clavilux.kernel import Fiber
+from clavilux.llm import SystemMessage, TextBlock
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.mcp import MCP, Mcp
+from clavilux.mcp import server as server_plugin
+from clavilux.mcp.server import ServerError, reach
+from clavilux.session import ToolResultEvent
+from clavilux.tools import JsonArguments, Tool, ToolRun
 from support.loop import Harness, idle
 from support.mcp_servers import INSTRUCTIONS, Cuttable, Served
 from support.terminal import until
 
 BASE = ["add", "nap", "grow", "grow_as_before", "stir"]
-SERVED = "columbina.mcp.server.served"
+SERVED = "clavilux.mcp.server.served"
 NO_RUN = cast("ToolRun", None)
 
 
@@ -84,7 +84,7 @@ def through(monkeypatch: pytest.MonkeyPatch, **ways: Any) -> list[tuple[Any, ...
 
 async def listing(harness: Harness, **config: Any) -> Mcp:
     """Load the list of servers."""
-    await harness.ctx.plugin(columbina.mcp, config)
+    await harness.ctx.plugin(clavilux.mcp, config)
     return harness.ctx.use(MCP)
 
 
@@ -409,7 +409,7 @@ async def test_what_the_servers_say_of_themselves_stands_in_the_system_prompt_by
         archive=Served(instructions="Old notes live here.").server,
         mute=Served(instructions=None).server,
     )
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     await listing(harness)
     for server in ("notes", "mute", "archive"):
         await serving(harness, server)
@@ -426,7 +426,7 @@ async def test_a_server_that_says_too_much_of_itself_is_cut_short_and_stays_conn
     harness: Harness, served: Served, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     through(monkeypatch, notes=served.server)
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     mcp = await listing(harness)
     await serving(harness, max_instruction_bytes=10)
     agent = await harness.agent(Reply(text="Hello!"))
@@ -440,7 +440,7 @@ async def test_a_server_that_says_too_much_of_itself_is_cut_short_and_stays_conn
 
 
 async def test_without_servers_a_system_prompt_is_what_it_was(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     await listing(harness)
     agent = await harness.agent(Reply(text="Hello!"))
 
@@ -459,7 +459,7 @@ async def test_a_turn_waits_for_a_server_that_is_still_being_connected(
     transport = Late(served)
     through(monkeypatch, notes=transport)
     if with_a_system_prompt:
-        await harness.ctx.plugin(columbina.system_prompt)
+        await harness.ctx.plugin(clavilux.system_prompt)
     mcp = await listing(harness)
     await serving(harness)
     agent = await harness.agent(Reply(text="Hello!"))
@@ -485,9 +485,9 @@ async def test_a_server_that_cannot_be_reached_is_told_of_and_the_turn_goes_on_w
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     through(monkeypatch, notes=served.server, gone=ConnectionRefusedError("nobody answers"))
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     mcp = await listing(harness)
-    with caplog.at_level(logging.WARNING, logger="columbina.mcp.server.connection"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.mcp.server.connection"):
         await serving(harness, "gone")
         await serving(harness, "notes")
         agent = await harness.agent(Reply(text="Hello!"))
@@ -542,7 +542,7 @@ async def test_a_server_that_is_required_is_there_when_its_plugin_is_loaded(
 def without(monkeypatch: pytest.MonkeyPatch, missing: str) -> None:
     """Make the plugin of a server import its parts anew, with one module that is not there."""
     for part in ("reach", "served", "connection", "offer", "content"):
-        monkeypatch.delitem(sys.modules, f"columbina.mcp.server.{part}", raising=False)
+        monkeypatch.delitem(sys.modules, f"clavilux.mcp.server.{part}", raising=False)
         monkeypatch.delattr(server_plugin, part, raising=False)
     for loaded in [name for name in sys.modules if name == "mcp" or name.startswith("mcp.")]:
         monkeypatch.delitem(sys.modules, loaded)
@@ -560,7 +560,7 @@ async def test_where_the_sdk_is_not_installed_a_server_says_what_to_install(
 
     assert str(refused.value) == (
         "the MCP server notes needs the SDK of the Model Context Protocol, which is not "
-        "installed. Install it with: pip install columbina[mcp]"
+        "installed. Install it with: pip install clavilux[mcp]"
     )
     assert refused.value.__cause__ is None
     assert "notes" not in mcp.servers
@@ -570,9 +570,9 @@ async def test_another_module_that_is_missing_is_not_taken_for_the_sdk(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await listing(harness)
-    without(monkeypatch, "columbina.mcp.server.offer")
+    without(monkeypatch, "clavilux.mcp.server.offer")
 
-    with pytest.raises(ModuleNotFoundError, match=r"columbina\.mcp\.server\.offer"):
+    with pytest.raises(ModuleNotFoundError, match=r"clavilux\.mcp\.server\.offer"):
         await serving(harness)
 
 
@@ -584,7 +584,7 @@ async def test_a_server_whose_plugin_is_unloaded_takes_its_tools_and_its_word_wi
 ) -> None:
     transport = Cuttable(served)
     through(monkeypatch, notes=transport)
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     mcp = await listing(harness)
     fiber = await serving(harness)
     await asyncio.wait_for(mcp.ready(), 5)
@@ -621,7 +621,7 @@ async def test_the_command_lists_the_servers_with_their_tools_and_their_failures
     for server in ("notes", "gone", "calculator"):
         await serving(harness, server)
     await asyncio.wait_for(mcp.ready(), 5)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(mcp_command)
     commands = harness.ctx.use(COMMANDS)
     agent = await harness.agent()
@@ -640,7 +640,7 @@ async def test_the_command_lists_the_servers_with_their_tools_and_their_failures
 
 async def test_the_command_says_so_where_no_server_is_set_up(harness: Harness) -> None:
     await listing(harness)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(mcp_command)
     agent = await harness.agent()
 

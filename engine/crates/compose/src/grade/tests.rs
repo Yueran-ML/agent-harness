@@ -1,6 +1,6 @@
 //! The maths of the nodes on the processor, a control at a time; grades of every shape; and the
 //! WGSL held to the processor on the card (those tests are skipped without an adapter, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1).
+//! `CLAVILUX_REQUIRE_GPU` is 1).
 
 #![allow(
     clippy::float_cmp,
@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use columbina_model::grade::{
+use clavilux_model::grade::{
     fixed_points, Composite, Corrector, Grade, Interp, Key, KeyInput, KeyMixer, LayerMixer, Link,
     Node, NodeKind, ParallelMixer, Param, Port, ShotMatch, OUTPUT, SOURCE,
 };
@@ -176,7 +176,7 @@ fn nodes_as_they_are_made_change_nothing_to_the_bit() {
     let mut key_mixed = serial(vec![Node::corrector("n1"), Node::corrector("n2")]);
     key_mixed
         .nodes
-        .push(Node::new("km", columbina_model::grade::Kind::KeyMixer));
+        .push(Node::new("km", clavilux_model::grade::Kind::KeyMixer));
     key_mixed.links.extend([
         link("n1", "km", Port::Key, 0),
         link("n1", "km", Port::Key, 1),
@@ -2115,10 +2115,10 @@ fn random_corrector(rng: &mut Rng, id: &str) -> Node {
     hsl.sat_vs_lum = fixed_points(&points(rng, 0, false));
     // Some settings at their neutral values, as most are in a grade.
     if rng.chance(0.3) {
-        c.hsl = columbina_model::grade::HslCurves::default();
+        c.hsl = clavilux_model::grade::HslCurves::default();
     }
     if rng.chance(0.3) {
-        c.soft_clip = columbina_model::grade::SoftClip::default();
+        c.soft_clip = clavilux_model::grade::SoftClip::default();
     }
     if rng.chance(0.2) {
         c.primaries.contrast = fixed(1.0);
@@ -2453,8 +2453,7 @@ fn a_change_of_settings_makes_no_pipeline_and_a_change_of_shape_does() {
 
 /// A folder of its own for the files of a test.
 fn folder(name: &str) -> std::path::PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("columbina-grade-{name}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("clavilux-grade-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }
@@ -2497,8 +2496,8 @@ fn luts_named_by_nodes_are_read_and_put_on_the_card() {
     std::fs::write(dir.join("broken.cube"), "LUT_3D_SIZE 2\n0 0 0\n").unwrap();
     let luts = CardLuts::new(
         Arc::clone(&card.gpu),
-        Arc::new(columbina_lut::LutCache::default()),
-        columbina_lut::Roots {
+        Arc::new(clavilux_lut::LutCache::default()),
+        clavilux_lut::Roots {
             project: Some(dir.clone()),
             library: Vec::new(),
         },
@@ -2531,7 +2530,7 @@ fn luts_named_by_nodes_are_read_and_put_on_the_card() {
         let table = |name: &str, x: [f32; 3]| {
             luts.table(name)
                 .unwrap()
-                .eval(x, columbina_lut::Interpolation::Trilinear)
+                .eval(x, clavilux_lut::Interpolation::Trilinear)
         };
         let out = card.run(&stage, &colours);
         for (x, out) in colours.iter().zip(out) {
@@ -2577,8 +2576,8 @@ fn textures_of_luts_used_longest_ago_go_while_they_take_more_than_the_budget() {
     }
     let mut luts = CardLuts::new(
         Arc::clone(&card.gpu),
-        Arc::new(columbina_lut::LutCache::default()),
-        columbina_lut::Roots {
+        Arc::new(clavilux_lut::LutCache::default()),
+        clavilux_lut::Roots {
             project: Some(dir.clone()),
             library: Vec::new(),
         },

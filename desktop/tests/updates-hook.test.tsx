@@ -31,7 +31,7 @@ function shellOfUpdates(about: unknown = { version: '0.1.2', checks: true }) {
     about: vi.fn(async (): Promise<unknown> => about),
     updates: vi.fn(async (_asked: { now: boolean }): Promise<unknown> => newer('0.1.3')),
   };
-  vi.stubGlobal('columbina', shell);
+  vi.stubGlobal('clavilux', shell);
   return shell;
 }
 /** Let the time of the test go on, and what is due with it. */

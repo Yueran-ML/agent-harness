@@ -15,10 +15,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-import columbina.session
-from columbina.kernel import Context
-from columbina.session import SESSIONS, Sessions
-from columbina.session.projection import USAGE
+import clavilux.session
+from clavilux.kernel import Context
+from clavilux.session import SESSIONS, Sessions
+from clavilux.session.projection import USAGE
 from support.long_session import STEPS, long_session
 
 # The budgets below say when something is too slow. This is only for a run that hangs.
@@ -29,17 +29,17 @@ MEGABYTE = 1024 * 1024
 
 @pytest.fixture
 async def sessions(ctx: Context, tmp_path: Path) -> Sessions:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     return ctx.use(SESSIONS)
 
 
 def _env(home: Path) -> dict[str, str]:
     """The environment of a program of its own: no key, no keyring, and a home of its own."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("COLUMBINA_")}
+    env = {name: value for name, value in os.environ.items() if not name.startswith("CLAVILUX_")}
     env.pop("DEEPSEEK_API_KEY", None)
     return env | {
-        "COLUMBINA_HOME": str(home / "home"),
-        "COLUMBINA_AGENTS_HOME": str(home / "agents"),
+        "CLAVILUX_HOME": str(home / "home"),
+        "CLAVILUX_AGENTS_HOME": str(home / "agents"),
         "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
     }
 
@@ -93,7 +93,7 @@ async def test_the_tokens_of_a_thousand_steps_are_added_up_within_their_budget(
 def test_the_program_is_put_together_within_its_budget(tmp_path: Path) -> None:
     began = time.perf_counter()
     done = subprocess.run(
-        [sys.executable, "-m", "columbina", "run", "--dump-config", "Nothing."],
+        [sys.executable, "-m", "clavilux", "run", "--dump-config", "Nothing."],
         env=_env(tmp_path),
         capture_output=True,
         text=True,
@@ -113,14 +113,14 @@ def test_one_small_task_is_done_within_its_budget(tmp_path: Path) -> None:
     model = {"provider": "deepseek", "replies": [{"text": "Done."}]}
     patch.write_text(
         yaml.safe_dump(
-            [{"id": "model", "plugin": "columbina.llm.adapters.scripted", "config": model}]
+            [{"id": "model", "plugin": "clavilux.llm.adapters.scripted", "config": model}]
         ),
         encoding="utf-8",
     )
 
     began = time.perf_counter()
     done = subprocess.run(
-        [sys.executable, "-m", "columbina", "run", "--patch", str(patch), "--cwd", str(tmp_path),
+        [sys.executable, "-m", "clavilux", "run", "--patch", str(patch), "--cwd", str(tmp_path),
          "Say that it is done."],
         env=_env(tmp_path), capture_output=True, text=True, encoding="utf-8", timeout=240,
         check=False,

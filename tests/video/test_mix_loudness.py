@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from columbina.video.audio import Loudness
-from columbina.video.engine import Applied, Engine, EngineError
+from clavilux.video.audio import Loudness
+from clavilux.video.engine import Applied, Engine, EngineError
 
 
 def mix() -> dict[str, Any]:

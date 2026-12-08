@@ -96,7 +96,7 @@ export const turnPage = (grid: MulticamGrid, by: -1 | 1): number => Math.max(0, 
 
 /** What is kept of the viewer between sessions: the side of its grid, what a click switches, and whether 4 × 4 is offered. */
 export interface MulticamKept { side: number; which: MulticamWhich; large: boolean }
-export const MULTICAM_KEY = 'columbina.multicamViewer';
+export const MULTICAM_KEY = 'clavilux.multicamViewer';
 const KEPT_DEFAULT: MulticamKept = { side: 2, which: 'both', large: false };
 
 /** What was kept, as far as it is whole; the default for the rest. */

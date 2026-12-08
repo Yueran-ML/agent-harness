@@ -26,11 +26,11 @@ from typing import Any
 import pytest
 import yaml
 
-from columbina.apps.launcher import main
-from columbina.compaction import EVENTS, CompactionEndEvent, CompactionSummaryEvent
-from columbina.session import StoredSession, read_session
-from columbina.session.store import workspace_key
-from columbina.token_meter import estimate
+from clavilux.apps.launcher import main
+from clavilux.compaction import EVENTS, CompactionEndEvent, CompactionSummaryEvent
+from clavilux.session import StoredSession, read_session
+from clavilux.session.store import workspace_key
+from clavilux.token_meter import estimate
 from support.launch import KINDS
 
 pytestmark = [
@@ -69,9 +69,9 @@ def note(tree: str) -> str:
 @pytest.fixture
 def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty working directory, a home that is thrown away, and a model that takes little."""
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "agents"))
-    monkeypatch.setenv("COLUMBINA_CONTEXT_WINDOW", "15000")
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "agents"))
+    monkeypatch.setenv("CLAVILUX_CONTEXT_WINDOW", "15000")
     directory = tmp_path / "work"
     directory.mkdir()
     return directory
@@ -86,7 +86,7 @@ def said(work: Path, text: str, capsys: pytest.CaptureFixture[str]) -> list[dict
 
 
 def log(work: Path) -> StoredSession:
-    home = Path(os.environ["COLUMBINA_HOME"])
+    home = Path(os.environ["CLAVILUX_HOME"])
     return read_session(home / "sessions" / workspace_key(work) / "live", ALL_KINDS)
 
 

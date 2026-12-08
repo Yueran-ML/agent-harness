@@ -10,7 +10,7 @@ import asyncio
 
 from rich.text import Text
 
-from columbina.apps.cli.prompt import Prompt
+from clavilux.apps.cli.prompt import Prompt
 from support.terminal import CTRL_D, Desk, desk, stands, until
 
 STAND_IN = chr(0xFFFD)

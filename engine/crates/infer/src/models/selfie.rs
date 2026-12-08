@@ -6,9 +6,9 @@
 //! gives `[1, 256, 256, 6]`, a score of each part (no softmax in the model, assumed: it is
 //! applied here). The parts are upsampled bilinearly to the size asked; their refinement by the
 //! picture's luma (the guided filter) is the server's, as this crate depends on
-//! `columbina-pixels` alone.
+//! `clavilux-pixels` alone.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::letterbox::{cut, resized};
 use super::{at, floats, nhwc, Run};

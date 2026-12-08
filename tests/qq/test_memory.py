@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.qq import memory
-from columbina.session import Session
-from columbina.tools import ToolFailure, ToolRun
+from clavilux.kernel import Context
+from clavilux.qq import memory
+from clavilux.session import Session
+from clavilux.tools import ToolFailure, ToolRun
 
 
 def test_a_group_has_its_memory_under_its_name_or_its_id(tmp_path: Path) -> None:

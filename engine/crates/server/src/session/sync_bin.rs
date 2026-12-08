@@ -1,14 +1,14 @@
 //! `timeline.sync_bin`: what the Sync Bin of the Cut page shows (Reference Manual 20,
 //! pp. 572–575), the media of the pool in sync by their source timecode with the clip under the
-//! playhead, each with its frame there ([`columbina_model::sync_bin`]).
+//! playhead, each with its frame there ([`clavilux_model::sync_bin`]).
 //!
 //! The answer is bounded: it counts every medium in sync and writes [`MOST`] at most, or
 //! `limit`. The project is read by the pointer that it is shared by, taken with its revision
 //! while the state is locked and read once the state is let go. Nothing of the project changes.
 
-use columbina_model::project::{Project, Timeline};
-use columbina_model::sync_bin::{reference, synced, Coded, NoReference, Reference};
-use columbina_model::Time;
+use clavilux_model::project::{Project, Timeline};
+use clavilux_model::sync_bin::{reference, synced, Coded, NoReference, Reference};
+use clavilux_model::Time;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -132,7 +132,7 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::Timecode;
+    use clavilux_model::Timecode;
 
     /// The sample, its m1 at `01:00:00:00`, with m2 like it 25 frames later on the clock, of
     /// camera `B`.

@@ -16,8 +16,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use columbina_model::footage::footage;
-use columbina_model::{Clip, Project, Rate, Time, TrackKind};
+use clavilux_model::footage::footage;
+use clavilux_model::{Clip, Project, Rate, Time, TrackKind};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -327,7 +327,7 @@ fn solo(
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::{Source, Track};
+    use clavilux_model::{Source, Track};
 
     use super::*;
 
@@ -349,16 +349,16 @@ mod tests {
         timeline.tracks[at].clips.push(second);
         let mut over = Track::new("V9", TrackKind::Video);
         let colour = Source::Color {
-            color: columbina_model::Rgba([10, 20, 30, 255]),
+            color: clavilux_model::Rgba([10, 20, 30, 255]),
         };
-        over.clips = columbina_model::shared::shared(vec![Clip::new(
+        over.clips = clavilux_model::shared::shared(vec![Clip::new(
             "colour",
             colour,
             first.start,
             first.length,
         )]);
         timeline.tracks.push(over.into());
-        let range = 0..columbina_model::resolve::duration(&project.timelines[0]);
+        let range = 0..clavilux_model::resolve::duration(&project.timelines[0]);
         (project, range)
     }
 
@@ -403,7 +403,7 @@ mod tests {
                     }
                     TrackKind::Video => assert_eq!(
                         each.clips,
-                        [] as [columbina_model::Shared<columbina_model::Clip>; 0]
+                        [] as [clavilux_model::Shared<clavilux_model::Clip>; 0]
                     ),
                     _ => assert!(each
                         .clips
@@ -539,7 +539,7 @@ mod tests {
         }
         // A colour begins nowhere, and is made longer on the timeline alone.
         let colour = Source::Color {
-            color: columbina_model::Rgba([0, 0, 0, 255]),
+            color: clavilux_model::Rgba([0, 0, 0, 255]),
         };
         let mut drawn = Clip::new("c3", colour, 20, 10);
         lengthen(&mut drawn, rate, 4, 2);

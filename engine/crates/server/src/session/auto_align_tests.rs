@@ -5,9 +5,9 @@
 //! Bounds (guesses until run): a lag by sound found to within a sample of 8000 a second, which
 //! rounds to the frame expected at 25 frames a second.
 
-use columbina_model::project::{Track, TrackKind};
-use columbina_model::{Rate, Timecode};
-use columbina_sync::ANALYSIS_RATE;
+use clavilux_model::project::{Track, TrackKind};
+use clavilux_model::{Rate, Timecode};
+use clavilux_sync::ANALYSIS_RATE;
 
 use super::*;
 
@@ -36,7 +36,7 @@ fn clip(id: &str, media: &str, start: i64, length: i64, skip: i64) -> Clip {
 /// A project of `media` and a timeline `t9` with a track of each of `clips`, in order.
 fn project_of(media: Vec<Media>, clips: Vec<Clip>) -> Project {
     let mut project = Project::sample();
-    project.media = columbina_model::shared::shared(media);
+    project.media = clavilux_model::shared::shared(media);
     let mut timeline = Timeline::new("t9", "Aligned", RATE);
     timeline.tracks = clips
         .into_iter()
@@ -44,7 +44,7 @@ fn project_of(media: Vec<Media>, clips: Vec<Clip>) -> Project {
         .map(|(at, clip)| {
             let mut track = Track::new(format!("V{}", at + 1), TrackKind::Video);
             track.clips.push(clip.into());
-            columbina_model::Shared::new(track)
+            clavilux_model::Shared::new(track)
         })
         .collect();
     project.timelines.push(timeline.into());

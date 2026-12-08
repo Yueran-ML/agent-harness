@@ -15,8 +15,8 @@ mod timeline;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use columbina_compose::{Compositor, Scene, Target};
-use columbina_model::Project;
+use clavilux_compose::{Compositor, Scene, Target};
+use clavilux_model::Project;
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 use sha2::{Digest, Sha256};
@@ -568,7 +568,7 @@ impl Transport {
     /// The pixel store of the project, which the photo monitor reads the marching ants of a
     /// selection from whether a tool is bound or not (photo spec §7.5): given once, as the
     /// engine opens the store.
-    pub(crate) fn use_pixels(&self, store: &Arc<columbina_pixels::Store>) {
+    pub(crate) fn use_pixels(&self, store: &Arc<clavilux_pixels::Store>) {
         if let Some(photo) = &self.photo {
             photo.use_store(Arc::clone(store));
         }
@@ -809,8 +809,8 @@ impl Transport {
         let of_photo = highlight.as_ref().is_some_and(|highlight| {
             matches!(
                 highlight.grade,
-                columbina_model::grade::Target::Photo { .. }
-                    | columbina_model::grade::Target::Layer { .. }
+                clavilux_model::grade::Target::Photo { .. }
+                    | clavilux_model::grade::Target::Layer { .. }
             )
         });
         match (&self.photo, of_photo) {
@@ -909,8 +909,8 @@ impl Transport {
         let of_photo = preview.as_ref().is_some_and(|preview| {
             matches!(
                 preview.grade,
-                columbina_model::grade::Target::Photo { .. }
-                    | columbina_model::grade::Target::Layer { .. }
+                clavilux_model::grade::Target::Photo { .. }
+                    | clavilux_model::grade::Target::Layer { .. }
             )
         });
         match (&self.photo, of_photo) {
@@ -935,7 +935,7 @@ impl Transport {
                 let graphics = Arc::clone(&self.graphics);
                 tokio::task::spawn_blocking(move || {
                     let frame = snapshot.picture.frame;
-                    let (width, height) = columbina_compose::geometry::shown_size(
+                    let (width, height) = clavilux_compose::geometry::shown_size(
                         (snapshot.picture.width, snapshot.picture.height),
                         snapshot.rotation,
                     );

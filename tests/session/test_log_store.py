@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import TextBlock, UserMessage
-from columbina.session import (
+from clavilux.kernel import Context
+from clavilux.llm import TextBlock, UserMessage
+from clavilux.session import (
     CORE_EVENTS,
     SESSION_EVENT,
     EventData,
@@ -20,7 +20,7 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.session.store import SessionFile, read_session
+from clavilux.session.store import SessionFile, read_session
 
 KINDS: dict[str, type[EventData]] = {kind.event_type: kind for kind in CORE_EVENTS}
 

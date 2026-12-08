@@ -10,7 +10,7 @@ let replay: ThemesBridge | null = null;
 
 /** Where the themes of the user's own are kept for this page. */
 export function themeShelf(): ThemesBridge {
-  return window.columbina?.themes ?? (replay ??= createMockThemes());
+  return window.clavilux?.themes ?? (replay ??= createMockThemes());
 }
 
 export interface ThemeLibrary {

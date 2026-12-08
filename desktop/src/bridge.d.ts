@@ -7,7 +7,7 @@ import type { DeliverFolder, QueueAdded, QueueJobAsked, QueueNameAsked, QueueNam
 import type { TimelineChosen, TimelineExportAsked, TimelineExported, TimelineImportAsked, TimelineImported } from './studio/exchange/exchange';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
 
-export interface ColumbinaBridge {
+export interface ClaviluxBridge {
   /** The system that the application runs on, as Node names it: `win32`, `darwin` or `linux`. */
   platform: string;
   /**
@@ -72,18 +72,18 @@ export interface ColumbinaBridge {
    */
   sameFolder(one: string, other: string): Promise<boolean>;
   /**
-   * What `columbina setup --list` says: the services, and where the key of each comes from.
+   * What `clavilux setup --list` says: the services, and where the key of each comes from.
    * It holds no key. Null where the application does not run the service itself.
    */
   services(): Promise<unknown>;
   /**
-   * What `columbina setup --check` answers for one of the services that `services` named: the
+   * What `clavilux setup --check` answers for one of the services that `services` named: the
    * models that it lists, asked for with the key that a session would send, or why it listed
    * none. No key comes this way.
    */
   listModels(service: string): Promise<unknown>;
   /**
-   * What `columbina balance --json` says of a service that the window was told of: how much money
+   * What `clavilux balance --json` says of a service that the window was told of: how much money
    * the account of its key has left, that the service does not say, or why it could not be asked.
    * It holds no key.
    */
@@ -95,12 +95,12 @@ export interface ColumbinaBridge {
   setReasoningLanguage(language: 'zh' | 'en' | 'ja' | 'none'): Promise<unknown>;
   /**
    * Keep a model as the one of a service that `services` named, for the next start, with
-   * `columbina setup --from-stdin`. The key of the service stays as it is.
+   * `clavilux setup --from-stdin`. The key of the service stays as it is.
    */
   chooseModel(asked: { service: string; model: string }): Promise<unknown>;
   /**
    * Keep how hard the model of a service that `services` named is to think, for the next start,
-   * with `columbina setup --from-stdin`. All else that was chosen stays, and so does the service
+   * with `clavilux setup --from-stdin`. All else that was chosen stays, and so does the service
    * that is in use. Ultra holds for one run, and is not kept.
    */
   chooseEffort(asked: { service: string; effort: string }): Promise<unknown>;
@@ -119,7 +119,7 @@ export interface ColumbinaBridge {
    */
   attachPasted(pictures: { type: string; bytes: ArrayBuffer }[]): Promise<unknown>;
   /**
-   * What `columbina schedules` answers with `--json`: the tasks that run at set times with
+   * What `clavilux schedules` answers with `--json`: the tasks that run at set times with
    * `list`, the task that was added with `add` or changed with `edit` (by its id, with every value
    * of the form again), and what was done with the others. A task runs in a folder that was chosen
    * in the dialog of the system; the folders of the tasks that are listed may be opened as projects.
@@ -133,13 +133,13 @@ export interface ColumbinaBridge {
     };
   }): Promise<unknown>;
   /**
-   * What `columbina worktrees` answers with `--json`, in the project of a folder that was chosen:
+   * What `clavilux worktrees` answers with `--json`, in the project of a folder that was chosen:
    * the worktrees of its tasks, or the one that was made, merged or removed. A worktree that is
    * named so may be started in as a project.
    */
   worktrees(asked: { what: 'list' | 'add' | 'merge' | 'remove'; cwd: string; name?: string; force?: boolean }): Promise<unknown>;
   /**
-   * What `columbina qq` answers with `--json` of the groups of the assistant in QQ: the groups,
+   * What `clavilux qq` answers with `--json` of the groups of the assistant in QQ: the groups,
    * with their names and how full their memories are; or a group named, its memory, or its memory
    * forgotten. An empty name takes the name away.
    */
@@ -158,7 +158,7 @@ export interface ColumbinaBridge {
   attachmentPicture(id: string): Promise<string | null>;
   /**
    * A picture that went with a message, where the message names it from the folder of the project
-   * of the service (`.columbina/attachments/<when>/<name>`), as `attachmentPicture` gives one. Null
+   * of the service (`.clavilux/attachments/<when>/<name>`), as `attachmentPicture` gives one. Null
    * for any other path, and where it cannot be shown.
    */
   keptPicture(where: string): Promise<string | null>;
@@ -182,8 +182,8 @@ export interface ColumbinaBridge {
    */
   updates(asked: { now: boolean }): Promise<unknown>;
   /**
-   * What `columbina login --status --json` says: who is signed in to GitHub, with the picture
-   * as an address of data, and what Columbina may reach; with `skipped`, whether the user said
+   * What `clavilux login --status --json` says: who is signed in to GitHub, with the picture
+   * as an address of data, and what Clavilux may reach; with `skipped`, whether the user said
    * on the first page that GitHub can wait. Null where the application does not run the service.
    */
   githubStatus(): Promise<unknown>;
@@ -194,13 +194,13 @@ export interface ColumbinaBridge {
   githubSignIn(): Promise<void>;
   /** Stop the sign-in that runs, if one does. Nothing more is told of it. */
   githubCancel(): Promise<void>;
-  /** What `columbina logout github --json` says: whether anybody was signed in, and where the right is taken back. */
+  /** What `clavilux logout github --json` says: whether anybody was signed in, and where the right is taken back. */
   githubSignOut(): Promise<unknown>;
   /** Say whether GitHub is to wait, so that the first page offers it no more, or again. */
   skipGitHub(skipped: boolean): Promise<void>;
   onGitHub(listener: (said: Record<string, unknown>) => void): () => void;
   /**
-   * What `columbina feishu --status --json` says: which app of Feishu is set up and how its
+   * What `clavilux feishu --status --json` says: which app of Feishu is set up and how its
    * assistant is doing, without the App Secret. With `own`, whether this application runs the
    * assistant; with `on`, whether it starts it when it starts; with `ended`, how the last one that
    * it ran ended badly, or why it did not start. Null where the application does not run the service.
@@ -241,7 +241,7 @@ export interface ColumbinaBridge {
    */
   feishuThinking(asked: { model: string | null; effort: 'default' | 'off' | 'low' | 'high' | 'max' | null }): Promise<unknown>;
   /**
-   * What `columbina wecom --status --json` says: which bot of WeCom is set up and how its assistant
+   * What `clavilux wecom --status --json` says: which bot of WeCom is set up and how its assistant
    * is doing, without the Secret, with what the shell adds as to `feishuStatus`.
    */
   wecomStatus(): Promise<unknown>;
@@ -270,7 +270,7 @@ export interface ColumbinaBridge {
    */
   wecomThinking(asked: { model: string | null; effort: 'default' | 'off' | 'low' | 'high' | 'max' | null }): Promise<unknown>;
   /**
-   * What `columbina qq --status --json` says: which bot of QQ is set up and how its assistant is
+   * What `clavilux qq --status --json` says: which bot of QQ is set up and how its assistant is
    * doing, without the AppSecret, with what the shell adds as to `feishuStatus`.
    */
   qqStatus(): Promise<unknown>;
@@ -348,7 +348,7 @@ export interface EngineBridge {
   /** Answer only a legacy receipt in the current open Studio workspace. */
   migrationDuck?(asked: {session: number; timeline: string; accept: boolean}): Promise<EngineAnswer<{timeline: string; duck_prompted: boolean; warnings?: string[]}>>;
   /**
-   * Open a folder that was chosen in the dialog in the studio: its project is `.columbina/studio`
+   * Open a folder that was chosen in the dialog in the studio: its project is `.clavilux/studio`
    * there. The engine is started, or the one that has the project open (an agent's) is reached;
    * one of another folder is closed first, and one of this folder is kept. `opened` is told of
    * each time, also when it was kept.
@@ -686,5 +686,5 @@ export interface ThemesBridge {
 }
 
 declare global {
-  interface Window { columbina?: ColumbinaBridge }
+  interface Window { clavilux?: ClaviluxBridge }
 }

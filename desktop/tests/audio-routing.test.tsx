@@ -52,7 +52,7 @@ it('routes Alt selection in one transaction, excludes locked owners, and keeps C
   expect(ops[0].patch.strip.outputs).toEqual([{ bus: 'B1', on: true }, { bus: 'B2', on: true }]);
 });
 it('keeps the menu open for another bus with ⌘ held on a Mac, as with Ctrl', async () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const { context, song, call } = setup();
   const strip = mixerStrips(song)[0];
   render(<RouteButtons context={{ ...context, target: targetOf(strip), selected: ['track:A1'] }} strip={strip} field="outputs" onOpen={() => {}} />);
@@ -62,7 +62,7 @@ it('keeps the menu open for another bus with ⌘ held on a Mac, as with Ctrl', a
   expect(screen.getByRole('menu')).toBeTruthy();
 });
 it('puts the menu away after a bus chosen with the Windows key held on Windows, as without it', async () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   const { context, song, call } = setup();
   const strip = mixerStrips(song)[0];
   render(<RouteButtons context={{ ...context, target: targetOf(strip), selected: ['track:A1'] }} strip={strip} field="outputs" onOpen={() => {}} />);

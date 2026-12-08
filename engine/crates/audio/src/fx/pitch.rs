@@ -26,7 +26,7 @@
 //! crossfaded over 10 ms, sample by sample. A lane that is not a number leaves the setting as it
 //! is; an input that is not a number is taken as silence.
 
-use columbina_stretch::Config;
+use clavilux_stretch::Config;
 
 use super::common::{finite, lane, mix, params, ParamInfo};
 use super::denoise::Switch;

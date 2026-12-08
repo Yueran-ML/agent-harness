@@ -1,12 +1,12 @@
 //! The operations and edits of grades, one by one: what each does, what it gives back, and what
 //! it refuses.
 
-use columbina_model::edit::MOST_PRESERVED_NODES;
-use columbina_model::grade::{
+use clavilux_model::edit::MOST_PRESERVED_NODES;
+use clavilux_model::grade::{
     Composite, Interp, Key, KeyInput, Kind, Link, Node, NodeKind, Param, Port, Pos, LONGEST_LABEL,
     LONGEST_PATH, MOST_INPUTS,
 };
-use columbina_model::{
+use clavilux_model::{
     apply, apply_done, expand, Edit, EditError, Given, Grade, Group, Op, OpError, Project, Target,
 };
 use serde_json::json;
@@ -1740,7 +1740,7 @@ fn a_grade_of_another_project_takes_ids_of_the_engine_and_lies_right_of_the_node
     let fresh: Vec<String> = (next..next + 3).map(|n| format!("n{n}")).collect();
     assert_eq!(ids, ["a1", &fresh[0], &fresh[1], &fresh[2]]);
     let xs: Vec<Option<f64>> = g.nodes.iter().map(|n| n.pos.map(|p| p.x)).collect();
-    let step = columbina_model::grade::NODE_STEP;
+    let step = clavilux_model::grade::NODE_STEP;
     assert_eq!(
         xs,
         [Some(100.0), Some(100.0 + step), None, Some(220.0 + step)]
@@ -1910,7 +1910,7 @@ fn set_params(params: serde_json::Value) -> Op {
     }
 }
 
-fn shot_match_of(project: &Project) -> Option<columbina_model::ShotMatch> {
+fn shot_match_of(project: &Project) -> Option<clavilux_model::ShotMatch> {
     grade(project, &c1()).nodes[0]
         .as_corrector()
         .unwrap()
@@ -1976,7 +1976,7 @@ fn a_shot_match_is_refused_in_part_where_there_is_none_and_out_of_its_bounds() {
     .unwrap_err();
     assert!(matches!(error, OpError::Params { .. }), "{error:?}");
     assert_eq!(copy, project);
-    let mut whole = json!({"shot_match": columbina_model::ShotMatch::default()});
+    let mut whole = json!({"shot_match": clavilux_model::ShotMatch::default()});
     for (path, value, what) in [
         (
             "gamma",
@@ -2017,7 +2017,7 @@ fn a_corrector_written_without_a_shot_match_is_read_as_having_none() {
     let read = NodeKind::from_params(Kind::Corrector, written).unwrap();
     assert_eq!(read, node.kind);
     // The neutral settings are those of no shot match.
-    let neutral = columbina_model::ShotMatch::default();
+    let neutral = clavilux_model::ShotMatch::default();
     assert_eq!(neutral.gamma.r, Param::Fixed(1.0));
     assert_eq!(neutral.gain.b, Param::Fixed(1.0));
     assert_eq!(neutral.offset.g, Param::Fixed(0.0));
@@ -2417,7 +2417,7 @@ fn collapse_group_grades_puts_the_clip_s_nodes_right_of_the_pre_clip_ones() {
     assert_eq!(g.nodes[2].pos, None);
 }
 
-fn corrector_of(project: &Project, node: usize) -> columbina_model::Corrector {
+fn corrector_of(project: &Project, node: usize) -> clavilux_model::Corrector {
     grade(project, &c1()).nodes[node]
         .as_corrector()
         .unwrap()
@@ -2426,7 +2426,7 @@ fn corrector_of(project: &Project, node: usize) -> columbina_model::Corrector {
 
 #[test]
 fn a_qualifier_is_set_whole_patched_keyframed_and_taken_away_by_set_node() {
-    use columbina_model::grade::{Morph, Qualifier, QualifierMode};
+    use clavilux_model::grade::{Morph, Qualifier, QualifierMode};
     let mut project = serial();
     assert_eq!(corrector_of(&project, 0).qualifier, None);
     let node = serde_json::to_value(&grade(&project, &c1()).nodes[0]).unwrap();
@@ -2507,7 +2507,7 @@ fn a_qualifier_is_set_whole_patched_keyframed_and_taken_away_by_set_node() {
 
 #[test]
 fn a_qualifier_is_refused_in_part_where_there_is_none_and_out_of_its_bounds() {
-    use columbina_model::grade::Qualifier;
+    use clavilux_model::grade::Qualifier;
     let project = serial();
     assert!(matches!(
         refused(
@@ -2691,7 +2691,7 @@ fn add_outside_puts_a_corrector_after_the_chosen_one_on_its_picture_and_its_key_
     assert!(g.is_complete());
     let outside = corrector_of(&project, 2);
     assert!(outside.key.input.invert, "Key Input Invert is on (p. 3341)");
-    let mut plain = columbina_model::Corrector::default();
+    let mut plain = clavilux_model::Corrector::default();
     plain.key.input.invert = true;
     assert_eq!(outside, plain);
     // At the end of the tree: it takes the output.

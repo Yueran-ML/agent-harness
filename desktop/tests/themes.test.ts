@@ -411,12 +411,12 @@ describe('the size of type', () => {
   it('is kept under a name that nothing else is kept under', () => {
     // Every choice that the window keeps has a name of its own. Two under one name would undo each other.
     const sources = ['src/app/App.tsx', 'src/app/locale.ts', 'src/app/opening.ts', 'src/BackgroundMusic.tsx', 'src/size.ts', 'src/themes.ts'];
-    const names = sources.flatMap(file => [...read(file).matchAll(/[kK]ey = '(columbina-[^']+)';/g)].map(found => found[1]));
+    const names = sources.flatMap(file => [...read(file).matchAll(/[kK]ey = '(clavilux-[^']+)';/g)].map(found => found[1]));
     // One of them keeps whether the conversation beside the studio is put away, and one what the
     // theme of the user's own that was chosen looks like.
     expect(names).toHaveLength(8);
     expect(names).toContain(themeLookStorageKey);
-    expect(names).toContain('columbina-studio-conversation');
+    expect(names).toContain('clavilux-studio-conversation');
     expect(new Set(names).size).toBe(names.length);
     expect(names).toContain(sizeStorageKey);
     expect(names).toContain(themeStorageKey);
@@ -718,7 +718,7 @@ describe('the language', () => {
   it('goes by the system where what was kept names no language that there is', () => {
     // What is kept is the short name of a language, and not the name that the settings show it by.
     for (const kept of ['ko', 'ja-JP', 'system', '', 'EN', 'toString', 'English', '日本語']) {
-      vi.stubGlobal('localStorage', storage({ 'columbina-language': kept }));
+      vi.stubGlobal('localStorage', storage({ 'clavilux-language': kept }));
       expect(storedLanguage()).toBe('system');
     }
   });

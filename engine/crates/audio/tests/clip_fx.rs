@@ -17,16 +17,16 @@ mod common;
 
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::fx::{limiter, pitch};
-use columbina_audio::graph::{Graph, Options, Purpose, Warp};
-use columbina_audio::testing::{realtime, CountingAllocator, Rng};
-use columbina_audio::{Layout, Node, Spec};
-use columbina_model::audio::fx::{
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::fx::{limiter, pitch};
+use clavilux_audio::graph::{Graph, Options, Purpose, Warp};
+use clavilux_audio::testing::{realtime, CountingAllocator, Rng};
+use clavilux_audio::{Layout, Node, Spec};
+use clavilux_model::audio::fx::{
     DeEsserFx, GainFx, LimiterFx, NoiseReductionFx, PitchFx, StereoWidthFx,
 };
-use columbina_model::audio::TrackFormat;
-use columbina_model::{Effect, Insert, Project, Speed, Time, TrackKind};
+use clavilux_model::audio::TrackFormat;
+use clavilux_model::{Effect, Insert, Project, Speed, Time, TrackKind};
 
 use common::{cents, peak_frequency, RATE};
 
@@ -648,10 +648,10 @@ fn the_preroll_of_a_start_is_what_the_clips_under_way_there_need() {
     let timeline = &mut ducking.timelines[0];
     timeline.tracks[1].clips[0].effects.clear();
     timeline.tracks[0].clips[0].effects = vec![on(Effect::Gain(GainFx { gain_db: -3.0 }))];
-    timeline.tracks[1].audio.strip.track_fx = Some(columbina_model::audio::fx::Ducker {
+    timeline.tracks[1].audio.strip.track_fx = Some(clavilux_model::audio::fx::Ducker {
         on: true,
-        sources: vec![columbina_model::SourceRef::Track("A1".into())],
-        ..columbina_model::audio::fx::Ducker::default()
+        sources: vec![clavilux_model::SourceRef::Track("A1".into())],
+        ..clavilux_model::audio::fx::Ducker::default()
     });
     let ducked = built(&ducking, Purpose::Export);
     let strips = ducked.preroll_at(0);

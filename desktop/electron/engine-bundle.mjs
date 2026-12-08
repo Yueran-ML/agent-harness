@@ -3,15 +3,15 @@
 // notices and licenses of all of them. electron/package.mjs runs it once the application is packaged.
 //
 // Where they are taken from, each named by an argument of package.mjs or else by a variable:
-//   --engine-build=<dir>  COLUMBINA_ENGINE_BUILD  the build of engine/, by default engine/target/release
-//   --ffmpeg=<dir>        COLUMBINA_FFMPEG_LGPL   Columbina's LGPL shared build of FFmpeg 9.0.3, by
+//   --engine-build=<dir>  CLAVILUX_ENGINE_BUILD  the build of engine/, by default engine/target/release
+//   --ffmpeg=<dir>        CLAVILUX_FFMPEG_LGPL   Columbina's LGPL shared build of FFmpeg 9.0.3, by
 //                                                 default FFMPEG_DIR: on Windows the folder
 //                                                 columbina-ffmpeg-<version>-<build> that
 //                                                 .github/scripts/ffmpeg-lgpl-windows.sh writes (the
 //                                                 zip of the release ffmpeg-build-<build>, unpacked),
 //                                                 on macOS the prefix of
 //                                                 .github/scripts/ffmpeg-lgpl-macos.sh
-//   --dxc=<dir>           COLUMBINA_DXC           a folder with dxcompiler.dll and dxil.dll, by default
+//   --dxc=<dir>           CLAVILUX_DXC           a folder with dxcompiler.dll and dxil.dll, by default
 //                                                 Redist\D3D\x64 of the Windows SDK; `none` for none
 //                                                 (Windows only: macOS has no Direct3D)
 //   --ocio=<dir>          OCIO_DIR                the OpenColorIO that the engine is built with (its
@@ -19,9 +19,9 @@
 //   --libraw=<dir>        LIBRAW_DIR              the source of LibRaw that the engine is compiled with
 //                                                 (its LIBRAW_DIR), checked to be of the version of its
 //                                                 notices, whose LICENSE.CDDL and COPYRIGHT are shipped
-//   --lensfun=<dir>       COLUMBINA_LENSFUN_DB    a checkout of Lensfun (the folder that holds data/db and
+//   --lensfun=<dir>       CLAVILUX_LENSFUN_DB    a checkout of Lensfun (the folder that holds data/db and
 //                                                 docs/cc-by-sa-3.0.txt); `none` for none
-//   --ort=<dir>           COLUMBINA_ORT           onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of
+//   --ort=<dir>           CLAVILUX_ORT           onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of
 //                                                 ONNX Runtime 1.32.0 for the processor, win-x64 (the lib/
 //                                                 and the root of its official zip, or runtimes/win-x64/native/
 //                                                 and the root of its NuGet package Microsoft.ML.OnnxRuntime,
@@ -83,13 +83,13 @@
 // BUILD.txt and changes.diff go into licenses/FFmpeg/ with the license files. The ffmpeg and ffprobe
 // of the build go beside the engine: ffmpeg makes the proxies, and the agent runs both.
 //
-// macOS. The package of macOS on Apple silicon brings the engine in Columbina.app/Contents/
+// macOS. The package of macOS on Apple silicon brings the engine in Clavilux.app/Contents/
 // Resources/engine, with the LGPL shared build of FFmpeg 9.0 that it is built against: the ffmpeg
 // of Homebrew is configured with --enable-gpl, so .github/scripts/ffmpeg-lgpl-macos.sh builds it from the source of its release, linking nothing
 // but macOS and the libraries of others that it builds statically into those of FFmpeg, as the
 // LGPL build of Windows has them (dav1d, SVT-AV1, Opus and LAME: FFMPEG_LIBRARIES of darwin, whose
 // license files it puts into share/licenses/<name>/ and the packaging into licenses/FFmpeg/<name>/).
-// The folder holds `columbina-engine`, `ffmpeg`, `ffprobe`, and libavcodec.63.dylib,
+// The folder holds `clavilux-engine`, `ffmpeg`, `ffprobe`, and libavcodec.63.dylib,
 // libavformat.63.dylib, libavutil.61.dylib, libswscale.10.dylib and libswresample.7.dylib (with
 // libavfilter.12.dylib and libavdevice.63.dylib for ffmpeg and ffprobe): those that the engine,
 // ffmpeg and ffprobe load (the load commands of their Mach-O files, read here) and what those load in turn, each
@@ -124,9 +124,9 @@ import {
  * in the folder `programs` of the FFmpeg build, and whose libraries are in its folder `libraries`.
  */
 export const LAYOUT = {
-  win32: { engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe', ffprobe: 'ffprobe.exe', programs: 'bin', libraries: 'bin' },
-  darwin: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib' },
-  linux: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib', todo: 'Linux' },
+  win32: { engine: 'clavilux-engine.exe', ffmpeg: 'ffmpeg.exe', ffprobe: 'ffprobe.exe', programs: 'bin', libraries: 'bin' },
+  darwin: { engine: 'clavilux-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib' },
+  linux: { engine: 'clavilux-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib', todo: 'Linux' },
 };
 
 /** The C runtime of Microsoft: not a part of Windows. The engine is not to need it. */
@@ -548,7 +548,7 @@ function filesUnder(root, at = '') {
 }
 
 /**
- * Check that the FFmpeg of Windows at `root` is Columbina's build, as ffmpeg-lgpl-windows.sh wrote it: its BUILD.txt says that
+ * Check that the FFmpeg of Windows at `root` is Clavilux's build, as ffmpeg-lgpl-windows.sh wrote it: its BUILD.txt says that
  * it is FFMPEG_WINDOWS_NAME, it has its NOTICES.txt and changes.diff, and every file of the folder is one that its MANIFEST.sha256
  * names, with that SHA-256, and none that it names is missing. Answers the first line of BUILD.txt, or ends the packaging.
  */
@@ -661,17 +661,17 @@ export function dxcIn(folder) {
 }
 
 /**
- * The DXC to bring beside the engine: that of the folder named by --dxc= or COLUMBINA_DXC, else the
+ * The DXC to bring beside the engine: that of the folder named by --dxc= or CLAVILUX_DXC, else the
  * newest of the Windows SDKs installed; { skipped } with --dxc=none. None that will do ends the packaging.
  */
 export function locateDxc({ args = process.argv.slice(2), env = process.env } = {}) {
-  const given = args.find((one) => one.startsWith('--dxc='))?.slice('--dxc='.length) ?? (env.COLUMBINA_DXC || undefined);
-  if (given?.toLowerCase() === 'none') return { skipped: 'it was asked for none (--dxc=none or COLUMBINA_DXC=none): the engine compiles its shaders with FXC' };
+  const given = args.find((one) => one.startsWith('--dxc='))?.slice('--dxc='.length) ?? (env.CLAVILUX_DXC || undefined);
+  if (given?.toLowerCase() === 'none') return { skipped: 'it was asked for none (--dxc=none or CLAVILUX_DXC=none): the engine compiles its shaders with FXC' };
   const looked = (given ? [path.resolve(given)] : sdkDxcFolders(env)).map(dxcIn);
   const usable = looked.filter((one) => !one.why).sort((a, b) => compareVersions(b.version.split('.').map(Number), a.version.split('.').map(Number)));
   if (usable.length > 0) return usable[0];
   const why = looked.map((one) => `${one.folder}: ${one.why}`).join('; ') || 'no Windows SDK was found';
-  throw new Error(`There is no DXC of ${DXC_LEAST.slice(0, 3).join('.')} or later (dxcompiler.dll and dxil.dll) to bring beside the engine (${why}). Install the Windows SDK 10.0.26100, whose Redist\\D3D\\x64 has them, or name a folder that holds both with --dxc= or COLUMBINA_DXC; --dxc=none packages the engine without them, and it compiles its shaders with FXC.`);
+  throw new Error(`There is no DXC of ${DXC_LEAST.slice(0, 3).join('.')} or later (dxcompiler.dll and dxil.dll) to bring beside the engine (${why}). Install the Windows SDK 10.0.26100, whose Redist\\D3D\\x64 has them, or name a folder that holds both with --dxc= or CLAVILUX_DXC; --dxc=none packages the engine without them, and it compiles its shaders with FXC.`);
 }
 
 /** The database of Lensfun in a checkout of its repository, and its licence there. */
@@ -688,17 +688,17 @@ export function gitRevision(folder) {
 
 /**
  * The database of Lensfun to bring: the XML files of data/db of the checkout of Lensfun that
- * --lensfun= or COLUMBINA_LENSFUN_DB names, with its licence (docs/cc-by-sa-3.0.txt); { skipped }
+ * --lensfun= or CLAVILUX_LENSFUN_DB names, with its licence (docs/cc-by-sa-3.0.txt); { skipped }
  * with --lensfun=none. None named, or one without its files, ends the packaging, so that no package
  * loses its lens profiles unnoticed. Answers { folder, db, files, licence, revision }.
  */
 export function locateLensfun({ args = process.argv.slice(2), env = process.env } = {}) {
-  const given = args.find((one) => one.startsWith('--lensfun='))?.slice('--lensfun='.length) ?? (env.COLUMBINA_LENSFUN_DB || undefined);
+  const given = args.find((one) => one.startsWith('--lensfun='))?.slice('--lensfun='.length) ?? (env.CLAVILUX_LENSFUN_DB || undefined);
   if (given?.toLowerCase() === 'none') {
-    return { skipped: 'it was asked for none (--lensfun=none or COLUMBINA_LENSFUN_DB=none): the lens corrections find no profile until the XML files of the database of Lensfun are put in the folder lensfun of the Columbina of the user' };
+    return { skipped: 'it was asked for none (--lensfun=none or CLAVILUX_LENSFUN_DB=none): the lens corrections find no profile until the XML files of the database of Lensfun are put in the folder lensfun of the Clavilux of the user' };
   }
   if (!given) {
-    throw new Error('There is no database of Lensfun named, whose lens profiles the package brings: name a checkout of https://github.com/lensfun/lensfun (the folder that holds data/db and docs/cc-by-sa-3.0.txt) with --lensfun= or COLUMBINA_LENSFUN_DB, or package without it with --lensfun=none.');
+    throw new Error('There is no database of Lensfun named, whose lens profiles the package brings: name a checkout of https://github.com/lensfun/lensfun (the folder that holds data/db and docs/cc-by-sa-3.0.txt) with --lensfun= or CLAVILUX_LENSFUN_DB, or package without it with --lensfun=none.');
   }
   const folder = path.resolve(given);
   const db = path.join(folder, ...LENSFUN_DB);
@@ -789,24 +789,24 @@ export function ortIn(folder) {
 
 /**
  * The ONNX Runtime to bring beside the engine: that of the folder (or of the onnxruntime.dll) that
- * --ort= or COLUMBINA_ORT names; { skipped } with --ort=none. None named, or one that will not do,
+ * --ort= or CLAVILUX_ORT names; { skipped } with --ort=none. None named, or one that will not do,
  * ends the packaging, so that no package loses the models unnoticed.
  */
 export function locateOrt({ args = process.argv.slice(2), env = process.env } = {}) {
-  const given = args.find((one) => one.startsWith('--ort='))?.slice('--ort='.length) ?? (env.COLUMBINA_ORT || undefined);
+  const given = args.find((one) => one.startsWith('--ort='))?.slice('--ort='.length) ?? (env.CLAVILUX_ORT || undefined);
   if (given?.toLowerCase() === 'none') {
-    return { skipped: 'it was asked for none (--ort=none or COLUMBINA_ORT=none): the models of the Photo page do not run until ONNX Runtime is put beside the engine' };
+    return { skipped: 'it was asked for none (--ort=none or CLAVILUX_ORT=none): the models of the Photo page do not run until ONNX Runtime is put beside the engine' };
   }
   const version = ORT_VERSION.join('.');
   if (!given) {
-    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name the folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor (the lib/ and the root of onnxruntime-win-x64-${version}.zip of its release, or runtimes/win-x64/native/ and the root of its NuGet package Microsoft.ML.OnnxRuntime ${version}, laid flat) with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name the folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor (the lib/ and the root of onnxruntime-win-x64-${version}.zip of its release, or runtimes/win-x64/native/ and the root of its NuGet package Microsoft.ML.OnnxRuntime ${version}, laid flat) with --ort= or CLAVILUX_ORT, or package without it with --ort=none.`);
   }
   const named = path.resolve(given);
-  // A development names the DLL itself, as the engine takes COLUMBINA_ORT: its folder is meant.
+  // A development names the DLL itself, as the engine takes CLAVILUX_ORT: its folder is meant.
   const folder = /\.dll$/i.test(named) ? path.dirname(named) : named;
   const found = ortIn(folder);
   if (found.why) {
-    throw new Error(`The ONNX Runtime of ${folder} will not do: ${found.why}. Name a folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+    throw new Error(`The ONNX Runtime of ${folder} will not do: ${found.why}. Name a folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor with --ort= or CLAVILUX_ORT, or package without it with --ort=none.`);
   }
   return found;
 }
@@ -857,21 +857,21 @@ export function ortMacIn(folder) {
 
 /**
  * The ONNX Runtime to bring beside the engine of macOS: that of the folder (or of the library) that
- * --ort= or COLUMBINA_ORT names; { skipped } with --ort=none. None named, or one that will not do,
+ * --ort= or CLAVILUX_ORT names; { skipped } with --ort=none. None named, or one that will not do,
  * ends the packaging, as on Windows, so that no package loses the models unnoticed.
  */
 export function locateMacOrt({ args = process.argv.slice(2), env = process.env } = {}) {
-  const given = args.find((one) => one.startsWith('--ort='))?.slice('--ort='.length) ?? (env.COLUMBINA_ORT || undefined);
+  const given = args.find((one) => one.startsWith('--ort='))?.slice('--ort='.length) ?? (env.CLAVILUX_ORT || undefined);
   if (given?.toLowerCase() === 'none') {
-    return { skipped: `it was asked for none (--ort=none or COLUMBINA_ORT=none): the models of the Photo page do not run until onnxruntime/${ORT_MAC_LIBRARY} of ONNX Runtime is put beside the engine` };
+    return { skipped: `it was asked for none (--ort=none or CLAVILUX_ORT=none): the models of the Photo page do not run until onnxruntime/${ORT_MAC_LIBRARY} of ONNX Runtime is put beside the engine` };
   }
   const version = ORT_VERSION.join('.');
   const what = `the folder of onnxruntime-osx-arm64-${version}.tgz of its release (or one that holds ${ORT_MAC_LIBRARY}, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} laid flat, as runtimes/osx-arm64/native/ and the root of its NuGet package Microsoft.ML.OnnxRuntime have them)`;
   if (!given) {
-    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name ${what} with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name ${what} with --ort= or CLAVILUX_ORT, or package without it with --ort=none.`);
   }
   const named = path.resolve(given);
-  // A development names the library itself, as the engine takes COLUMBINA_ORT: its folder is meant,
+  // A development names the library itself, as the engine takes CLAVILUX_ORT: its folder is meant,
   // and the root of the tgz where that folder is its lib/.
   let folder = named;
   if (/\.dylib$/i.test(named)) {
@@ -880,7 +880,7 @@ export function locateMacOrt({ args = process.argv.slice(2), env = process.env }
   }
   const found = ortMacIn(folder);
   if (found.why) {
-    throw new Error(`The ONNX Runtime of ${folder} will not do: ${found.why}. Name ${what} with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+    throw new Error(`The ONNX Runtime of ${folder} will not do: ${found.why}. Name ${what} with --ort= or CLAVILUX_ORT, or package without it with --ort=none.`);
   }
   return found;
 }
@@ -916,14 +916,14 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
   if (!layout) throw new Error(`There is no layout of the engine for ${platform}.`);
   if (layout.todo) return { skipped: `packages of ${layout.todo} bring no engine yet.` };
   const repository = path.resolve(desktop, '..');
-  const build = path.resolve(named(args, '--engine-build', 'COLUMBINA_ENGINE_BUILD') ?? path.join(repository, 'engine', 'target', 'release'));
-  const ffmpegRoot = named(args, '--ffmpeg', 'COLUMBINA_FFMPEG_LGPL') ?? process.env.FFMPEG_DIR;
+  const build = path.resolve(named(args, '--engine-build', 'CLAVILUX_ENGINE_BUILD') ?? path.join(repository, 'engine', 'target', 'release'));
+  const ffmpegRoot = named(args, '--ffmpeg', 'CLAVILUX_FFMPEG_LGPL') ?? process.env.FFMPEG_DIR;
   const engine = path.join(build, layout.engine);
   if (!existsSync(engine)) {
-    throw new Error(`There is no engine at ${engine}. Build it (cargo build --release --locked --package columbina-server --bin columbina-engine in engine/), or name its folder with --engine-build= or COLUMBINA_ENGINE_BUILD.`);
+    throw new Error(`There is no engine at ${engine}. Build it (cargo build --release --locked --package clavilux-server --bin clavilux-engine in engine/), or name its folder with --engine-build= or CLAVILUX_ENGINE_BUILD.`);
   }
   if (!ffmpegRoot) {
-    throw new Error(`There is no FFmpeg to bring with the engine: name the LGPL shared build of FFmpeg ${FFMPEG_VERSION} that it is built with by --ffmpeg=, COLUMBINA_FFMPEG_LGPL or FFMPEG_DIR.`);
+    throw new Error(`There is no FFmpeg to bring with the engine: name the LGPL shared build of FFmpeg ${FFMPEG_VERSION} that it is built with by --ffmpeg=, CLAVILUX_FFMPEG_LGPL or FFMPEG_DIR.`);
   }
   const root = path.resolve(ffmpegRoot);
   const ffmpegBin = path.join(root, layout.libraries);
@@ -977,7 +977,7 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
 /** What the notices of `folder` say of the database of Lensfun brought (its licence copied there), or that none is. */
 async function lensfunNotice(lensfun, folder) {
   if (lensfun.skipped) {
-    return 'The package brings no database of Lensfun. The lens corrections find their profiles in the XML files of that database that are put in the folder `lensfun` of the Columbina of the user (`~/.columbina/lensfun`).\n';
+    return 'The package brings no database of Lensfun. The lens corrections find their profiles in the XML files of that database that are put in the folder `lensfun` of the Clavilux of the user (`~/.clavilux/lensfun`).\n';
   }
   return writeLensfunNotices({ out: folder, licence: lensfun.licence, files: lensfun.files, revision: lensfun.revision });
 }

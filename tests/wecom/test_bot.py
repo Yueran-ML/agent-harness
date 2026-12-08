@@ -1,4 +1,4 @@
-"""The assistant in WeCom: ``columbina.wecom.bot``."""
+"""The assistant in WeCom: ``clavilux.wecom.bot``."""
 
 import asyncio
 import importlib.util
@@ -12,23 +12,23 @@ from typing import Any
 import httpx
 import pytest
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-import columbina.skills
-from columbina.agent import InboxItem
-from columbina.agent.inbox import enqueue
-from columbina.apps import FRONTEND
-from columbina.llm import LlmFailure, TextBlock, UserMessage
-from columbina.llm.adapters.scripted import Reply
-from columbina.permissions import PERMISSIONS
-from columbina.session.lock import acquire
-from columbina.wecom import bot as bot_module
-from columbina.wecom import store
-from columbina.wecom.app import WecomError
-from columbina.wecom.bot import SEEN, Assistant
-from columbina.wecom.link import RESPOND, SEND, WELCOME, Link
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.skills
+from clavilux.agent import InboxItem
+from clavilux.agent.inbox import enqueue
+from clavilux.apps import FRONTEND
+from clavilux.llm import LlmFailure, TextBlock, UserMessage
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.permissions import PERMISSIONS
+from clavilux.session.lock import acquire
+from clavilux.wecom import bot as bot_module
+from clavilux.wecom import store
+from clavilux.wecom.app import WecomError
+from clavilux.wecom.bot import SEEN, Assistant
+from clavilux.wecom.link import RESPOND, SEND, WELCOME, Link
 from support.fake_wecom import (
     BOT_ID,
     KEY,
@@ -95,7 +95,7 @@ class Rig:
         self.home = home
         self.folder = home / store.FOLDER
         # The directory of the assistant, apart from the home of the program.
-        self.cwd = home.parent / "Columbina" / "wecom"
+        self.cwd = home.parent / "Clavilux" / "wecom"
         self.socket = FakeSocket()
         self.opened = Opened(self.socket)
         self.files: dict[str, httpx.Response] = {}
@@ -245,7 +245,7 @@ async def test_the_packages_that_it_needs_are_named_where_one_is_missing(
     await rig.start()
 
     assert ended(rig) == 2
-    assert "'pip install columbina[wecom]'" in capsys.readouterr().err
+    assert "'pip install clavilux[wecom]'" in capsys.readouterr().err
 
 
 async def test_a_directory_of_what_the_program_keeps_that_cannot_be_made_ends_the_run(
@@ -414,8 +414,8 @@ async def test_the_answers_being_written_say_so_when_the_assistant_is_stopped(
     assert await asyncio.wait_for(rig.task, timeout=5) == 0
 
     assert rig.answers()[2:] == [
-        ("req-m1", "stream", "（Columbina 中途退出了，这次的回答没写完。）", True),
-        ("req-m2", "stream", "（Columbina 中途退出了，这次的回答没写完。）", True),
+        ("req-m1", "stream", "（Clavilux 中途退出了，这次的回答没写完。）", True),
+        ("req-m2", "stream", "（Clavilux 中途退出了，这次的回答没写完。）", True),
     ]
     assert rig.pushed() == []
 
@@ -580,7 +580,7 @@ async def test_whoever_opens_the_chat_before_anybody_is_paired_is_asked_for_the_
     assert welcome["headers"] == {"req_id": "req-enter"}
     assert welcome["body"] == {
         "msgtype": "text",
-        "text": {"content": "这是一个私人助手。请发送配对码，配对码在 Columbina 里能看到。"},
+        "text": {"content": "这是一个私人助手。请发送配对码，配对码在 Clavilux 里能看到。"},
     }
     await rig.stop()
 
@@ -872,7 +872,7 @@ async def test_what_waits_on_the_side_when_the_assistant_stops_is_broken_off(
 async def test_files_are_downloaded_by_a_client_of_their_own() -> None:
     client = bot_module._downloads({})  # pyright: ignore[reportPrivateUsage]
     try:
-        assert client.headers["User-Agent"].startswith("Columbina/")
+        assert client.headers["User-Agent"].startswith("Clavilux/")
         assert client.timeout.read == 60.0
     finally:
         await client.aclose()
@@ -1069,7 +1069,7 @@ async def test_stop_with_nothing_under_way_says_so(rig: Rig) -> None:
 
 async def skilled(rig: Rig) -> Path:
     skills = rig.cwd / "skills"
-    await rig.harness.ctx.plugin(columbina.skills, {"home": skills})
+    await rig.harness.ctx.plugin(clavilux.skills, {"home": skills})
     return skills
 
 
@@ -1426,9 +1426,9 @@ async def test_the_name_of_a_file_is_made_safe(rig: Rig) -> None:
 
 async def kept_in_check(rig: Rig, preset: str) -> None:
     """Load what keeps a session in check, with the preset of the program as a whole."""
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await rig.harness.ctx.plugin(plugin)
-    await rig.harness.ctx.plugin(columbina.permissions, {"preset": preset})
+    await rig.harness.ctx.plugin(clavilux.permissions, {"preset": preset})
 
 
 async def test_the_agent_of_the_assistant_changes_nothing_whatever_others_may_do(
@@ -1529,7 +1529,7 @@ async def test_whoever_mentions_the_bot_in_a_group_is_answered_in_the_conversati
     rig.harness.model.add(Reply(text="大家好"))
     assistant = await paired(rig)
 
-    in_group(rig, "@Columbina 你好", "g1")
+    in_group(rig, "@Clavilux 你好", "g1")
     await until(lambda: len(rig.answers()) == 2)
 
     assert rig.answers() == [
@@ -1559,7 +1559,7 @@ async def test_a_group_is_answered_also_before_anybody_is_paired(rig: Rig) -> No
     rig.set_up()
     await rig.start()
 
-    in_group(rig, "@Columbina 在吗", "g1", sender=OWNER)
+    in_group(rig, "@Clavilux 在吗", "g1", sender=OWNER)
     await until(lambda: len(rig.replies()) == 1)
 
     assert rig.replies() == [("req-g1", "在")]
@@ -1573,9 +1573,9 @@ async def test_each_group_has_a_conversation_of_its_own_apart_from_the_owner(rig
     rig.harness.model.add(Reply(text="one"), Reply(text="two"), Reply(text="three"))
     await paired(rig)
 
-    in_group(rig, "@Columbina 甲", "g1", group="group-1")
+    in_group(rig, "@Clavilux 甲", "g1", group="group-1")
     await until(lambda: len(rig.replies()) == 1)
-    in_group(rig, "@Columbina 乙", "g2", group="group-2")
+    in_group(rig, "@Clavilux 乙", "g2", group="group-2")
     await until(lambda: len(rig.replies()) == 2)
     rig.say("丙", "m3")
     await until(lambda: len(rig.replies()) == 3)
@@ -1605,7 +1605,7 @@ async def test_the_conversation_of_a_group_goes_on_after_a_new_start(
     await before.close()
 
     assistant = await rig.start()
-    in_group(rig, "@Columbina 是几？", "g1")
+    in_group(rig, "@Clavilux 是几？", "g1")
     await until(lambda: len(rig.replies()) == 1)
 
     assert "记住 42" in str(harness.model.requests[-1].messages)
@@ -1621,7 +1621,7 @@ async def test_a_long_answer_in_a_group_goes_on_in_the_group(rig: Rig) -> None:
     rig.harness.model.add(Reply(text=long))
     await paired(rig)
 
-    in_group(rig, "@Columbina 说吧", "g1")
+    in_group(rig, "@Clavilux 说吧", "g1")
     await until(lambda: len(rig.socket.of(SEND)) >= 1)
     await asyncio.sleep(0.05)
 
@@ -1644,7 +1644,7 @@ async def test_a_message_in_a_group_that_holds_no_words_is_said_to_be_unread(rig
 async def test_a_mention_alone_is_passed_over(rig: Rig) -> None:
     await paired(rig)
 
-    in_group(rig, "@Columbina", "g1")
+    in_group(rig, "@Clavilux", "g1")
     await asyncio.sleep(0.05)
 
     assert rig.answers() == []
@@ -1657,7 +1657,7 @@ async def test_a_quote_in_a_group_is_given_with_who_wrote(rig: Rig) -> None:
 
     in_group(
         rig,
-        "@Columbina 这句对吗",
+        "@Clavilux 这句对吗",
         "g1",
         quote={"msgtype": "text", "text": {"content": "地球是平的"}},
     )
@@ -1674,7 +1674,7 @@ async def test_a_command_in_a_group_is_only_words(rig: Rig) -> None:
     assistant = await paired(rig)
     owner = assistant._owner.agent  # pyright: ignore[reportPrivateUsage]
 
-    in_group(rig, "@Columbina /new", "g1")
+    in_group(rig, "@Clavilux /new", "g1")
     await until(lambda: len(rig.replies()) == 1)
 
     assert asked_of(rig.harness.model.requests[0]) == f"[{STRANGER} wrote:]\n/new"
@@ -1696,10 +1696,10 @@ async def test_a_group_whose_conversation_cannot_be_opened_says_so_and_tries_aga
         return await real(talk, session_id)
 
     monkeypatch.setattr(assistant, "_opened", opened)
-    in_group(rig, "@Columbina 你好", "g1")
+    in_group(rig, "@Clavilux 你好", "g1")
     await until(lambda: len(rig.replies()) == 1)
     broken[0] = False
-    in_group(rig, "@Columbina 你好", "g2")
+    in_group(rig, "@Clavilux 你好", "g2")
     await until(lambda: len(rig.replies()) == 2)
 
     assert rig.replies() == [
@@ -1717,7 +1717,7 @@ async def test_the_agent_of_a_group_changes_nothing_though_the_owner_lets_theirs
     rig.set_up(owner=OWNER, writable=True)
     assistant = await rig.start(writable=True)
 
-    in_group(rig, "@Columbina 改一下文件", "g1")
+    in_group(rig, "@Clavilux 改一下文件", "g1")
     await until(lambda: len(rig.replies()) == 1)
 
     group = assistant._groups["group-1"].agent  # pyright: ignore[reportPrivateUsage]
@@ -1731,7 +1731,7 @@ async def test_the_answers_being_written_in_groups_say_so_when_the_assistant_is_
 ) -> None:
     rig.harness.model.add(Reply(text="never", hold=True))
     await paired(rig, json_lines=True)
-    in_group(rig, "@Columbina 慢慢想", "g1")
+    in_group(rig, "@Clavilux 慢慢想", "g1")
     await asyncio.wait_for(rig.harness.model.held(), timeout=5)
     await until(lambda: len(rig.answers()) == 1)
 
@@ -1742,7 +1742,7 @@ async def test_the_answers_being_written_in_groups_say_so_when_the_assistant_is_
     assert rig.answers()[-1] == (
         "req-g1",
         "stream",
-        "（Columbina 中途退出了，这次的回答没写完。）",
+        "（Clavilux 中途退出了，这次的回答没写完。）",
         True,
     )
 
@@ -1751,9 +1751,9 @@ async def test_a_second_message_in_a_group_goes_on_in_its_conversation(rig: Rig)
     rig.harness.model.add(Reply(text="one"), Reply(text="two"))
     await paired(rig)
 
-    in_group(rig, "@Columbina 甲", "g1")
+    in_group(rig, "@Clavilux 甲", "g1")
     await until(lambda: len(rig.replies()) == 1)
-    in_group(rig, "@Columbina 乙", "g2")
+    in_group(rig, "@Clavilux 乙", "g2")
     await until(lambda: len(rig.replies()) == 2)
 
     assert "甲" in str(rig.harness.model.requests[1].messages)

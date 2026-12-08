@@ -17,11 +17,11 @@
 
 mod common;
 
-use columbina_audio::fx::ducker::{settle_for, Ducker, Param, Settings};
-use columbina_audio::testing::{
+use clavilux_audio::fx::ducker::{settle_for, Ducker, Param, Settings};
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, CountingAllocator, Run,
 };
-use columbina_audio::{Layout, Node, ParamId, Spec};
+use clavilux_audio::{Layout, Node, ParamId, Spec};
 use common::{amplitude_at, process, realtime_work, sine_at, RATE};
 
 #[global_allocator]
@@ -261,10 +261,10 @@ fn a_reset_in_the_middle_of_speech_forgets_it() {
     let mut node = ducker(|_| {});
     node.prepare(&spec).unwrap();
     let loud = Run::new(input.clone()).with_sidechain(vec![noise_rms(-10.0, 4, frames)]);
-    columbina_audio::testing::render(&mut node, &spec, &loud, |_| 1_000);
+    clavilux_audio::testing::render(&mut node, &spec, &loud, |_| 1_000);
     node.reset();
     let silent = Run::new(input.clone()).with_sidechain(vec![vec![0.0; frames]]);
-    let out = columbina_audio::testing::render(&mut node, &spec, &silent, |_| 1_000);
+    let out = clavilux_audio::testing::render(&mut node, &spec, &silent, |_| 1_000);
     assert_delayed(&out, &input, L);
 }
 
@@ -739,12 +739,12 @@ fn a_run_started_late_sounds_as_one_from_earlier_after_the_settling() {
 struct Worst(Ducker, Settings);
 
 impl Node for Worst {
-    fn prepare(&mut self, spec: &Spec) -> Result<(), columbina_audio::Unsupported> {
+    fn prepare(&mut self, spec: &Spec) -> Result<(), clavilux_audio::Unsupported> {
         self.0.prepare(spec)
     }
     fn process(
         &mut self,
-        ctx: &columbina_audio::Block,
+        ctx: &clavilux_audio::Block,
         input: &[&[f32]],
         output: &mut [&mut [f32]],
     ) {
@@ -864,7 +864,7 @@ fn the_meters_read_the_input_the_source_and_the_reduction() {
     let meter = node.meter();
     assert_eq!(meter.read(), (-200.0, -200.0, 0.0), "before any sound");
     let run = Run::new(vec![vec![0.1; frames]]).with_sidechain(vec![sine_rms(-10.0, frames)]);
-    columbina_audio::testing::render(&mut node, &spec, &run, |_| 480);
+    clavilux_audio::testing::render(&mut node, &spec, &run, |_| 480);
     let (input, source, reduction) = meter.read();
     assert!((input + 20.0).abs() <= 1e-3, "{input}");
     assert!((source + 10.0).abs() <= 0.01, "{source}");
@@ -881,7 +881,7 @@ fn the_meters_read_a_sample_that_is_not_a_number_as_silence() {
     input[frames - 10] = f32::INFINITY;
     input[frames - 9] = f32::NEG_INFINITY;
     let run = Run::new(vec![input]).with_sidechain(vec![vec![0.0; frames]]);
-    columbina_audio::testing::render(&mut node, &spec, &run, |_| 480);
+    clavilux_audio::testing::render(&mut node, &spec, &run, |_| 480);
     let (input, source, reduction) = node.meter().read();
     assert!((input + 20.0).abs() <= 1e-3, "{input}");
     assert_eq!((source, reduction), (-200.0, 0.0));
@@ -889,7 +889,7 @@ fn the_meters_read_a_sample_that_is_not_a_number_as_silence() {
 
 #[test]
 fn the_parameters_are_the_fields_of_the_model_s_ducker_in_its_ranges() {
-    use columbina_model::audio::fx::Ducker as Model;
+    use clavilux_model::audio::fx::Ducker as Model;
     let model = Model::default();
     let settings = Settings::default();
     let paths: Vec<_> = Param::ALL.iter().map(|p| p.path()).collect();
@@ -972,7 +972,7 @@ fn settings_set_one_by_one_sound_as_the_settings_made_at_once() {
         node.set(param, value);
     }
     node.reset();
-    let set = columbina_audio::testing::render(&mut node, &spec_whole, &run, |left| left);
+    let set = clavilux_audio::testing::render(&mut node, &spec_whole, &run, |left| left);
     assert_eq!(made, set);
     // Out of range and not numbers are kept in range or ignored.
     let mut node = ducker(|_| {});

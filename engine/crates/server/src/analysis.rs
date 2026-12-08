@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_media::photo::Orientation;
-use columbina_media::{AudioDecoder, Converter, Hardware, MediaError, Rgba, VideoDecoder};
-use columbina_model::color::DEVELOPED_RAW_CODECS;
-use columbina_model::{ChannelSource, Media, Time};
+use clavilux_media::photo::Orientation;
+use clavilux_media::{AudioDecoder, Converter, Hardware, MediaError, Rgba, VideoDecoder};
+use clavilux_model::color::DEVELOPED_RAW_CODECS;
+use clavilux_model::{ChannelSource, Media, Time};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
@@ -241,7 +241,7 @@ impl Analysis {
             // Without a cache, an absent source channel is refused now, before any job. A file
             // that cannot be opened is left to the job, which says why, as for the media.
             if let Some(sources) = &mix {
-                if let Ok(sounds) = columbina_media::sounds(Path::new(&media.path)) {
+                if let Ok(sounds) = clavilux_media::sounds(Path::new(&media.path)) {
                     mix_picks(&sounds, sources)?;
                 }
             }
@@ -475,14 +475,14 @@ fn picture(media: &Media, spec: &ThumbSpec) -> Result<Rgba, Fault> {
         .video
         .as_ref()
         .map(|video| video.codec.as_str())
-        .filter(|codec| columbina_media::cinema_dng::by_libraw(codec));
+        .filter(|codec| clavilux_media::cinema_dng::by_libraw(codec));
     if let Some(codec) = by_libraw {
         let (w, h) = if spec.rotation % 180 != 0 {
             (spec.height, spec.width)
         } else {
             (spec.width, spec.height)
         };
-        return columbina_media::cinema_dng::thumbnail(
+        return clavilux_media::cinema_dng::thumbnail(
             Path::new(&media.path),
             codec,
             spec.frame,
@@ -605,7 +605,7 @@ fn stream_spec(media: &Media, stream: usize) -> Result<Option<WaveSpec>, Fault> 
 /// The channels that the file of the media says that its stream `stream` has, as
 /// [`stream_spec`] reads them; none where the file cannot be opened.
 fn stream_channels(media: &Media, stream: usize) -> Result<Option<u16>, Fault> {
-    let Ok(sounds) = columbina_media::sounds(Path::new(&media.path)) else {
+    let Ok(sounds) = clavilux_media::sounds(Path::new(&media.path)) else {
         return Ok(None);
     };
     sounds
@@ -675,7 +675,7 @@ fn open_decoder(
     let decoder = match stream {
         None => AudioDecoder::open(
             path,
-            remix.map(|channels| columbina_media::AudioFormat {
+            remix.map(|channels| clavilux_media::AudioFormat {
                 channels,
                 rate: media.facts.audio.as_ref().expect("checked audio").rate,
             }),
@@ -719,9 +719,9 @@ fn decode_into(
         }
         // Every stream of sound is placed by the start of the best one, as its clips are.
         let origin = if media.facts.video.is_some() {
-            columbina_media::video_start(path)?
+            clavilux_media::video_start(path)?
         } else if stream.is_some() {
-            columbina_media::sound_start(path)?
+            clavilux_media::sound_start(path)?
         } else {
             decoder.start()
         };
@@ -793,7 +793,7 @@ fn mix_key(media: &Media, sources: &[ChannelSource]) -> String {
 /// The native channels of a mix, and the highest sample rate among their streams; a source
 /// that is not a channel of a stream of sound of the file is refused as `-32602`.
 fn mix_picks(
-    sounds: &columbina_media::Sounds,
+    sounds: &clavilux_media::Sounds,
     sources: &[ChannelSource],
 ) -> Result<(Vec<crate::play::mix::reader::Pick>, u32), Fault> {
     let mut rate = 0;
@@ -840,7 +840,7 @@ fn mix_of(
 ) -> Result<Wave, Fault> {
     use crate::play::mix::reader::{Lane, Layout, Reader};
     let cannot = |message: &str| cannot_read(&media.path, "decode", message);
-    let sounds = columbina_media::sounds(Path::new(&media.path))
+    let sounds = clavilux_media::sounds(Path::new(&media.path))
         .map_err(|error| cannot_read(&media.path, error.reason(), &error.to_string()))?;
     let (picks, rate) = mix_picks(&sounds, sources)?;
     if rate == 0 {
@@ -1232,7 +1232,7 @@ mod tests {
 
     #[test]
     fn a_cache_name_takes_12_digits_of_the_digest_and_never_panics_on_a_bad_one() {
-        let mut media = columbina_model::Project::sample().media[0].clone();
+        let mut media = clavilux_model::Project::sample().media[0].clone();
         media.id = "m/1".into();
         media.identity.digest = "0123456789abcdef".repeat(4);
         assert_eq!(stem(&media), "m%2F1-0123456789ab");
@@ -1247,7 +1247,7 @@ mod tests {
 
     #[test]
     fn only_camera_raw_that_the_engine_develops_is_marked_in_the_name_of_its_thumbnail() {
-        let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
+        let mut media = Media::clone(&clavilux_model::Project::sample().media[0]);
         let name = |media: &Media| {
             let request = ThumbnailRequest {
                 media: media.id.clone(),

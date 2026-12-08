@@ -2,17 +2,17 @@
 
 import pytest
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.agent import RUNTIME_FACTS, Agent, Facts
-from columbina.approval import APPROVAL
-from columbina.builtin_tools import shell
-from columbina.context import runtime
-from columbina.llm.adapters.scripted import Reply
-from columbina.sandbox import SANDBOX, Mode, Strength
-from columbina.session import UserMessageEvent
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.agent import RUNTIME_FACTS, Agent, Facts
+from clavilux.approval import APPROVAL
+from clavilux.builtin_tools import shell
+from clavilux.context import runtime
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.sandbox import SANDBOX, Mode, Strength
+from clavilux.session import UserMessageEvent
 from support.loop import SYSTEM, Harness, context, idle, user
 from support.sandboxes import Holding
 
@@ -20,7 +20,7 @@ HELD = "commands are held: not at all. A command can do whatever the user of thi
 ASK = "approval: ask. A call that needs a yes is put to the user, if somebody is there to ask."
 WRITE = (
     "sandbox mode: workspace-write. Files in the working directory can be written, except in "
-    ".git and .columbina. Studio video tools may manage .columbina/studio, and edit/write may "
+    ".git and .clavilux. Studio video tools may manage .clavilux/studio, and edit/write may "
     "change its story/t<N>.md files. Outside the working directory no file can be read or written."
 )
 
@@ -62,10 +62,10 @@ async def test_without_the_plugin_no_facts_are_told(harness: Harness) -> None:
 
 async def test_every_plugin_that_knows_a_fact_adds_it(harness: Harness) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
-    await ctx.plugin(columbina.approval)
-    await ctx.plugin(columbina.permissions)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
+    await ctx.plugin(clavilux.approval)
+    await ctx.plugin(clavilux.permissions)
     await ctx.plugin(shell)
     await ctx.plugin(runtime)
     agent = await harness.agent(Reply(text="Hello!"))
@@ -81,8 +81,8 @@ async def test_facts_are_told_again_when_one_of_them_has_changed_and_only_then(
     harness: Harness,
 ) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
     await ctx.plugin(runtime)
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."), Reply(text="Three."))
     where = f"working directory: {harness.cwd}"
@@ -105,8 +105,8 @@ async def test_facts_are_told_again_when_one_of_them_has_changed_and_only_then(
 
 async def test_a_plugin_that_leaves_takes_its_facts_with_it(harness: Harness) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    sandbox = await ctx.plugin(columbina.sandbox)
+    await ctx.plugin(clavilux.fs)
+    sandbox = await ctx.plugin(clavilux.sandbox)
     await ctx.plugin(runtime)
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."))
     where = f"working directory: {harness.cwd}"
@@ -133,8 +133,8 @@ async def test_the_mode_of_the_sandbox_is_told_with_what_it_means(
     harness: Harness, mode: Mode, told: str
 ) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, {"mode": mode})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, {"mode": mode})
     await ctx.plugin(runtime)
     agent = await harness.agent(Reply(text="Hello!"))
 
@@ -154,8 +154,8 @@ async def test_how_well_commands_are_held_is_told_by_what_holds_them(
     harness: Harness, strength: Strength, told: str
 ) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, {"provider": "holding"})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, {"provider": "holding"})
     ctx.use(SANDBOX).providers.add(ctx, "holding", Holding(strength))
     await ctx.plugin(runtime)
     agent = await harness.agent(Reply(text="Hello!"))
@@ -167,8 +167,8 @@ async def test_how_well_commands_are_held_is_told_by_what_holds_them(
 
 async def test_what_holds_the_commands_tells_the_model_where_they_run(harness: Harness) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, {"provider": "holding"})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, {"provider": "holding"})
     said = {"commands run in": "a box, away from this machine"}
     ctx.use(SANDBOX).providers.add(ctx, "holding", Holding(told=said))
     await ctx.plugin(runtime)
@@ -183,11 +183,11 @@ async def test_where_commands_run_elsewhere_the_model_is_told_the_shell_of_that_
     harness: Harness,
 ) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, {"provider": "elsewhere"})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, {"provider": "elsewhere"})
     ctx.use(SANDBOX).providers.add(ctx, "elsewhere", Holding(shell="bash"))
-    await ctx.plugin(columbina.approval)
-    await ctx.plugin(columbina.permissions)
+    await ctx.plugin(clavilux.approval)
+    await ctx.plugin(clavilux.permissions)
     await ctx.plugin(shell)
     await ctx.plugin(runtime)
     agent = await harness.agent(Reply(text="Hello!"))
@@ -200,7 +200,7 @@ async def test_where_commands_run_elsewhere_the_model_is_told_the_shell_of_that_
 
 async def test_a_session_in_which_nobody_is_asked_is_told_so(harness: Harness) -> None:
     ctx = harness.ctx
-    await ctx.plugin(columbina.approval)
+    await ctx.plugin(clavilux.approval)
     await ctx.plugin(runtime)
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."))
     await turn(agent, "First.")

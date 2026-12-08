@@ -1,8 +1,8 @@
-//! The catalog of the settings that take keys ([`columbina_model::catalog`]), written out for
+//! The catalog of the settings that take keys ([`clavilux_model::catalog`]), written out for
 //! the copies that clients keep of the bounds of those settings: the palettes of the desktop
 //! draw a setting on the scale that the engine checks it against.
 //!
-//! The file `tests/data/catalog.json` is written anew when `COLUMBINA_WRITE_EXAMPLES=1` is set;
+//! The file `tests/data/catalog.json` is written anew when `CLAVILUX_WRITE_EXAMPLES=1` is set;
 //! otherwise it is checked to be as the catalog is now. It holds the entries of each kind of
 //! node that has any, under the name of the kind, and those of a clip under `clip`, one to a
 //! line, in the order of the catalog; and those of each kind of node of a composition that has
@@ -10,8 +10,8 @@
 
 use std::path::Path;
 
-use columbina_model::catalog::{clip, corrector, fusion, key_mixer, Entry};
-use columbina_model::fusion::Kind;
+use clavilux_model::catalog::{clip, corrector, fusion, key_mixer, Entry};
+use clavilux_model::fusion::Kind;
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/catalog.json");
 
@@ -53,7 +53,7 @@ fn written() -> String {
 #[test]
 fn the_catalog_is_written_as_it_is() {
     let text = written();
-    if std::env::var("COLUMBINA_WRITE_EXAMPLES").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_EXAMPLES").as_deref() == Ok("1") {
         std::fs::write(FILE, &text).unwrap();
         return;
     }
@@ -61,8 +61,8 @@ fn the_catalog_is_written_as_it_is() {
     let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).ok();
     assert!(
         read(&kept).is_some() && read(&kept) == read(&text),
-        "{FILE} is not as the catalog is now: run the tests of columbina-model with \
-         COLUMBINA_WRITE_EXAMPLES=1 to write it anew"
+        "{FILE} is not as the catalog is now: run the tests of clavilux-model with \
+         CLAVILUX_WRITE_EXAMPLES=1 to write it anew"
     );
 }
 

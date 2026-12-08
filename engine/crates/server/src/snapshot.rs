@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use columbina_model::Project;
+use clavilux_model::Project;
 
 /// A project that can be kept behind a shared pointer.
 pub trait Snapshot {

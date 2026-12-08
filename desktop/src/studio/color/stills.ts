@@ -28,7 +28,7 @@ const THUMBNAIL_MOST = 270;
 /** What the Gallery's menu sets for every apply and append after it (pp. 3264, 3285). */
 export interface ApplySettings { keyframes: KeyframesUsing; preserve: number }
 export const DEFAULT_APPLY: ApplySettings = { keyframes: 'none', preserve: 0 };
-const APPLY_KEY = 'columbina.studio.gallery.apply';
+const APPLY_KEY = 'clavilux.studio.gallery.apply';
 
 /** The settings of the Gallery's menu, as this computer keeps them. */
 export function readApplySettings(): ApplySettings {
@@ -53,7 +53,7 @@ export function keepApplySettings(settings: ApplySettings): void {
  */
 export interface Memories { album: string | null; slots: (string | null)[] }
 export const NO_MEMORIES: Memories = { album: null, slots: MEMORY_LETTERS.map(() => null) };
-const memoriesKey = (project: string) => `columbina.studio.memories:${project}`;
+const memoriesKey = (project: string) => `clavilux.studio.memories:${project}`;
 
 export function readMemories(project: string): Memories {
   try {

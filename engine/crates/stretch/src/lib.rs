@@ -3,7 +3,7 @@
 //! apart from the speed (a clip's Pitch, p. 3826, and the Pitch insert, p. 3971).
 //!
 //! The library is C++ and header-only; a thin shim (`src/shim.cpp`) puts a C interface over it,
-//! built by `build.rs` with the cached `cc` and linked statically, as `columbina-ocio` does with
+//! built by `build.rs` with the cached `cc` and linked statically, as `clavilux-ocio` does with
 //! `OpenColorIO`. [`Stretch`] is the one safe face of it.
 //!
 //! # The sources
@@ -33,7 +33,7 @@
 //! stretcher fed the same input in the same calls after a reset gives the same output to the bit,
 //! as does a new one. The output does depend on how the input and output are cut into calls of
 //! [`Stretch::process`]: a caller that wants output independent of its blocks cuts the calls on a
-//! grid of its own (as `columbina-audio` does).
+//! grid of its own (as `clavilux-audio` does).
 
 #[allow(unsafe_code)]
 mod ffi;

@@ -1,4 +1,4 @@
-use columbina_model::{apply, Change, Edit, History, LanesOf, Op, Project, Track, TrackKind};
+use clavilux_model::{apply, Change, Edit, History, LanesOf, Op, Project, Track, TrackKind};
 use serde_json::json;
 
 #[test]
@@ -43,11 +43,11 @@ fn separated_group_copies_keep_each_slices_automation_and_undo_together() {
     let result = bed(history.project());
     for start in [50, 100] {
         for offset in 0..25 {
-            let source_time = columbina_model::Time {
+            let source_time = clavilux_model::Time {
                 ticks: start + offset,
                 scale: 25,
             };
-            let destination_time = columbina_model::Time {
+            let destination_time = clavilux_model::Time {
                 ticks: start + offset + 150,
                 scale: 25,
             };
@@ -57,7 +57,7 @@ fn separated_group_copies_keep_each_slices_automation_and_undo_together() {
         }
     }
     for ticks in 0..150 {
-        let time = columbina_model::Time { ticks, scale: 25 };
+        let time = clavilux_model::Time { ticks, scale: 25 };
         assert!((original.value_at(time) - result.value_at(time)).abs() < 1e-12);
     }
     history.undo("desktop").unwrap().unwrap();
@@ -110,7 +110,7 @@ fn bypass_preserves_group_settings_and_stops_mix_and_automation_followers() {
     let mut project = project();
     let of = LanesOf::Track("A1".into());
     assert_eq!(
-        columbina_model::edit::grouped_with(&project.timelines[0], &of, "fader_db"),
+        clavilux_model::edit::grouped_with(&project.timelines[0], &of, "fader_db"),
         vec!["A2"]
     );
     let bypass = serde_json::from_value(
@@ -120,11 +120,11 @@ fn bypass_preserves_group_settings_and_stops_mix_and_automation_followers() {
     let inverse = apply(&mut project, bypass).unwrap();
     assert!(project.timelines[0].track_groups[0].active);
     assert_eq!(
-        columbina_model::edit::grouped_with(&project.timelines[0], &of, "fader_db"),
+        clavilux_model::edit::grouped_with(&project.timelines[0], &of, "fader_db"),
         Vec::<String>::new()
     );
     let edit = serde_json::from_value(json!({"edit":"set_track_audio","timeline":"t1","track":"A1","patch":{"strip":{"fader_db":-3}}})).unwrap();
-    columbina_model::expand(&mut project, edit).unwrap();
+    clavilux_model::expand(&mut project, edit).unwrap();
     assert_eq!(
         project.timelines[0]
             .tracks
@@ -138,7 +138,7 @@ fn bypass_preserves_group_settings_and_stops_mix_and_automation_followers() {
     );
     apply(&mut project, inverse).unwrap();
     assert_eq!(
-        columbina_model::edit::grouped_with(&project.timelines[0], &of, "fader_db"),
+        clavilux_model::edit::grouped_with(&project.timelines[0], &of, "fader_db"),
         vec!["A2"]
     );
 }
@@ -317,11 +317,11 @@ fn pan_and_send_relative_followers_return_from_clamps_when_restored_per_preview(
                 serde_json::from_value(json!({"edit":"set_track_audio","timeline":"t1","track":id,
                 "patch":{"strip":{"pan":strip.pan,"sends":strip.sends}},"follow_groups":false}))
                 .unwrap();
-            columbina_model::expand(&mut p, restore).unwrap();
+            clavilux_model::expand(&mut p, restore).unwrap();
         }
         let edit = serde_json::from_value(json!({"edit":"set_track_audio","timeline":"t1","track":"A1",
             "patch":{"strip":{"pan":{"x":x},"sends":[{"bus":"B1","level_db":gain}]}},"follow_groups":true})).unwrap();
-        columbina_model::expand(&mut p, edit).unwrap();
+        clavilux_model::expand(&mut p, edit).unwrap();
         let strip = &p.timelines[0]
             .tracks
             .iter()
@@ -333,11 +333,11 @@ fn pan_and_send_relative_followers_return_from_clamps_when_restored_per_preview(
         assert_eq!(strip.sends[0].level_db, wanted_gain);
     }
     assert_eq!(
-        columbina_model::edit::grouped_with(&p.timelines[0], &LanesOf::Track("A1".into()), "pan.x"),
+        clavilux_model::edit::grouped_with(&p.timelines[0], &LanesOf::Track("A1".into()), "pan.x"),
         vec!["A2"]
     );
     assert_eq!(
-        columbina_model::edit::grouped_with(
+        clavilux_model::edit::grouped_with(
             &p.timelines[0],
             &LanesOf::Track("A1".into()),
             "send.B1.level_db"
@@ -345,7 +345,7 @@ fn pan_and_send_relative_followers_return_from_clamps_when_restored_per_preview(
         vec!["A2"]
     );
     assert_eq!(
-        columbina_model::edit::grouped_with(
+        clavilux_model::edit::grouped_with(
             &p.timelines[0],
             &LanesOf::Track("A1".into()),
             "insert.I1.gain_db"
@@ -383,7 +383,7 @@ fn grouped_copy_merges_overlapping_spans_and_retains_reverse_source_mapping() {
     let before = p.clone();
     let edit = serde_json::from_value(json!({"edit":"place_copies","timeline":"t1","grouped":true,
         "copies":[{"clip":source.id,"track":"A1","start":200},{"clip":second.id,"track":"A1","start":250}]})).unwrap();
-    columbina_model::expand(&mut p, edit).unwrap();
+    clavilux_model::expand(&mut p, edit).unwrap();
     let clips = &p.timelines[0]
         .tracks
         .iter()

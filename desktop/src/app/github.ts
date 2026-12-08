@@ -1,6 +1,6 @@
 /**
- * What the page makes of the sign-in to GitHub: who is signed in, as `columbina login --status`
- * says, and how a sign-in goes, as `columbina login github --json` tells it line by line.
+ * What the page makes of the sign-in to GitHub: who is signed in, as `clavilux login --status`
+ * says, and how a sign-in goes, as `clavilux login github --json` tells it line by line.
  * Nothing here draws, so all of it can be tried with plain values.
  */
 
@@ -17,12 +17,12 @@ export type Account =
   | { kind: 'unknown' }
   /** There is no service program to ask, as in a replay. */
   | { kind: 'unavailable' }
-  /** This build of Columbina has no GitHub App to sign in with. `why` is what the program said. */
+  /** This build of Clavilux has no GitHub App to sign in with. `why` is what the program said. */
   | { kind: 'unregistered'; why: string }
   /** Nobody is signed in. `ended` is what the program said where a sign-in ran out. */
   | { kind: 'nobody'; installUrl: string; ended: string | null }
   /**
-   * Somebody is signed in. `repositories` are those that Columbina may reach, or null where
+   * Somebody is signed in. `repositories` are those that Clavilux may reach, or null where
    * GitHub could not be asked, and `offline` says why then.
    */
   | { kind: 'signedIn'; person: Person; repositories: string[] | null; offline: string | null; installUrl: string }
@@ -50,7 +50,7 @@ const repositoriesOf = (value: unknown): string[] | null =>
   (Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string' && name !== '') : null);
 
 /**
- * Read what `columbina login --status --json` answered, with what the shell adds: whether the
+ * Read what `clavilux login --status --json` answered, with what the shell adds: whether the
  * user said on the first page that GitHub can wait. Null is the answer where there is no
  * service program.
  */
@@ -105,7 +105,7 @@ export function signInAfter(state: SignIn, said: Record<string, unknown>, now: n
 }
 
 /**
- * What `columbina logout github --json` answered: where the right that was given to the app
+ * What `clavilux logout github --json` answered: where the right that was given to the app
  * is taken back on GitHub, or why nothing was done.
  */
 export function signedOutOf(answer: unknown): { revoke: string | null } | { code: string; said: string } {

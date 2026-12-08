@@ -1,10 +1,10 @@
-"""Where the requests that Columbina makes itself go: ``columbina.net``."""
+"""Where the requests that Clavilux makes itself go: ``clavilux.net``."""
 
 from collections.abc import Mapping
 
 import pytest
 
-from columbina.net import proxy_for
+from clavilux.net import proxy_for
 
 CLASH = {"https": "http://127.0.0.1:7890", "http": "http://127.0.0.1:7891"}
 """What a tool such as Clash leaves in the settings of the system."""

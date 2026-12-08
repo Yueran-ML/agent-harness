@@ -8,9 +8,9 @@ from typing import Any, Self
 import httpx
 import pytest
 
-import columbina.llm
-from columbina.kernel import Context
-from columbina.llm import (
+import clavilux.llm
+from clavilux.kernel import Context
+from clavilux.llm import (
     LLM,
     AssistantMessage,
     BlockEnd,
@@ -36,9 +36,9 @@ from columbina.llm import (
     UsageChunk,
     UserMessage,
 )
-from columbina.llm.adapters import anthropic_messages
-from columbina.llm.adapters.anthropic_messages import AnthropicMessages, Config, build_body
-from columbina.llm.credentials import keep
+from clavilux.llm.adapters import anthropic_messages
+from clavilux.llm.adapters.anthropic_messages import AnthropicMessages, Config, build_body
+from clavilux.llm.credentials import keep
 from support.vault import Memory
 
 KEY = "sk-ant-test-0123456789"
@@ -1530,7 +1530,7 @@ async def test_a_list_that_cannot_be_reached_is_a_failure_of_the_connection(
 async def test_the_plugin_registers_an_adapter_that_thinks_in_the_manner_of_anthropic(
     ctx: Context,
 ) -> None:
-    await ctx.plugin(columbina.llm, {})
+    await ctx.plugin(clavilux.llm, {})
     await ctx.plugin(anthropic_messages, {"provider": "claude", "base_url": "https://x.test"})
 
     adapter = ctx.use(LLM).adapters.get("claude")

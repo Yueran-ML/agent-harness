@@ -1,4 +1,4 @@
-"""Setting up the assistant in WeCom: ``columbina.wecom.setup``."""
+"""Setting up the assistant in WeCom: ``clavilux.wecom.setup``."""
 
 import json
 from pathlib import Path
@@ -6,10 +6,10 @@ from typing import Any
 
 import pytest
 
-from columbina.session.lock import acquire
-from columbina.wecom import store
-from columbina.wecom.app import WecomError
-from columbina.wecom.setup import (
+from clavilux.session.lock import acquire
+from clavilux.wecom import store
+from clavilux.wecom.app import WecomError
+from clavilux.wecom.setup import (
     NEXT,
     at_a_terminal,
     checked,
@@ -74,7 +74,7 @@ async def test_a_bot_is_kept_for_the_place_that_the_environment_names(home: Path
     place = "wss://wecom.example.com"
     opened = taking()
 
-    await kept_from(home, BOT, {"COLUMBINA_WECOM_WS": place}, opener=opened)
+    await kept_from(home, BOT, {"CLAVILUX_WECOM_WS": place}, opener=opened)
 
     assert opened.asked == [(place, None)]
     assert store.secret(home, place) == SECRET
@@ -136,7 +136,7 @@ async def test_a_bot_is_checked_with_the_library_of_websockets_where_no_opener_i
 
     place, stop = serving(wecom)
     try:
-        await checked(BOT_ID, SECRET, {"COLUMBINA_WECOM_WS": place})
+        await checked(BOT_ID, SECRET, {"CLAVILUX_WECOM_WS": place})
     finally:
         stop()
 
@@ -240,7 +240,7 @@ def test_nothing_set_up_is_said(home: Path) -> None:
     assert status_of(home, {}) == {
         "set_up": False,
         "running": False,
-        "folder": str(home.parent / "Columbina" / "wecom"),
+        "folder": str(home.parent / "Clavilux" / "wecom"),
     }
 
 

@@ -5,21 +5,21 @@ import threading
 
 import pytest
 
-import columbina.approval
-import columbina.commands.permissions
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina import cancellation
-from columbina.agent import Agent
-from columbina.apps.serve import server as server_module
-from columbina.apps.serve.rpc import INVALID_PARAMS, LEAVING, NOT_IDLE
-from columbina.commands import COMMANDS, Command
-from columbina.compaction import EVENTS as COMPACTION_EVENTS
-from columbina.compaction import CompactionStartEvent
-from columbina.llm.adapters.scripted import Reply
-from columbina.sandbox import SANDBOX
-from columbina.session import Listed, SessionError, Sessions, UserMessageEvent
+import clavilux.approval
+import clavilux.commands.permissions
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux import cancellation
+from clavilux.agent import Agent
+from clavilux.apps.serve import server as server_module
+from clavilux.apps.serve.rpc import INVALID_PARAMS, LEAVING, NOT_IDLE
+from clavilux.commands import COMMANDS, Command
+from clavilux.compaction import EVENTS as COMPACTION_EVENTS
+from clavilux.compaction import CompactionStartEvent
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.sandbox import SANDBOX
+from clavilux.session import Listed, SessionError, Sessions, UserMessageEvent
 from support.sandboxes import Holding
 from support.served import WINDOW, Served
 from support.terminal import until
@@ -832,7 +832,7 @@ async def test_a_model_that_is_named_while_no_session_is_open_is_told_with_the_n
         raise SessionError("it is torn")
 
     # The session is closed to be opened again, and cannot be: none is open after that.
-    monkeypatch.setattr("columbina.apps.serve.server.open_agent", torn)
+    monkeypatch.setattr("clavilux.apps.serve.server.open_agent", torn)
     await served.far.refusal("session/open", {"session_id": "mine"})
     monkeypatch.undo()
     before = len(served.far.told("session.status"))
@@ -859,10 +859,10 @@ async def test_a_model_that_is_named_while_no_session_is_open_is_told_with_the_n
 async def permitted(served: Served, preset: str = "workspace-write") -> None:
     """Load what keeps a session in check, with the command that shows and changes it."""
     harness = served.harness
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await harness.ctx.plugin(plugin)
-    await harness.ctx.plugin(columbina.permissions, {"preset": preset})
-    await harness.ctx.plugin(columbina.commands.permissions)
+    await harness.ctx.plugin(clavilux.permissions, {"preset": preset})
+    await harness.ctx.plugin(clavilux.commands.permissions)
     await served.opened()
 
 
@@ -902,7 +902,7 @@ async def test_a_session_that_may_do_anything_and_asks_nobody_says_so(served: Se
 async def test_only_the_policy_of_approval_is_told_where_nothing_else_is_loaded(
     served: Served,
 ) -> None:
-    await served.harness.ctx.plugin(columbina.approval, {"policy": "never"})
+    await served.harness.ctx.plugin(clavilux.approval, {"policy": "never"})
     await served.opened()
 
     (told,) = served.far.told("session.status")
@@ -911,8 +911,8 @@ async def test_only_the_policy_of_approval_is_told_where_nothing_else_is_loaded(
 
 
 async def test_only_the_sandbox_is_told_where_nothing_else_is_loaded(served: Served) -> None:
-    await served.harness.ctx.plugin(columbina.fs)
-    await served.harness.ctx.plugin(columbina.sandbox, {"mode": "read-only"})
+    await served.harness.ctx.plugin(clavilux.fs)
+    await served.harness.ctx.plugin(clavilux.sandbox, {"mode": "read-only"})
     await served.opened()
 
     (told,) = served.far.told("session.status")
@@ -925,8 +925,8 @@ async def test_how_well_the_commands_of_a_session_are_held_is_told_as_what_holds
 ) -> None:
     # A desktop application shows it. Where commands run in a container it is no "none".
     ctx = served.harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, {"provider": "holding"})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, {"provider": "holding"})
     ctx.use(SANDBOX).providers.add(ctx, "holding", Holding("partial"))
     await served.opened()
 

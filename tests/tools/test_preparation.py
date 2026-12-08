@@ -7,9 +7,9 @@ from typing import cast
 import pytest
 from pydantic import BaseModel, JsonValue, PrivateAttr
 
-from columbina.kernel import Context, Next
-from columbina.llm import ToolCallBlock
-from columbina.tools import (
+from clavilux.kernel import Context, Next
+from clavilux.llm import ToolCallBlock
+from clavilux.tools import (
     PRE_EXECUTE,
     RESULT,
     Decision,

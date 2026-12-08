@@ -16,10 +16,10 @@
 
 pub mod masks;
 
-use columbina_infer::{Cancel, InferError, Input, Output, Runtime};
-use columbina_model::layers::{Affine, Hash};
-use columbina_model::{Look, Project};
-use columbina_pixels::{PixelsError, Plane, Rect};
+use clavilux_infer::{Cancel, InferError, Input, Output, Runtime};
+use clavilux_model::layers::{Affine, Hash};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{PixelsError, Plane, Rect};
 use serde_json::json;
 
 use crate::photo::jobs::{EngineParts, JobFailure};
@@ -187,7 +187,7 @@ pub fn unmapped() -> JobFailure {
 }
 
 /// A run of `file` through `runtime`, given `cancel`, so that a run under way is terminated once
-/// it is set (§12.3): what `columbina_infer::models` runs a model through (`models::Run`).
+/// it is set (§12.3): what `clavilux_infer::models` runs a model through (`models::Run`).
 pub fn runner<'a>(
     runtime: &'a Runtime,
     file: ModelFile,
@@ -380,7 +380,7 @@ impl Source for Drawn<'_> {
 
 #[cfg(test)]
 mod tests {
-    use columbina_infer::{InferError, Paths, Runtime};
+    use clavilux_infer::{InferError, Paths, Runtime};
     use serde_json::json;
 
     use super::{failure, require, SAM_ENCODER, SUBJECT};

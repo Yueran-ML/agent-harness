@@ -1,6 +1,6 @@
 // The lens corrections of a photo on the card (`lens.rs`): each pixel of a part of the corrected
 // picture read from a window of a level of the picture taken, where
-// `columbina_media::lens::Correction::lookup` says that its red, green and blue come from, times
+// `clavilux_media::lens::Correction::lookup` says that its red, green and blue come from, times
 // their gains. It is that function, step for step, in floats of 32 bits; the tests of `lens.rs`
 // hold it to it.
 

@@ -10,11 +10,11 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.workflows.script import methods
-from columbina.workflows.script.errors import ScriptError, ScriptLimit, Where
-from columbina.workflows.script.methods import ATTRIBUTES, METHODS, attribute
-from columbina.workflows.script.operators import mapping_get, mapping_set
-from columbina.workflows.script.values import (
+from clavilux.workflows.script import methods
+from clavilux.workflows.script.errors import ScriptError, ScriptLimit, Where
+from clavilux.workflows.script.methods import ATTRIBUTES, METHODS, attribute
+from clavilux.workflows.script.operators import mapping_get, mapping_set
+from clavilux.workflows.script.values import (
     BoundMethod,
     BudgetValue,
     Builtin,

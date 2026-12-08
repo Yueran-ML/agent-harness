@@ -142,7 +142,7 @@ impl<K: Clone + Eq + Hash + Send + 'static> Builder<K> {
         let shared = Arc::clone(&self.shared);
         let gpu = Arc::clone(&self.gpu);
         std::thread::Builder::new()
-            .name("columbina-pipelines".into())
+            .name("clavilux-pipelines".into())
             .spawn(move || loop {
                 let job = {
                     let receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);

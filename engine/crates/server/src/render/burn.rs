@@ -11,18 +11,18 @@
 //! titles: white is the Graphics White Level of the project, not the peak of an output of HDR
 //! (`Colour::apply_over`). The subtitles of a track chosen that has a style are its captions
 //! (AI Animated Subtitles), made at the frame by the functions that the preview makes them by
-//! (`columbina_compose::captions`), on a canvas of the size of the pictures of the file, and
+//! (`clavilux_compose::captions`), on a canvas of the size of the pictures of the file, and
 //! drawn as the preview draws them, their words as they are said; those of a track without one
 //! are burned in as they always were.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use columbina_compose::geometry::fit;
-use columbina_compose::{Composite, Crop, Scene, SceneLayer, Source, Text, Transform};
-use columbina_media::{Converter, Hardware, NativePicture, Timecode, VideoDecoder};
-use columbina_model::project::{Rgba, Styled, TextAlign, TitleBackground};
-use columbina_model::{Project, Rate, Timeline};
+use clavilux_compose::geometry::fit;
+use clavilux_compose::{Composite, Crop, Scene, SceneLayer, Source, Text, Transform};
+use clavilux_media::{Converter, Hardware, NativePicture, Timecode, VideoDecoder};
+use clavilux_model::project::{Rgba, Styled, TextAlign, TitleBackground};
+use clavilux_model::{Project, Rate, Timeline};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -275,7 +275,7 @@ fn line_of(text: &str, what: &str) -> Result<String, Fault> {
 /// camera raw, through its source, as the file and its sidecar say
 /// ([`crate::raw_frames::still_of_path`]).
 fn picture_of(path: &Path) -> Result<Arc<NativePicture>, Fault> {
-    let unread = |error: columbina_media::MediaError| {
+    let unread = |error: clavilux_media::MediaError| {
         refused(format!(
             "burn_in: the picture {} of the watermark cannot be read: {error}",
             path.display()
@@ -418,20 +418,20 @@ impl Burn {
 /// Of the tracks of subtitles `chosen` (by their ids) of `timeline`: the ids of those without a
 /// style, whose subtitles are burned in as subtitles always were; and the captions at frame
 /// `frame` of those with one, on a picture of `size`, in the order of the tracks, as the
-/// preview makes them ([`columbina_compose::captions::of_track`]). Where none has a style, all
+/// preview makes them ([`clavilux_compose::captions::of_track`]). Where none has a style, all
 /// that are chosen, as they always were.
 fn styled_apart(
     timeline: &Timeline,
     chosen: &[String],
     frame: i64,
     size: (u32, u32),
-) -> (Vec<String>, Vec<columbina_compose::captions::Caption>) {
-    let styled: Vec<&columbina_model::Track> = timeline
+) -> (Vec<String>, Vec<clavilux_compose::captions::Caption>) {
+    let styled: Vec<&clavilux_model::Track> = timeline
         .tracks
         .iter()
         .map(|track| &**track)
         .filter(|track| {
-            track.kind == columbina_model::TrackKind::Subtitle
+            track.kind == clavilux_model::TrackKind::Subtitle
                 && track.caption_style.is_some()
                 && chosen.contains(&track.id)
         })
@@ -443,7 +443,7 @@ fn styled_apart(
         .collect();
     let captions = styled
         .iter()
-        .flat_map(|track| columbina_compose::captions::of_track(track, frame, timeline.rate, size))
+        .flat_map(|track| clavilux_compose::captions::of_track(track, frame, timeline.rate, size))
         .collect();
     (plain, captions)
 }
@@ -486,7 +486,7 @@ impl Data {
 }
 
 /// The name of clip `clip` of `timeline`, as it is burned in: its own name where it has one,
-/// else the name of its media ([`columbina_model::Clip::name_in`]); none of a title or a colour
+/// else the name of its media ([`clavilux_model::Clip::name_in`]); none of a title or a colour
 /// without a name of its own, and of what is no clip.
 pub(super) fn clip_name(
     project: &Project,
@@ -523,13 +523,13 @@ fn source_timecode(
     let media = found.media()?;
     let facts = &project.media.iter().find(|item| item.id == *media)?.facts;
     let (first, rate) = (facts.timecode?, facts.video.as_ref()?.rate);
-    let tick = columbina_model::span::source_tick(
+    let tick = clavilux_model::span::source_tick(
         found,
         frame - found.start,
         timeline.rate,
         facts.duration.scale,
     );
-    let shown = columbina_model::span::media_frame(tick, rate, facts.duration);
+    let shown = clavilux_model::span::media_frame(tick, rate, facts.duration);
     Some(first.after(shown, rate).text(rate))
 }
 
@@ -576,7 +576,7 @@ fn lettered(text: &str, place: &Place, size: (u32, u32), boxed: bool) -> SceneLa
         }),
         transform: Transform::NONE,
         opacity,
-        color: columbina_compose::LayerColor::default(),
+        color: clavilux_compose::LayerColor::default(),
         crop: Crop::NONE,
         composite: Composite::Normal,
     }
@@ -611,7 +611,7 @@ fn pictured(picture: &Arc<NativePicture>, place: &Place, size: (u32, u32)) -> Sc
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::{Cue, Track, TrackKind};
+    use clavilux_model::{Cue, Track, TrackKind};
 
     use super::*;
 
@@ -887,8 +887,8 @@ mod tests {
 
     /// White letters a tenth of the height of the picture high, the word being said red, in the
     /// middle of the picture, its words highlighted as they are said.
-    fn highlighted() -> columbina_model::captions::CaptionStyle {
-        columbina_model::captions::CaptionStyle {
+    fn highlighted() -> clavilux_model::captions::CaptionStyle {
+        clavilux_model::captions::CaptionStyle {
             font: String::new(),
             size: 0.1,
             color: Rgba([255, 255, 255, 255]),
@@ -898,7 +898,7 @@ mod tests {
             x: 0.5,
             y: 0.5,
             align: TextAlign::Center,
-            animation: columbina_model::captions::CaptionAnimation::WordHighlight,
+            animation: clavilux_model::captions::CaptionAnimation::WordHighlight,
         }
     }
 
@@ -906,8 +906,8 @@ mod tests {
     /// own, each with a subtitle from frame 100 for 20 frames: S1 drawn plainly, saying "Plain",
     /// and S2 of the style `style`, saying "HHHH HHHH", its two words said from frames 0 and 10
     /// of it for 10 frames each.
-    fn captioned(style: columbina_model::captions::CaptionStyle) -> Project {
-        let word = |from, to, at| columbina_model::captions::CueWord {
+    fn captioned(style: clavilux_model::captions::CaptionStyle) -> Project {
+        let word = |from, to, at| clavilux_model::captions::CueWord {
             from,
             to,
             at,
@@ -963,8 +963,8 @@ mod tests {
         assert_eq!(scene.subtitles, ["Plain"]);
         // The captions of the frame, on a picture of the size of the file, are those that the
         // preview makes of it.
-        let cues = columbina_model::resolve::cues_at(timeline, 105);
-        let (texts, preview) = columbina_compose::captions::shown(timeline, &cues, 105, (640, 360));
+        let cues = clavilux_model::resolve::cues_at(timeline, 105);
+        let (texts, preview) = clavilux_compose::captions::shown(timeline, &cues, 105, (640, 360));
         assert_eq!(texts, ["Plain"]);
         assert_eq!(scene.captions, preview);
         assert_eq!(scene.captions.len(), 1);
@@ -981,14 +981,14 @@ mod tests {
         assert_eq!(scene.subtitles, ["Plain", "HHHH HHHH"]);
         assert_eq!(
             scene.captions,
-            [] as [columbina_compose::captions::Caption; 0]
+            [] as [clavilux_compose::captions::Caption; 0]
         );
         // A frame that no subtitle covers has neither.
         let scene = burn.scene((640, 360), &frame_at(&project, 125));
         assert_eq!(scene.subtitles, [] as [std::string::String; 0]);
         assert_eq!(
             scene.captions,
-            [] as [columbina_compose::captions::Caption; 0]
+            [] as [clavilux_compose::captions::Caption; 0]
         );
     }
 
@@ -998,7 +998,7 @@ mod tests {
     /// at a time.
     #[test]
     fn a_caption_burned_in_is_drawn_as_the_preview_draws_it() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let project = captioned(highlighted());
@@ -1006,22 +1006,22 @@ mod tests {
         let size: (u32, u32) = (320, 180);
         let scene = burn.scene(size, &frame_at(&project, 105));
         assert_eq!(scene.captions.len(), 1);
-        let mut compositor = columbina_compose::Compositor::new(Arc::clone(&gpu));
+        let mut compositor = clavilux_compose::Compositor::new(Arc::clone(&gpu));
         // The preview: the caption over black, read back as it is drawn.
-        let preview = columbina_compose::Target::preview(&gpu, size.0, size.1).unwrap();
+        let preview = clavilux_compose::Target::preview(&gpu, size.0, size.1).unwrap();
         compositor.render(&scene, &preview).unwrap();
         let drawn = preview.read_floats().unwrap();
         // The export: a picture of black, the caption burned in over it.
-        let base = columbina_compose::Target::export(&gpu, size.0, size.1, 8).unwrap();
+        let base = clavilux_compose::Target::export(&gpu, size.0, size.1, 8).unwrap();
         let black = Scene {
             width: size.0,
             height: size.1,
             ..Scene::default()
         };
         compositor.render(&black, &base).unwrap();
-        let over = columbina_compose::Target::export_over(&base).unwrap();
+        let over = clavilux_compose::Target::export_over(&base).unwrap();
         compositor.render(&scene, &over).unwrap();
-        let mut picture = columbina_media::Picture::default();
+        let mut picture = clavilux_media::Picture::default();
         over.read_picture(&mut picture).unwrap();
         // Luma of BT.709 of limited range, of 8 bits.
         let mut lit = 0;

@@ -18,12 +18,12 @@
 //! The matrices are worked out in floats of 64 bits, once for a clip and a setting, and given
 //! to the pixels in floats of 32 ([`narrowed`]).
 
-use columbina_model::{Gamma, Gamut, InputSpace};
+use clavilux_model::{Gamma, Gamut, InputSpace};
 
 use crate::mosaic::RawError;
 
 /// The space of a picture that this crate has developed: linear light of the primaries and the
-/// white (D65) of BT.2020, the same as `columbina_media::photo::colour::WORKING`, so that it
+/// white (D65) of BT.2020, the same as `clavilux_media::photo::colour::WORKING`, so that it
 /// comes into the pipeline as a photograph does.
 pub const WORKING: InputSpace = InputSpace {
     gamut: Gamut::Rec2020,

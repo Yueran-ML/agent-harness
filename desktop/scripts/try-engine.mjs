@@ -1,9 +1,9 @@
 // Try the engine of the studio in the package that electron/package.mjs made on Windows or on macOS,
 // as on a system with nothing else installed: with the system alone on PATH, and no FFMPEG_DIR,
-// COLUMBINA_ENGINE or COLUMBINA_PROXY_FFMPEG.
-//   - resources/engine (Columbina.app/Contents/Resources/engine on macOS) holds exactly the engine,
+// CLAVILUX_ENGINE or CLAVILUX_PROXY_FFMPEG.
+//   - resources/engine (Clavilux.app/Contents/Resources/engine on macOS) holds exactly the engine,
 //     the libraries of FFmpeg, its ffmpeg and ffprobe, on Windows Microsoft's DXC (dxcompiler.dll and dxil.dll of
-//     one version, 1.8.2502 or later, unless the package was made with COLUMBINA_DXC=none, which is
+//     one version, 1.8.2502 or later, unless the package was made with CLAVILUX_DXC=none, which is
 //     then set here too) and onnxruntime/ where the package brings ONNX Runtime, and the notices;
 //   - the notices hold the license files of FFmpeg and of each library linked into it (and on
 //     Windows the NOTICES.txt, BUILD.txt and changes.diff of its build), of the DXC, of OpenColorIO and the libraries linked
@@ -19,9 +19,9 @@
 //     itself once it has been idle;
 //   - an engine of the desktop's kind takes in a film of 4K HEVC of 10 bits, finds the ffmpeg
 //     beside it, and makes the film's proxy with it once that is asked for (media.make_proxy).
-// The film is made by an ffmpeg with libx265: COLUMBINA_TEST_FFMPEG by its whole path, else the
+// The film is made by an ffmpeg with libx265: CLAVILUX_TEST_FFMPEG by its whole path, else the
 // first on PATH (on CI the GPL build of .github/scripts/ffmpeg.sh on Windows, and the ffmpeg of
-// Homebrew on macOS, named by COLUMBINA_TEST_FFMPEG; it is not in the package). Nothing is
+// Homebrew on macOS, named by CLAVILUX_TEST_FFMPEG; it is not in the package). Nothing is
 // written into the package but what the engine writes in a project of its own.
 //
 //   node scripts/try-engine.mjs
@@ -44,12 +44,12 @@ import {
 /** The folder of the engine in the package of each system, its programs, and the libraries of FFmpeg beside them. */
 const systems = {
   win32: {
-    resources: ['resources'], engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe', ffprobe: 'ffprobe.exe',
-    // No avdevice: Columbina's build of Windows is configured with --disable-avdevice.
+    resources: ['resources'], engine: 'clavilux-engine.exe', ffmpeg: 'ffmpeg.exe', ffprobe: 'ffprobe.exe',
+    // No avdevice: Clavilux's build of Windows is configured with --disable-avdevice.
     libraries: ['avcodec-63.dll', 'avfilter-12.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll'],
   },
   darwin: {
-    resources: ['Columbina.app', 'Contents', 'Resources'], engine: 'columbina-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe',
+    resources: ['Clavilux.app', 'Contents', 'Resources'], engine: 'clavilux-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe',
     libraries: ['libavcodec.63.dylib', 'libavdevice.63.dylib', 'libavfilter.12.dylib', 'libavformat.63.dylib', 'libavutil.61.dylib', 'libswresample.7.dylib', 'libswscale.10.dylib'],
   },
 };
@@ -60,7 +60,7 @@ if (!system) {
 }
 const windows = process.platform === 'win32';
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const folder = path.join(desktop, 'release', `Columbina-${process.platform}-${process.arch}`, ...system.resources, 'engine');
+const folder = path.join(desktop, 'release', `Clavilux-${process.platform}-${process.arch}`, ...system.resources, 'engine');
 const engine = path.join(folder, system.engine);
 
 /** Say what failed, and stop. */
@@ -69,7 +69,7 @@ function fail(why) {
 }
 
 // What the folder holds: no more, no less. DXC is brought on Windows only.
-const withDxc = windows && process.env.COLUMBINA_DXC?.toLowerCase() !== 'none';
+const withDxc = windows && process.env.CLAVILUX_DXC?.toLowerCase() !== 'none';
 // ONNX Runtime and the database of Lensfun are brought where the packaging was given them.
 const withOrt = existsSync(path.join(folder, 'onnxruntime'));
 const ortLibrary = windows ? ORT_DLL : ORT_MAC_LIBRARY;
@@ -148,7 +148,7 @@ for (const name of system.libraries) libraryLicense(path.join(folder, name));
 lgplConfiguration(path.join(folder, system.ffmpeg));
 lgplConfiguration(path.join(folder, system.ffprobe));
 const env = cleanEnvironment();
-for (const name of Object.keys(env)) if (/^(FFMPEG_DIR|COLUMBINA_)/i.test(name)) delete env[name];
+for (const name of Object.keys(env)) if (/^(FFMPEG_DIR|CLAVILUX_)/i.test(name)) delete env[name];
 
 /** The first line that a program writes on stdout, as JSON, within a time. */
 async function firstLine(child, seconds) {
@@ -177,7 +177,7 @@ function logOf(child) {
   return events;
 }
 
-const work = await mkdtemp(path.join(tmpdir(), 'columbina-try-engine-'));
+const work = await mkdtemp(path.join(tmpdir(), 'clavilux-try-engine-'));
 try {
   // A headless engine: it listens, and ends with 0 once it has been idle for 2 s.
   const headless = spawn(engine, ['--project', path.join(work, 'headless'), '--headless', '--idle-seconds', '2'], { env, cwd: work, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -204,13 +204,13 @@ try {
   }
 
   // A film of 4K HEVC of 10 bits, in long groups of frames: one that is given a proxy.
-  const maker = process.env.COLUMBINA_TEST_FFMPEG || 'ffmpeg';
+  const maker = process.env.CLAVILUX_TEST_FFMPEG || 'ffmpeg';
   const film = path.join(work, 'film-4k-hevc10.mp4');
   const made = spawnSync(maker, [
     '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=3840x2160:rate=30:duration=2',
     '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-x265-params', 'log-level=error:keyint=30', '-tag:v', 'hvc1', film,
   ], { encoding: 'utf8', timeout: 300_000 });
-  if (made.error || made.status !== 0) fail(`the film could not be made with ${maker} (an ffmpeg with libx265, named by COLUMBINA_TEST_FFMPEG):\n${made.error?.message ?? made.stderr}`);
+  if (made.error || made.status !== 0) fail(`the film could not be made with ${maker} (an ffmpeg with libx265, named by CLAVILUX_TEST_FFMPEG):\n${made.error?.message ?? made.stderr}`);
 
   // The engine of the desktop: it ends when its stdin is closed, and makes proxies.
   const project = path.join(work, 'studio');

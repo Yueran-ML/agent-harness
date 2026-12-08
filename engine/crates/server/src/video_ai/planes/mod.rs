@@ -1,5 +1,5 @@
 //! The planes of grades (video spec §11.4): the bitmaps per source frame that a node's Magic
-//! Mask or effect reads ([`columbina_compose::plane`]), where they lie, and how they are asked of
+//! Mask or effect reads ([`clavilux_compose::plane`]), where they lie, and how they are asked of
 //! the region files.
 //!
 //! # Where a plane lies
@@ -36,14 +36,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_compose::grade::effects::PlaneKind;
-use columbina_compose::plane::{Plane, PlaneFormat};
-use columbina_model::fusion::NodeKind as FusionKind;
-use columbina_model::grade::ai::{
+use clavilux_compose::grade::effects::PlaneKind;
+use clavilux_compose::plane::{Plane, PlaneFormat};
+use clavilux_model::fusion::NodeKind as FusionKind;
+use clavilux_model::grade::ai::{
     FaceRefinement, MagicMask, NodeEffect, ObjectRemoval, Quality, Relight,
 };
-use columbina_model::stabilize::Matrix;
-use columbina_model::{Clip, Media, Project};
+use clavilux_model::stabilize::Matrix;
+use clavilux_model::{Clip, Media, Project};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -204,7 +204,7 @@ fn asked(hooks: &Hooks, ask: &PlaneAsk<'_>, made: Made<'_>) -> Found<Arc<Plane>>
 /// the picture, and kept in memory by its id and the matrix; as it is where the stabilizer moves
 /// nothing, or where its matrix cannot be undone (the stabilizer then moves nothing either).
 fn placed(plane: Arc<Plane>, stabilize: Option<Matrix>) -> Arc<Plane> {
-    let Some(matrix) = stabilize.filter(columbina_model::stabilize::moves) else {
+    let Some(matrix) = stabilize.filter(clavilux_model::stabilize::moves) else {
         return plane;
     };
     let id = moved_id(plane.id, &matrix);
@@ -320,7 +320,7 @@ fn value(plane: &Plane, at: usize) -> f32 {
         PlaneFormat::R8 | PlaneFormat::Rgba8 => f32::from(plane.bytes[at]) / 255.0,
         PlaneFormat::R16Float | PlaneFormat::Rgba16Float => {
             let bytes = [plane.bytes[at * 2], plane.bytes[at * 2 + 1]];
-            columbina_media::photo::float_of_half(u16::from_le_bytes(bytes))
+            clavilux_media::photo::float_of_half(u16::from_le_bytes(bytes))
         }
     }
 }
@@ -339,7 +339,7 @@ fn encoded(values: &[f32], format: PlaneFormat) -> Vec<u8> {
             .collect(),
         PlaneFormat::R16Float | PlaneFormat::Rgba16Float => values
             .iter()
-            .flat_map(|value| columbina_media::photo::half(*value).to_le_bytes())
+            .flat_map(|value| clavilux_media::photo::half(*value).to_le_bytes())
             .collect(),
     }
 }
@@ -491,9 +491,9 @@ fn first_word(digest: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::grade::ai::{DepthMap, MaskClick, MaskObject};
-    use columbina_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
-    use columbina_model::Composition;
+    use clavilux_model::grade::ai::{DepthMap, MaskClick, MaskObject};
+    use clavilux_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+    use clavilux_model::Composition;
 
     /// A Magic Mask of one object, clicked once.
     fn mask() -> MagicMask {
@@ -513,7 +513,7 @@ mod tests {
     }
 
     /// The sample's project, its clip `c1` graded by one corrector `n1` set by `set`.
-    fn project(set: impl FnOnce(&mut columbina_model::grade::Corrector)) -> Project {
+    fn project(set: impl FnOnce(&mut clavilux_model::grade::Corrector)) -> Project {
         let mut node = Node::corrector("n1");
         if let NodeKind::Corrector(corrector) = &mut node.kind {
             set(corrector);
@@ -582,9 +582,9 @@ mod tests {
     fn a_node_of_a_composition_is_given_the_plane_of_its_settings() {
         let mut project = project(|_| {});
         let mut composition = Composition::default();
-        composition.nodes.push(columbina_model::fusion::Node::new(
+        composition.nodes.push(clavilux_model::fusion::Node::new(
             "mm",
-            columbina_model::fusion::Kind::MagicMask,
+            clavilux_model::fusion::Kind::MagicMask,
         ));
         project.timelines[0].tracks[0].clips[0].fusion = Some(composition);
         let mut asked = ask(&project, "mm", PlaneKind::Mask);
@@ -664,7 +664,7 @@ mod tests {
         assert!(Arc::ptr_eq(&again, &shifted));
         // A stabilizer that moves nothing, or whose matrix cannot be undone, leaves it.
         for matrix in [
-            columbina_model::stabilize::IDENTITY,
+            clavilux_model::stabilize::IDENTITY,
             [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
         ] {
             asked.stabilize = Some(matrix);
@@ -684,7 +684,7 @@ mod tests {
         assert_eq!(&*shifted.bytes, &[30, 40, 0, 0]);
         assert_eq!(shifted.id, 9);
         // A half float of 0.5 at each pixel stays 0.5 where it is moved within the plane.
-        let half = columbina_media::photo::half(0.5).to_le_bytes();
+        let half = clavilux_media::photo::half(0.5).to_le_bytes();
         let halves = Plane {
             id: 10,
             width: 2,
@@ -694,7 +694,7 @@ mod tests {
         };
         let down = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]];
         let lowered = moved(&halves, &down, 11).expect("a matrix that can be undone");
-        let zero = columbina_media::photo::half(0.0).to_le_bytes();
+        let zero = clavilux_media::photo::half(0.0).to_le_bytes();
         assert_eq!(
             &*lowered.bytes,
             [zero, zero, half, half].concat().as_slice()

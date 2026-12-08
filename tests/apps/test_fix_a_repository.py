@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.builtin_tools import shell
-from columbina.llm import render_requests
-from columbina.llm.adapters import scripted
+from clavilux.apps.launcher import main
+from clavilux.builtin_tools import shell
+from clavilux.llm import render_requests
+from clavilux.llm.adapters import scripted
 from support.launch import lines, profile
 from support.neutral import neutral_requests
 from support.scenario import ALLOWED, CHECK, TASK, check, fresh

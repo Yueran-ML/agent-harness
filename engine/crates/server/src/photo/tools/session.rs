@@ -268,8 +268,8 @@ fn spec_of(asked: AskedTool) -> Result<ToolSpec, Fault> {
 /// The name of the cursor that a tool of `kind` shows as `view.pointer` writes it.
 fn cursor_name(kind: &str) -> &'static str {
     match super::cursor_of(kind) {
-        columbina_view::Cursor::None => "none",
-        columbina_view::Cursor::Move => "move",
+        clavilux_view::Cursor::None => "none",
+        clavilux_view::Cursor::Move => "move",
         _ => "crosshair",
     }
 }
@@ -426,7 +426,7 @@ async fn bind(
     );
     let unbind = unbinding(monitor.clone());
     let tap = Tap {
-        pointer: Arc::new(move |instance: u64, pointer: &columbina_view::Pointer| {
+        pointer: Arc::new(move |instance: u64, pointer: &clavilux_view::Pointer| {
             monitor.pointer(instance, pointer);
         }),
         lost: lost(Arc::clone(&bindings), connection.id, binding, unbind),

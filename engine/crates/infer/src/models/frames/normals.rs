@@ -12,7 +12,7 @@
 //! (how sure it is that each pixel is of a surface, 0..1) and `metric_scale` `[1]`, at the size
 //! of the picture that it was given.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::named;
 use crate::error::InferError;

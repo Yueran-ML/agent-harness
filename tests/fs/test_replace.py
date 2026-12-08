@@ -10,18 +10,18 @@ from typing import Any
 
 import pytest
 
-import columbina.fs
-from columbina.files import synced
-from columbina.fs import FS, Access, Fingerprint, Fs, Permit, bound, locate
-from columbina.kernel import Context
-from columbina.session import CORE_EVENTS, Session
-from columbina.tools import ToolFailure
+import clavilux.fs
+from clavilux.files import synced
+from clavilux.fs import FS, Access, Fingerprint, Fs, Permit, bound, locate
+from clavilux.kernel import Context
+from clavilux.session import CORE_EVENTS, Session
+from clavilux.tools import ToolFailure
 from support.links import link_directory
 
 
 @pytest.fixture
 async def fs(ctx: Context) -> Fs:
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.fs)
     seam = ctx.use(FS)
 
     def inside(access: Access) -> bool:

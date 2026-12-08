@@ -2,7 +2,7 @@
 //! (`compose/src/yuv.wgsl`): each sample of chroma where its siting says it lies, blended between
 //! the four about a pixel, and Y'CbCr made R'G'B' by the matrix and the range of the picture.
 
-use columbina_model::ColorRange;
+use clavilux_model::ColorRange;
 
 use crate::native::float_of_half;
 use crate::{NativePicture, PictureFormat};

@@ -9,8 +9,8 @@ from typing import cast
 
 import pytest
 
-from columbina.workflows.script import interpret as interpret_module
-from columbina.workflows.script.errors import (
+from clavilux.workflows.script import interpret as interpret_module
+from clavilux.workflows.script.errors import (
     NOWHERE,
     ErrorKind,
     LimitKind,
@@ -18,8 +18,8 @@ from columbina.workflows.script.errors import (
     ScriptLimit,
     Where,
 )
-from columbina.workflows.script.interpret import Counters
-from columbina.workflows.script.values import Builtin, Caller, Function, Limits, Pending, size_of
+from clavilux.workflows.script.interpret import Counters
+from clavilux.workflows.script.values import Builtin, Caller, Function, Limits, Pending, size_of
 from workflows.script.test_interpret_statements import FakeHost, interpreter
 
 HERE = Where(8, 2)

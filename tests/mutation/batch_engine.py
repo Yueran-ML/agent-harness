@@ -1,4 +1,4 @@
-"""Mutants of the client of the engine of video, and of ``columbina video engine``.
+"""Mutants of the client of the engine of video, and of ``clavilux video engine``.
 
 They live apart from ``mutants.py`` for the reason that ``batch_seventeen.py`` gives, and are
 added to its sets the same way.
@@ -6,16 +6,16 @@ added to its sets the same way.
 
 from mutation.mutants import MutantSet, mutant, on_posix, on_windows
 
-ENGINE = "src/columbina/video/engine.py"
-VIDEO_COMMAND = "src/columbina/apps/video_command.py"
+ENGINE = "src/clavilux/video/engine.py"
+VIDEO_COMMAND = "src/clavilux/apps/video_command.py"
 
 _ADDRESSES = (
     on_windows(
         mutant(
             "an address of another machine is connected to",
             ENGINE,
-            r'_PIPE = re.compile(r"\\\\\.\\pipe\\columbina-engine-[0-9a-f]{16}")',
-            r'_PIPE = re.compile(r"\\\\[^\\]+\\pipe\\columbina-engine-[0-9a-f]{16}")',
+            r'_PIPE = re.compile(r"\\\\\.\\pipe\\clavilux-engine-[0-9a-f]{16}")',
+            r'_PIPE = re.compile(r"\\\\[^\\]+\\pipe\\clavilux-engine-[0-9a-f]{16}")',
         )
     ),
     on_windows(
@@ -111,12 +111,12 @@ _PROGRAM = (
         "        True\n",
     ),
     mutant(
-        "COLUMBINA_ENGINE goes before the config",
+        "CLAVILUX_ENGINE goes before the config",
         ENGINE,
-        '    named = configured or os.environ.get("COLUMBINA_ENGINE")\n'
+        '    named = configured or os.environ.get("CLAVILUX_ENGINE")\n'
         "    if not named:\n"
         "        return programs.found(",
-        '    named = os.environ.get("COLUMBINA_ENGINE") or configured\n'
+        '    named = os.environ.get("CLAVILUX_ENGINE") or configured\n'
         "    if not named:\n"
         "        return programs.found(",
     ),

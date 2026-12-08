@@ -1,5 +1,5 @@
 [package]
-name = "columbina-pixels"
+name = "clavilux-pixels"
 edition.workspace = true
 license.workspace = true
 version.workspace = true

@@ -113,7 +113,7 @@
 //!
 //! # The nodes of a composition
 //!
-//! The mask nodes of a composition ([`columbina_model::fusion`]) keep these settings, by these
+//! The mask nodes of a composition ([`clavilux_model::fusion`]) keep these settings, by these
 //! names (but `center`, as Fusion writes it), in these units, within these ranges and with
 //! these values at first, each number a number or keys; the tests of this module hold the two
 //! together. [`of_node`] makes a node as it is at a frame the [`Shape`] and the [`Common`] of
@@ -158,7 +158,7 @@
 
 use std::f32::consts::FRAC_1_SQRT_2;
 
-use columbina_model::fusion::{self as model, FusedKind};
+use clavilux_model::fusion::{self as model, FusedKind};
 
 use crate::grade::maths::smoothstep;
 
@@ -1010,7 +1010,7 @@ pub fn mask(
 // The mask nodes of a composition
 // ---------------------------------------------------------------------------------------------
 //
-// The settings of the mask nodes of the model (`columbina_model::fusion`) are these, by the
+// The settings of the mask nodes of the model (`clavilux_model::fusion`) are these, by the
 // same names (but `center`, as Fusion writes it), in the same units, within the same ranges and
 // with the same values at first: the tests hold the two together. A node of a composition at a
 // moment is made the shape and the controls of the maths here, and nowhere else.
@@ -2027,7 +2027,7 @@ mod tests {
 
     #[test]
     fn the_masks_of_the_model_have_these_settings_by_their_ranges_and_first_values() {
-        use columbina_model::fusion::bounds;
+        use clavilux_model::fusion::bounds;
         // What a mask node of the model is at first, at any frame, is what these are at first.
         let rectangle = model::Rectangle::default();
         assert_eq!(Rectangle::from(&rectangle.at(12.0)), Rectangle::default());
@@ -2095,7 +2095,7 @@ mod tests {
         reason = "a node of each kind, setting by setting"
     )]
     fn a_mask_node_of_the_model_at_a_frame_is_its_shape_and_its_controls_here() {
-        use columbina_model::grade::{Interp, Key, Param};
+        use clavilux_model::grade::{Interp, Key, Param};
         // From `from` at frame 0 to `to` at frame 10, on a straight line.
         let rising = |from: f64, to: f64| {
             let key = |frame: i64, value: f64| Key {

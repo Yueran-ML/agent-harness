@@ -11,10 +11,10 @@ from typing import cast
 import pytest
 from pydantic import JsonValue
 
-from columbina.workflows.script.errors import ScriptError, Where
-from columbina.workflows.script.interpret import Interpreter
-from columbina.workflows.script.validate import parsed
-from columbina.workflows.script.values import (
+from clavilux.workflows.script.errors import ScriptError, Where
+from clavilux.workflows.script.interpret import Interpreter
+from clavilux.workflows.script.validate import parsed
+from clavilux.workflows.script.values import (
     Builtin,
     Caller,
     Limits,
@@ -26,7 +26,7 @@ from columbina.workflows.script.values import (
     text_of,
 )
 
-GUIDE = Path(__file__).parents[2] / "src/columbina/workflows/skill/workflow-authoring/SKILL.md"
+GUIDE = Path(__file__).parents[2] / "src/clavilux/workflows/skill/workflow-authoring/SKILL.md"
 
 
 def blocks() -> list[str]:
@@ -69,7 +69,7 @@ def test_the_guide_says_where_a_saved_name_leads() -> None:
     text = GUIDE.read_text(encoding="utf-8")
     nested = next(line for line in text.splitlines() if line.startswith("`workflow(name=None"))
     assert "may be unavailable" not in nested
-    places = ("project's `.columbina/workflows`", "user's saved workflows", "built-in ones")
+    places = ("project's `.clavilux/workflows`", "user's saved workflows", "built-in ones")
     assert [nested.index(place) for place in places] == sorted(
         nested.index(place) for place in places
     )
@@ -185,7 +185,7 @@ class ExampleHost:
             made: JsonValue = {
                 "name": name,
                 "path": f"/trees/{name}",
-                "branch": f"columbina/{name}",
+                "branch": f"clavilux/{name}",
                 "base": "base",
                 "head": "base",
             }
@@ -307,7 +307,7 @@ async def test_whole_migration_keeps_only_changes_and_checks_each_worktree(missi
             "file": file,
             "summary": "new()",
             "worktree": f"/trees/m-{index}",
-            "branch": f"columbina/m-{index}",
+            "branch": f"clavilux/m-{index}",
             "ok": ok,
         }
 

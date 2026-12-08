@@ -15,7 +15,7 @@ async fn engine_with(dir: &Path, presets: &Path) -> Engine {
         dir,
         &["--headless", "--no-proxies", "--idle-seconds", "1"],
         Stderr::Read,
-        &[("COLUMBINA_RENDER_PRESETS", presets.as_os_str())],
+        &[("CLAVILUX_RENDER_PRESETS", presets.as_os_str())],
     )
     .await
     {
@@ -376,7 +376,7 @@ async fn jobs_are_made_of_presets_kept_beside_the_project_and_found_by_the_next_
 #[tokio::test]
 #[allow(clippy::too_many_lines, reason = "one story of a run of the queue")]
 async fn the_queue_renders_each_job_by_the_project_as_it_is_when_the_job_starts() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let library = tempfile::tempdir().unwrap();

@@ -7,8 +7,8 @@ from typing import ClassVar
 import pytest
 from pydantic import ConfigDict
 
-from columbina.llm import TextBlock, UserMessage
-from columbina.session import (
+from clavilux.llm import TextBlock, UserMessage
+from clavilux.session import (
     CORE_EVENTS,
     EventData,
     SessionEvent,

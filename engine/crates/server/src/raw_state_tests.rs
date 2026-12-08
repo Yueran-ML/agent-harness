@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use columbina_media::raw::{RawClip, RawSource};
-use columbina_model::{apply, Op};
+use clavilux_media::raw::{RawClip, RawSource};
+use clavilux_model::{apply, Op};
 
 use super::*;
 
@@ -80,7 +80,7 @@ fn installed(fails: bool) -> Registry {
 fn an_export_whose_range_holds_a_clip_of_a_plugin_that_is_not_installed_is_refused_by_both() {
     let (mut project, media, timeline, track, clip) = shot();
     let registry = Registry::new();
-    let first = columbina_model::raw::clip_of(&project, &clip).expect("the clip is there");
+    let first = clavilux_model::raw::clip_of(&project, &clip).expect("the clip is there");
     let (start, last) = (first.start, first.end() - 1);
     let fault = exportable_in(&registry, &project, &timeline, None).unwrap_err();
     assert_eq!(fault.code, rpc::CANNOT_READ);
@@ -309,9 +309,9 @@ fn a_file_is_noted_as_read_by_the_source_that_claims_it_and_by_none_where_the_en
         Path::new("D:/shots/C003.mov"),
         Some("prores_raw"),
     );
-    let usable = columbina_media::prores_raw::avcodec_major()
-        >= columbina_media::prores_raw::LEAST_AVCODEC
-        && columbina_media::prores_raw::has_decoder();
+    let usable = clavilux_media::prores_raw::avcodec_major()
+        >= clavilux_media::prores_raw::LEAST_AVCODEC
+        && clavilux_media::prores_raw::has_decoder();
     assert_eq!(prores.as_deref(), usable.then_some("prores-raw"));
     registry.set_prores_raw(false);
     let off = read_by(

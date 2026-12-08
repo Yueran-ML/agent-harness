@@ -17,7 +17,7 @@ const fields = (value: unknown): Record<string, unknown> =>
   (value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 
 /**
- * The form that the window opens with, from what `columbina wecom --status --json` says: the bot
+ * The form that the window opens with, from what `clavilux wecom --status --json` says: the bot
  * that is set up, or an empty form. With it, whether a bot is set up.
  */
 export function formOf(status: unknown): { form: Form; setUp: boolean } {
@@ -39,7 +39,7 @@ export function complete(form: Form): boolean {
   return botIdFits(form.botId) && form.secret.trim() !== '' && !blankInside(form.secret);
 }
 
-/** What is handed to the program that checks and stores the bot, as `columbina wecom --from-stdin` reads it. */
+/** What is handed to the program that checks and stores the bot, as `clavilux wecom --from-stdin` reads it. */
 export function documentOf(form: Form): { bot_id: string; secret: string } {
   return { bot_id: form.botId.trim(), secret: form.secret.trim() };
 }
@@ -49,7 +49,7 @@ export type Stored =
   | { kind: 'stored'; botId: string; secretIn: 'keyring' | 'file' | null }
   | { kind: 'refused'; said: string };
 
-/** Read what `columbina wecom --from-stdin` answered. It never holds the Secret. */
+/** Read what `clavilux wecom --from-stdin` answered. It never holds the Secret. */
 export function storedOf(answer: unknown): Stored {
   const given = fields(answer);
   const stored = fields(given.stored);

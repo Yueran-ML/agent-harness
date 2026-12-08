@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from columbina.fs import Access, Refuse, locate
-from columbina.kernel import Context
-from columbina.permissions import LeaseAdapter, Permissions, PolicyLease, Rule, RuleSet
-from columbina.project_policy import ORIGINS
-from columbina.session import Session
-from columbina.tools import Tool, ToolFailure, ToolRun
+from clavilux.fs import Access, Refuse, locate
+from clavilux.kernel import Context
+from clavilux.permissions import LeaseAdapter, Permissions, PolicyLease, Rule, RuleSet
+from clavilux.project_policy import ORIGINS
+from clavilux.session import Session
+from clavilux.tools import Tool, ToolFailure, ToolRun
 from permissions.test_guard import PROJECT_FILE, Bench, NoteArgs, bench
 from support.links import link_directory
 
@@ -284,11 +284,11 @@ async def test_wider_child_sandbox_keeps_captured_file_bounds_and_allows_common_
         "OUTSIDE_WORKING_DIRECTORY"
     )
     assert outside.read_text(encoding="utf-8") == "external"
-    for path in (".git/config", ".columbina/permissions.yml"):
+    for path in (".git/config", ".clavilux/permissions.yml"):
         assert await under.code("write", path=path, content="protected") == "PROTECTED"
         assert not (under.work / path).exists()
     # The existing Studio story exception is applied by the same Sandbox code.
-    story = ".columbina/studio/story/t1.md"
+    story = ".clavilux/studio/story/t1.md"
     assert await under.code("write", path=story, content="story") is None
     assert (under.work / story).read_text(encoding="utf-8") == "story"
     assert not under.asked
@@ -301,7 +301,7 @@ async def test_captured_file_sandbox_rechecks_the_actual_access_after_guard(
     under = await child(at, await captured(at))
     under.sandbox.set_mode(under.session, "danger-full-access")
     for written, code in (
-        (".columbina/permissions.yml", "PROTECTED"),
+        (".clavilux/permissions.yml", "PROTECTED"),
         (str(tmp_path / "outside.txt"), "OUTSIDE_WORKING_DIRECTORY"),
     ):
         access = Access(under.session, under.work, locate(under.work, written), "write", "write")

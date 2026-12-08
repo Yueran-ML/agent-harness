@@ -27,7 +27,7 @@
 //! that a lag of any of them is a whole number of it. A time of another scale is rounded to
 //! the nearest, less than a nanosecond off.
 
-use columbina_model::{Facts, Rate, Time, Timecode};
+use clavilux_model::{Facts, Rate, Time, Timecode};
 
 use crate::align::{Alignment, Method};
 
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn media_says_its_clock_by_the_timecode_of_its_picture_or_the_time_reference_of_its_sound() {
-        let mut facts = columbina_model::Project::sample().media[0].facts.clone();
+        let mut facts = clavilux_model::Project::sample().media[0].facts.clone();
         assert_eq!(Clock::of_facts(&facts), None);
         let picture = facts.video.as_ref().unwrap().rate;
         facts.timecode = Some(Timecode::hour(picture));

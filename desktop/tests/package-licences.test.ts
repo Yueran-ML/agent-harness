@@ -34,7 +34,7 @@ afterEach(() => {
 
 /** A new folder with these files, by their paths with /. */
 function tree(files: Record<string, string | Buffer>) {
-  const root = mkdtempSync(path.join(tmpdir(), 'columbina-licences-'));
+  const root = mkdtempSync(path.join(tmpdir(), 'clavilux-licences-'));
   folders.push(root);
   for (const [name, content] of Object.entries(files)) {
     const file = path.join(root, ...name.split('/'));
@@ -56,7 +56,7 @@ describe('the folder of the licences of a package', () => {
   function made(platform: 'win32' | 'darwin') {
     const windows = platform === 'win32';
     const root = tree({
-      'checkout/LICENSE': 'MIT License\n\nCopyright (c) Columbina\n',
+      'checkout/LICENSE': 'MIT License\n\nCopyright (c) Clavilux\n',
       'package/LICENSE': 'Electron licence',
       'package/LICENSES.chromium.html': '<html>Chromium</html>',
       'package/resources/app/dist/THIRD-PARTY-NOTICES.txt': 'npm notices',
@@ -70,7 +70,7 @@ describe('the folder of the licences of a package', () => {
     };
   }
 
-  it('on Windows holds every licence and notice, with Electron\'s moved from the top and Columbina\'s put there', async () => {
+  it('on Windows holds every licence and notice, with Electron\'s moved from the top and Clavilux\'s put there', async () => {
     const { desktop, folder, resources } = made('win32');
     const credits = await gatherLicences({
       desktop, folder, resources, platform: 'win32', version: '1.2.3',
@@ -80,7 +80,7 @@ describe('the folder of the licences of a package', () => {
     expect(configured.asked).toEqual([path.join(resources, 'engine', 'ffmpeg.exe')]);
     const out = path.join(resources, LICENCES_FOLDER);
     const read = (name: string) => readFileSync(path.join(out, name), 'utf8');
-    expect(read('Columbina-LICENSE.txt')).toContain('Copyright (c) Columbina');
+    expect(read('Clavilux-LICENSE.txt')).toContain('Copyright (c) Clavilux');
     expect(read('Electron-LICENSE.txt')).toBe('Electron licence');
     expect(read('Chromium-LICENSES.html')).toBe('<html>Chromium</html>');
     expect(read('npm-THIRD-PARTY-NOTICES.txt')).toBe('npm notices');
@@ -89,10 +89,10 @@ describe('the folder of the licences of a package', () => {
     expect(read('Python-THIRD-PARTY-NOTICES.txt')).toBe('python notices');
     expect(JSON.parse(read(CREDITS_FILE))).toEqual(credits);
     expect(read('README.txt')).toContain(FFMPEG_SOURCE);
-    // The top of the package names Columbina's licence, and no other.
+    // The top of the package names Clavilux's licence, and no other.
     expect(existsSync(path.join(folder, 'LICENSE'))).toBe(false);
     expect(existsSync(path.join(folder, 'LICENSES.chromium.html'))).toBe(false);
-    expect(readFileSync(path.join(folder, 'LICENSE.txt'), 'utf8')).toContain('Copyright (c) Columbina');
+    expect(readFileSync(path.join(folder, 'LICENSE.txt'), 'utf8')).toContain('Copyright (c) Clavilux');
   });
 
   it('on macOS holds a copy of what Electron puts beside the application, and says what the package does not bring', async () => {
@@ -134,9 +134,9 @@ describe('the folder of the licences of a package', () => {
 
   it('says in its README where each notice is, and where the source of FFmpeg is published', () => {
     const text = readmeText({ version: '1.2.3', platform: 'win32', credits: { ffmpeg: 'LGPL-2.1-or-later', dxc: true, lensfun: true, onnxruntime: true } });
-    expect(text).toContain('Columbina 1.2.3');
+    expect(text).toContain('Clavilux 1.2.3');
     expect(text).toContain('FFmpeg (LGPL-2.1-or-later)');
-    for (const name of ['Columbina-LICENSE.txt', 'Electron-LICENSE.txt', 'Chromium-LICENSES.html', 'npm-THIRD-PARTY-NOTICES.txt', 'ASSET-NOTICES.txt',
+    for (const name of ['Clavilux-LICENSE.txt', 'Electron-LICENSE.txt', 'Chromium-LICENSES.html', 'npm-THIRD-PARTY-NOTICES.txt', 'ASSET-NOTICES.txt',
       'Python-LICENSE.txt', 'Python-THIRD-PARTY-NOTICES.txt', 'THIRD_PARTY_ENGINE.md', FFMPEG_SOURCE, 'ONNX Runtime', 'Lensfun', 'DirectX Shader Compiler']) {
       expect(text).toContain(name);
     }
@@ -155,35 +155,35 @@ describe('what a package must not bring', () => {
     expect(needles(['abc']).map(one => one.toString('hex'))).toEqual(['616263', '610062006300']);
   });
 
-  it('is a key only in Columbina\'s own files', () => {
+  it('is a key only in Clavilux\'s own files', () => {
     expect(SECRET.test(`key = "sk-${'a'.repeat(32)}"`)).toBe(true);
     expect(SECRET.test('-----BEGIN RSA PRIVATE KEY-----')).toBe(true);
     expect(SECRET.test('task-scheduler')).toBe(false);
     expect(isOwnText('resources/app/dist/assets/index-abc.js')).toBe(true);
     expect(isOwnText('resources/app/dist/assets/font.woff2')).toBe(false);
-    expect(isOwnText('resources/python/Lib/site-packages/columbina/agent.py')).toBe(true);
+    expect(isOwnText('resources/python/Lib/site-packages/clavilux/agent.py')).toBe(true);
     expect(isOwnText('resources/python/Lib/site-packages/openai/x.py')).toBe(false);
   });
 
   it('is a path of the checkout anywhere, a path of Cargo in the engine, symbols, a direct_url.json, a test of CPython or a key', async () => {
-    const checkout = 'F:\\builds\\columbina';
+    const checkout = 'F:\\builds\\clavilux';
     const cargo = 'C:\\Users\\builder\\.cargo\\registry';
     const root = tree({
-      'Columbina.exe': 'clean',
+      'Clavilux.exe': 'clean',
       'resources/app/dist/index.js': 'clean',
       'resources/app/dist/leak.js': `const key = "sk-${'b'.repeat(40)}";`,
-      'resources/python/Lib/x.pyc': Buffer.concat([Buffer.from('\0\0'), Buffer.from('F:\\builds\\columbina\\x.py', 'utf16le')]),
+      'resources/python/Lib/x.pyc': Buffer.concat([Buffer.from('\0\0'), Buffer.from('F:\\builds\\clavilux\\x.py', 'utf16le')]),
       'resources/python/Lib/site-packages/thing.dist-info/direct_url.json': '{}',
       'resources/python/DLLs/_testcapi.pyd': '',
       'resources/python/Lib/site-packages/wheel.pyd': 'C:\\Users\\builder\\.cargo\\registry\\src\\x.rs',
-      'resources/engine/columbina-engine.exe': 'panicked at C:/Users/builder/.cargo/registry/src/y.rs',
-      'resources/engine/columbina-engine.pdb': '',
+      'resources/engine/clavilux-engine.exe': 'panicked at C:/Users/builder/.cargo/registry/src/y.rs',
+      'resources/engine/clavilux-engine.pdb': '',
     });
     const problems = await hygieneProblems({ root, checkout, cargo: [cargo], engine: 'resources/engine' });
     expect(problems.sort()).toEqual([
       'resources/app/dist/leak.js holds what looks like a key',
-      'resources/engine/columbina-engine.exe names the folder that it was built in (the checkout or the crates of Cargo)',
-      'resources/engine/columbina-engine.pdb is a file of symbols',
+      'resources/engine/clavilux-engine.exe names the folder that it was built in (the checkout or the crates of Cargo)',
+      'resources/engine/clavilux-engine.pdb is a file of symbols',
       'resources/python/DLLs/_testcapi.pyd is a module of the tests of CPython',
       'resources/python/Lib/site-packages/thing.dist-info/direct_url.json says where a package of the Python was installed from',
       'resources/python/Lib/x.pyc names the folder that it was built in (the checkout)',

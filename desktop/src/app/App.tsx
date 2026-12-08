@@ -58,9 +58,9 @@ import { useVideoTools, videoToolsWaiting } from './videoTools';
 import { DxcPrompt } from './Dxc';
 import { sameFolder } from './work';
 
-const tellingKey = 'columbina-tell-me';
+const tellingKey = 'clavilux-tell-me';
 /** Whether the conversation beside the studio was put away, as the user left it. */
-export const conversationKey = 'columbina-studio-conversation';
+export const conversationKey = 'clavilux-studio-conversation';
 /** A window narrower than this puts the conversation away as the studio opens: the viewer would have no room. */
 export const STUDIO_ROOMY_PX = 1280;
 /**
@@ -155,7 +155,7 @@ export default function App() {
   const [sidebarHidden, setSidebarHidden] = useState(false);
   // On macOS the buttons of the window are hidden in full screen, and the bar gives their room back.
   const [fullScreen, setFullScreen] = useState(false);
-  useEffect(() => (onMac() ? window.columbina!.onFullScreen(setFullScreen) : undefined), []);
+  useEffect(() => (onMac() ? window.clavilux!.onFullScreen(setFullScreen) : undefined), []);
   // The keys that the menu of the window had, where the page leaves them.
   useLeftKeys();
   const [inspector, setInspector] = useState<InspectorTab | null>(null);
@@ -261,7 +261,7 @@ export default function App() {
     worn.current = look;
     if (!themeListed) return;
     storeTheme(theme, look);
-    void window.columbina?.setTheme(theme).catch(workspace.fail);
+    void window.clavilux?.setTheme(theme).catch(workspace.fail);
   }, [lookKey, workspace.fail]);
   useEffect(() => {
     document.documentElement.dataset.size = size;
@@ -271,7 +271,7 @@ export default function App() {
     // The language that is shown, which is English where the system has one that there are no words for.
     document.documentElement.lang = shownLanguage(language);
     // The menu of the tray speaks it too, and on macOS the menu of the application. What goes wrong there is nothing to the page.
-    void Promise.resolve().then(() => window.columbina?.setLanguage(shownLanguage(language))).catch(() => {});
+    void Promise.resolve().then(() => window.clavilux?.setLanguage(shownLanguage(language))).catch(() => {});
     storeLanguage(language);
   }, [language]);
   // The language that the model reasons in. The program is told of it where it was told another.
@@ -279,7 +279,7 @@ export default function App() {
   useEffect(() => {
     storeReasoning(reasoning);
     // A replay has no program to tell.
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (typeof bridge?.setReasoningLanguage !== 'function' || toldReasoning() === reasoningIn) return;
     // A shell without a program to tell skips it: it is told at a later start, once there is one.
     void bridge.setReasoningLanguage(reasoningIn).then((said) => {
@@ -409,12 +409,12 @@ export default function App() {
       if (taken) forget(from, line);
       return taken;
     }
-    if (!window.columbina || !canSubmitInput('files', state)) return false;
+    if (!window.clavilux || !canSubmitInput('files', state)) return false;
     // The files are copied into the project first, and the message names where they are.
     let kept: string[] | null = null;
     let said = '';
     try {
-      kept = keptOf(await window.columbina.keepAttachments(files.map(file => file.id)), files.length);
+      kept = keptOf(await window.clavilux.keepAttachments(files.map(file => file.id)), files.length);
     } catch (problem) {
       said = problem instanceof Error ? problem.message : String(problem);
     }
@@ -426,7 +426,7 @@ export default function App() {
     if (!taken) return false;
     forget(from, line);
     // The files went with the message. The shell lets go of them, and the task has them no more.
-    void window.columbina.forgetAttachments(files.map(file => file.id)).catch(() => {});
+    void window.clavilux.forgetAttachments(files.map(file => file.id)).catch(() => {});
     if (samePlace(from, placeNow.current)) setAttached([]);
     else if (from !== null) attachmentsKept.current.keep(from, []);
     setRefused([]);
@@ -436,15 +436,15 @@ export default function App() {
   const takeAttached = (answer: unknown) => {
     const { attached: coming, refused: notTaken } = attachedOf(answer);
     const { files, over } = added(attachedNow.current, coming);
-    if (over.length > 0) void window.columbina?.forgetAttachments(over.map(file => file.id)).catch(() => {});
+    if (over.length > 0) void window.clavilux?.forgetAttachments(over.map(file => file.id)).catch(() => {});
     setAttached(files);
     setRefused([...notTaken, ...over.map(file => ({ name: file.name, why: 'tooMany' as const }))]);
   };
   // Files go with a message where the application runs the service itself, and not in a replay.
-  const canAttach = window.columbina !== undefined && workspace.mode === 'service';
+  const canAttach = window.clavilux !== undefined && workspace.mode === 'service';
   const chooseAttachments = async () => {
     try {
-      const answer = await window.columbina!.chooseAttachments({ language: shownLanguage(language) });
+      const answer = await window.clavilux!.chooseAttachments({ language: shownLanguage(language) });
       if (answer !== null) takeAttached(answer);
     } catch (problem) {
       workspace.fail(problem);
@@ -453,7 +453,7 @@ export default function App() {
   };
   const dropAttachments = async (files: File[]) => {
     try {
-      takeAttached(await window.columbina!.attachDropped(files));
+      takeAttached(await window.clavilux!.attachDropped(files));
     } catch (problem) {
       workspace.fail(problem);
     }
@@ -462,7 +462,7 @@ export default function App() {
   const pasteAttachments = async (files: File[]) => {
     try {
       const pictures = await Promise.all(files.map(async file => ({ type: file.type, bytes: await file.arrayBuffer() })));
-      takeAttached(await window.columbina!.attachPasted(pictures));
+      takeAttached(await window.clavilux!.attachPasted(pictures));
     } catch (problem) {
       workspace.fail(problem);
     }
@@ -471,7 +471,7 @@ export default function App() {
   const removeAttachment = (file: Attachment) => {
     setAttached(current => current.filter(each => each.id !== file.id));
     setRefused([]);
-    void window.columbina?.forgetAttachments([file.id]).catch(() => {});
+    void window.clavilux?.forgetAttachments([file.id]).catch(() => {});
   };
   /**
    * Have the service process ask another model from its next request on, and keep the model as
@@ -482,10 +482,10 @@ export default function App() {
     const provider = status?.model.provider;
     if (!provider || !(await send(`/model ${model}`, true))) return;
     setNotKept(null);
-    if (!window.columbina || anotherServiceChosen(workspace.services, provider)) return;
+    if (!window.clavilux || anotherServiceChosen(workspace.services, provider)) return;
     let said: string;
     try {
-      const told = storedOf(await window.columbina.chooseModel({ service: provider, model }));
+      const told = storedOf(await window.clavilux.chooseModel({ service: provider, model }));
       if (told.kind === 'stored') {
         void workspace.refreshServices();
         return;
@@ -500,16 +500,16 @@ export default function App() {
     setNotKept(notice);
   };
   /**
-   * Have Columbina go on with a model of another service. The model is kept as that of the service,
+   * Have Clavilux go on with a model of another service. The model is kept as that of the service,
    * which chooses the service, and the service process is started again at the task that is open,
    * as it is after a change in the window of the key. It is offered at rest only.
    */
   const switchService = async (service: string, model: string) => {
-    if (!window.columbina) return;
+    if (!window.clavilux) return;
     setNotKept(null);
     let said: string;
     try {
-      const told = storedOf(await window.columbina.chooseModel({ service, model }));
+      const told = storedOf(await window.clavilux.chooseModel({ service, model }));
       if (told.kind === 'stored') {
         void workspace.refreshServices();
         void workspace.reconnect();
@@ -532,10 +532,10 @@ export default function App() {
     const provider = status?.model.provider;
     if (!provider || !(await send(`/effort ${effort}`, true))) return;
     setNotKept(null);
-    if (!window.columbina || !keptLevel(effort)) return;
+    if (!window.clavilux || !keptLevel(effort)) return;
     let said: string;
     try {
-      const told = effortStoredOf(await window.columbina.chooseEffort({ service: provider, effort }));
+      const told = effortStoredOf(await window.clavilux.chooseEffort({ service: provider, effort }));
       if (told.kind === 'stored') return;
       said = told.said;
     } catch (problem) {
@@ -591,7 +591,7 @@ export default function App() {
     };
     const project = workspace.hasProject && !workspace.chat ? workspace.folder : null;
     if (project === null) open(false);
-    else if (onMac()) void Promise.resolve().then(() => window.columbina!.sameFolder(project, cwd)).catch(() => false).then(open);
+    else if (onMac()) void Promise.resolve().then(() => window.clavilux!.sameFolder(project, cwd)).catch(() => false).then(open);
     else open(sameFolder(project, cwd));
   };
   const leaveProject = async (chosen: Promise<string | null>) => {
@@ -604,7 +604,7 @@ export default function App() {
 
   // A page that the application itself leads to, such as one of GitHub. It is opened without a question.
   const openPage = (url: string) => {
-    if (window.columbina) void window.columbina.openExternal(url).catch(workspace.fail);
+    if (window.clavilux) void window.clavilux.openExternal(url).catch(workspace.fail);
     else window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -636,7 +636,7 @@ export default function App() {
   const asked = workspace.approval;
   useEffect(() => {
     if (asked === null || !tellMe || document.hasFocus()) return;
-    void window.columbina?.notify({ title: words.label.notice.consent, body: asked.target ?? asked.summary }).catch(() => {});
+    void window.clavilux?.notify({ title: words.label.notice.consent, body: asked.target ?? asked.summary }).catch(() => {});
     // Told once for each question. The words are those of the moment it came.
   }, [asked?.requestId]);
   const priorQuestions = useRef(new Set<RpcId>());
@@ -646,7 +646,7 @@ export default function App() {
     if (tellMe && !document.hasFocus()) for (const notice of workspace.runNotices) {
       const key = notice.status === 'held' ? 'A workflow waits for you'
         : notice.status === 'stopped' || notice.status === 'interrupted' ? 'A workflow has stopped' : 'A workflow has finished';
-      void window.columbina?.notify({ title: words.label.workflows[key], body: notice.name }).catch(() => {});
+      void window.clavilux?.notify({ title: words.label.workflows[key], body: notice.name }).catch(() => {});
     }
     workspace.consumeRunNotices(last.id);
   }, [workspace.runNotices, workspace.consumeRunNotices]);
@@ -655,7 +655,7 @@ export default function App() {
     priorQuestions.current = new Set(workspace.runQuestions.map(question => question.requestId));
     if (!tellMe || document.hasFocus()) return;
     for (const question of workspace.runQuestions) {
-      if (!before.has(question.requestId)) void window.columbina?.notify({
+      if (!before.has(question.requestId)) void window.clavilux?.notify({
         title: words.label.workflows['A workflow agent needs your consent'], body: question.target ?? question.summary,
       }).catch(() => {});
     }
@@ -667,17 +667,17 @@ export default function App() {
     if (!ended || !tellMe || document.hasFocus()) return;
     const last = projection.turns.at(-1)?.end;
     const well = last?.reason === 'completed';
-    void window.columbina?.notify({ title: well ? words.label.notice.finished : words.label.notice.stopped, body: title })
+    void window.clavilux?.notify({ title: well ? words.label.notice.finished : words.label.notice.stopped, body: title })
       .catch(() => {});
   }, [running]);
   useEffect(() => {
     const done = workspace.scheduled;
     if (!done || !tellMe) return;
-    void window.columbina?.notify({ title: words.hint.work.scheduled(done.name), body: done.end }).catch(() => {});
+    void window.clavilux?.notify({ title: words.hint.work.scheduled(done.name), body: done.end }).catch(() => {});
   }, [workspace.scheduled?.told]);
   useEffect(() => {
     if (workspace.closed === null || !tellMe || document.hasFocus()) return;
-    void window.columbina?.notify({ title: words.label.notice.stopped, body: goneWords(words, workspace.hello !== null) })
+    void window.clavilux?.notify({ title: words.label.notice.stopped, body: goneWords(words, workspace.hello !== null) })
       .catch(() => {});
   }, [workspace.closed]);
 
@@ -799,17 +799,17 @@ export default function App() {
   const showInspector = (tab: InspectorTab) => setInspector(current => (current === tab ? null : tab));
   // The name of the window, as the system shows it where windows are listed.
   useEffect(() => {
-    document.title = folder ? `${folder} · Columbina` : 'Columbina';
+    document.title = folder ? `${folder} · Clavilux` : 'Clavilux';
   }, [folder]);
 
   return <Words.Provider value={words}><WorkflowsAvailable.Provider value={workflowsOffered}>
     <div
       className="window"
-      data-native={window.columbina ? window.columbina.platform ?? '' : undefined}
+      data-native={window.clavilux ? window.clavilux.platform ?? '' : undefined}
       data-full-screen={fullScreen ? '' : undefined}
     >
       <header className="titlebar">
-        <span className="brand"><span className="brand-moon" aria-hidden="true" />Columbina</span>
+        <span className="brand"><span className="brand-moon" aria-hidden="true" />Clavilux</span>
         {folder && <span className="titlebar-project" title={workspace.hello?.cwd}>{folder}</span>}
         <MusicTitlebar music={music} />
         {/* How the task that is open is shown: as its conversation, or as its trace. Not over the opening. */}
@@ -979,7 +979,7 @@ export default function App() {
               </details>}
             </div>
             <div className="banner-actions">
-              {window.columbina && <button type="button" className="btn btn-quiet" onClick={workspace.showLog} data-test="show-log">
+              {window.clavilux && <button type="button" className="btn btn-quiet" onClick={workspace.showLog} data-test="show-log">
                 <FileText size={14} aria-hidden="true" />{words.label.showLog}
               </button>}
               <button type="button" ref={restartButton} className="btn" disabled={workspace.loading} onClick={() => void workspace.reconnect()} data-test="restart">
@@ -1210,7 +1210,7 @@ export default function App() {
             onClick={() => {
               const address = link;
               setLink(null);
-              if (window.columbina) void window.columbina.openExternal(address).catch(workspace.fail);
+              if (window.clavilux) void window.clavilux.openExternal(address).catch(workspace.fail);
               else window.open(address, '_blank', 'noopener,noreferrer');
             }}
           >

@@ -6,9 +6,9 @@
     reason = "values set by the test, compared to the bit"
 )]
 
-use columbina_audio::graph::{Live, Owner};
-use columbina_model::audio::{ActiveRange, OnStop, RecordMode, Touch};
-use columbina_model::{Edit, Lane, LaneKind, LanePoint, LaneScale, Project, Time};
+use clavilux_audio::graph::{Live, Owner};
+use clavilux_model::audio::{ActiveRange, OnStop, RecordMode, Touch};
+use clavilux_model::{Edit, Lane, LaneKind, LanePoint, LaneScale, Project, Time};
 
 use super::{Heard, Recorder};
 
@@ -88,7 +88,7 @@ fn touch(
 /// The project with `edit` applied.
 fn written(project: &Project, edit: Edit) -> Project {
     let mut after = project.clone();
-    columbina_model::expand(&mut after, edit).unwrap();
+    clavilux_model::expand(&mut after, edit).unwrap();
     after
 }
 
@@ -333,7 +333,7 @@ fn touch_off_writes_armed_tracks_only_and_categories_off_are_not_written() {
     let heard = touch(&mut recorder, &project, 1.0, "fader_db", -6.0, true);
     assert_eq!(heard.len(), 1, "heard all the same");
     assert_eq!(recorder.end(&project, s(2.0)), None, "A1 not armed");
-    project.timelines[0].tracks[1].audio.automation_arm = columbina_model::AutomationArm::Armed;
+    project.timelines[0].tracks[1].audio.automation_arm = clavilux_model::AutomationArm::Armed;
     project.timelines[0].audio.record.categories.pan = false;
     let mut recorder = recording(&project);
     touch(&mut recorder, &project, 1.0, "fader_db", -6.0, true);
@@ -544,11 +544,11 @@ fn touch_off_writes_a_bus_or_a_vca_where_it_is_armed() {
         recorder.end(project, s(2.0))
     };
     assert_eq!(pass(&project), None, "not armed");
-    project.timelines[0].buses[0].automation_arm = columbina_model::AutomationArm::Armed;
+    project.timelines[0].buses[0].automation_arm = clavilux_model::AutomationArm::Armed;
     let Some(Edit::RecordPass { lanes, .. }) = pass(&project) else {
         panic!("armed, written");
     };
-    assert_eq!(lanes[0].of, columbina_model::LanesOf::Bus("B1".into()));
+    assert_eq!(lanes[0].of, clavilux_model::LanesOf::Bus("B1".into()));
 }
 
 // T16b: the arm's Safe and Off, All Read, Join Mix, Fill Range and Glide Range, and groups that
@@ -557,8 +557,8 @@ fn touch_off_writes_a_bus_or_a_vca_where_it_is_armed() {
 #[test]
 fn a_safe_or_off_arm_is_heard_and_never_written_whatever_the_touch() {
     for arm in [
-        columbina_model::AutomationArm::Safe,
-        columbina_model::AutomationArm::Off,
+        clavilux_model::AutomationArm::Safe,
+        clavilux_model::AutomationArm::Off,
     ] {
         for touch_mode in [Touch::Off, Touch::Latch] {
             let mut project = project(
@@ -586,7 +586,7 @@ fn a_safe_or_off_arm_is_heard_and_never_written_whatever_the_touch() {
         RecordMode::Write,
         OnStop::Return,
     );
-    project.timelines[0].tracks[1].audio.automation_arm = columbina_model::AutomationArm::Armed;
+    project.timelines[0].tracks[1].audio.automation_arm = clavilux_model::AutomationArm::Armed;
     let mut recorder = recording(&project);
     touch(&mut recorder, &project, 1.0, "fader_db", -6.0, true);
     assert!(recorder.end(&project, s(3.0)).is_some());
@@ -730,10 +730,10 @@ fn a_fader_of_a_group_linking_automation_moves_and_writes_the_others_by_the_same
         RecordMode::Write,
         OnStop::Return,
     );
-    let mut a2 = columbina_model::Track::new("A2", columbina_model::TrackKind::Audio);
+    let mut a2 = clavilux_model::Track::new("A2", clavilux_model::TrackKind::Audio);
     a2.audio.strip.fader_db = -20.0;
     project.timelines[0].tracks.push(a2.into());
-    let group: columbina_model::TrackGroup = serde_json::from_value(serde_json::json!({
+    let group: clavilux_model::TrackGroup = serde_json::from_value(serde_json::json!({
         "id": "TG1", "name": "Group 1", "members": ["A1", "A2"], "linked": ["fader", "automation"],
     }))
     .unwrap();
@@ -755,7 +755,7 @@ fn a_fader_of_a_group_linking_automation_moves_and_writes_the_others_by_the_same
     assert!(near(a2, -16.0), "{a2}");
     // Not where the group does not link Automation.
     let mut unlinked = project.clone();
-    unlinked.timelines[0].track_groups[0].linked = vec![columbina_model::GroupControl::Fader];
+    unlinked.timelines[0].track_groups[0].linked = vec![clavilux_model::GroupControl::Fader];
     let mut recorder = recording(&unlinked);
     assert_eq!(
         touch(&mut recorder, &unlinked, 1.0, "fader_db", -6.0, true).len(),
@@ -777,7 +777,7 @@ fn fill_writes_what_it_can_and_keeps_held_what_a_locked_or_deleted_track_could_n
     for id in ["A2", "A3"] {
         project.timelines[0]
             .tracks
-            .push(columbina_model::Track::new(id, columbina_model::TrackKind::Audio).into());
+            .push(clavilux_model::Track::new(id, clavilux_model::TrackKind::Audio).into());
     }
     project.validate().unwrap();
     let mut recorder = Recorder::default();
@@ -836,10 +836,10 @@ fn fill_writes_what_it_can_and_keeps_held_what_a_locked_or_deleted_track_could_n
 fn a_level_of_a_group_follows_from_minus_infinity_as_a_fader_does_while_recording() {
     let mut project = project(&[], Touch::Latch, RecordMode::Write, OnStop::Return);
     project.timelines[0].tracks[1].audio.strip.fader_db = -120.0;
-    let mut a2 = columbina_model::Track::new("A2", columbina_model::TrackKind::Audio);
+    let mut a2 = clavilux_model::Track::new("A2", clavilux_model::TrackKind::Audio);
     a2.audio.strip.fader_db = -50.0;
     project.timelines[0].tracks.push(a2.into());
-    let group: columbina_model::TrackGroup = serde_json::from_value(serde_json::json!({
+    let group: clavilux_model::TrackGroup = serde_json::from_value(serde_json::json!({
         "id": "TG1", "name": "Group 1", "members": ["A1", "A2"], "linked": ["fader", "automation"],
     }))
     .unwrap();
@@ -954,7 +954,7 @@ fn a_punch_in_passes_over_a_safe_owner_and_a_trim_of_nothing_changes_nothing() {
         .find(|t| t.id == "A1")
         .unwrap()
         .audio
-        .automation_arm = columbina_model::AutomationArm::Safe;
+        .automation_arm = clavilux_model::AutomationArm::Safe;
     let mut recorder = recording(&safe);
     assert_eq!(recorder.punch_in(&safe, 0, &[a1()]), 0);
     // Under Trim, the fader is moved by 0 dB: nothing is written.
@@ -1046,7 +1046,7 @@ fn a_punch_in_under_preview_of_the_tracks_named_keeps_what_was_kept_of_the_other
         panic!("the bus");
     };
     assert_eq!(lanes.len(), 1);
-    assert_eq!(lanes[0].of, columbina_model::LanesOf::Bus("B1".into()));
+    assert_eq!(lanes[0].of, clavilux_model::LanesOf::Bus("B1".into()));
     assert_eq!(recorder.pending(), 1, "A1 still kept");
     assert!(recorder.punch("t1").is_some());
 }

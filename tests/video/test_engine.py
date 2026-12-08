@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-import columbina
-from columbina.video import edits, engine
-from columbina.video.engine import (
+import clavilux
+from clavilux.video import edits, engine
+from clavilux.video.engine import (
     FEATURES,
     NOT_FOUND,
     UNEXPECTED,
@@ -1834,7 +1834,7 @@ async def test_an_engine_older_than_the_agent_is_said_to_be_so(tmp_path: Path) -
             assert connected.revision == 0
 
         assert str(silent.value) == (
-            f"the engine 0.1.0-fake is older than this agent {columbina.__version__} (it tells "
+            f"the engine 0.1.0-fake is older than this agent {clavilux.__version__} (it tells "
             f"features 0, and the agent needs {FEATURES}): build engine/ of the repository "
             "again, or update the desktop application whose engine it is"
         )
@@ -1891,11 +1891,11 @@ def test_a_socket_is_taken_only_in_a_directory_of_this_user_that_no_other_may_op
         made.chmod(mode)
         return made
 
-    temporary = directory("temporary", f"columbina-{uid}")
-    runtime = directory("runtime", "columbina")
-    opened = directory("opened", f"columbina-{uid}", mode=0o755)
-    anothers = directory("another", f"columbina-{uid + 1}")
-    linked = directory("linked") / f"columbina-{uid}"
+    temporary = directory("temporary", f"clavilux-{uid}")
+    runtime = directory("runtime", "clavilux")
+    opened = directory("opened", f"clavilux-{uid}", mode=0o755)
+    anothers = directory("another", f"clavilux-{uid + 1}")
+    linked = directory("linked") / f"clavilux-{uid}"
     linked.symlink_to(temporary, target_is_directory=True)
     lock = tmp_path / "engine.lock"
 
@@ -1905,8 +1905,8 @@ def test_a_socket_is_taken_only_in_a_directory_of_this_user_that_no_other_may_op
 
     taken = [found(str(place / name)) for place in (temporary, runtime, opened, anothers, linked)]
     monkeypatch.chdir(temporary.parent)
-    relative = found(f"columbina-{uid}/{name}")
-    nowhere = found(f"/tmp/no\0where/columbina-{uid}/{name}")
+    relative = found(f"clavilux-{uid}/{name}")
+    nowhere = found(f"/tmp/no\0where/clavilux-{uid}/{name}")
     # As another user would find it: the directory is of their name, but it is not theirs.
     monkeypatch.setattr(os, "geteuid", lambda: uid + 1)
     not_theirs = found(str(anothers / name))
@@ -1922,7 +1922,7 @@ def test_what_is_at_an_address_is_taken_only_if_it_is_a_socket_of_this_user_or_n
     assert sys.platform != "win32"
     uid = os.geteuid()
     # As a project may bring it: a directory of the name of an engine's, this user's.
-    sockets = tmp_path / "film" / f"columbina-{uid}"
+    sockets = tmp_path / "film" / f"clavilux-{uid}"
     sockets.mkdir(parents=True)
     sockets.chmod(0o700)
     elsewhere = tmp_path / "elsewhere.sock"
@@ -1985,14 +1985,14 @@ async def test_an_engine_started_in_another_environment_is_reached_where_it_list
 def test_the_engine_program_is_never_taken_from_a_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    name = "columbina-engine.exe" if sys.platform == "win32" else "columbina-engine"
+    name = "clavilux-engine.exe" if sys.platform == "win32" else "clavilux-engine"
     trusted, work = tmp_path / "bin", tmp_path / "work"
     for place in (trusted, work):
         place.mkdir()
         (place / name).write_bytes(b"")
         (place / name).chmod(0o755)
     search = os.pathsep.join([str(work), str(trusted)])
-    monkeypatch.delenv("COLUMBINA_ENGINE", raising=False)
+    monkeypatch.delenv("CLAVILUX_ENGINE", raising=False)
 
     assert program_of(None, search, [work]) == str(trusted / name)
     assert program_of(None, str(work), [work]) is None
@@ -2003,12 +2003,12 @@ def test_the_engine_program_is_never_taken_from_a_working_directory(
     assert program_of(name, "", []) is None
     assert not_found(name).startswith(f"the config of the video plugin names {name} as the")
     assert program_of(str(trusted / "none"), search, []) is None
-    monkeypatch.setenv("COLUMBINA_ENGINE", str(trusted / name))
+    monkeypatch.setenv("CLAVILUX_ENGINE", str(trusted / name))
     assert program_of(None, "", [work]) == str(trusted / name)
     assert program_of("", str(work), []) == str(trusted / name)
-    # What the config names goes first, and is not given up for COLUMBINA_ENGINE.
+    # What the config names goes first, and is not given up for CLAVILUX_ENGINE.
     assert program_of(str(work / name), "", [work]) is None
-    assert not_found(None).startswith("COLUMBINA_ENGINE names ")
+    assert not_found(None).startswith("CLAVILUX_ENGINE names ")
 
 
 async def test_an_engine_that_yields_to_the_desktop_is_followed_to_the_desktops(
@@ -2365,7 +2365,7 @@ async def test_the_engine_lists_the_luts_of_the_project_and_has_no_scopes_headle
     (project / "LUTs" / "film.cube").write_text(cube, newline="\n")
     (library / "looks").mkdir(parents=True)
     (library / "looks" / "warm.cube").write_text(cube, newline="\n")
-    monkeypatch.setenv("COLUMBINA_LUTS", str(library))
+    monkeypatch.setenv("CLAVILUX_LUTS", str(library))
 
     async with await Engine.attach(project, program=program, idle_seconds=1) as one:
         listed = await one.luts()

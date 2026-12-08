@@ -2,7 +2,7 @@
 //! equalizers, Duckers, sends to a bus of 5.1, a VCA, lanes, clips at speeds; `session::
 //! sixteen_tracks`) played at 8 times on the thread of the mix and a device of its own thread,
 //! the clips read ahead by readers of their own: nothing short, nothing read late, and the share
-//! of a core that the thread of the mix takes, told. Ten seconds; `COLUMBINA_STRESS_SECONDS`
+//! of a core that the thread of the mix takes, told. Ten seconds; `CLAVILUX_STRESS_SECONDS`
 //! sets another length.
 
 mod session;
@@ -11,15 +11,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_audio::feed::ClipFeed;
-use columbina_audio::graph::{Graph, Options, Purpose, Warp};
-use columbina_audio::play::device::{self, Feeding, Order};
-use columbina_audio::play::engine::{Command, Engine, Run, Session, MOST_BLOCK};
-use columbina_audio::play::fetcher::{ring_feed, Fetcher};
-use columbina_audio::play::thread::MixThread;
-use columbina_audio::play::Counters;
-use columbina_audio::rt::{messages, samples as ring};
-use columbina_audio::stream::Resampler;
+use clavilux_audio::feed::ClipFeed;
+use clavilux_audio::graph::{Graph, Options, Purpose, Warp};
+use clavilux_audio::play::device::{self, Feeding, Order};
+use clavilux_audio::play::engine::{Command, Engine, Run, Session, MOST_BLOCK};
+use clavilux_audio::play::fetcher::{ring_feed, Fetcher};
+use clavilux_audio::play::thread::MixThread;
+use clavilux_audio::play::Counters;
+use clavilux_audio::rt::{messages, samples as ring};
+use clavilux_audio::stream::Resampler;
 
 use session::{Tone, PERIOD, RATE};
 
@@ -31,12 +31,12 @@ const TONE: Tone = Tone {
 #[test]
 #[allow(clippy::cast_precision_loss, reason = "a share of the time")]
 fn sixteen_tracks_of_effects_play_at_eight_times_on_threads_with_nothing_short() {
-    let seconds = std::env::var("COLUMBINA_STRESS_SECONDS")
+    let seconds = std::env::var("CLAVILUX_STRESS_SECONDS")
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(10);
-    // Another speed for a comparison (`COLUMBINA_STRESS_SPEED`).
-    let speed = std::env::var("COLUMBINA_STRESS_SPEED")
+    // Another speed for a comparison (`CLAVILUX_STRESS_SPEED`).
+    let speed = std::env::var("CLAVILUX_STRESS_SPEED")
         .ok()
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(8);
@@ -45,7 +45,7 @@ fn sixteen_tracks_of_effects_play_at_eight_times_on_threads_with_nothing_short()
     for track in &mut project.timelines[0].tracks {
         track.clips[0].length = 25 * 8 * i64::try_from(seconds + 2).unwrap();
     }
-    project.media[0].facts.duration = columbina_model::Time {
+    project.media[0].facts.duration = clavilux_model::Time {
         ticks: 48_000 * 8 * 40 * i64::try_from(seconds + 2).unwrap(),
         scale: 48_000,
     };

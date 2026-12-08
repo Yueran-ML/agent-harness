@@ -1,4 +1,4 @@
-"""The assistant in Feishu: ``columbina.feishu.bot``."""
+"""The assistant in Feishu: ``clavilux.feishu.bot``."""
 
 import asyncio
 import importlib.util
@@ -11,24 +11,24 @@ from typing import Any
 import httpx
 import pytest
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-import columbina.skills
-from columbina.agent import InboxItem
-from columbina.agent.inbox import enqueue
-from columbina.apps import FRONTEND, common
-from columbina.feishu import bot as bot_module
-from columbina.feishu import store
-from columbina.feishu.app import FeishuError, Host
-from columbina.feishu.bot import MOVED, SEEN, Assistant
-from columbina.feishu.client import Feishu
-from columbina.llm import LlmFailure, TextBlock, UserMessage
-from columbina.llm.adapters.scripted import Reply
-from columbina.permissions import PERMISSIONS
-from columbina.session import SessionError
-from columbina.session.store import SESSION_FILE
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.skills
+from clavilux.agent import InboxItem
+from clavilux.agent.inbox import enqueue
+from clavilux.apps import FRONTEND, common
+from clavilux.feishu import bot as bot_module
+from clavilux.feishu import store
+from clavilux.feishu.app import FeishuError, Host
+from clavilux.feishu.bot import MOVED, SEEN, Assistant
+from clavilux.feishu.client import Feishu
+from clavilux.llm import LlmFailure, TextBlock, UserMessage
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.permissions import PERMISSIONS
+from clavilux.session import SessionError
+from clavilux.session.store import SESSION_FILE
 from support.fake_feishu import SECRET, FakeFeishu, done, refused
 from support.links import link_directory
 from support.loop import MODEL, Harness
@@ -110,7 +110,7 @@ class Rig:
         self.home = home
         self.folder = home / store.FOLDER
         # The directory of the assistant, apart from the home of the program.
-        self.cwd = home.parent / "Columbina" / "feishu"
+        self.cwd = home.parent / "Clavilux" / "feishu"
         self.files: dict[str, httpx.Response] = {}
         self.reactions = 0
         self.react: Callable[[httpx.Request], httpx.Response] | None = None
@@ -279,7 +279,7 @@ async def test_the_package_of_websockets_is_asked_for_where_it_is_missing(
 
     assert rig.task is not None
     assert await rig.task == 2
-    assert "pip install columbina[feishu]" in capsys.readouterr().err
+    assert "pip install clavilux[feishu]" in capsys.readouterr().err
 
 
 async def test_a_second_assistant_does_not_run(
@@ -298,7 +298,7 @@ async def test_a_second_assistant_does_not_run(
 
 
 def store_lock(folder: Path) -> Any:
-    from columbina.session.lock import acquire
+    from clavilux.session.lock import acquire
 
     held = acquire(folder / store.LOCK)
     assert held is not None
@@ -482,7 +482,7 @@ async def test_whoever_sends_the_code_first_is_the_owner(
 
     assert rig.replies()[0] == (
         "om_1",
-        "这是一个私人助手。请发送配对码，配对码在 Columbina 里能看到。",
+        "这是一个私人助手。请发送配对码，配对码在 Clavilux 里能看到。",
     )
     assert rig.replies()[1][0] == "om_3"
     assert rig.replies()[1][1].startswith("配对成功")
@@ -731,12 +731,12 @@ async def test_a_new_session_that_cannot_be_opened_is_said_and_can_be_tried_agai
     async def failing(*given: Any) -> Any:
         raise SessionError("the store is full")
 
-    monkeypatch.setattr("columbina.feishu.bot.open_agent", failing)
+    monkeypatch.setattr("clavilux.feishu.bot.open_agent", failing)
     rig.say("/new", "om_1")
     await until(lambda: bool(rig.replies()))
     rig.say("hi", "om_2")
     await until(lambda: len(rig.replies()) == 2)
-    monkeypatch.setattr("columbina.feishu.bot.open_agent", opened)
+    monkeypatch.setattr("clavilux.feishu.bot.open_agent", opened)
     rig.say("/new", "om_3")
     rig.say("hi", "om_4")
     await until(lambda: len(rig.replies()) == 4)
@@ -1033,7 +1033,7 @@ async def test_skills_are_listed(rig: Rig) -> None:
     skills = rig.cwd / "skills"
     (skills / "greet").mkdir(parents=True)
     (skills / "greet" / "SKILL.md").write_bytes(SKILL)
-    await rig.harness.ctx.plugin(columbina.skills, {"home": skills})
+    await rig.harness.ctx.plugin(clavilux.skills, {"home": skills})
     await paired(rig)
 
     rig.say("/skills", "om_1")
@@ -1464,9 +1464,9 @@ async def test_an_assistant_whose_directory_lies_in_the_home_of_the_program_does
 
 async def kept_in_check(rig: Rig, preset: str) -> None:
     """Load what keeps a session in check, with the preset of the program as a whole."""
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await rig.harness.ctx.plugin(plugin)
-    await rig.harness.ctx.plugin(columbina.permissions, {"preset": preset})
+    await rig.harness.ctx.plugin(clavilux.permissions, {"preset": preset})
 
 
 async def test_the_agent_of_the_assistant_changes_nothing_whatever_others_may_do(

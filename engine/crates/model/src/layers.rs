@@ -43,7 +43,7 @@ pub const MOST_LAYERS: usize = 100;
 /// The id of the grade layer of every stack.
 pub const GRADE_LAYER: &str = "grade";
 
-/// The side of a tile, in its pixels (crate `columbina-pixels` writes them so).
+/// The side of a tile, in its pixels (crate `clavilux-pixels` writes them so).
 pub const TILE: u32 = 256;
 
 /// How many pixels of the picture a cell of a liquify field, of its freeze mask, and of the masks

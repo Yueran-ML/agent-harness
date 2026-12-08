@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from columbina import process
-from columbina.process import Completed
-from columbina.video import whisper_worker
-from columbina.video.legacy import (
+from clavilux import process
+from clavilux.process import Completed
+from clavilux.video import whisper_worker
+from clavilux.video.legacy import (
     Cut,
     Entry,
     Timeline,
@@ -19,8 +19,8 @@ from columbina.video.legacy import (
     frames,
     kept_words,
 )
-from columbina.video.media import Silence
-from columbina.video.transcribe import (
+from clavilux.video.media import Silence
+from clavilux.video.transcribe import (
     Scripted,
     TranscriptionError,
     Whisper,
@@ -28,8 +28,8 @@ from columbina.video.transcribe import (
     sentences_of,
     transcript_of,
 )
-from columbina.video.transcript import LEAD_US, Transcript, Word
-from columbina.video.words import (
+from clavilux.video.transcript import LEAD_US, Transcript, Word
+from clavilux.video.words import (
     Words,
     WordsError,
     corrected,
@@ -40,7 +40,7 @@ from columbina.video.words import (
     transcripts_of,
     words_path,
 )
-from columbina.video.words import kept_words as kept_words_of
+from clavilux.video.words import kept_words as kept_words_of
 
 
 def word(start: float, end: float, text: str) -> Word:
@@ -168,7 +168,7 @@ async def test_faster_whisper_is_run_apart_and_its_words_are_read(
         [
             "python3",
             "-m",
-            "columbina.video.whisper_worker",
+            "clavilux.video.whisper_worker",
             str(tmp_path / "sound.wav"),
             str(model),
             "zh",

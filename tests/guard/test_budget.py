@@ -3,13 +3,13 @@
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from columbina.agent import PRE_STEP, Agent, StepDecision, StepInfo
-from columbina.guard import budget
-from columbina.kernel import Next
-from columbina.llm import LlmRequest, Usage, UserMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import TurnEndEvent, UserMessageEvent
-from columbina.tools import Tool, ToolRun
+from clavilux.agent import PRE_STEP, Agent, StepDecision, StepInfo
+from clavilux.guard import budget
+from clavilux.kernel import Next
+from clavilux.llm import LlmRequest, Usage, UserMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import TurnEndEvent, UserMessageEvent
+from clavilux.tools import Tool, ToolRun
 from support.loop import Harness, idle
 
 

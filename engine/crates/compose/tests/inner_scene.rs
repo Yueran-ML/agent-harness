@@ -2,11 +2,11 @@
 //! shows, of a clip cut from it. Its scene is composed first, into a canvas of its size that is
 //! black at first, and that canvas is laid as the picture of the layer, fitted to the canvas as
 //! a picture of its size is. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1.
+//! `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     gpu_for_tests, Composite, Compositor, Crop, Gpu, Inner, LayerColor, Scene, SceneLayer, Source,
     Target, Transform,
 };

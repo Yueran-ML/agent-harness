@@ -1,12 +1,12 @@
 //! Where inference keeps what it uses (§12.2 of the photo tiers spec):
 //!
-//! - the data root `<ai>`: `%LOCALAPPDATA%\Columbina` on Windows, the folder that the desktop's
+//! - the data root `<ai>`: `%LOCALAPPDATA%\Clavilux` on Windows, the folder that the desktop's
 //!   main process downloads into (it computes the same path), else `ai` in this user's folder of
-//!   Columbina (`%COLUMBINA_HOME%`, else `.columbina` in the home folder); `COLUMBINA_AI_HOME`
+//!   Clavilux (`%CLAVILUX_HOME%`, else `.clavilux` in the home folder); `CLAVILUX_AI_HOME`
 //!   names another, for tests and development;
 //! - the CPU runtime, shipped beside the engine as `onnxruntime/onnxruntime.dll` in the folder of
 //!   its executable (`onnxruntime/libonnxruntime.dylib` on macOS, which runs the card too);
-//!   `COLUMBINA_ORT` names another in development, as the library itself or the folder that
+//!   `CLAVILUX_ORT` names another in development, as the library itself or the folder that
 //!   holds it;
 //! - the runtimes downloaded on demand: `<ai>/runtime/<id>/<version>/<file>` (the GPU runtime of
 //!   Windows, ONNX Runtime with `DirectML`);
@@ -26,11 +26,11 @@ use crate::registry::{Entry, Kind, Registry};
 use crate::InferError;
 
 /// The variable of the environment that names the data root.
-pub const AI_HOME_VARIABLE: &str = "COLUMBINA_AI_HOME";
+pub const AI_HOME_VARIABLE: &str = "CLAVILUX_AI_HOME";
 
 /// The variable of the environment that names the CPU runtime: its library, or the folder that
 /// holds it.
-pub const ORT_VARIABLE: &str = "COLUMBINA_ORT";
+pub const ORT_VARIABLE: &str = "CLAVILUX_ORT";
 
 /// The name of the file in an entry's folder that records the SHA-256 of each file imported by
 /// hand (`{"files": {"<name>": "<sha256>"}}`).
@@ -54,8 +54,8 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// The paths of this process: its environment (`COLUMBINA_AI_HOME`, `LOCALAPPDATA`,
-    /// `COLUMBINA_HOME`, the home folder, `COLUMBINA_ORT`) and the folder of its executable.
+    /// The paths of this process: its environment (`CLAVILUX_AI_HOME`, `LOCALAPPDATA`,
+    /// `CLAVILUX_HOME`, the home folder, `CLAVILUX_ORT`) and the folder of its executable.
     #[must_use]
     pub fn from_env() -> Paths {
         let executable = std::env::current_exe().ok();
@@ -75,14 +75,14 @@ impl Paths {
                 .map(PathBuf::from)
         };
         let local = if cfg!(windows) {
-            named("LOCALAPPDATA").map(|dir| dir.join("Columbina"))
+            named("LOCALAPPDATA").map(|dir| dir.join("Clavilux"))
         } else {
             None
         };
         let root = named(AI_HOME_VARIABLE)
             .or(local)
-            .or_else(|| columbina_home(lookup).map(|home| home.join("ai")))
-            .unwrap_or_else(|| std::env::temp_dir().join("Columbina"));
+            .or_else(|| clavilux_home(lookup).map(|home| home.join("ai")))
+            .unwrap_or_else(|| std::env::temp_dir().join("Clavilux"));
         let cpu = named(ORT_VARIABLE)
             .map(|given| {
                 if given.is_dir() {
@@ -192,17 +192,17 @@ fn variable(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-/// This user's folder of what every project shares: `%COLUMBINA_HOME%`, else `.columbina` in
+/// This user's folder of what every project shares: `%CLAVILUX_HOME%`, else `.clavilux` in
 /// the home folder (as the server's galleries find it).
-fn columbina_home(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+fn clavilux_home(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    lookup("COLUMBINA_HOME")
+    lookup("CLAVILUX_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
             lookup(home)
                 .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".columbina"))
+                .map(|home| PathBuf::from(home).join(".clavilux"))
         })
 }
 

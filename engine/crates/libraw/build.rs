@@ -1,7 +1,7 @@
 //! Builds `LibRaw` 0.22.3 and the shim between it and Rust (`src/shim.cpp`) as one static library,
 //! and links it.
 //!
-//! `LibRaw` is found by the environment variable `LIBRAW_DIR`, as `columbina-ocio` finds
+//! `LibRaw` is found by the environment variable `LIBRAW_DIR`, as `clavilux-ocio` finds
 //! `OpenColorIO` by `OCIO_DIR`: the folder of its source as its tarball unpacks
 //! (`https://www.libraw.org/data/LibRaw-0.22.3.tar.gz`, which `.github/scripts/libraw.sh`
 //! fetches and checks), with `libraw/libraw.h` and `src/`. Nothing of it is copied into the
@@ -174,7 +174,7 @@ fn main() {
     } else {
         build.flag("-w");
     }
-    build.compile("columbina_libraw");
+    build.compile("clavilux_libraw");
     if windows {
         // The data streams of LibRaw name the sockets of Windows (libraw_datastream.h includes
         // winsock2.h and uses ntohs), as its samples link ws2_32.
@@ -221,5 +221,5 @@ fn check_version(dir: &Path) {
 
 fn fail(message: &str) -> ! {
     // A panic of a build script is printed with its message, and fails the build of the crate.
-    panic!("\n\ncolumbina-libraw: {message}\n\n");
+    panic!("\n\nclavilux-libraw: {message}\n\n");
 }

@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from columbina.files import synced
-from columbina.fs import bound
+from clavilux.files import synced
+from clavilux.fs import bound
 
 __all__ = ["HeldWrite"]
 

@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => rect(0, 0, 600, 300));
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; delete (window as { columbina?: unknown }).columbina; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; delete (window as { clavilux?: unknown }).clavilux; });
 
 const AT = { timeline: 't1', clip: 'c1' };
 const CANVAS = [1920, 1080];
@@ -87,7 +87,7 @@ function fakeEngine(given: Project) {
     return { ...op, node: { ...op.node, id } as FusionNode, ...(op.links ? { links: op.links.map(each => ({ ...each, from: own(each.from), to: own(each.to) })) } : {}) };
   };
   const bridge = {
-    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
+    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return new Promise(() => {});
@@ -211,7 +211,7 @@ describe('a Planar Tracker on the Fusion page', () => {
   it('names the key that takes a point of the region away as the system writes it: ⌥ on macOS, Alt elsewhere', async () => {
     for (const [platform, click] of [['darwin', '⌥-click'], ['win32', 'Alt+click']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       await mount(projectOf(comp({ path: { 30: STILL, 40: shifted(0.1, 0) } })));
       await choose('n6');
       expect(marked('planar-region')!.textContent, platform)

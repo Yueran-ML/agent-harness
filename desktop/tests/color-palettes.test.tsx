@@ -196,7 +196,7 @@ describe('the Primaries palette', () => {
   });
 
   it('moves the colour balance with the Windows key held in the ring on Windows, as with no key, and turns no master', async () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const palettes = mount();
     drag(ring('lift'), [90, 90], [130, 90], { metaKey: true });
     await settle();
@@ -206,7 +206,7 @@ describe('the Primaries palette', () => {
   });
 
   it('turns the master with ⌘ in the ring on a Mac, which holds it in the place of Ctrl, and names the key of Auto Color as a Mac writes it', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const palettes = mount({ primaries: { lift: { r: 0.05 } } });
     drag(ring('lift'), [50, 50], [100, 50], { metaKey: true });
     await settle();

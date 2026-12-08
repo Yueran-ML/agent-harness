@@ -208,7 +208,7 @@ export function usersOf(lut: string, timeline: Timeline | null, groups: readonly
 }
 
 /** The type of what a LUT dragged from the browser carries: `{session, name}` as JSON. */
-export const LUT_DRAG = 'application/x-columbina-lut';
+export const LUT_DRAG = 'application/x-clavilux-lut';
 
 /** The name of the LUT that a drag carries from the browser of this session, or null. */
 export function draggedLut(data: DataTransfer | null, session: number): string | null {

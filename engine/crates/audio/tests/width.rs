@@ -17,12 +17,12 @@ mod common;
 
 use std::f64::consts::TAU;
 
-use columbina_audio::constants::{WIDTH_DIFFUSION_DELAYS, WIDTH_SPARKLE_HZ};
-use columbina_audio::fx::width::{settle_for, Param, Settings, StereoWidth};
-use columbina_audio::testing::{
+use clavilux_audio::constants::{WIDTH_DIFFUSION_DELAYS, WIDTH_SPARKLE_HZ};
+use clavilux_audio::fx::width::{settle_for, Param, Settings, StereoWidth};
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, render, CountingAllocator, Run,
 };
-use columbina_audio::{Layout, Node, Spec};
+use clavilux_audio::{Layout, Node, Spec};
 use common::{amplitude_at, db, no_zipper, process, realtime_work, sine_at, RATE};
 
 #[global_allocator]

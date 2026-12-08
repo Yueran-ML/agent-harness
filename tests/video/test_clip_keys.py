@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import Config, Videos, clip_keys, tools_of
-from columbina.video.clip_keys import KeyClock
-from columbina.video.edits import Rate
+from clavilux.kernel import Context
+from clavilux.video import Config, Videos, clip_keys, tools_of
+from clavilux.video.clip_keys import KeyClock
+from clavilux.video.edits import Rate
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio import clip_of, timeline_of, track_of
@@ -64,7 +64,7 @@ def film(fake: Fake) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         film(fake)
         yield desk, fake
 

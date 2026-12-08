@@ -30,7 +30,7 @@
 //! id, its id, `u16` width and `u16` height of its matte (little-endian), then the matte, a share
 //! of each pixel times 255, row after row. Of Faster the matte is the logistic of the predictor's
 //! 256² logits (of the picture stretched to a square); of Better it is the size of the picture
-//! read, made so by the guided filter of the frame's luma (`columbina_retouch::filter::guided`,
+//! read, made so by the guided filter of the frame's luma (`clavilux_retouch::filter::guided`,
 //! radius [`GUIDED_RADIUS`], ε [`GUIDED_EPSILON`]), which is done here, where the picture is,
 //! since the draw has none. An object not seen at a frame has a matte of nothing. A frame whose
 //! picture cannot be read is kept as an empty item: it has no matte. The series' settings are the
@@ -83,17 +83,17 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_ai::ranges::Ranges;
-use columbina_ai::vision::mask::{self, Matte};
-use columbina_compose::plane::{Plane as Bitmap, PlaneFormat};
-use columbina_infer::models::region::video_seg::{self, Encoded, Geometry, Graphs};
-use columbina_infer::models::{face_mesh, pose, selfie, Detection, FaceBox, Run};
-use columbina_infer::{Cancel, Device, InferError, Input, Runtime};
-use columbina_model::fusion::NodeKind as FusionKind;
-use columbina_model::grade::ai::{MagicMask, MaskQuality, PersonPart};
-use columbina_model::grade::Target as GradeTarget;
-use columbina_model::{Clip, Id, Media, Project, Timeline, TrackKind};
-use columbina_pixels::Plane;
+use clavilux_ai::ranges::Ranges;
+use clavilux_ai::vision::mask::{self, Matte};
+use clavilux_compose::plane::{Plane as Bitmap, PlaneFormat};
+use clavilux_infer::models::region::video_seg::{self, Encoded, Geometry, Graphs};
+use clavilux_infer::models::{face_mesh, pose, selfie, Detection, FaceBox, Run};
+use clavilux_infer::{Cancel, Device, InferError, Input, Runtime};
+use clavilux_model::fusion::NodeKind as FusionKind;
+use clavilux_model::grade::ai::{MagicMask, MaskQuality, PersonPart};
+use clavilux_model::grade::Target as GradeTarget;
+use clavilux_model::{Clip, Id, Media, Project, Timeline, TrackKind};
+use clavilux_pixels::Plane;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -333,7 +333,7 @@ fn grade_mask<'p>(clip: &'p Clip, node: &str) -> Result<&'p MagicMask, JobFailur
         .nodes
         .iter()
         .find(|each| each.id == node)
-        .and_then(columbina_model::grade::Node::as_corrector)
+        .and_then(clavilux_model::grade::Node::as_corrector)
         .ok_or_else(|| missing("corrector", node))?;
     corrector
         .magic_mask
@@ -597,7 +597,7 @@ fn media_frames(media: &Media, [first, last]: [i64; 2]) -> Ranges {
     let final_frame = if video.still {
         0
     } else {
-        columbina_model::span::media_frame(i64::MAX, video.rate, media.facts.duration)
+        clavilux_model::span::media_frame(i64::MAX, video.rate, media.facts.duration)
     };
     frames.add(first.max(0), last.min(final_frame));
     frames
@@ -1113,7 +1113,7 @@ fn matte_of(logits: &[f32], seen: bool, guide: Option<&Plane<f32>>) -> Matte {
         height: sized.height,
         data: sized.data,
     };
-    let refined = columbina_retouch::filter::guided(guide, &input, GUIDED_RADIUS, GUIDED_EPSILON);
+    let refined = clavilux_retouch::filter::guided(guide, &input, GUIDED_RADIUS, GUIDED_EPSILON);
     Matte {
         width: refined.width,
         height: refined.height,

@@ -15,8 +15,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use columbina_media::MediaError;
-use columbina_model::{apply_done, Facts, Media, Op, Project, VideoFacts};
+use clavilux_media::MediaError;
+use clavilux_model::{apply_done, Facts, Media, Op, Project, VideoFacts};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -272,7 +272,7 @@ fn set_timecode(id: &str, now: &Facts, read: &Facts) -> Option<Set> {
 /// in as one).
 struct Again {
     path: String,
-    rate: Option<columbina_model::Rate>,
+    rate: Option<clavilux_model::Rate>,
     stills: bool,
 }
 
@@ -282,9 +282,9 @@ impl Again {
         Again {
             path: media.path.clone(),
             rate: video
-                .filter(|video| video.codec == columbina_media::cinema_dng::CODEC)
+                .filter(|video| video.codec == clavilux_media::cinema_dng::CODEC)
                 .map(|video| video.rate),
-            stills: video.is_some_and(|video| video.codec == columbina_media::raw_still::CODEC),
+            stills: video.is_some_and(|video| video.codec == clavilux_media::raw_still::CODEC),
         }
     }
 }
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn the_timecode_and_the_reel_of_media_are_set_as_its_file_says_them_now() {
-        use columbina_model::Timecode;
+        use clavilux_model::Timecode;
         let now = Project::sample().media[0].facts.clone();
         assert!(set_timecode("m1", &now, &now).is_none());
         let mut read = now.clone();
@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn sound_alone_read_again_gains_the_time_reference_that_its_file_says() {
-        use columbina_model::Time;
+        use clavilux_model::Time;
         // Sound alone, of a recorder: probed before its time reference was read.
         let mut project = Project::sample();
         project.timelines.clear();
@@ -512,7 +512,7 @@ mod tests {
 
     #[test]
     fn media_read_again_gains_its_timecode_and_its_reel_beside_what_differs_of_its_picture() {
-        use columbina_model::Timecode;
+        use clavilux_model::Timecode;
         let mut project = Project::sample();
         let mut fresh = Media::clone(&project.media[0]);
         fresh.facts.timecode = Some(Timecode {

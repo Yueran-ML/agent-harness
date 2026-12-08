@@ -9,7 +9,7 @@
 //! Laplace correction of a seam.
 //!
 //! The tests through a tool's `ToolContext` need a graphics card (its drawer): without one they
-//! are skipped, as the compositor's are (`columbina_compose::gpu_for_tests`).
+//! are skipped, as the compositor's are (`clavilux_compose::gpu_for_tests`).
 //!
 //! Bounds of these tests, guessed until they have run:
 //!
@@ -24,15 +24,15 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use columbina_model::beauty::{Reshape, Style};
-use columbina_model::grade::{Composite, Grade};
-use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask};
-use columbina_model::{apply, Frame, Look, Op, Project};
-use columbina_pixels::{
+use clavilux_model::beauty::{Reshape, Style};
+use clavilux_model::grade::{Composite, Grade};
+use clavilux_model::layers::{Affine, Hash, Layer, LayerContent, Mask};
+use clavilux_model::{apply, Frame, Look, Op, Project};
+use clavilux_pixels::{
     read_r8, read_rgba, write_field, write_r8, write_rgba, Digest, Format, Kind as Stored, Plane,
     Rect, Store, TileSet,
 };
-use columbina_view::{Button, Cursor, Pen, Pointer, PointerKind};
+use clavilux_view::{Button, Cursor, Pen, Pointer, PointerKind};
 use serde_json::{json, Value};
 
 use super::brush::{finish_stroke, BrushOptions, Expected, Landing, Painted, Shape};
@@ -256,7 +256,7 @@ fn a_pointer_is_mapped_from_the_grid_to_the_picture_through_turns_flips_straight
                 turns: 3,
                 flip_vertical: true,
                 angle: -7.0,
-                crop: Some(columbina_model::Rect {
+                crop: Some(clavilux_model::Rect {
                     x: 20.0,
                     y: 40.0,
                     width: 150.0,
@@ -1160,7 +1160,7 @@ impl ToolSink for FakeSink {
 
 #[test]
 fn a_brush_stroke_through_the_tool_shows_a_pending_look_and_commits_once() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();

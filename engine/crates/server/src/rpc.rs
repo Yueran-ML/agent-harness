@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use columbina_model::TransactionError;
+use clavilux_model::TransactionError;
 use serde::de::{Deserialize, Deserializer};
 use serde::Serialize;
 use serde_json::error::Category;

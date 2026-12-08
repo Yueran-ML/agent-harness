@@ -1,5 +1,5 @@
 //! Large projects on disk, for the benchmarks: a project of
-//! [`columbina_model::samples::large`] written as the engine writes one, so that an engine
+//! [`clavilux_model::samples::large`] written as the engine writes one, so that an engine
 //! opens it as it opens any project.
 //!
 //! The media of such a project is not there: its paths lead nowhere. Opening the project reads
@@ -12,8 +12,8 @@
 
 use std::path::PathBuf;
 
-use columbina_model::samples::large::{large, Spec};
-use columbina_model::Project;
+use clavilux_model::samples::large::{large, Spec};
+use clavilux_model::Project;
 
 use crate::store::{Store, StoreError};
 

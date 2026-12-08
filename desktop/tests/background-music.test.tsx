@@ -39,7 +39,7 @@ it.each([
   ['Windows', 'win32', 104_857_600],
   ['Linux', 'linux', 104_857_600],
 ] as const)('takes a file of up to 100 MB on %s, and refuses one a byte larger', async (_system, platform, most) => {
-  vi.stubGlobal('columbina', { platform, getLocalMusic: async () => null });
+  vi.stubGlobal('clavilux', { platform, getLocalMusic: async () => null });
   render(<Music />);
   await settle();
   await choose(most + 1);

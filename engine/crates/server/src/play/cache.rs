@@ -4,14 +4,14 @@
 //!
 //! - **Keys.** The keys of the timeline shown are kept in a table made by a thread of its own,
 //!   made again from the table before whenever the monitor is given another project: only the
-//!   clips that changed are written again (`columbina_cache::key::Memo`). Neither the monitor
+//!   clips that changed are written again (`clavilux_cache::key::Memo`). Neither the monitor
 //!   nor the read-ahead of the tracks makes a key, and nothing here takes the engine's lock.
 //!   Until the table of the very project shown is made, nothing is drawn from the cache.
 //! - **Drawn from the cache.** A layer that comes out of a composition, of a clip that the cache
-//!   keeps, whose frame has an entry, is drawn from the entry (`columbina_compose::Source::Ready`):
+//!   keeps, whose frame has an entry, is drawn from the entry (`clavilux_compose::Source::Ready`):
 //!   its source is neither read ahead nor decoded. The cache keeps the clips of picture that have
 //!   a composition or a stabilizer, or that are drawn through an intermediate picture of their
-//!   source (RC16, `columbina_model::render_cache::held`: Optical Flow and camera raw), whose
+//!   source (RC16, `clavilux_model::render_cache::held`: Optical Flow and camera raw), whose
 //!   scale does not move (the size that a composition is drawn at follows it, and is in the key:
 //!   [`Table::of`]); of camera raw, the settings in force and the whole size are in the keys too;
 //!   and a layer is drawn from an entry only where the entry is of the size that the layer draws
@@ -44,18 +44,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
-use columbina_cache::key::Memo;
-use columbina_cache::payload::{self, Picture};
-use columbina_cache::{
+use clavilux_cache::key::Memo;
+use clavilux_cache::payload::{self, Picture};
+use clavilux_cache::{
     gate, Beside, ClipDigest, Engine, Entry, Format, Key, Keys, Kind, Outside, Reader, Store,
     Volume,
 };
-use columbina_compose::fusion::drawn_size;
-use columbina_compose::{Gpu, Read as Given, Reading, Ready};
-use columbina_lut::Roots;
-use columbina_model::grade::Param;
-use columbina_model::project::{Clip, Id, Media, Project, TrackKind};
-use columbina_model::render_cache::held_with;
+use clavilux_compose::fusion::drawn_size;
+use clavilux_compose::{Gpu, Read as Given, Reading, Ready};
+use clavilux_lut::Roots;
+use clavilux_model::grade::Param;
+use clavilux_model::project::{Clip, Id, Media, Project, TrackKind};
+use clavilux_model::render_cache::held_with;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -301,7 +301,7 @@ fn lut_names(value: &Value, under: bool, names: &mut BTreeSet<String>) {
 }
 
 /// What the LUT files that `project` names are on the disk, by their names: the length and the
-/// time of each, as the cache of LUTs reads one again (`columbina_lut::cache`), or that it is
+/// time of each, as the cache of LUTs reads one again (`clavilux_lut::cache`), or that it is
 /// missing. A LUT written over under its name gives the keys of the project anew.
 fn luts_of(project: &Project, roots: &Roots) -> BTreeMap<String, String> {
     let mut names = BTreeSet::new();
@@ -342,7 +342,7 @@ fn luts_of(project: &Project, roots: &Roots) -> BTreeMap<String, String> {
 fn raw_in_force(project: &Project, clip: &Clip, media: Option<&Media>) -> Option<Value> {
     let media = media?;
     let source = crate::raw_frames::source_of(media)?.ok()?;
-    let settings = columbina_model::raw::in_force(project, media, Some(clip), source.id());
+    let settings = clavilux_model::raw::in_force(project, media, Some(clip), source.id());
     serde_json::to_value(settings).ok()
 }
 
@@ -391,7 +391,7 @@ impl Table {
             let Param::Fixed(scale) = &clip.transform.scale else {
                 continue;
             };
-            let nominal = columbina_model::fusion::size_of(clip, project, timeline);
+            let nominal = clavilux_model::fusion::size_of(clip, project, timeline);
             let Some(drawn) = drawn_size(nominal, canvas, *scale, job.most) else {
                 continue;
             };
@@ -588,21 +588,21 @@ impl Side {
         let written = Arc::new(AtomicUsize::new(0));
         let started = [
             std::thread::Builder::new()
-                .name("columbina-cache-keys".into())
+                .name("clavilux-cache-keys".into())
                 .spawn({
                     let table = Arc::clone(&table);
                     let hub = cache.hub.clone();
                     move || keep_keys(&job_box, &table, hub.as_deref())
                 }),
             std::thread::Builder::new()
-                .name("columbina-cache-ahead".into())
+                .name("clavilux-cache-ahead".into())
                 .spawn({
                     let store = Arc::clone(&cache.store);
                     let held = Arc::clone(&held);
                     move || read_ahead(&ask_box, &store, &held)
                 }),
             std::thread::Builder::new()
-                .name("columbina-cache-write".into())
+                .name("clavilux-cache-write".into())
                 .spawn({
                     let cache = cache.clone();
                     let written = Arc::clone(&written);
@@ -950,7 +950,7 @@ impl Exporting {
     /// before and kept to the bit, where the export may take it.
     pub(crate) fn drawn(
         &self,
-        layer: &columbina_model::resolve::Layer,
+        layer: &clavilux_model::resolve::Layer,
         frame: i64,
     ) -> Option<Arc<Ready>> {
         layer.fusion.as_ref()?;
@@ -1180,7 +1180,7 @@ mod tests {
     #[test]
     fn an_export_reads_the_cache_only_with_its_switch_on_and_a_store() {
         let dir = tempfile::tempdir().unwrap();
-        let opened = Store::open(dir.path(), columbina_cache::Budget::default()).unwrap();
+        let opened = Store::open(dir.path(), clavilux_cache::Budget::default()).unwrap();
         let store = Arc::new(Mutex::new(opened));
         assert!(!Exporting::default().reads());
         let off = Exporting::new(Some(Arc::clone(&store)), false);
@@ -1214,19 +1214,19 @@ mod tests {
     /// `CinemaDNG` that `LibRaw` develops, as its codec says (its file is never read here). The
     /// cache of the project is as it is at first, in Smart mode, and no clip is marked.
     fn routed() -> Project {
-        use columbina_model::project::Track;
+        use clavilux_model::project::Track;
         let mut project = Project::sample();
         project.timelines[0].tracks[0].clips[0].retime_process =
-            columbina_model::retime::RetimeProcess::OpticalFlow;
+            clavilux_model::retime::RetimeProcess::OpticalFlow;
         let mut dng = Media::clone(&project.media[0]);
         dng.id = "m2".into();
         dng.path = "C:/media/A001/A001_000001.dng".into();
         if let Some(video) = dng.facts.video.as_mut() {
-            video.codec = columbina_media::cinema_dng::CODEC.into();
+            video.codec = clavilux_media::cinema_dng::CODEC.into();
         }
-        dng.read_by = Some(columbina_media::cinema_dng::ID.into());
+        dng.read_by = Some(clavilux_media::cinema_dng::ID.into());
         project.media.push(dng.into());
-        let start = columbina_model::Time {
+        let start = clavilux_model::Time {
             ticks: 0,
             scale: 15360,
         };
@@ -1272,19 +1272,19 @@ mod tests {
         assert_eq!(table.kept.get("c1").map(|kept| kept.raw), Some(false));
         // With the cache off neither is drawn through an intermediate picture, nor kept.
         let mut off = project.clone();
-        off.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        off.cache.mode = clavilux_model::render_cache::CacheMode::Off;
         assert_eq!(kept_of(&table_of(&off)), [] as [&str; 0]);
         // In User mode, the one marked On.
         let mut user = project;
-        user.cache.mode = columbina_model::render_cache::CacheMode::User;
+        user.cache.mode = clavilux_model::render_cache::CacheMode::User;
         user.timelines[0].tracks[0].clips[0].cache.fusion_output =
-            columbina_model::render_cache::Mark::On;
+            clavilux_model::render_cache::Mark::On;
         assert_eq!(kept_of(&table_of(&user)), ["c1"]);
     }
 
     #[test]
     fn the_settings_of_camera_raw_in_force_are_in_the_keys_of_its_clip_and_of_no_other() {
-        use columbina_model::raw::{CameraRaw, RawValue};
+        use clavilux_model::raw::{CameraRaw, RawValue};
         let exposed = || {
             CameraRaw(BTreeMap::from([(
                 "exposure".to_owned(),
@@ -1295,7 +1295,7 @@ mod tests {
         let key = |project: &Project, clip: &str| table_of(project).keys().clip_frame(clip, 5);
         let mut set = project.clone();
         set.raw
-            .insert(columbina_media::cinema_dng::ID.to_owned(), exposed());
+            .insert(clavilux_media::cinema_dng::ID.to_owned(), exposed());
         assert_ne!(key(&set, "c3"), key(&project, "c3"));
         assert_eq!(key(&set, "c1"), key(&project, "c1"));
         // What the project sets for another source is not in force.
@@ -1307,7 +1307,7 @@ mod tests {
     #[test]
     fn the_monitor_writes_no_picture_of_camera_raw_and_those_of_optical_flow_as_the_mode_says() {
         let dir = tempfile::tempdir().unwrap();
-        let opened = Store::open(dir.path(), columbina_cache::Budget::default()).unwrap();
+        let opened = Store::open(dir.path(), clavilux_cache::Budget::default()).unwrap();
         let mut side = Side::default();
         side.attach(Some(Cache {
             store: Arc::new(Mutex::new(opened)),
@@ -1318,7 +1318,7 @@ mod tests {
         let project = routed();
         let table = table_of(&project);
         let clip = |id: &str| {
-            columbina_model::raw::clip_of(&project, id)
+            clavilux_model::raw::clip_of(&project, id)
                 .expect("the clip is there")
                 .clone()
         };

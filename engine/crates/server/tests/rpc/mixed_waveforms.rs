@@ -38,9 +38,9 @@ async fn automatic_remix_matches_playback_decoder_and_preserves_default_peaks_an
     assert_eq!(original["channels"], 1);
     let result = waveform(&mut client, json!({"media":"m1","remix":2})).await;
     assert_eq!(result["channels"], 2);
-    let mut decoder = columbina_media::AudioDecoder::open(
+    let mut decoder = clavilux_media::AudioDecoder::open(
         &path,
-        Some(columbina_media::AudioFormat {
+        Some(clavilux_media::AudioFormat {
             rate: 48000,
             channels: 2,
         }),
@@ -87,7 +87,7 @@ async fn automatic_remix_matches_playback_decoder_and_preserves_default_peaks_an
 }
 
 fn native(path: &Path, stream: usize) -> Vec<f32> {
-    let mut decoder = columbina_media::AudioDecoder::open_unmixed(path, stream, None).unwrap();
+    let mut decoder = clavilux_media::AudioDecoder::open_unmixed(path, stream, None).unwrap();
     let mut samples = vec![];
     while let Some(packet) = decoder.next().unwrap() {
         samples.extend(packet.data);

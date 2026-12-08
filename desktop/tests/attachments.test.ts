@@ -33,7 +33,7 @@ describe('what the shell says of the files that it takes', () => {
 
 describe('where the shell says the files of a message are now', () => {
   it('is a path for each file, from the folder of the project', () => {
-    const kept = ['.columbina/attachments/20261016-153012/notes.md', '.columbina/attachments/20261016-153012/data (2).csv'];
+    const kept = ['.clavilux/attachments/20261016-153012/notes.md', '.clavilux/attachments/20261016-153012/data (2).csv'];
     expect(keptOf({ kept }, 2)).toEqual(kept);
   });
 
@@ -87,9 +87,9 @@ describe('a size', () => {
   });
 
   it('is counted in kilobytes of 1024 on Windows, and of 1000 on a Mac, as the Finder counts them', () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     expect([1000, 2048, 5_000_000, 25 * 1024 * 1024].map(sizeOf)).toEqual(['1000 B', '2 KB', '4.8 MB', '25 MB']);
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect([999, 1000, 2048, 12_000].map(sizeOf)).toEqual(['999 B', '1 KB', '2 KB', '12 KB']);
     // The largest file that goes with a message on a Mac is 25 MB as the Finder counts them, as the shell takes it.
     expect([1_000_000, 3_440_000, 5_000_000, 25_000_000].map(sizeOf)).toEqual(['1.0 MB', '3.4 MB', '5.0 MB', '25 MB']);
@@ -107,23 +107,23 @@ describe('a picture', () => {
 });
 
 describe('a message with files', () => {
-  const kept = ['.columbina/attachments/20261016-153012/notes.md', '.columbina/attachments/20261016-153012/data (2).csv'];
+  const kept = ['.clavilux/attachments/20261016-153012/notes.md', '.clavilux/attachments/20261016-153012/data (2).csv'];
 
   it('ends with the heading and where each file is', () => {
     expect(withAttachments('  Sum these up.  ', 'Attached files:', kept)).toBe(
-      'Sum these up.\n\nAttached files:\n- .columbina/attachments/20261016-153012/notes.md\n'
-        + '- .columbina/attachments/20261016-153012/data (2).csv',
+      'Sum these up.\n\nAttached files:\n- .clavilux/attachments/20261016-153012/notes.md\n'
+        + '- .clavilux/attachments/20261016-153012/data (2).csv',
     );
   });
 
   it('is the list alone where nothing was written', () => {
-    expect(withAttachments(' \n ', '附件：', kept.slice(0, 1))).toBe('附件：\n- .columbina/attachments/20261016-153012/notes.md');
+    expect(withAttachments(' \n ', '附件：', kept.slice(0, 1))).toBe('附件：\n- .clavilux/attachments/20261016-153012/notes.md');
   });
 });
 
 describe('the pictures that went with a message', () => {
   const headings = ['Attached files:', '附件：', '添付ファイル：'];
-  const kept = ['.columbina/attachments/20261016-153012/notes.md', '.columbina/attachments/20261016-153012/shot.PNG', '.columbina/attachments/20261016-153012/b.webp'];
+  const kept = ['.clavilux/attachments/20261016-153012/notes.md', '.clavilux/attachments/20261016-153012/shot.PNG', '.clavilux/attachments/20261016-153012/b.webp'];
 
   it('are read from the list at the end of the message, in any language that it was sent in', () => {
     expect(keptPicturesOf(withAttachments('Look at these.', 'Attached files:', kept), headings)).toEqual(kept.slice(1));
@@ -133,7 +133,7 @@ describe('the pictures that went with a message', () => {
   it('are none where the message has no such list, or a list of something else', () => {
     expect(keptPicturesOf('Attached files: none, as it happens.', headings)).toEqual([]);
     expect(keptPicturesOf('Attached files:\n- shot.png', headings)).toEqual([]);
-    expect(keptPicturesOf('Attached files:\n- .columbina/attachments/1/shot.png\nAnd then this.', headings)).toEqual([]);
+    expect(keptPicturesOf('Attached files:\n- .clavilux/attachments/1/shot.png\nAnd then this.', headings)).toEqual([]);
     expect(keptPicturesOf('Attached files:', headings)).toEqual([]);
   });
 });

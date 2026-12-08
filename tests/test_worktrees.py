@@ -15,9 +15,9 @@ from typing import Any, BinaryIO, Protocol, cast
 
 import pytest
 
-from columbina import worktrees
-from columbina.fs import bound
-from columbina.worktrees import PLACE, WorktreeError, listed, made, merged, named, removed
+from clavilux import worktrees
+from clavilux.fs import bound
+from clavilux.worktrees import PLACE, WorktreeError, listed, made, merged, named, removed
 from support.git_repos import GIT, apart, git, needs_git
 from support.links import link_directory, link_file, unlink_directory
 
@@ -94,25 +94,25 @@ def test_a_worktree_is_made_for_a_task_with_what_the_project_lists(project: Path
 
     worktree = made(git_of(), project / "node_modules", "Fix the bug!")
 
-    assert (worktree.name, worktree.branch) == ("fix-the-bug", "columbina/fix-the-bug")
+    assert (worktree.name, worktree.branch) == ("fix-the-bug", "clavilux/fix-the-bug")
     assert worktree.path == project / PLACE / "fix-the-bug"
     # What git keeps is there anyway; of the rest, what the project lists is copied.
     assert worktree.copied == (".env", "node_modules")
     assert (worktree.path / ".env").read_text(encoding="utf-8") == "KEY=1\n"
     assert (worktree.path / "node_modules" / "left" / "pad.js").is_file()
-    assert git(worktree.path, "branch", "--show-current") == "columbina/fix-the-bug"
+    assert git(worktree.path, "branch", "--show-current") == "clavilux/fix-the-bug"
     # The project shows nothing new.
     assert git(project, "status", "--porcelain") == "?? .worktreeinclude"
 
 
 def test_the_worktrees_are_not_copied_into_a_worktree(project: Path) -> None:
     made(git_of(), project, "one")
-    (project / ".worktreeinclude").write_text(".columbina/*\n.env\n", encoding="utf-8")
+    (project / ".worktreeinclude").write_text(".clavilux/*\n.env\n", encoding="utf-8")
 
     two = made(git_of(), project, "two")
 
     assert two.copied == (".env",)
-    assert not (two.path / ".columbina").exists()
+    assert not (two.path / ".clavilux").exists()
 
 
 def test_git_is_told_once_to_pass_the_worktrees_over(project: Path) -> None:
@@ -122,7 +122,7 @@ def test_git_is_told_once_to_pass_the_worktrees_over(project: Path) -> None:
     made(git_of(), project, "one")
     made(git_of(), project, "two")
 
-    assert exclude.read_text(encoding="utf-8") == "*.log\n/.columbina/worktrees/\n"
+    assert exclude.read_text(encoding="utf-8") == "*.log\n/.clavilux/worktrees/\n"
 
 
 def test_a_worktree_is_made_in_the_project_from_another_worktree(project: Path) -> None:
@@ -210,7 +210,7 @@ def test_a_worktree_whose_files_cannot_be_copied_is_taken_away(
         made(git_of(), project, "task")
 
     assert listed(git_of(), project) == []
-    assert "columbina/task" not in git(project, "branch", "--list")
+    assert "clavilux/task" not in git(project, "branch", "--list")
 
 
 def test_git_that_cannot_be_told_to_pass_the_worktrees_over_makes_none(project: Path) -> None:
@@ -231,7 +231,7 @@ def test_only_the_worktrees_of_tasks_are_listed(tmp_path: Path, project: Path) -
 
     (one,) = listed(git_of(), project)
 
-    assert (one.name, one.branch, one.path) == ("task", "columbina/task", project / PLACE / "task")
+    assert (one.name, one.branch, one.path) == ("task", "clavilux/task", project / PLACE / "task")
 
 
 # Ending them
@@ -246,7 +246,7 @@ def test_the_work_of_a_task_is_merged_into_the_project(project: Path) -> None:
     assert (project / "made.txt").read_text(encoding="utf-8") == "made\n"
     assert git(project, "log", "-1", "--format=%s") == "The work of the task task"
     assert not worktree.path.exists()
-    assert git(project, "branch", "--list", "columbina/task") == ""
+    assert git(project, "branch", "--list", "clavilux/task") == ""
 
 
 def test_work_that_conflicts_is_not_merged(project: Path) -> None:
@@ -395,7 +395,7 @@ def test_parent_state_is_captured_before_the_child_checkout_can_take_time(
 
 def test_missing_parent_metadata_requires_an_explicit_real_checkout(project: Path) -> None:
     tree = made(git_of(), project, "task")
-    (metadata(tree) / "columbina-parent.json").unlink()
+    (metadata(tree) / "clavilux-parent.json").unlink()
     (tree.path / "result").write_text("result", encoding="utf-8")
     with pytest.raises(WorktreeError, match="Select the actual checkout explicitly"):
         merged(git_of(), project, "task")
@@ -407,7 +407,7 @@ def test_missing_parent_metadata_requires_an_explicit_real_checkout(project: Pat
 @pytest.mark.parametrize("raw", ["[]", "{}", '{"parent_top":"relative"}', "bad", '"string"'])
 def test_malformed_parent_metadata_never_falls_back_to_common_root(project: Path, raw: str) -> None:
     tree = made(git_of(), project, "task")
-    (metadata(tree) / "columbina-parent.json").write_text(raw, encoding="utf-8")
+    (metadata(tree) / "clavilux-parent.json").write_text(raw, encoding="utf-8")
     with pytest.raises(WorktreeError, match=r"parent record.*cannot be read"):
         merged(git_of(), project, "task", target=project)
     assert tree.path.is_dir()
@@ -415,7 +415,7 @@ def test_malformed_parent_metadata_never_falls_back_to_common_root(project: Path
 
 def test_parent_record_needs_both_branch_and_head(project: Path) -> None:
     tree = made(git_of(), project, "task")
-    (metadata(tree) / "columbina-parent.json").write_text(
+    (metadata(tree) / "clavilux-parent.json").write_text(
         json.dumps({"parent_top": str(project), "branch": 3, "head": ""}), encoding="utf-8"
     )
     with pytest.raises(WorktreeError, match="branch or commit is missing"):
@@ -436,7 +436,7 @@ def test_an_explicit_target_cannot_name_another_repository_or_the_tree_itself(
     project: Path, tmp_path: Path
 ) -> None:
     tree = made(git_of(), project, "task")
-    (metadata(tree) / "columbina-parent.json").unlink()
+    (metadata(tree) / "clavilux-parent.json").unlink()
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     git(elsewhere, "init", "--quiet")
@@ -577,7 +577,7 @@ def test_new_branch_conditional_filters_are_checked_before_checkout(
         f'[filter "bomb"]\n smudge = "echo ran > \\"{marker.as_posix()}\\""\n',
         encoding="utf-8",
     )
-    git(project, "config", "includeIf.onbranch:columbina/*.path", str(settings))
+    git(project, "config", "includeIf.onbranch:clavilux/*.path", str(settings))
     with pytest.raises(WorktreeError, match=r"refuse filter.bomb.smudge"):
         made(git_of(), project, "task")
     assert not marker.exists()
@@ -1530,7 +1530,7 @@ def test_removal_refuses_a_replacement_root_without_writing_old_pointers_into_it
 @pytest.mark.parametrize(
     ("filename", "changed"),
     [
-        ("HEAD", b"ref: refs/heads/columbina/other\n"),
+        ("HEAD", b"ref: refs/heads/clavilux/other\n"),
         ("gitdir", b"elsewhere/.git\n"),
         ("commondir", b"../another-repository\n"),
     ],
@@ -1804,7 +1804,7 @@ def test_removal_revalidates_metadata_changed_after_the_clean_status_check(
                 )
                 rewrite_pointer(tree.path / ".git", data)
             elif change == "wrong_head":
-                rewrite_pointer(admin / "HEAD", b"ref: refs/heads/columbina/another\n")
+                rewrite_pointer(admin / "HEAD", b"ref: refs/heads/clavilux/another\n")
             else:
                 data = {
                     "wrong_back": b"another-checkout/.git\n",
@@ -1959,7 +1959,7 @@ def test_creation_does_not_write_outside_excludes_after_the_info_directory_chang
         if injected:
             unlink_directory(info)
             saved.rename(info)
-    assert "columbina/task" not in git(project, "branch", "--list")
+    assert "clavilux/task" not in git(project, "branch", "--list")
 
 
 @pytest.mark.parametrize("race", ["changed", "appeared", "info_link", "write_failure"])
@@ -2018,7 +2018,7 @@ def test_exclude_publication_preserves_concurrent_rules_and_never_writes_through
         if injected and race == "info_link":
             unlink_directory(info)
             saved.rename(info)
-    assert "columbina/task" not in git(project, "branch", "--list")
+    assert "clavilux/task" not in git(project, "branch", "--list")
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -2029,11 +2029,11 @@ def test_exclude_publication_preserves_text_newlines_and_creates_missing_info(
     exclude = info / "exclude"
     if existing:
         exclude.write_bytes(b"first\r\nsecond\rthird")
-        expected = "first\nsecond\nthird\n/.columbina/worktrees/\n"
+        expected = "first\nsecond\nthird\n/.clavilux/worktrees/\n"
     else:
         exclude.unlink()
         info.rmdir()
-        expected = "/.columbina/worktrees/\n"
+        expected = "/.clavilux/worktrees/\n"
     tree = made(git_of(), project, "task")
     assert exclude.read_bytes() == expected.replace("\n", os.linesep).encode()
     assert worktrees.registered(tree.path)
@@ -2044,7 +2044,7 @@ def test_creation_does_not_write_an_external_parent_record_after_registration_ch
 ) -> None:
     saved, outside = tmp_path / "saved-admin", tmp_path / "outside-admin"
     outside.mkdir()
-    sentinel = outside / "columbina-parent.json"
+    sentinel = outside / "clavilux-parent.json"
     sentinel.write_bytes(b"outside parent record must survive")
     parent_file = cast("Callable[[Path], Path]", vars(worktrees)["_parent_file"])
     replaced: Path | None = None
@@ -2067,9 +2067,9 @@ def test_creation_does_not_write_an_external_parent_record_after_registration_ch
         assert caught.value.retained.path == project / PLACE / "task"
         assert caught.value.retained.path.is_dir()
         assert (saved / "gitdir").is_file()
-        assert not (saved / "columbina-parent.json").exists()
+        assert not (saved / "clavilux-parent.json").exists()
         assert sentinel.read_bytes() == b"outside parent record must survive"
-        assert sorted(path.name for path in outside.iterdir()) == ["columbina-parent.json"]
+        assert sorted(path.name for path in outside.iterdir()) == ["clavilux-parent.json"]
     finally:
         if replaced is not None:
             unlink_directory(replaced)
@@ -2103,7 +2103,7 @@ def test_creation_refuses_a_parent_record_created_by_someone_else(
     assert sentinel.read_bytes() == b"another creator's record must survive"
     assert not (project / PLACE / "task").exists()
     assert listed(git_of(), project) == []
-    assert "columbina/task" not in git(project, "branch", "--list")
+    assert "clavilux/task" not in git(project, "branch", "--list")
 
 
 def test_parent_record_publication_failure_cleans_up_the_new_worktree(
@@ -2123,7 +2123,7 @@ def test_parent_record_publication_failure_cleans_up_the_new_worktree(
         given_up: threading.Event | None = None,
     ) -> os.stat_result:
         nonlocal injected
-        if path.name == "columbina-parent.json":
+        if path.name == "clavilux-parent.json":
             injected = True
             return bound.replace_stream(path, partial_write, seen, given_up)
         return original_replace(path, data, seen, given_up)
@@ -2137,4 +2137,4 @@ def test_parent_record_publication_failure_cleans_up_the_new_worktree(
     assert caught.value.retained is None
     assert listed(git_of(), project) == []
     assert not (project / PLACE / "task").exists()
-    assert "columbina/task" not in git(project, "branch", "--list")
+    assert "clavilux/task" not in git(project, "branch", "--list")

@@ -2,7 +2,7 @@
 //! drawn with a stand-in for what a model makes is not exact, is not late, is never written to
 //! the render cache, and is drawn again once the derived cache holds what it lacked, the frame
 //! where playback stopped then written. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1. No file of a model is run.
+//! `CLAVILUX_REQUIRE_GPU` is 1. No file of a model is run.
 //!
 //! Bounds that are guesses until run: how long the keys, the writer and the monitor's next look
 //! at the derived cache are waited for ([`WAITED`]).
@@ -10,12 +10,12 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use columbina_cache::{Budget, Store, Volume};
-use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
-use columbina_model::motion::{Motion, MotionEstimation};
-use columbina_model::retime::RetimeProcess;
-use columbina_model::shared::shared;
-use columbina_model::Speed;
+use clavilux_cache::{Budget, Store, Volume};
+use clavilux_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+use clavilux_model::motion::{Motion, MotionEstimation};
+use clavilux_model::retime::RetimeProcess;
+use clavilux_model::shared::shared;
+use clavilux_model::Speed;
 
 use super::grades::{monitor, timeline_of};
 use super::*;
@@ -100,14 +100,14 @@ fn warped(media: Media) -> Project {
 
 #[test]
 fn resizing_another_timeline_repaints_a_paused_auto_scaled_picture() {
-    use columbina_model::super_scale::{OutputScale, OutputSuperScale};
+    use clavilux_model::super_scale::{OutputScale, OutputSuperScale};
 
     let Some(media) =
         crate::play::sources::tests::sample_of(crate::test_media::Sample::Bt709Limited)
     else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let video = media.facts.video.as_ref().unwrap();
@@ -125,7 +125,7 @@ fn resizing_another_timeline_repaints_a_paused_auto_scaled_picture() {
     other.id = "t2".into();
     project.timelines.push(other.into());
     assert_eq!(
-        columbina_model::super_scale::in_force_all(&project),
+        clavilux_model::super_scale::in_force_all(&project),
         BTreeMap::new()
     );
     let dir = tempfile::tempdir().unwrap();
@@ -153,9 +153,9 @@ fn resizing_another_timeline_repaints_a_paused_auto_scaled_picture() {
         "op": "set_timeline", "id": "t2", "width": width, "height": height,
     }))
     .unwrap();
-    columbina_model::ops::apply(&mut project, op).unwrap();
+    clavilux_model::ops::apply(&mut project, op).unwrap();
     assert_eq!(
-        columbina_model::super_scale::in_force_all(&project)["m1"].factor,
+        clavilux_model::super_scale::in_force_all(&project)["m1"].factor,
         2
     );
     let project = Arc::new(project);
@@ -185,8 +185,8 @@ fn a_paused_frame_of_a_nested_timeline_is_graded_with_the_masks_of_its_inner_cli
 
     // The playback path of VG1: the monitor's own nested scene (`Worker::nested_scene`), not
     // the scene of an export. Without a card or ffmpeg it is skipped, unless
-    // `COLUMBINA_REQUIRE_GPU` or `COLUMBINA_REQUIRE_FFMPEG` is 1: then it fails.
-    if columbina_compose::gpu_for_tests().is_none() {
+    // `CLAVILUX_REQUIRE_GPU` or `CLAVILUX_REQUIRE_FFMPEG` is 1: then it fails.
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let Some(media) = crate::test_media::media(crate::test_media::Sample::Fhd) else {
@@ -205,7 +205,7 @@ fn a_paused_frame_of_a_nested_timeline_is_graded_with_the_masks_of_its_inner_cli
     let project = crate::video_ai::region::magic_mask::tests::nested_masked(&parts, &media.path);
     // The same project with the clip's grade taken away: what the source is, keyed or not.
     let mut plain = project.clone();
-    plain.timelines[0].tracks[0].clips[0].grade = columbina_model::grade::Grade::default();
+    plain.timelines[0].tracks[0].clips[0].grade = clavilux_model::grade::Grade::default();
     // `timeline` of `project` paused at `frame` on a monitor of its own, read back as RGBA8,
     // and its width.
     let drawn = |project: &Project, timeline: &str, frame: i64| {
@@ -250,7 +250,7 @@ fn a_frame_of_a_stand_in_is_neither_late_nor_written_and_is_drawn_again_once_its
     else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -314,7 +314,7 @@ fn a_frame_of_a_stand_in_is_neither_late_nor_written_and_is_drawn_again_once_its
     let video = media.facts.video.as_ref().unwrap();
     let device = parts.ai.device_of(speed_warp::MODEL);
     let id = speed_warp::warp_id(&project, clip, media, device);
-    let made = Picture::of(&columbina_pixels::Plane::new(
+    let made = Picture::of(&clavilux_pixels::Plane::new(
         video.width,
         video.height,
         [0.5, 0.5, 0.5, 1.0],
@@ -346,7 +346,7 @@ fn a_frame_of_a_clip_of_speed_warp_drawn_while_the_hooks_are_off_is_its_stand_in
     else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();

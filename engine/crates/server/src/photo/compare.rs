@@ -9,16 +9,16 @@
 //! written: the current version with no crop, so that the crop box is drawn over the canvas that
 //! the crop is a rectangle of; and the photo with another current version, or with a version
 //! that changes nothing (Lightroom's Before). A comparison is drawn as the Color page draws its
-//! own ([`columbina_compose::wipe`]), the two pictures each drawn whole and fitted to the view by
+//! own ([`clavilux_compose::wipe`]), the two pictures each drawn whole and fitted to the view by
 //! its own shape: side by side, a split screen of two, or split down the middle by a horizontal
 //! wipe with a line on it; the look before on the left, as Lightroom's Before/After Left/Right
 //! lays them.
 
 use std::sync::Arc;
 
-use columbina_compose::wipe::{Split, Style, Wipe, Wiper};
-use columbina_compose::{ComposeError, Target};
-use columbina_model::{Look, Project};
+use clavilux_compose::wipe::{Split, Style, Wipe, Wiper};
+use clavilux_compose::{ComposeError, Target};
+use clavilux_model::{Look, Project};
 use serde::{Deserialize, Serialize};
 
 /// What a photo is compared with.
@@ -204,7 +204,7 @@ pub fn compose(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::{Frame, Photo, Rect};
+    use clavilux_model::{Frame, Photo, Rect};
     use serde_json::json;
 
     fn project() -> Project {

@@ -17,10 +17,10 @@ from collections.abc import Callable
 from prompt_toolkit.input import PipeInput, create_pipe_input
 from pydantic import BaseModel
 
-from columbina.agent import AGENTS
-from columbina.apps.cli.terminal import TERMINAL, Terminal
-from columbina.kernel import Context
-from columbina.session import TURN
+from clavilux.agent import AGENTS
+from clavilux.apps.cli.terminal import TERMINAL, Terminal
+from clavilux.kernel import Context
+from clavilux.session import TURN
 from support.terminal import Screen, until
 
 __all__ = ["SCREENS", "Config", "Step", "apply", "name"]

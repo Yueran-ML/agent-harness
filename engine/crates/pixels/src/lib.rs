@@ -19,7 +19,7 @@
 //!   outlines.
 //!
 //! Nothing here knows of projects, layers or the engine: the server names the sets and checks
-//! them (a `columbina_model::layers::Hash` is the hex of a [`Digest`]).
+//! them (a `clavilux_model::layers::Hash` is the hex of a [`Digest`]).
 
 mod digest;
 mod mips;

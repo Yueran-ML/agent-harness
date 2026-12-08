@@ -2,9 +2,9 @@
 //! layers of that track at the frame of that timeline that its frame shows, put together on a
 //! picture of that timeline's size (`resolve::Nested`), with the clip's own properties on top.
 
-use columbina_model::resolve::{video_at, video_of_track_at, Content, Indexed, Layer, Nested};
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::resolve::{video_at, video_of_track_at, Content, Indexed, Layer, Nested};
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, Alignment, Angle, Clip, CrossfadeLevel, Multicam, Op, Project, Rate, Source, SyncBy,
     Time, Timeline, Track, TrackKind, Transition, TransitionKind,
 };
@@ -289,7 +289,7 @@ fn depth_of(project: &Project) -> (usize, bool) {
 
 #[test]
 fn a_clip_is_followed_into_other_timelines_no_deeper_than_the_bound_and_shows_black_below() {
-    let deepest = usize::from(columbina_model::footage::DEEPEST);
+    let deepest = usize::from(clavilux_model::footage::DEEPEST);
     // As deep as the bound: the media at the bottom is shown.
     assert_eq!(depth_of(&chain(deepest)), (deepest, true));
     // One deeper: the deepest picture that is followed is black, of no layer.
@@ -318,7 +318,7 @@ fn the_index_of_a_timeline_shows_such_a_clip_as_the_timeline_itself_does() {
             );
         }
     }
-    let chained = chain(usize::from(columbina_model::footage::DEEPEST) + 1);
+    let chained = chain(usize::from(clavilux_model::footage::DEEPEST) + 1);
     let timeline = &chained.timelines[0];
     assert_eq!(
         Indexed::of(timeline).video_at(&chained, 0),

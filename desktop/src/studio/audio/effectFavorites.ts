@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Effect } from '../engine';
-const KEY = 'columbina.fairlight.fx-favorites';
+const KEY = 'clavilux.fairlight.fx-favorites';
 const listeners = new Set<() => void>();
 let cached: string | null = null, snapshot: Effect['kind'][] = [];
 const kinds = new Set(['gain', 'limiter', 'soft_clipper', 'stereo_width', 'de_esser', 'de_hummer', 'noise_reduction', 'pitch']);

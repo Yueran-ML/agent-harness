@@ -5,7 +5,7 @@ mod support;
 
 use std::time::Instant;
 
-use columbina_track::{
+use clavilux_track::{
     CloudOptions, CloudTracker, Luma, PointOptions, PointTracker, Pyramid, Region,
 };
 use support::{render, similarity, Look, Scene};

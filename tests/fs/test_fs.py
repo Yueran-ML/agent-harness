@@ -10,18 +10,18 @@ from typing import Any, cast
 
 import pytest
 
-import columbina.fs
-from columbina.fs import FS, Access, Fingerprint, Fs, Kind, Permit, Refuse, locate
-from columbina.kernel import Context, Plugin, RegistryConflictError
-from columbina.session import CORE_EVENTS, Session, StepEndEvent, StepStartEvent
-from columbina.tools import ToolFailure
+import clavilux.fs
+from clavilux.fs import FS, Access, Fingerprint, Fs, Kind, Permit, Refuse, locate
+from clavilux.kernel import Context, Plugin, RegistryConflictError
+from clavilux.session import CORE_EVENTS, Session, StepEndEvent, StepStartEvent
+from clavilux.tools import ToolFailure
 from support.links import link_directory, unlink_directory
 from support.spellings import needs_accents_ignored, needs_case_ignored
 
 
 @pytest.fixture
 async def fs(ctx: Context) -> Fs:
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.fs)
     return ctx.use(FS)
 
 
@@ -181,7 +181,7 @@ def test_a_grant_that_fails_allows_nothing_and_does_not_keep_others_from_allowin
 
     fs.grants.add(ctx, "broken", broken)
 
-    with caplog.at_level(logging.ERROR, logger="columbina.fs"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.fs"):
         alone = fs.judge(access("write", "a.txt"))
     fs.grants.add(ctx, "always", allowing())
 
@@ -255,7 +255,7 @@ def test_a_restriction_that_fails_refuses(
     faults = {"raises": raising, "allows": allowing_instead, "answers something": chatting}
     fs.restrictions.add(ctx, "broken", faults[fault])
 
-    with caplog.at_level(logging.ERROR, logger="columbina.fs"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.fs"):
         refusal = fs.judge(access("read", "a.txt"))
 
     assert refusal is not None

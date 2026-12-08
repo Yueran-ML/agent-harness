@@ -3,7 +3,7 @@
 //! item over its track's (`sound_ai::in_force`; a track's are its Track FX, p. 3937). Of it, one
 //! of Music Remixer, Dialogue Separator and Voice Isolation (in that order of precedence) is
 //! made of stems of the clip's media, which the mixer mixes as its settings say
-//! (`columbina_ai::sound::mix`); and the Dialogue Leveler is an envelope of gains after that mix.
+//! (`clavilux_ai::sound::mix`); and the Dialogue Leveler is an envelope of gains after that mix.
 //! Both are series of the derived cache (§6.3), whose ids are made here alone, so that the job
 //! that makes the stems (`stems.rs`), the mixer that reads them (`play/mix/stems.rs`) and the
 //! leveler's job (`dialogue.rs`) meet:
@@ -25,10 +25,10 @@
 //! Before an export's sound, [`ensure_for_export`] asks the jobs of what its range needs and
 //! waits for them, so that an export never mixes a clip without its stems (§2, Stand-in).
 
-use columbina_ai::sound::mix::Mix;
-use columbina_infer::Cancel;
-use columbina_model::audio::sound_ai::{self, DialogueLeveler, SoundAi};
-use columbina_model::{resolve, Clip, Media, Project, Timeline, Track, TrackKind};
+use clavilux_ai::sound::mix::Mix;
+use clavilux_infer::Cancel;
+use clavilux_model::audio::sound_ai::{self, DialogueLeveler, SoundAi};
+use clavilux_model::{resolve, Clip, Media, Project, Timeline, Track, TrackKind};
 use serde_json::{json, Value};
 
 use crate::photo::jobs::JobFailure;
@@ -452,7 +452,7 @@ pub fn ensure_for_export(
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::audio::sound_ai::{
+    use clavilux_model::audio::sound_ai::{
         DialogueSeparator, MusicRemixer, StemLevel, VoiceIsolation,
     };
 
@@ -643,9 +643,9 @@ mod tests {
             ..SoundAi::default()
         };
         let mut project = with(&sample(), Some(set), None);
-        let map = columbina_model::ChannelMap {
+        let map = clavilux_model::ChannelMap {
             remix: None,
-            source: columbina_model::ChannelSources(vec![columbina_model::ChannelSource {
+            source: clavilux_model::ChannelSources(vec![clavilux_model::ChannelSource {
                 stream: 0,
                 channel: 0,
             }]),

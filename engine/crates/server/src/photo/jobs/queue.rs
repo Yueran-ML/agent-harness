@@ -1,6 +1,6 @@
 //! The queue of the jobs on photos (photo spec §11): the jobs asked, in their order, run one at a
-//! time on a thread of its own (`columbina-photo-jobs`), and what they tell, told to the
-//! connections that asked them on another (`columbina-photo-notes`), so that neither a job nor
+//! time on a thread of its own (`clavilux-photo-jobs`), and what they tell, told to the
+//! connections that asked them on another (`clavilux-photo-notes`), so that neither a job nor
 //! whoever asks one waits for the state of the engine to tell anything.
 //!
 //! The queue has a lock of its own, which is never held while the state of the engine is taken:
@@ -15,8 +15,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use columbina_infer::Cancel;
-use columbina_model::Op;
+use clavilux_infer::Cancel;
+use clavilux_model::Op;
 use serde_json::{json, Map, Value};
 
 use super::{run_kind, EngineParts, JobContext, JobFailure, JobOutcome, KINDS};
@@ -155,9 +155,9 @@ impl Jobs {
         };
         let queue = Arc::clone(jobs);
         let running = Arc::downgrade(parts);
-        spawned("columbina-photo-jobs", move || queue.serve(&running));
+        spawned("clavilux-photo-jobs", move || queue.serve(&running));
         let telling = Arc::downgrade(parts);
-        spawned("columbina-photo-notes", move || {
+        spawned("clavilux-photo-notes", move || {
             tell_all(&told, &telling, &teller);
         });
     }
@@ -676,7 +676,7 @@ mod tests {
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::{Duration, Instant};
 
-    use columbina_model::Project;
+    use clavilux_model::Project;
     use serde_json::{json, Value};
 
     use super::{Jobs, Note, Runner};
@@ -764,9 +764,9 @@ mod tests {
         let jobs = Arc::new(Jobs::with_runner(run));
         let parts = Arc::new(EngineParts {
             state: Arc::new(tokio::sync::Mutex::new(State::for_tests())),
-            pixels: Arc::new(columbina_pixels::Store::in_memory()),
-            ai: Arc::new(columbina_infer::Runtime::new(
-                columbina_infer::Paths::from_env(),
+            pixels: Arc::new(clavilux_pixels::Store::in_memory()),
+            ai: Arc::new(clavilux_infer::Runtime::new(
+                clavilux_infer::Paths::from_env(),
             )),
             prober: Arc::new(crate::photo::Prober::new(
                 crate::gpu::Graphics::new(),

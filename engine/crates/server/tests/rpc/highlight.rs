@@ -142,7 +142,7 @@ fn merge(base: &mut Value, patch: &Value) {
 /// A corrector whose settings `settings` are, put between the source and the output of `grade`
 /// (a node of the timeline's grade after the other); its id.
 async fn add_corrector(client: &mut Client, grade: &Value, settings: Value, after: &str) -> String {
-    let mut node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    let mut node = serde_json::to_value(clavilux_model::Node::corrector("$node")).unwrap();
     merge(&mut node["params"], &settings);
     let names = client
         .apply(
@@ -158,7 +158,7 @@ async fn add_corrector(client: &mut Client, grade: &Value, settings: Value, afte
 #[tokio::test]
 #[allow(clippy::too_many_lines, reason = "each mode, then the refusals")]
 async fn highlight_shows_the_key_of_the_node_chosen_on_the_monitor_alone() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -172,7 +172,7 @@ async fn highlight_shows_the_key_of_the_node_chosen_on_the_monitor_alone() {
     // lifts their blue by 0.25; n2, without a key, takes the colour away from it all.
     let timeline_grade = json!({"level": "timeline", "timeline": timeline_id});
     let qualifier = {
-        let mut q = serde_json::to_value(columbina_model::Qualifier::default()).unwrap();
+        let mut q = serde_json::to_value(clavilux_model::Qualifier::default()).unwrap();
         q["mode"] = json!("lum");
         q["lum"]["low"] = json!(40);
         q
@@ -252,7 +252,7 @@ async fn highlight_shows_the_key_of_the_node_chosen_on_the_monitor_alone() {
     // black where it is not; Highlight shows the others as they are.
     let red_grade = json!({"level": "clip", "timeline": timeline_id, "clip": names["$red"]});
     let reds = {
-        let mut q = serde_json::to_value(columbina_model::Qualifier::default()).unwrap();
+        let mut q = serde_json::to_value(clavilux_model::Qualifier::default()).unwrap();
         q["hue"]["center"] = json!(0);
         q["hue"]["width"] = json!(10);
         q["sat"]["low"] = json!(50);
@@ -350,7 +350,7 @@ async fn highlight_shows_the_key_of_the_node_chosen_on_the_monitor_alone() {
 
 #[tokio::test]
 async fn a_headless_engine_has_no_highlight_and_samples_a_key_off_screen() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -379,7 +379,7 @@ async fn a_headless_engine_has_no_highlight_and_samples_a_key_off_screen() {
     let grade = json!({"level": "clip", "timeline": names["$timeline"], "clip": names["$c"]});
     // An orange that a key of luma from 50% keeps none of, and from 30% all of.
     for (low, key) in [(50, 0.0), (30, 1.0)] {
-        let mut q = serde_json::to_value(columbina_model::Qualifier::default()).unwrap();
+        let mut q = serde_json::to_value(clavilux_model::Qualifier::default()).unwrap();
         q["mode"] = json!("lum");
         q["lum"]["low"] = json!(low);
         let node = add_corrector(&mut client, &grade, json!({ "qualifier": q }), "source").await;

@@ -7,11 +7,11 @@
 #   --license lgpl  The LGPL shared build that the engine is built with and linked against:
 #                   pkg-config finds it in <prefix>/lib/pkgconfig, and the engine and its tests
 #                   load its libraries by their install names, which are <prefix>/lib. Its ffmpeg
-#                   makes the proxies (COLUMBINA_PROXY_FFMPEG).
+#                   makes the proxies (CLAVILUX_PROXY_FFMPEG).
 #   --license gpl   The same source with x264, x265, libaom and libvpx too, and libav linked
 #                   statically into ffmpeg and ffprobe, which alone are installed: the ffmpeg
 #                   that makes the media of the tests and decodes the frames that the decoders of
-#                   libav are compared with (COLUMBINA_FFMPEG), so it has to be of the version of
+#                   libav are compared with (CLAVILUX_FFMPEG), so it has to be of the version of
 #                   the libav linked. Nothing links it, and it has no libraries of libav that could
 #                   be loaded in place of those of the LGPL build.
 #

@@ -13,7 +13,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     Composition, Input, Kind, Link, Node, NodeKind, Pattern, Tracker, TrackerOperation,
 };
 use serde_json::{json, Value};
@@ -535,7 +535,7 @@ async fn a_track_of_what_cannot_be_followed_is_refused_before_it_starts() {
 #[tokio::test]
 async fn intellitrack_of_a_tracker_without_its_models_ends_at_once_with_the_models_that_it_needs() {
     let models = tempfile::tempdir().unwrap();
-    let env = [("COLUMBINA_AI_HOME", models.path().as_os_str())];
+    let env = [("CLAVILUX_AI_HOME", models.path().as_os_str())];
     let Some(mut f) = fixture_in(20, rising, vec![on_square(rising, 0)], &env).await else {
         return;
     };

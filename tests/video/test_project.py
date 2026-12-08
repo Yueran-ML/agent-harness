@@ -6,16 +6,16 @@ from typing import Any
 
 import pytest
 
-from columbina import process
-from columbina.process import Completed
-from columbina.video import media
-from columbina.video.media import (
+from clavilux import process
+from clavilux.process import Completed
+from clavilux.video import media
+from clavilux.video.media import (
     MediaUnavailableError,
     Tools,
     UnreadableMediaError,
     located,
 )
-from columbina.video.project import ProjectError, identity_of, written
+from clavilux.video.project import ProjectError, identity_of, written
 from support.media import real
 
 

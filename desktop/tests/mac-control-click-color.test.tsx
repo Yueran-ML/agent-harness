@@ -25,7 +25,7 @@ import { likeABrowser } from './mounted';
 const rect = (left: number, top: number, w: number, h: number) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h, x: left, y: top, toJSON() {} });
 const settle = () => act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
 const TARGET: Target = { level: 'clip', timeline: 't1', clip: 'c1' };
-const onPlatform = (platform: string) => vi.stubGlobal('columbina', { platform });
+const onPlatform = (platform: string) => vi.stubGlobal('clavilux', { platform });
 
 beforeEach(() => {
   likeABrowser();

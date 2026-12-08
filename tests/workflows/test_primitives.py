@@ -12,14 +12,14 @@ from typing import Literal, cast
 import pytest
 from pydantic import JsonValue
 
-from columbina.kernel import Context
-from columbina.workflows.journal import Replay, StartedLine, read_journal
-from columbina.workflows.keys import CallContent, Keys
-from columbina.workflows.pool import AgentPool
-from columbina.workflows.primitives import AgentCall, ScriptHost, globals_for
-from columbina.workflows.records import WorktreeLine
-from columbina.workflows.scheduler import Scheduler, ScriptTask
-from columbina.workflows.script import (
+from clavilux.kernel import Context
+from clavilux.workflows.journal import Replay, StartedLine, read_journal
+from clavilux.workflows.keys import CallContent, Keys
+from clavilux.workflows.pool import AgentPool
+from clavilux.workflows.primitives import AgentCall, ScriptHost, globals_for
+from clavilux.workflows.records import WorktreeLine
+from clavilux.workflows.scheduler import Scheduler, ScriptTask
+from clavilux.workflows.script import (
     Problem,
     Script,
     ScriptError,
@@ -27,9 +27,9 @@ from columbina.workflows.script import (
     ScriptLimit,
     Where,
 )
-from columbina.workflows.script.interpret import Counters, Interpreter
-from columbina.workflows.script.values import Limits, TaskValue
-from columbina.workflows.types import (
+from clavilux.workflows.script.interpret import Counters, Interpreter
+from clavilux.workflows.script.values import Limits, TaskValue
+from clavilux.workflows.types import (
     AgentOrder,
     AgentResult,
     RunContext,

@@ -4,17 +4,17 @@
 //! media, and drawn through their input transforms into a timeline of `DaVinci` Wide Gamut /
 //! Intermediate, as OCIO has them; a project of `DaVinci YRGB` left as phase 1 drew it; and an
 //! export tagged as its output space says, its light of HDR measured. Without ffmpeg or a card
-//! the tests are skipped, unless `COLUMBINA_REQUIRE_FFMPEG` and `COLUMBINA_REQUIRE_GPU` are 1.
+//! the tests are skipped, unless `CLAVILUX_REQUIRE_FFMPEG` and `CLAVILUX_REQUIRE_GPU` are 1.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use columbina_compose::{Compositor, Gpu, Target};
-use columbina_model::color_management::{self as cm, MediaInput, Preset, Science};
-use columbina_model::project::{Clip, Timeline, Track, TrackKind};
-use columbina_model::shared::shared;
-use columbina_model::{ColorOverride, ColorSettings, Identity, Media, Project, Rate, Time};
+use clavilux_compose::{Compositor, Gpu, Target};
+use clavilux_model::color_management::{self as cm, MediaInput, Preset, Science};
+use clavilux_model::project::{Clip, Timeline, Track, TrackKind};
+use clavilux_model::shared::shared;
+use clavilux_model::{ColorOverride, ColorSettings, Identity, Media, Project, Rate, Time};
 use serde_json::Value;
 
 use super::*;
@@ -27,8 +27,8 @@ const REFERENCE: &str = include_str!("../../tests/colour/reference.json");
 fn ffmpeg() -> Option<&'static str> {
     let found = crate::test_media::ffmpeg_program();
     assert!(
-        found.is_some() || std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
-        "COLUMBINA_REQUIRE_FFMPEG is 1, and there is no ffmpeg"
+        found.is_some() || std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+        "CLAVILUX_REQUIRE_FFMPEG is 1, and there is no ffmpeg"
     );
     found
 }
@@ -43,7 +43,7 @@ fn media_of(path: &Path) -> Media {
             modified_us: 0,
             digest: "0".repeat(64),
         },
-        facts: columbina_media::probe(path).unwrap(),
+        facts: clavilux_media::probe(path).unwrap(),
         proxy: None,
         name: "Sample".into(),
         bin: None,
@@ -51,10 +51,10 @@ fn media_of(path: &Path) -> Media {
         mark_out: None,
         color_override: ColorOverride::default(),
         audio_config: None,
-        slate: columbina_model::Slate::default(),
+        slate: clavilux_model::Slate::default(),
         raw: None,
         read_by: None,
-        ai: columbina_model::ai::MediaAi::default(),
+        ai: clavilux_model::ai::MediaAi::default(),
     }
 }
 
@@ -63,7 +63,7 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
     let video = media.facts.video.clone().unwrap();
     let scale = media.facts.duration.scale;
     Project {
-        schema: columbina_model::SCHEMA,
+        schema: clavilux_model::SCHEMA,
         next_id: 20,
         bins: Vec::new(),
         media: shared(vec![media]),
@@ -91,16 +91,16 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
                     5,
                 )]),
                 transitions: Vec::new(),
-                audio: columbina_model::TrackAudio::default(),
+                audio: clavilux_model::TrackAudio::default(),
                 caption_style: None,
                 category: None,
             }]),
-            grade: columbina_model::Grade::default(),
-            buses: columbina_model::audio::first_buses(),
+            grade: clavilux_model::Grade::default(),
+            buses: clavilux_model::audio::first_buses(),
             vcas: Vec::new(),
             track_groups: Vec::new(),
-            audio: columbina_model::TimelineAudio::default(),
-            start_timecode: columbina_model::Timecode::ZERO,
+            audio: clavilux_model::TimelineAudio::default(),
+            start_timecode: clavilux_model::Timecode::ZERO,
             markers: Vec::new(),
             multicam: None,
         }]),
@@ -109,8 +109,8 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
         photos: Vec::new(),
         albums: Vec::new(),
         raw: std::collections::BTreeMap::new(),
-        cache: columbina_model::render_cache::CacheSettings::default(),
-        ai: columbina_model::ai::ProjectAi::default(),
+        cache: clavilux_model::render_cache::CacheSettings::default(),
+        ai: clavilux_model::ai::ProjectAi::default(),
     }
 }
 
@@ -195,13 +195,13 @@ fn drawn(gpu: &Arc<Gpu>, project: &Project) -> Vec<[f32; 3]> {
 
 #[test]
 fn media_of_each_space_is_drawn_into_the_timeline_as_ocio_has_it() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let reference: Value = serde_json::from_str(REFERENCE).unwrap();
     assert_eq!(
         reference["ocio"],
-        columbina_compose::ocio::config().map(|_| "2.6.0").unwrap()
+        clavilux_compose::ocio::config().map(|_| "2.6.0").unwrap()
     );
     let directory = tempfile::tempdir().unwrap();
     for space in reference["spaces"].as_array().unwrap() {
@@ -256,7 +256,7 @@ fn media_of_each_space_is_drawn_into_the_timeline_as_ocio_has_it() {
 
 #[test]
 fn a_project_of_davinci_yrgb_is_drawn_as_phase_1_drew_it() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let reference: Value = serde_json::from_str(REFERENCE).unwrap();
@@ -336,7 +336,7 @@ fn exported(directory: &Path, project: Project, codec: VideoCodec, name: &str) -
     reason = "each output space in turn, then a refusal"
 )]
 fn an_export_says_its_output_space_and_the_light_of_its_hdr() {
-    let Some(_gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(_gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let reference: Value = serde_json::from_str(REFERENCE).unwrap();
@@ -388,7 +388,7 @@ fn an_export_says_its_output_space_and_the_light_of_its_hdr() {
         "{said}"
     );
     // HEVC of HDR is Main 10, where NVENC opens.
-    if columbina_media::encoders_for(Codec::Hevc).contains(&columbina_media::EncoderPath::Nvenc) {
+    if clavilux_media::encoders_for(Codec::Hevc).contains(&clavilux_media::EncoderPath::Nvenc) {
         let said = exported(
             directory.path(),
             project_of(media_of(&path), hdr.clone()),

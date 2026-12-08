@@ -40,11 +40,11 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use columbina_compose::sample::{self, Region};
-use columbina_compose::{Compositor, Gpu, Scene, Target};
-use columbina_media::Hardware;
-use columbina_model::grade::{Grade, Link, Port, Target as GradeTarget, OUTPUT, SOURCE};
-use columbina_model::{resolve, Project};
+use clavilux_compose::sample::{self, Region};
+use clavilux_compose::{Compositor, Gpu, Scene, Target};
+use clavilux_media::Hardware;
+use clavilux_model::grade::{Grade, Link, Port, Target as GradeTarget, OUTPUT, SOURCE};
+use clavilux_model::{resolve, Project};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -120,7 +120,7 @@ pub struct Drawn {
     pub target: Arc<Target>,
     /// What it is measured by: the signal of the output space, or of the timeline's working
     /// space for a picture at a node.
-    pub signal: columbina_compose::scopes::Signal,
+    pub signal: clavilux_compose::scopes::Signal,
 }
 
 /// The refusal of params that do not name what there is.
@@ -232,8 +232,8 @@ impl Probe {
             let output = drawn.grading.output();
             let signal = if at_node {
                 // The node sees the working space: no output transform.
-                scene.output = columbina_compose::Stage::default();
-                columbina_compose::scopes::Signal {
+                scene.output = clavilux_compose::Stage::default();
+                clavilux_compose::scopes::Signal {
                     luma: drawn.grading.luma(),
                     ..output.signal
                 }
@@ -356,10 +356,10 @@ impl Probe {
             let mut scene = told.scene;
             if clip.is_some() {
                 for layer in &mut scene.layers {
-                    layer.transform = columbina_compose::Transform::NONE;
+                    layer.transform = clavilux_compose::Transform::NONE;
                     layer.opacity = 1.0;
                 }
-                scene.grade = columbina_compose::Stage::default();
+                scene.grade = clavilux_compose::Stage::default();
             }
             // Small: the grades' neighbourhoods and the titles scale with the frame.
             let high = height.clamp(1, scene.height.max(1));
@@ -393,7 +393,7 @@ impl Probe {
         timeline: &str,
         frame: i64,
         long_side: u32,
-    ) -> Result<columbina_pixels::Plane<[f32; 3]>, Fault> {
+    ) -> Result<clavilux_pixels::Plane<[f32; 3]>, Fault> {
         let project = held.project();
         let index = project
             .timelines
@@ -452,7 +452,7 @@ impl Probe {
         floats: &[f32],
         width: u32,
         height: u32,
-    ) -> columbina_pixels::Plane<[f32; 3]> {
+    ) -> clavilux_pixels::Plane<[f32; 3]> {
         let held = |value: f32| {
             if value.is_nan() {
                 0.0
@@ -466,7 +466,7 @@ impl Probe {
             .iter()
             .map(|&[r, g, b, _]| [held(r), held(g), held(b)])
             .collect();
-        columbina_pixels::Plane {
+        clavilux_pixels::Plane {
             width,
             height,
             data,
@@ -480,7 +480,7 @@ impl Probe {
         make: impl FnOnce(
             &Arc<Gpu>,
             &mut Drawing,
-        ) -> Result<(Scene, columbina_compose::scopes::Signal), Fault>,
+        ) -> Result<(Scene, clavilux_compose::scopes::Signal), Fault>,
     ) -> Result<Drawn, Fault> {
         let gpu = self
             .graphics
@@ -525,12 +525,12 @@ impl Probe {
     /// The card could not draw it.
     pub fn draw_picture(
         &self,
-        picture: Arc<columbina_media::NativePicture>,
+        picture: Arc<clavilux_media::NativePicture>,
         rotation: i16,
     ) -> Result<Drawn, Fault> {
         self.with_drawing(|_, _| {
             let (width, height) =
-                columbina_compose::geometry::shown_size((picture.width, picture.height), rotation);
+                clavilux_compose::geometry::shown_size((picture.width, picture.height), rotation);
             Ok((
                 Scene {
                     width,
@@ -538,7 +538,7 @@ impl Probe {
                     layers: vec![crate::render::picture_layer(picture, rotation)],
                     ..Scene::default()
                 },
-                columbina_compose::scopes::Signal::default(),
+                clavilux_compose::scopes::Signal::default(),
             ))
         })
     }
@@ -704,7 +704,7 @@ fn clip_mut<'a>(
     project: &'a mut Project,
     index: usize,
     clip: &str,
-) -> Option<&'a mut columbina_model::Clip> {
+) -> Option<&'a mut clavilux_model::Clip> {
     // Found by reading, and then only its timeline, its track and itself are made the
     // project's own to change: the other tracks and clips stay shared with earlier projects.
     let (r, at) = project.timelines[index]
@@ -715,11 +715,11 @@ fn clip_mut<'a>(
             let at = track.clips.iter().position(|found| found.id == clip)?;
             Some((r, at))
         })?;
-    let found: &mut columbina_model::Clip = &mut project.timelines[index].tracks[r].clips[at];
+    let found: &mut clavilux_model::Clip = &mut project.timelines[index].tracks[r].clips[at];
     Some(found)
 }
 
-fn group_mut<'a>(project: &'a mut Project, group: &str) -> Option<&'a mut columbina_model::Group> {
+fn group_mut<'a>(project: &'a mut Project, group: &str) -> Option<&'a mut clavilux_model::Group> {
     project.groups.iter_mut().find(|found| found.id == group)
 }
 
@@ -795,7 +795,7 @@ pub fn cut(grade: &Grade, node: &str, place: Place) -> Result<Grade, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::grade::Node;
+    use clavilux_model::grade::Node;
 
     /// source → n1 → n2 → n3 → output, and n1's key into n3.
     fn chain() -> Grade {
@@ -860,7 +860,7 @@ mod tests {
                 Node::corrector("n1"),
                 Node::corrector("n2"),
                 Node::corrector("n4"),
-                Node::new("m", columbina_model::grade::Kind::ParallelMixer),
+                Node::new("m", clavilux_model::grade::Kind::ParallelMixer),
             ],
             links: vec![
                 Link::rgb(SOURCE, "n1"),

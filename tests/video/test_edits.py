@@ -7,8 +7,8 @@ from typing import Any, get_args
 import pytest
 from pydantic import ValidationError
 
-from columbina.video import edits
-from columbina.video.edits import (
+from clavilux.video import edits
+from clavilux.video.edits import (
     LEFT_OUT,
     CueItem,
     Key,
@@ -25,7 +25,7 @@ from columbina.video.edits import (
     of_media,
     of_title,
 )
-from columbina.video.engine import Engine
+from clavilux.video.engine import Engine
 from support import fake_engine
 from support.fake_engine import served
 

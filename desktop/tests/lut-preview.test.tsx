@@ -30,7 +30,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; localStorage.clear(); forgetFavorites(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; localStorage.clear(); forgetFavorites(); });
 
 const C1: Target = { level: 'clip', timeline: 't1', clip: 'c1' };
 const openBrowser = async () => { fireEvent.click(screen.getByRole('button', { name: 'LUTs' })); await settle(); };
@@ -70,11 +70,11 @@ describe('the pictures of the LUT browser, worked out', () => {
     expect([0, 0.5, 0.999, 1, -1, 2].map(across => scrubbedFrame(clip, across))).toEqual([100, 125, 149, 149, 100, 149]);
     expect(scrubbedFrame({ start: 7, length: 0 }, 0.5)).toBe(7);
     expect(readLutOptions()).toEqual({ live: false, scrub: 'off' });
-    localStorage.setItem('columbina-studio-lut-browser', JSON.stringify({ live: true, scrub: 'both' }));
+    localStorage.setItem('clavilux-studio-lut-browser', JSON.stringify({ live: true, scrub: 'both' }));
     expect(readLutOptions()).toEqual({ live: true, scrub: 'both' });
-    localStorage.setItem('columbina-studio-lut-browser', JSON.stringify({ live: 'yes', scrub: 'sideways' }));
+    localStorage.setItem('clavilux-studio-lut-browser', JSON.stringify({ live: 'yes', scrub: 'sideways' }));
     expect(readLutOptions()).toEqual({ live: false, scrub: 'off' });
-    localStorage.setItem('columbina-studio-lut-browser', '{');
+    localStorage.setItem('clavilux-studio-lut-browser', '{');
     expect(readLutOptions()).toEqual({ live: false, scrub: 'off' });
   });
 
@@ -131,7 +131,7 @@ describe('Live Preview of the LUT browser', () => {
     const { bridge } = await studio();
     await openBrowser();
     await choose('Live Preview');
-    expect(JSON.parse(localStorage.getItem('columbina-studio-lut-browser')!)).toEqual({ live: true, scrub: 'off' });
+    expect(JSON.parse(localStorage.getItem('clavilux-studio-lut-browser')!)).toEqual({ live: true, scrub: 'off' });
     expect(screen.getByRole('button', { name: 'LUT browser options' }).dataset.live).toBe('true');
     fireEvent.click(folder('library:Film'));
     await settle();
@@ -166,7 +166,7 @@ describe('Live Preview of the LUT browser', () => {
     await openBrowser();
     await choose('Live Preview');
     await choose('Thumbnail and Viewer');
-    expect(JSON.parse(localStorage.getItem('columbina-studio-lut-browser')!)).toEqual({ live: true, scrub: 'both' });
+    expect(JSON.parse(localStorage.getItem('clavilux-studio-lut-browser')!)).toEqual({ live: true, scrub: 'both' });
     // The first clip is frames 0–99: a quarter of the way across is frame 25, three quarters 75.
     fireEvent.pointerEnter(picture('shaper.cube'), { clientX: 25 });
     await settle();

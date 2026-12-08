@@ -123,12 +123,12 @@ const TAIL_LINES = 30;
 const TAIL_LINE_CHARS = 400;
 // How many folders are kept as recent projects.
 const RECENT_MOST = 8;
-// How long `columbina setup` may take. It waits up to 30 seconds for a keyring that is locked.
+// How long `clavilux setup` may take. It waits up to 30 seconds for a keyring that is locked.
 const SETUP_MS = 45_000;
 // How much of what it writes is read, in characters. Its answer is one line.
 const SETUP_OUTPUT_MOST = 512 * 1024;
 const NO_SETUP = 'No service program is set up for this application, so its services cannot be set up from here.';
-// How much of what `columbina login --status` writes is read: its line may hold the picture of the user.
+// How much of what `clavilux login --status` writes is read: its line may hold the picture of the user.
 const ACCOUNT_OUTPUT_MOST = 2 * 1024 * 1024;
 // How long the program that signs in to GitHub is given to end after its input was closed.
 const SIGN_IN_STOP_MS = 3_000;
@@ -202,7 +202,7 @@ const jaPetSubject = (tool) => {
   return /[A-Za-z0-9]$/.test(named) ? `${named} ` : named;
 };
 const WORDS = {
-  en: { chooseFolder: 'Choose a project folder', chooseFiles: 'Choose files to attach', open: 'Open Columbina', quit: 'Quit Columbina', hidePet: 'Hide the pet',
+  en: { chooseFolder: 'Choose a project folder', chooseFiles: 'Choose files to attach', open: 'Open Clavilux', quit: 'Quit Clavilux', hidePet: 'Hide the pet',
     petWaiting: (tool) => (tool ? `Waiting for your approval of ${Object.hasOwn(EN_PET_TOOLS, tool) ? EN_PET_TOOLS[tool] : tool}.` : 'Waiting for your approval.'), petDone: 'Done.', petFailed: 'Something went wrong.',
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
@@ -218,7 +218,7 @@ const WORDS = {
     textFiles: 'Text files', subtitleFiles: 'Subtitles (SRT, WebVTT)', sceneCutFiles: 'Scene cuts',
     replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?`,
     frameRate: 'Frame rate', needsRate: 'This clip of CinemaDNG does not say its frame rate. At what rate was it shot?' },
-  ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
+  ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Clavilux を開く', quit: 'Clavilux を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${jaPetSubject(tool)}の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
@@ -234,7 +234,7 @@ const WORDS = {
     textFiles: 'テキストファイル', subtitleFiles: '字幕（SRT、WebVTT）', sceneCutFiles: 'シーンカット',
     replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？`,
     frameRate: 'フレームレート', needsRate: 'この CinemaDNG クリップにはフレームレートが記録されていません。何 fps で撮影しましたか？' },
-  'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
+  'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Clavilux', quit: '退出 Clavilux', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${Object.hasOwn(ZH_PET_TOOLS, tool) ? ZH_PET_TOOLS[tool] : tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
@@ -458,7 +458,7 @@ async function askSequenceRate(window, words, file, preferred) {
   return SEQUENCE_RATES[answer?.response]?.rate ?? null;
 }
 /** Where the studio keeps its project in a project folder. */
-const STUDIO_FOLDER = ['.columbina', 'studio'];
+const STUDIO_FOLDER = ['.clavilux', 'studio'];
 /** How long the migration of the old projects of a folder may take, and how much of what it writes is read. */
 const MIGRATE_MS = 10 * 60_000;
 const MIGRATE_OUTPUT_MOST = 1024 * 1024;
@@ -501,12 +501,12 @@ const ATTACHMENTS_MOST = 10;
 /** How many chosen files the shell holds at most, for all the messages that are being written. */
 const ATTACHMENTS_HELD_MOST = 200;
 /** Where the files that go with messages are kept in a project, from its folder. */
-const ATTACHMENTS_FOLDER = ['.columbina', 'attachments'];
+const ATTACHMENTS_FOLDER = ['.clavilux', 'attachments'];
 /** The kinds of picture that may be pasted, with the ending of the file that each is written to. */
 const PASTED_KINDS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 let pastedNumber = 0;
 /** The folder of the shell's own that pasted pictures are written to. */
-const pastedFolder = () => path.join(app.getPath('temp'), 'columbina-pasted');
+const pastedFolder = () => path.join(app.getPath('temp'), 'clavilux-pasted');
 // The pictures that were pasted before are let go of when the application starts, for no message
 // holds them any more: one application at a time. A picture is pasted only once this is done.
 let clearingPasted = Promise.resolve();
@@ -534,7 +534,7 @@ let updateKnown = null;
 let updateAsking = null;
 // The session that asks GitHub: one of its own, kept in memory only. The session of the window
 // lets nothing out but the files of the application, and stays so.
-const RELEASES_PARTITION = 'columbina-releases';
+const RELEASES_PARTITION = 'clavilux-releases';
 let releasesSession = null;
 /**
  * The height of a window that opens over the main one: as it is asked for, or that of the work area
@@ -567,7 +567,7 @@ let keyWindow = null;
 let scopesWindow = null;
 let scopesAsked = { loaded: false, language: 'en' };
 // Counted each time the window of the scopes lets its scopes go, so that a scope it asked for
-// before is let go as it is answered (see `columbina-scopes:call`).
+// before is let go as it is answered (see `clavilux-scopes:call`).
 let windowScopesRound = 0;
 let keyAsked = { service: null, language: 'en' };
 let keyChanged = false;
@@ -621,12 +621,12 @@ let studioOperation = Promise.resolve();
 const MONITORS = ['source', 'timeline'];
 const viewers = Object.fromEntries(MONITORS.map(monitor => [monitor, { rect: null, shown: true, blank: false, sent: true, state: 'none', generation: 0, told: null, taken: null }]));
 
-app.setName('Columbina');
-if (process.platform === 'win32') app.setAppUserModelId('dev.columbina.desktop');
+app.setName('Clavilux');
+if (process.platform === 'win32') app.setAppUserModelId('dev.clavilux.desktop');
 
-const logPath = () => path.join(app.getPath('logs'), 'columbina-service.log');
-const engineLogPath = () => path.join(app.getPath('logs'), 'columbina-engine.log');
-const assistantLogPath = (one) => path.join(app.getPath('logs'), `columbina-${one.kind}.log`);
+const logPath = () => path.join(app.getPath('logs'), 'clavilux-service.log');
+const engineLogPath = () => path.join(app.getPath('logs'), 'clavilux-engine.log');
+const assistantLogPath = (one) => path.join(app.getPath('logs'), `clavilux-${one.kind}.log`);
 /** Whether the application runs an assistant: in Feishu, in WeCom, or in both. */
 const anyAssistant = () => Object.values(assistants).some((one) => one.child !== null);
 const preferencesPath = () => path.join(app.getPath('userData'), 'preferences.json');
@@ -695,7 +695,7 @@ function readPreferences() {
     petOn: given.petOn === true,
     pet: typeof given.pet === 'string' && /^(builtin|user)\/[^\\/]{1,128}$/.test(given.pet) ? given.pet : 'builtin/moon',
     petAt: Number.isInteger(given.petAt?.x) && Number.isInteger(given.petAt?.y) ? { x: given.petAt.x, y: given.petAt.y } : null,
-    // Whether the agent of a project is given the tools of video and photo (COLUMBINA_VIDEO). Off unless the user turned it on.
+    // Whether the agent of a project is given the tools of video and photo (CLAVILUX_VIDEO). Off unless the user turned it on.
     videoTools: given.videoTools === true,
     // Whether the user accepted the terms of the DirectX Shader Compiler that the engine brings, or declined them; null where
     // they were not asked yet (see `dxcEnvironment`).
@@ -830,11 +830,11 @@ function watchThemesFolder() {
   themesWatch = themeFiles.watchThemes(themesFolder(), () => {
     const look = customThemeOf(preferences.theme) === null ? null : lookOfChoice(preferences.theme);
     if (look !== null) themeLook = look;
-    tell('columbina:themes');
+    tell('clavilux:themes');
   }, THEMES_SETTLE_MS);
 }
 /**
- * A path with the names on it that the disk holds spelled as the disk spells them, as `spelled` of `src/columbina/spelling.py`
+ * A path with the names on it that the disk holds spelled as the disk spells them, as `spelled` of `src/clavilux/spelling.py`
  * gives it. Nothing on the way is followed: the names are spelled as far as the first link, or the first name that is not there,
  * and from there on the path is kept as it is written, so that it leads where the path leads, through the same entries. The
  * realpath of the system spells them, as it asks the disk for the name of every entry on the way, and it is asked of that
@@ -927,11 +927,11 @@ async function stopService() {
 }
 /**
  * The folder of a conversation that belongs to no project. It lies beside the home of the program,
- * as the folder of the assistant in Feishu does: ~/Columbina/chat where the home is ~/.columbina.
+ * as the folder of the assistant in Feishu does: ~/Clavilux/chat where the home is ~/.clavilux.
  */
 function chatFolder() {
-  const home = process.env.COLUMBINA_HOME || path.join(app.getPath('home'), '.columbina');
-  return path.join(path.dirname(home), 'Columbina', 'chat');
+  const home = process.env.CLAVILUX_HOME || path.join(app.getPath('home'), '.clavilux');
+  return path.join(path.dirname(home), 'Clavilux', 'chat');
 }
 /**
  * Start the service process once the one that runs has stopped. `where` names the folder that it
@@ -953,30 +953,30 @@ async function startServiceIn(where, words, project = false) {
   log.on('error', () => {});
   const child = spawn(config.executable, args, {
     // The service writes what its task does to the file that the pet reads, as the plugin
-    // columbina.pets does where it is named.
+    // clavilux.pets does where it is named.
     // Its agent reaches the studio's project through the same engine as the window.
-    // The agent of a project has the tools of video and photo where the user let it, as it reads COLUMBINA_VIDEO when it starts.
-    cwd, env: { ...config.env, COLUMBINA_PET_STATE: petStateFile(), ...engineOfTheService(), ...(video ? { COLUMBINA_VIDEO: '1' } : {}) },
+    // The agent of a project has the tools of video and photo where the user let it, as it reads CLAVILUX_VIDEO when it starts.
+    cwd, env: { ...config.env, CLAVILUX_PET_STATE: petStateFile(), ...engineOfTheService(), ...(video ? { CLAVILUX_VIDEO: '1' } : {}) },
     windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
   });
   service = child;
   serviceProject = { child, cwd, mode: config.mode, video: project ? video : null };
   lastWords = listenForErrors(child);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  lines.on('line', (line) => { if (service === child) tell('columbina:line', line); });
+  lines.on('line', (line) => { if (service === child) tell('clavilux:line', line); });
   child.stderr.pipe(log);
   child.stdin.on('error', (error) => {
-    if (service === child) tell('columbina:closed', `The service input closed: ${error.message}`);
+    if (service === child) tell('clavilux:closed', `The service input closed: ${error.message}`);
   });
   child.on('error', (error) => {
-    if (service === child) tell('columbina:closed', `The service could not start: ${error.message}`);
+    if (service === child) tell('clavilux:closed', `The service could not start: ${error.message}`);
   });
   child.on('close', (code, signal) => {
     lines.close();
     log.end();
     if (service === child) {
       service = null;
-      tell('columbina:closed', code === 0 ? 'The service has shut down.' : `The service process exited (${signal || code}).`);
+      tell('clavilux:closed', code === 0 ? 'The service has shut down.' : `The service process exited (${signal || code}).`);
     }
   });
   await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
@@ -995,7 +995,7 @@ async function startServiceIn(where, words, project = false) {
  */
 function askLoginShell() {
   const program = process.env.SHELL && path.isAbsolute(process.env.SHELL) ? process.env.SHELL : '/bin/zsh';
-  const markOf = (name) => `_COLUMBINA_${name}_`;
+  const markOf = (name) => `_CLAVILUX_${name}_`;
   const script = SHELL_VARIABLES.map((name) => `printf '${markOf(name)}%s${markOf(name)}' "$${name}"`).join('; ');
   return new Promise((resolve) => {
     let child = null;
@@ -1056,7 +1056,7 @@ function packageCredits() {
   }
 }
 /**
- * The Python that a package brings, with Columbina in it, or null in development.
+ * The Python that a package brings, with Clavilux in it, or null in development.
  * It lies in `resources/python`, the way the packaging puts it there.
  */
 function bundledPython() {
@@ -1083,37 +1083,37 @@ function bundledEnvironment() {
   return env;
 }
 /**
- * The program of the service: the one that COLUMBINA_SERVICE_EXECUTABLE names, else the Python
+ * The program of the service: the one that CLAVILUX_SERVICE_EXECUTABLE names, else the Python
  * of the package, else, in development only, the replay. A package never replays: what it shows
  * is a real service, or that there is none.
  */
 function serviceCommand() {
-  const executable = process.env.COLUMBINA_SERVICE_EXECUTABLE;
+  const executable = process.env.CLAVILUX_SERVICE_EXECUTABLE;
   if (!executable) {
     const python = bundledPython();
     if (python === null) return { executable: process.execPath, args: [path.join(__dirname, 'mock-service.mjs')], mode: 'mock', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } };
-    if (!existsSync(python)) throw new Error('This package has no service of its own. Download it again from the releases of Columbina.');
+    if (!existsSync(python)) throw new Error('This package has no service of its own. Download it again from the releases of Clavilux.');
     // -I reads no PYTHON variable and no site of the user, and puts no folder of the project before
     // the packages of the package. -B writes nothing into the package, whose files are all compiled.
-    return { executable: python, args: ['-I', '-B', '-m', 'columbina', 'serve'], mode: 'service', env: bundledEnvironment() };
+    return { executable: python, args: ['-I', '-B', '-m', 'clavilux', 'serve'], mode: 'service', env: bundledEnvironment() };
   }
-  if (!path.isAbsolute(executable)) throw new Error('COLUMBINA_SERVICE_EXECUTABLE must be an absolute executable path.');
-  const args = process.env.COLUMBINA_SERVICE_ARGS ? JSON.parse(process.env.COLUMBINA_SERVICE_ARGS) : ['-m', 'columbina', 'serve'];
-  if (!Array.isArray(args) || args.some((value) => typeof value !== 'string')) throw new Error('COLUMBINA_SERVICE_ARGS must be a JSON array of strings.');
+  if (!path.isAbsolute(executable)) throw new Error('CLAVILUX_SERVICE_EXECUTABLE must be an absolute executable path.');
+  const args = process.env.CLAVILUX_SERVICE_ARGS ? JSON.parse(process.env.CLAVILUX_SERVICE_ARGS) : ['-m', 'clavilux', 'serve'];
+  if (!Array.isArray(args) || args.some((value) => typeof value !== 'string')) throw new Error('CLAVILUX_SERVICE_ARGS must be a JSON array of strings.');
   return { executable, args, mode: 'service', env: { ...process.env } };
 }
 /**
  * The program of the engine of the studio, or null where there is none: in a package the one
- * that it brings in `resources/engine`; in development the one that COLUMBINA_ENGINE names by
+ * that it brings in `resources/engine`; in development the one that CLAVILUX_ENGINE names by
  * its whole path, else the newest build of `engine/` of the repository.
  */
 function engineProgram() {
-  const name = process.platform === 'win32' ? 'columbina-engine.exe' : 'columbina-engine';
+  const name = process.platform === 'win32' ? 'clavilux-engine.exe' : 'clavilux-engine';
   if (app.isPackaged) {
     const brought = path.join(process.resourcesPath, 'engine', name);
     return existsSync(brought) ? brought : null;
   }
-  const named = process.env.COLUMBINA_ENGINE;
+  const named = process.env.CLAVILUX_ENGINE;
   if (named) return path.isAbsolute(named) ? named : null;
   const built = ['release', 'debug']
     .map((kind) => path.resolve(__dirname, '../../engine/target', kind, name))
@@ -1150,20 +1150,20 @@ function engineEnvironment(program) {
     // Windows writes it Path, and reads it in any case.
     const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
     env[key] = env[key] ? `${libraries}${path.delimiter}${env[key]}` : libraries;
-    if (!app.isPackaged && !env.COLUMBINA_PROXY_FFMPEG) {
-      env.COLUMBINA_PROXY_FFMPEG = path.join(libraries, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+    if (!app.isPackaged && !env.CLAVILUX_PROXY_FFMPEG) {
+      env.CLAVILUX_PROXY_FFMPEG = path.join(libraries, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
     }
   }
   // The database of Lensfun: a package's engine reads the one that it brings (resources/lensfun) and
   // the user's, and is told of no other. In development the engine has none beside it: it reads the
-  // folders that COLUMBINA_LENSFUN names where the environment of development sets it, else the
-  // data/db of the checkout of Lensfun that COLUMBINA_LENSFUN_DB names for the packaging. No folder
+  // folders that CLAVILUX_LENSFUN names where the environment of development sets it, else the
+  // data/db of the checkout of Lensfun that CLAVILUX_LENSFUN_DB names for the packaging. No folder
   // is taken by default.
   if (app.isPackaged) {
-    delete env.COLUMBINA_LENSFUN;
-  } else if (!env.COLUMBINA_LENSFUN && env.COLUMBINA_LENSFUN_DB && env.COLUMBINA_LENSFUN_DB.toLowerCase() !== 'none') {
-    const database = path.resolve(env.COLUMBINA_LENSFUN_DB, 'data', 'db');
-    if (existsSync(database)) env.COLUMBINA_LENSFUN = database;
+    delete env.CLAVILUX_LENSFUN;
+  } else if (!env.CLAVILUX_LENSFUN && env.CLAVILUX_LENSFUN_DB && env.CLAVILUX_LENSFUN_DB.toLowerCase() !== 'none') {
+    const database = path.resolve(env.CLAVILUX_LENSFUN_DB, 'data', 'db');
+    if (existsSync(database)) env.CLAVILUX_LENSFUN = database;
   }
   return { ...env, ...dxcEnvironment(program) };
 }
@@ -1183,7 +1183,7 @@ function dxcBrought(program = engineProgram()) {
  * engine reads it as it starts, so a choice counts from the next start of an engine, the agent's too.
  */
 function dxcEnvironment(program) {
-  return dxcBrought(program) && preferences.dxc !== 'accepted' ? { COLUMBINA_DX12_COMPILER: 'fxc' } : {};
+  return dxcBrought(program) && preferences.dxc !== 'accepted' ? { CLAVILUX_DX12_COMPILER: 'fxc' } : {};
 }
 /**
  * The terms of the DirectX Shader Compiler as the application shows them before they are accepted: those of THIRD_PARTY_DXC.md,
@@ -1200,10 +1200,10 @@ function dxcTerms() {
 /** What the service is told of the engine: the program of the window's, and in development the FFmpeg it is built with. */
 function engineOfTheService() {
   const program = engineProgram();
-  const told = program ? { COLUMBINA_ENGINE: program, ...dxcEnvironment(program) } : {};
+  const told = program ? { CLAVILUX_ENGINE: program, ...dxcEnvironment(program) } : {};
   if (!app.isPackaged && process.env.FFMPEG_DIR) told.FFMPEG_DIR = process.env.FFMPEG_DIR;
   // The agent runs the ffmpeg and the ffprobe that a package brings beside its engine, before any on the PATH.
-  if (app.isPackaged && program) told.COLUMBINA_FFMPEG_DIR = path.dirname(program);
+  if (app.isPackaged && program) told.CLAVILUX_FFMPEG_DIR = path.dirname(program);
   return told;
 }
 /**
@@ -1226,10 +1226,10 @@ function inStudioTurn(operation) {
 }
 /** Tell the page of the engine of a session: only of the one that is open, or of its end. */
 function tellStudio(number, what) {
-  tell('columbina:engine-event', { ...what, session: number });
+  tell('clavilux:engine-event', { ...what, session: number });
 }
 /**
- * Open a project folder in the studio: its project is `.columbina/studio` there, made where it
+ * Open a project folder in the studio: its project is `.clavilux/studio` there, made where it
  * is not. The engine of a project that is open already is kept; one of another is closed first.
  * Answers the session: its number, its project, whether this application started its engine,
  * the process of the engine, and the revision that the engine said hello with.
@@ -1250,15 +1250,15 @@ async function openStudio(cwd) {
   }
   await closeStudio();
   if (exiting) throw new Error('The application is closing.');
-  const named = process.env.COLUMBINA_ENGINE;
+  const named = process.env.CLAVILUX_ENGINE;
   if (!app.isPackaged && named && !path.isAbsolute(named)) {
-    throw new Error(`COLUMBINA_ENGINE names the engine program by a path that is not whole, which is not taken: ${named}`);
+    throw new Error(`CLAVILUX_ENGINE names the engine program by a path that is not whole, which is not taken: ${named}`);
   }
   const program = engineProgram();
   if (!program) {
     throw new Error(app.isPackaged
-      ? 'This package has no engine of its own. Download it again from the releases of Columbina.'
-      : 'There is no engine program. Build engine/ of the repository, or name the program with COLUMBINA_ENGINE by its whole path.');
+      ? 'This package has no engine of its own. Download it again from the releases of Clavilux.'
+      : 'There is no engine program. Build engine/ of the repository, or name the program with CLAVILUX_ENGINE by its whole path.');
   }
   mkdirSync(project, { recursive: true });
   keepOutOfHistory(project);
@@ -1279,7 +1279,7 @@ async function openStudio(cwd) {
         // The pictures of a scope of the window of the scopes go to it alone.
         if (what.kind === 'notification' && what.method === 'scopes.frame' && studio?.number === number
           && studio.windowScopes.has(what.params?.scope_id)) {
-          tellScopes('columbina-scopes:event', { ...what, session: number });
+          tellScopes('clavilux-scopes:event', { ...what, session: number });
           return;
         }
         if (what.kind === 'notification' && what.method === 'render.progress' && studio?.number === number) heardRender(studio, what.params);
@@ -1588,7 +1588,7 @@ function tellScopes(channel, value) {
 function scopesContext() {
   return { session: studio?.number ?? null, loaded: scopesAsked.loaded, language: scopesAsked.language, theme: lookToTell() };
 }
-function tellScopesContext() { tellScopes('columbina-scopes:context', scopesContext()); }
+function tellScopesContext() { tellScopes('clavilux-scopes:context', scopesContext()); }
 /** Let go the scopes of the window of the scopes, which is closed or loaded again. */
 function dropWindowScopes() {
   windowScopesRound += 1;
@@ -1625,7 +1625,7 @@ function openScopesWindow(asked) {
   if (scopesWindow) { tellScopesContext(); return; }
   const opened = new BrowserWindow({
     parent: window, width: 640, height: 420, minWidth: 240, minHeight: 180, ...scopesBounds(asked?.bounds),
-    show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina', icon: path.join(__dirname, 'icon.ico'),
+    show: false, backgroundColor: barOf(themeLook).color, title: 'Clavilux', icon: path.join(__dirname, 'icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'scopes-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
   });
   scopesWindow = opened;
@@ -1716,7 +1716,7 @@ function hostView(monitor, context) {
     // Without it the view cannot be seen: the page says why, in place of a missing module.
     if (!existsSync(VIEW_HOST)) {
       throw new Error(app.isPackaged
-        ? 'the host of the view is missing from this installation; install Columbina again'
+        ? 'the host of the view is missing from this installation; install Clavilux again'
         : 'the host of the view is not built; run `node scripts/build-view-host.mjs` in desktop');
     }
     viewHostModule = require(VIEW_HOST);
@@ -2368,7 +2368,7 @@ async function writeTextWhole(file, text) {
 }
 /*
  * The settings of workflows of the user: `workflows.yml` in the home of the program, which the service reads once, when it
- * starts (`settled` of `src/columbina/workflows/config.py`). They are written here as JSON, which YAML reads as it is, after a
+ * starts (`settled` of `src/clavilux/workflows/config.py`). They are written here as JSON, which YAML reads as it is, after a
  * line that says what wrote them. A file that is not of that kind, as one that the user wrote by hand, is shown as such and
  * never written over. What is written is checked at least as strictly as the service checks it, so that the service never
  * refuses to load over a file that was written here.
@@ -2377,7 +2377,7 @@ const WORKFLOW_KEYS = [
   'enabled', 'keyword', 'heavy', 'quiet_hours', 'caps', 'task_caps', 'fallback_tokens', 'allowed_services', 'guideline', 'concurrent',
 ];
 const WORKFLOW_FILE_BYTES = 64 * 1024;
-const WORKFLOW_HEAD = '# The settings of workflows, as the settings of Columbina wrote them. They count from the next start.';
+const WORKFLOW_HEAD = '# The settings of workflows, as the settings of Clavilux wrote them. They count from the next start.';
 const WORKFLOW_QUIET = /^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$/;
 // What `str.isprintable` of Python takes, and a space: letters, marks, numbers, punctuation and symbols.
 const WORKFLOW_PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u;
@@ -2385,7 +2385,7 @@ const WORKFLOW_CURRENCY = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
 const WORKFLOW_SERVICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** The file of the settings of workflows, in the home of the program as the service finds it. */
 function workflowsFile() {
-  const home = process.env.COLUMBINA_HOME || path.join(app.getPath('home'), '.columbina');
+  const home = process.env.CLAVILUX_HOME || path.join(app.getPath('home'), '.clavilux');
   return path.join(home, 'workflows.yml');
 }
 /** How many bytes a text takes in UTF-8, as the service counts the file. */
@@ -3077,7 +3077,7 @@ async function copiedInto(folder, file) {
  */
 function releasesFeed() {
   if (app.isPackaged) return RELEASES;
-  const named = process.env.COLUMBINA_UPDATE_FEED;
+  const named = process.env.CLAVILUX_UPDATE_FEED;
   return typeof named === 'string' && /^https?:\/\/\S+$/.test(named) ? named : null;
 }
 /** The numbers of a version as a release names it, with what goes before them, or null for no such version. */
@@ -3104,7 +3104,7 @@ async function newerRelease(feed) {
   try {
     releasesSession ??= session.fromPartition(RELEASES_PARTITION);
     response = await releasesSession.fetch(feed, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Columbina/${app.getVersion()}` },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Clavilux/${app.getVersion()}` },
       signal: AbortSignal.timeout(UPDATE_MS),
     });
     // GitHub turns away who asks too often, for an hour at most.
@@ -3168,7 +3168,7 @@ function openPet() {
   const opened = new BrowserWindow({
     ...PET_SIZE, ...(preferences.petAt ?? {}), transparent: true, frame: false, resizable: false, minimizable: false,
     maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false,
-    backgroundColor: '#00000000', title: 'Columbina',
+    backgroundColor: '#00000000', title: 'Clavilux',
     webPreferences: { preload: path.join(__dirname, 'pet-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
   });
   petWindow = opened;
@@ -3224,10 +3224,10 @@ function lookAtTask() {
       : told.state === 'done' && !window?.isFocused() ? words.petDone : '';
   if (told.state === petShown.state && told.label === petShown.label && bubble === petShown.bubble) return;
   petShown = { ...told, bubble };
-  tellPet('columbina-pet:shown', petShown);
+  tellPet('clavilux-pet:shown', petShown);
 }
 function installHandlers() {
-  ipcMain.handle('columbina:select-folder', async (event, asked) => {
+  ipcMain.handle('clavilux:select-folder', async (event, asked) => {
     checkSender(event);
     // The page names its language and nothing more: the words of the dialog are the shell's own.
     const title = WORDS[spoken(asked?.language)].chooseFolder;
@@ -3242,11 +3242,11 @@ function installHandlers() {
     remember(cwd, key);
     return cwd;
   });
-  ipcMain.handle('columbina:recent-projects', (event) => {
+  ipcMain.handle('clavilux:recent-projects', (event) => {
     checkSender(event);
     return preferences.recent.filter(isFolder).map((folder) => ({ path: folder, name: path.basename(folder) }));
   });
-  ipcMain.handle('columbina:open-recent', (event, asked) => {
+  ipcMain.handle('clavilux:open-recent', (event, asked) => {
     checkSender(event);
     // Only a folder that the user chose in the dialog at an earlier time, and that the shell wrote down then.
     const wanted = typeof asked === 'string' ? directoryKey(asked) : null;
@@ -3261,7 +3261,7 @@ function installHandlers() {
     remember(cwd, key);
     return cwd;
   });
-  ipcMain.handle('columbina:forget-recent', (event, asked) => {
+  ipcMain.handle('clavilux:forget-recent', (event, asked) => {
     checkSender(event);
     // The folder is only taken off the list: nothing of it is touched, and it can be chosen again.
     if (typeof asked !== 'string') return;
@@ -3271,20 +3271,20 @@ function installHandlers() {
     preferences.recent = left;
     keepPreferences();
   });
-  ipcMain.handle('columbina:same-folder', (event, one, other) => {
+  ipcMain.handle('clavilux:same-folder', (event, one, other) => {
     checkSender(event);
     // Whether two paths name one folder, as the shell takes them (`directoryKey`). On macOS the disk says it, which the page
     // cannot ask: a volume takes two names that differ in the case of their letters for one, unless it tells the cases apart.
     if (typeof one !== 'string' || typeof other !== 'string') throw new Error('Those are no two folders to compare.');
     return directoryKey(one) === directoryKey(other);
   });
-  ipcMain.handle('columbina:start', async (event, options) => {
+  ipcMain.handle('clavilux:start', async (event, options) => {
     checkSender(event);
     // Validate before queueing so an unapproved request cannot stop a running project.
     approvedDirectory(options);
     return enqueueService(() => startServiceIn(() => approvedDirectory(options), [], true));
   });
-  ipcMain.handle('columbina:start-chat', async (event) => {
+  ipcMain.handle('clavilux:start-chat', async (event) => {
     checkSender(event);
     // A conversation that belongs to no project, in the folder that the shell names for it. Its
     // agent changes nothing there: the profile chat gives it no tool for that.
@@ -3294,41 +3294,41 @@ function installHandlers() {
       return folder;
     }, ['--profile', 'chat']));
   });
-  ipcMain.on('columbina:send', (event, line) => {
+  ipcMain.on('clavilux:send', (event, line) => {
     try {
       checkSender(event);
       if (typeof line !== 'string' || /[\r\n]/.test(line)) throw new Error('Each protocol message must occupy one line.');
       if (!service?.stdin.writable) throw new Error('Service is not connected.');
       service.stdin.write(`${line}\n`, 'utf8');
-    } catch (error) { tell('columbina:closed', error.message); }
+    } catch (error) { tell('clavilux:closed', error.message); }
   });
-  ipcMain.handle('columbina:stop', async (event) => {
+  ipcMain.handle('clavilux:stop', async (event) => {
     checkSender(event);
     await enqueueService(stopService);
     if (exiting) finishWindowClose();
   });
-  ipcMain.handle('columbina:keep-open', (event) => {
+  ipcMain.handle('clavilux:keep-open', (event) => {
     checkSender(event);
     clearTimeout(closeTimer);
     exiting = false;
     quitting = false;
     showWindow();
   });
-  ipcMain.handle('columbina:close-after-runs', (event) => {
+  ipcMain.handle('clavilux:close-after-runs', (event) => {
     checkSender(event);
     quitting = true;
     requestWindowClose();
   });
   // Closing was called off for workflows that go on in the tray: nothing is closing any more,
   // and a later close, from the window or from the tray, asks the page again.
-  ipcMain.handle('columbina:to-tray', (event) => {
+  ipcMain.handle('clavilux:to-tray', (event) => {
     checkSender(event);
     clearTimeout(closeTimer);
     exiting = false;
     quitting = false;
     toTray();
   });
-  ipcMain.handle('columbina:local-music', async (event) => {
+  ipcMain.handle('clavilux:local-music', async (event) => {
     checkSender(event);
     const musicPath = path.join(realpathSync(app.getPath('userData')), 'music', 'somnias-a-luna.m4a');
     let file;
@@ -3346,7 +3346,7 @@ function installHandlers() {
       throw error;
     } finally { await file?.close(); }
   });
-  ipcMain.handle('columbina:set-theme', (event, theme) => {
+  ipcMain.handle('clavilux:set-theme', (event, theme) => {
     checkSender(event);
     // One of the two, or a theme of the user's own whose file can be used now.
     const look = lookOfChoice(theme);
@@ -3359,20 +3359,20 @@ function installHandlers() {
       keepPreferences();
     }
   });
-  ipcMain.handle('columbina:themes', (event) => {
+  ipcMain.handle('clavilux:themes', (event) => {
     checkSender(event);
     watchThemesFolder();
     return { folder: themesFolder(), themes: themeFiles.listThemes(themesFolder()) };
   });
   // The bar of the window while a theme is being made: what the page shows of it, in hex, and nothing else.
-  ipcMain.handle('columbina:theme-preview', (event, asked) => {
+  ipcMain.handle('clavilux:theme-preview', (event, asked) => {
     checkSender(event);
     const color = solidOf(asked?.color);
     const symbolColor = solidOf(asked?.symbolColor);
     if (color === null || symbolColor === null) throw new Error('The bar of the window takes colours in hex.');
     showBar({ color, symbolColor, height: titleBarThemes.moonveil.height });
   });
-  ipcMain.handle('columbina:theme-save', (event, asked) => {
+  ipcMain.handle('clavilux:theme-save', (event, asked) => {
     checkSender(event);
     const theme = themeFiles.checkedTheme(asked);
     const folder = themesFolder();
@@ -3382,12 +3382,12 @@ function installHandlers() {
     return { id, usable: true, ...theme, problems: [] };
   });
   // A theme that is deleted goes to the trash of the system, from where it can be taken back.
-  ipcMain.handle('columbina:theme-delete', async (event, id) => {
+  ipcMain.handle('clavilux:theme-delete', async (event, id) => {
     checkSender(event);
     await shell.trashItem(themeFiles.fileOf(themesFolder(), id));
   });
   // A file that the user chose is read as a theme, and kept in the folder as the application writes a theme.
-  ipcMain.handle('columbina:theme-import', async (event, asked) => {
+  ipcMain.handle('clavilux:theme-import', async (event, asked) => {
     checkSender(event);
     const words = WORDS[spoken(asked?.language)];
     const result = await dialog.showOpenDialog(window, dialogOptions({
@@ -3404,7 +3404,7 @@ function installHandlers() {
     return { imported: true, id, name: read.name, problems: read.problems };
   });
   // A theme of the folder is written where Save As says, as the application writes a theme.
-  ipcMain.handle('columbina:theme-export', async (event, asked) => {
+  ipcMain.handle('clavilux:theme-export', async (event, asked) => {
     checkSender(event);
     const found = themeFiles.readTheme(themesFolder(), asked?.id);
     if (!found?.usable) throw new Error('That theme cannot be used, and is not exported.');
@@ -3419,13 +3419,13 @@ function installHandlers() {
     themeFiles.writeThemeAt(chosen.filePath, found);
     return true;
   });
-  ipcMain.handle('columbina:theme-folder', async (event) => {
+  ipcMain.handle('clavilux:theme-folder', async (event) => {
     checkSender(event);
     themeFiles.makeFolder(themesFolder());
     const failed = await shell.openPath(themesFolder());
     if (failed) throw new Error(failed);
   });
-  ipcMain.handle('columbina:pets', (event) => {
+  ipcMain.handle('clavilux:pets', (event) => {
     checkSender(event);
     const chosen = chosenPet();
     return {
@@ -3434,12 +3434,12 @@ function installHandlers() {
       folder: userPets(), stateFile: petStateFile(),
     };
   });
-  ipcMain.handle('columbina:set-pet', (event, asked) => {
+  ipcMain.handle('clavilux:set-pet', (event, asked) => {
     checkSender(event);
     if (typeof asked?.on === 'boolean') preferences.petOn = asked.on;
     if (typeof asked?.chosen === 'string' && petList().some((one) => one.key === asked.chosen)) {
       preferences.pet = asked.chosen;
-      tellPet('columbina-pet:sheet', petSheet());
+      tellPet('clavilux-pet:sheet', petSheet());
     }
     keepPreferences();
     if (preferences.petOn) openPet();
@@ -3451,11 +3451,11 @@ function installHandlers() {
     on: preferences.videoTools,
     now: serviceProject?.child === service && service !== null && serviceProject.video !== null ? serviceProject.video : null,
   });
-  ipcMain.handle('columbina:video-tools', (event) => {
+  ipcMain.handle('clavilux:video-tools', (event) => {
     checkSender(event);
     return videoTools();
   });
-  ipcMain.handle('columbina:set-video-tools', (event, on) => {
+  ipcMain.handle('clavilux:set-video-tools', (event, on) => {
     checkSender(event);
     // Only a yes is a yes.
     const wanted = on === true;
@@ -3472,11 +3472,11 @@ function installHandlers() {
     const brought = dxcBrought();
     return { brought, choice: preferences.dxc, terms: brought ? dxcTerms() : null };
   };
-  ipcMain.handle('columbina:dxc', (event) => {
+  ipcMain.handle('clavilux:dxc', (event) => {
     checkSender(event);
     return dxcState();
   });
-  ipcMain.handle('columbina:set-dxc', (event, choice) => {
+  ipcMain.handle('clavilux:set-dxc', (event, choice) => {
     checkSender(event);
     if (choice !== 'accepted' && choice !== 'declined') throw new Error('The terms of the DirectX Shader Compiler can only be accepted or declined.');
     if (preferences.dxc !== choice) {
@@ -3485,30 +3485,30 @@ function installHandlers() {
     }
     return dxcState();
   });
-  ipcMain.handle('columbina:open-pets-folder', async (event) => {
+  ipcMain.handle('clavilux:open-pets-folder', async (event) => {
     checkSender(event);
     mkdirSync(userPets(), { recursive: true });
     const failed = await shell.openPath(userPets());
     if (failed) throw new Error(failed);
   });
   // The settings of workflows, which the service reads when it starts. The page names no file.
-  ipcMain.handle('columbina:workflow-settings', async (event) => {
+  ipcMain.handle('clavilux:workflow-settings', async (event) => {
     checkSender(event);
     return readWorkflowSettings();
   });
-  ipcMain.handle('columbina:set-workflow-settings', async (event, settings) => {
+  ipcMain.handle('clavilux:set-workflow-settings', async (event, settings) => {
     checkSender(event);
     return writeWorkflowSettings(settings);
   });
-  ipcMain.handle('columbina-pet:ready', (event) => {
+  ipcMain.handle('clavilux-pet:ready', (event) => {
     checkPetSender(event);
     return { pet: petSheet(), shown: petShown };
   });
-  ipcMain.handle('columbina-pet:click', (event) => {
+  ipcMain.handle('clavilux-pet:click', (event) => {
     checkPetSender(event);
     showWindow();
   });
-  ipcMain.handle('columbina-pet:drag', (event, phase) => {
+  ipcMain.handle('clavilux-pet:drag', (event, phase) => {
     checkPetSender(event);
     if (phase === 'start') {
       petDrag = { cursor: screen.getCursorScreenPoint(), at: petWindow.getPosition() };
@@ -3525,15 +3525,15 @@ function installHandlers() {
       keepPreferences();
     }
   });
-  ipcMain.handle('columbina-pet:menu', (event) => {
+  ipcMain.handle('clavilux-pet:menu', (event) => {
     checkPetSender(event);
     const words = trayWords();
     Menu.buildFromTemplate([
       { label: words.open, click: showWindow },
-      { label: words.hidePet, click: () => { preferences.petOn = false; keepPreferences(); closePet(); tell('columbina:pet', { on: false }); } },
+      { label: words.hidePet, click: () => { preferences.petOn = false; keepPreferences(); closePet(); tell('clavilux:pet', { on: false }); } },
     ]).popup({ window: petWindow });
   });
-  ipcMain.handle('columbina:set-language', (event, language) => {
+  ipcMain.handle('clavilux:set-language', (event, language) => {
     checkSender(event);
     if (typeof language !== 'string' || !Object.hasOwn(WORDS, language)) throw new Error('Unknown language of the page.');
     // The menu of the tray speaks it, and on macOS the menu of the application, also at the next start before the page has said it.
@@ -3544,28 +3544,28 @@ function installHandlers() {
     if (tray) trayMenu();
     if (process.platform === 'darwin') applicationMenu();
   });
-  ipcMain.handle('columbina:login-item', (event) => {
+  ipcMain.handle('clavilux:login-item', (event) => {
     checkSender(event);
     return loginItem();
   });
-  ipcMain.handle('columbina:set-login-item', (event, on) => {
+  ipcMain.handle('clavilux:set-login-item', (event, on) => {
     checkSender(event);
     if (typeof on !== 'boolean') throw new Error('Starting with the system is on or off.');
     if (!loginItemOffered()) throw new Error('This application does not start with the system.');
     app.setLoginItemSettings({ openAtLogin: on, ...loginItemPlace() });
     return loginItem();
   });
-  ipcMain.handle('columbina:service-tail', (event) => {
+  ipcMain.handle('clavilux:service-tail', (event) => {
     checkSender(event);
     // A line that is still being written is told of as far as it has come.
     const rest = plain(lastWords.rest);
     return rest ? [...lastWords.lines.slice(1 - TAIL_LINES), short(rest, TAIL_LINE_CHARS)] : [...lastWords.lines];
   });
-  ipcMain.handle('columbina:show-log', (event) => {
+  ipcMain.handle('clavilux:show-log', (event) => {
     checkSender(event);
     shell.showItemInFolder(logPath());
   });
-  ipcMain.handle('columbina:notify', (event, message) => {
+  ipcMain.handle('clavilux:notify', (event, message) => {
     checkSender(event);
     // What is shown may hold what a model wrote, such as a command: one line, and not a long one.
     const said = (value, most) => (typeof value === 'string' ? short(plain(value), most) : '');
@@ -3589,7 +3589,7 @@ function installHandlers() {
     }
     return true;
   });
-  ipcMain.handle('columbina:services', async (event) => {
+  ipcMain.handle('clavilux:services', async (event) => {
     checkSender(event);
     if (!programCommand([])) return null;
     // The document says which services there are and where their keys come from. It holds no key.
@@ -3598,14 +3598,14 @@ function installHandlers() {
     mainListed = namesAndPages(document).names;
     return document;
   });
-  ipcMain.handle('columbina:models', async (event, name) => {
+  ipcMain.handle('clavilux:models', async (event, name) => {
     checkSender(event);
     // Only a service that the window was told of. The document has no key: the program asks with
     // the one that a session would send, so no key comes this way.
     if (typeof name !== 'string' || !mainListed.includes(name)) throw new Error('That service is not among those that are set up.');
     return runProgram(['setup', '--check'], JSON.stringify({ service: name }));
   });
-  ipcMain.handle('columbina:reasoning-language', async (event, language) => {
+  ipcMain.handle('clavilux:reasoning-language', async (event, language) => {
     checkSender(event);
     if (!['zh', 'en', 'ja', 'none'].includes(language)) throw new Error('Unknown language of reasoning.');
     // A preference that the page keeps in step by itself: without a program (a replay, or
@@ -3616,13 +3616,13 @@ function installHandlers() {
     if (typeof said.error === 'string') throw new Error(said.error);
     return said;
   });
-  ipcMain.handle('columbina:balance', async (event, name) => {
+  ipcMain.handle('clavilux:balance', async (event, name) => {
     checkSender(event);
     // As for the models: a service that the window was told of, asked with its own key.
     if (typeof name !== 'string' || !mainListed.includes(name)) throw new Error('That service is not among those that are set up.');
     return runProgram(['balance', '--json', '--service', name]);
   });
-  ipcMain.handle('columbina:choose-model', async (event, asked) => {
+  ipcMain.handle('clavilux:choose-model', async (event, asked) => {
     checkSender(event);
     const name = asked?.service;
     const model = asked?.model;
@@ -3634,7 +3634,7 @@ function installHandlers() {
     // Without a key, the key that is stored for the service stays as it is.
     return inTurn(() => runProgram(['setup', '--from-stdin'], JSON.stringify({ service: name, model })));
   });
-  ipcMain.handle('columbina:choose-effort', async (event, asked) => {
+  ipcMain.handle('clavilux:choose-effort', async (event, asked) => {
     checkSender(event);
     const name = asked?.service;
     const effort = asked?.effort;
@@ -3644,14 +3644,14 @@ function installHandlers() {
     // A document of the service and the level alone changes the level, and nothing else.
     return inTurn(() => runProgram(['setup', '--from-stdin'], JSON.stringify({ service: name, effort })));
   });
-  ipcMain.handle('columbina:choose-attachments', async (event, asked) => {
+  ipcMain.handle('clavilux:choose-attachments', async (event, asked) => {
     checkSender(event);
     const title = WORDS[spoken(asked?.language)].chooseFiles;
     const result = await dialog.showOpenDialog(window, dialogOptions({ title, properties: ['openFile', 'multiSelections'] }));
     if (result.canceled) return null;
     return attach(result.filePaths);
   });
-  ipcMain.handle('columbina:attach-paths', async (event, paths) => {
+  ipcMain.handle('clavilux:attach-paths', async (event, paths) => {
     checkSender(event);
     // The paths of files that were dropped on the window, as the preload has them from the files
     // themselves. The page has no way of its own to name a path here.
@@ -3659,7 +3659,7 @@ function installHandlers() {
       || paths.some((each) => typeof each !== 'string' || !path.isAbsolute(each))) throw new Error('Those are no files that were dropped.');
     return attach(paths);
   });
-  ipcMain.handle('columbina:forget-attachments', async (event, ids) => {
+  ipcMain.handle('clavilux:forget-attachments', async (event, ids) => {
     checkSender(event);
     const forgotten = [];
     for (const id of Array.isArray(ids) ? ids : []) {
@@ -3670,7 +3670,7 @@ function installHandlers() {
     // A picture that was pasted has no file of the user's: it is removed once nothing holds it.
     for (const file of forgotten) await dropPasted(file);
   });
-  ipcMain.handle('columbina:keep-attachments', async (event, ids) => {
+  ipcMain.handle('clavilux:keep-attachments', async (event, ids) => {
     checkSender(event);
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > ATTACHMENTS_MOST) throw new Error('That is no set of files for a message.');
     const chosen = ids.map((id) => (typeof id === 'string' ? attachments.get(id) : undefined));
@@ -3713,7 +3713,7 @@ function installHandlers() {
     // again with them.
     return { kept };
   };
-  ipcMain.handle('columbina:attach-pasted', async (event, pasted) => {
+  ipcMain.handle('clavilux:attach-pasted', async (event, pasted) => {
     checkSender(event);
     // Pictures that were pasted have no file. Each is written into a folder of the shell's own,
     // and held from there as a chosen file is.
@@ -3735,15 +3735,15 @@ function installHandlers() {
     }
     return attach(paths);
   });
-  ipcMain.handle('columbina:attachment-picture', async (event, id) => {
+  ipcMain.handle('clavilux:attachment-picture', async (event, id) => {
     checkSender(event);
     // A picture that is held for a message, by the id that the page knows it by.
     const held = typeof id === 'string' ? attachments.get(id) : undefined;
     return held === undefined ? null : pictureOf(held.path);
   });
-  ipcMain.handle('columbina:kept-picture', async (event, where) => {
+  ipcMain.handle('clavilux:kept-picture', async (event, where) => {
     checkSender(event);
-    // A picture that went with a message, where the message names it: `.columbina/attachments/<when>/<name>`
+    // A picture that went with a message, where the message names it: `.clavilux/attachments/<when>/<name>`
     // in the project of the service. Nothing else of the project is read.
     const project = projectOfTheService();
     if (project === null || typeof where !== 'string') return null;
@@ -3759,7 +3759,7 @@ function installHandlers() {
     if (inside === '' || inside.startsWith('..') || path.isAbsolute(inside)) return null;
     return pictureOf(realFile);
   });
-  ipcMain.handle('columbina:schedules', async (event, asked) => {
+  ipcMain.handle('clavilux:schedules', async (event, asked) => {
     checkSender(event);
     const what = asked?.what;
     const words = ['schedules'];
@@ -3800,7 +3800,7 @@ function installHandlers() {
     }
     return said;
   });
-  ipcMain.handle('columbina:worktrees', async (event, asked) => {
+  ipcMain.handle('clavilux:worktrees', async (event, asked) => {
     checkSender(event);
     const cwd = approvedDirectory({ cwd: asked?.cwd });
     const what = asked?.what;
@@ -3822,7 +3822,7 @@ function installHandlers() {
     }
     return said;
   });
-  ipcMain.handle('columbina:qq-groups', async (event, asked) => {
+  ipcMain.handle('clavilux:qq-groups', async (event, asked) => {
     checkSender(event);
     const what = asked?.what;
     // An id begins with a letter or a digit, so that it is never read as an option.
@@ -3842,7 +3842,7 @@ function installHandlers() {
     if (typeof said.error === 'string') throw new Error(said.error);
     return said;
   });
-  ipcMain.handle('columbina:set-up-service', async (event, asked) => {
+  ipcMain.handle('clavilux:set-up-service', async (event, asked) => {
     checkSender(event);
     if (!programCommand([])) throw new Error(NO_SETUP);
     if (keyWindow) {
@@ -3858,7 +3858,7 @@ function installHandlers() {
     // A window of its own, so that the key is never in the window that shows what a model wrote.
     const opened = new BrowserWindow({
       parent: window, modal: true, width: 540, height: heightOnScreen(680), resizable: false, minimizable: false, maximizable: false,
-      show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina',
+      show: false, backgroundColor: barOf(themeLook).color, title: 'Clavilux',
       icon: path.join(__dirname, 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'key-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
     });
@@ -3877,13 +3877,13 @@ function installHandlers() {
     void opened.loadFile(keyPath);
     return keyClosed;
   });
-  ipcMain.handle('columbina-key:context', async (event) => {
+  ipcMain.handle('clavilux-key:context', async (event) => {
     checkKeySender(event);
     const list = await runProgram(['setup', '--list']);
     keyListed = namesAndPages(list);
     return { ...keyAsked, theme: lookToTell(), list };
   });
-  ipcMain.handle('columbina-key:check', async (event, given) => {
+  ipcMain.handle('clavilux-key:check', async (event, given) => {
     checkKeySender(event);
     // What the program reads to check a service, each of its kind. A model and a size are not checked.
     const document = {};
@@ -3892,7 +3892,7 @@ function installHandlers() {
     }
     return runProgram(['setup', '--check'], JSON.stringify(document));
   });
-  ipcMain.handle('columbina-key:forget', async (event, name) => {
+  ipcMain.handle('clavilux-key:forget', async (event, name) => {
     checkKeySender(event);
     // Only a service that the window was told of: the name goes on a command line.
     if (typeof name !== 'string' || !keyListed.names.includes(name)) throw new Error('That service is not among those that are set up.');
@@ -3905,7 +3905,7 @@ function installHandlers() {
       keyStoring -= 1;
     }
   });
-  ipcMain.handle('columbina-key:open-page', async (event, address) => {
+  ipcMain.handle('clavilux-key:open-page', async (event, address) => {
     checkKeySender(event);
     // Only a page that a service links to, as the program names it, and over https.
     if (typeof address !== 'string' || !keyListed.pages.includes(address)) throw new Error('That page is none that a service links to.');
@@ -3913,7 +3913,7 @@ function installHandlers() {
     if (url.protocol !== 'https:') throw new Error('Only pages over https are opened.');
     await shell.openExternal(url.href);
   });
-  ipcMain.handle('columbina-key:store', async (event, given) => {
+  ipcMain.handle('clavilux-key:store', async (event, given) => {
     checkKeySender(event);
     // The five things that the program reads, each of its kind. The program checks the rest.
     const document = {};
@@ -3930,31 +3930,31 @@ function installHandlers() {
       keyStoring -= 1;
     }
   });
-  ipcMain.handle('columbina-key:close', (event) => {
+  ipcMain.handle('clavilux-key:close', (event) => {
     checkKeySender(event);
     keyWindow.close();
   });
-  ipcMain.handle('columbina:open-external', async (event, address) => {
+  ipcMain.handle('clavilux:open-external', async (event, address) => {
     checkSender(event);
     if (typeof address !== 'string') throw new Error('The link address must be a string.');
     const url = new URL(address);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Only http and https links can be opened.');
     await shell.openExternal(url.href);
   });
-  ipcMain.handle('columbina:about', (event) => {
+  ipcMain.handle('clavilux:about', (event) => {
     checkSender(event);
     // The version that runs, whether this application asks for newer ones at all, the folder of its
     // licences and what the package brings (none of either in development).
     return { version: app.getVersion(), checks: releasesFeed() !== null, licences: licencesFolder(), bundled: packageCredits() };
   });
-  ipcMain.handle('columbina:open-licences', async (event) => {
+  ipcMain.handle('clavilux:open-licences', async (event) => {
     checkSender(event);
     const folder = licencesFolder();
     if (folder === null) throw new Error('This application runs from its checkout, and has no folder of licences.');
     const failed = await shell.openPath(folder);
     if (failed) throw new Error(failed);
   });
-  ipcMain.handle('columbina:updates', async (event, asked) => {
+  ipcMain.handle('clavilux:updates', async (event, asked) => {
     checkSender(event);
     const feed = releasesFeed();
     if (feed === null) throw new Error('This application does not look for newer versions.');
@@ -3968,14 +3968,14 @@ function installHandlers() {
     }).finally(() => { updateAsking = null; });
     return updateAsking;
   });
-  ipcMain.handle('columbina:github-status', async (event) => {
+  ipcMain.handle('clavilux:github-status', async (event) => {
     checkSender(event);
     if (!programCommand([])) return null;
-    // Who is signed in, the picture as an address of data, and what Columbina may reach. No token.
+    // Who is signed in, the picture as an address of data, and what Clavilux may reach. No token.
     const answer = await runProgram(['login', '--status', '--json'], '', ACCOUNT_OUTPUT_MOST);
     return { ...answer, skipped: preferences.githubSkipped };
   });
-  ipcMain.handle('columbina:github-sign-in', async (event) => {
+  ipcMain.handle('clavilux:github-sign-in', async (event) => {
     checkSender(event);
     if (askingLoginShell) await askingLoginShell;
     const command = programCommand(['login', 'github', '--json']);
@@ -3994,7 +3994,7 @@ function installHandlers() {
       if (signingIn !== child || line.length > ACCOUNT_OUTPUT_MOST) return;
       let said = null;
       try { said = JSON.parse(line); } catch { return; }
-      if (said !== null && typeof said === 'object' && !Array.isArray(said)) tell('columbina:github', said);
+      if (said !== null && typeof said === 'object' && !Array.isArray(said)) tell('clavilux:github', said);
     });
     // What a person would be shown. It is taken so that the program is not held up, and kept nowhere.
     child.stderr.on('data', () => {});
@@ -4003,7 +4003,7 @@ function installHandlers() {
       lines.close();
       if (signingIn !== child) return;
       signingIn = null;
-      tell('columbina:github', { ended: true });
+      tell('clavilux:github', { ended: true });
     });
     let started = false;
     await new Promise((resolve, reject) => {
@@ -4016,20 +4016,20 @@ function installHandlers() {
       });
     });
   });
-  ipcMain.handle('columbina:github-cancel', (event) => {
+  ipcMain.handle('clavilux:github-cancel', (event) => {
     checkSender(event);
     stopSigningIn();
   });
-  ipcMain.handle('columbina:github-sign-out', async (event) => {
+  ipcMain.handle('clavilux:github-sign-out', async (event) => {
     checkSender(event);
     return runProgram(['logout', 'github', '--json']);
   });
-  ipcMain.handle('columbina:skip-github', (event, skipped) => {
+  ipcMain.handle('clavilux:skip-github', (event, skipped) => {
     checkSender(event);
     preferences.githubSkipped = skipped === true;
     keepPreferences();
   });
-  ipcMain.handle('columbina:engine-open', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-open', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     // A project of the studio lies in a folder that the user chose in the dialog, as a project does.
@@ -4037,7 +4037,7 @@ function installHandlers() {
     approvedDirectory(asked, 'opening it in the studio');
     return inStudioTurn(() => openStudio(approvedDirectory(asked, 'opening it in the studio')));
   });
-  ipcMain.handle('columbina:migration-duck', async (event, asked) => {
+  ipcMain.handle('clavilux:migration-duck', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     if (!asked || Object.keys(asked).some(key => !['session', 'timeline', 'accept'].includes(key))
@@ -4059,7 +4059,7 @@ function installHandlers() {
       })());
     } finally { if (open.duckAnswers.get(asked.timeline) === controller) open.duckAnswers.delete(asked.timeline); }
   });
-  ipcMain.handle('columbina:engine-call', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-call', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const method = asked?.method;
@@ -4096,17 +4096,17 @@ function installHandlers() {
     return answered(open.session.call(method, params));
   });
   // The floating window of the scopes, which the page opens, tells what it measures, and closes.
-  ipcMain.handle('columbina:engine-scopes-window', (event, asked) => {
+  ipcMain.handle('clavilux:engine-scopes-window', (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     if (asked?.open === true) openScopesWindow(asked); else closeScopesWindow();
     return { open: scopesWindow !== null };
   });
-  ipcMain.handle('columbina-scopes:context', (event) => {
+  ipcMain.handle('clavilux-scopes:context', (event) => {
     checkScopesSender(event);
     return scopesContext();
   });
-  ipcMain.handle('columbina-scopes:call', async (event, asked) => {
+  ipcMain.handle('clavilux-scopes:call', async (event, asked) => {
     checkScopesSender(event);
     const method = asked?.method;
     if (typeof method !== 'string' || !SCOPE_WINDOW_METHODS.has(method)) throw new Error('That is no method of the engine that the window of the scopes may call.');
@@ -4132,11 +4132,11 @@ function installHandlers() {
       return result;
     }));
   });
-  ipcMain.handle('columbina-scopes:close', (event) => {
+  ipcMain.handle('clavilux-scopes:close', (event) => {
     checkScopesSender(event);
     closeScopesWindow();
   });
-  ipcMain.handle('columbina:engine-import', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-import', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4164,7 +4164,7 @@ function installHandlers() {
     if (studio !== open) return closed;
     return answered(open.session.call('media.import', { ...params, rate }));
   });
-  ipcMain.handle('columbina:engine-still-import', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-still-import', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4205,20 +4205,20 @@ function installHandlers() {
     if (open.photoImport) throw new Error('Photos are being imported into this project already.');
     return answered(importPhotosIn(open, words(chosen)));
   };
-  ipcMain.handle('columbina:engine-import-apple-library', (event, asked) => importPhotosAsked(
+  ipcMain.handle('clavilux:engine-import-apple-library', (event, asked) => importPhotosAsked(
     event, asked, ['hidden', 'people'], 'importAppleLibrary',
     (chosen) => ['--library', chosen, ...(asked?.hidden === true ? ['--hidden'] : []), ...(asked?.people === true ? ['--people'] : [])],
   ));
-  ipcMain.handle('columbina:engine-import-photo-folder', (event, asked) => importPhotosAsked(
+  ipcMain.handle('clavilux:engine-import-photo-folder', (event, asked) => importPhotosAsked(
     event, asked, ['albums'], 'importPhotoFolder',
     (chosen) => ['--folder', chosen, ...(asked?.albums === false ? ['--no-albums'] : [])],
   ));
-  ipcMain.handle('columbina:engine-cancel-photo-import', (event) => {
+  ipcMain.handle('clavilux:engine-cancel-photo-import', (event) => {
     checkSender(event);
     refuseStudioElsewhere();
     return stopPhotoImport(studio);
   });
-  ipcMain.handle('columbina:engine-still-export', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-still-export', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4242,7 +4242,7 @@ function installHandlers() {
     return answered(open.session.call('still.export', { stills: [...stills], dir: path.dirname(chosen.filePath), ...(prefix ? { prefix } : {}) }));
   });
   // Presets of the Photo page: a file of them is read where the dialog of the system chose it, and written where Save As says.
-  ipcMain.handle('columbina:engine-photo-presets-import', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-photo-presets-import', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4257,7 +4257,7 @@ function installHandlers() {
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     return answered(open.session.call('photo_presets.import', { path: chosen }));
   });
-  ipcMain.handle('columbina:engine-photo-presets-export', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-photo-presets-export', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4280,7 +4280,7 @@ function installHandlers() {
     // Save As asked before a file there is replaced; the engine replaces only a file.
     return answered(open.session.call('photo_presets.export', { presets: [...presets], path: chosen.filePath, overwrite: true }));
   });
-  ipcMain.handle('columbina:engine-export-lut', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-export-lut', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4350,7 +4350,7 @@ function installHandlers() {
   // project that it was chosen for.
   let timelineChosen = null;
   let timelinesChosen = 0;
-  ipcMain.handle('columbina:engine-choose-timeline', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-choose-timeline', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4372,7 +4372,7 @@ function installHandlers() {
     // what an EDL does not say; never where it is.
     return { ok: true, result: { file: timelineChosen.file, name: path.basename(chosen, path.extname(chosen)), format: timelineChosen.format } };
   });
-  ipcMain.handle('columbina:engine-import-timeline', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-import-timeline', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4402,7 +4402,7 @@ function installHandlers() {
       ...(cdl === true ? { cdl: 'apply' } : {}),
     }));
   });
-  ipcMain.handle('columbina:engine-export-timeline', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-export-timeline', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4475,7 +4475,7 @@ function installHandlers() {
     if (answer?.response !== 0) return { ok: true, result: null };
     return answered(open.session.call('timeline.export', params(true)));
   });
-  ipcMain.handle('columbina:engine-render', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-render', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4524,7 +4524,7 @@ function installHandlers() {
   // Photos (PROTOCOL.md, "Exporting photos"): written into a folder that the user chose in the dialog of the system, as a job of the
   // queue of exports, which the page follows by `render.progress` and cancels as it cancels the export of a timeline. The dialog
   // opens where the last export of photos went, else in the folder of the project.
-  ipcMain.handle('columbina:engine-photo-export', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-photo-export', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4548,7 +4548,7 @@ function installHandlers() {
   });
   // The picture of a watermark of an export: chosen in the dialog of the system, and named to the
   // page by a name of the shell's own, which `engine-render` alone takes back. The page names no path.
-  ipcMain.handle('columbina:engine-watermark', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-watermark', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4563,7 +4563,7 @@ function installHandlers() {
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     return { ok: true, result: { image: keepWatermark(open, chosen), name: path.basename(chosen) } };
   });
-  ipcMain.handle('columbina:engine-reveal', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-reveal', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     // Only the file of an export that this window started, where the engine said it wrote it, or the folder that an export of
@@ -4578,7 +4578,7 @@ function installHandlers() {
   // --- The Deliver page (plan of phase 5, T11). ---
   // The folder that its jobs render into: chosen in the dialog of the system, and named to the page by a name of the shell's
   // own, with its path to read. The page names no folder.
-  ipcMain.handle('columbina:engine-deliver-folder', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-deliver-folder', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4591,7 +4591,7 @@ function installHandlers() {
   // the folder that the page names as the shell named it, or one chosen now. Every job is looked through before the dialog
   // opens. The engine refuses a file that is there unless its job says `replace`, which the user says of each job in the form;
   // the answer says the folder too, for the page to keep.
-  ipcMain.handle('columbina:engine-queue-add', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-queue-add', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4613,7 +4613,7 @@ function installHandlers() {
   // A job that waits, changed (`render.queue.change`): its name and the name of its preset, and with `change` its settings whole,
   // as a job that is added gives them. Its folder is the one that the page names as the shell named it, else the folder that the
   // job has in the queue of the engine: never one that the page says.
-  ipcMain.handle('columbina:engine-queue-change', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-queue-change', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4650,7 +4650,7 @@ function installHandlers() {
   // added): the name is worked out as of the folder of the project, and nothing is said of what would be in its way (`placed` is
   // false). The page is answered the name, the names of the files without their folders, which of them are there, and the job
   // that writes one of them: no path.
-  ipcMain.handle('columbina:engine-queue-name', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-queue-name', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4694,7 +4694,7 @@ function installHandlers() {
   });
   // The file of a job of the queue shown in its folder (of photos and of a job of clips, their folder opened): the job is named by
   // its id, and the file is the one that the queue of the engine says it wrote, or writes. The page names no path.
-  ipcMain.handle('columbina:engine-queue-reveal', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-queue-reveal', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4720,7 +4720,7 @@ function installHandlers() {
     return true;
   });
   // Render presets: a file of them is read where the dialog of the system chose it, and written where Save As says.
-  ipcMain.handle('columbina:engine-render-presets-import', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-render-presets-import', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4735,7 +4735,7 @@ function installHandlers() {
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     return answered(open.session.call('render.presets.import', { path: chosen }));
   });
-  ipcMain.handle('columbina:engine-render-presets-export', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-render-presets-export', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
@@ -4759,7 +4759,7 @@ function installHandlers() {
     return answered(open.session.call('render.presets.export', { presets: [...presets], path: chosen.filePath, overwrite: true }));
   });
   // --- The end of the Deliver page. ---
-  ipcMain.handle('columbina:engine-open-lut-folder', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-open-lut-folder', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     // Open LUT Folder (Reference Manual 20, p. 3409): only a folder that the engine lists as a root
@@ -4779,23 +4779,23 @@ function installHandlers() {
     if (failed) throw new Error(failed);
     return true;
   });
-  ipcMain.handle('columbina:left-key', (event, asked) => {
+  ipcMain.handle('clavilux:left-key', (event, asked) => {
     checkSender(event);
     // macOS keeps its menu, to which a key that the page did not take goes on by itself (`viewMenu`): none is handed back.
     if (process.platform === 'darwin') return false;
     return pageLeftKey(asked);
   });
-  ipcMain.handle('columbina:engine-view-rect', (event, rect) => {
+  ipcMain.handle('clavilux:engine-view-rect', (event, rect) => {
     checkSender(event);
     refuseStudioElsewhere();
     takeViewRect(rect);
   });
-  ipcMain.handle('columbina:engine-view-show', (event, asked) => {
+  ipcMain.handle('clavilux:engine-view-show', (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     takeViewShown(asked);
   });
-  ipcMain.handle('columbina:engine-close', async (event) => {
+  ipcMain.handle('clavilux:engine-close', async (event) => {
     checkSender(event);
     await inStudioTurn(closeStudio);
   });
@@ -4803,7 +4803,7 @@ function installHandlers() {
   // cuts of the Scene Detect window are read where the dialog of the system chose them, and a transcription, subtitles and cuts are
   // written where Save As says. The page is told the name and the text of a file that it read, never where it lies; the engine is
   // given the text alone.
-  ipcMain.handle('columbina:engine-choose-text-file', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-choose-text-file', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const kind = textKindOf(asked?.kind, TEXT_OPENED);
@@ -4818,7 +4818,7 @@ function installHandlers() {
     if (chosen === undefined) return { ok: true, result: null };
     return answered(readTextFile(chosen).then((text) => ({ name: path.basename(chosen), text })));
   });
-  ipcMain.handle('columbina:engine-save-text-file', async (event, asked) => {
+  ipcMain.handle('clavilux:engine-save-text-file', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const kind = textKindOf(asked?.kind, TEXT_SAVED);
@@ -4845,7 +4845,7 @@ function installHandlers() {
   // be fetched into the folder of AI alone (`models.cjs`), takes in a file only where the dialog of the system chose it (`ai.import`),
   // and opens a licence only where it lies in that folder. How a download goes is told among the events of the engine
   // (`model-download`), of whatever project is open: the models are this computer's, and not a project's.
-  ipcMain.handle('columbina:models-download', async (event, asked) => {
+  ipcMain.handle('clavilux:models-download', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const model = aiModels.modelOf(asked);
@@ -4863,7 +4863,7 @@ function installHandlers() {
       ...(device === undefined ? {} : { device }),
     }));
   });
-  ipcMain.handle('columbina:models-cancel', (event, asked) => {
+  ipcMain.handle('clavilux:models-cancel', (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     return aiModels.cancelDownload(aiModels.modelOf(asked));
@@ -4871,7 +4871,7 @@ function installHandlers() {
   // The files of a model or a runtime chosen in the dialog of the system, each taken in by the engine as the file of its name
   // (`ai.import`), one after the other: the first that the engine refuses is answered. The dialog speaks the language that the page
   // said last, as the menu of the tray does.
-  ipcMain.handle('columbina:models-import', async (event, asked) => {
+  ipcMain.handle('clavilux:models-import', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const model = aiModels.modelOf(asked);
@@ -4898,7 +4898,7 @@ function installHandlers() {
   });
   // The licence that came with a model or a runtime, opened with the viewer of the system: the first of its licence files that the
   // engine says is in place, and only where it lies in the folder of AI. False where there is none.
-  ipcMain.handle('columbina:models-licence', async (event, asked) => {
+  ipcMain.handle('clavilux:models-licence', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const model = aiModels.modelOf(asked);
@@ -4917,7 +4917,7 @@ function installHandlers() {
 /** Answer the main window about an assistant, and the window in which it is set up. */
 function installAssistant(one) {
   const { kind } = one;
-  ipcMain.handle(`columbina:${kind}-status`, async (event) => {
+  ipcMain.handle(`clavilux:${kind}-status`, async (event) => {
     checkSender(event);
     if (!programCommand([])) return null;
     // What is set up and how its assistant is doing, without the secret; whether this application
@@ -4925,7 +4925,7 @@ function installAssistant(one) {
     const answer = await runProgram([kind, '--status', '--json']);
     return { ...answer, own: one.child !== null, on: preferences[`${kind}On`], ended: one.ended };
   });
-  ipcMain.handle(`columbina:${kind}-start`, async (event, asked) => {
+  ipcMain.handle(`clavilux:${kind}-start`, async (event, asked) => {
     checkSender(event);
     // It speaks the language of the page, also when it starts again with the application.
     keepAssistantLanguage(one, assistantLanguageOf(asked?.language));
@@ -4933,23 +4933,23 @@ function installAssistant(one) {
     // It runs again when the application is started again, until the user stops it.
     keepAssistantOn(one, true);
   });
-  ipcMain.handle(`columbina:${kind}-stop`, async (event) => {
+  ipcMain.handle(`clavilux:${kind}-stop`, async (event) => {
     checkSender(event);
     keepAssistantOn(one, false);
     await stopAssistant(one);
   });
-  ipcMain.handle(`columbina:${kind}-forget`, async (event) => {
+  ipcMain.handle(`clavilux:${kind}-forget`, async (event) => {
     checkSender(event);
     // An assistant goes on with what it read when it started, so it is stopped first.
     keepAssistantOn(one, false);
     await stopAssistant(one);
     return inTurn(() => runProgram([kind, '--forget', '--json']));
   });
-  ipcMain.handle(`columbina:${kind}-log`, (event) => {
+  ipcMain.handle(`clavilux:${kind}-log`, (event) => {
     checkSender(event);
     shell.showItemInFolder(assistantLogPath(one));
   });
-  if (one.writable) ipcMain.handle(`columbina:${kind}-writable`, async (event, writable) => {
+  if (one.writable) ipcMain.handle(`clavilux:${kind}-writable`, async (event, writable) => {
     checkSender(event);
     if (typeof writable !== 'boolean') throw new Error('Whether the assistant may change files is true or false.');
     // The program changes it only while no assistant runs. One that the application runs is
@@ -4964,7 +4964,7 @@ function installAssistant(one) {
     }
     return answer;
   });
-  ipcMain.handle(`columbina:${kind}-thinking`, async (event, asked) => {
+  ipcMain.handle(`clavilux:${kind}-thinking`, async (event, asked) => {
     checkSender(event);
     const model = asked?.model ?? null;
     const effort = asked?.effort ?? null;
@@ -4984,7 +4984,7 @@ function installAssistant(one) {
     }
     return answer;
   });
-  ipcMain.handle(`columbina:${kind}-folder`, async (event) => {
+  ipcMain.handle(`clavilux:${kind}-folder`, async (event) => {
     checkSender(event);
     // The folder that the program names, and no other: the page names none.
     const folder = (await runProgram([kind, '--status', '--json']))?.folder;
@@ -4993,7 +4993,7 @@ function installAssistant(one) {
     const failed = await shell.openPath(folder);
     if (failed) throw new Error(failed);
   });
-  ipcMain.handle(`columbina:set-up-${kind}`, async (event, asked) => {
+  ipcMain.handle(`clavilux:set-up-${kind}`, async (event, asked) => {
     checkSender(event);
     if (!programCommand([])) throw new Error(NO_SETUP);
     if (one.window) {
@@ -5005,7 +5005,7 @@ function installAssistant(one) {
     // A window of its own, so that the secret is never in the window that shows what a model wrote.
     const opened = new BrowserWindow({
       parent: window, modal: true, width: 560, height: heightOnScreen(720), resizable: false, minimizable: false, maximizable: false,
-      show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina',
+      show: false, backgroundColor: barOf(themeLook).color, title: 'Clavilux',
       icon: path.join(__dirname, 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, `${kind}-preload.cjs`), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
     });
@@ -5024,12 +5024,12 @@ function installAssistant(one) {
     void opened.loadFile(one.page);
     return one.closed;
   });
-  ipcMain.handle(`columbina-${kind}:context`, async (event) => {
+  ipcMain.handle(`clavilux-${kind}:context`, async (event) => {
     checkAssistantSender(event, one);
     const status = await runProgram([kind, '--status', '--json']);
     return { ...one.asked, theme: lookToTell(), status };
   });
-  ipcMain.handle(`columbina-${kind}:store`, async (event, given) => {
+  ipcMain.handle(`clavilux-${kind}:store`, async (event, given) => {
     checkAssistantSender(event, one);
     // The things that the program reads, each of its kind. The program checks the rest.
     const document = {};
@@ -5051,13 +5051,13 @@ function installAssistant(one) {
       if (running && !exiting) void startAssistant(one).catch(() => {});
     }
   });
-  ipcMain.handle(`columbina-${kind}:open-page`, async (event, address) => {
+  ipcMain.handle(`clavilux-${kind}:open-page`, async (event, address) => {
     checkAssistantSender(event, one);
     // Only a console where what the assistant answers through is made.
     if (typeof address !== 'string' || !one.pages.includes(address)) throw new Error(`That page is not ${one.where}.`);
     await shell.openExternal(address);
   });
-  ipcMain.handle(`columbina-${kind}:close`, (event) => {
+  ipcMain.handle(`clavilux-${kind}:close`, (event) => {
     checkAssistantSender(event, one);
     one.window.close();
   });
@@ -5078,11 +5078,11 @@ function stopSigningIn() {
 /** The last line that a program wrote for errors, as far as it has come, without the name that the program puts before it. */
 function lastSaid(words) {
   const line = plain(words.rest) || words.lines.at(-1) || '';
-  return short(line.replace(/^columbina: /, ''), TAIL_LINE_CHARS);
+  return short(line.replace(/^clavilux: /, ''), TAIL_LINE_CHARS);
 }
 /**
  * Start an assistant, unless the application runs it already. What it says of how it is doing
- * comes to the page a document at a time on `columbina:` and the name of its command, and so does
+ * comes to the page a document at a time on `clavilux:` and the name of its command, and so does
  * its end: `{ ended: true, code, said }`, with how it ended and the last line that it wrote for
  * errors. What it writes for errors is kept in a log of its own.
  */
@@ -5112,7 +5112,7 @@ async function startAssistant(one) {
     if (one.child !== child || line.length > ASSISTANT_LINE_MOST) return;
     let said = null;
     try { said = JSON.parse(line); } catch { return; }
-    if (said !== null && typeof said === 'object' && !Array.isArray(said)) tell(`columbina:${one.kind}`, said);
+    if (said !== null && typeof said === 'object' && !Array.isArray(said)) tell(`clavilux:${one.kind}`, said);
   });
   // An assistant that ended before it read is told of by how it ended.
   child.stdin.on('error', () => {});
@@ -5123,7 +5123,7 @@ async function startAssistant(one) {
     one.child = null;
     const ended = { code: code ?? signal ?? null, said: lastSaid(words) };
     if (ended.code !== 0) one.ended = ended;
-    tell(`columbina:${one.kind}`, { ended: true, ...ended });
+    tell(`clavilux:${one.kind}`, { ended: true, ...ended });
   });
   let started = false;
   await new Promise((resolve, reject) => {
@@ -5241,7 +5241,7 @@ function toTray() {
   if (!tray) {
     const image = process.platform === 'win32' ? path.join(__dirname, 'icon.ico') : trayPicture();
     tray = new Tray(image);
-    tray.setToolTip('Columbina');
+    tray.setToolTip('Clavilux');
     tray.on('click', showWindow);
     trayMenu();
   }
@@ -5304,7 +5304,7 @@ function doMenuAction(action) {
   const zoom = (level) => {
     page.setZoomLevel(level);
     // The pixels of the screen that the viewer covers change with the zoom: the page measures it again.
-    tell('columbina:engine-event', { kind: 'measure', session: studio?.number ?? null });
+    tell('clavilux:engine-event', { kind: 'measure', session: studio?.number ?? null });
   };
   if (action === 'zoom-reset') zoom(0);
   else if (action === 'zoom-in') zoom(page.getZoomLevel() + ZOOM_STEP);
@@ -5427,7 +5427,7 @@ function finishWindowClose() {
 function requestWindowClose() {
   if (exiting) return;
   exiting = true;
-  tell('columbina:shutdown');
+  tell('clavilux:shutdown');
   // A responsive renderer finishes immediately through the stop handler. This
   // timer only covers a missing renderer or an unanswered shutdown request.
   closeTimer = setTimeout(() => { void enqueueService(stopService).finally(finishWindowClose); }, 1800);
@@ -5455,7 +5455,7 @@ app.whenReady().then(() => {
   const theme = barOf(themeLook);
   if (process.platform === 'darwin') {
     // On macOS the menu of the application stands at the top of the screen, in the language of the tray, which the page
-    // said last or the system speaks; the page changes it with its own (`columbina:set-language`).
+    // said last or the system speaks; the page changes it with its own (`clavilux:set-language`).
     applicationMenu();
     if (app.isPackaged) {
       // A package is opened from the Finder, with a short PATH and no proxy. The login shell is asked while the window opens.
@@ -5468,7 +5468,7 @@ app.whenReady().then(() => {
   // Started at login, the application waits in the tray, and its window shows when it is asked for.
   const hidden = openedAtLogin();
   window = new BrowserWindow({
-    width: 1380, height: 920, minWidth: 760, minHeight: 640, backgroundColor: theme.color, title: 'Columbina', show: !hidden,
+    width: 1380, height: 920, minWidth: 760, minHeight: 640, backgroundColor: theme.color, title: 'Clavilux', show: !hidden,
     icon: path.join(__dirname, 'icon.ico'),
     ...windowBar(theme),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: 'no-user-gesture-required' },
@@ -5487,8 +5487,8 @@ app.whenReady().then(() => {
     // bar that the page draws, and not over it.
     window.setSheetOffset(theme.height);
     // In full screen the buttons of the window are hidden, and the page gives their room back.
-    window.on('enter-full-screen', () => tell('columbina:full-screen', true));
-    window.on('leave-full-screen', () => tell('columbina:full-screen', false));
+    window.on('enter-full-screen', () => tell('clavilux:full-screen', true));
+    window.on('leave-full-screen', () => tell('clavilux:full-screen', false));
   }
   // The production window only loads bundled assets. Vite's development CSP
   // can permit its local HMR socket; the desktop window has no network channel.

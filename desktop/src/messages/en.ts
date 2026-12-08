@@ -241,7 +241,7 @@ export const en = {
     cutOff: { what: 'The connection broke off while the model was writing.' },
     malformed: { what: 'The model service sent a reply that could not be read.' },
     empty: { what: 'The model sent back an empty reply.' },
-    internal: { what: 'Something went wrong in Columbina while the reply came in.' },
+    internal: { what: 'Something went wrong in Clavilux while the reply came in.' },
     unknown: { what: 'The request to the model failed.' },
   },
 
@@ -271,7 +271,7 @@ export const en = {
     },
     inputStopped: { what: 'A hook stopped what you said.', why: 'It was not sent to the model.' },
     blocked: { what: 'This turn was not allowed to go on.' },
-    crashed: { what: 'Something went wrong in Columbina, and the turn could not go on.' },
+    crashed: { what: 'Something went wrong in Clavilux, and the turn could not go on.' },
     outputLimit: {
       what: 'A reply was cut off.',
       why: 'The reply reached the maximum output length.',
@@ -371,7 +371,7 @@ export const en = {
         minute: 'Minute',
         days: weekdays,
         weekday: 'Day',
-        missed: 'A time that was missed while Columbina was closed',
+        missed: 'A time that was missed while Clavilux was closed',
         missedKinds: { run: 'Runs once when it opens', skip: 'Is skipped' },
         add: 'Add the task',
         remove: 'Remove',
@@ -441,11 +441,11 @@ export const en = {
     lastWords: 'What it wrote last',
     recentProjects: 'Recent projects',
     notices: 'Notices',
-    tellMe: 'Tell me when Columbina waits for me or has finished',
+    tellMe: 'Tell me when Clavilux waits for me or has finished',
     /** Whether the application starts with the system. */
     startup: 'Startup',
-    loginItem: 'Start Columbina in the tray when I sign in to Windows',
-    loginItemMac: 'Start Columbina in the menu bar when I log in to this Mac',
+    loginItem: 'Start Clavilux in the tray when I sign in to Windows',
+    loginItemMac: 'Start Clavilux in the menu bar when I log in to this Mac',
 
     /** The window in which a service is chosen and its key is given. */
     key: {
@@ -521,7 +521,7 @@ export const en = {
       newCode: 'Ask for a new code',
       tryAgain: 'Try again',
       checkAgain: 'Check again',
-      repositories: 'Repositories that Columbina may reach',
+      repositories: 'Repositories that Clavilux may reach',
       chooseRepositories: 'Choose repositories',
       manageRepositories: 'Manage repositories',
       signOut: 'Sign out',
@@ -620,7 +620,7 @@ export const en = {
     assistantThinking: {
       model: 'Model',
       effort: 'Thinking',
-      followModel: 'The model that Columbina uses',
+      followModel: 'The model that Clavilux uses',
       keep: 'Keep',
       levels: {
         follow: 'Same as default', default: 'Service default', off: 'Off', low: 'Low', high: 'High', max: 'Max',
@@ -642,9 +642,9 @@ export const en = {
 
     /** What the system shows of this application while its window is in the background. */
     notice: {
-      consent: 'Columbina needs your consent',
-      finished: 'Columbina has finished',
-      stopped: 'Columbina has stopped',
+      consent: 'Clavilux needs your consent',
+      finished: 'Clavilux has finished',
+      stopped: 'Clavilux has stopped',
     },
     mute: 'Turn the sound off',
     unmute: 'Turn the sound on',
@@ -784,11 +784,11 @@ export const en = {
     waiting: 'Waiting',
     summary: 'Earlier messages, summed up',
 
-    placeholderIdle: 'Give Columbina something to do',
-    placeholderChat: 'Say something to Columbina',
+    placeholderIdle: 'Give Clavilux something to do',
+    placeholderChat: 'Say something to Clavilux',
     placeholderRunning: 'Add something for its next step',
     placeholderNoProject: 'Open a project first',
-    placeholderStarting: 'Columbina is starting',
+    placeholderStarting: 'Clavilux is starting',
     placeholderOpening: 'The task is being opened',
     placeholderStopped: 'This task has stopped',
 
@@ -806,7 +806,7 @@ export const en = {
     /** Over the text of a skill that the user handed to the agent. */
     skillGiven: (name: string | null) => (name ? `Skill: ${name}` : 'A skill'),
     /** Beside a skill that a person cannot hand over. */
-    skillOfTheAgent: 'Columbina loads it itself',
+    skillOfTheAgent: 'Clavilux loads it itself',
 
     appearance: 'Appearance',
     theme: 'Theme',
@@ -869,7 +869,7 @@ export const en = {
       title: 'Updates',
       /** The button in the bar of the window, short, and what it does, in full. */
       told: (version: string) => `Update ${version}`,
-      toldInFull: (version: string) => `Columbina ${version} is out. Open the page to download it`,
+      toldInFull: (version: string) => `Clavilux ${version} is out. Open the page to download it`,
       open: 'Open the download page',
       skip: 'Skip this version',
       checking: 'Look for a newer version at start and once a day',
@@ -1578,7 +1578,7 @@ export const en = {
     },
 
     confirmFullAccess: 'Allow full access?',
-    confirmWrite: 'Let Columbina change files?',
+    confirmWrite: 'Let Clavilux change files?',
     allowFullAccess: 'Allow full access',
     allowWrite: 'Allow changes',
     openLinkTitle: 'Open this link?',
@@ -1591,18 +1591,18 @@ export const en = {
     talk: talkHintsEn,
     /** What is said of the tools of a task beside its conversation, as `label.work` names them. */
     work: {
-      spent: 'About what the requests of this task cost, by the prices that Columbina knows. The bill of the service is what counts.',
+      spent: 'About what the requests of this task cost, by the prices that Clavilux knows. The bill of the service is what counts.',
       videoTools: {
         about: 'The agent of a project then edits the project of the studio with tools of its own, as you do on its pages. '
           + 'A chat never has them.',
         restart: 'The service of the project has them from its next start.',
       },
       plan: 'In plan mode the agent reads and plans, and changes no file and runs no command. Press again to leave it.',
-      exportTask: 'Write this conversation into a page of HTML, in the folder of exports of Columbina.',
+      exportTask: 'Write this conversation into a page of HTML, in the folder of exports of Clavilux.',
       rewindAsk: (turn: number) => `Put the files of the project back as they were before turn ${turn}? The command /rewind back undoes it.`,
       scheduled: (name: string) => `The task ${name} ran.`,
       schedules: {
-        about: 'A task runs while Columbina is open, in a conversation of its own, and changes the files of its folder only. '
+        about: 'A task runs while Clavilux is open, in a conversation of its own, and changes the files of its folder only. '
           + 'Nobody is asked anything while it runs, so a call that needs a yes does not run.',
         none: 'There are no tasks yet.',
         failed: 'The tasks could not be changed.',
@@ -1635,19 +1635,19 @@ export const en = {
     keysRunning: (sendNow: string) => `What you send with ${sendNow} is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.`,
     escAgain: 'Press Esc once more to stop the turn.',
     returned: 'What you had sent was not read. It is back in the field.',
-    confirmLeave: 'Columbina is still at work on this task. Leaving it stops the turn.',
+    confirmLeave: 'Clavilux is still at work on this task. Leaving it stops the turn.',
     unsavedSettings: 'Some settings were changed and not saved. Closed now, they stay as they were.',
     requestFailed: 'That did not go through.',
-    commandsWhenIdle: 'A command waits until Columbina is at rest.',
-    starting: (folder: string) => `Starting Columbina in ${folder}.`,
+    commandsWhenIdle: 'A command waits until Clavilux is at rest.',
+    starting: (folder: string) => `Starting Clavilux in ${folder}.`,
     stillStarting: 'It is still starting.',
     openingTask: 'Opening the task.',
     reading: (read: number, of: number) => `Read ${read} of ${of} events.`,
     compacting: 'Summing up earlier messages.',
     noTasks: 'No task yet in this project.',
     noMatch: 'No task matches.',
-    emptyNoProject: 'Choose the folder that Columbina is to work in.',
-    justChat: 'A conversation that belongs to no project. Columbina changes no file in it and runs no command.',
+    emptyNoProject: 'Choose the folder that Clavilux is to work in.',
+    justChat: 'A conversation that belongs to no project. Clavilux changes no file in it and runs no command.',
     moreSkills: (count: number) => (count === 1 ? 'And 1 more. /skills lists them all.' : `And ${count} more. /skills lists them all.`),
     replay: 'This is a replay of a recorded session. No model is asked for anything.',
     stats: (told: {
@@ -1666,29 +1666,29 @@ export const en = {
         told.calls > 0 ? `${told.calls === 1 ? 'One call' : `${told.calls} calls`}${told.wrong > 0 ? `, ${told.wrong} of them went wrong` : ''}.` : '',
       ].filter(Boolean).join(' '),
     },
-    taskStopped: 'This task has stopped and takes nothing more. Start Columbina again to go on with it.',
+    taskStopped: 'This task has stopped and takes nothing more. Start Clavilux again to go on with it.',
     serviceEnded: 'The service process has ended.',
     serviceNotStarted: 'The service process could not be started.',
     tellMe: 'Only while this window is in the background.',
-    loginItem: 'The assistant in Feishu starts with it where it ran when Columbina last quit. A click on the icon in the '
+    loginItem: 'The assistant in Feishu starts with it where it ran when Clavilux last quit. A click on the icon in the '
       + 'tray opens the window.',
-    loginItemMac: 'The assistant in Feishu starts with it where it ran when Columbina last quit. The window opens from '
+    loginItemMac: 'The assistant in Feishu starts with it where it ran when Clavilux last quit. The window opens from '
       + 'its icon in the menu bar or in the Dock.',
-    loginItemApproval: 'macOS does not open it at login yet: allow Columbina in System Settings, under General, Login Items.',
+    loginItemApproval: 'macOS does not open it at login yet: allow Clavilux in System Settings, under General, Login Items.',
 
-    consentRun: 'Columbina wants to run this command.',
-    consentWrite: 'Columbina wants to change this file.',
-    consentOther: (tool: string) => `Columbina wants to use ${tool}.`,
-    /** What Columbina wants to do on GitHub, in its name of the user. */
+    consentRun: 'Clavilux wants to run this command.',
+    consentWrite: 'Clavilux wants to change this file.',
+    consentOther: (tool: string) => `Clavilux wants to use ${tool}.`,
+    /** What Clavilux wants to do on GitHub, in its name of the user. */
     consentGitHub: {
-      clone: 'Columbina wants to clone a repository from GitHub.',
-      push: 'Columbina wants to push a branch to GitHub.',
-      pullRequest: 'Columbina wants to open a pull request on GitHub.',
-      comment: 'Columbina wants to write a comment on GitHub.',
+      clone: 'Clavilux wants to clone a repository from GitHub.',
+      push: 'Clavilux wants to push a branch to GitHub.',
+      pullRequest: 'Clavilux wants to open a pull request on GitHub.',
+      comment: 'Clavilux wants to write a comment on GitHub.',
     },
-    consentWaiting: 'Columbina waits for your answer.',
+    consentWaiting: 'Clavilux waits for your answer.',
     consentSent: 'Your answer is on its way.',
-    afterNo: 'It was not done. You can tell Columbina how to go about it instead.',
+    afterNo: 'It was not done. You can tell Clavilux how to go about it instead.',
     /**
      * What a longer yes covers. The service process keeps it in mind, and that
      * process ends when the project is closed.
@@ -1702,45 +1702,45 @@ export const en = {
       other: 'Not asking again holds for the same call in this task, until the project is closed.',
     },
 
-    settingsWhenIdle: 'The model and the permissions can be changed when Columbina is at rest.',
+    settingsWhenIdle: 'The model and the permissions can be changed when Clavilux is at rest.',
     reasoningLanguage: 'The model is asked to reason in it from the next turn on, in every conversation.',
-    confirmFullAccess: 'Columbina will run commands without asking, and nothing will hold them back.',
-    confirmWrite: 'Columbina will be able to change the files of this project. It still asks before it runs a command.',
+    confirmFullAccess: 'Clavilux will run commands without asking, and nothing will hold them back.',
+    confirmWrite: 'Clavilux will be able to change the files of this project. It still asks before it runs a command.',
     openLink: 'It was written in the conversation. It opens in your browser.',
-    commandsList: 'A command is carried out by Columbina itself. The model does not see it.',
+    commandsList: 'A command is carried out by Clavilux itself. The model does not see it.',
     connectedService: 'Connected to the service process that runs in this folder.',
     contextOf: (used: string, window: string) => `${used} of ${window} tokens in the last request.`,
     contextUnknown: (used: string) => `${used} tokens in the last request.`,
     noToolsYet: 'The tools are known once the first request is made.',
     noChanges: 'No file was changed in this task.',
-    about: (version: string, protocol: number) => `Columbina ${version}, protocol ${protocol}.`,
+    about: (version: string, protocol: number) => `Clavilux ${version}, protocol ${protocol}.`,
     logKept: 'What goes wrong in the service process is written to a log on this computer.',
-    ownLicence: 'Columbina is under the MIT license. The pictures, the opening film and the icon are not.',
-    licencesKept: 'The licenses and notices of all that Columbina brings are in this folder.',
+    ownLicence: 'Clavilux is under the MIT license. The pictures, the opening film and the icon are not.',
+    licencesKept: 'The licenses and notices of all that Clavilux brings are in this folder.',
 
     /** Newer versions of the application. */
     updates: {
       version: (version: string) => `Desktop application ${version}.`,
       fromSource: 'Run from source, the application does not look for newer versions.',
       asking: 'Asking GitHub for the newest version.',
-      newer: (version: string) => `Columbina ${version} is out.`,
+      newer: (version: string) => `Clavilux ${version} is out.`,
       newest: 'This is the newest version.',
       failed: {
         network: 'GitHub could not be reached.',
         busy: 'GitHub turned the question away for now. Try again in a while.',
         unreadable: 'No list of releases came from GitHub.',
       },
-      sent: 'The check asks GitHub for the list of releases of Columbina, and sends nothing else.',
+      sent: 'The check asks GitHub for the list of releases of Clavilux, and sends nothing else.',
     },
     pet: {
-      about: 'The pet stands over the other windows. A click on it brings Columbina back, and it can be dragged where it suits you.',
-      stateFile: (file: string) => `While Columbina works here, the state of the task and the name of a tool are written to ${file}, and a pet program of your own can follow it. Nothing of the conversation is written.`,
+      about: 'The pet stands over the other windows. A click on it brings Clavilux back, and it can be dragged where it suits you.',
+      stateFile: (file: string) => `While Clavilux works here, the state of the task and the name of a tool are written to ${file}, and a pet program of your own can follow it. Nothing of the conversation is written.`,
       own: 'A pet of your own is a folder with pet.json and a sheet of frames, in the layout of the pets of Codex. Put it in the folder, and it can be chosen here.',
       none: 'No pet can be shown.',
     },
     /** The terms of the DirectX Shader Compiler that the engine brings on Windows, as `label.dxc` names them. */
     dxc: {
-      ask: 'The engine of Columbina comes with the DirectX Shader Compiler of Microsoft, which it can use to compile its shaders. '
+      ask: 'The engine of Clavilux comes with the DirectX Shader Compiler of Microsoft, which it can use to compile its shaders. '
         + 'The terms of Microsoft for it are below, and the engine uses it only if you accept them. '
         + 'If you decline, the engine compiles its shaders with FXC, which is part of the system, and works as before.',
       about: 'Without it the engine compiles its shaders with FXC, which is part of the system. You can change this at any time.',
@@ -1759,7 +1759,7 @@ export const en = {
       notATheme: 'That file cannot be used as a theme.',
       faults: {
         json: 'The file is not JSON that can be read.',
-        version: 'The file does not say that its columbina-theme is 1.',
+        version: 'The file does not say that its clavilux-theme is 1.',
         base: 'Its base is neither moonveil nor moonwhite.',
         name: 'Its name is missing, or longer than 60 characters.',
         colors: 'Its colors are not written one by one under their names.',
@@ -1792,14 +1792,14 @@ export const en = {
       stored: 'A key is stored for this service. Leave the field empty to keep it.',
       storedElsewhere: 'A key is stored for this service, for another address than it has now. It is not sent to this address.',
       none: 'No key is there for this service yet.',
-      whereItGoes: 'The key goes from this window to Columbina, which keeps it in the keyring of the system. '
+      whereItGoes: 'The key goes from this window to Clavilux, which keeps it in the keyring of the system. '
         + 'The window that shows the conversation never has it.',
-      done: (service: string, model: string) => `Columbina talks to ${service} now, with the model ${model}.`,
+      done: (service: string, model: string) => `Clavilux talks to ${service} now, with the model ${model}.`,
       inKeyring: 'The key is in the keyring of the system.',
-      inFile: 'No keyring took the key. It lies in a file in the folder of Columbina, as it is and not encrypted.',
-      restart: 'What was stored is used once Columbina is started again.',
+      inFile: 'No keyring took the key. It lies in a file in the folder of Clavilux, as it is and not encrypted.',
+      restart: 'What was stored is used once Clavilux is started again.',
       /** After a key alone was stored for the service that is chosen. */
-      atOnce: 'Columbina looks for the key with every request, so it needs no new start.',
+      atOnce: 'Clavilux looks for the key with every request, so it needs no new start.',
       reached: (service: string, count: number) => (count === 1
         ? `${service} answered, and lists 1 model.`
         : `${service} answered, and lists ${count} models.`),
@@ -1811,7 +1811,7 @@ export const en = {
         network: 'The service could not be reached. See whether this computer is online, and that the proxy is on if there is one.',
         /** On macOS, of a service or a proxy on the local network. */
         local_network: 'The service or the proxy on the local network did not answer. The computer that it runs on may be off, or macOS '
-          + 'may not let Columbina use the local network: turn Columbina on in System Settings, under Privacy & Security, Local Network.',
+          + 'may not let Clavilux use the local network: turn Clavilux on in System Settings, under Privacy & Security, Local Network.',
         timeout: 'The service did not answer in time. Try again in a moment.',
         key: 'The service does not take this key. See whether it was copied whole.',
         forbidden: 'The service takes the key and does not allow this: the account may have no money left, or the key no right to the models.',
@@ -1843,7 +1843,7 @@ export const en = {
         ultraTeam: 'Subagents that share the work and review it. The service is not asked to think harder. Only for this run.',
       },
       /** Before the levels: why none can be chosen now. */
-      whenIdle: 'How hard the model thinks can be changed when Columbina is at rest.',
+      whenIdle: 'How hard the model thinks can be changed when Clavilux is at rest.',
       /** The level was changed for the service process, and the setup program did not store it. */
       notKept: 'The level of thinking is in use now, and could not be kept for the next start.',
     },
@@ -1853,19 +1853,19 @@ export const en = {
       asking: (service: string) => `Asking ${service} for its models.`,
       none: (service: string) => `${service} lists no model.`,
       noMatch: 'No model matches.',
-      whenIdle: 'The model can be changed when Columbina is at rest.',
+      whenIdle: 'The model can be changed when Clavilux is at rest.',
       unavailable: 'The models of a service are listed where the application runs the service itself, not in a replay.',
       /** The model was changed for the service process, and the setup program did not store it. */
       notKept: 'The model is in use now, and could not be kept for the next start.',
       /** A model of another service is shown, and can be chosen. */
-      switch: (service: string) => `Choosing a model of ${service} starts Columbina again with ${service}, and the task goes on.`,
+      switch: (service: string) => `Choosing a model of ${service} starts Clavilux again with ${service}, and the task goes on.`,
       /** The setup program did not store the service and the model that were chosen. */
       notSwitched: 'The service was not changed.',
       failed: {
         network: 'The service could not be reached. See whether this computer is online, and that the proxy is on if there is one.',
         /** On macOS, of a service or a proxy on the local network. */
         local_network: 'The service or the proxy on the local network did not answer. The computer that it runs on may be off, or macOS '
-          + 'may not let Columbina use the local network: turn Columbina on in System Settings, under Privacy & Security, Local Network.',
+          + 'may not let Clavilux use the local network: turn Clavilux on in System Settings, under Privacy & Security, Local Network.',
         timeout: 'The service did not answer in time. Try again in a moment.',
         key: 'The service does not take the key that is set up for it.',
         forbidden: 'The service takes the key and does not let it list the models: the account may have no money left, or the key no right to them.',
@@ -1897,31 +1897,31 @@ export const en = {
 
     /** The first steps on the first page. */
     start: {
-      lead: 'A few steps, and Columbina is ready to work.',
+      lead: 'A few steps, and Clavilux is ready to work.',
       noKey: (service: string) => `No key is set up for ${service} yet.`,
-      github: 'Once you are signed in, Columbina can work on your repositories, issues and pull requests. '
+      github: 'Once you are signed in, Clavilux can work on your repositories, issues and pull requests. '
         + 'You can also sign in later in the settings.',
     },
 
     /** Signing in to GitHub, and who is signed in. */
     github: {
-      lead: 'Once you are signed in, Columbina can read repositories, issues, pull requests and checks in your name, '
+      lead: 'Once you are signed in, Clavilux can read repositories, issues, pull requests and checks in your name, '
         + 'clone and push, open pull requests and comment. It asks you before each push, pull request and comment, '
         + 'unless full access or a rule allows it.',
       checking: 'Asking who is signed in to GitHub.',
       asking: 'Asking GitHub for a code.',
-      waiting: 'Columbina waits until you have confirmed it in the browser.',
+      waiting: 'Clavilux waits until you have confirmed it in the browser.',
       expired: 'The code has run out.',
       signedIn: (login: string) => `Signed in to GitHub as @${login}.`,
-      noRepositories: 'Columbina reaches only the repositories that you choose for it on GitHub, and none is chosen yet.',
+      noRepositories: 'Clavilux reaches only the repositories that you choose for it on GitHub, and none is chosen yet.',
       moreRepositories: (count: number) => (count === 1 ? 'And 1 more.' : `And ${count} more.`),
-      offline: 'GitHub could not be asked which repositories Columbina may reach.',
+      offline: 'GitHub could not be asked which repositories Clavilux may reach.',
       ended: 'The sign-in to GitHub has run out. Sign in again.',
       unavailable: 'Signing in to GitHub works where the application runs the service itself, and not in a replay.',
       unreadable: 'What this computer keeps of the sign-in to GitHub cannot be read.',
-      statusFailed: 'Columbina could not find out who is signed in to GitHub.',
+      statusFailed: 'Clavilux could not find out who is signed in to GitHub.',
       signOutAsk: (login: string) =>
-        `Sign out of GitHub on this computer? Columbina can then no longer act in the name of @${login}.`,
+        `Sign out of GitHub on this computer? Clavilux can then no longer act in the name of @${login}.`,
       signedOut: 'Signed out on this computer. The app keeps the right that you gave it until you take it back on GitHub.',
       signOutFailed: 'The sign-out did not go through.',
       failed: {
@@ -1930,8 +1930,8 @@ export const en = {
         busy: 'GitHub is busy. Try again in a moment.',
         expired: 'The code ran out before it was confirmed. Ask for a new one.',
         denied: 'The sign-in was turned down on GitHub.',
-        rateLimited: 'GitHub asks Columbina to wait before it asks again. The details say for how long.',
-        unregistered: 'This build of Columbina cannot sign in to GitHub yet.',
+        rateLimited: 'GitHub asks Clavilux to wait before it asks again. The details say for how long.',
+        unregistered: 'This build of Clavilux cannot sign in to GitHub yet.',
         store: 'The sign-in could not be kept on this computer.',
         ended: 'The sign-in stopped before it was done.',
         notStarted: 'The sign-in could not be started.',
@@ -1941,12 +1941,12 @@ export const en = {
 
     /** The assistant in Feishu. */
     feishu: {
-      lead: 'Talk to Columbina in Feishu or Lark, through an app of your own on its open platform. The assistant answers '
+      lead: 'Talk to Clavilux in Feishu or Lark, through an app of your own on its open platform. The assistant answers '
         + 'you alone and reads the documents that are shared with the app. It runs no commands and changes none of your '
         + 'files: the files and skills that you send it are kept in a folder of its own.',
       reading: 'Asking how the assistant in Feishu is doing.',
       unavailable: 'The assistant in Feishu is set up here where the application runs the service itself, and not in a replay.',
-      statusFailed: 'Columbina could not find out how the assistant in Feishu is doing.',
+      statusFailed: 'Clavilux could not find out how the assistant in Feishu is doing.',
       notRunning: 'The assistant is not running.',
       connecting: (platform: string) => `Connecting to ${platform}.`,
       reconnecting: (platform: string) => `${platform} cannot be reached just now. The assistant keeps trying.`,
@@ -1959,17 +1959,17 @@ export const en = {
       noCode: 'The code was given up on after too many wrong tries. Stop the assistant and start it again for a new one.',
       stopping: 'Stopping the assistant.',
       elsewhere: 'The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.',
-      withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
-        + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
+      withClavilux: 'While the assistant runs, closing the window keeps Clavilux in the tray, where the assistant goes on '
+        + 'answering. Quit from the tray to stop both. If it runs when Clavilux quits, it starts again the next time.',
       /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
-      withColumbinaMac: 'While the assistant runs, closing the window keeps Columbina in the menu bar and the Dock, and the '
-        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Columbina quits, '
+      withClaviluxMac: 'While the assistant runs, closing the window keeps Clavilux in the menu bar and the Dock, and the '
+        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Clavilux quits, '
         + 'it starts again the next time.',
       writable: 'It can then make and change files in its own folder, and still runs no commands. A running assistant starts '
         + 'again for the change.',
       writableFailed: 'Whether the assistant may change files could not be changed.',
       folderFailed: 'The folder of the assistant could not be opened.',
-      service: 'The assistant talks to the service that Columbina uses when the assistant starts. After another service is '
+      service: 'The assistant talks to the service that Clavilux uses when the assistant starts. After another service is '
         + 'chosen, stop the assistant and start it again.',
       ended: 'The assistant stopped.',
       lastError: 'The last run of the assistant did not end well.',
@@ -1983,7 +1983,7 @@ export const en = {
         + 'credentials.',
       appId: 'It begins with cli_.',
       appIdWrong: 'An App ID begins with cli_, followed by letters and digits.',
-      secret: 'The App Secret goes from this window to Columbina, which keeps it in the keyring of the system. '
+      secret: 'The App Secret goes from this window to Clavilux, which keeps it in the keyring of the system. '
         + 'The window that shows the conversation never has it.',
       secretAgain: 'The App Secret that is stored is not shown. Enter it again to store the app anew.',
       blankInSecret: 'An App Secret has no blank in it. See whether what was pasted brought more along.',
@@ -1991,7 +1991,7 @@ export const en = {
         + `developer console of ${other} is one of ${other}: choose ${other}, and store it again.`,
       done: (appId: string, platform: string) => `${platform} takes the app ${appId}, and it is stored.`,
       inKeyring: 'The App Secret is in the keyring of the system.',
-      inFile: 'No keyring took the App Secret. It lies in a file in the folder of Columbina, as it is and not encrypted.',
+      inFile: 'No keyring took the App Secret. It lies in a file in the folder of Clavilux, as it is and not encrypted.',
       steps: (platform: string) => [
         'In the developer console, make a custom app. Its App ID and App Secret are under Credentials & Basic Info.',
         'Under Add Features, add a bot.',
@@ -2019,13 +2019,13 @@ export const en = {
 
     /** The assistant in WeCom. */
     wecom: {
-      lead: 'Talk to Columbina in WeCom, through a smart bot of your own. The assistant answers you alone, in a direct '
+      lead: 'Talk to Clavilux in WeCom, through a smart bot of your own. The assistant answers you alone, in a direct '
         + 'message with the bot. It runs no commands and changes none of your files: the files and skills that you send it are '
         + 'kept in a folder of its own. In a group, it answers whoever mentions the bot, in a conversation for each group, '
         + 'and only reads: it sees none of your files, skills or private instructions.',
       reading: 'Asking how the assistant in WeCom is doing.',
       unavailable: 'The assistant in WeCom is set up here where the application runs the service itself, and not in a replay.',
-      statusFailed: 'Columbina could not find out how the assistant in WeCom is doing.',
+      statusFailed: 'Clavilux could not find out how the assistant in WeCom is doing.',
       notRunning: 'The assistant is not running.',
       connecting: (platform: string) => `Connecting to ${platform}.`,
       reconnecting: (platform: string) => `${platform} cannot be reached just now. The assistant keeps trying.`,
@@ -2038,17 +2038,17 @@ export const en = {
       noCode: 'The code was given up on after too many wrong tries. Stop the assistant and start it again for a new one.',
       stopping: 'Stopping the assistant.',
       elsewhere: 'The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.',
-      withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
-        + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
+      withClavilux: 'While the assistant runs, closing the window keeps Clavilux in the tray, where the assistant goes on '
+        + 'answering. Quit from the tray to stop both. If it runs when Clavilux quits, it starts again the next time.',
       /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
-      withColumbinaMac: 'While the assistant runs, closing the window keeps Columbina in the menu bar and the Dock, and the '
-        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Columbina quits, '
+      withClaviluxMac: 'While the assistant runs, closing the window keeps Clavilux in the menu bar and the Dock, and the '
+        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Clavilux quits, '
         + 'it starts again the next time.',
       writable: 'It can then make and change files in its own folder, and still runs no commands. A running assistant starts '
         + 'again for the change.',
       writableFailed: 'Whether the assistant may change files could not be changed.',
       folderFailed: 'The folder of the assistant could not be opened.',
-      service: 'The assistant talks to the service that Columbina uses when the assistant starts. After another service is '
+      service: 'The assistant talks to the service that Clavilux uses when the assistant starts. After another service is '
         + 'chosen, stop the assistant and start it again.',
       ended: 'The assistant stopped.',
       lastError: 'The last run of the assistant did not end well.',
@@ -2062,13 +2062,13 @@ export const en = {
         + 'its page shows its Bot ID and Secret.',
       botId: 'As the page of the bot shows it.',
       botIdWrong: 'A Bot ID is made of letters, digits and signs, with no blank in it.',
-      secret: 'The Secret goes from this window to Columbina, which keeps it in the keyring of the system. '
+      secret: 'The Secret goes from this window to Clavilux, which keeps it in the keyring of the system. '
         + 'The window that shows the conversation never has it.',
       secretAgain: 'The Secret that is stored is not shown. Enter it again to store the bot anew.',
       blankInSecret: 'A Secret has no blank in it. See whether what was pasted brought more along.',
       done: (botId: string) => `WeCom takes the bot ${botId}, and it is stored.`,
       inKeyring: 'The Secret is in the keyring of the system.',
-      inFile: 'No keyring took the Secret. It lies in a file in the folder of Columbina, as it is and not encrypted.',
+      inFile: 'No keyring took the Secret. It lies in a file in the folder of Clavilux, as it is and not encrypted.',
       steps: [
         'In the admin console of WeCom, make a smart bot.',
         'On the page of the bot, turn on the API mode and choose the long connection. The page then shows its Bot ID and Secret.',
@@ -2079,12 +2079,12 @@ export const en = {
 
     /** The assistant in QQ. */
     qq: {
-      lead: 'Chat with Columbina in QQ, through a bot of your own. In a direct message it answers you alone; put it in '
+      lead: 'Chat with Clavilux in QQ, through a bot of your own. In a direct message it answers you alone; put it in '
         + 'a group, and it answers whoever mentions it there, in a conversation for each group. It answers quickly and '
         + 'thinks little, changes no file and runs no command, and in a group it sees none of your files or private instructions.',
       reading: 'Asking how the assistant in QQ is doing.',
       unavailable: 'The assistant in QQ is set up here where the application runs the service itself, and not in a replay.',
-      statusFailed: 'Columbina could not find out how the assistant in QQ is doing.',
+      statusFailed: 'Clavilux could not find out how the assistant in QQ is doing.',
       notRunning: 'The assistant is not running.',
       connecting: (platform: string) => `Connecting to ${platform}.`,
       reconnecting: (platform: string) => `${platform} cannot be reached just now. The assistant keeps trying.`,
@@ -2097,14 +2097,14 @@ export const en = {
       noCode: 'The code was given up on after too many wrong tries. Stop the assistant and start it again for a new one.',
       stopping: 'Stopping the assistant.',
       elsewhere: 'The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.',
-      withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
-        + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
+      withClavilux: 'While the assistant runs, closing the window keeps Clavilux in the tray, where the assistant goes on '
+        + 'answering. Quit from the tray to stop both. If it runs when Clavilux quits, it starts again the next time.',
       /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
-      withColumbinaMac: 'While the assistant runs, closing the window keeps Columbina in the menu bar and the Dock, and the '
-        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Columbina quits, '
+      withClaviluxMac: 'While the assistant runs, closing the window keeps Clavilux in the menu bar and the Dock, and the '
+        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Clavilux quits, '
         + 'it starts again the next time.',
       folderFailed: 'The folder of the assistant could not be opened.',
-      service: 'The assistant talks to the service that Columbina uses when the assistant starts. After another service is '
+      service: 'The assistant talks to the service that Clavilux uses when the assistant starts. After another service is '
         + 'chosen, stop the assistant and start it again.',
       ended: 'The assistant stopped.',
       lastError: 'The last run of the assistant did not end well.',
@@ -2117,13 +2117,13 @@ export const en = {
       windowLead: 'A bot that you made on the open platform of QQ. Its development settings show its AppID and AppSecret.',
       appId: 'As the development settings of the bot show it.',
       appIdWrong: 'An AppID is made of letters, digits and signs, with no blank in it.',
-      secret: 'The AppSecret goes from this window to Columbina, which keeps it in the keyring of the system. '
+      secret: 'The AppSecret goes from this window to Clavilux, which keeps it in the keyring of the system. '
         + 'The window that shows the conversation never has it.',
       secretAgain: 'The AppSecret that is stored is not shown. Enter it again to store the bot anew.',
       blankInSecret: 'An AppSecret has no blank in it. See whether what was pasted brought more along.',
       done: (appId: string) => `QQ takes the bot ${appId}, and it is stored.`,
       inKeyring: 'The AppSecret is in the keyring of the system.',
-      inFile: 'No keyring took the AppSecret. It lies in a file in the folder of Columbina, as it is and not encrypted.',
+      inFile: 'No keyring took the AppSecret. It lies in a file in the folder of Clavilux, as it is and not encrypted.',
       steps: [
         'On the open platform of QQ, make a bot.',
         'In its development settings, have its events come by WebSocket. They show its AppID and AppSecret.',
@@ -2602,7 +2602,7 @@ export const en = {
       takingOver: 'The project is being taken over from the agent.',
       stopped: 'The engine of the studio has stopped.',
       missing: 'The engine of the studio is not installed.',
-      install: 'Download Columbina again to get its engine. In a copy of the source code, build the engine first.',
+      install: 'Download Clavilux again to get its engine. In a copy of the source code, build the engine first.',
       notOpened: 'The studio could not be opened.',
       unsupported: 'The preview cannot be shown on this system yet.',
       headless: 'The project is open in an engine without a window, so the preview cannot be shown.',

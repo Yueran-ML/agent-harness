@@ -12,10 +12,10 @@
 
 use std::sync::atomic::AtomicBool;
 
-use columbina_compose::grade::effects::PlaneKind;
-use columbina_model::grade::ai::{MaskClick, MaskObject, MaskStroke};
-use columbina_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
-use columbina_model::Composition;
+use clavilux_compose::grade::effects::PlaneKind;
+use clavilux_model::grade::ai::{MaskClick, MaskObject, MaskStroke};
+use clavilux_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+use clavilux_model::Composition;
 
 use super::*;
 use crate::video_ai::jobs::VideoJobs;
@@ -186,9 +186,9 @@ fn the_node_of_a_target_holds_the_magic_mask_of_the_job() {
     // Fusion's Magic Mask: the mask of the node of the clip's composition.
     let mut composed = project_with(mask_of(0));
     let mut composition = Composition::default();
-    composition.nodes.push(columbina_model::fusion::Node::new(
+    composition.nodes.push(clavilux_model::fusion::Node::new(
         "mm",
-        columbina_model::fusion::Kind::MagicMask,
+        clavilux_model::fusion::Kind::MagicMask,
     ));
     composed.timelines[0].tracks[0].clips[0].fusion = Some(composition);
     let fused = Place {
@@ -635,9 +635,9 @@ fn series_ids_name_the_series_that_each_job_writes() {
     assert_eq!(refused.data, Some(json!({"reason": "missing"})));
     let mut composed = project.clone();
     let mut composition = Composition::default();
-    composition.nodes.push(columbina_model::fusion::Node::new(
+    composition.nodes.push(clavilux_model::fusion::Node::new(
         "mm",
-        columbina_model::fusion::Kind::MagicMask,
+        clavilux_model::fusion::Kind::MagicMask,
     ));
     composed.timelines[0].tracks[0].clips[0].fusion = Some(composition);
     let fused = json!({"kind": "magic_mask", "target": {"fusion": {"timeline": "t1", "clip": "c1", "node": "mm"}}});
@@ -790,12 +790,12 @@ fn the_plane_of_a_tracked_frame_is_its_matte_and_an_untracked_one_is_off() {
 /// frame is deliberately untracked: taking either timeline's frame for a source frame cannot
 /// find it. For the tests of the export here and of playback (`play::timeline`).
 pub(crate) fn nested_masked(parts: &VideoParts, path: &std::path::Path) -> Project {
-    use columbina_model::{Clip, Time, Timeline, Track, TrackKind};
+    use clavilux_model::{Clip, Time, Timeline, Track, TrackKind};
 
     let mask = mask_of(901);
     let mut project = project_with(mask.clone());
     project.media[0].path = path.to_string_lossy().into_owned();
-    project.media[0].facts = columbina_media::probe(path).unwrap();
+    project.media[0].facts = clavilux_media::probe(path).unwrap();
     let rate = project.media[0].facts.video.as_ref().unwrap().rate;
     // A clip of media counts its source in the media's scale; a nested clip in the container's
     // `rate.num × 1024`.
@@ -822,7 +822,7 @@ pub(crate) fn nested_masked(parts: &VideoParts, path: &std::path::Path) -> Proje
     let mut outer = Timeline::new("t9", "Nested mask", rate);
     (outer.width, outer.height) = (64, 36);
     outer.tracks =
-        columbina_model::shared::shared(vec![Track::new("V9", TrackKind::Video).with_clips(vec![
+        clavilux_model::shared::shared(vec![Track::new("V9", TrackKind::Video).with_clips(vec![
             Clip::of_nested("c9", "t1", "V1", source_time(1), 0, 2),
         ])]);
     project.timelines.push(outer.into());
@@ -875,7 +875,7 @@ pub(crate) fn most_apart(a: &[u8], b: &[u8]) -> i16 {
     reason = "one nested project and its real preview/export paths"
 )]
 fn a_nested_export_uses_its_inner_masks_and_an_untracked_preview_stays_provisional() {
-    use columbina_media::{Converter, Hardware, VideoDecoder};
+    use clavilux_media::{Converter, Hardware, VideoDecoder};
 
     use crate::gpu::Graphics;
     use crate::grading::{Grading, LutPlaces};
@@ -883,7 +883,7 @@ fn a_nested_export_uses_its_inner_masks_and_an_untracked_preview_stays_provision
     use crate::render::{Renders, Request};
     use crate::test_media::{self, Sample};
 
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let Some(media) = test_media::media(Sample::Fhd) else {

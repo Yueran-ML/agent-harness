@@ -18,7 +18,7 @@ afterEach(() => {
 
 /** A folder of node_modules with these packages, each a package.json and its files. */
 function modules(packages: Record<string, { manifest: Record<string, unknown>; files?: Record<string, string> }>) {
-  const root = mkdtempSync(path.join(tmpdir(), 'columbina-npm-'));
+  const root = mkdtempSync(path.join(tmpdir(), 'clavilux-npm-'));
   folders.push(root);
   const nodeModules = path.join(root, 'node_modules');
   for (const [name, { manifest, files = {} }] of Object.entries(packages)) {

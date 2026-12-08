@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const on = (platform: string) => vi.stubGlobal('columbina', { platform });
+const on = (platform: string) => vi.stubGlobal('clavilux', { platform });
 /** A click with Control as Chromium tells it on macOS: the press of the left button, the menu at once, and the release. */
 const controlClick = (element: Element, keys: MouseEventInit = {}, release: Element = element) => {
   fireEvent.pointerDown(element, { button: 0, buttons: 1, pointerId: 1, ctrlKey: true, ...keys });

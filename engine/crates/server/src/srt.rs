@@ -6,8 +6,8 @@ use std::fmt::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use columbina_media::{TextCue, TextTrack};
-use columbina_model::{Rate, Timeline, TrackKind};
+use clavilux_media::{TextCue, TextTrack};
+use clavilux_model::{Rate, Timeline, TrackKind};
 
 /// How subtitles are written beside a film.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +94,7 @@ pub fn vtt_files(
 
 /// The texts of the cues of the tracks of subtitles of `timeline` that `chosen` names, shown
 /// or hidden, that cover `frame`: what is burned into the picture of that frame, a track at a
-/// time in their order, as [`columbina_model::resolve::cues_at`] gives those of the tracks that
+/// time in their order, as [`clavilux_model::resolve::cues_at`] gives those of the tracks that
 /// are on for a preview.
 pub fn burned(timeline: &Timeline, chosen: &[String], frame: i64) -> Vec<String> {
     timeline
@@ -255,7 +255,7 @@ fn safe_name(label: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::{Cue, Project, Track, TrackKind};
+    use clavilux_model::{Cue, Project, Track, TrackKind};
 
     use super::*;
 
@@ -316,7 +316,7 @@ mod tests {
             cue(60, 50, "tail"),
             cue(100, 10, "outside"),
         ];
-        timeline.tracks = columbina_model::shared::shared(vec![track]);
+        timeline.tracks = clavilux_model::shared::shared(vec![track]);
         let got = files(&timeline, &["S1".into()], Path::new("cut.mp4"), 25..100);
         assert_eq!(got, vec![(PathBuf::from("cut.srt"),
             "1\r\n00:00:00,000 --> 00:00:01,000\r\n<\u{2060}b>&\r\n第二行\r\n \r\n最后\r\n\r\n2\r\n00:00:01,400 --> 00:00:03,000\r\ntail\r\n\r\n".into())]);
@@ -339,7 +339,7 @@ mod tests {
 
     /// The text of each cue of an SRT as ffmpeg reads it and writes it as `extension`.
     fn read_back(srt: &Path, extension: &str) -> Option<String> {
-        let program = std::env::var("COLUMBINA_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
+        let program = std::env::var("CLAVILUX_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
         let out = srt.with_extension(extension);
         let ran = std::process::Command::new(program)
             .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
@@ -348,8 +348,8 @@ mod tests {
             .status();
         if !ran.is_ok_and(|status| status.success()) {
             assert!(
-                std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
-                "COLUMBINA_REQUIRE_FFMPEG is 1, and ffmpeg could not read {}",
+                std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+                "CLAVILUX_REQUIRE_FFMPEG is 1, and ffmpeg could not read {}",
                 srt.display()
             );
             return None;
@@ -371,7 +371,7 @@ mod tests {
             cue(25, 25, lines[1]),
             cue(50, 25, lines[2]),
         ];
-        timeline.tracks = columbina_model::shared::shared(vec![track]);
+        timeline.tracks = clavilux_model::shared::shared(vec![track]);
         let dir = tempfile::tempdir().unwrap();
         let (path, text) = files(
             &timeline,
@@ -407,7 +407,7 @@ mod tests {
         ];
         let mut second = Track::new("S2", TrackKind::Subtitle);
         second.language = "fr".into();
-        timeline.tracks = columbina_model::shared::shared(vec![track, second]);
+        timeline.tracks = clavilux_model::shared::shared(vec![track, second]);
         let chosen = ["S1".to_owned()];
         let got = vtt_files(&timeline, &chosen, Path::new("cut.mp4"), 25..100);
         assert_eq!(
@@ -478,7 +478,7 @@ mod tests {
         second.name = String::new();
         let mut third = Track::new("S3", TrackKind::Subtitle);
         third.cues = vec![cue(30, 5, "not chosen")];
-        timeline.tracks = columbina_model::shared::shared(vec![first, second, third]);
+        timeline.tracks = clavilux_model::shared::shared(vec![first, second, third]);
         let chosen = ["S2".to_owned(), "S1".to_owned()];
         let got = embedded(&timeline, &chosen, &(25..100));
         assert_eq!(
@@ -505,7 +505,7 @@ mod tests {
         );
         assert_eq!(
             embedded(&timeline, &[], &(0..100)),
-            [] as [columbina_media::TextTrack; 0]
+            [] as [clavilux_media::TextTrack; 0]
         );
     }
 
@@ -534,7 +534,7 @@ mod tests {
         };
         let mut third = subtitles("S3", "");
         third.name = "../中文:字幕\\..".into();
-        timeline.tracks = columbina_model::shared::shared(vec![
+        timeline.tracks = clavilux_model::shared::shared(vec![
             subtitles("S1", "en"),
             subtitles("S2", "EN"),
             third,

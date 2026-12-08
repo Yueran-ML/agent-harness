@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use columbina_model::resolve::{
+use clavilux_model::resolve::{
     audio_between, cues_at, duration, video_at, video_of_track_at, Content, Indexed, Snapshot,
 };
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, Alignment, Clip, Cue, Op, Project, Rate, Rgba, Source, Speed, Time, Timeline, Track,
     TrackKind, Transition, TransitionKind,
 };
@@ -131,13 +131,13 @@ fn project_of(plan: &Plan) -> Project {
                 },
                 7 if r < 2 => Source::Title {
                     text: "Title".into(),
-                    style: columbina_model::TitleStyle {
+                    style: clavilux_model::TitleStyle {
                         font: String::new(),
                         size: 96.0.into(),
                         color: Rgba([255, 255, 255, 255]),
                         x: 0.5.into(),
                         y: 0.5.into(),
-                        align: columbina_model::TextAlign::Center,
+                        align: clavilux_model::TextAlign::Center,
                         stroke: None,
                         shadow: None,
                         background: None,
@@ -239,8 +239,8 @@ fn project_of(plan: &Plan) -> Project {
                 right,
                 length,
                 align: [Alignment::Center, Alignment::Start, Alignment::End][usize::from(align)],
-                fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-                fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+                fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
                 smooth: None,
             },
         };

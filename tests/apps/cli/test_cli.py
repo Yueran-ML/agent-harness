@@ -10,34 +10,34 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-import columbina
-import columbina.approval
-import columbina.apps.cli
-import columbina.commands
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-import columbina.system_prompt
-import columbina.token_meter
-from columbina import cancellation
-from columbina.agent import INBOX, STREAM, Agent, AgentSpec, StreamFrame
-from columbina.approval import APPROVAL, ApprovalRequest
-from columbina.apps import FRONTEND, Frontend
-from columbina.apps.cli.terminal import TERMINAL
-from columbina.apps.cli.transcript import Symbols, on_screen, recap
-from columbina.apps.effort import ULTRA
-from columbina.commands import COMMANDS, SWITCH, Command
-from columbina.commands import compact as compact_command
-from columbina.commands import fork as fork_command
-from columbina.compaction import COMPACTION, Outcome, Why
-from columbina.export import About, exported
-from columbina.kernel import Context
-from columbina.llm import LLM, BlockEnd, BlockStart, Chunk, LlmFailure, TextDelta, Usage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import TurnEndEvent, UserMessageEvent
-from columbina.session.store import SESSION_FILE
-from columbina.token_meter import TOKEN_METER
-from columbina.tools import Tool, ToolRun
+import clavilux
+import clavilux.approval
+import clavilux.apps.cli
+import clavilux.commands
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.system_prompt
+import clavilux.token_meter
+from clavilux import cancellation
+from clavilux.agent import INBOX, STREAM, Agent, AgentSpec, StreamFrame
+from clavilux.approval import APPROVAL, ApprovalRequest
+from clavilux.apps import FRONTEND, Frontend
+from clavilux.apps.cli.terminal import TERMINAL
+from clavilux.apps.cli.transcript import Symbols, on_screen, recap
+from clavilux.apps.effort import ULTRA
+from clavilux.commands import COMMANDS, SWITCH, Command
+from clavilux.commands import compact as compact_command
+from clavilux.commands import fork as fork_command
+from clavilux.compaction import COMPACTION, Outcome, Why
+from clavilux.export import About, exported
+from clavilux.kernel import Context
+from clavilux.llm import LLM, BlockEnd, BlockStart, Chunk, LlmFailure, TextDelta, Usage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import TurnEndEvent, UserMessageEvent
+from clavilux.session.store import SESSION_FILE
+from clavilux.token_meter import TOKEN_METER
+from clavilux.tools import Tool, ToolRun
 from support.loop import MODEL, Harness, assistant, context, from_a_source, lingering, user
 from support.terminal import CTRL_D, ESCAPE, Desk, desk, stands, until
 from support.thinking import Thinking, instructions_now, told_of_the_effort
@@ -49,9 +49,9 @@ async def frontend(harness: Harness, at: Desk | None, **config: Any) -> Frontend
     """Load the terminal interface on top of the loop of the harness."""
     if at is not None:
         harness.ctx.provide(TERMINAL, at.terminal)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(
-        columbina.apps.cli, {"model": MODEL.model_dump(), "cwd": harness.cwd, **config}
+        clavilux.apps.cli, {"model": MODEL.model_dump(), "cwd": harness.cwd, **config}
     )
     return harness.ctx.use(FRONTEND)
 
@@ -148,7 +148,7 @@ async def test_the_conversation_begins_with_a_word_about_itself(harness: Harness
         running = asyncio.ensure_future((await frontend(harness, at)).run())
 
         await at.sees(
-            f"Columbina {columbina.__version__}   {MODEL.model}   {harness.cwd}\n"
+            f"Clavilux {clavilux.__version__}   {MODEL.model}   {harness.cwd}\n"
             "/help lists the commands. Ctrl+D leaves.\n"
             "\n"
         )
@@ -318,7 +318,7 @@ async def test_another_model_can_be_named_and_the_next_request_goes_to_it(
     harness.model.add(Reply(text="One."), Reply(text="Two."))
     with desk() as at:
         cli = await frontend(harness, at)
-        assert isinstance(cli, columbina.apps.cli.Cli)
+        assert isinstance(cli, clavilux.apps.cli.Cli)
         running = asyncio.ensure_future(cli.run())
 
         at.enter("First.")
@@ -342,7 +342,7 @@ async def test_how_hard_the_model_thinks_is_chosen_and_kept_when_the_model_is_na
     harness: Harness,
 ) -> None:
     harness.ctx.use(LLM).adapters.add(harness.ctx, "thinking", Thinking(harness.model))
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     harness.model.add(Reply(text="One."), Reply(text="Two."), Reply(text="Three."))
     with desk() as at:
         cli = await frontend(harness, at, model={"provider": "thinking", "model": "deep"})
@@ -460,7 +460,7 @@ async def test_a_model_that_is_named_has_the_window_of_the_first_model_only_wher
     )
     with desk() as at:
         cli = await frontend(harness, at, model={**MODEL.model_dump(), "context_window": 1000})
-        assert isinstance(cli, columbina.apps.cli.Cli)
+        assert isinstance(cli, clavilux.apps.cli.Cli)
         running = asyncio.ensure_future(cli.run())
         shown: list[list[str]] = []
 
@@ -597,7 +597,7 @@ async def test_escape_stops_what_a_command_has_the_agent_do(harness: Harness) ->
     harness.ctx.provide(COMPACTION, summing)
     with desk() as at:
         cli = await frontend(harness, at)
-        assert isinstance(cli, columbina.apps.cli.Cli)
+        assert isinstance(cli, clavilux.apps.cli.Cli)
         await harness.ctx.plugin(compact_command)
         running = asyncio.ensure_future(cli.run())
 
@@ -891,8 +891,8 @@ async def test_without_a_terminal_there_is_no_conversation(
 
     assert code == 2
     assert capsys.readouterr().err == (
-        "columbina: this is not a terminal, and the conversation needs one. "
-        "`columbina run TASK` gives an agent one task without it.\n"
+        "clavilux: this is not a terminal, and the conversation needs one. "
+        "`clavilux run TASK` gives an agent one task without it.\n"
     )
     assert list(harness.agents.live) == []
 
@@ -908,7 +908,7 @@ async def test_an_agent_that_stops_for_good_ends_the_conversation(
         running = asyncio.ensure_future((await frontend(harness, at, session_id="s-1")).run())
         at.enter("Think.")
         await asyncio.wait_for(harness.model.held(), timeout=5)
-        monkeypatch.setattr("columbina.session.store.encode_event", full)
+        monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
         harness.model.release()
         await at.sees("(the agent has stopped: ")
@@ -934,7 +934,7 @@ async def test_an_agent_that_stops_for_good_in_a_turn_from_elsewhere_ends_the_co
         # Another part of the program gives the agent a task. Nothing was typed.
         agent_of(harness).followup("From elsewhere.")
         await asyncio.wait_for(harness.model.held(), timeout=5)
-        monkeypatch.setattr("columbina.session.store.encode_event", full)
+        monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
         harness.model.release()
         await at.sees("(the agent has stopped: ")
@@ -956,7 +956,7 @@ async def test_leaving_when_the_end_of_the_turn_cannot_be_written_is_no_success(
         running = asyncio.ensure_future((await frontend(harness, at, session_id="s-1")).run())
         at.enter("Think.")
         await asyncio.wait_for(harness.model.held(), timeout=5)
-        monkeypatch.setattr("columbina.session.store.encode_event", full)
+        monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
         # Leaving stops the turn, and what is left of it has to be written down.
         at.type(CTRL_D)
@@ -978,7 +978,7 @@ async def test_an_id_that_cannot_name_a_session_ends_the_conversation(harness: H
         code = await asyncio.wait_for(runner.run(), 5)
 
         assert code == 1
-        await at.sees("columbina: '../escape' is not a usable session id")
+        await at.sees("clavilux: '../escape' is not a usable session id")
     assert harness.model.requests == []
 
 
@@ -986,11 +986,11 @@ async def test_a_session_that_is_named_is_taken_up_and_its_last_turn_is_shown(
     harness: Harness,
 ) -> None:
     harness.model.add(Reply(text="The parser is fixed."), Reply(text="The lexer too."))
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     config = {"model": MODEL.model_dump(), "cwd": harness.cwd, "session_id": "s-1"}
     with desk() as at:
         provided = harness.ctx.provide(TERMINAL, at.terminal)
-        loaded = await harness.ctx.plugin(columbina.apps.cli, config)
+        loaded = await harness.ctx.plugin(clavilux.apps.cli, config)
         running = asyncio.ensure_future(harness.ctx.use(FRONTEND).run())
         at.enter("Fix the parser.")
         await at.sees("The parser is fixed.\n")
@@ -1001,7 +1001,7 @@ async def test_a_session_that_is_named_is_taken_up_and_its_last_turn_is_shown(
 
     with desk() as again:
         harness.ctx.provide(TERMINAL, again.terminal)
-        await harness.ctx.plugin(columbina.apps.cli, config)
+        await harness.ctx.plugin(clavilux.apps.cli, config)
         running = asyncio.ensure_future(harness.ctx.use(FRONTEND).run())
 
         await again.sees(
@@ -1118,17 +1118,17 @@ async def test_taking_up_a_session_where_none_is_stored_begins_a_new_one(
 async def test_what_the_program_logs_is_shown_above_the_prompt_while_it_is_open(
     harness: Harness,
 ) -> None:
-    log = logging.getLogger("columbina.somewhere")
+    log = logging.getLogger("clavilux.somewhere")
     with desk() as at:
         running = asyncio.ensure_future((await frontend(harness, at)).run())
         await at.sees("/help lists the commands.")
 
         log.warning("careful with %s", "that")
         log.error("that went wrong")
-        await at.sees("columbina: careful with that\ncolumbina: that went wrong\n")
+        await at.sees("clavilux: careful with that\nclavilux: that went wrong\n")
         at.type(CTRL_D)
         await left(running)
-        handlers = list(logging.getLogger("columbina").handlers)
+        handlers = list(logging.getLogger("clavilux").handlers)
 
     assert not any(type(handler).__name__ == "_Shown" for handler in handlers)
 
@@ -1147,11 +1147,11 @@ async def test_what_a_library_warns_of_while_the_prompt_is_open_is_shown_above_i
 
             library.info("what it does now")
             library.warning("the line went away")
-            logging.getLogger("columbina.somewhere").warning("said once")
+            logging.getLogger("clavilux.somewhere").warning("said once")
             # A library whose name begins like the name of this program is another.
-            logging.getLogger("columbinas").warning("not ours")
+            logging.getLogger("claviluxs").warning("not ours")
             await at.sees(
-                "somelibrary: the line went away\ncolumbina: said once\ncolumbinas: not ours\n"
+                "somelibrary: the line went away\nclavilux: said once\nclaviluxs: not ours\n"
             )
             at.type(CTRL_D)
             await left(running)
@@ -1170,7 +1170,7 @@ async def test_the_log_is_taken_over_for_the_conversation_and_handed_back_after_
 ) -> None:
     # Whoever started the program may have the log written somewhere. While the prompt is
     # there, that would tear the prompt apart. Before and after, it is where the log goes.
-    log = logging.getLogger("columbina")
+    log = logging.getLogger("clavilux")
     elsewhere = logging.NullHandler()
     log.addHandler(elsewhere)
     try:
@@ -1193,16 +1193,16 @@ async def test_an_error_in_the_log_is_shown_in_red_and_a_warning_is_not(
     harness: Harness,
 ) -> None:
     red = "\x1b[0;31m"
-    log = logging.getLogger("columbina.somewhere")
+    log = logging.getLogger("clavilux.somewhere")
     with desk(colours=True) as at:
         running = asyncio.ensure_future((await frontend(harness, at)).run())
         await at.sees("/help lists the commands.")
 
         log.warning("careful")
-        await at.sees("columbina: careful\n")
+        await at.sees("clavilux: careful\n")
         until_the_warning = at.sent()
         log.error("that went wrong")
-        await at.sees("columbina: that went wrong\n")
+        await at.sees("clavilux: that went wrong\n")
         at.type(CTRL_D)
         await left(running)
 
@@ -1214,7 +1214,7 @@ async def test_the_line_below_the_prompt_tells_of_the_session(harness: Harness) 
     harness.model.add(Reply(text="One.", usage=Usage(input_tokens=1200, output_tokens=5)))
     with desk() as at:
         runner = await frontend(harness, at)
-        assert isinstance(runner, columbina.apps.cli.Cli)
+        assert isinstance(runner, clavilux.apps.cli.Cli)
         before = runner.status_line()
         running = asyncio.ensure_future(runner.run())
 
@@ -1232,11 +1232,11 @@ async def test_the_line_below_the_prompt_tells_of_the_session(harness: Harness) 
 async def test_the_line_below_the_prompt_shows_the_estimate_where_the_program_has_one(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.token_meter)
+    await harness.ctx.plugin(clavilux.token_meter)
     harness.model.add(Reply(text="One.", usage=Usage(input_tokens=1200, output_tokens=5)))
     with desk() as at:
         runner = await frontend(harness, at)
-        assert isinstance(runner, columbina.apps.cli.Cli)
+        assert isinstance(runner, clavilux.apps.cli.Cli)
         running = asyncio.ensure_future(runner.run())
 
         at.enter("First.")
@@ -1255,12 +1255,12 @@ async def test_the_line_below_the_prompt_shows_the_estimate_where_the_program_ha
 async def test_the_line_below_the_prompt_goes_by_the_preset_before_the_first_turn(
     harness: Harness,
 ) -> None:
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await harness.ctx.plugin(plugin)
-    await harness.ctx.plugin(columbina.permissions, {"preset": "full-access"})
+    await harness.ctx.plugin(clavilux.permissions, {"preset": "full-access"})
     with desk() as at:
         runner = await frontend(harness, at)
-        assert isinstance(runner, columbina.apps.cli.Cli)
+        assert isinstance(runner, clavilux.apps.cli.Cli)
         running = asyncio.ensure_future(runner.run())
         await at.sees("/help lists the commands.")
 
@@ -1274,7 +1274,7 @@ async def test_the_line_below_the_prompt_goes_by_the_preset_before_the_first_tur
 async def test_a_question_of_approval_is_put_to_the_person_at_the_terminal(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.approval)
+    await harness.ctx.plugin(clavilux.approval)
     with desk() as at:
         running = asyncio.ensure_future((await frontend(harness, at)).run())
         await at.sees("/help lists the commands.")
@@ -1308,7 +1308,7 @@ async def test_a_conversation_stands_on_the_screen_with_what_the_user_typed(
     # The window is wide, so that the name of the working directory fits into one row.
     with desk(rows=12, columns=400) as at:
         cli = await frontend(harness, at)
-        assert isinstance(cli, columbina.apps.cli.Cli)
+        assert isinstance(cli, clavilux.apps.cli.Cli)
         running = asyncio.ensure_future(cli.run())
 
         at.enter("Say hello.")
@@ -1316,7 +1316,7 @@ async def test_a_conversation_stands_on_the_screen_with_what_the_user_typed(
         await stands(lambda: at.window()[7:8], [">"])
 
         assert at.window() == [
-            f"Columbina {columbina.__version__}   {MODEL.model}   {harness.cwd}",
+            f"Clavilux {clavilux.__version__}   {MODEL.model}   {harness.cwd}",
             "/help lists the commands. Ctrl+D leaves.",
             "",
             "> Say hello.",

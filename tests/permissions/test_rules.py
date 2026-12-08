@@ -10,9 +10,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.fs import locate
-from columbina.permissions import rules
-from columbina.permissions.rules import (
+from clavilux.fs import locate
+from clavilux.permissions import rules
+from clavilux.permissions.rules import (
     Place,
     Rule,
     covers_command,

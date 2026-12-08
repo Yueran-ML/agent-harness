@@ -1,5 +1,5 @@
 //! Media-pool layouts affect new edits, never existing instances.
-use columbina_model::{apply, Edit, History, MediaAudioTrack, Op, Project, TrackKind};
+use clavilux_model::{apply, Edit, History, MediaAudioTrack, Op, Project, TrackKind};
 use serde_json::{json, Value};
 
 fn mono(channel: u32) -> MediaAudioTrack {
@@ -176,10 +176,7 @@ fn reducing_a_stereo_layout_routes_only_the_active_channel_to_a_mono_track() {
         .iter()
         .find(|t| t.name == "Right mic")
         .unwrap();
-    assert_eq!(
-        track.audio.format,
-        columbina_model::audio::TrackFormat::Mono
-    );
+    assert_eq!(track.audio.format, clavilux_model::audio::TrackFormat::Mono);
     assert_eq!(track.clips[0].channels.as_ref().unwrap().len(), 1);
     assert_eq!(
         track.clips[0].channels.as_ref().unwrap()[0].source,

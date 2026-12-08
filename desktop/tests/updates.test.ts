@@ -25,8 +25,8 @@ describe('what the shell says of the application', () => {
 
   it('is, in a package, the folder of its licences and what it brings', () => {
     const bundled = { ffmpeg: 'LGPL-2.1-or-later', dxc: true, lensfun: true, onnxruntime: false };
-    expect(aboutOf({ version: '0.2.0', checks: true, licences: 'C:\\Columbina\\resources\\licenses', bundled }))
-      .toEqual({ version: '0.2.0', checks: true, licences: 'C:\\Columbina\\resources\\licenses', bundled });
+    expect(aboutOf({ version: '0.2.0', checks: true, licences: 'C:\\Clavilux\\resources\\licenses', bundled }))
+      .toEqual({ version: '0.2.0', checks: true, licences: 'C:\\Clavilux\\resources\\licenses', bundled });
     // What is not true is false, and what cannot be read is nothing.
     expect(aboutOf({ version: '0.2.0', checks: true, licences: null, bundled: { ffmpeg: 'LGPL-2.1-or-later', dxc: 'yes' } })?.bundled)
       .toEqual({ ffmpeg: 'LGPL-2.1-or-later', dxc: false, lensfun: false, onnxruntime: false });
@@ -95,21 +95,21 @@ describe('what the user chose', () => {
   it('is to look by itself, unless the user said no', () => {
     expect(storedChecking()).toBe(true);
     storeChecking(false);
-    expect(localStorage.getItem('columbina-check-updates')).toBe('false');
+    expect(localStorage.getItem('clavilux-check-updates')).toBe('false');
     expect(storedChecking()).toBe(false);
     storeChecking(true);
-    expect(localStorage.getItem('columbina-check-updates')).toBe('true');
+    expect(localStorage.getItem('clavilux-check-updates')).toBe('true');
     expect(storedChecking()).toBe(true);
-    localStorage.setItem('columbina-check-updates', 'no');
+    localStorage.setItem('clavilux-check-updates', 'no');
     expect(storedChecking()).toBe(true);
   });
 
   it('keeps the version that was skipped, where it is one', () => {
     expect(storedSkipped()).toBeNull();
     storeSkipped('0.1.3');
-    expect(localStorage.getItem('columbina-update-skipped')).toBe('0.1.3');
+    expect(localStorage.getItem('clavilux-update-skipped')).toBe('0.1.3');
     expect(storedSkipped()).toBe('0.1.3');
-    localStorage.setItem('columbina-update-skipped', '0.1.3 and more');
+    localStorage.setItem('clavilux-update-skipped', '0.1.3 and more');
     expect(storedSkipped()).toBeNull();
   });
 

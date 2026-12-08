@@ -1,5 +1,5 @@
 // A thin C interface over Signalsmith Stretch (vendor/signalsmith-stretch, MIT), for the Rust
-// crate columbina-stretch (src/ffi.rs).
+// crate clavilux-stretch (src/ffi.rs).
 //
 // A stretcher is an opaque handle that owns one `SignalsmithStretch<float, Random>`, made and
 // configured (its preset Default) when the handle is made, which is the only time it takes
@@ -77,7 +77,7 @@ struct cs_stretch
 
 extern "C" {
 
-/// The most channels of a stretcher (columbina-stretch's MAX_CHANNELS).
+/// The most channels of a stretcher (clavilux-stretch's MAX_CHANNELS).
 constexpr int MAX_CHANNELS = 24;
 
 cs_stretch *cs_stretch_new(int channels, float rate, std::uint64_t seed) noexcept
@@ -170,7 +170,7 @@ void cs_stretch_process(cs_stretch *stretch, const float *const *inputs, int inp
 
 } // extern "C"
 
-#ifdef COLUMBINA_STRETCH_COUNT_ALLOCATIONS
+#ifdef CLAVILUX_STRETCH_COUNT_ALLOCATIONS
 // For the tests (the crate's feature `count-allocations`): the allocation functions of C++
 // replaced by ones that pass every call to malloc and free as the library's would, and count
 // those of a thread while it is armed, so that a test can see that the stretch takes no memory

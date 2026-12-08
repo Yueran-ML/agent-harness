@@ -15,7 +15,7 @@ afterEach(() => {
 
 const marked = (name: string) => [...document.querySelectorAll<HTMLElement>(`[data-test="${name}"]`)];
 const one = (name: string) => marked(name)[0];
-const TERMS = '- **Terms for you.** You may use them only as part of Columbina. See [the list](https://example.com/redist).';
+const TERMS = '- **Terms for you.** You may use them only as part of Clavilux. See [the list](https://example.com/redist).';
 
 /** A shell that keeps the choice, as it answers it. */
 function shell(first: Partial<DxcTerms> = {}) {
@@ -24,7 +24,7 @@ function shell(first: Partial<DxcTerms> = {}) {
     dxc: vi.fn(async () => now),
     setDxc: vi.fn(async (choice: DxcChoice) => { now = { ...now, choice }; return now; }),
   };
-  vi.stubGlobal('columbina', bridge);
+  vi.stubGlobal('clavilux', bridge);
   return bridge;
 }
 const drawn = async (element: ReactElement) => {
@@ -55,7 +55,7 @@ describe('the sheet that asks for the terms', () => {
     const sheet = document.querySelector('dialog.sheet')!;
     expect(sheet.getAttribute('aria-label')).toBe('DirectX Shader Compiler');
     expect(sheet.textContent).toContain('the engine uses it only if you accept them');
-    expect(one('dxc-terms').textContent).toContain('You may use them only as part of Columbina.');
+    expect(one('dxc-terms').textContent).toContain('You may use them only as part of Clavilux.');
     // A link of the terms is handed on, to be shown before it opens.
     fireEvent.click([...one('dxc-terms').querySelectorAll('button')].find(button => button.textContent === 'the list')!);
     expect(onLink).toHaveBeenCalledWith('https://example.com/redist');
@@ -93,7 +93,7 @@ describe('the sheet that asks for the terms', () => {
       expect(document.querySelector('dialog.sheet')).toBeNull();
       cleanup();
     }
-    vi.stubGlobal('columbina', { setTheme: vi.fn() });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn() });
     await drawn(<DxcPrompt onLink={vi.fn()} />);
     expect(document.querySelector('dialog.sheet')).toBeNull();
   });
@@ -107,7 +107,7 @@ describe('the part of the settings for the terms', () => {
     const box = one('dxc-on') as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(one('dxc-terms').tagName).toBe('DETAILS');
-    expect(one('dxc-terms').textContent).toContain('You may use them only as part of Columbina.');
+    expect(one('dxc-terms').textContent).toContain('You may use them only as part of Clavilux.');
     expect(one('dxc-restart').textContent).toBe('A change applies the next time the engine starts.');
     fireEvent.click(box);
     await act(async () => {});
@@ -135,7 +135,7 @@ describe('the part of the settings for the terms', () => {
     await drawn(<DxcSettings onLink={vi.fn()} />);
     expect(marked('dxc-setting')).toEqual([]);
     cleanup();
-    vi.stubGlobal('columbina', undefined);
+    vi.stubGlobal('clavilux', undefined);
     await drawn(<DxcSettings onLink={vi.fn()} />);
     expect(marked('dxc-setting')).toEqual([]);
   });

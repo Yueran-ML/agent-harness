@@ -40,14 +40,14 @@ mod warp;
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_compose::grade::{stage_of, GradeOptions, NoLuts};
-use columbina_media::NativePicture;
-use columbina_model::beauty::{Beauty, Reshape};
-use columbina_model::grade::Grade;
-use columbina_model::layers::{Hash, Layer, LayerContent};
-use columbina_model::{Look, Project};
-use columbina_pixels::{Plane, Rect, Store};
-use columbina_warp::reshape::legs::Rows;
+use clavilux_compose::grade::{stage_of, GradeOptions, NoLuts};
+use clavilux_media::NativePicture;
+use clavilux_model::beauty::{Beauty, Reshape};
+use clavilux_model::grade::Grade;
+use clavilux_model::layers::{Hash, Layer, LayerContent};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{Plane, Rect, Store};
+use clavilux_warp::reshape::legs::Rows;
 use serde_json::json;
 
 pub use above::{layer_of, Above};
@@ -161,7 +161,7 @@ pub fn graded(look: &Look) -> bool {
 
 /// The place of the grade layer of `look`: its stack's length where it has none.
 fn grade_at(look: &Look) -> usize {
-    columbina_model::layers::grade_index(&look.layers).unwrap_or(look.layers.len())
+    clavilux_model::layers::grade_index(&look.layers).unwrap_or(look.layers.len())
 }
 
 /// The layers of `look` below its grade layer that are shown, from the bottom up.
@@ -210,7 +210,7 @@ pub fn canvas_size(still: (u32, u32), upright: Dihedral, look: &Look) -> (u32, u
 }
 
 /// The rows of the grown upright picture taken back to the picture's
-/// (`columbina_warp::reshape::legs`), as the picture is stored.
+/// (`clavilux_warp::reshape::legs`), as the picture is stored.
 pub struct LegsMap {
     /// The stored size of the picture.
     picture: (u32, u32),
@@ -367,7 +367,7 @@ pub fn legs(look: &Look, picture: (u32, u32), upright: Dihedral) -> Option<Arc<L
         }
     }
     let height = upright.size(picture).1;
-    let rows = columbina_warp::reshape::legs::rows(band, legs, height);
+    let rows = clavilux_warp::reshape::legs::rows(band, legs, height);
     if rows.grow == 0 {
         return None;
     }

@@ -1,16 +1,16 @@
 //! Grades of the Color page through the compositor: layers and the canvas graded by graphs of
 //! nodes, as the processor's reference says, and how long a frame of graded layers takes.
-//! Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_compose::grade::{evaluate, stage_of, stage_of_grades, GradeOptions, NoLuts};
-use columbina_compose::{
+use clavilux_compose::grade::{evaluate, stage_of, stage_of_grades, GradeOptions, NoLuts};
+use clavilux_compose::{
     gpu_for_tests, Compositor, Gpu, LayerColor, Scene, SceneLayer, Source, Target, Transform,
 };
-use columbina_media::{NativePicture, Picture};
-use columbina_model::grade::{
+use clavilux_media::{NativePicture, Picture};
+use clavilux_model::grade::{
     Composite, Corrector, Grade, Interp, Key, LayerMixer, Link, Node, NodeKind, ParallelMixer,
     Param, Port, OUTPUT, SOURCE,
 };
@@ -63,7 +63,7 @@ fn primary_and_parallel() -> Grade {
                 c.primaries.temperature = fixed(1200.0);
                 c.primaries.gamma.y = fixed(0.1);
                 c.curves.y.points =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.05], [0.5, 0.55], [1.0, 0.95]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.05], [0.5, 0.55], [1.0, 0.95]]);
             }),
             corrector("n2", |c| c.primaries.offset.b = fixed(30.0)),
             corrector("n3", |c| {
@@ -89,7 +89,7 @@ fn layered() -> Grade {
         vec![
             corrector("a", |c| {
                 c.hsl.hue_vs_sat =
-                    columbina_model::grade::fixed_points(&[[0.0, -0.6], [0.2, 0.0], [0.8, 0.0]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, -0.6], [0.2, 0.0], [0.8, 0.0]]);
                 c.primaries.lift.r = fixed(0.05);
             }),
             corrector("b", |c| {
@@ -125,7 +125,7 @@ fn layered() -> Grade {
     )
 }
 
-fn layer(source: Source, grade: columbina_compose::Stage) -> SceneLayer {
+fn layer(source: Source, grade: clavilux_compose::Stage) -> SceneLayer {
     SceneLayer {
         source,
         transform: Transform::NONE,
@@ -134,8 +134,8 @@ fn layer(source: Source, grade: columbina_compose::Stage) -> SceneLayer {
             grade,
             ..LayerColor::default()
         },
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -199,7 +199,7 @@ fn graded_layers_and_canvas_are_what_the_processor_makes_of_them() {
                     height: 8,
                     layers: vec![layer(
                         Source::Color([colour[0], colour[1], colour[2], 1.0]),
-                        columbina_compose::Stage::default(),
+                        clavilux_compose::Stage::default(),
                     )],
                     grade: stage,
                     ..Scene::default()
@@ -256,7 +256,7 @@ fn picture(width: u32, height: u32, codes: [u8; 3]) -> NativePicture {
     for pair in chroma.as_chunks_mut::<2>().0 {
         pair.copy_from_slice(&[codes[1], codes[2]]);
     }
-    columbina_compose::yuv::native_of(Picture {
+    clavilux_compose::yuv::native_of(Picture {
         frame: 0,
         width,
         height,
@@ -275,7 +275,7 @@ fn six_nodes(seed: f64) -> Grade {
             corrector("n1", |c| {
                 c.primaries.contrast = fixed(1.1 + seed * 0.1);
                 c.primaries.lift.y = fixed(0.02);
-                c.curves.y.points = columbina_model::grade::fixed_points(&[
+                c.curves.y.points = clavilux_model::grade::fixed_points(&[
                     [0.0, 0.0],
                     [0.3, 0.25],
                     [0.7, 0.75],
@@ -285,7 +285,7 @@ fn six_nodes(seed: f64) -> Grade {
             corrector("n2", |c| {
                 c.primaries.saturation = fixed(60.0);
                 c.hsl.hue_vs_sat =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
                 c.soft_clip.high_soft.r = fixed(20.0);
             }),
             corrector("n3", |c| c.log.shadow.b = fixed(0.1)),
@@ -301,7 +301,7 @@ fn six_nodes(seed: f64) -> Grade {
                 }),
             ),
             corrector("n6", |c| {
-                c.hsl.sat_vs_lum = columbina_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
+                c.hsl.sat_vs_lum = clavilux_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
             }),
         ],
         vec![
@@ -338,7 +338,7 @@ fn how_long_frames_of_graded_layers_take() {
             if graded {
                 stage_of(&grades[i], frame, &options, &NoLuts)
             } else {
-                columbina_compose::Stage::default()
+                clavilux_compose::Stage::default()
             }
         };
         vec![
@@ -356,8 +356,8 @@ fn how_long_frames_of_graded_layers_take() {
                     grade: stage(1),
                     ..LayerColor::default()
                 },
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             },
             SceneLayer {
                 opacity: 0.5,

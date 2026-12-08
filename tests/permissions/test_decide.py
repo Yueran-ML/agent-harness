@@ -6,11 +6,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.permissions import Decided, RuleSet, Splitter, decide, read_rules
-from columbina.permissions.commands import split_bash
-from columbina.permissions.rules import Place, Rule, covers_command, covers_file, parse_rule
-from columbina.sandbox import Mode, Strength
-from columbina.tools import Effect
+from clavilux.permissions import Decided, RuleSet, Splitter, decide, read_rules
+from clavilux.permissions.commands import split_bash
+from clavilux.permissions.rules import Place, Rule, covers_command, covers_file, parse_rule
+from clavilux.sandbox import Mode, Strength
+from clavilux.tools import Effect
 
 MODES: tuple[Mode, ...] = ("read-only", "workspace-write", "danger-full-access")
 STRENGTHS: tuple[Strength, ...] = ("none", "partial", "full")

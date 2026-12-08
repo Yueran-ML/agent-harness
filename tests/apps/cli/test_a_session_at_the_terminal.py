@@ -1,6 +1,6 @@
 """Where stage 4 ends: a conversation at a terminal, from the command line to the last key.
 
-The program is the one that ``columbina`` starts without a command, built
+The program is the one that ``clavilux`` starts without a command, built
 from the bundle as it is shipped. Two things are other than in real use. The
 model is scripted. And the person at the terminal is a script as well, which
 waits for something to be on the screen and then presses keys.
@@ -14,12 +14,12 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.builtin_tools import shell
-from columbina.llm import render_requests
-from columbina.llm.adapters import scripted
-from columbina.session import TurnEndEvent, UserMessageEvent
-from columbina.session.store import SESSION_FILE
+from clavilux.apps.launcher import main
+from clavilux.builtin_tools import shell
+from clavilux.llm import render_requests
+from clavilux.llm.adapters import scripted
+from clavilux.session import TurnEndEvent, UserMessageEvent
+from clavilux.session.store import SESSION_FILE
 from support import user as at_the_terminal
 from support.launch import profile, stored
 from support.neutral import neutral_requests, neutral_screen
@@ -211,13 +211,13 @@ def test_what_is_logged_in_a_conversation_stands_above_the_prompt_and_nowhere_el
         log.write(b'{"seq": 99')
     capsys.readouterr()
 
-    again = ({"sees": "columbina: cut an unfinished line", "keys": "/exit" + ENTER},)
+    again = ({"sees": "clavilux: cut an unfinished line", "keys": "/exit" + ENTER},)
     code = main(
         [*arguments, "--profile", profile(tmp_path, extends="cli", extra=[somebody(*again)])]
     )
 
     assert code == 0
-    assert "columbina: cut an unfinished line of 10 bytes off the end of " in printed()
+    assert "clavilux: cut an unfinished line of 10 bytes off the end of " in printed()
     assert capsys.readouterr().err == ""
 
 

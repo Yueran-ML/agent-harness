@@ -7,9 +7,9 @@ from typing import TypeVar
 import pytest
 from pydantic import ValidationError
 
-import columbina.agent
-import columbina.session
-from columbina.agent import (
+import clavilux.agent
+import clavilux.session
+from clavilux.agent import (
     AGENTS,
     INBOX,
     Agent,
@@ -20,9 +20,9 @@ from columbina.agent import (
     Inbox,
     InboxItem,
 )
-from columbina.kernel import Context, Plugin
-from columbina.llm import CallConfig, TextBlock, UserMessage
-from columbina.session import (
+from clavilux.kernel import Context, Plugin
+from clavilux.llm import CallConfig, TextBlock, UserMessage
+from clavilux.session import (
     SESSION_EVENT,
     SESSIONS,
     Committed,
@@ -79,8 +79,8 @@ def item(text: str, source: str) -> InboxItem:
 @pytest.fixture
 async def agents(ctx: Context, tmp_path: Path) -> Agents:
     """The agent service, with sessions stored under a temporary directory and a still loop."""
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.agent)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.agent)
     service = ctx.use(AGENTS)
     service.loops.add(ctx, "default", Still)
     return service

@@ -16,15 +16,15 @@ mod common;
 
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
-use columbina_audio::fx::biquad::Coefficients;
-use columbina_audio::fx::deesser::{
+use clavilux_audio::fx::biquad::Coefficients;
+use clavilux_audio::fx::deesser::{
     above, band_pass, band_q, bandwidth_db, reduction_db, settle_for, DeEsser, Param, Range,
     Reaction, Settings,
 };
-use columbina_audio::testing::{
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, render, CountingAllocator, Run,
 };
-use columbina_audio::{Layout, Node, Spec};
+use clavilux_audio::{Layout, Node, Spec};
 use common::{amplitude_at, db, no_zipper, process, realtime_work, sine_at, RATE};
 
 #[global_allocator]

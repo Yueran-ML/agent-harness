@@ -2,15 +2,15 @@
 //! timelines, written out for the copies of the project that clients keep: an editor puts a key
 //! at the frame that the engine reads it at (PROTOCOL.md, "Frames of keys").
 //!
-//! The file `tests/data/key-clocks.json` is written anew when `COLUMBINA_WRITE_EXAMPLES=1` is
+//! The file `tests/data/key-clocks.json` is written anew when `CLAVILUX_WRITE_EXAMPLES=1` is
 //! set; otherwise it is checked to be as the engine finds the frames now. Each case is a clip as
 //! the engine writes it, its media (or none), the rate of its timeline, and the frames of the
 //! keys at frames of the timeline from a little before the clip to a little after it.
 
 use std::path::Path;
 
-use columbina_model::keyframes::KeyClock;
-use columbina_model::{
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::{
     Clip, Media, Project, Rate, Rgba, Source, Speed, TextAlign, Time, TitleStyle,
 };
 
@@ -160,7 +160,7 @@ fn written() -> String {
             let mut project = Project::sample();
             project
                 .media
-                .extend(media.iter().cloned().map(columbina_model::Shared::new));
+                .extend(media.iter().cloned().map(clavilux_model::Shared::new));
             let clock = KeyClock::of(&clip, &project, rate);
             let frames: Vec<i64> = (clip.start - 3..clip.start + clip.length + 3).collect();
             let keys: Vec<i64> = frames.iter().map(|&frame| clock.at(frame)).collect();
@@ -181,7 +181,7 @@ fn written() -> String {
 #[test]
 fn the_frames_of_keys_are_written_as_the_engine_finds_them() {
     let text = written();
-    if std::env::var("COLUMBINA_WRITE_EXAMPLES").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_EXAMPLES").as_deref() == Ok("1") {
         std::fs::write(FILE, &text).unwrap();
         return;
     }
@@ -190,6 +190,6 @@ fn the_frames_of_keys_are_written_as_the_engine_finds_them() {
     assert!(
         read(&kept).is_some() && read(&kept) == read(&text),
         "{FILE} is not as the engine finds the frames of keys now: run the tests of \
-         columbina-model with COLUMBINA_WRITE_EXAMPLES=1 to write it anew"
+         clavilux-model with CLAVILUX_WRITE_EXAMPLES=1 to write it anew"
     );
 }

@@ -5,28 +5,28 @@
 
 use std::collections::BTreeMap;
 
-use columbina_model::edit::copy_clips;
-use columbina_model::fusion::{
+use clavilux_model::edit::copy_clips;
+use clavilux_model::fusion::{
     size_of, BlurFilter, Blurred, Composition, DeltaKeyed, FillMethod, Follow, FollowOutput, Fused,
     FusedKind, FusedNode, Input, KeyerView, Kind, Link, Mosaicked, Node, NodeKind, PaintMode,
     Pattern, Place, Point, ReplaceMode, SpillMethod, Tracked, Tracker, TrackerMerge,
     TrackerOperation, TrackerPivot, LEAST_DOMINANCE, MEDIA_IN, MEDIA_OUT, MOST_NODES, MOST_POINTS,
     MOST_TRACKERS, STABILIZER,
 };
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     FollowerDelay, FollowerOrder, TextFollower, TextJustify, TextPlus, TextPlused, TextSelect,
     TextVertical, LONGEST_FONT, MOST_CHARACTERS,
 };
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     PlanarMotion, PlanarOperation, PlanarTracked, PlanarTracker, MOST_REGION_POINTS, STILL,
 };
-use columbina_model::grade::{Composite, Interp, Key, Param, Pos, LONGEST_LABEL};
-use columbina_model::resolve::{video_at, Layer};
-use columbina_model::{
+use clavilux_model::grade::{Composite, Interp, Key, Param, Pos, LONGEST_LABEL};
+use clavilux_model::resolve::{video_at, Layer};
+use clavilux_model::{
     apply, apply_done, expand, Change, Clip, Edit, History, Invalid, Material, Op, OpError,
     Project, ReadError, Rgba, Source, Time, TrackKind, TransactionError,
 };
-use columbina_track::matchmove;
+use clavilux_track::matchmove;
 use serde_json::json;
 
 fn key(frame: i64, value: f64) -> Key {
@@ -1749,7 +1749,7 @@ fn with_a_polygon() -> Project {
 }
 
 /// The Polygon n7 of c1.
-fn polygon_of(project: &Project) -> &columbina_model::fusion::Polygon {
+fn polygon_of(project: &Project) -> &clavilux_model::fusion::Polygon {
     match &composition(project, "c1").node("n7").unwrap().kind {
         NodeKind::Polygon(polygon) => polygon,
         other => panic!("{other:?}"),
@@ -3073,7 +3073,7 @@ fn matted() -> Project {
 }
 
 /// The Delta Keyer n5 of c1.
-fn keyer_of(project: &Project) -> &columbina_model::fusion::DeltaKeyer {
+fn keyer_of(project: &Project) -> &clavilux_model::fusion::DeltaKeyer {
     match &composition(project, "c1").node("n5").unwrap().kind {
         NodeKind::DeltaKeyer(keyer) => keyer,
         other => panic!("{other:?}"),
@@ -5421,7 +5421,7 @@ fn a_planar_tracker_of_a_layer_is_the_motion_of_its_path_at_the_frame() {
     for frame in [10, 5, 0] {
         assert_eq!(
             planar_at(&project, frame).matrix,
-            columbina_model::stabilize::IDENTITY,
+            clavilux_model::stabilize::IDENTITY,
             "{frame}"
         );
     }
@@ -5467,7 +5467,7 @@ fn a_planar_tracker_of_a_layer_is_the_motion_of_its_path_at_the_frame() {
         planar_at(&project, 20),
         PlanarTracked {
             operation: PlanarOperation::None,
-            matrix: columbina_model::stabilize::IDENTITY,
+            matrix: clavilux_model::stabilize::IDENTITY,
         }
     );
     // With no path it is the same at every frame, and the composition does not change with
@@ -5482,7 +5482,7 @@ fn a_planar_tracker_of_a_layer_is_the_motion_of_its_path_at_the_frame() {
     assert!(!composition(&project, "c1").is_animated());
     assert_eq!(
         planar_at(&project, 20).matrix,
-        columbina_model::stabilize::IDENTITY
+        clavilux_model::stabilize::IDENTITY
     );
 }
 
@@ -5605,7 +5605,7 @@ fn the_path_of_a_planar_tracker_is_moved_with_the_keys_of_its_clip() {
     let before = seen(&project);
     assert_ne!(before[0], before[4]);
     // At the reference frame, nothing moves.
-    assert_eq!(before[0].matrix, columbina_model::stabilize::IDENTITY);
+    assert_eq!(before[0].matrix, clavilux_model::stabilize::IDENTITY);
     edited(
         &mut project,
         edit(json!({"edit": "trim", "timeline": "t1", "clip": "k1", "edge": "in", "delta": 10})),
@@ -6077,7 +6077,7 @@ fn a_text_plus_of_a_layer_is_its_numbers_at_the_frame_and_its_follower_for_each_
     applied(&mut project, set_params("n5", json!({"follower": null})));
     assert_eq!(
         text_at(&project, 20).followed,
-        [] as [columbina_model::fusion::Followed; 0]
+        [] as [clavilux_model::fusion::Followed; 0]
     );
 }
 

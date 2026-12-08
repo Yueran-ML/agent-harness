@@ -34,9 +34,9 @@ function held<T>() {
   return { promise, release, refuse };
 }
 
-const hello = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands: [] };
+const hello = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands: [] };
 /** The folder that the shell names for a conversation in no project. */
-const CHAT = 'C:\\Users\\me\\Columbina\\chat';
+const CHAT = 'C:\\Users\\me\\Clavilux\\chat';
 
 /** A service process as the page meets it through the shell, played by the test. */
 class Service {
@@ -164,7 +164,7 @@ class Service {
 
 /** Mount the workspace over a service process, without a folder. */
 function mounted(service = new Service()) {
-  vi.stubGlobal('columbina', service.bridge);
+  vi.stubGlobal('clavilux', service.bridge);
   const hook = renderHook(() => useWorkspace());
   return { service, now: () => hook.result.current, unmount: hook.unmount };
 }
@@ -216,7 +216,7 @@ describe('a project that is opened', () => {
     expect(service.bridge.start.mock.calls).toEqual([[{ cwd: 'F:\\work' }]]);
     expect(service.bridge.stop.mock.invocationCallOrder[0]).toBeLessThan(service.bridge.start.mock.invocationCallOrder[0]);
     expect(service.asked.map(one => [one.method, one.params])).toEqual([
-      ['initialize', { protocol: 1, client: { name: 'columbina-desktop', version: '0.1.0' } }],
+      ['initialize', { protocol: 1, client: { name: 'clavilux-desktop', version: '0.1.0' } }],
       ['session/open', {}],
       ['session/events', { from: 0, limit: 4 }],
       ['session/list', {}],
@@ -1267,7 +1267,7 @@ describe('the services and the folders of the shell', () => {
   });
 
   it('asks nothing of a shell that is not there, and is not asking then', () => {
-    vi.stubGlobal('columbina', undefined);
+    vi.stubGlobal('clavilux', undefined);
     const { result } = renderHook(() => useWorkspace());
     expect(result.current.checkingServices).toBe(false);
   });

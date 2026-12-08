@@ -19,7 +19,7 @@ pub const COVERED: f32 = 0.6;
 pub const LEAST: usize = 200;
 
 /// The feather of the fallback, in face widths: a Gaussian of σ half of it, as
-/// `columbina_pixels::raster::feather` feathers by a radius.
+/// `clavilux_pixels::raster::feather` feathers by a radius.
 pub const FEATHER: f32 = 0.01;
 
 /// What is added to the variances of the colour, so that a skin of exactly one colour (or a

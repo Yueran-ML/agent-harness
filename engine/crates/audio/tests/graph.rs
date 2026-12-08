@@ -7,14 +7,14 @@
 use std::f64::consts::FRAC_1_SQRT_2;
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::fx::{dynamics, eq};
-use columbina_audio::graph::{Context, Graph, Made, Options, Owner, Purpose};
-use columbina_audio::node::{Block, Node, ParamId, Spec, Unsupported};
-use columbina_audio::testing::{Delay, Rng};
-use columbina_model::audio::fx::GainFx;
-use columbina_model::audio::{BusFormat, ChannelMap, ChannelOrder, ChannelSource, TrackFormat};
-use columbina_model::{
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::fx::{dynamics, eq};
+use clavilux_audio::graph::{Context, Graph, Made, Options, Owner, Purpose};
+use clavilux_audio::node::{Block, Node, ParamId, Spec, Unsupported};
+use clavilux_audio::testing::{Delay, Rng};
+use clavilux_model::audio::fx::GainFx;
+use clavilux_model::audio::{BusFormat, ChannelMap, ChannelOrder, ChannelSource, TrackFormat};
+use clavilux_model::{
     Alignment, Bus, ChannelSources, CrossfadeLevel, Effect, Insert, Lane, LaneKind, LanePoint,
     Output, Project, Send, SourceRef, Speed, Time, Track, TrackKind, Transition, TransitionKind,
     Vca,
@@ -138,8 +138,8 @@ fn two_tones_crossfade_sample_by_sample_at_equal_power() {
         ticks,
         scale: 15360,
     };
-    let first = columbina_model::Clip::of_media("c1", "m1", at(0), 0, 50);
-    let second = columbina_model::Clip::of_media("c2", "m1", at(30720), 50, 50);
+    let first = clavilux_model::Clip::of_media("c1", "m1", at(0), 0, 50);
+    let second = clavilux_model::Clip::of_media("c2", "m1", at(30720), 50, 50);
     let mut track = Track::new("A1", TrackKind::Audio).with_clips(vec![first, second]);
     track.transitions.push(Transition {
         id: "x1".into(),
@@ -152,7 +152,7 @@ fn two_tones_crossfade_sample_by_sample_at_equal_power() {
         fade_out_level_db: CrossfadeLevel::Plus3,
         smooth: None,
     });
-    timeline.tracks = columbina_model::shared::shared(vec![track]);
+    timeline.tracks = clavilux_model::shared::shared(vec![track]);
     let tone = |id: &str, sample: i64| {
         let phase = f64::from(i32::try_from(sample).unwrap());
         #[allow(clippy::cast_possible_truncation)]
@@ -373,7 +373,7 @@ fn a_half_pan_of_a_stereo_clip_is_a_balance_of_its_two_channels() {
 
 #[test]
 fn pan_is_equal_power_between_the_hard_pans_and_keeps_its_sides() {
-    use columbina_audio::graph::route::balance;
+    use clavilux_audio::graph::route::balance;
     let near = |got: [f32; 2], want: [f64; 2]| {
         for (got, want) in got.into_iter().zip(want) {
             close(got, want, 1e-6, "pan");
@@ -484,7 +484,7 @@ fn a_send_after_the_fader_follows_it_and_one_before_does_not() {
         on: true,
         pre: false,
         level_db: 0.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     });
     let sent = |project: &Project| {
         let mut graph = built(project, Purpose::Export);
@@ -551,8 +551,8 @@ fn a_vca_adds_its_decibels_to_its_members_and_mutes_them() {
         mute: false,
         solo: false,
         vcas: vec![],
-        automation_arm: columbina_model::AutomationArm::Unarmed,
-        lanes: columbina_model::Lanes::new(),
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
+        lanes: clavilux_model::Lanes::new(),
     });
     timeline.tracks[0].audio.strip.fader_db = -6.0;
     timeline.tracks[0].audio.strip.vcas = vec!["VCA1".into()];
@@ -570,8 +570,8 @@ fn a_vca_adds_its_decibels_to_its_members_and_mutes_them() {
         mute: false,
         solo: false,
         vcas: vec![],
-        automation_arm: columbina_model::AutomationArm::Unarmed,
-        lanes: columbina_model::Lanes::new(),
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
+        lanes: clavilux_model::Lanes::new(),
     });
     project.timelines[0].vcas[0].vcas = vec!["VCA2".into()];
     close(db(gain(&project)), -7.0, 0.01, "−6, −4 and +3");
@@ -652,8 +652,8 @@ fn a_solo_silences_what_is_not_soloed_nor_solo_safe() {
                 mute: false,
                 solo: true,
                 vcas: vec![],
-                automation_arm: columbina_model::AutomationArm::Unarmed,
-                lanes: columbina_model::Lanes::new(),
+                automation_arm: clavilux_model::AutomationArm::Unarmed,
+                lanes: clavilux_model::Lanes::new(),
             });
             timeline.tracks[1].audio.strip.vcas = vec!["VCA1".into()];
         }),
@@ -883,7 +883,7 @@ fn the_controls_are_found_by_the_paths_of_their_lanes() {
         on: true,
         pre: false,
         level_db: 0.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     });
     let with_params = |effect: &Effect, context: &Context| {
         delays(effect, context).map(|made| Made {
@@ -1058,7 +1058,7 @@ fn the_levels_are_taken_before_and_after_the_fader() {
     graph.set_metering(true);
     play(&mut graph, &mut read, 0, 1000);
     // Cells of 10 ms: two of the 1000 samples; the preroll is not taken.
-    let cells = |reader: &mut columbina_audio::meter::LevelReader| {
+    let cells = |reader: &mut clavilux_audio::meter::LevelReader| {
         let mut cells = Vec::new();
         assert_eq!(reader.drain(|cell| cells.push(*cell)), 0);
         cells
@@ -1097,7 +1097,7 @@ fn a_run_started_in_the_middle_sounds_as_one_from_the_start_after_its_preroll() 
     strip.dynamics.compressor.threshold_db = -20.0;
     strip.dynamics.compressor.hold_ms = 150.0;
     strip.dynamics.expander.on = true;
-    strip.dynamics.expander.mode = columbina_model::audio::fx::GateMode::Gate;
+    strip.dynamics.expander.mode = clavilux_model::audio::fx::GateMode::Gate;
     strip.dynamics.expander.threshold_db = -12.0;
     strip.dynamics.expander.hold_ms = 200.0;
     let mut graph = built(&project, Purpose::Export);
@@ -1131,9 +1131,9 @@ fn the_output_of_the_whole_graph_does_not_depend_on_its_blocks() {
         ticks,
         scale: 15360,
     };
-    let left = columbina_model::Clip::of_media("c1", "m1", at(0), 0, 50);
-    let right = columbina_model::Clip::of_media("c4", "m1", at(30720), 50, 50);
-    timeline.tracks[0].clips = columbina_model::shared::shared(vec![left, right]);
+    let left = clavilux_model::Clip::of_media("c1", "m1", at(0), 0, 50);
+    let right = clavilux_model::Clip::of_media("c4", "m1", at(30720), 50, 50);
+    timeline.tracks[0].clips = clavilux_model::shared::shared(vec![left, right]);
     timeline.tracks[0].transitions.push(Transition {
         id: "x1".into(),
         kind: TransitionKind::Crossfade,
@@ -1150,9 +1150,9 @@ fn the_output_of_the_whole_graph_does_not_depend_on_its_blocks() {
         on: true,
         pre: true,
         level_db: -3.0,
-        pan: columbina_model::Pan {
+        pan: clavilux_model::Pan {
             x: 0.4,
-            ..columbina_model::Pan::default()
+            ..clavilux_model::Pan::default()
         },
     });
     let a2 = &mut timeline.tracks[1];
@@ -1280,7 +1280,7 @@ fn lanes_reach_the_nodes_the_pan_and_the_sends() {
         on: true,
         pre: false,
         level_db: 0.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     });
     audio.lanes.insert(
         "send.B2.level_db".into(),
@@ -1303,7 +1303,7 @@ fn a_gate_shuts_on_the_same_sample_whether_the_run_starts_at_the_beginning_or_in
     dynamics.on = true;
     let gate = &mut dynamics.expander;
     gate.on = true;
-    gate.mode = columbina_model::audio::fx::GateMode::Gate;
+    gate.mode = clavilux_model::audio::fx::GateMode::Gate;
     gate.threshold_db = -20.0;
     gate.range_db = 40.0;
     gate.hold_ms = 200.0;
@@ -1336,7 +1336,7 @@ fn a_gate_shuts_on_the_same_sample_whether_the_run_starts_at_the_beginning_or_in
 #[test]
 fn a_clip_that_reads_beyond_a_count_of_samples_is_silent_and_the_rest_plays() {
     let mut project = tracks(2);
-    project.timelines[0].tracks[1].clips[0].source = columbina_model::Source::Media {
+    project.timelines[0].tracks[1].clips[0].source = clavilux_model::Source::Media {
         media: "m1".into(),
         source_in: Time {
             ticks: 1 << 62,
@@ -1400,7 +1400,7 @@ fn an_insert_is_given_its_listen_only_in_a_preview() {
         .push(Insert {
             id: "fx1".into(),
             on: true,
-            effect: Effect::DeEsser(columbina_model::audio::fx::DeEsserFx {
+            effect: Effect::DeEsser(clavilux_model::audio::fx::DeEsserFx {
                 listen: true,
                 ..Default::default()
             }),
@@ -1525,7 +1525,7 @@ fn lanes_act_on_the_sound_of_their_time_behind_a_delay() {
     audio.strip.inserts.push(Insert {
         id: "fx2".into(),
         on: true,
-        effect: Effect::DeHummer(columbina_model::audio::fx::DeHummerFx::default()),
+        effect: Effect::DeHummer(clavilux_model::audio::fx::DeHummerFx::default()),
     });
     audio.lanes.insert(
         "insert.fx2.amount".into(),
@@ -1560,7 +1560,7 @@ fn a_gate_behind_a_delay_shuts_on_the_same_sample_from_any_start() {
     strip.dynamics.on = true;
     let gate = &mut strip.dynamics.expander;
     gate.on = true;
-    gate.mode = columbina_model::audio::fx::GateMode::Gate;
+    gate.mode = clavilux_model::audio::fx::GateMode::Gate;
     gate.threshold_db = -20.0;
     gate.range_db = 40.0;
     gate.hold_ms = 200.0;
@@ -1645,7 +1645,7 @@ fn the_equalizer_of_a_clip_does_not_depend_on_its_blocks_nor_on_where_the_run_st
 
 #[test]
 fn the_effects_of_inserts_are_made_into_nodes() {
-    use columbina_model::audio::fx::{LimiterFx, NoiseReductionFx, StereoWidthFx};
+    use clavilux_model::audio::fx::{LimiterFx, NoiseReductionFx, StereoWidthFx};
     let insert = |id: &str, effect| Insert {
         id: id.into(),
         on: true,
@@ -1712,7 +1712,7 @@ fn the_effects_of_inserts_are_made_into_nodes() {
 
 #[test]
 fn a_sidechain_is_lined_up_with_the_sound_that_it_acts_on() {
-    use columbina_model::audio::fx::NoiseReductionFx;
+    use clavilux_model::audio::fx::NoiseReductionFx;
     let dry = || Insert {
         id: "fx1".into(),
         on: true,

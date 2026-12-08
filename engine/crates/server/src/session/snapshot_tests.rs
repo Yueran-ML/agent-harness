@@ -36,7 +36,7 @@ fn name_of(project: &Project) -> &str {
 
 /// The project that is saved in `dir`, read without opening its store.
 fn saved(dir: &Path) -> Project {
-    let bytes = std::fs::read(dir.join(columbina_store::PROJECT_FILE)).unwrap();
+    let bytes = std::fs::read(dir.join(clavilux_store::PROJECT_FILE)).unwrap();
     Project::from_value(serde_json::from_slice(&bytes).unwrap()).unwrap()
 }
 
@@ -91,7 +91,7 @@ fn a_change_that_is_refused_publishes_nothing_and_the_project_stays_the_very_one
 #[test]
 fn the_saver_is_given_the_project_that_was_published_and_saves_it_whatever_is_done_after() {
     let dir = tempfile::tempdir().unwrap();
-    let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
+    let (store, _) = clavilux_store::Store::open(dir.path()).unwrap();
     let saver = Saver::with_period(store, Duration::from_secs(3600), |_| {}).unwrap();
     let mut state = state();
     state.saver = Some(saver);
@@ -130,9 +130,9 @@ fn the_saver_is_given_the_project_that_was_published_and_saves_it_whatever_is_do
 #[test]
 fn a_change_of_the_state_is_kept_by_a_record_of_the_journal_and_the_project_is_opened_with_it() {
     let dir = tempfile::tempdir().unwrap();
-    let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
+    let (store, _) = clavilux_store::Store::open(dir.path()).unwrap();
     store.save(&Project::sample()).unwrap();
-    let file = std::fs::read(dir.path().join(columbina_store::PROJECT_FILE)).unwrap();
+    let file = std::fs::read(dir.path().join(clavilux_store::PROJECT_FILE)).unwrap();
     let saver = Saver::with_period(store, Duration::from_millis(1), |_| {}).unwrap();
     let mut state = state();
     state.saver = Some(saver);
@@ -149,10 +149,10 @@ fn a_change_of_the_state_is_kept_by_a_record_of_the_journal_and_the_project_is_o
     assert_eq!(saver.saves(), 0);
     assert_ne!(saver.appends(), 0);
     assert_eq!(
-        std::fs::read(dir.path().join(columbina_store::PROJECT_FILE)).unwrap(),
+        std::fs::read(dir.path().join(clavilux_store::PROJECT_FILE)).unwrap(),
         file
     );
-    let (_, opened) = columbina_store::Store::open(dir.path()).unwrap();
+    let (_, opened) = clavilux_store::Store::open(dir.path()).unwrap();
     assert_eq!(opened, *state.history.snapshot());
     assert_eq!(name_of(&opened), "again");
 

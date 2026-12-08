@@ -1036,7 +1036,7 @@ impl Pipelines {
         gpu.queue().write_buffer(&buffers.params, 0, &words);
         let bound = bind(device, &self.layout, &buffers);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina poisson"),
+            label: Some("clavilux poisson"),
         });
         self.encode(&mut encoder, &bound, &pyramid.levels, steps);
         encoder.copy_buffer_to_buffer(&buffers.values, 0, &buffers.read, 0, sizes.finest);
@@ -1071,7 +1071,7 @@ impl Pipelines {
         steps: &[Step],
     ) {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("columbina poisson"),
+            label: Some("clavilux poisson"),
             timestamp_writes: None,
         });
         for step in steps {
@@ -1184,23 +1184,23 @@ impl Buffers {
         let written = wgpu::BufferUsages::COPY_DST;
         Buffers {
             values: buffer(
-                "columbina poisson values",
+                "clavilux poisson values",
                 sizes.values,
                 storage | written | wgpu::BufferUsages::COPY_SRC,
             ),
-            sides: buffer("columbina poisson sides", sizes.sides, storage),
+            sides: buffer("clavilux poisson sides", sizes.sides, storage),
             stencils: buffer(
-                "columbina poisson stencils",
+                "clavilux poisson stencils",
                 sizes.stencils,
                 storage | written,
             ),
             params: buffer(
-                "columbina poisson levels",
+                "clavilux poisson levels",
                 sizes.params,
                 wgpu::BufferUsages::UNIFORM | written,
             ),
             read: buffer(
-                "columbina poisson read",
+                "clavilux poisson read",
                 sizes.finest,
                 wgpu::BufferUsages::MAP_READ | written,
             ),
@@ -1229,7 +1229,7 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         min_binding_size: wgpu::BufferSize::new(PARAMS_SIZE),
     };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina poisson"),
+        label: Some("clavilux poisson"),
         entries: &[
             entry(0, uniform),
             entry(1, storage(false)),
@@ -1246,7 +1246,7 @@ fn bind(
     buffers: &Buffers,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("columbina poisson"),
+        label: Some("clavilux poisson"),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
@@ -1277,7 +1277,7 @@ fn bind(
 fn module(device: &wgpu::Device) -> Result<wgpu::ShaderModule, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina poisson"),
+        label: Some("clavilux poisson"),
         source: wgpu::ShaderSource::Wgsl(SHADER.into()),
     });
     match pollster::block_on(scope.pop()) {
@@ -1296,7 +1296,7 @@ fn pipeline(
 ) -> Result<wgpu::ComputePipeline, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina poisson"),
+        label: Some("clavilux poisson"),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });

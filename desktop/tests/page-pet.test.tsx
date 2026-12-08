@@ -17,7 +17,7 @@ const marked = (name: string) => [...document.querySelectorAll<HTMLElement>(`[da
 const one = (name: string) => marked(name)[0];
 
 describe('the part of the settings for the pet', () => {
-  const stateFile = 'C:\\Users\\me\\AppData\\Roaming\\Columbina\\pet-state.json';
+  const stateFile = 'C:\\Users\\me\\AppData\\Roaming\\Clavilux\\pet-state.json';
   const choices = (given: Partial<PetChoices> = {}): PetChoices => ({
     on: false, chosen: 'builtin/moon',
     pets: [
@@ -27,7 +27,7 @@ describe('the part of the settings for the pet', () => {
       { key: 'builtin/owl', name: 'Owl', description: 'Not drawn here.', origin: 'builtin' },
       { key: 'user/mochi', name: 'Mochi', description: 'A round friend.', origin: 'user' },
     ],
-    folder: 'C:\\Users\\me\\AppData\\Roaming\\Columbina\\pets',
+    folder: 'C:\\Users\\me\\AppData\\Roaming\\Clavilux\\pets',
     stateFile,
     ...given,
   });
@@ -42,7 +42,7 @@ describe('the part of the settings for the pet', () => {
       openPetsFolder: vi.fn(async () => {}),
       onPet: vi.fn((listener: (said: { on: boolean }) => void) => { told = listener; return () => {}; }),
     };
-    vi.stubGlobal('columbina', bridge);
+    vi.stubGlobal('clavilux', bridge);
     return { bridge, hide: () => { now = { ...now, on: false }; told({ on: false }); } };
   }
   const drawn = async () => {
@@ -53,7 +53,7 @@ describe('the part of the settings for the pet', () => {
   it('is not there without a shell that has pets', async () => {
     await drawn();
     expect(marked('pet')).toEqual([]);
-    vi.stubGlobal('columbina', { setTheme: vi.fn() });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn() });
     await drawn();
     expect(marked('pet')).toEqual([]);
   });

@@ -9,7 +9,7 @@
     clippy::many_single_char_names
 )]
 
-use columbina_lut::{parse_cube, Domain, Interpolation, Lut, Lut1d, Lut3d};
+use clavilux_lut::{parse_cube, Domain, Interpolation, Lut, Lut1d, Lut3d};
 use proptest::prelude::*;
 
 const BOTH: [Interpolation; 2] = [Interpolation::Tetrahedral, Interpolation::Trilinear];

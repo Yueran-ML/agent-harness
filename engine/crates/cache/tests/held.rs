@@ -1,13 +1,13 @@
 //! The keys of a clip that may be drawn through an intermediate picture of its source (RC16,
-//! `columbina_model::render_cache::held`): they change with the mode of the render cache and
+//! `clavilux_model::render_cache::held`): they change with the mode of the render cache and
 //! the mark of the clip exactly where that route does, and with nothing else of either; and the
 //! keys made again from what was made before follow the mode as the keys made from nothing do.
 
-use columbina_cache::key::Memo;
-use columbina_cache::{Engine, Key, Keys, Outside};
-use columbina_model::project::{Clip, Project};
-use columbina_model::render_cache::{held, CacheMode, Mark};
-use columbina_model::retime::RetimeProcess;
+use clavilux_cache::key::Memo;
+use clavilux_cache::{Engine, Key, Keys, Outside};
+use clavilux_model::project::{Clip, Project};
+use clavilux_model::render_cache::{held, CacheMode, Mark};
+use clavilux_model::retime::RetimeProcess;
 
 /// A frame of the sample's clip `c1`, which lies over the frames 0 to 99 of its timeline.
 const FRAME: i64 = 10;

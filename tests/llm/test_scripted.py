@@ -5,8 +5,8 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from columbina.kernel import Context
-from columbina.llm import (
+from clavilux.kernel import Context
+from clavilux.llm import (
     LLM,
     AssistantMessage,
     BlockEnd,
@@ -25,8 +25,8 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.llm.adapters import scripted
-from columbina.llm.adapters.scripted import Call, Reply, Scripted
+from clavilux.llm.adapters import scripted
+from clavilux.llm.adapters.scripted import Call, Reply, Scripted
 
 
 def request(text: str = "hello") -> LlmRequest:

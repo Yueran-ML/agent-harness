@@ -1,4 +1,4 @@
-"""The assistant in QQ: ``columbina.qq.bot``."""
+"""The assistant in QQ: ``clavilux.qq.bot``."""
 
 import asyncio
 import importlib.util
@@ -10,22 +10,22 @@ from typing import Any
 
 import pytest
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.apps import FRONTEND
-from columbina.llm import LlmFailure, TextBlock, UserMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.permissions import PERMISSIONS
-from columbina.qq import bot as bot_module
-from columbina.qq import store
-from columbina.qq.app import TOKEN_URL, Api, QqError
-from columbina.qq.bot import GROUP_PROMPT, OWNER_TOOLS, PROMPT, SEEN, Assistant
-from columbina.qq.link import Link
-from columbina.session import SessionError
-from columbina.session.lock import acquire
-from columbina.tools import ToolRun
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.apps import FRONTEND
+from clavilux.llm import LlmFailure, TextBlock, UserMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.permissions import PERMISSIONS
+from clavilux.qq import bot as bot_module
+from clavilux.qq import store
+from clavilux.qq.app import TOKEN_URL, Api, QqError
+from clavilux.qq.bot import GROUP_PROMPT, OWNER_TOOLS, PROMPT, SEEN, Assistant
+from clavilux.qq.link import Link
+from clavilux.session import SessionError
+from clavilux.session.lock import acquire
+from clavilux.tools import ToolRun
 from support.fake_qq import (
     APP_ID,
     OWNER,
@@ -68,7 +68,7 @@ class Rig:
     def __init__(self, harness: Harness, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.harness = harness
         self.home = home
-        self.cwd = home.parent / "Columbina" / "qq"
+        self.cwd = home.parent / "Clavilux" / "qq"
         self.qq = FakeApi()
         self.socket = FakeSocket()
         self.opened = Opened(self.socket)
@@ -189,7 +189,7 @@ async def test_the_package_that_it_needs_is_named_where_it_is_missing(
     await rig.start()
 
     assert ended(rig) == 2
-    assert "pip install columbina[qq]" in capsys.readouterr().err
+    assert "pip install clavilux[qq]" in capsys.readouterr().err
 
 
 async def test_a_directory_of_what_the_program_keeps_that_cannot_be_made_ends_the_run(
@@ -311,7 +311,7 @@ async def test_the_one_who_sends_the_code_becomes_the_owner(rig: Rig) -> None:
 
     assert rig.said()[0] == (
         "m1",
-        "这是一个私人助手。请发送配对码，配对码在 Columbina 里能看到。",
+        "这是一个私人助手。请发送配对码，配对码在 Clavilux 里能看到。",
         1,
     )
     assert rig.said()[1][0] == "m3"
@@ -755,9 +755,9 @@ async def test_a_group_whose_conversation_cannot_be_opened_says_so_and_tries_aga
 
 
 async def test_the_agents_of_the_assistant_change_nothing(rig: Rig, harness: Harness) -> None:
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await rig.harness.ctx.plugin(plugin)
-    await rig.harness.ctx.plugin(columbina.permissions, {"preset": "full-access"})
+    await rig.harness.ctx.plugin(clavilux.permissions, {"preset": "full-access"})
     rig.harness.model.add(Reply(text="ok"))
     assistant = await paired(rig)
 
@@ -836,8 +836,8 @@ async def test_what_is_no_message_to_be_answered_is_passed_over(
 async def test_a_message_from_before_a_new_start_is_answered_where_it_waited(
     rig: Rig, harness: Harness
 ) -> None:
-    from columbina.agent import InboxItem
-    from columbina.agent.inbox import enqueue
+    from clavilux.agent import InboxItem
+    from clavilux.agent.inbox import enqueue
 
     rig.set_up(owner=OWNER, session_id="s-left")
     rig.cwd.mkdir(parents=True)
@@ -883,7 +883,7 @@ async def test_a_program_that_runs_the_assistant_hears_how_it_is_doing_and_stops
     assert rig.task is not None
     assert await asyncio.wait_for(rig.task, timeout=5) == 0
 
-    assert rig.said() == [("m1", "（Columbina 中途退出了，这次的回答没写完。）", 1)]
+    assert rig.said() == [("m1", "（Clavilux 中途退出了，这次的回答没写完。）", 1)]
     states = [line["state"] for line in lines_of(capsys.readouterr().out)]
     assert states[0] == "connecting"
     assert "connected" in states

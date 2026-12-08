@@ -14,7 +14,7 @@
 //! The recordings that the tree does not reach from the one that the timeline is built about
 //! are not laid: each is listed with why ([`Unplaced`]).
 
-use columbina_model::Time;
+use clavilux_model::Time;
 use serde::{Deserialize, Serialize};
 
 use crate::align::{Method, Outcome, Reason};

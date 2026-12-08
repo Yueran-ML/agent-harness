@@ -50,7 +50,7 @@ async function opened(given: { language?: string; theme?: unknown; status?: unkn
     openPage: vi.fn(async (_address: string) => {}),
     close: vi.fn(async () => {}),
   };
-  vi.stubGlobal('columbinaFeishu', shell);
+  vi.stubGlobal('claviluxFeishu', shell);
   render(<FeishuApp />);
   await settled();
   return shell;
@@ -75,7 +75,7 @@ describe('the window for the app of Feishu', () => {
       'im:message.p2p_msg:readonly', 'im:message:send_as_bot', 'im:message.reactions:write_only', 'im:message:readonly',
       'docx:document:readonly', 'wiki:wiki:readonly', 'sheets:spreadsheet:readonly',
     ]);
-    expect(one('feishu-page').textContent).toContain('The App Secret goes from this window to Columbina');
+    expect(one('feishu-page').textContent).toContain('The App Secret goes from this window to Clavilux');
   });
 
   it('opens the console of the platform that is chosen', async () => {
@@ -143,7 +143,7 @@ describe('the window for the app of Feishu', () => {
     write('feishu-secret', SECRET);
     await store();
     expect(one('feishu-done').querySelector('[data-tone="warn"]')?.textContent)
-      .toBe('No keyring took the App Secret. It lies in a file in the folder of Columbina, as it is and not encrypted.');
+      .toBe('No keyring took the App Secret. It lies in a file in the folder of Clavilux, as it is and not encrypted.');
   });
 
   it('says what the program says is wrong, and keeps the form', async () => {
@@ -271,7 +271,7 @@ describe('the window for the app of Feishu', () => {
   });
 
   it('says what is wrong where the shell does not answer', async () => {
-    vi.stubGlobal('columbinaFeishu', {
+    vi.stubGlobal('claviluxFeishu', {
       context: vi.fn(async () => { throw new Error('The setup program did not end in time.'); }),
       store: vi.fn(), openPage: vi.fn(), close: vi.fn(),
     });

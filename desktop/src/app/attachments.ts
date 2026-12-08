@@ -114,7 +114,7 @@ export function keptPicturesOf(said: string, headings: readonly string[]): strin
   const listed = lines.slice(at + 1);
   if (listed.length === 0 || !listed.every(line => line.startsWith('- '))) return [];
   return listed.map(line => line.slice(2).trim())
-    .filter(where => where.startsWith('.columbina/attachments/') && isPicture(where));
+    .filter(where => where.startsWith('.clavilux/attachments/') && isPicture(where));
 }
 
 /** The files of the messages that are being written. Every task keeps its own, as it keeps its draft. */

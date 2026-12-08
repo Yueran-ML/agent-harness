@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from columbina.video.engine import Applied, Engine
-from columbina.video.migration_duck import answer, pending
-from columbina.video.project import ProjectError
+from clavilux.video.engine import Applied, Engine
+from clavilux.video.migration_duck import answer, pending
+from clavilux.video.project import ProjectError
 
 
 def fixture(workspace: Path) -> tuple[AsyncMock, Path, Path]:
-    studio = workspace / ".columbina/studio"
+    studio = workspace / ".clavilux/studio"
     receipts = studio / "analysis/migrations"
     receipts.mkdir(parents=True)
     old = workspace / "Old Film"

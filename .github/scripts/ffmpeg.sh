@@ -6,7 +6,7 @@
 # Linux and Windows: two builds, each checked against its SHA-256 below.
 #   - The LGPL shared build, which the engine is built with and linked against: FFMPEG_DIR, and
 #     its libraries where the loader looks (LD_LIBRARY_PATH; on Windows PATH, for the DLLs).
-#     Its ffmpeg makes the proxies of an engine built with it. On Windows it is Columbina's own
+#     Its ffmpeg makes the proxies of an engine built with it. On Windows it is Clavilux's own
 #     build, columbina-ffmpeg-<version>-<build> (.github/scripts/ffmpeg-lgpl-windows.sh, from the
 #     pins of .github/scripts/ffmpeg-pins.sh), the one that the package brings: the zip that is an
 #     asset of the release ffmpeg-build-<build> of this repository, which the author made and
@@ -25,19 +25,19 @@
 # engine of ci.yml, and .github/scripts/ffmpeg-lgpl-macos.sh for the package of desktop.yml.
 #
 # With FFMPEG_SH_PATH=none (the packaging of the desktop, Linux and Windows), neither build is put on
-# PATH or LD_LIBRARY_PATH: FFMPEG_DIR names the LGPL build, and COLUMBINA_TEST_FFMPEG the ffmpeg of
+# PATH or LD_LIBRARY_PATH: FFMPEG_DIR names the LGPL build, and CLAVILUX_TEST_FFMPEG the ffmpeg of
 # the GPL build, for what makes the media of a test, and for nothing else.
 set -euo pipefail
 
 release=autobuild-2026-10-31-12-59
 build=ffmpeg-n9.0.2-39-g7adfbe40dc
-base="${COLUMBINA_BTBN_URL:-https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/$release}"
+base="${CLAVILUX_BTBN_URL:-https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/$release}"
 root="$RUNNER_TEMP/ffmpeg"
 # shellcheck source=ffmpeg-pins.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ffmpeg-pins.sh"
-# Columbina's build of Windows, the asset of the release ffmpeg-build-<build> of this repository.
+# Clavilux's build of Windows, the asset of the release ffmpeg-build-<build> of this repository.
 own="columbina-ffmpeg-$ffmpeg_version-$ffmpeg_build"
-own_base="${COLUMBINA_FFMPEG_BUILD_URL:-https://github.com/${GITHUB_REPOSITORY:?}/releases/download/ffmpeg-build-$ffmpeg_build}"
+own_base="${CLAVILUX_FFMPEG_BUILD_URL:-https://github.com/${GITHUB_REPOSITORY:?}/releases/download/ffmpeg-build-$ffmpeg_build}"
 own_sha256=f91a6ac02bc982ce923c860a048c518697e2f43bd1d31c5e1815cf2d7b218271
 
 # The SHA-256 of the archive of a build, named <platform>-<flavor>.
@@ -118,7 +118,7 @@ case "$RUNNER_OS" in
     making="$root/gpl/bin/ffmpeg$exe"
     echo "FFMPEG_DIR=$(native "$root/lgpl-shared")" >> "$GITHUB_ENV"
     if [ "${FFMPEG_SH_PATH:-}" = none ]; then
-      echo "COLUMBINA_TEST_FFMPEG=$(native "$making")" >> "$GITHUB_ENV"
+      echo "CLAVILUX_TEST_FFMPEG=$(native "$making")" >> "$GITHUB_ENV"
     elif [ "$RUNNER_OS" = Linux ]; then
       echo "LD_LIBRARY_PATH=$root/lgpl-shared/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
     else

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use columbina_raw::colour::{temperature_of, xyz_from_rgb, D65, REC2020};
+use clavilux_raw::colour::{temperature_of, xyz_from_rgb, D65, REC2020};
 
 use super::*;
 use crate::raw::Registry;
@@ -115,7 +115,7 @@ fn a_crop_is_the_area_that_is_developed_and_one_at_an_odd_site_begins_another_pa
         bits: 16,
         samples: vec![0x8000; 48],
     };
-    let plane = columbina_raw::develop::linear(&mosaic, &read).unwrap();
+    let plane = clavilux_raw::develop::linear(&mosaic, &read).unwrap();
     assert_eq!((plane.width, plane.height), (4, 4));
     assert_eq!(
         plane.cfa,
@@ -219,7 +219,7 @@ fn prores_raw_is_read_only_where_it_is_switched_on_and_libav_is_of_ffmpeg_9() {
         [] as [String; 0],
         "found by what it holds"
     );
-    assert!(columbina_model::raw::valid_id(ID));
+    assert!(clavilux_model::raw::valid_id(ID));
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn the_settings_are_described_from_the_white_balance_of_the_file() {
         assert!(spec.known_kind().is_some(), "{spec:?}");
         let default = spec.default.as_ref().unwrap();
         assert!(spec.takes(default), "{spec:?}");
-        assert!(columbina_model::raw::valid_id(&spec.id));
+        assert!(clavilux_model::raw::valid_id(&spec.id));
     }
     let temperature = &described[1];
     assert_eq!(temperature.default, Some(SettingValue::Number(5600.0)));
@@ -490,11 +490,11 @@ fn a_developed_picture_is_made_a_thumbnail_of_srgb_codes() {
     assert!((117..=119).contains(&code), "{code}");
 }
 
-/// The file of `ProRes` RAW that the ignored tests read: the path in `COLUMBINA_PRORES_RAW`.
+/// The file of `ProRes` RAW that the ignored tests read: the path in `CLAVILUX_PRORES_RAW`.
 fn real_file() -> std::path::PathBuf {
-    std::env::var_os("COLUMBINA_PRORES_RAW")
+    std::env::var_os("CLAVILUX_PRORES_RAW")
         .map(std::path::PathBuf::from)
-        .expect("COLUMBINA_PRORES_RAW names a file of ProRes RAW")
+        .expect("CLAVILUX_PRORES_RAW names a file of ProRes RAW")
 }
 
 #[test]

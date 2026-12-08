@@ -33,7 +33,7 @@ function held<T>() {
 
 function shell(answer: unknown = KNOWN) {
   const balance = vi.fn(async (_service: string): Promise<unknown> => answer);
-  vi.stubGlobal('columbina', { balance });
+  vi.stubGlobal('clavilux', { balance });
   return balance;
 }
 
@@ -113,7 +113,7 @@ describe('the balance in the settings', () => {
   });
 
   it('is not there without a service program to ask', async () => {
-    vi.stubGlobal('columbina', undefined);
+    vi.stubGlobal('clavilux', undefined);
     await drawn();
     expect(marked('balance')).toEqual([]);
   });

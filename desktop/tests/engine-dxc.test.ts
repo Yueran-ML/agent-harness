@@ -7,7 +7,7 @@ import { compareVersions, DXC_FILES, dxcIn, locateDxc, peFileVersion } from '../
 
 const directories: string[] = [];
 async function folder(files: Record<string, Buffer | string> = {}) {
-  const directory = await mkdtemp(path.join(tmpdir(), 'columbina-dxc-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'clavilux-dxc-'));
   directories.push(directory);
   for (const [name, content] of Object.entries(files)) await writeFile(path.join(directory, name), content);
   return directory;
@@ -49,7 +49,7 @@ it('takes no DXC that is missing a file', async () => {
 
 it('packages without DXC only when asked to, and else says what to do', async () => {
   expect(locateDxc({ args: ['--dxc=none'], env: {} })).toHaveProperty('skipped');
-  expect(locateDxc({ args: [], env: { COLUMBINA_DXC: 'NONE' } })).toHaveProperty('skipped');
+  expect(locateDxc({ args: [], env: { CLAVILUX_DXC: 'NONE' } })).toHaveProperty('skipped');
   const empty = await folder();
   expect(() => locateDxc({ args: [`--dxc=${empty}`], env: {} })).toThrow(/no DXC of 1\.8\.2502 or later.*there is no dxcompiler\.dll.*--dxc=none/s);
 });

@@ -19,7 +19,7 @@ export const WorkflowsAvailable = createContext(false);
  * Args:
  *   effort: The level in use.
  *   efforts: The levels that the service offers, the least first.
- *   choice: Whether a level can be chosen. While Columbina is at work the levels can be looked
+ *   choice: Whether a level can be chosen. While Clavilux is at work the levels can be looked
  *     at, and none chosen.
  *   placement: Whether the panel opens above the button or below it, where it has the room.
  *   onOpen: The panel is opened.

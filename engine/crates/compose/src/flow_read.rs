@@ -13,9 +13,9 @@
 //! be in the first, in pixels of the pictures as they are stored; [`FlowField::upright`] lays
 //! them over a grid of the upright picture, turned and mirrored as the picture is shown.
 
-use columbina_media::columbina_raw::Developer;
-use columbina_media::photo::float_of_half;
-use columbina_media::{NativePicture, PictureFormat};
+use clavilux_media::clavilux_raw::Developer;
+use clavilux_media::photo::float_of_half;
+use clavilux_media::{NativePicture, PictureFormat};
 
 use super::{levels, Card, Pictures, FORMAT};
 use crate::color::YuvCoding;
@@ -227,13 +227,13 @@ impl FlowReader {
             .job(gpu, &pictures, self.reads, &view, self.reads)?;
         let row = (finest.0 * TEXEL_BYTES).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina flows read back"),
+            label: Some("clavilux flows read back"),
             size: u64::from(row) * u64::from(finest.1),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina flows read back"),
+            label: Some("clavilux flows read back"),
         });
         self.card.encode(&mut encoder, std::slice::from_ref(&job));
         encoder.copy_texture_to_buffer(
@@ -298,7 +298,7 @@ pub fn read_flows(gpu: &Gpu, first: &NativePicture, second: &NativePicture) -> O
 /// A texture of flows of `size` that the passes write and that can be copied back.
 fn read_texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina flows read back"),
+        label: Some("clavilux flows read back"),
         size: wgpu::Extent3d {
             width: size.0,
             height: size.1,
@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn halves_copied_back_are_read_by_rows_and_what_is_not_a_number_is_no_move() {
-        let half = |value: f32| columbina_media::photo::half(value).to_le_bytes();
+        let half = |value: f32| clavilux_media::photo::half(value).to_le_bytes();
         // Two texels a row, a row of 32 bytes (16 of them beyond the texels), two rows.
         let mut mapped = vec![0_u8; 64];
         let texel = |at: usize, values: [f32; 4], mapped: &mut Vec<u8>| {

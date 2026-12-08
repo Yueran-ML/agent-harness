@@ -1,7 +1,7 @@
 //! Depth Map and Relight (video spec §14.3, §14.4; research §3.14, §3.15): the depth and the
 //! surfaces of the picture of a clip's source, made by models in the jobs `depth` and `normals`
 //! and kept as the series `depth` and `normals` of its media (§6.3), and the planes that the codes
-//! of the two effects read of them (`columbina_compose::grade::effects::{depth, relight}`), for a
+//! of the two effects read of them (`clavilux_compose::grade::effects::{depth, relight}`), for a
 //! corrector of a clip's grade and for a node of its composition (§14.5) alike.
 //!
 //! # Depth
@@ -61,23 +61,23 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_ai::ranges::Ranges;
-use columbina_compose::grade::effects::relight::needs_depth;
-use columbina_compose::plane::{Plane as Bitmap, PlaneFormat};
-use columbina_infer::models::frames::depth::{
+use clavilux_ai::ranges::Ranges;
+use clavilux_compose::grade::effects::relight::needs_depth;
+use clavilux_compose::plane::{Plane as Bitmap, PlaneFormat};
+use clavilux_infer::models::frames::depth::{
     self as models_depth, DA2_FILE, DA2_MODEL, VDA_ENCODER, VDA_HEAD, VDA_MODEL, VDA_OVERLAP,
     VDA_WINDOW,
 };
-use columbina_infer::models::frames::normals::{
+use clavilux_infer::models::frames::normals::{
     self as models_normals, FILE as MOGE_FILE, MODEL as MOGE_MODEL,
 };
-use columbina_infer::{Cancel, Device, InferError, Input, Output, Runtime};
-use columbina_media::photo::half;
-use columbina_model::fusion::{Input as FusionInput, NodeKind as FusionKind};
-use columbina_model::grade::ai::{Blanking, DepthMap, NodeEffect, Quality, Relight, SurfaceSource};
-use columbina_model::resolve::Content;
-use columbina_model::{Clip, Id, Media, Project, Timeline, TrackKind};
-use columbina_pixels::Plane;
+use clavilux_infer::{Cancel, Device, InferError, Input, Output, Runtime};
+use clavilux_media::photo::half;
+use clavilux_model::fusion::{Input as FusionInput, NodeKind as FusionKind};
+use clavilux_model::grade::ai::{Blanking, DepthMap, NodeEffect, Quality, Relight, SurfaceSource};
+use clavilux_model::resolve::Content;
+use clavilux_model::{Clip, Id, Media, Project, Timeline, TrackKind};
+use clavilux_pixels::Plane;
 use serde_json::{json, Value};
 
 use crate::log::log;
@@ -110,7 +110,7 @@ pub const VERSION: &str = "1";
 pub const SHORT_SIDE: u32 = 518;
 
 /// The share of a frame's own depth (or normal) in its smoothing along time, where its picture
-/// did not move (§14.3: an exponential smoothing of 0.3, as `columbina_ai::filter::ema` takes
+/// did not move (§14.3: an exponential smoothing of 0.3, as `clavilux_ai::filter::ema` takes
 /// its share).
 pub const SMOOTHING: f32 = 0.3;
 
@@ -527,7 +527,7 @@ fn frames_shown(
         return frames;
     }
     let frame_of =
-        |tick: i64| columbina_model::span::media_frame(tick, video.rate, media.facts.duration);
+        |tick: i64| clavilux_model::span::media_frame(tick, video.rate, media.facts.duration);
     if let Some([first, last]) = asked {
         frames.add(first.max(0), last.min(frame_of(i64::MAX)));
         return frames;

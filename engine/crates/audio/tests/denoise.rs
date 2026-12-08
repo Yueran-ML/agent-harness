@@ -13,17 +13,17 @@
 
 mod denoise_signals;
 
-use columbina_audio::constants::{DENOISE_FLOOR_DB, SMOOTHING};
-use columbina_audio::fft::Complex32;
-use columbina_audio::fx::denoise::{
+use clavilux_audio::constants::{DENOISE_FLOOR_DB, SMOOTHING};
+use clavilux_audio::fft::Complex32;
+use clavilux_audio::fx::denoise::{
     analysis_window, learn, synthesis_window, window_power, Band, Frame, Mode, NoiseReduction,
     Param, Preset, Settings, Spectral, Stft, BINS, FFT, HOP, LATENCY, PARAMS,
 };
-use columbina_audio::testing::{
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, realtime, render, rt_violations, sine,
     CountingAllocator, Rng, Run,
 };
-use columbina_audio::{Automated, Automation, Block, Layout, Node, ParamId, Planar, Spec};
+use clavilux_audio::{Automated, Automation, Block, Layout, Node, ParamId, Planar, Spec};
 use denoise_signals::{kept, left, pink, silences, speeches, sum, voice, white};
 
 #[global_allocator]
@@ -139,7 +139,7 @@ fn gains_that_jump_between_frames_do_not_spread_a_tone() {
     );
     let n = 1 << 17;
     let segment = &wet[2 * FFT..2 * FFT + n];
-    let mut fft = columbina_audio::fft::RealFft::new(n);
+    let mut fft = clavilux_audio::fft::RealFft::new(n);
     let mut signal: Vec<f32> = segment
         .iter()
         .enumerate()
@@ -210,7 +210,7 @@ fn a_transform_that_changes_nothing_gives_the_input_back_1536_samples_late() {
     // An impulse comes out at 1536 samples, on any grid.
     for origin in [0, 1, 300, 511] {
         let (wet, _) = identity(
-            &[columbina_audio::testing::impulse(8_000, 3_000, 1.0)],
+            &[clavilux_audio::testing::impulse(8_000, 3_000, 1.0)],
             &mut || 64,
             origin,
         );
@@ -386,7 +386,7 @@ fn de_hiss_and_de_rumble_gate_only_their_band() {
     let band = |output: &[f32], low: f64, high: f64| -> f64 {
         // The power of a band by a long transform of the last 2^17 samples.
         let n = 1 << 17;
-        let mut fft = columbina_audio::fft::RealFft::new(n);
+        let mut fft = clavilux_audio::fft::RealFft::new(n);
         let mut signal = output[output.len() - n..].to_vec();
         let mut spectrum = fft.spectrum();
         fft.forward(&mut signal, &mut spectrum);
@@ -817,7 +817,7 @@ struct Reported {
 }
 
 impl Node for Reported {
-    fn prepare(&mut self, spec: &Spec) -> Result<(), columbina_audio::Unsupported> {
+    fn prepare(&mut self, spec: &Spec) -> Result<(), clavilux_audio::Unsupported> {
         self.node.prepare(spec)
     }
     fn process(&mut self, ctx: &Block, input: &[&[f32]], output: &mut [&mut [f32]]) {
@@ -1039,7 +1039,7 @@ fn the_gate_holds_no_word_of_locks_allocations_or_logs() {
 }
 
 /// The plan's time: mono at 48 kHz, 60 s in less than 1.5 s (run in release:
-/// `cargo test --release -p columbina-audio --test denoise -- --ignored --nocapture`).
+/// `cargo test --release -p clavilux-audio --test denoise -- --ignored --nocapture`).
 #[test]
 #[ignore = "a measure of time, in release"]
 fn a_minute_of_mono_takes_less_than_a_second_and_a_half() {
@@ -1061,17 +1061,17 @@ fn a_minute_of_mono_takes_less_than_a_second_and_a_half() {
 
 /// The plan's comparison with ffmpeg's `afftdn` on the same sound: the order of what each takes
 /// away between the words, recorded, not judged (run by hand:
-/// `cargo test --release -p columbina-audio --test denoise -- --ignored --nocapture`, with the
-/// LGPL ffmpeg of the toolchain, or `COLUMBINA_FFMPEG` naming another).
+/// `cargo test --release -p clavilux-audio --test denoise -- --ignored --nocapture`, with the
+/// LGPL ffmpeg of the toolchain, or `CLAVILUX_FFMPEG` naming another).
 #[test]
 #[ignore = "runs ffmpeg; recorded, not judged"]
 fn beside_ffmpeg_afftdn() {
-    let ffmpeg = std::env::var("COLUMBINA_FFMPEG").unwrap_or_else(|_| {
+    let ffmpeg = std::env::var("CLAVILUX_FFMPEG").unwrap_or_else(|_| {
         r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-9.0\bin\ffmpeg.exe".to_owned()
     });
     let frames = 10 * RATE as usize;
     let (input, clean) = voice_over(&white(11, 0.01, frames));
-    let dir = std::env::temp_dir().join(format!("columbina-t12-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clavilux-t12-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (raw_in, raw_out) = (dir.join("in.f32"), dir.join("out.f32"));
     let bytes: Vec<u8> = input.iter().flat_map(|x| x.to_le_bytes()).collect();
@@ -1131,7 +1131,7 @@ struct Aligned<N> {
 }
 
 impl<N: Node> Node for Aligned<N> {
-    fn prepare(&mut self, spec: &Spec) -> Result<(), columbina_audio::Unsupported> {
+    fn prepare(&mut self, spec: &Spec) -> Result<(), clavilux_audio::Unsupported> {
         self.node.prepare(spec)?;
         self.node.align(self.origin);
         Ok(())
@@ -1149,7 +1149,7 @@ impl<N: Node> Node for Aligned<N> {
         self.node.reset();
         self.node.align(self.origin);
     }
-    fn set(&mut self, param: columbina_audio::ParamId, value: f32) {
+    fn set(&mut self, param: clavilux_audio::ParamId, value: f32) {
         self.node.set(param, value);
     }
 }
@@ -1489,5 +1489,5 @@ fn after_a_long_gap_a_start_inside_it_hears_what_an_export_hears() {
         }
     }
     // A shorter gap keeps the noise (the test of the gap of 0.25 s), and so differs.
-    const { assert!(columbina_audio::constants::DENOISE_FORGET <= 12.0) };
+    const { assert!(clavilux_audio::constants::DENOISE_FORGET <= 12.0) };
 }

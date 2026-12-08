@@ -70,7 +70,7 @@
 
 use std::fmt::Write as _;
 
-use columbina_model::grade::{Grade, NodeKind, Param, Primaries};
+use clavilux_model::grade::{Grade, NodeKind, Param, Primaries};
 
 use crate::xml;
 
@@ -305,7 +305,7 @@ impl Settings {
     fn of(primaries: &Primaries, frame: f64, working: &Working) -> Self {
         let p = primaries;
         let at = |param: &Param| param.value_at(frame);
-        let wheel = |wheel: &columbina_model::grade::Wheel| {
+        let wheel = |wheel: &clavilux_model::grade::Wheel| {
             [at(&wheel.r), at(&wheel.g), at(&wheel.b), at(&wheel.y)]
         };
         let (u, v) = (at(&p.temperature) / 4000.0, at(&p.tint) / 100.0);
@@ -556,7 +556,7 @@ pub struct FromCdl {
 /// a CDL is about the luma of BT.709: it is that of the engine where the project works there.
 #[must_use]
 pub fn to_primaries(cdl: &Cdl) -> FromCdl {
-    use columbina_model::grade::bounds;
+    use clavilux_model::grade::bounds;
     let mut because = vec![];
     // A setting held within what it may be.
     let mut held = |value: f64, low: f64, high: f64| {
@@ -988,7 +988,7 @@ pub fn from_grade(grade: &Grade, frame: f64, working: &Working) -> Graded {
     if p.midtone_detail.is_animated() || p.midtone_detail.value_at(frame) != 0.0 {
         beyond.push(Beyond::MidtoneDetail);
     }
-    let neutral = columbina_model::Corrector::default();
+    let neutral = clavilux_model::Corrector::default();
     let palettes = [
         (corrector.curves != neutral.curves, Beyond::Curves),
         (corrector.log != neutral.log, Beyond::LogWheels),
@@ -1238,7 +1238,7 @@ fn text_of<'a>(of: Option<roxmltree::Node<'a, '_>>, name: &str) -> Option<&'a st
 /// nodes are read under the names `ASC_SOP` and `ASC_SAT` as well.
 ///
 /// # Errors
-/// The text is not safe to parse ([`columbina_model::xml`]) or not XML, it has no
+/// The text is not safe to parse ([`clavilux_model::xml`]) or not XML, it has no
 /// `ColorCorrection`, a list of numbers is not three numbers (one, for the saturation), or a
 /// number is one that a CDL may not have.
 pub fn read_xml(text: &str) -> Result<Vec<Correction>, CdlError> {
@@ -1327,7 +1327,7 @@ pub fn from_edl_comments<'a>(
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::grade::{Link, Node, OUTPUT, SOURCE};
+    use clavilux_model::grade::{Link, Node, OUTPUT, SOURCE};
 
     use super::*;
 
@@ -1796,7 +1796,7 @@ mod tests {
 
     /// A grade of one corrector whose Primaries are changed by `change`, with `more` nodes
     /// after it.
-    fn grade_with(change: impl FnOnce(&mut columbina_model::Corrector), more: usize) -> Grade {
+    fn grade_with(change: impl FnOnce(&mut clavilux_model::Corrector), more: usize) -> Grade {
         let mut first = Node::corrector("n1");
         if let NodeKind::Corrector(corrector) = &mut first.kind {
             change(corrector);
@@ -1817,7 +1817,7 @@ mod tests {
 
     #[test]
     fn the_cdl_of_a_grade_is_of_its_first_corrector() {
-        let gain = |corrector: &mut columbina_model::Corrector| {
+        let gain = |corrector: &mut clavilux_model::Corrector| {
             corrector.primaries.lum_mix = fixed(0.0);
             corrector.primaries.gain.r = fixed(1.25);
         };

@@ -366,7 +366,7 @@ fn trimming_deletes_the_least_recently_read_first_and_never_a_series_being_writt
 /// A volume that says it has so many bytes free, whatever is written to it.
 struct Free(u64);
 
-impl columbina_cache::Volume for Free {
+impl clavilux_cache::Volume for Free {
     fn free_bytes(&self, _dir: &Path) -> std::io::Result<u64> {
         Ok(self.0)
     }
@@ -377,11 +377,11 @@ fn the_cache_keeps_free_on_the_disk_what_the_render_cache_keeps_free_as_it_is_se
     let project = tempfile::tempdir().unwrap();
     // The cache of the project and its budget, as the engine makes them: one folder.
     let mut room =
-        crate::cache_room::Folder::open(project.path(), columbina_cache::Budget::default());
+        crate::cache_room::Folder::open(project.path(), clavilux_cache::Budget::default());
     let kept_free = room.kept_free();
     assert_eq!(
         kept_free.load(Ordering::Relaxed),
-        columbina_cache::FREE_BYTES
+        clavilux_cache::FREE_BYTES
     );
     let stores = Stores::with_limits(
         project.path(),
@@ -399,11 +399,11 @@ fn the_cache_keeps_free_on_the_disk_what_the_render_cache_keeps_free_as_it_is_se
         .unwrap_err();
     assert!(matches!(refused, StoreError::Full), "{refused}");
     // Kept free on the disk set to 1 MiB (`cache.budget`): the AI cache keeps to it at once.
-    let budget = columbina_cache::Budget {
+    let budget = clavilux_cache::Budget {
         free_bytes: 1 << 20,
-        ..columbina_cache::Budget::default()
+        ..clavilux_cache::Budget::default()
     };
-    room.set_budget(budget, &Free(1 << 30), &columbina_model::Project::sample());
+    room.set_budget(budget, &Free(1 << 30), &clavilux_model::Project::sample());
     written(&stores, &id, 1000);
     assert!(folder(project.path(), &id).join("c0.bin").is_file());
 }
@@ -454,7 +454,7 @@ fn trimming_leaves_free_what_the_volume_is_to_keep() {
 /// A volume that does not say what it has free.
 struct Silent;
 
-impl columbina_cache::Volume for Silent {
+impl clavilux_cache::Volume for Silent {
     fn free_bytes(&self, _dir: &Path) -> std::io::Result<u64> {
         Err(std::io::Error::other("the volume does not say"))
     }
@@ -744,7 +744,7 @@ struct Counted {
 
 #[test]
 fn analyses_are_put_and_read_back_as_their_type_and_another_version_is_refused() {
-    let pixels = columbina_pixels::Store::in_memory();
+    let pixels = clavilux_pixels::Store::in_memory();
     let counted = Counted {
         version: 1,
         kind: "counts".into(),

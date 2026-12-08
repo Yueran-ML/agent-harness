@@ -1,6 +1,6 @@
 //! The raw files of photographs (DNG, CR2, CR3, NEF, ARW, ORF, RW2, PEF and the others that
 //! `LibRaw` opens, behind a Bayer pattern or Fujifilm's X-Trans), read with `LibRaw`
-//! (`columbina_libraw`) and developed by the engine (`columbina_raw`): stills.
+//! (`clavilux_libraw`) and developed by the engine (`clavilux_raw`): stills.
 //!
 //! - As media ([`probe`]) a raw file is a still of the codec [`CODEC`], of the size of the
 //!   picture that is developed, turned as its camera says, at the rate of a still (25 frames a
@@ -34,9 +34,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_libraw::{Described, LibRawError};
-use columbina_model::{Facts, Rate, Time, VideoFacts};
-use columbina_raw::{colour, CameraColour, Demosaic, Develop};
+use clavilux_libraw::{Described, LibRawError};
+use clavilux_model::{Facts, Rate, Time, VideoFacts};
+use clavilux_raw::{colour, CameraColour, Demosaic, Develop};
 
 use crate::cinema_dng::Decoded;
 use crate::photo::{Channels, Codes, Format, Orientation, Pixels, Samples, Still};
@@ -189,7 +189,7 @@ pub fn facts_of(described: &Described) -> RawFacts {
 /// decoded.
 pub fn probe(path: &Path) -> Result<RawFacts, MediaError> {
     crate::probe::checked(path)?;
-    let described = columbina_libraw::identify_file(path).map_err(failed)?;
+    let described = clavilux_libraw::identify_file(path).map_err(failed)?;
     Ok(facts_of(&described))
 }
 
@@ -203,21 +203,20 @@ pub fn probe(path: &Path) -> Result<RawFacts, MediaError> {
 pub fn decode(path: &Path) -> Result<Still, MediaError> {
     crate::probe::checked(path)?;
     let size = std::fs::metadata(path)?.len();
-    if size > columbina_libraw::MOST_FILE_BYTES {
+    if size > clavilux_libraw::MOST_FILE_BYTES {
         return Err(MediaError::Unsupported(format!(
             "the raw file is {size} bytes, more than a raw file is read with"
         )));
     }
     let bytes = std::fs::read(path)?;
     let exif = crate::photo::exif_of_raw(&bytes);
-    let raw = columbina_libraw::read(bytes).map_err(failed)?;
+    let raw = clavilux_libraw::read(bytes).map_err(failed)?;
     let develop = Develop::as_shot(&raw.sensor, Demosaic::Menon).map_err(|error| {
         MediaError::Unsupported(format!("the raw file cannot be developed: {error}"))
     })?;
-    let developed =
-        columbina_raw::develop(&raw.mosaic, &raw.sensor, &develop).map_err(|error| {
-            MediaError::Unsupported(format!("the raw file cannot be developed: {error}"))
-        })?;
+    let developed = clavilux_raw::develop(&raw.mosaic, &raw.sensor, &develop).map_err(|error| {
+        MediaError::Unsupported(format!("the raw file cannot be developed: {error}"))
+    })?;
     let (_, exif_orientation) = turn_of(raw.described.flip);
     let width = u32::try_from(developed.width)
         .map_err(|_| MediaError::Unsupported("the raw file is too large".into()))?;

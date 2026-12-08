@@ -1,10 +1,10 @@
 // The notices of the Rust crates that are compiled into the engine of the studio, for the package:
 // a table of each crate with its version and license, and the license files that each crate brings,
 // copied into a folder of its own. The crates are those that `cargo metadata` resolves for the target
-// from the package of the engine (columbina-server), following normal dependencies only: what is
+// from the package of the engine (clavilux-server), following normal dependencies only: what is
 // only built for the build (bindgen, cc) or only for the tests is not in the program, and neither
 // is a procedural macro (serde_derive, thiserror-impl), which runs in the compiler: it and what only
-// it depends on (syn, quote) are left out. The crates of the workspace are Columbina's own, under
+// it depends on (syn, quote) are left out. The crates of the workspace are Clavilux's own, under
 // its MIT license, and are not listed.
 //
 //   node scripts/engine-notices.mjs --out <folder> [--engine <engine/>] [--target <triple>]
@@ -49,7 +49,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** The package whose binary is the engine. */
-const ENGINE_PACKAGE = 'columbina-server';
+const ENGINE_PACKAGE = 'clavilux-server';
 
 /** The folder of the license files that are shipped in place of those that a crate publishes. */
 const CRATE_LICENSES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'crate-licenses');
@@ -70,7 +70,7 @@ const OVERRIDES = new Map([
 ]);
 
 /**
- * OpenColorIO, which the crate columbina-ocio links statically into the engine, and the libraries
+ * OpenColorIO, which the crate clavilux-ocio links statically into the engine, and the libraries
  * linked with it: those of engine/crates/ocio/build.rs (`library` is its name there, `prefixes` the
  * beginnings of the names of its files there). They are built by engine/crates/ocio/ci/build-ocio.ps1
  * on Windows, and by build-ocio.sh beside it on macOS, from the release of OpenColorIO, whose CMake fetches the others at the versions that it
@@ -170,7 +170,7 @@ export async function writeOcioNotices({ out, from = OCIO_LICENSES }) {
 }
 
 /**
- * The FFmpeg of the packages, which Columbina builds from the tarballs of the releases that
+ * The FFmpeg of the packages, which Clavilux builds from the tarballs of the releases that
  * .github/scripts/ffmpeg-pins.sh pins, each checked against its SHA-256: on Windows once, by
  * .github/scripts/ffmpeg-lgpl-windows.sh, as the build FFMPEG_WINDOWS_BUILD whose zip and source are the
  * assets of the release ffmpeg-build-<build> of the repository; on macOS by .github/scripts/ffmpeg-lgpl-macos.sh,
@@ -305,7 +305,7 @@ export function ffmpegBuildNotice(versionLine, options, platform) {
     `  ${FFMPEG_SOURCE} (SHA-256 \`${FFMPEG_SHA256}\`),`,
     `  whose files are those of the tag \`n${FFMPEG_VERSION}\`: https://github.com/FFmpeg/FFmpeg/tree/n${FFMPEG_VERSION}`,
     '  (the same as https://git.ffmpeg.org/ffmpeg.git). No file of it is changed.',
-    `- It is built by \`${script}\` of Columbina's repository, from the versions that \`${FFMPEG_PINS}\``,
+    `- It is built by \`${script}\` of Clavilux's repository, from the versions that \`${FFMPEG_PINS}\``,
     '  pins, which checks each tarball against its SHA-256, as a shared build under the',
     `  ${FFMPEG_LICENSE}, that links no library but those of ${mac ? 'macOS' : 'Windows'} itself and the libraries below.`,
     ...(mac
@@ -316,7 +316,7 @@ export function ffmpegBuildNotice(versionLine, options, platform) {
       : [
         `  It is the build \`${FFMPEG_WINDOWS_NAME}\`: its zip and the archive of all of its source,`,
         `  \`${FFMPEG_WINDOWS_SOURCE}\` (every tarball unchanged, with the scripts that built it), are the`,
-        `  assets of the release \`${FFMPEG_WINDOWS_RELEASE}\` of Columbina's repository and of each release of Columbina`,
+        `  assets of the release \`${FFMPEG_WINDOWS_RELEASE}\` of Clavilux's repository and of each release of Clavilux`,
         '  that brings it. How it was configured and built, with which tools, is `licenses/FFmpeg/BUILD.txt`;',
         '  its own notices are `licenses/FFmpeg/NOTICES.txt`.',
       ]),
@@ -368,7 +368,7 @@ export function shippedText(text, platform) {
 }
 
 /**
- * LibRaw, which the crate columbina-libraw compiles from its source into the engine, statically
+ * LibRaw, which the crate clavilux-libraw compiles from its source into the engine, statically
  * (engine/crates/libraw/build.rs), from the folder that LIBRAW_DIR names: the tarball of its release,
  * unpacked unchanged by .github/scripts/libraw.sh, which checks it against LIBRAW_SHA256. LibRaw is
  * under a choice of the LGPL 2.1 and the CDDL 1.0, and the engine uses it under the CDDL. Its licence
@@ -523,7 +523,7 @@ export async function writeOrtNotices({ out, ort, platform = 'win32', least = [1
 
 /**
  * The C++ libraries that the engine is compiled from, their headers vendored into a crate of it
- * (`engine/crates/stretch/vendor/<name>/`, columbina-stretch, which links them statically): the
+ * (`engine/crates/stretch/vendor/<name>/`, clavilux-stretch, which links them statically): the
  * name of each folder there, its version and source (as `engine/crates/stretch/src/lib.rs` lists
  * them, with the SHA-256 of each archive), and its license files, which are shipped unchanged from
  * that folder. tests/engine-vendored-notices.test.ts holds this list to the folders and to that table.
@@ -749,7 +749,7 @@ export async function writeCrateNotices({ crates, out, engine }) {
       await writeFile(path.join(folder, notice), [
         `Noise Reduction Voice mode uses the built-in neural-network weights from nnnoiseless ${one.version}.`,
         'The model is weights.rnn included by src/rnn.rs in that crate. Its source README describes',
-        'this built-in model and the separate option of loading custom models. Columbina uses the',
+        'this built-in model and the separate option of loading custom models. Clavilux uses the',
         'built-in model; no custom model is bundled. The crate\'s original license and copyright',
         'notices are included alongside this file.', '',
       ].join('\n'));
@@ -759,7 +759,7 @@ export async function writeCrateNotices({ crates, out, engine }) {
     rows.push(`| ${one.name} | ${one.version} | ${license} | ${source} | ${shipped.map((file) => `\`licenses/crates/${named}/${file}\``).join(', ')} |`);
   }
   return [
-    `The engine is compiled from ${crates.length} crates of crates.io besides Columbina's own (MIT), and with`,
+    `The engine is compiled from ${crates.length} crates of crates.io besides Clavilux's own (MIT), and with`,
     `the standard library of Rust (MIT OR Apache-2.0, https://github.com/rust-lang/rust)${library ? `, whose notices, with the texts of`
       + ` the licenses of the crates that it is built from, are \`${library}\` as its toolchain brings them` : ''}. Each crate's`,
     'license files are copied unchanged into `licenses/crates/<name>-<version>/`.',

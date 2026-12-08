@@ -18,14 +18,14 @@ from typing import Any, cast
 import pytest
 from pydantic import JsonValue
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.agent import Agent
-from columbina.agent.inbox import InboxSplicedEvent
-from columbina.approval import APPROVAL, ApprovalRequest
-from columbina.apps.serve.rpc import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.agent import Agent
+from clavilux.agent.inbox import InboxSplicedEvent
+from clavilux.approval import APPROVAL, ApprovalRequest
+from clavilux.apps.serve.rpc import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
     METHOD_NOT_FOUND,
@@ -33,16 +33,16 @@ from columbina.apps.serve.rpc import (
     RUN_ELSEWHERE,
     RUN_STATE,
 )
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import (
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import (
     EventData,
     SessionEvent,
     TurnEndEvent,
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.workflows.config import Config
-from columbina.workflows.events import (
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import (
     WORKFLOW_ASK,
     WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
@@ -54,13 +54,13 @@ from columbina.workflows.events import (
     RunUpdate,
     WorkflowEndedEvent,
 )
-from columbina.workflows.mode import Mode
-from columbina.workflows.primitives import PROMPT_CHARACTERS
-from columbina.workflows.records import RunStore, new_run_id
-from columbina.workflows.run import Run
-from columbina.workflows.script import Script, ScriptInvalid
-from columbina.workflows.service import WORKFLOWS, StartRequest, Workflows
-from columbina.workflows.types import (
+from clavilux.workflows.mode import Mode
+from clavilux.workflows.primitives import PROMPT_CHARACTERS
+from clavilux.workflows.records import RunStore, new_run_id
+from clavilux.workflows.run import Run
+from clavilux.workflows.script import Script, ScriptInvalid
+from clavilux.workflows.service import WORKFLOWS, StartRequest, Workflows
+from clavilux.workflows.types import (
     Edit,
     EditsInvalid,
     RunError,
@@ -68,7 +68,7 @@ from columbina.workflows.types import (
     RunSource,
     RunStatus,
 )
-from columbina.workflows.views import AgentRow, RunSummary, summary_of
+from clavilux.workflows.views import AgentRow, RunSummary, summary_of
 from support.loop import Harness, lingering, user
 from support.served import Served, loaded
 from support.terminal import until
@@ -84,7 +84,7 @@ GUARD_SECONDS = 10
 LOOK_SECONDS = 0.001
 # Guessed: long enough for a request that would not wait to have been answered.
 SETTLE_SECONDS = 0.1
-LOGGER = "columbina.apps.serve.server"
+LOGGER = "clavilux.apps.serve.server"
 INSIDE = "Something went wrong inside the service process. Its log says what."
 MISSING = "wr-20261202T120000-01234567"
 NEW = "wr-20261202T120000-89abcdef"
@@ -119,7 +119,7 @@ async def installed(
     with ``background``, as the program that serves has it. ``enabled`` is the switch of the
     settings.
     """
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval, clavilux.permissions):
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     runner = Runner()
@@ -331,7 +331,7 @@ async def test_the_interface_saves_a_run_as_a_workflow_and_lists_the_saved_ones(
     answer = await far.result("workflow/save", {"run_id": run.id, "name": "review"})
 
     path = Path(answer["path"])
-    assert path.samefile(rig.parent.cwd / ".columbina" / "workflows" / "review.md")
+    assert path.samefile(rig.parent.cwd / ".clavilux" / "workflows" / "review.md")
     listed = (await far.result("workflow/saved"))["workflows"]
     assert {
         "name": "review",
@@ -1897,7 +1897,7 @@ async def test_a_conversation_whose_turn_cannot_be_told_to_stop_is_put_away_thou
     def refuse(event: SessionEvent[EventData]) -> str:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("columbina.session.store.encode_event", refuse)
+    monkeypatch.setattr("clavilux.session.store.encode_event", refuse)
     with caplog.at_level(logging.CRITICAL), caplog.at_level(logging.ERROR, logger=LOGGER):
         await far.result("session/open", {"session_id": "other"})
         await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)

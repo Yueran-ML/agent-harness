@@ -4,7 +4,7 @@
 //! accidentally inherit clip gain, pitch, fades, EQ, automation, track strips or other clips.
 //! Decoding, channel conversion and output routing remain the ordinary mixer's responsibility.
 
-use columbina_model::{
+use clavilux_model::{
     Clip, Media, MediaAudioTrack, Project, Rate, Shared, Time, Timeline, Track, TrackKind,
 };
 
@@ -37,7 +37,7 @@ pub(crate) fn project(
         // it cannot represent is refused here instead of panicking the feeder.
         track.audio.channels = u8::try_from(row.channels.len())
             .ok()
-            .filter(|count| *count <= columbina_model::audio::MOST_CHANNELS)
+            .filter(|count| *count <= clavilux_model::audio::MOST_CHANNELS)
             .ok_or("the file layout has more channels than a track can carry")?;
         track.audio.order = row.order;
         let mut clip = Clip::of_media(
@@ -57,18 +57,18 @@ pub(crate) fn project(
     let mut media = media.clone();
     media.bin = None;
     Ok(Project {
-        schema: columbina_model::project::SCHEMA,
+        schema: clavilux_model::project::SCHEMA,
         next_id: 1,
         bins: vec![],
         media: vec![Shared::new(media)],
         timelines: vec![Shared::new(timeline)],
         groups: vec![],
-        color: columbina_model::ColorSettings::default(),
+        color: clavilux_model::ColorSettings::default(),
         photos: vec![],
         albums: vec![],
         raw: std::collections::BTreeMap::new(),
-        cache: columbina_model::render_cache::CacheSettings::default(),
-        ai: columbina_model::ai::ProjectAi::default(),
+        cache: clavilux_model::render_cache::CacheSettings::default(),
+        ai: clavilux_model::ai::ProjectAi::default(),
     })
 }
 

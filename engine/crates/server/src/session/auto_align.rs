@@ -7,9 +7,9 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use columbina_model::project::{Clip, Media, Timeline};
-use columbina_model::{Change, Edit, Project, Speed, Time};
-use columbina_sync::{by_timecode, flicks_of, Alignment, Clock, Outcome, Pair, Reason, FLICKS};
+use clavilux_model::project::{Clip, Media, Timeline};
+use clavilux_model::{Change, Edit, Project, Speed, Time};
+use clavilux_sync::{by_timecode, flicks_of, Alignment, Clock, Outcome, Pair, Reason, FLICKS};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -142,7 +142,7 @@ type Moves = (Vec<(String, i64, f64)>, Vec<(String, &'static str)>);
 /// surely; and those that stay, with why.
 fn moves(
     asked: &[Asked],
-    rate: columbina_model::Rate,
+    rate: clavilux_model::Rate,
     by_media: &[Option<Result<Alignment, &'static str>>],
 ) -> Moves {
     let reference = &asked[0];
@@ -270,7 +270,7 @@ fn by_sound(
 /// The alignment of a media with itself.
 fn same() -> Alignment {
     Alignment {
-        method: columbina_sync::Method::Timecode,
+        method: clavilux_sync::Method::Timecode,
         lag: Time {
             ticks: 0,
             scale: FLICKS,
@@ -419,7 +419,7 @@ fn finished(
 struct Plan {
     timeline: String,
     revision: Option<u64>,
-    rate: columbina_model::Rate,
+    rate: clavilux_model::Rate,
     asked: Vec<Asked>,
     media: Vec<Media>,
 }

@@ -2,7 +2,7 @@
 //! error, never a panic, and what it reads is a LUT through and through. And every LUT that is
 //! written reads back as itself.
 
-use columbina_lut::{parse_cube, Domain, Interpolation, Lut, Lut1d, Lut3d, ParseError};
+use clavilux_lut::{parse_cube, Domain, Interpolation, Lut, Lut1d, Lut3d, ParseError};
 use proptest::prelude::*;
 
 /// A file that reads: a shaper, a cube, or both, with some of the dressing that files carry.

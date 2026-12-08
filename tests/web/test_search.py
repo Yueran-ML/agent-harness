@@ -6,8 +6,8 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from columbina.tools import ToolFailure
-from columbina.web.search import Engine, Result, search
+from clavilux.tools import ToolFailure
+from clavilux.web.search import Engine, Result, search
 from support.web import DUCKDUCKGO_PAGE, responding
 
 

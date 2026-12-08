@@ -3,7 +3,7 @@
 //! Within the box (the one dragged, or for a click a square of 3 % of the picture's short side
 //! about it) the red pupil is found by its display colour: a pixel is red where its r is above
 //! 0.1 and r / (g + b + ε) above 1.5, and the red region nearest the box's centre is the pupil
-//! (`columbina_retouch::redeye::correct`). It is grown by `pupil` times its radius, and within it
+//! (`clavilux_retouch::redeye::correct`). It is grown by `pupil` times its radius, and within it
 //! each pixel keeps its luma times `1 − darken` and loses its chroma, its edge feathered over a
 //! pixel. The pixels are sampled "current and below" (§9.1) and made display values for the
 //! finding (`photo::pictures::to_display`); what is corrected is written, opaque, into the
@@ -12,9 +12,9 @@
 
 use std::sync::Arc;
 
-use columbina_pixels::{Plane, Rect};
-use columbina_retouch::redeye;
-use columbina_view::{Cursor, PointerKind};
+use clavilux_pixels::{Plane, Rect};
+use clavilux_retouch::redeye;
+use clavilux_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{

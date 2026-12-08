@@ -15,7 +15,7 @@
 //! Whisper large-v3 turbo timed by its cross attentions) and kept at once as an item of the
 //! `transcribe` series of the media and of what decides its words: a job cancelled, failed or
 //! asked again goes on from the chunks that are not there. The chunks are assembled into one
-//! transcript (`columbina_ai::speech::assemble`), its words are given speakers where they are
+//! transcript (`clavilux_ai::speech::assemble`), its words are given speakers where they are
 //! asked for (`speech::speakers::assign`), and it is put into the pixel store and named by the
 //! media: `set_media_ai {transcript}`, with `set_project_ai {speakers, voices}` where speakers
 //! were given, one step, applied only where the media is still the file that it was made of.
@@ -44,22 +44,22 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_ai::ranges::Ranges;
-use columbina_ai::speech::assemble::{self, Chunk, Unit};
-use columbina_ai::speech::captions::{self, Broken};
-use columbina_ai::speech::textcut::{self, TimedWord};
-use columbina_infer::audio::mel;
-use columbina_infer::decode::Stepper;
-use columbina_infer::models::speech::{qwen3_aligner, qwen3_asr, silero, whisper};
-use columbina_infer::models::Run;
-use columbina_infer::text::bpe::Vocabulary;
-use columbina_infer::{Cancel, Device, InferError, Input, Runtime};
-use columbina_model::captions::SubtitleSettings;
-use columbina_model::transcript::{Transcript, TranscriptRef, VoicePrints, TRANSCRIPT_VERSION};
-use columbina_model::{
+use clavilux_ai::ranges::Ranges;
+use clavilux_ai::speech::assemble::{self, Chunk, Unit};
+use clavilux_ai::speech::captions::{self, Broken};
+use clavilux_ai::speech::textcut::{self, TimedWord};
+use clavilux_infer::audio::mel;
+use clavilux_infer::decode::Stepper;
+use clavilux_infer::models::speech::{qwen3_aligner, qwen3_asr, silero, whisper};
+use clavilux_infer::models::Run;
+use clavilux_infer::text::bpe::Vocabulary;
+use clavilux_infer::{Cancel, Device, InferError, Input, Runtime};
+use clavilux_model::captions::SubtitleSettings;
+use clavilux_model::transcript::{Transcript, TranscriptRef, VoicePrints, TRANSCRIPT_VERSION};
+use clavilux_model::{
     Cue, Id, Identity, Media, Project, Rate, Timecode, Timeline, Track, TrackKind,
 };
-use columbina_pixels::Store;
+use clavilux_pixels::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -2009,7 +2009,7 @@ fn written_subtitles(broken: &[Broken], rate: Rate, format: Format) -> String {
         })
         .collect();
     let mut timeline = Timeline::new("transcript", "Transcript", rate);
-    timeline.tracks = columbina_model::shared::shared([track]);
+    timeline.tracks = clavilux_model::shared::shared([track]);
     let chosen = [TRACK.to_owned()];
     let path = Path::new("transcript.srt");
     let files = if format == Format::Vtt {
@@ -2075,9 +2075,9 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use columbina_infer::{Output, OutputData};
-    use columbina_model::transcript::{Speaker, Voice, Word};
-    use columbina_model::Shared;
+    use clavilux_infer::{Output, OutputData};
+    use clavilux_model::transcript::{Speaker, Voice, Word};
+    use clavilux_model::Shared;
 
     use super::*;
     use crate::video_ai::store::series::SeriesKey;

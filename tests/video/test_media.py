@@ -1,4 +1,4 @@
-"""What the editing of video asks of ffmpeg: ``columbina.video.media``."""
+"""What the editing of video asks of ffmpeg: ``clavilux.video.media``."""
 
 import os
 import sys
@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from columbina import process, programs
-from columbina.process import Completed
-from columbina.video.media import (
+from clavilux import process, programs
+from clavilux.process import Completed
+from clavilux.video.media import (
     BUNDLED,
     MediaUnavailableError,
     Tools,

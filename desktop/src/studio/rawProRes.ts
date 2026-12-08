@@ -10,7 +10,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { EngineBridge } from '../bridge';
 import { callEngine } from './engine';
 
-const KEY = 'columbina-studio-raw-prores';
+const KEY = 'clavilux-studio-raw-prores';
 
 /** The choice kept: read, unless the user turned it off. */
 export function storedRawProRes(): boolean {

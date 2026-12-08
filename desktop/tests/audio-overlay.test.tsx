@@ -368,7 +368,7 @@ it('Ctrl toggles key selection; Ctrl+Alt deletes one point; brackets seek in tim
 });
 
 it('takes ⌘ for Ctrl with a click on a key on a Mac, which holds it in its place: the key is added to those chosen, and a drag moves them together', async () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const { call } = mount(gainKeys());
   const line = screen.getByTestId('volume-line-a1c');
   const first = line.querySelector('[data-audio-key="0"]')!, second = line.querySelector('[data-audio-key="1"]')!;
@@ -382,7 +382,7 @@ it('takes ⌘ for Ctrl with a click on a key on a Mac, which holds it in its pla
 });
 
 it('deletes one point by ⌥⌘ with a click, and copies and pastes keys by ⌘C and ⌘V on a Mac, as with Ctrl', async () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const { call, props, rerender } = mount(gainKeys());
   const line = screen.getByTestId('volume-line-a1c');
   fireEvent.pointerDown(line.querySelector('[data-audio-key="1"]')!, pointer(100, 40, { metaKey: true, altKey: true })); await settle();
@@ -399,7 +399,7 @@ it('deletes one point by ⌥⌘ with a click, and copies and pastes keys by ⌘C
 });
 
 it('takes the Windows key for no Ctrl with a click on a key on Windows: the key clicked with it is chosen alone', () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   mount(gainKeys());
   const line = screen.getByTestId('volume-line-a1c');
   const first = line.querySelector('[data-audio-key="0"]')!, second = line.querySelector('[data-audio-key="1"]')!;
@@ -409,7 +409,7 @@ it('takes the Windows key for no Ctrl with a click on a key on Windows: the key 
 });
 
 it('adds a point by Alt with the Windows key and a click on Windows, as by Alt alone, and copies and pastes no keys by the Windows key with C and V', async () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   const { call, props, rerender } = mount(gainKeys());
   const line = screen.getByTestId('volume-line-a1c');
   fireEvent.pointerDown(line.querySelector('[data-audio-key="1"]')!, pointer(100, 40, { metaKey: true, altKey: true })); await settle();

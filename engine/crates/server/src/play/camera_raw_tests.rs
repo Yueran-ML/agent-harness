@@ -8,13 +8,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use columbina_media::columbina_libraw::synthetic::Dng;
-use columbina_media::raw::{picture_of, Cancel, RawAudio, RawFacts, RawFrame};
-use columbina_media::Hardware;
-use columbina_model::project::{Clip, Timeline, Track, TrackKind};
-use columbina_model::resolve::{self, Content};
-use columbina_model::shared::shared;
-use columbina_model::{apply, Facts, Op};
+use clavilux_media::clavilux_libraw::synthetic::Dng;
+use clavilux_media::raw::{picture_of, Cancel, RawAudio, RawFacts, RawFrame};
+use clavilux_media::Hardware;
+use clavilux_model::project::{Clip, Timeline, Track, TrackKind};
+use clavilux_model::resolve::{self, Content};
+use clavilux_model::shared::shared;
+use clavilux_model::{apply, Facts, Op};
 use serde_json::json;
 
 use super::super::ahead::{Request, TrackReader, Want};
@@ -556,10 +556,10 @@ fn a_clip_inside_another_timeline_is_read_ahead_by_its_own_id_with_its_own_raw_s
     let mut other = Timeline::new("t9", "Angles", project.timelines[0].rate);
     other.width = project.timelines[0].width;
     other.height = project.timelines[0].height;
-    let scale = columbina_model::footage::nested_scale(other.rate).unwrap();
-    let begins = columbina_model::Time { ticks: 0, scale };
+    let scale = clavilux_model::footage::nested_scale(other.rate).unwrap();
+    let begins = clavilux_model::Time { ticks: 0, scale };
     other.tracks = shared(vec![
-        Track::new("V9", TrackKind::Video).with_clips(columbina_model::shared::unshared(clips))
+        Track::new("V9", TrackKind::Video).with_clips(clavilux_model::shared::unshared(clips))
     ]);
     project.timelines.push(other.into());
     project.timelines[0].tracks[track].clips =
@@ -638,7 +638,7 @@ fn an_export_develops_camera_raw_whole_with_the_settings_of_its_clip_and_never_r
         .find(|media| media.id == id)
         .expect("the media is there");
     // A proxy of camera raw that playback may read: an export reads the media itself.
-    media.proxy = Some(columbina_model::Proxy {
+    media.proxy = Some(clavilux_model::Proxy {
         path: "C:/nowhere/cache/proxies/raw-export-000000000000-r000000000000.mov".to_owned(),
         width: 32,
         height: 18,

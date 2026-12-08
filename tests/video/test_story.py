@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from columbina.video.story import (
+from clavilux.video.story import (
     StoryError,
     dialogue_track,
     line_of,
@@ -14,8 +14,8 @@ from columbina.video.story import (
     story_path,
     telling,
 )
-from columbina.video.transcribe import transcript_of
-from columbina.video.transcript import Transcript, Word
+from clavilux.video.transcribe import transcript_of
+from clavilux.video.transcript import Transcript, Word
 from support.studio import clip_of, timeline_of, track_of
 
 

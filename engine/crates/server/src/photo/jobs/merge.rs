@@ -26,10 +26,10 @@
 
 use std::sync::Arc;
 
-use columbina_model::grade::Composite;
-use columbina_model::layers::{self, Affine, Hash, Layer, LayerContent, GRADE_LAYER};
-use columbina_model::{Look, Project};
-use columbina_pixels::{Digest, Format, PixelsError, Placed, Plane, Rect, Store, TileSet, TILE};
+use clavilux_model::grade::Composite;
+use clavilux_model::layers::{self, Affine, Hash, Layer, LayerContent, GRADE_LAYER};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{Digest, Format, PixelsError, Placed, Plane, Rect, Store, TileSet, TILE};
 use serde_json::{json, Value};
 
 use super::{JobContext, JobFailure, JobOutcome};
@@ -761,14 +761,14 @@ fn merged(
         let read = common(grown(on, margin), all);
         let base = match &own {
             Some((lower, at)) => {
-                columbina_pixels::read_rgba(store, lower, moved(read, (-at.0, -at.1)), 0)
+                clavilux_pixels::read_rgba(store, lower, moved(read, (-at.0, -at.1)), 0)
                     .map_err(|error| pixels_failure(&error))?
             }
             None => doer.resampled(read).map_err(|fault| failure(&fault))?,
         };
         let made = doer.applied(base, read).map_err(|fault| failure(&fault))?;
         let kept = cleaned(cut(&made, read, on));
-        set = columbina_pixels::write_rgba(store, &set, (square.x0, square.y0), &kept, true)
+        set = clavilux_pixels::write_rgba(store, &set, (square.x0, square.y0), &kept, true)
             .map_err(|error| pixels_failure(&error))?;
     }
     Ok(Some((set, translation(by))))
@@ -896,12 +896,12 @@ mod tests {
     //! | `0.01` | the least red of the grey that the adjustment makes of the red of sRGB (some 0.037 by the sums: 0.2126 of the codes of sRGB, made linear); of the red of Rec.2020, beyond the gamut of sRGB, it made −0.0698 at the first run | 0.01 |
     //! | `0.1` | how much bluer than red the background left blue is | 0.1 |
 
-    use columbina_model::beauty::{Beauty, Spot};
-    use columbina_model::grade::{Grade, Kind, Link, Node, NodeKind, Param};
-    use columbina_model::layers::Mask;
-    use columbina_model::photo_analysis::Analysis;
-    use columbina_model::{History, Media, Op, Photo};
-    use columbina_pixels::{read_rgba, write_field, write_rgba};
+    use clavilux_model::beauty::{Beauty, Spot};
+    use clavilux_model::grade::{Grade, Kind, Link, Node, NodeKind, Param};
+    use clavilux_model::layers::Mask;
+    use clavilux_model::photo_analysis::Analysis;
+    use clavilux_model::{History, Media, Op, Photo};
+    use clavilux_pixels::{read_rgba, write_field, write_rgba};
 
     use super::*;
     use crate::photo::stack::beauty::samples;
@@ -1249,7 +1249,7 @@ mod tests {
         };
         let smooth = layer(
             "y2",
-            LayerContent::Smooth(columbina_model::layers::Smooth {
+            LayerContent::Smooth(clavilux_model::layers::Smooth {
                 strength: 0.5,
                 texture: 1.0,
                 radius: 10.0,
@@ -1447,7 +1447,7 @@ mod tests {
 
     #[test]
     fn merging_two_half_opaque_layers_draws_what_the_two_drew() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1484,7 +1484,7 @@ mod tests {
 
     #[test]
     fn merging_an_adjustment_layer_grades_the_lowers_pixels_alone() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1523,7 +1523,7 @@ mod tests {
 
     #[test]
     fn a_merge_fails_as_missing_pixels_where_something_of_either_layer_cannot_be_read() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1591,7 +1591,7 @@ mod tests {
 
     #[test]
     fn a_merge_of_a_beauty_layer_fails_as_missing_pixels_where_what_it_heals_from_cannot_be_read() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();

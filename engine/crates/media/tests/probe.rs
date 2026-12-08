@@ -5,7 +5,7 @@ mod support;
 
 use std::path::Path;
 
-use columbina_media::{identity, probe, Hardware, MediaError, Rate, VideoDecoder};
+use clavilux_media::{identity, probe, Hardware, MediaError, Rate, VideoDecoder};
 use support::{media, Sample};
 
 /// Bytes of a file of `size` that are the same wherever they are made.
@@ -17,7 +17,7 @@ fn pattern(size: usize) -> Vec<u8> {
 
 #[test]
 fn the_digest_is_the_one_that_python_makes() {
-    // From `columbina.video.project.identity_of` of the same files, run with `uv run python`.
+    // From `clavilux.video.project.identity_of` of the same files, run with `uv run python`.
     let expected = [
         (
             0,
@@ -163,7 +163,7 @@ fn a_path_with_a_nul_is_refused() {
 }
 
 /// The seconds that a duration lasts.
-fn seconds(facts: &columbina_media::Facts) -> f64 {
+fn seconds(facts: &clavilux_media::Facts) -> f64 {
     #[allow(clippy::cast_precision_loss)]
     let ticks = facts.duration.ticks as f64;
     ticks / f64::from(facts.duration.scale)
@@ -256,7 +256,7 @@ fn the_wav_file_has_sound_only_and_lasts_in_samples() {
     );
     assert_eq!(
         facts.duration,
-        columbina_media::Time {
+        clavilux_media::Time {
             ticks: 96000,
             scale: 48000
         }
@@ -350,7 +350,7 @@ fn the_duration_of_matroska_is_that_of_its_picture_from_its_start() {
         let facts = probe(&made.path).unwrap();
         assert_eq!(
             facts.duration,
-            columbina_media::Time {
+            clavilux_media::Time {
                 ticks: 4000,
                 scale: 1000
             },
@@ -440,26 +440,26 @@ fn the_frames_of_mp4_are_counted_from_its_index_and_a_dropped_frame_leaves_a_num
         facts.duration.ticks * 30,
         121 * i64::from(facts.duration.scale)
     );
-    assert_eq!(columbina_media::frame_count(&made.path).unwrap(), Some(120));
+    assert_eq!(clavilux_media::frame_count(&made.path).unwrap(), Some(120));
     assert_eq!(decoded(&made.path), (120, 120));
     // Frames before the start of an edit list are decoded and dropped, and not counted.
     if let Some(made) = media(Sample::EditList) {
-        if let Some(count) = columbina_media::frame_count(&made.path).unwrap() {
+        if let Some(count) = clavilux_media::frame_count(&made.path).unwrap() {
             assert_eq!(count, decoded(&made.path).0);
         }
     }
     // Matroska lists only its key frames: how many frames it has is not known without reading it.
     if let Some(made) = media(Sample::SameTimes) {
-        assert_eq!(columbina_media::frame_count(&made.path).unwrap(), None);
+        assert_eq!(clavilux_media::frame_count(&made.path).unwrap(), None);
     }
     if let Some(made) = media(Sample::Fhd) {
-        assert_eq!(columbina_media::frame_count(&made.path).unwrap(), Some(100));
+        assert_eq!(clavilux_media::frame_count(&made.path).unwrap(), Some(100));
     }
 }
 
 #[test]
 fn every_stream_of_sound_is_listed_with_its_channels_and_layout() {
-    use columbina_media::{sounds, SoundStream};
+    use clavilux_media::{sounds, SoundStream};
     let stream = |index, channels, layout: Option<&str>, codec: &str| SoundStream {
         index,
         channels,
@@ -512,7 +512,7 @@ fn every_stream_of_sound_is_listed_with_its_channels_and_layout() {
 
 #[test]
 fn the_facts_of_sound_name_its_layout_and_list_every_stream_of_sound() {
-    use columbina_model::AudioStream;
+    use clavilux_model::AudioStream;
     let stream = |index, channels, layout: Option<&str>| AudioStream {
         index,
         channels,

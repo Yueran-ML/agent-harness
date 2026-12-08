@@ -63,7 +63,7 @@
 //!
 //! # What is too much
 //!
-//! The text is parsed only where that is safe (see [`columbina_model::xml`]). How long it is
+//! The text is parsed only where that is safe (see [`clavilux_model::xml`]). How long it is
 //! does not say how much there is to read of it: what a compound clip holds is read again
 //! wherever the clip is used, so that a small file may hold more than is ever read; what is
 //! said of one thing may be copied for many; and one thing may be looked for among many. All
@@ -73,10 +73,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use columbina_model::footage::nested_scale;
-use columbina_model::retime::{SignedSpeed, SpeedPoint};
-use columbina_model::xml::{at_most, Refused};
-use columbina_model::Rate;
+use clavilux_model::footage::nested_scale;
+use clavilux_model::retime::{SignedSpeed, SpeedPoint};
+use clavilux_model::xml::{at_most, Refused};
+use clavilux_model::Rate;
 
 use super::{frame_of, shared, value_at, Seconds, BLEND_MODES, NAMED_RATES, OWN, REEL_KEY};
 use crate::ir::{
@@ -692,7 +692,7 @@ impl<'a> Reader<'a> {
             .filter(|(num, _)| *num > 0)
             .map(
                 |(num, den)| match (i64::try_from(num), u32::try_from(den)) {
-                    (Ok(ticks), Ok(scale)) => columbina_model::Time { ticks, scale },
+                    (Ok(ticks), Ok(scale)) => clavilux_model::Time { ticks, scale },
                     _ => Seconds::new(num, den).time(None),
                 },
             );
@@ -2379,7 +2379,7 @@ pub fn import(text: &str) -> Result<Timeline, FcpxmlError> {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::Time;
+    use clavilux_model::Time;
 
     use super::*;
     use crate::fcpxml::export;

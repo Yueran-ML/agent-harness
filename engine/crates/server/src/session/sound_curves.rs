@@ -1,7 +1,7 @@
 //! Read-only static processor curves; deliberately separate from playback telemetry.
 
-use columbina_audio::graph::{dynamics_curve, eq_response};
-use columbina_model::{Project, Strip, Timeline, TrackKind};
+use clavilux_audio::graph::{dynamics_curve, eq_response};
+use clavilux_model::{Project, Strip, Timeline, TrackKind};
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 
@@ -129,7 +129,7 @@ fn compute(
             let insert = inserts
                 .get(request.slot)
                 .ok_or_else(|| Fault::params("missing insert"))?;
-            let columbina_model::audio::fx::Effect::SoftClipper(fx) = &insert.effect else {
+            let clavilux_model::audio::fx::Effect::SoftClipper(fx) = &insert.effect else {
                 return Err(Fault::params("the insert is not Soft Clipper"));
             };
             let outputs: Vec<f64> = request
@@ -137,7 +137,7 @@ fn compute(
                 .iter()
                 .map(|x| {
                     if insert.on {
-                        columbina_audio::fx::soft_clip::curve(
+                        clavilux_audio::fx::soft_clip::curve(
                             f64::from(*x) * 10.0_f64.powf(fx.threshold_db / 20.0),
                             fx.shape / 100.0,
                         ) * 10.0_f64.powf(fx.output_db / 20.0)
@@ -222,7 +222,7 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::{History, Project};
+    use clavilux_model::{History, Project};
     use serde_json::{json, Value};
 
     fn project() -> Project {

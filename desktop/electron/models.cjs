@@ -27,7 +27,7 @@
  * Nothing is fetched of an entry that holds a file whose SHA-256 is not pinned (such an entry is
  * imported by hand, never downloaded), that names an address of another host than those of the
  * mirror and of Hugging Face, or that would write outside the folder of AI on this computer
- * (`%LOCALAPPDATA%\Columbina` on Windows, `~/.columbina/ai` elsewhere, or what `COLUMBINA_AI_HOME` names, as the engine
+ * (`%LOCALAPPDATA%\Clavilux` on Windows, `~/.clavilux/ai` elsewhere, or what `CLAVILUX_AI_HOME` names, as the engine
  * finds it: `aiRoot`). A
  * redirect goes only to those hosts too. Each download runs until it ends or is cancelled.
  */
@@ -39,7 +39,7 @@ const { mkdir, rename, rm, stat, statfs } = require('node:fs/promises');
 const path = require('node:path');
 
 /** The session that the downloads go through: one of their own, kept in memory only. */
-const PARTITION = 'columbina-models';
+const PARTITION = 'clavilux-models';
 /** The hosts that a file is fetched from: the mirror on GitHub, Hugging Face, and where each sends its files. */
 const HOSTS = new Set([
   'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'huggingface.co', 'cdn-lfs.huggingface.co',
@@ -113,17 +113,17 @@ let refusedRequests = 0;
 
 /**
  * The folder of AI on this computer of `platform`, as the engine finds it (engine/crates/infer/src/paths.rs): what
- * `COLUMBINA_AI_HOME` names; else, on Windows, Columbina in the local application data; else `ai` in the user's folder of
- * Columbina, which `COLUMBINA_HOME` names, else `.columbina` in the home folder (`USERPROFILE` on Windows, `HOME` elsewhere).
+ * `CLAVILUX_AI_HOME` names; else, on Windows, Clavilux in the local application data; else `ai` in the user's folder of
+ * Clavilux, which `CLAVILUX_HOME` names, else `.clavilux` in the home folder (`USERPROFILE` on Windows, `HOME` elsewhere).
  * Each is taken only where it is a whole path; null where none is.
  */
 function aiRoot(env, platform) {
   const whole = (value) => typeof value === 'string' && value !== '' && path.isAbsolute(value);
-  if (whole(env?.COLUMBINA_AI_HOME)) return path.resolve(env.COLUMBINA_AI_HOME);
-  if (platform === 'win32' && whole(env?.LOCALAPPDATA)) return path.join(env.LOCALAPPDATA, 'Columbina');
-  if (whole(env?.COLUMBINA_HOME)) return path.join(env.COLUMBINA_HOME, 'ai');
+  if (whole(env?.CLAVILUX_AI_HOME)) return path.resolve(env.CLAVILUX_AI_HOME);
+  if (platform === 'win32' && whole(env?.LOCALAPPDATA)) return path.join(env.LOCALAPPDATA, 'Clavilux');
+  if (whole(env?.CLAVILUX_HOME)) return path.join(env.CLAVILUX_HOME, 'ai');
   const home = platform === 'win32' ? env?.USERPROFILE : env?.HOME;
-  return whole(home) ? path.join(home, '.columbina', 'ai') : null;
+  return whole(home) ? path.join(home, '.clavilux', 'ai') : null;
 }
 
 /** Whether an address may be fetched: of HTTPS, on a host of the mirror or of Hugging Face, with no port and no name or password of its own. */

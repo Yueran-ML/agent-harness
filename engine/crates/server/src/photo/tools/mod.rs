@@ -107,7 +107,7 @@ pub struct ToolSpec {
     reason = "its output point, the tilt, the keys and the clicks are read by the tools of wave 3"
 )]
 pub struct ToolEvent {
-    pub kind: columbina_view::PointerKind,
+    pub kind: clavilux_view::PointerKind,
     /// Output pixels; picture pixels; picture pixels at the target's place (through the warps
     /// above it); the target pixel layer's own pixels (through its transform⁻¹; `at_target` for
     /// other targets).
@@ -118,7 +118,7 @@ pub struct ToolEvent {
     /// How hard a pen presses, 0 to 1 (1 for the mouse), and how it leans, in degrees.
     pub pressure: f32,
     pub tilt: [f32; 2],
-    pub button: Option<columbina_view::Button>,
+    pub button: Option<clavilux_view::Button>,
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
@@ -147,11 +147,11 @@ pub enum Action {
 pub struct ToolContext<'a> {
     pub photo: &'a str,
     /// The project as the monitor has it, and its revision.
-    pub project: &'a std::sync::Arc<columbina_model::Project>,
+    pub project: &'a std::sync::Arc<clavilux_model::Project>,
     pub revision: u64,
     /// The current version's look, or the pending one while a stroke is under way.
-    pub look: &'a columbina_model::Look,
-    pub store: &'a std::sync::Arc<columbina_pixels::Store>,
+    pub look: &'a clavilux_model::Look,
+    pub store: &'a std::sync::Arc<clavilux_pixels::Store>,
     /// The monitor's drawer: what `stack::StackParts` is made with (spec §7.9c).
     pub drawer: &'a mut crate::photo::Drawer,
     /// How the look drawn is framed (over the grown picture), and its legs map (spec §6.7).
@@ -179,7 +179,7 @@ pub enum Changed {
     /// What the photo shows changed: the look to show and the rectangles of the picture that
     /// changed (picture pixels: left, top, width and height).
     Pending {
-        look: columbina_model::Look,
+        look: clavilux_model::Look,
         dirty: Vec<[f64; 4]>,
         tint: Option<crate::photo::pending::Tint>,
     },
@@ -209,9 +209,9 @@ pub struct Commit {
     /// card of its own), the AI runtime, the project's folder.
     pub finish: Finish,
     /// What the stroke read, checked under the lock before the ops are applied (else `stale`).
-    pub check: Box<dyn Fn(&columbina_model::Project) -> bool + Send>,
+    pub check: Box<dyn Fn(&clavilux_model::Project) -> bool + Send>,
     /// What it staged, unstaged once the commit is applied or refused.
-    pub staged: Vec<columbina_pixels::Digest>,
+    pub staged: Vec<clavilux_pixels::Digest>,
 }
 
 impl std::fmt::Debug for Commit {
@@ -306,7 +306,7 @@ pub trait Tool: Send {
     }
 
     /// The system cursor shown: none for tools that draw a ring.
-    fn cursor(&self) -> columbina_view::Cursor;
+    fn cursor(&self) -> clavilux_view::Cursor;
 }
 
 /// The tool of a spec (one arm per kind of spec §7.7, each calling `<module>::make`).
@@ -346,13 +346,13 @@ pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn To
 /// for the tools that draw a ring, a move cursor for the move and free transform tools, a
 /// cross for the others.
 #[must_use]
-pub fn cursor_of(kind: &str) -> columbina_view::Cursor {
+pub fn cursor_of(kind: &str) -> clavilux_view::Cursor {
     match kind {
         "brush" | "eraser" | "heal" | "spot_heal" | "clone" | "remove" | "liquify" | "blemish" => {
-            columbina_view::Cursor::None
+            clavilux_view::Cursor::None
         }
-        "move" | "transform" => columbina_view::Cursor::Move,
-        _ => columbina_view::Cursor::Crosshair,
+        "move" | "transform" => clavilux_view::Cursor::Move,
+        _ => clavilux_view::Cursor::Crosshair,
     }
 }
 

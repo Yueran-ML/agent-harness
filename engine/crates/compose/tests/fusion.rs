@@ -6,32 +6,32 @@
 //! picture of its first input; a Blur is held to the filters of the neighbourhoods on the
 //! processor (`neighbourhood.rs`) and a Mosaic to its mathematics (`mosaic.rs`); and a layer
 //! without a composition is drawn as it always was. Without an adapter the tests are skipped,
-//! unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_compose::grade::maths::Constants;
-use columbina_compose::grade::REC709_LUMA;
-use columbina_compose::keyer::{self, Incoming};
-use columbina_compose::mask::{self, Common, Shape};
-use columbina_compose::merge::{merge_pixel, Settings};
-use columbina_compose::mosaic;
-use columbina_compose::neighbourhood::{self, Image};
-use columbina_compose::{
+use clavilux_compose::grade::maths::Constants;
+use clavilux_compose::grade::REC709_LUMA;
+use clavilux_compose::keyer::{self, Incoming};
+use clavilux_compose::mask::{self, Common, Shape};
+use clavilux_compose::merge::{merge_pixel, Settings};
+use clavilux_compose::mosaic;
+use clavilux_compose::neighbourhood::{self, Image};
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorOp, ColorRange, Composite, Compositor, Crop, Filter,
     Fusion, Gpu, LayerColor, Scene, SceneLayer, Source, Stage, Target, Text, Transform, YuvCoding,
     YuvMatrix,
 };
-use columbina_media::{Alpha, NativePicture, PictureFormat};
-use columbina_model::fusion::{
+use clavilux_media::{Alpha, NativePicture, PictureFormat};
+use clavilux_model::fusion::{
     BlurFilter, Blurred, DeltaKeyed, DeltaKeyer, EllipseShape, FillMethod, Fused, FusedKind,
     FusedNode, KeyerView, Masked, Merged, Mosaicked, Operator, PaintMode, Pattern, PolygonShape,
     RectangleShape, ReplaceMode, SpillMethod, Tracked, Tracker, TrackerMerge, TrackerOperation,
     Transformed, MOST_POINTS,
 };
-use columbina_model::project::{Rgba, Styled, TextAlign};
+use clavilux_model::project::{Rgba, Styled, TextAlign};
 
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 8;
@@ -4008,7 +4008,7 @@ fn a_node_viewed_alone_is_fitted_whole_into_the_frame_over_black() {
         ),
     ];
     for (what, size, canvas, lies) in cases {
-        let told = columbina_compose::geometry::fitted(
+        let told = clavilux_compose::geometry::fitted(
             (f64::from(canvas.0), f64::from(canvas.1)),
             (f64::from(size.0), f64::from(size.1)),
         );
@@ -4052,7 +4052,7 @@ fn a_node_viewed_alone_is_fitted_whole_into_the_frame_over_black() {
     let shown = halves(&gpu, &mut compositor, &media_in);
     assert_eq!(shown, halves(&gpu, &mut compositor, &plain));
     assert_eq!(
-        columbina_compose::geometry::fitted((64.0, 36.0), (16.0, 8.0)),
+        clavilux_compose::geometry::fitted((64.0, 36.0), (16.0, 8.0)),
         Some([0.0, 2.0, 64.0, 32.0])
     );
     let row = 64 * 4;
@@ -4085,7 +4085,7 @@ fn a_mask_node_viewed_alone_is_white_by_its_mask_where_its_picture_lies() {
     let (shape, common) = maths_of(&soft);
     let wanted = mask::mask(side, side, &shape, &common, None);
     assert_eq!(
-        columbina_compose::geometry::fitted((64.0, 32.0), (32.0, 32.0)),
+        clavilux_compose::geometry::fitted((64.0, 32.0), (32.0, 32.0)),
         Some([16.0, 0.0, 32.0, 32.0])
     );
     let alone = viewer(

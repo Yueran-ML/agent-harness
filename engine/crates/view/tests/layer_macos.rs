@@ -12,13 +12,13 @@
 //!
 //! A context is made on the connection of the process to the window server: a session without
 //! one (no one logged in at the screen) skips these tests, unless
-//! `COLUMBINA_REQUIRE_WINDOW_SERVER` is 1.
+//! `CLAVILUX_REQUIRE_WINDOW_SERVER` is 1.
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_view::{
+use clavilux_view::{
     Button, Content, Cursor, Edr, Event, Gpu, HdrTransfer, Input, NativePicture, Output, Picture,
     PointerKind, RawParent, Rect, Report, View, ViewError,
 };
@@ -44,11 +44,11 @@ fn attach(rect: Rect, report: Report) -> Option<(View, Arc<Gpu>)> {
 
 /// A view allowed HDR or not, or none where there is no card or no window server.
 fn attach_allowed(rect: Rect, report: Report, hdr: bool) -> Option<(View, Arc<Gpu>)> {
-    let gpu = columbina_compose::gpu_for_tests()?;
+    let gpu = clavilux_compose::gpu_for_tests()?;
     match View::attach_with_hdr(PARENT, rect, Arc::clone(&gpu), report, hdr) {
         Ok(view) => Some((view, gpu)),
         Err(ViewError::Window(message))
-            if std::env::var("COLUMBINA_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1") =>
+            if std::env::var("CLAVILUX_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1") =>
         {
             eprintln!("skipped: no context of Core Animation: {message}");
             None
@@ -89,7 +89,7 @@ fn solid(width: u32, height: u32, codes: [u8; 3]) -> Arc<NativePicture> {
     for pair in chroma.as_chunks_mut::<2>().0 {
         *pair = [cb, cr];
     }
-    Arc::new(columbina_compose::yuv::native_of(Picture {
+    Arc::new(clavilux_compose::yuv::native_of(Picture {
         frame: 0,
         width,
         height,
@@ -373,7 +373,7 @@ fn a_view_declares_its_pictures_of_sdr_in_srgb_each_time_its_surface_is_configur
 
 #[test]
 fn a_parent_of_windows_is_refused_on_macos() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let error = View::attach(RawParent::Windows(0x7FFF_0001), RECT, gpu).err();

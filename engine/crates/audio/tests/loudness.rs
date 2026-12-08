@@ -16,13 +16,13 @@
 
 use std::f64::consts::TAU;
 
-use columbina_audio::analysis::analyze;
-use columbina_audio::loudness::{
+use clavilux_audio::analysis::analyze;
+use clavilux_audio::loudness::{
     cell_frames, energy, loudness_tap, lufs, percentile_rank, weight, Cell, KFilter, Loudness,
     OFFSET,
 };
-use columbina_audio::testing::{noise, realtime, rt_violations, CountingAllocator, Rng};
-use columbina_audio::{Layout, Role};
+use clavilux_audio::testing::{noise, realtime, rt_violations, CountingAllocator, Rng};
+use clavilux_audio::{Layout, Role};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -64,7 +64,7 @@ fn ours(
     layout: Layout,
     channels: &[Vec<f32>],
     true_peak: bool,
-) -> columbina_audio::analysis::Analysis {
+) -> clavilux_audio::analysis::Analysis {
     analyze(RATE, layout, true_peak, &slices(channels))
 }
 
@@ -135,7 +135,7 @@ fn after(line: &str, key: &str) -> Option<f64> {
 fn ffmpeg(channels: &[Vec<f32>], true_peak: bool, name: &str) -> Option<Ffmpeg> {
     let program = ffmpeg_program()?;
     let path = std::env::temp_dir().join(format!(
-        "columbina-loudness-{name}-{}.wav",
+        "clavilux-loudness-{name}-{}.wav",
         std::process::id()
     ));
     std::fs::write(&path, wav(channels)).unwrap();
@@ -183,7 +183,7 @@ fn ffmpeg(channels: &[Vec<f32>], true_peak: bool, name: &str) -> Option<Ffmpeg> 
 fn beside_ffmpeg(
     name: &str,
     channels: &[Vec<f32>],
-    ours: &columbina_audio::analysis::Analysis,
+    ours: &clavilux_audio::analysis::Analysis,
     true_peak: bool,
 ) {
     let Some(theirs) = ffmpeg(channels, true_peak, name) else {

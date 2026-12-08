@@ -7,16 +7,16 @@
 //! build:
 //!
 //! ```text
-//! cargo test --release -p columbina-store --lib journal -- --include-ignored --nocapture
+//! cargo test --release -p clavilux-store --lib journal -- --include-ignored --nocapture
 //! ```
 
 use std::thread;
 use std::time::{Duration, Instant};
 
-use columbina_model::samples::bounds::Bounds;
-use columbina_model::samples::large::{Size, Spec};
-use columbina_model::samples::session::{session, Step};
-use columbina_model::{Applied, Change, Clip, History, Time};
+use clavilux_model::samples::bounds::Bounds;
+use clavilux_model::samples::large::{Size, Spec};
+use clavilux_model::samples::session::{session, Step};
+use clavilux_model::{Applied, Change, Clip, History, Time};
 use serde_json::json;
 
 use super::*;

@@ -16,7 +16,7 @@ export function BalanceLine({ service }: { service: string }) {
   // Only the answer to the last question counts: the service may be another one by then.
   const asked = useRef(0);
   const ask = useCallback(async () => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge) return;
     const number = ++asked.current;
     setBalance({ kind: 'unknown' });
@@ -30,7 +30,7 @@ export function BalanceLine({ service }: { service: string }) {
   }, [service]);
   useEffect(() => { void ask(); }, [ask]);
 
-  if (!window.columbina) return null;
+  if (!window.clavilux) return null;
   const hints = words.hint.balance;
   return <div className="balance" data-test="balance" data-kind={balance.kind}>
     <div className="setting-row">

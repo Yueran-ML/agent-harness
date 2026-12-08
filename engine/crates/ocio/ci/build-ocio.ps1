@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds the static OpenColorIO that the crate columbina-ocio links, into the directory that
+Builds the static OpenColorIO that the crate clavilux-ocio links, into the directory that
 OCIO_DIR names.
 
 .DESCRIPTION

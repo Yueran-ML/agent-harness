@@ -3,8 +3,8 @@
 //! effects of clips; and the sound of clips. Each names things of the project most of the time,
 //! and now and then something that is not there, or settings that are refused.
 
-use columbina_model::audio::fx::{GainFx, LimiterFx};
-use columbina_model::{
+use clavilux_model::audio::fx::{GainFx, LimiterFx};
+use clavilux_model::{
     ChannelMap, ChannelSource, ChannelSources, ClipPitch, Effect, Equalizer, Insert, InsertsOf, Op,
     Project, Timeline, TrackKind,
 };

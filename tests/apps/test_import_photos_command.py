@@ -1,4 +1,4 @@
-"""``columbina video import-photos``: what the desktop runs to import photos into its studio."""
+"""``clavilux video import-photos``: what the desktop runs to import photos into its studio."""
 
 import json
 from pathlib import Path
@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from columbina.apps import video_command
-from columbina.apps.launcher import main
-from columbina.video.engine import Engine
+from clavilux.apps import video_command
+from clavilux.apps.launcher import main
+from clavilux.video.engine import Engine
 from support.apple_library import CATALINA, made
 from support.photo_studio import PhotoStudio
 
@@ -23,7 +23,7 @@ def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PhotoStudio:
     workspace.mkdir()
 
     async def attach(project: Path, *, program: str, client: str = "agent", **_: Any) -> Any:
-        assert project == workspace.resolve() / ".columbina/studio"
+        assert project == workspace.resolve() / ".clavilux/studio"
         assert (program, client) == ("engine.exe", "cli")
         return studio
 
@@ -117,7 +117,7 @@ def test_what_cannot_be_imported_is_said(
     assert "not a Photos library" in lines(capsys)[-1]["error"]
     assert main(["video", "import-photos", "--workspace", str(tmp_path / "nowhere"),
                  "--folder", str(plain)]) == 2  # fmt: skip
-    assert capsys.readouterr().out.startswith("columbina: workspace does not exist")
+    assert capsys.readouterr().out.startswith("clavilux: workspace does not exist")
     with pytest.raises(SystemExit):
         main(["video", "import-photos", "--workspace", workspace, "--library", str(plain),
               "--folder", str(plain)])  # fmt: skip

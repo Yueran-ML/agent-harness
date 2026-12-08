@@ -4,7 +4,7 @@
 //! none of its layers read; an edit of any clip under the span makes it miss, and one of the
 //! grade of the timeline or of the subtitles, which are drawn over it, does not; the monitor
 //! draws no frame from its span where it shows the timeline otherwise than it is. Without an
-//! adapter the tests that draw are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! adapter the tests that draw are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 //!
 //! Bounds that are guesses until run: how long the keys, and the writing of an entry, are
 //! waited for ([`WAITED`]).
@@ -12,9 +12,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use columbina_cache::{Budget, Kind as Entered, Store, Volume};
-use columbina_model::grade::Target as GradeTarget;
-use columbina_model::Cue;
+use clavilux_cache::{Budget, Kind as Entered, Store, Volume};
+use clavilux_model::grade::Target as GradeTarget;
+use clavilux_model::Cue;
 
 use super::grades::{colour, grey, monitor, timeline_of, ORANGE, TEAL};
 use super::*;
@@ -64,7 +64,7 @@ fn spanned() -> Project {
     c1.cache.color_output = true;
     let mut c2 = colour("c2", TEAL, 0, 40);
     c2.transform.scale = 0.5.into();
-    c2.composite = columbina_model::grade::Composite::Screen;
+    c2.composite = clavilux_model::grade::Composite::Screen;
     let mut project = timeline_of(vec![c1], 64, 36);
     let timeline = &mut project.timelines[0];
     timeline.grade = grey();
@@ -146,7 +146,7 @@ fn kinds(store: &Mutex<Store>) -> Vec<Entered> {
 
 #[test]
 fn a_frame_drawn_from_its_span_is_the_frame_drawn_from_its_layers_to_the_bit() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -182,7 +182,7 @@ fn no_layer_of_a_frame_drawn_from_its_span_is_read() {
     else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -219,7 +219,7 @@ fn no_layer_of_a_frame_drawn_from_its_span_is_read() {
 
 #[test]
 fn an_edit_of_a_clip_under_the_span_makes_it_miss_and_one_drawn_over_it_does_not() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -258,11 +258,11 @@ fn an_edit_of_a_clip_under_the_span_makes_it_miss_and_one_drawn_over_it_does_not
     let mut placed = project.clone();
     clip_mut(&mut placed, "c2").transform.scale = 0.25.into();
     let mut blended = project.clone();
-    clip_mut(&mut blended, "c2").composite = columbina_model::grade::Composite::Normal;
+    clip_mut(&mut blended, "c2").composite = clavilux_model::grade::Composite::Normal;
     // The marked clip itself.
     let mut recoloured = project.clone();
-    clip_mut(&mut recoloured, "c1").source = columbina_model::Source::Color {
-        color: columbina_model::Rgba(TEAL),
+    clip_mut(&mut recoloured, "c1").source = clavilux_model::Source::Color {
+        color: clavilux_model::Rgba(TEAL),
     };
     // A clip under it turned off.
     let mut off = project.clone();
@@ -288,7 +288,7 @@ fn an_edit_of_a_clip_under_the_span_makes_it_miss_and_one_drawn_over_it_does_not
 
 #[test]
 fn a_frame_shown_otherwise_than_the_timeline_is_not_drawn_from_its_span_nor_written() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();

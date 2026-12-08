@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use columbina_model::grade::{Corrector, Grade, NodeKind, Port, OUTPUT, SOURCE};
+use clavilux_model::grade::{Corrector, Grade, NodeKind, Port, OUTPUT, SOURCE};
 
 use super::effects::{Codes, EffectCode, PlaneKind};
 use super::layout::{self, CORRECTOR, KEY_INPUT, KEY_OUTPUT};
@@ -348,7 +348,7 @@ impl Plan {
         }
         let step_of: HashMap<usize, usize> =
             order.iter().enumerate().map(|(s, &n)| (n, s)).collect();
-        let from = |link: Option<&columbina_model::grade::Link>| -> Option<From> {
+        let from = |link: Option<&clavilux_model::grade::Link>| -> Option<From> {
             let link = link?;
             if link.from == SOURCE {
                 return Some(From::Source);

@@ -10,7 +10,7 @@
 //! What is set once is a parameter ramped over 10 ms ([`Smoothed`], C-T1); where a lane of
 //! automation is, its value takes the place of the parameter, sample by sample (T14).
 
-use columbina_model::Lane;
+use clavilux_model::Lane;
 
 use crate::constants::MAX_CHANNELS;
 use crate::db_to_gain;
@@ -260,7 +260,7 @@ impl Strip {
             }
             // A control touched while automation is recorded (T16), however the lane was read.
             if lane.held.is_held() {
-                let log = lane.lane.scale == Some(columbina_model::LaneScale::Log);
+                let log = lane.lane.scale == Some(clavilux_model::LaneScale::Log);
                 lane.held.apply(lane.lane.kind, log, values);
             }
         }

@@ -13,9 +13,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_model::{Look, Project};
-use columbina_pixels::{raster, Plane, Rect, Store};
-use columbina_view::{Cursor, PointerKind};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{raster, Plane, Rect, Store};
+use clavilux_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{

@@ -3,9 +3,9 @@
 //! by their paths ([`Op::SetClipKeys`], [`Op::SpliceClipKeys`]), and how those keys are read at
 //! a frame and moved with the clip's own.
 
-use columbina_model::grade::{Interp, Key, Param};
-use columbina_model::resolve::{video_at, Content};
-use columbina_model::{
+use clavilux_model::grade::{Interp, Key, Param};
+use clavilux_model::resolve::{video_at, Content};
+use clavilux_model::{
     apply, apply_done, Clip, Op, OpError, Project, Rgba, Source, Styled, TextAlign,
     TitleBackground, TitleShadow, TitleSpan, TitleStroke, TitleStyle,
 };
@@ -475,11 +475,11 @@ fn the_keys_of_the_parts_of_a_style_move_with_its_others_and_its_runs_stay() {
     // A trim of the head of the title leaves each at its frame of the timeline.
     let mut project = with_title("Hello", style);
     let before = styled_at(&project, 220);
-    let edit: columbina_model::Edit = serde_json::from_value(json!({
+    let edit: clavilux_model::Edit = serde_json::from_value(json!({
         "edit": "trim", "timeline": "t1", "clip": "k1", "edge": "in", "delta": 10,
     }))
     .unwrap();
-    columbina_model::expand(&mut project, edit).unwrap();
+    clavilux_model::expand(&mut project, edit).unwrap();
     assert_eq!(
         style_of(&project)
             .stroke

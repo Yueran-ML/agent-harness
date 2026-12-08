@@ -173,7 +173,7 @@ wheels = [
 ]
 
 [[package]]
-name = "columbina"
+name = "clavilux"
 version = "0.3.0"
 source = { editable = "." }
 dependencies = [

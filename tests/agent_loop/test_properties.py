@@ -18,14 +18,14 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
-import columbina.agent
-import columbina.agent_loop
-import columbina.llm
-import columbina.session
-import columbina.tools
-from columbina.agent import AGENTS, INBOX, STREAM, Agent, AgentSpec, StreamFrame
-from columbina.kernel import Context
-from columbina.llm import (
+import clavilux.agent
+import clavilux.agent_loop
+import clavilux.llm
+import clavilux.session
+import clavilux.tools
+from clavilux.agent import AGENTS, INBOX, STREAM, Agent, AgentSpec, StreamFrame
+from clavilux.kernel import Context
+from clavilux.llm import (
     LLM,
     AssistantMessage,
     LlmFailure,
@@ -34,8 +34,8 @@ from columbina.llm import (
     ToolMessage,
     UserMessage,
 )
-from columbina.llm.adapters.scripted import Call, Reply, Scripted
-from columbina.session import (
+from clavilux.llm.adapters.scripted import Call, Reply, Scripted
+from clavilux.session import (
     SESSION_EVENT,
     SESSIONS,
     TURN,
@@ -53,7 +53,7 @@ from columbina.session import (
     UserMessageEvent,
     closing_events,
 )
-from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
+from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun
 from support.loop import MODEL, from_a_source
 
 
@@ -391,11 +391,11 @@ def waiting_texts(session: Session) -> list[str]:
 
 async def build(root: Path | None, script: list[Reply]) -> tuple[Context, Run]:
     ctx = Context()
-    await ctx.plugin(columbina.session, None if root is None else {"root": root})
-    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 5})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.agent)
-    await ctx.plugin(columbina.agent_loop, {"max_parallel_tool_calls": PARALLEL})
+    await ctx.plugin(clavilux.session, None if root is None else {"root": root})
+    await ctx.plugin(clavilux.llm, {"idle_timeout_seconds": 5})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.agent)
+    await ctx.plugin(clavilux.agent_loop, {"max_parallel_tool_calls": PARALLEL})
     model = Scripted(script)
     bench = Bench()
     ctx.use(LLM).adapters.add(ctx, "scripted", model)
@@ -406,7 +406,7 @@ async def build(root: Path | None, script: list[Reply]) -> tuple[Context, Run]:
 
 
 class Complaints(logging.Handler):
-    """Collects what Columbina logs as an error. Nothing in these examples should be one."""
+    """Collects what Clavilux logs as an error. Nothing in these examples should be one."""
 
     def __init__(self) -> None:
         super().__init__(level=logging.ERROR)
@@ -419,11 +419,11 @@ class Complaints(logging.Handler):
 def scenario(data: st.DataObject, root: Path | None) -> None:
     """Play one example in an event loop of its own, and let nothing in it log an error."""
     complaints = Complaints()
-    logging.getLogger("columbina").addHandler(complaints)
+    logging.getLogger("clavilux").addHandler(complaints)
     try:
         asyncio.run(play(data, root))
     finally:
-        logging.getLogger("columbina").removeHandler(complaints)
+        logging.getLogger("clavilux").removeHandler(complaints)
     assert complaints.messages == []
 
 
@@ -575,7 +575,7 @@ def notes_problems(events: Sequence[SessionEvent[EventData]]) -> list[str]:
 
 
 def test_the_checks_of_these_tests_find_what_they_look_for() -> None:
-    from columbina.llm import TextBlock, ToolCallBlock
+    from clavilux.llm import TextBlock, ToolCallBlock
 
     def user(text: str) -> UserMessage:
         return UserMessage(content=(TextBlock(text=text),))
@@ -664,7 +664,7 @@ def test_the_checks_of_these_tests_find_what_they_look_for() -> None:
 async def test_an_input_that_is_lost_is_noticed_also_after_a_cancellation_that_dropped_others() -> (
     None
 ):
-    from columbina.agent import clear_inbox
+    from clavilux.agent import clear_inbox
 
     async def example(*, lose_the_second: bool) -> Run:
         ctx, run = await build(None, [Reply(text="Done.")])

@@ -1,11 +1,11 @@
-"""What a message of Feishu says, and how an answer is written: ``columbina.feishu.messages``."""
+"""What a message of Feishu says, and how an answer is written: ``clavilux.feishu.messages``."""
 
 import json
 
 import pytest
 
-from columbina.feishu import messages
-from columbina.feishu.messages import File, Text, Unread, parts, posted, read
+from clavilux.feishu import messages
+from clavilux.feishu.messages import File, Text, Unread, parts, posted, read
 
 
 def content(value: object) -> str:

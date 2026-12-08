@@ -7,12 +7,12 @@ const subscribe = (channel, callback) => {
   ipcRenderer.on(channel, listener);
   return () => ipcRenderer.removeListener(channel, listener);
 };
-contextBridge.exposeInMainWorld('columbinaScopes', {
+contextBridge.exposeInMainWorld('claviluxScopes', {
   // Which keys the window takes and names go by the system: ⇧⌘W closes it on a Mac, Ctrl+Shift+W elsewhere.
   platform: process.platform,
-  context: () => ipcRenderer.invoke('columbina-scopes:context'),
-  onContext: (callback) => subscribe('columbina-scopes:context', callback),
-  call: (method, params) => ipcRenderer.invoke('columbina-scopes:call', { method, params }),
-  onEvent: (callback) => subscribe('columbina-scopes:event', callback),
-  close: () => ipcRenderer.invoke('columbina-scopes:close'),
+  context: () => ipcRenderer.invoke('clavilux-scopes:context'),
+  onContext: (callback) => subscribe('clavilux-scopes:context', callback),
+  call: (method, params) => ipcRenderer.invoke('clavilux-scopes:call', { method, params }),
+  onEvent: (callback) => subscribe('clavilux-scopes:event', callback),
+  close: () => ipcRenderer.invoke('clavilux-scopes:close'),
 });

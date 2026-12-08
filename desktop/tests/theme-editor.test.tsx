@@ -109,7 +109,7 @@ function Themes({ previews, first = 'moonveil' }: { previews: (ThemeLook | null)
   </>;
 }
 const drawn = async (shelf: unknown, first?: ThemeChoice, words = en) => {
-  vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), themes: shelf });
+  vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), themes: shelf });
   const previews: (ThemeLook | null)[] = [];
   const page = render(<Words.Provider value={words}><Themes previews={previews} first={first} /></Words.Provider>);
   await settle();
@@ -285,7 +285,7 @@ describe('the themes in the settings', () => {
       [ja, 'linux', '「Sakura」をごみ箱に移動します。あとでごみ箱から元に戻せます。', 'ごみ箱に移動'],
     ] as const) {
       const { shelf } = shelfWith([sakura]);
-      vi.stubGlobal('columbina', { platform, setTheme: vi.fn(async () => {}), themes: shelf });
+      vi.stubGlobal('clavilux', { platform, setTheme: vi.fn(async () => {}), themes: shelf });
       render(<Words.Provider value={words}><Themes previews={[]} /></Words.Provider>);
       await settle();
       await press('theme-delete-sakura');
@@ -368,7 +368,7 @@ describe('a theme that is being made, on the whole window', () => {
   it('is shown on the window and its bar, and the window is as it was when it is given up', async () => {
     const { shelf } = shelfWith([]);
     const setTheme = vi.fn(async (_theme: string) => {});
-    vi.stubGlobal('columbina', { setTheme, themes: shelf });
+    vi.stubGlobal('clavilux', { setTheme, themes: shelf });
     render(<App />);
     await settle();
     expect(setTheme.mock.calls).toEqual([['moonveil']]);
@@ -392,7 +392,7 @@ describe('a theme that is being made, on the whole window', () => {
   it('is chosen once it is kept, and the shell is told of it', async () => {
     const { shelf } = shelfWith([]);
     const setTheme = vi.fn(async (_theme: string) => {});
-    vi.stubGlobal('columbina', { setTheme, themes: shelf });
+    vi.stubGlobal('clavilux', { setTheme, themes: shelf });
     render(<App />);
     await settle();
     await act(async () => { fireEvent.keyDown(document.body, { key: ',', ctrlKey: true }); });

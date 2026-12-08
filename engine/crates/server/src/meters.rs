@@ -1,7 +1,7 @@
 //! The meters of the timeline as it plays (plan T9b): the levels of each track and bus before and
 //! after its fader, the Control Room meter, and the loudness meter of the bus that is monitored
 //! (p. 3688, p. 3887–3888, p. 3979–3986), read from the graphs that play into a
-//! [`columbina_audio::metering::Board`], and `audio.meters` and `audio.loudness`.
+//! [`clavilux_audio::metering::Board`], and `audio.meters` and `audio.loudness`.
 //!
 //! One board for the engine ([`hub`]): the thread that builds the graphs of the sound
 //! (`play::sound`) offers it the taps of each graph it builds, and a thread of its own reads them
@@ -14,16 +14,16 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_audio::constants::METER_RATE_HZ;
-use columbina_audio::graph::{Graph, Owner};
-use columbina_audio::loudness::Reading;
-use columbina_audio::meter::{position, Ballistics, Detector, MeterType, PeakIndicator, Scale};
-use columbina_audio::metering::Board;
-use columbina_audio::standards::{self, Measure, Standard, Verdict};
-use columbina_model::audio::{
+use clavilux_audio::constants::METER_RATE_HZ;
+use clavilux_audio::graph::{Graph, Owner};
+use clavilux_audio::loudness::Reading;
+use clavilux_audio::meter::{position, Ballistics, Detector, MeterType, PeakIndicator, Scale};
+use clavilux_audio::metering::Board;
+use clavilux_audio::standards::{self, Measure, Standard, Verdict};
+use clavilux_model::audio::{
     Detector as ModelDetector, LoudnessStandard, MeterKind, MeterScale, PeakHold,
 };
-use columbina_model::TimelineAudio;
+use clavilux_model::TimelineAudio;
 use serde_json::{json, Value};
 
 /// What the meters of the engine read, and the timeline whose graphs it reads.
@@ -74,7 +74,7 @@ impl Meters {
         self.reading.get_or_init(|| {
             let meters = Arc::downgrade(self);
             let started = std::thread::Builder::new()
-                .name("columbina-meters".into())
+                .name("clavilux-meters".into())
                 .spawn(move || {
                     let period = Duration::from_secs_f64(1.0 / f64::from(METER_RATE_HZ));
                     let mut last = Instant::now();
@@ -229,7 +229,7 @@ pub(crate) fn meter_type(audio: &TimelineAudio) -> MeterType {
     }
 }
 
-/// The standard of `columbina_audio::standards` that the project's names.
+/// The standard of `clavilux_audio::standards` that the project's names.
 pub(crate) fn standard_of(standard: LoudnessStandard) -> &'static Standard {
     let id = match standard {
         LoudnessStandard::Bs1770_1 => "bs1770-1",
@@ -290,7 +290,7 @@ fn loudness(board: &Board, ours: bool, audio: &TimelineAudio) -> Value {
     let reading = if ours {
         board.reading()
     } else {
-        *NOTHING.get_or_init(|| columbina_audio::loudness::Loudness::new().reading())
+        *NOTHING.get_or_init(|| clavilux_audio::loudness::Loudness::new().reading())
     };
     let integrated = match standard.measure {
         Measure::Gated => reading.integrated,
@@ -323,7 +323,7 @@ fn loudness(board: &Board, ours: bool, audio: &TimelineAudio) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::audio::CustomMeter;
+    use clavilux_model::audio::CustomMeter;
 
     #[test]
     fn every_standard_of_the_project_is_one_of_the_table() {
@@ -383,8 +383,8 @@ mod tests {
 
     #[test]
     fn only_a_graph_offered_switches_the_timeline_of_the_meters() {
-        use columbina_audio::graph::{Options, Purpose};
-        let project = columbina_model::Project::sample();
+        use clavilux_audio::graph::{Options, Purpose};
+        let project = clavilux_model::Project::sample();
         let graph = Graph::build(&project, 0, Options::new(512, Purpose::Preview)).unwrap();
         let audio = TimelineAudio::default();
         let meters = Arc::new(Meters::new());

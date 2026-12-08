@@ -6,10 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     Composition, Input, Kind, Link, Node, NodeKind, Place, PlanarOperation, PlanarTracker,
 };
-use columbina_track::{Mat3, Point};
+use clavilux_track::{Mat3, Point};
 use serde_json::{json, Value};
 
 // The textured scene of the tracker's tests, which the tracks of a Tracker read too.

@@ -55,7 +55,7 @@
 //!
 //! A picture is a [`NativePicture`], in the sampling of chroma of its file (4:2:0 as NV12 or
 //! P010, 4:2:2 and 4:4:4 in 16 bits, every sample of chroma kept), turned into R'G'B' as it is
-//! drawn by the matrix and range that it says ([`columbina_compose::YuvCoding::of_native`]): as
+//! drawn by the matrix and range that it says ([`clavilux_compose::YuvCoding::of_native`]): as
 //! the compositor decodes it as a layer of a timeline and of an export, so that a clip looks the
 //! same in the source monitor and in the timeline monitor. It is written as it is, its gamma
 //! kept, to a surface that is not sRGB (`Bgra8Unorm`), so that it is not encoded twice. Pixels
@@ -132,9 +132,9 @@ mod native_none;
 #[cfg(not(any(windows, target_os = "macos")))]
 use native_none as native;
 
-pub use columbina_compose::Gpu;
-use columbina_compose::Watch;
-pub use columbina_media::{NativePicture, Picture};
+pub use clavilux_compose::Gpu;
+use clavilux_compose::Watch;
+pub use clavilux_media::{NativePicture, Picture};
 pub use display::{Content, Display, Edr, HdrTransfer, Monitor, Output};
 pub use pointer::{Button, Input, Pen, Pointer, PointerKind};
 pub use render::{letterbox, quarter_turns, Placement};
@@ -725,7 +725,7 @@ impl View {
         let native = native::Native::open(parent, rect, &shared)?;
         let syncer = native.syncer();
         let (ready, readied) = mpsc::channel();
-        let drawer = Worker::spawn("columbina-view-draw", {
+        let drawer = Worker::spawn("clavilux-view-draw", {
             let shared = Arc::clone(&shared);
             let syncer = syncer.clone();
             let handle = native.handle();
@@ -759,7 +759,7 @@ impl View {
                 ))
             }
         }
-        view.watchdog = Some(Worker::spawn("columbina-view-watchdog", {
+        view.watchdog = Some(Worker::spawn("clavilux-view-watchdog", {
             let shared = Arc::clone(&view.shared);
             let syncer = view.syncer.clone();
             move || watchdog(&shared, &syncer)
@@ -804,7 +804,7 @@ impl View {
     }
 
     /// Draw `picture`, turned `rotation` degrees clockwise, fitted into the view: `rotation` as
-    /// the media has it ([`columbina_media::VideoFacts::rotation`]), taken modulo 360, so that
+    /// the media has it ([`clavilux_media::VideoFacts::rotation`]), taken modulo 360, so that
     /// -90 is 270. A rotation that is not a quarter turn is drawn as none, and reported once
     /// ([`Event::Error`]). It returns at once: the picture is drawn by the view's drawer, and a
     /// picture that comes before the last one was drawn takes its place. The view keeps the
@@ -1425,7 +1425,7 @@ mod tests {
 
     #[test]
     fn gone_is_reported_once_and_without_the_view_state_lock() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1456,10 +1456,10 @@ mod tests {
 
     #[test]
     fn a_lost_or_replaced_device_cannot_publish_a_presentation_from_its_old_job() {
-        let Some(old_gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(old_gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
-        let new_gpu = Gpu::new(columbina_compose::Preference::HighPerformance).unwrap();
+        let new_gpu = Gpu::new(clavilux_compose::Preference::HighPerformance).unwrap();
         let shared = Arc::new(Shared::new(
             Rect::default(),
             Arc::clone(&old_gpu),
@@ -1486,7 +1486,7 @@ mod tests {
     #[test]
     fn only_a_successful_presentation_publishes_its_geometry_and_old_jobs_cannot_restore_a_gone_surface(
     ) {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let shared = Shared::new(Rect::default(), Arc::clone(&gpu), Arc::new(|_| {}));

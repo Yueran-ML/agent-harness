@@ -5,9 +5,9 @@ from typing import get_args
 
 import pytest
 
-import columbina.session
-from columbina.agent import Agent
-from columbina.compaction import (
+import clavilux.session
+from clavilux.agent import Agent
+from clavilux.compaction import (
     COMPACTION,
     COMPACTIONS,
     EVENTS,
@@ -20,9 +20,9 @@ from columbina.compaction import (
     Outcome,
     Why,
 )
-from columbina.kernel import Context
-from columbina.llm import TextBlock, Usage, UserMessage
-from columbina.session import (
+from clavilux.kernel import Context
+from clavilux.llm import TextBlock, Usage, UserMessage
+from clavilux.session import (
     SESSIONS,
     EndSeedEvent,
     Session,
@@ -38,7 +38,7 @@ FAILED = Outcome(before=900, after=900, error="the model did not answer")
 
 
 async def service(ctx: Context, root: Path | None = None) -> Sessions:
-    await ctx.plugin(columbina.session, None if root is None else {"root": root})
+    await ctx.plugin(clavilux.session, None if root is None else {"root": root})
     sessions = ctx.use(SESSIONS)
     sessions.declare(ctx, *EVENTS)
     return sessions
@@ -116,7 +116,7 @@ async def test_a_program_that_does_not_know_the_events_reads_the_session_all_the
     await written.flush()
     written.close()
     other = Context()
-    await other.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await other.plugin(clavilux.session, {"root": tmp_path / "sessions"})
 
     read = other.use(SESSIONS).read(tmp_path, "s-1")
 

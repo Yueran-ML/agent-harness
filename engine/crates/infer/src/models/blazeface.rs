@@ -5,7 +5,7 @@
 //! The detector takes `[1, 192, 192, 3]` of −1..1 (assumed); it gives the regressors
 //! `[1, 2304, 16]` and the scores `[1, 2304, 1]` (found by their sizes).
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::anchors::{self, Decoding};
 use super::letterbox::{cut, letterboxed};

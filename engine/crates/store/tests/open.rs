@@ -8,10 +8,10 @@
 
 use std::fs;
 
-use columbina_model::count;
-use columbina_model::samples::large::{large, Size, Spec};
-use columbina_model::{Project, Proxy};
-use columbina_store::{Store, PROJECT_FILE};
+use clavilux_model::count;
+use clavilux_model::samples::large::{large, Size, Spec};
+use clavilux_model::{Project, Proxy};
+use clavilux_store::{Store, PROJECT_FILE};
 use serde_json::Value;
 
 /// The most that opening a project of this schema may do, by count (guesses from reading the

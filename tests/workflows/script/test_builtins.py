@@ -12,9 +12,9 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.workflows.script.builtins import BUILTINS
-from columbina.workflows.script.errors import ScriptError, ScriptLimit, Where
-from columbina.workflows.script.values import Builtin, Caller, TypeValue, size_of
+from clavilux.workflows.script.builtins import BUILTINS
+from clavilux.workflows.script.errors import ScriptError, ScriptLimit, Where
+from clavilux.workflows.script.values import Builtin, Caller, TypeValue, size_of
 from workflows.script.test_methods import DEFAULTS, HERE, Meter
 
 

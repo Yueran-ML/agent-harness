@@ -1,5 +1,5 @@
 //! The methods `view.*`: the picture drawn by the engine in a window of its own inside the
-//! desktop's window (see `columbina-view`, and `PROTOCOL.md`).
+//! desktop's window (see `clavilux-view`, and `PROTOCOL.md`).
 //!
 //! Each monitor has at most one view, belonging to the engine, not the connection that made
 //! it: it stays when that connection closes, and goes when detached or replaced on that monitor,
@@ -40,9 +40,9 @@ pub mod pointer;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
-use columbina_compose::ShaderCompiler;
-use columbina_view::marks::{DotKind, Dots, Marks};
-use columbina_view::{
+use clavilux_compose::ShaderCompiler;
+use clavilux_view::marks::{DotKind, Dots, Marks};
+use clavilux_view::{
     Button, Cursor, Edr, Event, Gpu, Input, Navigation, Output, Pen, PointerKind, RawParent, Rect,
     View, ViewError, Viewport,
 };
@@ -886,7 +886,7 @@ impl Viewer {
     pub fn presentation_snapshot(
         &self,
         monitor: Monitor,
-    ) -> Option<(u64, Option<columbina_view::Presentation>)> {
+    ) -> Option<(u64, Option<clavilux_view::Presentation>)> {
         let slot = self.slots[monitor.index()]
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
@@ -959,7 +959,7 @@ impl Viewer {
     }
 
     /// `view.input`: what the pointer did over the view of a monitor, as the page that the view
-    /// lies over saw it, where the page tells it ([`columbina_view::pointer::FROM_PAGE`]). It is
+    /// lies over saw it, where the page tells it ([`clavilux_view::pointer::FROM_PAGE`]). It is
     /// not ordered with the methods that change the view (it waits for none of them): it is told
     /// as it comes, as the window of a view tells it elsewhere.
     fn input(&self, told: &Told) -> Result<serde_json::Value, Fault> {
@@ -973,7 +973,7 @@ impl Viewer {
             .iter()
             .map(ToldEvent::input)
             .collect::<Result<Vec<_>, _>>()?;
-        if !columbina_view::pointer::FROM_PAGE {
+        if !clavilux_view::pointer::FROM_PAGE {
             return Err(Fault::new(
                 rpc::VIEW_FAILED,
                 "the view reads the pointer from its own window on this system: it is not told",
@@ -1332,7 +1332,7 @@ fn overlay_written(monitor: Monitor, marks: Option<&Marks>) -> serde_json::Value
 }
 
 /// What a view shows, as `view.display` says it: null before its first frame.
-fn display_json(display: Option<columbina_view::Display>) -> serde_json::Value {
+fn display_json(display: Option<clavilux_view::Display>) -> serde_json::Value {
     let Some(display) = display else {
         return serde_json::Value::Null;
     };
@@ -1380,7 +1380,7 @@ fn reporter(
     instance: u64,
     pointers: &Pointers,
     frames: &crate::presentation::Registry,
-) -> columbina_view::Report {
+) -> clavilux_view::Report {
     let graphics = Arc::downgrade(graphics);
     let slot = Arc::downgrade(slot);
     let pointers = pointers.clone();
@@ -1410,7 +1410,7 @@ fn reporter(
         };
         let slot = slot.clone();
         let _ = std::thread::Builder::new()
-            .name("columbina-view-gpu".into())
+            .name("clavilux-view-gpu".into())
             .spawn(move || match graphics.gpu() {
                 Ok(gpu) => give(&slot, gpu),
                 Err(_) => graphics.remake(),
@@ -1433,7 +1433,7 @@ fn report(event: Event, monitor: Monitor) {
         }
         Event::Stalled => log(
             "view_stalled",
-            &json!({ "monitor":monitor, "seconds": columbina_view::STALL.as_secs() }),
+            &json!({ "monitor":monitor, "seconds": clavilux_view::STALL.as_secs() }),
         ),
         Event::Recovered { millis } => log(
             "view_recovered",
@@ -1581,7 +1581,7 @@ mod tests {
         .unwrap();
         let marks = drawn.marks().unwrap();
         assert_eq!(marks.lines.len(), 1);
-        assert_eq!(marks.rings, Vec::<columbina_view::marks::Ring>::new());
+        assert_eq!(marks.rings, Vec::<clavilux_view::marks::Ring>::new());
         assert_eq!(marks.ants, Vec::<Vec<[f64; 2]>>::new());
     }
 }

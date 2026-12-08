@@ -17,7 +17,7 @@ const media = (id: string, audio = true): Media => ({
   },
 });
 const clip = (id: string, start: number, length: number, from = 'm1', ticks = 0): Clip => ({ id, source: { kind: 'media', media: from, in: { ticks, scale: SCALE } }, start, length, enabled: true, speed: { num: 1, den: 1 }, reverse: false, link: null, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }, gain_db: 0, pan: 0, fade_in: 0, fade_out: 0, grade: emptyGrade(), group: null });
-const proxy: Proxy = { path: 'C:\\film\\.columbina\\studio\\cache\\proxies\\m1-000000000000.mov', width: 1920, height: 1080, codec: 'hevc', digest_of_source: '0'.repeat(64) };
+const proxy: Proxy = { path: 'C:\\film\\.clavilux\\studio\\cache\\proxies\\m1-000000000000.mov', width: 1920, height: 1080, codec: 'hevc', digest_of_source: '0'.repeat(64) };
 
 /** A bridge of the engine whose engine has the project that a test sets, at its revision. */
 function engineOf(start: { revision: number; project: Project }) {
@@ -43,7 +43,7 @@ function engineOf(start: { revision: number; project: Project }) {
     /** Hold the answers to `project.get` until the promise that is returned is kept. */
     hold() { let open!: () => void; gate = new Promise(resolve => { open = resolve; }); return () => { gate = null; open(); }; },
     tell(event: EngineEvent) { for (const listener of [...listeners]) listener(event); },
-    opened(next = session) { session = next; this.tell({ kind: 'opened', session, project: 'C:\\film\\.columbina\\studio', owned: true, pid: 600, revision: current.revision }); },
+    opened(next = session) { session = next; this.tell({ kind: 'opened', session, project: 'C:\\film\\.clavilux\\studio', owned: true, pid: 600, revision: current.revision }); },
     changed(change: ProjectChanged) { this.tell({ kind: 'notification', session, method: 'project.changed', params: change }); },
   };
 }

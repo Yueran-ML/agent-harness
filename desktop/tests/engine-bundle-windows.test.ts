@@ -16,7 +16,7 @@ const repository = path.resolve(desktop, '..');
 
 const directories: string[] = [];
 async function folder() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'columbina-windows-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'clavilux-windows-'));
   directories.push(directory);
   return directory;
 }
@@ -73,7 +73,7 @@ it('builds the FFmpeg of Windows from the pins, from nothing up, as an LGPL buil
   // Each that the packaging refuses is refused by the build too, after it is configured.
   for (const option of ['--enable-gpl', '--enable-nonfree', ...FFMPEG_FORBIDDEN]) expect(script).toMatch(new RegExp(`for forbidden in [^\\n]*${option}\\b`));
   // The first line of its BUILD.txt is what the packaging recognises it by.
-  expect(script).toContain('echo "Columbina\'s build of FFmpeg $ffmpeg_version for Windows on x64: $name (win64, LGPL, shared)"');
+  expect(script).toContain('echo "Clavilux\'s build of FFmpeg $ffmpeg_version for Windows on x64: $name (win64, LGPL, shared)"');
   expect(script).toContain('name="columbina-ffmpeg-$ffmpeg_version-$ffmpeg_build"');
   // The license files of what the toolchain links in come from the packages of MSYS2 that the notices name.
   for (const one of FFMPEG_WINDOWS_RUNTIME) {
@@ -89,7 +89,7 @@ it('builds the FFmpeg of Windows from the pins, from nothing up, as an LGPL buil
 });
 
 it('brings ffmpeg and ffprobe beside the engine on each system', () => {
-  expect(LAYOUT.win32).toMatchObject({ engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe', ffprobe: 'ffprobe.exe' });
+  expect(LAYOUT.win32).toMatchObject({ engine: 'clavilux-engine.exe', ffmpeg: 'ffmpeg.exe', ffprobe: 'ffprobe.exe' });
   expect(LAYOUT.darwin).toMatchObject({ ffprobe: 'ffprobe' });
 });
 
@@ -120,7 +120,7 @@ async function windowsBuild(first = `Columbina's build of FFmpeg ${FFMPEG_VERSIO
   return root;
 }
 
-it('recognises Columbina\'s build of Windows by its BUILD.txt and holds every file of it to its MANIFEST.sha256', async () => {
+it('recognises Clavilux\'s build of Windows by its BUILD.txt and holds every file of it to its MANIFEST.sha256', async () => {
   const root = await windowsBuild();
   expect(checkWindowsBuild(root)).toMatch(new RegExp(`: ${FFMPEG_WINDOWS_NAME} \\(win64, LGPL, shared\\)$`));
 
@@ -140,7 +140,7 @@ it('recognises Columbina\'s build of Windows by its BUILD.txt and holds every fi
   }
   // One of BtbN, or any other folder of FFmpeg, has none of them.
   const elsewhere = await folder();
-  expect(() => checkWindowsBuild(elsewhere)).toThrow(/has no MANIFEST\.sha256, BUILD\.txt, NOTICES\.txt, changes\.diff: it is to be Columbina's build/);
+  expect(() => checkWindowsBuild(elsewhere)).toThrow(/has no MANIFEST\.sha256, BUILD\.txt, NOTICES\.txt, changes\.diff: it is to be Clavilux's build/);
 });
 
 it('takes the license files of the FFmpeg of Windows and of every library linked into it, and refuses one configured otherwise', async () => {

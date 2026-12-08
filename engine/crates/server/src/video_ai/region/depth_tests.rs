@@ -21,12 +21,12 @@
 use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 
-use columbina_compose::grade::effects::PlaneKind;
-use columbina_infer::OutputData;
-use columbina_media::photo::float_of_half;
-use columbina_model::grade::ai::{LightKind, ObjectRemoval};
-use columbina_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
-use columbina_model::Composition;
+use clavilux_compose::grade::effects::PlaneKind;
+use clavilux_infer::OutputData;
+use clavilux_media::photo::float_of_half;
+use clavilux_model::grade::ai::{LightKind, ObjectRemoval};
+use clavilux_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+use clavilux_model::Composition;
 
 use super::*;
 use crate::video_ai::jobs::VideoJobs;
@@ -308,7 +308,7 @@ fn still_pixels_are_smoothed_as_filter_ema_smooths_and_moved_ones_take_their_new
         &plane(vec![0.2, 0.2, 0.2]),
         &moved,
     );
-    let ema = columbina_ai::filter::ema(&[0.2, 0.6], f64::from(SMOOTHING));
+    let ema = clavilux_ai::filter::ema(&[0.2, 0.6], f64::from(SMOOTHING));
     assert!((f64::from(smoothed.data[0]) - ema[1]).abs() < 1e-6);
     let share = own_share(moved.data[1]);
     assert!((smoothed.data[1] - (share * 0.6 + (1.0 - share) * 0.2)).abs() < 1e-6);
@@ -808,9 +808,9 @@ fn the_project_wants_a_job_of_each_node_of_depth_or_light_on_a_clip_of_a_track_t
     // A node of a composition, by its target; the grade of a clip with a composition wants none.
     let mut fused = deep;
     let mut composition = Composition::default();
-    composition.nodes.push(columbina_model::fusion::Node::new(
+    composition.nodes.push(clavilux_model::fusion::Node::new(
         "d1",
-        columbina_model::fusion::Kind::DepthMap,
+        clavilux_model::fusion::Kind::DepthMap,
     ));
     fused.timelines[0].tracks[0].clips[0].fusion = Some(composition);
     assert_eq!(

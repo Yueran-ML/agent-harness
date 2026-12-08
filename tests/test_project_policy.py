@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from columbina import hooks, project
-from columbina.context import instructions
-from columbina.kernel import Context
-from columbina.project_policy import ORIGINS, ProjectOriginRegistry, ProjectOrigins
-from columbina.session import Session
+from clavilux import hooks, project
+from clavilux.context import instructions
+from clavilux.kernel import Context
+from clavilux.project_policy import ORIGINS, ProjectOriginRegistry, ProjectOrigins
+from clavilux.session import Session
 
 
 def origins_at(root: Path) -> ProjectOrigins:

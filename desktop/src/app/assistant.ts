@@ -1,7 +1,7 @@
 /**
  * What the page makes of an assistant in the chats of another platform, in Feishu, WeCom or QQ:
- * what is set up and how its assistant is doing, as `columbina feishu --status --json`,
- * `columbina wecom --status --json` or `columbina qq --status --json` says with what the shell adds, and how the assistant that the
+ * what is set up and how its assistant is doing, as `clavilux feishu --status --json`,
+ * `clavilux wecom --status --json` or `clavilux qq --status --json` says with what the shell adds, and how the assistant that the
  * application runs tells of itself line by line. Nothing here draws, so all of it can be tried
  * with plain values.
  */

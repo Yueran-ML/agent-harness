@@ -24,7 +24,7 @@ function held<T>() {
 /** A shell that answers as the test says. */
 function shellOfModels() {
   const shell = { listModels: vi.fn(async (_service: string): Promise<unknown> => ({ models: ['deepseek-flash', 'deepseek-pro'] })) };
-  vi.stubGlobal('columbina', shell);
+  vi.stubGlobal('clavilux', shell);
   return shell;
 }
 

@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => rect(0, 0, 600, 300));
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; delete (window as { columbina?: unknown }).columbina; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; delete (window as { clavilux?: unknown }).clavilux; });
 
 const AT = { timeline: 't1', clip: 'c1' };
 const link = (from: string, to: string, input: FusionLink['input'] = 'input'): FusionLink => ({ from, to, input });
@@ -141,7 +141,7 @@ function fakeEngine(given: Project) {
     };
   };
   const bridge = {
-    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
+    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return new Promise(() => {});
@@ -452,7 +452,7 @@ describe('the node editor of the Fusion page', () => {
   });
 
   it('names the keys of the menu of a node as a Mac writes them, with ⌘ for Ctrl', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount();
     fireEvent.contextMenu(card('n4'), { clientX: 380, clientY: 60 });
     const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
@@ -462,7 +462,7 @@ describe('the node editor of the Fusion page', () => {
   });
 
   it('names the keys of the menu of a node as Windows writes them, with Ctrl, on Windows', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     await mount();
     fireEvent.contextMenu(card('n4'), { clientX: 380, clientY: 60 });
     const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
@@ -472,7 +472,7 @@ describe('the node editor of the Fusion page', () => {
   });
 
   it('writes the key of Delete Node with ⌦ on a Mac, where the key marked delete is Backspace, which deletes no node, and of Delete Link with ⌫', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount();
     const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
     const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
@@ -486,7 +486,7 @@ describe('the node editor of the Fusion page', () => {
   });
 
   it('writes the key of Delete Node and of Delete Link as Windows writes it, on Windows', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     await mount();
     const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
     const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
@@ -498,7 +498,7 @@ describe('the node editor of the Fusion page', () => {
   });
 
   it('passes the nodes chosen through by ⌘P and chooses every node by ⌘A on a Mac, so that ⌘A does not go on to the menu of the window', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     const { bridge } = await mount();
     choose('n3');
     bridge.call.mockClear();
@@ -511,7 +511,7 @@ describe('the node editor of the Fusion page', () => {
   });
 
   it('passes no node through and chooses no node by the Windows key with P and A on Windows, but does by Ctrl with them', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     const { bridge } = await mount();
     choose('n3');
     bridge.call.mockClear();

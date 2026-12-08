@@ -7,21 +7,21 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-import columbina.approval
-import columbina.commands
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.approval import APPROVAL
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import permissions as permissions_command
-from columbina.commands import sessions as sessions_command
-from columbina.commands import tools as tools_command
-from columbina.llm import TextBlock, ToolMessage
-from columbina.llm.adapters.scripted import Reply
-from columbina.permissions import PERMISSIONS
-from columbina.sandbox import SANDBOX
-from columbina.session import (
+import clavilux.approval
+import clavilux.commands
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.approval import APPROVAL
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import permissions as permissions_command
+from clavilux.commands import sessions as sessions_command
+from clavilux.commands import tools as tools_command
+from clavilux.llm import TextBlock, ToolMessage
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.permissions import PERMISSIONS
+from clavilux.sandbox import SANDBOX
+from clavilux.session import (
     ToolCallEvent,
     ToolError,
     ToolResultEvent,
@@ -29,8 +29,8 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.session.store import SESSION_FILE
-from columbina.tools import Tool, ToolRun
+from clavilux.session.store import SESSION_FILE
+from clavilux.tools import Tool, ToolRun
 from support.loop import Harness, idle, user
 
 
@@ -43,7 +43,7 @@ async def nothing(args: Nothing, run: ToolRun) -> str:
 
 
 async def commands(harness: Harness, *plugins: object) -> Commands:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     for plugin in plugins:
         await harness.ctx.plugin(plugin)
     return harness.ctx.use(COMMANDS)
@@ -141,9 +141,9 @@ def test_a_long_time_is_said_in_whole_seconds() -> None:
 
 
 async def with_permissions(harness: Harness, **config: object) -> Commands:
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await harness.ctx.plugin(plugin)
-    await harness.ctx.plugin(columbina.permissions, config)
+    await harness.ctx.plugin(clavilux.permissions, config)
     return await commands(harness, permissions_command)
 
 
@@ -180,8 +180,8 @@ async def test_before_the_first_turn_what_is_shown_is_what_the_preset_gives(
 
 
 async def test_the_rules_of_the_project_are_among_those_that_are_shown(harness: Harness) -> None:
-    (harness.cwd / ".columbina").mkdir()
-    (harness.cwd / ".columbina" / "permissions.yml").write_text(
+    (harness.cwd / ".clavilux").mkdir()
+    (harness.cwd / ".clavilux" / "permissions.yml").write_text(
         "ask:\n  - write(docs)\n", encoding="utf-8"
     )
     known = await with_permissions(harness)
@@ -193,8 +193,8 @@ async def test_the_rules_of_the_project_are_among_those_that_are_shown(harness: 
 async def test_rules_that_cannot_be_read_are_said_to_be_unreadable(
     harness: Harness, caplog: pytest.LogCaptureFixture
 ) -> None:
-    (harness.cwd / ".columbina").mkdir()
-    (harness.cwd / ".columbina" / "permissions.yml").write_text("deny: [", encoding="utf-8")
+    (harness.cwd / ".clavilux").mkdir()
+    (harness.cwd / ".clavilux" / "permissions.yml").write_text("deny: [", encoding="utf-8")
     known = await with_permissions(harness)
     agent = await harness.agent()
 

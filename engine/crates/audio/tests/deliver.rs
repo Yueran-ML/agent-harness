@@ -12,19 +12,19 @@
     reason = "samples and levels of tests; the gain is checked to the bit"
 )]
 
-use columbina_audio::analysis::{analyze, Analysis, Level};
-use columbina_audio::deliver::{measure, normalization, Aim, Bounce, Finish, Mode, Render, Rerate};
-use columbina_audio::feed::ClipFeed;
-use columbina_audio::graph::{route, Graph, Options, Purpose};
-use columbina_audio::standards::{self, Measure};
-use columbina_audio::stream::Resampler;
-use columbina_audio::Layout;
-use columbina_model::audio::fx::{
+use clavilux_audio::analysis::{analyze, Analysis, Level};
+use clavilux_audio::deliver::{measure, normalization, Aim, Bounce, Finish, Mode, Render, Rerate};
+use clavilux_audio::feed::ClipFeed;
+use clavilux_audio::graph::{route, Graph, Options, Purpose};
+use clavilux_audio::standards::{self, Measure};
+use clavilux_audio::stream::Resampler;
+use clavilux_audio::Layout;
+use clavilux_model::audio::fx::{
     DeEsserFx, DeHummerFx, GainFx, LimiterFx, NoiseReductionFx, PitchFx, SoftClipperFx,
     StereoWidthFx,
 };
-use columbina_model::audio::BusFormat;
-use columbina_model::{Effect, Insert, Output, Project, SourceRef};
+use clavilux_model::audio::BusFormat;
+use clavilux_model::{Effect, Insert, Output, Project, SourceRef};
 
 mod session;
 
@@ -173,14 +173,14 @@ fn every_effect() -> Project {
         ),
     ];
     let slow = &mut timeline.tracks[4].clips[0];
-    slow.speed = columbina_model::Speed { num: 4, den: 5 };
+    slow.speed = clavilux_model::Speed { num: 4, den: 5 };
     slow.pitch_correction = true;
     for (n, (track, effect)) in inserts.into_iter().enumerate() {
         let mut insert = insert(effect);
         insert.id = format!("fx{}", n + 1);
         timeline.tracks[track].audio.strip.inserts.push(insert);
     }
-    let mut b3 = columbina_model::Bus::first();
+    let mut b3 = clavilux_model::Bus::first();
     b3.id = "B3".into();
     b3.name = "Main 2".into();
     b3.format = BusFormat::FiveOne;
@@ -207,7 +207,7 @@ fn long(mut project: Project) -> Project {
     for track in &mut project.timelines[0].tracks {
         track.clips[0].length = 30 * 25;
     }
-    project.media[0].facts.duration = columbina_model::Time {
+    project.media[0].facts.duration = clavilux_model::Time {
         ticks: 60 * i64::from(RATE),
         scale: RATE,
     };
@@ -657,12 +657,12 @@ fn optimize_limits_where_the_gain_takes_the_true_peak_over_gives_the_loudness_ba
 
 /// The ffmpeg of the tests: `FFMPEG`, else the LGPL build of the toolchain (convention 5), else
 /// the one on the path; `None` when none runs, which fails the test where
-/// `COLUMBINA_REQUIRE_FFMPEG` is `1` (the gate) instead of letting it pass unmeasured.
+/// `CLAVILUX_REQUIRE_FFMPEG` is `1` (the gate) instead of letting it pass unmeasured.
 fn ffmpeg_program() -> Option<String> {
     let found = any_ffmpeg();
     assert!(
-        found.is_some() || std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
-        "COLUMBINA_REQUIRE_FFMPEG=1 and no ffmpeg runs"
+        found.is_some() || std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+        "CLAVILUX_REQUIRE_FFMPEG=1 and no ffmpeg runs"
     );
     found
 }
@@ -715,7 +715,7 @@ fn wav(channels: &[Vec<f32>], rate: u32) -> Vec<u8> {
 fn ffmpeg(channels: &[Vec<f32>], rate: u32, name: &str) -> Option<(f64, f64)> {
     let program = ffmpeg_program()?;
     let path = std::env::temp_dir().join(format!(
-        "columbina-deliver-{name}-{}.wav",
+        "clavilux-deliver-{name}-{}.wav",
         std::process::id()
     ));
     std::fs::write(&path, wav(channels, rate)).unwrap();
@@ -784,7 +784,7 @@ impl ClipFeed for Pink {
         _: usize,
         range: std::ops::Range<i64>,
         out: &mut [&mut [f32]],
-    ) -> Result<(), columbina_audio::feed::FeedError> {
+    ) -> Result<(), clavilux_audio::feed::FeedError> {
         for (channel, out) in out.iter_mut().enumerate() {
             let pink = &self.0[channel % 2];
             for (n, sample) in out.iter_mut().enumerate() {
@@ -803,7 +803,7 @@ impl ClipFeed for Pink {
 /// Pink noise of −30 LUFS (with bursts in it if `bursts`) optimized to −14 LUFS and −1 dBTP, and
 /// the file as the export writes it read by ffmpeg (the plan's I = −14.0 ± 0.2, TP ≤ −1.0 + 0.2;
 /// convention 5's I ± 0.1, TP ± 0.2 beside our reading); what was found.
-fn optimized_to_minus_14(bursts: bool) -> columbina_audio::deliver::Normalization {
+fn optimized_to_minus_14(bursts: bool) -> clavilux_audio::deliver::Normalization {
     let project = one_track();
     let frames = 4 * RATE as usize;
     let pink = Pink::new(bursts);

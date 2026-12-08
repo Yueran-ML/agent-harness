@@ -41,7 +41,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use columbina_model::{AudioFacts, AudioStream, Rate, Time, Timecode};
+use clavilux_model::{AudioFacts, AudioStream, Rate, Time, Timecode};
 
 use super::Sequence;
 use crate::raw::{Cancel, RawAudio, RawSound};

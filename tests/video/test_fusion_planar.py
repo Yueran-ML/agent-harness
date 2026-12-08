@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import edits, fusion
-from columbina.video.engine import Engine, EngineError
+from clavilux.kernel import Context
+from clavilux.video import edits, fusion
+from clavilux.video.engine import Engine, EngineError
 from support import fake_engine
 from support.desk import Desk
 from support.fake_engine import Fake, served
@@ -53,7 +53,7 @@ def film(fake: Fake) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         film(fake)
         yield desk, fake
 
@@ -363,7 +363,7 @@ async def test_the_fake_engine_checks_a_planar_tracker_as_the_engine_does(
     assert refused_corner.value.data is not None
     assert refused_corner.value.data["what"] == "planar_tracker.corners"
     # A track names one target: a window, fusion or planar.
-    engine = await Engine.attach(desk.work / ".columbina" / "studio", program=FAKE)
+    engine = await Engine.attach(desk.work / ".clavilux" / "studio", program=FAKE)
     try:
         revision, _ = await engine.project()
         aim = {"timeline": "t1", "clip": "c1", "node": plane}
@@ -383,7 +383,7 @@ FAKE = str(Path(fake_engine.__file__))
 
 async def apply_with(desk: Desk, ops: list[dict[str, Any]]) -> None:
     """Apply operations as another client of the project would, at its revision."""
-    engine = await Engine.attach(desk.work / ".columbina" / "studio", program=FAKE)
+    engine = await Engine.attach(desk.work / ".clavilux" / "studio", program=FAKE)
     try:
         revision, _ = await engine.project()
         await engine.apply(ops, revision=revision, session=engine.session)

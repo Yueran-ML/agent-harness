@@ -16,18 +16,18 @@
     reason = "an operation is given as a client gives it; a chain of steps, or refusals"
 )]
 
-use columbina_model::beauty::{Beauty, Reshape, Style};
-use columbina_model::grade::window::tracking::WindowTracking;
-use columbina_model::grade::{
+use clavilux_model::beauty::{Beauty, Reshape, Style};
+use clavilux_model::grade::window::tracking::WindowTracking;
+use clavilux_model::grade::{
     Basic, BasicChange, Interp, Key, Kind, Link, Node, NodeKind, Param, Port, Window, WindowShape,
 };
-use columbina_model::layers::{Affine, Hash, Smooth};
-use columbina_model::photo::{
+use clavilux_model::layers::{Affine, Hash, Smooth};
+use clavilux_model::photo::{
     Location, Taken, FIRST_VERSION, LATEST_TIME, LONGEST_CAPTION, LONGEST_TITLE, MOST_ALBUM_DEPTH,
     MOST_OFFSET, MOST_STARS,
 };
-use columbina_model::photo_effects::{Effects, GRAIN_DEFAULT};
-use columbina_model::{
+use clavilux_model::photo_effects::{Effects, GRAIN_DEFAULT};
+use clavilux_model::{
     apply, apply_done, Album, AlbumPlace, Change, Composite, Edit, Flag, Frame, Grade, History,
     Label, Layer, LayerContent, Look, Mask, Media, Op, OpError, Photo, PhotoChange, PhotoPlace,
     Project, Rect, Selection, Target, TransactionError,
@@ -2872,12 +2872,12 @@ fn photo_node(id: &str, exposure: f64) -> Node {
 /// Work `edit` out, which is refused, and check that it changed nothing; give why.
 fn edit_refused(project: &mut Project, edit: Edit) -> OpError {
     let before = project.clone();
-    let Err(error) = columbina_model::expand(project, edit.clone()) else {
+    let Err(error) = clavilux_model::expand(project, edit.clone()) else {
         panic!("{edit:?} is refused")
     };
     assert_eq!(*project, before, "{edit:?}");
     match error {
-        columbina_model::EditError::Op(error) => error,
+        clavilux_model::EditError::Op(error) => error,
         other => panic!("{edit:?}: {other}"),
     }
 }
@@ -3211,7 +3211,7 @@ fn a_drag_of_a_slider_of_the_photo_tab_is_one_step_to_undo() {
 fn the_node_of_the_photo_tab_stays_first_once_and_fed_by_the_source() {
     let mut project = library();
     let target = photo_target("p12");
-    columbina_model::expand(&mut project, sliders("p12", exposure(1.0))).unwrap();
+    clavilux_model::expand(&mut project, sliders("p12", exposure(1.0))).unwrap();
     valid(&project);
     let p = photo(&project, "p12").versions[0].grade.nodes[0].id.clone();
     let place = range("photo_node_place");
@@ -3240,7 +3240,7 @@ fn the_node_of_the_photo_tab_stays_first_once_and_fed_by_the_source() {
         place
     );
     // A corrector after it is as any node is.
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut project,
         Edit::AddSerial {
             grade: target.clone(),
@@ -3276,7 +3276,7 @@ fn the_node_of_the_photo_tab_stays_first_once_and_fed_by_the_source() {
         place
     );
     // Taken out of the tree, it leaves the grade not complete, as any node does.
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut project,
         Edit::ExtractNode {
             grade: target.clone(),

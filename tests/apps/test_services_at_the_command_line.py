@@ -21,19 +21,19 @@ import httpx
 import pytest
 import yaml
 
-from columbina.apps.launcher import main
-from columbina.apps.terminal_text import STAND_IN
-from columbina.kernel import interpolate
-from columbina.llm import CallConfig, credentials
-from columbina.llm.adapters.openai_chat import Config
-from columbina.llm.credentials import keep, stored
+from clavilux.apps.launcher import main
+from clavilux.apps.terminal_text import STAND_IN
+from clavilux.kernel import interpolate
+from clavilux.llm import CallConfig, credentials
+from clavilux.llm.adapters.openai_chat import Config
+from clavilux.llm.credentials import keep, stored
 from support.documents import one_document, said, written_by_a_program
 from support.launch import profile
 from support.vault import Memory, Refusing
 
 KEY = "sk-test-0123456789"
 OTHER = "sk-other-9876543210"
-KEYS = "${COLUMBINA_HOME}/credentials.json"
+KEYS = "${CLAVILUX_HOME}/credentials.json"
 OPENAI = {
     "provider": "openai",
     "base_url": "https://api.openai.com/v1",
@@ -52,9 +52,9 @@ DEEPSEEK = {
     "pictures_only": ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"],
 }
 NO_ADAPTER = (
-    "columbina: the profile has no entry 'model' that loads "
-    "columbina.llm.adapters.openai_chat, columbina.llm.adapters.openai_responses or "
-    "columbina.llm.adapters.anthropic_messages, or it is disabled, so there is nothing to "
+    "clavilux: the profile has no entry 'model' that loads "
+    "clavilux.llm.adapters.openai_chat, clavilux.llm.adapters.openai_responses or "
+    "clavilux.llm.adapters.anthropic_messages, or it is disabled, so there is nothing to "
     "point at the service {}\n"
 )
 NAMES = (
@@ -95,7 +95,7 @@ def dump(home: Path, work: Path, capsys: pytest.CaptureFixture[str]) -> Dump:
 
 
 def chosen(home: Path, text: str) -> None:
-    """Write down what a person chose, the way ``columbina setup`` does."""
+    """Write down what a person chose, the way ``clavilux setup`` does."""
     home.mkdir(parents=True, exist_ok=True)
     (home / "provider.yml").write_text(text, encoding="utf-8")
 
@@ -114,8 +114,8 @@ def test_without_a_word_about_a_service_the_profile_is_as_it_is(dump: Dump) -> N
     assert adapter == DEEPSEEK | {"base_url": "${DEEPSEEK_BASE_URL:-https://api.deepseek.com}"}
     assert frontend == {
         "provider": "deepseek",
-        "model": "${COLUMBINA_MODEL:-deepseek-flash}",
-        "context_window": "${COLUMBINA_CONTEXT_WINDOW:-1048576}",
+        "model": "${CLAVILUX_MODEL:-deepseek-flash}",
+        "context_window": "${CLAVILUX_CONTEXT_WINDOW:-1048576}",
     }
 
 
@@ -130,7 +130,7 @@ def test_a_service_is_named_on_the_command_line(dump: Dump) -> None:
 def test_a_conversation_takes_the_service_like_a_task(dump: Dump) -> None:
     entries = dump.entries("--provider", "openai", "--model", "gpt-test", command="chat")
 
-    assert entries["frontend"]["plugin"] == "columbina.apps.cli"
+    assert entries["frontend"]["plugin"] == "clavilux.apps.cli"
     assert entries["model"]["config"] == OPENAI
     assert entries["frontend"]["config"]["model"] == {"provider": "openai", "model": "gpt-test"}
 
@@ -153,7 +153,7 @@ def test_only_the_entries_of_the_model_are_changed(dump: Dump) -> None:
 def test_claude_is_talked_to_by_the_adapter_of_anthropic(dump: Dump) -> None:
     entries = dump.entries("--provider", "anthropic")
 
-    assert entries["model"]["plugin"] == "columbina.llm.adapters.anthropic_messages"
+    assert entries["model"]["plugin"] == "clavilux.llm.adapters.anthropic_messages"
     assert entries["model"]["config"] == {
         "provider": "anthropic",
         "base_url": "https://api.anthropic.com",
@@ -176,17 +176,17 @@ def test_claude_that_was_chosen_is_talked_to_and_another_service_named_goes_befo
     claude = dump.entries()
     named = dump.entries("--provider", "openai", "--model", "gpt-test")
 
-    assert claude["model"]["plugin"] == "columbina.llm.adapters.anthropic_messages"
+    assert claude["model"]["plugin"] == "clavilux.llm.adapters.anthropic_messages"
     assert claude["frontend"]["config"]["model"]["model"] == "claude-sonnet-5-5"
     # The adapter of the protocol of the service that is named, whatever was chosen.
-    assert named["model"]["plugin"] == "columbina.llm.adapters.openai_responses"
+    assert named["model"]["plugin"] == "clavilux.llm.adapters.openai_responses"
     assert named["model"]["config"] == OPENAI
 
 
 def test_naming_the_service_of_the_profiles_changes_nothing_that_is_loaded(
     dump: Dump, home: Path
 ) -> None:
-    env = {"COLUMBINA_HOME": str(home)}
+    env = {"CLAVILUX_HOME": str(home)}
 
     by_itself = dump.model()
     named = dump.model("--provider", "deepseek")
@@ -210,32 +210,32 @@ def test_a_service_without_a_model_of_its_own_needs_one_named(
 ) -> None:
     refused = dump.refused("--provider", "openrouter")
     by_the_option = dump.model("--provider", "openrouter", "--model", "some/model")
-    monkeypatch.setenv("COLUMBINA_MODEL", "another/model")
+    monkeypatch.setenv("CLAVILUX_MODEL", "another/model")
     by_the_variable = dump.model("--provider", "openrouter")
 
     assert refused == (
-        "columbina: no model is named for the service openrouter, and it has none that is used "
-        "by default. Name one with --model, or choose one with 'columbina setup'\n"
+        "clavilux: no model is named for the service openrouter, and it has none that is used "
+        "by default. Name one with --model, or choose one with 'clavilux setup'\n"
     )
     assert by_the_option[1] == {"provider": "openrouter", "model": "some/model"}
     # The variable is named, the way a profile names it, and not what it holds.
-    assert by_the_variable[1] == {"provider": "openrouter", "model": "${COLUMBINA_MODEL}"}
+    assert by_the_variable[1] == {"provider": "openrouter", "model": "${CLAVILUX_MODEL}"}
 
 
 def test_the_variable_names_a_service_and_the_option_goes_before_it(
     dump: Dump, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_PROVIDER", "moonshot")
+    monkeypatch.setenv("CLAVILUX_PROVIDER", "moonshot")
 
     by_the_variable = dump.model("--model", "kimi-test")
     by_the_option = dump.model("--provider", "zhipu", "--model", "glm-test")
-    monkeypatch.setenv("COLUMBINA_PROVIDER", "")
+    monkeypatch.setenv("CLAVILUX_PROVIDER", "")
     by_nothing = dump.model()
 
     assert by_the_variable[0]["provider"] == by_the_variable[1]["provider"] == "moonshot"
     assert by_the_option[0]["provider"] == by_the_option[1]["provider"] == "zhipu"
     assert by_nothing[0]["provider"] == by_nothing[1]["provider"] == "deepseek"
-    assert by_nothing[1]["model"] == "${COLUMBINA_MODEL:-deepseek-flash}"
+    assert by_nothing[1]["model"] == "${CLAVILUX_MODEL:-deepseek-flash}"
 
 
 def test_what_is_known_of_the_size_of_a_window_is_known_of_one_model(
@@ -243,10 +243,10 @@ def test_what_is_known_of_the_size_of_a_window_is_known_of_one_model(
 ) -> None:
     its_own = dump.model("--provider", "deepseek", "--model", "deepseek-flash")
     another = dump.model("--provider", "deepseek", "--model", "deepseek-v4-pro")
-    monkeypatch.setenv("COLUMBINA_MODEL", "deepseek-flash")
+    monkeypatch.setenv("CLAVILUX_MODEL", "deepseek-flash")
     its_own_by_the_variable = dump.model("--provider", "deepseek")
     option_before_variable = dump.model("--provider", "deepseek", "--model", "deepseek-v4-pro")
-    monkeypatch.setenv("COLUMBINA_MODEL", "deepseek-v4-pro")
+    monkeypatch.setenv("CLAVILUX_MODEL", "deepseek-v4-pro")
     another_by_the_variable = dump.model("--provider", "deepseek")
 
     assert its_own[1] == {
@@ -257,25 +257,25 @@ def test_what_is_known_of_the_size_of_a_window_is_known_of_one_model(
     assert another[1] == {"provider": "deepseek", "model": "deepseek-v4-pro"}
     assert its_own_by_the_variable[1] == {
         "provider": "deepseek",
-        "model": "${COLUMBINA_MODEL}",
+        "model": "${CLAVILUX_MODEL}",
         "context_window": 1048576,
     }
     assert option_before_variable[1] == another[1]
-    assert another_by_the_variable[1] == {"provider": "deepseek", "model": "${COLUMBINA_MODEL}"}
+    assert another_by_the_variable[1] == {"provider": "deepseek", "model": "${CLAVILUX_MODEL}"}
 
 
 def test_the_variable_of_the_size_of_the_window_goes_before_what_is_known(
     dump: Dump, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_CONTEXT_WINDOW", "5000")
+    monkeypatch.setenv("CLAVILUX_CONTEXT_WINDOW", "5000")
 
     known = dump.model("--provider", "deepseek")
     not_known = dump.model("--provider", "openai", "--model", "gpt-test")
-    monkeypatch.setenv("COLUMBINA_CONTEXT_WINDOW", "")
+    monkeypatch.setenv("CLAVILUX_CONTEXT_WINDOW", "")
     empty = dump.model("--provider", "openai", "--model", "gpt-test")
 
-    assert known[1]["context_window"] == "${COLUMBINA_CONTEXT_WINDOW}"
-    assert not_known[1]["context_window"] == "${COLUMBINA_CONTEXT_WINDOW}"
+    assert known[1]["context_window"] == "${CLAVILUX_CONTEXT_WINDOW}"
+    assert not_known[1]["context_window"] == "${CLAVILUX_CONTEXT_WINDOW}"
     assert "context_window" not in empty[1]
 
 
@@ -309,12 +309,12 @@ def test_a_service_that_is_not_there_is_refused_with_the_ones_that_are(
     stored_one = dump.refused()
 
     assert named == (
-        f"columbina: there is no service 'nowhere'. The services are: {NAMES}. Another one is "
-        "added with 'columbina setup'\n"
+        f"clavilux: there is no service 'nowhere'. The services are: {NAMES}. Another one is "
+        "added with 'clavilux setup'\n"
     )
     assert stored_one == (
-        f"columbina: there is no service 'gone'. The services are: {NAMES}, mine. Another one "
-        "is added with 'columbina setup'\n"
+        f"clavilux: there is no service 'gone'. The services are: {NAMES}, mine. Another one "
+        "is added with 'clavilux setup'\n"
     )
 
 
@@ -329,7 +329,7 @@ def test_the_help_says_which_services_there_are(capsys: pytest.CaptureFixture[st
     assert (of_a_task.value.code, of_the_program.value.code) == (0, 0)
     assert (
         f"--provider NAME the service that the model comes from: {NAMES}, or one that was "
-        "added with 'columbina setup'"
+        "added with 'clavilux setup'"
     ) in task
     assert "setup choose the service that the model comes from, and store the API key for it" in (
         program
@@ -363,7 +363,7 @@ def test_a_service_of_ones_own_is_talked_to_at_its_address(
     assert adapter == {
         "provider": name,
         "base_url": "http://10.0.0.5:8000/v1",
-        "api_key_env": "COLUMBINA_API_KEY",
+        "api_key_env": "CLAVILUX_API_KEY",
         "api_key_file": KEYS,
         "api_key_required": False,
     }
@@ -377,9 +377,9 @@ def test_the_command_line_and_the_variables_go_before_what_was_stored(
 
     another_service = dump.model("--provider", "deepseek")
     another_model = dump.model("--model", "gpt-other")
-    monkeypatch.setenv("COLUMBINA_MODEL", "gpt-of-the-variable")
+    monkeypatch.setenv("CLAVILUX_MODEL", "gpt-of-the-variable")
     model_of_the_variable = dump.model()
-    monkeypatch.setenv("COLUMBINA_PROVIDER", "moonshot")
+    monkeypatch.setenv("CLAVILUX_PROVIDER", "moonshot")
     service_of_the_variable = dump.model()
 
     assert another_service[0] == DEEPSEEK
@@ -389,9 +389,9 @@ def test_the_command_line_and_the_variables_go_before_what_was_stored(
         "context_window": 1048576,
     }
     assert another_model == (OPENAI, {"provider": "openai", "model": "gpt-other"})
-    assert model_of_the_variable == (OPENAI, {"provider": "openai", "model": "${COLUMBINA_MODEL}"})
+    assert model_of_the_variable == (OPENAI, {"provider": "openai", "model": "${CLAVILUX_MODEL}"})
     assert service_of_the_variable[0]["provider"] == "moonshot"
-    assert service_of_the_variable[1] == {"provider": "moonshot", "model": "${COLUMBINA_MODEL}"}
+    assert service_of_the_variable[1] == {"provider": "moonshot", "model": "${CLAVILUX_MODEL}"}
 
 
 def test_a_service_that_is_named_has_the_model_that_was_stored_for_it(
@@ -461,7 +461,7 @@ def test_a_service_cannot_be_named_for_a_profile_without_the_adapter(
 
     by_the_option = main([*run, "--provider", "openai", "--model", "gpt-test"])
     said = capsys.readouterr()
-    monkeypatch.setenv("COLUMBINA_PROVIDER", "moonshot")
+    monkeypatch.setenv("CLAVILUX_PROVIDER", "moonshot")
     by_the_variable = main([*run, "--model", "kimi-test"])
 
     assert (by_the_option, said.out, said.err) == (2, "", NO_ADAPTER.format("openai"))
@@ -484,7 +484,7 @@ def test_an_adapter_that_is_switched_off_is_no_adapter_to_point(
     # What was stored was put into the profile before the patch switched its adapter off.
     assert stored_only["model"] == {
         "id": "model",
-        "plugin": "columbina.llm.adapters.openai_responses",
+        "plugin": "clavilux.llm.adapters.openai_responses",
         "config": OPENAI,
         "disabled": True,
     }
@@ -516,7 +516,7 @@ def test_what_was_chosen_and_cannot_be_read_stops_a_run_and_nothing_else(
     sessions = main(["sessions", "list", "--cwd", str(work)])
 
     assert refused == (
-        f"columbina: {home / 'provider.yml'} is not YAML. Run 'columbina setup' again, or "
+        f"clavilux: {home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or "
         "delete the file\n"
     )
     assert (sessions, capsys.readouterr().err) == (0, "")
@@ -527,7 +527,7 @@ def test_what_the_frontend_says_of_the_model_has_to_be_a_mapping(
 ) -> None:
     patch = tmp_path / "patch.yml"
     patch.write_text("- id: frontend\n  config:\n    model: just-a-name\n", encoding="utf-8")
-    not_a_mapping = "columbina: the entry 'frontend' has a 'model' that is not a mapping\n"
+    not_a_mapping = "clavilux: the entry 'frontend' has a 'model' that is not a mapping\n"
 
     assert dump.refused("--patch", str(patch), "--model", "x") == not_a_mapping
     assert dump.refused("--patch", str(patch), "--provider", "openai", "--model", "x") == (
@@ -597,7 +597,7 @@ def test_setup_asks_at_a_terminal_and_stores_the_answers(
         "The model can come from one of these services.\n\n   1  deepseek"
     )
     assert captured.out.endswith(
-        "\nStored. Columbina talks to openai now, with the model gpt-test.\n"
+        "\nStored. Clavilux talks to openai now, with the model gpt-test.\n"
         f"What was chosen is in {home / 'provider.yml'}.\n"
         "No keyring of this system took the key: the keyring that is set up here keeps nothing. "
         f"It is in {home / 'credentials.json'}, as it is and not encrypted. Keep that file to "
@@ -624,7 +624,7 @@ def test_setup_says_which_keyring_took_the_key(
     assert (code, captured.err) == (0, "")
     assert captured.out.endswith(
         f"What was chosen is in {home / 'provider.yml'}.\n"
-        "The key is in the keyring of this system (vault Memory). No file of Columbina holds "
+        "The key is in the keyring of this system (vault Memory). No file of Clavilux holds "
         "it.\n"
     )
     assert KEY not in captured.out
@@ -662,7 +662,7 @@ def test_setup_asks_nothing_where_there_is_no_terminal(
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
     assert captured.err == (
-        "columbina: 'columbina setup' asks its questions at a terminal, and this is none. A "
+        "clavilux: 'clavilux setup' asks its questions at a terminal, and this is none. A "
         "key can be given in the environment variable of its service instead\n"
     )
     assert terminal.asked == terminal.asked_unseen == []
@@ -684,7 +684,7 @@ def test_setup_that_is_left_in_the_middle_stores_nothing_and_says_so(
     assert code == 130
     # The line of the question that was left open is ended first.
     assert captured.out.endswith("protocol.\n\n\n")
-    assert captured.err == "columbina: nothing was stored\n"
+    assert captured.err == "clavilux: nothing was stored\n"
     assert not home.exists()
 
 
@@ -716,7 +716,7 @@ def test_setup_says_what_is_wrong_with_what_was_stored(
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
     assert captured.err == (
-        f"columbina: {home / 'provider.yml'} is not YAML. Run 'columbina setup' again, or "
+        f"clavilux: {home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or "
         "delete the file\n"
     )
     assert terminal.asked == []
@@ -740,7 +740,7 @@ def test_what_is_stored_for_a_service_is_deleted_from_the_command_line(
         "openai is no longer in use. The profile says again where the model comes from.\n"
     )
     assert (again, refused.out) == (2, "")
-    assert refused.err == "columbina: nothing is stored for 'openai'\n"
+    assert refused.err == "clavilux: nothing is stored for 'openai'\n"
 
 
 def test_what_is_deleted_for_another_program_is_said_in_a_document(
@@ -798,7 +798,7 @@ def test_json_goes_with_forget_alone(home: Path, capsys: pytest.CaptureFixture[s
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert captured.err.startswith("columbina: --json goes with --forget.")
+    assert captured.err.startswith("clavilux: --json goes with --forget.")
     assert stored(home / "credentials.json") == {}
 
 
@@ -871,7 +871,7 @@ def test_setup_stores_what_another_program_writes_and_answers_in_one_document_of
     )
     # What a person would be shown goes where no program looks for its answer.
     assert captured.err == (
-        "\nStored. Columbina talks to openai now, with the model gpt-test.\n"
+        "\nStored. Clavilux talks to openai now, with the model gpt-test.\n"
         f"What was chosen is in {home / 'provider.yml'}.\n"
         f"{NO_KEYRING_TOOK_IT}It is in {home / 'credentials.json'}, as it is and not encrypted. "
         "Keep that file to yourself.\n"
@@ -901,10 +901,10 @@ def test_a_key_from_another_program_that_a_keyring_took_is_said_nowhere_and_lies
     assert code == 0
     assert one_document(captured.out)["key_in"] == "keyring"
     assert captured.err.endswith(
-        "The key is in the keyring of this system (vault Memory). No file of Columbina holds it.\n"
+        "The key is in the keyring of this system (vault Memory). No file of Clavilux holds it.\n"
     )
     assert KEY not in captured.out + captured.err + caplog.text
-    assert [record for record in caplog.records if record.name.startswith("columbina")] == []
+    assert [record for record in caplog.records if record.name.startswith("clavilux")] == []
     for found in home.iterdir():
         assert KEY.encode() not in found.read_bytes()
     assert [provider for _, provider in vault.held] == ["openai"]
@@ -1038,7 +1038,7 @@ def test_what_is_set_up_and_cannot_be_read_is_answered_in_json(
     captured = capsys.readouterr()
     assert code == 2
     assert one_document(captured.out) == {
-        "error": f"{home / 'provider.yml'} is not YAML. Run 'columbina setup' again, or delete "
+        "error": f"{home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or delete "
         "the file"
     }
     assert captured.err == ""
@@ -1046,9 +1046,9 @@ def test_what_is_set_up_and_cannot_be_read_is_answered_in_json(
 
 
 AT_A_TERMINAL = (
-    "'columbina setup --from-stdin' reads what another program writes to its standard input, "
+    "'clavilux setup --from-stdin' reads what another program writes to its standard input, "
     "and this one is a terminal, or leads nowhere. A key that is typed at a terminal is shown. "
-    "'columbina setup' asks for it without showing it"
+    "'clavilux setup' asks for it without showing it"
 )
 
 
@@ -1133,7 +1133,7 @@ def test_setup_without_a_standard_input_that_can_be_read_answers_in_json(
     captured = capsys.readouterr()
     assert code == 2
     assert one_document(captured.out) == {
-        "error": "'columbina setup --from-stdin' reads a document from its standard input, and "
+        "error": "'clavilux setup --from-stdin' reads a document from its standard input, and "
         "this process has none that can be read"
     }
     assert captured.err == ""
@@ -1244,7 +1244,7 @@ def test_no_option_of_setup_takes_a_key(capsys: pytest.CaptureFixture[str]) -> N
     # A key on the command line would stay in the history of the shell, and every program
     # could read it from the list of processes.
     assert told.startswith(
-        "usage: columbina setup [-h] [--forget NAME | --list | --from-stdin | --check] [--json] "
+        "usage: clavilux setup [-h] [--forget NAME | --list | --from-stdin | --check] [--json] "
         "options: "
     )
 
@@ -1276,7 +1276,7 @@ def test_what_a_person_would_be_shown_of_the_storing_cannot_steer_a_terminal(
 ) -> None:
     turned = chr(0x202E)
     odd = tmp_path / f"home{turned}x"
-    monkeypatch.setenv("COLUMBINA_HOME", str(odd))
+    monkeypatch.setenv("CLAVILUX_HOME", str(odd))
     written_by_a_program(monkeypatch, said(service="openai", model="gpt-test", api_key=KEY))
 
     code = main(["setup", "--from-stdin"])
@@ -1327,7 +1327,7 @@ def test_what_another_program_had_stored_is_what_it_is_told_is_set_up(
         "own": True,
         "model": "tiny",
         "context_window": None,
-        "key_env": "COLUMBINA_API_KEY",
+        "key_env": "CLAVILUX_API_KEY",
         "key": "stored",
         "key_page": None,
     }
@@ -1358,7 +1358,7 @@ def test_storing_for_another_program_that_is_interrupted_answers_nothing(
 def as_a_process(
     home: Path, *arguments: str, written: bytes = b""
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run ``columbina setup`` as a process of its own, the way a desktop application does."""
+    """Run ``clavilux setup`` as a process of its own, the way a desktop application does."""
     env = {
         name: value
         for name, value in os.environ.items()
@@ -1367,9 +1367,9 @@ def as_a_process(
     # The name of this one has KEY in it, so it was left out with the others, and is put
     # back: the process stores a key, and not among the passwords of whoever runs the tests.
     env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
-    env["COLUMBINA_HOME"] = str(home)
+    env["CLAVILUX_HOME"] = str(home)
     return subprocess.run(
-        [sys.executable, "-m", "columbina", "setup", *arguments],
+        [sys.executable, "-m", "clavilux", "setup", *arguments],
         input=written,
         capture_output=True,
         env=env,
@@ -1518,7 +1518,7 @@ def test_a_run_talks_to_the_service_that_was_chosen_with_the_key_that_was_stored
 
     with_the_stored_key = main([*run, "--session-id", "s-1"])
     first = capsys.readouterr()
-    monkeypatch.setenv("COLUMBINA_API_KEY", OTHER)
+    monkeypatch.setenv("CLAVILUX_API_KEY", OTHER)
     with_the_key_of_the_variable = main([*run, "--session-id", "s-2"])
     second = capsys.readouterr()
 
@@ -1666,7 +1666,7 @@ def test_a_level_is_stored_for_a_service_that_nothing_was_chosen_of(
         (
             said(service="nowhere", effort="max"),
             "there is no service 'nowhere'. The services are: "
-            f"{NAMES}. Another one is added with 'columbina setup'",
+            f"{NAMES}. Another one is added with 'clavilux setup'",
         ),
     ],
     ids=["ultra", "a key for a level", "no level", "no service", "a number", "no such service"],

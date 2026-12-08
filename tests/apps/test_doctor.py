@@ -1,4 +1,4 @@
-"""``columbina doctor``: whether a session could start, and what is in the way."""
+"""``clavilux doctor``: whether a session could start, and what is in the way."""
 
 import asyncio
 import json
@@ -13,20 +13,20 @@ from typing import Any
 import pytest
 import yaml
 
-import columbina
-from columbina import shells
-from columbina.apps import doctor
-from columbina.apps.doctor import Finding, State, looked, shown
-from columbina.apps.launcher import main
-from columbina.builtin_tools.shell import NAME as SHELL
-from columbina.kernel import Entry
-from columbina.llm.adapters.openai_responses import OpenAIResponses
-from columbina.llm.credentials import CredentialsError, keep, origin_of
+import clavilux
+from clavilux import shells
+from clavilux.apps import doctor
+from clavilux.apps.doctor import Finding, State, looked, shown
+from clavilux.apps.launcher import main
+from clavilux.builtin_tools.shell import NAME as SHELL
+from clavilux.kernel import Entry
+from clavilux.llm.adapters.openai_responses import OpenAIResponses
+from clavilux.llm.credentials import CredentialsError, keep, origin_of
 from support.model_service import Service, listing, serving
 
 KEY = "sk-doctor-0123456789"
 MODEL = "deepseek-flash"
-"""The model that the profiles of Columbina ask for, where nothing names another."""
+"""The model that the profiles of Clavilux ask for, where nothing names another."""
 WINDOWS = sys.platform == "win32"
 FAKE_DOCKER = Path(__file__).resolve().parents[1] / "support" / "fake_docker.py"
 NONE = (
@@ -44,7 +44,7 @@ def wide(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def service(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Service]:
-    """The service that the profiles of Columbina talk to, on this machine."""
+    """The service that the profiles of Clavilux talk to, on this machine."""
     with serving(MODEL) as service:
         monkeypatch.setenv("DEEPSEEK_BASE_URL", service.address)
         yield service
@@ -88,7 +88,7 @@ def test_where_all_is_there_a_session_can_start(
 
     assert code == 0
     python = platform.python_version()
-    assert lines[:2] == [f"columbina {columbina.__version__}, Python {python}, {sys.platform}", ""]
+    assert lines[:2] == [f"clavilux {clavilux.__version__}, Python {python}, {sys.platform}", ""]
     findings = found(lines)
     assert list(findings) == ["profile", "model", "service", "shell", "sandbox"]
     assert findings["profile"] == ("ok", "cli")
@@ -145,7 +145,7 @@ def test_without_a_key_the_service_is_not_asked(
     assert found(lines)["service"] == (
         "fail",
         "there is no API key for deepseek: the environment variable DEEPSEEK_API_KEY is not "
-        "set, and no key is stored. Enter one with 'columbina setup', or set the variable",
+        "set, and no key is stored. Enter one with 'clavilux setup', or set the variable",
     )
     assert lines[-1] == "1 thing is in the way of a session."
     assert service.asked == []
@@ -262,8 +262,8 @@ def test_a_profile_that_cannot_be_made_is_in_the_way_and_the_shell_is_still_look
     ("model", "why"),
     [
         ({"provider": "deepseek"}, "model: Field required"),
-        ({"provider": "deepseek", "model": "${COLUMBINA_TEST_UNSET}"}, "environment variable "
-         "'COLUMBINA_TEST_UNSET' is not set"),
+        ({"provider": "deepseek", "model": "${CLAVILUX_TEST_UNSET}"}, "environment variable "
+         "'CLAVILUX_TEST_UNSET' is not set"),
         ("deepseek-flash", "Input should be a valid dictionary or instance of CallConfig"),
     ],
     ids=["a field is missing", "a variable is not set", "it is no mapping"],
@@ -316,9 +316,9 @@ def test_a_model_that_no_adapter_of_a_service_is_for_is_not_asked_for(
     state, said = found(lines)["model"]
     assert state == "warn"
     assert said.endswith(
-        ", which no entry that loads columbina.llm.adapters.openai_chat, "
-        "columbina.llm.adapters.openai_responses or "
-        "columbina.llm.adapters.anthropic_messages is for, so no service is asked"
+        ", which no entry that loads clavilux.llm.adapters.openai_chat, "
+        "clavilux.llm.adapters.openai_responses or "
+        "clavilux.llm.adapters.anthropic_messages is for, so no service is asked"
     )
     assert "service" not in found(lines)
     assert service.asked == []
@@ -350,7 +350,7 @@ def test_a_profile_without_a_sandbox_holds_no_command(
 
     assert found(lines)["sandbox"] == (
         "warn",
-        "no entry loads columbina.sandbox: commands run on this machine, and nothing holds them",
+        "no entry loads clavilux.sandbox: commands run on this machine, and nothing holds them",
     )
 
 
@@ -395,7 +395,7 @@ async def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     program.parent.mkdir()
     program.write_bytes(b"")
     program.chmod(0o755)
-    monkeypatch.setenv("COLUMBINA_FAKE_DOCKER", str(home))
+    monkeypatch.setenv("CLAVILUX_FAKE_DOCKER", str(home))
     loop = asyncio.get_running_loop()
     really_start: Any = loop.subprocess_exec
 
@@ -412,9 +412,9 @@ def entries(address: str, sandbox: dict[str, Any] | None) -> list[Entry]:
     model = {"provider": "here", "model": "tiny"}
     adapter = {"provider": "here", "base_url": address, "api_key_required": False}
     return [
-        Entry(id="frontend", plugin="columbina.apps.headless", config={"model": model}),
-        Entry(id="model", plugin="columbina.llm.adapters.openai_chat", config=adapter),
-        Entry(id="sandbox", plugin="columbina.sandbox", config=sandbox),
+        Entry(id="frontend", plugin="clavilux.apps.headless", config={"model": model}),
+        Entry(id="model", plugin="clavilux.llm.adapters.openai_chat", config=adapter),
+        Entry(id="sandbox", plugin="clavilux.sandbox", config=sandbox),
     ]
 
 
@@ -463,8 +463,8 @@ def claude(base_url: str) -> list[Entry]:
     model = {"provider": "claude", "model": "claude-tiny"}
     adapter = {"provider": "claude", "base_url": base_url, "api_key_required": False}
     return [
-        Entry(id="frontend", plugin="columbina.apps.headless", config={"model": model}),
-        Entry(id="model", plugin="columbina.llm.adapters.anthropic_messages", config=adapter),
+        Entry(id="frontend", plugin="clavilux.apps.headless", config={"model": model}),
+        Entry(id="model", plugin="clavilux.llm.adapters.anthropic_messages", config=adapter),
     ]
 
 
@@ -504,8 +504,8 @@ async def test_openai_is_asked_for_its_models_by_the_adapter_of_its_responses(
         "summary": "concise",
     }
     session = [
-        Entry(id="frontend", plugin="columbina.apps.headless", config={"model": model}),
-        Entry(id="model", plugin="columbina.llm.adapters.openai_responses", config=adapter),
+        Entry(id="frontend", plugin="clavilux.apps.headless", config={"model": model}),
+        Entry(id="model", plugin="clavilux.llm.adapters.openai_responses", config=adapter),
     ]
 
     findings = await looked(session, {}, work)
@@ -567,7 +567,7 @@ async def test_a_service_that_asks_for_no_key_is_asked_with_what_there_is(
         monkeypatch.setattr(doctor, "stored", broken)
     # A sandbox whose entry says nothing has the config that its plugin has by default.
     session = entries(service.address, None)
-    adapter = {**session[1].config, "api_key_env": "COLUMBINA_TEST_KEY", "api_key_file": str(file)}
+    adapter = {**session[1].config, "api_key_env": "CLAVILUX_TEST_KEY", "api_key_file": str(file)}
     session[1] = session[1].model_copy(update={"config": adapter})
 
     findings = await looked(session, {}, work)
@@ -581,12 +581,12 @@ async def test_a_variable_that_holds_only_blanks_holds_no_key(
     service: Service, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service.answers(200, listing("tiny"))
-    monkeypatch.setenv("COLUMBINA_TEST_KEY", "  ")
+    monkeypatch.setenv("CLAVILUX_TEST_KEY", "  ")
     session = entries(service.address, None)
-    adapter = {**session[1].config, "api_key_env": "COLUMBINA_TEST_KEY"}
+    adapter = {**session[1].config, "api_key_env": "CLAVILUX_TEST_KEY"}
     session[1] = session[1].model_copy(update={"config": adapter})
 
-    findings = await looked(session, {"COLUMBINA_TEST_KEY": "  "}, work)
+    findings = await looked(session, {"CLAVILUX_TEST_KEY": "  "}, work)
 
     assert re.fullmatch(r"answered in \d+\.\d s without a key, and lists tiny", findings[1].said)
     assert service.asked == [("/v1/models", None)]

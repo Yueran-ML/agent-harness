@@ -12,8 +12,8 @@
 //!
 //! - **What is followed.** The region of the node where it is at the playhead: as it was drawn
 //!   at the reference frame, moved by the motion of the path there
-//!   (`columbina_model::fusion::PlanarTracker::motion_at`). It is followed by the cloud tracker
-//!   (`columbina_track::CloudTracker`), its features found within it and the motion of the plane
+//!   (`clavilux_model::fusion::PlanarTracker::motion_at`). It is followed by the cloud tracker
+//!   (`clavilux_track::CloudTracker`), its features found within it and the motion of the plane
 //!   fitted to those that agree, as a homography with the motion `perspective` and as a shift, a
 //!   turn and a size with the others; of the motion, the parts that the node's `motion` names
 //!   are kept, about the middle of the region as it was drawn.
@@ -35,11 +35,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     homography_of, Composition, Homography, NodeKind, Place, PlanarTracker, LEAST_REGION_POINTS,
 };
-use columbina_model::{Media, Project};
-use columbina_track::{
+use clavilux_model::{Media, Project};
+use clavilux_track::{
     CloudOptions, CloudTracker, Components, Direction, Luma, Mat3, Motion, Point, Region,
     TrackError,
 };
@@ -589,7 +589,7 @@ mod tests {
         reason = "places of pixels that floats hold whole, and homographies as they are written"
     )]
 
-    use columbina_model::fusion::{
+    use clavilux_model::fusion::{
         matrix_of, Input, Kind as FusionKind, Link, Node, PlanarMotion, STILL,
     };
 

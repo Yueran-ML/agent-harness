@@ -76,13 +76,13 @@ pub fn read_region(
     let device = gpu.device();
     let row = (region.width * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("columbina sample"),
+        label: Some("clavilux sample"),
         size: u64::from(row) * u64::from(region.height),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("columbina sample"),
+        label: Some("clavilux sample"),
     });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {

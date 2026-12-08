@@ -302,7 +302,7 @@ pub enum Completion {
 /// The harmonic solve that a completion is made by: of a problem of `width` × `height` samples of
 /// four channels, row after row, whether each is known (not 0) or is to be made harmonic (0), the
 /// values with every unknown one made harmonic and the known as they are, one for each sample
-/// (as `columbina_compose::poisson::Problem` takes it). Fewer or more values than samples are
+/// (as `clavilux_compose::poisson::Problem` takes it). Fewer or more values than samples are
 /// taken for a solve that could not be made.
 pub type Harmonic<'a> = &'a dyn Fn(u32, u32, &[[f32; 4]], &[u8]) -> Vec<[f32; 4]>;
 

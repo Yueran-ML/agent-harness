@@ -1050,7 +1050,7 @@ describe('the keys of the node editor on a Mac and on Windows', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it('ask for Pass Through and Select All by ⌘ with P and A as well as by Ctrl, as the menu of the window would take ⌘A otherwise', () => {
-    vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+    vi.stubGlobal('window', { clavilux: { platform: 'darwin' } });
     for (const [letter, kind] of [['p', 'passThrough'], ['a', 'selectAll']] as const) {
       const code = `Key${letter.toUpperCase()}`;
       expect(fusionKey(key({ key: letter, code, meta: true })), letter).toEqual({ kind });
@@ -1063,7 +1063,7 @@ describe('the keys of the node editor on a Mac and on Windows', () => {
   });
 
   it('ask for Pass Through and Select All by Ctrl alone on Windows, and by no Windows key with P and A', () => {
-    vi.stubGlobal('window', { columbina: { platform: 'win32' } });
+    vi.stubGlobal('window', { clavilux: { platform: 'win32' } });
     for (const [letter, kind] of [['p', 'passThrough'], ['a', 'selectAll']] as const) {
       const code = `Key${letter.toUpperCase()}`;
       expect(fusionKey(key({ key: letter, code, ctrl: true })), letter).toEqual({ kind });

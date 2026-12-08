@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from columbina import process
-from columbina.builtin_tools import grep_worker
+from clavilux import process
+from clavilux.builtin_tools import grep_worker
 
 FFFD = chr(0xFFFD)
 

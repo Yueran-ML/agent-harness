@@ -11,17 +11,17 @@ type Playback = 'empty' | 'loading' | 'playing' | 'blocked' | 'failed';
 type Problem = 'cannotPlay' | 'cannotOpenKept' | 'wrongKind' | 'wrongSize' | 'noKept';
 /** What could not be kept from one start of the application to the next. */
 type Unkept = 'cannotRead' | 'thisWindowOnly' | 'notCleared' | 'choiceNotKept';
-const storageKey = 'columbina-music-muted';
+const storageKey = 'clavilux-music-muted';
 const acceptedFiles = '.mp3,.wav,.m4a,.ogg,.flac,audio/mpeg,audio/wav,audio/mp4,audio/ogg,audio/flac';
 
 async function readLocalTrack(): Promise<Track | null> {
-  const local = await window.columbina?.getLocalMusic();
+  const local = await window.clavilux?.getLocalMusic();
   return local ? { name: local.name, blob: new Blob([local.bytes], { type: local.mimeType }), source: 'local' } : null;
 }
 
 async function musicStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('columbina-background-music', 1);
+    const request = indexedDB.open('clavilux-background-music', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('tracks');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -160,7 +160,7 @@ export function useBackgroundMusic() {
           : muted ? 'muted' as const : 'playing' as const;
   const fileInput = <input ref={input} className="music-file-input" type="file" accept={acceptedFiles} aria-hidden="true" tabIndex={-1}
     onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file); }} />;
-  return { hasTrack: !!track, name: track?.name, localTrack: track?.source === 'local', canRestoreLocal: !!window.columbina?.getLocalMusic, busy, muted, setMuted, playback, problem, unkept, stands, play, chooseFile, remove, restoreLocal, fileInput };
+  return { hasTrack: !!track, name: track?.name, localTrack: track?.source === 'local', canRestoreLocal: !!window.clavilux?.getLocalMusic, busy, muted, setMuted, playback, problem, unkept, stands, play, chooseFile, remove, restoreLocal, fileInput };
 }
 
 export type BackgroundMusic = ReturnType<typeof useBackgroundMusic>;

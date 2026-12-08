@@ -1,7 +1,7 @@
 //! The node of the Photo tab of a photo (`grade::basic`) on the card: its sliders held to the
 //! processor (`grade::evaluate_picture`), alone and with nodes after it, on a layer and over the
 //! canvas; and a node at rest drawing the picture as it was, to the bit, reading no
-//! neighbourhood. Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! neighbourhood. Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -11,14 +11,14 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::{evaluate_picture, stage_of, GradeOptions, NoLuts};
-use columbina_compose::neighbourhood::half;
-use columbina_compose::{
+use clavilux_compose::grade::{evaluate_picture, stage_of, GradeOptions, NoLuts};
+use clavilux_compose::neighbourhood::half;
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorRange, Compositor, Gpu, LayerColor, Scene, SceneLayer,
     Source, Stage, Target, Transform,
 };
-use columbina_media::{NativePicture, PictureFormat};
-use columbina_model::grade::{
+use clavilux_media::{NativePicture, PictureFormat};
+use clavilux_model::grade::{
     Basic, Corrector, Grade, Kind, Link, Node, NodeKind, Param, Port, OUTPUT, SOURCE,
 };
 
@@ -79,8 +79,8 @@ fn layer(source: Source, grade: Stage) -> SceneLayer {
             grade,
             ..LayerColor::default()
         },
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 

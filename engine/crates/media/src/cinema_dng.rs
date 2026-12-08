@@ -1,5 +1,5 @@
 //! `CinemaDNG`: a folder of DNG files, a frame each, numbered in their names, read as one media
-//! with `LibRaw` (`columbina_libraw`) and developed by the engine (`columbina_raw`), as `ProRes`
+//! with `LibRaw` (`clavilux_libraw`) and developed by the engine (`clavilux_raw`), as `ProRes`
 //! RAW is ([`crate::prores_raw`]): a frame is a [`crate::PictureFormat::Mosaic`] picture, its
 //! mosaic and its sensor, which the card develops as it is drawn.
 //!
@@ -59,9 +59,9 @@
 //! demosaic of the whole size. A white of a temperature and a tint is made gains the DNG way
 //! ([`gains_of`]): its chromaticity ([`crate::prores_raw::white_of`]) through the matrix from XYZ
 //! of the calibration that lies between the two illuminants of the file by the reciprocal of
-//! its temperature (`columbina_raw::Calibration::gains_of`), and the matrix to the working space
+//! its temperature (`clavilux_raw::Calibration::gains_of`), and the matrix to the working space
 //! is found again for the white that the gains make neutral
-//! (`columbina_raw::CameraColour::to_working`).
+//! (`clavilux_raw::CameraColour::to_working`).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -79,11 +79,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use columbina_libraw::LibRawError;
-use columbina_model::project::LONGEST_REEL;
-use columbina_model::{Facts, Identity, Rate, Time, Timecode, VideoFacts};
-use columbina_raw::colour;
-use columbina_raw::{CameraColour, Demosaic, Develop, Highlights, Mosaic, Sensor};
+use clavilux_libraw::LibRawError;
+use clavilux_model::project::LONGEST_REEL;
+use clavilux_model::{Facts, Identity, Rate, Time, Timecode, VideoFacts};
+use clavilux_raw::colour;
+use clavilux_raw::{CameraColour, Demosaic, Develop, Highlights, Mosaic, Sensor};
 use sha2::{Digest, Sha256};
 
 use crate::raw::{
@@ -691,7 +691,7 @@ pub fn shot_temperature(sensor: &Sensor) -> u32 {
 /// # Errors
 /// It cannot be read, or `LibRaw` refuses it.
 pub fn decode(path: &Path) -> Result<Decoded, MediaError> {
-    let raw = columbina_libraw::read_file(path).map_err(failed)?;
+    let raw = clavilux_libraw::read_file(path).map_err(failed)?;
     let temperature = shot_temperature(&raw.sensor);
     Ok(Decoded {
         mosaic: Arc::new(raw.mosaic),
@@ -720,7 +720,7 @@ fn decode_caught(path: &Path) -> Result<Decoded, MediaError> {
 ///
 /// # Errors
 /// [`MediaError::Unsupported`].
-fn bayer_only(mosaic: &columbina_raw::Mosaic) -> Result<(), MediaError> {
+fn bayer_only(mosaic: &clavilux_raw::Mosaic) -> Result<(), MediaError> {
     if mosaic.cfa.xtrans().is_some() {
         return Err(MediaError::Unsupported(
             "a frame of CinemaDNG behind an X-Trans pattern is not read: CinemaDNG is read \
@@ -855,7 +855,7 @@ fn facts_of(
     let rate = said.or(rate).ok_or_else(|| MediaError::NeedsRate {
         path: sequence.first_path().to_string_lossy().into_owned(),
     })?;
-    let area = columbina_raw::develop::area_of(&first.mosaic, &first.sensor).map_err(|error| {
+    let area = clavilux_raw::develop::area_of(&first.mosaic, &first.sensor).map_err(|error| {
         MediaError::Unsupported(format!("its first frame cannot be developed: {error}"))
     })?;
     let frames = sequence.count();
@@ -958,14 +958,14 @@ fn probed(path: &Path, rate: Option<Rate>) -> Result<Probed, MediaError> {
     })?;
     let first_path = sequence.first_path();
     let size = std::fs::metadata(&first_path)?.len();
-    if size > columbina_libraw::MOST_FILE_BYTES {
+    if size > clavilux_libraw::MOST_FILE_BYTES {
         return Err(MediaError::Unsupported(format!(
             "its first frame is {size} bytes, more than a frame of CinemaDNG is read with"
         )));
     }
     let bytes = std::fs::read(&first_path)?;
     let tags = cinema_tags(&bytes);
-    let raw = columbina_libraw::read(bytes).map_err(|error| match error {
+    let raw = clavilux_libraw::read(bytes).map_err(|error| match error {
         LibRawError::Io(error) => MediaError::Io(error),
         other => MediaError::Unsupported(format!("its first frame cannot be read: {other}")),
     })?;
@@ -1016,7 +1016,7 @@ fn heard(path: &Path) -> Result<(RawFacts, Option<sound::Beside>), MediaError> {
     })?;
     let first_path = sequence.first_path();
     let size = std::fs::metadata(&first_path)?.len();
-    if size > columbina_libraw::MOST_FILE_BYTES {
+    if size > clavilux_libraw::MOST_FILE_BYTES {
         return Err(MediaError::Unsupported(format!(
             "its first frame is {size} bytes, more than a frame of CinemaDNG is read with"
         )));
@@ -1105,7 +1105,7 @@ pub fn thumbnail(
     let decoded = decode(&file)?;
     let develop = Develop::as_shot(&decoded.sensor, Demosaic::Superpixel)
         .map_err(|error| MediaError::Decode(format!("the frame cannot be developed: {error}")))?;
-    let developed = columbina_raw::develop(&decoded.mosaic, &decoded.sensor, &develop)
+    let developed = clavilux_raw::develop(&decoded.mosaic, &decoded.sensor, &develop)
         .map_err(|error| MediaError::Decode(format!("the frame cannot be developed: {error}")))?;
     Ok(crate::prores_raw::rgba_of(&developed, width, height))
 }

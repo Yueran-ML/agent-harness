@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The database of Lensfun for the packaging of the desktop (.github/workflows/desktop.yml), set up
-# for the steps that follow through GITHUB_ENV: COLUMBINA_LENSFUN_DB names a checkout of
+# for the steps that follow through GITHUB_ENV: CLAVILUX_LENSFUN_DB names a checkout of
 # github.com/lensfun/lensfun at the commit below, whose data/db/*.xml the package brings beside the
 # engine, with the licence of the database (docs/cc-by-sa-3.0.txt) and the commit in its notices
 # (desktop/electron/engine-bundle.mjs, desktop/scripts/engine-notices.mjs).
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 commit=37238fcef563196fb798f6151cb9023968b26c40
-url="${COLUMBINA_LENSFUN_URL:-https://github.com/lensfun/lensfun.git}"
+url="${CLAVILUX_LENSFUN_URL:-https://github.com/lensfun/lensfun.git}"
 root="$RUNNER_TEMP/lensfun"
 
 # A path as the system has it: on Windows D:\a\_temp\lensfun, not /d/a/_temp/lensfun.
@@ -46,5 +46,5 @@ if [ ! -f "$root/docs/cc-by-sa-3.0.txt" ] || ! ls "$root"/data/db/*.xml > /dev/n
   exit 1
 fi
 
-echo "COLUMBINA_LENSFUN_DB=$(native "$root")" >> "$GITHUB_ENV"
+echo "CLAVILUX_LENSFUN_DB=$(native "$root")" >> "$GITHUB_ENV"
 echo "Lensfun $commit: $(ls "$root"/data/db/*.xml | wc -l | tr -d ' ') files of its database"

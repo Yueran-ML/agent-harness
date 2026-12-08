@@ -1,6 +1,6 @@
 //! Selections of photos (photo plan P13; spec §8): what is selected of the picture of the current
 //! version of a photo, as the selection tools of Photoshop select it, kept as the version's
-//! `selection`, a mask of its picture (`columbina_model::layers::Selection`); and the methods
+//! `selection`, a mask of its picture (`clavilux_model::layers::Selection`); and the methods
 //! that make one, that copy what one selects into a new layer, and that give new layers and masks
 //! the empty sets they start from.
 //!
@@ -43,11 +43,11 @@ mod wand;
 
 use std::sync::Arc;
 
-use columbina_model::grade::Qualifier;
-use columbina_model::layers::{self, Affine, Hash, Layer};
-use columbina_model::{Look, Photo, Project};
-use columbina_pixels::raster::{self, Combine};
-use columbina_pixels::{
+use clavilux_model::grade::Qualifier;
+use clavilux_model::layers::{self, Affine, Hash, Layer};
+use clavilux_model::{Look, Photo, Project};
+use clavilux_pixels::raster::{self, Combine};
+use clavilux_pixels::{
     read_r8, write_r8, Digest, Format, PixelsError, Plane, Rect, Store, TileSet,
 };
 use serde::Deserialize;

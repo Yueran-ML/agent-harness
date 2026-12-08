@@ -5,17 +5,17 @@ from typing import Any
 import pytest
 from pydantic import JsonValue
 
-import columbina.todo
-from columbina.agent import AGENTS, PRE_STEP, Agent, StepDecision, StepInfo
-from columbina.kernel import Next
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import (
+import clavilux.todo
+from clavilux.agent import AGENTS, PRE_STEP, Agent, StepDecision, StepInfo
+from clavilux.kernel import Next
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import (
     SESSIONS,
     AssistantMessageEvent,
     ToolResultEvent,
     UserMessageEvent,
 )
-from columbina.todo import (
+from clavilux.todo import (
     MAX_CHARACTERS,
     MAX_ITEMS,
     TODOS,
@@ -25,7 +25,7 @@ from columbina.todo import (
     TodoWriteEvent,
     shown,
 )
-from columbina.tools import TOOLS
+from clavilux.tools import TOOLS
 from support.loop import Harness, context, idle, user
 
 PLAN = (
@@ -55,7 +55,7 @@ def wrote(*things: tuple[str, str] | dict[str, Any]) -> Reply:
 
 
 async def working(harness: Harness, *script: Reply) -> Agent:
-    await harness.ctx.plugin(columbina.todo)
+    await harness.ctx.plugin(clavilux.todo)
     return await harness.agent(*script)
 
 
@@ -448,7 +448,7 @@ async def test_a_list_written_before_any_reply_is_not_told_again(harness: Harnes
 async def test_the_plugin_brings_one_tool_one_event_and_one_source_of_context(
     harness: Harness,
 ) -> None:
-    loaded = await harness.ctx.plugin(columbina.todo)
+    loaded = await harness.ctx.plugin(clavilux.todo)
 
     assert TOOL in harness.ctx.use(TOOLS).registry
     assert harness.ctx.use(TOOLS).registry[TOOL].effect == "none"

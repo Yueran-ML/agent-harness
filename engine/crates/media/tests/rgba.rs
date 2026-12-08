@@ -7,7 +7,7 @@ mod support;
 
 use std::path::Path;
 
-use columbina_media::{
+use clavilux_media::{
     probe, Alpha, ColorRange, Converter, Hardware, NativePicture, PictureFormat, VideoDecoder,
 };
 use support::{media, Sample};

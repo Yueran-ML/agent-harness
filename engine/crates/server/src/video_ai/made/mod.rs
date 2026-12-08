@@ -8,9 +8,9 @@ pub mod speed_warp;
 pub mod super_scale;
 pub mod ultra_nr;
 
-use columbina_media::photo::half;
-use columbina_media::{NativePicture, PictureFormat};
-use columbina_pixels::Plane;
+use clavilux_media::photo::half;
+use clavilux_media::{NativePicture, PictureFormat};
+use clavilux_pixels::Plane;
 
 /// What the bytes of a made picture begin with.
 const MAGIC: &[u8; 8] = b"CLMBMADE";
@@ -134,7 +134,7 @@ impl Picture {
             height: self.height,
             format: PictureFormat::RgbaF16,
             bits: 16,
-            range: columbina_model::ColorRange::Full,
+            range: clavilux_model::ColorRange::Full,
             luma,
             luma_stride: stride,
             mirrored: like.mirrored,
@@ -145,8 +145,8 @@ impl Picture {
 
 #[cfg(test)]
 mod tests {
-    use columbina_media::{NativePicture, PictureFormat};
-    use columbina_pixels::Plane;
+    use clavilux_media::{NativePicture, PictureFormat};
+    use clavilux_pixels::Plane;
 
     use super::Picture;
 
@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(native.format, PictureFormat::RgbaF16);
         assert_eq!((native.width, native.height, native.bits), (2, 1, 16));
         assert_eq!((native.frame, native.mirrored), (41, true));
-        assert_eq!(native.range, columbina_model::ColorRange::Full);
+        assert_eq!(native.range, clavilux_model::ColorRange::Full);
         assert_eq!(native.luma_stride, 64);
         assert_eq!(native.luma.len(), 64);
         // R, G, B and an alpha of 1, little-endian, a pixel after the other.

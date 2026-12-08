@@ -11,8 +11,8 @@
               values that floats hold exactly, and what was seen, sent and wanted named so"
 )]
 
-use columbina_raw::colour::{xyz_from_rgb, D65, REC2020};
-use columbina_raw::{
+use clavilux_raw::colour::{xyz_from_rgb, D65, REC2020};
+use clavilux_raw::{
     develop, CameraColour, Cfa, Demosaic, Develop, Developed, Highlights, Mosaic, Sensor,
     SensorLevels,
 };
@@ -208,7 +208,7 @@ fn a_pattern_cut_out_at_an_odd_site_develops_as_the_pattern_that_begins_there() 
     // The same samples, said to be a mosaic of one pattern with an area that begins a site in,
     // and said to be that area alone with the pattern that begins there.
     let whole = mosaicked(34, 26, Cfa::Rggb, smooth);
-    let area = columbina_raw::Area {
+    let area = clavilux_raw::Area {
         left: 1,
         top: 1,
         width: 32,

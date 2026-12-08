@@ -13,7 +13,7 @@ scripts/engine-notices.mjs).
 -->
 
 <!-- win32 -->
-The engine of the studio, `columbina-engine.exe`, is part of Columbina and is under its MIT
+The engine of the studio, `clavilux-engine.exe`, is part of Clavilux and is under its MIT
 license. The package brings it in `resources/engine/`, together with software of others that it
 needs, each under its own license. This file is copied there as well, followed by what only the
 build can tell: the exact build of FFmpeg, the DirectX Shader Compiler of Microsoft that it compiles
@@ -22,8 +22,8 @@ linked with it, the source of LibRaw, the database of Lensfun and the build of O
 the package brings, and the Rust crates in the engine.
 <!-- /win32 -->
 <!-- darwin -->
-The engine of the studio, `columbina-engine`, is part of Columbina and is under its MIT license.
-The package brings it in `Columbina.app/Contents/Resources/engine/`, together with software of
+The engine of the studio, `clavilux-engine`, is part of Clavilux and is under its MIT license.
+The package brings it in `Clavilux.app/Contents/Resources/engine/`, together with software of
 others that it needs, each under its own license. This file is copied there as well, followed by
 what only the build can tell: the exact build of FFmpeg and its source, the versions of
 OpenColorIO and of the libraries linked with it, the source of LibRaw, the database of Lensfun
@@ -38,8 +38,8 @@ and the build of ONNX Runtime that the package brings, and the Rust crates in th
 2000-2026 the FFmpeg developers. FFmpeg is a trademark of Fabrice Bellard.
 
 - **Which build.** FFmpeg 9.0, built for Windows on x64 from the source of its release by
-  `.github/scripts/ffmpeg-lgpl-windows.sh` of Columbina's repository, as a shared build with only
-  the parts that Columbina uses. It is configured with neither `--enable-gpl`,
+  `.github/scripts/ffmpeg-lgpl-windows.sh` of Clavilux's repository, as a shared build with only
+  the parts that Clavilux uses. It is configured with neither `--enable-gpl`,
   `--enable-version3` nor `--enable-nonfree`. It links no library but those of Windows itself and
   the libraries of others that the same script builds as static libraries from the tarballs of
   their releases and links into the files of FFmpeg: dav1d (AV1 decoding), SVT-AV1 (AV1
@@ -56,7 +56,7 @@ FFmpeg (https://ffmpeg.org), copyright (c) 2000-2026 the FFmpeg developers. FFmp
 of Fabrice Bellard.
 
 - **Which build.** FFmpeg 9.0, built for macOS on Apple silicon from the source of its release by
-  `.github/scripts/ffmpeg-lgpl-macos.sh` of Columbina's repository, as a shared build. It is
+  `.github/scripts/ffmpeg-lgpl-macos.sh` of Clavilux's repository, as a shared build. It is
   configured with neither `--enable-gpl`, `--enable-version3` nor `--enable-nonfree`. It links no
   library but those of macOS itself and four libraries of others, which the same script builds as
   static libraries from the tarballs of their releases and links into the files of FFmpeg: dav1d
@@ -85,7 +85,7 @@ of Fabrice Bellard.
   not, as long as it keeps the same names and interface (libavcodec 63, libavformat 63, libavutil
   61, libswresample 7, libswscale 10). The engine uses whatever libraries lie in this folder. The
   `ffmpeg` that makes proxies may also be named by its full path with the variable
-  `COLUMBINA_PROXY_FFMPEG`.
+  `CLAVILUX_PROXY_FFMPEG`.
 <!-- win32 -->
   The import libraries (`.lib`, `.def`), headers and `pkg-config` files of this build, to build
   against it, are in its zip, named below.
@@ -100,7 +100,7 @@ of Fabrice Bellard.
   whose files it holds, are given below under *This build of FFmpeg*, with the tarballs of the
   libraries linked into it. No file of FFmpeg or of those libraries is changed. The script that
   configured and built them, and the file `.github/scripts/ffmpeg-pins.sh` that pins their
-  versions and SHA-256, are in Columbina's repository.
+  versions and SHA-256, are in Clavilux's repository.
 <!-- win32 -->
   The archive of all of that source, with those scripts, is an asset of the release of this build
   named below; what was changed in the sources, which is nothing, is `licenses/FFmpeg/changes.diff`.
@@ -119,7 +119,7 @@ None of them is a file of its own in this folder.
 
 - **Which build.** OpenColorIO is built as a static library from the source of its release,
   checked against its SHA-256, by `engine/crates/ocio/ci/build-ocio.ps1` (on Windows) or
-  `build-ocio.sh` beside it (on macOS) of Columbina's repository. Its own CMake fetches the other
+  `build-ocio.sh` beside it (on macOS) of Clavilux's repository. Its own CMake fetches the other
   libraries at the versions that it recommends. The versions, and the source of each, are listed
   below under *OpenColorIO and the libraries linked with it*. The packaging checks that the
   OpenColorIO that the engine is built with is of that version.
@@ -152,8 +152,8 @@ linked statically into the engine. It is not a file of its own in this folder.
   the tag 0.22.3 of https://github.com/LibRaw/LibRaw. The build checks the tarball against that
   SHA-256, and the packaging checks that the source the engine was built with is of that version.
 - **Unmodified.** No file of LibRaw is changed. The engine calls it through its C interface,
-  through a shim of its own (`engine/crates/libraw/src/shim.cpp` of Columbina's repository), which
-  is part of Columbina, under its MIT license, and contains no part of LibRaw.
+  through a shim of its own (`engine/crates/libraw/src/shim.cpp` of Clavilux's repository), which
+  is part of Clavilux, under its MIT license, and contains no part of LibRaw.
 - **License.** LibRaw is offered under the GNU Lesser General Public License version 2.1 or the
   Common Development and Distribution License (CDDL) version 1.0, at the choice of whoever uses it.
   The engine uses it under the CDDL 1.0, whose text is `licenses/LibRaw/LICENSE.CDDL`. Its
@@ -172,7 +172,7 @@ Geraint Luff / Signalsmith Audio Ltd., which uses Signalsmith Linear
 transforms. Both are libraries of C++ headers, compiled into the engine from their
 sources. Neither is a file of its own in this folder.
 
-- **Which version.** The headers are kept in Columbina's repository
+- **Which version.** The headers are kept in Clavilux's repository
   (`engine/crates/stretch/vendor/`), copied unchanged from the releases listed below under
   *Libraries compiled into the engine from their sources*.
 - **License.** Both are under the MIT license, whose texts are
@@ -188,9 +188,9 @@ Lens profiles from the Lensfun project's database, CC BY-SA 3.0.
 
 - **What is brought.** The XML files of the database, `data/db/*.xml` of
   https://github.com/lensfun/lensfun, unchanged, in `resources/lensfun/` of the application
-  (`Contents/Resources/lensfun/` of `Columbina.app` on macOS), where the package brings them:
+  (`Contents/Resources/lensfun/` of `Clavilux.app` on macOS), where the package brings them:
   *The database of Lensfun* below says how many, and of which commit. The engine reads them
-  with a reader of its own (`engine/crates/media/src/lens/lensfun.rs` of Columbina's repository).
+  with a reader of its own (`engine/crates/media/src/lens/lensfun.rs` of Clavilux's repository).
   No code of Lensfun, whose library is under the LGPL, is in the engine or in this folder.
 - **License.** The database is under the Creative Commons Attribution-ShareAlike 3.0 Unported
   License (CC BY-SA 3.0), whose text is `licenses/Lensfun/cc-by-sa-3.0.txt`. Files of the

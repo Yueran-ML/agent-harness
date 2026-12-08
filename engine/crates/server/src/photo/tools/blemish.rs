@@ -21,12 +21,12 @@
 
 use std::sync::Arc;
 
-use columbina_model::beauty::{Beauty, Blemishes, Spot, Style};
-use columbina_model::layers::{grade_index, Hash, Layer, LayerContent};
-use columbina_model::{Look, Project};
-use columbina_pixels::{read_field, read_r8, Digest, Rect, Store, TileSet};
-use columbina_view::{Button, Cursor, PointerKind};
-use columbina_warp::Field;
+use clavilux_model::beauty::{Beauty, Blemishes, Spot, Style};
+use clavilux_model::layers::{grade_index, Hash, Layer, LayerContent};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{read_field, read_r8, Digest, Rect, Store, TileSet};
+use clavilux_view::{Button, Cursor, PointerKind};
+use clavilux_warp::Field;
 use serde_json::{json, Value};
 
 use super::{
@@ -504,8 +504,8 @@ fn mask_at(store: &Store, set: &TileSet, [x, y]: [f64; 2]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::beauty::Reshape;
-    use columbina_pixels::Plane;
+    use clavilux_model::beauty::Reshape;
+    use clavilux_pixels::Plane;
 
     use super::*;
 
@@ -593,7 +593,7 @@ mod tests {
             name: String::new(),
             content,
             opacity: 1.0,
-            blend: columbina_model::grade::Composite::Normal,
+            blend: clavilux_model::grade::Composite::Normal,
             visible: true,
             locked: false,
             mask: None,

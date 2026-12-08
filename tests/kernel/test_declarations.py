@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from columbina.kernel import (
+from clavilux.kernel import (
     BailEvent,
     CompositionError,
     EmitEvent,

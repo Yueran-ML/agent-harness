@@ -2,14 +2,14 @@
 
 import pytest
 
-import columbina.fs
-import columbina.sandbox
-import columbina.session
-import columbina.token_meter
-import columbina.tools
-from columbina.apps.cli.status import status
-from columbina.kernel import Context
-from columbina.llm import (
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.session
+import clavilux.token_meter
+import clavilux.tools
+from clavilux.apps.cli.status import status
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     CallConfig,
     LlmFailure,
@@ -17,10 +17,10 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.plan import PlanModeEvent
-from columbina.prices import Prices, Spending
-from columbina.sandbox import SANDBOX, Mode, Sandbox, Strength
-from columbina.session import (
+from clavilux.plan import PlanModeEvent
+from clavilux.prices import Prices, Spending
+from clavilux.sandbox import SANDBOX, Mode, Sandbox, Strength
+from clavilux.session import (
     SESSIONS,
     AssistantAttemptEvent,
     AssistantMessageEvent,
@@ -29,7 +29,7 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.token_meter import TOKEN_METER, TokenMeter
+from clavilux.token_meter import TOKEN_METER, TokenMeter
 from support.sandboxes import Holding
 
 MODEL = CallConfig(provider="deepseek", model="deepseek-flash")
@@ -38,14 +38,14 @@ SAID = AssistantMessage(content=(TextBlock(text="Hello."),))
 
 @pytest.fixture
 async def session(ctx: Context) -> Session:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     return ctx.use(SESSIONS).create(ctx, ".", session_id="s-1")
 
 
 async def sandbox_of(ctx: Context, **config: object) -> Sandbox:
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, config)
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, config)
     return ctx.use(SANDBOX)
 
 
@@ -174,7 +174,7 @@ async def test_a_running_turn_says_how_it_is_stopped(ctx: Context, session: Sess
 
 
 async def meter_of(ctx: Context) -> TokenMeter:
-    await ctx.plugin(columbina.token_meter)
+    await ctx.plugin(clavilux.token_meter)
     return ctx.use(TOKEN_METER)
 
 

@@ -6,16 +6,16 @@ from typing import Any
 
 import pytest
 
-import columbina.commands
-import columbina.skills
-from columbina.agent import Agent
-from columbina.agent.inbox import INBOX
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import skills as skills_command
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import TurnStartEvent, UserMessageEvent
-from columbina.skills import files
-from columbina.skills.files import FILE, Skill
+import clavilux.commands
+import clavilux.skills
+from clavilux.agent import Agent
+from clavilux.agent.inbox import INBOX
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import skills as skills_command
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import TurnStartEvent, UserMessageEvent
+from clavilux.skills import files
+from clavilux.skills.files import FILE, Skill
 from support.loop import SYSTEM, Harness, context, idle, user
 
 INTRO = (
@@ -43,12 +43,12 @@ def put(
 
 def of_the_project(harness: Harness) -> Path:
     """The place for skills in the working directory, by the name that the system has for it."""
-    return Path(os.path.realpath(harness.cwd)) / ".columbina" / "skills"
+    return Path(os.path.realpath(harness.cwd)) / ".clavilux" / "skills"
 
 
 async def loaded(harness: Harness, **config: Any) -> Commands:
-    await harness.ctx.plugin(columbina.skills, config)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.skills, config)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(skills_command)
     return harness.ctx.use(COMMANDS)
 
@@ -284,8 +284,8 @@ async def test_a_skill_that_cannot_be_read_is_not_handed_over(
 
 
 async def test_the_commands_are_listed_and_leave_with_their_plugin(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.skills)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.skills)
+    await harness.ctx.plugin(clavilux.commands)
     plugin = await harness.ctx.plugin(skills_command)
     commands = harness.ctx.use(COMMANDS)
     agent = await harness.agent()

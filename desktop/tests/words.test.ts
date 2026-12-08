@@ -56,7 +56,7 @@ const samples: Record<string, unknown[][]> = {
   'hint.studio.colorPage.gallery.deleted': [['Ctrl+Z'], ['⌘Z']],
   'hint.studio.photoPage.keys': [['Alt', 'Ctrl+Shift+C', 'Ctrl+Shift+V', 'Ctrl+Shift+S', 'Ctrl+Shift+E'], ['⌥', '⇧⌘C', '⇧⌘V', '⇧⌘S', '⇧⌘E']],
   'hint.studio.photoPage.crop': [['Ctrl'], ['⌘']],
-  'hint.pet.stateFile': [['C:\\Users\\me\\AppData\\Roaming\\Columbina\\pet-state.json']],
+  'hint.pet.stateFile': [['C:\\Users\\me\\AppData\\Roaming\\Clavilux\\pet-state.json']],
   'hint.reading': [[0, 4200], [1500, 4200]],
   'hint.consentOther': [['fetch']],
   'hint.scope.anyCall': [['fetch']],

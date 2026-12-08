@@ -149,7 +149,7 @@ impl Reading {
         let (width, height) = (texture.width(), texture.height());
         let row = (width * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina read of a picture for the cache"),
+            label: Some("clavilux read of a picture for the cache"),
             size: u64::from(row) * u64::from(height),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,

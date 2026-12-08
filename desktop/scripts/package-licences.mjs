@@ -1,12 +1,12 @@
-// The folder of the licences of a package (resources/licenses, Columbina.app/Contents/Resources/licenses
+// The folder of the licences of a package (resources/licenses, Clavilux.app/Contents/Resources/licenses
 // on macOS), which the About of the settings opens. electron/package.mjs fills it once the packager,
 // the Python and the engine are in place, and before the application is signed on macOS:
 //
 // - README.txt, which says what is where, the notices of the engine included (../engine);
-// - Columbina-LICENSE.txt, the MIT licence of Columbina (the LICENSE of the repository);
+// - Clavilux-LICENSE.txt, the MIT licence of Clavilux (the LICENSE of the repository);
 // - Electron-LICENSE.txt and Chromium-LICENSES.html, which Electron brings at the top of its folder:
 //   on Windows they are moved here from the top of the package, where a LICENSE would be taken for
-//   Columbina's, and Columbina's goes there as LICENSE.txt; on macOS they lie beside Columbina.app and
+//   Clavilux's, and Clavilux's goes there as LICENSE.txt; on macOS they lie beside Clavilux.app and
 //   would not be in its zip;
 // - npm-THIRD-PARTY-NOTICES.txt, the packages of npm bundled into the page (scripts/npm-notices.mjs);
 // - Python-LICENSE.txt and Python-THIRD-PARTY-NOTICES.txt (scripts/python-notices.mjs);
@@ -24,7 +24,7 @@ export const LICENCES_FOLDER = 'licenses';
 export const CREDITS_FILE = 'credits.json';
 /** The archive of the complete source of the FFmpeg of the package, on the page of each release (.github/workflows/desktop.yml). */
 export const FFMPEG_SOURCE = 'columbina-ffmpeg-9.0.3-1-source.tar.xz';
-/** Where the releases of Columbina are. */
+/** Where the releases of Clavilux are. */
 export const RELEASES_PAGE = 'https://github.com/Yueran-ML/agent-harness/releases';
 
 /** The licence of an FFmpeg of the LGPL by the options of its configuration: of version 3 with --enable-version3. */
@@ -49,15 +49,15 @@ export async function pythonLicenceIn(python) {
 export function readmeText({ version, platform, credits }) {
   const windows = platform === 'win32';
   const lines = [
-    `The licences and notices of Columbina ${version}`,
+    `The licences and notices of Clavilux ${version}`,
     '',
-    'Columbina is under the MIT licence: Columbina-LICENSE.txt. The pictures, the opening film and the',
+    'Clavilux is under the MIT licence: Clavilux-LICENSE.txt. The pictures, the opening film and the',
     'icon are not; ASSET-NOTICES.txt says what they are, and what the fonts of the page are under.',
     '',
-    'Columbina brings the software of others, each under its own licence:',
+    'Clavilux brings the software of others, each under its own licence:',
     '',
     '- Electron-LICENSE.txt: Electron, which runs the application.',
-    `- Chromium-LICENSES.html: Chromium, which Electron is built on, and what it brings${windows ? ' (ffmpeg.dll beside Columbina.exe among them)' : ''}.`,
+    `- Chromium-LICENSES.html: Chromium, which Electron is built on, and what it brings${windows ? ' (ffmpeg.dll beside Clavilux.exe among them)' : ''}.`,
     '- npm-THIRD-PARTY-NOTICES.txt: the packages of npm that the page is built with.',
     '- Python-LICENSE.txt and Python-THIRD-PARTY-NOTICES.txt: the Python that runs the agent, the',
     '  libraries that it is built with, and the packages installed in it.',
@@ -65,7 +65,7 @@ export function readmeText({ version, platform, credits }) {
     `  FFmpeg (${credits.ffmpeg}), OpenColorIO, LibRaw, Signalsmith Stretch and Linear${credits.dxc ? ', the DirectX Shader Compiler' : ''}${credits.onnxruntime ? ', ONNX Runtime' : ''}${credits.lensfun ? ', the database of Lensfun (../lensfun)' : ''}, and the crates of Rust.`,
     '',
     `The complete source of the FFmpeg of the engine, and of the libraries that it is built with, is ${FFMPEG_SOURCE},`,
-    `published with each release of Columbina: ${RELEASES_PAGE}`,
+    `published with each release of Clavilux: ${RELEASES_PAGE}`,
     '',
   ];
   return lines.join('\n');
@@ -76,7 +76,7 @@ const isFile = (file) => stat(file).then((one) => one.isFile(), () => false);
 
 /**
  * Fill the folder of the licences of a package. `folder` is what the packager made (the top of the
- * zip on Windows; the folder of Columbina.app on macOS), `resources` the resources of the application,
+ * zip on Windows; the folder of Clavilux.app on macOS), `resources` the resources of the application,
  * `bundled` what bundleEngine answered. Answers what credits.json says.
  */
 export async function gatherLicences({ desktop, folder, resources, platform = process.platform, bundled, version }) {
@@ -86,7 +86,7 @@ export async function gatherLicences({ desktop, folder, resources, platform = pr
   const checkout = path.resolve(desktop, '..');
   const windows = platform === 'win32';
 
-  await copyFile(path.join(checkout, 'LICENSE'), path.join(out, 'Columbina-LICENSE.txt'));
+  await copyFile(path.join(checkout, 'LICENSE'), path.join(out, 'Clavilux-LICENSE.txt'));
   // What Electron brings at the top of its folder: moved here on Windows, copied on macOS.
   for (const [given, named] of [['LICENSE', 'Electron-LICENSE.txt'], ['LICENSES.chromium.html', 'Chromium-LICENSES.html']]) {
     const file = path.join(folder, given);

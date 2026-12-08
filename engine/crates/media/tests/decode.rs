@@ -5,7 +5,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use columbina_media::{
+use clavilux_media::{
     Converter, Decoded, Hardware, HardwarePath, MediaError, Picture, VideoDecoder,
 };
 use support::{media, number_in, Made, Sample};
@@ -673,20 +673,20 @@ fn the_coding_of_frames_is_read_from_the_first_packets() {
         let Some(made) = media(sample) else {
             return;
         };
-        let gop = columbina_media::gop(&made.path, 64).unwrap();
+        let gop = clavilux_media::gop(&made.path, 64).unwrap();
         assert_eq!(gop.all_intra(), intra, "{sample:?}: {gop:?}");
         assert_eq!(gop.b_frames, b_frames, "{sample:?}: {gop:?}");
         assert!(gop.packets > 0 && gop.packets <= 64, "{gop:?}");
         assert_eq!(gop.stream, 0, "{sample:?}");
         // Every packet, at most.
-        let all = columbina_media::gop(&made.path, u64::MAX).unwrap();
+        let all = clavilux_media::gop(&made.path, u64::MAX).unwrap();
         assert_eq!(Some(i64::try_from(all.packets).unwrap()), sample.frames());
     }
     let Some(sound) = media(Sample::Wav) else {
         return;
     };
     assert!(matches!(
-        columbina_media::gop(&sound.path, 64),
+        clavilux_media::gop(&sound.path, 64),
         Err(MediaError::NoVideo)
     ));
 }
@@ -702,7 +702,7 @@ fn the_start_of_the_picture_is_read_as_the_decoder_has_it() {
         };
         let decoder = VideoDecoder::open(&made.path, Hardware::Off).unwrap();
         assert_eq!(
-            columbina_media::video_start(&made.path).unwrap(),
+            clavilux_media::video_start(&made.path).unwrap(),
             decoder.start(),
             "{sample:?}"
         );
@@ -722,7 +722,7 @@ fn the_numbers_of_the_first_and_last_frames_are_read_from_the_packets() {
         };
         let decoder = VideoDecoder::open(&made.path, Hardware::Off).unwrap();
         let rate = decoder.rate();
-        let (first, last) = columbina_media::frame_numbers(&made.path, rate, 8).unwrap();
+        let (first, last) = clavilux_media::frame_numbers(&made.path, rate, 8).unwrap();
         // As the decoder numbers them, decoding every frame.
         let mut decoder = decoder;
         let mut numbers = Vec::new();

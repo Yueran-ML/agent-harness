@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use columbina_model::Rate;
+use clavilux_model::Rate;
 use ff::format::Pixel;
 use ffmpeg_next as ff;
 

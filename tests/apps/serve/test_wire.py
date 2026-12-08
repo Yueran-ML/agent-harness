@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from columbina.apps.serve import wire as wire_module
-from columbina.apps.serve.wire import Wire, keep, over
+from clavilux.apps.serve import wire as wire_module
+from clavilux.apps.serve.wire import Wire, keep, over
 from support.terminal import until
 
 NEWLINE = bytes([10])
@@ -579,7 +579,7 @@ def test_a_copy_that_cannot_be_made_leaves_the_one_before_it_closed(
 
 CHILD = """
 import asyncio, os, subprocess, sys
-from columbina.apps.serve.wire import taken
+from clavilux.apps.serve.wire import taken
 
 async def main():
     wire = taken()

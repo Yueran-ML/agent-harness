@@ -4,7 +4,7 @@
 use std::sync::{mpsc, Arc, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_compose::Gpu;
+use clavilux_compose::Gpu;
 
 use crate::display::{self, choose_surface, Content, Display, Monitor, Output};
 use crate::marks::Marks;

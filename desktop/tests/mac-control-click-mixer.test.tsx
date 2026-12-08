@@ -86,7 +86,7 @@ async function lane() {
 }
 
 describe('a click with Control on a Mac', () => {
-  beforeEach(() => { vi.stubGlobal('columbina', { platform: 'darwin' }); });
+  beforeEach(() => { vi.stubGlobal('clavilux', { platform: 'darwin' }); });
 
   it('switches neither the mute nor the solo of a strip, nor its Solo Safe with Shift, as the right button does not', async () => {
     const { writes } = mixer();
@@ -140,7 +140,7 @@ describe('a click with Control on a Mac', () => {
 });
 
 describe('Ctrl on Windows', () => {
-  beforeEach(() => { vi.stubGlobal('columbina', { platform: 'win32' }); });
+  beforeEach(() => { vi.stubGlobal('clavilux', { platform: 'win32' }); });
 
   it('pastes an equalizer on every strip with Ctrl and Alt held with the right button, and sets Solo Safe with Ctrl and Shift held with a press', async () => {
     expect(await pastedOn(eq => fireEvent.contextMenu(eq, { button: 2, ctrlKey: true, altKey: true }))).toEqual([['a1', 'a2', 'a3']]);

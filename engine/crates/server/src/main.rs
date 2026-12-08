@@ -1,7 +1,7 @@
-//! `columbina-engine`: the engine of a project of the studio, the only program that writes it.
+//! `clavilux-engine`: the engine of a project of the studio, the only program that writes it.
 //!
 //! ```text
-//! columbina-engine --project <DIR> [--headless] [--idle-seconds <N>]
+//! clavilux-engine --project <DIR> [--headless] [--idle-seconds <N>]
 //! ```
 //!
 //! The engine takes the lock of the project, opens it, and listens on a local socket (see
@@ -30,8 +30,8 @@
 //! terminal ends with them.
 //!
 //! The LUTs that grades name are looked for in the folder of the project, then in the library of
-//! LUTs: the folders that `COLUMBINA_LUTS` lists (absolute paths, separated as `PATH` is), or
-//! where it is not set, `luts` in `COLUMBINA_HOME`, or else in `.columbina` in the user's home
+//! LUTs: the folders that `CLAVILUX_LUTS` lists (absolute paths, separated as `PATH` is), or
+//! where it is not set, `luts` in `CLAVILUX_HOME`, or else in `.clavilux` in the user's home
 //! (see [`grading::library`]).
 //!
 //! It ends with 0 when it was asked to; 1 when it stopped because of an error after it started
@@ -117,8 +117,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_model::History;
-use columbina_store::{Lock, LockError, Saver, Store};
+use clavilux_model::History;
+use clavilux_store::{Lock, LockError, Saver, Store};
 use serde_json::json;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::OwnedMutexGuard;
@@ -128,7 +128,7 @@ use crate::log::log;
 use crate::queue::Limits;
 use crate::session::{Engine, State};
 
-const USAGE: &str = "usage: columbina-engine --project <DIR> [--headless] [--idle-seconds <N>]";
+const USAGE: &str = "usage: clavilux-engine --project <DIR> [--headless] [--idle-seconds <N>]";
 
 /// How long a headless engine waits with no one connected before it ends, unless it is told.
 const IDLE_SECONDS: u64 = 30;
@@ -321,7 +321,7 @@ fn main() {
     if !options.headless {
         // Before any window is made: rectangles of the desktop are in device pixels, as they
         // are for a process aware of the DPI of each monitor.
-        columbina_view::prepare_process();
+        clavilux_view::prepare_process();
     }
     let dir = project_dir(&options.project)
         .unwrap_or_else(|message| fail(EXIT_CANNOT_START, &json!({ "error": message })));
@@ -391,7 +391,7 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
     if cfg!(windows) {
         // What will compile the shaders of the card, which is made later: Microsoft's DXC where
         // it lies beside the engine (as the package brings it), else FXC.
-        let compiler = columbina_compose::ShaderCompiler::chosen();
+        let compiler = clavilux_compose::ShaderCompiler::chosen();
         log(
             "shader_compiler",
             &json!({
@@ -445,7 +445,7 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
     // an `ffmpeg` that makes a proxy for good: its proxies are made in ProRes, unless the command
     // line names an encoder.
     let mut proxies = options.proxies.clone();
-    if proxies.encoder.is_none() && columbina_media::virtual_machine() {
+    if proxies.encoder.is_none() && clavilux_media::virtual_machine() {
         proxies.encoder = Some(proxy::Encoder::Prores);
     }
     let engine = Engine::new(

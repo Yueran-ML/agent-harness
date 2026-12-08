@@ -7,7 +7,7 @@
 //! does, so the counts of the card are these exactly. Only the step from a float to a code is in
 //! floats: a multiple by a power of two, exact, and a rounding to even, which both do alike.
 
-use columbina_model::Gamma;
+use clavilux_model::Gamma;
 
 use super::graticule::{hlg_scene, pq_nits};
 use super::{Bins, Channel, Chroma, Kind, Primaries, Signal, Statistics, Tones, WaveformChannels};

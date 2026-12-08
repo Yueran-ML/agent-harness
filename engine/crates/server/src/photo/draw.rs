@@ -16,7 +16,7 @@
 //! The picture of the layer is the part of a level of the pyramid of the photo's picture
 //! ([`super::still`]) that the area needs, and as many pixels about it as the neighbourhoods of
 //! its colour reach (a blur, Midtone Detail): the compositor draws it as a part of the whole
-//! ([`columbina_compose::Part`]), its windows placed on the whole and its neighbourhoods reaching
+//! ([`clavilux_compose::Part`]), its windows placed on the whole and its neighbourhoods reaching
 //! as far, so that an area of a photo drawn alone is that area of the photo drawn whole, and an
 //! export is not held to the size of the textures of the card.
 //!
@@ -36,18 +36,18 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_compose::grade::{Look as NodeLook, Show};
-use columbina_compose::photo_effects::{self, Detail, Finish, FinishGeometry, VignetteParams};
-use columbina_compose::scopes::{Signal, REC2020_LUMA};
-use columbina_compose::{
+use clavilux_compose::grade::{Look as NodeLook, Show};
+use clavilux_compose::photo_effects::{self, Detail, Finish, FinishGeometry, VignetteParams};
+use clavilux_compose::scopes::{Signal, REC2020_LUMA};
+use clavilux_compose::{
     ColorOp, Composite, Compositor, Crop, Filter, Gpu, LayerColor, Scene, SceneLayer, Source,
     Stage, Target, YuvCoding,
 };
-use columbina_media::lens::Correction;
-use columbina_media::NativePicture;
-use columbina_model::photo_effects::{Effects, VignetteStyle};
-use columbina_model::{Gamma, Look, Media, Photo, Project};
-use columbina_pixels::Store;
+use clavilux_media::lens::Correction;
+use clavilux_media::NativePicture;
+use clavilux_model::photo_effects::{Effects, VignetteStyle};
+use clavilux_model::{Gamma, Look, Media, Photo, Project};
+use clavilux_pixels::Store;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -170,7 +170,7 @@ pub struct Tile {
 #[derive(Clone, Debug, PartialEq)]
 struct Thumbnailed {
     photo: String,
-    look: columbina_model::Look,
+    look: clavilux_model::Look,
     stamp: Stamp,
     upright: Dihedral,
     colour: crate::managed::Key,
@@ -186,7 +186,7 @@ pub struct Drawer {
     library: Library,
     thumbnails: Vec<(Thumbnailed, Value)>,
     /// The pipeline of lens corrections, made the first time that a photo has them.
-    lens: Option<columbina_compose::lens::LensPass>,
+    lens: Option<clavilux_compose::lens::LensPass>,
     /// The pixel store of the project whose photos it draws, which the layers of their versions
     /// read (its library's, or [`Drawer::set_pixels`]): until it is given one, an empty store of
     /// its own, of which every layer is missing.
@@ -519,7 +519,7 @@ impl Drawer {
             Some(correction) => {
                 let pass = self
                     .lens
-                    .get_or_insert_with(|| columbina_compose::lens::LensPass::new(&self.gpu));
+                    .get_or_insert_with(|| clavilux_compose::lens::LensPass::new(&self.gpu));
                 super::lens::corrected_on_card(
                     &self.gpu, pass, still, level, source, mirrored, correction,
                 )
@@ -725,7 +725,7 @@ impl Drawer {
                     .color
                     .input
                     .ops
-                    .insert(0, columbina_compose::tone::matrix_op(correction));
+                    .insert(0, clavilux_compose::tone::matrix_op(correction));
             }
         }
         if let (Some(placed), Some(input)) = (&placed, &photo_input) {
@@ -930,7 +930,7 @@ impl Drawer {
 ///
 /// # Errors
 /// Its `version` is not one of its versions (which a project refuses).
-fn current(photo: &Photo) -> Result<&columbina_model::Look, Fault> {
+fn current(photo: &Photo) -> Result<&clavilux_model::Look, Fault> {
     photo.current().ok_or_else(|| {
         Fault::params(format!(
             "photo {} has no version {}",

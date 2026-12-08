@@ -11,7 +11,7 @@
 //! and the in-between is cut back to the pictures' size and held to 0..1. The pictures are the
 //! R'G'B' codes of their source, as the in-between is mixed of them.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use crate::error::InferError;
 use crate::models::{broken, floats, Run};

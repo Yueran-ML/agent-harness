@@ -4,9 +4,9 @@
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_audio::graph::Purpose;
-use columbina_model::audio::{ChannelOrder, TrackFormat};
-use columbina_model::{
+use clavilux_audio::graph::Purpose;
+use clavilux_model::audio::{ChannelOrder, TrackFormat};
+use clavilux_model::{
     ChannelMap, ChannelSource, ChannelSources, Media, MediaAudioTrack, Project, Rate, RemixSource,
     Time,
 };
@@ -156,18 +156,14 @@ fn original_rows(media: &Media) -> Vec<MediaAudioTrack> {
 /// A timeline clip's displayed lanes, and its source extent in 48 kHz samples: from its In to
 /// In plus its timeline duration times its speed, bounded by the media's `available` samples.
 fn clip_rows(
-    timeline: &columbina_model::Timeline,
-    track: &columbina_model::Track,
-    clip: &columbina_model::Clip,
+    timeline: &clavilux_model::Timeline,
+    track: &clavilux_model::Track,
+    clip: &clavilux_model::Clip,
     available: i64,
 ) -> (Vec<MediaAudioTrack>, i64, i64) {
     let begin = sample(clip.source_in().expect("media clip"));
     let end = begin
-        .saturating_add(columbina_model::span::source_span(
-            clip,
-            timeline.rate,
-            RATE,
-        ))
+        .saturating_add(clavilux_model::span::source_span(clip, timeline.rate, RATE))
         .clamp(0, available);
     let count = u16::from(
         track
@@ -303,7 +299,7 @@ impl Audition {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let worker = Arc::clone(&shared);
         if let Err(error) = std::thread::Builder::new()
-            .name("columbina-file-audition".into())
+            .name("clavilux-file-audition".into())
             .spawn(move || run(&kind, &inbox, &worker))
         {
             lock(&shared).status.error = Some(error.to_string());

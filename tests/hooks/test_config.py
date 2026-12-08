@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from columbina.hooks.config import (
+from clavilux.hooks.config import (
     DEFAULT_TIMEOUT,
     EVENTS,
     MAX_FILE_BYTES,
@@ -358,7 +358,7 @@ def test_a_tool_goes_by_its_own_name_and_by_what_others_call_it() -> None:
 # Which files are trusted
 
 
-PROJECT = Path("/work/project/.columbina/hooks.json")
+PROJECT = Path("/work/project/.clavilux/hooks.json")
 CONTENT = file({"Stop": [{"hooks": [command("pytest -q")]}]})
 
 
@@ -377,7 +377,7 @@ def test_a_file_is_trusted_once_the_user_has_said_so_and_for_as_long_as_it_stays
 
 
 def test_the_record_keeps_what_it_held_and_knows_one_content_of_each_file() -> None:
-    other = Path("/work/other/.columbina/hooks.json")
+    other = Path("/work/other/.clavilux/hooks.json")
     record = trust(trust(None, PROJECT, CONTENT), other, b"{}")
 
     assert trusted(record, PROJECT, CONTENT) is True
@@ -426,7 +426,7 @@ def test_a_record_of_another_shape_trusts_nothing(written: dict[str, Any]) -> No
 
 
 def test_trust_that_was_given_can_be_taken_back() -> None:
-    other = Path("/work/other/.columbina/hooks.json")
+    other = Path("/work/other/.clavilux/hooks.json")
     record = trust(trust(None, PROJECT, CONTENT), other, b"{}")
 
     left = distrust(record, PROJECT)

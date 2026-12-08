@@ -1,10 +1,10 @@
-// The Python that a package of the application brings, with Columbina in it, put together in
+// The Python that a package of the application brings, with Clavilux in it, put together in
 // build/python. The packaging copies that folder into the resources of the application, and the
 // shell starts the service from there.
 //
 // The interpreter is a CPython of python-build-standalone, which runs from whatever folder it lies
 // in. uv fetches it at the version that is named here, so that every package has the same one.
-// Columbina is built from this checkout, and what it needs is installed at the versions and with
+// Clavilux is built from this checkout, and what it needs is installed at the versions and with
 // the hashes of uv.lock, the tools for servers of the Model Context Protocol and the connection of
 // the assistant in Feishu among them. What a service never uses is taken out, and every module is
 // compiled ahead, so that the package is not written to while it runs. Then the result is tried once,
@@ -53,7 +53,7 @@ await rm(target, { recursive: true, force: true });
 // The interpreter, in a folder of its own: the Pythons that uv keeps for the user are not touched.
 // It is unpacked in the folder for temporary files, since on some drives of Windows uv cannot move
 // what it has just unpacked, and then copied here, with its links as they are.
-const interpreters = await mkdtemp(path.join(tmpdir(), 'columbina-python-'));
+const interpreters = await mkdtemp(path.join(tmpdir(), 'clavilux-python-'));
 try {
   run('uv', ['python', 'install', PYTHON, '--install-dir', interpreters, '--no-bin']);
   const installed = await onlyOne(interpreters, (name) => name.startsWith(`cpython-${PYTHON}-`), 'interpreter');
@@ -66,7 +66,7 @@ const library = windows ? path.join(target, 'Lib') : path.join(target, 'lib', `p
 // uv marks the Pythons that it keeps as its own to install into. This one belongs to the application.
 await rm(path.join(library, 'EXTERNALLY-MANAGED'), { force: true });
 
-// What Columbina needs, at the versions of the lock and checked against its hashes, and then Columbina.
+// What Clavilux needs, at the versions of the lock and checked against its hashes, and then Clavilux.
 const wheels = path.join(work, 'wheel');
 const requirements = path.join(work, 'requirements.txt');
 run('uv', ['build', '--wheel', '--out-dir', wheels], { cwd: checkout });
@@ -105,7 +105,7 @@ if (windows) {
 for (const location of removed) await rm(location, { recursive: true, force: true });
 console.log(`Took out ${removed.map((location) => path.relative(target, location)).join(', ')}`);
 
-// Where each package was installed from: for the wheel of Columbina built here, uv writes its path on
+// Where each package was installed from: for the wheel of Clavilux built here, uv writes its path on
 // this computer into direct_url.json of its .dist-info. That file goes, and its line of RECORD.
 const sitePackages = path.join(library, 'site-packages');
 for (const info of (await readdir(sitePackages)).filter((name) => name.endsWith('.dist-info'))) {
@@ -123,7 +123,7 @@ for (const info of (await readdir(sitePackages)).filter((name) => name.endsWith(
 // Python finds the source beside it when it runs, and the package names no folder of this computer.
 run(python, ['-I', '-m', 'compileall', '-q', '-f', '-j', '0', '--invalidation-mode', 'unchecked-hash', '-s', target, library]);
 
-const version = said(python, ['-I', '-B', '-m', 'columbina', '--version']);
+const version = said(python, ['-I', '-B', '-m', 'clavilux', '--version']);
 const notices = writePythonNotices({ python, target, library });
 console.log(`Wrote the notices of ${notices.components.join(', ')} and of ${notices.wheels} packages`);
 console.log(`Prepared ${version} on Python ${PYTHON} in ${target}`);

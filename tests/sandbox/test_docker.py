@@ -13,8 +13,8 @@ from typing import Any, NoReturn
 import pytest
 from pydantic import ValidationError
 
-from columbina.sandbox import SandboxUnavailableError, docker
-from columbina.sandbox.docker import DockerConfig, Engine
+from clavilux.sandbox import SandboxUnavailableError, docker
+from clavilux.sandbox.docker import DockerConfig, Engine
 from support.links import link_directory, link_file, unlink_directory
 from support.sockets import listening_at
 
@@ -202,12 +202,12 @@ def test_a_directory_with_nothing_protected_in_it_is_one_mount(work: Path) -> No
 
 def test_what_is_protected_at_the_top_is_mounted_over_the_directory_read_only(work: Path) -> None:
     (work / ".git").mkdir()
-    (work / ".columbina").mkdir()
+    (work / ".clavilux").mkdir()
     (work / "sub" / ".git").mkdir(parents=True)
 
     assert docker.mounts("workspace-write", work, "/workspace") == [
         bind(work, "/workspace"),
-        bind(work / ".columbina", "/workspace/.columbina", "readonly"),
+        bind(work / ".clavilux", "/workspace/.clavilux", "readonly"),
         bind(work / ".git", "/workspace/.git", "readonly"),
     ]
 
@@ -658,7 +658,7 @@ def test_on_a_disk_that_does_not_tell_upper_case_from_lower_a_link_is_placed_all
 def test_two_protected_names_that_lead_to_one_place_are_one_mount(work: Path) -> None:
     (work / "kept").mkdir()
     link_directory(work / ".git", work / "kept")
-    link_directory(work / ".columbina", work / "kept")
+    link_directory(work / ".clavilux", work / "kept")
 
     assert docker.mounts("workspace-write", work, "/workspace") == [
         bind(work, "/workspace"),
@@ -684,7 +684,7 @@ def test_a_protected_name_that_is_a_link_to_a_file_protects_the_file(work: Path)
     ]
 
 
-@pytest.mark.parametrize("protected", [".git", ".columbina", ".GIT"])
+@pytest.mark.parametrize("protected", [".git", ".clavilux", ".GIT"])
 def test_a_working_directory_inside_a_protected_directory_is_read_only_as_a_whole(
     root: Path, protected: str
 ) -> None:
@@ -942,15 +942,15 @@ def test_a_directory_with_no_protected_name_has_no_shape(work: Path) -> None:
 def test_the_shape_says_what_each_protected_name_is(work: Path, root: Path) -> None:
     (root / "elsewhere").mkdir()
     (work / ".git").mkdir()
-    (work / ".columbina").write_text("")
+    (work / ".clavilux").write_text("")
 
-    assert docker.shape(work) == ((".columbina", "file"), (".git", "directory"))
+    assert docker.shape(work) == ((".clavilux", "file"), (".git", "directory"))
 
     (work / ".git").rmdir()
     link_directory(work / ".git", root / "elsewhere")
 
     assert docker.shape(work) == (
-        (".columbina", "file"),
+        (".clavilux", "file"),
         (".git", f"link to directory {root / 'elsewhere'}"),
     )
 
@@ -979,7 +979,7 @@ def test_the_shape_is_the_same_in_whatever_order_the_disk_lists_the_names(
     work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (work / ".git").mkdir()
-    (work / ".columbina").mkdir()
+    (work / ".clavilux").mkdir()
     listed = docker.shape(work)
     really_scan = os.scandir
 
@@ -1211,7 +1211,7 @@ if sys.platform != "win32":
 def test_a_container_is_started_with_nothing_but_what_it_needs(work: Path, root: Path) -> None:
     mounted = [bind(work, "/workspace"), bind(work / ".git", "/workspace/.git", "readonly")]
 
-    argv = docker.kept("/bin/docker", DockerConfig(), "columbina-0a1b2c", mounted, root / "probe")
+    argv = docker.kept("/bin/docker", DockerConfig(), "clavilux-0a1b2c", mounted, root / "probe")
 
     assert argv == [
         "/bin/docker",
@@ -1224,9 +1224,9 @@ def test_a_container_is_started_with_nothing_but_what_it_needs(work: Path, root:
         "--user",
         "0:0",
         "--name",
-        "columbina-0a1b2c",
+        "clavilux-0a1b2c",
         "--label",
-        "columbina=1",
+        "clavilux=1",
         "--network",
         "none",
         "--cap-drop",
@@ -1240,7 +1240,7 @@ def test_a_container_is_started_with_nothing_but_what_it_needs(work: Path, root:
         "--mount",
         mounted[1],
         "--mount",
-        bind(root / "probe", "/run/columbina-probe", "readonly"),
+        bind(root / "probe", "/run/clavilux-probe", "readonly"),
         "--workdir",
         "/",
         "--entrypoint",
@@ -1248,7 +1248,7 @@ def test_a_container_is_started_with_nothing_but_what_it_needs(work: Path, root:
         "python:3.12",
         "-c",
         "if command -v bash >/dev/null 2>&1; "
-        'then echo "ready $(cat /run/columbina-probe/token 2>/dev/null)"; '
+        'then echo "ready $(cat /run/clavilux-probe/token 2>/dev/null)"; '
         "else echo missing; fi; exec cat",
     ]
 
@@ -1258,7 +1258,7 @@ def test_what_the_config_says_of_a_container_is_passed_on(root: Path) -> None:
         image="ghcr.io/me/tools@sha256:0123", network="bridge", pids_limit=64, memory="4g", cpus=1.5
     )
 
-    argv = docker.kept("/bin/docker", config, "columbina-0a1b2c", [], root / "probe")
+    argv = docker.kept("/bin/docker", config, "clavilux-0a1b2c", [], root / "probe")
 
     limits = argv[argv.index("--network") : argv.index("--mount")]
     assert limits == [
@@ -1283,7 +1283,7 @@ def test_a_command_is_run_as_its_user_in_the_working_directory_with_a_home_of_it
     argv = docker.called(
         "/bin/docker",
         DockerConfig(),
-        "columbina-0a1b2c",
+        "clavilux-0a1b2c",
         "1001:121",
         "/home/me/my work",
         ["bash", "-c", "echo 'a  b'"],
@@ -1302,8 +1302,8 @@ def test_a_command_is_run_as_its_user_in_the_working_directory_with_a_home_of_it
         "--env",
         "TERM=dumb",
         "--env",
-        "HOME=/tmp/columbina-home",
-        "columbina-0a1b2c",
+        "HOME=/tmp/clavilux-home",
+        "clavilux-0a1b2c",
         "sh",
         "-c",
         'mkdir -p "$HOME" && exec "$@"',
@@ -1324,15 +1324,15 @@ def test_a_command_gets_the_variables_of_the_config_and_keeps_its_home() -> None
         "LANG=en_US.UTF-8",
         "TERM=dumb",
         "CI=1",
-        "HOME=/tmp/columbina-home",
+        "HOME=/tmp/clavilux-home",
         "NOTE=a b=c",
     ]
 
 
 def test_what_commands_left_is_stopped_as_their_user_with_what_a_shell_has_built_in() -> None:
-    argv = docker.ended("/bin/docker", "columbina-0a1b2c", "1001:121")
+    argv = docker.ended("/bin/docker", "clavilux-0a1b2c", "1001:121")
 
-    assert argv[:7] == ["/bin/docker", "exec", "--user", "1001:121", "columbina-0a1b2c", "sh", "-c"]
+    assert argv[:7] == ["/bin/docker", "exec", "--user", "1001:121", "clavilux-0a1b2c", "sh", "-c"]
     assert argv[8:] == ["sh", "1001"]
     script = argv[7]
     assert "kill -KILL -1" in script
@@ -1344,18 +1344,18 @@ def test_what_commands_left_is_stopped_as_their_user_with_what_a_shell_has_built
 
 
 def test_the_directory_is_looked_at_as_the_user_of_commands() -> None:
-    assert docker.usable("/bin/docker", "columbina-0a1b2c", "1001:121", "/home/me/work") == [
+    assert docker.usable("/bin/docker", "clavilux-0a1b2c", "1001:121", "/home/me/work") == [
         "/bin/docker",
         "exec",
         "--user",
         "1001:121",
         "--workdir",
         "/home/me/work",
-        "columbina-0a1b2c",
+        "clavilux-0a1b2c",
         "sh",
         "-c",
         "test -r . && test -x . && { if test -w .; then echo writable; else echo readable; fi; "
-        'stat -c %d:%i . /run/columbina-probe /run/columbina-probe/known "$@" 2>/dev/null; true; }',
+        'stat -c %d:%i . /run/clavilux-probe /run/clavilux-probe/known "$@" 2>/dev/null; true; }',
         "sh",
     ]
 
@@ -1364,27 +1364,27 @@ def test_what_lies_over_a_name_is_asked_about_by_a_name_that_is_no_option() -> N
     # A name is whatever lies in a directory, and one may begin like an option of the
     # program that is asked. Each goes as a word of its own, so a blank in it is no end.
     asking = docker.usable(
-        "/bin/docker", "columbina-0a1b2c", "1001:121", "/w", [".git", "--help", "a b"]
+        "/bin/docker", "clavilux-0a1b2c", "1001:121", "/w", [".git", "--help", "a b"]
     )
 
     assert asking[-4:] == ["sh", "./.git", "./--help", "./a b"]
 
 
 def test_a_container_is_asked_for_and_removed_by_its_whole_name() -> None:
-    assert docker.there("/bin/docker", "columbina-0a1b2c") == [
+    assert docker.there("/bin/docker", "clavilux-0a1b2c") == [
         "/bin/docker",
         "ps",
         "--all",
         "--filter",
-        "name=^columbina-0a1b2c$",
+        "name=^clavilux-0a1b2c$",
         "--format",
         "{{.Names}}",
     ]
-    assert docker.removed("/bin/docker", "columbina-0a1b2c") == [
+    assert docker.removed("/bin/docker", "clavilux-0a1b2c") == [
         "/bin/docker",
         "rm",
         "--force",
-        "columbina-0a1b2c",
+        "clavilux-0a1b2c",
     ]
 
 

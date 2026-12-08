@@ -3,9 +3,9 @@
 import json
 from pathlib import Path
 
-from columbina.video.legacy import Entry
-from columbina.video.project import identity_of
-from columbina.video.transcript import Transcript
+from clavilux.video.legacy import Entry
+from clavilux.video.project import identity_of
+from clavilux.video.transcript import Transcript
 
 
 def whole(transcript: Transcript) -> tuple[Entry, ...]:

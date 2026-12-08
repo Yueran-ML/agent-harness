@@ -18,7 +18,7 @@ const repository = path.resolve(desktop, '..');
 
 const directories: string[] = [];
 async function folder() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'columbina-macos-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'clavilux-macos-'));
   directories.push(directory);
   return directory;
 }
@@ -145,9 +145,9 @@ it('reads no file that is not a Mach-O file for Apple silicon, or whose load com
 
 it('takes only files for Apple silicon that run on the oldest macOS of the application', () => {
   expect(MACOS_LEAST).toEqual([12, 0]);
-  expect(macUnfit(machO(machOFile({ minos: [12, 0] })), 'columbina-engine')).toBeUndefined();
-  expect(macUnfit(machO(machOFile({ minos: [11, 0] })), 'columbina-engine')).toBeUndefined();
-  expect(macUnfit(machO(machOFile({ minos: [27, 0] })), 'columbina-engine')).toMatch(/columbina-engine is built for macOS 27\.0\.0 and later.*MACOSX_DEPLOYMENT_TARGET=12\.0/);
+  expect(macUnfit(machO(machOFile({ minos: [12, 0] })), 'clavilux-engine')).toBeUndefined();
+  expect(macUnfit(machO(machOFile({ minos: [11, 0] })), 'clavilux-engine')).toBeUndefined();
+  expect(macUnfit(machO(machOFile({ minos: [27, 0] })), 'clavilux-engine')).toMatch(/clavilux-engine is built for macOS 27\.0\.0 and later.*MACOSX_DEPLOYMENT_TARGET=12\.0/);
   expect(macUnfit(machO(machOFile({ cpu: X86_64 })), 'ffmpeg')).toMatch(/ffmpeg is made for the processor 0x1000007.*Apple silicon/);
   expect(macUnfit(machO(machOFile({ minos: null })), 'ffmpeg')).toMatch(/does not say which macOS/);
 });
@@ -180,7 +180,7 @@ async function build({ engineLoads = [] as string[], engineMinos = [12, 0] as [n
   await library('avdevice', '63', [avformat, avcodec, avutil]);
   const ffmpeg = path.join(root, 'ffmpeg', 'bin', 'ffmpeg');
   await writeFile(ffmpeg, machOFile({ loads: [avformat, avcodec, swscale, avutil, '/usr/lib/libiconv.2.dylib'] }));
-  const engine = path.join(root, 'columbina-engine');
+  const engine = path.join(root, 'clavilux-engine');
   await writeFile(engine, machOFile({ loads: [avformat, avcodec, swscale, avutil, '/usr/lib/libSystem.B.dylib', ...engineLoads], minos: engineMinos }));
   return { lib, ffmpeg, engine, avcodec };
 }
@@ -201,7 +201,7 @@ it('brings the libraries of FFmpeg that the engine and ffmpeg load, and what tho
 it('brings no engine that loads a library of others, or of another FFmpeg, or that is made for a later macOS', async () => {
   const homebrew = await build({ engineLoads: ['/opt/homebrew/lib/libdav1d.7.dylib'] });
   expect(() => macLibraries([homebrew.engine, homebrew.ffmpeg], homebrew.lib))
-    .toThrow(/columbina-engine loads \/opt\/homebrew\/lib\/libdav1d\.7\.dylib, which is neither a library of the FFmpeg.*nor of macOS itself.*ffmpeg-lgpl-macos\.sh/s);
+    .toThrow(/clavilux-engine loads \/opt\/homebrew\/lib\/libdav1d\.7\.dylib, which is neither a library of the FFmpeg.*nor of macOS itself.*ffmpeg-lgpl-macos\.sh/s);
   const other = await build({ engineLoads: ['/usr/local/opt/ffmpeg/lib/libavfilter.12.dylib'] });
   expect(() => macLibraries([other.engine, other.ffmpeg], other.lib)).toThrow(/libavfilter\.12\.dylib, which is neither a library of the FFmpeg/);
   // A library of the same name, loaded by the install name of another build: the engine was built against that one.
@@ -209,13 +209,13 @@ it('brings no engine that loads a library of others, or of another FFmpeg, or th
   expect(() => macLibraries([elsewhere.engine, elsewhere.ffmpeg], elsewhere.lib))
     .toThrow(/loads \/elsewhere\/lib\/libavcodec\.63\.dylib, and the libavcodec\.63\.dylib of .* has the install name .*: the engine is to be built against the FFmpeg that the package brings/s);
   const later = await build({ engineMinos: [15, 0] });
-  expect(() => macLibraries([later.engine, later.ffmpeg], later.lib)).toThrow(/columbina-engine is built for macOS 15\.0\.0 and later/);
+  expect(() => macLibraries([later.engine, later.ffmpeg], later.lib)).toThrow(/clavilux-engine is built for macOS 15\.0\.0 and later/);
   const gpl = await build({ swscaleLicense: 'GPL version 2 or later' });
   expect(() => macLibraries([gpl.engine, gpl.ffmpeg], gpl.lib)).toThrow(/libswscale\.10\.dylib is not of the LGPL.*"libswscale license: GPL version 2 or later"/);
 });
 
 it('names every library of the folder by @loader_path, and keeps no search path of the machine that built it', () => {
-  const beside = new Set(['columbina-engine', 'ffmpeg', 'libavcodec.63.dylib', 'libavutil.61.dylib']);
+  const beside = new Set(['clavilux-engine', 'ffmpeg', 'libavcodec.63.dylib', 'libavutil.61.dylib']);
   const library = machO(machOFile({
     id: '/build/lib/libavcodec.63.dylib',
     loads: ['/build/lib/libavutil.61.dylib', '/usr/lib/libSystem.B.dylib', '/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox'],
@@ -227,7 +227,7 @@ it('names every library of the folder by @loader_path, and keeps no search path 
     '-delete_rpath', '/build/lib',
   ]);
   const program = machO(machOFile({ loads: ['/build/lib/libavcodec.63.dylib', '/usr/lib/libSystem.B.dylib'] }));
-  expect(relinking(program, 'columbina-engine', beside)).toEqual(['-change', '/build/lib/libavcodec.63.dylib', `${LOADER_PATH}/libavcodec.63.dylib`]);
+  expect(relinking(program, 'clavilux-engine', beside)).toEqual(['-change', '/build/lib/libavcodec.63.dylib', `${LOADER_PATH}/libavcodec.63.dylib`]);
   // What is so already is left as it is.
   const done = machO(machOFile({ id: `${LOADER_PATH}/libavutil.61.dylib`, loads: ['/usr/lib/libSystem.B.dylib'] }));
   expect(relinking(done, 'libavutil.61.dylib', beside)).toEqual([]);
@@ -235,7 +235,7 @@ it('names every library of the folder by @loader_path, and keeps no search path 
 
 it('finds in what otool -L lists each library that is neither beside the file by @loader_path nor of macOS', () => {
   const listed = [
-    '/release/engine/columbina-engine:',
+    '/release/engine/clavilux-engine:',
     `\t${LOADER_PATH}/libavcodec.63.dylib (compatibility version 63.0.0, current version 63.1.103)`,
     '\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.0.0)',
     '\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 370.0.0)',
@@ -246,8 +246,8 @@ it('finds in what otool -L lists each library that is neither beside the file by
     '\t@rpath/libavutil.61.dylib (compatibility version 61.0.0, current version 61.1.103)',
     '',
   ].join('\n');
-  expect(strangers(listed, new Set(['columbina-engine', 'libavcodec.63.dylib']))).toEqual([
-    'columbina-engine loads /opt/homebrew/lib/libdav1d.7.dylib',
+  expect(strangers(listed, new Set(['clavilux-engine', 'libavcodec.63.dylib']))).toEqual([
+    'clavilux-engine loads /opt/homebrew/lib/libdav1d.7.dylib',
     `libavcodec.63.dylib loads ${LOADER_PATH}/libmissing.1.dylib`,
     'libavcodec.63.dylib loads @rpath/libavutil.61.dylib',
   ]);
@@ -391,11 +391,11 @@ it('ships THIRD_PARTY_ENGINE.md to each system with the passages of that system,
       expect(text).toMatch(new RegExp(`^## ${heading}$`, 'm'));
     }
   }
-  for (const said of ['`columbina-engine`', 'Columbina.app/Contents/Resources/engine/', 'libavcodec.63.dylib', '@loader_path/<name>', FFMPEG_MACOS_SCRIPT, 'install_name_tool', 'libonnxruntime.dylib', 'licenses/FFmpeg/<name>/', ...FFMPEG_MACOS_LIBRARIES.map(one => one.name)]) {
+  for (const said of ['`clavilux-engine`', 'Clavilux.app/Contents/Resources/engine/', 'libavcodec.63.dylib', '@loader_path/<name>', FFMPEG_MACOS_SCRIPT, 'install_name_tool', 'libonnxruntime.dylib', 'licenses/FFmpeg/<name>/', ...FFMPEG_MACOS_LIBRARIES.map(one => one.name)]) {
     expect(mac).toContain(said);
   }
   expect(mac).not.toMatch(/\.dll\b|\.exe\b|BtbN|DirectX|DirectML|onnxruntime-win-x64/);
-  for (const said of ['`columbina-engine.exe`', 'avcodec-63.dll', 'ffprobe.exe', FFMPEG_WINDOWS_SCRIPT, 'licenses/FFmpeg/changes.diff', 'onnxruntime-win-x64-1.32.0.zip', 'DirectML']) {
+  for (const said of ['`clavilux-engine.exe`', 'avcodec-63.dll', 'ffprobe.exe', FFMPEG_WINDOWS_SCRIPT, 'licenses/FFmpeg/changes.diff', 'onnxruntime-win-x64-1.32.0.zip', 'DirectML']) {
     expect(windows).toContain(said);
   }
   expect(windows).not.toMatch(/\.dylib\b|@loader_path|ffmpeg-lgpl-macos|BtbN|avdevice/);
@@ -417,11 +417,11 @@ it('keeps the passage of a system whole for that system alone, and drops what is
 });
 
 it('looks for the engine of macOS as for that of Windows, and brings none only on Linux', async () => {
-  expect(LAYOUT.darwin).toEqual({ engine: 'columbina-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib' });
+  expect(LAYOUT.darwin).toEqual({ engine: 'clavilux-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib' });
   expect(locateEngine({ desktop, args: [], platform: 'linux' })).toEqual({ skipped: 'packages of Linux bring no engine yet.' });
   const empty = await folder();
   expect(() => locateEngine({ desktop, args: [`--engine-build=${empty}`], platform: 'darwin' }))
-    .toThrow(`There is no engine at ${path.join(empty, 'columbina-engine')}.`);
+    .toThrow(`There is no engine at ${path.join(empty, 'clavilux-engine')}.`);
 });
 
 const ORT = ORT_VERSION.join('.');
@@ -443,7 +443,7 @@ const linksMade = process.platform !== 'win32';
 
 it('packages macOS without ONNX Runtime only when asked to, as Windows, and else says what to name', async () => {
   expect(locateMacOrt({ args: ['--ort=none'], env: {} })).toHaveProperty('skipped');
-  expect(locateMacOrt({ args: [], env: { COLUMBINA_ORT: 'NONE' } })).toHaveProperty('skipped');
+  expect(locateMacOrt({ args: [], env: { CLAVILUX_ORT: 'NONE' } })).toHaveProperty('skipped');
   expect(() => locateMacOrt({ args: [], env: {} })).toThrow(new RegExp(`no ONNX Runtime named.*onnxruntime-osx-arm64-${ORT.replaceAll('.', '\\.')}\\.tgz.*--ort=none`, 's'));
   const empty = await folder();
   expect(() => locateMacOrt({ args: [`--ort=${empty}`], env: {} })).toThrow(/will not do: there is no LICENSE.*--ort=none/s);
@@ -456,8 +456,8 @@ it.runIf(linksMade)(`takes the ONNX Runtime ${ORT} of the tgz of macOS for Apple
   expect(found).toEqual({
     folder: root, version: ORT, dll: real, licences: ORT_LICENCES.map(name => [name, path.join(root, name)]), needs: [], minos: [13, 4, 0],
   });
-  // As the engine takes COLUMBINA_ORT in development: the library itself names the root of its tgz.
-  expect(locateMacOrt({ args: [], env: { COLUMBINA_ORT: path.join(root, 'lib', ORT_MAC_LIBRARY) } })).toEqual(found);
+  // As the engine takes CLAVILUX_ORT in development: the library itself names the root of its tgz.
+  expect(locateMacOrt({ args: [], env: { CLAVILUX_ORT: path.join(root, 'lib', ORT_MAC_LIBRARY) } })).toEqual(found);
   // Laid flat, with no VERSION_NUMBER: the version is in the name of the file, or in its install name.
   const flat = await folder();
   for (const name of ORT_LICENCES) await copyFile(path.join(root, name), path.join(flat, name));
@@ -534,7 +534,7 @@ it.skipIf(process.platform !== 'darwin' || process.arch !== 'arm64')('makes the 
 it('runs the programs of the package of macOS with nothing but macOS on PATH, and nothing that tells the loader where else to look', () => {
   const env = cleanEnvironment('darwin');
   expect(env.PATH).toBe('/usr/bin:/bin:/usr/sbin:/sbin');
-  expect(Object.keys(env).filter(name => /^(DYLD_|FFMPEG_DIR$|COLUMBINA_)/.test(name))).toEqual([]);
+  expect(Object.keys(env).filter(name => /^(DYLD_|FFMPEG_DIR$|CLAVILUX_)/.test(name))).toEqual([]);
 });
 
 it('builds, packages and tries the engine of macOS in desktop.yml, for the oldest macOS of the application', async () => {

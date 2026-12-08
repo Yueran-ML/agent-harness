@@ -4,7 +4,7 @@
 //! the job `leveler`, and the mixer applies them after the mix of a clip's stems.
 //!
 //! The server measures the media's sound (its energy after the K filter of BS.1770, in cells of
-//! 10 ms, as `columbina_audio::loudness` makes them) and finds its speech (its VAD series); of
+//! 10 ms, as `clavilux_audio::loudness` makes them) and finds its speech (its VAD series); of
 //! those, here:
 //!
 //! 1. The loudness of each block ([`momentary`]): BS.1770's momentary loudness of the 400 ms about
@@ -31,12 +31,12 @@
 //!
 //! Nothing here reads a file or a clock.
 
-use columbina_model::audio::sound_ai::{DialogueLeveler, LevelerPreset};
+use clavilux_model::audio::sound_ai::{DialogueLeveler, LevelerPreset};
 
 /// A block of the envelope: 100 ms of media time, in microseconds (the series `leveler`, §6.3).
 pub const BLOCK_US: i64 = 100_000;
 
-/// The cells of the measure of a block: 10 ms each, as the loudness of `columbina_audio` makes
+/// The cells of the measure of a block: 10 ms each, as the loudness of `clavilux_audio` makes
 /// them.
 pub const CELLS_A_BLOCK: usize = 10;
 

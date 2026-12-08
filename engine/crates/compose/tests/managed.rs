@@ -3,7 +3,7 @@
 //! drawn by the compositor as OCIO's processor computes it on the processor; the DRTs drawn as
 //! their references on the processor compute them; decoded Y'CbCr that keeps its superwhites
 //! only where it is managed; and an export made Y'CbCr by the matrix of its output space.
-//! Without a card the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! Without a card the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -12,16 +12,16 @@
 
 use std::sync::Arc;
 
-use columbina_compose::ocio::{self, CardOps};
-use columbina_compose::tone::{self, Drt, Kind};
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::ocio::{self, CardOps};
+use clavilux_compose::tone::{self, Drt, Kind};
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, Compositor, Gpu, LayerColor, Scene, SceneLayer, Source, Stage,
     Target, Transform, YuvCoding, YuvMatrix,
 };
-use columbina_lut::half;
-use columbina_media::{ColorRange, NativePicture, Picture, PictureFormat};
-use columbina_model::color_management::{AcesVersion, OdtOutput};
+use clavilux_lut::half;
+use clavilux_media::{ColorRange, NativePicture, Picture, PictureFormat};
+use clavilux_model::color_management::{AcesVersion, OdtOutput};
 
 /// A picture of half floats (as of `OpenEXR`), `width` wide, of the colours `colours` in rows,
 /// each as its half float.
@@ -73,8 +73,8 @@ fn scene_of(picture: NativePicture, input: Stage, output: Stage) -> Scene {
                 unclamped: true,
                 ..LayerColor::default()
             },
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         }],
         output,
         ..Scene::default()
@@ -432,8 +432,8 @@ fn superwhites_and_superblacks_are_kept_only_where_colour_is_managed() {
                         unclamped,
                         ..LayerColor::default()
                     },
-                    crop: columbina_compose::Crop::NONE,
-                    composite: columbina_compose::Composite::Normal,
+                    crop: clavilux_compose::Crop::NONE,
+                    composite: clavilux_compose::Composite::Normal,
                 }],
                 ..Scene::default()
             };

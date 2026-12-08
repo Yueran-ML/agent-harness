@@ -23,8 +23,8 @@
 //! (`native`): a format with room for it, as OTIO has in its metadata, writes it whole, so that
 //! a file read back by the studio is the timeline that was written.
 
-use columbina_model::retime::{SignedSpeed, SpeedPoint};
-use columbina_model::{Rate, Time};
+use clavilux_model::retime::{SignedSpeed, SpeedPoint};
+use clavilux_model::{Rate, Time};
 use serde_json::Value;
 
 /// A timeline: its tracks, the media that they are cut from, and what of the project it does
@@ -385,7 +385,7 @@ pub struct SourceRange {
 
 impl SourceRange {
     /// The frame of a picture of `rate` frames a second that it begins in, as the studio reads
-    /// the picture of a place (`columbina_model::span::media_frame`): frame `n` begins at the
+    /// the picture of a place (`clavilux_model::span::media_frame`): frame `n` begins at the
     /// tick that `n` frames last, rounded down, so that tick is of frame `n` and the one before
     /// it of frame `n - 1`.
     #[must_use]
@@ -442,7 +442,7 @@ pub enum Timing {
     Constant(SignedSpeed),
     /// Held on one picture from end to end: a freeze frame.
     Freeze,
-    /// Along speed points, where its speed changes on the way (`columbina_model::retime`).
+    /// Along speed points, where its speed changes on the way (`clavilux_model::retime`).
     Variable(Vec<SpeedPoint>),
 }
 

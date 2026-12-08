@@ -35,16 +35,16 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-use columbina_media::photo::Space;
-use columbina_model::layers::LayerContent;
-use columbina_model::photo::{Location, Taken};
-use columbina_model::Look;
+use clavilux_media::photo::Space;
+use clavilux_model::layers::LayerContent;
+use clavilux_model::photo::{Location, Taken};
+use clavilux_model::Look;
 use exif::{Context, Field, In};
 
 use super::ifd::{Entry, Order, Tree};
 
 /// The name that an export writes as the software that made the file.
-pub const SOFTWARE: &str = "Columbina";
+pub const SOFTWARE: &str = "Clavilux";
 
 /// Tags of the main directory.
 const IMAGE_DESCRIPTION: u16 = 270;
@@ -138,7 +138,7 @@ impl Original {
 
 /// The EXIF of the file at `path`, as far as it can be read: none where it has none, or it
 /// cannot be read at all, or it says more than a photo has (more entries, or more bytes of
-/// values, than [`columbina_media::photo::exif_bounded`] lets be made at once).
+/// values, than [`clavilux_media::photo::exif_bounded`] lets be made at once).
 #[must_use]
 pub fn read(path: &Path) -> Option<Original> {
     let file = File::open(path).ok()?;
@@ -148,7 +148,7 @@ pub fn read(path: &Path) -> Option<Original> {
         .read_from_container(&mut reader)
         .or_else(|error| error.distill_partial_result(|_| {}))
         .ok()?;
-    if !columbina_media::photo::exif_bounded(&exif) {
+    if !clavilux_media::photo::exif_bounded(&exif) {
         return None;
     }
     Some(Original {

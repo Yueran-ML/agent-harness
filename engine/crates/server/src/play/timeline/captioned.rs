@@ -12,8 +12,8 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use columbina_model::captions::{CaptionAnimation, CaptionStyle, CueWord};
-use columbina_model::{Cue, Rgba, TextAlign};
+use clavilux_model::captions::{CaptionAnimation, CaptionStyle, CueWord};
+use clavilux_model::{Cue, Rgba, TextAlign};
 
 use super::grades::{colour, grey, monitor, pixel, shown, timeline_of, ORANGE, TEAL};
 use super::*;
@@ -96,7 +96,7 @@ fn halves(frame: &[u8], rows: std::ops::Range<u32>) -> [usize; 4] {
 
 #[test]
 fn a_track_without_a_style_draws_its_subtitles_to_the_bit_whatever_the_other_tracks_hold() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -126,7 +126,7 @@ fn a_track_without_a_style_draws_its_subtitles_to_the_bit_whatever_the_other_tra
 
 #[test]
 fn a_track_with_a_style_draws_its_subtitle_where_the_style_puts_it_and_its_words_as_said() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -170,7 +170,7 @@ fn a_track_with_a_style_draws_its_subtitle_where_the_style_puts_it_and_its_words
 
 #[test]
 fn highlight_bw_shows_the_key_of_a_node_without_captions_as_without_subtitles() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -188,7 +188,7 @@ fn highlight_bw_shows_the_key_of_a_node_without_captions_as_without_subtitles() 
     // The key of the node, white where the clip is, and nothing above it.
     monitor.status.highlight = Some(Highlight {
         mode: crate::highlight::Mode::Bw,
-        grade: columbina_model::grade::Target::Clip {
+        grade: clavilux_model::grade::Target::Clip {
             timeline: "t1".into(),
             clip: "c1".into(),
         },

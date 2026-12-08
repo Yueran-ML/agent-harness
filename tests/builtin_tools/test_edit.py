@@ -9,12 +9,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from columbina.builtin_tools import edit
-from columbina.builtin_tools.edit import EditArgs
-from columbina.fs import Access, Fingerprint, Permit, locate
-from columbina.kernel import Context
-from columbina.session import ToolError
-from columbina.tools import Deny, Invocation, ToolFailure
+from clavilux.builtin_tools import edit
+from clavilux.builtin_tools.edit import EditArgs
+from clavilux.fs import Access, Fingerprint, Permit, locate
+from clavilux.kernel import Context
+from clavilux.session import ToolError
+from clavilux.tools import Deny, Invocation, ToolFailure
 from support.desk import Desk
 from support.held import HeldWrite
 from support.links import link_directory, unlink_directory

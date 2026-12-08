@@ -9,8 +9,8 @@
 
 use std::collections::BTreeMap;
 
-use columbina_model::project::LONGEST_REEL;
-use columbina_model::{AudioFacts, AudioStream, Facts, Rate, Time, Timecode, VideoFacts};
+use clavilux_model::project::LONGEST_REEL;
+use clavilux_model::{AudioFacts, AudioStream, Facts, Rate, Time, Timecode, VideoFacts};
 use serde::{Deserialize, Serialize};
 
 use crate::raw::{
@@ -724,7 +724,7 @@ mod tests {
             "protocol": {"major": 1, "minor": 0},
             "plugin": {
                 "id": "fake-raw", "name": "Fake RAW", "version": "1.2.3",
-                "vendor": "Columbina", "sdk": "none"
+                "vendor": "Clavilux", "sdk": "none"
             },
             "formats": [
                 {"id": "fraw", "name": "Fake RAW", "extensions": ["fraw", "FRW"], "codec": "fraw"}

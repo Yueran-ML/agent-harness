@@ -4,8 +4,8 @@ import asyncio
 
 from pydantic import BaseModel
 
-import columbina.system_prompt
-from columbina.agent import (
+import clavilux.system_prompt
+from clavilux.agent import (
     AGENTS,
     INBOX,
     STREAM,
@@ -15,8 +15,8 @@ from columbina.agent import (
     StreamFrame,
     enqueue,
 )
-from columbina.kernel import Next
-from columbina.llm import (
+from clavilux.kernel import Next
+from clavilux.llm import (
     BlockStart,
     CallConfig,
     Finish,
@@ -27,8 +27,8 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import (
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import (
     TURN,
     USAGE,
     AssistantAttemptEvent,
@@ -42,8 +42,8 @@ from columbina.session import (
     TurnState,
     UserMessageEvent,
 )
-from columbina.system_prompt import SYSTEM_PROMPT, SYSTEM_PROMPT_ASSEMBLE, Draft, Section
-from columbina.tools import Tool, ToolRun
+from clavilux.system_prompt import SYSTEM_PROMPT, SYSTEM_PROMPT_ASSEMBLE, Draft, Section
+from clavilux.tools import Tool, ToolRun
 from support.loop import MODEL, SYSTEM, Harness, assistant, context, idle, types, user
 
 
@@ -482,7 +482,7 @@ async def test_closing_an_agent_at_rest_ends_it(harness: Harness) -> None:
 async def test_what_plugins_add_to_the_instructions_follows_those_of_the_spec(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     harness.ctx.use(SYSTEM_PROMPT).sections.add(
         harness.ctx, "files", Section("Read a file before you write it.")
     )
@@ -497,7 +497,7 @@ async def test_what_plugins_add_to_the_instructions_follows_those_of_the_spec(
 
 
 async def test_instructions_that_only_plugins_give_are_instructions_too(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     harness.ctx.use(SYSTEM_PROMPT).sections.add(harness.ctx, "files", Section("Read first."))
     agent = await harness.agent(Reply(text="Hello!"), system_prompt="")
 
@@ -512,7 +512,7 @@ async def test_instructions_that_only_plugins_give_are_instructions_too(harness:
 async def test_instructions_that_change_between_turns_take_the_place_of_the_old_ones(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     sections = harness.ctx.use(SYSTEM_PROMPT).sections
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."), Reply(text="Three."))
     agent.followup("First.")
@@ -537,7 +537,7 @@ async def test_instructions_that_change_between_turns_take_the_place_of_the_old_
 
 
 async def test_instructions_that_stay_the_same_are_not_written_again(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     harness.ctx.use(SYSTEM_PROMPT).sections.add(harness.ctx, "files", Section("Read first."))
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."))
 
@@ -552,7 +552,7 @@ async def test_instructions_that_stay_the_same_are_not_written_again(harness: Ha
 async def test_instructions_that_held_instead_are_told_again_where_a_summary_took_them(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     sections = harness.ctx.use(SYSTEM_PROMPT).sections
     agent = await harness.agent(Reply(text="One."), Reply(text="Two."), Reply(text="Three."))
     agent.followup("First.")
@@ -590,7 +590,7 @@ async def test_the_instructions_are_asked_for_once_in_a_turn(harness: Harness) -
     async def nothing(args: NoArgs, run: ToolRun) -> str:
         return "done"
 
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     harness.ctx.on(SYSTEM_PROMPT_ASSEMBLE, counting)
     harness.tools.add(
         harness.ctx,
@@ -615,7 +615,7 @@ async def test_instructions_that_cannot_be_put_together_end_the_turn_and_take_th
     async def failing(draft: Draft, proceed: Next[Draft, str]) -> str:
         raise RuntimeError("no instructions today")
 
-    await harness.ctx.plugin(columbina.system_prompt)
+    await harness.ctx.plugin(clavilux.system_prompt)
     harness.ctx.on(SYSTEM_PROMPT_ASSEMBLE, failing)
     agent = await harness.agent(Reply(text="Never said."))
 

@@ -21,21 +21,21 @@ from typing import Literal, cast
 import pytest
 from pydantic import JsonValue
 
-from columbina import worktrees
-from columbina.agent import Agent, ContextSource
-from columbina.builtin_tools.write import write_tool
-from columbina.fs import FS
-from columbina.kernel import Context
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.permissions import PERMISSIONS, RuleSet
-from columbina.permissions.rules import Rule
-from columbina.sandbox import SANDBOX
-from columbina.session import Session, ToolResultEvent, UserMessageEvent
-from columbina.workflows.config import Config
-from columbina.workflows.events import RunAnswer
-from columbina.workflows.isolation import Isolation, IsolationError, IsolationUsage
-from columbina.workflows.journal import Replay, read_journal
-from columbina.workflows.keys import (
+from clavilux import worktrees
+from clavilux.agent import Agent, ContextSource
+from clavilux.builtin_tools.write import write_tool
+from clavilux.fs import FS
+from clavilux.kernel import Context
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.permissions import PERMISSIONS, RuleSet
+from clavilux.permissions.rules import Rule
+from clavilux.sandbox import SANDBOX
+from clavilux.session import Session, ToolResultEvent, UserMessageEvent
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import RunAnswer
+from clavilux.workflows.isolation import Isolation, IsolationError, IsolationUsage
+from clavilux.workflows.journal import Replay, read_journal
+from clavilux.workflows.keys import (
     KEY_VERSION,
     MERGES,
     CallContent,
@@ -44,10 +44,10 @@ from columbina.workflows.keys import (
     WorktreeContent,
     digest,
 )
-from columbina.workflows.run import Run
-from columbina.workflows.script import parsed
-from columbina.workflows.script.syntax import GLOBALS
-from columbina.workflows.types import (
+from clavilux.workflows.run import Run
+from clavilux.workflows.script import parsed
+from clavilux.workflows.script.syntax import GLOBALS
+from clavilux.workflows.types import (
     AgentOrder,
     AgentResult,
     RunContext,
@@ -241,7 +241,7 @@ async def test_the_same_name_and_base_gives_the_same_journaled_worktree_which_st
     base = factory.parent.base
     assert first == second
     assert first["name"] == f"{SHORT}-pkg"
-    assert first["branch"] == f"columbina/{SHORT}-pkg"
+    assert first["branch"] == f"clavilux/{SHORT}-pkg"
     assert first["base"] == first["head"] == base
     path = Path(cast(str, first["path"]))
     assert path == place(project, "pkg")
@@ -772,9 +772,9 @@ async def test_the_manager_refuses_unrecorded_broken_full_or_unregistered_worktr
 
 
 async def test_only_a_scripts_own_named_worktrees_count_as_owned(tmp_path: Path) -> None:
-    agent = WorktreeNote(f"{SHORT}-001", f"columbina/{SHORT}-001", "/a", "b", None, True)
-    running = WorktreeNote(f"{SHORT}-pkg", f"columbina/{SHORT}-pkg", "/p", "b", None, False)
-    owned = WorktreeNote(f"{SHORT}-ok", f"columbina/{SHORT}-ok", "/o", "b", "b", True)
+    agent = WorktreeNote(f"{SHORT}-001", f"clavilux/{SHORT}-001", "/a", "b", None, True)
+    running = WorktreeNote(f"{SHORT}-pkg", f"clavilux/{SHORT}-pkg", "/p", "b", None, False)
+    owned = WorktreeNote(f"{SHORT}-ok", f"clavilux/{SHORT}-ok", "/o", "b", "b", True)
     isolation = Isolation(lambda cwd: GIT).for_run(
         CHAIN,
         Config(home=tmp_path),
@@ -857,7 +857,7 @@ def test_merged_into_refuses_checkouts_that_are_not_the_recorded_or_owned_ones(
         merge_of(source, None, project)
     member = Path(git(project, "rev-parse", "--git-common-dir"))
     record = (project / member if not member.is_absolute() else member) / "worktrees"
-    (record / source.name / "columbina-parent.json").unlink()
+    (record / source.name / "clavilux-parent.json").unlink()
     with pytest.raises(worktrees.WorktreeError, match="parent record of"):
         merge_of(source, None, project)
 
@@ -1282,9 +1282,9 @@ async def test_a_worktree_left_unrecorded_that_is_not_verifiably_this_one_is_ref
     elif damage == "switched":
         git(path, "checkout", "--quiet", "-b", "elsewhere")
     elif damage == "unrecorded parent":
-        (record / "columbina-parent.json").unlink()
+        (record / "clavilux-parent.json").unlink()
     elif damage == "corrupt parent":
-        (record / "columbina-parent.json").write_text("[]", encoding="utf-8")
+        (record / "clavilux-parent.json").write_text("[]", encoding="utf-8")
     elif damage == "missing copy":
         (path / ".env").unlink()
     elif damage == "short copy":
@@ -1296,7 +1296,7 @@ async def test_a_worktree_left_unrecorded_that_is_not_verifiably_this_one_is_ref
     message = str(caught.value)
     assert why in message
     assert str(path) in message
-    assert f"columbina worktrees remove {SHORT}-pkg --force" in message
+    assert f"clavilux worktrees remove {SHORT}-pkg --force" in message
     # Nothing was recorded or charged, and the worktree is left as it was for the user.
     assert all(not usage.kept for usage in saved)
     assert path.exists()

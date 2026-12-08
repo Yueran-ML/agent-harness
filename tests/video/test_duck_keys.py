@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from columbina.video.duck_keys import (
+from clavilux.video.duck_keys import (
     UnsupportedCurveError,
     at_time,
     gain_keys,

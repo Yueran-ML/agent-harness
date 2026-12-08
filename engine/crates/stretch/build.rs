@@ -17,12 +17,12 @@ fn main() {
         .opt_level(2)
         .warnings(false);
     if std::env::var_os("CARGO_FEATURE_COUNT_ALLOCATIONS").is_some() {
-        build.define("COLUMBINA_STRETCH_COUNT_ALLOCATIONS", None);
+        build.define("CLAVILUX_STRETCH_COUNT_ALLOCATIONS", None);
     }
     if build.get_compiler().is_like_msvc() {
         build.flag("/std:c++17").flag("/utf-8").flag("/EHsc");
     } else {
         build.flag("-std=c++17");
     }
-    build.compile("columbina_stretch_shim");
+    build.compile("clavilux_stretch_shim");
 }

@@ -20,11 +20,11 @@ from typing import Any
 import pytest
 import yaml
 
-from columbina.apps.launcher import main
-from columbina.hooks import HookInvokedEvent, HookResultEvent
-from columbina.session import EventData, StoredSession, read_session
-from columbina.session.store import workspace_key
-from columbina.subagents import SubagentEndedEvent, SubagentStartedEvent
+from clavilux.apps.launcher import main
+from clavilux.hooks import HookInvokedEvent, HookResultEvent
+from clavilux.session import EventData, StoredSession, read_session
+from clavilux.session.store import workspace_key
+from clavilux.subagents import SubagentEndedEvent, SubagentStartedEvent
 from support.hooks import needs_shell, python_hook
 from support.launch import KINDS
 
@@ -47,10 +47,10 @@ ALSO: tuple[type[EventData], ...] = (
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A data directory for Columbina that is thrown away after the test."""
+    """A data directory for Clavilux that is thrown away after the test."""
     directory = tmp_path / "home"
-    monkeypatch.setenv("COLUMBINA_HOME", str(directory))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "agents"))
+    monkeypatch.setenv("CLAVILUX_HOME", str(directory))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "agents"))
     return directory
 
 
@@ -104,7 +104,7 @@ def left(home: Path, work: Path, reported: list[dict[str, Any]]) -> StoredSessio
 def test_a_skill_that_fits_the_task_is_loaded_before_anything_else_is_done(
     home: Path, work: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    directory = work / ".columbina" / "skills" / "release-notes"
+    directory = work / ".clavilux" / "skills" / "release-notes"
     directory.mkdir(parents=True)
     (directory / "SKILL.md").write_text(
         "---\n"
@@ -204,7 +204,7 @@ def test_a_tool_of_a_server_is_called_where_the_server_says_what_it_is_for(
     program = Path(__file__).parents[1] / "fixtures" / "mcp_server.py"
     sums = {
         "id": "sums",
-        "plugin": "columbina.mcp.server",
+        "plugin": "clavilux.mcp.server",
         "config": {
             "server": "sums",
             "command": sys.executable,

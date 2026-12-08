@@ -559,7 +559,7 @@ impl Runtime {
         });
         let environment = guarded(|| {
             builder
-                .with_name("columbina")
+                .with_name("clavilux")
                 .with_telemetry(false)
                 .build()
                 .map_err(|error| InferError::Load(error.to_string()))
@@ -986,7 +986,7 @@ impl Runtime {
         if notes.contains(&text) {
             return;
         }
-        eprintln!("columbina-infer: {text}");
+        eprintln!("clavilux-infer: {text}");
         if notes.len() == NOTES {
             notes.pop_front();
         }

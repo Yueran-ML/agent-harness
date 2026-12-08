@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # LibRaw 0.22.3 for the jobs that build the engine (.github/workflows/ci.yml, desktop.yml), set up
-# for the steps that follow through GITHUB_ENV. The crate columbina-libraw (engine/crates/libraw)
+# for the steps that follow through GITHUB_ENV. The crate clavilux-libraw (engine/crates/libraw)
 # compiles LibRaw from its source into the engine, statically, from the folder that LIBRAW_DIR
 # names; the packaging of the desktop copies LibRaw's licence (LICENSE.CDDL, under which the engine
 # uses it) and COPYRIGHT from the same folder (desktop/scripts/engine-notices.mjs).
@@ -14,7 +14,7 @@ set -euo pipefail
 
 version=0.22.3
 sha256=789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4
-url="${COLUMBINA_LIBRAW_URL:-https://www.libraw.org/data/LibRaw-$version.tar.gz}"
+url="${CLAVILUX_LIBRAW_URL:-https://www.libraw.org/data/LibRaw-$version.tar.gz}"
 root="$RUNNER_TEMP/libraw"
 name="LibRaw-$version"
 file="$name.tar.gz"

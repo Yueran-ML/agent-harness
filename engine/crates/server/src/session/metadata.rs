@@ -1,11 +1,11 @@
 //! `media.metadata`: what the EXIF of the file of a still of the project says, read from the file
-//! as it is asked for (`columbina_media::photo::metadata_of_file`), for the File tab of the Photo
+//! as it is asked for (`clavilux_media::photo::metadata_of_file`), for the File tab of the Photo
 //! page: when the photograph was taken, with what, how its EXIF turns it, and where, kept apart.
 //! The thumbnail that the EXIF holds is not sent. Nothing of the project changes.
 
 use std::sync::Arc;
 
-use columbina_media::photo::{self, Gps, Metadata, Taken};
+use clavilux_media::photo::{self, Gps, Metadata, Taken};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::value::RawValue;
@@ -235,14 +235,14 @@ mod tests {
         assert_eq!(none.taken, None);
         let read = Metadata {
             orientation: photo::Orientation::from_exif(6),
-            make: Some("Columbina Optics".into()),
+            make: Some("Clavilux Optics".into()),
             thumbnail: Some(vec![0xff, 0xd8]),
             ..Metadata::default()
         };
         let some = serde_json::to_value(answer("m2".into(), Some(read))).unwrap();
         assert_eq!(some["exif"], true);
         assert_eq!(some["orientation"], 6);
-        assert_eq!(some["make"], "Columbina Optics");
+        assert_eq!(some["make"], "Clavilux Optics");
         assert_eq!(some["gps"], serde_json::Value::Null);
         assert!(some.get("thumbnail").is_none());
     }

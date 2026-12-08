@@ -14,32 +14,32 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-import columbina
-import columbina.approval
-import columbina.apps.headless
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.agent import PRE_STEP, Reject, StepDecision, StepInfo
-from columbina.apps import FRONTEND
-from columbina.kernel import Next
-from columbina.llm import LlmFailure, TextBlock, Usage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.permissions import PERMISSIONS
-from columbina.prices import Money
-from columbina.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
-from columbina.session.store import SESSION_FILE
-from columbina.tools import Tool, ToolRun
-from columbina.workflows.config import Config as WorkflowsConfig
-from columbina.workflows.directives import TASK
-from columbina.workflows.events import WORKFLOW_EVENTS, WORKFLOW_UPDATE, RunUpdate
-from columbina.workflows.mode import Mode
-from columbina.workflows.records import RunRecord, RunStore
-from columbina.workflows.service import WORKFLOWS, Workflows
-from columbina.workflows.spending import SpendScope, TaskSpendStore
-from columbina.workflows.tool import WorkflowTool
-from columbina.workflows.types import AgentOrder, AgentResult, Held, RunContext, RunStatus
-from columbina.workflows.views import BudgetView, Counts, FallbackView, RunSummary
+import clavilux
+import clavilux.approval
+import clavilux.apps.headless
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.agent import PRE_STEP, Reject, StepDecision, StepInfo
+from clavilux.apps import FRONTEND
+from clavilux.kernel import Next
+from clavilux.llm import LlmFailure, TextBlock, Usage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.permissions import PERMISSIONS
+from clavilux.prices import Money
+from clavilux.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
+from clavilux.session.store import SESSION_FILE
+from clavilux.tools import Tool, ToolRun
+from clavilux.workflows.config import Config as WorkflowsConfig
+from clavilux.workflows.directives import TASK
+from clavilux.workflows.events import WORKFLOW_EVENTS, WORKFLOW_UPDATE, RunUpdate
+from clavilux.workflows.mode import Mode
+from clavilux.workflows.records import RunRecord, RunStore
+from clavilux.workflows.service import WORKFLOWS, Workflows
+from clavilux.workflows.spending import SpendScope, TaskSpendStore
+from clavilux.workflows.tool import WorkflowTool
+from clavilux.workflows.types import AgentOrder, AgentResult, Held, RunContext, RunStatus
+from clavilux.workflows.views import BudgetView, Counts, FallbackView, RunSummary
 from support.loop import MODEL, Harness
 from support.workflows import FakeRunner
 from workflows.test_service import Runner
@@ -48,10 +48,10 @@ from workflows.test_service import Runner
 GUARD_SECONDS = 10
 
 
-async def frontend(harness: Harness, **config: object) -> columbina.apps.Frontend:
+async def frontend(harness: Harness, **config: object) -> clavilux.apps.Frontend:
     """Load the headless frontend on top of the loop of the harness."""
     await harness.ctx.plugin(
-        columbina.apps.headless,
+        clavilux.apps.headless,
         {"model": MODEL.model_dump(), "cwd": harness.cwd, "task": "Do it.", **config},
     )
     return harness.ctx.use(FRONTEND)
@@ -85,7 +85,7 @@ async def test_a_run_whose_log_cannot_be_written_says_so(
     runner = await frontend(harness, session_id="s-1")
     running = asyncio.ensure_future(runner.run())
     await asyncio.wait_for(harness.model.held(), timeout=5)
-    monkeypatch.setattr("columbina.session.store.encode_event", full)
+    monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
     harness.model.release()
     code = await asyncio.wait_for(running, timeout=5)
@@ -94,7 +94,7 @@ async def test_a_run_whose_log_cannot_be_written_says_so(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == ""
-    assert captured.err.startswith("columbina: the agent has stopped: ")
+    assert captured.err.startswith("clavilux: the agent has stopped: ")
     assert "No space left on device" in captured.err
 
 
@@ -107,7 +107,7 @@ async def test_an_id_that_cannot_name_a_session_stops_the_run(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert captured.err.startswith("columbina: '../escape' is not a usable session id")
+    assert captured.err.startswith("clavilux: '../escape' is not a usable session id")
     assert harness.model.requests == []
 
 
@@ -154,7 +154,7 @@ async def test_a_turn_that_was_blocked_is_reported_with_its_reason(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == ""
-    assert captured.err == "columbina: the turn ended early: blocked (the budget is spent)\n"
+    assert captured.err == "clavilux: the turn ended early: blocked (the budget is spent)\n"
 
 
 # What is printed
@@ -213,9 +213,7 @@ async def test_what_is_said_about_a_run_cannot_steer_a_terminal(
     captured = capsys.readouterr()
     assert code == 1
     assert ESC not in captured.err
-    assert (
-        captured.err == f"columbina: the turn ended with an error: SERVER: no{STAND_IN}[2Jthing\n"
-    )
+    assert captured.err == f"clavilux: the turn ended with an error: SERVER: no{STAND_IN}[2Jthing\n"
 
 
 async def test_the_lines_of_json_write_such_characters_by_their_numbers(
@@ -276,7 +274,7 @@ async def test_a_result_that_is_replaced_later_is_reported_once(
 
 def test_the_package_can_be_run_as_a_module() -> None:
     done = subprocess.run(
-        [sys.executable, "-m", "columbina", "--version"],
+        [sys.executable, "-m", "clavilux", "--version"],
         capture_output=True,
         text=True,
         timeout=60,
@@ -284,7 +282,7 @@ def test_the_package_can_be_run_as_a_module() -> None:
     )
 
     assert done.returncode == 0
-    assert done.stdout == f"columbina {columbina.__version__}\n"
+    assert done.stdout == f"clavilux {clavilux.__version__}\n"
     assert done.stderr == ""
 
 
@@ -317,9 +315,9 @@ async def composed(harness: Harness, **rules: tuple[str, ...]) -> AsyncGenerator
 
     The runs are kept in the working directory, where the rules let a saved script be read.
     """
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await harness.ctx.plugin(plugin)
-    await harness.ctx.plugin(columbina.permissions, dict(rules))
+    await harness.ctx.plugin(clavilux.permissions, dict(rules))
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     home = harness.cwd / "runs"
     config = WorkflowsConfig(home=home, background=False, approvals="never", consent=False)
@@ -431,7 +429,7 @@ async def test_the_lines_of_json_tell_when_a_workflow_begins_and_ends(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     # The clock stands still: one line of progress and no more.
-    monkeypatch.setattr(columbina.apps.headless, "_now", lambda: 100.0)
+    monkeypatch.setattr(clavilux.apps.headless, "_now", lambda: 100.0)
     harness.model.add(Reply(calls=(started("return 1"),)), Reply(text="Done."))
     runner = await frontend(harness, json_lines=True)
 
@@ -534,7 +532,7 @@ async def test_progress_is_told_at_most_every_five_seconds_for_each_run(
     harness: Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     clock = [100.0]
-    monkeypatch.setattr(columbina.apps.headless, "_now", lambda: clock[0])
+    monkeypatch.setattr(clavilux.apps.headless, "_now", lambda: clock[0])
     harness.model.add(Reply(text="Done.", hold=True))
     runner = await frontend(harness, session_id="s-1", json_lines=True)
     running = asyncio.ensure_future(runner.run())

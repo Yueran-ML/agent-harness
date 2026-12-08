@@ -1,13 +1,13 @@
 //! Presets of the Photo page (plan P7): the looks that come with the studio
-//! (`columbina_model::photo_preset::builtin`), and the user's own, which they save from a photo,
+//! (`clavilux_model::photo_preset::builtin`), and the user's own, which they save from a photo,
 //! rename, delete, export to a file and import from one; one click applies one to the photos
-//! chosen, at an amount (`columbina_model::photo_preset`).
+//! chosen, at an amount (`clavilux_model::photo_preset`).
 //!
 //! # The library
 //!
 //! The user's presets are this user's, shared by every project as the `PowerGrades` and the
-//! window presets are (`crate::window_presets`): `%COLUMBINA_HOME%\photo_presets`, else
-//! `%USERPROFILE%\.columbina\photo_presets`, or the folder that `COLUMBINA_PHOTO_PRESETS` names.
+//! window presets are (`crate::window_presets`): `%CLAVILUX_HOME%\photo_presets`, else
+//! `%USERPROFILE%\.clavilux\photo_presets`, or the folder that `CLAVILUX_PHOTO_PRESETS` names.
 //! No project names a preset of the library: a photo keeps the look of the last preset applied
 //! to it whole, so that a preset renamed or deleted changes no photo, and no change of the
 //! library is a step of a project's history.
@@ -26,7 +26,7 @@
 //! # Files of presets
 //!
 //! `photo_presets.export` writes presets into a file of JSON that `photo_presets.import` reads
-//! back, here or on another computer: `{"format": "columbina.photo_presets", "version": 1,
+//! back, here or on another computer: `{"format": "clavilux.photo_presets", "version": 1,
 //! "presets": [{"name", "look"}]}`. A file is read whole, 4 MiB at most, with 1 to 200 presets;
 //! every preset of it is checked before any is kept, so that a file that is not one changes
 //! nothing; the presets imported are given new ids, and a name that a preset has already is given
@@ -38,11 +38,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use columbina_model::grade::basic::SETTINGS;
-use columbina_model::grade::{Basic, BasicChange, NodeKind};
-use columbina_model::photo_preset::builtin::{self, Category};
-use columbina_model::photo_preset::{PresetLook, LONGEST_NAME};
-use columbina_model::Project;
+use clavilux_model::grade::basic::SETTINGS;
+use clavilux_model::grade::{Basic, BasicChange, NodeKind};
+use clavilux_model::photo_preset::builtin::{self, Category};
+use clavilux_model::photo_preset::{PresetLook, LONGEST_NAME};
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -54,9 +54,9 @@ use crate::session::{self, Connection, Engine, Reply};
 /// The format of `presets.json`.
 pub const FORMAT: u32 = 1;
 /// The variable that names the folder of the presets of the Photo page.
-pub const VARIABLE: &str = "COLUMBINA_PHOTO_PRESETS";
+pub const VARIABLE: &str = "CLAVILUX_PHOTO_PRESETS";
 /// What a file of presets says it is.
-pub const FILE_FORMAT: &str = "columbina.photo_presets";
+pub const FILE_FORMAT: &str = "clavilux.photo_presets";
 /// The version of a file of presets that this engine writes and reads.
 pub const FILE_VERSION: u32 = 1;
 /// The most bytes of a file of presets that is read.
@@ -126,7 +126,7 @@ pub fn folder() -> Option<PathBuf> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| crate::gallery::columbina_home().map(|home| home.join("photo_presets")))
+        .or_else(|| crate::gallery::clavilux_home().map(|home| home.join("photo_presets")))
 }
 
 /// A fault of the folder of the library, or of a file of presets (`-32002`, `reason`
@@ -164,7 +164,7 @@ fn builtin_refused(id: &str) -> Fault {
 }
 
 /// A look that is not one (`-32602`, `reason` `out_of_range`, `what` as the model names it).
-fn look_fault(error: &columbina_model::OpError) -> Fault {
+fn look_fault(error: &clavilux_model::OpError) -> Fault {
     let data = serde_json::to_value(error).unwrap_or(Value::Null);
     Fault::params(format!("the look of a preset is not one: {error}")).with_data(data)
 }
@@ -744,7 +744,7 @@ struct Apply {
 }
 
 fn full() -> f64 {
-    columbina_model::photo_preset::FULL
+    clavilux_model::photo_preset::FULL
 }
 
 #[derive(Deserialize)]
@@ -779,7 +779,7 @@ pub fn root() -> Result<PathBuf, Fault> {
     folder().ok_or_else(|| {
         Fault::new(
             rpc::CANNOT_READ,
-            "there is no folder for photo presets: set COLUMBINA_HOME or COLUMBINA_PHOTO_PRESETS",
+            "there is no folder for photo presets: set CLAVILUX_HOME or CLAVILUX_PHOTO_PRESETS",
         )
         .with_data(json!({"reason": "photo_presets"}))
     })

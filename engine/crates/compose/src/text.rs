@@ -45,7 +45,7 @@ pub(crate) use plus::{draw as draw_plus, key as lettering_key, Lettering, Letter
 use std::ops::Range;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use columbina_model::project::{Styled, TextAlign};
+use clavilux_model::project::{Styled, TextAlign};
 use std::collections::HashMap;
 
 use cosmic_text::{
@@ -215,7 +215,7 @@ pub fn warm_up() {
     static WARMED: OnceLock<()> = OnceLock::new();
     WARMED.get_or_init(|| {
         let _ = std::thread::Builder::new()
-            .name("columbina-fonts".into())
+            .name("clavilux-fonts".into())
             .spawn(|| {
                 fonts();
             });
@@ -741,7 +741,7 @@ mod tests {
             style: Styled {
                 font: font.into(),
                 size: 96.0,
-                color: columbina_model::project::Rgba([255, 255, 255, 255]),
+                color: clavilux_model::project::Rgba([255, 255, 255, 255]),
                 x: 0.5,
                 y: 0.5,
                 align: TextAlign::Center,

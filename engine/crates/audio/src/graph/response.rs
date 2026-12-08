@@ -1,6 +1,6 @@
 //! Model-static curves for control clients. These functions run off the mix thread and reuse
 //! the graph's model conversion; they neither evaluate automation nor expose transient meters.
-use columbina_model::audio::fx::{Dynamics, Equalizer};
+use clavilux_model::audio::fx::{Dynamics, Equalizer};
 
 use super::build::{dynamics_settings, eq_settings};
 use crate::fx::{dynamics, eq};

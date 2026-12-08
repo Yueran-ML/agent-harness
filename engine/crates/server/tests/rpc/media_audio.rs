@@ -1,5 +1,5 @@
 //! Pool attributes and multi-track edits through the real engine connection.
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::json;
 
 use super::{engine, project, project_dir, Client};
@@ -97,7 +97,7 @@ async fn a_partially_changed_automatic_layout_roundtrips_through_history_and_dis
     let track = timeline
         .tracks
         .iter()
-        .find(|track| track.kind == columbina_model::TrackKind::Audio)
+        .find(|track| track.kind == clavilux_model::TrackKind::Audio)
         .unwrap();
     let id = track.clips[0].id.clone();
     let timeline_id = timeline.id.clone();
@@ -139,7 +139,7 @@ async fn a_partially_changed_automatic_layout_roundtrips_through_history_and_dis
         .unwrap();
     assert_eq!(
         maps[0].remix,
-        Some(columbina_model::RemixSource {
+        Some(clavilux_model::RemixSource {
             channels: 2,
             channel: 0
         })

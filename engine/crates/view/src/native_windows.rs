@@ -64,7 +64,7 @@ use crate::pointer::{Button, Pen, Pointer, PointerKind};
 use crate::{Cursor, Event, RawParent, Rect, Shared, ViewError, Worker};
 
 /// The class of the windows of views.
-const CLASS: PCWSTR = w!("ColumbinaView");
+const CLASS: PCWSTR = w!("ClaviluxView");
 
 /// Make the window match the view's state.
 const WM_SYNC: u32 = WM_APP + 1;
@@ -206,7 +206,7 @@ impl Native {
         // Taken away once the window is no longer waited for: the window's thread then destroys
         // the window it makes, rather than leave it in the parent.
         let made = Arc::new(Mutex::new(Some(made)));
-        let pump = Worker::spawn("columbina-view-window", {
+        let pump = Worker::spawn("clavilux-view-window", {
             let shared = Arc::clone(shared);
             let made = Arc::clone(&made);
             move || serve(parent, rect, &shared, &made)
@@ -328,7 +328,7 @@ fn make(parent: isize, rect: Rect) -> Result<HWND, String> {
         CreateWindowExW(
             extended,
             CLASS,
-            w!("Columbina view"),
+            w!("Clavilux view"),
             style,
             rect.x,
             rect.y,

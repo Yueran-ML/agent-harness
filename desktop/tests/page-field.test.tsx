@@ -41,7 +41,7 @@ describe('a question of the agent', () => {
   const settle = () => act(() => { vi.advanceTimersByTime(500); });
   /** Press Enter with other keys held down, anywhere on the page. Whether the page took the key. */
   const enter = (held: KeyboardEventInit = { ctrlKey: true }) => !fireEvent.keyDown(document.body, { key: 'Enter', ...held });
-  const waits = 'Columbina waits for your answer.';
+  const waits = 'Clavilux waits for your answer.';
   const sent = 'Your answer is on its way.';
   const said = () => one('consent').querySelector('[role="status"]')?.textContent;
   beforeEach(() => {
@@ -55,9 +55,9 @@ describe('a question of the agent', () => {
     expect(consent.querySelector('h2')?.textContent).toBe('Your consent is needed');
     expect(consent.getAttribute('aria-labelledby')).toBe(consent.querySelector('h2')?.id);
     expect(said()).toBe(waits);
-    expect(consent.querySelector('.consent-what')?.textContent).toBe('Columbina wants to run this command.');
+    expect(consent.querySelector('.consent-what')?.textContent).toBe('Clavilux wants to run this command.');
     // Said once to whoever cannot see the card appear.
-    expect(consent.querySelector('[role="alert"]')?.textContent).toBe('Your consent is needed Columbina wants to run this command.');
+    expect(consent.querySelector('[role="alert"]')?.textContent).toBe('Your consent is needed Clavilux wants to run this command.');
     expect(one('consent-target').textContent).toBe('npm test');
     // What is asked about can be longer than its box: the keyboard reaches it to scroll it.
     expect(one('consent-target').tabIndex).toBe(0);
@@ -76,17 +76,17 @@ describe('a question of the agent', () => {
       card(asked({ tool, target, standing: null }));
       return [one('consent').querySelector('.consent-what')?.textContent, one('consent-target').textContent];
     };
-    expect(wanted('bash', 'npm test')).toEqual(['Columbina wants to run this command.', 'npm test']);
-    expect(wanted('powershell', 'npm test')).toEqual(['Columbina wants to run this command.', 'npm test']);
-    expect(wanted('write')).toEqual(['Columbina wants to change this file.', 'notes.md']);
-    expect(wanted('edit')).toEqual(['Columbina wants to change this file.', 'notes.md']);
-    expect(wanted('fetch', 'https://example.org')).toEqual(['Columbina wants to use fetch.', 'https://example.org']);
+    expect(wanted('bash', 'npm test')).toEqual(['Clavilux wants to run this command.', 'npm test']);
+    expect(wanted('powershell', 'npm test')).toEqual(['Clavilux wants to run this command.', 'npm test']);
+    expect(wanted('write')).toEqual(['Clavilux wants to change this file.', 'notes.md']);
+    expect(wanted('edit')).toEqual(['Clavilux wants to change this file.', 'notes.md']);
+    expect(wanted('fetch', 'https://example.org')).toEqual(['Clavilux wants to use fetch.', 'https://example.org']);
     // A call that is about no one thing is shown as the service sums it up.
-    expect(wanted('fetch', null)).toEqual(['Columbina wants to use fetch.', 'Run a command.']);
+    expect(wanted('fetch', null)).toEqual(['Clavilux wants to use fetch.', 'Run a command.']);
     // What is to be done on GitHub is said as such, with all of what is to be done below it.
     const comment = 'octocat/hello#12: comment\n\nLooks good.';
-    expect(wanted('github_comment', comment)).toEqual(['Columbina wants to write a comment on GitHub.', comment]);
-    expect(wanted('github_push', 'push fix-parser to octocat/hello')[0]).toBe('Columbina wants to push a branch to GitHub.');
+    expect(wanted('github_comment', comment)).toEqual(['Clavilux wants to write a comment on GitHub.', comment]);
+    expect(wanted('github_push', 'push fix-parser to octocat/hello')[0]).toBe('Clavilux wants to push a branch to GitHub.');
   });
 
   it('offers no longer yes where the service offers none, and no reason where it gave none', () => {
@@ -175,7 +175,7 @@ describe('a question of the agent', () => {
     expect(named()).toEqual(['Ctrl', 'Enter']);
     for (const [platform, held] of [['darwin', '⌘'], ['win32', 'Ctrl'], ['linux', 'Ctrl']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       card();
       expect(named(), platform).toEqual([held, 'Enter']);
     }
@@ -248,7 +248,7 @@ describe('the field', () => {
     { name: 'permissions', summary: 'Say or change what the task may do.' },
     { name: 'plan', summary: 'Plan before anything is changed.' },
   ];
-  const able = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands };
+  const able = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands };
   const keysIdle = 'Enter sends. Shift+Enter starts a new line. A slash opens the commands.';
   const keysRunning = 'What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.';
   const escAgain = 'Press Esc once more to stop the turn.';
@@ -286,7 +286,7 @@ describe('the field', () => {
   it('sends what is written, by Enter and by its button, and nothing that is made of blanks', async () => {
     const sent = taken();
     render(<Held workspace={workspaceWith()} sent={sent} />);
-    expect(box().placeholder).toBe('Give Columbina something to do');
+    expect(box().placeholder).toBe('Give Clavilux something to do');
     expect(hint()).toBe(keysIdle);
     expect(off('send')).toBe(true);
     write('   ');
@@ -368,7 +368,7 @@ describe('the field', () => {
     expect(one('commands').id).toBe('commands');
     expect(one('commands').getAttribute('aria-label')).toBe('Commands');
     expect(one('commands').querySelector('.commands-note')?.textContent)
-      .toBe('A command is carried out by Columbina itself. The model does not see it.');
+      .toBe('A command is carried out by Clavilux itself. The model does not see it.');
     expect(document.querySelector('#command-model span')?.textContent).toBe('Say or change the model.');
     // The keyboard stays in the field, so no command of the list is a stop for Tab.
     expect(options().map(option => option.tabIndex)).toEqual([-1, -1, -1, -1]);
@@ -549,7 +549,7 @@ describe('the field', () => {
     const named = { darwin: ['⇧Enter', '⌘Enter'], win32: ['Shift+Enter', 'Ctrl+Enter'], linux: ['Shift+Enter', 'Ctrl+Enter'] };
     for (const [platform, [newLine, sendNow]] of Object.entries(named)) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const idle = render(<Held workspace={workspaceWith()} sent={taken()} />);
       expect(hint(), platform).toBe(`Enter sends. ${newLine} starts a new line. A slash opens the commands.`);
       idle.unmount();
@@ -574,11 +574,11 @@ describe('the field', () => {
     const sent = taken();
     render(<Held workspace={workspaceWith({ status: atWork, hello: able })} first="/model deepseek-pro" sent={sent} />);
     expect(off('send')).toBe(true);
-    expect(hint()).toBe('A command waits until Columbina is at rest.');
+    expect(hint()).toBe('A command waits until Clavilux is at rest.');
     await act(async () => { press('Enter'); });
     expect(sent).not.toHaveBeenCalled();
     write('  /model deepseek-pro');
-    expect(hint()).toBe('A command waits until Columbina is at rest.');
+    expect(hint()).toBe('A command waits until Clavilux is at rest.');
     write('Mind the tests.');
     expect(off('send')).toBe(false);
     expect(hint()).toBe(keysRunning);
@@ -601,9 +601,9 @@ describe('the field', () => {
       expect(document.querySelector('label[for="composer"]')?.textContent).toBe(box().placeholder);
       return [box().placeholder, box().disabled, hint(), box().form?.dataset.off ?? null, list() !== null, commandsButton().disabled];
     };
-    expect(told({})).toEqual(['Give Columbina something to do', false, keysIdle, null, true, false]);
+    expect(told({})).toEqual(['Give Clavilux something to do', false, keysIdle, null, true, false]);
     // In a chat the field asks for a word and not for a task.
-    expect(told({ chat: true })).toEqual(['Say something to Columbina', false, keysIdle, null, true, false]);
+    expect(told({ chat: true })).toEqual(['Say something to Clavilux', false, keysIdle, null, true, false]);
     expect(told({ hasProject: false, hello: null, status: null, sessionId: null }))
       .toEqual(['Open a project first', true, '', 'true', false, true]);
     expect(told({ connected: false, closed: 'It ended with the code 1.' }))
@@ -611,7 +611,7 @@ describe('the field', () => {
     expect(told({ connected: false, closed: '', hello: null }))
       .toEqual(['The service process could not be started.', true, '', 'true', false, true]);
     expect(told({ status: statusOf({ status: 'stopped' }) })).toEqual(['This task has stopped', true, '', 'true', false, true]);
-    expect(told({ connected: false, loading: true })).toEqual(['Columbina is starting', true, '', 'true', false, true]);
+    expect(told({ connected: false, loading: true })).toEqual(['Clavilux is starting', true, '', 'true', false, true]);
     expect(told({ loading: true })).toEqual(['The task is being opened', true, '', 'true', false, true]);
   });
 
@@ -623,7 +623,7 @@ describe('the field', () => {
     };
     const back = 'What you had sent was not read. It is back in the field.';
     expect(said({ returned: true })).toBe(back);
-    expect(said({ declined: true, status: atWork })).toBe('It was not done. You can tell Columbina how to go about it instead.');
+    expect(said({ declined: true, status: atWork })).toBe('It was not done. You can tell Clavilux how to go about it instead.');
     // Once the turn is over there is nothing left to tell it.
     expect(said({ declined: true })).toBe(keysIdle);
     expect(said({ returned: true, declined: true, status: atWork })).toBe(back);
@@ -728,7 +728,7 @@ describe('the field', () => {
       render(<Held workspace={workspace} sent={taken()} />);
       // What steers the turn is read at its next step already.
       expect([tool(0, 'queue-send-now'), tool(1, 'queue-send-now')].map(button => button !== null)).toEqual([true, false]);
-      expect(tool(0, 'queue-send-now')?.getAttribute('title')).toBe('Columbina reads it at once, and the step at work is cut short.');
+      expect(tool(0, 'queue-send-now')?.getAttribute('title')).toBe('Clavilux reads it at once, and the step at work is cut short.');
       await act(async () => { fireEvent.click(tool(0, 'queue-send-now')!); });
       expect(calls(workspace.unqueue)).toEqual([[4, 0]]);
       expect(calls(workspace.prompt)).toEqual([['Then run the tests.', true]]);

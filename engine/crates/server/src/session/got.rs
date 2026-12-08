@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::value::RawValue;
 
 use crate::rpc::Line;

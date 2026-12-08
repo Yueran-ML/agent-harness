@@ -4,7 +4,7 @@
 //!
 //! The folder of a project's caches (`<project>/cache`) holds four of them, and may hold others:
 //!
-//! - `render`, the entries of the render cache ([`columbina_cache::Store`]), counted from its
+//! - `render`, the entries of the render cache ([`clavilux_cache::Store`]), counted from its
 //!   index, with no file read;
 //! - `proxies`, the proxies ([`crate::proxy`]);
 //! - `thumbs` and `waveforms`, the thumbnails and the waveforms ([`crate::analysis`]);
@@ -13,7 +13,7 @@
 //! The entries and the proxies take of one room, that of the project (100 GiB unless the
 //! settings of the studio say otherwise), and the volume keeps what is to be left free whatever
 //! that room (20 GiB unless they say otherwise): the store keeps to both, and deletes only its
-//! own entries for room ([`columbina_cache::Store::make_room`]). The proxies, the thumbnails and
+//! own entries for room ([`clavilux_cache::Store::make_room`]). The proxies, the thumbnails and
 //! the waveforms are counted, and deleted only when `cache.clean` asks for it: the proxies that
 //! no media names, and the thumbnails and the waveforms whole, which are made again when they
 //! are next asked for. A folder that a link or a junction leads out of the project is not
@@ -26,8 +26,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use columbina_cache::{Budget, Key, Store, Volume};
-use columbina_model::Project;
+use clavilux_cache::{Budget, Key, Store, Volume};
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -210,7 +210,7 @@ pub(crate) struct ProjectMarks;
 impl crate::play::cache::Marks for ProjectMarks {
     fn mode(&self, project: &Project) -> crate::play::cache::Mode {
         use crate::play::cache::Mode;
-        use columbina_model::render_cache::CacheMode;
+        use clavilux_model::render_cache::CacheMode;
         match project.cache.mode {
             CacheMode::Off => Mode::None,
             CacheMode::Smart => Mode::Smart,
@@ -218,9 +218,9 @@ impl crate::play::cache::Marks for ProjectMarks {
         }
     }
 
-    fn mark(&self, _project: &Project, clip: &columbina_model::Clip) -> crate::play::cache::Mark {
+    fn mark(&self, _project: &Project, clip: &clavilux_model::Clip) -> crate::play::cache::Mark {
         use crate::play::cache::Mark;
-        use columbina_model::render_cache::Mark as Marked;
+        use clavilux_model::render_cache::Mark as Marked;
         match clip.cache.fusion_output {
             Marked::Auto => Mark::Auto,
             Marked::On => Mark::On,
@@ -232,11 +232,11 @@ impl crate::play::cache::Marks for ProjectMarks {
         project.cache.user_fusion_effects
     }
 
-    fn format(&self, project: &Project) -> columbina_cache::Format {
-        use columbina_model::render_cache::CacheFormat;
+    fn format(&self, project: &Project) -> clavilux_cache::Format {
+        use clavilux_model::render_cache::CacheFormat;
         match project.cache.format {
-            CacheFormat::Lossless => columbina_cache::Format::Lossless,
-            CacheFormat::Lossy => columbina_cache::Format::Lossy,
+            CacheFormat::Lossless => clavilux_cache::Format::Lossless,
+            CacheFormat::Lossy => clavilux_cache::Format::Lossy,
         }
     }
 }
@@ -306,7 +306,7 @@ impl Folder {
             let name = entry.file_name();
             let bytes = || bytes_under(&path);
             match name.to_str() {
-                Some(columbina_cache::RENDER_DIR) => {
+                Some(clavilux_cache::RENDER_DIR) => {
                     used.render = self
                         .store
                         .as_ref()
@@ -664,7 +664,7 @@ mod tests {
         write(&cache.join("notes").join("kept.txt"), 5);
         let mut project = Project::sample();
         let canonical = named.canonicalize().unwrap();
-        project.media[0].proxy = Some(columbina_model::Proxy {
+        project.media[0].proxy = Some(clavilux_model::Proxy {
             path: canonical.to_string_lossy().into_owned(),
             width: 1920,
             height: 1080,
@@ -791,7 +791,7 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), project.path().join("cache")).unwrap();
         let mut folder = Folder::open(project.path(), Budget::default());
         assert_ne!(folder.failed, None);
-        assert!(!outside.path().join(columbina_cache::RENDER_DIR).exists());
+        assert!(!outside.path().join(clavilux_cache::RENDER_DIR).exists());
         let cleaned = folder.clean(Clean::All, &Project::sample());
         assert_eq!(cleaned, Cleaned::default());
         assert!(outside.path().join(THUMBNAILS).join("m1-a.png").is_file());

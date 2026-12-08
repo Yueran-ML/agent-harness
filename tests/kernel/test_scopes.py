@@ -1,6 +1,6 @@
 import pytest
 
-from columbina.kernel import (
+from clavilux.kernel import (
     BailEvent,
     Context,
     EmitEvent,

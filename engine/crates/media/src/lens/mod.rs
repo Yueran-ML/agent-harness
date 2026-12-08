@@ -2,7 +2,7 @@
 //! aberration and the vignetting of a lens taken out by a profile of Lensfun's database
 //! ([`lensfun`]) at what the photo's file says of it ([`facts`]), or by what a DNG holds
 //! ([`dng`]); a distortion and a vignetting of the photographer's own; and a Transform of the
-//! perspective, as `columbina_model::lens` sets them.
+//! perspective, as `clavilux_model::lens` sets them.
 //!
 //! # How a point of the corrected picture is found
 //!
@@ -49,7 +49,7 @@ pub use dng::Embedded;
 pub use facts::Facts;
 pub use models::{Distortion, Tca, VignetteRadial, Vignetting, Warp, WarpPlane};
 
-use columbina_model::lens::{Lens as Settings, Transform};
+use clavilux_model::lens::{Lens as Settings, Transform};
 
 /// How much a distortion of one's own of 1 bends: `r (1 − 0.1 r²)`.
 pub const MANUAL_DISTORTION: f64 = 0.1;
@@ -405,7 +405,7 @@ mod tests {
     //! | a turned picture enlarged until it covers its frame | twice the tolerance of the bisection above cos 5° + 1.5 sin 5° | 2.5e-5 above |
 
     use super::*;
-    use columbina_model::lens::LensProfile;
+    use clavilux_model::lens::LensProfile;
 
     const UPRIGHT: [[f64; 2]; 2] = [[1.0, 0.0], [0.0, 1.0]];
 

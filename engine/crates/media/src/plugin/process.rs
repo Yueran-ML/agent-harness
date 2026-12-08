@@ -377,7 +377,7 @@ impl Process {
         let draining = {
             let voice = Arc::clone(&voice);
             std::thread::Builder::new()
-                .name("columbina-plugin-stderr".into())
+                .name("clavilux-plugin-stderr".into())
                 .spawn(move || {
                     let mut stderr = stderr;
                     drain(&mut stderr, &voice);
@@ -1044,7 +1044,7 @@ mod tests {
         let directory = std::env::temp_dir();
         let mut launch = Launch::new(
             "missing",
-            directory.join("columbina-no-such-plugin.exe"),
+            directory.join("clavilux-no-such-plugin.exe"),
             directory,
         );
         launch.backoff = Backoff {

@@ -44,7 +44,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('zooms the tracks chosen with ⌥⌘E on a Mac, told as ´ or as a dead key, and back', () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   render(<Page />);
   click(header('A3')); click(header('A4'), { metaKey: true });
   timelineKey({ key: '´', code: 'KeyE', metaKey: true, altKey: true });
@@ -58,7 +58,7 @@ it('zooms the tracks chosen with ⌥⌘E on a Mac, told as ´ or as a dead key, 
 });
 
 it('leaves another letter held with Option on a Mac alone, whatever it types', () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   render(<Page />);
   click(header('A3')); click(header('A4'), { metaKey: true });
   timelineKey({ key: '∑', code: 'KeyW', metaKey: true, altKey: true });
@@ -67,7 +67,7 @@ it('leaves another letter held with Option on a Mac alone, whatever it types', (
 });
 
 it('knows Ctrl+Alt+E on Windows by what it types, as it did', () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   render(<Page />);
   click(header('A3')); click(header('A4'), { ctrlKey: true });
   timelineKey({ key: '´', code: 'KeyE', ctrlKey: true, altKey: true });

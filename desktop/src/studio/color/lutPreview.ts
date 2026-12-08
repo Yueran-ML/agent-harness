@@ -27,7 +27,7 @@ export interface LutBrowserOptions { live: boolean; scrub: HoverScrub }
 /** Live Preview off (the manual does not say; ours), and no scrubbing: the playhead's frame. */
 export const DEFAULT_OPTIONS: LutBrowserOptions = { live: false, scrub: 'off' };
 
-const OPTIONS_KEY = 'columbina-studio-lut-browser';
+const OPTIONS_KEY = 'clavilux-studio-lut-browser';
 
 /** The options as this computer keeps them; the defaults where it keeps none, or something else. */
 export function readLutOptions(): LutBrowserOptions {

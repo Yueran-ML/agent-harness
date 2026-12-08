@@ -17,7 +17,7 @@
 //! file's names are the registry's, by place where they are not). Several outputs of these
 //! graphs are of one size, so they cannot be told apart by their sizes as the photos' are.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use crate::error::InferError;
 use crate::models::broken;

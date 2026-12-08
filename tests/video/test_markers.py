@@ -11,9 +11,9 @@ from typing import Any, get_args
 import pytest
 from pydantic import ValidationError
 
-from columbina.video import editing, edits, markers
-from columbina.video.edits import Rate, Timecode
-from columbina.video.engine import Engine, EngineError
+from clavilux.video import editing, edits, markers
+from clavilux.video.edits import Rate, Timecode
+from clavilux.video.engine import Engine, EngineError
 from support import fake_engine
 from support.fake_engine import served
 from support.studio import clip_of, timeline_of, track_of

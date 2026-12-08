@@ -41,7 +41,7 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/patch.yml" <<'EOF'
           - id: model
-            plugin: columbina.llm.adapters.scripted
+            plugin: clavilux.llm.adapters.scripted
             config:
               provider: deepseek
               replies:
@@ -51,9 +51,9 @@ jobs:
             env="$RUNNER_TEMP/py$version"
             uv venv --python "$version" "$env"
             uv pip install --python "$env" dist/*.whl
-            export COLUMBINA_HOME="$RUNNER_TEMP/home$version"
-            "$env/bin/columbina" --version
-            answer="$("$env/bin/columbina" run --patch "$RUNNER_TEMP/patch.yml" \
+            export CLAVILUX_HOME="$RUNNER_TEMP/home$version"
+            "$env/bin/clavilux" --version
+            answer="$("$env/bin/clavilux" run --patch "$RUNNER_TEMP/patch.yml" \
               --cwd "$RUNNER_TEMP" "Say whether the wheel works.")"
             test "$answer" = "The wheel works."
           done

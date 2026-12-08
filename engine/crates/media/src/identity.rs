@@ -6,7 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use columbina_model::Identity;
+use clavilux_model::Identity;
 use sha2::{Digest, Sha256};
 
 use crate::MediaError;
@@ -15,7 +15,7 @@ use crate::MediaError;
 const EDGE: u64 = 64 * 1024;
 
 /// The identity of a file: its size, when it was written last, and a digest of its size and its
-/// ends, as `columbina.video.project.identity_of` makes it. This blocks.
+/// ends, as `clavilux.video.project.identity_of` makes it. This blocks.
 ///
 /// The digest is the SHA-256, in lowercase hexadecimal, of the size written in decimal, the
 /// first 64 KiB, and, where the file is longer than that, the last 64 KiB read from no earlier

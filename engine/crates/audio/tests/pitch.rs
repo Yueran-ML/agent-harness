@@ -10,13 +10,13 @@
 
 mod common;
 
-use columbina_audio::fx::pitch::{self, Param, Pitch, Settings};
-use columbina_audio::fx::stretch::CHUNK;
-use columbina_audio::testing::{
+use clavilux_audio::fx::pitch::{self, Param, Pitch, Settings};
+use clavilux_audio::fx::stretch::CHUNK;
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, render, CountingAllocator, Run,
 };
-use columbina_audio::{Layout, Node, Spec};
-use columbina_stretch::Config;
+use clavilux_audio::{Layout, Node, Spec};
+use clavilux_stretch::Config;
 
 use common::{cents, level_across, peak_frequency, process, sine_at, RATE};
 

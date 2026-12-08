@@ -633,7 +633,7 @@ async function studio(project: Project = projectOf()) {
   let jobs = 0;
   const bridge = {
     open: vi.fn(async () => {
-      const said = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision: 0 };
+      const said = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision: 0 };
       for (const listener of [...listeners]) listener({ kind: 'opened', ...said });
       return said;
     }),

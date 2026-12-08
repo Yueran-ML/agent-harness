@@ -1,5 +1,5 @@
 [package]
-name = "columbina-retouch"
+name = "clavilux-retouch"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -10,4 +10,4 @@ workspace = true
 [dependencies]
 # The planes of samples that the server, the warping and the retouching share
 # (src/lib.rs: `Plane`). Nothing else: the retouching reads no file and knows no project.
-columbina-pixels = { path = "../pixels" }
+clavilux-pixels = { path = "../pixels" }

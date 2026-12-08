@@ -4,7 +4,7 @@
 //! sampled at a point, or letterboxed into a square with black about them as `MediaPipe`'s
 //! detectors take them.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{at, Detection};
 

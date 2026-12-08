@@ -85,7 +85,7 @@ export function ThemeSettings({ theme, onTheme, library, onPreview, language }: 
   const words = useWords();
   const said = words.label.themeEditor;
   // Without the shell, as in a browser, the themes are kept in memory, and no file is reached.
-  const shell = window.columbina?.themes !== undefined;
+  const shell = window.clavilux?.themes !== undefined;
   // A theme that is deleted goes to the Recycle Bin of Windows, or to the Trash of a Mac: some languages have a name for each.
   const mac = onMac();
   const [editing, setEditing] = useState<ThemeDraft | null>(null);

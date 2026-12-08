@@ -20,18 +20,18 @@ const source = readFileSync(mainPath, 'utf8');
 // The themes of the user's own are the shell's own part here, over files that the tests hold.
 const themesPath = fileURLToPath(new URL('../electron/themes.cjs', import.meta.url));
 const themesSource = readFileSync(themesPath, 'utf8');
-const themesFolder = path.resolve('/columbina-test/userData/themes');
+const themesFolder = path.resolve('/clavilux-test/userData/themes');
 // The downloads of the AI models are the shell's own part too, over a disk and a network that the tests hold.
 const modelsPath = fileURLToPath(new URL('../electron/models.cjs', import.meta.url));
 const modelsSource = readFileSync(modelsPath, 'utf8');
 
-const preferencesFile = path.resolve('/columbina-test/userData/preferences.json');
-const logFile = path.resolve('/columbina-test/logs/columbina-service.log');
+const preferencesFile = path.resolve('/clavilux-test/userData/preferences.json');
+const logFile = path.resolve('/clavilux-test/logs/clavilux-service.log');
 
 const keyPage = pathToFileURL(path.resolve(path.dirname(mainPath), '../dist/key.html')).href;
 const python = path.resolve('/tools/python.exe');
 
-/** What a made-up run of `columbina setup` writes to its standard output, and how it ends. */
+/** What a made-up run of `clavilux setup` writes to its standard output, and how it ends. */
 interface SetupRun {
   out: string;
   code: number;
@@ -45,7 +45,7 @@ interface System {
   version?: string;
   /** What the login shell of the user writes when it is asked for its PATH. Null is a shell that never ends. */
   loginShell?: string | null;
-  /** Whether no other application of Columbina runs, which it does not unless that is said. */
+  /** Whether no other application of Clavilux runs, which it does not unless that is said. */
   alone?: boolean;
   /** The language of the system, English unless it is named. */
   locale?: string;
@@ -67,10 +67,10 @@ interface System {
 }
 
 /** What a login shell writes by itself, before it says its PATH. */
-const SAID_PATH = 'Last login: Thu Oct 15 on ttys000\n_COLUMBINA_PATH_/opt/homebrew/bin:/usr/bin:/bin_COLUMBINA_PATH_';
+const SAID_PATH = 'Last login: Thu Oct 15 on ttys000\n_CLAVILUX_PATH_/opt/homebrew/bin:/usr/bin:/bin_CLAVILUX_PATH_';
 
 /** Where a package keeps what it brings beside the application, such as its Python. */
-const resources = path.resolve('/columbina-test/resources');
+const resources = path.resolve('/clavilux-test/resources');
 
 /** Let what the shell has to do next come about. */
 const settled = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -136,7 +136,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     whenReady: () => { system.beforeReady?.(app, inShell); return Promise.resolve(); }, quit: vi.fn(),
     getPath: vi.fn((name: string) => {
       if (name === 'documents') throw new Error('Documents must never be used as a project.');
-      return path.resolve(`/columbina-test/${name}`);
+      return path.resolve(`/clavilux-test/${name}`);
     }),
   });
   const dialog = {
@@ -201,14 +201,14 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   let live = 0;
   let peakLive = 0;
   const children: any[] = [];
-  // The runs of `columbina setup`: what each was started with and given, and what it answers.
+  // The runs of `clavilux setup`: what each was started with and given, and what it answers.
   const setups: { args: string[]; cwd: string; input: string | null; child: any }[] = [];
-  // The runs of `columbina login github`, which write their lines through a reader of lines.
+  // The runs of `clavilux login github`, which write their lines through a reader of lines.
   const signIns: any[] = [];
-  // The runs of an assistant, `columbina feishu --json` or `columbina wecom --json`, which write their
+  // The runs of an assistant, `clavilux feishu --json` or `clavilux wecom --json`, which write their
   // lines through a reader of lines too, and end when the test says so.
   const bots: any[] = [];
-  // The runs of `columbina video migrate` and `video import-photos`, which end when the test says so.
+  // The runs of `clavilux video migrate` and `video import-photos`, which end when the test says so.
   const migrations: any[] = [];
   const lineReaders: any[] = [];
   const setup = {
@@ -501,7 +501,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     './pets.cjs': pets,
     ...system.modules,
   };
-  const shellProcess = { platform, env, execPath: 'Columbina.exe', resourcesPath: resources, argv: ['Columbina.exe', ...(system.argv ?? [])], pid: 4242, kill };
+  const shellProcess = { platform, env, execPath: 'Clavilux.exe', resourcesPath: resources, argv: ['Clavilux.exe', ...(system.argv ?? [])], pid: 4242, kill };
   modules['node:net'] = engines.net;
   modules['./engine.cjs'] = loadEngine(modules, { process: shellProcess, setTimeout, clearTimeout });
   // The folder of the themes, and the watches over it, each with what it calls.
@@ -617,9 +617,9 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const inShell = (code: string): unknown => runInContext(code, shellScope);
   runInNewContext(source, shellScope, { filename: mainPath });
   await Promise.resolve();
-  // A second application of Columbina makes no window, and nothing calls it.
+  // A second application of Clavilux makes no window, and nothing calls it.
   const event = window ? { sender: window.webContents, senderFrame: window.webContents.mainFrame } : { sender: null, senderFrame: null };
-  const invoke = (name: string, ...args: unknown[]) => handlers.get(`columbina:${name}`)!(event, ...args);
+  const invoke = (name: string, ...args: unknown[]) => handlers.get(`clavilux:${name}`)!(event, ...args);
   const select = async (folder: string) => {
     dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] });
     return invoke('select-folder') as Promise<string>;
@@ -628,19 +628,19 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const preferences = () => JSON.parse(files.get(preferencesFile) ?? 'null');
   // The window for the key, once the shell has opened it, and a call as that window makes it.
   const keyWindow = () => windows[1];
-  const asKeyWindow = (name: string, ...args: unknown[]) => handlers.get(`columbina-key:${name}`)!(
+  const asKeyWindow = (name: string, ...args: unknown[]) => handlers.get(`clavilux-key:${name}`)!(
     { sender: keyWindow().webContents, senderFrame: keyWindow().webContents.mainFrame }, ...args);
   // The window for the app of Feishu, once the shell has opened it, and a call as that window makes it.
   const feishuWindow = () => windows.filter(each => String(each.options?.webPreferences?.preload).endsWith('feishu-preload.cjs')).at(-1);
-  const asFeishuWindow = (name: string, ...args: unknown[]) => handlers.get(`columbina-feishu:${name}`)!(
+  const asFeishuWindow = (name: string, ...args: unknown[]) => handlers.get(`clavilux-feishu:${name}`)!(
     { sender: feishuWindow().webContents, senderFrame: feishuWindow().webContents.mainFrame }, ...args);
   // The window for the bot of WeCom, likewise.
   const wecomWindow = () => windows.filter(each => String(each.options?.webPreferences?.preload).endsWith('wecom-preload.cjs')).at(-1);
-  const asWecomWindow = (name: string, ...args: unknown[]) => handlers.get(`columbina-wecom:${name}`)!(
+  const asWecomWindow = (name: string, ...args: unknown[]) => handlers.get(`clavilux-wecom:${name}`)!(
     { sender: wecomWindow().webContents, senderFrame: wecomWindow().webContents.mainFrame }, ...args);
   // The window of the pet, once the shell has opened it, and a call as that window makes it.
   const petWindow = () => windows.filter(each => String(each.options?.webPreferences?.preload).endsWith('pet-preload.cjs')).at(-1);
-  const asPetWindow = (name: string, ...args: unknown[]) => handlers.get(`columbina-pet:${name}`)!(
+  const asPetWindow = (name: string, ...args: unknown[]) => handlers.get(`clavilux-pet:${name}`)!(
     { sender: petWindow().webContents, senderFrame: petWindow().webContents.mainFrame }, ...args);
   // What the main window says without waiting, as it says it.
   const say = (channel: string, ...args: unknown[]) => listeners.get(channel)!(event, ...args);
@@ -812,7 +812,7 @@ describe('Electron project and process boundary', () => {
     for (const given of [[path.resolve('/Vol/Proj')], [path.resolve('/Vol/Proj'), 7], [null, path.resolve('/Vol/Proj')], [{ path: '/Vol/Proj' }, '/Vol/Proj']]) {
       expect(() => shell.invoke('same-folder', ...given), JSON.stringify(given)).toThrow('Those are no two folders to compare.');
     }
-    expect(() => shell.handlers.get('columbina:same-folder')!(shell.unrelated, '/Vol/Proj', '/Vol/Proj')).toThrow('IPC sender');
+    expect(() => shell.handlers.get('clavilux:same-folder')!(shell.unrelated, '/Vol/Proj', '/Vol/Proj')).toThrow('IPC sender');
     // Windows takes the case of the letters alone for one folder, as its volumes do.
     const windows = await shellHarness();
     expect(windows.invoke('same-folder', path.resolve('/Work/Film'), path.resolve('/work/film'))).toBe(true);
@@ -845,25 +845,25 @@ describe('Electron project and process boundary', () => {
     const shell = await shellHarness();
     const unrelatedFrame = { sender: shell.event.sender, senderFrame: { url: shell.event.senderFrame.url } };
     for (const method of ['select-folder', 'start', 'start-chat', 'local-music']) {
-      await expect(shell.handlers.get(`columbina:${method}`)!(unrelatedFrame, { cwd: '/selected-project' })).rejects.toThrow('IPC sender');
+      await expect(shell.handlers.get(`clavilux:${method}`)!(unrelatedFrame, { cwd: '/selected-project' })).rejects.toThrow('IPC sender');
     }
     expect(shell.spawn).not.toHaveBeenCalled();
     expect(shell.disk.open).not.toHaveBeenCalled();
   });
 
   it('starts a chat in a folder of its own beside the home of the program, with the profile for it', async () => {
-    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
-    const chat = path.join(path.resolve('/columbina-test/home'), 'Columbina', 'chat');
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
+    const chat = path.join(path.resolve('/clavilux-test/home'), 'Clavilux', 'chat');
     await expect(shell.invoke('start-chat')).resolves.toEqual({ mode: 'service', cwd: chat });
     expect(shell.mkdirSync).toHaveBeenCalledWith(chat, { recursive: true });
     const [executable, args, options] = shell.spawn.mock.calls.at(-1)!;
-    expect([executable, args, options.cwd]).toEqual([python, ['-m', 'columbina', 'serve', '--profile', 'chat'], chat]);
+    expect([executable, args, options.cwd]).toEqual([python, ['-m', 'clavilux', 'serve', '--profile', 'chat'], chat]);
     // It is no project: it is not among the recent ones, and it cannot be started as one.
     expect(await shell.invoke('recent-projects')).toEqual([]);
     await expect(shell.invoke('start', { cwd: chat })).rejects.toThrow('native folder dialog');
     // Where the home of the program is elsewhere, the folder of a chat is beside it there.
-    const elsewhere = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_HOME: path.resolve('/data/.columbina') });
-    expect((await elsewhere.invoke('start-chat')).cwd).toBe(path.join(path.resolve('/data'), 'Columbina', 'chat'));
+    const elsewhere = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python, CLAVILUX_HOME: path.resolve('/data/.clavilux') });
+    expect((await elsewhere.invoke('start-chat')).cwd).toBe(path.join(path.resolve('/data'), 'Clavilux', 'chat'));
   });
 
   it('starts a chat after the project that runs has stopped, and a replay for it as for a project', async () => {
@@ -880,36 +880,36 @@ describe('Electron project and process boundary', () => {
   });
 
   it('starts a chat with what the service is given, and no profile where the command does not serve', async () => {
-    const serves = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_SERVICE_ARGS: JSON.stringify(['-m', 'columbina', 'serve', '--verbose']) });
+    const serves = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python, CLAVILUX_SERVICE_ARGS: JSON.stringify(['-m', 'clavilux', 'serve', '--verbose']) });
     await serves.invoke('start-chat');
-    expect(serves.spawn.mock.calls.at(-1)![1]).toEqual(['-m', 'columbina', 'serve', '--verbose', '--profile', 'chat']);
-    const other = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_SERVICE_ARGS: JSON.stringify(['replay.py']) });
+    expect(serves.spawn.mock.calls.at(-1)![1]).toEqual(['-m', 'clavilux', 'serve', '--verbose', '--profile', 'chat']);
+    const other = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python, CLAVILUX_SERVICE_ARGS: JSON.stringify(['replay.py']) });
     await other.invoke('start-chat');
     expect(other.spawn.mock.calls.at(-1)![1]).toEqual(['replay.py']);
   });
 
   it('gives the agent of a project the tools of video where the user let it, from the next start, and never a chat', async () => {
-    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
     const env = () => shell.spawn.mock.calls.at(-1)![2].env;
     const project = await shell.select('/selected-project');
     expect(shell.invoke('video-tools')).toEqual({ on: false, now: null });
     await shell.invoke('start', { cwd: project });
-    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(env().CLAVILUX_VIDEO).toBeUndefined();
     expect(shell.invoke('video-tools')).toEqual({ on: false, now: false });
     // Turned on, it is kept, and the service that runs is still the one without them.
     expect(shell.invoke('set-video-tools', true)).toEqual({ on: true, now: false });
     expect(shell.preferences().videoTools).toBe(true);
     await shell.invoke('start', { cwd: project });
-    expect(env().COLUMBINA_VIDEO).toBe('1');
+    expect(env().CLAVILUX_VIDEO).toBe('1');
     expect(shell.invoke('video-tools')).toEqual({ on: true, now: true });
     // A chat has no tools of video, whatever was chosen.
     await shell.invoke('start-chat');
-    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(env().CLAVILUX_VIDEO).toBeUndefined();
     expect(shell.invoke('video-tools')).toEqual({ on: true, now: null });
     // Only a yes is a yes.
     expect(shell.invoke('set-video-tools', 'yes')).toEqual({ on: false, now: null });
     expect(shell.preferences().videoTools).toBe(false);
-    expect(() => shell.handlers.get('columbina:set-video-tools')!(shell.unrelated, true)).toThrow('IPC sender');
+    expect(() => shell.handlers.get('clavilux:set-video-tools')!(shell.unrelated, true)).toThrow('IPC sender');
     expect(shell.preferences().videoTools).toBe(false);
     // What was kept holds at the next start of the application, as far as it is a yes.
     expect((await shellHarness(JSON.stringify({ videoTools: true }))).invoke('video-tools')).toEqual({ on: true, now: null });
@@ -922,7 +922,7 @@ describe('Electron project and process boundary', () => {
     const preventDefault = vi.fn();
     shell.window.emit('close', { preventDefault });
     expect(preventDefault).toHaveBeenCalled();
-    expect(shell.sent.at(-1)?.[0]).toBe('columbina:shutdown');
+    expect(shell.sent.at(-1)?.[0]).toBe('clavilux:shutdown');
     await shell.invoke('stop');
     expect(shell.window.destroy).toHaveBeenCalledOnce();
     expect(shell.live()).toBe(0);
@@ -935,7 +935,7 @@ describe('Electron project and process boundary', () => {
     const leaving = { preventDefault: vi.fn() };
     shell.app.emit('before-quit', leaving);
     expect(leaving.preventDefault).toHaveBeenCalledOnce();
-    expect(shell.sent.at(-1)?.[0]).toBe('columbina:shutdown');
+    expect(shell.sent.at(-1)?.[0]).toBe('clavilux:shutdown');
     await shell.invoke('stop');
     expect(shell.window.destroy).toHaveBeenCalledOnce();
     expect(shell.live()).toBe(0);
@@ -961,7 +961,7 @@ describe('Electron fixed local music reader', () => {
   it('reads only the fixed music asset, ignoring renderer path arguments', async () => {
     const shell = await shellHarness();
     const music = await shell.invoke('local-music', '/unrelated-secret');
-    expect(shell.disk.open).toHaveBeenCalledWith(path.resolve('/columbina-test/userData/music/somnias-a-luna.m4a'), 'r');
+    expect(shell.disk.open).toHaveBeenCalledWith(path.resolve('/clavilux-test/userData/music/somnias-a-luna.m4a'), 'r');
     expect(music.name).toBe('Somnias a Luna');
     expect(music.mimeType).toBe('audio/mp4');
     expect(Array.from(new Uint8Array(music.bytes))).toEqual([1, 2, 3]);
@@ -1016,7 +1016,7 @@ describe('Electron window themes', () => {
   it('takes a theme only from its own window', async () => {
     const shell = await shellHarness();
     const unrelatedFrame = { sender: shell.event.sender, senderFrame: { url: shell.event.senderFrame.url } };
-    expect(() => shell.handlers.get('columbina:set-theme')!(unrelatedFrame, themes[0])).toThrow('IPC sender');
+    expect(() => shell.handlers.get('clavilux:set-theme')!(unrelatedFrame, themes[0])).toThrow('IPC sender');
     expect(shell.window.setTitleBarOverlay).not.toHaveBeenCalled();
   });
 });
@@ -1024,7 +1024,7 @@ describe('Electron window themes', () => {
 describe('the themes of the user\'s own', () => {
   /** The text of the file of a theme, with whatever is given over what makes it one. */
   const themeText = (given: Record<string, unknown> = {}) => JSON.stringify({
-    'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, ...given,
+    'clavilux-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, ...given,
   });
   const inFolder = (name: string) => path.join(themesFolder, name);
   const bar = (theme: string) => ({ color: themeColour(theme, 'ink-0'), symbolColor: themeColour(theme, 'moon-0'), height: 40 });
@@ -1063,7 +1063,7 @@ describe('the themes of the user\'s own', () => {
     try {
       const shell = await shellHarness();
       await shell.invoke('themes');
-      const told = () => shell.sent.filter(([channel]) => channel === 'columbina:themes').length;
+      const told = () => shell.sent.filter(([channel]) => channel === 'clavilux:themes').length;
       for (let at = 0; at < 3; at += 1) shell.themeWatches[0].changed();
       await vi.advanceTimersByTimeAsync(199);
       expect(told()).toBe(0);
@@ -1078,7 +1078,7 @@ describe('the themes of the user\'s own', () => {
     const shell = await shellHarness();
     const kept = await shell.invoke('theme-save', { id: null, name: ' Sakura Night ', base: 'moonwhite', colors: { accent: '#D0567F', ok: '#0a0' } });
     expect(kept).toEqual({ id: 'sakura-night', usable: true, name: 'Sakura Night', base: 'moonwhite', colors: { accent: '#d0567f', ok: '#00aa00' }, problems: [] });
-    const text = `${JSON.stringify({ 'columbina-theme': 1, name: 'Sakura Night', base: 'moonwhite', colors: { accent: '#d0567f', ok: '#00aa00' } }, null, 2)}\n`;
+    const text = `${JSON.stringify({ 'clavilux-theme': 1, name: 'Sakura Night', base: 'moonwhite', colors: { accent: '#d0567f', ok: '#00aa00' } }, null, 2)}\n`;
     expect(shell.themeDisk.get(inFolder('sakura-night.json'))).toBe(text);
     expect(shell.themeFs.writeFileSync).toHaveBeenCalledWith(inFolder('sakura-night.json.tmp'), text, 'utf8');
     expect(shell.themeFs.renameSync).toHaveBeenCalledWith(inFolder('sakura-night.json.tmp'), inFolder('sakura-night.json'));
@@ -1125,7 +1125,7 @@ describe('the themes of the user\'s own', () => {
     expect(await shell.invoke('theme-import', { language: 'zh-CN' }))
       .toEqual({ imported: true, id: 'sakura-2', name: 'Sakura', problems: [{ key: 'ACCENT', why: 'unknown' }] });
     expect(shell.themeDisk.get(inFolder('sakura-2.json')))
-      .toBe(`${JSON.stringify({ 'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#aabbcc' } }, null, 2)}\n`);
+      .toBe(`${JSON.stringify({ 'clavilux-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#aabbcc' } }, null, 2)}\n`);
     const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
     expect(over).toBe(shell.window);
     expect(options).toEqual({
@@ -1149,7 +1149,7 @@ describe('the themes of the user\'s own', () => {
     const to = path.resolve('/shared/sakura.json');
     shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: to });
     expect(await shell.invoke('theme-export', { id: 'sakura', language: 'ja' })).toBe(true);
-    expect(shell.themeDisk.get(to)).toBe(`${JSON.stringify({ 'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#aabbcc' } }, null, 2)}\n`);
+    expect(shell.themeDisk.get(to)).toBe(`${JSON.stringify({ 'clavilux-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#aabbcc' } }, null, 2)}\n`);
     const [over, options] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
     expect(over).toBe(shell.window);
     expect(options).toEqual({
@@ -1188,13 +1188,13 @@ describe('the themes of the user\'s own', () => {
     expect(await shell.invoke('engine-scopes-window', { open: true, loaded: false, language: 'en' })).toEqual({ open: true });
     const scopes = shell.windows.at(-1);
     expect(scopes.options.backgroundColor).toBe('#fbf5f6');
-    expect(shell.handlers.get('columbina-scopes:context')!({ sender: scopes.webContents, senderFrame: scopes.webContents.mainFrame })).toMatchObject({
+    expect(shell.handlers.get('clavilux-scopes:context')!({ sender: scopes.webContents, senderFrame: scopes.webContents.mainFrame })).toMatchObject({
       theme: { base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', 'moon-0': '#2a1b20cc', accent: '#d0567f' } },
     });
   });
 
   it('are refused where their file is gone or cannot be used, and the window stays as it is', async () => {
-    const shell = await shellHarness(undefined, {}, { themes: { 'broken.json': '{', 'old.json': themeText({ 'columbina-theme': 2 }) } });
+    const shell = await shellHarness(undefined, {}, { themes: { 'broken.json': '{', 'old.json': themeText({ 'clavilux-theme': 2 }) } });
     for (const theme of ['custom:broken', 'custom:old', 'custom:gone', 'custom:', 'custom:../x', 'custom:Sakura', 'custom:constructor/..']) {
       expect(() => shell.invoke('set-theme', theme), theme).toThrow('Unknown application theme.');
     }
@@ -1226,7 +1226,7 @@ describe('the themes of the user\'s own', () => {
       ['theme-preview', { color: '#000000', symbolColor: '#ffffff' }], ['set-theme', 'custom:sakura'],
     ];
     for (const [name, asked] of calls) {
-      await expect((async () => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, asked))(), name).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated, asked))(), name).rejects.toThrow('IPC sender');
     }
     expect(shell.system.trashItem).not.toHaveBeenCalled();
     expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
@@ -1235,7 +1235,7 @@ describe('the themes of the user\'s own', () => {
   });
 
   it('open the window in the one that was chosen last, and the other windows too', async () => {
-    const shell = await shellHarness(JSON.stringify({ theme: 'custom:sakura' }), { COLUMBINA_SERVICE_EXECUTABLE: python }, { themes: sakura });
+    const shell = await shellHarness(JSON.stringify({ theme: 'custom:sakura' }), { CLAVILUX_SERVICE_EXECUTABLE: python }, { themes: sakura });
     expect(shell.window.options.backgroundColor).toBe('#fbf5f6');
     expect(shell.window.options.titleBarOverlay).toEqual({ color: '#fbf5f6', symbolColor: '#2a1b20', height: 40 });
     // Nothing is written while it can be used.
@@ -1249,7 +1249,7 @@ describe('the themes of the user\'s own', () => {
 
   it.each([
     ['whose file is gone', {}, 'moonveil'],
-    ['whose file cannot be used', { 'sakura.json': themeText({ 'columbina-theme': 2 }) }, 'moonwhite'],
+    ['whose file cannot be used', { 'sakura.json': themeText({ 'clavilux-theme': 2 }) }, 'moonwhite'],
     ['whose file is no JSON', { 'sakura.json': '{"base": "moonwhite"' }, 'moonveil'],
   ])('open in the base of one %s, and keep that', async (_what, files, base) => {
     const shell = await shellHarness(JSON.stringify({ theme: 'custom:sakura', recent: [] }), {}, { themes: files });
@@ -1325,7 +1325,7 @@ describe('the window on each system', () => {
    */
   const MENU_LABELS: Record<string, unknown[]> = {
     en: [
-      ['Columbina', ['About Columbina', '-', 'Services', '-', 'Hide Columbina', 'Hide Others', 'Show All', '-', 'Quit Columbina']],
+      ['Clavilux', ['About Clavilux', '-', 'Services', '-', 'Hide Clavilux', 'Hide Others', 'Show All', '-', 'Quit Clavilux']],
       ['File', ['Close Window']],
       ['Edit', [
         'Undo', 'Redo', '-', 'Cut', 'Copy', 'Paste', 'Paste and Match Style', 'Delete', 'Select All', '-',
@@ -1336,7 +1336,7 @@ describe('the window on each system', () => {
       ['Window', ['Minimize', 'Zoom', '-', 'Bring All to Front']],
     ],
     'zh-CN': [
-      ['Columbina', ['关于 Columbina', '-', '服务', '-', '隐藏 Columbina', '隐藏其他', '全部显示', '-', '退出 Columbina']],
+      ['Clavilux', ['关于 Clavilux', '-', '服务', '-', '隐藏 Clavilux', '隐藏其他', '全部显示', '-', '退出 Clavilux']],
       ['文件', ['关闭窗口']],
       ['编辑', [
         '撤销', '重做', '-', '剪切', '拷贝', '粘贴', '粘贴并匹配样式', '删除', '全选', '-',
@@ -1347,7 +1347,7 @@ describe('the window on each system', () => {
       ['窗口', ['最小化', '缩放', '-', '前置全部窗口']],
     ],
     ja: [
-      ['Columbina', ['Columbina について', '-', 'サービス', '-', 'Columbina を非表示', 'ほかを非表示', 'すべてを表示', '-', 'Columbina を終了']],
+      ['Clavilux', ['Clavilux について', '-', 'サービス', '-', 'Clavilux を非表示', 'ほかを非表示', 'すべてを表示', '-', 'Clavilux を終了']],
       ['ファイル', ['ウインドウを閉じる']],
       ['編集', [
         '取り消す', 'やり直す', '-', 'カット', 'コピー', 'ペースト', 'ペーストしてスタイルを合わせる', '削除', 'すべてを選択', '-',
@@ -1370,7 +1370,7 @@ describe('the window on each system', () => {
     expect(shell.menu.buildFromTemplate).toHaveBeenCalledOnce();
     const template = shell.menu.buildFromTemplate.mock.calls[0][0] as any[];
     // Each menu has a label in the language of the system, English here, and those that Electron makes keep their roles.
-    expect(template.map(menu => menu.label)).toEqual(['Columbina', 'File', 'Edit', 'View', 'Window']);
+    expect(template.map(menu => menu.label)).toEqual(['Clavilux', 'File', 'Edit', 'View', 'Window']);
     expect(template.map(menu => menu.role)).toEqual(['appMenu', 'fileMenu', 'editMenu', undefined, 'windowMenu']);
     expect(shell.menu.setApplicationMenu).toHaveBeenCalledWith(shell.menu.buildFromTemplate.mock.results[0].value);
     // The menu View does what the keys of the menu that the window has no more do on Windows.
@@ -1397,7 +1397,7 @@ describe('the window on each system', () => {
     click('CommandOrControl+=');
     expect(page.setZoomLevel.mock.calls).toEqual([[0.5], [1]]);
     // The page measures the viewer again: the pixels of the screen that it covers changed.
-    const measured = () => shell.sent.filter(([channel]) => channel === 'columbina:engine-event').map(([, value]) => value);
+    const measured = () => shell.sent.filter(([channel]) => channel === 'clavilux:engine-event').map(([, value]) => value);
     expect(measured()).toEqual([{ kind: 'measure', session: null }, { kind: 'measure', session: null }]);
     click('CommandOrControl+-');
     click('CommandOrControl+0');
@@ -1482,7 +1482,7 @@ describe('the window on each system', () => {
     await shell.invoke('set-language', 'ja');
     expect(shell.menu.setApplicationMenu).toHaveBeenCalledTimes(2);
     expect(labelsOf(applicationMenuOf(shell))).toEqual(MENU_LABELS.en);
-    expect(shell.inShell('trayWords().quit')).toBe('Columbina を終了');
+    expect(shell.inShell('trayWords().quit')).toBe('Clavilux を終了');
   });
 
   it('gives the Dock the dove in development, where a package has its own icon', async () => {
@@ -1496,7 +1496,7 @@ describe('the window on each system', () => {
     const mac = await shellHarness(undefined, {}, { platform: 'darwin' });
     mac.window.emit('enter-full-screen');
     mac.window.emit('leave-full-screen');
-    expect(mac.sent).toEqual([['columbina:full-screen', true], ['columbina:full-screen', false]]);
+    expect(mac.sent).toEqual([['clavilux:full-screen', true], ['clavilux:full-screen', false]]);
     const windows = await shellHarness();
     windows.window.emit('enter-full-screen');
     expect(windows.sent).toEqual([]);
@@ -1510,14 +1510,14 @@ describe('the service of a package', () => {
   const finder = '/usr/bin:/bin:/usr/sbin:/sbin';
   const added = `${finder}:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin`;
   // The service is told where to write what its task does, for the pet.
-  const pet = { COLUMBINA_PET_STATE: path.resolve('/columbina-test/userData/pet-state.json') };
+  const pet = { CLAVILUX_PET_STATE: path.resolve('/clavilux-test/userData/pet-state.json') };
   // And the engine of the studio that the package brings, which its agent reaches the studio through, with the ffmpeg beside it;
   // on Windows, where the terms of the DirectX Shader Compiler beside it were not accepted, compiling with FXC.
   const windowsEngine = {
-    COLUMBINA_ENGINE: path.join(resources, 'engine', 'columbina-engine.exe'), COLUMBINA_FFMPEG_DIR: path.join(resources, 'engine'),
-    COLUMBINA_DX12_COMPILER: 'fxc',
+    CLAVILUX_ENGINE: path.join(resources, 'engine', 'clavilux-engine.exe'), CLAVILUX_FFMPEG_DIR: path.join(resources, 'engine'),
+    CLAVILUX_DX12_COMPILER: 'fxc',
   };
-  const macEngine = { COLUMBINA_ENGINE: path.join(resources, 'engine', 'columbina-engine'), COLUMBINA_FFMPEG_DIR: path.join(resources, 'engine') };
+  const macEngine = { CLAVILUX_ENGINE: path.join(resources, 'engine', 'clavilux-engine'), CLAVILUX_FFMPEG_DIR: path.join(resources, 'engine') };
 
   it('runs the Python that the package brings, and adds nothing for that Python to the environment', async () => {
     const env = { PATH: 'C:\\Windows', PYTHONPATH: 'C:\\elsewhere', USERPROFILE: 'C:\\Users\\a' };
@@ -1526,7 +1526,7 @@ describe('the service of a package', () => {
     await expect(shell.invoke('start', { cwd })).resolves.toEqual({ mode: 'service', cwd });
     const [executable, args, options] = shell.spawn.mock.calls[0];
     expect(executable).toBe(windowsPython);
-    expect(args).toEqual(['-I', '-B', '-m', 'columbina', 'serve']);
+    expect(args).toEqual(['-I', '-B', '-m', 'clavilux', 'serve']);
     // The commands of the agent inherit this environment. What keeps that Python to itself are its flags.
     expect(options.env).toEqual({ ...env, ...pet, ...windowsEngine });
     expect(shell.logins).toEqual([]);
@@ -1536,7 +1536,7 @@ describe('the service of a package', () => {
     const shell = await shellHarness(undefined, {}, { packaged: true });
     await shell.invoke('services');
     expect(shell.spawn.mock.calls[0][0]).toBe(windowsPython);
-    expect(shell.spawn.mock.calls[0][1]).toEqual(['-I', '-B', '-m', 'columbina', 'setup', '--list']);
+    expect(shell.spawn.mock.calls[0][1]).toEqual(['-I', '-B', '-m', 'clavilux', 'setup', '--list']);
   });
 
   it('never replays a recorded session, and says so where its Python is missing', async () => {
@@ -1549,11 +1549,11 @@ describe('the service of a package', () => {
   });
 
   it('runs the program that is named instead, where one is', async () => {
-    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python }, { packaged: true });
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python }, { packaged: true });
     const cwd = await shell.select('/selected-project');
     await expect(shell.invoke('start', { cwd })).resolves.toEqual({ mode: 'service', cwd });
     expect(shell.spawn.mock.calls[0][0]).toBe(python);
-    expect(shell.spawn.mock.calls[0][1]).toEqual(['-m', 'columbina', 'serve']);
+    expect(shell.spawn.mock.calls[0][1]).toEqual(['-m', 'clavilux', 'serve']);
   });
 
   it('on macOS runs bin/python3, with the PATH that the login shell of the user says', async () => {
@@ -1563,7 +1563,7 @@ describe('the service of a package', () => {
     expect(shell.logins).toHaveLength(1);
     const [program, asked, options] = shell.spawn.mock.calls[0];
     expect(program).toBe('/bin/bash');
-    const said = (name: string) => `printf '_COLUMBINA_${name}_%s_COLUMBINA_${name}_' "$${name}"`;
+    const said = (name: string) => `printf '_CLAVILUX_${name}_%s_CLAVILUX_${name}_' "$${name}"`;
     expect(asked).toEqual(['-ilc', [
       'PATH', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy',
     ].map(said).join('; ')]);
@@ -1573,7 +1573,7 @@ describe('the service of a package', () => {
     await expect(shell.invoke('start', { cwd })).resolves.toEqual({ mode: 'service', cwd });
     const [executable, args, served] = shell.spawn.mock.calls[1];
     expect(executable).toBe(macPython);
-    expect(args).toEqual(['-I', '-B', '-m', 'columbina', 'serve']);
+    expect(args).toEqual(['-I', '-B', '-m', 'clavilux', 'serve']);
     expect(served.env).toEqual({ ...env, PATH: '/opt/homebrew/bin:/usr/bin:/bin', ...pet, ...macEngine });
     await shell.invoke('services');
     expect(shell.spawn.mock.calls[2][2].env.PATH).toBe('/opt/homebrew/bin:/usr/bin:/bin');
@@ -1581,12 +1581,12 @@ describe('the service of a package', () => {
   });
 
   it('on macOS takes the proxy that the login shell sets, as a terminal has it', async () => {
-    const written = 'Last login: Thu Oct 15 on ttys000\n_COLUMBINA_PATH_/opt/homebrew/bin:/usr/bin_COLUMBINA_PATH_'
-      + '_COLUMBINA_HTTPS_PROXY__COLUMBINA_HTTPS_PROXY_'
-      + '_COLUMBINA_https_proxy_http://127.0.0.1:7890_COLUMBINA_https_proxy_'
-      + '_COLUMBINA_ALL_PROXY_socks5://127.0.0.1:7891_COLUMBINA_ALL_PROXY_'
-      + '_COLUMBINA_NO_PROXY_ localhost,127.0.0.1 _COLUMBINA_NO_PROXY_'
-      + '_COLUMBINA_no_proxy_   _COLUMBINA_no_proxy_';
+    const written = 'Last login: Thu Oct 15 on ttys000\n_CLAVILUX_PATH_/opt/homebrew/bin:/usr/bin_CLAVILUX_PATH_'
+      + '_CLAVILUX_HTTPS_PROXY__CLAVILUX_HTTPS_PROXY_'
+      + '_CLAVILUX_https_proxy_http://127.0.0.1:7890_CLAVILUX_https_proxy_'
+      + '_CLAVILUX_ALL_PROXY_socks5://127.0.0.1:7891_CLAVILUX_ALL_PROXY_'
+      + '_CLAVILUX_NO_PROXY_ localhost,127.0.0.1 _CLAVILUX_NO_PROXY_'
+      + '_CLAVILUX_no_proxy_   _CLAVILUX_no_proxy_';
     const env = { PATH: finder };
     const shell = await shellHarness(undefined, env, { platform: 'darwin', packaged: true, loginShell: written });
     const cwd = await shell.select('/selected-project');
@@ -1604,9 +1604,9 @@ describe('the service of a package', () => {
   });
 
   it('on macOS keeps a proxy that the application was given, in whichever case it is written', async () => {
-    const written = '_COLUMBINA_PATH_/usr/bin_COLUMBINA_PATH_'
-      + '_COLUMBINA_HTTPS_PROXY_http://shell:1_COLUMBINA_HTTPS_PROXY__COLUMBINA_https_proxy_http://shell:2_COLUMBINA_https_proxy_'
-      + '_COLUMBINA_http_proxy_http://shell:3_COLUMBINA_http_proxy_';
+    const written = '_CLAVILUX_PATH_/usr/bin_CLAVILUX_PATH_'
+      + '_CLAVILUX_HTTPS_PROXY_http://shell:1_CLAVILUX_HTTPS_PROXY__CLAVILUX_https_proxy_http://shell:2_CLAVILUX_https_proxy_'
+      + '_CLAVILUX_http_proxy_http://shell:3_CLAVILUX_http_proxy_';
     const env = { PATH: finder, https_proxy: 'http://given:1', HTTP_PROXY: '' };
     const shell = await shellHarness(undefined, env, { platform: 'darwin', packaged: true, loginShell: written });
     const cwd = await shell.select('/selected-project');
@@ -1619,7 +1619,7 @@ describe('the service of a package', () => {
 
   it('on macOS takes a proxy from the login shell also where it says no PATH', async () => {
     const shell = await shellHarness(undefined, { PATH: finder }, {
-      platform: 'darwin', packaged: true, loginShell: '_COLUMBINA_https_proxy_http://127.0.0.1:7890_COLUMBINA_https_proxy_',
+      platform: 'darwin', packaged: true, loginShell: '_CLAVILUX_https_proxy_http://127.0.0.1:7890_CLAVILUX_https_proxy_',
     });
     const cwd = await shell.select('/selected-project');
     await shell.invoke('start', { cwd });
@@ -1636,8 +1636,8 @@ describe('the service of a package', () => {
   it.each([
     ['nothing', ''],
     ['no mark', '/opt/homebrew/bin:/usr/bin'],
-    ['one mark only', '_COLUMBINA_PATH_/opt/homebrew/bin'],
-    ['an empty PATH', '_COLUMBINA_PATH_ _COLUMBINA_PATH_'],
+    ['one mark only', '_CLAVILUX_PATH_/opt/homebrew/bin'],
+    ['an empty PATH', '_CLAVILUX_PATH_ _CLAVILUX_PATH_'],
   ])('on macOS adds the usual places to the PATH where the login shell writes %s', async (_what, written) => {
     const shell = await shellHarness(undefined, { PATH: finder }, { platform: 'darwin', packaged: true, loginShell: written });
     const cwd = await shell.select('/selected-project');
@@ -1775,7 +1775,7 @@ describe('what the service said last', () => {
     const child = shell.children[0];
     child.exitCode = 2;
     child.emit('close', 2, null);
-    expect(shell.sent.at(-1)).toEqual(['columbina:closed', 'The service process exited (2).']);
+    expect(shell.sent.at(-1)).toEqual(['clavilux:closed', 'The service process exited (2).']);
     expect(shell.invoke('service-tail')).toEqual(['error: the profile names a plugin that is not there']);
   });
 
@@ -1794,7 +1794,7 @@ describe('what the service said last', () => {
   it('answers only its own window', async () => {
     const shell = await started();
     for (const method of ['service-tail', 'show-log']) {
-      expect(() => shell.handlers.get(`columbina:${method}`)!(shell.unrelated)).toThrow('IPC sender');
+      expect(() => shell.handlers.get(`clavilux:${method}`)!(shell.unrelated)).toThrow('IPC sender');
     }
     expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
   });
@@ -1809,17 +1809,17 @@ describe('telling the user while the window is in the background', () => {
 
   it('says nothing to someone who is looking at the window', async () => {
     const shell = await shellHarness();
-    expect(shell.invoke('notify', { title: 'Columbina needs your consent', body: 'git push' })).toBe(false);
+    expect(shell.invoke('notify', { title: 'Clavilux needs your consent', body: 'git push' })).toBe(false);
     expect(shell.notifications).toEqual([]);
     expect(shell.window.flashFrame).not.toHaveBeenCalled();
   });
 
   it('flashes the window in the taskbar and shows a notification', async () => {
     const shell = await inBackground();
-    expect(shell.invoke('notify', { title: 'Columbina needs your consent', body: 'git push' })).toBe(true);
+    expect(shell.invoke('notify', { title: 'Clavilux needs your consent', body: 'git push' })).toBe(true);
     expect(shell.window.flashFrame).toHaveBeenCalledWith(true);
     expect(shell.notifications).toHaveLength(1);
-    expect(shell.notifications[0].options).toEqual({ title: 'Columbina needs your consent', body: 'git push' });
+    expect(shell.notifications[0].options).toEqual({ title: 'Clavilux needs your consent', body: 'git push' });
     expect(shell.notifications[0].show).toHaveBeenCalledOnce();
   });
 
@@ -1893,7 +1893,7 @@ describe('telling the user while the window is in the background', () => {
 
   it('tells for its own window only', async () => {
     const shell = await inBackground();
-    expect(() => shell.handlers.get('columbina:notify')!(shell.unrelated, { title: 'Done' })).toThrow('IPC sender');
+    expect(() => shell.handlers.get('clavilux:notify')!(shell.unrelated, { title: 'Done' })).toThrow('IPC sender');
     expect(shell.notifications).toEqual([]);
   });
 });
@@ -2077,14 +2077,14 @@ describe('what the shell keeps from one start to the next', () => {
   it('keeps and tells for its own window only', async () => {
     const shell = await shellHarness(JSON.stringify({ recent: [folder('a')] }));
     for (const method of ['recent-projects', 'open-recent', 'forget-recent']) {
-      expect(() => shell.handlers.get(`columbina:${method}`)!(shell.unrelated, folder('a'))).toThrow('IPC sender');
+      expect(() => shell.handlers.get(`clavilux:${method}`)!(shell.unrelated, folder('a'))).toThrow('IPC sender');
     }
     await expect(shell.invoke('start', { cwd: folder('a') })).rejects.toThrow('native folder dialog');
   });
 });
 
 describe('asking the program of the service what is set up', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const list = { use: 'openai', services: [{ name: 'openai', title: 'OpenAI', base_url: 'https://api.openai.com/v1', own: false, model: 'gpt-test', context_window: 400000, key_env: 'OPENAI_API_KEY', key: 'stored' }] };
 
   it('cannot be done while the shell replays a recorded session', async () => {
@@ -2101,23 +2101,23 @@ describe('asking the program of the service what is set up', () => {
     await expect(shell.invoke('services')).resolves.toEqual(list);
     expect(shell.spawn).toHaveBeenCalledOnce();
     expect(shell.spawn.mock.calls[0][0]).toBe(python);
-    expect(shell.spawn.mock.calls[0][1]).toEqual(['-m', 'columbina', 'setup', '--list']);
+    expect(shell.spawn.mock.calls[0][1]).toEqual(['-m', 'clavilux', 'setup', '--list']);
     // Nothing is written to it, and its input is closed, so that it waits for nothing.
     expect(shell.setups[0].input).toBe('');
     // It runs in the home of the user and in no project.
-    expect(shell.setups[0].cwd).toBe(path.resolve('/columbina-test/home'));
+    expect(shell.setups[0].cwd).toBe(path.resolve('/clavilux-test/home'));
   });
 
   it('makes the command from the command of the service, without what was meant for serving', async () => {
     const shell = await shellHarness(undefined, {
-      ...real, COLUMBINA_SERVICE_ARGS: JSON.stringify(['-X', 'utf8', '-m', 'columbina', 'serve', '--profile', 'F:\\x\\serve.yml']),
+      ...real, CLAVILUX_SERVICE_ARGS: JSON.stringify(['-X', 'utf8', '-m', 'clavilux', 'serve', '--profile', 'F:\\x\\serve.yml']),
     });
     await shell.invoke('services');
-    expect(shell.spawn.mock.calls[0][1]).toEqual(['-X', 'utf8', '-m', 'columbina', 'setup', '--list']);
+    expect(shell.spawn.mock.calls[0][1]).toEqual(['-X', 'utf8', '-m', 'clavilux', 'setup', '--list']);
   });
 
   it('cannot be done where the command of the service does not serve', async () => {
-    const shell = await shellHarness(undefined, { ...real, COLUMBINA_SERVICE_ARGS: JSON.stringify(['run-it.py']) });
+    const shell = await shellHarness(undefined, { ...real, CLAVILUX_SERVICE_ARGS: JSON.stringify(['run-it.py']) });
     await expect(shell.invoke('services')).resolves.toBeNull();
     await expect(shell.invoke('set-up-service', {})).rejects.toThrow('No service program is set up');
     expect(shell.spawn).not.toHaveBeenCalled();
@@ -2199,7 +2199,7 @@ describe('asking the program of the service what is set up', () => {
   it('answers only its own window', async () => {
     const shell = await shellHarness(undefined, real);
     for (const method of ['services', 'set-up-service']) {
-      await expect((async () => shell.handlers.get(`columbina:${method}`)!(shell.unrelated, {}))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux:${method}`)!(shell.unrelated, {}))()).rejects.toThrow('IPC sender');
     }
     expect(shell.spawn).not.toHaveBeenCalled();
     expect(shell.windows).toHaveLength(1);
@@ -2207,7 +2207,7 @@ describe('asking the program of the service what is set up', () => {
 });
 
 describe('the window for the key', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const list = { use: 'deepseek', services: [{ name: 'deepseek', title: 'DeepSeek', key: 'none' }] };
   const stored = { stored: { name: 'deepseek', base_url: 'https://api.deepseek.com', model: 'deepseek-flash', context_window: 1048576 }, key_in: 'keyring' };
   const KEY = 'sk-made-up-for-a-test-0123456789';
@@ -2252,7 +2252,7 @@ describe('the window for the key', () => {
     await expect(shell.asKeyWindow('context')).resolves.toEqual({
       service: 'deepseek', language: 'zh-CN', theme: { base: 'moonwhite', colors: {} }, list,
     });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'setup', '--list']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'setup', '--list']);
   });
 
   it('is told of every language that the main window can show', async () => {
@@ -2277,7 +2277,7 @@ describe('the window for the key', () => {
     const document = { service: 'deepseek', model: 'deepseek-flash', context_window: 1048576, api_key: KEY };
     await expect(shell.asKeyWindow('store', document)).resolves.toEqual(stored);
     const run = shell.setups.at(-1)!;
-    expect(run.args).toEqual(['-m', 'columbina', 'setup', '--from-stdin']);
+    expect(run.args).toEqual(['-m', 'clavilux', 'setup', '--from-stdin']);
     expect(JSON.parse(run.input!)).toEqual(document);
     // Not on the command line, not in the environment, and not in a file.
     expect(JSON.stringify(shell.spawn.mock.calls.map(call => [call[0], call[1], call[2].env]))).not.toContain(KEY);
@@ -2314,11 +2314,11 @@ describe('the window for the key', () => {
     const before = shell.setups.length;
     for (const method of ['context', 'store', 'check', 'forget', 'open-page', 'close']) {
       // The main window shows what a model wrote. It has no way to this.
-      await expect((async () => shell.handlers.get(`columbina-key:${method}`)!(shell.event, { api_key: KEY }))()).rejects.toThrow('IPC sender');
-      await expect((async () => shell.handlers.get(`columbina-key:${method}`)!(shell.unrelated, { api_key: KEY }))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux-key:${method}`)!(shell.event, { api_key: KEY }))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux-key:${method}`)!(shell.unrelated, { api_key: KEY }))()).rejects.toThrow('IPC sender');
       // Nor a frame inside the window for the key, or a page that it does not start with.
       const frame = { sender: shell.keyWindow().webContents, senderFrame: { url: keyPage } };
-      await expect((async () => shell.handlers.get(`columbina-key:${method}`)!(frame, { api_key: KEY }))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux-key:${method}`)!(frame, { api_key: KEY }))()).rejects.toThrow('IPC sender');
     }
     shell.keyWindow().webContents.mainFrame.url = pathToFileURL(path.resolve(path.dirname(mainPath), '../dist/index.html')).href;
     await expect((async () => shell.asKeyWindow('store', { api_key: KEY }))()).rejects.toThrow('IPC sender');
@@ -2328,13 +2328,13 @@ describe('the window for the key', () => {
   it('answers nothing before it is open, and nothing after it is closed', async () => {
     const shell = await shellHarness(undefined, real);
     const nobody = { sender: {}, senderFrame: { url: keyPage } };
-    await expect((async () => shell.handlers.get('columbina-key:store')!(nobody, {}))()).rejects.toThrow('IPC sender');
+    await expect((async () => shell.handlers.get('clavilux-key:store')!(nobody, {}))()).rejects.toThrow('IPC sender');
     const closed = shell.invoke('set-up-service', {});
     await Promise.resolve();
     const was = { sender: shell.keyWindow().webContents, senderFrame: shell.keyWindow().webContents.mainFrame };
     shell.keyWindow().close();
     await closed;
-    await expect((async () => shell.handlers.get('columbina-key:store')!(was, {}))()).rejects.toThrow('IPC sender');
+    await expect((async () => shell.handlers.get('clavilux-key:store')!(was, {}))()).rejects.toThrow('IPC sender');
   });
 
   it('tells the main window only whether something was stored, when it is closed', async () => {
@@ -2403,7 +2403,7 @@ describe('the window for the key', () => {
     const given = { service: 'deepseek', base_url: 'https://api.deepseek.com', api_key: KEY, model: 'm', context_window: 5, extra: 'x' };
     await expect(shell.asKeyWindow('check', given)).resolves.toEqual({ models: ['deepseek-flash', 'deepseek-pro'] });
     const run = shell.setups.at(-1)!;
-    expect(run.args).toEqual(['-m', 'columbina', 'setup', '--check']);
+    expect(run.args).toEqual(['-m', 'clavilux', 'setup', '--check']);
     expect(JSON.parse(run.input!)).toEqual({ service: 'deepseek', base_url: 'https://api.deepseek.com', api_key: KEY });
     expect(JSON.stringify(shell.spawn.mock.calls.map(call => [call[0], call[1], call[2].env]))).not.toContain(KEY);
     for (const odd of [undefined, null, 'x', { service: 7, api_key: { key: KEY } }]) {
@@ -2424,7 +2424,7 @@ describe('the window for the key', () => {
     const forgotten = { forgotten: { name: 'deepseek', key: true, chosen: false } };
     shell.setup.answer = () => ({ out: `${JSON.stringify(forgotten)}\n`, code: 0 });
     await expect(shell.asKeyWindow('forget', 'deepseek')).resolves.toEqual(forgotten);
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'setup', '--forget', 'deepseek', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'setup', '--forget', 'deepseek', '--json']);
     shell.keyWindow().close();
     await expect(closed).resolves.toEqual({ changed: true });
   });
@@ -2496,7 +2496,7 @@ describe('the window for the key', () => {
     void shell.invoke('set-up-service', {});
     await Promise.resolve();
     const again = { sender: shell.windows[2].webContents, senderFrame: shell.windows[2].webContents.mainFrame };
-    await expect((async () => shell.handlers.get('columbina-key:forget')!(again, 'deepseek'))()).rejects.toThrow('not among');
+    await expect((async () => shell.handlers.get('clavilux-key:forget')!(again, 'deepseek'))()).rejects.toThrow('not among');
   });
 
   it('changes nothing where the program refuses to delete', async () => {
@@ -2520,7 +2520,7 @@ describe('the window for the key', () => {
 });
 
 describe('the models of a service, for the main window', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const list = { use: 'deepseek', services: [{ name: 'deepseek' }, { name: 'ollama' }, { name: 7 }, null] };
   /** A shell that has told the main window of the services, as the window asks for them when it opens. */
   const told = async () => {
@@ -2535,7 +2535,7 @@ describe('the models of a service, for the main window', () => {
     shell.setup.answer = () => ({ out: '{"models": ["deepseek-flash", "deepseek-pro"]}\n', code: 0 });
     await expect(shell.invoke('models', 'deepseek')).resolves.toEqual({ models: ['deepseek-flash', 'deepseek-pro'] });
     const run = shell.setups.at(-1)!;
-    expect(run.args).toEqual(['-m', 'columbina', 'setup', '--check']);
+    expect(run.args).toEqual(['-m', 'clavilux', 'setup', '--check']);
     // No key goes this way: the document names the service alone.
     expect(JSON.parse(run.input!)).toEqual({ service: 'deepseek' });
     // What the program says of a failure is answered as it is.
@@ -2549,7 +2549,7 @@ describe('the models of a service, for the main window', () => {
     shell.setup.answer = () => ({ out: `${JSON.stringify(said)}\n`, code: 0 });
     await expect(shell.invoke('balance', 'deepseek')).resolves.toEqual(said);
     const run = shell.setups.at(-1)!;
-    expect(run.args).toEqual(['-m', 'columbina', 'balance', '--json', '--service', 'deepseek']);
+    expect(run.args).toEqual(['-m', 'clavilux', 'balance', '--json', '--service', 'deepseek']);
     // No key goes this way, and nothing else either.
     expect(run.input).toBe('');
     const runs = shell.setups.length;
@@ -2557,14 +2557,14 @@ describe('the models of a service, for the main window', () => {
       await expect((async () => shell.invoke('balance', name))(), String(name)).rejects.toThrow('not among those that are set up');
     }
     expect(shell.setups).toHaveLength(runs);
-    await expect((async () => shell.handlers.get('columbina:balance')!(shell.unrelated, 'deepseek'))()).rejects.toThrow('IPC sender');
+    await expect((async () => shell.handlers.get('clavilux:balance')!(shell.unrelated, 'deepseek'))()).rejects.toThrow('IPC sender');
   });
 
   it('has the program keep the language of reasoning, and says why where it could not', async () => {
     const shell = await told();
     shell.setup.answer = () => ({ out: '{"language": "zh"}\n', code: 0 });
     await expect(shell.invoke('reasoning-language', 'zh')).resolves.toEqual({ language: 'zh' });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'reasoning-language', 'zh', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'reasoning-language', 'zh', '--json']);
     shell.setup.answer = () => ({ out: '{"error": "the language of reasoning cannot be kept in x"}\n', code: 2 });
     await expect(shell.invoke('reasoning-language', 'none')).rejects.toThrow('cannot be kept in x');
     const runs = shell.setups.length;
@@ -2573,7 +2573,7 @@ describe('the models of a service, for the main window', () => {
         .rejects.toThrow('Unknown language of reasoning.');
     }
     expect(shell.setups).toHaveLength(runs);
-    await expect((async () => shell.handlers.get('columbina:reasoning-language')!(shell.unrelated, 'zh'))())
+    await expect((async () => shell.handlers.get('clavilux:reasoning-language')!(shell.unrelated, 'zh'))())
       .rejects.toThrow('IPC sender');
   });
 
@@ -2603,7 +2603,7 @@ describe('the models of a service, for the main window', () => {
     const asked = { service: 'deepseek', model: 'deepseek-pro', api_key: 'sk-never', base_url: 'https://elsewhere' };
     await expect(shell.invoke('choose-model', asked)).resolves.toEqual(stored);
     const run = shell.setups.at(-1)!;
-    expect(run.args).toEqual(['-m', 'columbina', 'setup', '--from-stdin']);
+    expect(run.args).toEqual(['-m', 'clavilux', 'setup', '--from-stdin']);
     expect(JSON.parse(run.input!)).toEqual({ service: 'deepseek', model: 'deepseek-pro' });
     // A name of a model as services write them.
     for (const model of ['anthropic/claude-sonnet-4:beta', 'qwen2.5:7b', `model-${'x'.repeat(194)}`]) {
@@ -2636,7 +2636,7 @@ describe('the models of a service, for the main window', () => {
     const asked = { service: 'deepseek', effort: 'max', model: 'deepseek-pro', api_key: 'sk-never' };
     await expect(shell.invoke('choose-effort', asked)).resolves.toEqual(stored);
     const run = shell.setups.at(-1)!;
-    expect(run.args).toEqual(['-m', 'columbina', 'setup', '--from-stdin']);
+    expect(run.args).toEqual(['-m', 'clavilux', 'setup', '--from-stdin']);
     expect(JSON.parse(run.input!)).toEqual({ service: 'deepseek', effort: 'max' });
     for (const effort of ['default', 'off', 'low', 'high']) {
       await shell.invoke('choose-effort', { service: 'ollama', effort });
@@ -2695,10 +2695,10 @@ describe('the models of a service, for the main window', () => {
   it('answers none of this to anything but the page of the application', async () => {
     const shell = await told();
     const runs = shell.setups.length;
-    await expect((async () => shell.handlers.get('columbina:models')!(shell.unrelated, 'deepseek'))()).rejects.toThrow('IPC sender');
-    await expect((async () => shell.handlers.get('columbina:choose-model')!(shell.unrelated, { service: 'deepseek', model: 'deepseek-pro' }))())
+    await expect((async () => shell.handlers.get('clavilux:models')!(shell.unrelated, 'deepseek'))()).rejects.toThrow('IPC sender');
+    await expect((async () => shell.handlers.get('clavilux:choose-model')!(shell.unrelated, { service: 'deepseek', model: 'deepseek-pro' }))())
       .rejects.toThrow('IPC sender');
-    await expect((async () => shell.handlers.get('columbina:choose-effort')!(shell.unrelated, { service: 'deepseek', effort: 'max' }))())
+    await expect((async () => shell.handlers.get('clavilux:choose-effort')!(shell.unrelated, { service: 'deepseek', effort: 'max' }))())
       .rejects.toThrow('IPC sender');
     expect(shell.setups).toHaveLength(runs);
   });
@@ -2707,7 +2707,7 @@ describe('the models of a service, for the main window', () => {
 describe('files that go with a message', () => {
   const MOST = 25 * 1024 * 1024;
   /** The shell, with the service at work in a project, unless a test says that it replays. */
-  const working = async (env: Record<string, string> = { COLUMBINA_SERVICE_EXECUTABLE: python }) => {
+  const working = async (env: Record<string, string> = { CLAVILUX_SERVICE_EXECUTABLE: python }) => {
     const shell = await shellHarness(undefined, env);
     const cwd = await shell.select('/work/project');
     await shell.invoke('start', { cwd });
@@ -2726,7 +2726,7 @@ describe('files that go with a message', () => {
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
     return await shell.invoke('choose-attachments', { language: 'ja' }) as Told;
   };
-  const kept = (cwd: string, ...names: string[]) => path.join(cwd, '.columbina', 'attachments', ...names);
+  const kept = (cwd: string, ...names: string[]) => path.join(cwd, '.clavilux', 'attachments', ...names);
 
   it('are chosen in the dialog of the system, titled in the language of the window, and told of by name and size', async () => {
     const { shell } = await working();
@@ -2799,7 +2799,7 @@ describe('files that go with a message', () => {
       const told = await choose(shell, put(shell, 'notes.md'), put(shell, 'data.csv', 2048));
       const ids = told.attached.map(each => each.id);
       expect(await shell.invoke('keep-attachments', ids)).toEqual({
-        kept: ['.columbina/attachments/20261016-153012/notes.md', '.columbina/attachments/20261016-153012/data.csv'],
+        kept: ['.clavilux/attachments/20261016-153012/notes.md', '.clavilux/attachments/20261016-153012/data.csv'],
       });
       expect(shell.drive.get(kept(cwd, '20261016-153012', 'data.csv'))).toEqual({ size: 2048 });
       expect(shell.disk.mkdir).toHaveBeenCalledWith(kept(cwd, '20261016-153012'), { recursive: true });
@@ -2809,7 +2809,7 @@ describe('files that go with a message', () => {
       // The files are held until the page lets go of them, so that a message that did not go
       // can be sent again with them.
       expect(await shell.invoke('keep-attachments', ids)).toEqual({
-        kept: ['.columbina/attachments/20261016-153012/notes (2).md', '.columbina/attachments/20261016-153012/data (2).csv'],
+        kept: ['.clavilux/attachments/20261016-153012/notes (2).md', '.clavilux/attachments/20261016-153012/data (2).csv'],
       });
       await shell.invoke('forget-attachments', ids);
       await expect((async () => shell.invoke('keep-attachments', ids))()).rejects.toThrow('was not chosen');
@@ -2896,18 +2896,18 @@ describe('files that go with a message', () => {
     // What is no picture, or of a kind that the page cannot show, or not held, is not read.
     for (const given of [notes, scan, 'attachment-999', 7, undefined]) expect(await shell.invoke('attachment-picture', given)).toBeNull();
     expect(shell.disk.open).toHaveBeenCalledTimes(opened);
-    const where = '.columbina/attachments/20261016-153012/shot (2).JPG';
+    const where = '.clavilux/attachments/20261016-153012/shot (2).JPG';
     expect(await shell.invoke('kept-picture', where)).toBe('data:image/jpeg;base64,AQID');
     expect(shell.disk.open).toHaveBeenLastCalledWith(kept(cwd, '20261016-153012', 'shot (2).JPG'), 'r');
     for (const given of [
-      '.columbina/attachments/../secret.png', '.columbina/attachments/20261016-153012/../../x.png', '.columbina/other/1/x.png',
-      '.columbina/attachments/x.png', '.columbina/attachments/1/2/x.png', 'C:/x/.columbina/attachments/1/x.png',
-      '.columbina/attachments/1/notes.md', 7, undefined,
+      '.clavilux/attachments/../secret.png', '.clavilux/attachments/20261016-153012/../../x.png', '.clavilux/other/1/x.png',
+      '.clavilux/attachments/x.png', '.clavilux/attachments/1/2/x.png', 'C:/x/.clavilux/attachments/1/x.png',
+      '.clavilux/attachments/1/notes.md', 7, undefined,
     ]) expect(await shell.invoke('kept-picture', given), String(given)).toBeNull();
     expect(shell.disk.open).toHaveBeenCalledTimes(opened + 1);
     // A link there that leads out of the folder is not followed.
     shell.disk.realpath.mockImplementation(async (value: string) => (value.endsWith('.png') ? path.resolve('/elsewhere/x.png') : path.resolve(value)));
-    expect(await shell.invoke('kept-picture', '.columbina/attachments/1/x.png')).toBeNull();
+    expect(await shell.invoke('kept-picture', '.clavilux/attachments/1/x.png')).toBeNull();
     shell.disk.realpath.mockImplementation(async (value: string) => path.resolve(value));
     // A picture that is too large, or not there, is not shown.
     shell.file.stat.mockResolvedValueOnce({ isFile: () => true, size: 8 * 1024 * 1024 + 1 });
@@ -2923,13 +2923,13 @@ describe('files that go with a message', () => {
     const { shell } = await working();
     const notes = put(shell, 'notes.md');
     const told = await choose(shell, notes);
-    const from = (name: string, ...given: unknown[]) => (async () => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, ...given))();
+    const from = (name: string, ...given: unknown[]) => (async () => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated, ...given))();
     await expect(from('choose-attachments', { language: 'en' })).rejects.toThrow('IPC sender');
     await expect(from('attach-paths', [notes])).rejects.toThrow('IPC sender');
     await expect(from('forget-attachments', [told.attached[0].id])).rejects.toThrow('IPC sender');
     await expect(from('keep-attachments', [told.attached[0].id])).rejects.toThrow('IPC sender');
     await expect(from('attachment-picture', told.attached[0].id)).rejects.toThrow('IPC sender');
-    await expect(from('kept-picture', '.columbina/attachments/1/x.png')).rejects.toThrow('IPC sender');
+    await expect(from('kept-picture', '.clavilux/attachments/1/x.png')).rejects.toThrow('IPC sender');
     expect(shell.dialog.showOpenDialog).toHaveBeenCalledTimes(2);
     expect(shell.disk.copyFile).not.toHaveBeenCalled();
     // The file is still held: nothing that was asked from elsewhere let go of it.
@@ -2938,7 +2938,7 @@ describe('files that go with a message', () => {
 });
 
 describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const answering = async (out: unknown = {}) => {
     const shell = await shellHarness(undefined, real);
     shell.setup.answer = () => ({ out: `${JSON.stringify(out)}\n`, code: 0 });
@@ -3017,19 +3017,19 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
     expect(shell.setups).toHaveLength(runs);
     shell.setup.answer = () => ({ out: '{"error": "there is no task a1"}\n', code: 2 });
     await expect(shell.invoke('schedules', { what: 'remove', id: 'a1' })).rejects.toThrow('there is no task a1');
-    await expect((async () => shell.handlers.get('columbina:schedules')!(shell.unrelated, { what: 'list' }))()).rejects.toThrow('IPC sender');
+    await expect((async () => shell.handlers.get('clavilux:schedules')!(shell.unrelated, { what: 'list' }))()).rejects.toThrow('IPC sender');
   });
 
   it('has the program make, list and end worktrees in a project that was chosen, and opens what it made', async () => {
     const shell = await answering();
     const cwd = await shell.select('/work/project');
-    const made = path.join(cwd, '.columbina', 'worktrees', 'fix');
-    shell.setup.answer = () => ({ out: `${JSON.stringify({ name: 'fix', path: made, branch: 'columbina/fix', done: 'add' })}\n`, code: 0 });
+    const made = path.join(cwd, '.clavilux', 'worktrees', 'fix');
+    shell.setup.answer = () => ({ out: `${JSON.stringify({ name: 'fix', path: made, branch: 'clavilux/fix', done: 'add' })}\n`, code: 0 });
     await shell.invoke('worktrees', { what: 'add', cwd, name: ' -fix ' });
     expect(program(shell)).toEqual(['worktrees', 'add', `--cwd=${cwd}`, '--json', '--', '-fix']);
     // The worktree that was made may be started in, as a folder that was chosen is.
     await expect(shell.invoke('start', { cwd: made })).resolves.toMatchObject({ cwd: made });
-    const listed = path.join(cwd, '.columbina', 'worktrees', 'other');
+    const listed = path.join(cwd, '.clavilux', 'worktrees', 'other');
     shell.setup.answer = () => ({ out: `${JSON.stringify({ worktrees: [{ name: 'other', path: listed }, 'nothing'] })}\n`, code: 0 });
     await shell.invoke('worktrees', { what: 'list', cwd });
     expect(program(shell)).toEqual(['worktrees', 'list', `--cwd=${cwd}`, '--json']);
@@ -3103,7 +3103,7 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
     expect(told.attached.map(each => each.name)).toEqual([
       expect.stringMatching(/^pasted-\d{8}-\d{6}-1\.png$/), expect.stringMatching(/^pasted-\d{8}-\d{6}-2\.jpg$/),
     ]);
-    expect(shell.disk.mkdir).toHaveBeenCalledWith(path.resolve('/columbina-test/temp/columbina-pasted'), { recursive: true });
+    expect(shell.disk.mkdir).toHaveBeenCalledWith(path.resolve('/clavilux-test/temp/clavilux-pasted'), { recursive: true });
     for (const given of [
       undefined, [], [{ type: 'image/svg+xml', bytes }], [{ type: 'image/png', bytes: new ArrayBuffer(0) }],
       [{ type: 'image/png', bytes: 'not bytes' }], Array(11).fill({ type: 'image/png', bytes }),
@@ -3114,7 +3114,7 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
 
   it('clears the pasted pictures at the start, and removes each once the page lets go of it and it is not being copied', async () => {
     const shell = await shellHarness(undefined, real);
-    const folder = path.resolve('/columbina-test/temp/columbina-pasted');
+    const folder = path.resolve('/clavilux-test/temp/clavilux-pasted');
     // No message holds what was pasted before the application started.
     expect(shell.disk.rm).toHaveBeenCalledWith(folder, { recursive: true, force: true });
     const cwd = await shell.select('/work/project');
@@ -3149,14 +3149,14 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
 });
 
 describe('signing in to GitHub', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const status = {
     signed_in: { login: 'octocat', name: 'The Octocat', avatar: null },
-    install_url: 'https://github.com/apps/columbina/installations/new',
+    install_url: 'https://github.com/apps/clavilux/installations/new',
     repositories: ['octocat/hello'],
   };
   const toldOfGitHub = (shell: Awaited<ReturnType<typeof shellHarness>>) => shell.sent
-    .filter(([channel]) => channel === 'columbina:github').map(([, value]) => value);
+    .filter(([channel]) => channel === 'clavilux:github').map(([, value]) => value);
   const readerOf = (shell: Awaited<ReturnType<typeof shellHarness>>, child: any) =>
     shell.lineReaders.find((reader: any) => reader.input === child.stdout);
 
@@ -3164,7 +3164,7 @@ describe('signing in to GitHub', () => {
     const shell = await shellHarness(undefined, real);
     shell.setup.answer = () => ({ out: `${JSON.stringify(status)}\n`, code: 0 });
     await expect(shell.invoke('github-status')).resolves.toEqual({ ...status, skipped: false });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'login', '--status', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'login', '--status', '--json']);
     // A picture as an address of data is longer than the answer of setup may be.
     const picture = `data:image/png;base64,${'A'.repeat(1_400_000)}`;
     const pictured = { ...status, signed_in: { ...status.signed_in, avatar: picture } };
@@ -3203,8 +3203,8 @@ describe('signing in to GitHub', () => {
     const shell = await shellHarness(undefined, real);
     await expect(shell.invoke('github-sign-in')).resolves.toBeUndefined();
     const [child] = shell.signIns;
-    expect(child.args).toEqual(['-m', 'columbina', 'login', 'github', '--json']);
-    expect(child.options.cwd).toBe(path.resolve('/columbina-test/home'));
+    expect(child.args).toEqual(['-m', 'clavilux', 'login', 'github', '--json']);
+    expect(child.options.cwd).toBe(path.resolve('/clavilux-test/home'));
     // On Windows a tree of processes is ended by its first one. Elsewhere it is a group of its own.
     expect(child.options).toMatchObject({ detached: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const reader = readerOf(shell, child);
@@ -3345,13 +3345,13 @@ describe('signing in to GitHub', () => {
     const said = { signed_out: true, revoke: 'https://github.com/settings/apps/authorizations' };
     shell.setup.answer = () => ({ out: `${JSON.stringify(said)}\n`, code: 0 });
     await expect(shell.invoke('github-sign-out')).resolves.toEqual(said);
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'logout', 'github', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'logout', 'github', '--json']);
   });
 
   it('answers none of this to anything but the page of the application', async () => {
     const shell = await shellHarness(undefined, real);
     for (const name of ['github-status', 'github-sign-in', 'github-cancel', 'github-sign-out', 'skip-github']) {
-      await expect((async () => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, true))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated, true))()).rejects.toThrow('IPC sender');
     }
     expect(shell.signIns).toEqual([]);
     expect(shell.setups).toEqual([]);
@@ -3402,22 +3402,22 @@ describe('newer versions of the application', () => {
     const source = await shellHarness();
     await expect((async () => source.invoke('open-licences'))()).rejects.toThrow('has no folder of licences');
     expect(source.system.openPath).not.toHaveBeenCalled();
-    await expect((async () => packaged.handlers.get('columbina:open-licences')!(packaged.unrelated))()).rejects.toThrow('IPC sender');
+    await expect((async () => packaged.handlers.get('clavilux:open-licences')!(packaged.unrelated))()).rejects.toThrow('IPC sender');
   });
 
   it('asks where the environment names from source, which the walks through the window use, and only there', async () => {
     const feed = 'http://127.0.0.1:8123/releases';
-    const named = await shellHarness(undefined, { COLUMBINA_UPDATE_FEED: feed });
+    const named = await shellHarness(undefined, { CLAVILUX_UPDATE_FEED: feed });
     named.net.fetch.mockResolvedValue(answered([release('desktop-v0.1.3')]));
     expect(named.invoke('about')).toEqual({ version: '0.1.2', checks: true, licences: null, bundled: null });
     await expect(named.invoke('updates', { now: false })).resolves.toEqual({ newer: '0.1.3', page: pageOf('0.1.3'), failure: null });
     expect(named.net.fetch.mock.calls[0][0]).toBe(feed);
     for (const other of ['', 'file:///C:/releases.json', 'ftp://127.0.0.1/releases', 'http://', 'http://127.0.0.1/a b', 'releases']) {
-      const shell = await shellHarness(undefined, { COLUMBINA_UPDATE_FEED: other });
+      const shell = await shellHarness(undefined, { CLAVILUX_UPDATE_FEED: other });
       expect(shell.invoke('about')).toEqual({ version: '0.1.2', checks: false, licences: null, bundled: null });
     }
     // A package asks GitHub, whatever the environment names.
-    const packaged = await shellHarness(undefined, { COLUMBINA_UPDATE_FEED: feed }, { packaged: true });
+    const packaged = await shellHarness(undefined, { CLAVILUX_UPDATE_FEED: feed }, { packaged: true });
     packaged.net.fetch.mockResolvedValue(answered([]));
     await packaged.invoke('updates', { now: false });
     expect(packaged.net.fetch.mock.calls[0][0]).toBe(RELEASES);
@@ -3436,13 +3436,13 @@ describe('newer versions of the application', () => {
     expect(shell.net.fetch).toHaveBeenCalledTimes(1);
     const [address, init] = shell.net.fetch.mock.calls[0];
     expect(address).toBe(RELEASES);
-    expect(init.headers).toEqual({ Accept: 'application/vnd.github+json', 'User-Agent': 'Columbina/0.1.2' });
+    expect(init.headers).toEqual({ Accept: 'application/vnd.github+json', 'User-Agent': 'Clavilux/0.1.2' });
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(timeout.mock.calls).toEqual([[15_000]]);
     // Through a session of its own, kept in memory only: that of the window lets nothing out.
     // It is made once.
     await shell.invoke('updates', { now: true });
-    expect(shell.partitions).toEqual(['columbina-releases']);
+    expect(shell.partitions).toEqual(['clavilux-releases']);
   });
 
   it('goes by the numbers of a version, the first of them first', async () => {
@@ -3538,22 +3538,22 @@ describe('newer versions of the application', () => {
 
   it('answers only the page of the application', async () => {
     const shell = await packageWith([release('desktop-v0.1.3')]);
-    expect(() => shell.handlers.get('columbina:about')!(shell.unrelated)).toThrow('IPC sender');
-    await expect((async () => shell.handlers.get('columbina:updates')!(shell.unrelated, { now: true }))()).rejects.toThrow('IPC sender');
+    expect(() => shell.handlers.get('clavilux:about')!(shell.unrelated)).toThrow('IPC sender');
+    await expect((async () => shell.handlers.get('clavilux:updates')!(shell.unrelated, { now: true }))()).rejects.toThrow('IPC sender');
     expect(shell.net.fetch).not.toHaveBeenCalled();
   });
 });
 
 describe('the assistant in Feishu', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const app = {
     set_up: true, domain: 'feishu', app_id: 'cli_a1b2c3d4', console: 'https://open.feishu.cn/app', paired: false,
     running: false, state: null, code: null, error: null,
   };
   const feishuPage = pathToFileURL(path.resolve(path.dirname(mainPath), '../dist/feishu.html')).href;
-  const logOfFeishu = path.resolve('/columbina-test/logs/columbina-feishu.log');
+  const logOfFeishu = path.resolve('/clavilux-test/logs/clavilux-feishu.log');
   const toldOfFeishu = (shell: Awaited<ReturnType<typeof shellHarness>>) => shell.sent
-    .filter(([channel]) => channel === 'columbina:feishu').map(([, value]) => value);
+    .filter(([channel]) => channel === 'clavilux:feishu').map(([, value]) => value);
   const readerOf = (shell: Awaited<ReturnType<typeof shellHarness>>, child: any) =>
     shell.lineReaders.find((reader: any) => reader.input === child.stdout);
   /** The shell with an app set up, which the program says of whenever it is asked. */
@@ -3583,7 +3583,7 @@ describe('the assistant in Feishu', () => {
   it('asks the program how the assistant is doing, and adds what the shell knows of it', async () => {
     const shell = await withApp();
     await expect(shell.invoke('feishu-status')).resolves.toEqual({ ...app, own: false, on: false, ended: null });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'feishu', '--status', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'feishu', '--status', '--json']);
     expect(shell.setups.at(-1)!.input).toBe('');
   });
 
@@ -3591,8 +3591,8 @@ describe('the assistant in Feishu', () => {
     const shell = await withApp();
     await expect(shell.invoke('feishu-start')).resolves.toBeUndefined();
     const [child] = shell.bots;
-    expect(child.args).toEqual(['-m', 'columbina', 'feishu', '--json']);
-    expect(child.options.cwd).toBe(path.resolve('/columbina-test/home'));
+    expect(child.args).toEqual(['-m', 'clavilux', 'feishu', '--json']);
+    expect(child.options.cwd).toBe(path.resolve('/clavilux-test/home'));
     expect(child.options).toMatchObject({ detached: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     expect(child.stderr.pipe).toHaveBeenCalledOnce();
     // It runs again at the next start of the application, until the user stops it.
@@ -3604,7 +3604,7 @@ describe('the assistant in Feishu', () => {
     // What is no document of JSON, or no object, or longer than such a line is, is passed over.
     for (const line of ['not json', '[1, 2]', 'null', `{"state": "${'x'.repeat(70_000)}"}`]) reader.emit('line', line);
     reader.emit('line', '{"state": "connected", "paired": false, "code": "123456", "error": null}');
-    child.stderr.emit('data', Buffer.from('columbina: connected to Feishu\ncolumbina: the session of the assistant cannot be opened: it is open elsewhere\n'));
+    child.stderr.emit('data', Buffer.from('clavilux: connected to Feishu\nclavilux: the session of the assistant cannot be opened: it is open elsewhere\n'));
     ended(child, 1);
     expect(toldOfFeishu(shell)).toEqual([
       { state: 'connecting', paired: false, code: '123456', error: null },
@@ -3635,7 +3635,7 @@ describe('the assistant in Feishu', () => {
     await shell.invoke('feishu-start');
     expect(shell.bots).toHaveLength(1);
     // A line that it wrote last and did not end is told as far as it came.
-    shell.bots[0].stderr.emit('data', Buffer.from('columbina: stopped'));
+    shell.bots[0].stderr.emit('data', Buffer.from('clavilux: stopped'));
     ended(shell.bots[0]);
     expect(toldOfFeishu(shell)).toEqual([{ ended: true, code: 0, said: 'stopped' }]);
     await expect(shell.invoke('feishu-status')).resolves.toMatchObject({ ended: null });
@@ -3757,7 +3757,7 @@ describe('the assistant in Feishu', () => {
     expect(shell.setups.filter(run => run.args.includes('--forget'))).toEqual([]);
     ended(child);
     await expect(forgetting).resolves.toEqual({ forgotten: true });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'feishu', '--forget', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'feishu', '--forget', '--json']);
     expect(shell.preferences().feishuOn).toBe(false);
   });
 
@@ -3789,35 +3789,35 @@ describe('the assistant in Feishu', () => {
   it('has the assistant say things by itself in the language of the page that starts it', async () => {
     const shell = await withApp();
     await shell.invoke('feishu-start', { language: 'zh-CN' });
-    expect(shell.bots[0].args).toEqual(['-m', 'columbina', 'feishu', '--json', '--language', 'zh']);
+    expect(shell.bots[0].args).toEqual(['-m', 'clavilux', 'feishu', '--json', '--language', 'zh']);
     // It is kept for the next start of the application.
     expect(shell.preferences().feishuLanguage).toBe('zh');
     ended(shell.bots[0]);
     await shell.invoke('feishu-start', { language: 'en' });
-    expect(shell.bots[1].args).toEqual(['-m', 'columbina', 'feishu', '--json', '--language', 'en']);
+    expect(shell.bots[1].args).toEqual(['-m', 'clavilux', 'feishu', '--json', '--language', 'en']);
     // A page in a language that the assistant does not speak leaves it to the platform of the app.
     for (const language of ['ja', 'zh', undefined]) {
       ended(shell.bots.at(-1));
       await shell.invoke('feishu-start', { language });
-      expect(shell.bots.at(-1).args).toEqual(['-m', 'columbina', 'feishu', '--json']);
+      expect(shell.bots.at(-1).args).toEqual(['-m', 'clavilux', 'feishu', '--json']);
       expect(shell.preferences().feishuLanguage).toBeNull();
     }
     ended(shell.bots.at(-1));
     await shell.invoke('feishu-start');
-    expect(shell.bots.at(-1).args).toEqual(['-m', 'columbina', 'feishu', '--json']);
+    expect(shell.bots.at(-1).args).toEqual(['-m', 'clavilux', 'feishu', '--json']);
   });
 
   it('starts the assistant with the application where it ran when the application was left', async () => {
     const shell = await shellHarness(JSON.stringify({ feishuOn: true }), real);
     await settled();
     expect(shell.bots).toHaveLength(1);
-    expect(shell.bots[0].args).toEqual(['-m', 'columbina', 'feishu', '--json']);
+    expect(shell.bots[0].args).toEqual(['-m', 'clavilux', 'feishu', '--json']);
     // In the language that it spoke when it was started, as far as the assistant speaks it.
     const speaking = await shellHarness(JSON.stringify({ feishuOn: true, feishuLanguage: 'zh' }), real);
     const unknown = await shellHarness(JSON.stringify({ feishuOn: true, feishuLanguage: 'fr' }), real);
     await settled();
-    expect(speaking.bots[0].args).toEqual(['-m', 'columbina', 'feishu', '--json', '--language', 'zh']);
-    expect(unknown.bots[0].args).toEqual(['-m', 'columbina', 'feishu', '--json']);
+    expect(speaking.bots[0].args).toEqual(['-m', 'clavilux', 'feishu', '--json', '--language', 'zh']);
+    expect(unknown.bots[0].args).toEqual(['-m', 'clavilux', 'feishu', '--json']);
     // And not where it did not, nor in a replay.
     const off = await shellHarness(JSON.stringify({ feishuOn: false }), real);
     const replay = await shellHarness(JSON.stringify({ feishuOn: true }));
@@ -3842,7 +3842,7 @@ describe('the assistant in Feishu', () => {
     const preventDefault = vi.fn();
     shell.window.emit('close', { preventDefault });
     expect(preventDefault).toHaveBeenCalledOnce();
-    expect(shell.sent.at(-1)?.[0]).toBe('columbina:shutdown');
+    expect(shell.sent.at(-1)?.[0]).toBe('clavilux:shutdown');
     await shell.invoke('stop');
     expect(shell.window.destroy).toHaveBeenCalledOnce();
     expect(child.stdin.end).toHaveBeenCalledOnce();
@@ -3874,7 +3874,7 @@ describe('the assistant in Feishu', () => {
   it('answers the calls of the assistant to the main window alone', async () => {
     const shell = await withApp();
     for (const name of ['feishu-status', 'feishu-start', 'feishu-stop', 'feishu-forget', 'feishu-log', 'set-up-feishu']) {
-      await expect((async () => shell.handlers.get(`columbina:${name}`)!(shell.unrelated))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated))()).rejects.toThrow('IPC sender');
     }
     expect(shell.bots).toEqual([]);
     expect(shell.setups).toEqual([]);
@@ -3929,7 +3929,7 @@ describe('the assistant in Feishu', () => {
     it('tells its page the language, the theme and what is set up', async () => {
       const { shell } = await opened(JSON.stringify({ theme: 'moonwhite' }));
       await expect(shell.asFeishuWindow('context')).resolves.toEqual({ language: 'zh-CN', theme: { base: 'moonwhite', colors: {} }, status: app });
-      expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'feishu', '--status', '--json']);
+      expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'feishu', '--status', '--json']);
       // A language that the shell does not speak is English.
       await shell.asFeishuWindow('close');
       void shell.invoke('set-up-feishu', { language: 'xx' });
@@ -3944,7 +3944,7 @@ describe('the assistant in Feishu', () => {
       });
       expect(answer).toEqual({ stored: { domain: 'feishu', app_id: 'cli_a1b2c3d4' }, secret_in: 'keyring' });
       const run = shell.setups.at(-1)!;
-      expect(run.args).toEqual(['-m', 'columbina', 'feishu', '--from-stdin']);
+      expect(run.args).toEqual(['-m', 'clavilux', 'feishu', '--from-stdin']);
       expect(JSON.parse(run.input!)).toEqual({ domain: 'lark', app_id: 'cli_a1b2c3d4', app_secret: 'made up' });
       // What is not a text is left out, and the program says what is missing.
       await shell.asFeishuWindow('store', { domain: 3, app_id: null, app_secret: { secret: true } });
@@ -3997,16 +3997,16 @@ describe('the assistant in Feishu', () => {
       const { shell } = await opened();
       const main = { sender: shell.window.webContents, senderFrame: shell.window.webContents.mainFrame };
       for (const name of ['context', 'store', 'open-page', 'close']) {
-        await expect((async () => shell.handlers.get(`columbina-feishu:${name}`)!(main, {}))()).rejects.toThrow('the window for the app of Feishu');
+        await expect((async () => shell.handlers.get(`clavilux-feishu:${name}`)!(main, {}))()).rejects.toThrow('the window for the app of Feishu');
       }
       // And none of the main window, nor of the window for the key.
       const asIt = { sender: shell.feishuWindow().webContents, senderFrame: shell.feishuWindow().webContents.mainFrame };
-      await expect((async () => shell.handlers.get('columbina:feishu-start')!(asIt))()).rejects.toThrow('IPC sender');
-      await expect((async () => shell.handlers.get('columbina-key:context')!(asIt))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get('clavilux:feishu-start')!(asIt))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get('clavilux-key:context')!(asIt))()).rejects.toThrow('IPC sender');
       // Nor once it has closed.
       await shell.asFeishuWindow('close');
       const gone = shell.windows[1];
-      await expect((async () => shell.handlers.get('columbina-feishu:context')!(
+      await expect((async () => shell.handlers.get('clavilux-feishu:context')!(
         { sender: gone.webContents, senderFrame: gone.webContents.mainFrame }))()).rejects.toThrow('the window for the app of Feishu');
     });
   });
@@ -4014,9 +4014,9 @@ describe('the assistant in Feishu', () => {
 
 
 describe('the assistant in WeCom', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const bot = {
-    set_up: true, bot_id: 'aibTestBot0123', paired: false, folder: path.resolve('/home/columbina-test/Columbina/wecom'),
+    set_up: true, bot_id: 'aibTestBot0123', paired: false, folder: path.resolve('/home/clavilux-test/Clavilux/wecom'),
     writable: false, running: false, state: null, code: null, error: null,
   };
   const feishuApp = {
@@ -4024,7 +4024,7 @@ describe('the assistant in WeCom', () => {
   };
   const wecomPage = pathToFileURL(path.resolve(path.dirname(mainPath), '../dist/wecom.html')).href;
   const told = (shell: Awaited<ReturnType<typeof shellHarness>>, kind: string) => shell.sent
-    .filter(([channel]) => channel === `columbina:${kind}`).map(([, value]) => value);
+    .filter(([channel]) => channel === `clavilux:${kind}`).map(([, value]) => value);
   const readerOf = (shell: Awaited<ReturnType<typeof shellHarness>>, child: any) =>
     shell.lineReaders.find((reader: any) => reader.input === child.stdout);
   /** The shell with a bot set up, and an app of Feishu, which the program says of whenever it is asked. */
@@ -4052,21 +4052,21 @@ describe('the assistant in WeCom', () => {
   it('asks the program how the assistant is doing, and adds what the shell knows of it', async () => {
     const shell = await withBot();
     await expect(shell.invoke('wecom-status')).resolves.toEqual({ ...bot, own: false, on: false, ended: null });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'wecom', '--status', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'wecom', '--status', '--json']);
   });
 
   it('starts the assistant, tells the page what it says of itself on a channel of its own, and that it ended', async () => {
     const shell = await withBot();
     await shell.invoke('wecom-start', { language: 'zh-CN' });
     const [child] = shell.bots;
-    expect(child.args).toEqual(['-m', 'columbina', 'wecom', '--json', '--language', 'zh']);
-    expect(child.options.cwd).toBe(path.resolve('/columbina-test/home'));
+    expect(child.args).toEqual(['-m', 'clavilux', 'wecom', '--json', '--language', 'zh']);
+    expect(child.options.cwd).toBe(path.resolve('/clavilux-test/home'));
     expect(shell.preferences()).toMatchObject({ wecomOn: true, wecomLanguage: 'zh', feishuOn: false, feishuLanguage: null });
     await expect(shell.invoke('wecom-status')).resolves.toMatchObject({ own: true, on: true });
     await expect(shell.invoke('feishu-status')).resolves.toMatchObject({ own: false, on: false });
 
     readerOf(shell, child).emit('line', '{"state": "connected", "paired": false, "code": "123456", "error": null, "bot_id": "aibTestBot0123"}');
-    child.stderr.emit('data', Buffer.from('columbina: WeCom refused the bot\n'));
+    child.stderr.emit('data', Buffer.from('clavilux: WeCom refused the bot\n'));
     ended(child, 1);
     expect(told(shell, 'wecom')).toEqual([
       { state: 'connected', paired: false, code: '123456', error: null, bot_id: 'aibTestBot0123' },
@@ -4129,10 +4129,10 @@ describe('the assistant in WeCom', () => {
     await settled();
     ended(shell.bots[0]);
     await expect(forgetting).resolves.toEqual({ forgotten: true });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'wecom', '--forget', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'wecom', '--forget', '--json']);
     expect(shell.preferences().wecomOn).toBe(false);
     await shell.invoke('wecom-writable', true);
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'wecom', '--from-stdin']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'wecom', '--from-stdin']);
     expect(JSON.parse(shell.setups.at(-1)!.input!)).toEqual({ writable: true });
     await expect((async () => shell.invoke('wecom-writable', 'yes'))()).rejects.toThrow('true or false');
   });
@@ -4140,7 +4140,7 @@ describe('the assistant in WeCom', () => {
   it('changes the model of the assistant and how hard it thinks with the program', async () => {
     const shell = await withBot();
     await shell.invoke('wecom-thinking', { model: ' deepseek-v4-pro ', effort: 'high', more: 'never' });
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'wecom', '--from-stdin']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'wecom', '--from-stdin']);
     expect(JSON.parse(shell.setups.at(-1)!.input!)).toEqual({ model: 'deepseek-v4-pro', effort: 'high' });
     await shell.invoke('wecom-thinking', {});
     expect(JSON.parse(shell.setups.at(-1)!.input!)).toEqual({ model: null, effort: null });
@@ -4149,13 +4149,13 @@ describe('the assistant in WeCom', () => {
       await expect((async () => shell.invoke('wecom-thinking', asked))(), JSON.stringify(asked)).rejects.toThrow(/model|thinks/);
     }
     expect(shell.setups).toHaveLength(runs);
-    await expect((async () => shell.handlers.get('columbina:wecom-thinking')!(shell.unrelated, {}))()).rejects.toThrow('IPC sender');
+    await expect((async () => shell.handlers.get('clavilux:wecom-thinking')!(shell.unrelated, {}))()).rejects.toThrow('IPC sender');
   });
 
   it('shows the log and the folder of the assistant', async () => {
     const shell = await withBot();
     await shell.invoke('wecom-log');
-    expect(shell.system.showItemInFolder).toHaveBeenCalledWith(path.resolve('/columbina-test/logs/columbina-wecom.log'));
+    expect(shell.system.showItemInFolder).toHaveBeenCalledWith(path.resolve('/clavilux-test/logs/clavilux-wecom.log'));
     await shell.invoke('wecom-folder');
     expect(shell.system.openPath).toHaveBeenCalledWith(bot.folder);
   });
@@ -4163,20 +4163,20 @@ describe('the assistant in WeCom', () => {
   it('starts the assistant with the application where it ran when the application was left, beside the one in Feishu', async () => {
     const shell = await shellHarness(JSON.stringify({ wecomOn: true, wecomLanguage: 'en' }), real);
     await settled();
-    expect(shell.bots.map(child => child.args)).toEqual([['-m', 'columbina', 'wecom', '--json', '--language', 'en']]);
+    expect(shell.bots.map(child => child.args)).toEqual([['-m', 'clavilux', 'wecom', '--json', '--language', 'en']]);
     const both = await shellHarness(JSON.stringify({ feishuOn: true, wecomOn: true, wecomLanguage: 'fr' }), real);
     await settled();
-    expect(both.bots.map(child => child.args)).toEqual([['-m', 'columbina', 'feishu', '--json'], ['-m', 'columbina', 'wecom', '--json']]);
+    expect(both.bots.map(child => child.args)).toEqual([['-m', 'clavilux', 'feishu', '--json'], ['-m', 'clavilux', 'wecom', '--json']]);
     // And so does the one in QQ.
     const qq = await shellHarness(JSON.stringify({ qqOn: true, qqLanguage: 'zh' }), real);
     await settled();
-    expect(qq.bots.map(child => child.args)).toEqual([['-m', 'columbina', 'qq', '--json', '--language', 'zh']]);
+    expect(qq.bots.map(child => child.args)).toEqual([['-m', 'clavilux', 'qq', '--json', '--language', 'zh']]);
   });
 
   it('answers no question of whether the agents of the assistant in QQ may change files', async () => {
     const shell = await shellHarness();
-    expect(shell.handlers.has('columbina:qq-writable')).toBe(false);
-    expect(shell.handlers.has('columbina:wecom-writable')).toBe(true);
+    expect(shell.handlers.has('clavilux:qq-writable')).toBe(false);
+    expect(shell.handlers.has('clavilux:wecom-writable')).toBe(true);
   });
 
   it('keeps the window in the tray while it runs, and lets it stop before the application leaves', async () => {
@@ -4221,7 +4221,7 @@ describe('the assistant in WeCom', () => {
   it('answers the calls of the assistant to the main window alone', async () => {
     const shell = await withBot();
     for (const name of ['wecom-status', 'wecom-start', 'wecom-stop', 'wecom-forget', 'wecom-log', 'wecom-writable', 'wecom-folder', 'set-up-wecom']) {
-      await expect((async () => shell.handlers.get(`columbina:${name}`)!(shell.unrelated))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated))()).rejects.toThrow('IPC sender');
     }
     expect(shell.bots).toEqual([]);
   });
@@ -4250,7 +4250,7 @@ describe('the assistant in WeCom', () => {
     it('tells its page the language, the theme and the bot, and says when it has closed whether a bot was stored there', async () => {
       const { shell, closed } = await opened(JSON.stringify({ theme: 'moonwhite' }));
       await expect(shell.asWecomWindow('context')).resolves.toEqual({ language: 'ja', theme: { base: 'moonwhite', colors: {} }, status: bot });
-      expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'wecom', '--status', '--json']);
+      expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'wecom', '--status', '--json']);
       await shell.asWecomWindow('store', { bot_id: 'aibTestBot0123', secret: 'made up' });
       await shell.asWecomWindow('close');
       await expect(closed).resolves.toEqual({ changed: true });
@@ -4263,7 +4263,7 @@ describe('the assistant in WeCom', () => {
       });
       expect(answer).toEqual({ stored: { bot_id: 'aibTestBot0123' }, secret_in: 'keyring' });
       const run = shell.setups.at(-1)!;
-      expect(run.args).toEqual(['-m', 'columbina', 'wecom', '--from-stdin']);
+      expect(run.args).toEqual(['-m', 'clavilux', 'wecom', '--from-stdin']);
       expect(JSON.parse(run.input!)).toEqual({ bot_id: 'aibTestBot0123', secret: 'made up' });
       expect(shell.setups.flatMap(each => each.args).join(' ')).not.toContain('made up');
     });
@@ -4293,10 +4293,10 @@ describe('the assistant in WeCom', () => {
       const { shell } = await opened();
       const main = { sender: shell.window.webContents, senderFrame: shell.window.webContents.mainFrame };
       for (const name of ['context', 'store', 'open-page', 'close']) {
-        await expect((async () => shell.handlers.get(`columbina-wecom:${name}`)!(main, {}))()).rejects.toThrow('the window for the bot of WeCom');
+        await expect((async () => shell.handlers.get(`clavilux-wecom:${name}`)!(main, {}))()).rejects.toThrow('the window for the bot of WeCom');
       }
       const asIt = { sender: shell.wecomWindow().webContents, senderFrame: shell.wecomWindow().webContents.mainFrame };
-      for (const name of ['columbina-feishu:context', 'columbina-feishu:store', 'columbina:wecom-start']) {
+      for (const name of ['clavilux-feishu:context', 'clavilux-feishu:store', 'clavilux:wecom-start']) {
         await expect((async () => shell.handlers.get(name)!(asIt, {}))()).rejects.toThrow(/IPC sender/);
       }
       await shell.asWecomWindow('close');
@@ -4304,16 +4304,16 @@ describe('the assistant in WeCom', () => {
       void shell.invoke('set-up-feishu', { language: 'en' });
       await Promise.resolve();
       const feishu = { sender: shell.feishuWindow().webContents, senderFrame: shell.feishuWindow().webContents.mainFrame };
-      await expect((async () => shell.handlers.get('columbina-wecom:context')!(feishu))()).rejects.toThrow('the window for the bot of WeCom');
+      await expect((async () => shell.handlers.get('clavilux-wecom:context')!(feishu))()).rejects.toThrow('the window for the bot of WeCom');
     });
   });
 });
 
 describe('the tray, the start with the system, and one application at a time', () => {
-  const real = { COLUMBINA_SERVICE_EXECUTABLE: python };
+  const real = { CLAVILUX_SERVICE_EXECUTABLE: python };
   const app = {
     set_up: true, domain: 'feishu', app_id: 'cli_a1b2c3d4', console: 'https://open.feishu.cn/app', paired: true,
-    running: false, state: null, code: null, error: null, folder: path.resolve('/home/columbina-test/Columbina/feishu'), writable: false,
+    running: false, state: null, code: null, error: null, folder: path.resolve('/home/clavilux-test/Clavilux/feishu'), writable: false,
   };
   /** The shell with an app set up, which the program says of whenever it is asked. */
   const withApp = async (system: System = {}, said: Record<string, unknown> = app) => {
@@ -4338,8 +4338,8 @@ describe('the tray, the start with the system, and one application at a time', (
     expect(shell.window.webContents.setAudioMuted).toHaveBeenLastCalledWith(true);
     const [tray] = shell.trays;
     expect(tray.image).toBe(path.join(path.dirname(mainPath), 'icon.ico'));
-    expect(tray.setToolTip).toHaveBeenCalledWith('Columbina');
-    expect(menuOf(shell)).toEqual(['Open Columbina', 'separator', 'Quit Columbina']);
+    expect(tray.setToolTip).toHaveBeenCalledWith('Clavilux');
+    expect(menuOf(shell)).toEqual(['Open Clavilux', 'separator', 'Quit Clavilux']);
     // A click on the icon, or on what the menu opens with, brings the window back.
     shell.window.minimized = true;
     tray.emit('click');
@@ -4391,9 +4391,9 @@ describe('the tray, the start with the system, and one application at a time', (
     const chinese = await withApp({ locale: 'zh-CN' });
     await chinese.invoke('feishu-start');
     chinese.window.emit('close', { preventDefault: vi.fn() });
-    expect(menuOf(chinese)).toEqual(['打开 Columbina', 'separator', '退出 Columbina']);
+    expect(menuOf(chinese)).toEqual(['打开 Clavilux', 'separator', '退出 Clavilux']);
     await chinese.invoke('set-language', 'ja');
-    expect(menuOf(chinese)).toEqual(['Columbina を開く', 'separator', 'Columbina を終了']);
+    expect(menuOf(chinese)).toEqual(['Clavilux を開く', 'separator', 'Clavilux を終了']);
     expect(chinese.preferences().language).toBe('ja');
     await expect((async () => chinese.invoke('set-language', 'fr'))()).rejects.toThrow('Unknown language of the page');
     // What the page said last holds at the next start too, whatever the system speaks.
@@ -4401,13 +4401,13 @@ describe('the tray, the start with the system, and one application at a time', (
     kept.setup.answer = () => ({ out: `${JSON.stringify(app)}\n`, code: 0 });
     await kept.invoke('feishu-start');
     kept.window.emit('close', { preventDefault: vi.fn() });
-    expect(menuOf(kept)).toEqual(['打开 Columbina', 'separator', '退出 Columbina']);
+    expect(menuOf(kept)).toEqual(['打开 Clavilux', 'separator', '退出 Clavilux']);
     // A language that the shell does not speak is not kept, and the page has not changed it before the tray.
     const odd = await shellHarness(JSON.stringify({ language: 'fr' }), real, { locale: 'ja-JP' });
     odd.setup.answer = () => ({ out: `${JSON.stringify(app)}\n`, code: 0 });
     await odd.invoke('feishu-start');
     odd.window.emit('close', { preventDefault: vi.fn() });
-    expect(menuOf(odd)).toEqual(['Columbina を開く', 'separator', 'Columbina を終了']);
+    expect(menuOf(odd)).toEqual(['Clavilux を開く', 'separator', 'Clavilux を終了']);
     const writes = () => odd.writeFileSync.mock.calls.filter(([file]) => String(file).startsWith(preferencesFile)).length;
     const before = writes();
     await odd.invoke('set-language', 'en');
@@ -4464,8 +4464,8 @@ describe('the tray, the start with the system, and one application at a time', (
     const shell = await withApp({ packaged: true });
     expect(shell.invoke('login-item')).toEqual({ offered: true, on: false, approval: false });
     expect(shell.invoke('set-login-item', true)).toEqual({ offered: true, on: true, approval: false });
-    expect(shell.app.setLoginItemSettings).toHaveBeenLastCalledWith({ openAtLogin: true, path: 'Columbina.exe', args: ['--hidden'] });
-    expect(shell.app.getLoginItemSettings).toHaveBeenLastCalledWith({ path: 'Columbina.exe', args: ['--hidden'] });
+    expect(shell.app.setLoginItemSettings).toHaveBeenLastCalledWith({ openAtLogin: true, path: 'Clavilux.exe', args: ['--hidden'] });
+    expect(shell.app.getLoginItemSettings).toHaveBeenLastCalledWith({ path: 'Clavilux.exe', args: ['--hidden'] });
     expect(shell.invoke('set-login-item', false)).toEqual({ offered: true, on: false, approval: false });
     await expect((async () => shell.invoke('set-login-item', 'yes'))()).rejects.toThrow('on or off');
     // Not from the checkout, nor on another system.
@@ -4512,7 +4512,7 @@ describe('the tray, the start with the system, and one application at a time', (
     const shell = await withApp();
     await expect(shell.invoke('feishu-writable', true)).resolves.toEqual({ writable: true });
     const asked = shell.setups.at(-1)!;
-    expect(asked.args).toEqual(['-m', 'columbina', 'feishu', '--from-stdin']);
+    expect(asked.args).toEqual(['-m', 'clavilux', 'feishu', '--from-stdin']);
     expect(JSON.parse(asked.input!)).toEqual({ writable: true });
     expect(shell.bots).toEqual([]);
     // One that runs is stopped first, and started again after.
@@ -4546,7 +4546,7 @@ describe('the tray, the start with the system, and one application at a time', (
     const shell = await withApp();
     await shell.invoke('feishu-folder');
     expect(shell.system.openPath).toHaveBeenCalledWith(app.folder);
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'feishu', '--status', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'feishu', '--status', '--json']);
     shell.system.openPath.mockResolvedValueOnce('No application opens it.');
     await expect((async () => shell.invoke('feishu-folder'))()).rejects.toThrow('No application opens it.');
     for (const folder of [undefined, 'relative/folder']) {
@@ -4561,7 +4561,7 @@ describe('the tray, the start with the system, and one application at a time', (
   it('answers these calls to the main window alone', async () => {
     const shell = await withApp({ packaged: true });
     for (const [name, given] of [['set-language', 'en'], ['login-item'], ['set-login-item', true], ['feishu-writable', true], ['feishu-folder']] as [string, unknown?][]) {
-      await expect((async () => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, given))()).rejects.toThrow('IPC sender');
+      await expect((async () => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated, given))()).rejects.toThrow('IPC sender');
     }
     expect(shell.app.setLoginItemSettings).not.toHaveBeenCalled();
     expect(shell.setups).toEqual([]);
@@ -4570,7 +4570,7 @@ describe('the tray, the start with the system, and one application at a time', (
 
 
 describe('the pet', () => {
-  const userData = path.resolve('/columbina-test/userData');
+  const userData = path.resolve('/clavilux-test/userData');
   const stateFile = path.join(userData, 'pet-state.json');
   const builtIn = path.resolve(path.dirname(mainPath), '../dist/pets');
   const petPage = path.resolve(path.dirname(mainPath), '../dist/pet.html');
@@ -4652,7 +4652,7 @@ describe('the pet', () => {
     const pet = shell.petWindow();
     await shell.invoke('set-pet', { chosen: 'builtin/cat' });
     expect(shell.preferences().pet).toBe('builtin/cat');
-    expect(shell.sent.at(-1)).toEqual(['columbina-pet:sheet', { sheet: 'data:image/png;base64,builtin/cat', animations: null, name: 'The builtin/cat' }]);
+    expect(shell.sent.at(-1)).toEqual(['clavilux-pet:sheet', { sheet: 'data:image/png;base64,builtin/cat', animations: null, name: 'The builtin/cat' }]);
     // A pet that is not there is not chosen.
     await shell.invoke('set-pet', { chosen: 'builtin/dog' });
     expect(shell.preferences().pet).toBe('builtin/cat');
@@ -4664,18 +4664,18 @@ describe('the pet', () => {
   });
 
   it('has the service process write what its task does to the file that the pet reads', async () => {
-    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
     const work = path.resolve('/work');
     await shell.select(work);
     await shell.invoke('start', { cwd: work });
     expect(shell.children[0]).toBeDefined();
     const started = shell.spawn.mock.calls.find(([, args]) => (args as string[]).includes('serve'))!;
-    expect(started[2].env.COLUMBINA_PET_STATE).toBe(stateFile);
+    expect(started[2].env.CLAVILUX_PET_STATE).toBe(stateFile);
   });
 
   it('looks at the task while it shows, and tells its window what changed, in the words of the page', async () => {
     const shell = await shellHarness(JSON.stringify({ petOn: true, language: 'zh-CN' }));
-    const shown = () => shell.sent.filter(([channel]) => channel === 'columbina-pet:shown').map(([, value]) => value);
+    const shown = () => shell.sent.filter(([channel]) => channel === 'clavilux-pet:shown').map(([, value]) => value);
     // Nothing was told yet: the task rests, as the pet does already.
     expect(shown()).toEqual([]);
     shell.files.set(stateFile, told('thinking'));
@@ -4726,7 +4726,7 @@ describe('the pet', () => {
       const shell = await shellHarness(JSON.stringify({ petOn: true, language }));
       shell.files.set(stateFile, told('waiting', 'shell'));
       shell.again(1000);
-      expect(shell.sent.at(-1), language).toEqual(['columbina-pet:shown', { state: 'waiting', label: 'shell', bubble }]);
+      expect(shell.sent.at(-1), language).toEqual(['clavilux-pet:shown', { state: 'waiting', label: 'shell', bubble }]);
     }
     const words = { en: ['Waiting for your approval.', 'Something went wrong.', 'Done.'], ja: ['承認を待っています。', 'うまくいきませんでした。', '終わりました。'] };
     for (const [language, [waiting, failed, done]] of Object.entries(words)) {
@@ -4735,7 +4735,7 @@ describe('the pet', () => {
       for (const [state, bubble] of [['waiting', waiting], ['failed', failed], ['done', done]]) {
         shell.files.set(stateFile, told(state));
         shell.again(1000);
-        expect(shell.sent.at(-1), `${language} ${state}`).toEqual(['columbina-pet:shown', { state, label: '', bubble }]);
+        expect(shell.sent.at(-1), `${language} ${state}`).toEqual(['clavilux-pet:shown', { state, label: '', bubble }]);
       }
     }
   });
@@ -4744,7 +4744,7 @@ describe('the pet', () => {
     const shell = await shellHarness();
     shell.files.set(stateFile, told('thinking'));
     await shell.invoke('set-pet', { on: true });
-    expect(shell.sent.at(-1)).toEqual(['columbina-pet:shown', { state: 'thinking', label: '', bubble: '' }]);
+    expect(shell.sent.at(-1)).toEqual(['clavilux-pet:shown', { state: 'thinking', label: '', bubble: '' }]);
   });
 
   it('stops looking at the task when it is hidden, and begins again when it shows', async () => {
@@ -4770,21 +4770,21 @@ describe('the pet', () => {
   it('answers its own window only, and the main window only what is the main window', async () => {
     const shell = await shellHarness(JSON.stringify({ petOn: true }));
     for (const name of ['ready', 'click', 'drag', 'menu']) {
-      expect(() => shell.handlers.get(`columbina-pet:${name}`)!(shell.event), name).toThrow('IPC sender is not the window of the pet.');
+      expect(() => shell.handlers.get(`clavilux-pet:${name}`)!(shell.event), name).toThrow('IPC sender is not the window of the pet.');
     }
     const pet = shell.petWindow();
     const asPet = { sender: pet.webContents, senderFrame: pet.webContents.mainFrame };
     for (const name of ['pets', 'set-pet', 'open-pets-folder']) {
-      await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(asPet)), name).rejects.toThrow('IPC sender is not the application window.');
+      await expect(Promise.resolve().then(() => shell.handlers.get(`clavilux:${name}`)!(asPet)), name).rejects.toThrow('IPC sender is not the application window.');
     }
     // A frame of the window that went to another page is not the pet.
     pet.webContents.mainFrame.url = 'file:///elsewhere/pet.html';
-    expect(() => shell.handlers.get('columbina-pet:ready')!(asPet)).toThrow('IPC sender is not the window of the pet.');
+    expect(() => shell.handlers.get('clavilux-pet:ready')!(asPet)).toThrow('IPC sender is not the window of the pet.');
     pet.webContents.mainFrame.url = pathToFileURL(petPage).href;
-    expect(shell.handlers.get('columbina-pet:ready')!(asPet)).toMatchObject({ pet: null });
+    expect(shell.handlers.get('clavilux-pet:ready')!(asPet)).toMatchObject({ pet: null });
     // Once it is gone, nothing answers as its window.
     await shell.invoke('set-pet', { on: false });
-    expect(() => shell.handlers.get('columbina-pet:ready')!(asPet)).toThrow('IPC sender is not the window of the pet.');
+    expect(() => shell.handlers.get('clavilux-pet:ready')!(asPet)).toThrow('IPC sender is not the window of the pet.');
   });
 
   it('shows the main window at a click', async () => {
@@ -4820,20 +4820,20 @@ describe('the pet', () => {
     expect(pet.setPosition).toHaveBeenCalledTimes(2);
   });
 
-  it('opens a menu that shows Columbina or hides the pet, in the language of the page', async () => {
+  it('opens a menu that shows Clavilux or hides the pet, in the language of the page', async () => {
     const shell = await shellHarness(JSON.stringify({ petOn: true, language: 'zh-CN' }));
     const pet = shell.petWindow();
     await shell.asPetWindow('menu');
     const built = shell.menu.buildFromTemplate.mock.results.at(-1)!.value;
-    expect(built.template.map((item: { label: string }) => item.label)).toEqual(['打开 Columbina', '收起桌宠']);
+    expect(built.template.map((item: { label: string }) => item.label)).toEqual(['打开 Clavilux', '收起桌宠']);
     expect(built.popup).toHaveBeenCalledWith({ window: pet });
     built.template[0].click();
     expect(shell.window.show).toHaveBeenCalled();
     built.template[1].click();
     expect(pet.destroy).toHaveBeenCalledTimes(1);
     expect(shell.preferences().petOn).toBe(false);
-    expect(shell.sent.at(-1)).toEqual(['columbina:pet', { on: false }]);
-    for (const [language, words] of [['en', ['Open Columbina', 'Hide the pet']], ['ja', ['Columbina を開く', 'ペットをしまう']]] as const) {
+    expect(shell.sent.at(-1)).toEqual(['clavilux:pet', { on: false }]);
+    for (const [language, words] of [['en', ['Open Clavilux', 'Hide the pet']], ['ja', ['Clavilux を開く', 'ペットをしまう']]] as const) {
       const other = await shellHarness(JSON.stringify({ petOn: true, language }));
       await other.asPetWindow('menu');
       expect(other.menu.buildFromTemplate.mock.results.at(-1)!.value.template.map((item: { label: string }) => item.label)).toEqual(words);
@@ -4885,10 +4885,10 @@ describe('the pet', () => {
 
 describe('the engine of the studio', () => {
   /** The project of the studio in a folder, and the engine that development finds in the repository. */
-  const studioOf = (cwd: string) => path.join(cwd, '.columbina', 'studio');
-  const builtEngine = (name = 'columbina-engine.exe') => path.resolve(path.dirname(mainPath), '../../engine/target/release', name);
+  const studioOf = (cwd: string) => path.join(cwd, '.clavilux', 'studio');
+  const builtEngine = (name = 'clavilux-engine.exe') => path.resolve(path.dirname(mainPath), '../../engine/target/release', name);
   /** What the page was told of the engine, in order. */
-  const told = (shell: { sent: [string, unknown][] }) => shell.sent.filter(([channel]) => channel === 'columbina:engine-event').map(([, value]) => value as any);
+  const told = (shell: { sent: [string, unknown][] }) => shell.sent.filter(([channel]) => channel === 'clavilux:engine-event').map(([, value]) => value as any);
   // Turns of the loop, not of the clock: a timer of Windows waits some 15 ms.
   const settledAll = async () => { for (let at = 0; at < 20; at += 1) await new Promise(resolve => setImmediate(resolve)); };
   type Shell = Awaited<ReturnType<typeof shellHarness>>;
@@ -5222,7 +5222,7 @@ describe('the engine of the studio', () => {
 
   it('on macOS takes two names for one file as its volumes do, whatever their case and the form of their letters, before an export replaces anything', async () => {
     const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
-    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    shell.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
     await openIn(shell);
     const [main] = connections(shell);
     const server = shell.engines.servers.get(main.address)!;
@@ -5488,7 +5488,7 @@ describe('the engine of the studio', () => {
   });
 
   describe('and its imports of photos', () => {
-    const service = { COLUMBINA_SERVICE_EXECUTABLE: python };
+    const service = { CLAVILUX_SERVICE_EXECUTABLE: python };
     const library = path.resolve('/photos/Mine.photoslibrary');
     const folder = path.resolve('/photos/From iPhone');
     /** Write lines as the import writes them, in pieces as a pipe may give them. */
@@ -5514,10 +5514,10 @@ describe('the engine of the studio', () => {
       const { answer, run } = await started(shell, 'engine-import-apple-library', { language: 'zh-CN', hidden: true, people: false }, library);
       expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({ title: '选择要导入的 Apple 照片图库', properties: ['openDirectory'] });
       expect(run.executable).toBe(python);
-      expect(run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--hidden', '--json']);
+      expect(run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--hidden', '--json']);
       // In the folder, with the engine of the window, which it reaches through the lock of the project.
       expect(run.options.cwd).toBe(cwd);
-      expect(run.options.env.COLUMBINA_ENGINE).toBe(builtEngine());
+      expect(run.options.env.CLAVILUX_ENGINE).toBe(builtEngine());
       expect(run.options.windowsHide).toBe(true);
       // One at a time.
       await expect(shell.invoke('engine-import-photo-folder', { language: 'en', albums: true })).rejects.toThrow('being imported into this project already');
@@ -5541,7 +5541,7 @@ describe('the engine of the studio', () => {
       } });
       // Another may run now.
       const next = await started(shell, 'engine-import-apple-library', { language: 'en', hidden: false, people: true }, library);
-      expect(next.run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--people', '--json']);
+      expect(next.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--people', '--json']);
     });
 
     it('import a folder, without albums where asked, and say why they could not', async () => {
@@ -5549,16 +5549,16 @@ describe('the engine of the studio', () => {
       const { cwd } = await openIn(shell);
       const first = await started(shell, 'engine-import-photo-folder', { language: 'ja', albums: false }, folder);
       expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({ title: '読み込む写真のフォルダーを選択', properties: ['openDirectory'] });
-      expect(first.run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--no-albums', '--json']);
+      expect(first.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--no-albums', '--json']);
       written(first.run, line({ error: `${folder} is not a folder` }));
       await closed(first.run, 2);
       expect(await first.answer).toEqual({ ok: false, error: { code: null, message: `${folder} is not a folder`, data: null } });
       // One that says nothing that is read is told of by the last line it wrote of itself.
       const second = await started(shell, 'engine-import-photo-folder', { language: 'en', albums: true }, folder);
-      expect(second.run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--json']);
-      second.run.stderr.emit('data', Buffer.from('Traceback (most recent call last):\nModuleNotFoundError: No module named columbina\n', 'utf8'));
+      expect(second.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--json']);
+      second.run.stderr.emit('data', Buffer.from('Traceback (most recent call last):\nModuleNotFoundError: No module named clavilux\n', 'utf8'));
       await closed(second.run, 1);
-      expect(await second.answer).toMatchObject({ ok: false, error: { message: 'ModuleNotFoundError: No module named columbina' } });
+      expect(await second.answer).toMatchObject({ ok: false, error: { message: 'ModuleNotFoundError: No module named clavilux' } });
       // One that could not be started is told of.
       const third = await started(shell, 'engine-import-photo-folder', { language: 'en' }, folder);
       third.run.emit('error', new Error('spawn ENOENT'));
@@ -5618,16 +5618,16 @@ describe('the engine of the studio', () => {
 
     it('on macOS choose a library as a file of its kind, the package that it is there, and a folder as a folder', async () => {
       const shell = await shellHarness(undefined, service, { platform: 'darwin' });
-      shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      shell.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
       const { cwd } = await openIn(shell);
       const { answer, run } = await started(shell, 'engine-import-apple-library', { language: 'en' }, library);
       // The dialog of macOS lets no package be chosen as a folder: Photos keeps its own library in the Pictures folder.
       expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({
         title: 'Choose an Apple Photos library to import', message: 'Choose an Apple Photos library to import',
-        defaultPath: path.resolve('/columbina-test/pictures'), properties: ['openFile'],
+        defaultPath: path.resolve('/clavilux-test/pictures'), properties: ['openFile'],
         filters: [{ name: 'Apple Photos libraries', extensions: ['photoslibrary'] }],
       });
-      expect(run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--json']);
+      expect(run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--json']);
       const imported = { photos: 1, already: 0, videos: 0, albums: 0, steps: 1, left_out: [], left_out_count: 0, notes: [], notes_count: 0 };
       written(run, JSON.stringify({ imported }));
       await closed(run);
@@ -5641,7 +5641,7 @@ describe('the engine of the studio', () => {
   });
 
   describe('and the old projects of its folder', () => {
-    const service = { COLUMBINA_SERVICE_EXECUTABLE: python };
+    const service = { CLAVILUX_SERVICE_EXECUTABLE: python };
     /** End a run of `video migrate`, with what it writes, and how it ends. */
     const ended = async (run: any, out: unknown, code = 0, stderr = '') => {
       if (stderr) run.stderr.emit('data', Buffer.from(stderr, 'utf8'));
@@ -5661,8 +5661,8 @@ describe('the engine of the studio', () => {
       await expect(shell.invoke('migration-duck',{session:1,timeline:'t3',accept:true,workspace:'/elsewhere'})).rejects.toThrow('only session');
       await expect(shell.invoke('migration-duck',{session:1,timeline:'../t3',accept:true})).rejects.toThrow('only session');
       const answer=shell.invoke('migration-duck',{session:1,timeline:'t3',accept:true});await settledAll();
-      const run=shell.migrations[1];expect(run.args).toEqual(['-m','columbina','video','migration-duck','--workspace',cwd,'--timeline','t3','--answer','yes','--json']);
-      expect(run.options.cwd).toBe(cwd);expect(run.options.env.COLUMBINA_ENGINE).toBe(builtEngine());expect(run.options.windowsHide).toBe(true);
+      const run=shell.migrations[1];expect(run.args).toEqual(['-m','clavilux','video','migration-duck','--workspace',cwd,'--timeline','t3','--answer','yes','--json']);
+      expect(run.options.cwd).toBe(cwd);expect(run.options.env.CLAVILUX_ENGINE).toBe(builtEngine());expect(run.options.windowsHide).toBe(true);
       await expect(shell.invoke('migration-duck',{session:1,timeline:'t3',accept:false})).rejects.toThrow('pending answer');
       await ended(run,{timeline:'t3',duck_prompted:true,status:'applied'});expect(await answer).toMatchObject({ok:true,result:{duck_prompted:true}});
       const retry=shell.invoke('migration-duck',{session:1,timeline:'t3',accept:false});await settledAll();await ended(shell.migrations[2],{error:'stale project'},2);
@@ -5679,10 +5679,10 @@ describe('the engine of the studio', () => {
       expect(shell.migrations).toHaveLength(1);
       const [run] = shell.migrations;
       expect(run.executable).toBe(python);
-      expect(run.args).toEqual(['-m', 'columbina', 'video', 'migrate', '--workspace', cwd, '--json']);
+      expect(run.args).toEqual(['-m', 'clavilux', 'video', 'migrate', '--workspace', cwd, '--json']);
       // In the folder, with the engine of the window, which it reaches through the lock of the project.
       expect(run.options.cwd).toBe(cwd);
-      expect(run.options.env.COLUMBINA_ENGINE).toBe(builtEngine());
+      expect(run.options.env.CLAVILUX_ENGINE).toBe(builtEngine());
       expect(run.options.windowsHide).toBe(true);
       expect(migratedOf(shell)).toEqual([]);
       await ended(run, { migrations: [{ source: film, timeline: 't3', at: '2026-10-30T00:00:00Z', media: { a1: 'm4' }, dropped: ['duck: speech ducking comes in phase 3'] }] });
@@ -5737,8 +5737,8 @@ describe('the engine of the studio', () => {
       // A run that says nothing that is read is told of by the last line it wrote of itself.
       await shell.invoke('engine-close');
       await openIn(shell, cwd);
-      await ended(shell.migrations[1], undefined, 1, 'Traceback (most recent call last):\nModuleNotFoundError: No module named columbina\n');
-      expect(migratedOf(shell).at(-1)).toEqual({ kind: 'migrated', session: 2, migrations: [], error: 'ModuleNotFoundError: No module named columbina' });
+      await ended(shell.migrations[1], undefined, 1, 'Traceback (most recent call last):\nModuleNotFoundError: No module named clavilux\n');
+      expect(migratedOf(shell).at(-1)).toEqual({ kind: 'migrated', session: 2, migrations: [], error: 'ModuleNotFoundError: No module named clavilux' });
       // One that could not be started is told of too, and the studio is open all the same.
       await shell.invoke('engine-close');
       await openIn(shell, cwd);
@@ -5780,7 +5780,7 @@ describe('the engine of the studio', () => {
       expect(lost.migrations).toEqual([]);
       // On macOS they are looked at as on Windows.
       const mac = await shellHarness(undefined, service, { platform: 'darwin' });
-      mac.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      mac.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
       await openIn(mac);
       expect(mac.migrations).toHaveLength(1);
       expect(mac.migrations[0].args).toContain('migrate');
@@ -5824,8 +5824,8 @@ describe('the engine of the studio', () => {
 
   it('opens in the file manager only a folder that the engine lists as a root of LUTs', async () => {
     const shell = await shellHarness();
-    const project = path.resolve('/film/.columbina/studio');
-    const library = path.resolve('/home/me/.columbina/luts');
+    const project = path.resolve('/film/.clavilux/studio');
+    const library = path.resolve('/home/me/.clavilux/luts');
     expect(await shell.invoke('engine-open-lut-folder', { path: library })).toBe(false);
     await openIn(shell);
     const [main] = connections(shell);
@@ -5859,11 +5859,11 @@ describe('the engine of the studio', () => {
 
   it('on macOS opens no root of LUTs that is a package, which the Finder would open as a file, nor one that leads to one', async () => {
     const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
-    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    shell.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
     await openIn(shell);
     const [main] = connections(shell);
-    const project = path.resolve('/film/.columbina/studio');
-    const library = path.resolve('/Users/me/.columbina/luts');
+    const project = path.resolve('/film/.clavilux/studio');
+    const library = path.resolve('/Users/me/.clavilux/luts');
     const bundle = path.resolve('/Users/me/LUTs');
     // The root of the project is a link that the project holds, to an application; the last root holds what a bundle holds.
     shell.leads.set(project, path.resolve('/film/Grade.app'));
@@ -6031,7 +6031,7 @@ describe('the engine of the studio', () => {
   });
 
   it('closes the window of the scopes as the main window is put away in the tray', async () => {
-    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
     const set = { set_up: true, domain: 'feishu', app_id: 'cli_a1b2c3d4', console: 'https://open.feishu.cn/app', paired: true, running: false, state: null, code: null, error: null };
     shell.setup.answer = (args) => (args.includes('--status')
       ? { out: `${JSON.stringify(set)}\n`, code: 0 }
@@ -6041,7 +6041,7 @@ describe('the engine of the studio', () => {
     shell.engines.servers.get(main.address)!.answers.set('scopes.subscribe', () => ({ result: { scope_id: 'scope-1' } }));
     await shell.invoke('engine-scopes-window', { open: true, loaded: true });
     const scopes = shell.windows.at(-1);
-    await shell.handlers.get('columbina-scopes:call')!({ sender: scopes.webContents, senderFrame: scopes.webContents.mainFrame },
+    await shell.handlers.get('clavilux-scopes:call')!({ sender: scopes.webContents, senderFrame: scopes.webContents.mainFrame },
       { method: 'scopes.subscribe', params: { view: 'timeline', settings: { kind: 'waveform' } } });
     await shell.invoke('feishu-start');
     shell.window.emit('close', { preventDefault: vi.fn() });
@@ -6060,7 +6060,7 @@ describe('the engine of the studio', () => {
     const server = shell.engines.servers.get(main.address)!;
     server.answers.set('scopes.subscribe', () => 'hold');
     const unsubscribed = () => main.written.filter(request => request.method === 'scopes.unsubscribe').map(request => request.params.scope_id);
-    const asker = (window: any) => (name: string, ...args: unknown[]) => shell.handlers.get(`columbina-scopes:${name}`)!(
+    const asker = (window: any) => (name: string, ...args: unknown[]) => shell.handlers.get(`clavilux-scopes:${name}`)!(
       { sender: window.webContents, senderFrame: window.webContents.mainFrame }, ...args);
     const subscribe = { method: 'scopes.subscribe', params: { view: 'timeline', settings: { kind: 'waveform' } } };
     // Closed while it subscribes: the scope it gets is let go at once, and is not one of the next window.
@@ -6119,14 +6119,14 @@ describe('the engine of the studio', () => {
     // Asked again, it is told what it measures, and no other is made.
     await shell.invoke('engine-scopes-window', { open: true, loaded: false, language: 'zh-CN' });
     expect(shell.windows).toHaveLength(before + 1);
-    expect(shell.sent.filter(([channel]) => channel === 'columbina-scopes:context').at(-1)![1])
+    expect(shell.sent.filter(([channel]) => channel === 'clavilux-scopes:context').at(-1)![1])
       .toEqual({ session: 1, loaded: false, language: 'zh-CN', theme: { base: 'moonveil', colors: {} } });
-    const as = (name: string, ...args: unknown[]) => shell.handlers.get(`columbina-scopes:${name}`)!(
+    const as = (name: string, ...args: unknown[]) => shell.handlers.get(`clavilux-scopes:${name}`)!(
       { sender: scopes.webContents, senderFrame: scopes.webContents.mainFrame }, ...args);
     expect(await as('context')).toEqual({ session: 1, loaded: false, language: 'zh-CN', theme: { base: 'moonveil', colors: {} } });
     // The main window, or a frame of another page, is not the window of the scopes.
-    expect(() => shell.handlers.get('columbina-scopes:context')!(shell.event)).toThrow('not the window of the scopes');
-    expect(() => shell.handlers.get('columbina-scopes:context')!({ sender: scopes.webContents, senderFrame: { url: 'file:///elsewhere/scopes.html' } }))
+    expect(() => shell.handlers.get('clavilux-scopes:context')!(shell.event)).toThrow('not the window of the scopes');
+    expect(() => shell.handlers.get('clavilux-scopes:context')!({ sender: scopes.webContents, senderFrame: { url: 'file:///elsewhere/scopes.html' } }))
       .toThrow('not the window of the scopes');
     // Its own scopes: subscribed, set and let go; nothing else of the engine, and none of the page's.
     expect(await as('call', { method: 'scopes.subscribe', params: { view: 'timeline', settings: { kind: 'waveform' } } }))
@@ -6143,7 +6143,7 @@ describe('the engine of the studio', () => {
     server.notify('scopes.frame', { scope_id: 'scope-2', width: 2, height: 2, picture: 'AAAA' });
     server.notify('scopes.frame', { scope_id: 'scope-1', width: 2, height: 2, picture: 'BBBB' });
     await settledAll();
-    expect(shell.sent.filter(([channel]) => channel === 'columbina-scopes:event').map(([, value]) => (value as any).params.scope_id)).toEqual(['scope-2']);
+    expect(shell.sent.filter(([channel]) => channel === 'clavilux-scopes:event').map(([, value]) => (value as any).params.scope_id)).toEqual(['scope-2']);
     expect(told(shell).filter(event => event.method === 'scopes.frame').map(event => event.params.scope_id)).toEqual(['scope-1']);
     // Closed by itself: its scopes let go, the page's kept, and the page told.
     await as('close');
@@ -6603,7 +6603,7 @@ describe('the engine of the studio', () => {
 
   it('on macOS opens for a job of the queue no package, which the Finder opens as a file, and shows one where it lies', async () => {
     const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
-    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    shell.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
     await openIn(shell);
     const [main] = connections(shell);
     // Applications by their extension, of either case, and one by what it holds, which has none; a library of Photos; and a
@@ -6930,11 +6930,11 @@ describe('the engine of the studio', () => {
     await openIn(shell);
     const [main] = connections(shell);
     const server = shell.engines.servers.get(main.address)!;
-    const library = path.resolve('/home/.columbina/luts');
-    server.answers.set('luts.list', () => ({ result: { roots: [{ place: 'project', path: path.resolve('/film/.columbina/studio'), exists: true },
+    const library = path.resolve('/home/.clavilux/luts');
+    server.answers.set('luts.list', () => ({ result: { roots: [{ place: 'project', path: path.resolve('/film/.clavilux/studio'), exists: true },
       { place: 'library', path: library, exists: true }], luts: [], truncated: false } }));
     server.answers.set('grade.export_lut', params => ({ result: { path: params.path, name: 'Day.cube', size: params.size, nodes: ['n1'], ignored: [] } }));
-    const chosen = path.resolve('/home/.columbina/luts/Day.cube');
+    const chosen = path.resolve('/home/.clavilux/luts/Day.cube');
     shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
     // Whatever path the page names is no part of it; Save As asked before a file is replaced.
     expect(await shell.invoke('engine-export-lut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c1' }, size: 33, node: 'n2',
@@ -6965,7 +6965,7 @@ describe('the engine of the studio', () => {
   it('imports a timeline only from the file that the user chose in the dialog, which the page knows by a word and never by where it is', async () => {
     const shell = await shellHarness();
     for (const name of ['engine-choose-timeline', 'engine-import-timeline', 'engine-export-timeline']) {
-      await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, {}))).rejects.toThrow('IPC sender');
+      await expect(Promise.resolve().then(() => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated, {}))).rejects.toThrow('IPC sender');
     }
     expect(await shell.invoke('engine-choose-timeline', { language: 'en' })).toMatchObject({ ok: false });
     expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).toMatchObject({ ok: false });
@@ -7297,7 +7297,7 @@ describe('the engine of the studio', () => {
 
   it('opens on macOS the packages of AVCHD and BDMV as folders in the dialogs that import media and stills, and not where a timeline is chosen', async () => {
     const mac = await shellHarness(undefined, {}, { platform: 'darwin' });
-    mac.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    mac.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
     await openIn(mac);
     const [main] = connections(mac);
     const server = mac.engines.servers.get(main.address)!;
@@ -7486,7 +7486,7 @@ describe('the engine of the studio', () => {
     expect(mac.window.removeMenu).not.toHaveBeenCalled();
     {
       const elsewhere = await shellHarness(undefined, {}, { platform: 'linux' });
-      elsewhere.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      elsewhere.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
       const cwd = await elsewhere.select('/film');
       await expect(elsewhere.invoke('engine-open', { cwd })).rejects.toThrow('The editing studio runs only on Windows and macOS.');
       for (const [name, asked] of [
@@ -7524,7 +7524,7 @@ describe('the engine of the studio', () => {
     const host = { host: vi.fn(), unhost: vi.fn() };
     const hostPath = path.resolve(path.dirname(mainPath), '../build/view-host/view_host.node');
     const shell = await shellHarness(undefined, {}, { platform: 'darwin', modules: { [hostPath]: host } });
-    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    shell.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
     await openIn(shell);
     const [, view] = connections(shell);
     shell.engines.servers.get(view.address)!.answers.set('view.attach', () => ({
@@ -7546,7 +7546,7 @@ describe('the engine of the studio', () => {
     for (const packaged of [false, true]) {
       const without = await shellHarness(undefined, {}, { platform: 'darwin', packaged, modules: { [hostPath]: host } });
       without.absent.add(hostPath);
-      without.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      without.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
       await openIn(without);
       const [, seen] = connections(without);
       without.engines.servers.get(seen.address)!.answers.set('view.attach', () => ({
@@ -7557,7 +7557,7 @@ describe('the engine of the studio', () => {
       expect(told(without).at(-1)).toEqual({
         kind: 'error', session: 1, monitor: 'source', code: null, data: null,
         message: packaged
-          ? 'The view could not be shown in the window: the host of the view is missing from this installation; install Columbina again'
+          ? 'The view could not be shown in the window: the host of the view is missing from this installation; install Clavilux again'
           : 'The view could not be shown in the window: the host of the view is not built; run `node scripts/build-view-host.mjs` in desktop',
       });
     }
@@ -7570,7 +7570,7 @@ describe('the engine of the studio', () => {
     const host = { host: vi.fn(), unhost: vi.fn(), screen: vi.fn(() => said) };
     const hostPath = path.resolve(path.dirname(mainPath), '../build/view-host/view_host.node');
     const shell = await shellHarness(undefined, {}, { platform: 'darwin', modules: { [hostPath]: host } });
-    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    shell.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
     await openIn(shell);
     const [, view] = connections(shell);
     shell.engines.servers.get(view.address)!.answers.set('view.attach', () => ({
@@ -7625,13 +7625,13 @@ describe('the engine of the studio', () => {
   });
 
   it('in a package of macOS tells its service of the engine that it brings, and opens the studio with it', async () => {
-    const brought = path.join(resources, 'engine', 'columbina-engine');
+    const brought = path.join(resources, 'engine', 'clavilux-engine');
     const mac = await shellHarness(undefined, { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, { platform: 'darwin', packaged: true });
     const cwd = await mac.select('/film');
     await mac.invoke('start', { cwd });
     // The agent edits video with it: the service is told where it lies in the package.
-    expect(mac.spawn.mock.calls.at(-1)![2].env.COLUMBINA_ENGINE).toBe(brought);
-    mac.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    expect(mac.spawn.mock.calls.at(-1)![2].env.CLAVILUX_ENGINE).toBe(brought);
+    mac.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
     await expect(mac.invoke('engine-open', { cwd })).resolves.toMatchObject({ session: 1, owned: true });
     await settledAll();
     expect(mac.engines.children).toHaveLength(1);
@@ -7640,13 +7640,13 @@ describe('the engine of the studio', () => {
     const without = await shellHarness(undefined, { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, { platform: 'darwin', packaged: true });
     without.absent.add(brought);
     await without.invoke('start', { cwd: await without.select('/film') });
-    expect(without.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('COLUMBINA_ENGINE');
+    expect(without.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('CLAVILUX_ENGINE');
   });
 
   it('reaches the engine of an agent that has the project open, and says that it has no view', async () => {
     const shell = await shellHarness();
     const cwd = await shell.select('/film');
-    const agents = shell.engines.serve('\\\\.\\pipe\\columbina-engine-fedcba9876543210', studioOf(cwd), 31);
+    const agents = shell.engines.serve('\\\\.\\pipe\\clavilux-engine-fedcba9876543210', studioOf(cwd), 31);
     agents.answers.set('view.attach', () => ({ error: { code: -32601, message: 'no such method' } }));
     shell.engines.starts.push({ held: agents.address });
     await shell.invoke('engine-view-rect', { monitor: 'source', x: 0, y: 0, width: 320, height: 180 });
@@ -7667,10 +7667,10 @@ describe('the engine of the studio', () => {
     const cwd = await shell.select('/film');
     await expect(shell.invoke('engine-open', { cwd })).rejects.toThrow('project.json cannot be read');
     expect(told(shell)).toEqual([{ kind: 'error', session: 1, message: 'project.json cannot be read: expected value at line 1' }]);
-    // A COLUMBINA_ENGINE that is no whole path is no engine.
-    const relative = await shellHarness(undefined, { COLUMBINA_ENGINE: 'columbina-engine.exe' });
+    // A CLAVILUX_ENGINE that is no whole path is no engine.
+    const relative = await shellHarness(undefined, { CLAVILUX_ENGINE: 'clavilux-engine.exe' });
     await expect(relative.invoke('engine-open', { cwd: await relative.select('/film') }))
-      .rejects.toThrow('COLUMBINA_ENGINE names the engine program by a path that is not whole, which is not taken: columbina-engine.exe');
+      .rejects.toThrow('CLAVILUX_ENGINE names the engine program by a path that is not whole, which is not taken: clavilux-engine.exe');
     const none = await shellHarness();
     none.absent.add(builtEngine());
     none.absent.add(builtEngine().replace(`${path.sep}release${path.sep}`, `${path.sep}debug${path.sep}`));
@@ -7784,10 +7784,10 @@ describe('the engine of the studio', () => {
 
   it('gives the service the engine of the window, and the engine the libraries of FFmpeg', async () => {
     const ffmpeg = path.resolve('/ffmpeg');
-    const named = path.resolve('/builds/columbina-engine.exe');
-    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_ENGINE: named, FFMPEG_DIR: ffmpeg, Path: 'C:\\Windows' });
+    const named = path.resolve('/builds/clavilux-engine.exe');
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python, CLAVILUX_ENGINE: named, FFMPEG_DIR: ffmpeg, Path: 'C:\\Windows' });
     await shell.invoke('start', { cwd: await shell.select('/film') });
-    expect(shell.spawn.mock.calls.at(-1)![2].env).toMatchObject({ COLUMBINA_ENGINE: named, FFMPEG_DIR: ffmpeg });
+    expect(shell.spawn.mock.calls.at(-1)![2].env).toMatchObject({ CLAVILUX_ENGINE: named, FFMPEG_DIR: ffmpeg });
     await openIn(shell);
     const [child] = shell.engines.children;
     expect(child.program).toBe(named);
@@ -7797,24 +7797,24 @@ describe('the engine of the studio', () => {
     // In development the ffmpeg of that build makes the proxies (a release engine looks only beside itself)...
     // The shell of the harness is on Windows, whatever system runs the tests.
     const ffmpegProgram = 'ffmpeg.exe';
-    expect(child.options.env.COLUMBINA_PROXY_FFMPEG).toBe(path.join(ffmpeg, 'bin', ffmpegProgram));
+    expect(child.options.env.CLAVILUX_PROXY_FFMPEG).toBe(path.join(ffmpeg, 'bin', ffmpegProgram));
     // ...unless another is named.
     const other = path.resolve('/tools/ffmpeg.exe');
-    const named2 = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_ENGINE: named, FFMPEG_DIR: ffmpeg, COLUMBINA_PROXY_FFMPEG: other });
+    const named2 = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python, CLAVILUX_ENGINE: named, FFMPEG_DIR: ffmpeg, CLAVILUX_PROXY_FFMPEG: other });
     await openIn(named2);
-    expect(named2.engines.children[0].options.env.COLUMBINA_PROXY_FFMPEG).toBe(other);
+    expect(named2.engines.children[0].options.env.CLAVILUX_PROXY_FFMPEG).toBe(other);
     // Without a name, the newest build of the repository.
-    const built = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    const built = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
     await built.invoke('start', { cwd: await built.select('/film') });
-    expect(built.spawn.mock.calls.at(-1)![2].env.COLUMBINA_ENGINE).toBe(builtEngine());
+    expect(built.spawn.mock.calls.at(-1)![2].env.CLAVILUX_ENGINE).toBe(builtEngine());
     // A package brings its engine, with its libraries beside it.
     const packaged = await shellHarness(undefined, { PATH: 'C:\\Windows' }, { packaged: true });
     await openIn(packaged);
-    const brought = path.join(resources, 'engine', 'columbina-engine.exe');
+    const brought = path.join(resources, 'engine', 'clavilux-engine.exe');
     expect(packaged.engines.children[0].program).toBe(brought);
     expect(packaged.engines.children[0].options.env.PATH).toBe(`${path.dirname(brought)}${path.delimiter}C:\\Windows`);
     // A package's engine finds the ffmpeg beside itself, and is told of none.
-    expect(packaged.engines.children[0].options.env).not.toHaveProperty('COLUMBINA_PROXY_FFMPEG');
+    expect(packaged.engines.children[0].options.env).not.toHaveProperty('CLAVILUX_PROXY_FFMPEG');
   });
 
   it('starts every engine with FXC until the terms of the DirectX Shader Compiler beside it are accepted, and asks for them once', async () => {
@@ -7825,26 +7825,26 @@ describe('the engine of the studio', () => {
     // Nothing was chosen: the terms are shown without the note for maintainers and the heading, and engines compile with FXC.
     expect(shell.invoke('dxc')).toEqual({ brought: true, choice: null, terms: '- **Terms for you.** As Microsoft asks.' });
     await shell.invoke('start', { cwd: await shell.select('/film') });
-    expect(shell.spawn.mock.calls.at(-1)![2].env.COLUMBINA_DX12_COMPILER).toBe('fxc');
+    expect(shell.spawn.mock.calls.at(-1)![2].env.CLAVILUX_DX12_COMPILER).toBe('fxc');
     await openIn(shell);
-    expect(shell.engines.children[0].options.env.COLUMBINA_DX12_COMPILER).toBe('fxc');
+    expect(shell.engines.children[0].options.env.CLAVILUX_DX12_COMPILER).toBe('fxc');
     // Accepted, it is kept, and the next start of the service hands its engines no word of FXC.
     expect(shell.invoke('set-dxc', 'accepted')).toEqual({ brought: true, choice: 'accepted', terms: '- **Terms for you.** As Microsoft asks.' });
     expect(shell.preferences().dxc).toBe('accepted');
     await shell.invoke('start', { cwd: await shell.select('/film') });
-    expect(shell.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('COLUMBINA_DX12_COMPILER');
+    expect(shell.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('CLAVILUX_DX12_COMPILER');
     // Declined, engines compile with FXC again.
     expect(shell.invoke('set-dxc', 'declined')).toMatchObject({ choice: 'declined' });
     await shell.invoke('start', { cwd: await shell.select('/film') });
-    expect(shell.spawn.mock.calls.at(-1)![2].env.COLUMBINA_DX12_COMPILER).toBe('fxc');
+    expect(shell.spawn.mock.calls.at(-1)![2].env.CLAVILUX_DX12_COMPILER).toBe('fxc');
     // Only the two answers are taken, and only from the page.
     expect(() => shell.invoke('set-dxc', 'yes')).toThrow('can only be accepted or declined');
-    expect(() => shell.handlers.get('columbina:set-dxc')!(shell.unrelated, 'accepted')).toThrow('IPC sender');
+    expect(() => shell.handlers.get('clavilux:set-dxc')!(shell.unrelated, 'accepted')).toThrow('IPC sender');
     expect(shell.preferences().dxc).toBe('declined');
     // What was kept holds at the next start; an engine of an accepted choice finds the compiler beside itself.
     const accepted = await shellHarness(JSON.stringify({ dxc: 'accepted' }), { PATH: 'C:\\Windows' }, { packaged: true });
     await openIn(accepted);
-    expect(accepted.engines.children[0].options.env).not.toHaveProperty('COLUMBINA_DX12_COMPILER');
+    expect(accepted.engines.children[0].options.env).not.toHaveProperty('CLAVILUX_DX12_COMPILER');
     expect((await shellHarness(JSON.stringify({ dxc: 'yes' }), {}, { packaged: true })).invoke('dxc')).toMatchObject({ choice: null });
     // Terms that cannot be read are none to show.
     expect(accepted.invoke('dxc')).toEqual({ brought: true, choice: 'accepted', terms: null });
@@ -7853,7 +7853,7 @@ describe('the engine of the studio', () => {
     without.absent.add(path.join(resources, 'engine', 'dxil.dll'));
     expect(without.invoke('dxc')).toEqual({ brought: false, choice: null, terms: null });
     await openIn(without);
-    expect(without.engines.children[0].options.env).not.toHaveProperty('COLUMBINA_DX12_COMPILER');
+    expect(without.engines.children[0].options.env).not.toHaveProperty('CLAVILUX_DX12_COMPILER');
     const mac = await shellHarness(undefined, {}, { platform: 'darwin', packaged: true });
     expect(mac.invoke('dxc')).toMatchObject({ brought: false });
   });
@@ -7861,18 +7861,18 @@ describe('the engine of the studio', () => {
   it('gives the agent of a package the ffmpeg beside its engine, and in development only what the environment names', async () => {
     const packaged = await shellHarness(undefined, {}, { packaged: true });
     await packaged.invoke('start', { cwd: await packaged.select('/film') });
-    expect(packaged.spawn.mock.calls.at(-1)![2].env.COLUMBINA_FFMPEG_DIR).toBe(path.join(resources, 'engine'));
-    const development = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    expect(packaged.spawn.mock.calls.at(-1)![2].env.CLAVILUX_FFMPEG_DIR).toBe(path.join(resources, 'engine'));
+    const development = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
     await development.invoke('start', { cwd: await development.select('/film') });
-    expect(development.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('COLUMBINA_FFMPEG_DIR');
+    expect(development.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('CLAVILUX_FFMPEG_DIR');
     const named = path.resolve('/tools/ffmpeg');
-    const told = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_FFMPEG_DIR: named });
+    const told = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python, CLAVILUX_FFMPEG_DIR: named });
     await told.invoke('start', { cwd: await told.select('/film') });
-    expect(told.spawn.mock.calls.at(-1)![2].env.COLUMBINA_FFMPEG_DIR).toBe(named);
+    expect(told.spawn.mock.calls.at(-1)![2].env.CLAVILUX_FFMPEG_DIR).toBe(named);
   });
 
   it('keeps once a copy of the preferences that a version before 0.2.0 wrote, and never writes over it', async () => {
-    const older = path.resolve('/columbina-test/userData/preferences.0.1.10.json');
+    const older = path.resolve('/clavilux-test/userData/preferences.0.1.10.json');
     const kept = JSON.stringify({ theme: 'moonwhite', recent: [], petOn: true });
     const shell = await shellHarness(kept);
     expect(shell.files.get(older)).toBe(kept);
@@ -8034,7 +8034,7 @@ describe('the engine of the studio', () => {
   it('takes the project over from the headless engine of an agent, and tells the page', async () => {
     const shell = await shellHarness();
     const cwd = await shell.select('/film');
-    const agents = shell.engines.headless('\\\\.\\pipe\\columbina-engine-fedcba9876543210', studioOf(cwd), 31, shell.running);
+    const agents = shell.engines.headless('\\\\.\\pipe\\clavilux-engine-fedcba9876543210', studioOf(cwd), 31, shell.running);
     shell.engines.starts.push({ held: agents.address });
     await expect(shell.invoke('engine-open', { cwd })).resolves.toMatchObject({ session: 1, owned: true });
     expect(agents.sockets[0].methods()).toEqual(['hello', 'engine.yield']);
@@ -8090,7 +8090,7 @@ describe('the engine of the studio', () => {
       expect(press(shell, input)).toBe(false);
     }
     // Only the window of the application hands keys back.
-    await expect(Promise.resolve().then(() => shell.handlers.get('columbina:left-key')!(shell.unrelated, { key: 'F11' }))).rejects.toThrow('IPC sender');
+    await expect(Promise.resolve().then(() => shell.handlers.get('clavilux:left-key')!(shell.unrelated, { key: 'F11' }))).rejects.toThrow('IPC sender');
     // A package does not load its page again, nor show its tools.
     const packaged = await shellHarness(undefined, {}, { packaged: true });
     expect(press(packaged, { control: true, key: 'r' })).toBe(false);
@@ -8106,7 +8106,7 @@ describe('the engine of the studio', () => {
   it('answers only its own window', async () => {
     const shell = await shellHarness();
     for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-photo-export', 'engine-export-lut', 'engine-render', 'engine-watermark', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
-      await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { cwd: path.resolve('/film') })))
+      await expect(Promise.resolve().then(() => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated, { cwd: path.resolve('/film') })))
         .rejects.toThrow('IPC sender');
     }
     expect(shell.engines.children).toEqual([]);
@@ -8114,8 +8114,8 @@ describe('the engine of the studio', () => {
 
   // --- The AI models (spec of the photo tiers, §12.7): downloaded by the shell into the folder of AI alone. ---
   /** The local application data of the tests, and the folder of AI in it, as the shell and the engine find it. */
-  const localData = path.resolve('/columbina-test/local');
-  const aiFolder = path.join(localData, 'Columbina');
+  const localData = path.resolve('/clavilux-test/local');
+  const aiFolder = path.join(localData, 'Clavilux');
   const MIRROR = 'https://github.com/Yueran-ML/agent-harness/releases/download/ai-models-1/';
   const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   const weights = new TextEncoder().encode('the weights of a model');
@@ -8125,7 +8125,7 @@ describe('the engine of the studio', () => {
     const place = path.join(aiFolder, folder, name);
     return {
       name, size: bytes.length, sha256: sha256Of(bytes), state: 'missing', path: place, part: `${place}.part`,
-      urls: [`${MIRROR}${path.basename(folder)}-${name}`, `https://huggingface.co/columbina/${path.basename(folder)}/resolve/main/${name}`],
+      urls: [`${MIRROR}${path.basename(folder)}-${name}`, `https://huggingface.co/clavilux/${path.basename(folder)}/resolve/main/${name}`],
     };
   };
   const modelFile = (name: string, bytes: Uint8Array) => fileOf(path.join('models', 'modnet', '1'), name, bytes);
@@ -8167,7 +8167,7 @@ describe('the engine of the studio', () => {
     expect(await shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
     // From the mirror, through a session of its own; Hugging Face was not needed.
     expect(fetched(shell)).toEqual([model.urls[0], licence.urls[0]]);
-    expect(shell.partitions).toContain('columbina-models');
+    expect(shell.partitions).toContain('clavilux-models');
     expect(shell.net.fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
     // Each file in its place, no part left, and the engine asked to check the model once.
     expect(shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
@@ -8221,7 +8221,7 @@ describe('the engine of the studio', () => {
 
   it('fetches nothing of an entry with a file of no SHA-256, an address of another host, or a place outside the folder of AI', async () => {
     const model = modelFile('modnet.onnx', weights);
-    const outside = path.resolve('/columbina-test/elsewhere/modnet.onnx');
+    const outside = path.resolve('/clavilux-test/elsewhere/modnet.onnx');
     const refusal = async (files: object[], env?: Record<string, string>) => {
       const { shell } = await aiShell(files, env);
       const answer = await shell.invoke('models-download', { model: 'modnet' });
@@ -8234,7 +8234,7 @@ describe('the engine of the studio', () => {
     expect(await refusal([{ ...model, size: null, sha256: null }])).toBe('unpinned');
     expect(await refusal([model, { ...modelFile('LICENSE', licenceText), role: 'licence', sha256: null }])).toBe('unpinned');
     expect(await refusal([{ ...model, urls: ['https://example.com/modnet.onnx'] }])).toBe('host');
-    expect(await refusal([{ ...model, urls: [model.urls[0], 'http://huggingface.co/columbina/modnet.onnx'] }])).toBe('host');
+    expect(await refusal([{ ...model, urls: [model.urls[0], 'http://huggingface.co/clavilux/modnet.onnx'] }])).toBe('host');
     expect(await refusal([{ ...model, urls: ['https://github.com:8443/modnet.onnx'] }])).toBe('host');
     expect(await refusal([{ ...model, urls: [] }])).toBe('host');
     expect(await refusal([{ ...model, path: outside, part: `${outside}.part` }])).toBe('path');
@@ -8317,7 +8317,7 @@ describe('the engine of the studio', () => {
     expect(shell.system.openPath).toHaveBeenLastCalledWith(licence.path);
     // One that lies elsewhere, or is not in place, or of no such model, is not.
     const opened = shell.system.openPath.mock.calls.length;
-    server.answers.set('ai.models', () => ({ result: listingOf([model, { ...licence, path: path.resolve('/columbina-test/elsewhere/LICENSE') }]) }));
+    server.answers.set('ai.models', () => ({ result: listingOf([model, { ...licence, path: path.resolve('/clavilux-test/elsewhere/LICENSE') }]) }));
     expect(await shell.invoke('models-licence', { model: 'modnet' })).toBe(false);
     server.answers.set('ai.models', () => ({ result: listingOf([model, { ...licence, state: 'missing' }]) }));
     expect(await shell.invoke('models-licence', { model: 'modnet' })).toBe(false);
@@ -8325,12 +8325,12 @@ describe('the engine of the studio', () => {
     expect(shell.system.openPath.mock.calls.length).toBe(opened);
   });
 
-  it('on macOS downloads into the folder of AI that the engine finds there, ~/.columbina/ai or that of COLUMBINA_HOME, and imports models alone', async () => {
-    const home = path.resolve('/columbina-test/home');
+  it('on macOS downloads into the folder of AI that the engine finds there, ~/.clavilux/ai or that of CLAVILUX_HOME, and imports models alone', async () => {
+    const home = path.resolve('/clavilux-test/home');
     /** A shell of macOS with the studio open, whose engine lists the files of MODNet in `folder`. */
     const macShell = async (env: Record<string, string>, folder: string) => {
       const shell = await shellHarness(undefined, env, { platform: 'darwin' });
-      shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      shell.engines.starts.push({ listen: '/tmp/clavilux-0/0123456789abcdef.sock' });
       await openIn(shell);
       const [main] = connections(shell);
       const server = shell.engines.servers.get(main.address)!;
@@ -8342,11 +8342,11 @@ describe('the engine of the studio', () => {
       return { shell, model };
     };
     // The local application data of Windows is no folder of macOS: the engine keeps its models in the home folder.
-    const atHome = await macShell({ HOME: home, LOCALAPPDATA: localData }, path.join(home, '.columbina', 'ai'));
+    const atHome = await macShell({ HOME: home, LOCALAPPDATA: localData }, path.join(home, '.clavilux', 'ai'));
     expect(await atHome.shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
     expect(atHome.shell.modelDisk.get(atHome.model.path)).toEqual(Buffer.from(weights));
-    const named = path.resolve('/columbina-test/elsewhere/columbina');
-    const elsewhere = await macShell({ HOME: home, COLUMBINA_HOME: named }, path.join(named, 'ai'));
+    const named = path.resolve('/clavilux-test/elsewhere/clavilux');
+    const elsewhere = await macShell({ HOME: home, CLAVILUX_HOME: named }, path.join(named, 'ai'));
     expect(await elsewhere.shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: true });
     // Files that the engine would keep in the folder of Windows lie outside that of macOS, and nothing is fetched of them.
     const windowsPlace = await macShell({ HOME: home }, aiFolder);
@@ -8354,7 +8354,7 @@ describe('the engine of the studio', () => {
       .toMatchObject({ ok: false, error: { data: { reason: 'path', file: 'modnet.onnx' } } });
     expect(windowsPlace.shell.net.fetch).not.toHaveBeenCalled();
     // With no home folder named there is no folder of AI, and nothing is asked of the engine.
-    const homeless = await macShell({}, path.join(home, '.columbina', 'ai'));
+    const homeless = await macShell({}, path.join(home, '.clavilux', 'ai'));
     expect(await homeless.shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: false, error: { data: { reason: 'folder' } } });
     // The dialog of an import offers the models: no runtime of the graphics card is imported on macOS.
     atHome.shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
@@ -8366,14 +8366,14 @@ describe('the engine of the studio', () => {
     const shell = await shellHarness();
     const aiRoot = (env: Record<string, string>, platform: string) => (shell.models.aiRoot as (env: object, platform: string) => string | null)(env, platform);
     const whole = (...parts: string[]) => path.resolve('/', ...parts);
-    expect(aiRoot({ COLUMBINA_AI_HOME: whole('ai'), LOCALAPPDATA: whole('local'), HOME: whole('home') }, 'darwin')).toBe(whole('ai'));
-    expect(aiRoot({ LOCALAPPDATA: whole('local'), USERPROFILE: whole('user') }, 'win32')).toBe(path.join(whole('local'), 'Columbina'));
-    expect(aiRoot({ USERPROFILE: whole('user'), HOME: whole('home') }, 'win32')).toBe(path.join(whole('user'), '.columbina', 'ai'));
-    expect(aiRoot({ LOCALAPPDATA: whole('local'), HOME: whole('home') }, 'darwin')).toBe(path.join(whole('home'), '.columbina', 'ai'));
-    expect(aiRoot({ COLUMBINA_HOME: whole('columbina'), HOME: whole('home') }, 'darwin')).toBe(path.join(whole('columbina'), 'ai'));
-    expect(aiRoot({ COLUMBINA_HOME: '', HOME: whole('home') }, 'linux')).toBe(path.join(whole('home'), '.columbina', 'ai'));
+    expect(aiRoot({ CLAVILUX_AI_HOME: whole('ai'), LOCALAPPDATA: whole('local'), HOME: whole('home') }, 'darwin')).toBe(whole('ai'));
+    expect(aiRoot({ LOCALAPPDATA: whole('local'), USERPROFILE: whole('user') }, 'win32')).toBe(path.join(whole('local'), 'Clavilux'));
+    expect(aiRoot({ USERPROFILE: whole('user'), HOME: whole('home') }, 'win32')).toBe(path.join(whole('user'), '.clavilux', 'ai'));
+    expect(aiRoot({ LOCALAPPDATA: whole('local'), HOME: whole('home') }, 'darwin')).toBe(path.join(whole('home'), '.clavilux', 'ai'));
+    expect(aiRoot({ CLAVILUX_HOME: whole('clavilux'), HOME: whole('home') }, 'darwin')).toBe(path.join(whole('clavilux'), 'ai'));
+    expect(aiRoot({ CLAVILUX_HOME: '', HOME: whole('home') }, 'linux')).toBe(path.join(whole('home'), '.clavilux', 'ai'));
     // A relative path would be the engine's own, as it runs in a folder that the shell does not know.
-    expect(aiRoot({ COLUMBINA_AI_HOME: 'ai', HOME: 'home' }, 'darwin')).toBeNull();
+    expect(aiRoot({ CLAVILUX_AI_HOME: 'ai', HOME: 'home' }, 'darwin')).toBeNull();
     expect(aiRoot({ USERPROFILE: whole('user') }, 'darwin')).toBeNull();
     expect(aiRoot({}, 'win32')).toBeNull();
   });
@@ -8381,7 +8381,7 @@ describe('the engine of the studio', () => {
   it('answers the calls of the AI models of its own window alone, of a model named by its id, and only on Windows and macOS', async () => {
     const shell = await shellHarness(undefined, { LOCALAPPDATA: localData });
     for (const name of ['models-download', 'models-cancel', 'models-import', 'models-licence']) {
-      await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { model: 'modnet' }))).rejects.toThrow('IPC sender');
+      await expect(Promise.resolve().then(() => shell.handlers.get(`clavilux:${name}`)!(shell.unrelated, { model: 'modnet' }))).rejects.toThrow('IPC sender');
     }
     // Without a project open there is no engine to say what a model is.
     expect(await shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: false });
@@ -8642,9 +8642,9 @@ describe('the engine of the studio', () => {
 });
 
 describe('the settings of workflows', () => {
-  const home = path.join(path.resolve('/columbina-test/home'), '.columbina');
+  const home = path.join(path.resolve('/clavilux-test/home'), '.clavilux');
   const file = path.join(home, 'workflows.yml');
-  const HEAD = '# The settings of workflows, as the settings of Columbina wrote them. They count from the next start.';
+  const HEAD = '# The settings of workflows, as the settings of Clavilux wrote them. They count from the next start.';
   // What the shell wrote into the home of the program, beside the file or in its place.
   const writesAtHome = (shell: Awaited<ReturnType<typeof shellHarness>>) =>
     shell.disk.writeFile.mock.calls.filter(([to]) => path.dirname(String(to)) === home);
@@ -8656,8 +8656,8 @@ describe('the settings of workflows', () => {
   it('are none where there is no file, in the home of the program as the service finds it', async () => {
     const shell = await shellHarness();
     expect(await shell.invoke('workflow-settings')).toEqual({ state: 'none', file, settings: {} });
-    const elsewhere = await shellHarness(undefined, { COLUMBINA_HOME: path.resolve('/data/.columbina') });
-    expect((await elsewhere.invoke('workflow-settings')).file).toBe(path.join(path.resolve('/data/.columbina'), 'workflows.yml'));
+    const elsewhere = await shellHarness(undefined, { CLAVILUX_HOME: path.resolve('/data/.clavilux') });
+    expect((await elsewhere.invoke('workflow-settings')).file).toBe(path.join(path.resolve('/data/.clavilux'), 'workflows.yml'));
   });
 
   it('are written whole, as JSON after a line that says what wrote them, in the order of their names', async () => {
@@ -8781,7 +8781,7 @@ describe('the settings of workflows', () => {
   it('answer only the window of the application', async () => {
     const shell = await shellHarness();
     for (const channel of ['workflow-settings', 'set-workflow-settings']) {
-      await expect(shell.handlers.get(`columbina:${channel}`)!(shell.unrelated, { enabled: false })).rejects.toThrow('IPC sender');
+      await expect(shell.handlers.get(`clavilux:${channel}`)!(shell.unrelated, { enabled: false })).rejects.toThrow('IPC sender');
     }
     expect(writesAtHome(shell)).toEqual([]);
   });

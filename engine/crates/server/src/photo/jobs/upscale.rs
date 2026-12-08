@@ -32,11 +32,11 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use columbina_infer::models::{esrgan, Run};
-use columbina_infer::{Cancel, InferError, Input};
-use columbina_model::grade::LONGEST_LABEL;
-use columbina_model::{Frame, Look, Media, Project, Rect as PhotoRect};
-use columbina_pixels::Plane;
+use clavilux_infer::models::{esrgan, Run};
+use clavilux_infer::{Cancel, InferError, Input};
+use clavilux_model::grade::LONGEST_LABEL;
+use clavilux_model::{Frame, Look, Media, Project, Rect as PhotoRect};
+use clavilux_pixels::Plane;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
@@ -517,10 +517,10 @@ mod tests {
     use std::cell::Cell;
     use std::path::Path;
 
-    use columbina_infer::{Cancel, InferError, Input, Output, OutputData};
-    use columbina_model::layers::{Hash, Layer, Selection};
-    use columbina_model::{Frame, Look, Op, Rect as PhotoRect};
-    use columbina_pixels::Plane;
+    use clavilux_infer::{Cancel, InferError, Input, Output, OutputData};
+    use clavilux_model::layers::{Hash, Layer, Selection};
+    use clavilux_model::{Frame, Look, Op, Rect as PhotoRect};
+    use clavilux_pixels::Plane;
     use serde_json::json;
 
     use super::{checked, enlarged, framed, named, outcome, taken_in, version_of, Writing, MEDIA};
@@ -769,8 +769,8 @@ mod tests {
             flip_horizontal: true,
             flip_vertical: false,
         };
-        old.lens = Some(columbina_model::lens::Lens::default());
-        old.raw = Some(columbina_model::raw::CameraRaw::default());
+        old.lens = Some(clavilux_model::lens::Lens::default());
+        old.raw = Some(clavilux_model::raw::CameraRaw::default());
         old.selection = Some(Selection {
             mask: Hash("4".repeat(64)),
         });
@@ -837,7 +837,7 @@ mod tests {
         assert!((held.x - 500.0).abs() < 1e-9 && (held.width - 100.0).abs() < 1e-9);
         let long = "v".repeat(200);
         let name = named(&long, 4);
-        assert_eq!(name.chars().count(), columbina_model::grade::LONGEST_LABEL);
+        assert_eq!(name.chars().count(), clavilux_model::grade::LONGEST_LABEL);
         assert!(name.ends_with(" ×4"));
     }
 
@@ -879,7 +879,7 @@ mod tests {
         for change in &done.changes {
             let named = serde_json::to_string(change).unwrap().replace(MEDIA, "m50");
             let op: Op = serde_json::from_str(&named).unwrap();
-            columbina_model::apply(&mut applied, op).unwrap();
+            clavilux_model::apply(&mut applied, op).unwrap();
         }
         let photo = &applied.photos[0];
         assert_eq!((photo.versions.len(), photo.version), (2, 1));

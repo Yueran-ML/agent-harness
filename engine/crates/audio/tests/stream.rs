@@ -2,9 +2,9 @@
 //! frames however the mix is handed over and the frames taken, and the very frames that the
 //! window of phases 1 and 2 (T4b's `OutputSource`) made of the same mix.
 
-use columbina_audio::graph::{radius, resampled};
-use columbina_audio::stream::Resampler;
-use columbina_audio::testing::Rng;
+use clavilux_audio::graph::{radius, resampled};
+use clavilux_audio::stream::Resampler;
+use clavilux_audio::testing::Rng;
 
 /// The frames that `OutputSource` made: the whole mix at hand from sample `base`, each frame
 /// `played` at the position `start · device + played · rate`, resampled from the window, laid on

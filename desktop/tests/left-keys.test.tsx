@@ -13,7 +13,7 @@ let leftKey: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.useFakeTimers();
   leftKey = vi.fn(async () => true);
-  vi.stubGlobal('columbina', { platform: 'win32', leftKey });
+  vi.stubGlobal('clavilux', { platform: 'win32', leftKey });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -49,13 +49,13 @@ describe('the keys that the menu had', () => {
   });
 
   it('are not handed back on macOS, where the menu keeps them, nor after the page is gone', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin', leftKey });
+    vi.stubGlobal('clavilux', { platform: 'darwin', leftKey });
     const mac = render(<Page />);
     fireEvent.keyDown(document.body, { key: 'F11', code: 'F11' });
     vi.runAllTimers();
     expect(leftKey).not.toHaveBeenCalled();
     mac.unmount();
-    vi.stubGlobal('columbina', { platform: 'win32', leftKey });
+    vi.stubGlobal('clavilux', { platform: 'win32', leftKey });
     const page = render(<Page />);
     fireEvent.keyDown(document.body, { key: 'F11', code: 'F11' });
     page.unmount();

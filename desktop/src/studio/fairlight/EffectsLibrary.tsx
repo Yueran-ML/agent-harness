@@ -2,7 +2,7 @@ import { useFairlightText } from './words';
 import { useEffectFavorites } from '../audio/effectFavorites';
 import type { FairlightText } from '../../messages/fairlight';
 import type { Effect } from '../engine';
-export const AUDIO_EFFECT_DRAG = 'application/x-columbina-audio-effect';
+export const AUDIO_EFFECT_DRAG = 'application/x-clavilux-audio-effect';
 export const AUDIO_EFFECTS: [Effect['kind'], FairlightText][] = [['gain', 'Gain'], ['limiter', 'Limiter'], ['soft_clipper', 'Soft Clipper'], ['stereo_width', 'Stereo Width'],
   ['de_esser', 'De-Esser'], ['de_hummer', 'De-Hummer'], ['noise_reduction', 'Noise Reduction'], ['pitch', 'Pitch']];
 /**

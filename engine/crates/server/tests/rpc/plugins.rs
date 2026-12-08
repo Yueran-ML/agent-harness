@@ -17,7 +17,7 @@ async fn engine_with(dir: &Path, plugins: &Path) -> Engine {
         dir,
         &["--no-proxies"],
         Stderr::Read,
-        &[("COLUMBINA_PLUGINS", plugins.as_os_str())],
+        &[("CLAVILUX_PLUGINS", plugins.as_os_str())],
     )
     .await
     {
@@ -32,13 +32,13 @@ fn install(plugins: &Path, args: &[&str]) -> PathBuf {
     let dir = plugins.join("fake-raw");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
-        env!("CARGO_BIN_EXE_columbina-fake-plugin"),
+        env!("CARGO_BIN_EXE_clavilux-fake-plugin"),
         dir.join("fake-raw.exe"),
     )
     .unwrap();
     let manifest = json!({
         "manifest": 1, "id": "fake-raw", "name": "Fake RAW", "version": "0.1.0",
-        "executable": "fake-raw.exe", "args": args, "protocol": 1, "vendor": "Columbina",
+        "executable": "fake-raw.exe", "args": args, "protocol": 1, "vendor": "Clavilux",
         "formats": [{"id": "fraw", "name": "Fake RAW", "extensions": ["fraw"]}],
     });
     std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
@@ -104,7 +104,7 @@ async fn the_plugins_of_this_user_are_listed_and_started_only_when_they_are_aske
     assert_eq!(
         *listed(&listing, "fake-raw"),
         json!({
-            "id": "fake-raw", "name": "Fake RAW", "version": "0.1.0", "vendor": "Columbina",
+            "id": "fake-raw", "name": "Fake RAW", "version": "0.1.0", "vendor": "Clavilux",
             "directory": fake.to_string_lossy(),
             "formats": [{"id": "fraw", "name": "Fake RAW", "extensions": ["fraw"]}],
             "state": "installed", "pids": [],

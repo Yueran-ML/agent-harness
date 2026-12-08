@@ -1,4 +1,4 @@
-//! The LUTs that nodes name, read by the LUT crate (`columbina_lut`) and put on the card: the
+//! The LUTs that nodes name, read by the LUT crate (`clavilux_lut`) and put on the card: the
 //! [`Luts`] of a compositor.
 //!
 //! A name is read when it is first met, or when [`CardLuts::prepare`] is called for a grade
@@ -7,7 +7,7 @@
 //! digest of its file) and kept, so that the same LUT in many nodes, or under two names, is
 //! on the card once; and those used longest ago are let go while all take more than a budget
 //! ([`TEXTURE_BUDGET`] at first, [`CardLuts::set_budget`]), as the cache of the LUT crate does
-//! its tables (`columbina_lut::LutCache`), to be made again if they are asked for again. The
+//! its tables (`clavilux_lut::LutCache`), to be made again if they are asked for again. The
 //! textures go from the card once no grade made ready with them holds them still. A name that cannot be read (no such file, a file that is not a LUT) leaves
 //! its node without a LUT, and the error is kept for the Color page to show, as `DaVinci`
 //! marks a node whose LUT is missing (p. 3413).
@@ -15,14 +15,14 @@
 //! The operation of a LUT is the body of the LUT crate (the same text for every LUT of the same
 //! shape and interpolation, so that swapping LUTs makes no new shader), its parameters, and its
 //! textures; [`super::graph`] puts it into its node after Hue and Saturation and before the HSL
-//! curves (p. 3331), with [`columbina_lut::gpu::WGSL`] as its library.
+//! curves (p. 3331), with [`clavilux_lut::gpu::WGSL`] as its library.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use columbina_lut::gpu::{Dimension, GpuLut, TexelFormat, TextureData, WGSL};
-use columbina_lut::{Interpolation, Lut, LutCache, Roots};
-use columbina_model::grade::{Grade, NodeKind};
+use clavilux_lut::gpu::{Dimension, GpuLut, TexelFormat, TextureData, WGSL};
+use clavilux_lut::{Interpolation, Lut, LutCache, Roots};
+use clavilux_model::grade::{Grade, NodeKind};
 
 use super::Luts;
 use crate::{ColorOp, Gpu, OpTexture, TextureKind};
@@ -290,7 +290,7 @@ impl CardLuts {
             depth_or_array_layers: data.depth,
         };
         let texture = self.gpu.device().create_texture(&wgpu::TextureDescriptor {
-            label: Some("columbina lut"),
+            label: Some("clavilux lut"),
             size,
             mip_level_count: 1,
             sample_count: 1,

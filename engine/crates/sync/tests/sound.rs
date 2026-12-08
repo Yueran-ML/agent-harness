@@ -17,8 +17,8 @@
 
 mod common;
 
-use columbina_model::{Rate, Time};
-use columbina_sync::{
+use clavilux_model::{Rate, Time};
+use clavilux_sync::{
     by_sound, coarse, features, fine, inside, judged, Alignment, Coarse, CoarseOptions, Extractor,
     Feature, Features, FineOptions, Reason, SyncError, Weighting, ACCEPTED,
 };

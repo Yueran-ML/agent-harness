@@ -306,7 +306,7 @@ async fn an_export_replaces_a_file_whole_but_never_media_and_its_luts_stay_in_th
     let names = &applied["names"];
     let cut = names["$t"].as_str().unwrap().to_owned();
     let grade = json!({ "level": "clip", "timeline": cut, "clip": id });
-    let node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    let node = serde_json::to_value(clavilux_model::Node::corrector("$node")).unwrap();
     agent
         .apply(
             json!([{ "op": "add_node", "grade": grade, "node": node, "links": [
@@ -386,7 +386,7 @@ async fn the_luts_of_an_export_keep_every_script_and_replace_none_unless_that_is
     let names = &applied["names"];
     let cut = names["$t"].as_str().unwrap().to_owned();
     let grade = json!({ "level": "clip", "timeline": cut, "clip": id });
-    let node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    let node = serde_json::to_value(clavilux_model::Node::corrector("$node")).unwrap();
     agent
         .apply(
             json!([{ "op": "add_node", "grade": grade, "node": node, "links": [

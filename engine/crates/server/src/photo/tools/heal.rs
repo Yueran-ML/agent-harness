@@ -38,12 +38,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_compose::Gpu;
-use columbina_model::grade::Composite;
-use columbina_model::layers::{Hash, Layer, LayerContent, GRADE_LAYER};
-use columbina_model::{Look, Project};
-use columbina_pixels::{Digest, PixelsError, Plane, Rect, Store};
-use columbina_view::{Button, Cursor, PointerKind};
+use clavilux_compose::Gpu;
+use clavilux_model::grade::Composite;
+use clavilux_model::layers::{Hash, Layer, LayerContent, GRADE_LAYER};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{Digest, PixelsError, Plane, Rect, Store};
+use clavilux_view::{Button, Cursor, PointerKind};
 use serde_json::Value;
 
 use super::input;
@@ -731,7 +731,7 @@ pub(super) trait Pixels {
     fn shifted(&mut self, rect: Rect, offset: (i64, i64)) -> Result<Plane<[f32; 4]>, ToolRefusal> {
         let read = held(moved(rect, (-offset.0, -offset.1)), self.picture());
         let plane = self.at(read)?;
-        Ok(columbina_retouch::heal::shifted(
+        Ok(clavilux_retouch::heal::shifted(
             &plane,
             offset,
             [
@@ -1518,8 +1518,8 @@ pub(super) mod tests {
     //! | `SEAM` | a healed pixel from the picture without the planted spot, through the processor's Poisson pass | 1e-3 |
     //! | `NEAR` | a point taken through a liquify field of whole numbers, read as half floats | 1e-6 |
 
-    use columbina_model::layers::Affine;
-    use columbina_pixels::{write_field, Format, Kind, Tile, TileSet};
+    use clavilux_model::layers::Affine;
+    use clavilux_pixels::{write_field, Format, Kind, Tile, TileSet};
 
     use super::*;
     use crate::photo::geometry::{Dihedral, Framing};
@@ -1891,7 +1891,7 @@ pub(super) mod tests {
     fn what_a_commit_read_holds_while_the_version_and_the_retouch_layer_are_as_they_were() {
         let mut project = Project::sample();
         let media_id = project.media[0].id.clone();
-        let mut photo = columbina_model::Photo::new("p1", media_id);
+        let mut photo = clavilux_model::Photo::new("p1", media_id);
         photo.versions[0] = look_of(vec![pixel_layer("y1", true), grade_layer()]);
         project.photos.push(photo.into());
         let (look, version) = current(&project, "p1").unwrap();

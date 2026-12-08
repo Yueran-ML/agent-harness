@@ -538,11 +538,11 @@ impl Wiper {
             count: None,
         };
         let wipe_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina wipe"),
+            label: Some("clavilux wipe"),
             entries: &[texture(0), texture(1), uniform(2, false)],
         });
         let tile_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina split"),
+            label: Some("clavilux split"),
             entries: &[
                 texture(3),
                 wgpu::BindGroupLayoutEntry {
@@ -555,7 +555,7 @@ impl Wiper {
             ],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("columbina wipe"),
+            label: Some("clavilux wipe"),
             source: wgpu::ShaderSource::Wgsl(format!("{COVERAGE_WGSL}\n{SHADER}").into()),
         });
         let pipeline = |layout: &wgpu::BindGroupLayout, entry: &str, label: &str| {
@@ -590,10 +590,10 @@ impl Wiper {
                 cache: None,
             })
         };
-        let wipe = pipeline(&wipe_layout, "fs_wipe", "columbina wipe");
-        let tile = pipeline(&tile_layout, "fs_tile", "columbina split");
+        let wipe = pipeline(&wipe_layout, "fs_wipe", "clavilux wipe");
+        let tile = pipeline(&tile_layout, "fs_tile", "clavilux split");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("columbina split"),
+            label: Some("clavilux split"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
@@ -601,7 +601,7 @@ impl Wiper {
             ..wgpu::SamplerDescriptor::default()
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina wipe"),
+            label: Some("clavilux wipe"),
             size: (WIPE_PARAMS * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -609,7 +609,7 @@ impl Wiper {
         let tile_stride =
             TILE_PARAMS.next_multiple_of(device.limits().min_uniform_buffer_offset_alignment);
         let tile_params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina split"),
+            label: Some("clavilux split"),
             size: u64::from(tile_stride) * MOST_TILES as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -683,7 +683,7 @@ impl Wiper {
             |texture: &wgpu::Texture| texture.create_view(&wgpu::TextureViewDescriptor::default());
         let (a_view, b_view, out_view) = (view(a), view(b), view(out));
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina wipe"),
+            label: Some("clavilux wipe"),
             layout: &self.wipe_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -701,10 +701,10 @@ impl Wiper {
             ],
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina wipe"),
+            label: Some("clavilux wipe"),
         });
         {
-            let mut pass = begin(&mut encoder, &out_view, "columbina wipe");
+            let mut pass = begin(&mut encoder, &out_view, "clavilux wipe");
             pass.set_pipeline(&self.wipe);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
@@ -787,7 +787,7 @@ impl Wiper {
         self.gpu.queue().write_buffer(&self.tile_params, 0, &bytes);
         for (view, _) in &views {
             groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("columbina split"),
+                label: Some("clavilux split"),
                 layout: &self.tile_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
@@ -811,10 +811,10 @@ impl Wiper {
         }
         let out_view = out.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina split"),
+            label: Some("clavilux split"),
         });
         {
-            let mut pass = begin(&mut encoder, &out_view, "columbina split");
+            let mut pass = begin(&mut encoder, &out_view, "clavilux split");
             pass.set_pipeline(&self.tile);
             for (index, (group, (_, cell))) in groups.iter().zip(&views).enumerate() {
                 if cell[2] == 0 || cell[3] == 0 {

@@ -1,7 +1,7 @@
 //! The flows between two pictures read back from the card (video spec §16.1), as Object Removal
 //! reads them: the pictures are of a smooth texture of grey, the second the first moved, so that
 //! the flows that should be found are known. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1.
+//! `CLAVILUX_REQUIRE_GPU` is 1.
 //!
 //! Bounds (guesses until run):
 //!
@@ -11,9 +11,9 @@
 
 use std::sync::Arc;
 
-use columbina_compose::flow::{read_flows, FlowReader};
-use columbina_compose::{gpu_for_tests, ColorRange, YuvMatrix};
-use columbina_media::{Alpha, NativePicture, PictureFormat};
+use clavilux_compose::flow::{read_flows, FlowReader};
+use clavilux_compose::{gpu_for_tests, ColorRange, YuvMatrix};
+use clavilux_media::{Alpha, NativePicture, PictureFormat};
 
 const WIDTH: u32 = 256;
 const HEIGHT: u32 = 192;

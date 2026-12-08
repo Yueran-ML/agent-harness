@@ -15,10 +15,10 @@
 
 use std::sync::Arc;
 
-use columbina_model::layers::{Affine, LayerContent};
-use columbina_model::{Look, Project};
-use columbina_pixels::raster;
-use columbina_pixels::{read_rgba, Plane, Store, TileSet};
+use clavilux_model::layers::{Affine, LayerContent};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::raster;
+use clavilux_pixels::{read_rgba, Plane, Store, TileSet};
 
 use super::{
     areas, bilinear_rgba, bilinear_u8, blocks, byte, current_look, digest_of, held, layer_of,

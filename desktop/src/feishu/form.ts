@@ -35,7 +35,7 @@ const fields = (value: unknown): Record<string, unknown> =>
   (value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 
 /**
- * The form that the window opens with, from what `columbina feishu --status --json` says: the app
+ * The form that the window opens with, from what `clavilux feishu --status --json` says: the app
  * that is set up, or an empty form on Feishu. With it, whether an app is set up.
  */
 export function formOf(status: unknown): { form: Form; setUp: boolean } {
@@ -69,7 +69,7 @@ export function complete(form: Form): boolean {
   return appIdFits(form.appId) && form.secret.trim() !== '' && !blankInside(form.secret);
 }
 
-/** What is handed to the program that checks and stores the app, as `columbina feishu --from-stdin` reads it. */
+/** What is handed to the program that checks and stores the app, as `clavilux feishu --from-stdin` reads it. */
 export function documentOf(form: Form): { domain: Platform; app_id: string; app_secret: string } {
   return { domain: form.platform, app_id: form.appId.trim(), app_secret: form.secret.trim() };
 }
@@ -82,7 +82,7 @@ export type Stored =
   | { kind: 'stored'; appId: string; secretIn: 'keyring' | 'file' | null }
   | { kind: 'refused'; said: string; elsewhere: boolean };
 
-/** Read what `columbina feishu --from-stdin` answered. It never holds the App Secret. */
+/** Read what `clavilux feishu --from-stdin` answered. It never holds the App Secret. */
 export function storedOf(answer: unknown): Stored {
   const given = fields(answer);
   const stored = fields(given.stored);

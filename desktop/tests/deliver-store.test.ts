@@ -115,7 +115,7 @@ describe('the queue and the presets that the Deliver page follows', () => {
     await store.refresh(1);
     tell('render.queue.changed', queueOf(40, [job('job-7', 'done')]));
     answers.set('render.queue.list', () => queueOf(2, [job('job-7', 'interrupted')]));
-    event({ kind: 'opened', session: 2, project: 'C:\\film\\.columbina\\studio', owned: true, pid: 1, revision: 0 });
+    event({ kind: 'opened', session: 2, project: 'C:\\film\\.clavilux\\studio', owned: true, pid: 1, revision: 0 });
     expect(store.getSnapshot()).toMatchObject({ session: 2, queue: null });
     await settle();
     expect(store.getSnapshot().queue).toEqual(queueOf(2, [job('job-7', 'interrupted')]));

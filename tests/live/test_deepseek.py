@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
+from clavilux.apps.launcher import main
 
 pytestmark = [
     pytest.mark.live,
@@ -31,8 +31,8 @@ QUESTION = (
 @pytest.fixture
 def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A working directory with one file, and a data directory that is thrown away."""
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "agents"))
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "agents"))
     directory = tmp_path / "work"
     directory.mkdir()
     (directory / "notes.txt").write_text(

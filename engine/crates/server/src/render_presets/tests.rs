@@ -1,5 +1,5 @@
-use columbina_model::color_management::{Preset as ColorPreset, Science};
-use columbina_model::{ColorSettings, Rate};
+use clavilux_model::color_management::{Preset as ColorPreset, Science};
+use clavilux_model::{ColorSettings, Rate};
 
 use super::*;
 
@@ -44,7 +44,7 @@ fn the_presets_of_the_studio_are_the_table_that_the_clients_are_tested_against()
         .map(|preset| Listed::of_studio(preset).json())
         .collect();
     let table = json!({"presets": presets});
-    if std::env::var("COLUMBINA_WRITE_EXAMPLES").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_EXAMPLES").as_deref() == Ok("1") {
         let mut text = serde_json::to_string_pretty(&table).unwrap();
         text.push('\n');
         std::fs::write(FILE, text).unwrap();
@@ -56,7 +56,7 @@ fn the_presets_of_the_studio_are_the_table_that_the_clients_are_tested_against()
     assert!(
         kept.as_ref() == Some(&table),
         "{FILE} is not the table of the presets of the studio as it is now: run the tests of \
-         columbina-server with COLUMBINA_WRITE_EXAMPLES=1 to write it anew"
+         clavilux-server with CLAVILUX_WRITE_EXAMPLES=1 to write it anew"
     );
 }
 
@@ -634,7 +634,7 @@ fn presets_are_exported_to_a_file_and_imported_from_one() {
     for (text, _why) in [
         ("not json".to_owned(), "no JSON"),
         (
-            json!({"format": "columbina.photo_presets", "version": 1, "presets": []}).to_string(),
+            json!({"format": "clavilux.photo_presets", "version": 1, "presets": []}).to_string(),
             "another format",
         ),
         (

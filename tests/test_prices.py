@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-import columbina.prices
-import columbina.session
-from columbina.kernel import Context
-from columbina.llm import AssistantMessage, CallConfig, LlmFailure, Usage
-from columbina.prices import (
+import clavilux.prices
+import clavilux.session
+from clavilux.kernel import Context
+from clavilux.llm import AssistantMessage, CallConfig, LlmFailure, Usage
+from clavilux.prices import (
     PRICES,
     SPENDING,
     Money,
@@ -22,7 +22,7 @@ from columbina.prices import (
     SpentElsewhereEvent,
     spent,
 )
-from columbina.session import (
+from clavilux.session import (
     SESSIONS,
     AsideEvent,
     AssistantAttemptEvent,
@@ -105,7 +105,7 @@ def test_a_model_is_found_by_the_longest_beginning_of_its_name() -> None:
 
 
 def test_the_known_prices_are_dated() -> None:
-    assert columbina.prices.AS_OF == "2026-10-26"
+    assert clavilux.prices.AS_OF == "2026-10-26"
     assert {(price.provider, price.model) for price in PRICES} >= {
         ("deepseek", "deepseek-flash"),
         ("anthropic", "claude-opus-5-5"),
@@ -237,8 +237,8 @@ def test_what_was_spent_adds_up() -> None:
 async def test_what_an_open_session_has_cost_is_kept_up_with_its_log(
     ctx: Context, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.prices)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.prices)
     session = ctx.use(SESSIONS).create(ctx, tmp_path)
     spending = ctx.use(SPENDING)
 
@@ -252,12 +252,12 @@ async def test_what_an_open_session_has_cost_is_kept_up_with_its_log(
 
 
 async def test_the_plugin_reads_the_prices_of_the_user(ctx: Context, tmp_path: Path) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     (tmp_path / "prices.yml").write_text(
         "- provider: openai\n  model: gpt\n  input: 1\n  output: 1\n", encoding="utf-8"
     )
 
-    await ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    await ctx.plugin(clavilux.prices, {"home": str(tmp_path)})
 
     assert ctx.use(SPENDING).prices.of("openai", "gpt-5") is not None
 
@@ -265,11 +265,11 @@ async def test_the_plugin_reads_the_prices_of_the_user(ctx: Context, tmp_path: P
 async def test_prices_that_cannot_be_read_leave_the_known_ones(
     ctx: Context, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     (tmp_path / "prices.yml").write_text("nonsense: [", encoding="utf-8")
 
-    with caplog.at_level(logging.WARNING, "columbina.prices"):
-        await ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    with caplog.at_level(logging.WARNING, "clavilux.prices"):
+        await ctx.plugin(clavilux.prices, {"home": str(tmp_path)})
 
     assert "the prices that are known count alone" in caplog.text
     assert ctx.use(SPENDING).prices.own == ()
@@ -307,8 +307,8 @@ def test_elsewhere_spending_is_added_without_pricing_the_matching_aside() -> Non
 async def test_spending_keeps_pending_aside_marks_across_incremental_reads(
     ctx: Context, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.prices)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.prices)
     session = ctx.use(SESSIONS).create(ctx, tmp_path)
     session.append(header("missing", "model"))
     session.append(

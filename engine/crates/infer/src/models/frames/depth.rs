@@ -13,7 +13,7 @@
 //! those of 32 pictures at once (`[32, 2405, 384]` each) and gives `depth` `[32, 1, 518, 910]`.
 //! Every depth is resized back to the size of its picture.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{named, IMAGENET_DEVIATION, IMAGENET_MEAN};
 use crate::error::InferError;

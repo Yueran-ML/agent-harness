@@ -15,18 +15,16 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use columbina_audio::constants::{samples as of_seconds, SCRUB_FADE, SCRUB_GRAIN};
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::graph::{
-    node_of, Controls, Graph, Maker, Options, Owner, Purpose, Taps, Warp,
-};
-use columbina_audio::play::device::{self, Feeding, Order, Player};
-use columbina_audio::play::engine::{Command, Engine, Grain, Retired, Run, Session, MOST_BLOCK};
-use columbina_audio::play::fetcher::{ring_feed, Fetch};
-use columbina_audio::play::Counters;
-use columbina_audio::rt::{messages, samples, MessageConsumer, MessageProducer};
-use columbina_audio::stream::Resampler;
-use columbina_model::Project;
+use clavilux_audio::constants::{samples as of_seconds, SCRUB_FADE, SCRUB_GRAIN};
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::graph::{node_of, Controls, Graph, Maker, Options, Owner, Purpose, Taps, Warp};
+use clavilux_audio::play::device::{self, Feeding, Order, Player};
+use clavilux_audio::play::engine::{Command, Engine, Grain, Retired, Run, Session, MOST_BLOCK};
+use clavilux_audio::play::fetcher::{ring_feed, Fetch};
+use clavilux_audio::play::Counters;
+use clavilux_audio::rt::{messages, samples, MessageConsumer, MessageProducer};
+use clavilux_audio::stream::Resampler;
+use clavilux_model::Project;
 
 /// The rate of the timelines and of the device.
 pub const RATE: u32 = 48_000;
@@ -77,9 +75,9 @@ pub fn one_track() -> Project {
     let timeline = &mut project.timelines[0];
     timeline
         .tracks
-        .retain(|track| track.kind == columbina_model::TrackKind::Audio);
+        .retain(|track| track.kind == clavilux_model::TrackKind::Audio);
     timeline.tracks[0].clips[0].length = 30 * 25;
-    project.media[0].facts.duration = columbina_model::Time {
+    project.media[0].facts.duration = clavilux_model::Time {
         ticks: 60 * 48_000,
         scale: 48_000,
     };
@@ -90,7 +88,7 @@ pub fn one_track() -> Project {
 pub struct Prepared {
     epoch: u64,
     session: Box<Session>,
-    ring: columbina_audio::rt::SampleConsumer,
+    ring: clavilux_audio::rt::SampleConsumer,
 }
 
 /// A session played on a clock of its own. See the module.
@@ -300,7 +298,7 @@ impl Sim {
         &mut self,
         project: &Project,
         from: i64,
-        producer: columbina_audio::rt::SampleProducer,
+        producer: clavilux_audio::rt::SampleProducer,
     ) {
         let rate = project.timelines[0].sample_rate;
         let mut resampler = Resampler::new(rate, RATE, 2, MOST_BLOCK);
@@ -382,7 +380,7 @@ impl Sim {
     }
 
     /// Holds `live` in place of the lane `path` of `owner` of the graph built last (T16).
-    pub fn live(&mut self, owner: &Owner, path: &str, live: columbina_audio::graph::Live) {
+    pub fn live(&mut self, owner: &Owner, path: &str, live: clavilux_audio::graph::Live) {
         let key = self
             .controls
             .as_ref()
@@ -464,12 +462,12 @@ pub fn largest_step(signal: &[f32]) -> f32 {
 /// fader, the pan, a threshold and an amount, a crossfade, clips at speeds, mono, stereo, 5.1
 /// and Adaptive tracks.
 #[allow(clippy::too_many_lines, reason = "a step for each kind of strip")]
-pub fn sixteen_tracks() -> columbina_model::Project {
-    use columbina_model::audio::{BusFormat, TrackFormat};
-    use columbina_model::{
+pub fn sixteen_tracks() -> clavilux_model::Project {
+    use clavilux_model::audio::{BusFormat, TrackFormat};
+    use clavilux_model::{
         Bus, Lane, LaneKind, LanePoint, Output, Send, SourceRef, Speed, Time, TrackKind, Vca,
     };
-    let mut project = columbina_model::Project::sample();
+    let mut project = clavilux_model::Project::sample();
     let timeline = &mut project.timelines[0];
     timeline
         .tracks
@@ -491,8 +489,8 @@ pub fn sixteen_tracks() -> columbina_model::Project {
         mute: false,
         solo: false,
         vcas: vec![],
-        automation_arm: columbina_model::AutomationArm::Unarmed,
-        lanes: columbina_model::Lanes::new(),
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
+        lanes: clavilux_model::Lanes::new(),
     });
     let lane = |points: &[(i64, f64)]| Lane {
         points: points
@@ -534,15 +532,15 @@ pub fn sixteen_tracks() -> columbina_model::Project {
                 on: true,
                 pre: n % 2 == 0,
                 level_db: -6.0,
-                pan: columbina_model::Pan {
+                pan: clavilux_model::Pan {
                     y: -0.5,
-                    ..columbina_model::Pan::default()
+                    ..clavilux_model::Pan::default()
                 },
             });
             audio.strip.vcas = vec!["VCA1".into()];
             // Every fourth track ducked by the two before it (T11), its amount on a lane.
             if n >= 2 && n % 4 == 3 {
-                audio.strip.track_fx = Some(columbina_model::audio::fx::Ducker {
+                audio.strip.track_fx = Some(clavilux_model::audio::fx::Ducker {
                     on: true,
                     sources: vec![
                         SourceRef::Track(format!("A{}", n - 1)),

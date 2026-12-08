@@ -2,10 +2,10 @@
 //! that it has controls of come out as the values to set them to, and set so the graph sounds as
 //! one built from the changed project; everything else needs another graph.
 
-use columbina_audio::graph::{retune, without_clip_levels, Graph, Options, Purpose};
-use columbina_audio::testing::Rng;
-use columbina_model::audio::fx::GainFx;
-use columbina_model::{Effect, Insert, Lane, LaneKind, LanePoint, Project, Time, TrackKind, Vca};
+use clavilux_audio::graph::{retune, without_clip_levels, Graph, Options, Purpose};
+use clavilux_audio::testing::Rng;
+use clavilux_model::audio::fx::GainFx;
+use clavilux_model::{Effect, Insert, Lane, LaneKind, LanePoint, Project, Time, TrackKind, Vca};
 
 /// Three stereo tracks out to B1, A3 also sending to B2, which goes out to B1; a VCA over A2;
 /// the equalizer of A1 and the Dynamics of A2 on.
@@ -24,9 +24,9 @@ fn project() -> Project {
             track
         })
         .collect();
-    let mut b2 = columbina_model::Bus::first();
+    let mut b2 = clavilux_model::Bus::first();
     b2.id = "B2".into();
-    b2.strip.outputs = vec![columbina_model::Output {
+    b2.strip.outputs = vec![clavilux_model::Output {
         bus: "B1".into(),
         on: true,
     }];
@@ -35,12 +35,12 @@ fn project() -> Project {
         .audio
         .strip
         .sends
-        .push(columbina_model::Send {
+        .push(clavilux_model::Send {
             bus: "B2".into(),
             on: true,
             pre: false,
             level_db: -6.0,
-            pan: columbina_model::Pan::default(),
+            pan: clavilux_model::Pan::default(),
         });
     timeline.tracks[0].audio.strip.eq.on = true;
     timeline.tracks[1].audio.strip.dynamics.on = true;
@@ -53,8 +53,8 @@ fn project() -> Project {
         mute: false,
         solo: false,
         vcas: vec![],
-        automation_arm: columbina_model::AutomationArm::Unarmed,
-        lanes: columbina_model::Lanes::new(),
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
+        lanes: clavilux_model::Lanes::new(),
     });
     timeline.tracks[0].audio.strip.inserts.push(Insert {
         id: "fx1".into(),
@@ -72,11 +72,11 @@ fn built(project: &Project) -> Graph {
 }
 
 /// 9600 samples of the monitor from sample 0, the clips sounding noise, with `sets` set first.
-fn played(graph: &mut Graph, sets: &[(columbina_audio::graph::Control, f32)]) -> Vec<f32> {
+fn played(graph: &mut Graph, sets: &[(clavilux_audio::graph::Control, f32)]) -> Vec<f32> {
     let mut feed = |clip: usize,
                     range: std::ops::Range<i64>,
                     out: &mut [&mut [f32]]|
-     -> Result<(), columbina_audio::feed::FeedError> {
+     -> Result<(), clavilux_audio::feed::FeedError> {
         for (channel, out) in out.iter_mut().enumerate() {
             for (n, sample) in out.iter_mut().enumerate() {
                 let at = range.start + i64::try_from(n).unwrap();
@@ -211,13 +211,13 @@ fn a_fixed_gain_or_pan_of_a_clip_is_set_as_the_graph_plays_and_sounds_as_built()
     // Keyframes are another graph: no control, and left as they are.
     let mut keyed = base.clone();
     keyed.timelines[0].tracks[0].clips[0].gain_db =
-        columbina_model::AudioParam::Keys(vec![columbina_model::AudioKey {
+        clavilux_model::AudioParam::Keys(vec![clavilux_model::AudioKey {
             at: Time {
                 ticks: 0,
                 scale: 48_000,
             },
             value: -3.0,
-            interp: columbina_model::KeyInterp::Linear,
+            interp: clavilux_model::KeyInterp::Linear,
         }]);
     let graph = built(&keyed);
     let mut moved = keyed.clone();
@@ -225,13 +225,13 @@ fn a_fixed_gain_or_pan_of_a_clip_is_set_as_the_graph_plays_and_sounds_as_built()
     let controls = graph.controls();
     assert!(controls
         .control(
-            &columbina_audio::graph::Owner::Track("A1".into()),
+            &clavilux_audio::graph::Owner::Track("A1".into()),
             "clip.c1.gain_db"
         )
         .is_none());
     assert!(controls
         .control(
-            &columbina_audio::graph::Owner::Track("A1".into()),
+            &clavilux_audio::graph::Owner::Track("A1".into()),
             "clip.c1.pan"
         )
         .is_some());
@@ -311,7 +311,7 @@ fn a_change_of_what_the_graph_is_made_of_needs_another_graph() {
             "a format",
             Box::new(|p| {
                 let audio = &mut p.timelines[0].tracks[0].audio;
-                audio.format = columbina_model::TrackFormat::Mono;
+                audio.format = clavilux_model::TrackFormat::Mono;
                 audio.channels = 1;
             }),
         ),
@@ -322,19 +322,19 @@ fn a_change_of_what_the_graph_is_made_of_needs_another_graph() {
         (
             "the Automation Arm of a track turned Off",
             Box::new(|p| {
-                p.timelines[0].tracks[0].audio.automation_arm = columbina_model::AutomationArm::Off;
+                p.timelines[0].tracks[0].audio.automation_arm = clavilux_model::AutomationArm::Off;
             }),
         ),
         (
             "the Automation Arm of a bus turned Off",
             Box::new(|p| {
-                p.timelines[0].buses[0].automation_arm = columbina_model::AutomationArm::Off;
+                p.timelines[0].buses[0].automation_arm = clavilux_model::AutomationArm::Off;
             }),
         ),
         (
             "the Automation Arm of a VCA turned Off",
             Box::new(|p| {
-                p.timelines[0].vcas[0].automation_arm = columbina_model::AutomationArm::Off;
+                p.timelines[0].vcas[0].automation_arm = clavilux_model::AutomationArm::Off;
             }),
         ),
         (
@@ -365,7 +365,7 @@ fn a_change_of_what_the_graph_is_made_of_needs_another_graph() {
             "a kind of band",
             Box::new(|p| {
                 p.timelines[0].tracks[0].audio.strip.eq.bands[2].kind =
-                    columbina_model::audio::fx::EqKind::Notch;
+                    clavilux_model::audio::fx::EqKind::Notch;
             }),
         ),
     ];

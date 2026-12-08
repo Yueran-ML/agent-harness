@@ -1,4 +1,4 @@
-"""Where the sign-in to GitHub is kept: ``columbina.github.store``."""
+"""Where the sign-in to GitHub is kept: ``clavilux.github.store``."""
 
 import asyncio
 import subprocess
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from columbina.github.app import App, GitHubError
-from columbina.github.store import (
+from clavilux.github.app import App, GitHubError
+from clavilux.github.store import (
     AVATAR,
     CREDENTIALS,
     LOCK,
@@ -21,8 +21,8 @@ from columbina.github.store import (
     signed,
     tokens,
 )
-from columbina.llm import credentials
-from columbina.llm.credentials import key_for, origin_of
+from clavilux.llm import credentials
+from clavilux.llm.credentials import key_for, origin_of
 from support.processes import python
 from support.vault import Memory
 
@@ -75,7 +75,7 @@ def test_the_tokens_lie_in_the_keyring_under_a_file_of_their_own_and_in_no_file(
 
     signed_in(home)
 
-    filed_under = f"columbina {(home / CREDENTIALS).resolve()}"
+    filed_under = f"clavilux {(home / CREDENTIALS).resolve()}"
     assert sorted(vault.held) == [(filed_under, "access"), (filed_under, "refresh")]
     assert nowhere_in_the_files_of(home)
     assert credentials.stored(home / CREDENTIALS) == {
@@ -276,7 +276,7 @@ def holding(lock: Path) -> "subprocess.Popen[str]":
     holds = (
         "import sys, time\n"
         "from pathlib import Path\n"
-        "from columbina.session.lock import acquire\n"
+        "from clavilux.session.lock import acquire\n"
         "held = acquire(Path(sys.argv[1]))\n"
         "print('held' if held else 'not held', flush=True)\n"
         "time.sleep(60)\n"

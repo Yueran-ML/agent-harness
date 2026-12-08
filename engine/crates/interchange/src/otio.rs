@@ -38,7 +38,7 @@
 //!
 //! # What only the studio reads
 //!
-//! Everything else is under `metadata["columbina"]`, which other programs keep and pass on
+//! Everything else is under `metadata["clavilux"]`, which other programs keep and pass on
 //! without reading. On each clip, track and transition: its id, what the formats of other
 //! editors have no place for (the text of a title, a colour, the exact range of its media and
 //! its speed as fractions, speed points, where its picture is put, how it is cut and laid over
@@ -49,7 +49,7 @@
 
 use std::fmt::Write as _;
 
-use columbina_model::{Rate, Time};
+use clavilux_model::{Rate, Time};
 use serde_json::{json, Map, Value};
 
 use crate::ir::{
@@ -64,11 +64,11 @@ mod read;
 pub use archive::import_archive;
 pub use read::{import, OtioError};
 
-/// The version of what is written under `metadata["columbina"]`.
+/// The version of what is written under `metadata["clavilux"]`.
 pub const METADATA_FORMAT: u32 = 1;
 
 /// The key of what only the studio reads, in the metadata of an object.
-const OWN: &str = "columbina";
+const OWN: &str = "clavilux";
 
 /// The key of the one media reference of a clip, as the library names it.
 const DEFAULT_MEDIA: &str = "DEFAULT_MEDIA";
@@ -258,7 +258,7 @@ fn crop_value(crop: &Crop) -> Value {
     })
 }
 
-/// What is under `metadata["columbina"]` of a thing: its id, `more` of it, and what the
+/// What is under `metadata["clavilux"]` of a thing: its id, `more` of it, and what the
 /// project keeps of it where that is known.
 fn metadata(id: &str, more: Map<String, Value>, native: Option<&Value>) -> Value {
     let mut own = more;
@@ -402,7 +402,7 @@ fn track_value(timeline: &Timeline, track: &Track, notes: &mut Vec<Note>) -> Val
     })
 }
 
-/// The name of a kind of transition under `metadata["columbina"]`.
+/// The name of a kind of transition under `metadata["clavilux"]`.
 fn transition_name(kind: TransitionKind) -> &'static str {
     match kind {
         TransitionKind::Dissolve => "dissolve",
@@ -754,8 +754,8 @@ pub fn path_of_url(url: &str) -> String {
 pub(crate) mod tests {
     use std::collections::BTreeSet;
 
-    use columbina_model::retime::SignedSpeed;
-    use columbina_model::{Media as ModelMedia, Time, Timeline as ModelTimeline};
+    use clavilux_model::retime::SignedSpeed;
+    use clavilux_model::{Media as ModelMedia, Time, Timeline as ModelTimeline};
 
     use super::*;
     use crate::from_model;
@@ -884,7 +884,7 @@ pub(crate) mod tests {
     const DEMO: &str = r#"{
   "OTIO_SCHEMA": "Timeline.1",
   "metadata": {
-    "columbina": {
+    "clavilux": {
       "format": 1,
       "id": "t1",
       "rate": { "num": 24, "den": 1 },
@@ -929,7 +929,7 @@ pub(crate) mod tests {
     "children": [
       {
         "OTIO_SCHEMA": "Track.1",
-        "metadata": { "columbina": { "id": "V1", "locked": false } },
+        "metadata": { "clavilux": { "id": "V1", "locked": false } },
         "name": "Video 1",
         "source_range": null,
         "effects": [],
@@ -954,7 +954,7 @@ pub(crate) mod tests {
           {
             "OTIO_SCHEMA": "Clip.2",
             "metadata": {
-              "columbina": {
+              "clavilux": {
                 "id": "a",
                 "link": "l1",
                 "range": {
@@ -976,7 +976,7 @@ pub(crate) mod tests {
             "media_references": {
               "DEFAULT_MEDIA": {
                 "OTIO_SCHEMA": "ExternalReference.1",
-                "metadata": { "columbina": { "id": "m1" } },
+                "metadata": { "clavilux": { "id": "m1" } },
                 "name": "a b.mov",
                 "available_range": {
                   "OTIO_SCHEMA": "TimeRange.1",
@@ -991,7 +991,7 @@ pub(crate) mod tests {
           },
           {
             "OTIO_SCHEMA": "Transition.1",
-            "metadata": { "columbina": { "id": "x1", "kind": "dissolve" } },
+            "metadata": { "clavilux": { "id": "x1", "kind": "dissolve" } },
             "name": "Cross Dissolve",
             "in_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 6.0 },
             "out_offset": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 6.0 },
@@ -1001,7 +1001,7 @@ pub(crate) mod tests {
           {
             "OTIO_SCHEMA": "Clip.2",
             "metadata": {
-              "columbina": {
+              "clavilux": {
                 "id": "b",
                 "range": {
                   "start": { "ticks": 240000, "scale": 24000 },
@@ -1032,7 +1032,7 @@ pub(crate) mod tests {
             "media_references": {
               "DEFAULT_MEDIA": {
                 "OTIO_SCHEMA": "ExternalReference.1",
-                "metadata": { "columbina": { "id": "m1" } },
+                "metadata": { "clavilux": { "id": "m1" } },
                 "name": "a b.mov",
                 "available_range": {
                   "OTIO_SCHEMA": "TimeRange.1",
@@ -1047,7 +1047,7 @@ pub(crate) mod tests {
           },
           {
             "OTIO_SCHEMA": "Clip.2",
-            "metadata": { "columbina": { "id": "t", "title": "Hello" } },
+            "metadata": { "clavilux": { "id": "t", "title": "Hello" } },
             "name": "Hello",
             "source_range": {
               "OTIO_SCHEMA": "TimeRange.1",
@@ -1074,7 +1074,7 @@ pub(crate) mod tests {
       },
       {
         "OTIO_SCHEMA": "Track.1",
-        "metadata": { "columbina": { "id": "A1", "locked": false } },
+        "metadata": { "clavilux": { "id": "A1", "locked": false } },
         "name": "Audio 1",
         "source_range": null,
         "effects": [],
@@ -1085,7 +1085,7 @@ pub(crate) mod tests {
           {
             "OTIO_SCHEMA": "Clip.2",
             "metadata": {
-              "columbina": {
+              "clavilux": {
                 "id": "c",
                 "link": "l1",
                 "range": {
@@ -1107,7 +1107,7 @@ pub(crate) mod tests {
             "media_references": {
               "DEFAULT_MEDIA": {
                 "OTIO_SCHEMA": "ExternalReference.1",
-                "metadata": { "columbina": { "id": "m1" } },
+                "metadata": { "clavilux": { "id": "m1" } },
                 "name": "a b.mov",
                 "available_range": {
                   "OTIO_SCHEMA": "TimeRange.1",
@@ -1182,9 +1182,9 @@ pub(crate) mod tests {
     }
 
     /// The timeline of the project that has every kind of thing of a cut, as it is exchanged.
-    fn cut() -> (columbina_model::Project, Timeline) {
+    fn cut() -> (clavilux_model::Project, Timeline) {
         let mut project = from_model::tests::cut();
-        project.timelines[0].start_timecode = columbina_model::Timecode {
+        project.timelines[0].start_timecode = clavilux_model::Timecode {
             frame: 90000,
             drop_frame: false,
         };
@@ -1233,7 +1233,7 @@ pub(crate) mod tests {
             .unwrap()
             .iter()
             .flat_map(|track| track["children"].as_array().unwrap())
-            .find(|child| child["metadata"]["columbina"]["id"] == id)
+            .find(|child| child["metadata"]["clavilux"]["id"] == id)
             .unwrap()
     }
 
@@ -1281,7 +1281,7 @@ pub(crate) mod tests {
         assert_eq!(ramp["effects"][0]["OTIO_SCHEMA"], "LinearTimeWarp.1");
         assert_eq!(ramp["effects"][0]["time_scalar"], 2.0);
         assert_eq!(
-            ramp["metadata"]["columbina"]["speed_points"],
+            ramp["metadata"]["clavilux"]["speed_points"],
             json!([
                 { "frame": 0, "speed": { "num": 1, "den": 1 } },
                 { "frame": 20, "speed": { "num": 3, "den": 1 } },
@@ -1307,7 +1307,7 @@ pub(crate) mod tests {
     fn a_file_of_the_studio_is_read_back_as_the_timeline_that_it_was_written_from() {
         let (project, timeline) = cut();
         let document = read(&export(&timeline));
-        let own = &document["metadata"]["columbina"];
+        let own = &document["metadata"]["clavilux"];
         assert_eq!(own["format"], METADATA_FORMAT);
         // The timeline, put together again of what each thing of the file keeps.
         let mut written = own["native"]["timeline"].clone();
@@ -1317,12 +1317,12 @@ pub(crate) mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|track| track["metadata"]["columbina"]["id"] == *id);
+                .find(|track| track["metadata"]["clavilux"]["id"] == *id);
             let track = if let Some(of_stack) = of_stack {
-                let mut track = of_stack["metadata"]["columbina"]["native"].clone();
+                let mut track = of_stack["metadata"]["clavilux"]["native"].clone();
                 let (mut clips, mut transitions) = (vec![], vec![]);
                 for child in of_stack["children"].as_array().unwrap() {
-                    let native = child["metadata"]["columbina"]["native"].clone();
+                    let native = child["metadata"]["clavilux"]["native"].clone();
                     match child["OTIO_SCHEMA"].as_str().unwrap() {
                         "Clip.2" => clips.push(native),
                         "Transition.1" => transitions.push(native),
@@ -1354,14 +1354,14 @@ pub(crate) mod tests {
         written["tracks"] = tracks.into();
         let read: ModelTimeline = serde_json::from_value(written).unwrap();
         assert_eq!(read, *project.timelines[0]);
-        let media: Vec<columbina_model::Shared<ModelMedia>> = own["media"]
+        let media: Vec<clavilux_model::Shared<ModelMedia>> = own["media"]
             .as_array()
             .unwrap()
             .iter()
             .map(|media| serde_json::from_value(media["native"].clone()).unwrap())
             .collect();
         assert_eq!(media, project.media);
-        assert_eq!(own["native"]["schema"], columbina_model::SCHEMA);
+        assert_eq!(own["native"]["schema"], clavilux_model::SCHEMA);
     }
 
     #[test]
@@ -1420,7 +1420,7 @@ pub(crate) mod tests {
         let dip = child(&document, "x1");
         assert_eq!(dip["transition_type"], "Custom");
         assert_eq!(dip["name"], "Dip to Black");
-        assert_eq!(dip["metadata"]["columbina"]["kind"], "dip_to_black");
+        assert_eq!(dip["metadata"]["clavilux"]["kind"], "dip_to_black");
         let note = &exported.notes[0];
         assert_eq!(note.kind, NoteKind::Transition);
         assert!(note.reason.contains("Dip to Black"));
@@ -1444,7 +1444,7 @@ pub(crate) mod tests {
         }];
         let written = &read(&export(&timeline))["tracks"]["markers"][0];
         assert_eq!(written["color"], "PURPLE");
-        assert_eq!(written["metadata"]["columbina"]["color"], "LAVENDER");
+        assert_eq!(written["metadata"]["clavilux"]["color"], "LAVENDER");
     }
 
     #[test]
@@ -1471,7 +1471,7 @@ pub(crate) mod tests {
             json!([
                 {
                     "OTIO_SCHEMA": "Marker.2",
-                    "metadata": { "columbina": {
+                    "metadata": { "clavilux": {
                         "at": 30, "length": 0, "color": "BLUE", "note": "check the cut",
                     } },
                     "name": "Scene 2",
@@ -1484,7 +1484,7 @@ pub(crate) mod tests {
                 },
                 {
                     "OTIO_SCHEMA": "Marker.2",
-                    "metadata": { "columbina": { "at": 100, "length": 12, "color": "", "note": "" } },
+                    "metadata": { "clavilux": { "at": 100, "length": 12, "color": "", "note": "" } },
                     "name": "",
                     "color": "RED",
                     "marked_range": {
@@ -1545,7 +1545,7 @@ pub(crate) mod tests {
         let document = read(&export(&timeline));
         let picture = child(&document, "a");
         assert_eq!(picture["name"], "Opening");
-        let own = &picture["metadata"]["columbina"];
+        let own = &picture["metadata"]["clavilux"];
         assert_eq!(own["own_name"], true);
         assert_eq!(
             own["transform"],
@@ -1559,7 +1559,7 @@ pub(crate) mod tests {
         );
         assert_eq!(own["crop"]["left"], 0.1);
         assert_eq!(own["composite"], "screen");
-        let sound = &child(&document, "c")["metadata"]["columbina"];
+        let sound = &child(&document, "c")["metadata"]["clavilux"];
         assert_eq!(
             (&sound["level"], &sound["pan"]),
             (&json!(-6.0), &json!(0.5))
@@ -1578,8 +1578,8 @@ pub(crate) mod tests {
         let reference = &child(&document, "a")["media_references"]["DEFAULT_MEDIA"];
         assert_eq!(reference["OTIO_SCHEMA"], "MissingReference.1");
         assert_eq!(reference["name"], "a b.mov");
-        assert_eq!(reference["metadata"]["columbina"]["id"], "m1");
-        let kept = &document["metadata"]["columbina"]["media"][0];
+        assert_eq!(reference["metadata"]["clavilux"]["id"], "m1");
+        let kept = &document["metadata"]["clavilux"]["media"][0];
         assert_eq!(kept["offline"], true);
         assert_eq!(kept["reel"], "A001");
         assert_eq!(kept["path"], "C:/media/a b.mov");

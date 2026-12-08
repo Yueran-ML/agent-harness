@@ -1,12 +1,12 @@
 //! The tests of what is behind X-Trans, of DNGs that the tests write
-//! (`columbina_libraw::synthetic`, a `CFARepeatPatternDim` of six by six): a raw still taken in
+//! (`clavilux_libraw::synthetic`, a `CFARepeatPatternDim` of six by six): a raw still taken in
 //! and developed on the Photo page, given to a timeline as a mosaic that develops at a third of
 //! its size at its half tier, and a sequence of `CinemaDNG` refused.
 //!
 //! None of these has run yet: they were written without a build (2026-11-27).
 
-use columbina_libraw::synthetic::Dng;
-use columbina_raw::Demosaic;
+use clavilux_libraw::synthetic::Dng;
+use clavilux_raw::Demosaic;
 
 use super::*;
 use crate::raw::{RawPixels, RawRequest, RawSettings, Tier};

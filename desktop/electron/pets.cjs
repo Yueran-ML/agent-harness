@@ -18,7 +18,7 @@ const ROWS = ['idle', 'runRight', 'runLeft', 'wave', 'jump', 'failed', 'waiting'
 const MANIFEST_MOST = 64 * 1024;
 const SHEET_MOST = 16 * 1024 * 1024;
 const PETS_MOST = 100;
-/** What the file of the state says a task is doing, as the plugin columbina.pets writes it. */
+/** What the file of the state says a task is doing, as the plugin clavilux.pets writes it. */
 const STATES = ['idle', 'thinking', 'review', 'waiting', 'failed', 'done'];
 const LABEL_MOST = 80;
 

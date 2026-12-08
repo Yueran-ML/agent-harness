@@ -52,21 +52,21 @@ describe('when the opening plays', () => {
 
   it('is kept under a name that the older version did not use', () => {
     // What stood under the old name was the state of a switch that began as on. Nobody chose it.
-    expect(openingStorageKey).toBe('columbina-opening');
-    expect(openingStorageKey).not.toBe('columbina-play-intro');
+    expect(openingStorageKey).toBe('clavilux-opening');
+    expect(openingStorageKey).not.toBe('clavilux-play-intro');
   });
 });
 
 describe('what is kept of the opening', () => {
   it('is nothing at the first start, and that it was seen after it', () => {
-    const kept = storage({ 'columbina-play-intro': 'true' });
+    const kept = storage({ 'clavilux-play-intro': 'true' });
     vi.stubGlobal('localStorage', kept);
     expect(storedOpening()).toEqual({ show: true, always: false });
     storeOpening(false);
     expect(kept.kept[openingStorageKey]).toBe('seen');
     expect(storedOpening()).toEqual({ show: false, always: false });
     // What the older version kept is left as it is.
-    expect(kept.kept['columbina-play-intro']).toBe('true');
+    expect(kept.kept['clavilux-play-intro']).toBe('true');
   });
 
   it('is the choice to see it every time, until that is taken back', () => {

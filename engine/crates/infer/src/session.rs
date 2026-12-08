@@ -87,7 +87,7 @@ impl Watcher {
         let done = Arc::new(AtomicBool::new(false));
         let seen = Arc::clone(&done);
         let thread = std::thread::Builder::new()
-            .name("columbina-infer-cancel".to_owned())
+            .name("clavilux-infer-cancel".to_owned())
             .spawn(move || watch(&cancel, &seen, terminate))
             .ok();
         Watcher { done, thread }

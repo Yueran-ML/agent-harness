@@ -12,7 +12,7 @@
 //! not take), its units are given the times of their chunk spread by their characters
 //! ([`spread`]).
 
-use columbina_model::transcript::{Transcript, Word, SILENCE_US, TRANSCRIPT_VERSION};
+use clavilux_model::transcript::{Transcript, Word, SILENCE_US, TRANSCRIPT_VERSION};
 use serde::{Deserialize, Serialize};
 
 /// The least pause that ends a sentence where no punctuation does: a second and a half.

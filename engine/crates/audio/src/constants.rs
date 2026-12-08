@@ -6,7 +6,7 @@
 //! reference (§15, whose numbers C-… are cited) differ, the plan holds. Times are in seconds and
 //! become samples by [`samples`] at the rate of the timeline. The ranges and defaults of the
 //! parameters of each effect are with the effect's parameters in the model (`fx.rs` of
-//! `columbina-model`), not here: these are the numbers of how the sound is made.
+//! `clavilux-model`), not here: these are the numbers of how the sound is made.
 
 /// The samples in `seconds` at `rate`, to the nearest.
 #[must_use]
@@ -671,6 +671,6 @@ pub const RNNOISE_RATES: (u32, u32) = (8_000, 384_000);
 /// The constants of the drawing, thinning and moving of lanes of automation (C-A4: how far a
 /// thinned lane may go from what was drawn; C-A6: the ramp at each end of a range raised or
 /// lowered), kept with the edits of lanes in the model, which work them out.
-pub use columbina_model::audio::automation::{
+pub use clavilux_model::audio::automation::{
     LANE_RAMP_PER_SECOND, LANE_THIN_LEVEL_DB, LANE_THIN_PAN_SHARE, LANE_THIN_SHARE,
 };

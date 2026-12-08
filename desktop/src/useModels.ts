@@ -25,7 +25,7 @@ export function useModels() {
 
   /** Ask a service for its models, whatever is known of them. */
   const ask = useCallback(async (service: string) => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge) return;
     const number = (asked.current.get(service) ?? 0) + 1;
     asked.current.set(service, number);

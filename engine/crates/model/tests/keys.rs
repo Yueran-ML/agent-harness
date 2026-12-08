@@ -2,10 +2,8 @@
 //! ([`Op::SetKeys`], [`Op::SpliceKeys`]): what they change, what takes them back, and what they
 //! refuse.
 
-use columbina_model::grade::{
-    Interp, Key, Kind, Link, Node, Param, Qualifier, Window, WindowShape,
-};
-use columbina_model::{apply, apply_done, Change, Grade, History, Op, OpError, Project, Target};
+use clavilux_model::grade::{Interp, Key, Kind, Link, Node, Param, Qualifier, Window, WindowShape};
+use clavilux_model::{apply, apply_done, Change, Grade, History, Op, OpError, Project, Target};
 
 fn c1() -> Target {
     Target::Clip {

@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use columbina_model::{Op, Project};
+use clavilux_model::{Op, Project};
 
 use crate::journal::{self, Appender};
 use crate::store::{Store, StoreError};
@@ -490,7 +490,7 @@ impl Saver {
             appended: AtomicU64::new(0),
         });
         let thread = thread::Builder::new()
-            .name("columbina-saver".into())
+            .name("clavilux-saver".into())
             .spawn({
                 let shared = Arc::clone(&shared);
                 move || run(&shared, period, report)
@@ -775,7 +775,7 @@ mod tests {
                 }),
             )
             .unwrap();
-            let mut history = columbina_model::History::new(Project::sample());
+            let mut history = clavilux_model::History::new(Project::sample());
             saver.changed(history.snapshot());
             saver.flush().unwrap();
             let changed = history
@@ -808,7 +808,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = Store::open(dir.path()).unwrap();
         let saver = Saver::with_period(store, Duration::from_millis(1), |_| {}).unwrap();
-        let mut history = columbina_model::History::new(Project::sample());
+        let mut history = clavilux_model::History::new(Project::sample());
         saver.changed(history.snapshot());
         saver.flush().unwrap();
         let before = saver.saves();
@@ -866,7 +866,7 @@ mod tests {
         drop(engines);
         let quick = Duration::from_millis(100);
         let saver = Saver::with_quick(store, Duration::from_millis(1), quick).unwrap();
-        let mut history = columbina_model::History::new(Project::sample());
+        let mut history = clavilux_model::History::new(Project::sample());
         saver.changed(history.snapshot());
         saver.flush().unwrap();
         let changed = history
@@ -891,8 +891,8 @@ mod tests {
     #[test]
     #[ignore = "two one-minute editing measurements; run explicitly with --ignored --nocapture"]
     fn a_minute_of_editing_reports_all_snapshot_and_journal_bytes_on_small_and_l() {
-        use columbina_model::samples::large::{Size, Spec};
-        use columbina_model::samples::session::{session, Step};
+        use clavilux_model::samples::large::{Size, Spec};
+        use clavilux_model::samples::session::{session, Step};
         for large in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let (store, project) = if large {
@@ -901,7 +901,7 @@ mod tests {
                 let (store, _) = Store::open(dir.path()).unwrap();
                 (store, Project::sample())
             };
-            let mut history = columbina_model::History::new(project);
+            let mut history = clavilux_model::History::new(project);
             if large {
                 let ripple = session(history.project())
                     .into_iter()

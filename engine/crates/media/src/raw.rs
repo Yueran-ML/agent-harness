@@ -41,7 +41,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
-use columbina_model::{ColorRange, Facts};
+use clavilux_model::{ColorRange, Facts};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{MediaError, NativePicture, PictureFormat};
@@ -349,8 +349,8 @@ impl SettingSpec {
 }
 
 /// The colours of a developed frame, as its source says them. A source says a gamut and a gamma
-/// by the names that the model writes its own by ([`columbina_model::Gamut`],
-/// [`columbina_model::Gamma`]: `rec2020`, `linear`) where they are among those, and else, or
+/// by the names that the model writes its own by ([`clavilux_model::Gamut`],
+/// [`clavilux_model::Gamma`]: `rec2020`, `linear`) where they are among those, and else, or
 /// besides, the name of a colour space of the configuration of OCIO (`BMDFilm WideGamut Gen5`).
 /// What the engine makes of them is the matter of its colour management, not of this crate.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -841,7 +841,7 @@ impl Registry {
     /// What reads the file of media: [`Registry::route_media`] of its path and the codec of its
     /// picture.
     #[must_use]
-    pub fn route_of(&self, media: &columbina_model::Media) -> Route {
+    pub fn route_of(&self, media: &clavilux_model::Media) -> Route {
         let codec = media.facts.video.as_ref().map(|video| video.codec.as_str());
         self.route_media(Path::new(&media.path), codec)
     }
@@ -1086,7 +1086,7 @@ mod tests {
     fn the_tier_of_a_monitor_is_the_smallest_that_covers_it() {
         let facts = RawFacts {
             facts: Facts {
-                duration: columbina_model::Time {
+                duration: clavilux_model::Time {
                     ticks: 24,
                     scale: 24,
                 },

@@ -1,7 +1,7 @@
 //! Real DSP readings and their reset state, independent of the server/UI.
-use columbina_audio::fx::{denoise, width};
-use columbina_audio::testing::{render, Run};
-use columbina_audio::{Layout, Node, Spec};
+use clavilux_audio::fx::{denoise, width};
+use clavilux_audio::testing::{render, Run};
+use clavilux_audio::{Layout, Node, Spec};
 
 #[test]
 fn width_scope_is_actual_left_and_right_output() {

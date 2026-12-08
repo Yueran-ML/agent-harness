@@ -9,7 +9,7 @@
 //! with a `lang` is a name to show; those without one are those that a camera or a lens is known
 //! by, as Lensfun takes them. What is not known (the `acm` models, `<crop>`, `<focal>` and
 //! `<aperture>` of a lens, `real-focal`) is passed over; a file that is not XML, that is not safe
-//! to parse ([`columbina_model::xml`]) or that is not a database is passed over whole and
+//! to parse ([`clavilux_model::xml`]) or that is not a database is passed over whole and
 //! counted. A later file says again what an earlier one said of a lens of the same maker and
 //! model, and wins, as Lensfun lets its user's folder win.
 //!
@@ -40,18 +40,18 @@
 
 use std::path::{Path, PathBuf};
 
-use columbina_model::xml;
+use clavilux_model::xml;
 
 use super::models::{Distortion, Tca, Vignetting};
 
 /// The folders that the database of Lensfun is read from, those that are there, in the order
 /// that they are read: the `lensfun` folder of the app's resources (beside the folder of the
 /// engine's program, as the packaged app brings `resources/engine`), then `lensfun` in the
-/// user's folder of Columbina (`home`), whose files win; or, where `COLUMBINA_LENSFUN` is set,
+/// user's folder of Clavilux (`home`), whose files win; or, where `CLAVILUX_LENSFUN` is set,
 /// the absolute folders that it names, in its order, alone.
 #[must_use]
 pub fn folders(home: Option<&Path>) -> Vec<PathBuf> {
-    if let Some(named) = std::env::var_os("COLUMBINA_LENSFUN").filter(|value| !value.is_empty()) {
+    if let Some(named) = std::env::var_os("CLAVILUX_LENSFUN").filter(|value| !value.is_empty()) {
         return std::env::split_paths(&named)
             .filter(|path| path.is_absolute() && path.is_dir())
             .collect();

@@ -1,4 +1,4 @@
-//! The stabilizer of a clip drawn on the card (`columbina_compose::fusion`, The stabilizer):
+//! The stabilizer of a clip drawn on the card (`clavilux_compose::fusion`, The stabilizer):
 //! what comes out of the composition of the clip (its source, where it has none of its own)
 //! put where the matrix of the stabilizer says, before the layer of the clip is laid on the
 //! canvas. A shift by whole pixels moves the picture by those pixels exactly, and what it is
@@ -6,17 +6,17 @@
 //! source before the composition; an enlargement about the middle is the Transform of that
 //! size, to the bit; and a stabilizer that moves nothing draws the layer as one without it, to
 //! the bit, by the same passes. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1.
+//! `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorRange, Composite, Compositor, Crop, Fusion, Gpu,
     LayerColor, Scene, SceneLayer, Source, Target, Transform, YuvCoding, YuvMatrix,
 };
-use columbina_media::{Alpha, NativePicture, PictureFormat};
-use columbina_model::fusion::{Fused, FusedKind, FusedNode, Transformed};
-use columbina_model::stabilize::{Matrix, IDENTITY};
+use clavilux_media::{Alpha, NativePicture, PictureFormat};
+use clavilux_model::fusion::{Fused, FusedKind, FusedNode, Transformed};
+use clavilux_model::stabilize::{Matrix, IDENTITY};
 
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 8;

@@ -34,10 +34,10 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_ai::ranges::Ranges;
-use columbina_infer::{Cancel, Device};
-use columbina_model::audio::MOST_CHANNELS;
-use columbina_model::{Id, Media, Project};
+use clavilux_ai::ranges::Ranges;
+use clavilux_infer::{Cancel, Device};
+use clavilux_model::audio::MOST_CHANNELS;
+use clavilux_model::{Id, Media, Project};
 use serde_json::{json, Value};
 
 use super::plan::{self, Process, BLOCK, ENCODING, RATE, STEMS_CHUNK};
@@ -729,7 +729,7 @@ mod tests {
     //! | `1e-6` | a sample of the stems is within this of what the fake processing made of it (a cross-fade of one value with itself rounds) |
     //! | `1e-5` | a sample of a cross-fade is within this of the line between the two pieces |
 
-    use columbina_model::audio::sound_ai::{DialogueLeveler, SoundAi, VoiceIsolation};
+    use clavilux_model::audio::sound_ai::{DialogueLeveler, SoundAi, VoiceIsolation};
 
     use super::*;
     use crate::video_ai::store::Stores;

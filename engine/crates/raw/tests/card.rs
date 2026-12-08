@@ -11,10 +11,10 @@
               values that floats hold exactly, and what was seen, sent and wanted named so"
 )]
 
-use columbina_compose::{card_for_tests, Gpu};
-use columbina_raw::card::{Developer, OUTPUT};
-use columbina_raw::colour::{xyz_from_rgb, D65, REC2020};
-use columbina_raw::{
+use clavilux_compose::{card_for_tests, Gpu};
+use clavilux_raw::card::{Developer, OUTPUT};
+use clavilux_raw::colour::{xyz_from_rgb, D65, REC2020};
+use clavilux_raw::{
     develop, Area, CameraColour, Cfa, Channel, Demosaic, Develop, Highlights, Linearization,
     Mosaic, Sensor, SensorLevels, XTrans,
 };
@@ -57,7 +57,7 @@ fn sensor() -> Sensor {
         linearization: None,
         area: None,
         as_shot: [1.9, 1.0, 1.4],
-        colour: CameraColour::ToXyzD65(columbina_raw::colour::product(
+        colour: CameraColour::ToXyzD65(clavilux_raw::colour::product(
             &xyz_from_rgb(REC2020, D65),
             &mixing,
         )),
@@ -108,7 +108,7 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[f32; 3]> {
     let (width, height) = (texture.width(), texture.height());
     let row = (width * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("columbina developed read"),
+        label: Some("clavilux developed read"),
         size: u64::from(row) * u64::from(height),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
@@ -116,7 +116,7 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<[f32; 3]> {
     let mut encoder = gpu
         .device()
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina developed read"),
+            label: Some("clavilux developed read"),
         });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {

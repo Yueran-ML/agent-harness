@@ -13,14 +13,14 @@
 
 use std::f64::consts::TAU;
 
-use columbina_audio::analysis::{
+use clavilux_audio::analysis::{
     analyze, level_match, normalize, normalize_clips, Analysis, Analyzer, Level, Normalized,
     SetLevel, Volume,
 };
-use columbina_audio::constants::LOUDNESS_DEFAULT_TOLERANCE;
-use columbina_audio::standards::{self, by_id, Measure, Verdict, STANDARDS};
-use columbina_audio::testing::{noise, Rng};
-use columbina_audio::Layout;
+use clavilux_audio::constants::LOUDNESS_DEFAULT_TOLERANCE;
+use clavilux_audio::standards::{self, by_id, Measure, Verdict, STANDARDS};
+use clavilux_audio::testing::{noise, Rng};
+use clavilux_audio::Layout;
 
 const RATE: u32 = 48_000;
 
@@ -443,7 +443,7 @@ fn the_verdict_colours_by_the_tolerance_of_each_standard() {
 
 #[test]
 fn captured_level_keeps_full_precision_and_the_short_reference_fallback() {
-    use columbina_audio::analysis::{level_match_level, level_match_to};
+    use clavilux_audio::analysis::{level_match_level, level_match_to};
     let reference = of(&program(29, -21.437, 3.0));
     let target = of(&program(31, -30.0, 3.0));
     let captured = level_match_level(&reference).unwrap();

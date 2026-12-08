@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.text import whole
+from clavilux.text import whole
 
 HIGH, LOW = chr(0xD83D), chr(0xDE00)
 """The two halves of a face that grins."""

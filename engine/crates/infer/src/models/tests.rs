@@ -29,7 +29,7 @@
 use std::cell::{Cell, RefCell};
 use std::f32::consts::FRAC_PI_2;
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::affine::{self, Crop};
 use super::anchors::{self, Anchor, Decoding};

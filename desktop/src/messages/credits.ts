@@ -1,5 +1,5 @@
 /**
- * The words of the credits and licences of the settings (`app/Credits.tsx`): what Columbina does
+ * The words of the credits and licences of the settings (`app/Credits.tsx`): what Clavilux does
  * with the software and the data of others that it brings or downloads, and what their licences or
  * their makers ask to be said, in English, Chinese and Japanese. Each is said by its English, as the
  * lens corrections are (`messages/lens.ts`). The names of the software, of the models and of their
@@ -14,15 +14,15 @@ const entries = {
   'Models that are downloaded when they are first used': ['首次使用时才下载的模型', '初めて使うときにダウンロードするモデル'],
   'Open its page': ['打开项目主页', 'ページを開く'],
   // What the list is, and where the whole notices are.
-  'Columbina is made with the software and the data of others, each under its own license.': [
-    'Columbina 使用了第三方开源软件与数据，均遵循各自的许可证。',
-    'Columbina は他者のソフトウェアとデータを使っています。それぞれに固有のライセンスがあります。',
+  'Clavilux is made with the software and the data of others, each under its own license.': [
+    'Clavilux 使用了第三方开源软件与数据，均遵循各自的许可证。',
+    'Clavilux は他者のソフトウェアとデータを使っています。それぞれに固有のライセンスがあります。',
   ],
   'Their whole notices and the texts of their licenses come with the application, in its folder of licenses.': [
     '完整版权声明与许可证全文随应用程序附带，存放在它的许可文件夹中。',
     'それらの表示とライセンスの全文は、アプリケーションのライセンスのフォルダーにあります。',
   ],
-  // What Columbina does with each piece of software.
+  // What Clavilux does with each piece of software.
   'Reads, writes and converts video and sound.': ['读取、写入和转换视频与音频。', '動画と音声の読み込み、書き出し、変換を行います。'],
   'Manages color, with the ACES configs that are built into it.': [
     '管理色彩，并使用其内置的 ACES 配置。',

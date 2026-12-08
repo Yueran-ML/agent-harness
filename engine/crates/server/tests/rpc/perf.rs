@@ -1,24 +1,24 @@
 //! The times of a large project through the engine itself: the binary started on a project of
-//! the benchmarks (`columbina_model::samples::large`), and a client that opens it and edits it
+//! the benchmarks (`clavilux_model::samples::large`), and a client that opens it and edits it
 //! as the desktop does. It needs a quiet machine and a release build, and never runs with the
 //! other tests: it is ignored, and run by one command (from `engine/`, through the script that
 //! lets one heavy job run at a time):
 //!
 //! ```text
-//! COLUMBINA_BENCH_SIZE=L \
-//! COLUMBINA_BENCH_BASELINE="F:/agent harness/_review/perf/baseline-L.json" \
+//! CLAVILUX_BENCH_SIZE=L \
+//! CLAVILUX_BENCH_BASELINE="F:/agent harness/_review/perf/baseline-L.json" \
 //! bash "F:/agent harness/_review/heavy.sh" \
-//!   cargo test --release -p columbina-server --test rpc perf::the_times -- --ignored --nocapture
+//!   cargo test --release -p clavilux-server --test rpc perf::the_times -- --ignored --nocapture
 //! ```
 //!
 //! It prints one object of JSON on stdout, and under it the same numbers as a page to read,
 //! each beside the budget of the plan and beside the baseline. The baseline is a file outside
-//! the repository, named by `COLUMBINA_BENCH_BASELINE`: where there is none yet, this run is
+//! the repository, named by `CLAVILUX_BENCH_BASELINE`: where there is none yet, this run is
 //! written as it; where there is one, it is compared with and left as it is
-//! (`COLUMBINA_BENCH_REBASE=1` writes this run over it). `COLUMBINA_BENCH_SIZE` is `M`, `L`
-//! (as when it is not set) or `XL`; `COLUMBINA_BENCH_DIR` is where the project is made (a
-//! directory `columbina-bench-<size>` in it, which is left there), a temporary directory
-//! otherwise; `COLUMBINA_BENCH_OUT` is a file that the object is written to as well.
+//! (`CLAVILUX_BENCH_REBASE=1` writes this run over it). `CLAVILUX_BENCH_SIZE` is `M`, `L`
+//! (as when it is not set) or `XL`; `CLAVILUX_BENCH_DIR` is where the project is made (a
+//! directory `clavilux-bench-<size>` in it, which is left there), a temporary directory
+//! otherwise; `CLAVILUX_BENCH_OUT` is a file that the object is written to as well.
 //!
 //! Nothing is held to a bound here: times depend on the machine and on what else it does, and
 //! what the benchmarks hold the engine to is counted elsewhere (`model/tests/large.rs`,
@@ -33,11 +33,11 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime};
 
-use columbina_model::resolve::{duration, video_at};
-use columbina_model::samples::large::{written, Size, Spec};
-use columbina_model::samples::session::{session, Step};
-use columbina_model::Project;
-use columbina_store::samples::write_large;
+use clavilux_model::resolve::{duration, video_at};
+use clavilux_model::samples::large::{written, Size, Spec};
+use clavilux_model::samples::session::{session, Step};
+use clavilux_model::Project;
+use clavilux_store::samples::write_large;
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdout, Command};
@@ -95,7 +95,7 @@ struct Started {
 
 /// Start the engine on `dir`, headless, and wait for the line that says where it listens.
 async fn start(dir: &Path) -> Started {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_columbina-engine"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clavilux-engine"))
         .arg("--project")
         .arg(dir)
         .arg("--headless")
@@ -364,9 +364,9 @@ fn memory_of(pid: u32) -> Option<(u64, u64)> {
     Some((kilobytes * 1024, kilobytes * 1024))
 }
 
-/// The size to run: `COLUMBINA_BENCH_SIZE`, or a film.
+/// The size to run: `CLAVILUX_BENCH_SIZE`, or a film.
 fn size() -> Size {
-    match std::env::var("COLUMBINA_BENCH_SIZE") {
+    match std::env::var("CLAVILUX_BENCH_SIZE") {
         Ok(name) => Size::named(&name).unwrap_or_else(|| panic!("no size is named {name}")),
         Err(_) => Size::L,
     }
@@ -381,7 +381,7 @@ fn written_at(file: &Path) -> Option<(SystemTime, u64)> {
 /// How many bytes the journal of the project holds, beside its file: none where there is no
 /// journal.
 fn journal_bytes(file: &Path) -> u64 {
-    std::fs::metadata(file.with_file_name(columbina_store::JOURNAL_FILE))
+    std::fs::metadata(file.with_file_name(clavilux_store::JOURNAL_FILE))
         .map_or(0, |meta| meta.len())
 }
 
@@ -553,11 +553,11 @@ fn resolve(project: &Project, numbers: &mut Numbers) {
     numbers.put("resolve_us_a_frame_max", most);
 }
 
-/// Where the project of the run is made: a directory of `COLUMBINA_BENCH_DIR`, which is kept,
+/// Where the project of the run is made: a directory of `CLAVILUX_BENCH_DIR`, which is kept,
 /// or a temporary one, which is taken away with what is given back.
 fn project_dir(size: Size) -> (PathBuf, Option<tempfile::TempDir>) {
-    if let Some(dir) = std::env::var_os("COLUMBINA_BENCH_DIR") {
-        let dir = PathBuf::from(dir).join(format!("columbina-bench-{}", size.name()));
+    if let Some(dir) = std::env::var_os("CLAVILUX_BENCH_DIR") {
+        let dir = PathBuf::from(dir).join(format!("clavilux-bench-{}", size.name()));
         (dir, None)
     } else {
         let dir = tempfile::tempdir().unwrap();
@@ -570,12 +570,12 @@ fn project_dir(size: Size) -> (PathBuf, Option<tempfile::TempDir>) {
 fn report(numbers: &Numbers) {
     let text = numbers.object();
     println!("{text}");
-    if let Some(out) = std::env::var_os("COLUMBINA_BENCH_OUT") {
+    if let Some(out) = std::env::var_os("CLAVILUX_BENCH_OUT") {
         std::fs::write(out, format!("{text}\n")).unwrap();
     }
     let mut baseline = None;
-    if let Some(file) = std::env::var_os("COLUMBINA_BENCH_BASELINE").map(PathBuf::from) {
-        let rebase = std::env::var_os("COLUMBINA_BENCH_REBASE").is_some();
+    if let Some(file) = std::env::var_os("CLAVILUX_BENCH_BASELINE").map(PathBuf::from) {
+        let rebase = std::env::var_os("CLAVILUX_BENCH_REBASE").is_some();
         match std::fs::read_to_string(&file) {
             Ok(before) if !rebase => {
                 let before: Value = serde_json::from_str(&before).unwrap();

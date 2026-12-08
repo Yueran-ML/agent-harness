@@ -3,15 +3,15 @@
 //! after. They are kept in `tests/data/ops-examples.json`, one to a line, for the copies of the
 //! project that the clients keep to be checked against the engine.
 //!
-//! The file is written anew when `COLUMBINA_WRITE_EXAMPLES=1` is set; otherwise it is checked to
+//! The file is written anew when `CLAVILUX_WRITE_EXAMPLES=1` is set; otherwise it is checked to
 //! be as the engine applies the operations now.
 
 use std::path::Path;
 
-use columbina_model::fusion::{self, Composition, Input};
-use columbina_model::grade::{Interp, Key, Kind, Link, Node, Param, Port, Pos, Target};
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::fusion::{self, Composition, Input};
+use clavilux_model::grade::{Interp, Key, Kind, Link, Node, Param, Port, Pos, Target};
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, apply_done, Alignment, Bin, Clip, Cue, Grade, Group, Marker, MarkerColor, Op, Placed,
     Project, Proxy, Rate, Rgba, Source, Speed, TextAlign, Time, TitleStyle, Track, TrackKind,
     Transition, TransitionKind,
@@ -75,7 +75,7 @@ fn set_clip(id: &str) -> Op {
 
 /// `set_clip` of c2 to a gain that rises from -12 dB to 0 dB, easing in, over a second of m1.
 fn keyed_gain() -> Op {
-    use columbina_model::{AudioKey, AudioParam, KeyInterp};
+    use clavilux_model::{AudioKey, AudioParam, KeyInterp};
     let mut op = set_clip("c2");
     if let Op::SetClip { gain_db, .. } = &mut op {
         *gain_db = Some(AudioParam::Keys(vec![
@@ -97,8 +97,8 @@ fn keyed_gain() -> Op {
 /// `add_track` of a 5.1 track of sound, muted and solo-safe, whose strip is at -6 dB with a Gain
 /// in an insert and a Ducker that A1 drives, with a clip of m1 whose channels are named.
 fn sound_track() -> Op {
-    use columbina_model::audio::fx::{Ducker, GainFx};
-    use columbina_model::{
+    use clavilux_model::audio::fx::{Ducker, GainFx};
+    use clavilux_model::{
         ChannelMap, ChannelSource, ChannelSources, Effect, Insert, SourceRef, TrackFormat,
     };
     let mut clip = Clip::of_media("", "m1", at(1), 0, 30);
@@ -195,8 +195,8 @@ fn base() -> Project {
                 right: "c5".into(),
                 length: 10,
                 align: Alignment::Center,
-                fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-                fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+                fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
                 smooth: None,
             },
         },
@@ -223,7 +223,7 @@ fn base() -> Project {
 /// the operation.
 #[allow(clippy::too_many_lines)]
 fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
-    let mut media = columbina_model::Media::clone(&Project::sample().media[0]);
+    let mut media = clavilux_model::Media::clone(&Project::sample().media[0]);
     media.id = String::new();
     media.name = "b-roll.mov".into();
     media.path = "C:/media/b-roll.mov".into();
@@ -282,7 +282,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
         20,
     );
     colour.link = Some(String::new());
-    let mut timeline = columbina_model::Timeline::new("", "Second", Rate { num: 30, den: 1 });
+    let mut timeline = clavilux_model::Timeline::new("", "Second", Rate { num: 30, den: 1 });
     timeline.tracks =
         shared(vec![Track::new("", TrackKind::Audio)
             .with_clips(vec![Clip::of_media("", "m1", at(1), 0, 30)])]);
@@ -483,7 +483,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             Op::SetProxy {
                 media: "m1".into(),
                 proxy: Some(Proxy {
-                    path: "C:/work/.columbina/studio/cache/proxies/m1-0123456789ab.mov".into(),
+                    path: "C:/work/.clavilux/studio/cache/proxies/m1-0123456789ab.mov".into(),
                     width: 1920,
                     height: 1080,
                     codec: "hevc".into(),
@@ -637,7 +637,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             Op::SetMediaColor {
                 id: "m1".into(),
                 input: Some(Some("DJI D-Gamut/D-Log".into())),
-                levels: Some(columbina_model::Levels::Full),
+                levels: Some(clavilux_model::Levels::Full),
                 lut: None,
                 inverse_drt: None,
             },
@@ -666,7 +666,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 id: "m1".into(),
                 input: None,
                 levels: None,
-                lut: Some(columbina_model::color_management::LutPair {
+                lut: Some(clavilux_model::color_management::LutPair {
                     one: Some("Shapers/log.cube".into()),
                     three: Some("Film/Look.cube".into()),
                 }),
@@ -680,12 +680,12 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 id: "m1".into(),
                 layout: Some("5.1(side)".into()),
                 streams: Some(vec![
-                    columbina_model::AudioStream {
+                    clavilux_model::AudioStream {
                         index: 1,
                         channels: 6,
                         layout: Some("5.1(side)".into()),
                     },
-                    columbina_model::AudioStream {
+                    clavilux_model::AudioStream {
                         index: 2,
                         channels: 1,
                         layout: None,
@@ -745,8 +745,8 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                     right: "c9".into(),
                     length: 8,
                     align: Alignment::End,
-                    fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-                    fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                    fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+                    fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
                     smooth: None,
                 },
             },
@@ -882,7 +882,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     all
 }
 
-/// The settings of the developing of camera raw (see `columbina_model::raw`), set on a clip, on
+/// The settings of the developing of camera raw (see `clavilux_model::raw`), set on a clip, on
 /// media and in the project for a source, and taken away from a clip again; and on the current
 /// version of a photo.
 fn raw_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
@@ -927,7 +927,7 @@ fn raw_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     ]
 }
 
-/// The marks of a clip for the render cache (see `columbina_model::render_cache`) and the
+/// The marks of a clip for the render cache (see `clavilux_model::render_cache`) and the
 /// settings of the cache of the project, set and taken back to the defaults.
 fn cache_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     let of_clip = |cache: serde_json::Value| {
@@ -1199,7 +1199,7 @@ fn interchange_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     }));
     // Sound alone, as a recorder writes it: m9 once it is added to the base, whose first
     // sample was taken an hour after midnight.
-    let mut take = columbina_model::Media::clone(&Project::sample().media[0]);
+    let mut take = clavilux_model::Media::clone(&Project::sample().media[0]);
     take.id = String::new();
     take.name = "take.wav".into();
     take.path = "C:/media/take.wav".into();
@@ -1381,7 +1381,7 @@ fn interchange_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
 /// A still of `width` by `height` pixels, turned by `rotation` to be shown upright, as it is
 /// added with no id.
 fn still_media(name: &str, width: u32, height: u32, rotation: i16) -> Op {
-    let mut media = columbina_model::Media::clone(&Project::sample().media[0]);
+    let mut media = clavilux_model::Media::clone(&Project::sample().media[0]);
     media.id = String::new();
     media.name = name.into();
     media.path = format!("C:/photos/{name}");
@@ -2446,7 +2446,7 @@ fn set_n9(params: serde_json::Value) -> Op {
 
 /// A qualifier, whole: the oranges of a picture, its edge blurred.
 fn qualifier() -> serde_json::Value {
-    let mut whole = serde_json::to_value(columbina_model::Qualifier::default()).unwrap();
+    let mut whole = serde_json::to_value(clavilux_model::Qualifier::default()).unwrap();
     whole["hue"]["center"] = 8.0.into();
     whole["hue"]["width"] = 10.0.into();
     whole["hue"]["soft"] = 4.0.into();
@@ -2459,7 +2459,7 @@ fn qualifier() -> serde_json::Value {
 
 /// A window list, containing all five shapes and keeping an unfinished Curve draft.
 fn windows() -> serde_json::Value {
-    use columbina_model::grade::{Window, WindowShape};
+    use clavilux_model::grade::{Window, WindowShape};
     serde_json::to_value([
         Window::new("w1", WindowShape::linear()),
         Window::new("w2", WindowShape::circular()),
@@ -2902,7 +2902,7 @@ fn grade_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 grade: c1(),
                 node: {
                     let mut outside = Node::corrector("");
-                    if let columbina_model::NodeKind::Corrector(corrector) = &mut outside.kind {
+                    if let clavilux_model::NodeKind::Corrector(corrector) = &mut outside.kind {
                         corrector.key.input.invert = true;
                     }
                     outside
@@ -2913,7 +2913,7 @@ fn grade_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                     Link {
                         from: "n9".into(),
                         to: String::new(),
-                        kind: columbina_model::Port::Key,
+                        kind: clavilux_model::Port::Key,
                         input: 0,
                     },
                     Link::rgb("", "output"),
@@ -3687,7 +3687,7 @@ fn text_node() -> Op {
         "op": "add_fusion_node", "timeline": "t1", "clip": "c1",
         "node": {
             "id": "", "kind": "text_plus", "label": "Title", "params": {
-                "text": "Columbina\nFusion", "size": 0.1, "center": {"x": 0.5, "y": 0.3},
+                "text": "Clavilux\nFusion", "size": 0.1, "center": {"x": 0.5, "y": 0.3},
                 "justify": "left", "line_spacing": 1.2, "tracking": 0.05,
                 "transform": {"select": "words", "angle": 5},
                 "fill": {"color": {"r": 1, "g": 0.9, "b": 0.2, "a": 1}},
@@ -4044,7 +4044,7 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }
-    if std::env::var("COLUMBINA_WRITE_EXAMPLES").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_EXAMPLES").as_deref() == Ok("1") {
         std::fs::write(FILE, &text).unwrap();
         return;
     }
@@ -4053,6 +4053,6 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
     assert!(
         read(&kept).is_some() && read(&kept) == read(&text),
         "{FILE} is not as the engine applies the operations now: run the tests of \
-         columbina-model with COLUMBINA_WRITE_EXAMPLES=1 to write it anew"
+         clavilux-model with CLAVILUX_WRITE_EXAMPLES=1 to write it anew"
     );
 }

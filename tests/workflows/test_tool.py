@@ -13,20 +13,20 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from pydantic import JsonValue
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.agent import Agent
-from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
-from columbina.fs import FS, Access, Refuse
-from columbina.kernel import Next, ServiceKey
-from columbina.llm import ToolCallBlock
-from columbina.permissions import PERMISSIONS, PROJECT_FILE, Permissions
-from columbina.prices import SPENDING, Price, Prices, Spending
-from columbina.session import ToolCallEvent, UserMessageEvent
-from columbina.spelling import real
-from columbina.tools import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.agent import Agent
+from clavilux.approval import APPROVAL_ASK, ApprovalRequest, Outcome
+from clavilux.fs import FS, Access, Refuse
+from clavilux.kernel import Next, ServiceKey
+from clavilux.llm import ToolCallBlock
+from clavilux.permissions import PERMISSIONS, PROJECT_FILE, Permissions
+from clavilux.prices import SPENDING, Price, Prices, Spending
+from clavilux.session import ToolCallEvent, UserMessageEvent
+from clavilux.spelling import real
+from clavilux.tools import (
     PRE_EXECUTE,
     RESULT,
     Decision,
@@ -37,15 +37,15 @@ from columbina.tools import (
     ToolOutcome,
     ToolRun,
 )
-from columbina.workflows import tool as workflow_module
-from columbina.workflows.config import SWITCHED_OFF, Config
-from columbina.workflows.mode import Mode
-from columbina.workflows.notices import ASKS_FIRST, UNTRUSTED
-from columbina.workflows.records import ConsentedRecord, RunRecord, RunStore, SourceRecord
-from columbina.workflows.saved import BUILTIN, SavedWorkflows
-from columbina.workflows.script import MAX_SOURCE, Script, ScriptInvalid
-from columbina.workflows.tool import ARGS_WARNING, WorkflowArgs, WorkflowTool
-from columbina.workflows.types import (
+from clavilux.workflows import tool as workflow_module
+from clavilux.workflows.config import SWITCHED_OFF, Config
+from clavilux.workflows.mode import Mode
+from clavilux.workflows.notices import ASKS_FIRST, UNTRUSTED
+from clavilux.workflows.records import ConsentedRecord, RunRecord, RunStore, SourceRecord
+from clavilux.workflows.saved import BUILTIN, SavedWorkflows
+from clavilux.workflows.script import MAX_SOURCE, Script, ScriptInvalid
+from clavilux.workflows.tool import ARGS_WARNING, WorkflowArgs, WorkflowTool
+from clavilux.workflows.types import (
     LIVE,
     Edit,
     EditsInvalid,
@@ -54,14 +54,14 @@ from columbina.workflows.types import (
     RunSource,
     StopCause,
 )
-from columbina.workflows.views import summary_of
+from clavilux.workflows.views import summary_of
 from support.loop import Harness, user
 from support.spellings import needs_case_ignored
 from workflows.test_records import sample
 
 if TYPE_CHECKING:
-    from columbina.workflows.run import Run
-    from columbina.workflows.service import StartRequest, Workflows
+    from clavilux.workflows.run import Run
+    from clavilux.workflows.service import StartRequest, Workflows
 
 # A deadlock guard for broken tests; no product latency or performance claim.
 GUARD_SECONDS = 5
@@ -167,7 +167,7 @@ class FakeService:
         ask_merge: bool = False,
         consented: tuple[ConsentedRecord, ...] | None = None,
     ) -> Run:
-        from columbina.workflows.service import StartRequest
+        from clavilux.workflows.service import StartRequest
 
         if self.error is not None:
             raise self.error
@@ -251,10 +251,10 @@ async def bench(
     permission_config: Mapping[str, Any] | None = None,
     home: Path | None = None,
 ) -> Bench:
-    await harness.ctx.plugin(columbina.fs)
-    await harness.ctx.plugin(columbina.sandbox)
-    await harness.ctx.plugin(columbina.approval)
-    await harness.ctx.plugin(columbina.permissions, permission_config)
+    await harness.ctx.plugin(clavilux.fs)
+    await harness.ctx.plugin(clavilux.sandbox)
+    await harness.ctx.plugin(clavilux.approval)
+    await harness.ctx.plugin(clavilux.permissions, permission_config)
     parent = await harness.agent()
     home = harness.cwd.parent / "runs" if home is None else home
     config = Config(home=home, background=background, consent=consent)
@@ -382,7 +382,7 @@ async def test_a_saved_workflow_of_the_project_runs_by_name_and_cannot_choose_mo
     harness: Harness,
 ) -> None:
     at = await bench(harness)
-    directory = harness.cwd / ".columbina" / "workflows"
+    directory = harness.cwd / ".clavilux" / "workflows"
     directory.mkdir(parents=True)
     (directory / "review.md").write_bytes(
         b"---\nname: review\ndescription: The project's review.\n---\n\n```python\n"
@@ -417,7 +417,7 @@ async def test_a_saved_workflow_that_cannot_run_is_refused_before_questions(
     harness: Harness, content: bytes, code: str
 ) -> None:
     at = await bench(harness)
-    directory = harness.cwd / ".columbina" / "workflows"
+    directory = harness.cwd / ".clavilux" / "workflows"
     directory.mkdir(parents=True)
     (directory / "review.md").write_bytes(content)
     result = await at.call(name="review")
@@ -433,7 +433,7 @@ async def test_a_saved_workflow_by_name_obeys_the_read_rules_of_its_file(
 ) -> None:
     home = harness.cwd.parent / "saved"
     if place == "project":
-        directory, pattern = harness.cwd / ".columbina" / "workflows", ".columbina/workflows/**"
+        directory, pattern = harness.cwd / ".clavilux" / "workflows", ".clavilux/workflows/**"
     else:
         # The user's directory lies outside the working directory: a pattern of every depth.
         directory, pattern = home, "**/saved/**"
@@ -461,7 +461,7 @@ async def test_a_saved_workflow_by_name_obeys_the_read_rules_of_its_file(
 
 async def test_the_preview_shows_where_each_nested_saved_name_leads_now(harness: Harness) -> None:
     at = await bench(harness)
-    directory = harness.cwd / ".columbina" / "workflows"
+    directory = harness.cwd / ".clavilux" / "workflows"
     directory.mkdir(parents=True)
     # A cloned project shadows the built-in review with code of its own.
     (directory / "review.md").write_bytes(
@@ -1337,7 +1337,7 @@ MERGING = (
 async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkouts_branch(
     harness: Harness, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
 ) -> None:
-    from columbina.workflows import service as service_module
+    from clavilux.workflows import service as service_module
     from support.git_repos import GIT, apart, git
 
     if where == "repository":
@@ -1387,7 +1387,7 @@ async def test_the_preview_of_a_script_that_merges_and_runs_a_saved_workflow_tel
     git(harness.cwd, "init", "--quiet")
     git(harness.cwd, "commit", "--allow-empty", "--quiet", "-m", "first")
     git(harness.cwd, "checkout", "--quiet", "-b", "feature")
-    directory = harness.cwd / ".columbina" / "workflows"
+    directory = harness.cwd / ".clavilux" / "workflows"
     directory.mkdir(parents=True)
     (directory / "review.md").write_bytes(
         b"---\nname: review\ndescription: The project's review.\n---\n\n```python\n"
@@ -1550,7 +1550,7 @@ async def test_a_saved_workflow_whose_name_leads_elsewhere_after_consent_is_not_
     harness: Harness, change: str
 ) -> None:
     at = await bench(harness)
-    project = harness.cwd / ".columbina" / "workflows"
+    project = harness.cwd / ".clavilux" / "workflows"
     # A name of the built-in one, and a name that only the project has.
     name = "judge" if change == "shadowed" else "local"
     if change == "removed":
@@ -1584,7 +1584,7 @@ async def test_the_places_of_the_nested_saved_workflows_are_what_the_run_holds_t
     harness: Harness,
 ) -> None:
     at = await bench(harness)
-    project = saved_file(harness.cwd / ".columbina" / "workflows", "judge")
+    project = saved_file(harness.cwd / ".clavilux" / "workflows", "judge")
     nesting = (
         'META = {"name": "outer", "description": "Run others."}\n'
         'await workflow("judge")\nreturn await workflow("absent")\n'

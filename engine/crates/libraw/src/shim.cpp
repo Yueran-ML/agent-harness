@@ -1,4 +1,4 @@
-// A thin C interface over LibRaw 0.22.3, for the Rust crate columbina-libraw (src/ffi.rs).
+// A thin C interface over LibRaw 0.22.3, for the Rust crate clavilux-libraw (src/ffi.rs).
 //
 // This file is the engine's own (MIT), and holds no part of LibRaw: it includes LibRaw's headers
 // and calls LibRaw only through its C interface (the libraw_* functions of libraw/libraw.h),
@@ -104,7 +104,7 @@ extern "C"
 {
     // What the Rust side reads of a file, copied out of LibRaw's structure: see src/ffi.rs,
     // whose `Info` is this field for field.
-    struct columbina_libraw_info
+    struct clavilux_libraw_info
     {
         uint32_t raw_width;
         uint32_t raw_height;
@@ -172,7 +172,7 @@ extern "C"
 
     // A new handle, whose LibRaw refuses to hold more than `max_raw_memory_mb` megabytes of
     // samples; null where it cannot be made.
-    void * columbina_libraw_new(unsigned max_raw_memory_mb)
+    void * clavilux_libraw_new(unsigned max_raw_memory_mb)
     {
         Handle * handle = nullptr;
         try
@@ -205,7 +205,7 @@ extern "C"
 
     // Open a file that is in memory: `bytes` must stay as they are until the handle is closed.
     // 0, or LibRaw's code of why not.
-    int columbina_libraw_open(void * raw, const void * bytes, size_t size)
+    int clavilux_libraw_open(void * raw, const void * bytes, size_t size)
     {
         Handle * handle = static_cast<Handle *>(raw);
         if (!handle || !handle->data || !bytes)
@@ -221,7 +221,7 @@ extern "C"
     }
 
     // Unpack the samples of the file that is open. 0, or LibRaw's code of why not.
-    int columbina_libraw_unpack(void * raw)
+    int clavilux_libraw_unpack(void * raw)
     {
         Handle * handle = static_cast<Handle *>(raw);
         if (!handle || !handle->data)
@@ -237,7 +237,7 @@ extern "C"
     }
 
     // What LibRaw has read of the file that is open, into `out`. 0, or a code.
-    int columbina_libraw_info(void * raw, columbina_libraw_info * out)
+    int clavilux_libraw_info(void * raw, clavilux_libraw_info * out)
     {
         Handle * handle = static_cast<Handle *>(raw);
         if (!handle || !handle->data || !out)
@@ -342,7 +342,7 @@ extern "C"
 
     // The samples of the visible area of the mosaic that was unpacked, row after row, into
     // `out`, which holds `count` of them: `width · height` (of the info). 0, or a code.
-    int columbina_libraw_copy(void * raw, uint16_t * out, size_t count)
+    int clavilux_libraw_copy(void * raw, uint16_t * out, size_t count)
     {
         Handle * handle = static_cast<Handle *>(raw);
         if (!handle || !handle->data || !out)
@@ -375,16 +375,16 @@ extern "C"
         }
     }
 
-    // The size of `struct columbina_libraw_info` as this compiler lays it out, which the Rust
+    // The size of `struct clavilux_libraw_info` as this compiler lays it out, which the Rust
     // side holds its `Info` to before it lets anything be written into one.
-    size_t columbina_libraw_info_size()
+    size_t clavilux_libraw_info_size()
     {
         // `struct`: the function of the same name hides the name of the type.
-        return sizeof(struct columbina_libraw_info);
+        return sizeof(struct clavilux_libraw_info);
     }
 
     // Close a handle and free all that it holds. Nothing of a null handle.
-    void columbina_libraw_close(void * raw)
+    void clavilux_libraw_close(void * raw)
     {
         Handle * handle = static_cast<Handle *>(raw);
         if (!handle)

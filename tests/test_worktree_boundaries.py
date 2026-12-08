@@ -9,8 +9,8 @@ from typing import cast
 
 import pytest
 
-from columbina import worktrees
-from columbina.worktrees import PLACE, WorktreeError, copy_size, made, merged
+from clavilux import worktrees
+from clavilux.worktrees import PLACE, WorktreeError, copy_size, made, merged
 from support.git_repos import git, needs_git
 from support.links import link_directory
 from test_worktrees import copy_ignored, git_command, git_of, rewrite_pointer
@@ -212,7 +212,7 @@ def test_parent_record_is_not_written_after_checkout_loses_registration(
         made(git_of(), project, "task")
     assert failed.value.retained is not None
     assert failed.value.retained.path == project / PLACE / "task"
-    assert not (project / ".git" / "worktrees" / "task" / "columbina-parent.json").exists()
+    assert not (project / ".git" / "worktrees" / "task" / "clavilux-parent.json").exists()
 
 
 def test_copy_size_is_checked_again_after_checkout(
@@ -255,7 +255,7 @@ def test_creation_rechecks_parent_metadata_after_discovery(
 def test_creation_does_not_use_a_linked_destination_parent(project: Path, tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
-    (project / ".columbina").mkdir()
+    (project / ".clavilux").mkdir()
     link_directory(project / PLACE, outside)
     with pytest.raises(WorktreeError, match="cannot hold a worktree"):
         made(git_of(), project, "task")
@@ -279,7 +279,7 @@ def test_failed_checkout_creation_reports_without_trying_to_remove_a_nonexistent
 
 def test_legacy_merge_target_cannot_use_linked_git_metadata(project: Path, tmp_path: Path) -> None:
     tree = made(git_of(), project, "task")
-    (admin(tree.path) / "columbina-parent.json").unlink()
+    (admin(tree.path) / "clavilux-parent.json").unlink()
     target = tmp_path / "target"
     target.mkdir()
     link_directory(target / ".git", project / ".git")

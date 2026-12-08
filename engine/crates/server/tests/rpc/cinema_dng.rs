@@ -1,5 +1,5 @@
 //! `CinemaDNG` and the raw files of cameras through the real engine, read with `LibRaw`, of DNGs
-//! that the tests write (`columbina_libraw::synthetic`): a folder of frames taken in as one
+//! that the tests write (`clavilux_libraw::synthetic`): a folder of frames taken in as one
 //! media, a sequence that says no rate taken in only with the rate given, a single DNG refused
 //! as a clip and taken in as a still where stills are asked for, their sources told of, a
 //! thumbnail that an older engine cached not shown, and a sequence with gaps told of them at
@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use columbina_media::columbina_libraw::synthetic::Dng;
+use clavilux_media::clavilux_libraw::synthetic::Dng;
 use serde_json::{json, Value};
 
 use super::{project_dir, start, thumbnail_pixels, Engine, Started};

@@ -22,8 +22,8 @@
     reason = "an operation is given as a client gives it; a chain of steps, or of refusals"
 )]
 
-use columbina_model::captions::CueWord;
-use columbina_model::{
+use clavilux_model::captions::CueWord;
+use clavilux_model::{
     apply, apply_done, expand, Change, Clip, Cue, Edit, Grade, Group, History, Invalid, Layer,
     LayerContent, Link, Media, Node, NodeKind, Op, OpError, Photo, Project, Rate, ReadError,
     Target, Time, Timeline, Track, TrackKind, TransactionError,

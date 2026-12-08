@@ -29,7 +29,7 @@
 
 use std::ops::Range;
 
-use columbina_model::{AudioParam, Project, TrackKind};
+use clavilux_model::{AudioParam, Project, TrackKind};
 
 use crate::constants::{CLIP_VOLUME_RANGE, LOUDNESS_CELLS_KEPT};
 use crate::feed::{ClipFeed, FeedError};

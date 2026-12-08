@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the static OpenColorIO that the crate columbina-ocio links, into the directory that
+# Builds the static OpenColorIO that the crate clavilux-ocio links, into the directory that
 # OCIO_DIR names, on macOS and on Linux: the recipe of build-ocio.ps1 beside it, which is that of
 # Windows, with the same source, the same checks and the same options of OCIO.
 #

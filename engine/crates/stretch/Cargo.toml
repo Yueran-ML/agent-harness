@@ -1,10 +1,10 @@
 [package]
-name = "columbina-stretch"
+name = "clavilux-stretch"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
 build = "build.rs"
-links = "columbina_stretch_shim"
+links = "clavilux_stretch_shim"
 
 [lints]
 workspace = true
@@ -24,4 +24,4 @@ cc = "1.2"
 
 [dev-dependencies]
 # The crate itself with the count of the allocations of C++, for the tests in tests/.
-columbina-stretch = { path = ".", features = ["count-allocations"] }
+clavilux-stretch = { path = ".", features = ["count-allocations"] }

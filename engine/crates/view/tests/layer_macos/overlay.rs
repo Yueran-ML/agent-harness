@@ -5,8 +5,8 @@
 
 use super::viewport::{another_gpu, until_presentation};
 use super::*;
-use columbina_view::window_overlay::{Affine, Shape, ShapeKind, Style, WindowOverlay};
-use columbina_view::Viewport;
+use clavilux_view::window_overlay::{Affine, Shape, ShapeKind, Style, WindowOverlay};
+use clavilux_view::Viewport;
 
 fn overlay(x: f64) -> Arc<WindowOverlay> {
     Arc::new(WindowOverlay {
@@ -205,7 +205,7 @@ fn two_views_on_one_card_each_present_their_own_picture() {
 
 #[test]
 fn composed_textures_share_the_device_and_are_replaced_after_a_device_change() {
-    use columbina_compose::{Compositor, Scene, SceneLayer, Source, Target};
+    use clavilux_compose::{Compositor, Scene, SceneLayer, Source, Target};
     let rect = |x| Rect {
         x,
         y: 20,
@@ -227,11 +227,11 @@ fn composed_textures_share_the_device_and_are_replaced_after_a_device_change() {
                     height: 36,
                     layers: vec![SceneLayer {
                         source: Source::Color(color),
-                        transform: columbina_compose::Transform::default(),
+                        transform: clavilux_compose::Transform::default(),
                         opacity: 1.0,
-                        color: columbina_compose::LayerColor::default(),
-                        crop: columbina_compose::Crop::NONE,
-                        composite: columbina_compose::Composite::Normal,
+                        color: clavilux_compose::LayerColor::default(),
+                        crop: clavilux_compose::Crop::NONE,
+                        composite: clavilux_compose::Composite::Normal,
                     }],
                     ..Default::default()
                 },

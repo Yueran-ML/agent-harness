@@ -7,9 +7,9 @@
 import type { CameraRaw, Media, Op, Photo, PhotoLook, PluginSettingValue } from '../engine';
 import { withValue, type RawPlaces } from '../color/cameraRaw';
 
-/** The codec that the engine gives the raw file of a camera taken in as a still (`columbina_media::raw_still::CODEC`). */
+/** The codec that the engine gives the raw file of a camera taken in as a still (`clavilux_media::raw_still::CODEC`). */
 export const RAW_STILL_CODEC = 'camera_raw';
-/** The source that develops such a file (`columbina_media::raw_still::ID`). */
+/** The source that develops such a file (`clavilux_media::raw_still::ID`). */
 export const RAW_STILL_SOURCE = 'camera-raw';
 
 /** The current version of a photo, where it has one. */

@@ -10,7 +10,7 @@
     reason = "the helpers of the tests, each file using some"
 )]
 
-use columbina_audio::testing::Rng;
+use clavilux_audio::testing::Rng;
 
 /// White noise of `rms`, uniform, from `seed`.
 pub fn white(seed: u64, rms: f32, frames: usize) -> Vec<f32> {

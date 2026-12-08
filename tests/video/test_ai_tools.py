@@ -23,13 +23,13 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.fs import Access
-from columbina.kernel import Context
-from columbina.video import VIDEOS, Config, RenderProgress, Videos, ai_tools, edits, grading, words
-from columbina.video.engine import AiModels
-from columbina.video.transcribe import models_transcribe, transcript_of
-from columbina.video.transcript import Word
-from columbina.video.words import Words, WordsError, from_engine, keep_words
+from clavilux.fs import Access
+from clavilux.kernel import Context
+from clavilux.video import VIDEOS, Config, RenderProgress, Videos, ai_tools, edits, grading, words
+from clavilux.video.engine import AiModels
+from clavilux.video.transcribe import models_transcribe, transcript_of
+from clavilux.video.transcript import Word
+from clavilux.video.words import Words, WordsError, from_engine, keep_words
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio import clip_of, timeline_of, track_of
@@ -140,7 +140,7 @@ def filmed(fake: Fake, work: Path) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         filmed(fake, desk.work)
         yield desk, fake
 
@@ -260,10 +260,10 @@ async def test_the_sandbox_lets_the_ai_tools_reach_the_studio_project(
     ctx: Context, tmp_path: Path
 ) -> None:
     desk = await desk_of(ctx, tmp_path)
-    (desk.work / ".columbina" / "studio").mkdir(parents=True)
+    (desk.work / ".clavilux" / "studio").mkdir(parents=True)
     desk.sandbox.set_mode(desk.session, "workspace-write")
-    studio = desk.fs.locate(desk.session, desk.work, ".columbina/studio")
-    settings = desk.fs.locate(desk.session, desk.work, ".columbina/permissions.yml")
+    studio = desk.fs.locate(desk.session, desk.work, ".clavilux/studio")
+    settings = desk.fs.locate(desk.session, desk.work, ".clavilux/permissions.yml")
 
     def access(tool: str, where: Any) -> Access:
         return Access(session=desk.session, cwd=desk.work, where=where, kind="write", tool=tool)

@@ -81,9 +81,9 @@ const entries = {
   ],
   'The license could not be opened.': ['无法打开许可证。', 'ライセンスを開けませんでした。'],
   // Why models do not run as wanted: one sentence for each problem that the engine tells of its runtime.
-  'The runtime for the processor is not in this installation of Columbina.': [
-    '当前安装的 Columbina 缺少 CPU 推理运行库。',
-    'この Columbina のインストールには、プロセッサー用ランタイムがありません。',
+  'The runtime for the processor is not in this installation of Clavilux.': [
+    '当前安装的 Clavilux 缺少 CPU 推理运行库。',
+    'この Clavilux のインストールには、プロセッサー用ランタイムがありません。',
   ],
   'The runtime for the processor is older than the engine takes.': [
     'CPU 运行库版本过旧，不满足引擎要求。',

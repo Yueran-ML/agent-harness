@@ -18,12 +18,12 @@
 //! below it, the level and the pan of its sound, speed points (each clip that it is written
 //! as plays at the mean speed of what it shows), and the transitions of the other timeline.
 
-use columbina_model::footage::DEEPEST;
-use columbina_model::project::{Crop, Transform};
-use columbina_model::retime::{Retime, SignedSpeed};
-use columbina_model::span::Reading;
-use columbina_model::Shared;
-use columbina_model::{
+use clavilux_model::footage::DEEPEST;
+use clavilux_model::project::{Crop, Transform};
+use clavilux_model::retime::{Retime, SignedSpeed};
+use clavilux_model::span::Reading;
+use clavilux_model::Shared;
+use clavilux_model::{
     AudioParam, Clip, Composite, Marker, Project, Rate, Source, Speed, Time, Track, Transition,
 };
 
@@ -536,8 +536,8 @@ fn outer_markers(rate: Rate, clip: &Clip, made: &Clip, run: &Run) -> Vec<Marker>
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::shared::shared;
-    use columbina_model::{
+    use clavilux_model::shared::shared;
+    use clavilux_model::{
         Alignment, Angle, Multicam, SyncBy, Timecode, Timeline as ModelTimeline, TrackKind,
         TransitionKind,
     };

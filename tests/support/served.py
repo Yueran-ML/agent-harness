@@ -4,11 +4,11 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-import columbina.apps.serve
-import columbina.commands
-from columbina.agent import Agent
-from columbina.apps import FRONTEND
-from columbina.apps.serve.wire import WIRE
+import clavilux.apps.serve
+import clavilux.commands
+from clavilux.agent import Agent
+from clavilux.apps import FRONTEND
+from clavilux.apps.serve.wire import WIRE
 from support.loop import MODEL, Harness
 from support.wires import Far
 
@@ -58,8 +58,8 @@ async def loaded(harness: Harness, far: Far | None, **config: Any) -> "asyncio.F
     """Load the service process on top of the loop of the harness, and start it."""
     if far is not None:
         harness.ctx.provide(WIRE, far)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(
-        columbina.apps.serve, {"model": MODEL.model_dump(), "cwd": harness.cwd, **config}
+        clavilux.apps.serve, {"model": MODEL.model_dump(), "cwd": harness.cwd, **config}
     )
     return asyncio.ensure_future(harness.ctx.use(FRONTEND).run())

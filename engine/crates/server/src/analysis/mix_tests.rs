@@ -18,9 +18,9 @@ fn pcm(directory: &Path, sample: impl Fn(usize) -> [i16; 2]) -> Media {
         }
     }
     drop(file);
-    let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
+    let mut media = Media::clone(&clavilux_model::Project::sample().media[0]);
     media.path = path.to_string_lossy().into_owned();
-    media.facts = columbina_media::probe(&path).unwrap();
+    media.facts = clavilux_media::probe(&path).unwrap();
     media
 }
 
@@ -227,7 +227,7 @@ async fn jobs_deduplicate_mix_requests_notify_the_exact_selection_and_cache_offl
 
 #[test]
 fn long_mix_lists_are_hashed_into_a_short_distinct_cache_name() {
-    let media = columbina_model::Project::sample().media.remove(0);
+    let media = clavilux_model::Project::sample().media.remove(0);
     let list = |count: u32| -> Vec<ChannelSource> {
         (0..count)
             .map(|channel| ChannelSource {
@@ -272,9 +272,9 @@ fn long_pcm(directory: &Path, seconds: u32) -> Media {
         bytes.extend_from_slice(&level.to_le_bytes());
     }
     std::fs::write(&path, bytes).unwrap();
-    let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
+    let mut media = Media::clone(&clavilux_model::Project::sample().media[0]);
     media.path = path.to_string_lossy().into_owned();
-    media.facts = columbina_media::probe(&path).unwrap();
+    media.facts = clavilux_media::probe(&path).unwrap();
     media
 }
 

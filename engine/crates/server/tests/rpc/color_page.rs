@@ -79,7 +79,7 @@ async fn graded(client: &mut Client) -> Value {
             json!({"primaries": {"offset": {"r": 50}}}),
         ),
     ] {
-        let mut node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+        let mut node = serde_json::to_value(clavilux_model::Node::corrector("$node")).unwrap();
         merge(&mut node["params"], &settings);
         let added = client
             .apply(
@@ -147,7 +147,7 @@ async fn shows(client: &mut Client, wanted: [[f64; 3]; 2]) {
 
 #[tokio::test]
 async fn bypass_color_shows_the_picture_without_its_grades_and_says_so() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -245,7 +245,7 @@ fn still_rgb(dir: &std::path::Path, id: &str, x: u32, y: u32) -> [f64; 3] {
 #[tokio::test]
 async fn a_still_is_grabbed_graded_while_bypass_color_or_a_highlight_mode_shows_the_frame_otherwise(
 ) {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -328,7 +328,7 @@ fn close(seen: [f64; 3], wanted: [f64; 3]) -> bool {
     reason = "a thumbnail whole, of a clip, of a clip on a track that is off, and refused"
 )]
 async fn a_thumbnail_is_of_the_frame_as_it_is_graded_or_of_a_clip_by_its_own_grades() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -482,7 +482,7 @@ fn still_greens(dir: &std::path::Path, id: &str) -> Vec<f64> {
 #[cfg(windows)]
 #[tokio::test]
 async fn the_words_of_a_missing_lut_are_on_the_view_alone_never_in_a_still_or_the_scopes() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

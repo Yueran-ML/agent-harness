@@ -13,14 +13,14 @@
 
 mod denoise_signals;
 
-use columbina_audio::constants::{RNNOISE_RESAMPLE_BAND, RNNOISE_SPARE_STATES};
-use columbina_audio::fx::denoise::{Mode, NoiseReduction, Param, Settings};
-use columbina_audio::fx::rnnoise::{applies, warm_thread, History, Resampler, Voice};
-use columbina_audio::testing::{
+use clavilux_audio::constants::{RNNOISE_RESAMPLE_BAND, RNNOISE_SPARE_STATES};
+use clavilux_audio::fx::denoise::{Mode, NoiseReduction, Param, Settings};
+use clavilux_audio::fx::rnnoise::{applies, warm_thread, History, Resampler, Voice};
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, realtime, render, rt_violations, sine,
     CountingAllocator, Run,
 };
-use columbina_audio::{Automated, Automation, Block, Layout, Node, Planar, Spec};
+use clavilux_audio::{Automated, Automation, Block, Layout, Node, Planar, Spec};
 use denoise_signals::{kept, left, silences, speeches, sum, voice, white};
 
 #[global_allocator]
@@ -467,7 +467,7 @@ fn the_voice_holds_no_word_of_locks_allocations_or_logs() {
 }
 
 /// The time of the voice: mono, 60 s at 48 and at 44.1 kHz (run in release:
-/// `cargo test --release -p columbina-audio --test rnnoise -- --ignored --nocapture`).
+/// `cargo test --release -p clavilux-audio --test rnnoise -- --ignored --nocapture`).
 #[test]
 #[ignore = "a measure of time, in release"]
 fn a_minute_of_mono_in_the_voice() {
@@ -496,7 +496,7 @@ struct Aligned<N> {
 }
 
 impl<N: Node> Node for Aligned<N> {
-    fn prepare(&mut self, spec: &Spec) -> Result<(), columbina_audio::Unsupported> {
+    fn prepare(&mut self, spec: &Spec) -> Result<(), clavilux_audio::Unsupported> {
         self.node.prepare(spec)?;
         self.node.align(self.origin);
         Ok(())
@@ -514,7 +514,7 @@ impl<N: Node> Node for Aligned<N> {
         self.node.reset();
         self.node.align(self.origin);
     }
-    fn set(&mut self, param: columbina_audio::ParamId, value: f32) {
+    fn set(&mut self, param: clavilux_audio::ParamId, value: f32) {
         self.node.set(param, value);
     }
 }

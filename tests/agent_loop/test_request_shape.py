@@ -10,11 +10,11 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from columbina.kernel import Next
-from columbina.llm import render_requests
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import TurnEndEvent
-from columbina.tools import PRE_EXECUTE, Decision, Deny, Invocation, Tool, ToolFailure, ToolRun
+from clavilux.kernel import Next
+from clavilux.llm import render_requests
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import TurnEndEvent
+from clavilux.tools import PRE_EXECUTE, Decision, Deny, Invocation, Tool, ToolFailure, ToolRun
 from support.loop import Harness, idle
 from support.snapshot import stored
 

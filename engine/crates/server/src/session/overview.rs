@@ -11,8 +11,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use columbina_model::project::{Media, Project, Timeline, Track, TrackKind};
-use columbina_model::Shared;
+use clavilux_model::project::{Media, Project, Timeline, Track, TrackKind};
+use clavilux_model::Shared;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -124,7 +124,7 @@ fn timeline_row(timeline: &Timeline, tracks: Vec<Value>) -> Value {
     row.insert("height".to_owned(), json!(timeline.height));
     row.insert(
         "frames".to_owned(),
-        json!(columbina_model::resolve::duration(timeline)),
+        json!(clavilux_model::resolve::duration(timeline)),
     );
     if !timeline.start_timecode.is_zero() {
         row.insert("start_timecode".to_owned(), json!(timeline.start_timecode));

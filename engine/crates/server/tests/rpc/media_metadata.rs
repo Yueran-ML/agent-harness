@@ -171,7 +171,7 @@ async fn what_the_exif_of_a_still_says_is_told_with_its_place_apart_and_no_thumb
 
     let said = exif(
         vec![
-            ascii(0x010f, "Columbina Optics"),
+            ascii(0x010f, "Clavilux Optics"),
             ascii(0x0110, "Model One"),
             short(0x0112, 6),
         ],
@@ -218,7 +218,7 @@ async fn what_the_exif_of_a_still_says_is_told_with_its_place_apart_and_no_thumb
             "id": taken, "exif": true, "orientation": 6,
             // 21:30:05.25 at UTC+08:00 is 13:30:05 UTC of 2026-11-18, day 20775 since 1970.
             "taken": {"date": "2026-11-18T21:30:05.25", "offset": 480, "utc": 20_775_i64 * 86_400 + 13 * 3_600 + 30 * 60 + 5},
-            "make": "Columbina Optics", "model": "Model One", "lens": "35mm F1.4",
+            "make": "Clavilux Optics", "model": "Model One", "lens": "35mm F1.4",
             "iso": 400, "exposure": [1, 250], "aperture": 2.8, "focal_length": 35.0,
         })
     );

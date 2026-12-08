@@ -1,5 +1,5 @@
 //! The composition of a clip on the card: the graph of nodes that makes its picture
-//! ([`columbina_model::fusion`]), drawn into textures of its own before the layer of the clip is
+//! ([`clavilux_model::fusion`]), drawn into textures of its own before the layer of the clip is
 //! laid on the canvas.
 //!
 //! # Where it is in a frame
@@ -17,7 +17,7 @@
 //!
 //! A viewer of a node shows the picture of that node alone, as Fusion's viewers do. Nothing
 //! is drawn otherwise for it: the composition is made for the node
-//! ([`columbina_model::fusion::Composition::at_node`]), so that its `output` is the node and
+//! ([`clavilux_model::fusion::Composition::at_node`]), so that its `output` is the node and
 //! its nodes are those that the node depends on, and it is the [`Fusion`] of a layer that is
 //! not moved ([`crate::Transform::NONE`]), whole ([`crate::Crop::NONE`]), opaque, laid as it
 //! is, with no grade, alone in its scene. `plan` then makes of it the passes that it makes of
@@ -30,7 +30,7 @@
 //! # The pictures
 //!
 //! Every picture of a composition is of one size, that of the composition (the source of its
-//! clip, [`columbina_model::fusion::size_of`]): a Merge gives a picture of the size of its
+//! clip, [`clavilux_model::fusion::size_of`]): a Merge gives a picture of the size of its
 //! background, a Transform one of the size that came in, and an input that is not linked is
 //! a transparent picture of that size. They hold R, G, B and A premultiplied by the alpha, in
 //! the working space of the timeline, in which the canvas lays its layers too: as they are
@@ -92,7 +92,7 @@
 //!
 //! # Masks
 //!
-//! What a mask is and what it does is told with the model ([`columbina_model::fusion`],
+//! What a mask is and what it does is told with the model ([`clavilux_model::fusion`],
 //! Masks), and its mathematics is [`crate::mask`], which the shader is held to.
 //!
 //! A mask node is a pass that reads no picture but the mask that comes into it: each pixel
@@ -147,7 +147,7 @@
 //!
 //! # Blur and Mosaic
 //!
-//! What a Blur and a Mosaic are is told with the model ([`columbina_model::fusion`], Blur
+//! What a Blur and a Mosaic are is told with the model ([`clavilux_model::fusion`], Blur
 //! and Mosaic). Each makes one picture of the composition, of the size of the others, and
 //! makes it through textures of other sizes, which are of no node: those that the passes of
 //! a frame share, drawn into and read at once (the spares of the neighbourhoods).
@@ -202,7 +202,7 @@
 //!
 //! # The Delta Keyer
 //!
-//! What a Delta Keyer is is told with the model ([`columbina_model::fusion`], The Delta
+//! What a Delta Keyer is is told with the model ([`clavilux_model::fusion`], The Delta
 //! Keyer), and its mathematics is [`crate::keyer`], which the shader is held to
 //! (`fusion_keyer.wgsl`): what the node makes of a pixel is [`crate::keyer::node_pixel`], and
 //! of a picture [`crate::keyer::node_picture`].
@@ -258,11 +258,11 @@
 //!
 //! # The Tracker
 //!
-//! What a Tracker is is told with the model ([`columbina_model::fusion`], The Tracker). The
+//! What a Tracker is is told with the model ([`clavilux_model::fusion`], The Tracker). The
 //! model finds the motion of its patterns, and hands the node on as the numbers by which a
 //! Transform puts its picture and a Merge its foreground: where the middle of the picture
 //! that is moved is put, how large it is made about its middle and how far it is turned
-//! there ([`columbina_model::fusion::Tracked`]). So nothing is drawn for a Tracker that is
+//! there ([`clavilux_model::fusion::Tracked`]). So nothing is drawn for a Tracker that is
 //! not drawn for those two, by the same passes of `fusion.wgsl`, and no shader is its own:
 //!
 //! - with an Operation of None it is its `input`, and no pass;
@@ -291,10 +291,10 @@
 //!
 //! # The Planar Tracker
 //!
-//! What a Planar Tracker is is told with the model ([`columbina_model::fusion`], The Planar
+//! What a Planar Tracker is is told with the model ([`clavilux_model::fusion`], The Planar
 //! Tracker). The model hands it on as its operation and a matrix of shares of the picture from
 //! its top left corner, where each point of the picture that is moved is put
-//! ([`columbina_model::fusion::PlanarTracked`]), as the stabilizer hands on its own; and it is
+//! ([`clavilux_model::fusion::PlanarTracked`]), as the stabilizer hands on its own; and it is
 //! drawn as the stabilizer is, by one pass of `fusion.wgsl` that reads the picture through the
 //! inverse of that matrix made a map of the pixels that the pictures are drawn at (`steadied`),
 //! projective where it is, with no shader of its own:
@@ -314,7 +314,7 @@
 //!
 //! # Text+
 //!
-//! What a Text+ is is told with the model ([`columbina_model::fusion`], Text+). It is drawn on
+//! What a Text+ is is told with the model ([`clavilux_model::fusion`], Text+). It is drawn on
 //! the processor, as a title is (`text/plus.rs`): its glyphs laid out by the fonts of the
 //! system, each drawn through its own map into a picture of the size that the pictures are
 //! drawn at, its outline and its border with them (`Pass::Text`). The compositor keeps that
@@ -331,10 +331,10 @@
 //!
 //! # The stabilizer
 //!
-//! The stabilizer of a clip ([`columbina_model::stabilize`]) is given in the composition of its
+//! The stabilizer of a clip ([`clavilux_model::stabilize`]) is given in the composition of its
 //! layer as a node that the model puts after its last node, between the node that the
 //! `MediaOut` read and the `MediaOut` ([`FusedKind::Stabilize`], see
-//! [`columbina_model::fusion::Fused::stabilized`]): a clip that is stabilized and has no
+//! [`clavilux_model::fusion::Fused::stabilized`]): a clip that is stabilized and has no
 //! composition of its own has the one that a clip has at first. So it is done to what comes out
 //! of the composition, and before the grade of the layer. It is the pass of a Transform of that
 //! picture (of the source, drawn alone, where the composition is the source alone), laid over
@@ -352,9 +352,9 @@
 //!
 //! A clip of Optical Flow or of camera raw that has no composition is drawn through an
 //! intermediate picture of its source where the render cache may keep it
-//! ([`columbina_model::render_cache::held`]): the model gives its layer the composition that a
+//! ([`clavilux_model::render_cache::held`]): the model gives its layer the composition that a
 //! clip has at first, with a last node that holds what comes out of it
-//! ([`FusedKind::Hold`], see [`columbina_model::fusion::Fused::held`]). The hold is always a
+//! ([`FusedKind::Hold`], see [`clavilux_model::fusion::Fused::held`]). The hold is always a
 //! pass, the plain over of its input laid as it lies over nothing, which copies it to the bit; so
 //! what comes out of the composition is never the source itself, which the compositor would draw
 //! directly as a layer of no composition, and the source is drawn alone into a texture of its
@@ -362,7 +362,7 @@
 //! composition is, then laid as what comes out of a composition is. Only where it is given no
 //! picture is it none.
 
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     self as model, Blurred, DeltaKeyed, Fused, FusedKind, Merged, Mosaicked, PlanarTracked,
     TextPlused, Tracked, Transformed,
 };
@@ -504,7 +504,7 @@ pub struct Fusion {
     /// The composition at the frame, as `resolve` gives it with the layer.
     pub composition: Fused,
     /// The size of the pictures of the composition, in pixels
-    /// ([`columbina_model::fusion::size_of`]): that of the source of the clip. The settings of
+    /// ([`clavilux_model::fusion::size_of`]): that of the source of the clip. The settings of
     /// the nodes are shares of it, and the picture that comes out is fitted to the canvas by
     /// its shape, as a picture of that size is.
     pub size: (u32, u32),
@@ -621,7 +621,7 @@ fn turn(angle: f64) -> (f64, f64) {
 /// both of `size` pixels: where the point (x, y) of the first, in pixels from its top left
 /// corner, lies in the second.
 ///
-/// The settings are Fusion's ([`columbina_model::fusion::Center`]): the middle of the picture
+/// The settings are Fusion's ([`clavilux_model::fusion::Center`]): the middle of the picture
 /// is put at `center`, shares of the width and of the height from the lower left corner, `y`
 /// up; it is made `scale` times as large about its middle; and it is turned `angle` degrees
 /// counter-clockwise there. A picture that is flipped (`flips`: left for right, top for
@@ -1497,7 +1497,7 @@ fn stabilized(
         return Reads::Nothing;
     };
     let input = read(*input);
-    if input == Reads::Nothing || !columbina_model::stabilize::moves(matrix) {
+    if input == Reads::Nothing || !clavilux_model::stabilize::moves(matrix) {
         return input;
     }
     let Some(params) = projective(matrix, size, &Settings::default(), luma) else {
@@ -1584,7 +1584,7 @@ fn planar(
     };
     let (input, foreground, limit) = (read(*input), read(*foreground), read(*mask));
     let PlanarTracked { operation, matrix } = *settings;
-    let moves = columbina_model::stabilize::moves(&matrix);
+    let moves = clavilux_model::stabilize::moves(&matrix);
     match operation {
         model::PlanarOperation::None => input,
         model::PlanarOperation::Steady => {
@@ -2336,16 +2336,16 @@ pub(crate) fn pipeline(
     layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina composition"),
+        label: Some("clavilux composition"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina composition"),
+        label: Some("clavilux composition"),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina composition"),
+        label: Some("clavilux composition"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -2377,7 +2377,7 @@ pub(crate) fn fill(encoder: &mut wgpu::CommandEncoder, target: &wgpu::Texture, c
     let [r, g, b, a] = colour.map(f64::from);
     // A pass that draws nothing: the clear is all of it.
     drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("columbina background of a composition"),
+        label: Some("clavilux background of a composition"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: &view,
             depth_slice: None,
@@ -2400,7 +2400,7 @@ pub(crate) fn fill(encoder: &mut wgpu::CommandEncoder, target: &wgpu::Texture, c
 pub(crate) fn floats(gpu: &Gpu, width: u32, pixels: &[[f32; 4]]) -> wgpu::Texture {
     let height = u32::try_from(pixels.len() / width.max(1) as usize).unwrap_or(0);
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina floats"),
+        label: Some("clavilux floats"),
         size: wgpu::Extent3d {
             width: width.max(1),
             height: height.max(1),
@@ -2491,7 +2491,7 @@ impl Card {
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina composition"),
+            label: Some("clavilux composition"),
             entries: &[
                 buffer(0, wgpu::BufferBindingType::Uniform, true, PARAMS_SIZE),
                 picture(1),
@@ -2501,7 +2501,7 @@ impl Card {
         });
         let storage = wgpu::BufferBindingType::Storage { read_only: true };
         let mask_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina mask of a composition"),
+            label: Some("clavilux mask of a composition"),
             entries: &[
                 buffer(0, wgpu::BufferBindingType::Uniform, true, PARAMS_SIZE),
                 picture(1),
@@ -2509,7 +2509,7 @@ impl Card {
             ],
         });
         let keyer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina keyer of a composition"),
+            label: Some("clavilux keyer of a composition"),
             entries: &[
                 buffer(0, wgpu::BufferBindingType::Uniform, true, PARAMS_SIZE),
                 picture(1),
@@ -2589,7 +2589,7 @@ impl Card {
         let over = self.view(Some(foreground));
         let limit = self.view(mask);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina composition"),
+            label: Some("clavilux composition"),
             layout: &self.layout,
             entries: &[
                 self.params(),
@@ -2625,7 +2625,7 @@ impl Card {
     ) {
         let under = self.view(incoming);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina mask of a composition"),
+            label: Some("clavilux mask of a composition"),
             layout: &self.mask_layout,
             entries: &[
                 self.params(),
@@ -2657,7 +2657,7 @@ impl Card {
     ) {
         let [first, second, third] = pictures.map(|picture| self.view(picture));
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina composition"),
+            label: Some("clavilux composition"),
             layout: &self.layout,
             entries: &[
                 self.params(),
@@ -2702,7 +2702,7 @@ impl Card {
             });
         }
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina keyer of a composition"),
+            label: Some("clavilux keyer of a composition"),
             layout: &self.keyer_layout,
             entries: &entries,
         });
@@ -2742,7 +2742,7 @@ fn draw(
 ) {
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("columbina composition"),
+        label: Some("clavilux composition"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: &view,
             depth_slice: None,
@@ -2766,7 +2766,7 @@ fn draw(
 /// picture.
 fn nothing(gpu: &Gpu) -> wgpu::TextureView {
     let nothing = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina nothing"),
+        label: Some("clavilux nothing"),
         size: wgpu::Extent3d {
             width: 1,
             height: 1,
@@ -2795,7 +2795,7 @@ fn nothing(gpu: &Gpu) -> wgpu::TextureView {
 /// A buffer of the uniforms of passes, of `size` bytes.
 fn uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("columbina composition"),
+        label: Some("clavilux composition"),
         size,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -2805,7 +2805,7 @@ fn uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 /// A buffer of the sides of the polygons of masks, of `size` bytes.
 fn sides_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("columbina sides of polygons"),
+        label: Some("clavilux sides of polygons"),
         size,
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -2819,8 +2819,8 @@ mod tests {
         reason = "maps of whole pixels and quarter turns, which floats keep exactly"
     )]
 
-    use columbina_model::fusion::FusedNode;
-    use columbina_model::grade::Composite;
+    use clavilux_model::fusion::FusedNode;
+    use clavilux_model::grade::Composite;
 
     use super::*;
     use crate::grade::REC709_LUMA;
@@ -5005,7 +5005,7 @@ mod tests {
     fn the_stabilizer_is_the_pass_of_a_transform_of_the_source_and_none_where_it_moves_nothing() {
         // Where it moves no point, and where it flattens the picture, it is the source.
         for matrix in [
-            columbina_model::stabilize::IDENTITY,
+            clavilux_model::stabilize::IDENTITY,
             [[0.0, 0.0, 0.5], [0.0, 0.0, 0.5], [0.0, 0.0, 1.0]],
         ] {
             let plan = steady(matrix);
@@ -5192,7 +5192,7 @@ mod tests {
     )]
     fn a_planar_tracker_is_one_pass_that_reads_its_picture_through_its_matrix() {
         use model::PlanarOperation::{CornerPin, None as Idle, Steady};
-        let identity = columbina_model::stabilize::IDENTITY;
+        let identity = clavilux_model::stabilize::IDENTITY;
         // Two pixels of 16 to the right; and that, with a little perspective across.
         let shift = [[1.0, 0.0, 0.125], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let tilted = [[1.0, 0.0, 0.125], [0.0, 1.0, 0.0], [0.05, 0.0, 1.0]];

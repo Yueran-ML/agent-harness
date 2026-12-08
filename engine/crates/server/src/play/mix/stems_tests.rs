@@ -12,10 +12,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_ai::sound::mix::Mix;
-use columbina_audio::feed::{ClipFeed, ClipSource};
-use columbina_model::audio::sound_ai::{DialogueLeveler, SoundAi, VoiceIsolation};
-use columbina_model::{Media, Project};
+use clavilux_ai::sound::mix::Mix;
+use clavilux_audio::feed::{ClipFeed, ClipSource};
+use clavilux_model::audio::sound_ai::{DialogueLeveler, SoundAi, VoiceIsolation};
+use clavilux_model::{Media, Project};
 
 use super::{steps, ClipReader, StemsReader};
 use crate::play::mix::reader::{Layout, Reader};
@@ -81,7 +81,7 @@ fn toned(dir: &Path, seconds: u32) -> Option<std::path::PathBuf> {
 fn project_of(path: &Path, sound: Option<SoundAi>) -> Project {
     let mut project = Project::sample();
     project.media[0].path = path.to_string_lossy().into_owned();
-    project.media[0].facts = columbina_media::probe(path).unwrap();
+    project.media[0].facts = clavilux_media::probe(path).unwrap();
     project.timelines[0].tracks[1].clips[0].ai.sound = sound;
     project
 }

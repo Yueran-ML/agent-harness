@@ -1,6 +1,6 @@
 //! Camera raw read with `LibRaw` 0.22.3, in the engine: a file made the mosaic of its sensor and
 //! what it says of it ([`Raw`]: a [`Mosaic`] and a [`Sensor`]), which the engine develops itself
-//! (`columbina_raw::develop`, and on the card `columbina_raw::Developer`). `LibRaw`'s own
+//! (`clavilux_raw::develop`, and on the card `clavilux_raw::Developer`). `LibRaw`'s own
 //! developing (`dcraw_process`) is never called.
 //!
 //! It reads the frames of `CinemaDNG` and the raw files of photographs (DNG, CR2, CR3, NEF, ARW,
@@ -53,9 +53,9 @@ pub mod synthetic;
 
 use std::path::Path;
 
-use columbina_raw::colour::{self, Calibration, Illuminant, Matrix};
-use columbina_raw::develop::gains_of_neutral;
-use columbina_raw::{
+use clavilux_raw::colour::{self, Calibration, Illuminant, Matrix};
+use clavilux_raw::develop::gains_of_neutral;
+use clavilux_raw::{
     Area, CameraColour, Cfa, Channel, Mosaic, RawError, Sensor, SensorLevels, XTrans,
 };
 use thiserror::Error;
@@ -406,7 +406,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Raw, LibRawError> {
         colour: colour_of(&info)?,
         gain: gain_of(&info),
     };
-    columbina_raw::develop::area_of(&mosaic, &sensor)?;
+    clavilux_raw::develop::area_of(&mosaic, &sensor)?;
     Ok(Raw {
         mosaic,
         sensor,
@@ -830,7 +830,7 @@ fn is_diagonal(matrix: &Matrix) -> bool {
 /// file has), its temperature that of its `CalibrationIlluminant`
 /// ([`temperature_of_illuminant`]; an illuminant that says none is taken as D65 where it is
 /// alone, and left out where the other says one), and its `ForwardMatrix` where it has one and
-/// its `CameraCalibration` is a diagonal (as the model of `columbina_raw::colour` has it).
+/// its `CameraCalibration` is a diagonal (as the model of `clavilux_raw::colour` has it).
 ///
 /// Of any other file, and of a DNG that says no matrix: one illuminant, D65, of the matrix from
 /// XYZ that `LibRaw` gives (`cam_xyz`, of its tables, which are those of the DNGs of Adobe's

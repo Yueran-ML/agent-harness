@@ -2,7 +2,7 @@
 //! a layer added, a layer's content or mask set, and the selection set. A stroke's commit
 //! returns them from its `finish`, all in the one transaction of the stroke.
 
-use columbina_model::layers::{Hash, Layer, LayerContent, Mask};
+use clavilux_model::layers::{Hash, Layer, LayerContent, Mask};
 use serde_json::{json, Value};
 
 /// `add_layer` of `layer` to the current version of `photo`, at `index` among its layers as they

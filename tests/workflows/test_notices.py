@@ -7,7 +7,7 @@ from typing import Any, cast, get_args
 
 import pytest
 
-from columbina.workflows.notices import (
+from clavilux.workflows.notices import (
     MAX_FIELD,
     MAX_ITEMS,
     MAX_RESULT,
@@ -16,9 +16,9 @@ from columbina.workflows.notices import (
     escaped,
     notice_of,
 )
-from columbina.workflows.records import CountsRecord, HeldRecord, KeptRecord, RunRecord
-from columbina.workflows.types import RunEnd, RunStatus, StopCause
-from columbina.workflows.views import summary_of
+from clavilux.workflows.records import CountsRecord, HeldRecord, KeptRecord, RunRecord
+from clavilux.workflows.types import RunEnd, RunStatus, StopCause
+from clavilux.workflows.views import summary_of
 from workflows.test_records import sample
 
 

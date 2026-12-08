@@ -48,7 +48,7 @@ it('packages the database of Lensfun and ONNX Runtime of pinned versions, with t
     expect(at).toBeGreaterThan(-1);
     expect(at).toBeLessThan(named(steps, 'Package'));
   }
-  expect(workflow).not.toMatch(/COLUMBINA_(LENSFUN_DB|ORT): none/);
+  expect(workflow).not.toMatch(/CLAVILUX_(LENSFUN_DB|ORT): none/);
   const build = steps[named(steps, 'Build the engine')];
   expect(build).toContain('--remap-path-prefix=$cargo_home=');
   // RUSTFLAGS takes the place of the rustflags of engine/.cargo/config.toml.

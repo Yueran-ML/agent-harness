@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use columbina_media::{origination, probe, Origination, Time};
+use clavilux_media::{origination, probe, Origination, Time};
 
 /// What a `bext` chunk says of when its file was recorded.
 struct Bext<'a> {
@@ -50,7 +50,7 @@ fn field(text: &str, length: usize) -> Vec<u8> {
 /// values of loudness in 2 each, and 180 bytes kept back.
 fn bext(said: &Bext) -> Vec<u8> {
     let mut bytes = field("A take of the tests", 256);
-    bytes.extend(field("columbina", 32));
+    bytes.extend(field("clavilux", 32));
     bytes.extend(field("TEST0001", 32));
     bytes.extend(field(said.date, 10));
     bytes.extend(field(said.time, 8));
@@ -140,7 +140,7 @@ fn a_broadcast_wave_file_says_how_long_after_midnight_its_first_sample_was_taken
         serde_json::json!({"ticks": 1_787_052_345_i64, "scale": 48000})
     );
     assert_eq!(
-        serde_json::from_value::<columbina_media::Facts>(written).unwrap(),
+        serde_json::from_value::<clavilux_media::Facts>(written).unwrap(),
         facts
     );
     assert_eq!(

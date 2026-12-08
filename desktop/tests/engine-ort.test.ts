@@ -11,7 +11,7 @@ const desktop = fileURLToPath(new URL('..', import.meta.url));
 
 const directories: string[] = [];
 async function folder(files: Record<string, Buffer | string> = {}) {
-  const directory = await mkdtemp(path.join(tmpdir(), 'columbina-ort-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'clavilux-ort-'));
   directories.push(directory);
   for (const [name, content] of Object.entries(files)) await writeFile(path.join(directory, name), content);
   return directory;
@@ -83,7 +83,7 @@ it('reads the machine that a PE file is made for, and the libraries that it impo
 
 it('packages without ONNX Runtime only when asked to, and else says what to do', async () => {
   expect(locateOrt({ args: ['--ort=none'], env: {} })).toHaveProperty('skipped');
-  expect(locateOrt({ args: [], env: { COLUMBINA_ORT: 'NONE' } })).toHaveProperty('skipped');
+  expect(locateOrt({ args: [], env: { CLAVILUX_ORT: 'NONE' } })).toHaveProperty('skipped');
   expect(() => locateOrt({ args: [], env: {} })).toThrow(/no ONNX Runtime named.*onnxruntime-win-x64-1\.32\.0\.zip.*--ort=none/s);
   const empty = await folder();
   expect(() => locateOrt({ args: [`--ort=${empty}`], env: {} })).toThrow(/will not do: there is no onnxruntime\.dll.*--ort=none/s);
@@ -99,8 +99,8 @@ it(`takes ONNX Runtime ${ORT_VERSION.join('.')} for x64 with its licence and its
     licences: ORT_LICENCES.map(name => [name, path.join(given, name)]),
     needs: [],
   });
-  // As the engine takes COLUMBINA_ORT in development: the DLL itself names its folder.
-  expect(locateOrt({ args: [], env: { COLUMBINA_ORT: path.join(given, ORT_DLL) } })).toEqual(found);
+  // As the engine takes CLAVILUX_ORT in development: the DLL itself names its folder.
+  expect(locateOrt({ args: [], env: { CLAVILUX_ORT: path.join(given, ORT_DLL) } })).toEqual(found);
 });
 
 it('takes no ONNX Runtime that lacks a file, is of another version or machine, or is the build of DirectML', async () => {

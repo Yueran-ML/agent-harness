@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 use sha2::{Digest as _, Sha256};
 
 use crate::paths::{library_name, Paths, IMPORTED};
@@ -432,7 +432,7 @@ fn the_models_converted_by_the_author_say_so_in_their_notice() {
             "{id}: {notice}"
         );
         assert!(
-            notice.ends_with(" by the columbina project."),
+            notice.ends_with(" by the clavilux project."),
             "{id}: {notice}"
         );
     }
@@ -531,15 +531,15 @@ fn a_registry_is_refused_where_an_id_is_twice_a_name_is_not_plain_or_a_digest_is
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn the_data_root_named_by_columbina_ai_home_wins_over_every_other() {
+fn the_data_root_named_by_clavilux_ai_home_wins_over_every_other() {
     let dir = tempfile::tempdir().unwrap();
     let named = dir.path().join("named");
     let named_text = named.to_str().unwrap();
     let local = dir.path().join("local");
     let pairs = [
-        ("COLUMBINA_AI_HOME", named_text),
+        ("CLAVILUX_AI_HOME", named_text),
         ("LOCALAPPDATA", local.to_str().unwrap()),
-        ("COLUMBINA_HOME", local.to_str().unwrap()),
+        ("CLAVILUX_HOME", local.to_str().unwrap()),
     ];
     let found = Paths::from_lookup(&variables(&pairs), None);
     assert_eq!(found.root(), absolute(&named));
@@ -547,17 +547,17 @@ fn the_data_root_named_by_columbina_ai_home_wins_over_every_other() {
 }
 
 #[test]
-fn the_data_root_is_the_local_application_data_on_windows_and_the_home_of_columbina_elsewhere() {
+fn the_data_root_is_the_local_application_data_on_windows_and_the_home_of_clavilux_elsewhere() {
     let dir = tempfile::tempdir().unwrap();
     let local = dir.path().join("local");
     let home = dir.path().join("home");
     let pairs = [
         ("LOCALAPPDATA", local.to_str().unwrap()),
-        ("COLUMBINA_HOME", home.to_str().unwrap()),
+        ("CLAVILUX_HOME", home.to_str().unwrap()),
     ];
     let found = Paths::from_lookup(&variables(&pairs), None);
     let expected = if cfg!(windows) {
-        local.join("Columbina")
+        local.join("Clavilux")
     } else {
         home.join("ai")
     };
@@ -565,17 +565,17 @@ fn the_data_root_is_the_local_application_data_on_windows_and_the_home_of_columb
 }
 
 #[test]
-fn without_columbina_home_the_data_root_is_in_the_folder_of_columbina_in_the_users_home() {
+fn without_clavilux_home_the_data_root_is_in_the_folder_of_clavilux_in_the_users_home() {
     let dir = tempfile::tempdir().unwrap();
     let user = dir.path().join("user");
     let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let pairs = [(variable, user.to_str().unwrap())];
     let found = Paths::from_lookup(&variables(&pairs), None);
-    assert_eq!(found.root(), absolute(&user.join(".columbina").join("ai")));
+    assert_eq!(found.root(), absolute(&user.join(".clavilux").join("ai")));
 }
 
 #[test]
-fn the_cpu_library_is_the_one_shipped_beside_the_executable_unless_columbina_ort_names_another() {
+fn the_cpu_library_is_the_one_shipped_beside_the_executable_unless_clavilux_ort_names_another() {
     let dir = tempfile::tempdir().unwrap();
     let executable = dir.path().join("engine");
     let shipped = Paths::from_lookup(&variables(&[]), Some(&executable));
@@ -585,14 +585,14 @@ fn the_cpu_library_is_the_one_shipped_beside_the_executable_unless_columbina_ort
     );
     let folder = dir.path().join("ort");
     std::fs::create_dir_all(&folder).unwrap();
-    let pairs = [("COLUMBINA_ORT", folder.to_str().unwrap())];
+    let pairs = [("CLAVILUX_ORT", folder.to_str().unwrap())];
     let in_folder = Paths::from_lookup(&variables(&pairs), Some(&executable));
     assert_eq!(
         in_folder.cpu_library(),
         Some(absolute(&folder.join(library_name())).as_path())
     );
     let library = dir.path().join("elsewhere").join("custom.dll");
-    let pairs = [("COLUMBINA_ORT", library.to_str().unwrap())];
+    let pairs = [("CLAVILUX_ORT", library.to_str().unwrap())];
     let named = Paths::from_lookup(&variables(&pairs), Some(&executable));
     assert_eq!(named.cpu_library(), Some(absolute(&library).as_path()));
     let nowhere = Paths::from_lookup(&variables(&[]), None);
@@ -1047,11 +1047,11 @@ fn letting_go_of_sessions_that_were_never_made_changes_nothing() {
     assert_eq!(runtime.memory().models, 0);
 }
 
-/// Needs a library of ONNX Runtime 1.24 or later named by `COLUMBINA_ORT`, and runs alone (it
+/// Needs a library of ONNX Runtime 1.24 or later named by `CLAVILUX_ORT`, and runs alone (it
 /// loads the library for the whole process).
 #[test]
-#[ignore = "needs ONNX Runtime 1.24 or later named by COLUMBINA_ORT, run alone"]
-fn a_cpu_library_named_by_columbina_ort_is_loaded_once_and_told_with_its_version() {
+#[ignore = "needs ONNX Runtime 1.24 or later named by CLAVILUX_ORT, run alone"]
+fn a_cpu_library_named_by_clavilux_ort_is_loaded_once_and_told_with_its_version() {
     let dir = tempfile::tempdir().unwrap();
     let cpu = Paths::from_env().cpu_library().map(Path::to_owned);
     let runtime = Runtime::new(Paths::new(dir.path().join("ai"), cpu));

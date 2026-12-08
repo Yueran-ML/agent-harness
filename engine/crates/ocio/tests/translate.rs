@@ -6,13 +6,13 @@ mod common;
 
 use std::fmt::Write as _;
 
-use columbina_lut::gpu::TexelFormat;
-use columbina_ocio::gpu::{from_glsl, Bake, GpuOptions, GpuPath, Shaper};
-use columbina_ocio::{Config, TranslateError};
+use clavilux_lut::gpu::TexelFormat;
+use clavilux_ocio::gpu::{from_glsl, Bake, GpuOptions, GpuPath, Shaper};
+use clavilux_ocio::{Config, TranslateError};
 
 #[test]
 fn every_processor_of_the_catalogue_translates_into_valid_wgsl() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     let cases = common::cases(&config);
     let mut failed = Vec::new();
     let mut tables = 0;
@@ -36,7 +36,7 @@ fn every_processor_of_the_catalogue_translates_into_valid_wgsl() {
 
 #[test]
 fn processors_in_one_shader_do_not_meet() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     let a = config
         .processor("Apple Log", "ACEScct")
         .unwrap()
@@ -48,7 +48,7 @@ fn processors_in_one_shader_do_not_meet() {
             "ACEScct",
             "Rec.2100-PQ - Display",
             "ACES 2.0 - HDR 1000 nits (P3 D65)",
-            columbina_ocio::Direction::Forward,
+            clavilux_ocio::Direction::Forward,
         )
         .unwrap()
         .translated(TexelFormat::Rgba16Float)
@@ -59,7 +59,7 @@ fn processors_in_one_shader_do_not_meet() {
             "ACEScct",
             "Rec.1886 Rec.709 - Display",
             "ACES 2.0 - SDR 100 nits (Rec.709)",
-            columbina_ocio::Direction::Forward,
+            clavilux_ocio::Direction::Forward,
         )
         .unwrap()
         .translated(TexelFormat::Rgba16Float)
@@ -81,7 +81,7 @@ fn processors_in_one_shader_do_not_meet() {
 
 #[test]
 fn the_libraries_have_no_vector_indexed_in_a_loop_and_no_bindings() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     for case in common::cases(&config) {
         let op = case
             .processor
@@ -100,7 +100,7 @@ fn the_libraries_have_no_vector_indexed_in_a_loop_and_no_bindings() {
 
 #[test]
 fn what_cannot_be_translated_is_baked() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     let processor = config
         .processor("ACEScct", "Gamma 2.4 Encoded Rec.709")
         .unwrap();
@@ -134,13 +134,13 @@ fn what_cannot_be_translated_is_baked() {
 
 #[test]
 fn a_texture_used_otherwise_is_refused() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     let processor = config
         .display_view(
             "ACES2065-1",
             "Rec.1886 Rec.709 - Display",
             "ACES 2.0 - SDR 100 nits (Rec.709)",
-            columbina_ocio::Direction::Forward,
+            clavilux_ocio::Direction::Forward,
         )
         .unwrap();
     let mut glsl = processor.glsl("ocio_test_").unwrap();

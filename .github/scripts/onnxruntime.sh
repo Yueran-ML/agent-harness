@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ONNX Runtime 1.32.0 for the processor, for the packaging of the desktop
-# (.github/workflows/desktop.yml), set up for the steps that follow through GITHUB_ENV: COLUMBINA_ORT
+# (.github/workflows/desktop.yml), set up for the steps that follow through GITHUB_ENV: CLAVILUX_ORT
 # names a folder that holds its library (onnxruntime.dll for Windows on x64, libonnxruntime.dylib for
 # macOS on Apple silicon), its LICENSE and its ThirdPartyNotices.txt laid flat, which the package
 # brings beside the engine (desktop/electron/engine-bundle.mjs, desktop/scripts/engine-notices.mjs).
@@ -14,7 +14,7 @@ set -euo pipefail
 
 version=1.32.0
 sha256=a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db
-url="${COLUMBINA_ORT_URL:-https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$version/microsoft.ml.onnxruntime.$version.nupkg}"
+url="${CLAVILUX_ORT_URL:-https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$version/microsoft.ml.onnxruntime.$version.nupkg}"
 root="$RUNNER_TEMP/onnxruntime-$version"
 file="$RUNNER_TEMP/microsoft.ml.onnxruntime.$version.nupkg"
 
@@ -85,5 +85,5 @@ for entry in "$library:$library_sha256" "LICENSE:$licence_sha256" "ThirdPartyNot
 done
 rm -f "$file"
 
-echo "COLUMBINA_ORT=$(native "$root")" >> "$GITHUB_ENV"
+echo "CLAVILUX_ORT=$(native "$root")" >> "$GITHUB_ENV"
 echo "ONNX Runtime $version: $(ls "$root" | tr '\n' ' ')"

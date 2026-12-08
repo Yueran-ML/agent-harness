@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from columbina import spelling
-from columbina.spelling import real, spelled
+from clavilux import spelling
+from clavilux.spelling import real, spelled
 from support.links import link_directory
 from support.spellings import needs_accents_ignored, needs_case_ignored
 

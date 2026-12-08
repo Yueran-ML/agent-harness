@@ -11,12 +11,12 @@ from typing import Literal
 import pytest
 from pydantic import ValidationError
 
-from columbina.llm import CallConfig, Usage
-from columbina.permissions import PolicyLease, RuleSet
-from columbina.permissions.rules import Rule
-from columbina.prices import Money
-from columbina.project_policy import ProjectOrigins
-from columbina.workflows.records import (
+from clavilux.llm import CallConfig, Usage
+from clavilux.permissions import PolicyLease, RuleSet
+from clavilux.permissions.rules import Rule
+from clavilux.prices import Money
+from clavilux.project_policy import ProjectOrigins
+from clavilux.workflows.records import (
     RUN_ID,
     AgentRecord,
     CallRecord,
@@ -33,7 +33,7 @@ from columbina.workflows.records import (
     WorktreeLine,
     new_run_id,
 )
-from columbina.workflows.types import WorktreeNote
+from clavilux.workflows.types import WorktreeNote
 from support.links import link_directory
 
 
@@ -388,7 +388,7 @@ def test_another_process_holding_the_lock_prevents_crash_marking(tmp_path: Path)
     files = store.create(record, "script", None)
     program = (
         "import sys\nfrom pathlib import Path\n"
-        "from columbina.session.lock import acquire\n"
+        "from clavilux.session.lock import acquire\n"
         "lock = acquire(Path(sys.argv[1]))\n"
         "assert lock is not None\nprint('held', flush=True)\n"
         "input()\nlock.release()\n"

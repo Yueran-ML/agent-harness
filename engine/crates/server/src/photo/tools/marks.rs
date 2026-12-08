@@ -12,9 +12,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use columbina_model::layers::Hash;
-use columbina_pixels::{outline::outline, read_r8, Digest, Rect, Store};
-use columbina_view::marks::{DotKind, Dots, Marks, Ring};
+use clavilux_model::layers::Hash;
+use clavilux_pixels::{outline::outline, read_r8, Digest, Rect, Store};
+use clavilux_view::marks::{DotKind, Dots, Marks, Ring};
 
 use super::input::Mapping;
 use super::{ToolContext, ToolMarks};

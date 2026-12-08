@@ -8,16 +8,16 @@
 //! here from the codes of the picture, by the matrix and range that each sample is known to be
 //! of (not by what the picture says), at pixels about which the picture is of one colour, so that
 //! how its chroma is blended does not matter. Without ffmpeg or a card the tests are skipped,
-//! unless `COLUMBINA_REQUIRE_FFMPEG` and `COLUMBINA_REQUIRE_GPU` are 1.
+//! unless `CLAVILUX_REQUIRE_FFMPEG` and `CLAVILUX_REQUIRE_GPU` are 1.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_compose::{ColorRange, Compositor, Sampling, Source, Target, YuvCoding, YuvMatrix};
-use columbina_media::{Hardware, NativePicture, Picture, PictureFormat};
-use columbina_model::project::{Clip, Timeline, Track, TrackKind};
-use columbina_model::shared::shared;
-use columbina_model::{Identity, Media, Project, Rate, Time};
+use clavilux_compose::{ColorRange, Compositor, Sampling, Source, Target, YuvCoding, YuvMatrix};
+use clavilux_media::{Hardware, NativePicture, Picture, PictureFormat};
+use clavilux_model::project::{Clip, Timeline, Track, TrackKind};
+use clavilux_model::shared::shared;
+use clavilux_model::{Identity, Media, Project, Rate, Time};
 
 use crate::play::sources::Sources;
 use crate::test_media::{self, Sample};
@@ -32,18 +32,18 @@ fn media_of(path: &Path) -> Media {
             modified_us: 0,
             digest: "0".repeat(64),
         },
-        facts: columbina_media::probe(path).unwrap(),
+        facts: clavilux_media::probe(path).unwrap(),
         proxy: None,
         name: "Sample".into(),
         bin: None,
         mark_in: None,
         mark_out: None,
-        color_override: columbina_model::ColorOverride::default(),
+        color_override: clavilux_model::ColorOverride::default(),
         audio_config: None,
-        slate: columbina_model::Slate::default(),
+        slate: clavilux_model::Slate::default(),
         raw: None,
         read_by: None,
-        ai: columbina_model::ai::MediaAi::default(),
+        ai: clavilux_model::ai::MediaAi::default(),
     }
 }
 
@@ -53,7 +53,7 @@ fn project_of(media: Media) -> Project {
     let video = media.facts.video.clone().unwrap();
     let scale = media.facts.duration.scale;
     Project {
-        schema: columbina_model::SCHEMA,
+        schema: clavilux_model::SCHEMA,
         next_id: 20,
         bins: Vec::new(),
         media: shared(vec![media]),
@@ -81,26 +81,26 @@ fn project_of(media: Media) -> Project {
                     5,
                 )]),
                 transitions: Vec::new(),
-                audio: columbina_model::TrackAudio::default(),
+                audio: clavilux_model::TrackAudio::default(),
                 caption_style: None,
                 category: None,
             }]),
-            grade: columbina_model::Grade::default(),
-            buses: columbina_model::audio::first_buses(),
+            grade: clavilux_model::Grade::default(),
+            buses: clavilux_model::audio::first_buses(),
             vcas: Vec::new(),
             track_groups: Vec::new(),
-            audio: columbina_model::TimelineAudio::default(),
-            start_timecode: columbina_model::Timecode::ZERO,
+            audio: clavilux_model::TimelineAudio::default(),
+            start_timecode: clavilux_model::Timecode::ZERO,
             markers: Vec::new(),
             multicam: None,
         }]),
         groups: Vec::new(),
-        color: columbina_model::ColorSettings::default(),
+        color: clavilux_model::ColorSettings::default(),
         photos: Vec::new(),
         albums: Vec::new(),
         raw: std::collections::BTreeMap::new(),
-        cache: columbina_model::render_cache::CacheSettings::default(),
-        ai: columbina_model::ai::ProjectAi::default(),
+        cache: clavilux_model::render_cache::CacheSettings::default(),
+        ai: clavilux_model::ai::ProjectAi::default(),
     }
 }
 
@@ -229,7 +229,7 @@ struct Known {
     reason = "the preview, then the export in each sampling"
 )]
 fn drawn_as_known(path: &Path, known: &Known) -> Vec<u8> {
-    let gpu = columbina_compose::gpu_for_tests().expect("a card");
+    let gpu = clavilux_compose::gpu_for_tests().expect("a card");
     let project = project_of(media_of(path));
     let timeline = &project.timelines[0];
     let (width, height) = (timeline.width, timeline.height);
@@ -356,7 +356,7 @@ fn a_picture_of_full_range_is_drawn_by_its_full_range() {
     let Some(made) = test_media::media(Sample::Bt709Full) else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     drawn_as_known(
@@ -409,7 +409,7 @@ fn standard_definition(dir: &Path) -> Option<std::path::PathBuf> {
         .status()
         .ok()?;
     assert!(
-        made.success() || std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+        made.success() || std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
         "ffmpeg could not make a file of SD"
     );
     made.success().then_some(path)
@@ -421,7 +421,7 @@ fn a_picture_of_sd_that_says_nothing_is_drawn_by_bt_601() {
     let Some(path) = standard_definition(dir.path()) else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let color = media_of(&path).facts.video.unwrap().color.unwrap();
@@ -441,7 +441,7 @@ fn a_still_of_r_g_b_is_drawn_in_its_own_colour() {
     let Some(made) = test_media::media(Sample::RedPng) else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     // Kept R'G'B'A as it is read (T5b), its codes at full scale, of full range; not made
@@ -466,7 +466,7 @@ fn a_picture_of_4_2_2_in_10_bits_keeps_its_chroma() {
     let Some(made) = test_media::media(Sample::H264High422) else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     // 640×360, saying no matrix: BT.601, as players take it.
@@ -485,7 +485,7 @@ fn a_picture_of_4_4_4_in_12_bits_keeps_its_chroma() {
     let Some(made) = test_media::media(Sample::Hevc444) else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     drawn_as_known(

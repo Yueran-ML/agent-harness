@@ -182,7 +182,7 @@ impl Gpu {
     /// compiles), the device is made again with FXC; if FXC makes one, DXC is not tried again
     /// while the process lasts, and [`Gpu::dxc_failure`] says why it was given up.
     ///
-    /// Where `COLUMBINA_TEST_ADAPTER` has the tests draw on the software adapter, a build with
+    /// Where `CLAVILUX_TEST_ADAPTER` has the tests draw on the software adapter, a build with
     /// debug assertions finds no card, as on a machine without one: so an engine that a test
     /// starts, and all in a test that makes a card of its own, draw as the test does.
     ///
@@ -245,7 +245,7 @@ impl Gpu {
             return Err(no_card());
         }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("columbina"),
+            label: Some("clavilux"),
             required_features: wanted_features(&adapter),
             required_limits: wanted_limits(&adapter),
             ..wgpu::DeviceDescriptor::default()
@@ -465,7 +465,7 @@ fn instance(
 }
 
 /// The variable that names the compiler of Direct3D 12 shaders.
-pub const COMPILER_VARIABLE: &str = "COLUMBINA_DX12_COMPILER";
+pub const COMPILER_VARIABLE: &str = "CLAVILUX_DX12_COMPILER";
 
 /// Why DXC was given up, once it made no device and FXC made one: from then on FXC compiles
 /// the shaders of every card that the process makes.
@@ -494,7 +494,7 @@ pub enum CompilerKind {
 /// Why a compiler compiles the Direct3D 12 shaders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChosenBy {
-    /// `COLUMBINA_DX12_COMPILER` names it.
+    /// `CLAVILUX_DX12_COMPILER` names it.
     Variable,
     /// `dxcompiler.dll` and `dxil.dll` lie beside the executable.
     BesideExecutable,
@@ -507,7 +507,7 @@ pub enum ChosenBy {
 impl ShaderCompiler {
     /// The compiler that a [`Gpu`] made now compiles its shaders with, in this order:
     ///
-    /// 1. what `COLUMBINA_DX12_COMPILER` names: `auto` (wgpu's choice), `fxc`, or the path of a
+    /// 1. what `CLAVILUX_DX12_COMPILER` names: `auto` (wgpu's choice), `fxc`, or the path of a
     ///    `dxcompiler.dll`; any other value is FXC;
     /// 2. else Microsoft's DXC, where `dxcompiler.dll` and `dxil.dll` lie beside the executable
     ///    (as the package brings them, from the Windows SDK), by the absolute path of that
@@ -562,7 +562,7 @@ impl ShaderCompiler {
         }
     }
 
-    /// Why it was chosen, in the log: `COLUMBINA_DX12_COMPILER`, `beside the executable`,
+    /// Why it was chosen, in the log: `CLAVILUX_DX12_COMPILER`, `beside the executable`,
     /// `default` or `dxc failed`.
     #[must_use]
     pub fn reason(&self) -> &'static str {
@@ -586,7 +586,7 @@ impl ShaderCompiler {
     }
 }
 
-/// The compiler that `variable` (the value of `COLUMBINA_DX12_COMPILER`) names, else DXC if
+/// The compiler that `variable` (the value of `CLAVILUX_DX12_COMPILER`) names, else DXC if
 /// `dxcompiler.dll` and `dxil.dll` are in `beside`, else FXC.
 fn choose(variable: Option<&OsStr>, beside: Option<&Path>) -> ShaderCompiler {
     let named = |kind| ShaderCompiler {
@@ -664,12 +664,12 @@ fn wanted_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     }
 }
 
-/// What `COLUMBINA_TEST_ADAPTER` asks of the tests: `software` has them draw on the software
+/// What `CLAVILUX_TEST_ADAPTER` asks of the tests: `software` has them draw on the software
 /// adapter though the machine has a card, as they do on a runner of CI; `software-as-card`
 /// does too, and has [`card_for_tests`] give that adapter as if it were a card, to see what
 /// the tests of a card say of it.
 fn test_adapter() -> (Preference, bool) {
-    match std::env::var("COLUMBINA_TEST_ADAPTER").as_deref() {
+    match std::env::var("CLAVILUX_TEST_ADAPTER").as_deref() {
         Ok("software") => (Preference::Software, false),
         Ok("software-as-card") => (Preference::Software, true),
         _ => (Preference::HighPerformance, false),
@@ -687,11 +687,11 @@ fn as_tested(tested: Preference, wanted: Preference) -> Result<Preference, GpuEr
 }
 
 /// A [`Gpu`] for the tests that draw: none where there is no backend or adapter, unless
-/// `COLUMBINA_REQUIRE_GPU` is 1, when there must be one. `COLUMBINA_TEST_ADAPTER=software`
+/// `CLAVILUX_REQUIRE_GPU` is 1, when there must be one. `CLAVILUX_TEST_ADAPTER=software`
 /// gives the software adapter of the system where there is a card too.
 ///
 /// # Panics
-/// `COLUMBINA_REQUIRE_GPU` is 1, and there is no backend or adapter.
+/// `CLAVILUX_REQUIRE_GPU` is 1, and there is no backend or adapter.
 #[doc(hidden)]
 #[must_use]
 pub fn gpu_for_tests() -> Option<Arc<Gpu>> {
@@ -699,8 +699,8 @@ pub fn gpu_for_tests() -> Option<Arc<Gpu>> {
         Ok(gpu) => Some(gpu),
         Err(error) => {
             assert!(
-                std::env::var("COLUMBINA_REQUIRE_GPU").as_deref() != Ok("1"),
-                "COLUMBINA_REQUIRE_GPU is 1, and there is no graphics card: {error}"
+                std::env::var("CLAVILUX_REQUIRE_GPU").as_deref() != Ok("1"),
+                "CLAVILUX_REQUIRE_GPU is 1, and there is no graphics card: {error}"
             );
             eprintln!("skipped: no graphics card: {error}");
             None
@@ -716,15 +716,15 @@ pub fn gpu_for_tests() -> Option<Arc<Gpu>> {
 /// fail there for what is no fault of the engine.
 ///
 /// # Panics
-/// `COLUMBINA_REQUIRE_GPU` is 1, and there is no card: no adapter, or only the software one.
+/// `CLAVILUX_REQUIRE_GPU` is 1, and there is no card: no adapter, or only the software one.
 #[doc(hidden)]
 #[must_use]
 pub fn card_for_tests() -> Option<Arc<Gpu>> {
     let gpu = gpu_for_tests()?;
     if gpu.is_software() && !test_adapter().1 {
         assert!(
-            std::env::var("COLUMBINA_REQUIRE_GPU").as_deref() != Ok("1"),
-            "COLUMBINA_REQUIRE_GPU is 1, and there is only the software adapter"
+            std::env::var("CLAVILUX_REQUIRE_GPU").as_deref() != Ok("1"),
+            "CLAVILUX_REQUIRE_GPU is 1, and there is only the software adapter"
         );
         eprintln!("skipped: no graphics card, only the software adapter");
         return None;
@@ -824,7 +824,7 @@ mod tests {
     /// A folder of its own under the temporary one, with these files, empty.
     fn folder_with(name: &str, files: &[&str]) -> PathBuf {
         let folder = std::env::temp_dir().join(format!(
-            "columbina-compose-gpu-{name}-{}",
+            "clavilux-compose-gpu-{name}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&folder);

@@ -9,9 +9,9 @@ from pydantic import JsonValue
 
 from bench.plugins import lookup as lookup_plugin
 from bench.plugins import sqlite as sqlite_plugin
-from columbina.agent import Agent
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import ToolResultEvent
+from clavilux.agent import Agent
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import ToolResultEvent
 from support.loop import Harness, idle
 
 

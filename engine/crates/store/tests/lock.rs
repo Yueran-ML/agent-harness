@@ -11,12 +11,12 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use columbina_store::{Lock, LockError, LockInfo, CACHE_DIR, GUARD_FILE, LOCK_FILE};
+use clavilux_store::{Lock, LockError, LockInfo, CACHE_DIR, GUARD_FILE, LOCK_FILE};
 
 /// What a child process is to do: `hold` or `race`.
-const ROLE: &str = "COLUMBINA_LOCK_TEST_ROLE";
+const ROLE: &str = "CLAVILUX_LOCK_TEST_ROLE";
 /// The directory of the project that a child process takes the lock of.
-const DIR: &str = "COLUMBINA_LOCK_TEST_DIR";
+const DIR: &str = "CLAVILUX_LOCK_TEST_DIR";
 
 /// The address in a lock that an engine that crashed left before the race.
 const DEAD: &str = "ws://127.0.0.1:1";

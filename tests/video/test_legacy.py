@@ -4,10 +4,10 @@ from fractions import Fraction
 
 import pytest
 
-from columbina.video.legacy import Canvas, Cut, Entry, Plan, Timeline, captions, planned, timed
-from columbina.video.media import Silence
-from columbina.video.transcribe import transcript_of
-from columbina.video.transcript import Transcript, Word
+from clavilux.video.legacy import Canvas, Cut, Entry, Plan, Timeline, captions, planned, timed
+from clavilux.video.media import Silence
+from clavilux.video.transcribe import transcript_of
+from clavilux.video.transcript import Transcript, Word
 from support.legacy import whole
 
 CANVAS = Canvas(width=640, height=360, rate="25/1")

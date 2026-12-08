@@ -1,4 +1,4 @@
-"""``columbina search-key``: the key of a service that searches the web."""
+"""``clavilux search-key``: the key of a service that searches the web."""
 
 import io
 import json
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.web import keys
+from clavilux.apps.launcher import main
+from clavilux.web import keys
 
 
 class Input(io.StringIO):

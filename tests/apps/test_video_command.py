@@ -1,4 +1,4 @@
-"""``columbina video``: a film cut by hand, with the same operations as the tools."""
+"""``clavilux video``: a film cut by hand, with the same operations as the tools."""
 
 import asyncio
 import json
@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.video import edits, engine
-from columbina.video.engine import Engine
+from clavilux.apps.launcher import main
+from clavilux.video import edits, engine
+from clavilux.video.engine import Engine
 from support import fake_engine
 from support.media import made, real, real_engine
 
@@ -43,7 +43,7 @@ def said(capsys: pytest.CaptureFixture[str]) -> str:
 def test_a_film_is_cut_by_hand(
     home: Path, talk: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_ENGINE", real_engine())
+    monkeypatch.setenv("CLAVILUX_ENGINE", real_engine())
     assert main(["video", "import", "film", "raw/talk.mp4"]) == 0
     media = json.loads(said(capsys))["added"][0]
     batch = [
@@ -118,20 +118,20 @@ def test_a_film_is_cut_by_hand(
 def test_what_cannot_be_done_by_hand_is_said(
     home: Path, talk: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_ENGINE", real_engine())
+    monkeypatch.setenv("CLAVILUX_ENGINE", real_engine())
     assert main(["video", "import", "film", "raw/nothing.mp4"]) == 2
-    assert "columbina: " in said(capsys)
+    assert "clavilux: " in said(capsys)
     assert main(["video", "import", "film", "raw/talk.mp4"]) == 0
     media = json.loads(said(capsys))["added"][0]
-    monkeypatch.delenv("COLUMBINA_WHISPER_MODEL", raising=False)
+    monkeypatch.delenv("CLAVILUX_WHISPER_MODEL", raising=False)
     assert main(["video", "transcribe", "film", media]) == 2
-    assert "set COLUMBINA_WHISPER_MODEL" in said(capsys)
-    monkeypatch.setenv("COLUMBINA_WHISPER_MODEL", str(talk / "model"))
+    assert "set CLAVILUX_WHISPER_MODEL" in said(capsys)
+    monkeypatch.setenv("CLAVILUX_WHISPER_MODEL", str(talk / "model"))
     assert main(["video", "transcribe", "film", media]) == 2
     assert "there is no model of faster-whisper" in said(capsys)
     for value in ("[1]", "{}", "[]", "not json"):
         assert main(["video", "edit", "film", "--edits", value]) == 2
-        assert "columbina: " in said(capsys)
+        assert "clavilux: " in said(capsys)
     assert main(["video", "render", "film"]) == 2
     assert "there is no timeline" in said(capsys)
     with pytest.raises(SystemExit):
@@ -150,7 +150,7 @@ def test_the_engine_says_that_it_answers(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("COLUMBINA_ENGINE", fake_engine.__file__)
+    monkeypatch.setenv("CLAVILUX_ENGINE", fake_engine.__file__)
     monkeypatch.setattr(engine, "_argv", fake_engine.argv_of(idle=1))
 
     assert main(["video", "engine", "--project", "film"]) == 0
@@ -169,9 +169,9 @@ def test_an_engine_that_is_missing_or_fails_is_said(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("COLUMBINA_ENGINE", raising=False)
+    monkeypatch.delenv("CLAVILUX_ENGINE", raising=False)
     # One in the working directory is not taken, though the search path leads there.
-    lying = tmp_path / ("columbina-engine.exe" if sys.platform == "win32" else "columbina-engine")
+    lying = tmp_path / ("clavilux-engine.exe" if sys.platform == "win32" else "clavilux-engine")
     lying.write_bytes(b"")
     lying.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
@@ -181,23 +181,23 @@ def test_an_engine_that_is_missing_or_fails_is_said(
     assert "--project" in capsys.readouterr().err
     assert main(["video", "engine", "--project", "film"]) == 2
     missing = said(capsys)
-    monkeypatch.setenv("COLUMBINA_ENGINE", "engine")
+    monkeypatch.setenv("CLAVILUX_ENGINE", "engine")
     assert main(["video", "engine", "--project", "film"]) == 2
     refused = said(capsys)
-    monkeypatch.setenv("COLUMBINA_ENGINE", fake_engine.__file__)
+    monkeypatch.setenv("CLAVILUX_ENGINE", fake_engine.__file__)
     monkeypatch.setattr(engine, "_argv", fake_engine.argv_of("error"))
     assert main(["video", "engine", "--project", "film"]) == 2
 
-    assert missing.startswith("columbina: no columbina-engine program was found: build it with")
-    assert refused.startswith("columbina: COLUMBINA_ENGINE names engine as the columbina-engine")
-    assert said(capsys) == "columbina: project.json cannot be read\n"
+    assert missing.startswith("clavilux: no clavilux-engine program was found: build it with")
+    assert refused.startswith("clavilux: CLAVILUX_ENGINE names engine as the clavilux-engine")
+    assert said(capsys) == "clavilux: project.json cannot be read\n"
 
 
 def test_the_engine_itself_says_how_a_project_stands(
     home: Path, talk: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     program = real_engine()
-    monkeypatch.setenv("COLUMBINA_ENGINE", program)
+    monkeypatch.setenv("CLAVILUX_ENGINE", program)
 
     async def edited() -> int:
         async with await Engine.attach(talk / "film", program=program, idle_seconds=1) as one:

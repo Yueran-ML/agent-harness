@@ -14,7 +14,7 @@
 //! not matter where the sizes differ.
 //!
 //! Nothing here touches the runtime: no type of `ort`, only the crate's [`Input`] and
-//! [`Output`]; and nothing of `columbina-retouch` (the guided refinement of the parts and the
+//! [`Output`]; and nothing of `clavilux-retouch` (the guided refinement of the parts and the
 //! masks is the server's).
 
 #![allow(
@@ -49,7 +49,7 @@ pub mod selfie;
 pub mod sound;
 pub mod speech;
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use crate::error::InferError;
 use crate::tensor::{Input, Output, OutputData};

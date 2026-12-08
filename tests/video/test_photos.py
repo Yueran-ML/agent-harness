@@ -9,7 +9,7 @@ from typing import Any, get_args
 
 import pytest
 
-from columbina.video import edits, grading
+from clavilux.video import edits, grading
 
 ROOT = Path(__file__).resolve().parents[2]
 PROTOCOL = (ROOT / "engine" / "PROTOCOL.md").read_text(encoding="utf-8")

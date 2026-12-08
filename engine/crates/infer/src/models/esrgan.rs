@@ -11,7 +11,7 @@
 //! neighbours'. The padding is read through the mirror where a tile reaches it, so that the
 //! padded picture is never made whole.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{at, broken, floats, nchw, Run};
 use crate::error::InferError;

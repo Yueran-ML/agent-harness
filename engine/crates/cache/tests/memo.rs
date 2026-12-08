@@ -1,9 +1,9 @@
 //! The keys of a timeline made again as it is edited, from what was made before ([`Memo`]):
 //! the same keys as made from nothing, the clips that did not change not written again.
 
-use columbina_cache::key::Memo;
-use columbina_cache::{Engine, Keys, Outside};
-use columbina_model::project::{Clip, Project};
+use clavilux_cache::key::Memo;
+use clavilux_cache::{Engine, Keys, Outside};
+use clavilux_model::project::{Clip, Project};
 
 fn c1(project: &mut Project) -> &mut Clip {
     &mut project.timelines[0].tracks[0].clips[0]

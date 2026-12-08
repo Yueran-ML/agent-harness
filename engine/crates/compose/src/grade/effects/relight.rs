@@ -47,8 +47,8 @@
 //! moved: the grade compiler gives [`code_tracked`] that tracking; [`code`] is the standalone
 //! entry point for a light placed by hand.
 
-use columbina_model::grade::ai::{LightKind, Relight};
-use columbina_model::grade::window::WindowTracking;
+use clavilux_model::grade::ai::{LightKind, Relight};
+use clavilux_model::grade::window::WindowTracking;
 
 use super::{EffectCode, PlaneKind};
 
@@ -367,9 +367,9 @@ mod tests {
 
     use std::sync::Arc;
 
-    use columbina_model::grade::ai::NodeEffect;
-    use columbina_model::grade::window::tracking::{Motion, TrackData};
-    use columbina_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+    use clavilux_model::grade::ai::NodeEffect;
+    use clavilux_model::grade::window::tracking::{Motion, TrackData};
+    use clavilux_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
 
     use super::*;
     use crate::color::{program, with_program};

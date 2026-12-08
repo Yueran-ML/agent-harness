@@ -4,12 +4,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-from columbina.fs import Fs
-from columbina.kernel import Context
-from columbina.llm import ToolCallBlock
-from columbina.sandbox import Sandbox
-from columbina.session import Session
-from columbina.tools import PendingCall, ToolOutcome, ToolRun, Tools
+from clavilux.fs import Fs
+from clavilux.kernel import Context
+from clavilux.llm import ToolCallBlock
+from clavilux.sandbox import Sandbox
+from clavilux.session import Session
+from clavilux.tools import PendingCall, ToolOutcome, ToolRun, Tools
 
 __all__ = ["Desk"]
 

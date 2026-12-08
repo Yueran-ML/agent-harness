@@ -61,9 +61,9 @@ jobs:
         env:
           # On Linux the tests with a real Docker engine have to run. A runner without an
           # engine or without the images fails; it does not pass them over.
-          COLUMBINA_REQUIRE_DOCKER: ${{ runner.os == 'Linux' && '1' || '' }}
+          CLAVILUX_REQUIRE_DOCKER: ${{ runner.os == 'Linux' && '1' || '' }}
           # So do the tests that make films with ffmpeg.
-          COLUMBINA_REQUIRE_FFMPEG: ${{ runner.os == 'Linux' && '1' || '' }}
+          CLAVILUX_REQUIRE_FFMPEG: ${{ runner.os == 'Linux' && '1' || '' }}
 
       - name: Coverage
         run: uv run python -m coverage report
@@ -125,16 +125,16 @@ jobs:
         run: npx vitest run --project unit
 
   # The engine of video (engine/), in Rust, against FFmpeg 9.0: see .github/scripts/ffmpeg.sh for
-  # where it comes from. On Windows that is the LGPL build that the package brings, Columbina's own
+  # where it comes from. On Windows that is the LGPL build that the package brings, Clavilux's own
   # (.github/scripts/ffmpeg-lgpl-windows.sh), from the release ffmpeg-build-<n> of this repository,
   # so the tests run against the very DLLs that are shipped. The studio is made for Windows first; the job engine-macos below takes
   # the same steps on macOS. cargo runs in engine/, so that its rust-toolchain.toml holds. The
   # runner has no graphics card, only the software adapter of the system (WARP): the tests that draw
   # run on it, but for those that hold a card to the numbers of the processor or to the bit,
-  # which pass themselves over there (card_for_tests; COLUMBINA_REQUIRE_GPU is not set). Those
+  # which pass themselves over there (card_for_tests; CLAVILUX_REQUIRE_GPU is not set). Those
   # that need a desktop or a device of sound are ignored, and not run. The runner shares its
   # processor: the test of sixteen tracks at eight times measures there and does not judge.
-  # On a machine with a card, COLUMBINA_TEST_ADAPTER=software has the tests draw as they do here.
+  # On a machine with a card, CLAVILUX_TEST_ADAPTER=software has the tests draw as they do here.
   engine:
     name: Engine / Windows
     runs-on: windows-latest
@@ -151,9 +151,9 @@ jobs:
       # The lines of a backtrace, and no more: with all that a debugger needs, the tests of the
       # server alone take some 7 GB of memory to link, of the runner's 16.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      # The OpenColorIO that columbina-ocio links, as engine/crates/ocio/ci/build-ocio.ps1 knows it.
+      # The OpenColorIO that clavilux-ocio links, as engine/crates/ocio/ci/build-ocio.ps1 knows it.
       OCIO_VERSION: "2.6.0"
-      # The Little CMS that the tests of columbina-media compare with: lcms2-sys compiles its own
+      # The Little CMS that the tests of clavilux-media compare with: lcms2-sys compiles its own
       # source, and links none that pkg-config finds. The pkg-config of the runner comes with
       # Strawberry Perl, whose libraries are for MinGW, not MSVC.
       LCMS2_STATIC: "1"
@@ -163,12 +163,12 @@ jobs:
       - name: FFmpeg 9.0
         run: bash ../.github/scripts/ffmpeg.sh
 
-      # The source of LibRaw, which columbina-libraw compiles into the engine from LIBRAW_DIR:
+      # The source of LibRaw, which clavilux-libraw compiles into the engine from LIBRAW_DIR:
       # the tarball of its release, checked against its SHA-256 (.github/scripts/libraw.sh).
       - name: LibRaw 0.22.3
         run: bash ../.github/scripts/libraw.sh
 
-      # OpenColorIO, which columbina-ocio links statically from OCIO_DIR, is built by
+      # OpenColorIO, which clavilux-ocio links statically from OCIO_DIR, is built by
       # engine/crates/ocio/ci/build-ocio.ps1, the recipe of the crate's documentation, and kept in
       # the cache. It is built again only when its version, the script, the toolchain files of
       # CMake, the image of the runner or the version of MSVC changes.
@@ -240,7 +240,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast -- --test-threads=1
         env:
-          COLUMBINA_REQUIRE_FFMPEG: "1"
+          CLAVILUX_REQUIRE_FFMPEG: "1"
 
       - name: Documentation
         run: cargo doc --workspace --no-deps --locked
@@ -248,12 +248,12 @@ jobs:
           RUSTDOCFLAGS: -D warnings
 
       - name: Build for release
-        run: cargo build --release --locked --package columbina-server --bin columbina-engine
+        run: cargo build --release --locked --package clavilux-server --bin clavilux-engine
 
       - uses: actions/upload-artifact@v7
         with:
           name: engine-Windows
-          path: engine/target/release/columbina-engine.exe
+          path: engine/target/release/clavilux-engine.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -277,7 +277,7 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      # FFMPEG_DIR, whose bin the client of Python (_environment of src/columbina/video/engine.py)
+      # FFMPEG_DIR, whose bin the client of Python (_environment of src/clavilux/video/engine.py)
       # puts first on PATH of the engine that it starts, so that the DLLs of that build are the
       # ones loaded; and a full ffmpeg first on PATH, with ffprobe beside it, to make the films.
       - name: FFmpeg 9.0
@@ -290,14 +290,14 @@ jobs:
 
       - name: The engine
         run: |
-          program="$(cygpath -w "$RUNNER_TEMP/engine/columbina-engine.exe")"
-          echo "COLUMBINA_ENGINE=$program" >> "$GITHUB_ENV"
+          program="$(cygpath -w "$RUNNER_TEMP/engine/clavilux-engine.exe")"
+          echo "CLAVILUX_ENGINE=$program" >> "$GITHUB_ENV"
 
       - name: Test
         run: uv run pytest --junitxml=junit.xml tests/video/test_engine.py tests/apps/test_video_command.py
         env:
-          COLUMBINA_REQUIRE_ENGINE: "1"
-          COLUMBINA_REQUIRE_FFMPEG: "1"
+          CLAVILUX_REQUIRE_ENGINE: "1"
+          CLAVILUX_REQUIRE_FFMPEG: "1"
 
       - name: What failed
         if: failure()
@@ -312,7 +312,7 @@ jobs:
   # when what they are made from changes. FFmpeg 9.0.3 is built twice from the tarball of its
   # release by .github/scripts/build-ffmpeg.sh: the LGPL shared build that the engine is linked
   # against, whose ffmpeg makes the proxies, and a static GPL build, whose ffmpeg makes the media of
-  # the tests (COLUMBINA_FFMPEG). That ffmpeg has to be of the version of the libav linked, since it
+  # the tests (CLAVILUX_FFMPEG). That ffmpeg has to be of the version of the libav linked, since it
   # also decodes the frames that the decoders of libav are compared with (DNxHR is decoded otherwise
   # by 8.1 than by 9.0), and it needs libaom, which the AVIF of the tests of photos are made with.
   # The runner sets CI: there the test of sixteen tracks at eight times measures and does not
@@ -334,7 +334,7 @@ jobs:
       # runner.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       FFMPEG_VERSION: "9.0.3"
-      # The OpenColorIO that columbina-ocio links, as engine/crates/ocio/ci/build-ocio.sh knows it.
+      # The OpenColorIO that clavilux-ocio links, as engine/crates/ocio/ci/build-ocio.sh knows it.
       OCIO_VERSION: "2.6.0"
       # As on Windows, lcms2-sys compiles its own Little CMS, and links none that pkg-config finds.
       LCMS2_STATIC: "1"
@@ -354,7 +354,7 @@ jobs:
       # The key is made of what build-ffmpeg.sh says the builds depend on: the source, the script,
       # the compiler and the versions of the formulae that they link. No folder on the way to
       # ffmpeg is named ffmpeg: a test of the server finds ffprobe by putting ffprobe for every
-      # ffmpeg in the path of COLUMBINA_FFMPEG.
+      # ffmpeg in the path of CLAVILUX_FFMPEG.
       - name: FFmpeg, its key in the cache
         id: ffmpeg
         run: |
@@ -392,20 +392,20 @@ jobs:
           key: ${{ steps.ffmpeg.outputs.key }}
 
       # pkg-config finds the LGPL build, and the engine and its tests load its libraries by their
-      # install names. The engine takes the ffmpeg of its proxies from COLUMBINA_PROXY_FFMPEG,
+      # install names. The engine takes the ffmpeg of its proxies from CLAVILUX_PROXY_FFMPEG,
       # since FFMPEG_DIR, where it looks otherwise, is not set on macOS. The GPL build makes the
       # media of the tests, and comes first on PATH for the tests that run `ffmpeg` by its name.
       # Each ffmpeg says its version, which it can only if the libraries that it links are there.
       - name: FFmpeg for the steps that follow
         run: |
           echo "PKG_CONFIG_PATH=$LIBAV/lgpl/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "COLUMBINA_PROXY_FFMPEG=$LIBAV/lgpl/bin/ffmpeg" >> "$GITHUB_ENV"
-          echo "COLUMBINA_FFMPEG=$LIBAV/gpl/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "CLAVILUX_PROXY_FFMPEG=$LIBAV/lgpl/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "CLAVILUX_FFMPEG=$LIBAV/gpl/bin/ffmpeg" >> "$GITHUB_ENV"
           echo "$LIBAV/gpl/bin" >> "$GITHUB_PATH"
           "$LIBAV/lgpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
           "$LIBAV/gpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
 
-      # OpenColorIO, which columbina-ocio links statically from OCIO_DIR, built by
+      # OpenColorIO, which clavilux-ocio links statically from OCIO_DIR, built by
       # engine/crates/ocio/ci/build-ocio.sh, the recipe of build-ocio.ps1 for macOS, and kept in
       # the cache. It is built again only when its version, the script, the image of the runner or
       # the version of Xcode changes.
@@ -440,7 +440,7 @@ jobs:
           path: ${{ env.OCIO_DIR }}
           key: ${{ steps.ocio.outputs.key }}
 
-      # The source of LibRaw, which columbina-libraw compiles into the engine from LIBRAW_DIR, as
+      # The source of LibRaw, which clavilux-libraw compiles into the engine from LIBRAW_DIR, as
       # .github/scripts/libraw.sh fetches and checks it, kept in the cache so that libraw.org is not
       # asked on every run. The version is the one that libraw.sh fetches.
       - name: LibRaw, its key in the cache
@@ -494,14 +494,14 @@ jobs:
       # One test at a time, as on Windows: the tests also measure playback and use the decoders of
       # the system. The runner has a session at the screen, so the tests of the views have to make
       # their contexts of Core Animation, and do not pass themselves over without one. As on
-      # Windows, COLUMBINA_REQUIRE_GPU is not set: on macOS it asks for a graphics card that Metal
+      # Windows, CLAVILUX_REQUIRE_GPU is not set: on macOS it asks for a graphics card that Metal
       # draws on, and for the encoders of VideoToolbox in its hardware (REQUIRED of
       # crates/media/tests/encode.rs), which the virtual machine of a hosted runner need not have.
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast -- --test-threads=1
         env:
-          COLUMBINA_REQUIRE_FFMPEG: "1"
-          COLUMBINA_REQUIRE_WINDOW_SERVER: "1"
+          CLAVILUX_REQUIRE_FFMPEG: "1"
+          CLAVILUX_REQUIRE_WINDOW_SERVER: "1"
 
       # Here the documentation also takes in what is of macOS alone, such as the reaper of the
       # engine (crates/server/src/reaper.rs), whose links Windows never checks.
@@ -514,14 +514,14 @@ jobs:
       # it: the builds of FFmpeg, whose recipes, and so whose key in the cache, name the oldest
       # macOS that they are for, stay as they are, and so do the tests above.
       - name: Build for release
-        run: cargo build --release --locked --package columbina-server --bin columbina-engine
+        run: cargo build --release --locked --package clavilux-server --bin clavilux-engine
         env:
           MACOSX_DEPLOYMENT_TARGET: "12.0"
 
       - uses: actions/upload-artifact@v7
         with:
           name: engine-macOS
-          path: engine/target/release/columbina-engine
+          path: engine/target/release/clavilux-engine
           if-no-files-found: error
           retention-days: 7
 
@@ -593,7 +593,7 @@ jobs:
           path: ${{ env.LIBAV }}
           key: ${{ steps.ffmpeg.outputs.key }}
 
-      # FFMPEG_DIR, whose lib the client of Python (_environment of src/columbina/video/engine.py)
+      # FFMPEG_DIR, whose lib the client of Python (_environment of src/clavilux/video/engine.py)
       # puts first in DYLD_FALLBACK_LIBRARY_PATH of the engine that it starts. dyld looks there only
       # for a library that is not where its install name says, a whole path in the lib of the
       # build: a build that was moved after it was made is found there. And the GPL build first on
@@ -613,15 +613,15 @@ jobs:
       # An artifact keeps no modes of its files: the engine is made a program again.
       - name: The engine
         run: |
-          program="$RUNNER_TEMP/engine/columbina-engine"
+          program="$RUNNER_TEMP/engine/clavilux-engine"
           chmod +x "$program"
-          echo "COLUMBINA_ENGINE=$program" >> "$GITHUB_ENV"
+          echo "CLAVILUX_ENGINE=$program" >> "$GITHUB_ENV"
 
       - name: Test
         run: uv run pytest --junitxml=junit.xml tests/video/test_engine.py tests/apps/test_video_command.py
         env:
-          COLUMBINA_REQUIRE_ENGINE: "1"
-          COLUMBINA_REQUIRE_FFMPEG: "1"
+          CLAVILUX_REQUIRE_ENGINE: "1"
+          CLAVILUX_REQUIRE_FFMPEG: "1"
 
       - name: What failed
         if: failure()

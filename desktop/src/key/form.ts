@@ -3,7 +3,7 @@
  * Nothing here draws, so all of it can be tried with plain values.
  */
 
-/** One service, as `columbina setup --list` tells of it. */
+/** One service, as `clavilux setup --list` tells of it. */
 export interface ListedService {
   name: string;
   title: string;
@@ -17,7 +17,7 @@ export interface ListedService {
   key_page: string | null;
 }
 
-/** What `columbina setup --list` answers. */
+/** What `clavilux setup --list` answers. */
 export interface Listed {
   use: string | null;
   services: ListedService[];
@@ -191,7 +191,7 @@ export function complete(form: Form): boolean {
 }
 
 /**
- * What is sent to `columbina setup --from-stdin` for a form.
+ * What is sent to `clavilux setup --from-stdin` for a form.
  *
  * An address goes along only for a service that is being added, and a key
  * only where one was typed and the service takes one.
@@ -272,7 +272,7 @@ export function checkable(form: Form): boolean {
 }
 
 /**
- * What is sent to `columbina setup --check` for a form: the service, its address where it is
+ * What is sent to `clavilux setup --check` for a form: the service, its address where it is
  * added, and the key where one was typed and the service takes one.
  */
 export function checkOf(form: Form, listed: Listed): Record<string, string> {
@@ -283,9 +283,9 @@ export function checkOf(form: Form, listed: Listed): Record<string, string> {
 }
 
 /**
- * The kinds of failure that a check tells, as `columbina setup --check` names them. On macOS a service or a proxy on the local
+ * The kinds of failure that a check tells, as `clavilux setup --check` names them. On macOS a service or a proxy on the local
  * network that cannot be reached is `local_network`: the computer that it runs on may be off, or the system may not let
- * Columbina use the local network.
+ * Clavilux use the local network.
  */
 export const failures = ['network', 'local_network', 'timeout', 'key', 'forbidden', 'address', 'busy', 'unknown'] as const;
 export type Failure = typeof failures[number];

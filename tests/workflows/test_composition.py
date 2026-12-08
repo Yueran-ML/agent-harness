@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from columbina.agent import AGENTS
-from columbina.builtin_tools import shell
-from columbina.kernel import Context, Entry, FiberState, flatten, mount
-from columbina.permissions import PERMISSIONS
-from columbina.tools import TOOLS
-from columbina.workflows import OPTIONAL, WORKFLOWS
-from columbina.workflows.saved import SOURCE as SAVED
+from clavilux.agent import AGENTS
+from clavilux.builtin_tools import shell
+from clavilux.kernel import Context, Entry, FiberState, flatten, mount
+from clavilux.permissions import PERMISSIONS
+from clavilux.tools import TOOLS
+from clavilux.workflows import OPTIONAL, WORKFLOWS
+from clavilux.workflows.saved import SOURCE as SAVED
 from support.launch import bundle
 
 PROGRAMS = ("base", "cli", "serve", "chat", "headless", "acp")
@@ -113,9 +113,9 @@ def test_the_programs_of_a_project_load_workflows_after_the_subagents(name: str)
     actual = entries(name)
     workflow = actual["workflows"]
     expected: dict[str, object] = {
-        "home": "${COLUMBINA_HOME}/runs",
-        "saved": "${COLUMBINA_HOME}/workflows",
-        "settings": "${COLUMBINA_HOME}/workflows.yml",
+        "home": "${CLAVILUX_HOME}/runs",
+        "saved": "${CLAVILUX_HOME}/workflows",
+        "settings": "${CLAVILUX_HOME}/workflows.yml",
     }
     if name in {"headless", "acp"}:
         # Nobody waits for a run in the background there, and nobody answers its agents.
@@ -124,7 +124,7 @@ def test_the_programs_of_a_project_load_workflows_after_the_subagents(name: str)
         expected["consent"] = False
 
     assert not workflow.disabled
-    assert workflow.plugin == "columbina.workflows"
+    assert workflow.plugin == "clavilux.workflows"
     assert workflow.config == expected
     order = list(actual)
     assert order.index("workflows") == order.index("tool-subagent") + 1
@@ -152,8 +152,8 @@ async def test_a_program_without_one_family_composes_and_offers_exactly_the_rest
 ) -> None:
     chosen = without(name, family)
     places = {
-        "COLUMBINA_HOME": str(tmp_path / "home"),
-        "COLUMBINA_AGENTS_HOME": str(tmp_path / "agents"),
+        "CLAVILUX_HOME": str(tmp_path / "home"),
+        "CLAVILUX_AGENTS_HOME": str(tmp_path / "agents"),
     }
 
     composition = mount(ctx, chosen, env=places)

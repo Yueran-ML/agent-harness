@@ -61,15 +61,15 @@ pub mod tone;
 pub mod wipe;
 pub mod yuv;
 
+/// How the cubes of LUTs are read between their points ([`grade::CardLuts::set_interpolation`]).
+pub use clavilux_lut::Interpolation;
+/// How a layer is laid over those under it ([`SceneLayer::composite`]): the composite modes of
+/// the model.
+pub use clavilux_model::grade::Composite;
 pub use color::{
     ColorOp, ColorRange, Correctors, Filter, LayerColor, Neighbourhood, OpTexture, Stage,
     TextureKind, YuvCoding, YuvMatrix,
 };
-/// How the cubes of LUTs are read between their points ([`grade::CardLuts::set_interpolation`]).
-pub use columbina_lut::Interpolation;
-/// How a layer is laid over those under it ([`SceneLayer::composite`]): the composite modes of
-/// the model.
-pub use columbina_model::grade::Composite;
 pub use compose::{
     ComposeError, Compositor, Inner, Part, Sampling, Scaling, Scene, SceneLayer, Source, Target,
     WORKING_FORMAT,

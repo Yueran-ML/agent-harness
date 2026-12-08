@@ -1,6 +1,6 @@
-"""Documents of JSON that another program writes to Columbina, and the one that it answers with.
+"""Documents of JSON that another program writes to Clavilux, and the one that it answers with.
 
-``columbina setup --from-stdin`` and ``--check`` read a document from their standard input,
+``clavilux setup --from-stdin`` and ``--check`` read a document from their standard input,
 and answer with one document on one line.
 """
 

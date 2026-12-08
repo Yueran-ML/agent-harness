@@ -1,4 +1,4 @@
-// A thin C interface over OpenColorIO 2.x, for the Rust crate columbina-ocio (src/ffi.rs).
+// A thin C interface over OpenColorIO 2.x, for the Rust crate clavilux-ocio (src/ffi.rs).
 //
 // Every object is an opaque handle that owns a shared pointer of OCIO's. Functions that can fail
 // catch every exception, keep its message for the calling thread (ocio_last_error) and return a

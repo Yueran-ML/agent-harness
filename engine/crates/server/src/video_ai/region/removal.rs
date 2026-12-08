@@ -1,7 +1,7 @@
 //! Object Removal (video spec §16.1, D26; the research §3.17): the job `object_removal` (Scene
 //! Analysis), which fills what a node's key takes away of its clip's picture at each source frame
 //! with what the frames about it show there, kept as the series `fill` of the derived cache; and
-//! the plane of a frame, which the node's code lays (`columbina_compose::grade::effects::removal`).
+//! the plane of a frame, which the node's code lays (`clavilux_compose::grade::effects::removal`).
 //!
 //! # The hole and the picture
 //!
@@ -17,9 +17,9 @@
 //!
 //! - **The flows** between each frame and the next are the compositor's Dense Inverse Search of
 //!   the pictures as their file holds them, read back from the card
-//!   (`columbina_compose::flow::FlowReader`) and laid over the grid of the analysis, upright;
+//!   (`clavilux_compose::flow::FlowReader`) and laid over the grid of the analysis, upright;
 //!   within each hole they are made again of the flow about it as the Scene Mode says
-//!   (`columbina_ai::vision::flow::completed`: Background the motion of the picture fitted as an
+//!   (`clavilux_ai::vision::flow::completed`: Background the motion of the picture fitted as an
 //!   affine map and the rest made harmonic, Boundary made harmonic, Object as measured), by the
 //!   multigrid Poisson of the compositor. With Assume No Motion, and of a still, nothing moves.
 //! - **Propagation**: a sweep forward and a sweep backward carry the pixels of the nearest frames
@@ -30,7 +30,7 @@
 //!   until the next key frame makes it again; of a still camera (Assume No Motion, or a still), the
 //!   median of the frames' unmasked pixels, the clean plate, fills it. With the External clean
 //!   plate, the frame `plate_frame` of the clip is moved onto each frame by the homography that the
-//!   cloud tracker of `columbina-track` finds between them, in place of propagation; with Gray,
+//!   cloud tracker of `clavilux-track` finds between them, in place of propagation; with Gray,
 //!   nothing. What is left is grey (0.5), Resolve's sign that nothing was found. Where MI-GAN is
 //!   not installed, what it would make is left grey too, and the result says so (`inpainted`).
 //! - **The seam**: what fills the hole is laid with the Laplace correction of the photo spec §9.2
@@ -80,25 +80,25 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_ai::ranges::Ranges;
-use columbina_ai::vision::flow as holes;
-use columbina_ai::vision::flow::{Between, Completion, Grid, Rect, Seen, Sweep};
-use columbina_compose::flow::FlowReader;
-use columbina_compose::grade::effects::removal::GREY;
-use columbina_compose::plane::{Plane as CardPlane, PlaneFormat};
-use columbina_compose::poisson::{harmonic_cpu, Problem, CYCLES};
-use columbina_compose::Gpu;
-use columbina_infer::models::migan;
-use columbina_infer::{InferError, Input};
-use columbina_media::photo::{float_of_half, half};
-use columbina_media::NativePicture;
-use columbina_model::fusion::{Node as FusionNode, NodeKind as FusionKind};
-use columbina_model::grade::ai::{CleanPlate, NodeEffect, ObjectRemoval, SceneMode};
-use columbina_model::grade::{Port, Target as GradeTarget};
-use columbina_model::resolve::Content;
-use columbina_model::{Clip, Id, Media, Project, Timeline, TrackKind, VideoFacts};
-use columbina_pixels::Plane;
-use columbina_track::{CloudOptions, CloudTracker, Luma, Mat3, Region};
+use clavilux_ai::ranges::Ranges;
+use clavilux_ai::vision::flow as holes;
+use clavilux_ai::vision::flow::{Between, Completion, Grid, Rect, Seen, Sweep};
+use clavilux_compose::flow::FlowReader;
+use clavilux_compose::grade::effects::removal::GREY;
+use clavilux_compose::plane::{Plane as CardPlane, PlaneFormat};
+use clavilux_compose::poisson::{harmonic_cpu, Problem, CYCLES};
+use clavilux_compose::Gpu;
+use clavilux_infer::models::migan;
+use clavilux_infer::{InferError, Input};
+use clavilux_media::photo::{float_of_half, half};
+use clavilux_media::NativePicture;
+use clavilux_model::fusion::{Node as FusionNode, NodeKind as FusionKind};
+use clavilux_model::grade::ai::{CleanPlate, NodeEffect, ObjectRemoval, SceneMode};
+use clavilux_model::grade::{Port, Target as GradeTarget};
+use clavilux_model::resolve::Content;
+use clavilux_model::{Clip, Id, Media, Project, Timeline, TrackKind, VideoFacts};
+use clavilux_pixels::Plane;
+use clavilux_track::{CloudOptions, CloudTracker, Luma, Mat3, Region};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -351,7 +351,7 @@ fn series_of(
 }
 
 /// The model identity and device of a fill, including whether inpainting is available.
-fn model_key(ai: &columbina_infer::Runtime) -> Value {
+fn model_key(ai: &clavilux_infer::Runtime) -> Value {
     json!({
         "model": MIGAN,
         "version": ai.registry().model(MIGAN).map(|entry| &entry.version),
@@ -526,8 +526,7 @@ fn shown_frames(project: &Project, timeline: &Timeline, clip: &Clip, media: &Med
             if *of != media.id {
                 continue;
             }
-            let source =
-                columbina_model::span::media_frame(*tick, video.rate, media.facts.duration);
+            let source = clavilux_model::span::media_frame(*tick, video.rate, media.facts.duration);
             first.entry(source).or_insert(at);
         }
     }

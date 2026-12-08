@@ -1,24 +1,24 @@
-"""Attempts at tasks: each in a directory of its own, made by ``columbina run``, and judged.
+"""Attempts at tasks: each in a directory of its own, made by ``clavilux run``, and judged.
 
 An attempt has a directory below the directory of its run::
 
     <task>/<model>/<variant>/<repeat>/
         workspace/     a copy of the workspace of the task
-        home/          the home of Columbina for this attempt alone, with its service
+        home/          the home of Clavilux for this attempt alone, with its service
         private/       what the tools of the task read: the databases, the numbers
         patch.yml      the changes to the profile for this attempt
-        out.jsonl      what ``columbina run --json`` said
+        out.jsonl      what ``clavilux run --json`` said
         err.txt        what it said on its error stream
         result.json    the line of results of the attempt
 
-``columbina run`` runs in a process of its own, with the commands of the
+``clavilux run`` runs in a process of its own, with the commands of the
 model in a container, and is stopped with all that it started when its time
 is up. What it said is read for the calls of tools and the use of tokens, and
 the attempt is judged by the category of its task.
 
 An attempt has what its task gives it and nothing of this machine: a home of
 its own, no skills or agents of the user, and nothing that the environment
-says of Columbina. A run is not made inside a repository, since every attempt
+says of Clavilux. A run is not made inside a repository, since every attempt
 would read what that holds for its own work: the files of instructions, the
 skills, the hooks.
 
@@ -46,7 +46,7 @@ from bench import database
 from bench.check import TASKS, judged
 from bench.grade import Call
 from bench.task import Loaded, load
-from columbina import process
+from clavilux import process
 
 __all__ = [
     "IMAGE",
@@ -92,7 +92,7 @@ class Model:
     """The model that attempts are made with.
 
     Attributes:
-        provider: The service, as ``columbina run --provider`` takes it.
+        provider: The service, as ``clavilux run --provider`` takes it.
         model: The model, as ``--model`` takes it.
         base_url: Another address of the service, for one on this machine.
         context_window: How many tokens the model takes, where the service
@@ -238,16 +238,16 @@ async def attempted(
     place = root / attempt.place
     await asyncio.to_thread(_prepared, attempt, place, sandbox, extra)
     argv = [
-        sys.executable, "-m", "columbina", "run", "--json",
+        sys.executable, "-m", "clavilux", "run", "--json",
         "--profile", "headless", "--patch", str(place / "patch.yml"),
         "--cwd", str(place / "workspace"), "--model", attempt.model.model, "--sandbox", sandbox,
         loaded.task.prompt,
     ]  # fmt: skip
     env = {
-        **{name: value for name, value in os.environ.items() if not name.startswith("COLUMBINA_")},
-        "COLUMBINA_HOME": str(place / "home"),
+        **{name: value for name, value in os.environ.items() if not name.startswith("CLAVILUX_")},
+        "CLAVILUX_HOME": str(place / "home"),
         # A directory that is not there: the skills and agents of the user are not looked at.
-        "COLUMBINA_AGENTS_HOME": str(place / "agents"),
+        "CLAVILUX_AGENTS_HOME": str(place / "agents"),
         "PYTHONPATH": str(REPO),
         "PYTHONUTF8": "1",
         # A key comes from the environment. The keyring of the user is left alone.
@@ -278,7 +278,7 @@ def _prepared(attempt: Attempt, place: Path, sandbox: str, extra: Sequence[dict[
     (place / "patch.yml").write_text(
         yaml.safe_dump({"patch": operations}, sort_keys=False), encoding="utf-8"
     )
-    # The service is chosen as ``columbina setup`` chooses it, in the home of the attempt.
+    # The service is chosen as ``clavilux setup`` chooses it, in the home of the attempt.
     # A profile whose model talks in another way, as a scripted one does, is left as it is.
     own: dict[str, Any] = {"model": model.model}
     if model.base_url is not None:

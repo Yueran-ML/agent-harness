@@ -6,8 +6,8 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from columbina.tools import ToolFailure
-from columbina.web import fetch as pages
+from clavilux.tools import ToolFailure
+from clavilux.web import fetch as pages
 from support.web import responding
 
 OUTSIDE = ["93.184.215.14"]
@@ -74,7 +74,7 @@ async def test_the_request_says_who_asks_and_what_it_takes() -> None:
 
     await taken("https://example.com/", answer)
 
-    assert "Columbina/" in seen[0].headers["user-agent"]
+    assert "Clavilux/" in seen[0].headers["user-agent"]
     assert seen[0].headers["accept"].startswith("text/html")
 
 

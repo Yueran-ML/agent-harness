@@ -1,9 +1,9 @@
 //! A project in short and by pages through the real engine connection: `project.summary`
 //! counts what the project holds, `timeline.clips` and `media.list` give each clip and each
 //! media once, a page at a time, with their filters, their cap and their refusals.
-use columbina_model::project::{Bin, Clip, Cue, Track, TrackKind};
-use columbina_model::shared::shared;
-use columbina_model::{Project, Time};
+use clavilux_model::project::{Bin, Clip, Cue, Track, TrackKind};
+use clavilux_model::shared::shared;
+use clavilux_model::{Project, Time};
 use serde_json::{json, Value};
 
 use super::{engine, project, project_dir, Client};

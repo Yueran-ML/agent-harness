@@ -83,8 +83,8 @@ export function toldOf(found: Found | null, skipped: string | null): Newer | nul
   return newer !== null && newer.version !== skipped ? newer : null;
 }
 
-const checkingKey = 'columbina-check-updates';
-const skippedKey = 'columbina-update-skipped';
+const checkingKey = 'clavilux-check-updates';
+const skippedKey = 'clavilux-update-skipped';
 
 /** Whether the application looks for a newer version by itself, which it does unless the user said no. */
 export function storedChecking(): boolean {

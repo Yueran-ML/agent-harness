@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_model::{ChannelSource, Media, Time};
+use clavilux_model::{ChannelSource, Media, Time};
 use serde_json::{json, Value};
 
 use super::{
@@ -188,7 +188,7 @@ pub(super) fn answer(
     // Without a cache, an absent source channel is refused now, before any job, as for the
     // whole waveform.
     if let Some(sources) = mix.as_ref().filter(|_| pieces.iter().any(Option::is_none)) {
-        if let Ok(sounds) = columbina_media::sounds(Path::new(&media.path)) {
+        if let Ok(sounds) = clavilux_media::sounds(Path::new(&media.path)) {
             mix_picks(&sounds, sources)?;
         }
     }

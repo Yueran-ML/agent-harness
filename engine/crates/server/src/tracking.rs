@@ -2,12 +2,12 @@
 //! of it does in Clip and Frame mode (Reference Manual of Resolve 20, p. 3236).
 //!
 //! The window's own Transform places its local shape on the picture; its track then moves it
-//! (`columbina_model::grade::window::tracking`). The controls are drawn and hit through the
+//! (`clavilux_model::grade::window::tracking`). The controls are drawn and hit through the
 //! same composition, so that what is seen is what is dragged:
 //!
 //! - **Clip mode** (the default): a drag is read back through the track to where the window is
 //!   placed by hand and changes its own Transform there, so the window moves the same way along
-//!   its whole path. This is [`columbina_track::TrackData::adjust`] in Clip mode, written into
+//!   its whole path. This is [`clavilux_track::TrackData::adjust`] in Clip mode, written into
 //!   the window's own parameters.
 //! - **Frame mode**: "changes you make to the position or shape of a window create a keyframe at
 //!   the frame at the position of the playhead" (p. 3236), for rotoscoping (pp. 3250–3252). A
@@ -25,13 +25,13 @@
 //! itself follows the full homography. Drawing the outline itself through the homography is
 //! left for later.
 
-use columbina_model::footage::footage;
-use columbina_model::grade::window::bounds;
-use columbina_model::grade::window::tracking::{Mode, TrackData, WindowTracking};
-use columbina_model::grade::{Interp, Key, Param, Target, Window, WindowShape};
-use columbina_model::{Project, VideoFacts};
-use columbina_track::{Adjusted, Mat3};
-use columbina_view::window_overlay::Affine;
+use clavilux_model::footage::footage;
+use clavilux_model::grade::window::bounds;
+use clavilux_model::grade::window::tracking::{Mode, TrackData, WindowTracking};
+use clavilux_model::grade::{Interp, Key, Param, Target, Window, WindowShape};
+use clavilux_model::{Project, VideoFacts};
+use clavilux_track::{Adjusted, Mat3};
+use clavilux_view::window_overlay::Affine;
 
 use crate::window::compose;
 
@@ -57,7 +57,7 @@ pub fn analysis_size(video: &VideoFacts) -> [usize; 2] {
 }
 
 /// [`analysis_size`] of a picture that is `(width, height)` as it is shown upright, as the
-/// footage of a clip has it (`columbina_model::footage`).
+/// footage of a clip has it (`clavilux_model::footage`).
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -397,8 +397,8 @@ pub fn frame_mode(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::grade::window::tracking::{Motion, TrackData};
-    use columbina_model::grade::{Param, WindowShape};
+    use clavilux_model::grade::window::tracking::{Motion, TrackData};
+    use clavilux_model::grade::{Param, WindowShape};
 
     fn tracked(mode: Mode, motion: Motion) -> Window {
         let mut w = Window::new("w1", WindowShape::circular());
@@ -584,7 +584,7 @@ mod tests {
         }
     }
 
-    fn polygon_mut(w: &mut Window) -> &mut Vec<columbina_model::grade::WindowPoint> {
+    fn polygon_mut(w: &mut Window) -> &mut Vec<clavilux_model::grade::WindowPoint> {
         match &mut w.shape {
             WindowShape::Polygon { points, .. } => points,
             _ => panic!("a polygon"),
@@ -745,7 +745,7 @@ mod tests {
             still: false,
             width,
             height,
-            rate: columbina_model::Rate { num: 25, den: 1 },
+            rate: clavilux_model::Rate { num: 25, den: 1 },
             codec: String::new(),
             bits: 8,
             rotation,

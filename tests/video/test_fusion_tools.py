@@ -10,10 +10,10 @@ from typing import Any, cast, get_args
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import Config, Videos, edits, fusion, tools_of
-from columbina.video.engine import Changes, Engine, EngineError
-from columbina.video.grading import Choice, Flag
+from clavilux.kernel import Context
+from clavilux.video import Config, Videos, edits, fusion, tools_of
+from clavilux.video.engine import Changes, Engine, EngineError
+from clavilux.video.grading import Choice, Flag
 from support import fake_engine
 from support.desk import Desk
 from support.fake_engine import Fake, served
@@ -61,7 +61,7 @@ def film(fake: Fake) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         film(fake)
         yield desk, fake
 
@@ -1802,7 +1802,7 @@ async def test_a_track_is_told_to_the_connection_that_started_it_alone(
 ) -> None:
     desk, fake = studio
     tracker = await tracked(desk, settings={"trackers": [{"name": "eye"}]})
-    directory = desk.work / ".columbina" / "studio"
+    directory = desk.work / ".clavilux" / "studio"
     program = str(Path(fake_engine.__file__))
     one = await Engine.attach(directory, program=program)
     other = await Engine.attach(directory, program=program, client="cli")

@@ -11,7 +11,7 @@
 //!   SSIM measures it) are not mixed: an empty item is kept, and the first is shown alone.
 //!   Standard and Enhanced estimation are the optical flow of the compositor, drawn as they were.
 //! - **Smooth Cut.** With Speed Warp, the morph of a Smooth Cut at its frame `k` is made by RIFE
-//!   of the pictures of its two sides (`columbina_model::resolve::Morph`), item `k` of a series
+//!   of the pictures of its two sides (`clavilux_model::resolve::Morph`), item `k` of a series
 //!   `smooth` of the transition: of both media, the pictures of every `k`, its mode and the scale.
 //!   Of two sides that are not alike (`draw::morphable`), nothing is made: the transition is a
 //!   dissolve.
@@ -32,15 +32,15 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_infer::models::frames::rife;
-use columbina_infer::{Cancel, Device, InferError, Input, Output, Runtime};
-use columbina_media::NativePicture;
-use columbina_model::motion::{self, MotionEstimation, MotionRange, SmoothCut};
-use columbina_model::project::{Clip, Media, Project, Timeline, Track, TrackKind};
-use columbina_model::project::{Transition, TransitionKind};
-use columbina_model::resolve::{self, Content};
-use columbina_model::{grade, span, Id, Rate, Time};
-use columbina_pixels::Plane;
+use clavilux_infer::models::frames::rife;
+use clavilux_infer::{Cancel, Device, InferError, Input, Output, Runtime};
+use clavilux_media::NativePicture;
+use clavilux_model::motion::{self, MotionEstimation, MotionRange, SmoothCut};
+use clavilux_model::project::{Clip, Media, Project, Timeline, Track, TrackKind};
+use clavilux_model::project::{Transition, TransitionKind};
+use clavilux_model::resolve::{self, Content};
+use clavilux_model::{grade, span, Id, Rate, Time};
+use clavilux_pixels::Plane;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -1204,7 +1204,7 @@ pub fn series_ids(
 pub(crate) mod fakes {
     use std::sync::{Arc, Mutex, PoisonError};
 
-    use columbina_infer::{InferError, Input, Output, OutputData, Runtime};
+    use clavilux_infer::{InferError, Input, Output, OutputData, Runtime};
 
     /// A run of a file of RIFE: the file, its inputs, its outputs.
     pub(crate) type Fake =
@@ -1288,9 +1288,9 @@ mod tests {
     //! fake run of RIFE; no file of a model is run.
 
     use super::*;
-    use columbina_model::motion::{Motion, SmoothMode};
-    use columbina_model::retime::RetimeProcess;
-    use columbina_model::{Alignment, CrossfadeLevel, Speed};
+    use clavilux_model::motion::{Motion, SmoothMode};
+    use clavilux_model::retime::RetimeProcess;
+    use clavilux_model::{Alignment, CrossfadeLevel, Speed};
 
     /// The sample with c1, of m1 at half its speed, drawn by Speed Warp (Better) over [0, 20).
     fn warped_sample() -> Project {
@@ -1527,7 +1527,7 @@ mod tests {
                 flat(file, inputs)
             })
         };
-        let ai = Arc::new(Runtime::new(columbina_infer::Paths::from_env()));
+        let ai = Arc::new(Runtime::new(clavilux_infer::Paths::from_env()));
         let _faked = fakes::set(&ai, counted);
         let gradient = |shift: u8| Plane {
             width: 40,

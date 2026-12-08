@@ -116,7 +116,7 @@ describe('a workflow card in a conversation', () => {
 describe('the tree of a workflow', () => {
   it('shows row facts, results, reasons and the current action with a narrowly scoped Skip', () => {
     const skip = vi.fn();
-    const rows = [row('running', { tool: 'read', doing: 'parser.py', worktree: '/repo/.columbina/worktrees/one', result: 'Answer', why: 'Explanation' }), row('queued', { started_at: null, model: null, spent: {} }), row('failed', { ended_at: 9000, why: 'Could not read' })];
+    const rows = [row('running', { tool: 'read', doing: 'parser.py', worktree: '/repo/.clavilux/worktrees/one', result: 'Answer', why: 'Explanation' }), row('queued', { started_at: null, model: null, spent: {} }), row('failed', { ended_at: 9000, why: 'Could not read' })];
     render(<RunTree run={run()} rows={rows} onSkip={skip} />);
     const agents = marked('workflow-agent');
     expect(agents).toHaveLength(3);
@@ -126,7 +126,7 @@ describe('the tree of a workflow', () => {
     expect(agents[0].textContent).toContain('100 in · 20 out');
     expect(agents[0].textContent).toContain('Cost: $0.50');
     expect(agents[0].textContent).toContain('read · parser.py');
-    expect(agents[0].textContent).toContain('Worktree: /repo/.columbina/worktrees/one');
+    expect(agents[0].textContent).toContain('Worktree: /repo/.clavilux/worktrees/one');
     expect(agents[0].textContent).toContain('Result: Answer');
     expect(agents[0].textContent).toContain('Why: Explanation');
     expect(agents[1].textContent).toContain('Nothing is shown for this agent yet.');
@@ -352,7 +352,7 @@ describe('the workflows view', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
-    expect(screen.getByText('This run is held by another window of Columbina.')).toBeTruthy();
+    expect(screen.getByText('This run is held by another window of Clavilux.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show the script' })).toBeTruthy();
   });
 
@@ -362,7 +362,7 @@ describe('the workflows view', () => {
       render(<WorkflowsView {...props} />);
       fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
       expect(props.onResume).toHaveBeenCalledExactlyOnceWith('run');
-      expect(screen.queryByText('This run is held by another window of Columbina.')).toBeNull();
+      expect(screen.queryByText('This run is held by another window of Clavilux.')).toBeNull();
     },
   );
 
@@ -451,11 +451,11 @@ describe('the sheet before leaving running workflows', () => {
     render(<Words.Provider value={words}><CloseRuns runs={[run(), run({ name: 'Remote', here: false }), run({ name: 'Finished', status: 'completed' })]}
       reason="close" onCancel={cancel} onStopAndContinue={stop} /></Words.Provider>);
     const dialog = screen.getByRole('dialog');
-    expect(dialog.textContent).toContain(words.hint.workflows['Workflows are running. Closing Columbina stops them, and they can be resumed later in the view of workflows.']);
+    expect(dialog.textContent).toContain(words.hint.workflows['Workflows are running. Closing Clavilux stops them, and they can be resumed later in the view of workflows.']);
     expect(dialog.textContent).toContain('Review changes');
     expect(dialog.textContent).not.toContain('Remote');
     expect(dialog.textContent).not.toContain('Finished');
-    const keep = screen.getByRole('button', { name: words.label.workflows['Keep Columbina open'] });
+    const keep = screen.getByRole('button', { name: words.label.workflows['Keep Clavilux open'] });
     expect(document.activeElement).toBe(keep);
     fireEvent.click(keep);
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -487,12 +487,12 @@ describe('the sheet before leaving running workflows', () => {
   it.each(['en', 'zh', 'ja'])('offers to keep the runs going in the tray on close in %s, calling the close off first', language => {
     const words = messagesFor(language);
     const order: string[] = [];
-    vi.stubGlobal('columbina', { toTray: vi.fn(async () => { order.push('tray'); }) });
+    vi.stubGlobal('clavilux', { toTray: vi.fn(async () => { order.push('tray'); }) });
     const cancel = vi.fn(() => { order.push('cancel'); });
     const stop = vi.fn();
     render(<Words.Provider value={words}><CloseRuns runs={[run()]} reason="close" onCancel={cancel} onStopAndContinue={stop} /></Words.Provider>);
     // The answer that changes nothing still has the keyboard first.
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: words.label.workflows['Keep Columbina open'] }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: words.label.workflows['Keep Clavilux open'] }));
     fireEvent.click(screen.getByRole('button', { name: words.label.workflows['Keep running in the tray'] }));
     expect(order).toEqual(['cancel', 'tray']);
     expect(stop).not.toHaveBeenCalled();
@@ -504,7 +504,7 @@ describe('the sheet before leaving running workflows', () => {
     for (const [platform, button] of Object.entries(named)) {
       cleanup();
       const toTray = vi.fn(async () => {});
-      vi.stubGlobal('columbina', { platform, toTray });
+      vi.stubGlobal('clavilux', { platform, toTray });
       render(<Words.Provider value={messagesFor(language)}>
         <CloseRuns runs={[run()]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />
       </Words.Provider>);
@@ -520,7 +520,7 @@ describe('the sheet before leaving running workflows', () => {
     render(<CloseRuns runs={[run()]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
     expect(screen.queryByRole('button', { name: labels['Keep running in the tray'] })).toBeNull();
     cleanup();
-    vi.stubGlobal('columbina', { toTray: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { toTray: vi.fn(async () => {}) });
     for (const reason of ['project', 'chat'] as const) {
       render(<CloseRuns runs={[run()]} reason={reason} onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
       expect(screen.getByRole('dialog')).toBeDefined();
@@ -531,7 +531,7 @@ describe('the sheet before leaving running workflows', () => {
 
   it('leaves the close called off without a complaint when the shell cannot put the window away', async () => {
     const toTray = vi.fn(async () => { throw new Error('The window is gone.'); });
-    vi.stubGlobal('columbina', { toTray });
+    vi.stubGlobal('clavilux', { toTray });
     const cancel = vi.fn();
     render(<CloseRuns runs={[run()]} reason="close" onCancel={cancel} onStopAndContinue={vi.fn()} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: labels['Keep running in the tray'] })); });

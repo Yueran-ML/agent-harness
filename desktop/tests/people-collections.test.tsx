@@ -715,7 +715,7 @@ describe('the Collections of the pool', () => {
   it('write the key that deletes a smart bin in its menu as the system does, ⌫ on macOS, where Backspace deletes it too, and Delete elsewhere', async () => {
     for (const [platform, written, named] of [['darwin', '⌫', 'Backspace'], ['win32', 'Delete', 'Delete'], ['linux', 'Delete', 'Delete']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const { calls } = collectionsOf();
       await settle();
       fireEvent.contextMenu(collection('f1'));

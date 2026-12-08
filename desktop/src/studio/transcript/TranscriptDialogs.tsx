@@ -61,7 +61,7 @@ export function NewSpeakerDialog({ text, onApply, onClose }: { text: TranscriptW
 
 /**
  * Create Subclip (p. 858): the name of the subclip of the words chosen, as Resolve's Create Subclip window asks it; Create makes it.
- * A subclip is media of the same file marked at the words (spec §13.1), as Columbina has no subclips of their own.
+ * A subclip is media of the same file marked at the words (spec §13.1), as Clavilux has no subclips of their own.
  */
 export function SubclipDialog({ initial, text, onCreate, onClose }: {
   initial: string; text: TranscriptWords; onCreate: (name: string) => void; onClose: () => void;

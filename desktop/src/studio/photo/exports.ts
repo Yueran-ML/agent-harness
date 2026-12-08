@@ -55,7 +55,7 @@ export function defaultChoices(): ExportChoices {
 }
 
 /** Where the choices of the dialog are kept, in this window. */
-export const CHOICES_KEPT = 'columbina.photo.export';
+export const CHOICES_KEPT = 'clavilux.photo.export';
 
 /** The choices that the dialog made last, as they were kept, each that is not one put back as at first; or as at first. */
 export function keptChoices(): ExportChoices {

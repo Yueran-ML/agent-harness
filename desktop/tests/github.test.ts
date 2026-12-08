@@ -7,7 +7,7 @@ import {
 // A picture as the program gives it: a PNG of one pixel, as an address of data.
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const octocat = { login: 'octocat', name: 'The Octocat', avatar: picture };
-const install = 'https://github.com/apps/columbina/installations/new';
+const install = 'https://github.com/apps/clavilux/installations/new';
 
 describe('who signed in', () => {
   it('is read with the name and the picture', () => {
@@ -52,7 +52,7 @@ describe('what the program says of who is signed in', () => {
     expect(accountOf(undefined)).toEqual({ account: { kind: 'unavailable' }, skipped: false });
   });
 
-  it('names who is signed in, the repositories that Columbina may reach, and where others are chosen', () => {
+  it('names who is signed in, the repositories that Clavilux may reach, and where others are chosen', () => {
     const answer = { signed_in: octocat, install_url: install, repositories: ['octocat/hello', '', 7, 'octocat/world'], skipped: false };
     expect(accountOf(answer)).toEqual({
       account: { kind: 'signedIn', person: octocat, repositories: ['octocat/hello', 'octocat/world'], offline: null, installUrl: install },
@@ -83,7 +83,7 @@ describe('what the program says of who is signed in', () => {
     }
     // Where the tests put GitHub, on this machine, the page is offered as it is.
     for (const here of [
-      'http://127.0.0.1:61319/apps/columbina-test/installations/new', 'http://localhost/apps/x/installations/new',
+      'http://127.0.0.1:61319/apps/clavilux-test/installations/new', 'http://localhost/apps/x/installations/new',
       'http://[::1]:8080/apps/x', 'http://127.0.0.1',
     ]) {
       expect(accountOf({ signed_in: null, install_url: here }).account).toEqual({ kind: 'nobody', installUrl: here, ended: null });
@@ -91,7 +91,7 @@ describe('what the program says of who is signed in', () => {
   });
 
   it('knows a build that has no GitHub App', () => {
-    const answer = { signed_in: null, registered: false, why: 'this build of Columbina has no GitHub App to sign in with' };
+    const answer = { signed_in: null, registered: false, why: 'this build of Clavilux has no GitHub App to sign in with' };
     expect(accountOf(answer).account).toEqual({ kind: 'unregistered', why: answer.why });
     expect(accountOf({ registered: false }).account).toEqual({ kind: 'unregistered', why: '' });
   });

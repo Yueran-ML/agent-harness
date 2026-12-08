@@ -10,10 +10,10 @@
     reason = "samples and levels of tests"
 )]
 
-use columbina_audio::meter::{
+use clavilux_audio::meter::{
     level_tap, position, Ballistics, Detector, LevelCell, MeterType, PeakIndicator, Scale,
 };
-use columbina_audio::testing::{noise, realtime, sine, CountingAllocator, Rng};
+use clavilux_audio::testing::{noise, realtime, sine, CountingAllocator, Rng};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -338,7 +338,7 @@ fn a_sample_or_a_level_that_is_not_a_number_does_not_stop_the_meter() {
 }
 
 /// The work of 200 taps of stereo on the thread of the mix (10 s of blocks of 480 at 48 kHz),
-/// measured in release: `cargo test --release -p columbina-audio --test meter -- --ignored`.
+/// measured in release: `cargo test --release -p clavilux-audio --test meter -- --ignored`.
 #[test]
 #[ignore = "a measure, run in release"]
 fn two_hundred_taps_cost_little() {

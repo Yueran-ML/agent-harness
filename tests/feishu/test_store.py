@@ -1,4 +1,4 @@
-"""What is kept for the assistant in Feishu: ``columbina.feishu.store``."""
+"""What is kept for the assistant in Feishu: ``clavilux.feishu.store``."""
 
 import json
 import sys
@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from columbina.feishu import store as store_module
-from columbina.feishu.app import FeishuError, Host
-from columbina.feishu.store import (
+from clavilux.feishu import store as store_module
+from clavilux.feishu.app import FeishuError, Host
+from clavilux.feishu.store import (
     ASSISTANT_HOME,
     CREDENTIALS,
     FOLDER,
@@ -27,8 +27,8 @@ from columbina.feishu.store import (
     tell,
     within,
 )
-from columbina.llm import credentials
-from columbina.llm.credentials import key_for
+from clavilux.llm import credentials
+from clavilux.llm.credentials import key_for
 from support.links import link_directory
 from support.spellings import ignores_case, needs_accents_ignored
 from support.vault import Memory
@@ -58,7 +58,7 @@ def test_the_secret_lies_in_the_keyring_under_a_file_of_its_own(home: Path) -> N
     kept = keep(home, APP, SECRET, FEISHU)
 
     assert kept.keyring is not None
-    filed_under = f"columbina {(home / CREDENTIALS).resolve()}"
+    filed_under = f"clavilux {(home / CREDENTIALS).resolve()}"
     assert list(vault.held) == [(filed_under, "app-secret")]
     assert SECRET.encode() not in (home / CREDENTIALS).read_bytes()
     assert SECRET.encode() not in (home / SETTINGS).read_bytes()
@@ -145,12 +145,12 @@ def test_an_app_kept_before_its_agent_could_change_files_changes_none(home: Path
 def test_the_directory_of_the_assistant_lies_beside_the_home_of_the_program(
     tmp_path: Path,
 ) -> None:
-    home = tmp_path / ".columbina"
+    home = tmp_path / ".clavilux"
 
-    assert directory(home, {}) == tmp_path / "Columbina" / "feishu"
+    assert directory(home, {}) == tmp_path / "Clavilux" / "feishu"
     assert directory(home, {ASSISTANT_HOME: str(tmp_path / "elsewhere")}) == tmp_path / "elsewhere"
     # A variable that names nothing is no directory.
-    assert directory(home, {ASSISTANT_HOME: ""}) == tmp_path / "Columbina" / "feishu"
+    assert directory(home, {ASSISTANT_HOME: ""}) == tmp_path / "Clavilux" / "feishu"
 
 
 def test_a_path_lies_in_a_folder_as_the_two_are_written(tmp_path: Path) -> None:

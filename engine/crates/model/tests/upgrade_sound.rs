@@ -1,5 +1,5 @@
 //! The sound of a project of an earlier schema is heard the same, sample for sample, once it is
-//! upgraded: for 200 random projects of schema 3 (see `columbina_model::samples`), what
+//! upgraded: for 200 random projects of schema 3 (see `clavilux_model::samples`), what
 //! `resolve::audio_between` gives, piece by piece, with its gain at its points and at every
 //! seventh sample, every sample about each point and the bits of every gain and pan, is the
 //! same as it was before schema 4. So it is for the same projects written in schema 2, which
@@ -7,13 +7,13 @@
 //!
 //! What it was is kept in `tests/data/schema3-sound.txt` and `tests/data/schema1-sound.txt`, a
 //! digest a project, written by the engine of schema 3. They are written anew when
-//! `COLUMBINA_WRITE_SOUND=1` is set, which is only ever right on that engine.
+//! `CLAVILUX_WRITE_SOUND=1` is set, which is only ever right on that engine.
 
 use std::fmt::Write;
 
-use columbina_model::resolve::audio_between;
-use columbina_model::samples::{schema1_project, schema2_project, schema3_project};
-use columbina_model::Project;
+use clavilux_model::resolve::audio_between;
+use clavilux_model::samples::{schema1_project, schema2_project, schema3_project};
+use clavilux_model::Project;
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/schema3-sound.txt");
 const FILE_1: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/schema1-sound.txt");
@@ -84,9 +84,9 @@ fn written(make: fn(u64) -> serde_json::Value) -> String {
     text
 }
 
-/// Compare what is heard now with what was, or write it where `COLUMBINA_WRITE_SOUND=1`.
+/// Compare what is heard now with what was, or write it where `CLAVILUX_WRITE_SOUND=1`.
 fn compare(text: &str, file: &str) {
-    if std::env::var("COLUMBINA_WRITE_SOUND").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_SOUND").as_deref() == Ok("1") {
         std::fs::write(file, text).unwrap();
         return;
     }

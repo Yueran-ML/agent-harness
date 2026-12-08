@@ -8,8 +8,8 @@ import httpx
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from columbina.kernel import Context
-from columbina.llm import (
+from clavilux.kernel import Context
+from clavilux.llm import (
     LLM,
     AssistantMessage,
     BlockEnd,
@@ -31,9 +31,9 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.llm.adapters import openai_responses
-from columbina.llm.adapters.openai_responses import Config, OpenAIResponses, build_body
-from columbina.llm.types import Picture
+from clavilux.llm.adapters import openai_responses
+from clavilux.llm.adapters.openai_responses import Config, OpenAIResponses, build_body
+from clavilux.llm.types import Picture
 
 KEY = "sk-test-0123456789"
 CONFIG = Config(provider="openai", base_url="https://api.example.test/v1", api_key_env="TEST_KEY")

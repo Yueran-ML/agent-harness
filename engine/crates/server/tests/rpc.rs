@@ -11,7 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWrite
 use tokio::process::{Child, ChildStderr, Command};
 use tokio::task::JoinHandle;
 
-/// The media that the tests make, shared with the tests of `columbina-media`.
+/// The media that the tests make, shared with the tests of `clavilux-media`.
 #[path = "../../media/tests/support/mod.rs"]
 mod support;
 
@@ -175,7 +175,7 @@ const WAIT: Duration = Duration::from_secs(30);
 /// processors taken by the host for longer than the sound is kept ahead of the device, and its
 /// sound comes short: a test that holds what plays to its time is not tried there, and says so.
 fn plays_in_real_time(test: &str) -> bool {
-    let virtual_machine = columbina_media::virtual_machine();
+    let virtual_machine = clavilux_media::virtual_machine();
     if virtual_machine {
         eprintln!("{test}: not tried on a Mac that is a virtual machine, which plays late");
     }
@@ -242,11 +242,11 @@ async fn start_in(
     env: &[(&str, &std::ffi::OsStr)],
 ) -> Started {
     let home = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_columbina-engine"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_clavilux-engine"))
         .arg("--project")
         .arg(dir)
         .args(args)
-        .env("COLUMBINA_HOME", home.path())
+        .env("CLAVILUX_HOME", home.path())
         .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -560,11 +560,11 @@ fn clip(id: &str, media: &str, start: i64, length: i64) -> Value {
         "group": null,
     });
     // What schema 4 adds, as a new clip has it: the engine writes it whole.
-    let source_in = columbina_model::Time {
+    let source_in = clavilux_model::Time {
         ticks: 0,
         scale: 15360,
     };
-    let made = serde_json::to_value(columbina_model::Clip::of_media(
+    let made = serde_json::to_value(clavilux_model::Clip::of_media(
         id, media, source_in, start, length,
     ))
     .unwrap();
@@ -598,13 +598,13 @@ fn saved(dir: &Path) -> Value {
 /// the engine that runs, and a record that it is still writing is left out as torn.
 fn saved_with_journal(dir: &Path) -> Value {
     let copy = project_dir();
-    for name in [columbina_store::PROJECT_FILE, columbina_store::JOURNAL_FILE] {
+    for name in [clavilux_store::PROJECT_FILE, clavilux_store::JOURNAL_FILE] {
         let from = dir.join(name);
         if from.exists() {
             std::fs::copy(&from, copy.path().join(name)).unwrap();
         }
     }
-    let (_, project) = columbina_store::Store::open(copy.path()).unwrap();
+    let (_, project) = clavilux_store::Store::open(copy.path()).unwrap();
     serde_json::to_value(&project).unwrap()
 }
 
@@ -615,7 +615,7 @@ async fn the_engine_says_where_it_listens_and_answers_hello() {
     let hash = if cfg!(windows) {
         engine
             .address
-            .strip_prefix(r"\\.\pipe\columbina-engine-")
+            .strip_prefix(r"\\.\pipe\clavilux-engine-")
             .unwrap()
             .to_owned()
     } else {
@@ -653,8 +653,8 @@ async fn the_engine_says_where_it_listens_and_answers_hello() {
     assert_eq!(
         got["project"],
         json!({
-            "schema": columbina_model::SCHEMA, "next_id": 1, "bins": [], "media": [], "timelines": [], "groups": [],
-            "color": serde_json::to_value(columbina_model::ColorSettings::default()).unwrap(),
+            "schema": clavilux_model::SCHEMA, "next_id": 1, "bins": [], "media": [], "timelines": [], "groups": [],
+            "color": serde_json::to_value(clavilux_model::ColorSettings::default()).unwrap(),
         })
     );
     drop(client);
@@ -1347,7 +1347,7 @@ async fn a_scaled_file_is_kept_in_the_generated_folder_of_the_project_and_droppe
     let elsewhere = tempfile::tempdir().unwrap();
     let generated = dir.path().join("generated");
     std::fs::create_dir(&generated).unwrap();
-    let mut sample = columbina_model::Project::sample();
+    let mut sample = clavilux_model::Project::sample();
     let mut second = sample.media[0].clone();
     second.id = "m2".into();
     sample.media.push(second);
@@ -1355,7 +1355,7 @@ async fn a_scaled_file_is_kept_in_the_generated_folder_of_the_project_and_droppe
     for (media, folder) in sample.media.iter_mut().zip(folders) {
         let path = folder.join(format!("{}-ss2-0123456789ab.mov", media.id));
         std::fs::write(&path, b"scaled").unwrap();
-        media.ai.scaled = Some(columbina_model::super_scale::Scaled {
+        media.ai.scaled = Some(clavilux_model::super_scale::Scaled {
             path: path.to_str().unwrap().to_owned(),
             width: 3840,
             height: 2160,
@@ -2499,12 +2499,12 @@ async fn analysis_waveform_is_aligned_to_the_video_origin_not_audio_preroll() {
         .decode(result["peaks"].as_str().unwrap())
         .unwrap();
     let snapshot = project(&mut client).await;
-    let duration: columbina_model::Time =
+    let duration: clavilux_model::Time =
         serde_json::from_value(snapshot["project"]["media"][0]["facts"]["duration"].clone())
             .unwrap();
-    let mut decoder = columbina_media::AudioDecoder::open(&made.path, None).unwrap();
+    let mut decoder = clavilux_media::AudioDecoder::open(&made.path, None).unwrap();
     let format = decoder.format();
-    let origin = columbina_media::video_start(&made.path).unwrap();
+    let origin = clavilux_media::video_start(&made.path).unwrap();
     assert!(origin.ticks > 0);
     let start = origin.ticks * i64::from(format.rate) / i64::from(origin.scale);
     let length = (duration.ticks * i64::from(format.rate) + i64::from(duration.scale) - 1)
@@ -2998,7 +2998,7 @@ mod parent {
                 let class = WNDCLASSEXW {
                     cbSize: u32::try_from(std::mem::size_of::<WNDCLASSEXW>()).unwrap(),
                     lpfnWndProc: Some(procedure),
-                    lpszClassName: w!("ColumbinaTestDesktop"),
+                    lpszClassName: w!("ClaviluxTestDesktop"),
                     ..WNDCLASSEXW::default()
                 };
                 RegisterClassExW(&raw const class);
@@ -3014,8 +3014,8 @@ mod parent {
                 };
                 let window = CreateWindowExW(
                     extended,
-                    w!("ColumbinaTestDesktop"),
-                    w!("columbina-engine test"),
+                    w!("ClaviluxTestDesktop"),
+                    w!("clavilux-engine test"),
                     style,
                     0,
                     0,
@@ -3047,7 +3047,7 @@ mod parent {
             let mut after = None;
             loop {
                 let found = unsafe {
-                    FindWindowExW(Some(hwnd(self.hwnd)), after, w!("ColumbinaView"), None)
+                    FindWindowExW(Some(hwnd(self.hwnd)), after, w!("ClaviluxView"), None)
                 };
                 let Ok(found) = found else { break };
                 let mut process = 0;
@@ -3291,7 +3291,7 @@ const MAC_PARENT: &str = "105553116270592";
 /// Attach a view, and give what the engine answered. On macOS none is given where the test is to
 /// be skipped: a session without a connection to the window server (no one logged in at the
 /// screen) cannot make the context of Core Animation of a view, unless
-/// `COLUMBINA_REQUIRE_WINDOW_SERVER` is 1, where it must.
+/// `CLAVILUX_REQUIRE_WINDOW_SERVER` is 1, where it must.
 #[cfg(any(windows, target_os = "macos"))]
 async fn attach_view(desktop: &mut Client, attach: Value) -> Option<Value> {
     let attached = desktop.call("view.attach", Some(attach)).await;
@@ -3299,7 +3299,7 @@ async fn attach_view(desktop: &mut Client, attach: Value) -> Option<Value> {
         assert!(
             cfg!(target_os = "macos")
                 && error["data"]["reason"] == "window"
-                && std::env::var("COLUMBINA_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
+                && std::env::var("CLAVILUX_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
             "{error}"
         );
         eprintln!("skipped: no context of Core Animation: {error}");
@@ -3310,7 +3310,7 @@ async fn attach_view(desktop: &mut Client, attach: Value) -> Option<Value> {
 
 /// On macOS the view of each monitor is a layer in a context of Core Animation of its own, which
 /// the desktop hosts in its window (`desktop/native/view-host`); how the layer is laid, hidden and
-/// dropped is looked at by `layer_macos.rs` of `columbina-view`. Here the views of the two
+/// dropped is looked at by `layer_macos.rs` of `clavilux-view`. Here the views of the two
 /// monitors are attached, moved, hidden, replaced and detached each alone, as the windows of the
 /// views are on Windows (`view_monitors_attach_hide_replace_and_detach_independently`), and they
 /// stay when the connection of the desktop closes.
@@ -3432,7 +3432,7 @@ fn source_params(params: Option<Value>) -> Value {
 
 #[tokio::test]
 async fn timeline_transport_has_its_own_playhead_and_redraws_after_an_edit() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -4545,9 +4545,9 @@ async fn the_view_shows_the_frame_sought() {
 }
 
 /// How the transport plays the 4K file and the 1080p file, and how fast it shows a frame
-/// sought while scrubbing: run with `--ignored --nocapture`. `COLUMBINA_MEASURE_FILE` names
+/// sought while scrubbing: run with `--ignored --nocapture`. `CLAVILUX_MEASURE_FILE` names
 /// another file to play (one longer than 10 s, for the drift of the sound), and
-/// `COLUMBINA_MEASURE_SOUND=1` plays the sound aloud.
+/// `CLAVILUX_MEASURE_SOUND=1` plays the sound aloud.
 #[tokio::test]
 #[ignore = "a measurement, not a test"]
 #[allow(clippy::too_many_lines)]
@@ -4559,11 +4559,11 @@ async fn measure_playing_and_scrubbing() {
         return;
     };
     let mut files = vec![uhd.path.clone(), fhd.path.clone()];
-    if let Ok(file) = std::env::var("COLUMBINA_MEASURE_FILE") {
+    if let Ok(file) = std::env::var("CLAVILUX_MEASURE_FILE") {
         files.insert(0, std::path::PathBuf::from(file));
     }
     let dir = project_dir();
-    let aloud = std::env::var("COLUMBINA_MEASURE_SOUND").as_deref() == Ok("1");
+    let aloud = std::env::var("CLAVILUX_MEASURE_SOUND").as_deref() == Ok("1");
     let engine = engine(
         dir.path(),
         if aloud {
@@ -4751,7 +4751,7 @@ async fn proxy_engine(
 
 /// The `ffmpeg` of the LGPL build that the engine was built with, which makes proxies: an engine
 /// of a release build finds none but the one beside it, which the tests do not put there. As the
-/// engine looks for it, the one that `COLUMBINA_PROXY_FFMPEG` names by an absolute path comes
+/// engine looks for it, the one that `CLAVILUX_PROXY_FFMPEG` names by an absolute path comes
 /// first, then the one of `FFMPEG_DIR` as the tests were built, which is not set on macOS.
 fn build_ffmpeg() -> Option<String> {
     let name = if cfg!(windows) {
@@ -4759,7 +4759,7 @@ fn build_ffmpeg() -> Option<String> {
     } else {
         "ffmpeg"
     };
-    std::env::var_os("COLUMBINA_PROXY_FFMPEG")
+    std::env::var_os("CLAVILUX_PROXY_FFMPEG")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute() && path.is_file())
         .or_else(|| {
@@ -4836,7 +4836,7 @@ fn one_at_a_time(notes: &[Value], media: &[&str]) {
 /// proxy, number after number in an order of their own, and the key frame at or before each
 /// number is the frame shown there, so that scrubbing shows it at once.
 fn aligned(media: &Value, seed: u64) {
-    use columbina_media::{Hardware, VideoDecoder};
+    use clavilux_media::{Hardware, VideoDecoder};
     let proxy = &media["proxy"];
     assert_eq!(
         proxy["digest_of_source"], media["identity"]["digest"],
@@ -4848,7 +4848,7 @@ fn aligned(media: &Value, seed: u64) {
     let rate = serde_json::from_value(media["facts"]["video"]["rate"].clone()).unwrap();
     let width = media["facts"]["video"]["width"].as_u64().unwrap();
     let blocks = usize::try_from(64 * proxy["width"].as_u64().unwrap() / width).unwrap();
-    let carried = |picture: &columbina_media::Picture, size: usize| {
+    let carried = |picture: &clavilux_media::Picture, size: usize| {
         support::number_in_blocks(&picture.luma, picture.luma_stride, picture.bits, size)
     };
     // The media, decoded on: the frame shown at each number, and how many frames it has.
@@ -4864,7 +4864,7 @@ fn aligned(media: &Value, seed: u64) {
         .map(|frame| carried(&original.frame_at(frame).unwrap(), 64))
         .collect();
     // Every frame a key frame, as many as the media has.
-    let gop = columbina_media::gop(path, u64::MAX).unwrap();
+    let gop = clavilux_media::gop(path, u64::MAX).unwrap();
     assert!(gop.all_intra(), "{proxy}: {gop:?}");
     assert!(!gop.b_frames, "{proxy}: {gop:?}");
     assert_eq!(gop.packets, frames, "{proxy}");
@@ -5057,15 +5057,15 @@ fn without_videotoolbox(dir: &Path, real: &str) -> (std::path::PathBuf, std::pat
 async fn an_encoder_of_videotoolbox_that_could_make_no_session_is_not_tried_for_the_next_proxy() {
     use support::Sample;
     // A Mac that is a virtual machine makes its proxies in ProRes, and tries no VideoToolbox.
-    if columbina_media::virtual_machine() {
+    if clavilux_media::virtual_machine() {
         eprintln!("skipped: a virtual machine makes its proxies in ProRes");
         return;
     }
     let Some(real) = build_ffmpeg() else {
         assert_ne!(
-            std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref(),
+            std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref(),
             Ok("1"),
-            "COLUMBINA_REQUIRE_FFMPEG is 1, and there is no ffmpeg of the build to make proxies with"
+            "CLAVILUX_REQUIRE_FFMPEG is 1, and there is no ffmpeg of the build to make proxies with"
         );
         eprintln!("skipped: there is no ffmpeg of the build to make proxies with");
         return;
@@ -5627,7 +5627,7 @@ async fn the_transport_reads_the_proxy_scrubs_exactly_and_falls_back_to_the_medi
     );
     // As fast as a Mac or a PC of its own plays it; a Mac that is a virtual machine has its
     // processors taken by the host, and plays fewer.
-    if !columbina_media::virtual_machine() {
+    if !clavilux_media::virtual_machine() {
         assert!(presented >= 0.75 * 179.0, "{played}");
     }
     // Proxies turned off: the media itself, at once while it does not play; and on again.
@@ -6035,7 +6035,7 @@ fn memory_of(pid: u32) -> Option<f64> {
             .output()
             .ok()?;
         let text = String::from_utf8_lossy(&output.stdout);
-        // "columbina-engine.exe","1234","Console","1","123,456 K"
+        // "clavilux-engine.exe","1234","Console","1","123,456 K"
         let field = text.trim().rsplit("\",\"").next()?;
         let kib: f64 = field
             .chars()
@@ -6059,13 +6059,13 @@ fn memory_of(pid: u32) -> Option<f64> {
 
 /// How long the proxy of the 4K file takes to make, how fast a frame sought while scrubbing it is
 /// shown, how fast it plays backward, and how much memory the engine holds meanwhile: run with
-/// `--ignored --nocapture`. `COLUMBINA_MEASURE_FILE` names another file to measure in its place
+/// `--ignored --nocapture`. `CLAVILUX_MEASURE_FILE` names another file to measure in its place
 /// (one of 4K HEVC from a camera, for the time a proxy takes).
 #[tokio::test]
 #[ignore = "a measurement, not a test"]
 #[allow(clippy::too_many_lines)]
 async fn measure_proxies() {
-    let file = match std::env::var("COLUMBINA_MEASURE_FILE") {
+    let file = match std::env::var("CLAVILUX_MEASURE_FILE") {
         Ok(file) => std::path::PathBuf::from(file),
         Err(_) => match support::media(support::Sample::Uhd) {
             Some(made) => made.path,
@@ -6331,7 +6331,7 @@ async fn view_display_says_what_each_view_shows_and_keeps_it_to_sdr() {
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn on_macos_a_view_takes_its_monitor_from_what_the_desktop_tells_of_the_screen() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -6347,7 +6347,7 @@ async fn on_macos_a_view_takes_its_monitor_from_what_the_desktop_tells_of_the_sc
     if let Some(error) = attached.get("error") {
         assert!(
             error["data"]["reason"] == "window"
-                && std::env::var("COLUMBINA_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
+                && std::env::var("CLAVILUX_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
             "{error}"
         );
         eprintln!("skipped: no context of Core Animation: {error}");
@@ -6378,7 +6378,7 @@ async fn on_macos_a_view_takes_its_monitor_from_what_the_desktop_tells_of_the_sc
 #[tokio::test]
 async fn on_macos_view_display_keeps_the_frames_of_an_hdr_timeline_to_sdr_while_hdr_is_not_allowed()
 {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let Some(pq) = support::media(support::Sample::Pq) else {

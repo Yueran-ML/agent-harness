@@ -12,9 +12,9 @@
 //! lets its alpha go from 1 to 0. Before its start a gradient is its first colour, past its end
 //! its last.
 
-use columbina_model::layers::Selection;
-use columbina_pixels::Store;
-use columbina_view::{Cursor, PointerKind};
+use clavilux_model::layers::Selection;
+use clavilux_pixels::Store;
+use clavilux_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
@@ -425,8 +425,8 @@ mod tests {
 
     use std::path::Path;
 
-    use columbina_model::layers::{Affine, LayerContent, Mask, Selection};
-    use columbina_pixels::{Digest, Store};
+    use clavilux_model::layers::{Affine, LayerContent, Mask, Selection};
+    use clavilux_pixels::{Digest, Store};
 
     use super::{Form, Plan, Settings};
     use crate::photo::pictures::from_display;
@@ -442,7 +442,7 @@ mod tests {
 
     /// A gradient of `settings` from `from` to `to` on `painted` of photo `p1` of `project`.
     fn plan(
-        project: &columbina_model::Project,
+        project: &clavilux_model::Project,
         painted: Painted,
         ends: [[f64; 2]; 2],
         settings: Settings,
@@ -461,7 +461,7 @@ mod tests {
     }
 
     /// What is painted of layer `y1` of `project`.
-    fn painted(project: &columbina_model::Project, paint: Paint) -> Painted {
+    fn painted(project: &clavilux_model::Project, paint: Paint) -> Painted {
         Painted::of(project.photos[0].current().unwrap(), Some("y1"), paint).unwrap()
     }
 

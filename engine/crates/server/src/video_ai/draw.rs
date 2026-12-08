@@ -31,16 +31,16 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_compose::flow::Pair;
-use columbina_compose::yuv::Layout;
-use columbina_compose::{LayerColor, Source, YuvCoding};
-use columbina_infer::Cancel;
-use columbina_media::NativePicture;
-use columbina_model::color_management::{self, MediaInput};
-use columbina_model::fusion::Kind as NodeKind;
-use columbina_model::project::{Clip, Media, Project, Timeline, TrackKind, TransitionKind};
-use columbina_model::resolve::{self, Blend, Content, Layer, Morph};
-use columbina_model::{color, footage, grade, motion, span, super_scale, InputSpace};
+use clavilux_compose::flow::Pair;
+use clavilux_compose::yuv::Layout;
+use clavilux_compose::{LayerColor, Source, YuvCoding};
+use clavilux_infer::Cancel;
+use clavilux_media::NativePicture;
+use clavilux_model::color_management::{self, MediaInput};
+use clavilux_model::fusion::Kind as NodeKind;
+use clavilux_model::project::{Clip, Media, Project, Timeline, TrackKind, TransitionKind};
+use clavilux_model::resolve::{self, Blend, Content, Layer, Morph};
+use clavilux_model::{color, footage, grade, motion, span, super_scale, InputSpace};
 use serde_json::{json, Value};
 
 use super::made::{speed_warp, ultra_nr, Picture};
@@ -964,11 +964,11 @@ mod tests {
 
     use std::sync::atomic::AtomicBool;
 
-    use columbina_media::{PictureFormat, YuvMatrix};
-    use columbina_model::motion::{Motion, MotionEstimation, SmoothCut, SmoothMode};
-    use columbina_model::retime::RetimeProcess;
-    use columbina_model::{ColorRange, Time};
-    use columbina_pixels::Plane;
+    use clavilux_media::{PictureFormat, YuvMatrix};
+    use clavilux_model::motion::{Motion, MotionEstimation, SmoothCut, SmoothMode};
+    use clavilux_model::retime::RetimeProcess;
+    use clavilux_model::{ColorRange, Time};
+    use clavilux_pixels::Plane;
 
     use super::*;
     use crate::play::sources::Provenance;
@@ -1292,7 +1292,7 @@ mod tests {
     /// The sample with c9 after c1 on V1, of m1, and a Smooth Cut `x1` of 4 frames between them,
     /// of `settings`.
     fn smoothed(settings: SmoothCut) -> Project {
-        use columbina_model::{Alignment, CrossfadeLevel, Transition};
+        use clavilux_model::{Alignment, CrossfadeLevel, Transition};
         let mut project = Project::sample();
         let track = &mut project.timelines[0].tracks[0];
         track.clips[0].length = 50;
@@ -1470,11 +1470,11 @@ mod tests {
         // Media of another input space, as its facts say.
         let mut other = media.clone();
         if let Some(video) = other.facts.video.as_mut() {
-            video.color = Some(columbina_model::ColorFacts {
+            video.color = Some(clavilux_model::ColorFacts {
                 primaries: 9,
                 transfer: 16,
                 matrix: 9,
-                ..columbina_model::ColorFacts::default()
+                ..clavilux_model::ColorFacts::default()
             });
         }
         assert!(!alike(&project, (media, &a, 0), (&other, &b, 0)));
@@ -1482,8 +1482,8 @@ mod tests {
 
     #[test]
     fn two_sides_are_morphed_only_where_ultra_nr_is_in_force_on_both_or_on_neither() {
-        use columbina_model::grade::ai::{MotionEffects, NrRadius, SpatialMode, SpatialNr};
-        use columbina_model::grade::{Grade, Kind, Link, Node, NodeKind as GradeNode};
+        use clavilux_model::grade::ai::{MotionEffects, NrRadius, SpatialMode, SpatialNr};
+        use clavilux_model::grade::{Grade, Kind, Link, Node, NodeKind as GradeNode};
         let project = Project::sample();
         let media = &project.media[0];
         let plain: Clip = (*project.timelines[0].tracks[0].clips[0]).clone();
@@ -1585,7 +1585,7 @@ mod tests {
         let (parts, hooks, _runtime) = attached(dir.path());
         // c1 at half its speed from the start of m1: every second frame lies halfway.
         let mut project = flowing(Some(MotionEstimation::SpeedWarpBetter));
-        project.timelines[0].tracks[0].clips[0].speed = columbina_model::Speed { num: 1, den: 2 };
+        project.timelines[0].tracks[0].clips[0].speed = clavilux_model::Speed { num: 1, den: 2 };
         let clip = &project.timelines[0].tracks[0].clips[0];
         let device = parts.ai.device_of(speed_warp::MODEL);
         let id = speed_warp::warp_id(&project, clip, &project.media[0], device);

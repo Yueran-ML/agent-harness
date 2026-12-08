@@ -10,10 +10,10 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from columbina.workflows.script.errors import ScriptError, Where
-from columbina.workflows.script.interpret import Counters, Interpreter
-from columbina.workflows.script.validate import parsed
-from columbina.workflows.script.values import BudgetValue, Limits, TaskValue
+from clavilux.workflows.script.errors import ScriptError, Where
+from clavilux.workflows.script.interpret import Counters, Interpreter
+from clavilux.workflows.script.validate import parsed
+from clavilux.workflows.script.values import BudgetValue, Limits, TaskValue
 
 META = 'META = {"name": "test", "description": "Interpreter contract."}\n'
 

@@ -1,22 +1,22 @@
-//! The Planar Tracker of a composition drawn on the card (`columbina_compose::fusion`, The
+//! The Planar Tracker of a composition drawn on the card (`clavilux_compose::fusion`, The
 //! Planar Tracker): Steady puts the picture that was tracked back where the plane was at the
 //! reference frame, a shift of whole pixels to the pixel; Corner Pin lays its foreground with its
 //! corners on the corners moved by the path; its effect mask limits it to its picture as it came
 //! in; and one that moves nothing draws the layer as one without it, to the bit, and no pass.
-//! Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorRange, Composite, Compositor, Crop, Fusion, Gpu,
     LayerColor, Scene, SceneLayer, Source, Target, Transform, YuvCoding, YuvMatrix,
 };
-use columbina_media::{Alpha, NativePicture, PictureFormat};
-use columbina_model::fusion::{
+use clavilux_media::{Alpha, NativePicture, PictureFormat};
+use clavilux_model::fusion::{
     Corners, Fused, FusedKind, FusedNode, Homography, Masked, PaintMode, Place, PlanarOperation,
     PlanarTracked, PlanarTracker, RectangleShape, STILL,
 };
-use columbina_model::stabilize::IDENTITY;
+use clavilux_model::stabilize::IDENTITY;
 
 /// The size of the picture of the tests: a share of it that is a whole number of pixels is a
 /// binary fraction, which floats hold exactly.

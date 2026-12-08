@@ -6,11 +6,11 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from columbina.kernel import Entry, Insert, interpolate
-from columbina.llm.adapters.anthropic_messages import Config as AnthropicConfig
-from columbina.llm.adapters.openai_chat import Config
-from columbina.llm.adapters.openai_responses import Config as ResponsesConfig
-from columbina.llm.services import (
+from clavilux.kernel import Entry, Insert, interpolate
+from clavilux.llm.adapters.anthropic_messages import Config as AnthropicConfig
+from clavilux.llm.adapters.openai_chat import Config
+from clavilux.llm.adapters.openai_responses import Config as ResponsesConfig
+from clavilux.llm.services import (
     KEY_OF_ONES_OWN,
     PRESETS,
     Service,
@@ -21,8 +21,8 @@ from columbina.llm.services import (
 )
 from support.launch import bundle
 
-KEYS = "${COLUMBINA_HOME}/credentials.json"
-ENV = {"COLUMBINA_HOME": "/home/of/columbina"}
+KEYS = "${CLAVILUX_HOME}/credentials.json"
+ENV = {"CLAVILUX_HOME": "/home/of/clavilux"}
 
 
 def known(name: str) -> Service:
@@ -188,7 +188,7 @@ def test_no_two_services_share_a_name_or_a_variable() -> None:
 
     assert len(set(names)) == len(names)
     assert len(set(variables)) == len(variables)
-    assert KEY_OF_ONES_OWN == "COLUMBINA_API_KEY"
+    assert KEY_OF_ONES_OWN == "CLAVILUX_API_KEY"
     assert KEY_OF_ONES_OWN not in variables
 
 
@@ -293,7 +293,7 @@ def test_the_variable_of_a_service_may_name_another_address() -> None:
 
 
 def test_a_dollar_sign_of_an_address_stands_for_itself() -> None:
-    address = "http://localhost:8000/${COLUMBINA_HOME}/$$/v1"
+    address = "http://localhost:8000/${CLAVILUX_HOME}/$$/v1"
     elsewhere = ENV | {"DEEPSEEK_BASE_URL": address}
 
     own = interpolate(adapter_config(of_ones_own("mine", address), KEYS, ENV), ENV)
@@ -302,7 +302,7 @@ def test_a_dollar_sign_of_an_address_stands_for_itself() -> None:
     assert own["base_url"] == address
     assert named["base_url"] == address
     # The place of the keys is said the way a config says it, and is filled in.
-    assert own["api_key_file"] == "/home/of/columbina/credentials.json"
+    assert own["api_key_file"] == "/home/of/clavilux/credentials.json"
 
 
 def test_a_service_of_ones_own_is_sent_a_key_only_if_one_is_found() -> None:
@@ -312,13 +312,13 @@ def test_a_service_of_ones_own_is_sent_a_key_only_if_one_is_found() -> None:
         name="mine",
         title="http://10.0.0.5:8000/v1",
         base_url="http://10.0.0.5:8000/v1",
-        key_env="COLUMBINA_API_KEY",
+        key_env="CLAVILUX_API_KEY",
         key_required=False,
     )
     assert adapter_config(own, KEYS, {}) == {
         "provider": "mine",
         "base_url": "http://10.0.0.5:8000/v1",
-        "api_key_env": "COLUMBINA_API_KEY",
+        "api_key_env": "CLAVILUX_API_KEY",
         "api_key_file": KEYS,
         "api_key_required": False,
     }
@@ -328,7 +328,7 @@ def test_the_profiles_talk_to_the_first_service_the_way_its_entry_says() -> None
     in_the_profile = entry_of("minimal", "model")
     elsewhere = ENV | {"DEEPSEEK_BASE_URL": "https://mirror.example.test/v1"}
 
-    assert in_the_profile.plugin == "columbina.llm.adapters.openai_chat"
+    assert in_the_profile.plugin == "clavilux.llm.adapters.openai_chat"
     for env in (ENV, elsewhere):
         # Naming the service changes nothing: it is the one that a profile names anyway.
         assert interpolate(adapter_config(PRESETS[0], KEYS, env), env) == interpolate(

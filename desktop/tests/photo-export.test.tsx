@@ -301,7 +301,7 @@ describe('the status of the export in the bar', () => {
     ['macOS', 'darwin', '/Users/me/Exports/beach.jpg', 'Show in Finder'],
     ['Windows', 'win32', 'C:\\Exports\\beach.jpg', 'Show folder'],
   ] as const)('names the button that shows the folder of the photos as %s names it', async (_system, platform, written, said) => {
-    vi.stubGlobal('columbina', { platform });
+    vi.stubGlobal('clavilux', { platform });
     const given = shell();
     const exports = new PhotoExports(given.bridge as never);
     render(<PhotoExportStatus exports={exports} mediaById={new Map([['m1', media('m1', 'beach.jpg')]])} photos={photos} />);

@@ -118,7 +118,7 @@ def scripted(directory: Path) -> Path:
     patch = directory / "patch.yml"
     patch.write_text(
         yaml.safe_dump(
-            [{"id": "model", "plugin": "columbina.llm.adapters.scripted", "config": model}]
+            [{"id": "model", "plugin": "clavilux.llm.adapters.scripted", "config": model}]
         ),
         encoding="utf-8",
     )

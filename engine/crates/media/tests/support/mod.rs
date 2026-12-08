@@ -2,10 +2,10 @@
 //! `target/test-media`, so that each is made once.
 //!
 //! That `ffmpeg` is any build, a full one of the GPL too: it only makes files, and nothing is
-//! linked with it. It is `COLUMBINA_FFMPEG` if that is set, else the first `ffmpeg` on `PATH`
+//! linked with it. It is `CLAVILUX_FFMPEG` if that is set, else the first `ffmpeg` on `PATH`
 //! (put the directory of the DLLs of libav at the end of `PATH`, since the LGPL build that holds
 //! them has an `ffmpeg` without the encoders of x264 and x265). Where there is none, or it
-//! cannot make a file, a test that needs the file is skipped, unless `COLUMBINA_REQUIRE_FFMPEG`
+//! cannot make a file, a test that needs the file is skipped, unless `CLAVILUX_REQUIRE_FFMPEG`
 //! is `1`: then it fails, as the tests of Python do. A few samples need an encoder that a full
 //! build has and others may not ([`Sample::optional`]); they are skipped without one, always.
 //!
@@ -409,7 +409,7 @@ pub struct Made {
 /// it is not required: the test is then to be skipped.
 ///
 /// # Panics
-/// If ffmpeg is required (`COLUMBINA_REQUIRE_FFMPEG=1`) and a sample that is not optional
+/// If ffmpeg is required (`CLAVILUX_REQUIRE_FFMPEG=1`) and a sample that is not optional
 /// cannot be made.
 pub fn media(sample: Sample) -> Option<Made> {
     static MAKING: Mutex<()> = Mutex::new(());
@@ -424,7 +424,7 @@ pub fn media(sample: Sample) -> Option<Made> {
         return Some(Made { path, encoder });
     }
     let Some(ffmpeg) = ffmpeg() else {
-        return skip(sample, "there is no ffmpeg on PATH or in COLUMBINA_FFMPEG");
+        return skip(sample, "there is no ffmpeg on PATH or in CLAVILUX_FFMPEG");
     };
     std::fs::create_dir_all(&directory).unwrap();
     let mut failures = Vec::new();
@@ -467,8 +467,8 @@ pub fn media(sample: Sample) -> Option<Made> {
 /// Skip a test, or fail it where ffmpeg is required and the sample is not optional.
 fn skip<T>(sample: Sample, why: &str) -> Option<T> {
     assert!(
-        sample.optional() || std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
-        "COLUMBINA_REQUIRE_FFMPEG is 1, and {why}"
+        sample.optional() || std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+        "CLAVILUX_REQUIRE_FFMPEG is 1, and {why}"
     );
     eprintln!("skipped: {why}");
     None
@@ -495,7 +495,7 @@ fn ffmpeg() -> Option<&'static Ffmpeg> {
     static FOUND: OnceLock<Option<Ffmpeg>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
-            let program = std::env::var("COLUMBINA_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
+            let program = std::env::var("CLAVILUX_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
             let output = Command::new(&program)
                 .args(["-hide_banner", "-encoders"])
                 .output()

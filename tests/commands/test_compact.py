@@ -4,16 +4,16 @@ import asyncio
 
 import pytest
 
-import columbina.commands
-import columbina.compaction.basic
-import columbina.token_meter
-from columbina.agent import Agent
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import compact as compact_command
-from columbina.compaction import COMPACTION, COMPACTIONS, EVENTS, Outcome, Why
-from columbina.llm import CallConfig, LlmFailure
-from columbina.llm.adapters.scripted import Reply
-from columbina.token_meter import estimate
+import clavilux.commands
+import clavilux.compaction.basic
+import clavilux.token_meter
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import compact as compact_command
+from clavilux.compaction import COMPACTION, COMPACTIONS, EVENTS, Outcome, Why
+from clavilux.llm import CallConfig, LlmFailure
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.token_meter import estimate
 from support.loop import Harness, assistant, idle
 
 MODEL = CallConfig(provider="scripted", model="script", context_window=20_000)
@@ -26,9 +26,9 @@ def words(tokens: int) -> str:
 
 
 async def loaded(harness: Harness) -> Commands:
-    await harness.ctx.plugin(columbina.token_meter)
-    await harness.ctx.plugin(columbina.compaction.basic)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.token_meter)
+    await harness.ctx.plugin(clavilux.compaction.basic)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(compact_command)
     return harness.ctx.use(COMMANDS)
 
@@ -61,7 +61,7 @@ async def saying(harness: Harness, outcome: Outcome | None) -> tuple[Commands, S
     service = Saying(outcome)
     harness.sessions.declare(harness.ctx, *EVENTS)
     harness.ctx.provide(COMPACTION, service)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(compact_command)
     return harness.ctx.use(COMMANDS), service
 

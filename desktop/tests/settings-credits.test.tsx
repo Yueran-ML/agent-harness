@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundMusic } from '../src/BackgroundMusic';
-import { broughtSoftware, COLUMBINA_COPYRIGHT, Credits, FFMPEG_LICENCE, MODELS, SOFTWARE } from '../src/app/Credits';
+import { broughtSoftware, CLAVILUX_COPYRIGHT, Credits, FFMPEG_LICENCE, MODELS, SOFTWARE } from '../src/app/Credits';
 import { Words } from '../src/app/locale';
 import { Settings } from '../src/app/Settings';
 import {
@@ -64,7 +64,7 @@ describe('the credits and licences', () => {
     expect(credits.nextElementSibling).toBeNull();
     expect(credits.querySelector('h3')?.textContent).toBe('Credits and licenses');
     expect(credits.querySelector('h3 + p')?.textContent)
-      .toBe('Columbina is made with the software and the data of others, each under its own license.');
+      .toBe('Clavilux is made with the software and the data of others, each under its own license.');
     expect(credits.lastElementChild?.textContent)
       .toBe('Their whole notices and the texts of their licenses come with the application, in its folder of licenses.');
   });
@@ -128,9 +128,9 @@ describe('the credits and licences', () => {
     expect(migan.said).toContain('MI-GAN was trained on the Places2 dataset, which its makers offer for non-commercial research and education only.');
   });
 
-  it('say the copyright of Columbina as its LICENSE does', () => {
+  it('say the copyright of Clavilux as its LICENSE does', () => {
     const licence = readFileSync('../LICENSE', 'utf8');
-    expect(licence.split(/\r?\n/)).toContain(COLUMBINA_COPYRIGHT);
+    expect(licence.split(/\r?\n/)).toContain(CLAVILUX_COPYRIGHT);
   });
 
   it('name the models of the registry that can be downloaded, and no other', () => {
@@ -179,7 +179,7 @@ describe('the credits and licences', () => {
     for (const table of [creditsHintsZh, creditsHintsJa]) expect(Object.values(table).filter(text => !text.endsWith('。'))).toEqual([]);
     // No sentence is held that the list does not say.
     const said = new Set([
-      'Columbina is made with the software and the data of others, each under its own license.',
+      'Clavilux is made with the software and the data of others, each under its own license.',
       'Their whole notices and the texts of their licenses come with the application, in its folder of licenses.',
       ...[...SOFTWARE, ...MODELS].flatMap(credit => [credit.use, ...(credit.notices ?? [])]),
     ]);

@@ -301,7 +301,7 @@ async fn until_grey(
 #[tokio::test]
 async fn an_overlay_is_drawn_over_the_picture_by_each_view_until_its_connection_closes() {
     // The pixels of the view are looked at, as those of the outline of a window are: on a card.
-    if columbina_compose::card_for_tests().is_none() {
+    if clavilux_compose::card_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

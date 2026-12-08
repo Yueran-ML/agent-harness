@@ -7,10 +7,10 @@ from typing import get_args
 import pytest
 from pydantic import ValidationError
 
-from columbina.llm import Usage
-from columbina.prices import Money
-from columbina.workflows.config import Config
-from columbina.workflows.events import (
+from clavilux.llm import Usage
+from clavilux.prices import Money
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import (
     WORKFLOW_ASK,
     WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
@@ -24,7 +24,7 @@ from columbina.workflows.events import (
     WorkflowStartedEvent,
     WorkflowUsageEvent,
 )
-from columbina.workflows.types import (
+from clavilux.workflows.types import (
     ENDED,
     LIVE,
     RESUMABLE,
@@ -35,7 +35,7 @@ from columbina.workflows.types import (
     RunError,
     RunStatus,
 )
-from columbina.workflows.views import summary_of
+from clavilux.workflows.views import summary_of
 from workflows.test_records import sample
 
 

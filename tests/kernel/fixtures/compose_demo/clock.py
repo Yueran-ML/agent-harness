@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel
 
-from columbina.kernel import Context
+from clavilux.kernel import Context
 from compose_demo.keys import CLOCK
 
 name = "clock"

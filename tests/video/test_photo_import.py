@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from columbina import spelling
-from columbina.video import photo_import
-from columbina.video.apple_photos import read_library
-from columbina.video.apple_photos.mapping import plan_library
-from columbina.video.photo_import import (
+from clavilux import spelling
+from clavilux.video import photo_import
+from clavilux.video.apple_photos import read_library
+from clavilux.video.apple_photos.mapping import plan_library
+from clavilux.video.photo_import import (
     APPLE_EDIT,
     HIDDEN_ALBUM,
     Plan,

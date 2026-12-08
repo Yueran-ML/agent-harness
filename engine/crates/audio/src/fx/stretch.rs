@@ -1,5 +1,5 @@
 //! The stretch that keeps the pitch of a clip and moves the pitch of a clip or a track (plan T13):
-//! Signalsmith Stretch (`columbina-stretch`), run so that every sample out depends only on the
+//! Signalsmith Stretch (`clavilux-stretch`), run so that every sample out depends only on the
 //! project, never on where the sound started or how it was cut into blocks.
 //!
 //! # Segments
@@ -39,7 +39,7 @@
 
 use std::ops::Range;
 
-use columbina_stretch::{Config, Error, Stretch};
+use clavilux_stretch::{Config, Error, Stretch};
 
 use crate::constants::{samples, STRETCH_RESET_CROSSFADE, STRETCH_RESET_INTERVAL};
 use crate::feed::FeedError;

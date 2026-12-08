@@ -8,16 +8,16 @@ from typing import Any
 
 import pytest
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina import schedules
-from columbina.agent import AgentError, Agents
-from columbina.kernel import Context
-from columbina.llm.adapters.scripted import Reply
-from columbina.schedules import RUNNER, SCHEDULE_DONE, Done, Runner, TaskRunningError
-from columbina.schedules.store import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux import schedules
+from clavilux.agent import AgentError, Agents
+from clavilux.kernel import Context
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.schedules import RUNNER, SCHEDULE_DONE, Done, Runner, TaskRunningError
+from clavilux.schedules.store import (
     FILE,
     GRACE_MS,
     Schedule,
@@ -170,10 +170,10 @@ async def runner(
     harness: Harness, home: Path, *kept: Schedule, permissions: bool = True
 ) -> tuple[Runner, list[Done]]:
     if permissions:
-        await harness.ctx.plugin(columbina.fs)
-        await harness.ctx.plugin(columbina.sandbox)
-        await harness.ctx.plugin(columbina.approval)
-        await harness.ctx.plugin(columbina.permissions)
+        await harness.ctx.plugin(clavilux.fs)
+        await harness.ctx.plugin(clavilux.sandbox)
+        await harness.ctx.plugin(clavilux.approval)
+        await harness.ctx.plugin(clavilux.permissions)
     changed(home, lambda schedules: Schedules(schedules=list(kept)))
     done: list[Done] = []
     harness.ctx.on(SCHEDULE_DONE, done.append)
@@ -268,7 +268,7 @@ async def test_tasks_that_cannot_be_read_are_not_run(
     made, _ = await runner(harness, tmp_path)
     (tmp_path / FILE).write_text("{", encoding="utf-8")
 
-    with caplog.at_level(logging.WARNING, "columbina.schedules"):
+    with caplog.at_level(logging.WARNING, "clavilux.schedules"):
         await made.look()
 
     assert "the tasks cannot be looked at" in caplog.text
@@ -287,18 +287,18 @@ async def test_what_cannot_be_written_down_is_said(
         raise SchedulesError("the disk is full")
 
     monkeypatch.setattr(schedules, "changed", refused)
-    with caplog.at_level(logging.WARNING, "columbina.schedules"):
+    with caplog.at_level(logging.WARNING, "clavilux.schedules"):
         await made.look()
 
     assert "cannot be written down: the disk is full" in caplog.text
 
 
 async def test_the_plugin_looks_until_the_program_ends(ctx: Context, tmp_path: Path) -> None:
-    import columbina.agent
-    import columbina.session
+    import clavilux.agent
+    import clavilux.session
 
-    await ctx.plugin(columbina.session, {"root": str(tmp_path / "sessions")})
-    await ctx.plugin(columbina.agent)
+    await ctx.plugin(clavilux.session, {"root": str(tmp_path / "sessions")})
+    await ctx.plugin(clavilux.agent)
     await ctx.plugin(
         schedules, {"home": str(tmp_path), "model": MODEL.model_dump(), "seconds": 0.01}
     )
@@ -394,11 +394,11 @@ async def test_a_task_that_cannot_begin_when_it_is_asked_for_names_no_session(
 
 
 async def test_the_plugin_provides_what_runs_the_tasks(ctx: Context, tmp_path: Path) -> None:
-    import columbina.agent
-    import columbina.session
+    import clavilux.agent
+    import clavilux.session
 
-    await ctx.plugin(columbina.session, {"root": str(tmp_path / "sessions")})
-    await ctx.plugin(columbina.agent)
+    await ctx.plugin(clavilux.session, {"root": str(tmp_path / "sessions")})
+    await ctx.plugin(clavilux.agent)
     await ctx.plugin(schedules, {"home": str(tmp_path), "model": MODEL.model_dump()})
 
     assert isinstance(ctx.get(RUNNER), Runner)

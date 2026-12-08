@@ -1,5 +1,5 @@
 [package]
-name = "columbina-store"
+name = "clavilux-store"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -9,10 +9,10 @@ workspace = true
 
 [features]
 # Large projects written as the engine opens them (`samples`), for the benchmarks.
-sample = ["columbina-model/sample"]
+sample = ["clavilux-model/sample"]
 
 [dependencies]
-columbina-model = { path = "../model" }
+clavilux-model = { path = "../model" }
 humantime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -22,7 +22,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 # Project::sample, a small project to save and read back; and what the benchmarks count.
-columbina-model = { path = "../model", features = ["sample", "count"] }
+clavilux-model = { path = "../model", features = ["sample", "count"] }
 # The crate itself with the large projects of the benchmarks, for the tests in tests/.
-columbina-store = { path = ".", features = ["sample"] }
+clavilux-store = { path = ".", features = ["sample"] }
 tempfile.workspace = true

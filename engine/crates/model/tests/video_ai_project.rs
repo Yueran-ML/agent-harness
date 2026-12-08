@@ -11,9 +11,9 @@
 //! |---|---|---|
 //! | (none) | every number here is a value of a setting or a place, not a count | - |
 
-use columbina_model::project::ReadError;
-use columbina_model::render_cache::{held, held_with, CacheMode};
-use columbina_model::{
+use clavilux_model::project::ReadError;
+use clavilux_model::render_cache::{held, held_with, CacheMode};
+use clavilux_model::{
     apply, Clip, Grade, Invalid, Media, Op, OpError, Project, Shared, Time, Track, TrackKind,
     Transition,
 };
@@ -359,10 +359,10 @@ fn the_style_of_subtitles_and_the_category_are_refused_on_a_track_of_another_kin
 #[test]
 fn a_track_that_an_operation_adds_with_a_field_of_another_kind_is_refused_as_track_ai() {
     let style = || {
-        serde_json::from_value::<columbina_model::captions::CaptionStyle>(caption_style()).unwrap()
+        serde_json::from_value::<clavilux_model::captions::CaptionStyle>(caption_style()).unwrap()
     };
     let category = || {
-        serde_json::from_value::<columbina_model::audio::sound_ai::TrackCategory>(json!("dialogue"))
+        serde_json::from_value::<clavilux_model::audio::sound_ai::TrackCategory>(json!("dialogue"))
             .unwrap()
     };
     let add = |track: Track| Op::AddTrack {
@@ -561,7 +561,7 @@ fn media_that_names_a_person_whom_the_project_has_not_or_has_not_named_is_refuse
 /// The grade of a clip whose one corrector, `n1`, is fed by the source and gives the output,
 /// with `motion` in it as it is written, and enabled or not.
 fn graded(motion: Option<Value>, enabled: bool) -> Grade {
-    let mut node = serde_json::to_value(columbina_model::Node::corrector("n1")).unwrap();
+    let mut node = serde_json::to_value(clavilux_model::Node::corrector("n1")).unwrap();
     node["enabled"] = json!(enabled);
     if let Some(motion) = motion {
         node["params"]["motion"] = motion;

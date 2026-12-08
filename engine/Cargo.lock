@@ -283,10 +283,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-ai"
+name = "clavilux-ai"
 version = "0.2.0"
 dependencies = [
- "columbina-model",
+ "clavilux-model",
  "realfft",
  "rustfft",
  "serde",
@@ -294,12 +294,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-audio"
+name = "clavilux-audio"
 version = "0.2.0"
 dependencies = [
- "columbina-audio",
- "columbina-model",
- "columbina-stretch",
+ "clavilux-audio",
+ "clavilux-model",
+ "clavilux-stretch",
  "ebur128",
  "libc",
  "nnnoiseless",
@@ -313,10 +313,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-cache"
+name = "clavilux-cache"
 version = "0.2.0"
 dependencies = [
- "columbina-model",
+ "clavilux-model",
  "crc32fast",
  "serde",
  "serde_json",
@@ -326,13 +326,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-compose"
+name = "clavilux-compose"
 version = "0.2.0"
 dependencies = [
- "columbina-lut",
- "columbina-media",
- "columbina-model",
- "columbina-ocio",
+ "clavilux-lut",
+ "clavilux-media",
+ "clavilux-model",
+ "clavilux-ocio",
  "cosmic-text",
  "naga",
  "pollster",
@@ -341,10 +341,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-infer"
+name = "clavilux-infer"
 version = "0.2.0"
 dependencies = [
- "columbina-pixels",
+ "clavilux-pixels",
  "libc",
  "num_cpus",
  "ort",
@@ -359,10 +359,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-interchange"
+name = "clavilux-interchange"
 version = "0.2.0"
 dependencies = [
- "columbina-model",
+ "clavilux-model",
  "flate2",
  "roxmltree",
  "serde_json",
@@ -370,17 +370,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-libraw"
+name = "clavilux-libraw"
 version = "0.2.0"
 dependencies = [
  "cc",
- "columbina-raw",
+ "clavilux-raw",
  "tempfile",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "columbina-lut"
+name = "clavilux-lut"
 version = "0.2.0"
 dependencies = [
  "pollster",
@@ -392,13 +392,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-media"
+name = "clavilux-media"
 version = "0.2.0"
 dependencies = [
- "columbina-libraw",
- "columbina-model",
- "columbina-raw",
- "columbina-warp",
+ "clavilux-libraw",
+ "clavilux-model",
+ "clavilux-raw",
+ "clavilux-warp",
  "ffmpeg-next",
  "image",
  "kamadak-exif",
@@ -415,11 +415,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-model"
+name = "clavilux-model"
 version = "0.2.0"
 dependencies = [
- "columbina-model",
- "columbina-track",
+ "clavilux-model",
+ "clavilux-track",
  "proptest",
  "serde",
  "serde_json",
@@ -427,12 +427,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-ocio"
+name = "clavilux-ocio"
 version = "0.2.0"
 dependencies = [
  "cc",
- "columbina-lut",
- "columbina-model",
+ "clavilux-lut",
+ "clavilux-model",
  "naga",
  "pollster",
  "serde_json",
@@ -441,7 +441,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-pixels"
+name = "clavilux-pixels"
 version = "0.2.0"
 dependencies = [
  "flate2",
@@ -454,44 +454,44 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-raw"
+name = "clavilux-raw"
 version = "0.2.0"
 dependencies = [
- "columbina-compose",
- "columbina-model",
+ "clavilux-compose",
+ "clavilux-model",
  "naga",
  "thiserror 2.0.21",
  "wgpu",
 ]
 
 [[package]]
-name = "columbina-retouch"
+name = "clavilux-retouch"
 version = "0.2.0"
 dependencies = [
- "columbina-pixels",
+ "clavilux-pixels",
 ]
 
 [[package]]
-name = "columbina-server"
+name = "clavilux-server"
 version = "0.2.0"
 dependencies = [
  "base64",
- "columbina-ai",
- "columbina-audio",
- "columbina-cache",
- "columbina-compose",
- "columbina-infer",
- "columbina-interchange",
- "columbina-lut",
- "columbina-media",
- "columbina-model",
- "columbina-pixels",
- "columbina-retouch",
- "columbina-store",
- "columbina-sync",
- "columbina-track",
- "columbina-view",
- "columbina-warp",
+ "clavilux-ai",
+ "clavilux-audio",
+ "clavilux-cache",
+ "clavilux-compose",
+ "clavilux-infer",
+ "clavilux-interchange",
+ "clavilux-lut",
+ "clavilux-media",
+ "clavilux-model",
+ "clavilux-pixels",
+ "clavilux-retouch",
+ "clavilux-store",
+ "clavilux-sync",
+ "clavilux-track",
+ "clavilux-view",
+ "clavilux-warp",
  "cpal",
  "crc32fast",
  "flate2",
@@ -512,11 +512,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-store"
+name = "clavilux-store"
 version = "0.2.0"
 dependencies = [
- "columbina-model",
- "columbina-store",
+ "clavilux-model",
+ "clavilux-store",
  "humantime",
  "serde",
  "serde_json",
@@ -526,19 +526,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-stretch"
+name = "clavilux-stretch"
 version = "0.2.0"
 dependencies = [
  "cc",
- "columbina-stretch",
+ "clavilux-stretch",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "columbina-sync"
+name = "clavilux-sync"
 version = "0.2.0"
 dependencies = [
- "columbina-model",
+ "clavilux-model",
  "realfft",
  "rustfft",
  "serde",
@@ -547,7 +547,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-track"
+name = "clavilux-track"
 version = "0.2.0"
 dependencies = [
  "proptest",
@@ -557,12 +557,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-view"
+name = "clavilux-view"
 version = "0.2.0"
 dependencies = [
- "columbina-compose",
- "columbina-media",
- "columbina-view",
+ "clavilux-compose",
+ "clavilux-media",
+ "clavilux-view",
  "objc2",
  "objc2-core-foundation",
  "objc2-core-graphics",
@@ -576,10 +576,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "columbina-warp"
+name = "clavilux-warp"
 version = "0.2.0"
 dependencies = [
- "columbina-pixels",
+ "clavilux-pixels",
 ]
 
 [[package]]

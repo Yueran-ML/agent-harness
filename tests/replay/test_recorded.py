@@ -1,7 +1,7 @@
 """A run that was recorded against the real service happens again, without the service.
 
 Every directory under ``tests/fixtures/recorded`` holds a session that
-``columbina run`` wrote while it talked to DeepSeek. Here the replies of that
+``clavilux run`` wrote while it talked to DeepSeek. Here the replies of that
 session are played to the loop again, with the plugins that the run had. The
 same input must lead to the same log, event by event, and the model must be
 sent exactly the requests of ``requests.txt``. How such a recording is made
@@ -20,11 +20,11 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from columbina.agent import AGENTS, AgentSpec
-from columbina.kernel import Context, flatten, mount, parse_layer
-from columbina.llm import LLM, render_requests
-from columbina.llm.adapters import replay
-from columbina.session import (
+from clavilux.agent import AGENTS, AgentSpec
+from clavilux.kernel import Context, flatten, mount, parse_layer
+from clavilux.llm import LLM, render_requests
+from clavilux.llm.adapters import replay
+from clavilux.session import (
     SESSIONS,
     EventData,
     RequestHeaderEvent,
@@ -33,7 +33,7 @@ from columbina.session import (
     UserMessageEvent,
     read_session,
 )
-from columbina.tools import TOOLS
+from clavilux.tools import TOOLS
 from support.launch import bundle
 from support.loop import from_a_source, idle
 from support.neutral import copy_of, neutral, neutral_requests
@@ -98,8 +98,8 @@ async def test_a_recorded_run_happens_again_event_by_event(
     # The replies come from the recording, which can only be read once the plugins are there.
     entries = flatten([profile, WITHOUT_A_MODEL], lookup=bundle)
     places = {
-        "COLUMBINA_HOME": str(tmp_path / "home"),
-        "COLUMBINA_AGENTS_HOME": str(tmp_path / "agents"),
+        "CLAVILUX_HOME": str(tmp_path / "home"),
+        "CLAVILUX_AGENTS_HOME": str(tmp_path / "agents"),
     }
     composition = mount(ctx, entries, env={**os.environ, **places})
     await ctx.settled()

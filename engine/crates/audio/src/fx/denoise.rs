@@ -216,7 +216,7 @@ impl Preset {
 // --- Parameters ------------------------------------------------------------------------------
 
 /// A parameter of Noise Reduction, set by [`Node::set`] with its [`Param::id`], in the units of
-/// the model's `NoiseReductionFx` (`columbina-model`, `audio/fx.rs`): decibels, milliseconds,
+/// the model's `NoiseReductionFx` (`clavilux-model`, `audio/fx.rs`): decibels, milliseconds,
 /// percent, and switches as 0 or 1. The mode and the profile learned are not parameters (see
 /// the module).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

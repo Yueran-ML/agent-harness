@@ -47,7 +47,7 @@ describe('the media pool of a large project', () => {
     const project = { schema: 6, groups: [], bins: [], next_id: COUNT + 1, media: Array.from({ length: COUNT }, (_, at) => media(at + 1)), timelines: [] };
     const bridge = {
       open: async () => {
-        const opened = { session: 1, project: 'F:\\film\\.columbina\\studio', owned: true, pid: 1, revision: 0 };
+        const opened = { session: 1, project: 'F:\\film\\.clavilux\\studio', owned: true, pid: 1, revision: 0 };
         for (const listener of [...listeners]) listener({ kind: 'opened', ...opened });
         return opened;
       },

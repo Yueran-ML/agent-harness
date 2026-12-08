@@ -4,8 +4,8 @@
 #![allow(dead_code, reason = "each test file uses its own part")]
 #![allow(clippy::many_single_char_names, reason = "the letters of the formulas")]
 
-use columbina_track::{run, Direction, Job, Luma, Mat3, Point, Region, Report, TrackData, Tracker};
-use columbina_track::{Components, Step};
+use clavilux_track::{run, Direction, Job, Luma, Mat3, Point, Region, Report, TrackData, Tracker};
+use clavilux_track::{Components, Step};
 use std::sync::atomic::AtomicBool;
 
 /// `SplitMix64`.

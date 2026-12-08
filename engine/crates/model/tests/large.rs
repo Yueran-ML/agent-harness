@@ -12,15 +12,15 @@
 //! slowly for every run; they are run by name, in a release build:
 //!
 //! ```text
-//! cargo test --release -p columbina-model --test large -- --include-ignored --nocapture
+//! cargo test --release -p clavilux-model --test large -- --include-ignored --nocapture
 //! ```
 
-use columbina_model::count;
-use columbina_model::resolve::{cues_at, duration, video_at};
-use columbina_model::samples::bounds::Bounds;
-use columbina_model::samples::large::{large, written, Counts, Size, Spec, Unshared};
-use columbina_model::samples::session::{session, Step, WHEEL};
-use columbina_model::{Applied, Change, History, Op, Project};
+use clavilux_model::count;
+use clavilux_model::resolve::{cues_at, duration, video_at};
+use clavilux_model::samples::bounds::Bounds;
+use clavilux_model::samples::large::{large, written, Counts, Size, Spec, Unshared};
+use clavilux_model::samples::session::{session, Step, WHEEL};
+use clavilux_model::{Applied, Change, History, Op, Project};
 
 /// The seed of the projects of the benchmarks.
 const SEED: u64 = 6;

@@ -1,8 +1,8 @@
 //! What the render cache is asked to keep, as a project keeps it: the two marks of a clip and
 //! the settings of the project.
 
-use columbina_model::render_cache::{CacheFormat, CacheMode, CacheSettings, ClipCache, Mark};
-use columbina_model::{apply, Op, Project};
+use clavilux_model::render_cache::{CacheFormat, CacheMode, CacheSettings, ClipCache, Mark};
+use clavilux_model::{apply, Op, Project};
 use serde_json::{json, Value};
 
 /// The sample, and the ids of its first timeline and of the first clip of it.

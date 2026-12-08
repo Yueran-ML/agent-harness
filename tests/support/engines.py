@@ -1,7 +1,7 @@
 """A real Docker engine for the tests that need one.
 
 Such tests start containers. They are passed over where no engine answers or
-an image is missing, unless ``COLUMBINA_REQUIRE_DOCKER`` is ``1``: then that
+an image is missing, unless ``CLAVILUX_REQUIRE_DOCKER`` is ``1``: then that
 is a failure, so that a machine which is meant to run them cannot pass
 without them. They do not fetch images themselves.
 """
@@ -15,7 +15,7 @@ from typing import NoReturn
 
 import pytest
 
-from columbina import programs
+from clavilux import programs
 
 __all__ = ["BARE", "IMAGE", "asked", "containers", "docker_program", "left_behind", "real"]
 
@@ -28,7 +28,7 @@ BARE = "busybox"
 
 def docker_program() -> str | None:
     """Find the docker program for these tests."""
-    named = os.environ.get("COLUMBINA_TEST_DOCKER")
+    named = os.environ.get("CLAVILUX_TEST_DOCKER")
     if named:
         return named
     found = programs.found("docker", os.environ.get("PATH", ""))
@@ -57,8 +57,8 @@ def real(images: Sequence[str] = (IMAGE, BARE)) -> str:
     """
 
     def without(why: str) -> NoReturn:
-        if os.environ.get("COLUMBINA_REQUIRE_DOCKER") == "1":
-            pytest.fail(f"COLUMBINA_REQUIRE_DOCKER is set, and {why}")
+        if os.environ.get("CLAVILUX_REQUIRE_DOCKER") == "1":
+            pytest.fail(f"CLAVILUX_REQUIRE_DOCKER is set, and {why}")
         pytest.skip(why)
 
     found = docker_program()
@@ -78,7 +78,7 @@ def real(images: Sequence[str] = (IMAGE, BARE)) -> str:
 def containers(program: str) -> set[str]:
     """The names of the containers of this program that the engine has, running or not."""
     code, said = asked(
-        program, "ps", "--all", "--filter", "label=columbina=1", "--format", "{{.Names}}"
+        program, "ps", "--all", "--filter", "label=clavilux=1", "--format", "{{.Names}}"
     )
     assert code == 0, said
     return set(said.split())

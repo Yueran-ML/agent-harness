@@ -8,14 +8,14 @@
 //   --remap-path-prefix, as .github/workflows/desktop.yml does). The programs of others are not held
 //   to it: the wheels of Python built with Rust on GitHub name the folders of their own builds;
 // - a .pdb (the symbols of a program of Windows), a direct_url.json, a module of CPython's own tests;
-// - in Columbina's own files (the page, the shell, its Python package), what looks like a key: of
+// - in Clavilux's own files (the page, the shell, its Python package), what looks like a key: of
 //   OpenAI or DeepSeek (sk-...), of GitHub, of AWS, of Google, or a private key.
 import { open, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isTestModule } from './python-notices.mjs';
 
-/** What looks like a key, in a file of text of Columbina's own. */
+/** What looks like a key, in a file of text of Clavilux's own. */
 export const SECRET = /sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 
 /** The spellings of a folder that a file may hold it by: as it is, with / or \, with the drive in either case, as a file: address. */
@@ -76,15 +76,15 @@ async function holds(file, wanted) {
   }
 }
 
-/** Whether a file of the package is one of Columbina's own text, which is looked through for keys. */
+/** Whether a file of the package is one of Clavilux's own text, which is looked through for keys. */
 export function isOwnText(name) {
   return /(^|\/)[Rr]esources\/app\/(dist\/(?!.*\.(png|jpe?g|webp|gif|mp4|woff2?|ico|icns)$)|electron\/|src\/|package\.json$)/.test(name)
-    || /python\/(Lib|lib\/python3\.\d+)\/site-packages\/columbina\/.*\.(py|md|ya?ml|json|txt|toml)$/.test(name);
+    || /python\/(Lib|lib\/python3\.\d+)\/site-packages\/clavilux\/.*\.(py|md|ya?ml|json|txt|toml)$/.test(name);
 }
 
 /**
- * What is wrong with the package in `root` (the folder of the zip: that of Columbina.exe, or of
- * Columbina.app), as sentences, or none. `checkout` is the folder of the repository that it was made
+ * What is wrong with the package in `root` (the folder of the zip: that of Clavilux.exe, or of
+ * Clavilux.app), as sentences, or none. `checkout` is the folder of the repository that it was made
  * from, `cargo` the folders of the crates of Cargo (their registry and git checkouts) that its engine
  * was built with, and `engine` the folder of the engine from `root`.
  * @param {{ root: string, checkout: string, cargo?: string[], engine?: string }} options

@@ -11,10 +11,10 @@ from typing import cast
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import Usage
-from columbina.prices import Money, Prices, SpentElsewhereEvent
-from columbina.session import (
+from clavilux.kernel import Context
+from clavilux.llm import Usage
+from clavilux.prices import Money, Prices, SpentElsewhereEvent
+from clavilux.session import (
     CORE_EVENTS,
     AsideEvent,
     EventData,
@@ -26,11 +26,11 @@ from columbina.session import (
     encode_event,
     encode_header,
 )
-from columbina.session.lock import FileLock, acquire
-from columbina.session.store import SESSION_FILE
-from columbina.workflows import spending
-from columbina.workflows.events import WorkflowUsageEvent
-from columbina.workflows.spending import (
+from clavilux.session.lock import FileLock, acquire
+from clavilux.session.store import SESSION_FILE
+from clavilux.workflows import spending
+from clavilux.workflows.events import WorkflowUsageEvent
+from clavilux.workflows.spending import (
     SpendHeld,
     SpendPermit,
     SpendScope,

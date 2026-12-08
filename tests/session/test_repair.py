@@ -4,8 +4,8 @@ from typing import Literal
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import (
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     TextBlock,
     ToolCallBlock,
@@ -13,7 +13,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     CORE_EVENTS,
     AssistantMessageEvent,
     EndSeedEvent,

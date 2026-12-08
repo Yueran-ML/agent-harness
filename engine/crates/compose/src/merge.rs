@@ -132,7 +132,7 @@
 //! so that the background and the merged result are kept to the bit, and the division of a
 //! colour by its alpha likewise, with nothing where the alpha is not above 0.
 
-use columbina_model::grade::Composite;
+use clavilux_model::grade::Composite;
 
 use crate::grade::layout;
 use crate::grade::maths::{self, Constants, Rgb};
@@ -1008,7 +1008,7 @@ mod tests {
 
     #[test]
     fn the_merge_of_the_model_has_these_settings_by_their_names_ranges_and_first_values() {
-        use columbina_model::fusion;
+        use clavilux_model::fusion;
         // What a Merge node of the model is at first, at any frame, is what these are at first.
         let merged = fusion::Merge::default().at(12.0);
         let first = Settings {

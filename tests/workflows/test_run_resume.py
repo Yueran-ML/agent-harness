@@ -10,22 +10,22 @@ from pathlib import Path
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import Usage
-from columbina.prices import Money
-from columbina.session import Committed
-from columbina.workflows.journal import (
+from clavilux.kernel import Context
+from clavilux.llm import Usage
+from clavilux.prices import Money
+from clavilux.session import Committed
+from clavilux.workflows.journal import (
     FinishedLine,
     JournalFile,
     JournalLine,
     Replay,
     read_journal,
 )
-from columbina.workflows.pool import AgentPool, QuietHours
-from columbina.workflows.records import RunFiles, RunRecord, RunStoreError
-from columbina.workflows.script.values import Limits
-from columbina.workflows.spending import SpendScope
-from columbina.workflows.types import (
+from clavilux.workflows.pool import AgentPool, QuietHours
+from clavilux.workflows.records import RunFiles, RunRecord, RunStoreError
+from clavilux.workflows.script.values import Limits
+from clavilux.workflows.spending import SpendScope
+from clavilux.workflows.types import (
     AgentOrder,
     AgentResult,
     AgentRunner,

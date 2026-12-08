@@ -80,7 +80,7 @@ impl MixThread {
         let cpu = Arc::new(AtomicU64::new(0));
         let priority = Arc::new(AtomicU8::new(0));
         let thread = std::thread::Builder::new()
-            .name("columbina-sound-mix".into())
+            .name("clavilux-sound-mix".into())
             .spawn({
                 let quit = Arc::clone(&quit);
                 let busy = Arc::clone(&busy);

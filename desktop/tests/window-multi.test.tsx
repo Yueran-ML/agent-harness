@@ -172,7 +172,7 @@ it.each([
   ['macOS', 'darwin', '⌫ deletes them; Esc deselects them.', 'Backspace'],
   ['Windows', 'win32', 'Backspace deletes them; Esc deselects them.', '⌫'],
 ] as const)('names the key that deletes the selected points as %s writes it', (_system, platform, said, other) => {
-  vi.stubGlobal('columbina', { platform });
+  vi.stubGlobal('clavilux', { platform });
   mountPalette([curve], 2);
   const shown = document.querySelector('[data-test="window-points"]')!.textContent!;
   expect(shown).toContain('Selected points: 2');

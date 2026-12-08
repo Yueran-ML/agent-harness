@@ -22,7 +22,7 @@ const hour = 60 * minute;
 const day = 24 * hour;
 
 // What the service says in the places that the interface reads word for word.
-const permissions = readFileSync(new URL('../../src/columbina/permissions/__init__.py', import.meta.url), 'utf8');
+const permissions = readFileSync(new URL('../../src/clavilux/permissions/__init__.py', import.meta.url), 'utf8');
 
 describe('the name of a folder', () => {
   it('is the last part of a path, however the path is written', () => {
@@ -114,7 +114,7 @@ describe('the name of the service that a model comes from', () => {
     name, title, base_url: 'https://api.example.com/v1', own, model: null, context_window: null, key_env: null, key_page: null,
     key: 'none' as const,
   });
-  // As `columbina setup --list` tells of them: of a service of the user's own, the title is its address.
+  // As `clavilux setup --list` tells of them: of a service of the user's own, the title is its address.
   const listed = {
     use: 'deepseek',
     services: [service('deepseek', 'DeepSeek'), service('my-own', 'http://10.0.0.5:8000/v1', true)],
@@ -169,7 +169,7 @@ describe('a key that is at hand for the next request', () => {
     services: [
       service('deepseek', 'none'), service('openai', 'stored'), service('moonshot', 'environment'),
       service('zhipu', 'stored-for-another-address'), service('ollama', 'none', null),
-      service('my-own', 'none', 'COLUMBINA_API_KEY', true), service('my-other', 'stored-for-another-address', 'COLUMBINA_API_KEY', true),
+      service('my-own', 'none', 'CLAVILUX_API_KEY', true), service('my-other', 'stored-for-another-address', 'CLAVILUX_API_KEY', true),
     ],
   };
 
@@ -353,7 +353,7 @@ describe('the skills of a task', () => {
 
   it('are known by name where one was handed to the agent', () => {
     // As the service process writes it: a sentence, the name on a line of its own, where it lies, and its text.
-    const handed = 'The user wants you to go by this skill.\n\nSkill: house-style\nDirectory of the skill: F:\\work\\.columbina\\skills\\house-style\n\nName things as they are.';
+    const handed = 'The user wants you to go by this skill.\n\nSkill: house-style\nDirectory of the skill: F:\\work\\.clavilux\\skills\\house-style\n\nName things as they are.';
     expect(skillNamed(handed)).toBe('house-style');
     expect(skillNamed('Skill: review')).toBe('review');
     expect(skillNamed('Skill:   review  \nmore')).toBe('review');
@@ -421,7 +421,7 @@ describe('what is said while the page waits for the service', () => {
   const nothing = { answered: false, folder: null, reading: null };
 
   it('is that the service is being started in the folder, until it answers', () => {
-    expect(waitingWords(en, { ...nothing, folder: 'F:/work' })).toBe('Starting Columbina in F:/work.');
+    expect(waitingWords(en, { ...nothing, folder: 'F:/work' })).toBe('Starting Clavilux in F:/work.');
     expect(waitingWords(zhCN, { ...nothing, folder: 'F:/work' })).toBe(zhCN.hint.starting('F:/work'));
   });
 
@@ -701,14 +701,14 @@ describe('a call of a tool', () => {
   });
 
   it('says in a sentence what it wants to do, on the card that asks whether it may', () => {
-    expect(consentOf(en, 'bash')).toBe('Columbina wants to run this command.');
-    expect(consentOf(en, 'edit')).toBe('Columbina wants to change this file.');
-    expect(consentOf(en, 'github_clone')).toBe('Columbina wants to clone a repository from GitHub.');
-    expect(consentOf(en, 'github_push')).toBe('Columbina wants to push a branch to GitHub.');
-    expect(consentOf(en, 'github_open_pull_request')).toBe('Columbina wants to open a pull request on GitHub.');
-    expect(consentOf(en, 'github_comment')).toBe('Columbina wants to write a comment on GitHub.');
-    expect(consentOf(en, 'github_read')).toBe('Columbina wants to use github_read.');
-    expect(consentOf(zhCN, 'github_comment')).toBe('Columbina 想在 GitHub 上发一条评论。');
+    expect(consentOf(en, 'bash')).toBe('Clavilux wants to run this command.');
+    expect(consentOf(en, 'edit')).toBe('Clavilux wants to change this file.');
+    expect(consentOf(en, 'github_clone')).toBe('Clavilux wants to clone a repository from GitHub.');
+    expect(consentOf(en, 'github_push')).toBe('Clavilux wants to push a branch to GitHub.');
+    expect(consentOf(en, 'github_open_pull_request')).toBe('Clavilux wants to open a pull request on GitHub.');
+    expect(consentOf(en, 'github_comment')).toBe('Clavilux wants to write a comment on GitHub.');
+    expect(consentOf(en, 'github_read')).toBe('Clavilux wants to use github_read.');
+    expect(consentOf(zhCN, 'github_comment')).toBe('Clavilux 想在 GitHub 上发一条评论。');
   });
 
   it('acts on the first of the arguments that say what on', () => {

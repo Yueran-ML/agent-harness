@@ -1,4 +1,4 @@
-"""What a task is doing, written down for a desktop pet: ``columbina.pets``."""
+"""What a task is doing, written down for a desktop pet: ``clavilux.pets``."""
 
 import asyncio
 import json
@@ -11,13 +11,13 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-import columbina.pets
-from columbina.approval import ApprovalAskedEvent, ApprovalDecidedEvent
-from columbina.kernel import Context
-from columbina.llm import TextBlock, ToolMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.pets import Config, Teller
-from columbina.session import (
+import clavilux.pets
+from clavilux.approval import ApprovalAskedEvent, ApprovalDecidedEvent
+from clavilux.kernel import Context
+from clavilux.llm import TextBlock, ToolMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.pets import Config, Teller
+from clavilux.session import (
     SESSION_EVENT,
     Committed,
     EventData,
@@ -27,7 +27,7 @@ from columbina.session import (
     TurnEndEvent,
     TurnStartEvent,
 )
-from columbina.tools import Tool, ToolRun
+from clavilux.tools import Tool, ToolRun
 from support.loop import Harness, idle
 
 
@@ -168,7 +168,7 @@ async def test_a_file_that_cannot_be_written_is_let_go(
 ) -> None:
     (tmp_path / "a file").write_text("in the way", encoding="utf-8")
     teller = Teller(tmp_path / "a file" / "pet-state.json", rest_after=60)
-    with caplog.at_level(logging.WARNING, logger="columbina.pets"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.pets"):
         heard(teller, TurnStartEvent(turn=1))
     assert "the state for the pets cannot be written" in caplog.text
 
@@ -198,7 +198,7 @@ async def test_the_plugin_tells_the_conversations_of_the_program_and_rests_at_it
     harness.tools.add(
         harness.ctx, Tool(name="look", description="Look.", parameters=_Nothing, execute=look)
     )
-    fiber = await harness.ctx.plugin(columbina.pets, {"file": str(file)})
+    fiber = await harness.ctx.plugin(clavilux.pets, {"file": str(file)})
     states: list[tuple[str, str] | None] = []
 
     def watching(committed: Committed) -> None:
@@ -217,7 +217,7 @@ async def test_the_plugin_tells_the_conversations_of_the_program_and_rests_at_it
 
 
 async def test_the_plugin_without_a_file_writes_nothing(harness: Harness, tmp_path: Path) -> None:
-    await harness.ctx.plugin(columbina.pets, {"file": ""})
+    await harness.ctx.plugin(clavilux.pets, {"file": ""})
     agent = await harness.agent(Reply(text="Hi."))
     agent.followup("Hello.")
     await idle(agent)

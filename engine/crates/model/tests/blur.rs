@@ -1,8 +1,8 @@
 //! The Blur palette of a corrector (pp. 3454–3456): its defaults, its ranges, how it is written
 //! and read, and how it is set, keyframed and taken back by `set_node`.
 
-use columbina_model::grade::{Blur, BlurMode, Interp, Key, Link, Node, Param, Port};
-use columbina_model::{apply, apply_done, Op, OpError, Project, Target};
+use clavilux_model::grade::{Blur, BlurMode, Interp, Key, Link, Node, Param, Port};
+use clavilux_model::{apply, apply_done, Op, OpError, Project, Target};
 use serde_json::json;
 
 fn c1() -> Target {
@@ -102,8 +102,8 @@ fn a_new_corrector_has_the_blur_palette_the_pages_show_and_writes_it() {
 fn a_corrector_written_before_the_blur_palette_reads_as_one_at_its_defaults() {
     let mut written = Node::corrector("n1").kind.params();
     written.as_object_mut().unwrap().remove("blur");
-    let node = columbina_model::grade::NodeKind::from_params(
-        columbina_model::grade::Kind::Corrector,
+    let node = clavilux_model::grade::NodeKind::from_params(
+        clavilux_model::grade::Kind::Corrector,
         written,
     )
     .unwrap();
@@ -111,13 +111,13 @@ fn a_corrector_written_before_the_blur_palette_reads_as_one_at_its_defaults() {
 }
 
 trait AsCorrector {
-    fn as_corrector_kind(&self) -> &columbina_model::Corrector;
+    fn as_corrector_kind(&self) -> &clavilux_model::Corrector;
 }
 
-impl AsCorrector for columbina_model::grade::NodeKind {
-    fn as_corrector_kind(&self) -> &columbina_model::Corrector {
+impl AsCorrector for clavilux_model::grade::NodeKind {
+    fn as_corrector_kind(&self) -> &clavilux_model::Corrector {
         match self {
-            columbina_model::grade::NodeKind::Corrector(corrector) => corrector,
+            clavilux_model::grade::NodeKind::Corrector(corrector) => corrector,
             _ => panic!("a corrector"),
         }
     }

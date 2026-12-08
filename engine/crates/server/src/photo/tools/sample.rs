@@ -10,8 +10,8 @@
     reason = "what the retouching tools of wave 3 and the AI remove job sample, written in wave 2"
 )]
 
-use columbina_model::layers;
-use columbina_pixels::{Plane, Rect};
+use clavilux_model::layers;
+use clavilux_pixels::{Plane, Rect};
 
 use super::target::TargetLayer;
 use super::{ToolContext, ToolRefusal};

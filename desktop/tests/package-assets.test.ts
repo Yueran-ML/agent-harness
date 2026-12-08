@@ -9,7 +9,7 @@ import { checkPackageAssets } from '../scripts/check-package-assets.mjs';
 
 const directories: string[] = [];
 async function bundle() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'columbina-package-'));
+  const directory = await mkdtemp(path.join(tmpdir(), 'clavilux-package-'));
   directories.push(directory);
   return directory;
 }
@@ -61,13 +61,13 @@ async function checkout(files: Record<string, string> = DATABASE, licensed = tru
 
 it('packages without the database of Lensfun only when asked to, and else says what to do', () => {
   expect(locateLensfun({ args: ['--lensfun=none'], env: {} })).toHaveProperty('skipped');
-  expect(locateLensfun({ args: [], env: { COLUMBINA_LENSFUN_DB: 'None' } })).toHaveProperty('skipped');
+  expect(locateLensfun({ args: [], env: { CLAVILUX_LENSFUN_DB: 'None' } })).toHaveProperty('skipped');
   expect(() => locateLensfun({ args: [], env: {} })).toThrow(/no database of Lensfun named.*--lensfun=none/s);
 });
 
 it('takes the XML files of the database of a checkout of Lensfun with its licence, and no checkout without them', async () => {
   const given = await checkout();
-  expect(locateLensfun({ args: [], env: { COLUMBINA_LENSFUN_DB: given } })).toEqual({
+  expect(locateLensfun({ args: [], env: { CLAVILUX_LENSFUN_DB: given } })).toEqual({
     folder: given,
     db: path.join(given, 'data', 'db'),
     files: ['mil-canon.xml', 'slr-nikon.xml'],
@@ -75,7 +75,7 @@ it('takes the XML files of the database of a checkout of Lensfun with its licenc
     revision: undefined,
   });
   // The argument before the variable.
-  expect(locateLensfun({ args: [`--lensfun=${given}`], env: { COLUMBINA_LENSFUN_DB: 'none' } })).toHaveProperty('files');
+  expect(locateLensfun({ args: [`--lensfun=${given}`], env: { CLAVILUX_LENSFUN_DB: 'none' } })).toHaveProperty('files');
   const unlicensed = await checkout(DATABASE, false);
   expect(() => locateLensfun({ args: [`--lensfun=${unlicensed}`], env: {} })).toThrow(/has no docs\/cc-by-sa-3\.0\.txt/);
   const empty = await checkout({});

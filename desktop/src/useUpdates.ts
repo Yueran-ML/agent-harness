@@ -32,12 +32,12 @@ export function useUpdates(checking: boolean): Updates {
   const asked = useRef(0);
 
   useEffect(() => {
-    void window.columbina?.about().then(answer => setAbout(aboutOf(answer))).catch(() => {});
+    void window.clavilux?.about().then(answer => setAbout(aboutOf(answer))).catch(() => {});
   }, []);
   const checks = about?.checks === true;
 
   const ask = useCallback(async (now: boolean) => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge) return;
     const number = asked.current + 1;
     asked.current = number;

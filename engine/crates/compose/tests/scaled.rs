@@ -1,16 +1,16 @@
 //! The canvas of an export made the size of the pictures of its file on the card: fitted,
 //! filled or stretched, each pixel the mean of what it covers of the canvas, and then made
 //! Y'CbCr as the canvas of any export is. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1.
+//! `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     gpu_for_tests, Composite, Compositor, Crop, Gpu, LayerColor, Sampling, Scaling, Scene,
     SceneLayer, Source, Target, Transform, YuvMatrix,
 };
-use columbina_media::{NativePicture, Picture};
-use columbina_model::project::Rgba;
+use clavilux_media::{NativePicture, Picture};
+use clavilux_model::project::Rgba;
 
 const ORANGE: [u8; 4] = [200, 110, 40, 255];
 const BLUE: [u8; 4] = [30, 60, 220, 255];

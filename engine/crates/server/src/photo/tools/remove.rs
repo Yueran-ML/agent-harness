@@ -21,10 +21,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use columbina_model::layers::{self, Hash};
-use columbina_model::Look;
-use columbina_pixels::{write_r8, Digest, Format, PixelsError, Plane, Store, TileSet, TILE};
-use columbina_view::{Button, Cursor, PointerKind};
+use clavilux_model::layers::{self, Hash};
+use clavilux_model::Look;
+use clavilux_pixels::{write_r8, Digest, Format, PixelsError, Plane, Store, TileSet, TILE};
+use clavilux_view::{Button, Cursor, PointerKind};
 use serde_json::{json, Value};
 
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
@@ -518,9 +518,9 @@ fn refused(error: &PixelsError) -> ToolRefusal {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::Look;
-    use columbina_pixels::{read_r8, Digest, Kind, Plane, Rect, Store};
-    use columbina_view::{Button, PointerKind};
+    use clavilux_model::Look;
+    use clavilux_pixels::{read_r8, Digest, Kind, Plane, Rect, Store};
+    use clavilux_view::{Button, PointerKind};
     use serde_json::{json, Value};
 
     use super::{size_of, Remover, SIZE};

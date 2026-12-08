@@ -2,13 +2,13 @@
 //! for those of Task 19, without Electron.
 //!
 //! ```text
-//! cargo run -p columbina-view --example view_file -- <file> [--seconds <N>] [--shot <file.bgra>]
+//! cargo run -p clavilux-view --example view_file -- <file> [--seconds <N>] [--shot <file.bgra>]
 //!     [--software]
 //! ```
 //!
 //! A window opens, dark grey, of 1280 × 800 device pixels (on Windows with its frame, on macOS
 //! its content alone, below its title bar), with the view in its content 24 pixels from each
-//! side; it follows the window as the window is sized. The file is decoded with columbina-media
+//! side; it follows the window as the window is sized. The file is decoded with clavilux-media
 //! (on the graphics card where it can, unless `--software`) and each frame is presented at the
 //! rate of the media, from the start again at its end. It ends when the window is closed, or
 //! after `--seconds`; with `--shot`, the content of the window is captured as it is shown (on
@@ -50,8 +50,8 @@ mod windows_main {
     use std::sync::{mpsc, Arc, Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
-    use columbina_media::{Converter, Hardware, VideoDecoder};
-    use columbina_view::{RawParent, Rect, View};
+    use clavilux_media::{Converter, Hardware, VideoDecoder};
+    use clavilux_view::{RawParent, Rect, View};
     use windows::core::w;
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
@@ -166,14 +166,14 @@ mod windows_main {
                 lpfnWndProc: Some(procedure),
                 hInstance: instance.into(),
                 hbrBackground: CreateSolidBrush(COLORREF(0x0030_3030)),
-                lpszClassName: w!("ColumbinaViewFile"),
+                lpszClassName: w!("ClaviluxViewFile"),
                 ..WNDCLASSEXW::default()
             };
             RegisterClassExW(&raw const class);
             let window = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                w!("ColumbinaViewFile"),
-                w!("columbina view_file"),
+                w!("ClaviluxViewFile"),
+                w!("clavilux view_file"),
                 WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -249,8 +249,8 @@ mod windows_main {
     #[allow(clippy::too_many_lines, clippy::cast_precision_loss)]
     pub fn run() -> Result<(), String> {
         let options = options()?;
-        columbina_view::prepare_process();
-        let facts = columbina_media::probe(&options.file).map_err(|error| error.to_string())?;
+        clavilux_view::prepare_process();
+        let facts = clavilux_media::probe(&options.file).map_err(|error| error.to_string())?;
         let video = facts.video.ok_or("the file has no picture")?;
         let rotation = video.rotation;
         let mut decoder = VideoDecoder::open(&options.file, options.hardware)
@@ -263,7 +263,7 @@ mod windows_main {
         TELL.set(Mutex::new(told)).ok();
         let window = open_window();
         let (width, height) = client_size(window);
-        let gpu = columbina_compose::Gpu::new(columbina_compose::Preference::HighPerformance)
+        let gpu = clavilux_compose::Gpu::new(clavilux_compose::Preference::HighPerformance)
             .map_err(|error| error.to_string())?;
         let view = View::attach_reporting(
             RawParent::Windows(window),
@@ -353,8 +353,8 @@ mod macos_main {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use columbina_media::{Converter, Hardware, VideoDecoder};
-    use columbina_view::{RawParent, Rect, View};
+    use clavilux_media::{Converter, Hardware, VideoDecoder};
+    use clavilux_view::{RawParent, Rect, View};
     use objc2::msg_send;
     use objc2::rc::{autoreleasepool, Allocated, Retained};
     use objc2::runtime::{AnyClass, AnyObject};
@@ -495,7 +495,7 @@ mod macos_main {
                 let () = msg_send![&*window, setReleasedWhenClosed: false];
                 let title: Retained<AnyObject> = msg_send![
                     class(c"NSString"),
-                    stringWithUTF8String: c"columbina view_file".as_ptr()
+                    stringWithUTF8String: c"clavilux view_file".as_ptr()
                 ];
                 let () = msg_send![&*window, setTitle: &*title];
                 let grey: Retained<AnyObject> = msg_send![
@@ -707,8 +707,8 @@ mod macos_main {
     #[allow(clippy::too_many_lines, clippy::cast_precision_loss)]
     pub fn run() -> Result<(), String> {
         let options = options()?;
-        columbina_view::prepare_process();
-        let facts = columbina_media::probe(&options.file).map_err(|error| error.to_string())?;
+        clavilux_view::prepare_process();
+        let facts = clavilux_media::probe(&options.file).map_err(|error| error.to_string())?;
         let video = facts.video.ok_or("the file has no picture")?;
         let rotation = video.rotation;
         let mut decoder = VideoDecoder::open(&options.file, options.hardware)
@@ -719,7 +719,7 @@ mod macos_main {
 
         let mut window = AppWindow::open();
         let (width, height) = window.lay().ok_or("the window is not laid")?;
-        let gpu = columbina_compose::Gpu::new(columbina_compose::Preference::HighPerformance)
+        let gpu = clavilux_compose::Gpu::new(clavilux_compose::Preference::HighPerformance)
             .map_err(|error| error.to_string())?;
         let view = View::attach_reporting(
             RawParent::MacOS(Retained::as_ptr(&window.content).addr()),

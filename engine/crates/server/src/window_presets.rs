@@ -4,8 +4,8 @@
 //! # The library
 //!
 //! The presets are this user's, shared by every project as the `PowerGrades` are (plan, Q10):
-//! `%COLUMBINA_HOME%\window_presets`, else `%USERPROFILE%\.columbina\window_presets`, or the
-//! folder that `COLUMBINA_WINDOW_PRESETS` names. No project names a preset, and none is undone
+//! `%CLAVILUX_HOME%\window_presets`, else `%USERPROFILE%\.clavilux\window_presets`, or the
+//! folder that `CLAVILUX_WINDOW_PRESETS` names. No project names a preset, and none is undone
 //! with a project: as the manual says of Delete Preset, "you cannot undo the deletion".
 //!
 //! ```text
@@ -30,8 +30,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use columbina_model::grade::{NodeKind, Target, Window};
-use columbina_model::Project;
+use clavilux_model::grade::{NodeKind, Target, Window};
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -43,7 +43,7 @@ use crate::session::{self, Connection, Engine, Reply};
 /// The format of `presets.json`.
 pub const FORMAT: u32 = 1;
 /// The variable that names the folder of the window presets.
-pub const VARIABLE: &str = "COLUMBINA_WINDOW_PRESETS";
+pub const VARIABLE: &str = "CLAVILUX_WINDOW_PRESETS";
 /// The longest name of a preset, in characters.
 const LONGEST_NAME: usize = 100;
 /// How long a lock that is not let go is waited for before it is taken as left behind.
@@ -78,7 +78,7 @@ pub fn folder() -> Option<PathBuf> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| crate::gallery::columbina_home().map(|home| home.join("window_presets")))
+        .or_else(|| crate::gallery::clavilux_home().map(|home| home.join("window_presets")))
 }
 
 /// A fault of the folder of the library (`-32002`, `reason` `window_presets`).
@@ -453,7 +453,7 @@ pub async fn call(
     let root = folder().ok_or_else(|| {
         Fault::new(
             rpc::CANNOT_READ,
-            "there is no folder for window presets: set COLUMBINA_HOME or COLUMBINA_WINDOW_PRESETS",
+            "there is no folder for window presets: set CLAVILUX_HOME or CLAVILUX_WINDOW_PRESETS",
         )
         .with_data(json!({"reason": "window_presets"}))
     })?;
@@ -539,8 +539,8 @@ fn answer(connection: &Connection, id: &RawValue, result: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::grade::{Interp, Key, Node, Param, WindowShape};
-    use columbina_model::{apply, Link, Op};
+    use clavilux_model::grade::{Interp, Key, Node, Param, WindowShape};
+    use clavilux_model::{apply, Link, Op};
 
     fn circle(id: &str, size: f64) -> Window {
         let mut window = Window::new(id, WindowShape::circular());

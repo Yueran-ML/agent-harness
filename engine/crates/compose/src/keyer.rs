@@ -105,7 +105,7 @@
 //!
 //! # The node of a composition
 //!
-//! The Delta Keyer node of the composition of a clip ([`columbina_model::fusion`]) keeps these
+//! The Delta Keyer node of the composition of a clip ([`clavilux_model::fusion`]) keeps these
 //! settings, by these names, in these units, within these ranges and with these values at
 //! first ([`of_node`] gives those of a node at one moment). What it makes of a pixel
 //! ([`node_pixel`]), which the shader of the compositor is held to:
@@ -139,7 +139,7 @@
     reason = "the maths of a shader: exact comparisons with neutral settings and ends of a matte"
 )]
 
-use columbina_model::fusion::{self as model, DeltaKeyed, FusedKind};
+use clavilux_model::fusion::{self as model, DeltaKeyed, FusedKind};
 
 use crate::color::Filter;
 use crate::grade::layout as at;
@@ -947,7 +947,7 @@ impl Node {
     }
 }
 
-// The settings of the Delta Keyer node of the model (`columbina_model::fusion`) are these, by
+// The settings of the Delta Keyer node of the model (`clavilux_model::fusion`) are these, by
 // the same names and within the same ranges: a node at one moment is these settings as they
 // are.
 
@@ -1734,8 +1734,8 @@ mod tests {
         reason = "each setting of the node of the model against its own here"
     )]
     fn the_delta_keyer_of_the_model_has_these_settings_by_their_ranges_and_first_values() {
-        use columbina_model::fusion::bounds;
-        use columbina_model::grade::{Interp, Key, Param};
+        use clavilux_model::fusion::bounds;
+        use clavilux_model::grade::{Interp, Key, Param};
         // What a Delta Keyer node of the model is at first, at any frame, is what these are
         // at first.
         let first = model::DeltaKeyer::default();

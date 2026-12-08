@@ -22,7 +22,7 @@ REPORT = """<?xml version="1.0" encoding="utf-8"?>
       <failure message="AssertionError: `y` was not taken"/>
     </testcase>
     <testcase classname="tests.sandbox.test_docker_real" name="test_a_mount" time="0.1">
-      <error message="failed on setup with &quot;COLUMBINA_REQUIRE_DOCKER is set&quot;"/>
+      <error message="failed on setup with &quot;CLAVILUX_REQUIRE_DOCKER is set&quot;"/>
     </testcase>
   </testsuite>
 </testsuites>
@@ -43,7 +43,7 @@ def test_each_test_that_failed_is_named_with_the_first_line_of_what_it_said(
         "- `tests/apps/test_cli.py::TestPrompt::test_a_key['y']`: "
         "`AssertionError: 'y' was not taken`\n"
         "- `tests/sandbox/test_docker_real.py::test_a_mount`: "
-        '`failed on setup with "COLUMBINA_REQUIRE_DOCKER is set"`\n'
+        '`failed on setup with "CLAVILUX_REQUIRE_DOCKER is set"`\n'
     )
 
 
@@ -144,7 +144,7 @@ def test_each_test_that_failed_is_an_annotation_of_the_run(tmp_path: Path) -> No
         "::error title=tests/apps/test_cli.py%3A%3ATestPrompt%3A%3Atest_a_key[`y`]"
         "::AssertionError: `y` was not taken\n"
         "::error title=tests/sandbox/test_docker_real.py%3A%3Atest_a_mount"
-        '::failed on setup with "COLUMBINA_REQUIRE_DOCKER is set"\n'
+        '::failed on setup with "CLAVILUX_REQUIRE_DOCKER is set"\n'
     )
 
 

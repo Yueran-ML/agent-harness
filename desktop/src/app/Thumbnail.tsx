@@ -18,7 +18,7 @@ const keyOfSource = (source: PictureSource) => ('held' in source ? `held:${sourc
 
 /** Ask the shell for a picture. Nothing where there is no shell, or it has no picture to give. */
 async function readPicture(source: PictureSource): Promise<string | null> {
-  const bridge = window.columbina;
+  const bridge = window.clavilux;
   try {
     const found = 'held' in source ? await bridge?.attachmentPicture?.(source.held) : await bridge?.keptPicture?.(source.kept);
     // The page shows nothing from a file: only an address of the picture's own data is taken.

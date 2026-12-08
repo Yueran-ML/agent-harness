@@ -2,7 +2,7 @@ use super::{sample_scale, Primitive, WindowOverlay};
 use crate::display::{mapping, Content};
 use crate::marks::{Marks, HALO, LINE_WIDTH};
 use crate::{Output, ViewportMap};
-use columbina_compose::wipe::{Style, Wipe, COVERAGE_WGSL};
+use clavilux_compose::wipe::{Style, Wipe, COVERAGE_WGSL};
 use wgpu::util::DeviceExt;
 
 /// Bytes of the per-draw uniform: dest, sampling and surface, style, then the wipe.
@@ -27,13 +27,13 @@ pub(crate) struct OverlayPainter {
 impl OverlayPainter {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("columbina-view Window overlay"),
+            label: Some("clavilux-view Window overlay"),
             source: wgpu::ShaderSource::Wgsl(
                 format!("{COVERAGE_WGSL}\n{}", include_str!("overlay.wgsl")).into(),
             ),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina-view Window overlay"),
+            label: Some("clavilux-view Window overlay"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -58,12 +58,12 @@ impl OverlayPainter {
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("columbina-view Window overlay"),
+            label: Some("clavilux-view Window overlay"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("columbina-view Window overlay"),
+            label: Some("clavilux-view Window overlay"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -198,17 +198,17 @@ impl OverlayPainter {
             .collect();
         globals.extend_from_slice(&coverage);
         let globals = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("columbina-view Window overlay globals"),
+            label: Some("clavilux-view Window overlay globals"),
             contents: &globals,
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let primitives = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("columbina-view Window primitives"),
+            label: Some("clavilux-view Window primitives"),
             contents: &instances,
             usage: wgpu::BufferUsages::STORAGE,
         });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina-view Window overlay"),
+            label: Some("clavilux-view Window overlay"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -224,7 +224,7 @@ impl OverlayPainter {
         let count = u32::try_from(instances.len() as u64 / PRIMITIVE).unwrap_or(u32::MAX);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("columbina-view Window overlay"),
+                label: Some("clavilux-view Window overlay"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,

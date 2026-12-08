@@ -27,16 +27,16 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use columbina_ai::cluster;
-use columbina_infer::audio::fbank;
-use columbina_infer::models::speech::{campplus, silero};
-use columbina_infer::models::Run;
-use columbina_infer::{InferError, Input, Runtime};
-use columbina_model::transcript::{
+use clavilux_ai::cluster;
+use clavilux_infer::audio::fbank;
+use clavilux_infer::models::speech::{campplus, silero};
+use clavilux_infer::models::Run;
+use clavilux_infer::{InferError, Input, Runtime};
+use clavilux_model::transcript::{
     Speaker, Transcript, TranscriptChange, TranscriptRef, Voice, VoicePrints, Word,
 };
-use columbina_model::{Id, Media, OpError, Project};
-use columbina_pixels::{Digest, Store};
+use clavilux_model::{Id, Media, OpError, Project};
+use clavilux_pixels::{Digest, Store};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -343,7 +343,7 @@ struct Cluster {
     windows: Vec<usize>,
 }
 
-/// The clusters of `prints` (`columbina_ai::cluster::agglomerate` at `SAME_SPEAKER`, or into
+/// The clusters of `prints` (`clavilux_ai::cluster::agglomerate` at `SAME_SPEAKER`, or into
 /// `count`), in the order of their first window.
 fn clusters_of(prints: &[Vec<f32>], count: Option<usize>) -> Vec<Cluster> {
     clusters_within(prints, count, MOST_CLUSTERED)
@@ -1324,8 +1324,8 @@ mod tests {
 
     use std::cell::Cell;
 
-    use columbina_infer::{Output, OutputData};
-    use columbina_model::transcript::TRANSCRIPT_VERSION;
+    use clavilux_infer::{Output, OutputData};
+    use clavilux_model::transcript::TRANSCRIPT_VERSION;
     use sha2::{Digest as _, Sha256};
 
     use super::*;

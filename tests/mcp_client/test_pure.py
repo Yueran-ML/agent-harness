@@ -19,16 +19,16 @@ from mcp.types import (
     TextResourceContents,
 )
 
-from columbina.mcp.server.content import NOTHING, shown
-from columbina.mcp.server.names import MAX_NAME, PREFIX, SERVER, tool_name
-from columbina.mcp.server.schema import (
+from clavilux.mcp.server.content import NOTHING, shown
+from clavilux.mcp.server.names import MAX_NAME, PREFIX, SERVER, tool_name
+from clavilux.mcp.server.schema import (
     MAX_DESCRIPTION,
     MAX_SCHEMA_BYTES,
     described,
     refused,
     repaired,
 )
-from columbina.tools import JsonArguments, Tool, ToolRun
+from clavilux.tools import JsonArguments, Tool, ToolRun
 
 A_TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 PLAIN = string.ascii_letters + string.digits + "-"

@@ -6,12 +6,12 @@ from collections.abc import AsyncIterator
 import pytest
 from pydantic import ValidationError
 
-import columbina.llm
-import columbina.llm.throttle
-from columbina.kernel import Context
-from columbina.llm import LLM, BlockEnd, BlockStart, Chunk, Finish, Llm, LlmFailure, TextDelta
-from columbina.llm.throttle import LANE, THROTTLE, Config, Limit, ServiceState, Throttle, lane
-from columbina.llm.types import CallConfig, LlmRequest
+import clavilux.llm
+import clavilux.llm.throttle
+from clavilux.kernel import Context
+from clavilux.llm import LLM, BlockEnd, BlockStart, Chunk, Finish, Llm, LlmFailure, TextDelta
+from clavilux.llm.throttle import LANE, THROTTLE, Config, Limit, ServiceState, Throttle, lane
+from clavilux.llm.types import CallConfig, LlmRequest
 
 REQUEST = LlmRequest(config=CallConfig(provider="fake", model="tiny"), messages=())
 RATE = LlmFailure(message="slow", code="RATE_LIMIT", retry_after_ms=2000)
@@ -280,10 +280,10 @@ async def test_gate_observes_missing_adapter_and_ungated_call_keeps_its_finish(
 
 
 async def test_plugin_installs_and_removes_the_gate(ctx: Context) -> None:
-    await ctx.plugin(columbina.llm)
+    await ctx.plugin(clavilux.llm)
     llm = ctx.use(LLM)
     assert llm.gate is None
-    plugin = await ctx.plugin(columbina.llm.throttle)
+    plugin = await ctx.plugin(clavilux.llm.throttle)
     assert llm.gate is ctx.get(THROTTLE)
     await plugin.dispose()
     assert llm.gate is None

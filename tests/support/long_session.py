@@ -9,8 +9,8 @@ the same.
 import json
 from pathlib import Path
 
-from columbina.kernel import Context
-from columbina.llm import (
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     TextBlock,
     ToolCallBlock,
@@ -18,7 +18,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     AssistantMessageEvent,
     Sessions,
     StepEndEvent,

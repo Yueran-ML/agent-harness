@@ -5,10 +5,10 @@ from typing import cast
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import AssistantMessage, CallConfig, LlmFailure, Usage
-from columbina.prices import Money, Price, Prices, SpentElsewhereEvent
-from columbina.session import (
+from clavilux.kernel import Context
+from clavilux.llm import AssistantMessage, CallConfig, LlmFailure, Usage
+from clavilux.prices import Money, Price, Prices, SpentElsewhereEvent
+from clavilux.session import (
     CORE_EVENTS,
     AsideEvent,
     AssistantAttemptEvent,
@@ -20,7 +20,7 @@ from columbina.session import (
     SessionEvent,
     TurnStartEvent,
 )
-from columbina.workflows.ledger import Ledger, told_money
+from clavilux.workflows.ledger import Ledger, told_money
 
 
 def log(ctx: Context, name: str = "child") -> Session:

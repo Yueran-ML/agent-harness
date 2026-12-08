@@ -1,6 +1,6 @@
 //! Which source of camera raw read media when it was taken in: written only where there is
 //! one, so that a project of none is written as it always was.
-use columbina_model::{apply, Op, OpError, Project};
+use clavilux_model::{apply, Op, OpError, Project};
 use serde_json::{json, Value};
 
 fn written_media(project: &Project) -> Value {
@@ -42,7 +42,7 @@ fn media_that_names_what_is_no_id_of_a_source_as_what_read_it_is_refused() {
     let mut project = Project::sample();
     let before = Project::sample();
     for name in ["", "Acme RAW", "acme/raw"] {
-        let mut media = columbina_model::Media::clone(&project.media[0]);
+        let mut media = clavilux_model::Media::clone(&project.media[0]);
         media.id = String::new();
         media.path = "C:/media/second.acme".into();
         media.read_by = Some(name.to_owned());

@@ -576,7 +576,7 @@ fn the_output_of_a_job_of_photos_is_its_folder_as_other_programs_write_it() {
     {
         let mut project = bench.project.lock().unwrap();
         let media = project.0.media[0].id.clone();
-        let photo = columbina_model::Photo::new("p1", media);
+        let photo = clavilux_model::Photo::new("p1", media);
         project.0.photos.push(photo.into());
     }
     // On Windows this is `\\?\C:\…`, which Explorer does not open.

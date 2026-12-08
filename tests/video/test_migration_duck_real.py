@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.video import edits
-from columbina.video.engine import Engine
-from columbina.video.migration_duck import pending
+from clavilux.apps.launcher import main
+from clavilux.video import edits
+from clavilux.video.engine import Engine
+from clavilux.video.migration_duck import pending
 from support.media import real_engine
 
-# `columbina video migrate` runs where the studio does: here too, as on Windows and macOS.
+# `clavilux video migrate` runs where the studio does: here too, as on Windows and macOS.
 pytestmark = pytest.mark.usefixtures("studio_here")
 
 
@@ -24,9 +24,9 @@ async def test_real_cli_duck_consent_keeps_receipts_and_one_undo(
 ) -> None:
     program = real_engine()
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("COLUMBINA_ENGINE", program)
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "agents"))
+    monkeypatch.setenv("CLAVILUX_ENGINE", program)
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "agents"))
     path = tmp_path / "tone.wav"
     with wave.open(str(path), "wb") as wav:
         wav.setnchannels(2)
@@ -40,7 +40,7 @@ async def test_real_cli_duck_consent_keeps_receipts_and_one_undo(
                 )
             )
         )
-    directory = tmp_path / ".columbina/studio"
+    directory = tmp_path / ".clavilux/studio"
     async with await Engine.attach(directory, program=program, idle_seconds=1) as engine:
         _, media = await engine.imported([path])
         created = await engine.apply(

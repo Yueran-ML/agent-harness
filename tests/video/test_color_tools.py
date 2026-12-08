@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import Config, Videos, grading, tools_of
-from columbina.video.shotmatch import ShotMatch
+from clavilux.kernel import Context
+from clavilux.video import Config, Videos, grading, tools_of
+from clavilux.video.shotmatch import ShotMatch
 from support.desk import Desk
 from support.fake_engine import Fake, RefusedError, frame_of, served
 from support.scenes import SCENE, figures_of, png_of, through
@@ -89,7 +89,7 @@ def measured(casts: dict[str, ShotMatch]) -> Measure:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         project(fake)
         fake.measure = measured({"c2": CAST})
         yield desk, fake
@@ -439,7 +439,7 @@ def test_preserving_nodes_is_told_to_leave_out_the_first_nodes_of_the_copied_gra
 async def test_the_engine_matches_a_cast_shot_of_bars_to_the_same_bars(
     ctx: Context, tmp_path: Path
 ) -> None:
-    from columbina.video import edits
+    from clavilux.video import edits
     from support.media import made, real_engine
 
     desk = await desk_of(ctx, tmp_path, engine=real_engine())

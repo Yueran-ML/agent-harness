@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
 
-const on = (platform: string) => vi.stubGlobal('columbina', { platform });
+const on = (platform: string) => vi.stubGlobal('clavilux', { platform });
 /** Turns of the wheel over an element, one event each; whether each was kept from the page beneath (its default prevented). */
 const turn = (element: Element, turns: readonly WheelEventInit[]) => turns.map(init => !fireEvent.wheel(element, init));
 /** A swipe of a trackpad, or the notches of a mouse: `count` events that turn `deltaY` each. */

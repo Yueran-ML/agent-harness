@@ -1,17 +1,17 @@
 //! Frames composed on the graphics card and read back. Without an adapter the tests are skipped,
-//! unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_compose::geometry::picture_stride;
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::geometry::picture_stride;
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     gpu_for_tests, ComposeError, Compositor, Gpu, LayerColor, Preference, Scene, SceneLayer,
     Source, Target, Text, Transform, WORKING_FORMAT,
 };
-use columbina_media::{NativePicture, Picture};
-use columbina_model::project::{Rgba, Styled, TextAlign};
+use clavilux_media::{NativePicture, Picture};
+use clavilux_model::project::{Rgba, Styled, TextAlign};
 
 /// The codes of BT.709 of limited range of R'G'B' from 0 to 1.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -127,8 +127,8 @@ fn layer(source: Source, transform: Transform, opacity: f32) -> SceneLayer {
         transform,
         opacity,
         color: LayerColor::default(),
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -452,7 +452,7 @@ fn a_title_is_drawn_where_its_style_puts_it() {
         )
     };
     let started = Instant::now();
-    let centred = title("Columbina 你好", style(32, 0.5, 0.5, TextAlign::Center));
+    let centred = title("Clavilux 你好", style(32, 0.5, 0.5, TextAlign::Center));
     let frame = preview(
         &gpu,
         &mut compositor,
@@ -472,13 +472,13 @@ fn a_title_is_drawn_where_its_style_puts_it() {
     assert_eq!(frame.at(0, 0), [0, 0, 0, 255]);
 
     // Its anchor on its left, a tenth from the left and a fifth from the top.
-    let left = title("Columbina", style(24, 0.1, 0.2, TextAlign::Left));
+    let left = title("Clavilux", style(24, 0.1, 0.2, TextAlign::Left));
     let frame = preview(&gpu, &mut compositor, &scene(320, 180, vec![left]));
     let ([x0, y0, _, y1], _) = lit(&frame, 180, 128);
     assert!(x0.abs_diff(32) <= 4, "{x0}");
     assert!((y0 + y1).abs_diff(72) <= 12, "{y0}..{y1}");
     // On its right.
-    let right = title("Columbina", style(24, 0.9, 0.8, TextAlign::Right));
+    let right = title("Clavilux", style(24, 0.9, 0.8, TextAlign::Right));
     let frame = preview(&gpu, &mut compositor, &scene(320, 180, vec![right]));
     let ([_, y0, x1, y1], _) = lit(&frame, 180, 128);
     assert!(x1.abs_diff(288) <= 4, "{x1}");
@@ -782,7 +782,7 @@ fn how_long_frames_take() {
                 layer(Source::Color([0.0, 0.0, 0.0, 0.3]), Transform::NONE, 1.0),
                 layer(
                     Source::Title(Text {
-                        text: "Columbina 你好".into(),
+                        text: "Clavilux 你好".into(),
                         style: style(height / 10, 0.5, 0.8, TextAlign::Center),
                     }),
                     Transform::NONE,
@@ -1045,7 +1045,7 @@ fn title(text: &str, style: Styled, transform: Transform) -> SceneLayer {
 fn a_title_of_letters_4096_high_many_lines_long_is_drawn_without_running_out() {
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
-    let text = "Columbina\nsecond line\nthird line\nfourth line\nfifth";
+    let text = "Clavilux\nsecond line\nthird line\nfourth line\nfifth";
     let started = Instant::now();
     let huge = title(
         text,
@@ -1145,7 +1145,7 @@ fn titles_are_sized_in_pixels_of_the_timeline() {
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let layers = || {
         vec![title(
-            "Columbina",
+            "Clavilux",
             style(40, 0.5, 0.5, TextAlign::Center),
             Transform::NONE,
         )]
@@ -1171,7 +1171,7 @@ fn titles_are_sized_in_pixels_of_the_timeline() {
 /// is anchored.
 #[test]
 fn the_box_and_the_shadow_of_a_title_are_sized_in_pixels_of_the_timeline() {
-    use columbina_model::project::{TitleBackground, TitleShadow};
+    use clavilux_model::project::{TitleBackground, TitleShadow};
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let boxed = || {
@@ -1181,7 +1181,7 @@ fn the_box_and_the_shadow_of_a_title_are_sized_in_pixels_of_the_timeline() {
             padding: 30.0,
             radius: 0.0,
         });
-        vec![title("Columbina", boxed, Transform::NONE)]
+        vec![title("Clavilux", boxed, Transform::NONE)]
     };
     let full = preview(&gpu, &mut compositor, &scene(640, 360, boxed()));
     let mut half = scene(320, 180, boxed());
@@ -1200,7 +1200,7 @@ fn the_box_and_the_shadow_of_a_title_are_sized_in_pixels_of_the_timeline() {
     // Where the title is anchored, and 30 beyond its letters on either side.
     assert!((a0 + a1).abs_diff(640) <= 2, "{a0}..{a1}");
     let letters = vec![title(
-        "Columbina",
+        "Clavilux",
         style(40, 0.5, 0.5, TextAlign::Center),
         Transform::NONE,
     )];
@@ -1257,8 +1257,8 @@ fn the_box_and_the_shadow_of_a_title_are_sized_in_pixels_of_the_timeline() {
 /// whole number of pixels and at one that is not.
 #[test]
 fn a_title_at_a_size_between_two_keys_is_drawn_as_one_of_that_size_as_a_number() {
-    use columbina_model::grade::{Interp, Key, Param};
-    use columbina_model::project::TitleStyle;
+    use clavilux_model::grade::{Interp, Key, Param};
+    use clavilux_model::project::TitleStyle;
     let Some(gpu) = gpu_for_tests() else { return };
     let key = |frame, value| Key {
         frame,
@@ -1280,7 +1280,7 @@ fn a_title_at_a_size_between_two_keys_is_drawn_as_one_of_that_size_as_a_number()
     // Each is drawn by a compositor of its own, which has kept no text of the other.
     let drawn = |style: Styled| {
         let mut compositor = Compositor::new(Arc::clone(&gpu));
-        let layers = vec![title("Columbina", style, Transform::NONE)];
+        let layers = vec![title("Clavilux", style, Transform::NONE)];
         let frame = preview(&gpu, &mut compositor, &scene(320, 180, layers));
         assert_eq!(compositor.texts_drawn(), 1);
         frame
@@ -1315,7 +1315,7 @@ fn a_title_that_moves_is_not_drawn_again_and_one_that_grows_is_drawn_at_each_siz
     let mut compositor = Compositor::new(Arc::clone(&gpu));
     let shown = |size: f64, x: f64, y: f64| {
         let layers = vec![title(
-            "Columbina",
+            "Clavilux",
             Styled {
                 size,
                 ..style(24, x, y, TextAlign::Center)

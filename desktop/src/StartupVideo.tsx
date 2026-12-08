@@ -123,7 +123,7 @@ export function StartupVideo({ onComplete, hasBackgroundMusic, muted, onMutedCha
       {playback === 'failed' && <p className="startup-video-error" role="status">{words.hint.openingUnavailable}</p>}
       <div className="startup-entry-ornament" aria-hidden="true"><span /><Moon size={21} strokeWidth={1.2} /><span /></div>
       <button ref={entryButton} className="startup-video-enter" onClick={complete}>
-        <span className="startup-entry-star" aria-hidden="true" /><span>Columbina</span><span className="startup-entry-star" aria-hidden="true" />
+        <span className="startup-entry-star" aria-hidden="true" /><span>Clavilux</span><span className="startup-entry-star" aria-hidden="true" />
       </button>
       <div className="startup-entry-actions">
         <span className="startup-entry-hint">{words.label.opening.begin}</span>

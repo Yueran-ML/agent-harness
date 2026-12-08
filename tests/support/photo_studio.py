@@ -1,6 +1,6 @@
 """An engine of a project of photos, of only what an import of photos asks of it.
 
-It answers ``project``, ``inspected`` and ``apply`` as :class:`columbina.video.engine.Engine`
+It answers ``project``, ``inspected`` and ``apply`` as :class:`clavilux.video.engine.Engine`
 does, with the rules of the engine that an import meets (``engine/PROTOCOL.md``, Photos): a
 photo is of media whose picture is a still, a live video of media whose picture moves, a version
 starts from a still; an album's parent and photos are there; ``$names`` of media, photos and
@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Self, cast
 
-from columbina.video.engine import Applied, EngineError
+from clavilux.video.engine import Applied, EngineError
 
 __all__ = ["MOVING", "STILLS", "PhotoStudio"]
 

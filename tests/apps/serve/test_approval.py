@@ -8,18 +8,18 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.agent import Agent
-from columbina.approval import APPROVAL, ApprovalRequest, Outcome
-from columbina.permissions import PERMISSIONS
-from columbina.tools import Tool, ToolRun
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.agent import Agent
+from clavilux.approval import APPROVAL, ApprovalRequest, Outcome
+from clavilux.permissions import PERMISSIONS
+from clavilux.tools import Tool, ToolRun
 from support.served import Served
 from support.terminal import until
 
-LOGGER = "columbina.apps.serve.server"
+LOGGER = "clavilux.apps.serve.server"
 
 
 class NoArgs(BaseModel):
@@ -53,16 +53,16 @@ async def put(served: Served, request: ApprovalRequest) -> "asyncio.Future[Outco
 
 async def approving(served: Served) -> None:
     """Load what puts questions, and open a session."""
-    await served.harness.ctx.plugin(columbina.approval)
+    await served.harness.ctx.plugin(clavilux.approval)
     await served.opened("mine")
 
 
 async def permitting(served: Served) -> None:
     """Load what writes a longer yes down as well, with a tool that such a yes can be for."""
     harness = served.harness
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
         await harness.ctx.plugin(plugin)
-    await harness.ctx.plugin(columbina.permissions, {"preset": "workspace-write"})
+    await harness.ctx.plugin(clavilux.permissions, {"preset": "workspace-write"})
     harness.tools.add(
         harness.ctx,
         Tool(name="peek", description="Look.", parameters=NoArgs, execute=peeked, effect="read"),

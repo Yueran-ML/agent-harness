@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_model::Gamma;
+use clavilux_model::Gamma;
 
 use super::graticule::{self, hlg_signal, marks, pq_nits, pq_signal, spectral_locus, targets};
 use super::reference::{self, Frame};
@@ -1034,12 +1034,12 @@ fn how_long_scopes_of_4k_take() {
 }
 
 /// The pictures of the scopes of a frame like a picture, written as raw RGBA to the directory
-/// that `COLUMBINA_SCOPES_OUT` names, to be looked at.
+/// that `CLAVILUX_SCOPES_OUT` names, to be looked at.
 #[test]
 #[ignore = "writes pictures to look at"]
 fn pictures_to_look_at() {
     let Some(gpu) = gpu_for_tests() else { return };
-    let Ok(directory) = std::env::var("COLUMBINA_SCOPES_OUT") else {
+    let Ok(directory) = std::env::var("CLAVILUX_SCOPES_OUT") else {
         return;
     };
     let scopes = Scopes::new(Arc::clone(&gpu));
@@ -1063,7 +1063,7 @@ fn pictures_to_look_at() {
 
 /// How long the pipeline of each entry point of the scopes takes to make, with its workgroup
 /// memory cleared by the shader itself as the scopes make them, and all of them as
-/// [`Scopes::new`] makes them, side by side. With `COLUMBINA_SCOPES_CLEARED_BY_NAGA=1`, also as
+/// [`Scopes::new`] makes them, side by side. With `CLAVILUX_SCOPES_CLEARED_BY_NAGA=1`, also as
 /// they were made before (naga's clearing of the workgroup memory; minutes with FXC).
 #[test]
 #[ignore = "a measurement of time, for a card"]
@@ -1080,7 +1080,7 @@ fn how_long_the_pipelines_of_the_scopes_take_to_make() {
     no_errors(&gpu);
     let Some(gpu) = gpu_for_tests() else { return };
     let device = gpu.device();
-    let before = std::env::var("COLUMBINA_SCOPES_CLEARED_BY_NAGA").as_deref() == Ok("1");
+    let before = std::env::var("CLAVILUX_SCOPES_CLEARED_BY_NAGA").as_deref() == Ok("1");
     for zero in [false, true] {
         if zero && !before {
             continue;

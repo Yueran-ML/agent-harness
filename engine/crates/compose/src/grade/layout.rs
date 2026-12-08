@@ -15,7 +15,7 @@
 
 use std::f64::consts::PI;
 
-use columbina_model::grade::{
+use clavilux_model::grade::{
     points_at, Composite, Corrector, Curve, CurvePoint, KeyInput, KeyOutput, Morph, Param,
     Qualifier, QualifierMode, Range, ShotMatch, Wheel,
 };

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from columbina.json_schema import SchemaError, checked, problems
+from clavilux.json_schema import SchemaError, checked, problems
 
 
 def check(value: object, schema: dict[str, Any]) -> list[str]:

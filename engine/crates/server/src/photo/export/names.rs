@@ -271,7 +271,7 @@ impl Names {
     /// It cannot be made (`-32001`, `write`).
     pub fn staged(&self) -> Result<NamedTempFile, Fault> {
         tempfile::Builder::new()
-            .prefix(".columbina-photo-")
+            .prefix(".clavilux-photo-")
             .suffix(".part")
             .tempfile_in(&self.folder)
             .map_err(|error| {

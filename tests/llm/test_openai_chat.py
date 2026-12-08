@@ -19,9 +19,9 @@ import httpx
 import pytest
 from pydantic import JsonValue, ValidationError
 
-import columbina.llm
-from columbina.kernel import Context
-from columbina.llm import (
+import clavilux.llm
+from clavilux.kernel import Context
+from clavilux.llm import (
     LLM,
     AssistantMessage,
     BlockEnd,
@@ -48,9 +48,9 @@ from columbina.llm import (
     UserMessage,
     runtime,
 )
-from columbina.llm.adapters import openai_chat
-from columbina.llm.adapters.openai_chat import Config, OpenAIChat
-from columbina.llm.credentials import keep
+from clavilux.llm.adapters import openai_chat
+from clavilux.llm.adapters.openai_chat import Config, OpenAIChat
+from clavilux.llm.credentials import keep
 from support.vault import Locked, Memory
 
 KEY = "sk-test-0123456789"
@@ -157,7 +157,7 @@ async def unhurried(ctx: Context) -> Llm:
     its first bytes. Where the machine is busy either takes longer than that, as a machine
     of the CI showed, and the test would fail for it.
     """
-    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 30})
+    await ctx.plugin(clavilux.llm, {"idle_timeout_seconds": 30})
     return ctx.use(LLM)
 
 
@@ -1557,7 +1557,7 @@ async def test_a_key_that_its_keyring_does_not_give_is_a_failure_that_says_what_
     assert call.failure == LlmFailure(
         message="the key of deepseek is kept in the keyring of this system, and the keyring "
         "could not be asked for it: Failed to unlock the collection. Put the key into the "
-        "variable of the service, or enter it again with 'columbina setup'",
+        "variable of the service, or enter it again with 'clavilux setup'",
         code="AUTH",
     )
     assert service.requests == []
@@ -1606,7 +1606,7 @@ async def test_a_key_that_is_stored_while_the_program_runs_is_found_at_the_next_
 
     assert first.failure == LlmFailure(
         message="there is no API key for deepseek: the environment variable TEST_KEY is not "
-        "set, and no key is stored. Enter one with 'columbina setup', or set the variable",
+        "set, and no key is stored. Enter one with 'clavilux setup', or set the variable",
         code="AUTH",
     )
     assert second.failure is None
@@ -1623,7 +1623,7 @@ async def test_where_only_a_file_is_named_the_words_about_a_missing_key_name_no_
     call = await ask(unhurried)
 
     assert call.failure == LlmFailure(
-        message="no API key is stored for deepseek. Enter one with 'columbina setup'",
+        message="no API key is stored for deepseek. Enter one with 'clavilux setup'",
         code="AUTH",
     )
     assert service.requests == []
@@ -1693,11 +1693,11 @@ async def test_a_stored_key_that_cannot_be_sent_is_not_sent(
     cannot_be_sent = (
         "the API key that is stored for deepseek cannot be sent: there is a character in it "
         "that no key has, such as a blank, a line break or a quotation mark of a word "
-        "processor. Enter it again with 'columbina setup'"
+        "processor. Enter it again with 'clavilux setup'"
     )
     none = (
         "there is no API key for deepseek: the environment variable TEST_KEY is not set, and "
-        "no key is stored. Enter one with 'columbina setup', or set the variable"
+        "no key is stored. Enter one with 'clavilux setup', or set the variable"
     )
     assert call.failure == LlmFailure(message=cannot_be_sent if stored else none, code="AUTH")
     assert service.requests == []
@@ -1717,9 +1717,9 @@ async def test_a_file_of_keys_that_cannot_be_used_is_a_failure_that_says_why(
     call = await ask(unhurried)
 
     assert call.failure == LlmFailure(
-        message=f"the file of stored keys, {config.api_key_file}, is not what 'columbina "
+        message=f"the file of stored keys, {config.api_key_file}, is not what 'clavilux "
         "setup' writes, so it is not used. Delete it, and enter the keys again with "
-        "'columbina setup'",
+        "'clavilux setup'",
         code="AUTH",
     )
     assert service.requests == []

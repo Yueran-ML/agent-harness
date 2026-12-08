@@ -16,7 +16,7 @@ import { chainClipboard as sharedChain } from '../audio/audioClipboard';
 import { EffectWindow } from './EffectWindow';
 import { useShowAutomation } from './ShowAutomationMenu';
 import { clearAudioComparisons } from '../audio/ABCompare';
-export const INSERT_DRAG = 'application/x-columbina-audio-insert';
+export const INSERT_DRAG = 'application/x-clavilux-audio-insert';
 const GROUPS: [
   string,
   Effect['kind'][]

@@ -15,8 +15,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_media::{Decoded, HardwarePath, MediaError, NativePicture, Rate, Time, VideoDecoder};
-use columbina_model::Media;
+use clavilux_media::{Decoded, HardwarePath, MediaError, NativePicture, Rate, Time, VideoDecoder};
+use clavilux_model::Media;
 
 use crate::raw_frames::RawFrames;
 
@@ -114,7 +114,7 @@ impl Reader {
         };
         // Its sound, where libav reads it (`ProRes` RAW), is laid by the start of its picture
         // in the file; of a file that libav does not open, from the start.
-        let start = columbina_media::video_start(original).unwrap_or(Time {
+        let start = clavilux_media::video_start(original).unwrap_or(Time {
             ticks: 0,
             scale: media.facts.duration.scale,
         });

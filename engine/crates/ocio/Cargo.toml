@@ -1,5 +1,5 @@
 [package]
-name = "columbina-ocio"
+name = "clavilux-ocio"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -11,9 +11,9 @@ workspace = true
 
 [dependencies]
 # The spaces of media, as the model names them (`InputSpace`), for the catalogue.
-columbina-model = { path = "../model" }
+clavilux-model = { path = "../model" }
 # A 1D shaper and a cube of the processor's CPU result, where a shader cannot be translated.
-columbina-lut = { path = "../lut" }
+clavilux-lut = { path = "../lut" }
 # OCIO's GLSL into WGSL: the version of wgpu's own naga, with the frontend of GLSL and the
 # writer of WGSL (and its reader of WGSL, without which its reader of GLSL does not build).
 naga = { version = "=30.0.1", features = ["glsl-in", "wgsl-in", "wgsl-out"] }

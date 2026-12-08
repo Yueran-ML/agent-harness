@@ -6,7 +6,7 @@ import contextlib
 import pytest
 from pydantic import BaseModel
 
-from columbina.agent import (
+from clavilux.agent import (
     PRE_STEP,
     REQUEST,
     REQUEST_ERROR,
@@ -22,16 +22,16 @@ from columbina.agent import (
     StepInfo,
     TurnStopping,
 )
-from columbina.kernel import Next
-from columbina.llm import CallConfig, LlmFailure
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import (
+from clavilux.kernel import Next
+from clavilux.llm import CallConfig, LlmFailure
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import (
     AssistantAttemptEvent,
     RequestHeaderEvent,
     TurnEndEvent,
     UserMessageEvent,
 )
-from columbina.tools import Tool, ToolRun
+from clavilux.tools import Tool, ToolRun
 from support.loop import MODEL, Harness, assistant, idle, types, user
 
 BUSY = LlmFailure(message="overloaded", code="SERVER", status=529)

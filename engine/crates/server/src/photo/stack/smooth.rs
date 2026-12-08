@@ -1,12 +1,12 @@
 //! A smoothing layer (photo plan P16; spec §6.4 item 3): frequency separation of what is below it
-//! in `OKLab`, by `columbina_retouch::smooth::frequency_separation`, `L' = B2 + (1 − s)·Mb + kH·H`
+//! in `OKLab`, by `clavilux_retouch::smooth::frequency_separation`, `L' = B2 + (1 − s)·Mb + kH·H`
 //! of the bands `B1 = G(σ1) * L`, `B2 = G(σ2) * L`, `H = L − B1`, `Mb = B1 − B2`, and `a`, `b` taken
 //! halfway towards their low pass by the strength; `σ2` the layer's radius in pixels of the level
 //! drawn, `σ1` a fifth of it and a pixel at least. The layer's mask and opacity are done after, as
 //! for any layer (`super::compose`), so that the separation is the same for every mask.
 
-use columbina_model::layers::Smooth;
-use columbina_pixels::Plane;
+use clavilux_model::layers::Smooth;
+use clavilux_pixels::Plane;
 
 /// The level pixels that the bands of `smooth` read about each pixel at `level`: four standard
 /// deviations of its low pass, and two more for the points of its filters.
@@ -51,7 +51,7 @@ pub(super) fn smoothed(c: &Plane<[f32; 4]>, smooth: &Smooth, level: u32) -> Plan
             0.0
         }
     };
-    columbina_retouch::smooth::frequency_separation(
+    clavilux_retouch::smooth::frequency_separation(
         c,
         &everywhere,
         share(smooth.strength),

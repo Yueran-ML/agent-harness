@@ -47,7 +47,7 @@ describe('a thousand-clip timeline', () => {
     }
     expect(times.length).toBeGreaterThanOrEqual(180);
     const { p50, p95, max } = spread(times);
-    if (process.env.COLUMBINA_PERF) console.info(`timeline perf: ${times.length} draws, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
+    if (process.env.CLAVILUX_PERF) console.info(`timeline perf: ${times.length} draws, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
     expect(p95).toBeLessThan(16);
   });
 });
@@ -65,7 +65,7 @@ describe('a thousand-clip timeline', () => {
  * (240) elements between them, of a lighter clip, so the time is expected lower; until a run says
  * by how much, the bound stays what was measured then. What is held is three times that, as a time is
  * held only loosely where the machine may be busy with something else: a draw that has become
- * several times slower is caught, and the number itself is read with COLUMBINA_PERF on a machine
+ * several times slower is caught, and the number itself is read with CLAVILUX_PERF on a machine
  * at rest. What does not depend on the machine is held exactly: never more clips as elements than
  * the budget (and counted at more zooms in timeline-large.test.tsx).
  */
@@ -107,7 +107,7 @@ describe('a timeline as long as a film', () => {
     }
     expect(times.length).toBeGreaterThanOrEqual(180);
     const { p50, p95, max } = spread(times);
-    if (process.env.COLUMBINA_PERF) console.info(`film timeline perf: ${times.length} draws, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
+    if (process.env.CLAVILUX_PERF) console.info(`film timeline perf: ${times.length} draws, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
     expect(p95, `the 95th percentile of ${times.length} draws is ${p95.toFixed(2)} ms`).toBeLessThan(FILM_TODAY_MS * 3);
   }, 120_000);
 });

@@ -1,6 +1,6 @@
-"""What a message to the bot says: ``columbina.wecom.messages``."""
+"""What a message to the bot says: ``clavilux.wecom.messages``."""
 
-from columbina.wecom.messages import File, Text, Unread, read
+from clavilux.wecom.messages import File, Text, Unread, read
 
 
 def test_text_and_voice_are_read_as_words() -> None:

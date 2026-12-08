@@ -1,6 +1,6 @@
 use super::*;
-use columbina_model::grade::{Grade, Link, Node, Param};
-use columbina_model::{Look, Photo};
+use clavilux_model::grade::{Grade, Link, Node, Param};
+use clavilux_model::{Look, Photo};
 
 fn reason(fault: &Fault) -> Value {
     serde_json::to_value(fault).unwrap()["data"]["reason"].clone()
@@ -226,7 +226,7 @@ fn a_file_that_is_not_one_of_presets_imports_nothing() {
 fn project_with_photo() -> Project {
     let mut project = Project::new();
     let mut photo = Photo::new("p1", "m1");
-    let mut tab = Node::new("n2", columbina_model::Kind::Photo);
+    let mut tab = Node::new("n2", clavilux_model::Kind::Photo);
     tab.kind = NodeKind::Photo(Box::new(Basic {
         exposure: 1.5,
         tint: -10.0,
@@ -276,7 +276,7 @@ fn the_look_saved_from_a_photo_is_every_slider_and_the_nodes_after_the_photo_tab
     assert_eq!(grade.nodes[0].id, "n3");
     assert_eq!(
         grade
-            .link_into("n3", columbina_model::Port::Rgb, 0)
+            .link_into("n3", clavilux_model::Port::Rgb, 0)
             .unwrap()
             .from,
         "source"
@@ -337,8 +337,8 @@ fn the_edit_of_applying_a_preset_is_written_as_the_wire_reads_it() {
         look: look(),
     };
     let written = apply_edit(&preset, &["p1".into(), "p2".into()], 60.0);
-    let edit: columbina_model::Change = serde_json::from_value(written).unwrap();
-    let columbina_model::Change::Edit(columbina_model::Edit::ApplyPhotoPreset {
+    let edit: clavilux_model::Change = serde_json::from_value(written).unwrap();
+    let clavilux_model::Change::Edit(clavilux_model::Edit::ApplyPhotoPreset {
         photos,
         preset: given,
         amount,

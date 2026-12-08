@@ -1,4 +1,4 @@
-"""The REST API of Feishu: ``columbina.feishu.client``."""
+"""The REST API of Feishu: ``clavilux.feishu.client``."""
 
 import json
 from collections.abc import AsyncIterator, Callable
@@ -6,9 +6,9 @@ from collections.abc import AsyncIterator, Callable
 import httpx
 import pytest
 
-from columbina.feishu import client as client_module
-from columbina.feishu.app import FeishuError, Host
-from columbina.feishu.client import TOKEN, Feishu, field
+from clavilux.feishu import client as client_module
+from clavilux.feishu.app import FeishuError, Host
+from clavilux.feishu.client import TOKEN, Feishu, field
 
 HOST = Host("feishu", "https://open.feishu.cn")
 SECRET = "s3cr3t-0123456789abcdef"
@@ -269,7 +269,7 @@ async def test_a_request_goes_with_the_token_and_gives_the_data() -> None:
     assert str(asked.url) == f"https://open.feishu.cn{MESSAGES}?receive_id_type=open_id"
     assert asked.headers["authorization"] == "Bearer t-first"
     assert asked.headers["content-type"] == "application/json; charset=utf-8"
-    assert asked.headers["user-agent"].startswith("Columbina/")
+    assert asked.headers["user-agent"].startswith("Clavilux/")
     assert json.loads(asked.content) == {"receive_id": "ou_1"}
     await api.aclose()
 

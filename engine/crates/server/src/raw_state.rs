@@ -37,16 +37,16 @@
 //! `set_raw_default` of `transaction.apply`, as every other setting of a clip is, and are
 //! taken back by an undo. Writing them into the sidecar of the file beside it is not done
 //! here: it is of [`crate::sidecars`], which writes what media sets
-//! ([`columbina_media::raw::RawSource::write_sidecar`]) on a thread of its own, once the
+//! ([`clavilux_media::raw::RawSource::write_sidecar`]) on a thread of its own, once the
 //! changes have stopped, as the session tells it of each revision. Whether it writes at all is
 //! the switch of `raw.configure`.
 
 use std::path::Path;
 
-use columbina_media::raw::{self, RawFacts, Registry, Route};
-use columbina_media::MediaError;
-use columbina_model::project::TrackKind;
-use columbina_model::{Media, Project};
+use clavilux_media::raw::{self, RawFacts, Registry, Route};
+use clavilux_media::MediaError;
+use clavilux_model::project::TrackKind;
+use clavilux_model::{Media, Project};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -242,7 +242,7 @@ fn probed_in(registry: &Registry, media: &Media) -> Option<Value> {
 /// The answer to `raw.status`: each media of the project that is camera raw, in its order.
 fn status_in(registry: &Registry, project: &Project, probe: bool) -> Value {
     let noted = camera_raw::unavailable();
-    let unheard = columbina_media::unheard();
+    let unheard = clavilux_media::unheard();
     let media: Vec<Value> = project
         .media
         .iter()
@@ -274,14 +274,14 @@ fn said(facts: &RawFacts) -> Value {
         "sizes": sizes,
         "specs": facts.settings,
         "camera": facts.camera.to_json(),
-        "sidecar": facts.sidecar.as_ref().map(columbina_media::raw::RawSettings::to_json),
+        "sidecar": facts.sidecar.as_ref().map(clavilux_media::raw::RawSettings::to_json),
         "metadata": facts.metadata,
     })
 }
 
 /// The answer to `raw.get`, of `media` as the clip `clip` shows it (as itself, with none).
 fn got_in(registry: &Registry, project: &Project, media: &Media, clip: Option<&str>) -> Value {
-    let of_clip = clip.and_then(|clip| columbina_model::raw::clip_of(project, clip));
+    let of_clip = clip.and_then(|clip| clavilux_model::raw::clip_of(project, clip));
     let (source, state, facts) = match registry.route_of(media) {
         Route::Libav | Route::Needs(..) => (None, state_in(registry, media, &[]), None),
         Route::Raw(source) => {
@@ -308,8 +308,8 @@ fn got_in(registry: &Registry, project: &Project, media: &Media, clip: Option<&s
             "clip": of_clip.and_then(|clip| clip.raw.as_ref()),
             "media": media.raw,
             "project": project.raw.get(by),
-            "in_force": columbina_model::raw::in_force(project, media, of_clip, by),
-            "levels": columbina_model::raw::levels(project, media, of_clip, by),
+            "in_force": clavilux_model::raw::in_force(project, media, of_clip, by),
+            "levels": clavilux_model::raw::levels(project, media, of_clip, by),
         },
         "said": facts.as_ref().map(said),
     })
@@ -337,7 +337,7 @@ struct Get {
 fn asked_media<'a>(project: &'a Project, asked: &Get) -> Result<&'a Media, Fault> {
     let id = match (&asked.media, &asked.clip) {
         (Some(media), _) => media.clone(),
-        (None, Some(clip)) => columbina_model::raw::clip_of(project, clip)
+        (None, Some(clip)) => clavilux_model::raw::clip_of(project, clip)
             .ok_or_else(|| Fault::params(format!("there is no clip {clip}")))?
             .media()
             .ok_or_else(|| Fault::params(format!("the clip {clip} is not cut from media")))?

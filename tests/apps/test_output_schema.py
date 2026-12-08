@@ -1,15 +1,15 @@
-"""``columbina run --output-schema``: an answer for a program, which has to fit a JSON Schema."""
+"""``clavilux run --output-schema``: an answer for a program, which has to fit a JSON Schema."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-import columbina.apps.headless
-from columbina.apps import FRONTEND
-from columbina.apps.launcher import main
-from columbina.llm import UserMessage
-from columbina.llm.adapters.scripted import Reply
+import clavilux.apps.headless
+from clavilux.apps import FRONTEND
+from clavilux.apps.launcher import main
+from clavilux.llm import UserMessage
+from clavilux.llm.adapters.scripted import Reply
 from support.launch import profile
 from support.loop import MODEL, Harness
 
@@ -30,9 +30,9 @@ def schema_file(tmp_path: Path, schema: object = SCHEMA, text: str | None = None
     return path
 
 
-async def frontend(harness: Harness, schema: Path, **config: object) -> columbina.apps.Frontend:
+async def frontend(harness: Harness, schema: Path, **config: object) -> clavilux.apps.Frontend:
     await harness.ctx.plugin(
-        columbina.apps.headless,
+        clavilux.apps.headless,
         {
             "model": MODEL.model_dump(),
             "cwd": harness.cwd,
@@ -106,7 +106,7 @@ async def test_an_answer_that_never_fits_fails_the_run(
     assert code == 1
     assert captured.out == "[]\n"
     assert captured.err == (
-        "columbina: the answer does not fit the schema: the answer is [], and has to be object\n"
+        "clavilux: the answer does not fit the schema: the answer is [], and has to be object\n"
     )
 
 
@@ -224,7 +224,7 @@ def test_the_command_line_names_the_schema(
     assert "none.json cannot be read" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("name", ["S$$1", "S${1", "S${COLUMBINA_HOME}"])
+@pytest.mark.parametrize("name", ["S$$1", "S${1", "S${CLAVILUX_HOME}"])
 def test_a_schema_in_a_directory_whose_name_holds_a_dollar_sign_is_read(
     home: Path, work: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:

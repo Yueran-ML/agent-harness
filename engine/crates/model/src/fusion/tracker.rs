@@ -3,7 +3,7 @@
 //! node draws with it (Match Move), and what it publishes for the centres of other nodes to
 //! follow. What it is in a composition is told with the composition (The Tracker and
 //! Following a Tracker, in the module above); the mathematics is that of
-//! `columbina_track::matchmove`, which is not written a second time.
+//! `clavilux_track::matchmove`, which is not written a second time.
 //!
 //! Finding a pattern in the pictures of a clip, and so writing its path, is not done here: a
 //! path is a setting, and is set as one.
@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 
-use columbina_track::matchmove::{self, Operation, Pivot, Settings, Solution, Way};
+use clavilux_track::matchmove::{self, Operation, Pivot, Settings, Solution, Way};
 use serde::{Deserialize, Serialize};
 
 use super::bounds;
@@ -354,7 +354,7 @@ impl Tracker {
     }
 
     /// The motion of its patterns from the reference frame to `frame` of its keys, in a
-    /// picture of `size` pixels: what `columbina_track::matchmove::solve` makes of where each
+    /// picture of `size` pixels: what `clavilux_track::matchmove::solve` makes of where each
     /// pattern is at the two frames ([`Pattern::place_at`]), by the boxes and the pivot. The
     /// patterns that count are those that are on and have a path. None where none counts, and
     /// where the mathematics has no solution (two patterns that were at one place at the
@@ -661,7 +661,7 @@ mod tests {
         reason = "places of paths and shifts that floats hold whole are those numbers as written"
     )]
 
-    use columbina_track::Mat3;
+    use clavilux_track::Mat3;
     use serde_json::json;
 
     use super::*;

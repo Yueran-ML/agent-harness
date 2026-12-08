@@ -366,12 +366,12 @@ export function toolKind(name: string): ToolKind {
 /** The tools that write a file. */
 const writers = new Set(['write', 'edit']);
 
-/** What Columbina wants to do, in a sentence, on the card that asks whether it may. */
+/** What Clavilux wants to do, in a sentence, on the card that asks whether it may. */
 export function consentOf(words: Messages, tool: string): string {
   if (commandTools.has(tool)) return words.hint.consentRun;
   if (writers.has(tool)) return words.hint.consentWrite;
   switch (toolKind(tool)) {
-    case 'workflow': return words.hint.workflows['Columbina wants to run a workflow, in which many agents work on this task at once.'];
+    case 'workflow': return words.hint.workflows['Clavilux wants to run a workflow, in which many agents work on this task at once.'];
     case 'githubClone': return words.hint.consentGitHub.clone;
     case 'githubPush': return words.hint.consentGitHub.push;
     case 'githubPullRequest': return words.hint.consentGitHub.pullRequest;

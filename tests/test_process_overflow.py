@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from columbina import process
-from columbina.process import HeadTail
+from clavilux import process
+from clavilux.process import HeadTail
 from support.processes import python
 
 pytestmark = pytest.mark.timeout(60)
@@ -22,7 +22,7 @@ WHOLE = b"".join(b"%07d\n" % number for number in range(LINES))
 
 def noted(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     """What running a program wrote into the log."""
-    return [record for record in caplog.records if record.name == "columbina.process"]
+    return [record for record in caplog.records if record.name == "clavilux.process"]
 
 
 def writes(size: int) -> list[str]:

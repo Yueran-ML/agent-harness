@@ -72,7 +72,7 @@ fn main() {
     } else {
         build.flag("-std=c++17");
     }
-    build.compile("columbina_ocio_shim");
+    build.compile("clavilux_ocio_shim");
 
     println!("cargo:rustc-link-search=native={}", lib.display());
     for name in found {
@@ -118,5 +118,5 @@ fn library(lib: &Path, names: &[&str]) -> Option<String> {
 
 fn fail(message: &str) -> ! {
     // A panic of a build script is printed with its message, and fails the build of the crate.
-    panic!("\n\ncolumbina-ocio: {message}\n\n");
+    panic!("\n\nclavilux-ocio: {message}\n\n");
 }

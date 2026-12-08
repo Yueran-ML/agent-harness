@@ -14,9 +14,9 @@
 
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::graph::{Graph, Live, Options, Owner, Purpose};
-use columbina_model::{Lane, LaneKind, LanePoint, Project, Time, TrackKind, Vca};
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::graph::{Graph, Live, Options, Owner, Purpose};
+use clavilux_model::{Lane, LaneKind, LanePoint, Project, Time, TrackKind, Vca};
 
 /// The sample project with its track of sound only: A1, with clip c2 of 4 s of media m1 (stereo,
 /// 48 kHz) from the start of the timeline, out to B1.
@@ -216,7 +216,7 @@ fn a_vca_held_live_reaches_its_member_and_a_key_of_another_graph_does_nothing() 
         mute: false,
         solo: false,
         vcas: vec![],
-        automation_arm: columbina_model::AutomationArm::Unarmed,
+        automation_arm: clavilux_model::AutomationArm::Unarmed,
         lanes: [(
             "fader_db".to_owned(),
             lane(LaneKind::Continuous, &[(0, 0.0)]),
@@ -307,7 +307,7 @@ fn what_is_set_live_sounds_the_same_however_the_blocks_are_cut() {
 
 #[test]
 fn a_value_held_live_takes_the_place_of_a_lane_read_at_another_speed_too() {
-    use columbina_audio::graph::Warp;
+    use clavilux_audio::graph::Warp;
     // A lane that ramps, read at speed 2 (T18): held, the value; let go, the lane again.
     let mut project = base();
     project.timelines[0].tracks[0].audio.lanes.insert(

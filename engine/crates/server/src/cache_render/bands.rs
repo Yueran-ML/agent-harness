@@ -13,7 +13,7 @@
 //! read, and the engine's lock is not taken. They are told as runs of frames
 //! (`cache.changed`), whole, and only when they changed.
 
-use columbina_cache::{gate, Index, Keys, Presence, Reader};
+use clavilux_cache::{gate, Index, Keys, Presence, Reader};
 use serde::Serialize;
 
 /// The most frames of a timeline that the bands are made over: past it, no band is drawn.
@@ -132,7 +132,7 @@ pub(crate) fn bands(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_cache::Run;
+    use clavilux_cache::Run;
 
     fn presence(runs: &[(i64, i64, bool)]) -> Presence {
         Presence {

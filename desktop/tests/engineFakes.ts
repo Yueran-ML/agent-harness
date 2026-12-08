@@ -5,8 +5,8 @@ import { runInNewContext } from 'node:vm';
 import { vi } from 'vitest';
 
 /** Where engines listen in the tests: pipes of Windows of the engine's name. */
-export const PIPE_A = '\\\\.\\pipe\\columbina-engine-0123456789abcdef';
-export const PIPE_B = '\\\\.\\pipe\\columbina-engine-fedcba9876543210';
+export const PIPE_A = '\\\\.\\pipe\\clavilux-engine-0123456789abcdef';
+export const PIPE_B = '\\\\.\\pipe\\clavilux-engine-fedcba9876543210';
 
 const enginePath = fileURLToPath(new URL('../electron/engine.cjs', import.meta.url));
 const engineSource = readFileSync(enginePath, 'utf8');

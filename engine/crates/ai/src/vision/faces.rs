@@ -31,8 +31,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use columbina_model::people::{FaceCluster, FaceSample, FaceTrack, Faces, MediaFaces, Person};
-use columbina_model::Id;
+use clavilux_model::people::{FaceCluster, FaceSample, FaceTrack, Faces, MediaFaces, Person};
+use clavilux_model::Id;
 
 use crate::cluster::{agglomerate, centroid, cosine};
 

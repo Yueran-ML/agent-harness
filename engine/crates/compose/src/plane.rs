@@ -139,7 +139,7 @@ impl Uploads {
 /// `plane` put on the card, as a texture of its format that is sampled.
 fn upload(gpu: &Gpu, plane: &Plane) -> wgpu::TextureView {
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina plane"),
+        label: Some("clavilux plane"),
         size: wgpu::Extent3d {
             width: plane.width,
             height: plane.height,

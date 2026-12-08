@@ -15,10 +15,10 @@
 //! - [`Step`] and [`Planned`]: what a pointer or an action changes, and the operations of a commit
 //!   and its check, as plain values that the tests read.
 
-use columbina_model::layers::{self, Affine, Hash, LayerContent};
-use columbina_model::{Look, Project};
-use columbina_pixels::{read_rgba, Plane, Rect, Store};
-use columbina_view::{Cursor, PointerKind};
+use clavilux_model::layers::{self, Affine, Hash, LayerContent};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{read_rgba, Plane, Rect, Store};
+use clavilux_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
@@ -505,10 +505,10 @@ pub(super) mod tests {
 
     use std::path::Path;
 
-    use columbina_model::layers::{Affine, LayerContent};
-    use columbina_model::Project;
-    use columbina_pixels::Store;
-    use columbina_view::{Button, PointerKind};
+    use clavilux_model::layers::{Affine, LayerContent};
+    use clavilux_model::Project;
+    use clavilux_pixels::Store;
+    use clavilux_view::{Button, PointerKind};
 
     use super::{Move, Seen, Step};
     use crate::photo::tools::fill::tests::{

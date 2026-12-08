@@ -1,14 +1,14 @@
 //! The reader of the source monitor on camera raw: a sequence of `CinemaDNG` that the test writes
-//! (`columbina_libraw::synthetic`), read through its source frame after frame, every frame a key
+//! (`clavilux_libraw::synthetic`), read through its source frame after frame, every frame a key
 //! frame, its frames developed by whoever is handed them.
 //!
 //! None of these has run yet: they were written without a build (2026-11-25).
 
 use std::path::Path;
 
-use columbina_media::columbina_libraw::synthetic::Dng;
-use columbina_media::PictureFormat;
-use columbina_model::{ColorOverride, Identity, Media, Slate};
+use clavilux_media::clavilux_libraw::synthetic::Dng;
+use clavilux_media::PictureFormat;
+use clavilux_model::{ColorOverride, Identity, Media, Slate};
 
 use super::*;
 
@@ -22,7 +22,7 @@ fn sequence(folder: &Path, count: u64) -> Media {
         std::fs::write(folder.join(format!("A001_{number:06}.dng")), &bytes).unwrap();
     }
     let first = folder.join("A001_000001.dng");
-    let probed = columbina_media::cinema_dng::probe(&first, None).unwrap();
+    let probed = clavilux_media::cinema_dng::probe(&first, None).unwrap();
     Media {
         id: "m1".into(),
         path: first.to_string_lossy().into_owned(),
@@ -41,8 +41,8 @@ fn sequence(folder: &Path, count: u64) -> Media {
         audio_config: None,
         slate: Slate::default(),
         raw: None,
-        read_by: Some(columbina_media::cinema_dng::ID.into()),
-        ai: columbina_model::ai::MediaAi::default(),
+        read_by: Some(clavilux_media::cinema_dng::ID.into()),
+        ai: clavilux_model::ai::MediaAi::default(),
     }
 }
 

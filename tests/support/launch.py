@@ -1,4 +1,4 @@
-"""Running ``columbina run`` in a test: a profile with a scripted model, and what a run leaves."""
+"""Running ``clavilux run`` in a test: a profile with a scripted model, and what a run leaves."""
 
 import json
 from importlib import resources
@@ -7,13 +7,13 @@ from typing import Any
 
 import yaml
 
-from columbina.agent import InboxSplicedEvent
-from columbina.approval import ApprovalAskedEvent, ApprovalDecidedEvent, ApprovalPolicyEvent
-from columbina.kernel import Layer, parse_layer
-from columbina.retry import RetryEvent
-from columbina.sandbox import SandboxModeEvent
-from columbina.session import CORE_EVENTS, EventData, StoredSession, read_session
-from columbina.session.store import workspace_key
+from clavilux.agent import InboxSplicedEvent
+from clavilux.approval import ApprovalAskedEvent, ApprovalDecidedEvent, ApprovalPolicyEvent
+from clavilux.kernel import Layer, parse_layer
+from clavilux.retry import RetryEvent
+from clavilux.sandbox import SandboxModeEvent
+from clavilux.session import CORE_EVENTS, EventData, StoredSession, read_session
+from clavilux.session.store import workspace_key
 
 __all__ = ["KINDS", "bundle", "lines", "profile", "stored", "with_notes"]
 
@@ -34,7 +34,7 @@ KINDS: dict[str, type[EventData]] = {
 
 def bundle(name: str) -> Layer:
     """Return the bundle that comes with the package under a name."""
-    file = resources.files("columbina.bundles").joinpath(f"{name}.yml")
+    file = resources.files("clavilux.bundles").joinpath(f"{name}.yml")
     try:
         return parse_layer(file.read_text(encoding="utf-8"), source=f"bundle {name}")
     except FileNotFoundError:
@@ -57,7 +57,7 @@ def profile(
     """
     scripted = {
         "id": "model",
-        "plugin": "columbina.llm.adapters.scripted",
+        "plugin": "clavilux.llm.adapters.scripted",
         "config": {"provider": "deepseek", "replies": list(replies)},
     }
     layer = {"extends": extends, "patch": [scripted, *(extra or [])]}

@@ -5,8 +5,8 @@
 //!
 //! - **The project's** (`<project>/gallery`): its still albums, "available only to the project in
 //!   which they were saved" (p. 3266). A project starts with one album, "Stills 1" (p. 3265).
-//! - **The `PowerGrades`** (`%COLUMBINA_HOME%\powergrades`, else `%USERPROFILE%\.columbina\
-//!   powergrades`, or the folder that `COLUMBINA_POWERGRADES` names): its `PowerGrade` albums,
+//! - **The `PowerGrades`** (`%CLAVILUX_HOME%\powergrades`, else `%USERPROFILE%\.clavilux\
+//!   powergrades`, or the folder that `CLAVILUX_POWERGRADES` names): its `PowerGrade` albums,
 //!   "shared among all projects" (p. 3266), so every engine of this user sees them. It starts
 //!   with `PowerGrade 1`, and its last album cannot be removed (p. 3266).
 //!
@@ -68,7 +68,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_media::{Converter, Hardware, NativePicture, PictureFormat, VideoDecoder};
+use clavilux_media::{Converter, Hardware, NativePicture, PictureFormat, VideoDecoder};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -94,7 +94,7 @@ pub const MOST_RECYCLED: usize = 64;
 /// The name of the album of the memories where none is given.
 const MEMORIES: &str = "Memories";
 /// The variable that names the folder of the `PowerGrades`.
-pub const POWERGRADES_VARIABLE: &str = "COLUMBINA_POWERGRADES";
+pub const POWERGRADES_VARIABLE: &str = "CLAVILUX_POWERGRADES";
 
 /// One change of a gallery at a time in this engine; other engines wait on the lock folder.
 static CHANGING: Mutex<()> = Mutex::new(());
@@ -166,7 +166,7 @@ impl Places {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .filter(|path| path.is_absolute());
-        let home = columbina_home();
+        let home = clavilux_home();
         Places {
             project: Path::new(project).join("gallery"),
             power: named.or_else(|| home.map(|home| home.join("powergrades"))),
@@ -178,7 +178,7 @@ impl Places {
             Kind::Stills => Ok(&self.project),
             Kind::Powergrade => self.power.as_deref().ok_or_else(|| {
                 gallery_fault(
-                    "there is no folder for PowerGrades: set COLUMBINA_HOME or COLUMBINA_POWERGRADES",
+                    "there is no folder for PowerGrades: set CLAVILUX_HOME or CLAVILUX_POWERGRADES",
                     None,
                 )
             }),
@@ -187,15 +187,15 @@ impl Places {
 }
 
 /// This user's folder of what every project shares (the `PowerGrades`, the window presets):
-/// `%COLUMBINA_HOME%`, else `.columbina` in the user's home folder.
-pub fn columbina_home() -> Option<PathBuf> {
-    std::env::var_os("COLUMBINA_HOME")
+/// `%CLAVILUX_HOME%`, else `.clavilux` in the user's home folder.
+pub fn clavilux_home() -> Option<PathBuf> {
+    std::env::var_os("CLAVILUX_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
                 .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".columbina"))
+                .map(|home| PathBuf::from(home).join(".clavilux"))
         })
 }
 

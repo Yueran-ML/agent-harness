@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_media::plugin::{Backoff, Launch, Plugin, PluginSource};
-use columbina_media::raw::{self, RawPixels, RawRequest, RawSettings, RawSource, Tier};
-use columbina_media::{
+use clavilux_media::plugin::{Backoff, Launch, Plugin, PluginSource};
+use clavilux_media::raw::{self, RawPixels, RawRequest, RawSettings, RawSource, Tier};
+use clavilux_media::{
     sounds, AudioDecoder, AudioFormat, AudioStreams, SoundStream, Sounds, Unheard,
 };
 use serde_json::{json, Value};
@@ -43,7 +43,7 @@ struct Fake {
 /// A fake plugin started with `args`.
 fn fake(args: &[&str]) -> Fake {
     let dir = tempfile::tempdir().unwrap();
-    let program = PathBuf::from(env!("CARGO_BIN_EXE_columbina-media-fake-plugin"));
+    let program = PathBuf::from(env!("CARGO_BIN_EXE_clavilux-media-fake-plugin"));
     let mut launch = Launch::new("fake-raw", program, dir.path().to_owned());
     "Fake RAW".clone_into(&mut launch.name);
     launch.extensions = vec!["fraw".to_owned()];
@@ -129,7 +129,7 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 
 /// What is noted of the sound of `path`.
 fn unheard_of(path: &Path) -> Option<Unheard> {
-    columbina_media::unheard()
+    clavilux_media::unheard()
         .into_iter()
         .find(|unheard| unheard.path == path)
 }
@@ -227,8 +227,8 @@ fn whoever_reads_sound_by_the_path_of_a_file_of_camera_raw_reads_it_through_its_
             }],
         }
     );
-    assert_eq!(columbina_media::sound_start(&path).unwrap().ticks, 0);
-    assert_eq!(columbina_media::video_start(&path).unwrap().ticks, 0);
+    assert_eq!(clavilux_media::sound_start(&path).unwrap().ticks, 0);
+    assert_eq!(clavilux_media::video_start(&path).unwrap().ticks, 0);
     let first = |decoder: &mut AudioDecoder| bits(&decoder.next().unwrap().unwrap().data);
     let mut opened = AudioDecoder::open(&path, None).unwrap();
     assert_eq!(first(&mut opened), tone(0, 4096, 2));
@@ -296,7 +296,7 @@ fn whoever_reads_sound_by_the_path_of_a_file_of_camera_raw_reads_it_through_its_
     );
     // Its facts still say the sound that the file holds.
     assert_eq!(
-        columbina_media::probe(&path)
+        clavilux_media::probe(&path)
             .unwrap()
             .audio
             .unwrap()

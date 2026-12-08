@@ -61,7 +61,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_media::plugin::wire::{self, Kind};
+use clavilux_media::plugin::wire::{self, Kind};
 use serde_json::{json, Value};
 
 /// The most bytes of the body and of the payload of a request that it reads.
@@ -367,7 +367,7 @@ pub fn greeting(serial: bool, gpu: bool) -> Value {
         "protocol": {"major": 1, "minor": 0},
         "plugin": {
             "id": "fake-raw", "name": "Fake RAW", "version": "0.1.0",
-            "vendor": "Columbina", "sdk": "none"
+            "vendor": "Clavilux", "sdk": "none"
         },
         "formats": [{"id": "fraw", "name": "Fake RAW", "extensions": ["fraw"], "codec": "fraw"}],
         "requests": [

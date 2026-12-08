@@ -55,14 +55,14 @@ it.each(['width', 'axis'] as const)('supports Ctrl width and Shift axis lock: %s
   if (mode === 'width') expect(panValue).toEqual({ spread: 89.2 }); else { expect(panValue.x).toBe(0); expect(panValue.y).toBeCloseTo(40 / 75); }
 });
 it('spreads the channels with ⌘ and a drag on a Mac, as with Ctrl', async () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const s = setup(); render(<PanControl context={s.context} stripKey="track:A1" />); const pan = screen.getByRole('slider', { name: 'Pan Voice' });
   fireEvent.pointerDown(pan, { button: 0, clientX: 100, clientY: 100, metaKey: true });
   fireEvent.pointerMove(pan, { clientX: 80, clientY: 60 }); fireEvent.pointerUp(pan); await settle();
   expect(s.writes().at(-1)[1].ops[0].patch.strip.pan).toEqual({ spread: 89.2 });
 });
 it('pans with the Windows key and a drag on Windows, as without it, and spreads nothing', async () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   const s = setup(); render(<PanControl context={s.context} stripKey="track:A1" />); const pan = screen.getByRole('slider', { name: 'Pan Voice' });
   fireEvent.pointerDown(pan, { button: 0, clientX: 100, clientY: 100, metaKey: true });
   fireEvent.pointerMove(pan, { clientX: 80, clientY: 60 }); fireEvent.pointerUp(pan); await settle();

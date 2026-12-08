@@ -2,9 +2,9 @@
 
 import pytest
 
-import columbina.system_prompt
-from columbina.kernel import Context, Next, RegistryConflictError
-from columbina.system_prompt import (
+import clavilux.system_prompt
+from clavilux.kernel import Context, Next, RegistryConflictError
+from clavilux.system_prompt import (
     SYSTEM_PROMPT,
     SYSTEM_PROMPT_ASSEMBLE,
     Draft,
@@ -15,7 +15,7 @@ from columbina.system_prompt import (
 
 @pytest.fixture
 async def prompt(ctx: Context) -> SystemPrompt:
-    await ctx.plugin(columbina.system_prompt)
+    await ctx.plugin(clavilux.system_prompt)
     return ctx.use(SYSTEM_PROMPT)
 
 
@@ -61,8 +61,8 @@ async def test_sections_come_by_their_numbers_and_then_by_their_names(
 async def test_the_order_does_not_depend_on_when_a_section_was_added(ctx: Context) -> None:
     one, other = Context(), Context()
     try:
-        await one.plugin(columbina.system_prompt)
-        await other.plugin(columbina.system_prompt)
+        await one.plugin(clavilux.system_prompt)
+        await other.plugin(clavilux.system_prompt)
         for name in ("a", "b", "c"):
             one.use(SYSTEM_PROMPT).sections.add(one, name, Section(name))
         for name in ("c", "a", "b"):

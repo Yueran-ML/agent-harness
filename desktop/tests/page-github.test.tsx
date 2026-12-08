@@ -61,7 +61,7 @@ function shellOfGitHub() {
       return () => { listeners.delete(listener); };
     }),
   };
-  vi.stubGlobal('columbina', shell);
+  vi.stubGlobal('clavilux', shell);
   return {
     shell,
     /** Say what a sign-in says, line by line. */
@@ -302,7 +302,7 @@ describe('the card of a sign-in', () => {
   it('says what signing in allows, and begins with one button', () => {
     const github = gitHubWith();
     card(github);
-    expect(document.querySelector('.github-lead')?.textContent).toMatch(/^Once you are signed in, Columbina can read repositories/);
+    expect(document.querySelector('.github-lead')?.textContent).toMatch(/^Once you are signed in, Clavilux can read repositories/);
     expect(button('Sign in with GitHub').className).toBe('btn btn-main');
     fireEvent.click(button('Sign in with GitHub'));
     expect(github.begin).toHaveBeenCalledTimes(1);
@@ -346,7 +346,7 @@ describe('the card of a sign-in', () => {
     expect(one('github-code-value').textContent).toBe('WDJB-MJHT');
     expect(one('github-url').textContent).toBe(DEVICE);
     expect(one('github-left').textContent).toBe('15:00 left');
-    expect(one('github-code').textContent).toContain('Columbina waits until you have confirmed it in the browser.');
+    expect(one('github-code').textContent).toContain('Clavilux waits until you have confirmed it in the browser.');
     // The keyboard goes on with the code.
     expect(document.activeElement).toBe(one('github-copy'));
     act(() => { vi.advanceTimersByTime(1_000); });
@@ -435,7 +435,7 @@ describe('the card of a sign-in', () => {
     ['BUSY', 'GitHub is busy. Try again in a moment.', 'Try again'],
     ['EXPIRED', 'The code ran out before it was confirmed. Ask for a new one.', 'Ask for a new code'],
     ['DENIED', 'The sign-in was turned down on GitHub.', 'Try again'],
-    ['RATE_LIMITED', 'GitHub asks Columbina to wait before it asks again. The details say for how long.', 'Try again'],
+    ['RATE_LIMITED', 'GitHub asks Clavilux to wait before it asks again. The details say for how long.', 'Try again'],
     ['STORE', 'The sign-in could not be kept on this computer.', 'Try again'],
     ['ENDED', 'The sign-in stopped before it was done.', 'Try again'],
     ['NOT_STARTED', 'The sign-in could not be started.', 'Try again'],
@@ -451,8 +451,8 @@ describe('the card of a sign-in', () => {
   it('offers no new try in a build that cannot sign in', () => {
     for (const code of ['NOT_REGISTERED', 'MISCONFIGURED']) {
       cleanup();
-      card(gitHubWith({ signIn: { kind: 'failed', code, said: 'GitHub does not know the client ID of this Columbina' } }));
-      expect(one('github-failed').querySelector('p')?.textContent).toBe('This build of Columbina cannot sign in to GitHub yet.');
+      card(gitHubWith({ signIn: { kind: 'failed', code, said: 'GitHub does not know the client ID of this Clavilux' } }));
+      expect(one('github-failed').querySelector('p')?.textContent).toBe('This build of Clavilux cannot sign in to GitHub yet.');
       expect(buttons()).toEqual([]);
     }
   });
@@ -478,9 +478,9 @@ describe('the account in the settings', () => {
   });
 
   it('says that this build cannot sign in, with what the program said folded away', () => {
-    const why = 'this build of Columbina has no GitHub App to sign in with';
+    const why = 'this build of Clavilux has no GitHub App to sign in with';
     const { container } = account(gitHubWith({ account: { kind: 'unregistered', why } }));
-    expect(container.querySelector('p')?.textContent).toBe('This build of Columbina cannot sign in to GitHub yet.');
+    expect(container.querySelector('p')?.textContent).toBe('This build of Clavilux cannot sign in to GitHub yet.');
     expect(container.querySelector('details .tool-code')?.textContent).toBe(why);
     expect(buttons()).toEqual([]);
   });
@@ -494,7 +494,7 @@ describe('the account in the settings', () => {
     expect(github.refresh).toHaveBeenCalledTimes(1);
     cleanup();
     account(gitHubWith({ account: { kind: 'failed', code: 'UNAVAILABLE', said: 'gone' }, checking: true }));
-    expect(one('github-status-failed').querySelector('p')?.textContent).toBe('Columbina could not find out who is signed in to GitHub.');
+    expect(one('github-status-failed').querySelector('p')?.textContent).toBe('Clavilux could not find out who is signed in to GitHub.');
     // While it asks, it is not asked again.
     expect((one('github-check-again') as HTMLButtonElement).disabled).toBe(true);
   });
@@ -528,7 +528,7 @@ describe('the account in the settings', () => {
     expect(marked('github-revoke')).toEqual([]);
   });
 
-  it('shows who is signed in, with the picture, and the repositories that Columbina may reach', () => {
+  it('shows who is signed in, with the picture, and the repositories that Clavilux may reach', () => {
     const repositories = Array.from({ length: 8 }, (_, at) => `octocat/r${at}`);
     account(gitHubWith({ account: signedIn({ repositories }) }));
     const person = one('github-person');
@@ -565,7 +565,7 @@ describe('the account in the settings', () => {
     const github = gitHubWith({ account: signedIn({ repositories: [] }) });
     account(github);
     expect(one('github-no-repositories').textContent)
-      .toBe('Columbina reaches only the repositories that you choose for it on GitHub, and none is chosen yet.');
+      .toBe('Clavilux reaches only the repositories that you choose for it on GitHub, and none is chosen yet.');
     expect(marked('github-repositories')).toEqual([]);
     const choose = one('github-repositories-choose');
     expect([choose.textContent, choose.className]).toEqual(['Choose repositories', 'btn btn-main']);
@@ -585,7 +585,7 @@ describe('the account in the settings', () => {
   it('says where GitHub could not be asked which repositories it may reach, and asks again', () => {
     const github = gitHubWith({ account: signedIn({ repositories: null, offline: 'GitHub could not be reached: timed out' }) });
     account(github);
-    expect(one('github-offline').querySelector('p')?.textContent).toBe('GitHub could not be asked which repositories Columbina may reach.');
+    expect(one('github-offline').querySelector('p')?.textContent).toBe('GitHub could not be asked which repositories Clavilux may reach.');
     expect(one('github-offline').querySelector('details .tool-code')?.textContent).toBe('GitHub could not be reached: timed out');
     expect(one('github-repositories-choose').textContent).toBe('Manage repositories');
     fireEvent.click(button('Check again'));
@@ -603,7 +603,7 @@ describe('the account in the settings', () => {
     account(github);
     fireEvent.click(one('github-sign-out'));
     expect(one('github-sign-out-ask').querySelector('p')?.textContent)
-      .toBe('Sign out of GitHub on this computer? Columbina can then no longer act in the name of @octocat.');
+      .toBe('Sign out of GitHub on this computer? Clavilux can then no longer act in the name of @octocat.');
     expect(marked('github-sign-out')).toEqual([]);
     expect(document.activeElement).toBe(one('github-stay'));
     fireEvent.click(one('github-stay'));

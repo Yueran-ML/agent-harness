@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
-from columbina import process
-from columbina.builtin_tools import grep, grep_worker
-from columbina.fs import Access, Refuse, bound, locate
-from columbina.fs.walk import Found
-from columbina.kernel import Context
-from columbina.tools import Deny, Invocation
+from clavilux import process
+from clavilux.builtin_tools import grep, grep_worker
+from clavilux.fs import Access, Refuse, bound, locate
+from clavilux.fs.walk import Found
+from clavilux.kernel import Context
+from clavilux.tools import Deny, Invocation
 from support.desk import Desk
 from support.links import link_directory, unlink_directory
 from support.processes import gone

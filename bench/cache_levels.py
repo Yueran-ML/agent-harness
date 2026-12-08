@@ -1,8 +1,8 @@
 """What a model service reads from its cache when ``/effort`` changes the level, measured.
 
-``columbina serve`` is started as a desktop application starts it, with what the command
+``clavilux serve`` is started as a desktop application starts it, with what the command
 line passes on, such as ``--provider`` and ``--model``. It finds the key of the service as it
-always does, in the variable of the environment or among the keys that ``columbina setup``
+always does, in the variable of the environment or among the keys that ``clavilux setup``
 stored; this script never reads a key and never prints one. One conversation is held in a
 directory of its own that is empty. Each turn chooses a level with ``/effort`` and asks a
 question that needs no tool, and the token counts of each request are read from the events
@@ -39,7 +39,7 @@ QUESTION = "Turn {turn}. Answer with one word and use no tool: what colour is th
 """What each turn asks. A short answer keeps the turn cheap, and no tool keeps it one request."""
 
 _ARGUMENTS = ("--provider", "--model", "--profile")
-"""What the command line passes on to ``columbina serve``."""
+"""What the command line passes on to ``clavilux serve``."""
 
 
 def plan(offered: Sequence[str], named: Sequence[str] | None = None) -> list[str]:
@@ -118,7 +118,7 @@ def table(rows: Sequence[Row]) -> str:
 
 
 class Serving:
-    """``columbina serve`` in a process of its own, and this script at the other end of its pipes.
+    """``clavilux serve`` in a process of its own, and this script at the other end of its pipes.
 
     What the program writes to its standard error is not read: it goes where the error of
     this script goes, as the program wrote it.
@@ -126,7 +126,7 @@ class Serving:
 
     def __init__(self, arguments: Sequence[str], cwd: str, *, seconds: float = 300.0) -> None:
         self._child = subprocess.Popen(
-            [sys.executable, "-m", "columbina", "serve", *arguments, "--cwd", cwd],
+            [sys.executable, "-m", "clavilux", "serve", *arguments, "--cwd", cwd],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )
@@ -153,7 +153,7 @@ class Serving:
         while not holds():
             line = self._lines.get(timeout=self._seconds)
             if line is None:
-                raise RuntimeError("columbina serve ended before it answered")
+                raise RuntimeError("clavilux serve ended before it answered")
             message: dict[str, Any] = json.loads(line)
             self.heard.append(message)
             if message.get("method") == "approval/ask":
@@ -253,7 +253,7 @@ def main(argv: Sequence[str]) -> int:
         if value is not None:
             passed.extend([name, value])
     named = [level.strip() for level in given.levels.split(",")] if given.levels else None
-    with tempfile.TemporaryDirectory(prefix="columbina-cache-") as work:
+    with tempfile.TemporaryDirectory(prefix="clavilux-cache-") as work:
         serving = Serving(passed, os.path.realpath(work))
         try:
             rows = measure(serving, named)

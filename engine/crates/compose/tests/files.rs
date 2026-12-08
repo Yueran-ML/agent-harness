@@ -3,7 +3,7 @@
 //! canvas, alpha of `ProRes` 4444 and of `OpenEXR` laid over a layer below it, and chroma sited
 //! where each file says it lies. The files are made by the `ffmpeg` of the command line
 //! (`media/tests/support`); without it, or without a card, the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_FFMPEG` and `COLUMBINA_REQUIRE_GPU` are 1.
+//! `CLAVILUX_REQUIRE_FFMPEG` and `CLAVILUX_REQUIRE_GPU` are 1.
 
 #[path = "../../media/tests/support/mod.rs"]
 mod support;
@@ -11,12 +11,12 @@ mod support;
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_compose::yuv;
-use columbina_compose::{
+use clavilux_compose::yuv;
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, Compositor, Gpu, LayerColor, Scene, SceneLayer, Source, Target,
     Transform, YuvCoding,
 };
-use columbina_media::{Alpha, Converter, Hardware, NativePicture, PictureFormat, VideoDecoder};
+use clavilux_media::{Alpha, Converter, Hardware, NativePicture, PictureFormat, VideoDecoder};
 use support::{media, Sample};
 
 /// The first frame of a sample as a native picture; None where the sample cannot be made and
@@ -44,8 +44,8 @@ fn layer(picture: NativePicture) -> SceneLayer {
             coding,
             ..LayerColor::default()
         },
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -58,8 +58,8 @@ fn scene(picture: NativePicture, below: Option<[f32; 4]>) -> Scene {
             transform: Transform::NONE,
             opacity: 1.0,
             color: LayerColor::default(),
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         })
         .into_iter()
         .collect();

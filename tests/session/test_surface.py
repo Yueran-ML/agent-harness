@@ -4,8 +4,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from columbina.kernel import Context
-from columbina.llm import (
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     LlmFailure,
     Message,
@@ -16,7 +16,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     CORE_EVENTS,
     AssistantAttemptEvent,
     AssistantMessageEvent,

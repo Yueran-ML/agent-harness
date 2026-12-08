@@ -13,7 +13,7 @@
 //! Vibrance and Saturation. Each is 0 at first and changes nothing there; Exposure is in stops
 //! from −5 to +5, and the rest from −100 to +100, as Lightroom shows them for a photo that is not
 //! raw (its White Balance of such a photo is relative, not in kelvin). What each does to the
-//! picture is the compositor's (`columbina_compose::grade::basic`).
+//! picture is the compositor's (`clavilux_compose::grade::basic`).
 
 use serde::{Deserialize, Serialize};
 

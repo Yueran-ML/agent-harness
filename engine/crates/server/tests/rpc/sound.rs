@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use columbina_model::{Clip, Project, Time, Timeline, Track, TrackAudio, TrackKind};
+use clavilux_model::{Clip, Project, Time, Timeline, Track, TrackAudio, TrackKind};
 use serde_json::{json, Value};
 
 use super::{project, Client};
@@ -77,7 +77,7 @@ fn track(id: &str, clips: Vec<Clip>) -> Track {
         name: id.into(),
         enabled: true,
         locked: false,
-        clips: columbina_model::shared::shared(clips),
+        clips: clavilux_model::shared::shared(clips),
         transitions: vec![],
         language: String::new(),
         cues: vec![],
@@ -92,17 +92,17 @@ fn timeline(id: &str, tracks: Vec<Track>) -> Timeline {
     Timeline {
         id: id.into(),
         name: id.into(),
-        rate: columbina_model::Rate { num: 25, den: 1 },
+        rate: clavilux_model::Rate { num: 25, den: 1 },
         width: 64,
         height: 36,
         sample_rate: RATE,
-        tracks: columbina_model::shared::shared(tracks),
-        grade: columbina_model::Grade::default(),
-        buses: vec![columbina_model::Bus::first()],
+        tracks: clavilux_model::shared::shared(tracks),
+        grade: clavilux_model::Grade::default(),
+        buses: vec![clavilux_model::Bus::first()],
         vcas: vec![],
         track_groups: vec![],
-        audio: columbina_model::TimelineAudio::default(),
-        start_timecode: columbina_model::Timecode::ZERO,
+        audio: clavilux_model::TimelineAudio::default(),
+        start_timecode: clavilux_model::Timecode::ZERO,
         markers: vec![],
         multicam: None,
     }
@@ -163,9 +163,9 @@ fn ffmpeg_reads(path: &Path) -> Option<(f64, f64)> {
         .output();
     let Ok(output) = output else {
         assert_ne!(
-            std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref(),
+            std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref(),
             Ok("1"),
-            "COLUMBINA_REQUIRE_FFMPEG=1 and no ffmpeg runs"
+            "CLAVILUX_REQUIRE_FFMPEG=1 and no ffmpeg runs"
         );
         return None;
     };
@@ -643,11 +643,11 @@ async fn the_meters_of_a_timeline_that_plays_read_its_levels_and_its_loudness() 
     ) {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         assert_ne!(
-            std::env::var("COLUMBINA_REQUIRE_GPU").as_deref(),
+            std::env::var("CLAVILUX_REQUIRE_GPU").as_deref(),
             Ok("1"),
-            "COLUMBINA_REQUIRE_GPU=1 and no graphics card"
+            "CLAVILUX_REQUIRE_GPU=1 and no graphics card"
         );
         return;
     }

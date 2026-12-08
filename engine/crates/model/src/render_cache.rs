@@ -1,4 +1,4 @@
-//! What the render cache is asked to keep (the cache itself is the crate `columbina-cache`):
+//! What the render cache is asked to keep (the cache itself is the crate `clavilux-cache`):
 //! the two marks of a clip that the User mode of `DaVinci Resolve` caches by, and the settings
 //! of the cache of the project (Reference Manual 20, pp. 144–145 and 200–205).
 //!

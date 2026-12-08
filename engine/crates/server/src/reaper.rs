@@ -10,7 +10,7 @@
 //! number, so that a number that the system has given again to another program is never killed.
 //!
 //! Each of them is started as the first of a process group of its own, whose number is its own
-//! (`proxy::prepare_to_end_with_engine`, which the processes of plugins in `columbina-media` are
+//! (`proxy::prepare_to_end_with_engine`, which the processes of plugins in `clavilux-media` are
 //! prepared with too), so that what it starts in turn is of that group too unless it leaves it,
 //! as the helpers of a plugin: on Windows the job holds those as well. The reaper kills the group
 //! with the process as the engine goes, and what is left of the group as the process ends,

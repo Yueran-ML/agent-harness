@@ -13,26 +13,26 @@ from typing import Any
 
 import pytest
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-import columbina.session
-import columbina.spill.local
-import columbina.spill.policy
-import columbina.tools
-from columbina import process, shells
-from columbina.builtin_tools import read, shell
-from columbina.kernel import Context, EffectHandle
-from columbina.llm import ToolCallBlock
-from columbina.permissions import PERMISSIONS, Permissions
-from columbina.permissions.commands import split_bash, split_powershell
-from columbina.process import Completed
-from columbina.sandbox import SANDBOX, Mode, Sandbox, SandboxProvider
-from columbina.session import SESSIONS, Session
-from columbina.spill import SPILL, Saved
-from columbina.token_meter import estimate
-from columbina.tools import TOOLS, Deny, Invocation, ToolOutcome, ToolRun, Tools
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.session
+import clavilux.spill.local
+import clavilux.spill.policy
+import clavilux.tools
+from clavilux import process, shells
+from clavilux.builtin_tools import read, shell
+from clavilux.kernel import Context, EffectHandle
+from clavilux.llm import ToolCallBlock
+from clavilux.permissions import PERMISSIONS, Permissions
+from clavilux.permissions.commands import split_bash, split_powershell
+from clavilux.process import Completed
+from clavilux.sandbox import SANDBOX, Mode, Sandbox, SandboxProvider
+from clavilux.session import SESSIONS, Session
+from clavilux.spill import SPILL, Saved
+from clavilux.token_meter import estimate
+from clavilux.tools import TOOLS, Deny, Invocation, ToolOutcome, ToolRun, Tools
 from support.processes import gone
 from support.sandboxes import Holding
 
@@ -48,9 +48,9 @@ READ_A_LINE = (
     else "read line || echo 'no input'"
 )
 SECRET = (
-    '"[$env:COLUMBINA_TEST_TOKEN][$env:COLUMBINA_TEST_PLAIN]"'
+    '"[$env:CLAVILUX_TEST_TOKEN][$env:CLAVILUX_TEST_PLAIN]"'
     if WINDOWS
-    else ('echo "[$COLUMBINA_TEST_TOKEN][$COLUMBINA_TEST_PLAIN]"')
+    else ('echo "[$CLAVILUX_TEST_TOKEN][$CLAVILUX_TEST_PLAIN]"')
 )
 CALL = "& " if WINDOWS else ""
 
@@ -98,16 +98,16 @@ async def loaded(
 ) -> Bench:
     directory = tmp_path / work
     directory.mkdir()
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, sandbox)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, sandbox)
     provided = None
     if provider is not None:
         # There before the tool is, as a provider that the sandbox brings with it would be.
         provided = ctx.use(SANDBOX).providers.add(ctx, (sandbox or {})["provider"], provider)
-    await ctx.plugin(columbina.approval)
-    await ctx.plugin(columbina.permissions, permissions or {"allow": [shell.NAME]})
+    await ctx.plugin(clavilux.approval)
+    await ctx.plugin(clavilux.permissions, permissions or {"allow": [shell.NAME]})
     await ctx.plugin(shell)
     return Bench(
         ctx=ctx,
@@ -282,7 +282,7 @@ async def test_the_whole_of_a_long_output_is_saved_and_the_result_says_where(
     bench: Bench, tmp_path: Path
 ) -> None:
     root = tmp_path / "home" / "spill"
-    await bench.ctx.plugin(columbina.spill.local, {"root": root})
+    await bench.ctx.plugin(clavilux.spill.local, {"root": root})
 
     outcome = await bench.call(python(MUCH))
 
@@ -307,7 +307,7 @@ async def test_an_output_that_memory_keeps_whole_is_saved_nowhere(
     bench: Bench, tmp_path: Path
 ) -> None:
     root = tmp_path / "home" / "spill"
-    await bench.ctx.plugin(columbina.spill.local, {"root": root})
+    await bench.ctx.plugin(clavilux.spill.local, {"root": root})
 
     outcome = await bench.call(python("print('x' * 60000)"))
 
@@ -320,8 +320,8 @@ async def test_a_long_output_that_is_cut_to_size_is_saved_once_and_says_so_once(
     bench: Bench, tmp_path: Path
 ) -> None:
     root = tmp_path / "home" / "spill"
-    await bench.ctx.plugin(columbina.spill.local, {"root": root})
-    await bench.ctx.plugin(columbina.spill.policy)
+    await bench.ctx.plugin(clavilux.spill.local, {"root": root})
+    await bench.ctx.plugin(clavilux.spill.policy)
 
     said = await bench.said(python(MUCH))
 
@@ -343,7 +343,7 @@ async def test_a_long_line_of_output_can_be_read_where_it_was_saved(
     bench: Bench, tmp_path: Path
 ) -> None:
     root = tmp_path / "home" / "spill"
-    await bench.ctx.plugin(columbina.spill.local, {"root": root})
+    await bench.ctx.plugin(clavilux.spill.local, {"root": root})
 
     said = await bench.said(python("print('x' * 200000)"))
 
@@ -361,11 +361,11 @@ async def test_no_more_of_an_output_is_saved_than_the_read_tool_looks_at(
     # What is saved must stay within reach of the read tool with those bytes added.
     looked_at: int = vars(read)["_SCAN_BYTES"]
     limit = shell.MAX_SAVED_BYTES
-    assert limit + limit // columbina.spill.local.FOLD_AT + 1 <= looked_at
+    assert limit + limit // clavilux.spill.local.FOLD_AT + 1 <= looked_at
     assert limit >= looked_at - 64 * 1024
     monkeypatch.setattr(shell, "MAX_SAVED_BYTES", 100_000)
     root = tmp_path / "home" / "spill"
-    await bench.ctx.plugin(columbina.spill.local, {"root": root})
+    await bench.ctx.plugin(clavilux.spill.local, {"root": root})
 
     outcome = await bench.call(python(MUCH))
 
@@ -388,8 +388,8 @@ async def test_an_output_that_is_saved_in_part_does_not_count_as_saved(
     # the output is in no other place.
     monkeypatch.setattr(shell, "MAX_SAVED_BYTES", 100_000)
     root = tmp_path / "home" / "spill"
-    await bench.ctx.plugin(columbina.spill.local, {"root": root})
-    await bench.ctx.plugin(columbina.spill.policy)
+    await bench.ctx.plugin(clavilux.spill.local, {"root": root})
+    await bench.ctx.plugin(clavilux.spill.policy)
 
     said = await bench.said(python(MUCH))
 
@@ -490,7 +490,7 @@ async def test_an_output_whose_file_cannot_be_closed_is_said_not_to_be_saved(
         f"{WHOLE[-8000:]}[exit code 0]\n(The whole output could not be saved.)"
     )
     assert outcome.value == shell.ShellResult(outcome.text, None)
-    (record,) = (r for r in caplog.records if r.name == "columbina.builtin_tools.shell")
+    (record,) = (r for r in caplog.records if r.name == "clavilux.builtin_tools.shell")
     assert record.levelno == logging.ERROR
     assert record.getMessage() == f"the whole output of a command could not be saved: {refusal}"
     # What the system refuses is said in a line. A fault of the place is one to be found.
@@ -581,8 +581,8 @@ async def test_a_command_gets_no_input_and_does_not_wait_for_any(bench: Bench) -
 async def test_what_sounds_like_a_secret_is_not_in_the_environment_of_a_command(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_TEST_TOKEN", "a secret")
-    monkeypatch.setenv("COLUMBINA_TEST_PLAIN", "plain")
+    monkeypatch.setenv("CLAVILUX_TEST_TOKEN", "a secret")
+    monkeypatch.setenv("CLAVILUX_TEST_PLAIN", "plain")
 
     assert await bench.said(SECRET) == "[][plain]\n[exit code 0]"
 
@@ -1133,14 +1133,14 @@ def test_the_model_is_told_which_shell_it_writes_for(bench: Bench) -> None:
 async def test_without_the_sandbox_or_the_permissions_there_is_no_tool_that_runs_commands(
     ctx: Context, tmp_path: Path, missing: str
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
     if missing != "sandbox":
-        await ctx.plugin(columbina.sandbox)
-    await ctx.plugin(columbina.approval)
+        await ctx.plugin(clavilux.sandbox)
+    await ctx.plugin(clavilux.approval)
     if missing != "permissions" and missing != "sandbox":
-        await ctx.plugin(columbina.permissions)
+        await ctx.plugin(clavilux.permissions)
 
     ctx.plugin(shell)
     await ctx.settled()
@@ -1149,12 +1149,12 @@ async def test_without_the_sandbox_or_the_permissions_there_is_no_tool_that_runs
 
 
 async def test_the_tool_leaves_when_the_permissions_leave(ctx: Context, tmp_path: Path) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
-    await ctx.plugin(columbina.approval)
-    permissions = await ctx.plugin(columbina.permissions)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
+    await ctx.plugin(clavilux.approval)
+    permissions = await ctx.plugin(clavilux.permissions)
     await ctx.plugin(shell)
     tools = ctx.use(TOOLS)
     assert tools.registry.get(shell.NAME) is not None

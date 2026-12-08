@@ -2,9 +2,9 @@
 //! of: the pieces of the clips of that track over the samples that it reads, each by its own
 //! clip, moved onto the samples of its own timeline, with both gains.
 
-use columbina_model::resolve::{audio_between, samples_at, sources_between, AudioPiece};
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::resolve::{audio_between, samples_at, sources_between, AudioPiece};
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, Angle, AudioParam, Clip, Multicam, Op, Project, Rate, SyncBy, Time, Timeline, Track,
     TrackKind,
 };
@@ -150,6 +150,6 @@ fn the_fades_of_the_clip_itself_shape_the_pieces_inside_it() {
 #[test]
 fn a_clip_of_sound_cut_from_another_timeline_at_another_speed_is_not_heard_yet() {
     let mut project = project(0.0, 0.0);
-    project.timelines[0].tracks[1].clips[1].speed = columbina_model::Speed { num: 2, den: 1 };
+    project.timelines[0].tracks[1].clips[1].speed = clavilux_model::Speed { num: 2, den: 1 };
     assert_eq!(within(&project), [] as [AudioPiece; 0]);
 }

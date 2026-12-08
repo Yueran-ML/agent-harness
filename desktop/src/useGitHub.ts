@@ -9,7 +9,7 @@ const said = (problem: unknown) => (problem instanceof Error ? problem.message :
  * No token comes this way: the program keeps them, and says only who signed in.
  */
 export function useGitHub() {
-  const [account, setAccount] = useState<Account>(window.columbina ? { kind: 'unknown' } : { kind: 'unavailable' });
+  const [account, setAccount] = useState<Account>(window.clavilux ? { kind: 'unknown' } : { kind: 'unavailable' });
   // Whether the user said on the first page that GitHub can wait.
   const [skipped, setSkipped] = useState(false);
   // Whether the program is being asked who is signed in.
@@ -24,7 +24,7 @@ export function useGitHub() {
   const asked = useRef(0);
 
   const refresh = useCallback(async () => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge) return;
     const number = ++asked.current;
     setChecking(true);
@@ -42,7 +42,7 @@ export function useGitHub() {
   }, []);
 
   useEffect(() => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge) return undefined;
     const off = bridge.onGitHub((told) => {
       if (personOf(told.signed_in) !== null) {
@@ -58,7 +58,7 @@ export function useGitHub() {
   }, [refresh]);
 
   const begin = useCallback(async () => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge) return;
     setSignedOut(null);
     setSignOutFailed(null);
@@ -73,12 +73,12 @@ export function useGitHub() {
   /** Stop the sign-in that runs. The program says nothing more of it. */
   const cancel = useCallback(() => {
     setSignIn({ kind: 'idle' });
-    void window.columbina?.githubCancel().catch(() => {});
+    void window.clavilux?.githubCancel().catch(() => {});
   }, []);
 
   /** Sign out on this computer. True where it went through. */
   const signOut = useCallback(async (): Promise<boolean> => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge) return false;
     setSignOutFailed(null);
     let answer: ReturnType<typeof signedOutOf>;
@@ -105,7 +105,7 @@ export function useGitHub() {
   const skip = useCallback(async (wait: boolean) => {
     setSkipped(wait);
     try {
-      await window.columbina?.skipGitHub(wait);
+      await window.clavilux?.skipGitHub(wait);
     } catch {
       // It holds for this window, and the first page offers GitHub again at the next start.
     }

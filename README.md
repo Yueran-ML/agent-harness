@@ -6,7 +6,7 @@
   <sub>Fan art, made with an AI image generator. <a href="#the-character-behind-the-name">About the pictures</a></sub>
 </p>
 
-<h1 align="center">Columbina</h1>
+<h1 align="center">Clavilux</h1>
 
 <p align="center">
   <strong>A plugin-based agent harness, written from scratch in Python.</strong>
@@ -34,7 +34,7 @@
 
 ## The character behind the name
 
-The project is named after Columbina, a character of *Genshin Impact*. She is introduced
+The project is named after Clavilux, a character of *Genshin Impact*. She is introduced
 as the third of the Eleven Fatui Harbingers and goes by the name Damselette. Like the
 other Harbingers she is named after a figure of the Italian commedia dell'arte, in her
 case Colombina. Her story is set in Nod-Krai and has to do with the moon, which is why
@@ -55,7 +55,7 @@ with the Content Credentials that say how it was made.
 <br>
 <p align="center">
   <img src="docs/assets/columbina-storyboard.png" width="100%"
-       alt="Twelve small scenes of the same figure, with the name Columbina and a mark for it.">
+       alt="Twelve small scenes of the same figure, with the name Clavilux and a mark for it.">
 </p>
 
 The words in this picture belong to the picture. They are no list of what the program
@@ -75,23 +75,23 @@ part of the software, and the license below does not cover them. See
 
 ## What it is
 
-Columbina runs an agent against a language model and lets it work in a directory of
+Clavilux runs an agent against a language model and lets it work in a directory of
 yours. The agent reads, searches and changes files and runs commands, and what a call may
-do is decided before it runs. Everything that Columbina is made of is a plugin of a small
+do is decided before it runs. Everything that Clavilux is made of is a plugin of a small
 asyncio kernel: the model adapter, the tool registry, the session log, and the agent loop
 itself.
 
 <p align="center">
   <img src="docs/assets/demo.gif" width="100%"
-       alt="Columbina at the terminal: the agent reads check.py and calc.py, mends calc.py, asks before it runs python check.py, and says what was wrong.">
+       alt="Clavilux at the terminal: the agent reads check.py and calc.py, mends calc.py, asks before it runs python check.py, and says what was wrong.">
 </p>
 <p align="center">
   <sub>A run of DeepSeek, played again at the terminal: the replies are those of a recorded run, and the tools ran for real. <a href="docs/assets/README.md#the-demo">How it was made</a></sub>
 </p>
 
-**Status:** active development. Columbina is on PyPI and ships with its background service
-and cross-platform desktop application, including multi-agent workflows and the editing studio. `columbina` holds a
-conversation with an agent at the terminal, and `columbina run` gives it one task and
+**Status:** active development. Clavilux is on PyPI and ships with its background service
+and cross-platform desktop application, including multi-agent workflows and the editing studio. `clavilux` holds a
+conversation with an agent at the terminal, and `clavilux run` gives it one task and
 prints the answer. The agent talks to a model over the OpenAI Chat Completions protocol,
 DeepSeek by default, and to Claude over the Messages API of Anthropic. A conversation that
 outgrows its model is made shorter by itself,
@@ -104,44 +104,44 @@ network.
 
 ### The desktop application
 
-The desktop application holds a conversation with Columbina in a window. It bundles Python
+The desktop application holds a conversation with Clavilux in a window. It bundles Python
 and the service process, so nothing else needs to be installed, and it is downloaded from
 the [releases](https://github.com/Yueran-ML/agent-harness/releases) of this repository:
 
-- On Windows 10 or 11 on x64, unpack `Columbina-…-windows-x64.zip` and open `Columbina.exe`.
+- On Windows 10 or 11 on x64, unpack `Clavilux-…-windows-x64.zip` and open `Clavilux.exe`.
   The application is not signed, so SmartScreen asks once: choose *More info*, then
   *Run anyway*.
-- On macOS 12 or later on Apple silicon, unpack `Columbina-…-macos-arm64.zip` and move
-  `Columbina.app` into *Applications*. It is not signed with a certificate of Apple, and
+- On macOS 12 or later on Apple silicon, unpack `Clavilux-…-macos-arm64.zip` and move
+  `Clavilux.app` into *Applications*. It is not signed with a certificate of Apple, and
   macOS opens it once this command has been run in a terminal:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Columbina.app
+xattr -dr com.apple.quarantine /Applications/Clavilux.app
 ```
 
 The first page leads to a service of models and its key, to GitHub if you like, and to a
-project folder. *Just chat* begins a conversation that belongs to no project, in which Columbina
+project folder. *Just chat* begins a conversation that belongs to no project, in which Clavilux
 changes no file and runs no command. [desktop/README.md](desktop/README.md) says what the window
 does.
 
 ### The command line
 
-Columbina needs Python 3.11 or newer, and is installed from
-[PyPI](https://pypi.org/project/columbina/):
+Clavilux needs Python 3.11 or newer, and is installed from
+[PyPI](https://pypi.org/project/clavilux/):
 
 ```bash
-pip install columbina
+pip install clavilux
 ```
 
-With [uv](https://docs.astral.sh/uv/), `uv tool install columbina` installs the command apart
-from other projects, and `uv tool upgrade columbina` brings it up to date later. The tools of
+With [uv](https://docs.astral.sh/uv/), `uv tool install clavilux` installs the command apart
+from other projects, and `uv tool upgrade clavilux` brings it up to date later. The tools of
 servers that speak the Model Context Protocol need a few more packages, which
-`pip install "columbina[mcp]"` brings along.
+`pip install "clavilux[mcp]"` brings along.
 
-A model comes from a service, and a service wants an API key. Columbina asks for both:
+A model comes from a service, and a service wants an API key. Clavilux asks for both:
 
 ```bash
-columbina setup
+clavilux setup
 ```
 
 It asks which service the model is to come from, which model to use, and for the key.
@@ -151,10 +151,10 @@ protocol of Anthropic itself, which keeps the beginning of a conversation in a c
 tells what the model thought. Any other service that speaks the OpenAI Chat Completions
 protocol is added by its address. The key is typed without being shown. It is
 stored in the keyring of the system, such as the Credential Manager of Windows or the
-Keychain of macOS, and in a file in `~/.columbina` where the system has none.
+Keychain of macOS, and in a file in `~/.clavilux` where the system has none.
 
 A key can be given in an environment variable instead, and the variable goes before a
-stored key. Where nothing was chosen, Columbina talks to DeepSeek and reads
+stored key. Where nothing was chosen, Clavilux talks to DeepSeek and reads
 `DEEPSEEK_API_KEY`. In PowerShell on Windows:
 
 ```powershell
@@ -171,12 +171,12 @@ Set like this, the variable lasts until that window is closed. A key is read whe
 is made. It is never part of a profile or of a stored session, and it is cut out of every
 error message before the message is shown or stored.
 
-`columbina doctor` sees whether all of this is in place. It asks the service for its models
+`clavilux doctor` sees whether all of this is in place. It asks the service for its models
 with the key, looks for the shell and the sandbox, and says in a line each what would be in
 the way of a session.
 
-`columbina balance` says how much money the account of the key has left. DeepSeek is the one
-service that tells a program. `columbina reasoning-language zh` has the model reason in
+`clavilux balance` says how much money the account of the key has left. DeepSeek is the one
+service that tells a program. `clavilux reasoning-language zh` has the model reason in
 Chinese from the next turn on, in every conversation; `en` and `ja` are the others, and `none`
 asks for no language.
 
@@ -184,13 +184,13 @@ A conversation at the terminal begins with this command, and the agent works in 
 directory that it is given in:
 
 ```bash
-columbina
+clavilux
 ```
 
 A task can also be given on the command line, and the answer is printed:
 
 ```bash
-columbina run "What does this project do? Answer in three sentences."
+clavilux run "What does this project do? Answer in three sentences."
 ```
 
 `--cwd DIR` names another directory for the agent to work in.
@@ -200,13 +200,13 @@ It reads issues, pull requests and their checks, clones, pushes a branch, opens 
 request and comments, and it asks you before every push, pull request and comment.
 
 ```bash
-columbina login github
+clavilux login github
 ```
 
 ### More that the agent does
 
 - **The web.** `web_fetch` reads a page as text, and `web_search` searches DuckDuckGo with no
-  key; `columbina search-key` keeps a key of Tavily or Brave instead. Addresses of this machine
+  key; `clavilux search-key` keeps a key of Tavily or Brave instead. Addresses of this machine
   and of its network are never fetched.
 - **Pictures.** `read` shows a picture to a model that takes pictures, and a screenshot pasted
   into the desktop application goes with the message.
@@ -216,21 +216,21 @@ columbina login github
   `/rewind` lists the turns, and `/rewind N` puts the files back as they were before turn N.
 - **Planning first.** In plan mode, `/plan`, the agent reads and thinks and changes nothing.
 - **What a conversation is made of.** `/context` says it, and `/compact WHAT TO KEEP` sums it up
-  with what to keep. The status line says about what a task cost; `columbina sessions stats`
+  with what to keep. The status line says about what a task cost; `clavilux sessions stats`
   sums the sessions up, with what you said of their turns with `/verdict`.
 - **A page of a conversation.** `/export` writes the conversation into a page of HTML, and
   `/export md` into Markdown.
-- **An answer that fits a schema.** `columbina run --output-schema FILE` has the answer fit a JSON
+- **An answer that fits a schema.** `clavilux run --output-schema FILE` has the answer fit a JSON
   Schema, and prints it as JSON.
 - **A network of a few hosts.** With Docker, the commands may reach the hosts that the profile
   allows, and no others.
-- **Scheduled tasks.** `columbina schedules add` has a task run every so many minutes, every
+- **Scheduled tasks.** `clavilux schedules add` has a task run every so many minutes, every
   hour, day or week while the desktop application is open.
-- **A worktree for a task.** `columbina worktrees add NAME` gives a task a copy of the project on a
+- **A worktree for a task.** `clavilux worktrees add NAME` gives a task a copy of the project on a
   branch of its own, which is merged into the project, or dropped, when it is done.
-- **An editor holds the conversation.** `columbina acp` speaks the Agent Client Protocol, for an
+- **An editor holds the conversation.** `clavilux acp` speaks the Agent Client Protocol, for an
   editor such as Zed.
-- **Video.** With `COLUMBINA_VIDEO=1` the agent cuts a film by what is said in it, adds
+- **Video.** With `CLAVILUX_VIDEO=1` the agent cuts a film by what is said in it, adds
   subtitles from the speech, grades it on the nodes of the Color page, matches its shots and
   exports it, on the same timeline as the editing studio below. In the desktop application the
   switch *Video tools* in the settings, or its button in the head of the conversation beside the
@@ -240,8 +240,8 @@ columbina login github
 
 A workflow is a script that hands the parts of a task to many agents and gathers what they
 return. The agent writes one and runs it with its tool `workflow`, or runs a saved one: a file
-of Markdown in `.columbina/workflows` of the project, one kept for all projects, or one of those
-that come with Columbina, `review`, `research`, `judge` and `migrate`. In the desktop
+of Markdown in `.clavilux/workflows` of the project, one kept for all projects, or one of those
+that come with Clavilux, `review`, `research`, `judge` and `migrate`. In the desktop
 application, *Workflows* in the bar of the window, or Ctrl+Shift+J (⇧⌘J on macOS), lists the
 runs of the project by task, with how far each has come and what it cost. A run shows its
 script, its log and the tree of its agents: an agent that runs can be told something, one that
@@ -321,34 +321,34 @@ of data, and a range from an In to an Out point. A preset keeps the settings tha
 one timeline.
 
 The studio runs on Windows and macOS. On Linux its entry is grayed out and says why, and the
-rest of Columbina runs there as usual. The agent's video tools and `columbina video` use the same
+rest of Clavilux runs there as usual. The agent's video tools and `clavilux video` use the same
 engine as the studio: each package brings its own (`resources/engine` on Windows,
-`Columbina.app/Contents/Resources/engine` on macOS), and in development the desktop application
-finds one built from `engine/` of the repository, or the one that `COLUMBINA_ENGINE` names.
+`Clavilux.app/Contents/Resources/engine` on macOS), and in development the desktop application
+finds one built from `engine/` of the repository, or the one that `CLAVILUX_ENGINE` names.
 
 ### An assistant in Feishu
 
-Columbina can also answer you in [Feishu](https://www.feishu.cn) or Lark, through a custom app
+Clavilux can also answer you in [Feishu](https://www.feishu.cn) or Lark, through a custom app
 of your own that only you talk to. It reads the documents that you share with the app and the
 files of text that you send it, and takes a skill that is sent as a `SKILL.md`. It runs no
 commands and changes none of your files: what you send it is kept in a folder of its own,
-`~/Columbina/feishu`, and you may let it change the files in that folder. In the desktop
+`~/Clavilux/feishu`, and you may let it change the files in that folder. In the desktop
 application it is set up under *Settings*, *Assistant in Feishu*, which also lists what to do in
 the developer console of Feishu. While it runs, closing the window keeps the application in the
 tray (the menu bar of macOS), and the application can start there when you sign in to Windows or
 log in to your Mac; macOS may want you to allow it first, in System Settings under General,
-Login Items. At the command line, `columbina feishu --setup` takes the app and `columbina feishu`
-runs the assistant. The package of its connection comes with `pip install "columbina[feishu]"`.
+Login Items. At the command line, `clavilux feishu --setup` takes the app and `clavilux feishu`
+runs the assistant. The package of its connection comes with `pip install "clavilux[feishu]"`.
 
 ### An assistant in WeCom
 
-In the same way, Columbina can answer you in [WeCom](https://work.weixin.qq.com), through a smart
+In the same way, Clavilux can answer you in [WeCom](https://work.weixin.qq.com), through a smart
 bot of your own that uses the API mode with a long connection. It answers you alone, in your
 chat with the bot, and reads what you write or say there and the files of text that you send
-it. It works in a folder of its own, `~/Columbina/wecom`, and is set up under *Settings*,
+it. It works in a folder of its own, `~/Clavilux/wecom`, and is set up under *Settings*,
 *Assistant in WeCom*, with the Bot ID and the Secret from the page of the bot. At the command
-line, `columbina wecom --setup` takes the bot and `columbina wecom` runs the assistant. What it
-needs comes with `pip install "columbina[wecom]"`.
+line, `clavilux wecom --setup` takes the bot and `clavilux wecom` runs the assistant. What it
+needs comes with `pip install "clavilux[wecom]"`.
 
 Put the bot in a group, and it answers whoever mentions it there, in a conversation for each
 group. In a group it only reads, and only the files of the folder that the group has in
@@ -356,17 +356,17 @@ group. In a group it only reads, and only the files of the folder that the group
 
 ### An assistant in QQ
 
-Columbina can chat in [QQ](https://q.qq.com) too, through a bot of your own whose events come by
+Clavilux can chat in [QQ](https://q.qq.com) too, through a bot of your own whose events come by
 WebSocket. In a direct message it answers you alone; put it in a group, and it answers whoever
 mentions it there, in a conversation for each group. It answers quickly with a fast model that
 thinks not at all, changes none of your files and runs no command, and is given none of your own
 instructions. In a group its one tool is `remember`: whoever writes there may ask it to remember
 something, and it writes that down in the memory of the group, a file in the folder of the group
-under `~/Columbina/qq/groups`, which holds 4000 characters and is read to it as each turn begins. It is
+under `~/Clavilux/qq/groups`, which holds 4000 characters and is read to it as each turn begins. It is
 set up under *Settings*, *Assistant in QQ*, with the AppID and the AppSecret of the bot; there
-each group is given a name, and its memory is read or forgotten. At the command line, `columbina qq --setup`
-takes the bot and `columbina qq` runs the assistant. What it needs comes with
-`pip install "columbina[qq]"`.
+each group is given a name, and its memory is read or forgotten. At the command line, `clavilux qq --setup`
+takes the bot and `clavilux qq` runs the assistant. What it needs comes with
+`pip install "clavilux[qq]"`.
 
 Each assistant may ask a model of its own, and think as hard as you choose for it, in its part of
 *Settings* or with `--model` and `--effort`. What is left empty follows what holds for all.

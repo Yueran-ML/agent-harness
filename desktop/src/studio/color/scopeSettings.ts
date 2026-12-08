@@ -293,7 +293,7 @@ export function drawPicture(canvas: HTMLCanvasElement, rgba: string, width: numb
 
 // ---- The preferences -----------------------------------------------------------------------
 
-export const scopesStorageKey = 'columbina-scopes';
+export const scopesStorageKey = 'clavilux-scopes';
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const oneOf = <T extends string | number>(value: unknown, allowed: readonly T[], otherwise: T): T => (allowed.includes(value as T) ? value as T : otherwise);

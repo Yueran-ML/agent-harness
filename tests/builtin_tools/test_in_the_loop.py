@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-import columbina.fs
-import columbina.sandbox
-from columbina.agent import Agent
-from columbina.builtin_tools import edit, read, write
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import ToolResultEvent
+import clavilux.fs
+import clavilux.sandbox
+from clavilux.agent import Agent
+from clavilux.builtin_tools import edit, read, write
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import ToolResultEvent
 from support.loop import Harness, idle
 
 
@@ -21,8 +21,8 @@ from support.loop import Harness, idle
 async def files(harness: Harness) -> Path:
     """The working directory of an agent that can read, write and edit files."""
     ctx = harness.ctx
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
     await ctx.plugin(read)
     await ctx.plugin(write)
     await ctx.plugin(edit)

@@ -1,5 +1,5 @@
 // Try the package that electron/package.mjs made on this system, as someone who downloads it would
-// have it: the pages and the three visual files are in it, and its Python runs Clavilux on its own.
+// have it: the pages and the icon are in it, and its Python runs Clavilux on its own.
 // The Python is given a home of its own, a keyring that keeps nothing and a scripted model, so no key
 // and no service of a model is needed. It answers a task, and it greets and leaves as the window has
 // it do. Nothing of this is written into the package. Before that, its licences and notices are
@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { checkPackageAssets } from './check-package-assets.mjs';
+import { ICON_FILE, ICON_SIZES, iconFileOf } from './draw-icon.mjs';
 import { NOTICES_FILE } from './npm-notices.mjs';
 import { hygieneProblems } from './package-hygiene.mjs';
 import { CREDITS_FILE, LICENCES_FOLDER } from './package-licences.mjs';
@@ -91,7 +92,7 @@ function greetAndLeave(options) {
 
 // What the window shows.
 const page = path.join(resources, 'app', 'dist');
-for (const name of ['index.html', 'key.html', 'feishu.html', 'wecom.html', 'columbina-intro-extended.mp4', 'moonlit-columbina.png', 'clavilux-icon.png', 'ASSET-NOTICES.txt']) {
+for (const name of ['index.html', 'key.html', 'feishu.html', 'wecom.html', ICON_FILE, ...ICON_SIZES.map(iconFileOf), 'ASSET-NOTICES.txt']) {
   await stat(path.join(page, name)).catch(() => fail(`it has no ${name}`));
 }
 await checkPackageAssets(page);

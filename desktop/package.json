@@ -8,7 +8,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "assets:prepare": "node scripts/prepare-assets.mjs",
-    "assets:extend": "node scripts/extend-intro.mjs",
+    "assets:svg": "node scripts/draw-icon.mjs --svg ../docs/assets/clavilux-icon.svg",
     "predev": "npm run assets:prepare",
     "dev": "vite --host 127.0.0.1",
     "prebuild": "npm run assets:prepare",

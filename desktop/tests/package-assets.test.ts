@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import { bundleLensfun, gitRevision, locateLensfun } from '../electron/engine-bundle.mjs';
 import { checkPackageAssets } from '../scripts/check-package-assets.mjs';
+import { ICON_FILE, ICON_SIZES, iconFileOf } from '../scripts/draw-icon.mjs';
+import { prepareAssets, RETIRED_ASSETS } from '../scripts/prepare-assets.mjs';
 
 const directories: string[] = [];
 async function bundle() {
@@ -17,9 +19,11 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
-it('permits the runtime visual assets and their notice', async () => {
+it('permits the icon, in its sizes, the pets and the notice', async () => {
   const directory = await bundle();
-  for (const name of ['columbina-intro-extended.mp4', 'moonlit-columbina.png', 'clavilux-icon.png', 'ASSET-NOTICES.txt']) {
+  await mkdir(path.join(directory, 'icons'));
+  await mkdir(path.join(directory, 'pets', 'lumen'), { recursive: true });
+  for (const name of ['clavilux-icon.png', 'icons/clavilux-16.png', 'icons/clavilux-256.png', 'pets/lumen/spritesheet.png', 'ASSET-NOTICES.txt']) {
     await writeFile(path.join(directory, name), 'fixture');
   }
   await expect(checkPackageAssets(directory)).resolves.toBeUndefined();
@@ -32,11 +36,33 @@ it('rejects local BGM even in a nested asset directory', async () => {
   await expect(checkPackageAssets(directory)).rejects.toThrow('must not enter a public package');
 });
 
-it('rejects accidental inclusion of the original video', async () => {
-  const directory = await bundle();
-  await writeFile(path.join(directory, 'columbina-intro.mp4'), 'fixture');
-  await expect(checkPackageAssets(directory)).rejects.toThrow('Only the silent extended opening');
+it('rejects any film, for the opening is drawn as it plays', async () => {
+  for (const name of ['columbina-intro-extended.mp4', 'columbina-intro.mp4', 'opening.webm']) {
+    const directory = await bundle();
+    await writeFile(path.join(directory, name), 'fixture');
+    await expect(checkPackageAssets(directory)).rejects.toThrow('No film belongs in the package');
+  }
 });
+
+it('rejects the artwork of the old name that an older build left in public/', async () => {
+  for (const name of ['moonlit-columbina.png', 'columbina-icon.png']) {
+    const directory = await bundle();
+    await writeFile(path.join(directory, name), 'fixture');
+    await expect(checkPackageAssets(directory)).rejects.toThrow('artwork of the old name');
+  }
+});
+
+it('draws the assets of the page, and takes away what an older build left there', async () => {
+  const out = await bundle();
+  for (const name of RETIRED_ASSETS) await writeFile(path.join(out, name), 'of an older build');
+  const { icons, pets } = await prepareAssets(out);
+  expect(icons).toEqual(expect.arrayContaining([ICON_FILE, ...ICON_SIZES.map(iconFileOf)]));
+  for (const file of icons) expect((await readFile(path.join(out, file))).subarray(1, 4).toString()).toBe('PNG');
+  expect(pets.length).toBeGreaterThan(0);
+  expect(await readFile(path.join(out, 'ASSET-NOTICES.txt'), 'utf8')).toContain("drawn by Clavilux's own code");
+  for (const name of RETIRED_ASSETS) expect(existsSync(path.join(out, name))).toBe(false);
+  await expect(checkPackageAssets(out)).resolves.toBeUndefined();
+}, 120_000);
 
 // The database of Lensfun, which the package brings in resources/lensfun.
 

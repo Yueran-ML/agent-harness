@@ -292,7 +292,9 @@ describe('what the packed application holds of the shell', () => {
     expect(shell).toContain("require('./pets.cjs')");
     expect(shell).toContain("require('./themes.cjs')");
     expect(shell).toContain("require('./models.cjs')");
-    for (const file of ['main.cjs', 'pets.cjs', 'themes.cjs', 'models.cjs', ...named]) expect(packer, file).toContain(`'/electron/${file}'`);
+    // And so is what moves what Columbina left behind.
+    expect(shell).toContain("require('./oldnames.cjs')");
+    for (const file of ['main.cjs', 'pets.cjs', 'themes.cjs', 'models.cjs', 'oldnames.cjs', ...named]) expect(packer, file).toContain(`'/electron/${file}'`);
   });
 
   it('is the seven pages of the build', () => {

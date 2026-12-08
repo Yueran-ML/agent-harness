@@ -11,9 +11,9 @@ releases of the repository, as the [README](../README.md#the-desktop-application
 Each bundles Python with Clavilux, and nothing else needs to be
 installed. The application also runs from source.
 
-The icon of the application, an indigo prism, is a drawing kept in the repository, and the
-opening, a beam of light, is drawn by code. The MIT license covers both, as it covers the
-rest. [ASSETS.md](ASSETS.md) says where they and the typefaces come from.
+The icon of the application, a prism of glass on indigo, and its opening, a beam of light,
+are drawn by code, the icon at each build and the opening as it plays, and the MIT license
+covers them as it covers the rest. [ASSETS.md](ASSETS.md) says where the typefaces come from.
 
 ## Run from source
 

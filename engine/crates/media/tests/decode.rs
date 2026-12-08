@@ -237,6 +237,13 @@ fn every_frame_of_mpeg_ps_of_mpeg_2() {
 }
 
 #[test]
+fn every_frame_of_mpeg_ps_of_h264() {
+    if let Some(seeks) = every_frame_of(Sample::PsH264, 8, 30) {
+        assert!(seeks <= 2, "{seeks} seeks for a frame");
+    }
+}
+
+#[test]
 fn every_frame_of_m2ts() {
     if let Some(seeks) = every_frame_of(Sample::M2ts, 8, 30) {
         assert!(seeks <= 2, "{seeks} seeks for a frame");

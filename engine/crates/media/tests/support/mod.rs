@@ -47,6 +47,9 @@ pub enum Sample {
     TsMpeg2,
     /// MPEG-PS (`.mpg`) of MPEG-2: as [`Sample::TsMpeg2`].
     PsMpeg2,
+    /// MPEG-PS (`.mpg`, as `-f vob` writes it) of H.264, as some cameras write it: as
+    /// [`Sample::TsH264`], with AC-3 sound in stereo at 48 kHz for 4 s.
+    PsH264,
     /// M2TS, as AVCHD cameras write it, of H.264: as [`Sample::TsH264`].
     M2ts,
     /// Matroska: 4 s of picture (100 frames) and 6 s of sound; Matroska says how long the file
@@ -251,6 +254,7 @@ impl Sample {
             | Sample::TsH264
             | Sample::TsMpeg2
             | Sample::PsMpeg2
+            | Sample::PsH264
             | Sample::M2ts
             | Sample::MkvLongSound
             | Sample::MkvLateStart
@@ -319,6 +323,7 @@ impl Sample {
             Sample::TsH264 => "v1-ts-h264.ts",
             Sample::TsMpeg2 => "v1-ts-mpeg2.ts",
             Sample::PsMpeg2 => "v1-ps-mpeg2.mpg",
+            Sample::PsH264 => "v1-ps-h264-ac3.mpg",
             Sample::M2ts => "v1-avchd-h264.m2ts",
             Sample::MkvLongSound => "v1-mkv-sound-longer.mkv",
             Sample::MkvLateStart => "v1-mkv-picture-from-1s.mkv",
@@ -981,6 +986,12 @@ fn recipes(sample: Sample, encoders: &str) -> Vec<Recipe> {
         ),
         Sample::TsMpeg2 => one_step(mpeg2(), &small(""), false, &["-f", "mpegts"]),
         Sample::PsMpeg2 => one_step(mpeg2(), &small(""), false, &["-f", "vob"]),
+        Sample::PsH264 => one_step(
+            h264(encoders, 25),
+            &format!("{};{}", small(""), sound(4)),
+            true,
+            &["-c:a", "ac3", "-b:a", "192k", "-f", "vob"],
+        ),
         Sample::MkvLongSound => one_step(
             h264(encoders, 25),
             &format!("{};{}", small(""), sound(6)),

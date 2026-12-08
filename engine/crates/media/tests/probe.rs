@@ -296,6 +296,7 @@ fn the_duration_of_mpeg_ts_and_ps_counts_from_the_start_of_the_picture() {
         Sample::TsH264,
         Sample::TsMpeg2,
         Sample::PsMpeg2,
+        Sample::PsH264,
         Sample::M2ts,
     ] {
         let Some(made) = media(sample) else {
@@ -317,6 +318,25 @@ fn the_duration_of_mpeg_ts_and_ps_counts_from_the_start_of_the_picture() {
         };
         assert_eq!(video.codec, codec);
     }
+}
+
+#[test]
+fn mpeg_ps_of_h264_is_read_with_its_picture_and_its_sound() {
+    // MPEG-PS finds what the picture of a VOB or MPG is by probing it: H.264 is found by the raw
+    // demuxer of H.264, without which libav takes the picture for MP3 and the file has no video.
+    let Some(made) = media(Sample::PsH264) else {
+        return;
+    };
+    let facts = probe(&made.path).unwrap();
+    let video = facts.video.clone().unwrap();
+    assert_eq!((video.width, video.height), (640, 360));
+    assert_eq!(video.rate, Rate { num: 25, den: 1 });
+    assert_eq!((video.codec.as_str(), video.bits), ("h264", 8));
+    let audio = facts.audio.clone().unwrap();
+    assert_eq!(
+        (audio.rate, audio.channels, audio.codec.as_str()),
+        (48000, 2, "ac3")
+    );
 }
 
 #[test]

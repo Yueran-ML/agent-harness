@@ -18,6 +18,25 @@ import { consentOf, scopeOf } from './tell';
  * next question. In its first moment nothing answers a card, neither a key
  * nor a click, because either may have been on its way to something else.
  */
+function localizeApprovalReason(reason: string, isZh: boolean): string {
+  if (!isZh) return reason;
+  if (reason === 'No rule allows this command, and nothing holds it here.') {
+    return '没有放行该命令的权限规则，且当前未启用命令隔离。';
+  }
+  if (reason === 'No rule allows calls of this tool.') {
+    return '没有放行该工具调用的权限规则。';
+  }
+  if (reason === 'No rule can allow this command: it is not of the plain shape that can be taken apart with certainty.') {
+    return '该命令包含复杂语法结构，无法被权限规则自动拆解核验。';
+  }
+  if (reason === 'A workflow starts agents that may read and change files and spend money.') {
+    return '工作流会启动多个 Agent，可能读写文件并产生调用费用。';
+  }
+  const ruleMatch = /^The rule (.+) wants somebody to be asked first\.$/.exec(reason);
+  if (ruleMatch) return `权限规则 ${ruleMatch[1]} 要求在执行前先征得确认。`;
+  return reason;
+}
+
 export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, onForRun, keys = true }: {
   approval: PendingApproval;
   cancelling: boolean;
@@ -79,7 +98,7 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, on
     <pre className="block consent-target" tabIndex={0} data-test="consent-target">{text}</pre>
     {approval.reason && <details className="aside">
       <summary><ChevronRight size={13} aria-hidden="true" />{words.label.whyItAsks}</summary>
-      <p className="consent-why">{approval.reason}</p>
+      <p className="consent-why">{localizeApprovalReason(approval.reason, words.label.whyItAsks === '为什么要问')}</p>
     </details>}
 
     <div className="consent-actions">

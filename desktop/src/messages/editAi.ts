@@ -9,22 +9,22 @@
  */
 const entries = {
   // Smart Reframe, in the Video tab of the Inspector, and its box on the viewer.
-  'Smart Reframe': ['智能重新构图', 'スマートリフレーム'],
+  'Smart Reframe': ['智能重构图', 'スマートリフレーム'],
   'Object of Interest': ['关注对象', '注目するオブジェクト'],
   'Auto': ['自动', '自動'],
   'Reference Point': ['参考点', 'リファレンスポイント'],
-  'Show the box on the viewer': ['在检视器上显示框', 'ビューアにボックスを表示'],
-  'Reframe': ['重新构图', 'リフレーム'],
-  'Smart Reframe works on clips of moving pictures.': ['智能重新构图只适用于动态画面的片段。', 'スマートリフレームは動画のクリップにのみ使えます。'],
+  'Show the box on the viewer': ['在检视器上显示参考框', 'ビューアにボックスを表示'],
+  'Reframe': ['重构图', 'リフレーム'],
+  'Smart Reframe works on clips of moving pictures.': ['智能重构图仅适用于视频片段。', 'スマートリフレームは動画のクリップにのみ使えます。'],
   'The picture of this clip has the shape of the timeline: give the timeline another size to reframe it.': [
-    '这个片段的画面与时间线的比例相同，请先给时间线另设尺寸再重新构图。',
+    '该片段画幅比例与时间线一致，请先修改时间线分辨率后再进行重构图。',
     'このクリップの画像はタイムラインと同じ縦横比です。リフレームするには、タイムラインのサイズを変えてください。',
   ],
-  'None of the models that find the subject is installed.': ['查找主体所需的模型都还没有安装。', '被写体を見つけるモデルがどれもインストールされていません。'],
-  'Reference Point needs the viewer of the Edit page.': ['参考点需要剪辑页的检视器。', 'リファレンスポイントにはエディットページのビューアが必要です。'],
+  'None of the models that find the subject is installed.': ['尚未安装识别主体所需的模型。', '被写体を見つけるモデルがどれもインストールされていません。'],
+  'Reference Point needs the viewer of the Edit page.': ['需在剪辑页检视器中才能设置参考点。', 'リファレンスポイントにはエディットページのビューアが必要です。'],
   'Show the box on the viewer to place it around the subject.': ['在检视器上显示框，再把它放到主体周围。', 'ボックスをビューアに表示して、被写体の周りに置いてください。'],
   'Drag the box around the subject on the viewer, then choose Reframe.': [
-    '在检视器上把框拖到主体周围，然后选择“重新构图”。', 'ビューアでボックスを被写体の周りにドラッグしてから、「リフレーム」を選んでください。',
+    '在检视器上将参考框拖至主体周围，然后点击“重构图”。', 'ビューアでボックスを被写体の周りにドラッグしてから、「リフレーム」を選んでください。',
   ],
   'Move the playhead onto this clip to place the box.': ['把播放头移到这个片段上，才能放置框。', 'ボックスを置くには、再生ヘッドをこのクリップの上に移動してください。'],
   'Turn the Transform controls off to place the box.': ['关闭变换控制后才能放置框。', 'ボックスを置くには、トランスフォームコントロールをオフにしてください。'],

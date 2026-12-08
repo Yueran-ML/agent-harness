@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { joinWords } from '../../messages/spacing';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
 import {
@@ -170,7 +171,7 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
       {mark !== null && <span className="photo-slider-mark" role="img" aria-label={mark} title={mark} data-test={`basic-mark-${name}`} />}
     </label>
     <input id={`${id}-value`} className="photo-slider-value mono" type="text" inputMode="decimal" autoComplete="off" spellCheck={false}
-      aria-label={`${label} ${words.label.studio.photoPage.basic.value}`} value={shown} disabled={disabled}
+      aria-label={joinWords(label, words.label.studio.photoPage.basic.value)} value={shown} disabled={disabled}
       onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={send}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;

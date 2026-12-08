@@ -12,14 +12,14 @@
 const entries = {
   'Credits and licences': ['致谢与许可', 'クレジットとライセンス'],
   'Models that are downloaded when they are first used': ['首次使用时才下载的模型', '初めて使うときにダウンロードするモデル'],
-  'Open its page': ['打开它的网页', 'ページを開く'],
+  'Open its page': ['打开项目主页', 'ページを開く'],
   // What the list is, and where the whole notices are.
   'Columbina is made with the software and the data of others, each under its own licence.': [
-    'Columbina 使用了他人的软件和数据，它们各自遵循自己的许可。',
+    'Columbina 使用了第三方开源软件与数据，均遵循各自的许可证。',
     'Columbina は他者のソフトウェアとデータを使っています。それぞれに固有のライセンスがあります。',
   ],
   'Their whole notices and the texts of their licences come with the application, beside its engine.': [
-    '它们完整的声明和许可文本随应用程序一起提供，位于引擎旁边。',
+    '完整版权声明与许可证全文随应用程序附带，存放在引擎同级目录中。',
     'それらの表示とライセンスの全文は、アプリケーションのエンジンの隣にあります。',
   ],
   // What Columbina does with each piece of software.
@@ -31,7 +31,7 @@ const entries = {
   'Reads the raw files of cameras.': ['读取相机的 RAW 文件。', 'カメラの RAW ファイルを読み込みます。'],
   'Finds the corrections of a lens.': ['查找镜头的校正数据。', 'レンズの補正データを見つけます。'],
   'Runs the models of the Photo page on the processor, and on the graphics card when it is chosen.': [
-    '在处理器上运行照片页面的模型，选择显卡时则在显卡上运行。',
+    '默认在 CPU 上运行照片页模型，选用显卡时则通过 GPU 运行。',
     '写真ページのモデルをプロセッサーで実行します。グラフィックスカードを選んだ場合はそちらで実行します。',
   ],
   'FFmpeg holds code of libjpeg for its discrete cosine transforms.': [

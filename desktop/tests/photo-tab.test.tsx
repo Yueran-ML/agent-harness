@@ -134,7 +134,7 @@ describe('the Photo tab', () => {
     expect(all('photo-tab')).toHaveLength(1);
     expect(field('exposure').value).toBe('0.00');
     expect(track('temperature').getAttribute('aria-label')).toBe('色温');
-    expect(the('basic-group-presence').querySelector('h3')!.textContent).toBe('偏好');
+    expect(the('basic-group-presence').querySelector('h3')!.textContent).toBe('质感');
   });
 
   it('says to choose a photo where there is none', () => {

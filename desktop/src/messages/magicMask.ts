@@ -17,21 +17,21 @@ const entries = {
   'Delete Object': ['删除对象', 'オブジェクトを削除'],
   // The tools on the viewer: the click tools (the plus and minus eyedroppers, p. 3207) and the paint tools with the size of the brush.
   'Tools': ['工具', 'ツール'],
-  'Click to Add': ['单击添加', 'クリックで追加'],
-  'Click to Subtract': ['单击减去', 'クリックで除外'],
-  'Paint to Add': ['绘制添加', 'ペイントで追加'],
-  'Paint to Subtract': ['绘制减去', 'ペイントで除外'],
+  'Click to Add': ['点选添加', 'クリックで追加'],
+  'Click to Subtract': ['点选排除', 'クリックで除外'],
+  'Paint to Add': ['涂抹添加', 'ペイントで追加'],
+  'Paint to Subtract': ['涂抹排除', 'ペイントで除外'],
   'Brush Size': ['画笔大小', 'ブラシサイズ'],
   // The tracking controls, from left to right (p. 3206).
   'Tracking': ['跟踪', 'トラッキング'],
   'Go To Reference Frame': ['转到参考帧', '参照フレームへ移動'],
   'Go To First Frame of Tracked Area': ['转到跟踪区域的第一帧', 'トラッキング範囲の最初のフレームへ移動'],
-  'Track One Frame Reverse': ['向后跟踪一帧', '1 フレーム逆方向にトラッキング'],
-  'Track Reverse': ['向后跟踪', '逆方向にトラッキング'],
+  'Track One Frame Reverse': ['反向跟踪一帧', '1 フレーム逆方向にトラッキング'],
+  'Track Reverse': ['反向跟踪', '逆方向にトラッキング'],
   'Stop Tracking': ['停止跟踪', 'トラッキングを停止'],
   'Track Forward and Reverse': ['双向跟踪', '順方向と逆方向にトラッキング'],
-  'Track Forward': ['向前跟踪', '順方向にトラッキング'],
-  'Track One Frame Forward': ['向前跟踪一帧', '1 フレーム順方向にトラッキング'],
+  'Track Forward': ['正向跟踪', '順方向にトラッキング'],
+  'Track One Frame Forward': ['正向跟踪一帧', '1 フレーム順方向にトラッキング'],
   'Go To Last Frame of Tracked Area': ['转到跟踪区域的最后一帧', 'トラッキング範囲の最後のフレームへ移動'],
   // The mask adjustment controls (p. 3207), Invert and Mask Overlay.
   'Quality': ['质量', '品質'],
@@ -64,8 +64,8 @@ const entries = {
   'Iterations': ['迭代次数', '反復回数'],
   'Denoise': ['降噪', 'ノイズ除去'],
   'In/Out Ratio': ['内/外比例', 'イン/アウト比'],
-  'Black Clip': ['黑色裁切', 'ブラッククリップ'],
-  'White Clip': ['白色裁切', 'ホワイトクリップ'],
+  'Black Clip': ['黑场截断', 'ブラッククリップ'],
+  'White Clip': ['白场截断', 'ホワイトクリップ'],
   'Post Filter': ['后置滤镜', 'ポストフィルター'],
   'Consistency': ['一致性', '一貫性'],
   'Reset Matte Finesse': ['重置遮罩优化', 'マットフィネスをリセット'],
@@ -90,7 +90,7 @@ const entries = {
   // Sentences: what the palette asks of the user, and why it does not do something.
   'Click on the viewer to add an object.': ['在检视器上单击以添加对象。', 'ビューアをクリックしてオブジェクトを追加してください。'],
   'Paint fixes the mask of an object: click on the viewer to add one first.': [
-    '绘制用来修正对象的遮罩：请先在检视器上单击添加一个对象。',
+    '涂抹用于修补对象遮罩，请先在检视器中点选添加对象。',
     'ペイントはオブジェクトのマスクを修正します。先にビューアをクリックしてオブジェクトを追加してください。',
   ],
   'Paint fixes the mask of the current frame only.': ['绘制只修正当前帧的遮罩。', 'ペイントで修正されるのは現在のフレームのマスクだけです。'],
@@ -99,17 +99,17 @@ const entries = {
   'The clicks of a mask are on at most 64 frames.': ['一个遮罩的点击最多分布在 64 帧上。', 'マスクのクリックを置けるフレームは 64 個までです。'],
   'Smart Refine works with Better only.': ['智能优化只在“更好”质量下可用。', 'スマートリファインは「高品質」でのみ使えます。'],
   'Magic Mask works on the grade of a clip, not on that of a timeline or a group.': [
-    '魔法遮罩只作用于片段的调色，不作用于时间线或组的调色。',
+    '魔法遮罩仅适用于片段级调色，不支持时间线或群组调色。',
     'マジックマスクはクリップのグレードに使えます。タイムラインやグループのグレードには使えません。',
   ],
   'Magic Mask works on clips of media, not on titles, colours or nested timelines.': [
-    '魔法遮罩只作用于媒体片段，不作用于标题、纯色或嵌套时间线。',
+    '魔法遮罩仅适用于视频素材片段，不支持标题、纯色或嵌套时间线。',
     'マジックマスクはメディアのクリップに使えます。タイトル、カラー、ネストされたタイムラインには使えません。',
   ],
-  'Photos are not masked by Magic Mask.': ['魔法遮罩不作用于照片。', 'マジックマスクは写真には使えません。'],
+  'Photos are not masked by Magic Mask.': ['魔法遮罩不支持照片。', 'マジックマスクは写真には使えません。'],
   'There is no clip at the playhead.': ['播放头处没有片段。', '再生ヘッドの位置にクリップがありません。'],
   'This clip has a composition of its own, so the AI nodes of the Color page do nothing on it. Use the Magic Mask node of the Fusion page.': [
-    '这个片段有自己的合成，所以调色页面的 AI 节点对它不起作用。请使用 Fusion 页面的魔法遮罩节点。',
+    '该片段包含独立的 Fusion 合成，调色页的 AI 节点无法生效，请改用 Fusion 页的魔法遮罩节点。',
     'このクリップには独自のコンポジションがあるため、カラーページの AI ノードは効きません。Fusion ページのマジックマスクノードを使ってください。',
   ],
   'The model of this quality is not installed.': ['这种质量需要的模型还没有安装。', 'この品質に必要なモデルがインストールされていません。'],
@@ -120,13 +120,13 @@ const entries = {
     '选择遮罩保留的人物部位。都不选时，保留整个对象。', 'マスクに残す人物のパーツを選んでください。何も選ばなければ、オブジェクト全体が残ります。',
   ],
   'Frames that were not tracked have no mask: track the clicks to follow the subject.': [
-    '没有跟踪的帧没有遮罩：请跟踪点击来跟随主体。',
+    '未跟踪的帧不会生成遮罩，请先运行跟踪以跟随主体。',
     'トラッキングしていないフレームにはマスクがありません。クリックをトラッキングして被写体を追ってください。',
   ],
   'The picture shown is not of this clip, so the click was not taken.': [
-    '显示的画面不是这个片段的，所以没有采用这次单击。', '表示されている画像がこのクリップのものではないため、クリックは使われませんでした。',
+    '当前检视器显示的并非此片段画面，本次点击无效。', '表示されている画像がこのクリップのものではないため、クリックは使われませんでした。',
   ],
-  'A click outside the picture is not taken.': ['画面之外的单击不会被采用。', '画像の外のクリックは使われません。'],
+  'A click outside the picture is not taken.': ['画面区域外的点击无效。', '画像の外のクリックは使われません。'],
 } as const;
 
 export type MagicMaskText = keyof typeof entries;

@@ -400,6 +400,6 @@ describe('the Caption Style of a subtitle track', () => {
     mount(subtitles(), { words: zhCN });
     expect(one('caption-style-section').getAttribute('aria-label')).toBe('字幕样式');
     expect(CAPTION_PRESETS.map(preset => one(`caption-preset-${preset}`).textContent)).toEqual(['逐词高亮', '弹出', '卡拉 OK', '逐词显示']);
-    expect(one('caption-style-plain').textContent).toBe('没有样式时，这条轨道的字幕照常绘制。');
+    expect(one('caption-style-plain').textContent).toBe('未添加样式时，该轨道按默认字幕外观显示。');
   });
 });

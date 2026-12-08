@@ -22,7 +22,7 @@ const entries = {
   'One-click beauty': ['一键美颜', 'ワンクリック美顔'],
   'Skin smoothing': ['磨皮', '肌のスムージング'],
   'Find blemishes': ['查找瑕疵', 'シミやニキビを検出'],
-  'Upright': ['Upright 校正', 'Upright 補正'],
+  'Upright': ['Upright', 'Upright 補正'],
   // The stages that the progress of a job tells.
   'Queued': ['排队中', '待機中'],
   'Reading the picture': ['正在读取画面', '画像を読み込み中'],
@@ -43,26 +43,26 @@ const entries = {
   ],
   'A model that this needs is not installed.': ['这项操作需要的模型还没有安装。', '必要なモデルがインストールされていません。'],
   'It was cancelled.': ['已取消。', 'キャンセルされました。'],
-  'Some pixels that this names are not in the project.': ['这项操作用到的部分像素不在项目里。', '一部のピクセルがこのプロジェクトにありません。'],
+  'Some pixels that this names are not in the project.': ['该操作引用的部分像素数据不在当前项目中。', '一部のピクセルがこのプロジェクトにありません。'],
   "A layer's pixels are not of the kind that their place needs.": [
-    '图层像素的种类与它所在的位置不符。', 'レイヤーのピクセルの種類が、その場所に合っていません。',
+    '图层的像素格式与所在图层位置不兼容。', 'レイヤーのピクセルの種類が、その場所に合っていません。',
   ],
   'A mask, a selection or a field is not of the size of the photo.': [
     '蒙版、选区或变形场的尺寸与照片不一致。', 'マスク、選択範囲、または変形フィールドのサイズが写真と一致しません。',
   ],
   'The layer is locked.': ['图层已锁定。', 'レイヤーはロックされています。'],
   'A version with layers or a selection keeps the picture that it starts from.': [
-    '有图层或选区的版本不能更换它所基于的画面。', 'レイヤーや選択範囲のあるバージョンは、元になる画像を変更できません。',
+    '包含图层或选区的版本不能更换其底图。', 'レイヤーや選択範囲のあるバージョンは、元になる画像を変更できません。',
   ],
-  'The result would be larger than 16384 pixels on a side.': ['结果的边长会超过 16384 像素。', '結果の一辺が 16384 ピクセルを超えてしまいます。'],
-  'This is not built yet.': ['这项功能还没有做好。', 'この機能はまだできていません。'],
+  'The result would be larger than 16384 pixels on a side.': ['处理结果的单边尺寸将超过 16384 像素上限。', '結果の一辺が 16384 ピクセルを超えてしまいます。'],
+  'This is not built yet.': ['该功能暂未实现。', 'この機能はまだできていません。'],
   'The tool was let go: another took the pointer.': [
-    '工具已解除：指针被其他操作占用了。', 'ツールを解除しました。別の操作がポインターを使っています。',
+    '已退出当前工具，指针已被其他操作占用。', 'ツールを解除しました。別の操作がポインターを使っています。',
   ],
   'The tool was let go: another photo is shown.': [
-    '工具已解除：现在显示的是另一张照片。', 'ツールを解除しました。別の写真が表示されています。',
+    '已退出当前工具，当前已切换到其他照片。', 'ツールを解除しました。別の写真が表示されています。',
   ],
-  'The licence of this model is not with it.': ['这个模型没有附带它的许可证。', 'このモデルにはライセンスが付属していません。'],
+  'The licence of this model is not with it.': ['缺少该模型的许可证文件。', 'このモデルにはライセンスが付属していません。'],
   'It failed.': ['操作失败了。', '失敗しました。'],
 } as const;
 

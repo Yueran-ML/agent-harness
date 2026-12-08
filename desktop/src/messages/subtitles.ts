@@ -48,10 +48,10 @@ const entries = {
   'Sound level': ['音量电平', '音量レベル'],
   'Speech': ['语音', '発話'],
   'Threshold': ['阈值', 'しきい値'],
-  'Pre Head': ['前留白', 'プリヘッド'],
-  'Post Tail': ['后留白', 'ポストテール'],
+  'Pre Head': ['前导余量', 'プリヘッド'],
+  'Post Tail': ['尾部余量', 'ポストテール'],
   'Minimum to Strip': ['最短移除时长', '削除する最短の長さ'],
-  'Fade Head and Tail': ['首尾淡变', '先頭と末尾をフェード'],
+  'Fade Head and Tail': ['首尾淡入淡出', '先頭と末尾をフェード'],
   'Ripple': ['波纹删除', 'リップル'],
   'Remove': ['移除', '削除'],
   // AI Checkerboard to New Tracks (pp. 3792–3793), whose progress is shown under the title of Resolve's dialog.
@@ -67,7 +67,7 @@ const entries = {
     '字幕は有効なオーディオトラックの発話から作成され、いちばん上の字幕トラックに書き込まれます。字幕トラックがない場合は新しく作成します。',
   ],
   'Dialogue that overlaps on several tracks is not told apart: turn off the audio tracks that should not be heard.': [
-    '多条轨道上重叠的对白无法区分：请关闭不需要的音频轨道。',
+    '多条轨道上重叠的对白无法自动区分，请先关闭无需识别的音频轨道。',
     '複数のトラックで重なった台詞は区別できません。不要なオーディオトラックは無効にしてください。',
   ],
   'The timeline has no In and Out points, so the whole timeline is used.': [
@@ -85,10 +85,10 @@ const entries = {
     '台詞だけを書いたプレーンテキストのファイルを選択してください。各文の終わりには句点が必要です。',
   ],
   'The best take of each sentence goes on the first track, and the other takes go on tracks that are turned off.': [
-    '每句台词最好的一条放在第一条轨道上，其他条放在已关闭的轨道上。',
+    '每句台词的最佳镜次放在第一条轨道上，其余备选镜次放在已关闭的轨道上。',
     '各文で最も良いテイクを最初のトラックに置き、ほかのテイクは無効のトラックに置きます。',
   ],
-  'Choose media with sound in the media pool.': ['请在媒体池里选择带声音的媒体。', 'メディアプールで音声のあるメディアを選択してください。'],
+  'Choose media with sound in the media pool.': ['请在媒体池中选择带音频的素材。', 'メディアプールで音声のあるメディアを選択してください。'],
   'The silences are cut out of the clips chosen and leave gaps, which Ripple closes. Every piece can be trimmed back.': [
     '静音部分会从所选片段中切掉并留下空隙，勾选波纹删除时会合拢空隙。每一段都可以再修剪回来。',
     '選択したクリップから無音部分を切り取り、すき間を残します。リップルをオンにするとすき間を詰めます。どの部分も後からトリムで戻せます。',
@@ -98,25 +98,25 @@ const entries = {
     '発話で判定する場合は、誰も話していない部分を無音とみなし、しきい値は使いません。',
   ],
   'Choose one or more clips of sound on the timeline.': [
-    '请在时间线上选择一个或多个声音片段。', 'タイムラインで音声クリップを 1 つ以上選択してください。',
+    '请在时间线上选择一个或多个音频片段。', 'タイムラインで音声クリップを 1 つ以上選択してください。',
   ],
   'Each speaker heard gets a new audio track with copies of their parts. The clips are muted and left as they are.': [
-    '每位说话人都会得到一条新的音频轨道，上面是这位说话人各段话的副本。原片段会被静音并保持原样。',
+    '系统会为识别到的每位说话人新建一条音频轨道并放入其发言片段副本；原片段保持不变并设为静音。',
     '話者ごとに新しいオーディオトラックを作り、その人の発話部分のコピーを置きます。元のクリップはミュートし、そのまま残します。',
   ],
   'A range is of one track: choose clips of one track.': [
-    '范围只作用于一条轨道：请选择同一条轨道上的片段。', '範囲は 1 つのトラックにだけ使えます。同じトラックのクリップを選択してください。',
+    '范围模式仅作用于单条轨道，请选择同一轨道上的片段。', '範囲は 1 つのトラックにだけ使えます。同じトラックのクリップを選択してください。',
   ],
   'Create Subtitles from Audio and Export Subtitles start from these settings.': [
-    '“从音频创建字幕”和“导出字幕”都从这些设置开始。', '「オーディオから字幕を作成」と「字幕を書き出し」は、この設定から始まります。',
+    '“从音频创建字幕”和“导出字幕”默认采用以下初始设置。', '「オーディオから字幕を作成」と「字幕を書き出し」は、この設定から始まります。',
   ],
-  'Auto lets the engine find the language that is spoken.': ['选择“自动”时，由引擎识别所说的语言。', '「自動」では、話されている言語をエンジンが判別します。'],
+  'Auto lets the engine find the language that is spoken.': ['选择“自动”时，由引擎自动识别语种。', '「自動」では、話されている言語をエンジンが判別します。'],
   // What the speech actions of the menus say where they have nothing to work on.
-  'Every clip of this timeline is transcribed already.': ['这条时间线上的所有片段都已经转录过了。', 'このタイムラインのクリップはすべて文字起こし済みです。'],
-  'None of the media chosen has sound to transcribe.': ['所选媒体都没有可以转录的声音。', '選択したメディアには、文字起こしできる音声がありません。'],
-  'None of the media chosen has a transcription.': ['所选媒体都没有转录。', '選択したメディアには文字起こしがありません。'],
+  'Every clip of this timeline is transcribed already.': ['当前时间线上的所有片段均已完成转录。', 'このタイムラインのクリップはすべて文字起こし済みです。'],
+  'None of the media chosen has sound to transcribe.': ['所选素材均不含可转录的音频。', '選択したメディアには、文字起こしできる音声がありません。'],
+  'None of the media chosen has a transcription.': ['所选素材均无转录文本。', '選択したメディアには文字起こしがありません。'],
   'Transcribe the media first: speakers are found in its transcription.': [
-    '请先转录这些媒体：说话人是从转录里找出来的。', '先にメディアを文字起こししてください。話者は文字起こしから検出します。',
+    '请先转录所选素材，说话人检测基于转录文本进行识别。', '先にメディアを文字起こししてください。話者は文字起こしから検出します。',
   ],
   // The Caption Style of a subtitle track in the inspector (AI Animated Subtitles, wave 4: inspector/ai/CaptionStyleSection.tsx). The
   // font, size, colour, place and alignment of its letters are named by the words of the inspector, as the Title tab names those of a
@@ -147,7 +147,7 @@ const entries = {
   // The sentence that the preview shows on a track without subtitles: a label, as it is no sentence of the interface.
   'Every word lights up as it is said': ['每个词在说出时亮起', '話した言葉が順に光る'],
   'Without a style, the subtitles of this track are drawn as they always are.': [
-    '没有样式时，这条轨道的字幕照常绘制。', 'スタイルがない場合、このトラックの字幕はこれまでどおり描画されます。',
+    '未添加样式时，该轨道按默认字幕外观显示。', 'スタイルがない場合、このトラックの字幕はこれまでどおり描画されます。',
   ],
   'A preset sets the look and the animation, and keeps the font and where the lines are.': [
     '预设会设置外观和动画，并保留字体和字幕所在的位置。', 'プリセットは見た目とアニメーションを設定し、フォントと字幕の位置はそのまま残します。',
@@ -157,7 +157,7 @@ const entries = {
     '単語が話すのに合わせて動くのは、「オーディオから字幕を作成」で作った字幕だけです。テキストやタイミングを手動で変えた字幕は、全体がそのまま表示されます。',
   ],
   'The style is drawn in the viewer and burned into an export. Subtitle files written beside it carry the text alone.': [
-    '样式会显示在检视器中，并烧录进导出的影片。旁边另存的字幕文件只含文字。',
+    '字幕样式会在检视器中实时显示并烧录至导出视频，同时导出的外挂字幕文件仅包含纯文本。',
     'スタイルはビューアに表示され、書き出す動画に焼き込まれます。横に保存する字幕ファイルには、テキストだけが入ります。',
   ],
 } as const;

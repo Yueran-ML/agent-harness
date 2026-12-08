@@ -1,5 +1,6 @@
 import { ArrowDownToLine, Blend, Layers, ListEnd, Moon, Replace, SquareStack, type LucideIcon } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { joinSentences } from '../../messages/spacing';
 import { shortcutOf } from '../../app/system';
 import type { EditAction } from '../timeline/editKeys';
 
@@ -45,7 +46,7 @@ export function EditButtons({ onAction, timeline, source }: {
     // What keeps it from being pressed now, where something does.
     const why = !timeline ? hints.noTimeline : needsSource && !source ? hints.noSource : null;
     const disabled = why !== null;
-    const title = why === null ? does : `${why} ${does}`;
+    const title = why === null ? does : joinSentences(why, does);
     // A disabled button is not hovered: its hint is that of what holds it, and is read with it. Every
     // button is held, so that the one focused is not made anew as a source is loaded and it can be pressed.
     return <span key={id} className="cut-button-hold" title={disabled ? title : undefined} data-test={disabled ? `cut-${id}-why` : undefined}>

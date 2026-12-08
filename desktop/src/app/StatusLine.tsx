@@ -3,6 +3,7 @@ import { Activity, CircleHelp, Coins, NotebookPen, ShieldAlert, ShieldCheck, Tri
 import type { Workspace } from '../useWorkspace';
 import { sayConfinement, sayPermissions } from '../words';
 import { useWords } from './locale';
+import { joinSentences } from '../messages/spacing';
 import { contextPercent, countOf, standingOf } from './tell';
 import { speedOf } from './trace';
 
@@ -135,7 +136,7 @@ export function StatusLine({ workspace, locale, onPermissions, onDetails, onPlan
     {workspace.hasProject && <Stats workspace={workspace} locale={locale} onDetails={onDetails} />}
     {spent !== null && <span
       className="status-money"
-      title={unpricedSaid === null ? words.hint.work.spent : `${words.hint.work.spent} ${unpricedSaid}`}
+      title={unpricedSaid === null ? words.hint.work.spent : joinSentences(words.hint.work.spent, unpricedSaid)}
       data-test="status-money"
     >
       <Wallet size={13} aria-hidden="true" />{words.label.work.spent(spent)}

@@ -8,7 +8,7 @@
  * under `hint.studio.fusionAi`.
  */
 const entries = {
-  'Nodes of models': ['模型节点', 'モデルのノード'],
+  'Nodes of models': ['AI 节点', 'モデルのノード'],
   // Magic Mask: its Tracking tab.
   'Tracking': ['跟踪', 'トラッキング'],
   'Strokes': ['笔画', 'ストローク'],
@@ -30,11 +30,11 @@ const entries = {
   // Magic Mask: its Matte tab.
   'Matte': ['遮罩', 'マット'],
   'Filter': ['滤镜', 'フィルター'],
-  'Box': ['方框', 'ボックス'],
+  'Box': ['均值方框', 'ボックス'],
   'Linear': ['线性', 'リニア'],
   'Gaussian': ['高斯', 'ガウス'],
-  'Mitchell': ['米切尔', 'ミッチェル'],
-  'Lanczos': ['兰佐斯', 'ランチョス'],
+  'Mitchell': ['Mitchell', 'ミッチェル'],
+  'Lanczos': ['Lanczos', 'ランチョス'],
   'Blur': ['模糊', 'ブラー'],
   'Erode/Dilate': ['腐蚀/扩张', '収縮/膨張'],
   'Gamma': ['伽马', 'ガンマ'],
@@ -56,10 +56,10 @@ const entries = {
   'Map Finesse': ['深度图精修', 'マップの微調整'],
   'Post Filter': ['后置滤镜', 'ポストフィルター'],
   'Contract/Expand': ['收缩/扩展', '縮小/拡大'],
-  'Blanking Regions': ['黑边区域', 'ブランキング領域'],
+  'Blanking Regions': ['消隐区域', 'ブランキング領域'],
   'Process Entire Frame': ['处理整个画面', 'フレーム全体を処理'],
   'Handle Automatically': ['自动处理', '自動で処理'],
-  'Auto and Extra Crop': ['自动并额外裁切', '自動と追加クロップ'],
+  'Auto and Extra Crop': ['自动 + 额外裁切', '自動と追加クロップ'],
   'Manual Cropping': ['手动裁切', '手動クロップ'],
   'Crop Left': ['左侧裁切', '左のクロップ'],
   'Crop Right': ['右侧裁切', '右のクロップ'],
@@ -67,8 +67,8 @@ const entries = {
   'Crop Bottom': ['底部裁切', '下のクロップ'],
   // Relight.
   'Surface Map': ['表面贴图', 'サーフェスマップ'],
-  'Use Internal': ['使用内部', '内部を使用'],
-  'From Depth': ['由深度生成', '深度から作成'],
+  'Use Internal': ['使用内置贴图', '内部を使用'],
+  'From Depth': ['由深度图生成', '深度から作成'],
   'Output Surface Map': ['输出表面贴图', 'サーフェスマップを出力'],
   'Light': ['光源', 'ライト'],
   'Directional': ['平行光', 'ディレクショナル'],
@@ -83,7 +83,7 @@ const entries = {
   'Contrast': ['对比度', 'コントラスト'],
   'Surface Properties': ['表面属性', 'サーフェスのプロパティ'],
   'Glossiness': ['光泽度', '光沢'],
-  'Specularity': ['镜面度', 'スペキュラー'],
+  'Specularity': ['镜面反射', 'スペキュラー'],
   'Shadow Softness': ['阴影柔和度', 'シャドウのソフトネス'],
   'Light Direction': ['光照方向', 'ライトの方向'],
   'Azimuth': ['方位角', '方位角'],
@@ -111,31 +111,31 @@ const entries = {
   'Search Range': ['搜索范围', '検索範囲'],
   'Blend Mode': ['混合模式', 'ブレンドモード'],
   'Adaptive': ['自适应', 'アダプティブ'],
-  'Clean Plate': ['干净背景板', 'クリーンプレート'],
-  'Clean Plate Source': ['干净背景板来源', 'クリーンプレートのソース'],
+  'Clean Plate': ['干净底板', 'クリーンプレート'],
+  'Clean Plate Source': ['干净底板来源', 'クリーンプレートのソース'],
   'Gray Image': ['灰色图像', 'グレーの画像'],
   'Internal': ['内部', '内部'],
   'External': ['外部', '外部'],
-  'Plate Frame': ['背景板帧', 'プレートのフレーム'],
+  'Plate Frame': ['底板帧', 'プレートのフレーム'],
   'Use Current Frame': ['使用当前帧', '現在のフレームを使用'],
   'Go to Frame': ['转到该帧', 'フレームへ移動'],
   // What the inspectors say.
   "The node works on the picture of the clip's source at the frame that the clip shows. Fed by the MediaIn, or by nodes that do not move the picture, its plane lies over its input; after a Transform or a Merge that moves the picture, it lies where the source's picture was.": [
-    '节点作用于片段在当前帧所示的片段源画面。由媒体输入直接输入，或经过不移动画面的节点输入时，平面与输入重合；在移动画面的变换或合并之后，平面仍位于源画面原来的位置。',
+    '该节点基于当前帧对应的源素材画面进行计算。直接连接媒体输入或仅经过未移动画面的节点时，结果与输入画面对齐；若上游经过了移动画面的变换或合并节点，结果仍位于源画面的原始坐标处。',
     'ノードは、クリップが表示するフレームでのクリップのソースの画像に働きます。メディア入力から、または画像を動かさないノードを通して入力されると、プレーンは入力に重なります。画像を動かす変形やマージの後では、ソースの画像があった位置に重なります。',
   ],
-  'Until its plane is made, the node hands its input on as it is.': ['在平面生成之前，节点原样传递其输入。', 'プレーンができるまで、ノードは入力をそのまま渡します。'],
+  'Until its plane is made, the node hands its input on as it is.': ['计算完成前，该节点直接透传输入画面。', 'プレーンができるまで、ノードは入力をそのまま渡します。'],
   'The clip is cut from no media, so the node has no plane and hands its input on as it is.': [
-    '此片段并非取自媒体，节点没有平面，会原样传递其输入。',
+    '该片段不关联源素材，节点无法生成结果，将直接透传输入画面。',
     'このクリップはメディアから作られていないため、ノードにはプレーンがなく、入力をそのまま渡します。',
   ],
   'Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with Alt held.': [
-    '在下方画面上要选取的部分画笔画。蓝色笔画添加到遮罩，红色笔画从遮罩中减去，按住 Alt 画的笔画也会减去。',
+    '在下方画面中涂抹要选取的区域。蓝色笔画添加到遮罩，红色笔画或按住 Alt 涂抹的笔画从遮罩中排除。',
     '下の画像で、選ぶ部分にストロークを描いてください。青いストロークはマスクに追加し、赤いストロークと Alt を押しながら描いたストロークはマスクから除きます。',
   ],
   // On a Mac, where the key is the Option key, written ⌥.
   'Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with ⌥ held.': [
-    '在下方画面上要选取的部分画笔画。蓝色笔画添加到遮罩，红色笔画从遮罩中减去，按住 ⌥ 画的笔画也会减去。',
+    '在下方画面中涂抹要选取的区域。蓝色笔画添加到遮罩，红色笔画或按住 ⌥ 涂抹的笔画从遮罩中排除。',
     '下の画像で、選ぶ部分にストロークを描いてください。青いストロークはマスクに追加し、赤いストロークと ⌥ を押しながら描いたストロークはマスクから除きます。',
   ],
   'The mask holds as many clicks as it can. Clear some strokes first.': [
@@ -156,7 +156,7 @@ const entries = {
     '除去する部分のマスクを除去マット入力に接続してから、シーン解析を押してください。設定を変えた後はもう一度押してください。',
   ],
   'An external clean plate is a frame of the clip: choose one.': [
-    '外部干净背景板是片段中的一帧，请选择一帧。',
+    '请从当前片段中选择一帧作为外部干净底板。',
     '外部のクリーンプレートはクリップのフレームです。フレームを選んでください。',
   ],
 } as const;

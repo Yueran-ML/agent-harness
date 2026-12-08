@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { EqBand, EqKind, EqRange, Equalizer } from '../engine';
 import { useFairlightText } from '../fairlight/words';
+import { joinWords } from '../../messages/spacing';
 import { Knob } from './Knob';
 import { changeBand, defaultEq, eqBandKinds, eqBounds, eqHasGain, eqHasQ, EQ_ZONES, frequencyAt, frequencyPosition, targetKey } from './processorModel';
 import { ProcessorToolbar } from './ProcessorToolbar';
@@ -42,23 +43,23 @@ export function EqPanel(props: ProcessorProps) {
     <div className="eq-bands">{eq.bands.map((band, index) => {
       const number = index + 1, name = `${t('Band')} ${number}`, [min, max] = eqBounds(band, sampleRate), pass = band.kind === 'high_pass' || band.kind === 'low_pass';
       const knob = (field: 'freq' | 'gain_db' | 'q', label: string, low: number, high: number, step: number, disabled = false, unit = '') =>
-        <Knob key={field} path={`eq.${index}.${field}`} label={`${name} ${label}`} value={band[field]} min={low} max={high} step={step} unit={unit} logarithmic={field === 'freq'} fallback={defaults.bands[index][field]}
+        <Knob key={field} path={`eq.${index}.${field}`} label={joinWords(name, label)} value={band[field]} min={low} max={high} step={step} unit={unit} logarithmic={field === 'freq'} fallback={defaults.bands[index][field]}
           disabled={control.disabled || disabled} onStart={()=>control.start(`eq.${index}.${field}`)} isActive={control.gesture.active} onChange={value => control.change(change(index, { [field]: value }))}
           onEnd={control.end} onCancel={control.cancel} onCommit={value => control.commit(change(index, { [field]: value }, eq))} />;
       return <fieldset key={index} disabled={control.disabled}><legend>{name}</legend>
         <label data-automation-state={state(`eq.${index}.on`)} onContextMenu={showMenu.open(owned(`eq.${index}.on`))}>
           <input type="checkbox" checked={band.on} onChange={event => control.commit(change(index, { on: event.target.checked }, eq))} />{t('On')}
         </label>
-        <select disabled={control.recording} aria-label={`${name} ${t('Type')}`} value={band.kind} onChange={event => control.commit(change(index, { kind: event.target.value as EqKind }, eq))}>
+        <select disabled={control.recording} aria-label={joinWords(name, t('Type'))} value={band.kind} onChange={event => control.commit(change(index, { kind: event.target.value as EqKind }, eq))}>
           {eqBandKinds(index, eq.bands.length).map(kind => <option key={kind} value={kind}>{t(kind === 'bell' ? 'Bell' : kind === 'notch' ? 'Notch' : kind === 'high_pass' ? 'High Pass' : kind === 'low_pass' ? 'Low Pass' : kind === 'low_shelf' ? 'Low Shelf' : 'High Shelf')}</option>)}
         </select>
-        {!clip && index > 0 && index < 5 && <select disabled={control.recording} aria-label={`${name} ${t('Range')}`} value={band.range ?? 'low'} onChange={event => control.commit(change(index, { range: event.target.value as EqRange }, eq))}>
+        {!clip && index > 0 && index < 5 && <select disabled={control.recording} aria-label={joinWords(name, t('Range'))} value={band.range ?? 'low'} onChange={event => control.commit(change(index, { range: event.target.value as EqRange }, eq))}>
           {Object.keys(EQ_ZONES).map((zone, i) => <option key={zone} value={zone}>{['L', 'ML', 'MH', 'H'][i]}</option>)}
         </select>}
         {knob('freq', t('Frequency'), min, max, 1, false, 'Hz')}
         {knob('gain_db', t('Gain'), -20, 20, .1, !eqHasGain(band.kind), 'dB')}
         {knob('q', 'Q', .3, 10.3, .1, !eqHasQ(band.kind))}
-        {pass && !clip && <label>{t('Slope')}<select disabled={control.recording} aria-label={`${name} ${t('Slope')}`} value={band.slope} onChange={event => control.commit(change(index, { slope: Number(event.target.value) as EqBand['slope'] }, eq))}>
+        {pass && !clip && <label>{t('Slope')}<select disabled={control.recording} aria-label={joinWords(name, t('Slope'))} value={band.slope} onChange={event => control.commit(change(index, { slope: Number(event.target.value) as EqBand['slope'] }, eq))}>
           {[6, 12, 18, 24].map(slope => <option key={slope} value={slope}>{slope} dB/oct</option>)}
         </select></label>}
         {pass && clip && <small>12 dB/oct</small>}

@@ -36,7 +36,7 @@ const entries = {
   'Options': ['选项', 'オプション'],
   'Speaker Detection': ['说话人检测', '話者検出'],
   'Display Speakers': ['显示说话人', '話者を表示'],
-  'Transcribe Missing Clips': ['转录缺少转录的片段', '未処理のクリップを文字起こし'],
+  'Transcribe Missing Clips': ['转录未转录的片段', '未処理のクリップを文字起こし'],
   'Remove Silent Portions': ['移除静音部分', '無音部分を削除'],
   'Create Subtitles from Audio': ['从音频创建字幕', 'オーディオから字幕を作成'],
   'Import Subtitles': ['导入字幕', '字幕を読み込み'],
@@ -63,7 +63,7 @@ const entries = {
   'Place on Top': ['放到上层', '上のトラックに配置'],
   // The small dialogs: the words of a selection edited, a subclip named, the subtitles exported (p. 862), the speakers reset.
   'Edit Words': ['编辑文字', '文字を編集'],
-  'Word': ['词', '単語'],
+  'Word': ['词语', '単語'],
   'Name': ['名称', '名前'],
   'Max Characters per Line': ['每行最多字符数', '1 行の最大文字数'],
   'Lines': ['行数', '行数'],
@@ -74,7 +74,7 @@ const entries = {
   'Reset': ['重置', 'リセット'],
   // What the window tells, and what went wrong: one sentence for each.
   'Click a word to go to it, and drag over words to set In and Out.': [
-    '单击一个词跳到那里，拖过多个词可设置入点和出点。', '単語をクリックするとその位置に移動し、単語の上をドラッグするとイン点とアウト点を設定します。',
+    '单击词语可跳转至对应位置，拖选多个词语可设置入点和出点。', '単語をクリックするとその位置に移動し、単語の上をドラッグするとイン点とアウト点を設定します。',
   ],
   'This clip has no transcript yet.': ['这个片段还没有转录。', 'このクリップにはまだ文字起こしがありません。'],
   'No clip of this timeline is transcribed yet.': ['这条时间线上还没有转录过的片段。', 'このタイムラインには、文字起こし済みのクリップがまだありません。'],
@@ -86,28 +86,28 @@ const entries = {
     '请求期间项目已有改动，所以没有应用任何更改。', '要求している間にプロジェクトが変更されたため、何も適用しませんでした。',
   ],
   'The transcript could not be read.': ['无法读取这份转录。', '文字起こしを読み込めませんでした。'],
-  'The file could not be read as subtitles.': ['无法把这个文件读作字幕。', 'このファイルを字幕として読み込めませんでした。'],
+  'The file could not be read as subtitles.': ['无法将此文件作为字幕读取。', 'このファイルを字幕として読み込めませんでした。'],
   'The subtitles run past the end of the clip.': ['字幕超出了片段的结尾。', '字幕がクリップの終わりを超えています。'],
   'The words could not be saved to a file.': ['无法把文字保存到文件。', '文字をファイルに保存できませんでした。'],
   'Media has no markers of its own, so mark the clips on the timeline instead.': [
-    '媒体本身没有标记，请改为在时间线上标记片段。', 'メディア自体にはマーカーがないため、タイムライン上のクリップにマーカーを付けてください。',
+    '源素材本身不支持添加标记，请改为在时间线片段上打标记。', 'メディア自体にはマーカーがないため、タイムライン上のクリップにマーカーを付けてください。',
   ],
-  'A marker is there already.': ['那里已经有一个标记。', 'そこにはすでにマーカーがあります。'],
+  'A marker is there already.': ['当前位置已有标记。', 'そこにはすでにマーカーがあります。'],
   'There is no timeline to edit.': ['没有可编辑的时间线。', '編集できるタイムラインがありません。'],
   'Choose words first.': ['请先选择文字。', '先に文字を選択してください。'],
   'Copy or cut words first, then paste them.': ['请先复制或剪切文字，再粘贴。', '先に文字をコピーまたはカットしてから、ペーストしてください。'],
   'Nothing was found.': ['没有找到。', '見つかりませんでした。'],
-  'Each word is changed on its own, as it is shown.': ['每个词按显示的样子单独修改。', '各単語は表示どおりに個別に変更されます。'],
-  'The subtitles are made of the words that are not deleted.': ['字幕由未删除的词生成。', '字幕は削除されていない単語から作られます。'],
+  'Each word is changed on its own, as it is shown.': ['每个输入框对应一个词语，可逐词独立修改。', '各単語は表示どおりに個別に変更されます。'],
+  'The subtitles are made of the words that are not deleted.': ['字幕由未删除的词语生成。', '字幕は削除されていない単語から作られます。'],
   'Every speaker of the project will be taken away from every transcript.': [
-    '项目中的所有说话人都会从每份转录中移除。', 'プロジェクトのすべての話者が、すべての文字起こしから外されます。',
+    '项目中的所有说话人标记将从全部转录文本中清除。', 'プロジェクトのすべての話者が、すべての文字起こしから外されます。',
   ],
   'Only media with a moving picture can be made into a subclip.': [
-    '只有带动态画面的媒体才能创建子片段。', 'サブクリップを作成できるのは、動画のあるメディアだけです。',
+    '仅视频素材支持创建子片段。', 'サブクリップを作成できるのは、動画のあるメディアだけです。',
   ],
   'The subclip could not be made.': ['无法创建子片段。', 'サブクリップを作成できませんでした。'],
   'The subclip is a media of the same file, marked In and Out at the words chosen.': [
-    '子片段是同一文件的媒体，入点和出点标在所选文字上。', 'サブクリップは同じファイルのメディアで、選択した文字の位置にイン点とアウト点が付きます。',
+    '子片段将引用同一源素材文件，并按所选文字的起止时间标记入点和出点。', 'サブクリップは同じファイルのメディアで、選択した文字の位置にイン点とアウト点が付きます。',
   ],
 } as const;
 

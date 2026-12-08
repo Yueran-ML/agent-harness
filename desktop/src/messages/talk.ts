@@ -5,6 +5,8 @@
  * catalogues, and what is a sentence (which ends with one) under `hint.talk`.
  */
 
+import { afterWord, beforeWord, between } from './spacing';
+
 export const talkLabelsEn = {
   /** The list of tasks. */
   tasks: {
@@ -63,16 +65,16 @@ export const talkLabelsZh: typeof talkLabelsEn = {
     withdraw: '撤回',
     edit: '编辑',
     sendNow: '立即发送',
-    field: '等待中的消息',
+    field: '待发送消息',
   },
   said: {
-    editFrom: '从这里编辑',
+    editFrom: '从此处重新编辑',
   },
   recent: {
-    forget: (name: string) => `从最近的项目中移除 ${name}`,
+    forget: (name: string) => `从最近项目中移除${afterWord(name)}`,
   },
   price: {
-    partly: '部分模型未计价',
+    partly: '部分模型无定价信息',
   },
 };
 
@@ -102,7 +104,7 @@ export const talkLabelsJa: typeof talkLabelsEn = {
     editFrom: 'ここから編集',
   },
   recent: {
-    forget: (name: string) => `${name} を最近のプロジェクトから削除`,
+    forget: (name: string) => `${beforeWord(name)}を最近のプロジェクトから削除`,
   },
   price: {
     partly: '一部のモデルは価格不明',
@@ -129,16 +131,16 @@ export const talkHintsEn = {
 export const talkHintsZh: typeof talkHintsEn = {
   tasks: {
     deleteForever: '删除后无法恢复。',
-    refused: '任务没有改动。',
+    refused: '未能更改该任务。',
   },
   queue: {
-    sendNow: 'Columbina 会立即读到它，正在进行的这一步会被打断。',
+    sendNow: '立即发送给 Columbina，并中断当前正在执行的步骤。',
   },
   said: {
-    edited: '你说过的话已放进输入框。发送后它是一条新消息，之后的对话仍留在任务里。',
+    edited: '原消息已填入输入框。发送后将作为新消息追加，此前的后续对话仍会保留。',
   },
   price: {
-    unpriced: (models: string) => `Columbina 不知道 ${models} 的价格，它们的请求费用没有计入。`,
+    unpriced: (models: string) => `暂无${between(models)}的定价信息，其请求费用未计入总额。`,
   },
 };
 

@@ -63,7 +63,7 @@ const entries = {
   // The kinds of what is not carried, as the engine names them.
   'Fusion composition': ['Fusion 合成', 'Fusion コンポジション'],
   'Grade': ['调色', 'グレード'],
-  'Group grade': ['组调色', 'グループのグレード'],
+  'Group grade': ['群组调色', 'グループのグレード'],
   'Timeline grade': ['时间线调色', 'タイムラインのグレード'],
   'Stabilization': ['稳定', 'スタビライゼーション'],
   'Transform': ['变换', 'トランスフォーム'],

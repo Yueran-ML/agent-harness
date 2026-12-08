@@ -166,6 +166,16 @@ function windowBar(theme) {
 }
 // What the shell says by itself, in every language that the interface speaks, each under the
 // name that a page gives it. Everything else that is said is said by a page.
+const ZH_PET_TOOLS = {
+  github_repos: '列出 GitHub 仓库',
+  github_read: '读取 GitHub 内容',
+  github_checks: '查看 GitHub 检查',
+  github_clone: '克隆 GitHub 仓库',
+  github_push: '推送到 GitHub',
+  github_open_pull_request: '在 GitHub 创建 PR',
+  github_comment: '在 GitHub 发表评论',
+  todo_write: '更新待办列表',
+};
 const WORDS = {
   en: { chooseFolder: 'Choose a project folder', chooseFiles: 'Choose files to attach', open: 'Open Columbina', quit: 'Quit Columbina', hidePet: 'Hide the pet',
     petWaiting: (tool) => (tool ? `Waiting for your yes to ${tool}.` : 'Waiting for your yes.'), petDone: 'Done.', petFailed: 'Something went wrong.',
@@ -200,7 +210,7 @@ const WORDS = {
     replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？`,
     frameRate: 'フレームレート', needsRate: 'この CinemaDNG クリップにはフレームレートが記録されていません。何 fps で撮影しましたか？' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
-    petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
+    petWaiting: (tool) => (tool ? `等你点头：${Object.hasOwn(ZH_PET_TOOLS, tool) ? ZH_PET_TOOLS[tool] : tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
     importTheme: '导入主题', exportTheme: '导出主题', themeFiles: '主题',
@@ -210,9 +220,9 @@ const WORDS = {
     chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
     chooseDeliverFolder: '选择渲染到的文件夹',
     importModel: '选择要导入的模型文件', modelFiles: '模型和库',
-    chooseScript: '选择 IntelliScript 的脚本', chooseSubtitles: '选择要导入的字幕', chooseSceneCuts: '选择要载入的场景剪切点',
-    saveTranscript: '导出转录文本', saveSubtitles: '导出字幕', saveSceneCuts: '保存场景剪切点',
-    textFiles: '文本文件', subtitleFiles: '字幕（SRT、WebVTT）', sceneCutFiles: '场景剪切点',
+    chooseScript: '选择 IntelliScript 的脚本', chooseSubtitles: '选择要导入的字幕', chooseSceneCuts: '选择要载入的场景切点',
+    saveTranscript: '导出转录文本', saveSubtitles: '导出字幕', saveSceneCuts: '保存场景切点',
+    textFiles: '文本文件', subtitleFiles: '字幕（SRT、WebVTT）', sceneCutFiles: '场景切点',
     replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？`,
     frameRate: '帧率', needsRate: '这段 CinemaDNG 素材没有记录帧率。它是用多少帧每秒拍的？' },
 };
@@ -4293,7 +4303,7 @@ function installHandlers() {
     const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: marked ? words.exportMarkers : words.exportTimeline,
       defaultPath: path.join(folder, `${fileNameOf(asked.name)}.${format.ending}`),
-      filters: [{ name: asked.format === 'marker_edl' ? `${words.markerList} (EDL)` : format.name, extensions: [format.ending] }],
+      filters: [{ name: asked.format === 'marker_edl' ? (spoken(asked.language) === 'en' ? `${words.markerList} (EDL)` : `${words.markerList}（EDL）`) : format.name, extensions: [format.ending] }],
       // Windows and macOS ask before a file is replaced; Linux only where it is told to.
       properties: ['showOverwriteConfirmation'],
     }));

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Download } from 'lucide-react';
 import { useWords } from '../../../app/locale';
+import { joinSentences } from '../../../messages/spacing';
 import { Sheet } from '../../../app/Sheet';
 import type { SoundAiLabel, SoundAiSentence } from '../../../messages/soundAi';
 import type { AiWindowProps } from '../../ai/context';
@@ -315,7 +316,10 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
             {hints['Applying the profile sets the volume and the equaliser of each clip, and lowers the ambience of its Dialogue Separator where the reference is drier.']}
           </p>
           <p className="caption project-setting-hint">
-            {`${hints['Remove puts back the volume, the equaliser and the sound by models that a clip had before its profile was applied.']} ${hints['Remove is available only for profiles applied since this project was opened.']}`}
+            {joinSentences(
+              hints['Remove puts back the volume, the equaliser and the sound by models that a clip had before its profile was applied.'],
+              hints['Remove is available only for profiles applied since this project was opened.'],
+            )}
           </p>
         </div>
       </>}

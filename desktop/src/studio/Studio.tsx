@@ -434,7 +434,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     {shownProblem && <div className="studio-problem" role="alert" data-test="studio-problem">
       <div className="studio-problem-words">
         <p data-test="problem-said">{shownProblem.said}</p>
-        {shownProblem.detail && <p className="caption" lang="en" title={shownProblem.detail} data-test="problem-detail">{shownProblem.detail}</p>}
+        {shownProblem.detail && <p className="caption" lang={!problem && recovery ? undefined : 'en'} title={shownProblem.detail} data-test="problem-detail">{shownProblem.detail}</p>}
       </div>
       <button type="button" className="icon-btn" onClick={dismiss} aria-label={words.label.close} title={words.label.close} data-test="problem-close">
         <X size={14} />

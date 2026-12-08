@@ -953,10 +953,15 @@ async def test_a_search_that_is_cancelled_leaves_no_process_behind(
     )
     calling = asyncio.create_task(desk.call("grep", pattern="needle"))
     deadline = time.monotonic() + 20
-    while not note.exists():
-        assert time.monotonic() < deadline
-        await asyncio.sleep(0.02)
-    pid = int(note.read_text())
+    while True:
+        # On Windows a file just renamed into place can still be held for a moment (by a scanner
+        # of the system), and reading it is then refused.
+        try:
+            pid = int(note.read_text())
+            break
+        except (FileNotFoundError, PermissionError):
+            assert time.monotonic() < deadline
+            await asyncio.sleep(0.02)
 
     calling.cancel()
     with pytest.raises(asyncio.CancelledError):

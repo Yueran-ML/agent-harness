@@ -3346,8 +3346,8 @@ _BENCH_RUN = (
     mutant(
         "what the environment says of Clavilux reaches an attempt",
         BENCH_RUN,
-        '        **{name: value for name, value in os.environ.items() if not name.startswith("CLAVILUX_")},\n',
-        "        **os.environ,\n",
+        '            if not name.startswith(("CLAVILUX_", "COLUMBINA_"))\n',
+        "            if True\n",
     ),
     mutant(
         "the skills and agents of the user reach an attempt",
@@ -11019,14 +11019,14 @@ _CHAT = (
     mutant(
         "a task does not write its log to the standard error",
         LAUNCHER,
-        "    log.addHandler(handler)\n    try:\n",
-        "    if args.command == _CHAT:\n        log.addHandler(handler)\n    try:\n",
+        "    log.addHandler(handler)\n    env = dict(os.environ)\n",
+        "    if args.command == _CHAT:\n        log.addHandler(handler)\n    env = dict(os.environ)\n",
     ),
     mutant(
         "what a conversation logs before its prompt is there has nowhere to go",
         LAUNCHER,
-        "    log.addHandler(handler)\n    try:\n",
-        "    if args.command == _RUN:\n        log.addHandler(handler)\n    try:\n",
+        "    log.addHandler(handler)\n    env = dict(os.environ)\n",
+        "    if args.command == _RUN:\n        log.addHandler(handler)\n    env = dict(os.environ)\n",
     ),
     mutant(
         "a session that the profile names is taken up though the last one was asked for",
@@ -14059,8 +14059,8 @@ _SKILLS = (
     mutant(
         "the place of a project is taken for the user's own",
         SKILL_FILES,
-        '        Root(project / ".clavilux" / "skills", "project", own=False),\n',
-        '        Root(project / ".clavilux" / "skills", "project", own=True),\n',
+        '        Root(project / former.folder(project) / "skills", "project", own=False),\n',
+        '        Root(project / former.folder(project) / "skills", "project", own=True),\n',
     ),
     mutant(
         "the place that a project shares with other tools is taken for the user's own",
@@ -14794,14 +14794,14 @@ _HOOKS = (
     mutant(
         "a file is trusted wherever it lies, if its content was trusted somewhere",
         HOOK_FILES,
-        "    return _record(record).get(str(file)) == digest(content)\n",
-        "    return digest(content) in _record(record).values()\n",
+        "    return any(files.get(str(place)) == wanted for place in (file, former.before(file)))\n",
+        "    return wanted in files.values()\n",
     ),
     mutant(
         "a file that was trusted once is trusted whatever it holds now",
         HOOK_FILES,
-        "    return _record(record).get(str(file)) == digest(content)\n",
-        "    return str(file) in _record(record)\n",
+        "    return any(files.get(str(place)) == wanted for place in (file, former.before(file)))\n",
+        "    return any(str(place) in files for place in (file, former.before(file)))\n",
     ),
     mutant(
         "trusting one file forgets the others",
@@ -16648,8 +16648,8 @@ _SUBAGENTS = (
     mutant(
         "the kinds of a project are the user's own, links and all",
         SUBAGENT_TYPES,
-        '    found = [Root(project / ".clavilux" / "agents", "project", own=False)]\n',
-        '    found = [Root(project / ".clavilux" / "agents", "project", own=True)]\n',
+        '    found = [Root(project / former.folder(project) / "agents", "project", own=False)]\n',
+        '    found = [Root(project / former.folder(project) / "agents", "project", own=True)]\n',
     ),
     mutant(
         "the kinds of the user are another's, and no link of theirs is followed",
@@ -25242,20 +25242,20 @@ _FEISHU = (
     mutant(
         "the directory of the assistant is not where the environment says",
         FEISHU_STORE,
-        '    return Path(named) if named else home.parent / "Clavilux" / "feishu"\n',
-        '    return home.parent / "Clavilux" / "feishu"\n',
+        '    return Path(named) if named else former.beside(home) / "feishu"\n',
+        '    return former.beside(home) / "feishu"\n',
     ),
     mutant(
         "the directory of the assistant lies in the home of the program",
         FEISHU_STORE,
-        '    return Path(named) if named else home.parent / "Clavilux" / "feishu"\n',
+        '    return Path(named) if named else former.beside(home) / "feishu"\n',
         '    return Path(named) if named else home / "feishu"\n',
     ),
     mutant(
         "an empty variable names the directory of the assistant",
         FEISHU_STORE,
-        '    return Path(named) if named else home.parent / "Clavilux" / "feishu"\n',
-        '    return Path(named) if named is not None else home.parent / "Clavilux" / "feishu"\n',
+        '    return Path(named) if named else former.beside(home) / "feishu"\n',
+        '    return Path(named) if named is not None else former.beside(home) / "feishu"\n',
     ),
     mutant(
         "the directory of the assistant is not named for its profile",
@@ -27916,8 +27916,8 @@ _WECOM = (
     mutant(
         "the directory of the assistant is not where the environment says",
         WECOM_STORE,
-        '    return Path(named) if named else home.parent / "Clavilux" / "wecom"\n',
-        '    return home.parent / "Clavilux" / "wecom"\n',
+        '    return Path(named) if named else former.beside(home) / "wecom"\n',
+        '    return former.beside(home) / "wecom"\n',
     ),
     mutant(
         "a bot that WeCom does not take is kept",

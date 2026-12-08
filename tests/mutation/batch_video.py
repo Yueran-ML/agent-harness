@@ -677,7 +677,7 @@ _WORKTREES = (
     mutant(
         "the worktrees are not passed over by git",
         WORKTREES,
-        "    _passed_over(git, common)\n",
+        "    _passed_over(git, common, path.parent.relative_to(top))\n",
         "",
     ),
     mutant(
@@ -701,7 +701,7 @@ _WORKTREES = (
     mutant(
         "the history of the repository is copied into a worktree",
         WORKTREES,
-        '        if child.name in (".git", ".clavilux"):',
+        '        if child.name in (".git", *former.FOLDERS):',
         "        if False:",
     ),
     mutant(
@@ -732,13 +732,13 @@ _WORKTREES = (
     mutant(
         "the worktrees of other branches are listed",
         WORKTREES,
-        "        if path.parent == place and branch.startswith(BRANCHES):",
+        "        if path.parent == place and branch.startswith(_OURS):",
         "        if True:",
     ),
     mutant(
         "a search goes into the worktrees of tasks",
         WALK,
-        '                or (entry.name == "worktrees" and directory.path.name == ".clavilux")',
+        '                or (entry.name == "worktrees" and directory.path.name in former.FOLDERS)',
         "                or False",
     ),
 )

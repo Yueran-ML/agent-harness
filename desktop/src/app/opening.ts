@@ -10,6 +10,9 @@ import type { Key } from './keys';
  */
 export const openingStorageKey = 'clavilux-opening';
 
+/** The name under which Columbina, as the application was called before, kept it; read when the new one holds nothing. */
+export const oldOpeningStorageKey = 'columbina-opening';
+
 /** What is kept: that the opening has been on the screen, or that it is wanted at every start. */
 export type KeptOpening = 'seen' | 'always';
 
@@ -36,7 +39,7 @@ export function keptFor(always: boolean): KeptOpening {
 
 export function storedOpening(): Opening {
   try {
-    return openingFor(localStorage.getItem(openingStorageKey));
+    return openingFor(localStorage.getItem(openingStorageKey) ?? localStorage.getItem(oldOpeningStorageKey));
   } catch {
     // Without a place to keep it, every start is a first one.
     return openingFor(null);

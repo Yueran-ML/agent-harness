@@ -141,6 +141,9 @@ describe('the folder of the licences of a package', () => {
       expect(text).toContain(name);
     }
     expect(text).not.toMatch(/\b(licensed|authori[sz]ed|patent-free)\b/i);
+    // The icon and the opening are drawn by Clavilux's own code, under its licence; there is no film.
+    expect(text).toContain('MIT licence, its icon and its opening included');
+    expect(text).not.toMatch(/\b(film|pictures)\b/);
   });
 });
 

@@ -10,7 +10,7 @@
 //   would not be in its zip;
 // - npm-THIRD-PARTY-NOTICES.txt, the packages of npm bundled into the page (scripts/npm-notices.mjs);
 // - Python-LICENSE.txt and Python-THIRD-PARTY-NOTICES.txt (scripts/python-notices.mjs);
-// - ASSET-NOTICES.txt, what is said of the pictures, the film and the fonts of the page;
+// - ASSET-NOTICES.txt, what is said of the icon, the opening and the fonts of the page;
 // - credits.json, what the package brings, which the Credits of the settings list
 //   (`{ ffmpeg, dxc, lensfun, onnxruntime }`: the licence of its FFmpeg, as its configuration says,
 //   and whether DXC, the database of Lensfun and ONNX Runtime are in it).
@@ -51,8 +51,8 @@ export function readmeText({ version, platform, credits }) {
   const lines = [
     `The licences and notices of Clavilux ${version}`,
     '',
-    'Clavilux is under the MIT licence: Clavilux-LICENSE.txt. The pictures, the opening film and the',
-    'icon are not; ASSET-NOTICES.txt says what they are, and what the fonts of the page are under.',
+    'Clavilux is under the MIT licence, its icon and its opening included: Clavilux-LICENSE.txt. Both are',
+    'drawn by its own code. ASSET-NOTICES.txt says so, and what the fonts of the page are under.',
     '',
     'Clavilux brings the software of others, each under its own licence:',
     '',

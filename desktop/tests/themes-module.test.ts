@@ -85,6 +85,17 @@ describe('a file of a theme', () => {
     expect(themeOf(text)).toEqual({ usable: false, why });
   });
 
+  it('is read where Columbina wrote it, its version under the old name, and is written again with the new', () => {
+    const old = JSON.stringify({ 'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' } });
+    const read = themeOf(old);
+    expect(read).toEqual({ usable: true, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, problems: [] });
+    expect(themeOf(JSON.stringify({ 'columbina-theme': 2, name: 'Sakura', base: 'moonwhite' }))).toEqual({ usable: false, why: 'version' });
+    // Under both names the new one counts.
+    expect(themeOf(fileText({ 'columbina-theme': 1, 'clavilux-theme': 2 }))).toEqual({ usable: false, why: 'version' });
+    expect(JSON.parse(themes.textOf(read))).toHaveProperty('clavilux-theme', 1);
+    expect(themes.textOf(read)).not.toContain('columbina');
+  });
+
   it('may have a name of 60 characters, counted as they are seen', () => {
     expect(themeOf(fileText({ name: '月'.repeat(60) })).usable).toBe(true);
     expect(themeOf(fileText({ name: '🌙'.repeat(60) })).usable).toBe(true);

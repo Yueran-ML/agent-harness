@@ -651,7 +651,7 @@ export const en = {
     soundOn: 'Sound on',
     soundOff: 'Sound off',
 
-    /** The film that plays when the application starts. */
+    /** The opening that plays when the application starts. */
     opening: {
       name: 'Opening',
       loading: 'Loading the opening',
@@ -1715,7 +1715,7 @@ export const en = {
     noChanges: 'No file was changed in this task.',
     about: (version: string, protocol: number) => `Clavilux ${version}, protocol ${protocol}.`,
     logKept: 'What goes wrong in the service process is written to a log on this computer.',
-    ownLicence: 'Clavilux is under the MIT license. The pictures, the opening film and the icon are not.',
+    ownLicence: 'Clavilux is under the MIT license, its icon and its opening included.',
     licencesKept: 'The licenses and notices of all that Clavilux brings are in this folder.',
 
     /** Newer versions of the application. */

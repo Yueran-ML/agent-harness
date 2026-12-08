@@ -1503,7 +1503,7 @@ export const ja: Messages = {
     noChanges: 'このタスクでは、ファイルは変更されていません。',
     about: (version: string, protocol: number) => `Clavilux ${version}、プロトコル ${protocol}。`,
     logKept: 'サービスプロセスで起きた問題は、このコンピューター上のログに書き込まれます。',
-    ownLicence: 'Clavilux は MIT ライセンスで提供されています。画像、オープニング映像、アイコンは含まれません。',
+    ownLicence: 'Clavilux は MIT ライセンスで提供されています。アイコンとオープニングも含まれます。',
     licencesKept: 'Clavilux に含まれるすべてのもののライセンスと表示は、このフォルダーにあります。',
 
     updates: {

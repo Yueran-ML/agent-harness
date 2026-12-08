@@ -1451,7 +1451,7 @@ export const zhCN: Messages = {
     noChanges: '这个任务没有改动任何文件。',
     about: (version: string, protocol: number) => `Clavilux ${version}，协议版本 ${protocol}。`,
     logKept: '服务进程出的问题会写进这台电脑上的一份日志。',
-    ownLicence: 'Clavilux 采用 MIT 许可。图片、开场影片和图标不在其中。',
+    ownLicence: 'Clavilux 采用 MIT 许可，图标和开场也在其中。',
     licencesKept: 'Clavilux 自带的所有软件的许可和声明都在这个文件夹里。',
 
     updates: {

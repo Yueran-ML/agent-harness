@@ -1487,7 +1487,7 @@ describe('the window on each system', () => {
 
   it('gives the Dock the dove in development, where a package has its own icon', async () => {
     const development = await shellHarness(undefined, {}, { platform: 'darwin' });
-    expect(development.app.dock.setIcon).toHaveBeenCalledWith(path.resolve(path.dirname(mainPath), '../dist/columbina-icon.png'));
+    expect(development.app.dock.setIcon).toHaveBeenCalledWith(path.resolve(path.dirname(mainPath), '../dist/clavilux-icon.png'));
     const packaged = await shellHarness(undefined, {}, { platform: 'darwin', packaged: true });
     expect(packaged.app.dock.setIcon).not.toHaveBeenCalled();
   });
@@ -4375,9 +4375,9 @@ describe('the tray, the start with the system, and one application at a time', (
     const shell = await withApp({ platform: 'darwin' });
     await shell.invoke('feishu-start');
     shell.window.emit('close', { preventDefault: vi.fn() });
-    expect(shell.pictures.createFromPath).toHaveBeenCalledWith(path.resolve(path.dirname(mainPath), '../dist/columbina-icon.png'));
+    expect(shell.pictures.createFromPath).toHaveBeenCalledWith(path.resolve(path.dirname(mainPath), '../dist/clavilux-icon.png'));
     // 16 points, at 1× and at 2× for a display of Retina.
-    const file = path.resolve(path.dirname(mainPath), '../dist/columbina-icon.png');
+    const file = path.resolve(path.dirname(mainPath), '../dist/clavilux-icon.png');
     expect(shell.trays[0].image).toMatchObject({ file, size: { width: 16, height: 16, quality: 'best' } });
     expect(shell.trays[0].image.representations).toEqual([
       { scaleFactor: 2, width: 32, height: 32, buffer: Buffer.from(JSON.stringify({ file, size: { width: 32, height: 32, quality: 'best' } })) },

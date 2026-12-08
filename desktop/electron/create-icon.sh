@@ -3,7 +3,7 @@
 # This script only writes electron/icon.icns inside this checkout, and runs on macOS, with sips and iconutil.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-artwork="$here/../public/columbina-icon.png"
+artwork="$here/../public/clavilux-icon.png"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 set="$work/clavilux.iconset"

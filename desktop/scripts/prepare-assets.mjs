@@ -22,7 +22,7 @@ if (typeof assetDirectory !== 'string' || !path.isAbsolute(assetDirectory)) {
 
 // Only these three visual assets enter the application. The original source clip
 // and locally installed background music are never copied into public/.
-const assets = ['columbina-intro-extended.mp4', 'moonlit-columbina.png', 'columbina-icon.png'];
+const assets = ['columbina-intro-extended.mp4', 'moonlit-columbina.png', 'clavilux-icon.png'];
 for (const name of assets) {
   if (!(await stat(path.join(assetDirectory, name))).isFile()) {
     throw new Error(`Missing artwork file: ${name}. See ASSETS.md.`);

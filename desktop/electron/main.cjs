@@ -5228,7 +5228,7 @@ function trayMenu() {
  * 16 points, drawn at 1× and at 2×, so that a display of Retina shows it sharp.
  */
 function trayPicture() {
-  const icon = nativeImage.createFromPath(path.resolve(__dirname, '../dist/columbina-icon.png'));
+  const icon = nativeImage.createFromPath(path.resolve(__dirname, '../dist/clavilux-icon.png'));
   const picture = icon.resize({ width: 16, height: 16, quality: 'best' });
   picture.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: icon.resize({ width: 32, height: 32, quality: 'best' }).toPNG() });
   return picture;
@@ -5462,7 +5462,7 @@ app.whenReady().then(() => {
       askingLoginShell = askLoginShell().then((found) => { loginShell = found; askingLoginShell = null; });
     } else {
       // A package has its icon in itself. In development the Dock would show that of Electron.
-      app.dock?.setIcon(path.resolve(__dirname, '../dist/columbina-icon.png'));
+      app.dock?.setIcon(path.resolve(__dirname, '../dist/clavilux-icon.png'));
     }
   }
   // Started at login, the application waits in the tray, and its window shows when it is asked for.

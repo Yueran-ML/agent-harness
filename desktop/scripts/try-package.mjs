@@ -91,7 +91,7 @@ function greetAndLeave(options) {
 
 // What the window shows.
 const page = path.join(resources, 'app', 'dist');
-for (const name of ['index.html', 'key.html', 'feishu.html', 'wecom.html', 'columbina-intro-extended.mp4', 'moonlit-columbina.png', 'columbina-icon.png', 'ASSET-NOTICES.txt']) {
+for (const name of ['index.html', 'key.html', 'feishu.html', 'wecom.html', 'columbina-intro-extended.mp4', 'moonlit-columbina.png', 'clavilux-icon.png', 'ASSET-NOTICES.txt']) {
   await stat(path.join(page, name)).catch(() => fail(`it has no ${name}`));
 }
 await checkPackageAssets(page);

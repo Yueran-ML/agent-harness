@@ -19,7 +19,7 @@ afterEach(async () => {
 
 it('permits the runtime visual assets and their notice', async () => {
   const directory = await bundle();
-  for (const name of ['columbina-intro-extended.mp4', 'moonlit-columbina.png', 'columbina-icon.png', 'ASSET-NOTICES.txt']) {
+  for (const name of ['columbina-intro-extended.mp4', 'moonlit-columbina.png', 'clavilux-icon.png', 'ASSET-NOTICES.txt']) {
     await writeFile(path.join(directory, name), 'fixture');
   }
   await expect(checkPackageAssets(directory)).resolves.toBeUndefined();

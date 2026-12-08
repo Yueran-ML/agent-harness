@@ -1,7 +1,7 @@
 # Resize the complete dove artwork into Windows icon sizes, preserving its alpha.
 # This script only writes electron/icon.ico inside this checkout.
 Add-Type -AssemblyName System.Drawing
-$artworkPath = Join-Path $PSScriptRoot '../public/columbina-icon.png'
+$artworkPath = Join-Path $PSScriptRoot '../public/clavilux-icon.png'
 $iconPath = Join-Path $PSScriptRoot 'icon.ico'
 $artwork = [System.Drawing.Image]::FromFile((Resolve-Path -LiteralPath $artworkPath))
 $sizes = @(16, 32, 48, 64, 128, 256)

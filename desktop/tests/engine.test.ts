@@ -460,6 +460,22 @@ describe('starting the engine of a project', () => {
     expect(module.engineAt('/tmp/clavilux-501/0123456789abcdef.sock', { platform: 'win32', uid: 0 })).toBe(false);
   });
 
+  it('takes the addresses of an engine of Columbina, which named its pipe and its sockets by the old name', () => {
+    const { module, disk } = engineHarness({ uid: 501 });
+    const at = (address: unknown) => module.engineAt(address, { platform: 'linux', uid: 501 });
+    for (const directory of ['/tmp/columbina-501', '/run/user/501/columbina', '/tmp/columbina-502']) {
+      disk.set(directory, entry('directory', 501, 0o700));
+      disk.set(`${directory}/0123456789abcdef.sock`, entry('socket', 501, 0o755));
+    }
+    expect(at('/tmp/columbina-501/0123456789abcdef.sock')).toBe(true);
+    expect(at('/run/user/501/columbina/0123456789abcdef.sock')).toBe(true);
+    // That of another user is not this user's, under the old name as under the new.
+    expect(at('/tmp/columbina-502/0123456789abcdef.sock')).toBe(false);
+    expect(module.engineAt('\\\\.\\pipe\\columbina-engine-0123456789abcdef', { platform: 'win32', uid: 0 })).toBe(true);
+    expect(module.engineAt('\\\\server\\pipe\\columbina-engine-0123456789abcdef', { platform: 'win32', uid: 0 })).toBe(false);
+    expect(module.engineAt('\\\\.\\pipe\\other-engine-0123456789abcdef', { platform: 'win32', uid: 0 })).toBe(false);
+  });
+
   it('refuses on Unix a directory of sockets that is a link, that the group or others may open, or that is another user\'s', () => {
     const { module, disk } = engineHarness({ uid: 501 });
     const SOCKET = '/tmp/clavilux-501/0123456789abcdef.sock';

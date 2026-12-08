@@ -56,8 +56,11 @@ const LIBRARIES_MISSING = 0xC0000135;
  */
 const NOT_LOADED = /\bLibrary not loaded: (.+)/;
 
-/** The addresses at which an engine listens: a pipe of this machine, or a socket of this user. */
-const PIPE = /^\\\\\.\\pipe\\clavilux-engine-[0-9a-f]{16}$/;
+/**
+ * The addresses at which an engine listens: a pipe of this machine, or a socket of this user. An engine of Columbina, which
+ * may still hold a project that Clavilux opens, named its pipe and the directory of its sockets by the old name.
+ */
+const PIPE = /^\\\\\.\\pipe\\(?:clavilux|columbina)-engine-[0-9a-f]{16}$/;
 const SOCKET = /^[0-9a-f]{16}\.sock$/;
 
 /** An error of the engine, with its code and data where the engine gave them. */
@@ -70,7 +73,7 @@ function failure(message, code = null, data = undefined) {
  * `engine.lock`, may come from anywhere. On Windows a pipe of this machine of the engine's name,
  * never a pipe of another machine, to which Windows would sign in. Elsewhere a socket of that name
  * in a directory that an engine makes its sockets in, of the name that it gives one
- * (`clavilux-<uid>` of this user, or `clavilux`), which is this user's, is no link, and no other
+ * (`clavilux-<uid>` of this user, or `clavilux`, or those of Columbina), which is this user's, is no link, and no other
  * user may open, as the engine takes it. Where that directory is follows the environment that the
  * engine was started with (`TMPDIR`, `XDG_RUNTIME_DIR`), which need not be this one's: an engine
  * that cron or `env -i` started makes its sockets in `/tmp`, and the desktop's in the `TMPDIR` of
@@ -85,7 +88,7 @@ function engineAt(address, rules) {
   const socket = address.replace(/\/+$/, '');
   if (!path.posix.isAbsolute(socket) || !SOCKET.test(path.posix.basename(socket))) return false;
   const directory = path.posix.dirname(socket).replace(/\/+$/, '');
-  if (!['clavilux', `clavilux-${rules.uid}`].includes(path.posix.basename(directory))) return false;
+  if (!['clavilux', `clavilux-${rules.uid}`, 'columbina', `columbina-${rules.uid}`].includes(path.posix.basename(directory))) return false;
   try {
     // A directory, not a link to one, of this user, that the group and others cannot open.
     const made = lstatSync(directory);

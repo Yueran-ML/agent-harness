@@ -5,7 +5,9 @@
 //!   Clavilux (`%CLAVILUX_HOME%`, else `.clavilux` in the home folder); `CLAVILUX_AI_HOME`
 //!   names another, for tests and development. Where the folder of the default name is not
 //!   there and the one that an older version, Columbina, made is (`%LOCALAPPDATA%\Columbina`,
-//!   `.columbina`), that one is used, as it is until it is renamed ([`current_or_former`]);
+//!   `.columbina`), that one is used, as it is until it is renamed ([`current_or_former`]); an
+//!   engine that finds `%LOCALAPPDATA%\Columbina` so, which the desktop renames as it starts,
+//!   renames it itself, and uses it where it cannot;
 //! - the CPU runtime, shipped beside the engine as `onnxruntime/onnxruntime.dll` in the folder of
 //!   its executable (`onnxruntime/libonnxruntime.dylib` on macOS, which runs the card too);
 //!   `CLAVILUX_ORT` names another in development, as the library itself or the folder that
@@ -71,6 +73,19 @@ pub struct Paths {
     /// The data root as an older version named it, where the root is found by its default
     /// name and that folder is not used (see [`current_or_former`]).
     former_root: Option<PathBuf>,
+    /// The data root of the former name renamed, or not, as these paths were found
+    /// ([`current_or_renamed`]).
+    renamed: Option<Renamed>,
+}
+
+/// The data root of an older version renamed by the engine, where the desktop had not renamed
+/// it (an engine that runs without the desktop): from where, to where, and why it could not be,
+/// where it could not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renamed {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub error: Option<String>,
 }
 
 impl Paths {
@@ -99,10 +114,14 @@ impl Paths {
         } else {
             None
         };
+        let mut renamed = None;
         let (root, former_root) = if let Some(named) = named(AI_HOME_VARIABLE) {
             (named, None)
         } else if let Some(local) = local {
-            current_or_former(local.join(LOCAL_FOLDER), local.join(FORMER_LOCAL_FOLDER))
+            let (root, former, done) =
+                current_or_renamed(local.join(LOCAL_FOLDER), local.join(FORMER_LOCAL_FOLDER));
+            renamed = done;
+            (root, former)
         } else if let Some((home, former)) = user_folder_of(lookup) {
             (home.join("ai"), former.map(|former| former.join("ai")))
         } else {
@@ -119,6 +138,7 @@ impl Paths {
             .or_else(|| executable_dir.map(|dir| dir.join(SHIPPED_FOLDER).join(library_name())));
         Paths {
             former_root: former_root.map(absolute),
+            renamed,
             ..Paths::new(root, cpu)
         }
     }
@@ -131,6 +151,7 @@ impl Paths {
             root: absolute(root),
             cpu: cpu.map(absolute),
             former_root: None,
+            renamed: None,
         }
     }
 
@@ -146,6 +167,13 @@ impl Paths {
     #[must_use]
     pub fn former_root(&self) -> Option<&Path> {
         self.former_root.as_deref()
+    }
+
+    /// The data root of the former name, where these paths renamed it or could not (for the
+    /// log of the engine).
+    #[must_use]
+    pub fn renamed(&self) -> Option<&Renamed> {
+        self.renamed.as_ref()
     }
 
     /// The library of the CPU runtime, where one is named or shipped (it may not be there).
@@ -264,6 +292,37 @@ pub fn current_or_former(current: PathBuf, former: PathBuf) -> (PathBuf, Option<
         (former, None)
     } else {
         (current, Some(former))
+    }
+}
+
+/// [`current_or_former`], for the data root in the local application data of Windows, whose
+/// folder of the former name the desktop renames as it starts (naming the former folder in
+/// `CLAVILUX_AI_HOME` where it cannot): an engine that runs without the desktop renames it in the
+/// same way, where `current` is not there and `former` is. Where that fails, the former folder is
+/// used, as it is where another process renamed neither. With them, what was done, where
+/// anything was.
+pub(crate) fn current_or_renamed(
+    current: PathBuf,
+    former: PathBuf,
+) -> (PathBuf, Option<PathBuf>, Option<Renamed>) {
+    if current.exists() || !former.is_dir() {
+        return (current, Some(former), None);
+    }
+    let error = match std::fs::rename(&former, &current) {
+        Ok(()) => None,
+        // Renamed meanwhile by another process.
+        Err(_) if current.exists() => return (current, Some(former), None),
+        Err(error) => Some(error.to_string()),
+    };
+    let renamed = Renamed {
+        from: former.clone(),
+        to: current.clone(),
+        error,
+    };
+    if renamed.error.is_some() {
+        (former, None, Some(renamed))
+    } else {
+        (current, Some(former), Some(renamed))
     }
 }
 

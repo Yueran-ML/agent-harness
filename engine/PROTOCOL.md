@@ -90,8 +90,11 @@ this one writes has the new name:
   and every process that it starts read it by the new name.
 - **This user's folder.** Where `CLAVILUX_HOME` is not set and `~/.clavilux` is not there but
   `~/.columbina` is (as where the program that the user starts could not rename it), that is the
-  folder of the presets, galleries, LUTs, plugins and Lensfun; so is `%LOCALAPPDATA%\Columbina`,
-  or `.columbina/ai`, for the data of AI where the folder of the new name is not there. Where
+  folder of the presets, galleries, LUTs, plugins and Lensfun; so is `.columbina/ai` for the
+  data of AI. On Windows, where `CLAVILUX_AI_HOME` is not set, `%LOCALAPPDATA%\Clavilux` is not
+  there and `%LOCALAPPDATA%\Columbina` is (an engine that runs without the desktop, which renames
+  it as it starts), the engine renames it (logged `ai_folder_renamed`, with `from` and `to`), and
+  uses it as it is where it cannot (logged `ai_folder_not_renamed`, with why). Where
   the data of AI is in the folder of the new name, the memo of the files hashed that names them
   in the folder of the former name is taken as naming the same files.
 - **The project.** The engine is given the project in `<workspace>/.clavilux/studio`. The paths

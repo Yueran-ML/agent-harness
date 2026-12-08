@@ -277,7 +277,7 @@ impl Checks {
         Checks::with_memo_moved(memo, None)
     }
 
-    /// [`Checks::with_memo`], for a memo in a folder that was `former` and is now `current`
+    /// The checks of a memo (as `with_memo`), in a folder that was `former` and is now `current`
     /// (`moved`): what it remembers of a file in `former` is of the same file in `current`, as
     /// the data root that an older version named otherwise is renamed (`Paths::former_root`).
     /// The size and the time of change of each are still checked.

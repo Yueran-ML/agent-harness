@@ -370,9 +370,23 @@ impl Engine {
         // for, deletes nothing written since.
         let started = std::time::SystemTime::now();
         let pixels = Arc::new(crate::photo::store::open(Path::new(&project)));
-        let ai = Arc::new(clavilux_infer::Runtime::new(
-            clavilux_infer::Paths::from_env(),
-        ));
+        let paths = clavilux_infer::Paths::from_env();
+        // The data root of an older version, renamed here where the desktop had not.
+        if let Some(renamed) = paths.renamed() {
+            log(
+                if renamed.error.is_none() {
+                    "ai_folder_renamed"
+                } else {
+                    "ai_folder_not_renamed"
+                },
+                &json!({
+                    "from": renamed.from,
+                    "to": renamed.to,
+                    "message": renamed.error,
+                }),
+            );
+        }
+        let ai = Arc::new(clavilux_infer::Runtime::new(paths));
         let photo_jobs = Arc::new(crate::photo::jobs::Jobs::new());
         // The video jobs, and the handle of the parts of video AI, made before anything that
         // draws or mixes, which each is given: the parts are attached to it once they are made

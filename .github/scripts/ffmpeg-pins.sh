@@ -121,13 +121,15 @@ ffmpeg_lib_options_macos="--enable-libdav1d --enable-libsvtav1 --enable-libopus 
 # proxies and the agent (ffmpeg and ffprobe) use, and the decoders that the studio promises
 # (release-plan §1). No decoder of EVC: a file of EVC is to be refused as unsupported. These are
 # the names of configure; ffmpeg -demuxers lists mpegps as mpeg, and image_<x>_pipe as <x>_pipe.
-# mpegvideo is never opened by the engine (it is not in its DEMUXERS): MPEG-PS finds what a stream
-# of its picture is by probing it with the raw demuxers, and without mpegvideo it finds no picture
-# in a VOB or MPG of MPEG-2. The muxer and encoder rawvideo let this ffmpeg decode a frame into raw
-# planes, which the tests compare the decoders of the engine with (they have to be of the version
-# of the libav linked: DNxHR is decoded otherwise by 9.0.3 than by 9.0.2).
+# mpegvideo, h264 and m4v are never opened by the engine (they are not in its DEMUXERS): MPEG-PS
+# finds what a stream of its picture is by probing it with the raw demuxers: mpegvideo finds
+# MPEG-1 and MPEG-2 in a VOB or MPG, h264 finds H.264 and m4v MPEG-4 Part 2; without them it takes
+# such a picture for MP3. The build of macOS is not configured from these lists: it has every
+# component of FFmpeg, these among them. The muxer and encoder rawvideo let this ffmpeg decode a
+# frame into raw planes, which the tests compare the decoders of the engine with (they have to be
+# of the version of the libav linked: DNxHR is decoded otherwise by 9.0.3 than by 9.0.2).
 ffmpeg_protocols="file pipe"
-ffmpeg_demuxers="mov matroska avi mpegts mpegps mxf wav mp3 flac ogg aac image_png_pipe image_jpeg_pipe image_webp_pipe image_tiff_pipe image_exr_pipe rawvideo mpegvideo"
+ffmpeg_demuxers="mov matroska avi mpegts mpegps mxf wav mp3 flac ogg aac image_png_pipe image_jpeg_pipe image_webp_pipe image_tiff_pipe image_exr_pipe rawvideo mpegvideo h264 m4v"
 ffmpeg_muxers="mp4 mov mxf wav ipod flac mp3 opus null rawvideo"
 ffmpeg_decoders="h264 hevc av1 libdav1d vp8 vp9 mpeg1video mpeg2video mpeg4 mjpeg prores prores_raw dnxhd dvvideo ffv1 theora png webp tiff exr rawvideo aac aac_latm ac3 eac3 mp2 mp2float mp3 mp3float flac alac opus vorbis pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32le pcm_f32le pcm_dvd pcm_bluray"
 ffmpeg_encoders="rawvideo libsvtav1 prores_ks dnxhd aac pcm_s16le pcm_s24le pcm_f32le flac libmp3lame libopus h264_nvenc hevc_nvenc av1_nvenc h264_qsv hevc_qsv av1_qsv h264_amf hevc_amf av1_amf h264_mf hevc_mf"

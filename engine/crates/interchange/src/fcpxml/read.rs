@@ -78,7 +78,10 @@ use clavilux_model::retime::{SignedSpeed, SpeedPoint};
 use clavilux_model::xml::{at_most, Refused};
 use clavilux_model::Rate;
 
-use super::{frame_of, shared, value_at, Seconds, BLEND_MODES, NAMED_RATES, OWN, REEL_KEY};
+use super::{
+    as_written_before, frame_of, shared, value_at, Seconds, BLEND_MODES, FORMER_OWN, NAMED_RATES,
+    OWN, REEL_KEY,
+};
 use crate::ir::{
     Angle, Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Multicam, Note,
     NoteKind, Picture, Place, Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform,
@@ -2348,17 +2351,26 @@ pub fn import(text: &str) -> Result<Timeline, FcpxmlError> {
     if name_of(root) != "fcpxml" {
         return Err(FcpxmlError::NotFcpxml(name_of(root).to_owned()));
     }
-    // What the studio kept of the timeline, where it wrote the file.
+    // What the studio kept of the timeline, where it wrote the file; or an older version of it,
+    // under the program's former name.
     let kept = root
         .children()
         .filter_map(|node| if node.is_comment() { node.text() } else { None })
-        .find_map(|said| said.strip_prefix(OWN));
+        .find_map(|said| {
+            said.strip_prefix(OWN)
+                .map(|kept| (kept, false))
+                .or_else(|| said.strip_prefix(FORMER_OWN).map(|kept| (kept, true)))
+        });
     let mut changed = false;
-    if let Some(kept) = kept {
+    if let Some((kept, former)) = kept {
         if let Ok(timeline) = otio::import(kept) {
             // The same file but for how its lines end.
             let plain = |text: &str| text.replace('\r', "");
-            if plain(&super::export(&timeline).text) == plain(text) {
+            let mut written = super::export(&timeline).text;
+            if former {
+                written = as_written_before(&written);
+            }
+            if plain(&written) == plain(text) {
                 return Ok(timeline);
             }
         }
@@ -2453,6 +2465,26 @@ mod tests {
             // However its lines end, and with a byte order mark before it.
             let other = format!("\u{feff}{}", text.replace('\n', "\r\n"));
             assert_eq!(import(&other).unwrap(), timeline);
+        }
+    }
+
+    #[test]
+    fn a_file_that_an_older_version_wrote_under_its_former_name_is_read_back_as_its_timeline() {
+        for mut timeline in [demo(), cut()] {
+            timeline.notes.clear();
+            // As Columbina wrote it: its comment, and the key of what only it reads, by its name.
+            let text = export(&timeline)
+                .text
+                .replace("<!-- clavilux-studio 1 ", "<!-- columbina-studio 1 ")
+                .replace("\"clavilux\":", "\"columbina\":");
+            assert!(!text.contains("clavilux"));
+            assert_eq!(import(&text).unwrap(), timeline);
+            // Changed, it is read by its elements, as a file of this version is.
+            let changed = text.replace("name=\"Gap\"", "name=\"Room\"");
+            if changed != text {
+                let read = import(&changed).unwrap();
+                assert!(read.notes[0].reason.contains("was changed"));
+            }
         }
     }
 

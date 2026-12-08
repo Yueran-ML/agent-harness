@@ -68,7 +68,11 @@ pub use read::{import, OtioError};
 pub const METADATA_FORMAT: u32 = 1;
 
 /// The key of what only the studio reads, in the metadata of an object.
-const OWN: &str = "clavilux";
+pub(crate) const OWN: &str = "clavilux";
+
+/// That key as an older version of the program, Columbina, wrote it: read as [`OWN`] is, where
+/// an object has no [`OWN`].
+pub(crate) const FORMER_OWN: &str = "columbina";
 
 /// The key of the one media reference of a clip, as the library names it.
 const DEFAULT_MEDIA: &str = "DEFAULT_MEDIA";

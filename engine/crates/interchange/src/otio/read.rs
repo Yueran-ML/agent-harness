@@ -41,7 +41,7 @@ use clavilux_model::retime::{SignedSpeed, SpeedPoint};
 use clavilux_model::{Rate, Time};
 use serde_json::{Map, Value};
 
-use super::{path_of_url, OWN};
+use super::{path_of_url, FORMER_OWN, OWN};
 use crate::ir::{
     Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Note, NoteKind, Picture, Place,
     Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform, Transition, TransitionKind,
@@ -185,9 +185,14 @@ fn schema(value: &Value) -> Option<(&str, u32)> {
     Some((name, version.parse().ok()?))
 }
 
-/// What the studio wrote of an object, if it wrote any.
+/// What the studio wrote of an object, if it wrote any: by its name, or by the name of the
+/// program before it was renamed, where an older version wrote the file.
 fn own_of(value: &Value) -> Option<&Map<String, Value>> {
-    value.get("metadata")?.get(OWN)?.as_object()
+    let metadata = value.get("metadata")?;
+    metadata
+        .get(OWN)
+        .or_else(|| metadata.get(FORMER_OWN))?
+        .as_object()
 }
 
 /// The children of a stack or a track.
@@ -1050,6 +1055,19 @@ mod tests {
         let mut timeline = from_model::tests::starting(&project, 90000, false);
         timeline.notes.clear();
         assert_eq!(written_and_read(&timeline), timeline);
+    }
+
+    #[test]
+    fn a_file_that_an_older_version_wrote_under_its_former_name_is_read_as_this_one_is() {
+        let project = from_model::tests::cut();
+        let mut timeline = from_model::tests::starting(&project, 90000, false);
+        timeline.notes.clear();
+        // As Columbina wrote it, what only it reads under its name.
+        let text = export(&timeline)
+            .text
+            .replace(&format!("\"{OWN}\":"), &format!("\"{FORMER_OWN}\":"));
+        assert!(!text.contains(OWN));
+        assert_eq!(import(&text).unwrap(), timeline);
     }
 
     #[test]

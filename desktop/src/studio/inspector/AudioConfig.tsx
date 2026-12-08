@@ -4,6 +4,7 @@ import { onMac } from '../../app/system';
 import type { AudioStream, ChannelMap, Clip, Media, Timeline } from '../engine';
 import { automaticChannels, channelChoice, channelKey, channelSources as sources } from '../media/audioLayout';
 import { useFairlightText } from '../fairlight/words';
+import { colonAfter } from '../../messages/spacing';
 import { clipLocations } from '../timeline/selection';
 import { common, setClips } from './common';
 import { FieldsLocked } from './fields';
@@ -77,7 +78,7 @@ export function AudioConfig({ clips, timeline, media, commit, bridge, session }:
     <h3>{t('Audio Configuration')}</h3>
     <p>{clips.length > 1 ? t('Multiple Clips') : medium?.name ?? last.id}</p>
     {facts && <p className="caption">{facts.codec} · {facts.rate} Hz · {facts.channels} {t('Channels')} · {(medium!.facts.duration.ticks / medium!.facts.duration.scale).toFixed(2)} s</p>}
-    <p>{t('Format')}: {count === 1 ? t('Mono') : count === 2 ? t('Stereo') : count === 6 ? '5.1' : t('Adaptive')} ({count})</p>
+    <p>{colonAfter(t('Format'))}{count === 1 ? t('Mono') : count === 2 ? t('Stereo') : count === 6 ? '5.1' : t('Adaptive')}{/[\u3005\u3040-\u30ff\u4e00-\u9fff]/.test(t('Format')) ? `（${count}）` : ` (${count})`}</p>
     {track && <FileWaveforms bridge={bridge} session={session} clip={preview} track={track} media={medium} timeline={timeline}
       unapplied={pending || JSON.stringify(preview.channels) !== JSON.stringify(last.channels)}
       selected={selectedChannels} onSelect={(index, extend) => setSelectedChannels(old => !extend ? [index]

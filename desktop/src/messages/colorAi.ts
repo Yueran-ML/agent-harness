@@ -18,22 +18,22 @@ const entries = {
   'Depth Map': ['深度图', '深度マップ'],
   'Face Refinement': ['面部修饰', '顔の補正'],
   'Relight': ['重新照明', 'リライト'],
-  'Object Removal': ['对象移除', 'オブジェクト除去'],
-  'On this node': ['在此节点上', 'このノードで使用中'],
+  'Object Removal': ['物体移除', 'オブジェクト除去'],
+  'On this node': ['当前节点效果', 'このノードで使用中'],
   'Remove Effect': ['移除效果', 'エフェクトを削除'],
-  'A node holds one effect.': ['一个节点只放一个效果。', '1 つのノードには 1 つのエフェクトを入れられます。'],
+  'A node holds one effect.': ['每个节点只能添加一个效果。', '1 つのノードには 1 つのエフェクトを入れられます。'],
   'An effect chosen here takes the place of the one on the node.': [
-    '在这里选择的效果会替换节点上原有的效果。', 'ここで選んだエフェクトは、ノードの既存のエフェクトと置き換わります。',
+    '在此选择的效果将替换当前节点原有的效果。', 'ここで選んだエフェクトは、ノードの既存のエフェクトと置き換わります。',
   ],
   'The node has no effect yet: choose one below.': [
-    '这个节点还没有效果，请在下面选择一个。', 'このノードにはまだエフェクトがありません。下から選んでください。',
+    '当前节点尚未添加效果，请在下方选择。', 'このノードにはまだエフェクトがありません。下から選んでください。',
   ],
   'Effects of nodes work on the grade of a clip, not on that of a timeline, a group or a photo.': [
-    '节点效果只作用于片段的调色，不作用于时间线、群组或照片的调色。',
+    '节点效果仅适用于片段级调色，不支持时间线、群组或照片调色。',
     'ノードのエフェクトはクリップのグレードでのみ機能し、タイムライン、グループ、写真のグレードでは機能しません。',
   ],
   'This clip has a Fusion composition of its own, so the AI effects of the Color page do nothing on it: use the node of the Fusion page instead.': [
-    '这个片段有自己的 Fusion 合成，所以调色页面的 AI 效果对它不起作用，请改用 Fusion 页面的节点。',
+    '该片段包含独立的 Fusion 合成，调色页的 AI 效果无法生效，请改用 Fusion 页中的对应节点。',
     'このクリップには独自の Fusion コンポジションがあるため、カラーページの AI エフェクトは機能しません。代わりに Fusion ページのノードを使用してください。',
   ],
   // What each effect of the library does.
@@ -47,10 +47,10 @@ const entries = {
     '在场景中加入光源，按模型在画面中找到的表面打光。', 'シーンにライトを追加し、モデルが画像から見つけたサーフェスを照らします。',
   ],
   'What the key of the node covers, taken out and filled from the frames about it.': [
-    '移除节点键覆盖的内容，并用前后帧的画面填补。', 'ノードのキーが覆う部分を取り除き、前後のフレームから埋めます。',
+    '抹除节点遮罩（Key）覆盖的物体，并利用前后帧画面自动修补。', 'ノードのキーが覆う部分を取り除き、前後のフレームから埋めます。',
   ],
   // Depth Map (pp. 3531–3534).
-  'Main Controls': ['主要控制', 'メインコントロール'],
+  'Main Controls': ['主控参数', 'メインコントロール'],
   'Quality': ['质量', '品質'],
   'Faster': ['更快', '高速'],
   'Better': ['更好', '高品質'],
@@ -65,7 +65,7 @@ const entries = {
   'Target Depth': ['目标深度', 'ターゲット深度'],
   'Tolerance': ['容差', '許容範囲'],
   'Softness': ['柔和度', 'ソフトネス'],
-  'Map Finesse': ['深度图精细调整', 'マップフィネス'],
+  'Map Finesse': ['深度图精修', 'マップフィネス'],
   'Post Filter': ['后置滤镜', 'ポストフィルター'],
   'Contract/Expand': ['收缩/扩展', '収縮/拡張'],
   'Blur': ['模糊', 'ブラー'],
@@ -80,15 +80,15 @@ const entries = {
   'Crop Top': ['顶部裁切', '上のクロップ'],
   'Crop Bottom': ['底部裁切', '下のクロップ'],
   // Relight (pp. 3542–3549).
-  'Surface Map': ['表面图', 'サーフェスマップ'],
-  'Use Internal': ['使用内部', '内部を使用'],
-  'From Depth': ['来自深度', '深度から作成'],
-  'Output Surface Map': ['输出表面图', 'サーフェスマップを出力'],
+  'Surface Map': ['表面贴图', 'サーフェスマップ'],
+  'Use Internal': ['使用内置贴图', '内部を使用'],
+  'From Depth': ['由深度图生成', '深度から作成'],
+  'Output Surface Map': ['输出表面贴图', 'サーフェスマップを出力'],
   'Light Type': ['光源类型', 'ライトの種類'],
   'Directional': ['平行光', 'ディレクショナル'],
   'Point Source': ['点光源', 'ポイントソース'],
   'Spotlight': ['聚光灯', 'スポットライト'],
-  'Relighting Map Preview': ['重新照明图预览', 'リライトマップのプレビュー'],
+  'Relighting Map Preview': ['重新照明贴图预览', 'リライトマップのプレビュー'],
   'Diffuse Reflection Properties': ['漫反射属性', '拡散反射のプロパティ'],
   'Brightness': ['亮度', '明るさ'],
   'Distance Falloff': ['距离衰减', '距離減衰'],
@@ -97,7 +97,7 @@ const entries = {
   'Contrast': ['对比度', 'コントラスト'],
   'Surface Properties': ['表面属性', 'サーフェスのプロパティ'],
   'Glossiness': ['光泽度', '光沢'],
-  'Specularity': ['高光强度', 'スペキュラー'],
+  'Specularity': ['镜面反射', 'スペキュラー'],
   'Shadow Softness': ['阴影柔和度', '影のソフトネス'],
   'Beam Angle': ['光束角度', 'ビーム角度'],
   'Edge Softness': ['边缘柔和度', 'エッジのソフトネス'],
@@ -112,26 +112,26 @@ const entries = {
   'Spot Target X': ['聚光目标 X', 'スポットターゲット X'],
   'Spot Target Y': ['聚光目标 Y', 'スポットターゲット Y'],
   'With Output Surface Map on, the node shows the surface map and lights nothing.': [
-    '开启“输出表面图”后，节点显示表面图，不进行照明。', '「サーフェスマップを出力」がオンのとき、ノードはサーフェスマップを表示し、照明は行いません。',
+    '开启“输出表面贴图”后，节点仅显示表面贴图，不应用光照。', '「サーフェスマップを出力」がオンのとき、ノードはサーフェスマップを表示し、照明は行いません。',
   ],
   'The light is the alpha of the node: its corrections are done through it.': [
-    '光照就是节点的 Alpha，节点的校正会透过它进行。', 'ライトはノードのアルファになり、ノードの補正はそれを通して適用されます。',
+    '受光分布将作为当前节点的 Alpha 通道，节点的调色校正仅在受光区域生效。', 'ライトはノードのアルファになり、ノードの補正はそれを通して適用されます。',
   ],
   // The analysis of an effect: what its models have made of the clip's frames, and asking them for the rest.
   'Analysis': ['分析', '解析'],
   'Generate': ['生成', '生成'],
   'Analysed': ['已分析', '解析済み'],
   'The engine analyses the clip by itself while you are idle; Generate does it now.': [
-    '你没有操作时，引擎会自行分析这个片段；点“生成”会立即分析。', '操作していない間は、エンジンがクリップを自動で解析します。「生成」を押すとすぐに解析します。',
+    '空闲时引擎会自动分析当前片段；点击“生成”可立即分析。', '操作していない間は、エンジンがクリップを自動で解析します。「生成」を押すとすぐに解析します。',
   ],
   'The frame at the playhead is not analysed yet, so the node is drawn without its effect there.': [
-    '播放头所在的帧还没有分析，所以节点在那里显示时不带效果。', '再生ヘッドのフレームはまだ解析されていないため、そこではノードはエフェクトなしで表示されます。',
+    '播放头所在帧尚未完成分析，暂不显示该节点效果。', '再生ヘッドのフレームはまだ解析されていないため、そこではノードはエフェクトなしで表示されます。',
   ],
   'This clip is cut from no media, so there is nothing to analyse.': [
-    '这个片段不是从媒体剪辑而来，所以没有可分析的内容。', 'このクリップはメディアから作られていないため、解析するものがありません。',
+    '该片段不关联源素材，没有可分析的内容。', 'このクリップはメディアから作られていないため、解析するものがありません。',
   ],
   'The palette is not told where this node is, so it cannot ask for its analysis.': [
-    '这个面板不知道该节点在哪里，所以无法为它请求分析。', 'このパレットにはノードの場所が伝えられていないため、解析を依頼できません。',
+    '无法定位当前节点，暂时不能发起分析。', 'このパレットにはノードの場所が伝えられていないため、解析を依頼できません。',
   ],
   'A model that this effect needs is not installed.': ['这个效果需要的模型还没有安装。', 'このエフェクトに必要なモデルがインストールされていません。'],
   // The panels of Object Removal and Face Refinement (video spec §17.6, wave 4): what both say.
@@ -168,19 +168,19 @@ const entries = {
   'Build Clean Plate': ['构建干净底板', 'クリーンプレートを作成'],
   'Frames filled': ['已填充的帧', '埋めたフレーム'],
   'The hole is the key of this node: isolate the object with a window, the qualifier or Magic Mask, then press Scene Analysis.': [
-    '要移除的区域就是这个节点的键：先用窗口、限定器或魔法遮罩框出对象，再按“场景分析”。',
+    '当前节点的遮罩（Key）即待移除区域，请先用窗口、限定器或魔法遮罩分离出目标物体，再点击“场景分析”。',
     '除去する範囲はこのノードのキーです。ウィンドウ、クオリファイアー、マジックマスクのいずれかでオブジェクトを切り出してから、「シーン解析」を押してください。',
   ],
   'Press Scene Analysis again after changing a setting of the analysis.': [
-    '改动分析的设置后，要再按一次“场景分析”。', '解析の設定を変えたら、もう一度「シーン解析」を押してください。',
+    '修改场景分析参数后，请重新点击“场景分析”。', '解析の設定を変えたら、もう一度「シーン解析」を押してください。',
   ],
-  'These settings have not been analysed yet.': ['这些设置还没有分析过。', 'この設定ではまだ解析していません。'],
+  'These settings have not been analysed yet.': ['当前参数下尚未运行分析。', 'この設定ではまだ解析していません。'],
   '{n} frames could not be filled: they are shown gray.': [
-    '有 {n} 帧没能填充，这些帧显示为灰色。', '{n} フレームを埋められませんでした。灰色で表示されます。',
+    '有 {n} 帧未能填补，这些帧将显示为灰色。', '{n} フレームを埋められませんでした。灰色で表示されます。',
   ],
-  'Every frame that was analysed is filled.': ['分析过的每一帧都已填充。', '解析したすべてのフレームを埋めました。'],
+  'Every frame that was analysed is filled.': ['所有已分析的帧均已填补。', '解析したすべてのフレームを埋めました。'],
   'An external clean plate is a frame of the clip: choose one.': [
-    '外部干净底板是片段中的一帧：请选择一帧。', '外部のクリーンプレートはクリップのフレームです。フレームを選んでください。',
+    '请从当前片段中选择一帧作为外部干净底板。', '外部のクリーンプレートはクリップのフレームです。フレームを選んでください。',
   ],
   // Face Refinement (pp. 3535–3542): finding and tracking the face.
   'Detect Faces in Frame': ['检测画面中的人脸', 'フレーム内の顔を検出'],
@@ -203,7 +203,7 @@ const entries = {
   ],
   'No face was found in this frame.': ['这一帧里没有找到人脸。', 'このフレームに顔が見つかりませんでした。'],
   'The faces were found at another frame: detect them again here.': [
-    '这些人脸是在另一帧检测到的：请在这里重新检测。', 'この顔は別のフレームで検出したものです。ここでもう一度検出してください。',
+    '当前人脸列表来自其他帧，请在本帧重新运行检测。', 'この顔は別のフレームで検出したものです。ここでもう一度検出してください。',
   ],
   'Choose a face before tracking it.': ['先选定人脸，再进行跟踪。', 'トラッキングする前に顔を選んでください。'],
   // Face Location, and the points of the face moved by hand (Interpolate).
@@ -220,11 +220,11 @@ const entries = {
     '打开“插值（关键帧）”后，可以手动移动人脸的特征点。', '「補間（キーフレーム）」をオンにすると、顔のポイントを手動で動かせます。',
   ],
   'Drag on the viewer to put the point chosen where it is at this frame; a point moved at this frame already is dragged from where it is.': [
-    '在检视器上拖动，可把所选特征点放到它在此帧应在的位置；此帧已移动过的特征点会从原处拖动。',
+    '在检视器中拖动可将所选特征点移至本帧的目标位置；本帧调整过的特征点可在当前位置直接继续拖动。',
     'ビューア上でドラッグすると、選んだポイントをこのフレームでの位置に置けます。このフレームで動かしたポイントはその位置からドラッグできます。',
   ],
   'No more points can be moved by hand: at most 4096 are kept.': [
-    '不能再手动移动更多特征点了：最多保留 4096 个。', 'これ以上ポイントを手動で動かせません。保持できるのは最大 4096 個です。',
+    '手动调整的特征点已达上限（最多保留 4096 个）。', 'これ以上ポイントを手動で動かせません。保持できるのは最大 4096 個です。',
   ],
   // The points of the mesh of a face that can be moved by hand: right and left are the person's own.
   'Forehead Top': ['额头顶部', '額の上端'],

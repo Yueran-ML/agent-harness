@@ -12,14 +12,14 @@
 const entries = {
   'Credits and licences': ['致谢与许可', 'クレジットとライセンス'],
   'Models that are downloaded when they are first used': ['首次使用时才下载的模型', '初めて使うときにダウンロードするモデル'],
-  'Open its page': ['打开它的网页', 'ページを開く'],
+  'Open its page': ['打开项目主页', 'ページを開く'],
   // What the list is, and where the whole notices are.
   'Columbina is made with the software and the data of others, each under its own licence.': [
-    'Columbina 使用了他人的软件和数据，它们各自遵循自己的许可。',
+    'Columbina 使用了第三方开源软件与数据，均遵循各自的许可证。',
     'Columbina は他者のソフトウェアとデータを使っています。それぞれに固有のライセンスがあります。',
   ],
   'Their whole notices and the texts of their licences come with the application, in its folder of licences.': [
-    '它们完整的声明和许可文本随应用程序一起提供，位于它的许可文件夹中。',
+    '完整版权声明与许可证全文随应用程序附带，存放在它的许可文件夹中。',
     'それらの表示とライセンスの全文は、アプリケーションのライセンスのフォルダーにあります。',
   ],
   // What Columbina does with each piece of software.

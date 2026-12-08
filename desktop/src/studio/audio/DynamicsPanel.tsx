@@ -2,6 +2,7 @@ import { useFxMeters } from './useFxMeters';
 import { FxMeter } from './FxMeter';
 import type { Dynamics, SourceRef } from '../engine';
 import { useFairlightText } from '../fairlight/words';
+import { joinWords } from '../../messages/spacing';
 import { Knob } from './Knob';
 import { defaultDynamics, sidechainSources, targetKey } from './processorModel';
 import { ProcessorToolbar } from './ProcessorToolbar';
@@ -26,7 +27,7 @@ export function DynamicsPanel(props: ProcessorProps) {
   const state = (path: string) => { const target = owned(path); return target ? automation?.status(target) ?? undefined : undefined; };
   const number = (section: Section, field: string, label: string, min: number, max: number, unit = '') => {
     const sectionName = t(section === 'expander' ? 'Expander' : section === 'compressor' ? 'Compressor' : 'Limiter');
-    return <Knob key={field} path={`dynamics.${section}.${field}`} label={`${sectionName} ${label}`} value={(value[section] as unknown as Record<string, number>)[field]} min={min} max={max} unit={unit}
+    return <Knob key={field} path={`dynamics.${section}.${field}`} label={joinWords(sectionName, label)} value={(value[section] as unknown as Record<string, number>)[field]} min={min} max={max} unit={unit}
       fallback={(defaults[section] as unknown as Record<string, number>)[field]} disabled={control.disabled || section === 'expander' && field === 'ratio' && value.expander.mode === 'gate'} onStart={()=>control.start(`dynamics.${section}.${field}`)} isActive={control.gesture.active}
       onChange={n => control.change(patch(section, { [field]: n }, control.snapshot()))} onEnd={control.end} onCancel={control.cancel} onCommit={n => control.commit(patch(section, { [field]: n }))} />;
   };
@@ -61,7 +62,7 @@ export function DynamicsPanel(props: ProcessorProps) {
       {number(section, 'attack_ms', t('Attack'), 0, 100, 'ms')}{number(section, 'hold_ms', t('Hold'), 0, 4000, 'ms')}{number(section, 'release_ms', t('Release'), 50, 4000, 'ms')}
     </fieldset>)}</div>
     <fieldset disabled={control.disabled}><legend>{t('Sidechain')}</legend>
-      {(['on', 'listen'] as const).map(field => <label key={field}><input type="checkbox" aria-label={`${t('Sidechain')} ${t(field === 'on' ? 'On' : 'Listen')}`} checked={sc[field]}
+      {(['on', 'listen'] as const).map(field => <label key={field}><input type="checkbox" aria-label={joinWords(t('Sidechain'), t(field === 'on' ? 'On' : 'Listen'))} checked={sc[field]}
         onChange={event => control.commit(patch('compressor', { sidechain: { ...sc, [field]: event.target.checked } }))} />{t(field === 'on' ? 'On' : 'Listen')}</label>)}
       <label>{t('Source')}<select disabled={control.recording} aria-label={t('Sidechain Source')} value={sc.source ? targetKey(sc.source) : ''} onChange={event => {
         const source: SourceRef | null = sources.find(s => s.key === event.target.value)?.source ?? null;

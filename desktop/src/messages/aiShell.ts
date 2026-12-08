@@ -14,7 +14,7 @@ const entries = {
   // The tools menu of the Fairlight viewer (p. 3900).
   'Show Tracker Controls': ['显示跟踪器控件', 'トラッカーコントロールを表示'],
   'Load a clip in the viewer to find its scene cuts.': [
-    '先在检视器里载入一个片段，才能检测它的场景剪切点。', 'シーンカットを検出するには、ビューアにクリップを読み込んでください。',
+    '请先在检视器中载入片段，再检测场景切点。', 'シーンカットを検出するには、ビューアにクリップを読み込んでください。',
   ],
 } as const;
 

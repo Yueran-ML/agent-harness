@@ -5,6 +5,7 @@ import type { WorkflowsLabel } from '../../messages/workflows';
 import { useWindowed } from '../../studio/useWindowed';
 import { itemsIn } from '../../studio/windowing';
 import { useWords } from '../locale';
+import { colonAfter } from '../../messages/spacing';
 import { countOf } from '../tell';
 import { PhaseBar, useRunClock } from './RunCard';
 import { grouped, isLive, moneyText, rowsShown, stateKey, type RowFilter, type RunTreeProps } from './runs';
@@ -114,14 +115,14 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
                 <button type="button" className="btn btn-quiet" onClick={() => onOpenAgent(entry.row.key)}>{labels['Open the agent']}</button>}
             </header>
             <p className="caption workflow-agent-meta">
-              {labels.Model}: {entry.row.model ?? '—'} · {labels.Steps}: {entry.row.steps} · {labels.Calls}: {entry.row.calls} · {labels.Took}: {words.duration(Math.max(0, (entry.row.ended_at ?? run.ended_at ?? now) - (entry.row.started_at ?? entry.row.queued_at)) / 1000)}
-              {' · '}{words.label.trace.tokens(countOf(readOf(entry.row.usage), locale), countOf(entry.row.usage.output_tokens, locale))} · {labels.Cost}: {moneyText(entry.row.spent) || '—'}
+              {colonAfter(labels.Model)}{entry.row.model ?? '—'} · {colonAfter(labels.Steps)}{entry.row.steps} · {colonAfter(labels.Calls)}{entry.row.calls} · {colonAfter(labels.Took)}{words.duration(Math.max(0, (entry.row.ended_at ?? run.ended_at ?? now) - (entry.row.started_at ?? entry.row.queued_at)) / 1000)}
+              {' · '}{words.label.trace.tokens(countOf(readOf(entry.row.usage), locale), countOf(entry.row.usage.output_tokens, locale))} · {colonAfter(labels.Cost)}{moneyText(entry.row.spent) || '—'}
             </p>
             <div className="workflow-agent-content" tabIndex={0}>
               {(entry.row.tool || entry.row.doing) && <p>{[entry.row.tool, entry.row.doing].filter(Boolean).join(' · ')}</p>}
-              {entry.row.worktree && <p>{labels.Worktree}: <code>{entry.row.worktree}</code></p>}
-              {entry.row.result !== null && <p><strong>{labels.Result}: </strong>{entry.row.result}</p>}
-              {entry.row.why !== null && <p><strong>{labels.Why}: </strong>{entry.row.why}</p>}
+              {entry.row.worktree && <p>{colonAfter(labels.Worktree)}<code>{entry.row.worktree}</code></p>}
+              {entry.row.result !== null && <p><strong>{colonAfter(labels.Result)}</strong>{entry.row.result}</p>}
+              {entry.row.why !== null && <p><strong>{colonAfter(labels.Why)}</strong>{entry.row.why}</p>}
               {entry.row.result === null && entry.row.why === null && !entry.row.tool && !entry.row.doing && !entry.row.worktree &&
                 <p className="caption">{words.hint.workflows['Nothing is shown for this agent yet.']}</p>}
             </div>

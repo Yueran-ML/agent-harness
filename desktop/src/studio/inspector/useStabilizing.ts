@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWords } from '../../app/locale';
+import { joinSentences } from '../../messages/spacing';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, DEFAULT_STABILIZE, type Clip, type Timeline, type TrackEnded, type TrackProgress } from '../engine';
 import { useTrackJob } from '../useTrackJob';
@@ -73,7 +74,7 @@ export function useStabilizing({ bridge, session, revision, timeline, clip, lock
       let text: string;
       if (told.phase === 'done') {
         text = stabilize.done.replace('{frames}', () => String(told.frames));
-        if (told.lost > 0) text = `${text} ${stabilize.lost.replace('{lost}', () => String(told.lost))}`;
+        if (told.lost > 0) text = joinSentences(text, stabilize.lost.replace('{lost}', () => String(told.lost)));
       } else if (told.phase === 'stopped') text = told.reason === 'stop' ? stabilize.stopped : stabilize.changed;
       else text = told.reason !== null && Object.hasOwn(stabilize.failed, told.reason) ? stabilize.failed[told.reason as keyof typeof stabilize.failed] : stabilize.failed.other;
       if (aimed !== null) setStatus({ clip: aimed, text });

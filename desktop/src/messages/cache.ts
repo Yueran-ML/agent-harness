@@ -65,7 +65,7 @@ const entries = {
   'Render Sequence Cache for the Whole Timeline': ['为整条时间线生成序列渲染缓存', 'タイムライン全体のシーケンスのレンダーキャッシュを生成'],
   // The bands under the ruler, and a render of the cache asked for.
   'Render cache of the clips': ['片段的渲染缓存', 'クリップのレンダーキャッシュ'],
-  'Render cache after every layer': ['所有图层之后的渲染缓存', 'すべてのレイヤーの後のレンダーキャッシュ'],
+  'Render cache after every layer': ['所有轨道合成后的渲染缓存', 'すべてのレイヤーの後のレンダーキャッシュ'],
   'Cached': ['已缓存', 'キャッシュ済み'],
   'Not cached yet': ['尚未缓存', 'まだキャッシュされていません'],
   'Rendering cache': ['正在生成渲染缓存', 'レンダーキャッシュを生成中'],

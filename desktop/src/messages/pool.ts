@@ -45,7 +45,7 @@ const entries = {
   'File Name': ['文件名', 'ファイル名'],
   // What a person writes of media: the group of the fields, and each of them, which is a column as well.
   'Shot & Scene': ['场记信息', 'ショットとシーン'],
-  'Camera #': ['摄影机', 'カメラ番号'],
+  'Camera #': ['摄影机编号', 'カメラ番号'],
   'Angle': ['机位', 'アングル'],
   'Scene': ['场次', 'シーン'],
   'Shot': ['镜次', 'ショット'],
@@ -54,7 +54,7 @@ const entries = {
   'People': ['人物', '人物'],
   'Audio Category': ['音频类别', 'オーディオカテゴリー'],
   'Dialogue': ['对白', 'ダイアログ'],
-  'Effect': ['效果', 'エフェクト'],
+  'Effect': ['音效', 'エフェクト'],
   'Music': ['音乐', '音楽'],
   'Silence': ['静音', '無音'],
   'Uncategorized': ['未分类', '未分類'],

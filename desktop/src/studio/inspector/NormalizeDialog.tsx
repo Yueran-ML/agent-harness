@@ -7,6 +7,7 @@ import { callEngine, type AudioStandard, type Timeline } from '../engine';
 import { useAudioAnalysis } from '../fairlight/audioReadings';
 import { standardLabel } from '../fairlight/Monitoring';
 import { useFairlightText } from '../fairlight/words';
+import { colonAfter } from '../../messages/spacing';
 import type { TimelineHandle } from '../timeline/Timeline';
 
 type Bridge = Pick<EngineBridge, 'call' | 'onEvent'>;
@@ -98,7 +99,7 @@ export function NormalizeDialog({ bridge, session, timeline, revision, clips, on
       {jobs.analysis?.state === 'cancelled' && <p role="status">{t('Cancelled')}</p>}
       {result && <section aria-label={t('Normalization results')}>
         {result.refused ? <p role="alert">{result.refused.message}</p> : <p role="status">{t(result.applied ? 'Applied' : 'Nothing applied')}</p>}
-        {result.mode === 'relative' && <p>{t('Measured level')}: <span>{measured(result.measured, resultUnit)}</span></p>}
+        {result.mode === 'relative' && <p>{colonAfter(t('Measured level'))}<span>{measured(result.measured, resultUnit)}</span></p>}
         <table><thead><tr><th>{t('Clip')}</th><th>{t('Measured level')}</th><th>{t('Gain added')}</th><th>{t('clamped')}</th></tr></thead>
           <tbody>{result.clips.map(clip => <tr key={clip.clip}><th>{clip.clip}</th><td>{measured(clip.measured, resultUnit)}</td>
             <td>{clip.gain_db === null ? '—' : `${clip.gain_db.toFixed(1)} dB`}</td><td>{clip.clamped ? t('clamped') : '—'}</td></tr>)}</tbody>

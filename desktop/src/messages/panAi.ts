@@ -21,19 +21,19 @@ const entries = {
   'Show Tracker Coordinates': ['显示跟踪器坐标', 'トラッカー座標を表示'],
   'Choose a track of sound to write its pan.': ['请选择要写入声像的音频轨道。', 'パンを書き込むオーディオトラックを選んでください。'],
   'Mark In and Out on the timeline: Auto tracks the frames between them.': [
-    '请在时间线上标记入点和出点：自动跟踪其间的帧。',
+    '请在时间线上标记入点和出点，自动模式将跟踪其间的帧。',
     'タイムラインにイン点とアウト点を付けてください。自動ではその間のフレームをトラッキングします。',
   ],
   'Put the Tracker Object on what it is to follow at In, then press Track.': [
-    '请在入点处把跟踪器对象放到要跟随的目标上，然后按“跟踪”。',
+    '请在入点处将跟踪器对象移至目标位置，然后点击“跟踪”。',
     'イン点で追従させる対象にトラッカーオブジェクトを置いてから、「トラッキング」を押してください。',
   ],
   'The playhead is at In now: put the Tracker Object on what it is to follow, then press Track.': [
-    '播放头已移到入点：请把跟踪器对象放到要跟随的目标上，然后按“跟踪”。',
+    '播放头已移至入点，请将跟踪器对象移至目标位置，然后点击“跟踪”。',
     '再生ヘッドをイン点に移動しました。追従させる対象にトラッカーオブジェクトを置いてから、「トラッキング」を押してください。',
   ],
   'Front–Back is written by hand only: turn Auto off to write it.': [
-    '前后声像只能手动写入：请关闭“自动”后再写入。',
+    '前后声像仅支持手动写入，请先关闭“自动”模式。',
     '前後パンは手動でのみ書き込めます。「自動」をオフにしてから書き込んでください。',
   ],
   'Each move of the Tracker Object writes a point at the playhead.': [

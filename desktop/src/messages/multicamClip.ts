@@ -14,7 +14,7 @@ const entries = {
   'Video and Audio': ['视频和音频', 'ビデオとオーディオ'],
   'Video Only': ['仅视频', 'ビデオのみ'],
   'Audio Only': ['仅音频', 'オーディオのみ'],
-  'Flatten Multicam Clip': ['拍平多机位片段', 'マルチカムクリップをフラット化'],
+  'Flatten Multicam Clip': ['展平多机位片段', 'マルチカムクリップをフラット化'],
   'Match Frame': ['匹配帧', 'マッチフレーム'],
 } as const;
 

@@ -77,7 +77,7 @@ const entries = {
   'Audio': ['音频', 'オーディオ'],
   'Still': ['静帧', 'スチル'],
   'Dialogue': ['对白', 'ダイアログ'],
-  'Effect': ['效果', 'エフェクト'],
+  'Effect': ['音效', 'エフェクト'],
   'Music': ['音乐', '音楽'],
   'Silence': ['静音', '無音'],
   'Uncategorized': ['未分类', '未分類'],
@@ -99,7 +99,7 @@ const entries = {
     '顔を人物にドラッグするとタグ付けし、「その他の人物」にドラッグするとタグを解除し、「新しい人物」にドラッグすると新しい人物にします。',
   ],
   'A name given here is written to the People of the media that the person is seen in.': [
-    '在这里输入的姓名会写入该人物出现的媒体的“人物”字段。', 'ここで付けた名前は、その人物が映っているメディアの「人物」に書き込まれます。',
+    '在此输入的姓名将写入该人物所出现素材的“人物”字段。', 'ここで付けた名前は、その人物が映っているメディアの「人物」に書き込まれます。',
   ],
   'Every face analysed and every person are taken away from the project. Undo brings them back.': [
     '将从项目中移除所有已分析的人脸和所有人物。撤销可以恢复。', 'プロジェクトから分析済みの顔とすべての人物を削除します。元に戻すと復元されます。',
@@ -113,24 +113,24 @@ const entries = {
   ],
   'A smart bin needs a name and at least one rule.': ['智能素材箱需要一个名称和至少一条规则。', 'スマートビンには名前と 1 つ以上のルールが必要です。'],
   'A rule of a number needs a number as its value.': ['数值字段的规则需要填写一个数字。', '数値のフィールドのルールには数値を入力してください。'],
-  'The collections could not be worked out.': ['无法计算集合。', 'コレクションを計算できませんでした。'],
+  'The collections could not be worked out.': ['无法生成集合列表。', 'コレクションを計算できませんでした。'],
   'Smart bins collect the media whose fields match their rules.': [
-    '智能素材箱会收集字段符合其规则的媒体。', 'スマートビンには、フィールドがルールに一致するメディアが集まります。',
+    '智能素材箱会自动汇集字段符合规则的素材。', 'スマートビンには、フィールドがルールに一致するメディアが集まります。',
   ],
   'A rule of the codec reads the codec of the picture, else of the sound; the width and the height are those of the picture held upright.': [
     '编码规则读取画面的编码，没有画面时读取声音的编码；宽度和高度是画面摆正后的尺寸。',
     'コーデックのルールは映像のコーデックを、映像がなければサウンドのコーデックを読み取ります。幅と高さは、正しい向きにした映像の大きさです。',
   ],
   'Is Not and Does Not Contain hold of media that names no one or has no subcategories.': [
-    '“不等于”和“不包含”对没有人物或没有子类别的媒体也成立。', '「一致しない」と「含まない」は、人物やサブカテゴリーがないメディアにも当てはまります。',
+    '未标记人物或无音频子类别的素材，同样会匹配“不等于”和“不包含”条件。', '「一致しない」と「含まない」は、人物やサブカテゴリーがないメディアにも当てはまります。',
   ],
   'Automatic collections of people and of sounds are made where Automatic Smart Bins are on in the Master Settings.': [
-    '在“主设置”中打开“自动智能素材箱”后，才会自动生成人物和声音的集合。',
+    '在“主设置”中打开“自动智能素材箱”后，才会自动生成人物和音频类别的集合。',
     '「マスター設定」で「自動スマートビン」をオンにすると、人物とサウンドのコレクションが自動で作られます。',
   ],
   'The smart bin could not be saved.': ['无法保存智能素材箱。', 'スマートビンを保存できませんでした。'],
   'The audio category and subcategories of {n} media are removed. Undo brings them back.': [
-    '将移除 {n} 个媒体的音频类别和子类别。撤销可以恢复。',
+    '将移除 {n} 项素材的音频类别和子类别。撤销可以恢复。',
     '{n} 件のメディアのオーディオカテゴリーとサブカテゴリーを削除します。元に戻すと復元されます。',
   ],
 } as const;

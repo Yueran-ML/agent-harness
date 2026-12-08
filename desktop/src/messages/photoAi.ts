@@ -18,7 +18,7 @@ const entries = {
   'Remove model': ['移除模型', 'モデルを削除'],
   'Licence': ['许可证', 'ライセンス'],
   'This model is not installed: download it, or import its files.': [
-    '这个模型还没有安装：可以下载，或者导入它的文件。',
+    '该模型尚未安装，请直接下载或手动导入模型文件。',
     'このモデルはインストールされていません。ダウンロードするか、ファイルをインポートしてください。',
   ],
   // The AI models panel of the Project Settings: where the models run, and each model or runtime, how it stands and what it is.
@@ -60,63 +60,63 @@ const entries = {
   ],
   'The engine cannot run models now.': ['引擎现在无法运行模型。', 'エンジンは現在モデルを実行できません。'],
   'No runtime is loaded yet: one is loaded when a model first runs.': [
-    '还没有加载运行库：第一次运行模型时才会加载。',
+    '运行库尚未加载，将在首次运行模型时按需加载。',
     'ランタイムはまだ読み込まれていません。最初にモデルを実行するときに読み込みます。',
   ],
   'The device takes effect the next time the engine starts.': [
-    '设备的更改会在引擎下次启动时生效。',
+    '运行设备更改将在引擎下次启动时生效。',
     'デバイスの変更は、次にエンジンを起動したときに有効になります。',
   ],
   'The runtime for the graphics card is not installed: download it to run models on the graphics card.': [
-    '显卡运行库还没有安装：下载后才能在显卡上运行模型。',
+    '尚未安装 GPU 运行库，下载安装后方可使用显卡推理。',
     'グラフィックカード用ランタイムはインストールされていません。グラフィックカードでモデルを実行するには、ダウンロードしてください。',
   ],
   'Its licence files are not with it: download them, or import them.': [
-    '缺少它的许可证文件：可以下载，或者导入。',
+    '缺少配套许可证文件，请下载或手动导入。',
     'ライセンスファイルがありません。ダウンロードするか、インポートしてください。',
   ],
   'Its files are not published yet, so it cannot be downloaded: import its files instead.': [
-    '它的文件尚未发布，所以无法下载：请改为导入它的文件。',
+    '该模型文件暂未公开发布，无法在线下载，请手动导入本地文件。',
     'ファイルがまだ公開されていないため、ダウンロードできません。代わりにファイルをインポートしてください。',
   ],
   'The licence could not be opened.': ['无法打开许可证。', 'ライセンスを開けませんでした。'],
   // Why models do not run as wanted: one sentence for each problem that the engine tells of its runtime.
   'The runtime for the processor is not in this installation of Columbina.': [
-    '这个 Columbina 安装里没有处理器运行库。',
+    '当前安装的 Columbina 缺少 CPU 推理运行库。',
     'この Columbina のインストールには、プロセッサー用ランタイムがありません。',
   ],
   'The runtime for the processor is older than the engine takes.': [
-    '处理器运行库的版本比引擎要求的旧。',
+    'CPU 运行库版本过旧，不满足引擎要求。',
     'プロセッサー用ランタイムが、エンジンが対応するバージョンより古いです。',
   ],
   'The runtime could not be loaded.': ['无法加载运行库。', 'ランタイムを読み込めませんでした。'],
   'The graphics card is wanted, but its runtime is not installed: models run on the processor.': [
-    '已选择显卡，但显卡运行库还没有安装：模型会在处理器上运行。',
+    '已选择显卡推理，但尚未安装显卡运行库，模型将暂由 CPU 运行。',
     'グラフィックカードが選択されていますが、そのランタイムがインストールされていません。モデルはプロセッサーで実行します。',
   ],
   'The runtime for the graphics card failed: models run on the processor.': [
-    '显卡运行库出错了：模型会在处理器上运行。',
+    '显卡运行库加载失败，模型将暂由 CPU 运行。',
     'グラフィックカード用ランタイムでエラーが起きました。モデルはプロセッサーで実行します。',
   ],
   'Another device than the one wanted is loaded: the one wanted takes effect when the engine starts again.': [
-    '当前加载的不是所选设备：所选设备会在引擎下次启动时生效。',
+    '当前已加载其他运行设备，新选择的设备将在引擎重启后生效。',
     '選択したものとは別のデバイスが読み込まれています。選択したデバイスは、次にエンジンを起動したときに有効になります。',
   ],
   'The memory of the graphics card is full: some models run on the processor.': [
-    '显存已满：部分模型改在处理器上运行。',
+    '显存不足，部分模型已切换至 CPU 运行。',
     'グラフィックカードのメモリーがいっぱいのため、一部のモデルはプロセッサーで実行します。',
   ],
   // Why the engine did not take in or remove a file: one sentence for each reason of its own.
   'The file is named as none of the files of this model.': [
-    '这个文件的名字与这个模型的任何文件都不同。',
+    '所选文件名与该模型所需的文件均不匹配。',
     'このファイルの名前は、このモデルのどのファイルとも一致しません。',
   ],
   'The file is not the one that was published, so it was not taken in.': [
-    '这个文件与发布的不一致，所以没有导入。',
+    '文件校验与官方发布版本不符，未予导入。',
     'このファイルは公開されたものと一致しないため、取り込みませんでした。',
   ],
   'It is loaded in the engine: it can be changed after the engine starts again.': [
-    '它已经加载到引擎中：要等引擎重新启动后才能更改。',
+    '该模型已在引擎中加载，重启引擎后方可更改或移除。',
     'エンジンに読み込まれています。エンジンを再起動したあとで変更できます。',
   ],
   'A file of the folder of AI could not be read or written.': ['无法读写 AI 文件夹里的文件。', 'AI フォルダーのファイルを読み書きできませんでした。'],
@@ -134,17 +134,17 @@ const entries = {
   ],
   'The server did not give the file.': ['服务器没有提供这个文件。', 'サーバーがファイルを返しませんでした。'],
   'The file could not be downloaded: check the connection to the network.': [
-    '无法下载文件：请检查网络连接。',
+    '无法下载文件，请检查网络连接。',
     'ファイルをダウンロードできませんでした。ネットワークの接続を確認してください。',
   ],
-  'The file could not be written to the disk.': ['无法把文件写入磁盘。', 'ファイルをディスクに書き込めませんでした。'],
-  'There is not enough room on the disk for its files.': ['磁盘空间不够，放不下它的文件。', 'ディスクの空き容量が足りないため、ファイルを保存できません。'],
-  'It names a place to download from that is not allowed.': ['它的下载地址不在允许的范围内。', 'ダウンロード元が許可されていない場所です。'],
+  'The file could not be written to the disk.': ['无法将文件写入磁盘。', 'ファイルをディスクに書き込めませんでした。'],
+  'There is not enough room on the disk for its files.': ['磁盘可用空间不足，无法保存模型文件。', 'ディスクの空き容量が足りないため、ファイルを保存できません。'],
+  'It names a place to download from that is not allowed.': ['下载地址不在受信任的允许列表内。', 'ダウンロード元が許可されていない場所です。'],
   'It would be written outside the folder of AI, which is not allowed.': [
-    '它会写到 AI 文件夹之外，这是不允许的。',
+    '目标路径超出 AI 模型目录范围，已拒绝写入。',
     'AI フォルダーの外に書き込むことになるため、許可されていません。',
   ],
-  'It is being downloaded already.': ['它已经在下载了。', 'すでにダウンロード中です。'],
+  'It is being downloaded already.': ['该模型正在下载中。', 'すでにダウンロード中です。'],
   'The engine does not know this model.': ['引擎不认识这个模型。', 'エンジンはこのモデルを認識していません。'],
   'There is no folder for AI on this computer.': ['这台电脑上没有 AI 文件夹。', 'このコンピューターには AI フォルダーがありません。'],
   // The parts of a person that Select People selects (spec §11 `people`).

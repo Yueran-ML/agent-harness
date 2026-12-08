@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SavedWorkflow, WorkflowAgent, WorkflowAgentEvents, WorkflowDetail, WorkflowRun } from '../../protocol';
 import { useWords } from '../locale';
+import { colonAfter } from '../../messages/spacing';
 import { AgentTrace } from '../TraceView';
 import { useRunClock } from './RunCard';
 import { RunQuestions } from './RunQuestions';
@@ -39,7 +40,7 @@ function AgentPanel({ run, row, agentEvents, locale, onClose }: {
   const panel = useRef<HTMLElement>(null);
   useEffect(() => { panel.current?.scrollIntoView({ block: 'nearest' }); }, []);
   return <section ref={panel} className="workflow-agent-trace" data-test="workflow-agent-trace" aria-label={labels['What the agent did']}>
-    <header><h3>{labels['What the agent did']}: {row.label}</h3>
+    <header><h3>{colonAfter(labels['What the agent did'])}{row.label}</h3>
       <button type="button" className="btn btn-quiet" onClick={onClose}>{labels['Close the agent']}</button>
     </header>
     <AgentTrace read={read} live={isLive(run) && atWork.has(row.state)} sessionId={row.session_id ?? row.key} locale={locale} />
@@ -96,19 +97,33 @@ function SaveForm({ run, saved, onSave, onSaved }: {
   </form>;
 }
 
+const ZH_BUILTIN_WORKFLOWS: Readonly<Record<string, string>> = {
+  'A task with many good answers, where the best one is worth several tries: a design, a hard fix, a text. Args: {"task": what to do, "attempts": how many tries (optional, 3), "criteria": what a good answer has (optional, a list)}.':
+    '适用于有多种可行方案的设计、疑难修复或写作任务，并行尝试多个方向后由评审组打分并融合最优方案。参数：{"task": 任务描述, "attempts": 尝试数（可选，默认 3）, "criteria": 评分标准列表（可选）}。',
+  'Move many places from one interface to another. Args: {"old": the old interface, "new": the new one, "how": how to change a use (optional), "most": how many places in one run (optional, 40)}.':
+    '在独立 Worktree 中批量将旧接口迁移到新接口并逐处校验。参数：{"old": 旧接口, "new": 新接口, "how": 替换说明（可选）, "most": 单次最多处理处数（可选，默认 40）}。',
+  'Answer a question that needs sources: documents, issue trackers, code, recent changes. Args: {"question": what to find out, "angles": where to look (optional, a list)}.':
+    '从多个角度并行检索资料、精读来源并汇总带引用的回答。参数：{"question": 调研问题, "angles": 检索维度列表（可选）}。',
+  'Review the changes of a branch or of a range of commits. Args: {"base": the ref to compare with, "dimensions": what to look for (optional, a list), "votes": skeptics for each finding (optional, 3)}.':
+    '按维度并行审查分支或提交范围的变更，仅保留多数质疑 Agent 未能推翻的问题。参数：{"base": 对比基准引用, "dimensions": 审查维度列表（可选）, "votes": 每条发现的复核人数（可选，默认 3）}。',
+};
+
 function SavedList({ saved, onRunSaved }: { saved: SavedWorkflow[]; onRunSaved?(name: string): void }) {
   const words = useWords();
   const labels = words.label.workflows;
+  const isZh = labels.Saved === '已保存的工作流';
   const where = (workflow: SavedWorkflow) => workflow.place === 'project' ? labels['This project']
     : workflow.place === 'home' ? labels['All projects'] : labels['Built in'];
   return <section className="workflow-saved" data-test="workflow-saved" aria-label={labels.Saved}><h3>{labels.Saved}</h3>
     <ul>{saved.map(workflow => {
       // One passed over in the project or the user's own directory cannot be reached by any name.
       const reached = !workflow.shadowed || workflow.place === 'builtin';
+      const rawAbout = workflow.when_to_use ?? workflow.description;
+      const about = isZh && workflow.place === 'builtin' ? (ZH_BUILTIN_WORKFLOWS[rawAbout] ?? rawAbout) : rawAbout;
       return <li key={`${workflow.place}:${workflow.name}`}>
         <strong>{savedName(workflow)}</strong> <small>{where(workflow)}</small>
         {workflow.shadowed && <> <small>{labels['Passed over']}</small></>}
-        <p>{workflow.when_to_use ?? workflow.description}</p>
+        <p>{about}</p>
         {reached && onRunSaved && <button type="button" className="btn" onClick={() => onRunSaved(savedName(workflow))}>{labels.Run}</button>}
       </li>;
     })}</ul>
@@ -155,7 +170,7 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
       <div><dt>{labels['Chain tokens']}</dt><dd>{run.fallback.chain_used}</dd></div>
       <div><dt>{labels['Task tokens']}</dt><dd>{run.fallback.task_used}</dd></div>
     </dl>
-    {run.unpriced.length > 0 && <p>{labels['Not priced']}: {run.unpriced.join(', ')}</p>}
+    {run.unpriced.length > 0 && <p>{colonAfter(labels['Not priced'])}{run.unpriced.join(', ')}</p>}
     {run.fallback.unknown && <p className="workflow-held">{words.hint.workflows['Some prices are unknown; the token ceiling applies, but dollar cost cannot be bounded.']}</p>}
     {elsewhere && <p className="workflow-held">{words.hint.workflows['This run is held by another window of Columbina.']}</p>}
     {run.status === 'paused' && <p>{words.hint.workflows['The run is paused: no agent begins, and the agents at work stop before their next step.']}</p>}
@@ -163,11 +178,11 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
       <p>{words.hint.workflows[heldKey(run.held)]}</p>
       {run.held.service && <p>{run.held.service}</p>}
       <p>{run.held.said}</p>
-      {run.held.resets_at !== null && <p>{labels['Resets at']}: <time dateTime={new Date(run.held.resets_at).toISOString()}>{date(run.held.resets_at)}</time></p>}
+      {run.held.resets_at !== null && <p>{colonAfter(labels['Resets at'])}<time dateTime={new Date(run.held.resets_at).toISOString()}>{date(run.held.resets_at)}</time></p>}
       {!elsewhere && run.status === 'held' && run.held.why === 'spend' && <form className="workflow-cap-form" onSubmit={event => {
         event.preventDefault(); if (higher) props.onContinue(run.run_id, entered);
       }}>
-        {currencies.map(currency => <label key={currency}>{labels['New spend cap']} ({currency})
+        {currencies.map(currency => <label key={currency}>{/[\u4e00-\u9fff]/.test(labels['New spend cap']) ? `${labels['New spend cap']}（${currency}）` : `${labels['New spend cap']} (${currency})`}
           <input type="number" step="any" min={run.caps[currency]} required value={caps[currency] ?? String(run.caps[currency])}
             onChange={event => setCaps(old => ({ ...old, [currency]: event.target.value }))} />
         </label>)}

@@ -24,6 +24,25 @@ const MOST_HEIGHT = 220;
 /** The kinds of picture that can be pasted to go with a message, as a screenshot is. */
 const PASTED_PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
+const ZH_COMMAND_SUMMARIES: Readonly<Record<string, string>> = {
+  'List the commands.': '列出所有可用命令。',
+  'Sum up the older part of the conversation to make room: /compact [WHAT TO KEEP].': '压缩较早的对话以腾出上下文空间：/compact [要保留的重点]。',
+  'Say what the conversation is made of, and how much room is left.': '查看当前对话的上下文构成与剩余空间。',
+  'Write the conversation into a page of HTML, or of Markdown: /export [md].': '将当前对话导出为 HTML 或 Markdown 文件：/export [md]。',
+  'Go on in a copy of this session, and leave the session as it is.': '基于当前会话创建副本继续对话，保留原会话不变。',
+  'List the MCP servers: how each is connected, and how many tools it has.': '列出已配置的 MCP 服务、连接状态与工具数量。',
+  'Show what the session may do, or change it to a preset.': '查看当前会话权限，或切换权限预设。',
+  'Go into plan mode, where nothing is changed, or out of it.': '进入或退出计划模式（仅制定计划，不修改文件或运行命令）。',
+  'Go back to before a turn: /rewind [N [files|conversation]], /rewind back.': '回退到指定轮次之前：/rewind [N [files|conversation]] 或 /rewind back。',
+  'List the sessions of this directory.': '列出当前项目目录下的历史会话。',
+  'List the skills, and what cannot be used as one.': '列出所有可用 Skill 及加载异常项。',
+  'Hand a skill to the agent: /skill NAME [TASK].': '指定 Agent 使用某个 Skill：/skill NAME [TASK]。',
+  'Show the list of things to do that the agent keeps.': '查看 Agent 当前维护的待办事项列表。',
+  'List the tools of the agent, and how their calls went.': '列出 Agent 可用的工具及调用统计。',
+  'Say whether the last turn did what was asked: /verdict right|wrong [NOTE].': '标记上一轮回复是否符合预期：/verdict right|wrong [备注]。',
+  'List the workflows of this directory, show one, or control it.': '列出、查看或控制当前目录下的工作流。',
+};
+
 /**
  * The keyword and the directives in what begins a task, each marked with what the service makes
  * of it: ultracode for that task, or a budget of it. They are spans, which also stand in a row of
@@ -402,7 +421,7 @@ export function Composer({
           onClick={() => fill(command.name)}
         >
           <code>/{command.name}</code>
-          <span>{command.summary}</span>
+          <span>{words.label.commands === '命令' ? (ZH_COMMAND_SUMMARIES[command.summary] ?? command.summary) : command.summary}</span>
         </button>)}
       </div>}
 

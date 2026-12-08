@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, FolderOpen, Pencil, Play, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { colonAfter } from '../../messages/spacing';
 import { onMac } from '../../app/system';
 import { EngineError } from '../engine';
 import { fileSize } from '../photo/library';
@@ -177,7 +178,11 @@ export function RenderQueue({ queue, progress, editing, problem, onDismiss, onSt
               {ofClips && films.length > 0 && <span data-test="deliver-job-files"> · {films.length} {films.length === 1 ? t('file') : t('files')}</span>}
             </p>
             {ofClips && (written.length > 0 || (films.length > 0 && job.status === 'queued')) && <details className="deliver-job-films" data-test="deliver-job-films">
-              <summary className="caption">{written.length > 0 ? `${films.length > 0 ? `${written.length} / ${films.length}` : written.length} ${t('files written')}` : t('The files of each clip')}</summary>
+              <summary className="caption">{written.length > 0 ? (() => {
+                const countText = films.length > 0 ? `${written.length} / ${films.length}` : String(written.length);
+                const writtenWords = t('files written');
+                return writtenWords === '个文件已写出' ? `已写出 ${countText} 个文件` : `${countText} ${writtenWords}`;
+              })() : t('The files of each clip')}</summary>
               <ul>{(written.length > 0 ? written : films).map(file => <li key={file} className="caption mono" title={file}>{leafOf(file)}</li>)}</ul>
             </details>}
             {going !== null && <div className="deliver-job-progress" data-test="deliver-job-progress">
@@ -190,7 +195,7 @@ export function RenderQueue({ queue, progress, editing, problem, onDismiss, onSt
               </span>
             </div>}
             {encoder !== undefined && <p className="caption" data-test="deliver-job-encoder">
-              {words.label.studio.render.encoder}: <span className="mono">{encoder}</span>{told?.fallback === true && <span data-test="deliver-job-fallback"> · {t('Not the encoder that was asked for')}</span>}
+              {colonAfter(words.label.studio.render.encoder)}<span className="mono">{encoder}</span>{told?.fallback === true && <span data-test="deliver-job-fallback"> · {t('Not the encoder that was asked for')}</span>}
             </p>}
             {message !== undefined && job.status !== 'failed' && <p className="caption" lang="en" data-test="deliver-job-message">{message}</p>}
             {job.status === 'done' && job.result !== undefined && <p className="caption mono" data-test="deliver-job-result">

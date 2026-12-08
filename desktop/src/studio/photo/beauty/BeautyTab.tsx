@@ -374,7 +374,7 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
         <button type="button" className="btn" disabled={beautyLocked || running('blemishes')}
           onClick={() => { void ask({ kind: 'blemishes' }, labels.Beauty); }} data-test="beauty-find-blemishes">
           <WandSparkles size={14} aria-hidden="true" />{labels['Find blemishes']}</button>
-        {spots > 0 && <span className="caption mono" data-test="beauty-spots">{`${labels['Spots healed']} ${spots}`}</span>}
+        {spots > 0 && <span className="caption mono" data-test="beauty-spots">{/[\u4e00-\u9fff]/.test(labels['Spots healed']) ? `${labels['Spots healed']}：${spots}` : `${labels['Spots healed']} ${spots}`}</span>}
         <button type="button" className="btn" aria-pressed={erasing(beauty?.layer.id)} title={eraseTitle}
           disabled={!beautyOpen || onLayer === undefined || !tool.available} onClick={() => erase(beauty?.layer.id)} data-test="beauty-erase">
           <Eraser size={14} aria-hidden="true" />{labels['Erase beauty']}</button>

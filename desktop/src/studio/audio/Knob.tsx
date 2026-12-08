@@ -6,6 +6,7 @@ import { wheelSteps, wheelTurn } from '../wheel';
 import { clamp } from './taper';
 import { PortalMenu } from './PortalMenu';
 import { useFairlightText } from '../fairlight/words';
+import { joinWords } from '../../messages/spacing';
 export interface KnobProps {
   /** Existing model automation path; the panel supplies the owner separately. */
   path?: string;
@@ -221,7 +222,7 @@ export function Knob(props: KnobProps) {
 
     <input
       type="number"
-      aria-label={`${label} ${t('value')}`}
+      aria-label={joinWords(label, t('value'))}
       min={min}
       max={max}
       step="any"

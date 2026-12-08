@@ -28,7 +28,7 @@
 
 ## 名字
 
-Clavilux 是一种演奏彩色光的乐器，第一台由 Thomas Wilfred 在 1920 年代造出，他用它演奏光的作品。本项目在 2026 年 12 月之前叫 Columbina，升级时要注意的事见[从 Columbina 升级](#从-columbina-升级)。
+Clavilux 是一种演奏彩色光的乐器，第一台由 Thomas Wilfred 在 1920 年代造出，他用它演奏光的作品。本项目原来叫 Columbina，升级时要注意的事见[从 Columbina 升级](#从-columbina-升级)。
 
 ## 这是什么
 

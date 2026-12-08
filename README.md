@@ -29,9 +29,8 @@
 ## The name
 
 A clavilux is an instrument of colored light. Thomas Wilfred built the first one in the
-1920s and played compositions of light on it. Until December 2026 this project was called
-Columbina; [Coming from Columbina](#coming-from-columbina) says what that means for an
-update.
+1920s and played compositions of light on it. This project was called Columbina before;
+[Coming from Columbina](#coming-from-columbina) says what that means for an update.
 
 ## What it is
 

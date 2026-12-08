@@ -94,7 +94,7 @@ const electron = JSON.parse(await readFile(path.join(desktop, 'node_modules/elec
 const runtimeFiles = new Set([
   '/package.json', '/electron', '/electron/main.cjs', '/electron/preload.cjs', '/electron/key-preload.cjs', '/electron/feishu-preload.cjs',
   '/electron/wecom-preload.cjs', '/electron/qq-preload.cjs', '/electron/pet-preload.cjs', '/electron/scopes-preload.cjs', '/electron/pets.cjs', '/electron/engine.cjs',
-  '/electron/themes.cjs', '/electron/models.cjs',
+  '/electron/themes.cjs', '/electron/models.cjs', '/electron/oldnames.cjs',
   // The terms of the DirectX Shader Compiler, which the application shows before the engine may use it.
   '/THIRD_PARTY_DXC.md',
   '/electron/mock-service.mjs', '/electron/icon.ico', '/src',

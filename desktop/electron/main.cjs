@@ -2,8 +2,8 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeIma
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const {
-  constants, copyFileSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync,
-  writeFileSync,
+  appendFileSync, constants, copyFileSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync,
+  statSync, writeFileSync,
 } = require('node:fs');
 const { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
 // The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
@@ -16,6 +16,11 @@ const pets = require('./pets.cjs');
 const engine = require('./engine.cjs');
 const themeFiles = require('./themes.cjs');
 const aiModels = require('./models.cjs');
+const oldNames = require('./oldnames.cjs');
+
+// What the user set for Columbina holds for Clavilux: every `COLUMBINA_X` of the environment is copied to `CLAVILUX_X` where
+// that is not set, before anything reads it, so that the service and the engine inherit it as well.
+const carriedVariables = oldNames.carryEnvironment(process.env, process.platform);
 
 let window;
 let service = null;
@@ -457,7 +462,7 @@ async function askSequenceRate(window, words, file, preferred) {
   });
   return SEQUENCE_RATES[answer?.response]?.rate ?? null;
 }
-/** Where the studio keeps its project in a project folder. */
+/** Where the studio keeps its project in a project folder: in `.clavilux`, or `.columbina` where that could not be moved (`projectFolderName`). */
 const STUDIO_FOLDER = ['.clavilux', 'studio'];
 /** How long the migration of the old projects of a folder may take, and how much of what it writes is read. */
 const MIGRATE_MS = 10 * 60_000;
@@ -500,7 +505,7 @@ const ATTACHMENT_MOST_BYTES = process.platform === 'darwin' ? 25_000_000 : 25 * 
 const ATTACHMENTS_MOST = 10;
 /** How many chosen files the shell holds at most, for all the messages that are being written. */
 const ATTACHMENTS_HELD_MOST = 200;
-/** Where the files that go with messages are kept in a project, from its folder. */
+/** Where the files that go with messages are kept in a project, from its folder: in `.clavilux`, or `.columbina` as above. */
 const ATTACHMENTS_FOLDER = ['.clavilux', 'attachments'];
 /** The kinds of picture that may be pasted, with the ending of the file that each is written to. */
 const PASTED_KINDS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
@@ -623,6 +628,10 @@ const viewers = Object.fromEntries(MONITORS.map(monitor => [monitor, { rect: nul
 
 app.setName('Clavilux');
 if (process.platform === 'win32') app.setAppUserModelId('dev.clavilux.desktop');
+// The user data of Columbina becomes that of Clavilux before anything reads it: the lock of one application at a time lies
+// there too. Where it cannot be moved, as while Columbina runs over it, it is used where it is for this run.
+const userDataMoved = oldNames.moveUserData(app.getPath('appData'), app.getPath('userData'), process.platform, alive);
+if (path.resolve(userDataMoved.folder) !== path.resolve(app.getPath('userData'))) app.setPath('userData', userDataMoved.folder);
 
 const logPath = () => path.join(app.getPath('logs'), 'clavilux-service.log');
 const engineLogPath = () => path.join(app.getPath('logs'), 'clavilux-engine.log');
@@ -632,6 +641,93 @@ const anyAssistant = () => Object.values(assistants).some((one) => one.child !==
 const preferencesPath = () => path.join(app.getPath('userData'), 'preferences.json');
 /** The folder of the themes of the user's own. */
 const themesFolder = () => path.join(app.getPath('userData'), 'themes');
+
+/** Write a line of what was moved from the old name, or could not be, to the log of the service, which the user can show. */
+function noteRename(line) {
+  try {
+    mkdirSync(path.dirname(logPath()), { recursive: true });
+    appendFileSync(logPath(), `[clavilux] ${line}\n`, 'utf8');
+  } catch { /* The log cannot be written: the application works all the same. */ }
+}
+/** Say in the log how a folder of the old name was moved, or why it is used where it is for this run. */
+function noteMoved(what, from, moved) {
+  if (moved.moved) noteRename(`${what}: ${from} was moved to ${moved.folder}.`);
+  else if (moved.error) noteRename(`${what}: ${from} could not be moved (${moved.error.message}), and is used where it is for this run.`);
+}
+/** The folder beside the home of the program where the chat works, once it was settled at the start: `Clavilux`, or `Columbina`. */
+let besideFolder = null;
+/**
+ * The home of the program: the folder that `CLAVILUX_HOME` names, else `.clavilux` in the user's folder, as the service finds
+ * it. Where `~/.columbina` could not be moved there at the start, `CLAVILUX_HOME` names it for this run.
+ */
+function programHome() {
+  return oldNames.homeOf(process.env, app.getPath('home')).folder;
+}
+/**
+ * Move what Columbina kept in the user's folder to the names of Clavilux, once, as the service does where it starts first:
+ * `~/.columbina` to `~/.clavilux` where the environment names no home, `Columbina` beside the home to `Clavilux`, and on
+ * Windows the folder of the AI models in the local application data. What cannot be moved is used where it is for this run,
+ * and the processes that are started from here are told so through their environment.
+ */
+function settleOldFolders() {
+  for (const name of carriedVariables) noteRename(`${name} is taken from ${oldNames.OLD.variable}${name.slice(oldNames.NEW.variable.length)}.`);
+  const userHome = app.getPath('home');
+  const home = oldNames.moveHome(process.env, userHome);
+  noteMoved('The home of the program', path.join(userHome, oldNames.OLD.dot), home);
+  if (home.error) process.env.CLAVILUX_HOME = home.folder;
+  const beside = oldNames.moveBeside(home.folder);
+  noteMoved('The folder of the assistants and the chat', path.join(path.dirname(home.folder), oldNames.OLD.name), beside);
+  besideFolder = beside.folder;
+  const ai = oldNames.moveAiRoot(process.env, process.platform);
+  if (ai !== null) {
+    noteMoved('The folder of the AI models', path.join(process.env.LOCALAPPDATA, oldNames.OLD.name), ai);
+    if (ai.error) process.env.CLAVILUX_AI_HOME = ai.folder;
+  }
+  noteMoved('The user data of the application', path.join(app.getPath('appData'), oldNames.OLD.name), userDataMoved);
+}
+/** The folders of projects whose `.columbina` could not be moved, which the log has told of already. */
+const projectsUnmoved = new Set();
+/**
+ * The name of the folder of the program in a project folder: `.clavilux`, moved from `.columbina` there the first time it is
+ * needed, as the service does. The worktrees that Clavilux made in it are repaired then, since git names them by their paths.
+ * Where it cannot be moved, `.columbina` is used for this run.
+ */
+function projectFolderName(cwd) {
+  const moved = oldNames.moveProjectFolder(cwd);
+  if (moved.moved) {
+    noteMoved('The folder of the project', path.join(cwd, oldNames.OLD.dot), moved);
+    void repairWorktrees(cwd, moved.folder);
+  } else if (moved.error && !projectsUnmoved.has(directoryKey(cwd))) {
+    projectsUnmoved.add(directoryKey(cwd));
+    noteMoved('The folder of the project', path.join(cwd, oldNames.OLD.dot), moved);
+  }
+  return moved.name;
+}
+/**
+ * Tell git where the worktrees of a project folder lie now that the folder of the program that holds them was renamed
+ * (`git worktree repair`). Where git is not there or fails, the user can run it.
+ */
+async function repairWorktrees(cwd, folder) {
+  const root = path.join(folder, 'worktrees');
+  const names = await readdir(root).catch(() => []);
+  const trees = names.map((name) => path.join(root, name)).filter(isFolder);
+  if (trees.length === 0) return;
+  await new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn('git', ['worktree', 'repair', ...trees], { cwd, env: bundledEnvironment(), windowsHide: true, stdio: 'ignore' });
+    } catch (error) {
+      noteRename(`git worktree repair could not run in ${cwd}: ${error.message}`);
+      resolve();
+      return;
+    }
+    child.on('error', (error) => { noteRename(`git worktree repair could not run in ${cwd}: ${error.message}`); resolve(); });
+    child.on('close', (code) => {
+      if (code !== 0) noteRename(`git worktree repair ended with ${code} in ${cwd}: run it there for ${trees.join(', ')}.`);
+      resolve();
+    });
+  });
+}
 
 /** Text as it may be shown: on one line, without what steers a terminal. */
 function plain(text) {
@@ -930,8 +1026,7 @@ async function stopService() {
  * as the folder of the assistant in Feishu does: ~/Clavilux/chat where the home is ~/.clavilux.
  */
 function chatFolder() {
-  const home = process.env.CLAVILUX_HOME || path.join(app.getPath('home'), '.clavilux');
-  return path.join(path.dirname(home), 'Clavilux', 'chat');
+  return path.join(besideFolder ?? path.join(path.dirname(programHome()), oldNames.NEW.name), 'chat');
 }
 /**
  * Start the service process once the one that runs has stopped. `where` names the folder that it
@@ -945,6 +1040,8 @@ async function startServiceIn(where, words, project = false) {
   if (askingLoginShell) await askingLoginShell;
   if (exiting) throw new Error('The application is closing.');
   const config = serviceCommand();
+  // The folder of the program in a project is moved from the old name before the service works there, as it would move it.
+  if (project && config.mode === 'service') projectFolderName(cwd);
   const args = config.mode === 'service' && config.args.includes('serve') ? [...config.args, ...words] : config.args;
   // Taken as the start is made: a change after it counts from the next start.
   const video = project && preferences.videoTools;
@@ -1237,7 +1334,7 @@ function tellStudio(number, what) {
 async function openStudio(cwd) {
   refuseStudioElsewhere();
   if (exiting) throw new Error('The application is closing.');
-  const project = path.join(cwd, ...STUDIO_FOLDER);
+  const project = path.join(cwd, projectFolderName(cwd), STUDIO_FOLDER[1]);
   if (studio?.session.alive && directoryKey(studio.project) === directoryKey(project)) {
     // A page that was loaded again finds its engine as it was, and fetches the project anew; it
     // is told how the view stands, which it knew before it was loaded again.
@@ -2378,6 +2475,8 @@ const WORKFLOW_KEYS = [
 ];
 const WORKFLOW_FILE_BYTES = 64 * 1024;
 const WORKFLOW_HEAD = '# The settings of workflows, as the settings of Clavilux wrote them. They count from the next start.';
+/** The line that the settings of Columbina wrote first, which marks a file that was written there as one written here. */
+const WORKFLOW_OLD_HEAD = WORKFLOW_HEAD.replace(oldNames.NEW.name, oldNames.OLD.name);
 const WORKFLOW_QUIET = /^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$/;
 // What `str.isprintable` of Python takes, and a space: letters, marks, numbers, punctuation and symbols.
 const WORKFLOW_PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u;
@@ -2385,8 +2484,7 @@ const WORKFLOW_CURRENCY = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
 const WORKFLOW_SERVICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** The file of the settings of workflows, in the home of the program as the service finds it. */
 function workflowsFile() {
-  const home = process.env.CLAVILUX_HOME || path.join(app.getPath('home'), '.clavilux');
-  return path.join(home, 'workflows.yml');
+  return path.join(programHome(), 'workflows.yml');
 }
 /** How many bytes a text takes in UTF-8, as the service counts the file. */
 function utf8Bytes(text) {
@@ -2472,7 +2570,7 @@ function workflowSettingsOf(given) {
 /**
  * The settings of workflows as the file holds them: none where there is no file, those that were written here, or `other` for a
  * file that cannot be read or was not written as they are written here, which is not shown and not written over. A file was
- * written here where it is empty, or where its first line is `WORKFLOW_HEAD` and only settings follow; one of comments of the
+ * written here where it is empty, or where its first line is `WORKFLOW_HEAD` (or that of Columbina) and only settings follow; one of comments of the
  * user alone is of another kind.
  */
 function readWorkflowSettings() {
@@ -2487,7 +2585,7 @@ function readWorkflowSettings() {
   if (text.trim() === '') return { state: 'kept', file, settings: {} };
   const [first, ...rest] = text.split('\n');
   // The line is still the one written here where an editor ended it as Windows ends lines.
-  if (first.replace(/\r$/, '') !== WORKFLOW_HEAD) return { state: 'other', file };
+  if (![WORKFLOW_HEAD, WORKFLOW_OLD_HEAD].includes(first.replace(/\r$/, ''))) return { state: 'other', file };
   const body = rest.join('\n').trim();
   if (body === '') return { state: 'kept', file, settings: {} };
   try {
@@ -3700,7 +3798,8 @@ function installHandlers() {
       if (found === null) throw new Error(`${file.name} is not there any more.`);
       if (!found.isFile() || found.size > ATTACHMENT_MOST_BYTES) throw new Error(`${file.name} is no longer a file that can go with a message.`);
     }
-    const root = path.join(project, ...ATTACHMENTS_FOLDER);
+    const own = projectFolderName(project);
+    const root = path.join(project, own, ATTACHMENTS_FOLDER[1]);
     const folder = path.join(root, sentAt(new Date()));
     await mkdir(folder, { recursive: true });
     // What is kept for the messages stays out of the history of the project.
@@ -3708,7 +3807,7 @@ function installHandlers() {
       if (error?.code !== 'EEXIST') throw error;
     });
     const kept = [];
-    for (const file of chosen) kept.push([...ATTACHMENTS_FOLDER, path.basename(folder), await copiedInto(folder, file)].join('/'));
+    for (const file of chosen) kept.push([own, ATTACHMENTS_FOLDER[1], path.basename(folder), await copiedInto(folder, file)].join('/'));
     // The files are still held until the page lets go of them: a message that does not go is sent
     // again with them.
     return { kept };
@@ -3744,13 +3843,14 @@ function installHandlers() {
   ipcMain.handle('clavilux:kept-picture', async (event, where) => {
     checkSender(event);
     // A picture that went with a message, where the message names it: `.clavilux/attachments/<when>/<name>`
-    // in the project of the service. Nothing else of the project is read.
+    // in the project of the service, or `.columbina/...` as Columbina named it, which lies in `.clavilux` once that folder was
+    // moved. Nothing else of the project is read.
     const project = projectOfTheService();
     if (project === null || typeof where !== 'string') return null;
     const parts = where.split('/');
-    if (parts.length !== 4 || parts[0] !== ATTACHMENTS_FOLDER[0] || parts[1] !== ATTACHMENTS_FOLDER[1]
+    if (parts.length !== 4 || !oldNames.isProjectFolderName(parts[0]) || parts[1] !== ATTACHMENTS_FOLDER[1]
       || parts.slice(2).some((part) => part === '' || part === '.' || part === '..' || /[\x5c:\u0000-\u001f]/.test(part))) return null;
-    const root = path.join(project, ...ATTACHMENTS_FOLDER);
+    const root = path.join(project, projectFolderName(project), ATTACHMENTS_FOLDER[1]);
     const file = path.join(root, parts[2], parts[3]);
     // A link there that leads out of the folder is not followed.
     const [realRoot, realFile] = await Promise.all([realpath(root).catch(() => null), realpath(file).catch(() => null)]);
@@ -5439,6 +5539,8 @@ else app.quit();
 app.whenReady().then(() => {
   if (!alone) return;
   if (!existsSync(indexPath)) throw new Error('Build the desktop client before starting Electron: npm run build');
+  // One application at a time moves what Columbina kept, before any service is started.
+  settleOldFolders();
   installHandlers();
   clearingPasted = rm(pastedFolder(), { recursive: true, force: true }).catch(() => undefined);
   backUpOlderPreferences();

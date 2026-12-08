@@ -64,7 +64,19 @@ interface System {
   themes?: Record<string, string>;
   /** Modules beside those of the shell, by the names that it requires them by, such as the host of the view on macOS. */
   modules?: Record<string, unknown>;
+  /** The folders of the system by their names (`appData`, `userData`, `home`, ...), where a test names them. */
+  paths?: Record<string, string>;
+  /** The paths that are not there when the shell starts, such as the folders of the new name that Columbina left none of. */
+  gone?: string[];
+  /** The folders that cannot be renamed, as one that Windows holds open. */
+  stuck?: string[];
+  /** Where the links lead that a folder of Chromium holds, by their paths, such as `SingletonLock`. */
+  links?: Record<string, string>;
 }
+
+/** The made-up program of the scripts that oldnames.cjs is, over the disk of a test. */
+const oldNamesPath = fileURLToPath(new URL('../electron/oldnames.cjs', import.meta.url));
+const oldNamesSource = readFileSync(oldNamesPath, 'utf8');
 
 /** What a login shell writes by itself, before it says its PATH. */
 const SAID_PATH = 'Last login: Thu Oct 15 on ttys000\n_CLAVILUX_PATH_/opt/homebrew/bin:/usr/bin:/bin_CLAVILUX_PATH_';
@@ -107,7 +119,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const files = new Map<string, string>();
   if (kept !== undefined) files.set(preferencesFile, kept);
   // The folders that are not there any more.
-  const gone = new Set<string>();
+  const gone = new Set<string>((system.gone ?? []).map(each => path.resolve(each)));
   const missing = (file: string) => Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
   // The files that are not there, beside the folders that are gone. Every other file is.
   const absent = new Set<string>();
@@ -119,6 +131,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const listed = new Map<string, string[]>();
   // Whether the application starts with the system, as the system keeps it.
   const loginItem = { openAtLogin: false };
+  const placed = new Map<string, string>();
   const app = Object.assign(new EventEmitter(), {
     requestSingleInstanceLock: vi.fn(() => system.alone ?? true),
     getLocale: vi.fn(() => system.locale ?? 'en-US'),
@@ -136,8 +149,10 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     whenReady: () => { system.beforeReady?.(app, inShell); return Promise.resolve(); }, quit: vi.fn(),
     getPath: vi.fn((name: string) => {
       if (name === 'documents') throw new Error('Documents must never be used as a project.');
-      return path.resolve(`/clavilux-test/${name}`);
+      return path.resolve(placed.get(name) ?? system.paths?.[name] ?? `/clavilux-test/${name}`);
     }),
+    // A folder of the system that the shell names itself, as the user data that it keeps where it was.
+    setPath: vi.fn((name: string, value: string) => { placed.set(name, value); }),
   });
   const dialog = {
     showOpenDialog: vi.fn().mockResolvedValue({ canceled: true, filePaths: [] }),
@@ -217,7 +232,15 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   // The runs of the login shell, asked for its PATH, and what it writes. Null is a shell that says nothing and does not end.
   const logins: any[] = [];
   const says = system.loginShell === undefined ? SAID_PATH : system.loginShell;
+  // The runs of git that repair the worktrees of a project whose folder of the program was renamed.
+  const gits: { args: string[]; cwd: string }[] = [];
   const spawn = vi.fn((_executable, args: string[], options) => {
+    if (_executable === 'git') {
+      gits.push({ args, cwd: options.cwd });
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    }
     if (args[0] === '-ilc') {
       const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: vi.fn() });
       logins.push(child);
@@ -471,6 +494,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
         return text;
       },
       writeFileSync,
+      appendFileSync: vi.fn((file: string, text: string) => { files.set(path.resolve(file), (files.get(path.resolve(file)) ?? '') + String(text)); }),
       // COPYFILE_EXCL (1) never writes over a file that is there.
       copyFileSync: vi.fn((from: string, to: string, mode?: number) => {
         const text = files.get(path.resolve(from));
@@ -502,6 +526,29 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     ...system.modules,
   };
   const shellProcess = { platform, env, execPath: 'Clavilux.exe', resourcesPath: resources, argv: ['Clavilux.exe', ...(system.argv ?? [])], pid: 4242, kill };
+  // The folders of the old name, as oldnames.cjs moves them over the disk of the test: what is gone is not there, a folder
+  // is wherever else, and a folder that the test holds stuck cannot be renamed.
+  const moves: [string, string][] = [];
+  const stuck = new Set((system.stuck ?? []).map(each => path.resolve(each)));
+  const oldNamesModule = { exports: {} as Record<string, any> };
+  const oldNamesFs = {
+    existsSync: (at: string) => !gone.has(path.resolve(at)),
+    lstatSync: (at: string) => { if (gone.has(path.resolve(at))) throw missing(at); return { isDirectory: () => true }; },
+    statSync: (at: string) => { if (gone.has(path.resolve(at))) throw missing(at); return { isDirectory: () => !plainFiles.has(path.resolve(at)) }; },
+    readlinkSync: (at: string) => { const to = system.links?.[path.resolve(at)]; if (to === undefined) throw missing(at); return to; },
+    renameSync: (from: string, to: string) => {
+      if (stuck.has(path.resolve(from))) throw Object.assign(new Error(`EBUSY: ${from}`), { code: 'EBUSY' });
+      if (gone.has(path.resolve(from))) throw missing(from);
+      moves.push([path.resolve(from), path.resolve(to)]);
+      gone.add(path.resolve(from));
+      gone.delete(path.resolve(to));
+    },
+  };
+  runInNewContext(oldNamesSource, {
+    require: (name: string) => ({ 'node:fs': oldNamesFs, 'node:os': { hostname: () => 'here' }, 'node:path': path } as Record<string, unknown>)[name],
+    module: oldNamesModule, exports: oldNamesModule.exports,
+  }, { filename: oldNamesPath });
+  modules['./oldnames.cjs'] = oldNamesModule.exports;
   modules['node:net'] = engines.net;
   modules['./engine.cjs'] = loadEngine(modules, { process: shellProcess, setTimeout, clearTimeout });
   // The folder of the themes, and the watches over it, each with what it calls.
@@ -652,7 +699,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     dialog, files, gone, absent, plainFiles, leads, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
-    lineReaders, engines, migrations, themeDisk, themeFs, themeWatches,
+    lineReaders, engines, migrations, themeDisk, themeFs, themeWatches, moves, gits, env, stuck,
     modelDisk, modelStreams, modelFiles, modelRequests, modelRoom, modelOsascript, modelProcesses, models: modelsModule.exports,
     live: () => live, peakLive: () => peakLive, inShell,
   };
@@ -8675,6 +8722,14 @@ describe('the settings of workflows', () => {
     expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: { enabled: true, heavy: ['make *'], guideline: 4, concurrent: 3 } });
   });
 
+  it('are those that the settings of Columbina wrote, under its line, and are written again under that of Clavilux', async () => {
+    const shell = await shellHarness();
+    shell.files.set(file, `${HEAD.replace('Clavilux', 'Columbina')}\n{"enabled": true, "guideline": 4}\n`);
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: { enabled: true, guideline: 4 } });
+    await shell.invoke('set-workflow-settings', { enabled: false });
+    expect(shell.files.get(file)).toBe(`${HEAD}\n{\n  "enabled": false\n}\n`);
+  });
+
   it('take every setting that the service takes', async () => {
     const shell = await shellHarness();
     await shell.invoke('set-workflow-settings', all);
@@ -8784,5 +8839,144 @@ describe('the settings of workflows', () => {
       await expect(shell.handlers.get(`clavilux:${channel}`)!(shell.unrelated, { enabled: false })).rejects.toThrow('IPC sender');
     }
     expect(writesAtHome(shell)).toEqual([]);
+  });
+});
+
+describe('what Columbina left behind', () => {
+  const appData = path.resolve('/clavilux-test/appData');
+  const userHome = path.resolve('/clavilux-test/home');
+  const paths = { appData, userData: path.join(appData, 'Clavilux'), home: userHome };
+  // The folders of the new name, which a user of Columbina has none of.
+  const fresh = [path.join(appData, 'Clavilux'), path.join(userHome, '.clavilux'), path.join(userHome, 'Clavilux')];
+  const log = path.resolve('/clavilux-test/logs/clavilux-service.log');
+
+  it('takes every COLUMBINA_ variable for its CLAVILUX_ one where that is not set, before the service and the engine inherit them', async () => {
+    const env: Record<string, string> = {
+      COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_HOME: path.resolve('/old/home'), CLAVILUX_HOME: path.resolve('/new/home'),
+      COLUMBINA_: 'no name', OTHER_COLUMBINA_X: 'not of the program',
+    };
+    const shell = await shellHarness(undefined, env);
+    expect(env.CLAVILUX_SERVICE_EXECUTABLE).toBe(python);
+    // What is set under the new name holds.
+    expect(env.CLAVILUX_HOME).toBe(path.resolve('/new/home'));
+    expect(Object.keys(env).filter(name => name.startsWith('CLAVILUX_')).sort()).toEqual(['CLAVILUX_HOME', 'CLAVILUX_SERVICE_EXECUTABLE']);
+    await shell.invoke('start-chat');
+    expect(shell.spawn.mock.calls.at(-1)![0]).toBe(python);
+    expect(shell.spawn.mock.calls.at(-1)![2].env).toMatchObject({ CLAVILUX_SERVICE_EXECUTABLE: python, COLUMBINA_SERVICE_EXECUTABLE: python });
+    expect(shell.files.get(log)).toContain('CLAVILUX_SERVICE_EXECUTABLE is taken from COLUMBINA_SERVICE_EXECUTABLE.');
+    // On Windows a variable is the same in any case of its name.
+    const windows: Record<string, string> = { Columbina_Video: '1' };
+    await shellHarness(undefined, windows, { platform: 'win32' });
+    expect(windows.CLAVILUX_VIDEO).toBe('1');
+    const linux: Record<string, string> = { Columbina_Video: '1' };
+    await shellHarness(undefined, linux, { platform: 'linux' });
+    expect(linux).toEqual({ Columbina_Video: '1' });
+  });
+
+  it('moves the user data, the home of the program and the folder beside it to the new name at the first start, and never again', async () => {
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python }, { paths, gone: fresh });
+    expect(shell.moves).toEqual([
+      [path.join(appData, 'Columbina'), path.join(appData, 'Clavilux')],
+      [path.join(userHome, '.columbina'), path.join(userHome, '.clavilux')],
+      [path.join(userHome, 'Columbina'), path.join(userHome, 'Clavilux')],
+    ]);
+    // The user data was moved before the lock of one application at a time was asked for, which lies in it.
+    expect(shell.app.setPath).not.toHaveBeenCalled();
+    expect(shell.env.CLAVILUX_HOME).toBeUndefined();
+    expect((await shell.invoke('start-chat')).cwd).toBe(path.join(userHome, 'Clavilux', 'chat'));
+    const said = shell.files.get(log)!;
+    expect(said).toContain(`The home of the program: ${path.join(userHome, '.columbina')} was moved to ${path.join(userHome, '.clavilux')}.`);
+    expect(said).toContain(`The user data of the application: ${path.join(appData, 'Columbina')} was moved`);
+    // Once the new folders are there, nothing is moved, whatever is left of the old.
+    const again = await shellHarness(undefined, {}, { paths });
+    expect(again.moves).toEqual([]);
+  });
+
+  it('uses the folders of the old name for this run where they cannot be moved, and tells the service and the engine so', async () => {
+    const stuck = [path.join(appData, 'Columbina'), path.join(userHome, '.columbina'), path.join(userHome, 'Columbina')];
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python }, { paths, gone: fresh, stuck });
+    expect(shell.moves).toEqual([]);
+    expect(shell.app.setPath).toHaveBeenCalledWith('userData', path.join(appData, 'Columbina'));
+    expect(shell.app.getPath('userData')).toBe(path.join(appData, 'Columbina'));
+    expect(shell.env.CLAVILUX_HOME).toBe(path.join(userHome, '.columbina'));
+    expect((await shell.invoke('start-chat')).cwd).toBe(path.join(userHome, 'Columbina', 'chat'));
+    expect(shell.spawn.mock.calls.at(-1)![2].env.CLAVILUX_HOME).toBe(path.join(userHome, '.columbina'));
+    expect((await shell.invoke('workflow-settings')).file).toBe(path.join(userHome, '.columbina', 'workflows.yml'));
+    expect(shell.files.get(path.resolve('/clavilux-test/logs/clavilux-service.log')))
+      .toContain(`The home of the program: ${path.join(userHome, '.columbina')} could not be moved (EBUSY`);
+  });
+
+  it('leaves a home that the user named where it is, and moves the folder beside it', async () => {
+    const named = path.resolve('/data/.columbina-home');
+    const shell = await shellHarness(undefined, { COLUMBINA_HOME: named }, { paths, gone: [...fresh, path.resolve('/data/Clavilux')] });
+    expect(shell.env.CLAVILUX_HOME).toBe(named);
+    expect(shell.moves).toEqual([
+      [path.join(appData, 'Columbina'), path.join(appData, 'Clavilux')],
+      [path.resolve('/data/Columbina'), path.resolve('/data/Clavilux')],
+    ]);
+  });
+
+  it('leaves the user data of Columbina where it is while Columbina runs over it on macOS or Linux', async () => {
+    const lock = path.join(appData, 'Columbina', 'SingletonLock');
+    const held = await shellHarness(undefined, {}, { platform: 'darwin', paths, gone: fresh, links: { [lock]: 'here-4242' } });
+    expect(held.moves.map(([from]) => from)).not.toContain(path.join(appData, 'Columbina'));
+    expect(held.app.setPath).toHaveBeenCalledWith('userData', path.join(appData, 'Columbina'));
+    // A lock that a process left that is gone, or that is of another computer whose disk this is, is no Columbina that runs here.
+    const left = await shellHarness(undefined, {}, { platform: 'linux', paths, gone: fresh, links: { [lock]: 'here-31337' } });
+    expect(left.moves[0]).toEqual([path.join(appData, 'Columbina'), path.join(appData, 'Clavilux')]);
+    const other = await shellHarness(undefined, {}, { platform: 'linux', paths, gone: fresh, links: { [lock]: 'there-4242' } });
+    expect(other.moves.map(([from]) => from)).not.toContain(path.join(appData, 'Columbina'));
+    // User data that is named another way is the user's.
+    const elsewhere = await shellHarness(undefined, {}, { paths: { ...paths, userData: path.resolve('/mine') }, gone: fresh });
+    expect(elsewhere.moves.map(([from]) => from)).not.toContain(path.join(appData, 'Columbina'));
+  });
+
+  it('moves the folder of the AI models on Windows where no variable names it', async () => {
+    const local = path.resolve('/local');
+    const shell = await shellHarness(undefined, { LOCALAPPDATA: local }, { platform: 'win32', gone: [path.join(local, 'Clavilux')] });
+    expect(shell.moves).toContainEqual([path.join(local, 'Columbina'), path.join(local, 'Clavilux')]);
+    const stuck = await shellHarness(undefined, { LOCALAPPDATA: local }, { platform: 'win32', gone: [path.join(local, 'Clavilux')], stuck: [path.join(local, 'Columbina')] });
+    expect(stuck.env.CLAVILUX_AI_HOME).toBe(path.join(local, 'Columbina'));
+    const named = await shellHarness(undefined, { LOCALAPPDATA: local, COLUMBINA_AI_HOME: path.resolve('/models') }, { platform: 'win32', gone: [path.join(local, 'Clavilux')] });
+    expect(named.moves).toEqual([]);
+    const linux = await shellHarness(undefined, { LOCALAPPDATA: local }, { platform: 'linux', gone: [path.join(local, 'Clavilux')] });
+    expect(linux.moves).toEqual([]);
+  });
+
+  it('moves .columbina of a project to .clavilux when the project is first needed, and repairs the worktrees in it', async () => {
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
+    const cwd = await shell.select('/work/project');
+    shell.gone.add(path.join(cwd, '.clavilux'));
+    shell.listed.set(path.join(cwd, '.clavilux', 'worktrees'), ['fix-1', 'notes.txt']);
+    shell.plainFiles.add(path.join(cwd, '.clavilux', 'worktrees', 'notes.txt'));
+    await shell.invoke('start', { cwd });
+    await settled();
+    expect(shell.moves).toEqual([[path.join(cwd, '.columbina'), path.join(cwd, '.clavilux')]]);
+    expect(shell.gits).toEqual([{ args: ['worktree', 'repair', path.join(cwd, '.clavilux', 'worktrees', 'fix-1')], cwd }]);
+    // Once moved, it is not moved again.
+    await shell.invoke('start', { cwd });
+    expect(shell.moves).toHaveLength(1);
+    // A picture of a message of Columbina names the old folder, and is found in the new one.
+    expect(await shell.invoke('kept-picture', '.columbina/attachments/20261016-153012/shot.png')).toBe('data:image/png;base64,AQID');
+    expect(shell.disk.open).toHaveBeenLastCalledWith(path.join(cwd, '.clavilux', 'attachments', '20261016-153012', 'shot.png'), 'r');
+  });
+
+  it('keeps a project in .columbina for this run where that cannot be moved', async () => {
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
+    const cwd = await shell.select('/work/project');
+    shell.gone.add(path.join(cwd, '.clavilux'));
+    // The disk holds it open, as Windows does a folder that a program works in.
+    shell.stuck.add(path.join(cwd, '.columbina'));
+    await shell.invoke('start', { cwd });
+    expect(shell.moves).toEqual([]);
+    expect(shell.files.get(path.resolve('/clavilux-test/logs/clavilux-service.log')))
+      .toContain(`The folder of the project: ${path.join(cwd, '.columbina')} could not be moved (EBUSY`);
+    shell.drive.set(path.resolve('/home/me/shot.png'), { size: 10 });
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [path.resolve('/home/me/shot.png')] });
+    const told = await shell.invoke('choose-attachments', { language: 'en' }) as { attached: { id: string }[] };
+    const { kept } = await shell.invoke('keep-attachments', told.attached.map(each => each.id)) as { kept: string[] };
+    expect(kept[0]).toMatch(/^\.columbina\/attachments\/[^/]+\/shot\.png$/);
+    expect(await shell.invoke('kept-picture', kept[0])).toBe('data:image/png;base64,AQID');
+    expect(shell.disk.open).toHaveBeenLastCalledWith(path.join(cwd, '.columbina', 'attachments', ...kept[0].split('/').slice(2)), 'r');
   });
 });

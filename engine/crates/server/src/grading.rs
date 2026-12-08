@@ -142,17 +142,11 @@ impl LutPlaces {
 
 /// The folders of the library of LUTs, the app's: those that [`LUTS_VARIABLE`] names, absolute
 /// paths only; where it is not set, `luts` in `CLAVILUX_HOME`, the folder of the app's own
-/// files that the desktop gives its programs, or else in `.clavilux` in the user's home.
+/// files that the desktop gives its programs, or else in `.clavilux` in the user's home (or the
+/// `.columbina` of an older version, see [`crate::gallery::clavilux_home`]).
 pub fn library() -> Vec<PathBuf> {
     let named = std::env::var_os(LUTS_VARIABLE).filter(|value| !value.is_empty());
-    let home = std::env::var_os("CLAVILUX_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".clavilux"))
-        });
+    let home = crate::gallery::clavilux_home();
     library_of(named.as_deref(), home.as_deref())
 }
 

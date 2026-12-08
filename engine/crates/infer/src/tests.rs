@@ -575,6 +575,63 @@ fn without_clavilux_home_the_data_root_is_in_the_folder_of_clavilux_in_the_users
 }
 
 #[test]
+fn the_folders_that_an_older_version_named_otherwise_are_used_until_they_are_renamed() {
+    let dir = tempfile::tempdir().unwrap();
+    let user = dir.path().join("user");
+    let local = dir.path().join("local");
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let pairs = [
+        (home, user.to_str().unwrap()),
+        ("LOCALAPPDATA", local.to_str().unwrap()),
+    ];
+    let lookup = variables(&pairs);
+    let (former_root, current_root) = if cfg!(windows) {
+        (local.join("Columbina"), local.join("Clavilux"))
+    } else {
+        (
+            user.join(".columbina").join("ai"),
+            user.join(".clavilux").join("ai"),
+        )
+    };
+    // Neither there: the new names, with the former ones beside them.
+    assert_eq!(
+        crate::paths::user_folder(&lookup),
+        Some(user.join(".clavilux"))
+    );
+    let found = Paths::from_lookup(&lookup, None);
+    assert_eq!(found.root(), absolute(&current_root));
+    assert_eq!(found.former_root(), Some(absolute(&former_root).as_path()));
+    // Only the former there, as where it could not be renamed: the former.
+    std::fs::create_dir_all(user.join(".columbina")).unwrap();
+    std::fs::create_dir_all(&former_root).unwrap();
+    assert_eq!(
+        crate::paths::user_folder(&lookup),
+        Some(user.join(".columbina"))
+    );
+    let found = Paths::from_lookup(&lookup, None);
+    assert_eq!(found.root(), absolute(&former_root));
+    assert_eq!(found.former_root(), None);
+    // Both there: the new.
+    std::fs::create_dir_all(user.join(".clavilux")).unwrap();
+    std::fs::create_dir_all(&current_root).unwrap();
+    assert_eq!(
+        crate::paths::user_folder(&lookup),
+        Some(user.join(".clavilux"))
+    );
+    assert_eq!(
+        Paths::from_lookup(&lookup, None).root(),
+        absolute(&current_root)
+    );
+    // A folder that is named is taken as it is.
+    let named = dir.path().join("named");
+    let pairs = [
+        (home, user.to_str().unwrap()),
+        ("CLAVILUX_HOME", named.to_str().unwrap()),
+    ];
+    assert_eq!(crate::paths::user_folder(&variables(&pairs)), Some(named));
+}
+
+#[test]
 fn the_cpu_library_is_the_one_shipped_beside_the_executable_unless_clavilux_ort_names_another() {
     let dir = tempfile::tempdir().unwrap();
     let executable = dir.path().join("engine");

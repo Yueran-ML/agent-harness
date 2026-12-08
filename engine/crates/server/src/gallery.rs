@@ -187,16 +187,10 @@ impl Places {
 }
 
 /// This user's folder of what every project shares (the `PowerGrades`, the window presets):
-/// `%CLAVILUX_HOME%`, else `.clavilux` in the user's home folder.
+/// `%CLAVILUX_HOME%`, else `.clavilux` in the user's home folder, or `.columbina` there where
+/// an older version made it and it is not yet renamed (`clavilux_infer::paths::user_folder`).
 pub fn clavilux_home() -> Option<PathBuf> {
-    std::env::var_os("CLAVILUX_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".clavilux"))
-        })
+    clavilux_infer::paths::user_folder(&|name| std::env::var_os(name))
 }
 
 /// An album, as `gallery.json` keeps it.

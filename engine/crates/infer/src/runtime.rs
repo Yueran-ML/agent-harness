@@ -260,7 +260,10 @@ impl Runtime {
     #[must_use]
     pub fn with_registry(paths: Paths, registry: Registry) -> Runtime {
         let wanted = wanted_in(&paths.settings());
-        let checks = Checks::with_memo(paths.hashes());
+        let checks = Checks::with_memo_moved(
+            paths.hashes(),
+            paths.former_root().map(|former| (former, paths.root())),
+        );
         Runtime {
             paths,
             registry,

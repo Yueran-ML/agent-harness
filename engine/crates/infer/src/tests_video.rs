@@ -1067,6 +1067,31 @@ fn the_memo_is_believed_at_the_size_and_time_it_names_and_a_file_of_another_size
 }
 
 #[test]
+fn the_memo_of_a_data_root_that_an_older_version_named_otherwise_is_of_the_files_renamed_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let former = dir.path().join("Columbina");
+    let current = dir.path().join("Clavilux");
+    let bytes: &[u8] = b"the bytes of a model";
+    write(&former.join("models").join("m").join("model.onnx"), bytes);
+    let remembered = "ab".repeat(32);
+    let memo = former.join(HASHES);
+    remember(
+        &memo,
+        &former.join("models").join("m").join("model.onnx"),
+        &remembered,
+        0,
+    );
+    // The folder renamed, as the program that the user starts renames it.
+    std::fs::rename(&former, &current).unwrap();
+    let file = current.join("models").join("m").join("model.onnx");
+    let memo = current.join(HASHES);
+    let moved = Checks::with_memo_moved(memo.clone(), Some((&former, &current)));
+    assert_eq!(moved.sha256(&file), Ok(remembered));
+    // Without the former name it is hashed.
+    assert_eq!(Checks::with_memo(memo).sha256(&file), Ok(sha256_of(bytes)));
+}
+
+#[test]
 fn a_runtime_started_again_believes_the_memo_of_a_file_while_its_size_and_time_are_as_named() {
     let dir = tempfile::tempdir().unwrap();
     let paths = paths_in(dir.path());

@@ -3,7 +3,9 @@
 //! - the data root `<ai>`: `%LOCALAPPDATA%\Clavilux` on Windows, the folder that the desktop's
 //!   main process downloads into (it computes the same path), else `ai` in this user's folder of
 //!   Clavilux (`%CLAVILUX_HOME%`, else `.clavilux` in the home folder); `CLAVILUX_AI_HOME`
-//!   names another, for tests and development;
+//!   names another, for tests and development. Where the folder of the default name is not
+//!   there and the one that an older version, Columbina, made is (`%LOCALAPPDATA%\Columbina`,
+//!   `.columbina`), that one is used, as it is until it is renamed ([`current_or_former`]);
 //! - the CPU runtime, shipped beside the engine as `onnxruntime/onnxruntime.dll` in the folder of
 //!   its executable (`onnxruntime/libonnxruntime.dylib` on macOS, which runs the card too);
 //!   `CLAVILUX_ORT` names another in development, as the library itself or the folder that
@@ -36,6 +38,21 @@ pub const ORT_VARIABLE: &str = "CLAVILUX_ORT";
 /// hand (`{"files": {"<name>": "<sha256>"}}`).
 pub const IMPORTED: &str = "imported.json";
 
+/// The variable of the environment that names this user's folder of what every project shares.
+pub const HOME_VARIABLE: &str = "CLAVILUX_HOME";
+
+/// That folder in the home folder, where the variable does not name one.
+pub const HOME_FOLDER: &str = ".clavilux";
+
+/// That folder as an older version of the program, Columbina, named it.
+pub const FORMER_HOME_FOLDER: &str = ".columbina";
+
+/// The data root in the local application data of Windows.
+const LOCAL_FOLDER: &str = "Clavilux";
+
+/// The data root there as an older version named it.
+const FORMER_LOCAL_FOLDER: &str = "Columbina";
+
 /// The name of the settings' file in the data root.
 pub const SETTINGS: &str = "ai.json";
 
@@ -51,6 +68,9 @@ const SHIPPED_FOLDER: &str = "onnxruntime";
 pub struct Paths {
     root: PathBuf,
     cpu: Option<PathBuf>,
+    /// The data root as an older version named it, where the root is found by its default
+    /// name and that folder is not used (see [`current_or_former`]).
+    former_root: Option<PathBuf>,
 }
 
 impl Paths {
@@ -75,14 +95,19 @@ impl Paths {
                 .map(PathBuf::from)
         };
         let local = if cfg!(windows) {
-            named("LOCALAPPDATA").map(|dir| dir.join("Clavilux"))
+            named("LOCALAPPDATA")
         } else {
             None
         };
-        let root = named(AI_HOME_VARIABLE)
-            .or(local)
-            .or_else(|| clavilux_home(lookup).map(|home| home.join("ai")))
-            .unwrap_or_else(|| std::env::temp_dir().join("Clavilux"));
+        let (root, former_root) = if let Some(named) = named(AI_HOME_VARIABLE) {
+            (named, None)
+        } else if let Some(local) = local {
+            current_or_former(local.join(LOCAL_FOLDER), local.join(FORMER_LOCAL_FOLDER))
+        } else if let Some((home, former)) = user_folder_of(lookup) {
+            (home.join("ai"), former.map(|former| former.join("ai")))
+        } else {
+            (std::env::temp_dir().join(LOCAL_FOLDER), None)
+        };
         let cpu = named(ORT_VARIABLE)
             .map(|given| {
                 if given.is_dir() {
@@ -92,7 +117,10 @@ impl Paths {
                 }
             })
             .or_else(|| executable_dir.map(|dir| dir.join(SHIPPED_FOLDER).join(library_name())));
-        Paths::new(root, cpu)
+        Paths {
+            former_root: former_root.map(absolute),
+            ..Paths::new(root, cpu)
+        }
     }
 
     /// The paths of a data root and of the library of the CPU runtime (none: there is none),
@@ -102,6 +130,7 @@ impl Paths {
         Paths {
             root: absolute(root),
             cpu: cpu.map(absolute),
+            former_root: None,
         }
     }
 
@@ -109,6 +138,14 @@ impl Paths {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The data root as an older version, Columbina, named it, where the root is found by its
+    /// default name and is not that folder: what was written of its files by their whole paths
+    /// (the memo of the files hashed) is of the same files in the root, once it is renamed.
+    #[must_use]
+    pub fn former_root(&self) -> Option<&Path> {
+        self.former_root.as_deref()
     }
 
     /// The library of the CPU runtime, where one is named or shipped (it may not be there).
@@ -192,18 +229,42 @@ fn variable(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-/// This user's folder of what every project shares: `%CLAVILUX_HOME%`, else `.clavilux` in
-/// the home folder (as the server's galleries find it).
-fn clavilux_home(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+/// This user's folder of what every project shares, read through `lookup`: `%CLAVILUX_HOME%`,
+/// else [`HOME_FOLDER`] in the home folder, or the folder of an older version there where that
+/// is not yet renamed ([`current_or_former`]). The server finds its galleries, presets, LUTs,
+/// plugins and the database of Lensfun in it.
+#[must_use]
+pub fn user_folder(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    user_folder_of(lookup).map(|(folder, _)| folder)
+}
+
+/// [`user_folder`], and that folder as an older version named it, where the folder is found by
+/// its default name and is not that one.
+fn user_folder_of(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<(PathBuf, Option<PathBuf>)> {
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    lookup("CLAVILUX_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            lookup(home)
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".clavilux"))
-        })
+    if let Some(named) = lookup(HOME_VARIABLE).filter(|value| !value.is_empty()) {
+        return Some((PathBuf::from(named), None));
+    }
+    let home = PathBuf::from(lookup(home).filter(|value| !value.is_empty())?);
+    Some(current_or_former(
+        home.join(HOME_FOLDER),
+        home.join(FORMER_HOME_FOLDER),
+    ))
+}
+
+/// A folder of this user's that an older version of the program, Columbina, kept by another
+/// name, `former`: the program that the user starts renames it `current` once, and where it
+/// could not (the folder was in use, or the rename failed otherwise), it goes on with the former
+/// folder for that run. So the folder is `current`, unless that is not there and `former` is.
+/// With it, `former` where the folder is `current`, to find what was written of its files by
+/// their whole paths; none where the folder is `former`.
+#[must_use]
+pub fn current_or_former(current: PathBuf, former: PathBuf) -> (PathBuf, Option<PathBuf>) {
+    if !current.exists() && former.is_dir() {
+        (former, None)
+    } else {
+        (current, Some(former))
+    }
 }
 
 /// A path made absolute against the folder the engine runs in (as it was, where that cannot be

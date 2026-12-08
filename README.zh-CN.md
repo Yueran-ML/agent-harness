@@ -1,4 +1,7 @@
-<!-- ICON: the icon of Clavilux goes here once docs/assets has it. -->
+<p align="center">
+  <img src="docs/assets/clavilux-icon.svg" width="128" height="128"
+       alt="Clavilux 的图标：靛蓝底上的一块玻璃棱镜，一束白光射入，一扇彩色的光射出。">
+</p>
 
 <h1 align="center">Clavilux</h1>
 

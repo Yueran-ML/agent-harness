@@ -1,4 +1,7 @@
-<!-- ICON: the icon of Clavilux goes here once docs/assets has it. -->
+<p align="center">
+  <img src="docs/assets/clavilux-icon.svg" width="128" height="128"
+       alt="The icon of Clavilux: a prism of glass on indigo, a white beam entering it and a fan of colored light leaving it.">
+</p>
 
 <h1 align="center">Clavilux</h1>
 

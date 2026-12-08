@@ -72,6 +72,8 @@ interface System {
   stuck?: string[];
   /** Where the links lead that a folder of Chromium holds, by their paths, such as `SingletonLock`. */
   links?: Record<string, string>;
+  /** On Windows, the items that start with the system beside that of Clavilux, as the system lists them. */
+  launchItems?: { name: string; path: string; args: string[]; enabled: boolean }[];
 }
 
 /** The made-up program of the scripts that oldnames.cjs is, over the disk of a test. */
@@ -132,14 +134,19 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   // Whether the application starts with the system, as the system keeps it.
   const loginItem = { openAtLogin: false };
   const placed = new Map<string, string>();
+  const others = [...(system.launchItems ?? [])];
   const app = Object.assign(new EventEmitter(), {
     requestSingleInstanceLock: vi.fn(() => system.alone ?? true),
     getLocale: vi.fn(() => system.locale ?? 'en-US'),
-    setLoginItemSettings: vi.fn((settings: { openAtLogin: boolean }) => { loginItem.openAtLogin = settings.openAtLogin; }),
+    // An item of another name is that of another program, which is only ever taken off.
+    setLoginItemSettings: vi.fn((settings: { openAtLogin: boolean; name?: string }) => {
+      if (settings.name === undefined) loginItem.openAtLogin = settings.openAtLogin;
+      else if (!settings.openAtLogin) others.splice(0, others.length, ...others.filter(item => item.name !== settings.name));
+    }),
     // As macOS 13 says it: an item that waits for approval does not open at login yet.
     getLoginItemSettings: vi.fn((_asked?: unknown) => {
       const status = loginItem.openAtLogin ? system.loginStatus ?? 'enabled' : 'not-registered';
-      return { openAtLogin: status === 'enabled', status, wasOpenedAtLogin: system.openedAtLogin === true };
+      return { openAtLogin: status === 'enabled', status, wasOpenedAtLogin: system.openedAtLogin === true, launchItems: [...others] };
     }),
     // The name of the application, that of Electron until the shell gives it its own (`app.setName`).
     name: 'Electron',
@@ -699,7 +706,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     dialog, files, gone, absent, plainFiles, leads, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
-    lineReaders, engines, migrations, themeDisk, themeFs, themeWatches, moves, gits, env, stuck,
+    lineReaders, engines, migrations, themeDisk, themeFs, themeWatches, moves, gits, env, stuck, launchItems: others,
     modelDisk, modelStreams, modelFiles, modelRequests, modelRoom, modelOsascript, modelProcesses, models: modelsModule.exports,
     live: () => live, peakLive: () => peakLive, inShell,
   };
@@ -8978,5 +8985,25 @@ describe('what Columbina left behind', () => {
     expect(kept[0]).toMatch(/^\.columbina\/attachments\/[^/]+\/shot\.png$/);
     expect(await shell.invoke('kept-picture', kept[0])).toBe('data:image/png;base64,AQID');
     expect(shell.disk.open).toHaveBeenLastCalledWith(path.join(cwd, '.columbina', 'attachments', ...kept[0].split('/').slice(2)), 'r');
+  });
+
+  it('starts with the system on Windows where Columbina did, and takes the item of Columbina off', async () => {
+    const old = { name: 'dev.columbina.desktop', path: 'F:\Columbina\Columbina.exe', args: ['--hidden'], enabled: true };
+    const shell = await shellHarness(undefined, {}, { packaged: true, launchItems: [old] });
+    expect(shell.app.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: true, path: 'Clavilux.exe', args: ['--hidden'] });
+    expect(shell.app.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: false, name: 'dev.columbina.desktop', path: old.path, args: ['--hidden'] });
+    expect(shell.launchItems).toEqual([]);
+    expect(await shell.invoke('login-item')).toEqual({ offered: true, on: true, approval: false });
+    // One that the user turned off is taken off, and that of Clavilux stays off.
+    const off = await shellHarness(undefined, {}, { packaged: true, launchItems: [{ ...old, enabled: false }] });
+    expect(off.launchItems).toEqual([]);
+    expect(await off.invoke('login-item')).toEqual({ offered: true, on: false, approval: false });
+    // Other items are left alone, and in development nothing is looked at.
+    const other = { name: 'Other', path: 'C:\other.exe', args: [], enabled: true };
+    const left = await shellHarness(undefined, {}, { packaged: true, launchItems: [other] });
+    expect(left.launchItems).toEqual([other]);
+    expect(left.app.setLoginItemSettings).not.toHaveBeenCalled();
+    const developing = await shellHarness(undefined, {}, { launchItems: [old] });
+    expect(developing.launchItems).toEqual([old]);
   });
 });

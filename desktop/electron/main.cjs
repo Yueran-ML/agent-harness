@@ -5300,6 +5300,23 @@ function loginItem() {
   const approval = process.platform === 'darwin' && settings.status === 'requires-approval';
   return { offered: true, on: settings.openAtLogin === true || approval, approval };
 }
+/** On Windows, the name of the value under which Columbina kept its start with the system: its AppUserModelId. */
+const OLD_LOGIN_ITEM = 'dev.columbina.desktop';
+/**
+ * On Windows, where Columbina started with the system, Clavilux starts with it in its place: the item of Columbina, which
+ * names a program that the update took away, is taken off. One that the user turned off in the Task Manager is taken off
+ * without turning that of Clavilux on. On macOS the system keeps the item by the application itself.
+ */
+function carryLoginItem() {
+  if (!loginItemOffered() || process.platform !== 'win32') return;
+  try {
+    const old = app.getLoginItemSettings(loginItemPlace()).launchItems?.find((item) => item?.name === OLD_LOGIN_ITEM);
+    if (old === undefined) return;
+    if (old.enabled !== false) app.setLoginItemSettings({ openAtLogin: true, ...loginItemPlace() });
+    app.setLoginItemSettings({ openAtLogin: false, name: OLD_LOGIN_ITEM, path: old.path, args: old.args ?? [] });
+    noteRename(`The start with the system of ${old.path} was taken over by ${process.execPath}.`);
+  } catch { /* The system keeps the item of Columbina; the user can turn that of Clavilux on in the settings. */ }
+}
 /** Whether the application was started at login: with HIDDEN on Windows, as the system says on macOS. */
 function openedAtLogin() {
   if (process.argv.includes(HIDDEN)) return true;
@@ -5541,6 +5558,7 @@ app.whenReady().then(() => {
   if (!existsSync(indexPath)) throw new Error('Build the desktop client before starting Electron: npm run build');
   // One application at a time moves what Columbina kept, before any service is started.
   settleOldFolders();
+  carryLoginItem();
   installHandlers();
   clearingPasted = rm(pastedFolder(), { recursive: true, force: true }).catch(() => undefined);
   backUpOlderPreferences();

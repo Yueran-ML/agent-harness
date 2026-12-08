@@ -228,7 +228,8 @@ describe('the sound by models worked out without the page', () => {
     expect(Object.keys(soundAiHintsJa)).toEqual(Object.keys(soundAiHintsEn));
     for (const [key, english] of Object.entries(soundAiLabelsEn)) {
       expect(english).toBe(key);
-      expect(soundAiLabelsZh[key as keyof typeof soundAiLabelsZh], key).not.toBe(english);
+      // The names of the standards of loudness read the same in Chinese.
+      if (!['EBU R128 (−23 LUFS)', 'ATSC A/85 (−24 LUFS)'].includes(key)) expect(soundAiLabelsZh[key as keyof typeof soundAiLabelsZh], key).not.toBe(english);
       expect(soundAiLabelsJa[key as keyof typeof soundAiLabelsJa], key).not.toBe(english);
     }
     for (const sentence of Object.keys(soundAiHintsEn) as (keyof typeof soundAiHintsEn)[]) {

@@ -130,7 +130,8 @@ describe('the words of the sound pages of wave 4', () => {
     ] as const;
     for (const label of labels) {
       expect(soundAiLabelsEn[label]).toBe(label);
-      expect(soundAiLabelsZh[label], label).not.toBe(label);
+      // The name of a standard reads the same in Chinese.
+      if (label !== 'EBU R128 (−23 LUFS)') expect(soundAiLabelsZh[label], label).not.toBe(label);
       expect(soundAiLabelsJa[label], label).not.toBe(label);
       expect([soundAiLabelsZh[label], soundAiLabelsJa[label]].some(text => /[.。]$/.test(text)), label).toBe(false);
     }

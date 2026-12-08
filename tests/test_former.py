@@ -4,7 +4,10 @@ import logging
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -12,7 +15,8 @@ from clavilux import former
 from clavilux.feishu import store as feishu_store
 from clavilux.hooks import config as hook_config
 from clavilux.hooks import files as hook_files
-from clavilux.kernel.compose import CompositionError, interpolate, parse_layer
+from clavilux.kernel.compose import Change, Insert, interpolate, parse_layer
+from clavilux.kernel.errors import CompositionError
 from clavilux.qq import store as qq_store
 from clavilux.sandbox.base import PROTECTED
 from clavilux.wecom import store as wecom_store
@@ -127,8 +131,10 @@ def test_a_layer_of_columbina_names_the_plugins_of_now() -> None:
     )
 
     insert, change = layer.patch
-    assert insert.insert[0].plugin == "clavilux.apps.cli"  # pyright: ignore[reportAttributeAccessIssue]
-    assert change.plugin == "clavilux.llm.adapters.openai_chat"  # pyright: ignore[reportAttributeAccessIssue]
+    assert isinstance(insert, Insert)
+    assert isinstance(change, Change)
+    assert insert.insert[0].plugin == "clavilux.apps.cli"
+    assert change.plugin == "clavilux.llm.adapters.openai_chat"
 
 
 def test_a_plugin_that_is_no_text_is_left_to_the_check_of_the_entry() -> None:
@@ -232,13 +238,14 @@ def test_a_home_that_the_environment_names_is_used_as_it_is(
     ("store", "name"), [(feishu_store, "feishu"), (wecom_store, "wecom"), (qq_store, "qq")]
 )
 def test_the_folders_of_the_assistants_beside_the_home_are_renamed(
-    tmp_path: Path, store: object, name: str
+    tmp_path: Path, store: ModuleType, name: str
 ) -> None:
     home = tmp_path / ".clavilux"
     (tmp_path / "Columbina" / name).mkdir(parents=True)
     (tmp_path / "Columbina" / "chat").mkdir()
 
-    found = store.directory(home, {})  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    directory = cast("Callable[[Path, dict[str, str]], Path]", store.directory)
+    found = directory(home, {})
 
     assert found == tmp_path / "Clavilux" / name
     assert found.is_dir()

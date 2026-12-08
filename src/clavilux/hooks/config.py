@@ -57,6 +57,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeGuard, cast
 
+from clavilux import former
 from clavilux.text import whole
 
 __all__ = [
@@ -355,8 +356,12 @@ def trusted(record: bytes | None, file: Path, content: bytes) -> bool:
         record: What the record of trust holds, or ``None`` if there is none.
         file: Where the hook file lies, with every link followed.
         content: What it holds now.
+
+    What the user trusted of the file of a project before its folder had the name of now,
+    ``.columbina`` for ``.clavilux``, is trusted of the same content in the renamed folder.
     """
-    return _record(record).get(str(file)) == digest(content)
+    files, wanted = _record(record), digest(content)
+    return any(files.get(str(place)) == wanted for place in (file, former.before(file)))
 
 
 def trust(record: bytes | None, file: Path, content: bytes) -> bytes:

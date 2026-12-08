@@ -53,7 +53,7 @@ from typing import BinaryIO, Literal, cast
 import yaml
 from pydantic import JsonValue
 
-from clavilux import files, frontmatter, places
+from clavilux import files, former, frontmatter, places
 from clavilux.agent import CONTEXT_PREFIX, Agent, ContextSource
 from clavilux.frontmatter import FrontMatterError
 from clavilux.fs import bound, locate
@@ -517,7 +517,7 @@ def roots(project: Path, home: Path | None) -> tuple[Root, ...]:
         project: The root of the project.
         home: The user's directory of saved workflows, if the program has one.
     """
-    found = [Root(project / ".clavilux" / "workflows", "project", own=False)]
+    found = [Root(project / former.folder(project) / "workflows", "project", own=False)]
     if home is not None:
         found.append(Root(home, "home", own=True))
     found.append(Root(BUILTIN, "builtin", own=True))
@@ -891,7 +891,8 @@ class SavedWorkflows:
 
     def _directory(self, cwd: Path, home: bool) -> Path:
         if not home:
-            return root_of(locate(cwd, ".").path) / ".clavilux" / "workflows"
+            root = root_of(locate(cwd, ".").path)
+            return root / former.folder(root) / "workflows"
         if self.home is None:
             raise SaveRefused("place", "This program has no directory for workflows of the user.")
         return self.home

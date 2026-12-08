@@ -169,6 +169,8 @@ async def test_a_session_that_is_read_only_writes_nothing(desk: Desk) -> None:
         ("../outside.txt", "OUTSIDE_WORKING_DIRECTORY"),
         (".git/hooks/pre-commit", "PROTECTED"),
         (".clavilux/permissions.yml", "PROTECTED"),
+        # The same folder under the name that it had when the program was called Columbina.
+        (".columbina/permissions.yml", "PROTECTED"),
     ],
 )
 async def test_nothing_is_written_where_the_mode_does_not_allow_it(

@@ -34,7 +34,7 @@ from clavilux.video.transcript import Transcript
 
 __all__ = ["discover", "migrate"]
 
-_EXCLUDED = {".git", "node_modules", ".clavilux"}
+_EXCLUDED = {".git", "node_modules", ".clavilux", ".columbina"}
 Check = Callable[[Path, Literal["read", "write"]], object]
 
 

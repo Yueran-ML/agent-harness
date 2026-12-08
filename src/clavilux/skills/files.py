@@ -44,7 +44,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from clavilux import frontmatter, places
+from clavilux import former, frontmatter, places
 from clavilux.frontmatter import MAX_NAME, FrontMatterError
 from clavilux.fs import bound
 from clavilux.places import Root, RootError
@@ -351,7 +351,7 @@ def roots(
         packaged: Plugin directories, searched after all user and project roots.
     """
     found = [
-        Root(project / ".clavilux" / "skills", "project", own=False),
+        Root(project / former.folder(project) / "skills", "project", own=False),
         Root(project / ".agents" / "skills", "project, .agents", own=False),
     ]
     if home is not None:

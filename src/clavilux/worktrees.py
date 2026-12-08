@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import logging
 import os
 import re
 import shutil
@@ -34,7 +35,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from clavilux import process
+from clavilux import former, process
 from clavilux.fs import bound
 from clavilux.project import root_of
 
@@ -64,6 +65,7 @@ __all__ = [
     "registered",
     "registered_root",
     "removed",
+    "repaired",
     "unlinked",
 ]
 
@@ -72,6 +74,9 @@ PLACE = Path(".clavilux") / "worktrees"
 
 BRANCHES = "clavilux/"
 """What the name of the branch of a worktree begins with."""
+
+_OURS = (BRANCHES, former.BRANCHES)
+"""What the branch of a worktree began with, under each name of the program."""
 
 INCLUDE = ".worktreeinclude"
 """The file of a project that lists what a worktree is given of what git passes over."""
@@ -343,7 +348,7 @@ def registered_root(cwd: Path) -> Path | None:
         if not _plain(cwd):
             return None
         for root in (cwd, *cwd.parents):
-            if root.parent.name != "worktrees" or root.parent.parent.name != ".clavilux":
+            if root.parent.name != "worktrees" or root.parent.parent.name not in former.FOLDERS:
                 continue
             common = root.parent.parent.parent / ".git"
             if not _plain(common) or not common.is_dir():
@@ -560,10 +565,15 @@ def named(name: str) -> str:
     return slug
 
 
-def _passed_over(git: str, common: Path) -> None:
+def _place(top: Path) -> Path:
+    """Return where the worktrees of the project at a top are: in its folder of the program."""
+    return top / former.folder(top) / PLACE.name
+
+
+def _passed_over(git: str, common: Path, place: Path = PLACE) -> None:
     """Have git pass the worktrees over, in the file of the repository that nobody shares."""
     exclude = common / "info" / "exclude"
-    line = f"/{PLACE.as_posix()}/"
+    line = f"/{place.as_posix()}/"
     try:
         if not _plain(exclude):
             raise WorktreeError(f"{exclude} is reached through a link and cannot be updated")
@@ -595,7 +605,7 @@ def _matches(directory: Path, parts: tuple[str, ...]) -> list[Path]:
     part, rest = parts[0], parts[1:]
     found = _matches(directory, rest) if part == "**" else []
     for child in sorted(directory.iterdir()):
-        if child.name in (".git", ".clavilux"):
+        if child.name in (".git", *former.FOLDERS):
             continue
         status = child.lstat()
         if part == "**":
@@ -847,6 +857,11 @@ def _parent_file(path: Path) -> Path:
     return member / "clavilux-parent.json"
 
 
+def _former_parent_file(path: Path) -> Path:
+    """Return where Columbina recorded the checkout that a worktree was made from."""
+    return _parent_file(path).with_name(former.PARENT_FILE)
+
+
 def _record_parent(path: Path, parent: Path, branch: str, commit: str) -> None:
     record = {
         "parent_top": str(parent),
@@ -861,6 +876,8 @@ def _record_parent(path: Path, parent: Path, branch: str, commit: str) -> None:
 
 def _parent(path: Path) -> tuple[Path, str, str] | None:
     file = _parent_file(path)
+    if not os.path.lexists(file):
+        file = _former_parent_file(path)
     if not os.path.lexists(file):
         return None
     try:
@@ -938,7 +955,7 @@ def made(
     parent = _checkout(git, cwd)
     if not _plain(parent / ".git"):
         raise WorktreeError(f"The parent checkout {parent} has linked Git metadata")
-    path = top / PLACE / name
+    path = _place(top) / name
     if os.path.lexists(path):
         raise WorktreeError(f"there is a worktree {name} already")
     if not _plain(path):
@@ -958,7 +975,7 @@ def made(
     parent_branch = _git(git, parent, "branch", "--show-current")
     parent_head = head(git, parent)
     commit = _git(git, parent, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
-    _passed_over(git, common)
+    _passed_over(git, common, path.parent.relative_to(top))
     try:
         _git(
             git,
@@ -1011,7 +1028,7 @@ def adopted(git: str, cwd: Path, name: str, commit: str) -> Worktree | None:
             its path and how to remove it.
     """
     top = _top(git, cwd)
-    path = top / PLACE / name
+    path = _place(top) / name
     if not os.path.lexists(path):
         return None
     branch = BRANCHES + name
@@ -1062,7 +1079,7 @@ def listed(git: str, cwd: Path) -> list[Worktree]:
         WorktreeError: ``cwd`` is in no project of git.
     """
     top = _top(git, cwd)
-    place = (top / PLACE).resolve()
+    place = _place(top).resolve()
     found: list[Worktree] = []
     for block in _git(git, top, "worktree", "list", "--porcelain").split("\n\n"):
         fields: dict[str, str] = {}
@@ -1071,9 +1088,32 @@ def listed(git: str, cwd: Path) -> list[Worktree]:
             fields[key] = value
         path = Path(fields.get("worktree", "")).resolve()
         branch = fields.get("branch", "").removeprefix("refs/heads/")
-        if path.parent == place and branch.startswith(BRANCHES):
+        if path.parent == place and branch.startswith(_OURS):
             found.append(Worktree(path.name, path, branch))
     return found
+
+
+def repaired(top: Path) -> None:
+    """Tell git where the worktrees of a project are, now that their folder has its new name.
+
+    Columbina kept them in ``.columbina/worktrees``, and git knows them by that place until it
+    is told of the new one. Where git cannot be run or refuses, the worktrees stay as git
+    knows them, and the log says so.
+    """
+    place = top / PLACE
+    git = shutil.which("git")
+    try:
+        paths = [str(path) for path in sorted(place.iterdir()) if _plain(path) and path.is_dir()]
+        if git is None or not paths:
+            return
+        _git(git, top, "worktree", "repair", *paths)
+        _passed_over(git, _common(git, top))
+    except (OSError, WorktreeError) as error:
+        logging.getLogger("clavilux.worktrees").warning(
+            "git could not be told where the worktrees in %s are now: %s", place, error
+        )
+    finally:
+        _registered.cache_clear()
 
 
 def _one(git: str, cwd: Path, name: str) -> tuple[Path, Worktree]:
@@ -1237,7 +1277,7 @@ def merged_into(
             raise WorktreeError(IDENTITY)
     branch = _git(git, into, "branch", "--show-current")
     source_branch = _git(git, source, "branch", "--show-current")
-    if not branch or not source_branch.startswith(BRANCHES):
+    if not branch or not source_branch.startswith(_OURS):
         raise WorktreeError(f"{into} or {source} is on no branch of its own; nothing was merged")
     if recorded is not None:
         lineage = _tried(
@@ -1252,7 +1292,7 @@ def merged_into(
             raise WorktreeError(
                 f"{into} has uncommitted changes; commit or stash them, then merge again."
             )
-    elif branch != BRANCHES + into.name:
+    elif branch not in (ours + into.name for ours in _OURS):
         raise WorktreeError(f"{into} is no longer on its branch {BRANCHES + into.name}")
     else:
         committed(git, into, f"{into.name}: the work there before merging {source.name}")

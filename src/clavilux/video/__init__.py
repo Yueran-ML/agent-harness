@@ -20,6 +20,7 @@ from typing import Annotated, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator
 
+from clavilux import former
 from clavilux.agent import RUNTIME_FACTS, Facts
 from clavilux.fs import FS, Access, Fs
 from clavilux.kernel import Context, EmitEvent, ServiceKey
@@ -157,6 +158,9 @@ class Videos:
 
     async def editor(self, run: ToolRun, tool: str, project: str = _DEFAULT_PROJECT) -> Editor:
         """Connect to a permitted project, reusing this plugin's connection when possible."""
+        default_project = await asyncio.to_thread(_default_project, run.cwd)
+        if project == _DEFAULT_PROJECT:
+            project = default_project
         # Attaching can start an engine and write its project/lock, even for video_info.
         directory = self.checked(run, tool, project, "write")
         async with self._opening:
@@ -169,7 +173,7 @@ class Videos:
                     raise ToolFailure(not_found(self._program), code="NO_ENGINE")
                 known = Editor(await Engine.attach(directory, program=program), self.transcriber)
                 self._editors[directory] = known
-            default = await asyncio.to_thread((run.cwd / _DEFAULT_PROJECT).resolve)
+            default = await asyncio.to_thread((run.cwd / default_project).resolve)
             if directory == default and directory not in self._migrated:
                 # Once a session, whatever comes of it: a migration that fails, or does not
                 # finish in its time, is reported and never stands in the way of the call.
@@ -242,6 +246,15 @@ class Videos:
             )
         )
         return where.path
+
+
+def _default_project(cwd: Path) -> str:
+    """Return the project of the desktop in a working directory, from there.
+
+    It is in the folder of the program, which has the name that Columbina, as the program was
+    called before, gave it where that could not be renamed (:func:`clavilux.former.folder`).
+    """
+    return f"{former.folder(cwd)}/studio"
 
 
 class _Project(BaseModel):

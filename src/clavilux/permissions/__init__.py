@@ -63,13 +63,13 @@ import logging
 import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MethodType
 from typing import Literal, cast
 
 from pydantic import BaseModel
 
-from clavilux import plain_yaml, worktrees
+from clavilux import former, plain_yaml, worktrees
 from clavilux.agent import AGENTS
 from clavilux.approval import APPROVAL, Approval, ApprovalRequest, Policy
 from clavilux.fs import FS, Access, Fs, Refuse, bound, locate
@@ -439,9 +439,12 @@ def _project_rules(cwd: Path) -> RuleSet | _Unreadable:
     what it holds is repeated when it cannot be read: it could be a link to a
     file that is nobody's business.
     """
-    source = f"the rules of the project in {PROJECT_FILE}"
+    # Under the name of the folder that a project of Columbina, as the program was called
+    # before, keeps where it could not be renamed.
+    written = f"{former.folder(cwd)}/{PurePosixPath(PROJECT_FILE).name}"
+    source = f"the rules of the project in {written}"
     try:
-        where = locate(cwd, PROJECT_FILE)
+        where = locate(cwd, written)
     except ToolFailure as failure:
         return _Unreadable(f"{source} cannot be found: {failure}")
     if not where.inside:

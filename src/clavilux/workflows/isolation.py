@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TypeVar
 from weakref import WeakValueDictionary
 
-from clavilux import worktrees
+from clavilux import former, worktrees
 from clavilux.workflows.config import Config
 from clavilux.workflows.records import RUN_ID
 from clavilux.workflows.types import WorktreeNote
@@ -306,7 +306,8 @@ class Isolation:
         if (
             not path.is_absolute()
             or note.name != path.name
-            or note.branch != worktrees.BRANCHES + note.name
+            # A worktree that Columbina, as the program was called before, made has its branch.
+            or note.branch not in (worktrees.BRANCHES + note.name, former.BRANCHES + note.name)
             or worktrees.registered_root(path) != path
         ):
             raise IsolationError(

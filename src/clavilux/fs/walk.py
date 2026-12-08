@@ -26,6 +26,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from pathlib import Path
 
+from clavilux import former
 from clavilux.fs import Access, Fs, Located, Permit, bound
 from clavilux.fs.paths import below, usable
 from clavilux.session import Session
@@ -139,7 +140,7 @@ async def walk(
                 continue
             if entry.kind == "directory" and (
                 entry.name in SKIPPED
-                or (entry.name == "worktrees" and directory.path.name == ".clavilux")
+                or (entry.name == "worktrees" and directory.path.name in former.FOLDERS)
             ):
                 continue
             if tally.entries >= limit:

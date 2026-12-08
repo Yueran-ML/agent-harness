@@ -2138,3 +2138,63 @@ def test_parent_record_publication_failure_cleans_up_the_new_worktree(
     assert listed(git_of(), project) == []
     assert not (project / PLACE / "task").exists()
     assert "clavilux/task" not in git(project, "branch", "--list")
+
+
+# The worktrees that Columbina, as the program was called before, made
+
+
+def columbina_worktree(project: Path, name: str) -> Path:
+    """Make a worktree of a task where Columbina made them, with the record that it kept."""
+    path = project / ".columbina" / "worktrees" / name
+    branch = git(project, "branch", "--show-current")
+    git(project, "worktree", "add", "--quiet", "-b", f"columbina/{name}", str(path))
+    pointer = (path / ".git").read_text(encoding="utf-8").strip().removeprefix("gitdir: ")
+    head = git(project, "rev-parse", "HEAD")
+    record = {"parent_top": str(project), "branch": branch, "head": head}
+    ((path / pointer).resolve() / "columbina-parent.json").write_text(
+        json.dumps(record), encoding="utf-8"
+    )
+    return path
+
+
+def test_the_worktrees_of_columbina_are_found_in_the_renamed_folder(project: Path) -> None:
+    columbina_worktree(project, "old")
+
+    (one,) = listed(git_of(), project)
+
+    assert not (project / ".columbina").exists()
+    assert (one.name, one.branch, one.path) == ("old", "columbina/old", project / PLACE / "old")
+    # git knows it at its new place.
+    assert git(one.path, "branch", "--show-current") == "columbina/old"
+    assert "/.clavilux/worktrees/" in (project / ".git" / "info" / "exclude").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_the_work_of_a_worktree_of_columbina_is_merged_by_the_record_that_it_kept(
+    project: Path,
+) -> None:
+    path = columbina_worktree(project, "old")
+    (path / "made.txt").write_text("made\n", encoding="utf-8")
+
+    merged(git_of(), project, "old")
+
+    assert (project / "made.txt").read_text(encoding="utf-8") == "made\n"
+    assert not (project / PLACE / "old").exists()
+    assert git(project, "branch", "--list", "columbina/old") == ""
+
+
+def test_a_folder_of_columbina_that_cannot_be_renamed_keeps_its_worktrees(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = columbina_worktree(project, "old")
+
+    def refused(self: Path, target: Path) -> Path:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "rename", refused)
+
+    (one,) = listed(git_of(), project)
+
+    assert (one.name, one.branch, one.path) == ("old", "columbina/old", path)
+    assert worktrees.registered_root(path) == path

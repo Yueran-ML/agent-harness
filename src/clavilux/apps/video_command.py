@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+from clavilux import former
 from clavilux.video.apple_photos import AppleLibraryError, read_library
 from clavilux.video.apple_photos.folder import plan_folder
 from clavilux.video.apple_photos.mapping import plan_library
@@ -273,7 +274,7 @@ async def _migrated(workspace: Path, program: str) -> list[dict[str, object]]:
     from clavilux.video.migration_duck import pending
 
     async with await Engine.attach(
-        workspace / ".clavilux/studio", program=program, client="cli"
+        workspace / former.folder(workspace) / "studio", program=program, client="cli"
     ) as engine:
         reports = await migrate(workspace, engine)
         prompts = await pending(workspace, engine)
@@ -292,7 +293,7 @@ async def _duck_answer(
     from clavilux.video.migration_duck import answer
 
     async with await Engine.attach(
-        workspace / ".clavilux/studio", program=program, client="cli"
+        workspace / former.folder(workspace) / "studio", program=program, client="cli"
     ) as engine:
         return await answer(workspace, engine, timeline, accept)
 
@@ -326,7 +327,7 @@ async def _photos_imported(
     else:
         plan = await asyncio.to_thread(plan_folder, args.folder, albums=not args.no_albums)
     async with await Engine.attach(
-        workspace / ".clavilux/studio", program=program, client="cli"
+        workspace / former.folder(workspace) / "studio", program=program, client="cli"
     ) as engine:
         return await import_plan(engine, plan, batch=args.batch, told=told)
 

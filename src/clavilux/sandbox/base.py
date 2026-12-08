@@ -27,8 +27,12 @@ Mode = Literal["read-only", "workspace-write", "danger-full-access"]
 Strength = Literal["none", "partial", "full"]
 """How well a provider holds a command: not at all, in part, or fully."""
 
-PROTECTED = (".git", ".clavilux")
-"""The names of the directories that are not written in ``workspace-write`` mode."""
+PROTECTED = (".git", ".clavilux", ".columbina")
+"""The names of the directories that are not written in ``workspace-write`` mode.
+
+``.columbina`` is the folder of the program under the name that it had before, which a
+project keeps until it is renamed.
+"""
 
 
 class SandboxUnavailableError(Exception):

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
+from clavilux import former
 from clavilux.files import synced
 from clavilux.llm import CallConfig, Usage
 from clavilux.permissions import RuleSet
@@ -120,6 +121,9 @@ class HeldRecord(DiskRecord, frozen=True):
 class SourceRecord(DiskRecord, frozen=True):
     """The source and model choice authority of a script."""
 
+    # A path that a version written as Columbina recorded under .columbina, which is renamed.
+    _now = field_validator("path")(former.path_now_of)
+
     kind: Literal["inline", "file", "saved", "resumed"]
     path: str | None = None
     name: str | None = None
@@ -133,6 +137,9 @@ class ConsentedRecord(DiskRecord, frozen=True):
     one, as the preview tells it (``nested_saved``).
     """
 
+    # A path that a version written as Columbina recorded under .columbina, which is renamed.
+    _now = field_validator("path")(former.path_now_of)
+
     name: str
     place: Literal["project", "home", "builtin"] | None = None
     path: str | None = None
@@ -140,6 +147,9 @@ class ConsentedRecord(DiskRecord, frozen=True):
 
 class OriginsRecord(DiskRecord, frozen=True):
     """Absolute policy origins, independent of a live parent session."""
+
+    # A path that a version written as Columbina recorded under .columbina, which is renamed.
+    _now = field_validator("mapped_cwd")(former.path_now_of)
 
     parent_cwd: str
     parent_top: str
@@ -276,6 +286,9 @@ class CountsRecord(DiskRecord, frozen=True):
 class AgentRecord(DiskRecord, frozen=True):
     """The persisted form of an agent row."""
 
+    # A path that a version written as Columbina recorded under .columbina, which is renamed.
+    _now = field_validator("cwd", "worktree")(former.path_now_of)
+
     key: str
     index: int
     label: str
@@ -301,6 +314,9 @@ class AgentRecord(DiskRecord, frozen=True):
 class KeptRecord(DiskRecord, frozen=True):
     """An isolated checkout retained for its changes."""
 
+    # A path that a version written as Columbina recorded under .columbina, which is renamed.
+    _now = field_validator("path")(former.path_now_of)
+
     name: str
     branch: str
     path: str
@@ -310,6 +326,9 @@ class KeptRecord(DiskRecord, frozen=True):
 
 class WorktreeLine(DiskRecord, frozen=True):
     """Full checkout identity written at both agent start and agent end."""
+
+    # A path that a version written as Columbina recorded under .columbina, which is renamed.
+    _now = field_validator("path")(former.path_now_of)
 
     name: str
     branch: str
@@ -365,6 +384,9 @@ class FallbackRecord(DiskRecord, frozen=True):
 
 class RunRecord(DiskRecord, frozen=True):
     """A complete version-one run snapshot, with tolerant nested records."""
+
+    # A path that a version written as Columbina recorded under .columbina, which is renamed.
+    _now = field_validator("cwd")(former.path_now_of)
 
     v: Literal[1] = 1
     id: str

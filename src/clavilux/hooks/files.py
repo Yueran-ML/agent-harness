@@ -23,6 +23,7 @@ of any size can lie in a repository.
 from dataclasses import dataclass
 from pathlib import Path
 
+from clavilux import former
 from clavilux.fs import bound, locate
 from clavilux.hooks.config import MAX_FILE_BYTES
 from clavilux.places import LINK
@@ -68,8 +69,12 @@ def project_of(cwd: Path) -> Path:
 
 
 def file_in(project: Path) -> Path:
-    """Return where the hook file of the project at a root lies."""
-    return project / PROJECT_FILE
+    """Return where the hook file of the project at a root lies.
+
+    The folder that holds it may still have the name that Columbina, as the program was
+    called before, gave it, where it could not be renamed (:func:`clavilux.former.folder`).
+    """
+    return project / former.folder(project) / Path(PROJECT_FILE).name
 
 
 def of_the_user(path: Path) -> Found:

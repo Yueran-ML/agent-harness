@@ -50,7 +50,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field
 
-from clavilux import process, shells, worktrees
+from clavilux import former, process, shells, worktrees
 from clavilux.agent import RUNTIME_FACTS, Facts
 from clavilux.fs import FS, Access, Refuse
 from clavilux.kernel import Context, Registry, ServiceKey
@@ -207,9 +207,17 @@ def _studio_file(access: Access) -> bool:
     parts = root.relative_to(registered).parts if registered is not None else root.parts
     if any(part.casefold() in PROTECTED for part in parts):
         return False
-    studio = root / ".clavilux" / "studio"
-    if Path(os.path.realpath(studio)) != studio:
-        return False
+    # The folder of the program has the name that Columbina gave it, where it could not be
+    # renamed (:func:`clavilux.former.folder`).
+    for name in former.FOLDERS:
+        studio = root / name / "studio"
+        if Path(os.path.realpath(studio)) == studio and _in_studio(access, studio):
+            return True
+    return False
+
+
+def _in_studio(access: Access, studio: Path) -> bool:
+    """Tell whether Studio's tools may change this file of the studio in a working directory."""
     path = access.where.path
     if path == studio and access.tool in {
         "video_import",

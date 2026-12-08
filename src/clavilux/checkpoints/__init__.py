@@ -67,6 +67,8 @@ logger = logging.getLogger("clavilux.checkpoints")
 EXCLUDED = (
     ".git/",
     ".clavilux/",
+    # The same folder under the name that it had before, where a project keeps it.
+    ".columbina/",
     "node_modules/",
     ".venv/",
     "venv/",

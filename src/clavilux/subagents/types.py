@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from clavilux import frontmatter, places
+from clavilux import former, frontmatter, places
 from clavilux.frontmatter import FrontMatterError
 from clavilux.fs import bound
 from clavilux.places import Root, RootError
@@ -373,7 +373,7 @@ def roots(project: Path, home: Path | None) -> tuple[Root, ...]:
             directory above it.
         home: The directory of kinds in the home of Clavilux, if there is one.
     """
-    found = [Root(project / ".clavilux" / "agents", "project", own=False)]
+    found = [Root(project / former.folder(project) / "agents", "project", own=False)]
     if home is not None:
         found.append(Root(home, "home", own=True))
     return tuple(found)

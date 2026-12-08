@@ -152,7 +152,7 @@ export function MasterPanel({ bridge, session, project, onProblem }: AiSettingsP
       {level('sharpness', labels.Sharpness)}
       {level('noise', labels['Noise Reduction'])}
       <p className="caption project-setting-hint">
-        {said['Super Scale of every media that sets none of its own. Auto scales media that is at most half as wide and as high as its timeline.']}
+        {said['Default Super Scale for media without its own setting. Auto scales media that is at most half as wide and as high as its timeline.']}
       </p>
     </section>
     <section aria-label={labels['Speaker Detection']} data-test="master-speakers">

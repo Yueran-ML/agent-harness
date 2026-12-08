@@ -196,7 +196,7 @@ describe('the status line', () => {
       expect(stats().querySelector('.status-stats-spent')!.textContent).toBe('1M tokens · 99.6% cached');
       expect(stats().getAttribute('title')).toBe(
         '2 turns and 3 steps. The model wrote 333 tokens a second on average, from when a request was made to when '
-        + 'its answer was in. 1,000,100 tokens in all: 1,000,000 read, 996,800 of them from the cache, and 100 written.',
+        + 'its answer was in. 1,000,100 tokens in total: 1,000,000 input, 996,800 of them from the cache, and 100 output.',
       );
       expect(stats().getAttribute('aria-label')).toBe(stats().getAttribute('title'));
       fireEvent.click(stats());
@@ -218,7 +218,7 @@ describe('the status line', () => {
       }]) }));
       expect(stats().querySelector('.status-stats-run')!.textContent).toBe('1 turn · 1 step');
       expect(stats().querySelector('.status-stats-spent')!.textContent).toBe('0 tokens');
-      expect(stats().getAttribute('title')).toBe('1 turn and 1 step. 0 tokens in all: 0 read, and 0 written.');
+      expect(stats().getAttribute('title')).toBe('1 turn and 1 step. 0 tokens in total: 0 input, and 0 output.');
     });
 
     it('says nothing of a task that has not begun, or of no task', () => {
@@ -926,7 +926,7 @@ describe('the settings', () => {
     // Every part that is there, in its order, by the words of its head.
     expect(titles).toEqual([...document.querySelectorAll('.settings-parts > section.setting > h3')].map(head => head.textContent));
     expect(titles.slice(0, 3)).toEqual(['Appearance', 'Model', 'GitHub account']);
-    expect(titles.slice(-2)).toEqual(['About', 'Credits and licences']);
+    expect(titles.slice(-2)).toEqual(['About', 'Credits and licenses']);
     expect(one('settings-nav').getAttribute('aria-label')).toBe('Sections of the settings');
     expect(items().map(item => item.getAttribute('aria-current'))).toEqual(titles.map((_, at) => (at === 0 ? 'true' : null)));
     // Where the sheet is narrow, a list to choose from offers the same.
@@ -1027,7 +1027,7 @@ describe('the settings', () => {
     const language = one('language') as HTMLSelectElement;
     expect(language.value).toBe('system');
     expect([...language.options].map(option => [option.value, option.textContent]))
-      .toEqual([['system', 'As the system has it'], ['zh', '中文'], ['en', 'English'], ['ja', '日本語']]);
+      .toEqual([['system', 'System default'], ['zh', '中文'], ['en', 'English'], ['ja', '日本語']]);
     fireEvent.change(language, { target: { value: 'ja' } });
     expect(calls.onLanguage.mock.calls).toEqual([['ja']]);
 
@@ -1151,7 +1151,7 @@ describe('the settings', () => {
     };
     expect(from('none')).toEqual(['No key', 'none']);
     expect(from('stored')).toEqual(['Key stored', 'stored']);
-    expect(from('environment')).toEqual(['Key from a variable', 'environment']);
+    expect(from('environment')).toEqual(['From environment variable', 'environment']);
     expect(from('stored-for-another-address')).toEqual(['Key for another address', 'stored-for-another-address']);
     expect(from('none', null)).toEqual(['No key needed', 'none']);
   });
@@ -1304,7 +1304,7 @@ describe('the settings', () => {
       'Connected to the service process that runs in this folder.',
       'F:\\work',
       'Start it again',
-      'Copyright (c) 2026 Yueran Ma. Columbina is under the MIT licence. The pictures, the opening film and the icon are not.',
+      'Copyright (c) 2026 Yueran Ma. Columbina is under the MIT license. The pictures, the opening film and the icon are not.',
     ]);
     // The log is the shell's to show, and so is the folder of the licences of a package. Without a shell there is no button for either.
     expect(marked('about-log')).toEqual([]);
@@ -1341,7 +1341,7 @@ describe('the settings', () => {
     expect(workspace.showLog).toHaveBeenCalledTimes(1);
     expect(one('about-log').closest('.setting-row')?.nextElementSibling?.textContent)
       .toBe('What goes wrong in the service process is written to a log on this computer.');
-    expect(one('about').lastElementChild?.textContent).toBe('Copyright (c) 2026 Yueran Ma. Columbina is under the MIT licence. The pictures, the opening film and the icon are not.');
+    expect(one('about').lastElementChild?.textContent).toBe('Copyright (c) 2026 Yueran Ma. Columbina is under the MIT license. The pictures, the opening film and the icon are not.');
   });
 
   it('show the folder of the licences of a package, and have the shell open it', async () => {
@@ -1351,10 +1351,10 @@ describe('the settings', () => {
     const about = { version: '0.2.0', checks: true, licences: folder, bundled: null };
     render(sheet(workspaceWith(), 'model', deepseekModels(), { updates: { ...updates, about } }));
     expect(one('about-licences-folder').textContent).toBe(folder);
-    expect(one('about-licences').textContent).toBe('Open the licences');
+    expect(one('about-licences').textContent).toBe('Open the licenses');
     fireEvent.click(one('about-licences'));
     expect(openLicences).toHaveBeenCalledTimes(1);
-    expect(one('about').lastElementChild?.textContent).toBe('The licences and notices of all that Columbina brings are in this folder.');
+    expect(one('about').lastElementChild?.textContent).toBe('The licenses and notices of all that Columbina brings are in this folder.');
     // What the shell cannot open is said as the settings say what failed.
     const failing = { ...workspaceWith(), fail: vi.fn() };
     openLicences.mockRejectedValueOnce(new Error('No application opens it.'));
@@ -1450,7 +1450,7 @@ describe('the panel beside the conversation', () => {
       ['Model', 'deepseek-flash', 'DeepSeek'],
       ['Context', '', '26.5K of 32K tokens in the last request.'],
       // What was read is what was sent anew together with what the service had kept.
-      ['Tokens of this task', 'Read12KWritten1.5KCached17%'],
+      ['Token usage', 'Input12KOutput1.5KCached17%'],
       ['Tools', 'readRead a file of the project.'],
       ['Task', 's-1'],
     ]);
@@ -1471,7 +1471,7 @@ describe('the panel beside the conversation', () => {
   it('counts as the language of the page counts', () => {
     render(<Kept workspace={workspaceWith({ projection: { ...used, lastInputTokens: 12_000 }, status: window32 })} first="details" locale="zh" />);
     expect(parts()[1][2]).toBe('1.2万 of 3.2万 tokens in the last request.');
-    expect(parts()[2][1]).toBe('Read1.2万Written1500Cached17%');
+    expect(parts()[2][1]).toBe('Input1.2万Output1500Cached17%');
   });
 
   it('says what it does not know of: the window of a model, the tools, a task', () => {
@@ -1480,12 +1480,12 @@ describe('the panel beside the conversation', () => {
     expect(parts()).toEqual([
       ['Model', 'a-model', 'my-own'],
       ['Context', '0 tokens in the last request.'],
-      ['Tokens of this task', 'Read0Written0Cached0%'],
+      ['Token usage', 'Input0Output0Cached0%'],
       ['Tools', 'The tools are known once the first request is made.'],
     ]);
     cleanup();
     render(<Kept workspace={workspaceWith({ sessionId: null, status: null })} first="details" />);
-    expect(parts().map(([title]) => title)).toEqual(['Context', 'Tokens of this task', 'Tools']);
+    expect(parts().map(([title]) => title)).toEqual(['Context', 'Token usage', 'Tools']);
   });
 
   it('copies the name of the task, and says for a moment that it did', async () => {

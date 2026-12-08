@@ -43,6 +43,25 @@ const ZH_COMMAND_SUMMARIES: Readonly<Record<string, string>> = {
   'List the workflows of this directory, show one, or control it.': '列出、查看或控制当前目录下的工作流。',
 };
 
+const JA_COMMAND_SUMMARIES: Readonly<Record<string, string>> = {
+  'List the commands.': '利用可能なコマンドを一覧表示します。',
+  'Sum up the older part of the conversation to make room: /compact [WHAT TO KEEP].': '古い対話を要約してコンテキストの空きを作ります：/compact [残したい内容]。',
+  'Say what the conversation is made of, and how much room is left.': '現在のコンテキストの内訳と残り容量を表示します。',
+  'Write the conversation into a page of HTML, or of Markdown: /export [md].': '現在の対話を HTML または Markdown に書き出します：/export [md]。',
+  'Go on in a copy of this session, and leave the session as it is.': '現在のセッションを複製して対話を続け、元のセッションはそのまま残します。',
+  'List the MCP servers: how each is connected, and how many tools it has.': 'MCP サーバーの一覧、接続状態、ツール数を表示します。',
+  'Show what the session may do, or change it to a preset.': '現在のセッション権限を表示するか、プリセットを切り替えます。',
+  'Go into plan mode, where nothing is changed, or out of it.': '計画モード（変更や実行を行わず計画のみ作成）を切り替えます。',
+  'Go back to before a turn: /rewind [N [files|conversation]], /rewind back.': '指定したターンの前の状態に戻します：/rewind [N [files|conversation]]、/rewind back。',
+  'List the sessions of this directory.': 'このディレクトリの過去のセッションを一覧表示します。',
+  'List the skills, and what cannot be used as one.': '利用可能なスキルと読み込めなかった項目を一覧表示します。',
+  'Hand a skill to the agent: /skill NAME [TASK].': '指定したスキルをエージェントに渡します：/skill NAME [TASK]。',
+  'Show the list of things to do that the agent keeps.': 'エージェントが管理している TODO リストを表示します。',
+  'List the tools of the agent, and how their calls went.': 'エージェントが使えるツールと呼び出し結果の集計を表示します。',
+  'Say whether the last turn did what was asked: /verdict right|wrong [NOTE].': '直前のターンの結果が期待どおりだったか記録します：/verdict right|wrong [メモ]。',
+  'List the workflows of this directory, show one, or control it.': 'このディレクトリのワークフローを一覧・表示・操作します。',
+};
+
 /**
  * The keyword and the directives in what begins a task, each marked with what the service makes
  * of it: ultracode for that task, or a budget of it. They are spans, which also stand in a row of
@@ -421,7 +440,9 @@ export function Composer({
           onClick={() => fill(command.name)}
         >
           <code>/{command.name}</code>
-          <span>{words.label.commands === '命令' ? (ZH_COMMAND_SUMMARIES[command.summary] ?? command.summary) : command.summary}</span>
+          <span>{words.label.commands === '命令' ? (ZH_COMMAND_SUMMARIES[command.summary] ?? command.summary)
+            : words.label.commands === 'コマンド' ? (JA_COMMAND_SUMMARIES[command.summary] ?? command.summary)
+              : command.summary}</span>
         </button>)}
       </div>}
 

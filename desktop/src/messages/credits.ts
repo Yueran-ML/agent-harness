@@ -10,21 +10,21 @@
  * sentence (which ends with one) under `hint.app.credits`. The list reads both as one.
  */
 const entries = {
-  'Credits and licences': ['致谢与许可', 'クレジットとライセンス'],
+  'Credits and licenses': ['致谢与许可', 'クレジットとライセンス'],
   'Models that are downloaded when they are first used': ['首次使用时才下载的模型', '初めて使うときにダウンロードするモデル'],
   'Open its page': ['打开项目主页', 'ページを開く'],
   // What the list is, and where the whole notices are.
-  'Columbina is made with the software and the data of others, each under its own licence.': [
+  'Columbina is made with the software and the data of others, each under its own license.': [
     'Columbina 使用了第三方开源软件与数据，均遵循各自的许可证。',
     'Columbina は他者のソフトウェアとデータを使っています。それぞれに固有のライセンスがあります。',
   ],
-  'Their whole notices and the texts of their licences come with the application, in its folder of licences.': [
+  'Their whole notices and the texts of their licenses come with the application, in its folder of licenses.': [
     '完整版权声明与许可证全文随应用程序附带，存放在它的许可文件夹中。',
     'それらの表示とライセンスの全文は、アプリケーションのライセンスのフォルダーにあります。',
   ],
   // What Columbina does with each piece of software.
   'Reads, writes and converts video and sound.': ['读取、写入和转换视频与音频。', '動画と音声の読み込み、書き出し、変換を行います。'],
-  'Manages colour, with the ACES configs that are built into it.': [
+  'Manages color, with the ACES configs that are built into it.': [
     '管理色彩，并使用其内置的 ACES 配置。',
     'カラーを管理します。ACES の構成が組み込まれています。',
   ],
@@ -52,7 +52,7 @@ const entries = {
     '镜头配置文件来自 Lensfun 项目的数据库，依据 CC BY-SA 3.0 许可。',
     'レンズプロファイルは Lensfun プロジェクトのデータベースのもので、CC BY-SA 3.0 のもとで提供されています。',
   ],
-  'Changed files of the database would be released under the same licence.': [
+  'Changed files of the database would be released under the same license.': [
     '数据库中被修改的文件将以相同的许可发布。',
     '変更したデータベースのファイルは、同じライセンスで公開します。',
   ],
@@ -60,7 +60,7 @@ const entries = {
     '它来自 Microsoft 的 Windows SDK，相关条款见引擎的声明。',
     'Microsoft の Windows SDK に含まれるもので、その条項はエンジンの表示にあります。',
   ],
-  'With Signalsmith Linear, under the same licence.': [
+  'With Signalsmith Linear, under the same license.': [
     '同时使用 Signalsmith Linear，许可相同。',
     'Signalsmith Linear も使っています。ライセンスは同じです。',
   ],
@@ -68,7 +68,7 @@ const entries = {
     '本软件部分基于 Independent JPEG Group 的成果。',
     'このソフトウェアの一部は、Independent JPEG Group の成果に基づいています。',
   ],
-  'It brings the software of others, each under its own licence, which its notices list.': [
+  'It brings the software of others, each under its own license, which its notices list.': [
     '它包含他人的软件，各自遵循自己的许可，详见它的声明。',
     '他者のソフトウェアを含んでいます。それぞれのライセンスは、その表示に記載されています。',
   ],

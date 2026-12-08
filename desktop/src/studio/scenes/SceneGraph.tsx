@@ -138,7 +138,7 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
         }}
         onKeyDown={keyOfThreshold} data-test="scene-threshold" />
     </div>
-    <svg className="scene-graph-held" viewBox={`0 0 ${GRAPH_WIDTH} 1`} preserveAspectRatio="none" role="img" aria-label={labels.Analysed}
+    <svg className="scene-graph-held" viewBox={`0 0 ${GRAPH_WIDTH} 1`} preserveAspectRatio="none" role="img" aria-label={labels.Analyzed}
       data-test="scene-graph-held">
       {held.map(([x, width]) => <rect key={x} x={x} y={0} width={width} height={1} />)}
     </svg>

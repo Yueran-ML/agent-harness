@@ -18,22 +18,37 @@ import { consentOf, scopeOf } from './tell';
  * next question. In its first moment nothing answers a card, neither a key
  * nor a click, because either may have been on its way to something else.
  */
-function localizeApprovalReason(reason: string, isZh: boolean): string {
-  if (!isZh) return reason;
+function localizeApprovalReason(reason: string, whyLabel: string): string {
+  const isZh = whyLabel === '为什么要问';
+  const isJa = whyLabel === '確認する理由';
+  if (!isZh && !isJa) return reason;
   if (reason === 'No rule allows this command, and nothing holds it here.') {
-    return '没有放行该命令的权限规则，且当前未启用命令隔离。';
+    return isZh
+      ? '没有放行该命令的权限规则，且当前未启用命令隔离。'
+      : 'このコマンドを許可するルールがなく、サンドボックスによる隔離も有効になっていません。';
   }
   if (reason === 'No rule allows calls of this tool.') {
-    return '没有放行该工具调用的权限规则。';
+    return isZh ? '没有放行该工具调用的权限规则。' : 'このツールの呼び出しを許可するルールがありません。';
   }
   if (reason === 'No rule can allow this command: it is not of the plain shape that can be taken apart with certainty.') {
-    return '该命令包含复杂语法结构，无法被权限规则自动拆解核验。';
+    return isZh
+      ? '该命令包含复杂语法结构，无法被权限规则自动拆解核验。'
+      : 'コマンドの構文が複雑なため、ルールで安全に分解・検証できません。';
   }
   if (reason === 'A workflow starts agents that may read and change files and spend money.') {
-    return '工作流会启动多个 Agent，可能读写文件并产生调用费用。';
+    return isZh
+      ? '工作流会启动多个 Agent，可能读写文件并产生调用费用。'
+      : 'ワークフローは複数のエージェントを起動し、ファイルの読み書きや API 費用が発生する場合があります。';
+  }
+  if (reason === 'A hook wants somebody asked about this call.') {
+    return isZh ? '自定义 Hook 要求在执行此调用前先征得确认。' : 'フックにより、この呼び出しの前に確認が求められています。';
   }
   const ruleMatch = /^The rule (.+) wants somebody to be asked first\.$/.exec(reason);
-  if (ruleMatch) return `权限规则 ${ruleMatch[1]} 要求在执行前先征得确认。`;
+  if (ruleMatch) {
+    return isZh
+      ? `权限规则 ${ruleMatch[1]} 要求在执行前先征得确认。`
+      : `ルール ${ruleMatch[1]} により、実行前の確認が求められています。`;
+  }
   return reason;
 }
 
@@ -98,7 +113,7 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, on
     <pre className="block consent-target" tabIndex={0} data-test="consent-target">{text}</pre>
     {approval.reason && <details className="aside">
       <summary><ChevronRight size={13} aria-hidden="true" />{words.label.whyItAsks}</summary>
-      <p className="consent-why">{localizeApprovalReason(approval.reason, words.label.whyItAsks === '为什么要问')}</p>
+      <p className="consent-why">{localizeApprovalReason(approval.reason, words.label.whyItAsks)}</p>
     </details>}
 
     <div className="consent-actions">

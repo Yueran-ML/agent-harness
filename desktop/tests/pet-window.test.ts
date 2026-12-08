@@ -76,10 +76,10 @@ describe('the pet in its window', () => {
   });
 
   it('says in its bubble that it waits as long as it does, and what happened for a while', async () => {
-    const { bridge, heard } = shell({ pet: sheet(), shown: { state: 'waiting', label: 'shell', bubble: 'Waiting for your yes to shell.' } });
+    const { bridge, heard } = shell({ pet: sheet(), shown: { state: 'waiting', label: 'shell', bubble: 'Waiting for your approval of shell.' } });
     const window = await startPet(document, bridge, vi.fn(), clock, false);
     window.draw(1000 + 60_000);
-    expect([bubble().hidden, bubble().textContent]).toEqual([false, 'Waiting for your yes to shell.']);
+    expect([bubble().hidden, bubble().textContent]).toEqual([false, 'Waiting for your approval of shell.']);
     now = 70_000;
     heard.shown[0]({ state: 'done', label: '', bubble: 'Done.' });
     window.draw(70_000 + BUBBLE_MS - 1);

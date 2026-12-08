@@ -27,7 +27,7 @@ const entries = {
   'Reset lens corrections': ['重置镜头校正', 'レンズ補正をリセット'],
   // Constrain Crop and Upright, under the Transform; what the settings of the photo copy of the lens.
   'Constrain crop': ['限制裁剪', '切り抜きを制限'],
-  'Upright': ['Upright', 'Upright 補正'],
+  'Upright': ['Upright', 'Upright'],
   'Off': ['关闭', 'オフ'],
   'Auto': ['自动', '自動'],
   'Level': ['水平', '水平方向'],

@@ -610,7 +610,7 @@ describe('the Magic Mask palette', () => {
   it.each([
     [{ target: { level: 'timeline', timeline: 't1' } as Target }, 'Magic Mask works on the grade of a clip, not on that of a timeline or a group.'],
     [{ photo: true }, 'Photos are not masked by Magic Mask.'],
-    [{ media: null, clip: { source: { kind: 'color' as const, color: '#ff0000ff' } } }, 'Magic Mask works on clips of media, not on titles, colours or nested timelines.'],
+    [{ media: null, clip: { source: { kind: 'color' as const, color: '#ff0000ff' } } }, 'Magic Mask works on clips of media, not on titles, colors or nested timelines.'],
   ])('says why it masks nothing where it cannot, and leaves the viewer as it is (%#)', async (given, sentence) => {
     const palette = mount(given);
     await settle();

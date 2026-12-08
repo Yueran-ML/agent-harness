@@ -273,7 +273,7 @@ describe('Create Subtitles from Audio', () => {
     expect(screen.getByTestId('speech-stage').textContent).toBe('Queued');
 
     emit('video.job.progress', { job: 'vj7', kind: 'subtitles', subject: { timeline: 't1' }, stage: 'recognising_speech', share: 0.5 });
-    expect(screen.getByTestId('speech-stage').textContent).toBe('Recognising speech');
+    expect(screen.getByTestId('speech-stage').textContent).toBe('Recognizing speech');
     expect(screen.getByTestId('speech-percent').textContent).toContain('50%');
     fireEvent.click(button('subtitles-stop'));
     await settle();

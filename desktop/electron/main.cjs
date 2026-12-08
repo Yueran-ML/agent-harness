@@ -167,6 +167,26 @@ function windowBar(theme) {
 }
 // What the shell says by itself, in every language that the interface speaks, each under the
 // name that a page gives it. Everything else that is said is said by a page.
+const EN_PET_TOOLS = {
+  github_repos: 'listing GitHub repositories',
+  github_read: 'reading from GitHub',
+  github_checks: 'checking GitHub status',
+  github_clone: 'cloning a GitHub repository',
+  github_push: 'pushing to GitHub',
+  github_open_pull_request: 'opening a GitHub pull request',
+  github_comment: 'commenting on GitHub',
+  todo_write: 'updating the to-do list',
+};
+const JA_PET_TOOLS = {
+  github_repos: 'GitHub リポジトリ一覧の取得',
+  github_read: 'GitHub の読み取り',
+  github_checks: 'GitHub チェックの確認',
+  github_clone: 'GitHub リポジトリのクローン',
+  github_push: 'GitHub へのプッシュ',
+  github_open_pull_request: 'GitHub での PR 作成',
+  github_comment: 'GitHub へのコメント投稿',
+  todo_write: 'TODO リストの更新',
+};
 const ZH_PET_TOOLS = {
   github_repos: '列出 GitHub 仓库',
   github_read: '读取 GitHub 内容',
@@ -177,9 +197,13 @@ const ZH_PET_TOOLS = {
   github_comment: '在 GitHub 发表评论',
   todo_write: '更新待办列表',
 };
+const jaPetSubject = (tool) => {
+  const named = Object.hasOwn(JA_PET_TOOLS, tool) ? JA_PET_TOOLS[tool] : tool;
+  return /[A-Za-z0-9]$/.test(named) ? `${named} ` : named;
+};
 const WORDS = {
   en: { chooseFolder: 'Choose a project folder', chooseFiles: 'Choose files to attach', open: 'Open Columbina', quit: 'Quit Columbina', hidePet: 'Hide the pet',
-    petWaiting: (tool) => (tool ? `Waiting for your yes to ${tool}.` : 'Waiting for your yes.'), petDone: 'Done.', petFailed: 'Something went wrong.',
+    petWaiting: (tool) => (tool ? `Waiting for your approval of ${Object.hasOwn(EN_PET_TOOLS, tool) ? EN_PET_TOOLS[tool] : tool}.` : 'Waiting for your approval.'), petDone: 'Done.', petFailed: 'Something went wrong.',
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
     importTheme: 'Import a theme', exportTheme: 'Export the theme', themeFiles: 'Themes',
@@ -195,7 +219,7 @@ const WORDS = {
     replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?`,
     frameRate: 'Frame rate', needsRate: 'This clip of CinemaDNG does not say its frame rate. At what rate was it shot?' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
-    petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
+    petWaiting: (tool) => (tool ? `${jaPetSubject(tool)}の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
     importTheme: 'テーマを読み込む', exportTheme: 'テーマを書き出す', themeFiles: 'テーマ',

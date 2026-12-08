@@ -62,11 +62,11 @@ describe('the credits and licences', () => {
     const credits = one('credits');
     expect(credits.previousElementSibling).toBe(one('about'));
     expect(credits.nextElementSibling).toBeNull();
-    expect(credits.querySelector('h3')?.textContent).toBe('Credits and licences');
+    expect(credits.querySelector('h3')?.textContent).toBe('Credits and licenses');
     expect(credits.querySelector('h3 + p')?.textContent)
-      .toBe('Columbina is made with the software and the data of others, each under its own licence.');
+      .toBe('Columbina is made with the software and the data of others, each under its own license.');
     expect(credits.lastElementChild?.textContent)
-      .toBe('Their whole notices and the texts of their licences come with the application, in its folder of licences.');
+      .toBe('Their whole notices and the texts of their licenses come with the application, in its folder of licenses.');
   });
 
   it('name the software that the application brings, each with its licence and what it is used for', () => {
@@ -91,7 +91,7 @@ describe('the credits and licences', () => {
     expect(named('Lensfun').said).toEqual([
       'Finds the corrections of a lens.',
       "Lens profiles from the Lensfun project's database, CC BY-SA 3.0.",
-      'Changed files of the database would be released under the same licence.',
+      'Changed files of the database would be released under the same license.',
     ]);
     expect(named('Independent JPEG Group').said).toContain('This software is based in part on the work of the Independent JPEG Group.');
     expect(named('DirectX Shader Compiler').said)
@@ -179,8 +179,8 @@ describe('the credits and licences', () => {
     for (const table of [creditsHintsZh, creditsHintsJa]) expect(Object.values(table).filter(text => !text.endsWith('。'))).toEqual([]);
     // No sentence is held that the list does not say.
     const said = new Set([
-      'Columbina is made with the software and the data of others, each under its own licence.',
-      'Their whole notices and the texts of their licences come with the application, in its folder of licences.',
+      'Columbina is made with the software and the data of others, each under its own license.',
+      'Their whole notices and the texts of their licenses come with the application, in its folder of licenses.',
       ...[...SOFTWARE, ...MODELS].flatMap(credit => [credit.use, ...(credit.notices ?? [])]),
     ]);
     expect(Object.keys(creditsHintsEn).filter(sentence => !said.has(sentence))).toEqual([]);

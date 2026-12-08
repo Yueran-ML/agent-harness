@@ -226,7 +226,7 @@ describe('the assistant in the settings', () => {
     const { opened } = await drawn();
     expect(one('feishu-app').textContent).toBe('Feishucli_a1b2c3d4');
     expect(one('feishu-app').querySelector('.assistant-light')?.hasAttribute('data-on')).toBe(false);
-    expect(one('feishu-not-running').textContent).toBe('The assistant does not run.');
+    expect(one('feishu-not-running').textContent).toBe('The assistant is not running.');
     expect(buttons()).toEqual([
       'Start the assistant', 'Change the app', 'Delete the app', 'Keep', 'Open the developer console', 'Show the log',
     ]);
@@ -309,7 +309,7 @@ describe('the assistant in the settings', () => {
     await tell({ ended: true, code: 0, said: 'stopped' });
     shell.feishuStatus.mockResolvedValueOnce({ ...app, paired: true });
     await act(async () => stopping.release());
-    expect(one('feishu-not-running').textContent).toBe('The assistant does not run.');
+    expect(one('feishu-not-running').textContent).toBe('The assistant is not running.');
     expect(marked('feishu-ended')).toEqual([]);
   });
 
@@ -341,7 +341,7 @@ describe('the assistant in the settings', () => {
   it('leaves an assistant that runs elsewhere to be stopped there', async () => {
     shellOfFeishu({ ...app, running: true, state: 'connected', paired: true });
     await drawn();
-    expect(one('feishu-doing').textContent).toBe('The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.');
+    expect(one('feishu-doing').textContent).toBe('The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.');
     expect(marked('feishu-stop')).toEqual([]);
     expect(marked('feishu-start')).toEqual([]);
     // It goes on with the app that it read, so the app is changed where it is stopped.
@@ -519,7 +519,7 @@ describe('the assistant in WeCom in the settings', () => {
   it('shows the bot that does not run, starts its assistant, and shows the code to send it in WeCom', async () => {
     const { shell, tell } = shellOfWecom();
     const { opened } = await drawnWecom();
-    expect(one('wecom-not-running').textContent).toBe('The assistant does not run.');
+    expect(one('wecom-not-running').textContent).toBe('The assistant is not running.');
     expect(buttons()).toEqual([
       'Start the assistant', 'Change the bot', 'Delete the bot', 'Keep', 'Open the admin console', 'Open its folder', 'Show the log',
     ]);
@@ -531,7 +531,7 @@ describe('the assistant in WeCom in the settings', () => {
 
     await tell({ state: 'connected', paired: false, code: '123456', error: null, bot_id: 'aibTestBot0123' });
     expect(one('wecom-code').textContent).toBe('123456');
-    expect(one('wecom-pair').textContent).toContain('Send the bot this code in a chat of your own in WeCom');
+    expect(one('wecom-pair').textContent).toContain('Send the bot this code in a direct message in WeCom');
     expect(one('wecom-not-heard').textContent).toContain('the bot uses the API mode with a long connection');
     await tell({ state: 'connected', paired: true, code: null, error: null, bot_id: 'aibTestBot0123' });
     expect(one('wecom-doing').textContent).toBe('Connected. The assistant answers you in WeCom.');
@@ -659,7 +659,7 @@ describe('the assistant in QQ in the settings', () => {
 
     await tell({ state: 'connected', paired: false, code: '123456', error: null, app_id: '102030405' });
     expect(one('qq-code').textContent).toBe('123456');
-    expect(one('qq-pair').textContent).toContain('Send the bot this code in a chat of your own in QQ');
+    expect(one('qq-pair').textContent).toContain('Send the bot this code in a direct message in QQ');
     expect(one('qq-not-heard').textContent).toContain('its events come by WebSocket');
     await tell({ state: 'connected', paired: true, code: null, error: null, app_id: '102030405' });
     expect(one('qq-doing').textContent).toBe('Connected. The assistant answers you in QQ.');
@@ -725,7 +725,7 @@ describe('the model of an assistant and how hard it thinks, in the settings', ()
     await drawnQq();
     expect([model().value, model().placeholder, effort().value]).toEqual(['', 'The model that Columbina uses', 'off']);
     expect([...effort().options].map(option => option.textContent)).toEqual([
-      'As for all', 'As the service has it', 'Off', 'Low', 'High', 'The most',
+      'Same as default', 'Service default', 'Off', 'Low', 'High', 'Max',
     ]);
     expect(keep().disabled).toBe(true);
     fireEvent.change(model(), { target: { value: ' deepseek-v4-pro ' } });

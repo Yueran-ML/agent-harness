@@ -71,7 +71,7 @@ describe('the window for the bot of QQ', () => {
       'On the open platform of QQ, make a bot.',
       'In its development settings, have its events come by WebSocket. They show its AppID and AppSecret.',
       'Once the bot is stored here, start the assistant in the settings.',
-      'Find the bot in QQ and send it the code in a chat of your own. Put it in a group, and anyone can mention it there.',
+      'Find the bot in QQ and send it the code in a direct message. Put it in a group, and anyone can mention it there.',
     ]);
     expect(one('qq-page').textContent).toContain('The AppSecret goes from this window to Columbina');
     // The window of Feishu asks for permissions, and this one for none.

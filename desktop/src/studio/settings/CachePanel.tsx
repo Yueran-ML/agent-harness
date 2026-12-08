@@ -190,7 +190,7 @@ function AiCache({ bridge, told }: { bridge: Bridge; told: CacheStatus | null })
     </p>
     <dl className="project-settings-used">
       <div className="project-setting" data-test="ai-cache-used">
-        <dt className="setting-name">{labels['Made by models']}</dt>
+        <dt className="setting-name">{labels['AI cache files']}</dt>
         <dd className="project-setting-value">{cache === null ? labels['Not known'] : `${gigabytes(cache.bytes)} / ${gigabytes(cache.room)}`}</dd>
       </div>
     </dl>

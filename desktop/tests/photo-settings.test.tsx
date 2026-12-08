@@ -229,9 +229,9 @@ describe('the dialog of the settings', () => {
     const view = dialog('copy', photo());
     expect([box('lens').checked, box('effects').checked, box('beauty').checked, box('reshape').checked]).toEqual([true, true, false, false]);
     expect(box('lens').closest('label')!.textContent).toBe(en.label.studio.lens['Profile, manual corrections and Transform']);
-    expect(box('reshape').closest('label')!.textContent).toBe(en.label.studio.photoBeauty.Deformation);
+    expect(box('reshape').closest('label')!.textContent).toBe(en.label.studio.photoBeauty.Reshaping);
     expect(the('settings-reshape-said').textContent)
-      .toBe(en.hint.studio.photoBeauty['Deformation is copied with the settings of a photo only where it is ticked.']);
+      .toBe(en.hint.studio.photoBeauty['Reshaping is copied with the settings of a photo only when checked.']);
     fireEvent.click(box('reshape'));
     fireEvent.click(box('effects'));
     fireEvent.click(the('settings-confirm'));

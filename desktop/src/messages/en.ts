@@ -67,6 +67,21 @@ const weekdays: Record<Weekday, string> = { mon: 'Monday', tue: 'Tuesday', wed: 
 // key to the click with a hyphen, as it writes ⌘-click.
 const clickWith = (key: string): string => `${key}${/^[A-Za-z]/.test(key) ? '+' : '-'}click`;
 
+const SCHEDULE_ENDS: Readonly<Record<string, string>> = {
+  completed: 'completed',
+  running: 'running',
+  aborted: 'stopped',
+  blocked: 'blocked',
+  error: 'failed',
+  'max-tokens': 'reached output limit',
+  interrupted: 'interrupted',
+  forked: 'forked',
+};
+
+function scheduleEnd(end: string): string {
+  return Object.hasOwn(SCHEDULE_ENDS, end) ? SCHEDULE_ENDS[end] : end;
+}
+
 export const en = {
   /** A length of time, as short as a line of status needs it. */
   duration,
@@ -80,7 +95,7 @@ export const en = {
     allowedByYou: 'You allowed this',
     exited: (code: number) => ({ what: `Exit code ${code}` }),
     timedOut: {
-      call: { what: 'Timed out', why: 'It took longer than it may, and was stopped.' },
+      call: { what: 'Timed out', why: 'It exceeded the time limit and was stopped.' },
       command: (seconds: number) => ({
         what: 'Timed out',
         why: `The command was stopped after ${duration(seconds)}.`,
@@ -136,15 +151,15 @@ export const en = {
       },
       sandboxUnavailable: {
         what: 'Not run',
-        why: 'What is set up to confine commands is not there, so no command is run.',
+        why: 'The command sandbox is unavailable, so no commands can run.',
       },
       commandTooLong: { what: 'Command too long', why: 'The command is longer than the shell takes.' },
       projectMoved: {
         what: 'Project folder moved',
-        why: 'The project folder leads somewhere else than when this task began. Start the task again.',
+        why: 'The project folder points to a different location than when this task began. Start the task again.',
       },
       notFound: { what: 'Not found', why: 'There is no such file or folder.' },
-      notAFile: { what: 'Not a file', why: 'The path leads to a folder, or to something else that is no file.' },
+      notAFile: { what: 'Not a file', why: 'The path points to a folder or something other than a file.' },
       notADirectory: { what: 'Not a folder', why: 'A folder was needed, and the path leads to a file.' },
       notText: { what: 'Not a text file' },
       tooLarge: { what: 'File too large', why: 'The file is larger than an edit takes.' },
@@ -259,7 +274,7 @@ export const en = {
     crashed: { what: 'Something went wrong in Columbina, and the turn could not go on.' },
     outputLimit: {
       what: 'A reply was cut off.',
-      why: 'The model had written as much as it may in one reply.',
+      why: 'The reply reached the maximum output length.',
     },
     interrupted: { what: 'This turn was cut short when the program ended.' },
     forked: { what: 'This turn was cut short where the task was copied.' },
@@ -344,7 +359,7 @@ export const en = {
       rewindYes: 'Put them back',
       keep: 'Keep them',
       schedules: {
-        title: 'Tasks at set times',
+        title: 'Scheduled tasks',
         name: 'Name',
         folder: 'Folder',
         chooseFolder: 'Choose',
@@ -360,7 +375,7 @@ export const en = {
         missedKinds: { run: 'Runs once when it opens', skip: 'Is skipped' },
         add: 'Add the task',
         remove: 'Remove',
-        on: 'Runs',
+        on: 'Enabled',
         edit: 'Edit',
         save: 'Save the task',
         runNow: 'Run now',
@@ -371,7 +386,7 @@ export const en = {
           day: (time: string) => `every day at ${time}`,
           week: (day: Weekday, time: string) => `every ${weekdays[day]} at ${time}`,
         },
-        last: (when: string, end: string) => `Last run ${when}: ${end}`,
+        last: (when: string, end: string) => `Last run ${when}: ${scheduleEnd(end)}`,
       },
       worktrees: {
         title: 'Worktrees',
@@ -422,13 +437,13 @@ export const en = {
     latest: 'Latest',
     replay: 'Replay',
     showLog: 'Show the log',
-    openLicences: 'Open the licences',
+    openLicences: 'Open the licenses',
     lastWords: 'What it wrote last',
     recentProjects: 'Recent projects',
     notices: 'Notices',
     tellMe: 'Tell me when Columbina waits for me or has finished',
     /** Whether the application starts with the system. */
-    startup: 'Starting',
+    startup: 'Startup',
     loginItem: 'Start Columbina in the tray when I sign in to Windows',
     loginItemMac: 'Start Columbina in the menu bar when I log in to this Mac',
 
@@ -436,7 +451,7 @@ export const en = {
     key: {
       title: 'Model service',
       service: 'Service',
-      ownService: 'A service of your own',
+      ownService: 'Custom service',
       name: 'Name',
       address: 'Address',
       model: 'Model',
@@ -454,7 +469,7 @@ export const en = {
       setUp: 'Set up a service or a key',
       inUse: 'In use',
       from: {
-        environment: 'Key from a variable',
+        environment: 'From environment variable',
         stored: 'Key stored',
         storedElsewhere: 'Key for another address',
         none: 'No key',
@@ -511,7 +526,7 @@ export const en = {
       manageRepositories: 'Manage repositories',
       signOut: 'Sign out',
       stay: 'Stay signed in',
-      revoke: 'Take back the right on GitHub',
+      revoke: 'Revoke access on GitHub',
     },
 
     /** The platforms on which an assistant answers. */
@@ -566,7 +581,7 @@ export const en = {
       folder: 'Open its folder',
       checkAgain: 'Check again',
       copyCode: 'Copy the code',
-      pair: (platform: string) => `Send the bot this code in a chat of your own in ${platform}`,
+      pair: (platform: string) => `Send the bot this code in a direct message in ${platform}`,
       botId: 'Bot ID',
       secret: 'Secret',
       store: 'Check and store',
@@ -592,7 +607,7 @@ export const en = {
       folder: 'Open its folder',
       checkAgain: 'Check again',
       copyCode: 'Copy the code',
-      pair: (platform: string) => `Send the bot this code in a chat of your own in ${platform}`,
+      pair: (platform: string) => `Send the bot this code in a direct message in ${platform}`,
       appId: 'AppID',
       secret: 'AppSecret',
       store: 'Check and store',
@@ -608,7 +623,7 @@ export const en = {
       followModel: 'The model that Columbina uses',
       keep: 'Keep',
       levels: {
-        follow: 'As for all', default: 'As the service has it', off: 'Off', low: 'Low', high: 'High', max: 'The most',
+        follow: 'Same as default', default: 'Service default', off: 'Off', low: 'Low', high: 'High', max: 'Max',
       },
     },
 
@@ -691,9 +706,9 @@ export const en = {
     },
     context: (percent: number) => `Context ${percent}%`,
     contextWindow: 'Context',
-    usage: 'Tokens of this task',
-    usageIn: 'Read',
-    usageOut: 'Written',
+    usage: 'Token usage',
+    usageIn: 'Input',
+    usageOut: 'Output',
     usageCached: 'Cached',
     stats: {
       turns: (count: number) => (count === 1 ? '1 turn' : `${count} turns`),
@@ -718,7 +733,7 @@ export const en = {
         completed: 'done', aborted: 'stopped', blocked: 'blocked', error: 'failed', 'max-tokens': 'at the length limit',
         interrupted: 'cut short', forked: 'forked', running: 'under way', other: 'ended',
       },
-      states: { refused: 'refused', cut: 'cut short', waiting: 'waiting for a yes', running: 'running' },
+      states: { refused: 'refused', cut: 'cut short', waiting: 'waiting for approval', running: 'running' },
       onlyCalls: (count: number) => (count === 1 ? 'Calls a tool' : `Calls ${count} tools`),
       nothingWritten: 'Wrote nothing',
       tokens: (read: string, written: string) => `${read} in · ${written} out`,
@@ -808,18 +823,18 @@ export const en = {
       moveToTrash: 'Move to the trash',
       /** On a Mac, whose Trash is the Recycle Bin of Windows: the words are the same in English, and not in every language. */
       moveToTrashMac: 'Move to the trash',
-      title: 'Theme of your own',
+      title: 'Custom theme',
       name: 'Name',
       base: 'Based on',
-      groups: { surfaces: 'Surfaces', text: 'Text and lines', accent: 'Accent', states: 'How things went', buttons: 'Main button', scrim: 'Behind a sheet' },
+      groups: { surfaces: 'Surfaces', text: 'Text and lines', accent: 'Accent', states: 'Status', buttons: 'Primary button', scrim: 'Backdrop' },
       tokens: {
         'ink-0': 'Window', 'ink-1': 'Side panels', 'ink-2': 'Sheets and cards', 'ink-3': 'Raised and hovered', 'ink-4': 'Pressed',
         'moon-0': 'Text', 'moon-1': 'Secondary text', 'moon-2': 'Quiet text', 'moon-3': 'Marks', line: 'Lines', 'line-strong': 'Strong lines',
         accent: 'Accent', 'accent-strong': 'Strong accent', 'accent-ink': 'Text on the accent', 'accent-wash': 'Accent wash', focus: 'Focus ring',
-        ok: 'Went well', 'ok-wash': 'Went well, wash', warn: 'Warning', 'warn-wash': 'Warning, wash', bad: 'Went wrong', 'bad-wash': 'Went wrong, wash',
-        button: 'Main button', 'button-ink': 'Main button text', 'button-hover': 'Main button under the pointer', scrim: 'Scrim',
+        ok: 'Success', 'ok-wash': 'Success wash', warn: 'Warning', 'warn-wash': 'Warning wash', bad: 'Error', 'bad-wash': 'Error wash',
+        button: 'Primary button', 'button-ink': 'Primary button text', 'button-hover': 'Primary button hover', scrim: 'Scrim',
       },
-      picker: 'colour',
+      picker: 'color',
       hex: 'hex',
       auto: 'Auto',
       backToAuto: 'Back to auto',
@@ -831,10 +846,10 @@ export const en = {
       copyOf: (name: string) => `${name} copy`,
     },
     language: 'Language',
-    languageSystem: 'As the system has it',
+    languageSystem: 'System default',
     reasoningLanguage: 'Language of reasoning',
-    reasoningLanguages: { interface: 'As the interface', zh: 'Chinese', en: 'English', none: 'Not set' },
-    typeSize: 'Size of type',
+    reasoningLanguages: { interface: 'Match interface', zh: 'Chinese', en: 'English', none: 'Not set' },
+    typeSize: 'Font size',
     typeSizes: { small: 'Small', standard: 'Standard', large: 'Large' },
     model: 'Model',
     permissions: 'Permissions',
@@ -1057,7 +1072,7 @@ export const en = {
           sideBySide: 'Side by side',
         },
         preview: 'Preview', missingLuts: 'Missing LUTs', setTime: 'Set the time', setPlace: 'Set the place', dateTime: 'Date and time',
-        offset: 'UTC offset', offsetUnknown: 'Not known', latitude: 'Latitude', longitude: 'Longitude', altitude: 'Altitude in metres',
+        offset: 'UTC offset', offsetUnknown: 'Not known', latitude: 'Latitude', longitude: 'Longitude', altitude: 'Altitude in meters',
         setValue: 'Set',
         /** The Presets panel of the Photo page, beside the albums: the groups of the studio's presets, and their names by their ids. */
         presets: {
@@ -1640,7 +1655,7 @@ export const en = {
     }) => [
       `${told.turns === 1 ? '1 turn' : `${told.turns} turns`} and ${told.steps === 1 ? '1 step' : `${told.steps} steps`}.`,
       told.speed === null ? '' : `The model wrote ${told.speed} tokens a second on average, from when a request was made to when its answer was in.`,
-      `${told.tokens} tokens in all: ${told.read} read${told.cached === null ? '' : `, ${told.cached} of them from the cache`}, and ${told.written} written.`,
+      `${told.tokens} tokens in total: ${told.read} input${told.cached === null ? '' : `, ${told.cached} of them from the cache`}, and ${told.written} output.`,
     ].filter(Boolean).join(' '),
     trace: {
       empty: 'Nothing has happened in this task yet.',
@@ -1700,8 +1715,8 @@ export const en = {
     noChanges: 'No file was changed in this task.',
     about: (version: string, protocol: number) => `Columbina ${version}, protocol ${protocol}.`,
     logKept: 'What goes wrong in the service process is written to a log on this computer.',
-    ownLicence: 'Columbina is under the MIT licence. The pictures, the opening film and the icon are not.',
-    licencesKept: 'The licences and notices of all that Columbina brings are in this folder.',
+    ownLicence: 'Columbina is under the MIT license. The pictures, the opening film and the icon are not.',
+    licencesKept: 'The licenses and notices of all that Columbina brings are in this folder.',
 
     /** Newer versions of the application. */
     updates: {
@@ -1734,12 +1749,12 @@ export const en = {
     },
     /** The themes of the user's own. */
     themeEditor: {
-      about: 'A theme of your own names Moonveil or Moonwhite as its base, and the colours it changes in hex. It is a file in the themes folder, and can be shared.',
+      about: 'A custom theme names Moonveil or Moonwhite as its base, and the colors it changes in hex. It is a file in the themes folder, and can be shared.',
       removeAsk: (name: string) => `“${name}” will be moved to the trash, from where it can be restored.`,
       /** On a Mac, whose Trash is the Recycle Bin of Windows: the words are the same in English, and not in every language. */
       removeAskMac: (name: string) => `“${name}” will be moved to the trash, from where it can be restored.`,
       imported: (name: string) => `“${name}” was imported.`,
-      unknownKeys: (keys: string) => `Left out, as no theme has a colour of that name: ${keys}.`,
+      unknownKeys: (keys: string) => `Left out, as no theme has a color of that name: ${keys}.`,
       badValues: (keys: string) => `Left out, as they are not written in hex: ${keys}.`,
       notATheme: 'That file cannot be used as a theme.',
       faults: {
@@ -1747,11 +1762,11 @@ export const en = {
         version: 'The file does not say that its columbina-theme is 1.',
         base: 'Its base is neither moonveil nor moonwhite.',
         name: 'Its name is missing, or longer than 60 characters.',
-        colors: 'Its colours are not written one by one under their names.',
+        colors: 'Its colors are not written one by one under their names.',
         size: 'The file is larger than 64 KB.',
         unreadable: 'The file cannot be read.',
       },
-      hexOnly: 'Write a colour as #rgb, #rrggbb or #rrggbbaa.',
+      hexOnly: 'Write a color as #rgb, #rrggbb or #rrggbbaa.',
       nameRule: 'A name has 1 to 60 characters.',
       contrastFine: 'All text stands out enough on its surface.',
       contrastNote: 'Text that stands out too little is only pointed out: the theme can be used all the same.',
@@ -1823,7 +1838,7 @@ export const en = {
         low: 'A little thinking.',
         high: 'Thinks the task through.',
         max: 'The most thinking that the model does.',
-        ultra: 'The most thinking, and subagents that share the work and review it. The slowest and the dearest, and only for this run.',
+        ultra: 'The most thinking, and subagents that share the work and review it. The slowest and most expensive, and only for this run.',
         /** Ultra, where the service is not told how much to think. */
         ultraTeam: 'Subagents that share the work and review it. The service is not asked to think harder. Only for this run.',
       },
@@ -1932,7 +1947,7 @@ export const en = {
       reading: 'Asking how the assistant in Feishu is doing.',
       unavailable: 'The assistant in Feishu is set up here where the application runs the service itself, and not in a replay.',
       statusFailed: 'Columbina could not find out how the assistant in Feishu is doing.',
-      notRunning: 'The assistant does not run.',
+      notRunning: 'The assistant is not running.',
       connecting: (platform: string) => `Connecting to ${platform}.`,
       reconnecting: (platform: string) => `${platform} cannot be reached just now. The assistant keeps trying.`,
       connected: (platform: string) => `Connected. The assistant answers you in ${platform}.`,
@@ -1943,7 +1958,7 @@ export const en = {
         + 'connection, that the event for receiving messages is added, and that a version of the app is released.',
       noCode: 'The code was given up on after too many wrong tries. Stop the assistant and start it again for a new one.',
       stopping: 'Stopping the assistant.',
-      elsewhere: 'The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.',
+      elsewhere: 'The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.',
       withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
         + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
       /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
@@ -1985,7 +2000,7 @@ export const en = {
         'While the assistant runs, set the subscription mode under Events & Callbacks to a persistent connection, and add '
           + 'the event for receiving messages, im.message.receive_v1.',
         'Under Version Management & Release, make a version and ask for its release, with yourself among those who may use it.',
-        `Find the bot by its name in ${platform}, and send it the code in a chat of your own.`,
+        `Find the bot by its name in ${platform}, and send it the code in a direct message.`,
       ],
       scopes: 'The last three are for reading documents, and may be left out.',
     },
@@ -2004,14 +2019,14 @@ export const en = {
 
     /** The assistant in WeCom. */
     wecom: {
-      lead: 'Talk to Columbina in WeCom, through a smart bot of your own. The assistant answers you alone, in a chat of your '
-        + 'own with the bot. It runs no commands and changes none of your files: the files and skills that you send it are '
+      lead: 'Talk to Columbina in WeCom, through a smart bot of your own. The assistant answers you alone, in a direct '
+        + 'message with the bot. It runs no commands and changes none of your files: the files and skills that you send it are '
         + 'kept in a folder of its own. In a group, it answers whoever mentions the bot, in a conversation for each group, '
         + 'and only reads: it sees none of your files, skills or private instructions.',
       reading: 'Asking how the assistant in WeCom is doing.',
       unavailable: 'The assistant in WeCom is set up here where the application runs the service itself, and not in a replay.',
       statusFailed: 'Columbina could not find out how the assistant in WeCom is doing.',
-      notRunning: 'The assistant does not run.',
+      notRunning: 'The assistant is not running.',
       connecting: (platform: string) => `Connecting to ${platform}.`,
       reconnecting: (platform: string) => `${platform} cannot be reached just now. The assistant keeps trying.`,
       connected: (platform: string) => `Connected. The assistant answers you in ${platform}.`,
@@ -2022,7 +2037,7 @@ export const en = {
         + 'and not an address for callbacks.',
       noCode: 'The code was given up on after too many wrong tries. Stop the assistant and start it again for a new one.',
       stopping: 'Stopping the assistant.',
-      elsewhere: 'The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.',
+      elsewhere: 'The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.',
       withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
         + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
       /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
@@ -2058,30 +2073,30 @@ export const en = {
         'In the admin console of WeCom, make a smart bot.',
         'On the page of the bot, turn on the API mode and choose the long connection. The page then shows its Bot ID and Secret.',
         'Once the bot is stored here, start the assistant in the settings.',
-        'Find the bot in WeCom, and send it the code in a chat of your own.',
+        'Find the bot in WeCom, and send it the code in a direct message.',
       ],
     },
 
     /** The assistant in QQ. */
     qq: {
-      lead: 'Chat with Columbina in QQ, through a bot of your own. In a chat of your own it answers you alone; put it in '
+      lead: 'Chat with Columbina in QQ, through a bot of your own. In a direct message it answers you alone; put it in '
         + 'a group, and it answers whoever mentions it there, in a conversation for each group. It answers quickly and '
         + 'thinks little, changes no file and runs no command, and in a group it sees none of your files or private instructions.',
       reading: 'Asking how the assistant in QQ is doing.',
       unavailable: 'The assistant in QQ is set up here where the application runs the service itself, and not in a replay.',
       statusFailed: 'Columbina could not find out how the assistant in QQ is doing.',
-      notRunning: 'The assistant does not run.',
+      notRunning: 'The assistant is not running.',
       connecting: (platform: string) => `Connecting to ${platform}.`,
       reconnecting: (platform: string) => `${platform} cannot be reached just now. The assistant keeps trying.`,
       connected: (platform: string) => `Connected. The assistant answers you in ${platform}.`,
       trouble: 'Something did not go through lately.',
-      pairNote: 'Whoever sends it first is the one whom the assistant answers in a chat of two. The code holds for 10 minutes. '
+      pairNote: 'Whoever sends it first is the one whom the assistant answers in a direct message. The code holds for 10 minutes. '
         + 'After that, a message to the bot makes a new one here.',
       pairNotHeard: 'No answer from the bot? On the open platform, see that its events come by WebSocket, and that you are '
         + 'among the people who may use it while it is not public.',
       noCode: 'The code was given up on after too many wrong tries. Stop the assistant and start it again for a new one.',
       stopping: 'Stopping the assistant.',
-      elsewhere: 'The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.',
+      elsewhere: 'The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.',
       withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
         + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
       /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
@@ -2113,7 +2128,7 @@ export const en = {
         'On the open platform of QQ, make a bot.',
         'In its development settings, have its events come by WebSocket. They show its AppID and AppSecret.',
         'Once the bot is stored here, start the assistant in the settings.',
-        'Find the bot in QQ and send it the code in a chat of your own. Put it in a group, and anyone can mention it there.',
+        'Find the bot in QQ and send it the code in a direct message. Put it in a group, and anyone can mention it there.',
       ],
     },
 
@@ -2508,7 +2523,7 @@ export const en = {
         tracker: {
           noWindow: 'Select a window in the Window palette to track it.',
           tracking: (frame: number, done: number, total: number) => `Tracking frame ${frame} (${done} of ${total}).`,
-          done: (frames: number) => `Tracked ${frames} frames.`,
+          done: (frames: number) => `Tracked ${frames} ${frames === 1 ? 'frame' : 'frames'}.`,
           stopped: 'Tracking stopped. The frames already tracked are kept.',
           changed: 'Tracking stopped because the project changed.',
           copied: 'Track data copied. Select another window of this node and paste it.',
@@ -2517,10 +2532,10 @@ export const en = {
             no_points: 'Add a tracker first.',
             missing_frame: 'A frame could not be read. The frames already tracked are kept.',
             cannot_read: 'The media of this clip could not be read.',
-            untrackable: 'This window cannot be tracked here. Only the windows of a clip of moving pictures can be.',
+            untrackable: 'This window cannot be tracked here. Only the windows of a video clip can be.',
             frame: 'The playhead is outside the clip.',
             busy: 'Another track is going on.',
-            untracked: 'Only the windows of a clip of moving pictures can be keyframed here.',
+            untracked: 'Only the windows of a video clip can be keyframed here.',
             nothing_to_paste: 'The copied window has no track data.',
             stale_revision: 'The project changed. Try again.',
             other: 'Tracking failed.',
@@ -2675,7 +2690,7 @@ export const en = {
         draft: 'A draft is shown while a setting changes, and the sharp picture follows.',
         missingLuts: 'These LUTs cannot be read, so the photo is shown without them.',
         timeInvalid: 'Give a date and a time between the years 1 and 9999.',
-        placeInvalid: 'The latitude is from -90 to 90 degrees, the longitude from -180 to 180, and the altitude within 1000000 metres.',
+        placeInvalid: 'The latitude is from -90 to 90 degrees, the longitude from -180 to 180, and the altitude within 1000000 meters.',
         presets: {
           apply: 'Click a preset to apply it to the photos chosen. Each click is one step to undo, and a preset clicked after another takes its place.',
           amount: 'How much of the last preset applied shows. At 0 the photo is as it was.',
@@ -2704,7 +2719,7 @@ export const en = {
           sync: 'Choose what goes from the current photo to the other photos chosen.',
           reset: 'Choose what goes back to how it was when the photo was added.',
           step: 'However many photos there are, it is one step to undo.',
-          presetNone: 'The current photo has no preset that is as it left it.',
+          presetNone: 'The current photo has no unmodified preset applied.',
           presetNeeds: 'The last preset comes with the sliders that it set and the nodes after the Photo tab.',
           copied: 'Settings copied.',
           nothing: 'Choose one part at least.',

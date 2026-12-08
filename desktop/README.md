@@ -8,7 +8,7 @@ standard input and output of the service process.
 
 A package for Windows on x64 and one for macOS on Apple silicon are downloaded from the
 releases of the repository, as the [README](../README.md#the-desktop-application) says.
-Each brings a Python of its own with Columbina in it, and nothing else needs to be
+Each bundles Python with Columbina, and nothing else needs to be
 installed. The application also runs from source.
 
 Columbina is an unofficial fan project. The illustrations, the video and the icon of
@@ -63,7 +63,7 @@ Files go with a message through the paperclip at the foot of the field, or when 
 dropped on it: ten at most, of up to 25 MB each. A MB is a million bytes on macOS, as the
 Finder counts it, and 1,048,576 bytes elsewhere, as Windows counts it, both in that limit and
 in the sizes that are shown. Each is shown with its name and size, and for a picture the field
-says that the model gets the file and does not see it. When the message is sent, the shell
+notes that vision-capable models inspect it with the read tool. When the message is sent, the shell
 copies the files into `.columbina/attachments/` of the project, into a folder named for the
 second it was sent at, and the message ends with a line for each file that says where it is. A
 `.gitignore` there keeps them out of git, and in the mode `workspace-write` the tools of the
@@ -181,7 +181,7 @@ own laid over the page (on macOS in layers of its own, which the shell lays over
 pointer does over them); the page sends its edits to the engine, and never a path to write: an
 export asks for its file in the save dialog of the system, through the shell. When the studio
 opens a folder, the shell runs `columbina video migrate` in the background, and the page tells
-what came of it. On Linux the entry is greyed out and says that the studio runs only on Windows
+what came of it. On Linux the entry is grayed out and says that the studio runs only on Windows
 and macOS; the shell starts no engine there.
 
 The Color page grades each clip on a tree of nodes, with the palettes, Power Windows, tracker,
@@ -191,7 +191,7 @@ clip as a graph of nodes, with its Inspector and Spline Editor, and shows the no
 controls on the viewer. On the Edit and Cut pages a multicam clip, made in the media pool from
 clips laid against each other by timecode, In or Out points or sound, shows its angles as a grid
 in the source viewer, and a click chooses one. The Photo page keeps albums of stills, rated,
-flagged and labelled with the keys of Lightroom, and develops each photo in an inspector of its
+flagged and labeled with the keys of Lightroom, and develops each photo in an inspector of its
 own. The Deliver page puts renders of a timeline in a queue that the engine keeps beside the
 project: Add to Render Queue asks for the folder in the dialog of the system, and the page names
 no folder and no file. What the pages edit is undone in the one history of the engine.
@@ -347,7 +347,7 @@ The shell asks `columbina qq --groups` for the list, and `--name-group`, `--memo
 ## On Windows and on macOS
 
 The page draws the bar of the window, and leaves room for the buttons of the system. On
-Windows they lie over its right end, in the colours of the theme. On macOS they stand at its
+Windows they lie over its right end, in the colors of the theme. On macOS they stand at its
 left end, in the middle of its height, and the bar gives their room back in full screen.
 
 On Windows the window has no menu, which would take the top of the viewers of the studio, and

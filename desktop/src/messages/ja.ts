@@ -62,6 +62,26 @@ const afterLimit = '次のステップの前で止まりました。続けさせ
 // The days of the week, for a task that runs on one of them.
 const weekdays = { mon: '月曜日', tue: '火曜日', wed: '水曜日', thu: '木曜日', fri: '金曜日', sat: '土曜日', sun: '日曜日' };
 
+const SCHEDULE_ENDS: Readonly<Record<string, string>> = {
+  completed: '完了',
+  running: '実行中',
+  aborted: '停止',
+  blocked: 'ブロック',
+  error: 'エラー',
+  'max-tokens': '長さの上限',
+  interrupted: '中断',
+  forked: '分岐',
+  'it did not end': '正常に終了せず',
+  'passed over: its time was missed': 'スキップ（予定時刻を経過）',
+  'stopped: the program ended': '停止（プログラム終了）',
+};
+
+function scheduleEnd(end: string): string {
+  if (Object.hasOwn(SCHEDULE_ENDS, end)) return SCHEDULE_ENDS[end];
+  if (end.startsWith('it could not run: ')) return `実行失敗（${end.slice('it could not run: '.length)}）`;
+  return end;
+}
+
 export const ja: Messages = {
   duration,
 
@@ -69,7 +89,7 @@ export const ja: Messages = {
     running: { what: '実行中' },
     waitingForApproval: { what: '承認待ち' },
     done: { what: '完了' },
-    allowedByYou: 'あなたが承認',
+    allowedByYou: '承認済み',
     exited: (code: number) => ({ what: `終了コード ${code}` }),
     timedOut: {
       call: { what: 'タイムアウト', why: '制限時間を超えたため、止められました。' },
@@ -79,13 +99,13 @@ export const ja: Messages = {
       }),
       search: { what: 'タイムアウト', why: '検索に時間がかかりすぎたため、止められました。' },
     },
-    declined: { what: 'あなたが却下' },
+    declined: { what: '却下' },
     refused: {
       rule: { what: 'ルールにより拒否', why: '権限のルールが、この操作を認めていません。' },
       hook: { what: 'フックが停止', why: 'フックがこの呼び出しを通しませんでした。' },
       policy: {
         what: '承認なし',
-        why: 'この操作にはあなたの承認が必要ですが、このタスクは誰にも確認しない設定になっています。',
+        why: 'この操作には承認が必要ですが、このタスクは確認を行わない設定になっています。',
       },
       nobody: { what: '承認なし', why: 'この操作には承認が必要ですが、確認できる相手がいませんでした。' },
       approval: { what: '承認なし', why: 'この操作には承認が必要ですが、承認されませんでした。' },
@@ -114,7 +134,7 @@ export const ja: Messages = {
       programEnded: { what: '未実行', why: 'これが始まる前に、プログラムが終了しました。' },
       questionWithdrawn: {
         what: '未実行',
-        why: 'あなたへの確認は、回答の前に取り下げられました。',
+        why: '確認は、回答の前に取り下げられました。',
       },
     },
     unknownTool: { what: '存在しないツール', why: 'モデルが、存在しないツールを呼び出そうとしました。' },
@@ -127,7 +147,7 @@ export const ja: Messages = {
       },
       sandboxUnavailable: {
         what: '未実行',
-        why: 'コマンドを閉じ込めるための仕組みが見つからないため、コマンドは実行されません。',
+        why: 'コマンドを隔離するサンドボックスが利用できないため、コマンドは実行されません。',
       },
       commandTooLong: { what: 'コマンドが長すぎる', why: 'シェルが受け取れる長さを超えています。' },
       projectMoved: {
@@ -222,7 +242,7 @@ export const ja: Messages = {
   turn: {
     took: (seconds: number, steps: number) => `${duration(seconds)}、${steps} ステップで完了`,
     stopped: {
-      you: { what: 'あなたがこのターンを止めました。' },
+      you: { what: 'このターンを停止しました。' },
       parent: { what: 'このタスクを任せたエージェントが、ターンを止めました。' },
       hook: { what: 'フックがこのターンを止めました。' },
       budget: { what: 'このターンは、設定された上限で止められました。' },
@@ -239,7 +259,7 @@ export const ja: Messages = {
       tokens: { what: 'このターンは、トークン数の上限に達しました。', why: afterLimit },
       time: { what: 'このターンは、時間の上限に達しました。', why: afterLimit },
     },
-    inputStopped: { what: 'フックがあなたの入力を止めました。', why: '入力はモデルに送られていません。' },
+    inputStopped: { what: 'フックが入力を止めました。', why: '入力はモデルに送られていません。' },
     blocked: { what: 'このターンは、続けることが認められませんでした。' },
     crashed: { what: 'Columbina の内部で問題が起き、ターンを続けられませんでした。' },
     outputLimit: {
@@ -279,9 +299,9 @@ export const ja: Messages = {
   },
 
   confinement: {
-    none: 'このコンピューターでは、コマンドを閉じ込められません。実行されたコマンドは、あなたにできることを何でも行えます。',
-    partial: 'ここでは、コマンドを一部しか閉じ込められません。コマンドがこの権限の範囲を超える可能性があります。',
-    full: 'コマンドは、この権限の範囲内に閉じ込められます。',
+    none: 'このコンピューターでは、コマンドのサンドボックスが利用できません。実行されるコマンドには、現在のユーザーと同じ権限が与えられます。',
+    partial: 'ここでは、コマンドの制限が一部しか有効になりません。コマンドがこの権限の範囲を超える可能性があります。',
+    full: 'コマンドは、サンドボックスでこの権限の範囲内に制限されます。',
   },
 
   actions: {
@@ -304,26 +324,26 @@ export const ja: Messages = {
       plan: '計画',
       planning: '計画モード',
       exportTask: 'エクスポート',
-      right: '頼んだことができた',
-      wrong: '頼んだことができなかった',
-      rewind: 'ファイルを戻す',
-      rewindYes: '戻す',
+      right: '期待どおりに完了',
+      wrong: '期待と異なる結果',
+      rewind: 'ファイルの変更を戻す',
+      rewindYes: '変更を戻す',
       keep: 'そのままにする',
       schedules: {
         title: '定期タスク',
         name: '名前',
         folder: 'フォルダー',
         chooseFolder: '選ぶ',
-        prompt: 'エージェントに頼むこと',
+        prompt: 'プロンプト',
         every: '頻度',
         kinds: { minutes: '数分ごと', hour: '毎時', day: '毎日', week: '毎週' },
-        minutes: '分、5 以上',
+        minutes: '間隔（分、5 以上）',
         at: '時刻',
         minute: '分',
         days: weekdays,
         weekday: '曜日',
-        missed: 'Columbina が閉じている間に過ぎた時刻',
-        missedKinds: { run: '開いたときに一度実行する', skip: '飛ばす' },
+        missed: 'Columbina の終了中に予定時刻を過ぎた場合',
+        missedKinds: { run: '起動時に 1 回実行する', skip: 'スキップする' },
         add: 'タスクを追加',
         remove: '削除',
         on: '有効',
@@ -337,11 +357,11 @@ export const ja: Messages = {
           day: (time: string) => `毎日 ${time}`,
           week: (day: Weekday, time: string) => `毎週${weekdays[day]} ${time}`,
         },
-        last: (when: string, end: string) => `前回 ${when}：${end}`,
+        last: (when: string, end: string) => `前回 ${when}：${scheduleEnd(end)}`,
       },
       worktrees: {
         title: 'ワークツリー',
-        new: 'ワークツリーでタスク',
+        new: 'ワークツリーで新規タスク',
         name: 'タスクの名前',
         merge: 'マージ',
         remove: '削除',
@@ -397,7 +417,7 @@ export const ja: Messages = {
     key: {
       title: 'モデルサービス',
       service: 'サービス',
-      ownService: '自分で追加するサービス',
+      ownService: 'カスタムサービス',
       name: '名前',
       address: 'アドレス',
       model: 'モデル',
@@ -437,7 +457,7 @@ export const ja: Messages = {
     effort: {
       title: '思考の深さ',
       button: (level: string) => `思考：${level}`,
-      names: { default: '既定', off: 'オフ', low: '低', high: '高', max: '最高', ultra: 'Ultra 全力' },
+      names: { default: '既定', off: 'オフ', low: '低', high: '高', max: '最高', ultra: 'Ultra' },
     },
 
     attachments: {
@@ -536,13 +556,13 @@ export const ja: Messages = {
       folder: 'フォルダーを開く',
       checkAgain: 'もう一度確認',
       copyCode: 'コードをコピー',
-      pair: (platform: string) => `${beforeWord(platform)}でボットと個別にチャットし、このコードを送ってください`,
+      pair: (platform: string) => `このコードを${between(platform)}のボットとの 1 対 1 のチャットで送ってください`,
       appId: 'AppID',
       secret: 'AppSecret',
       store: '確認して保存',
       storing: '確認しています',
-      steps: 'オープンプラットフォームですること',
-      next: '次にすること',
+      steps: 'オープンプラットフォームで行うこと',
+      next: '次の手順',
     },
 
     assistantThinking: {
@@ -590,7 +610,7 @@ export const ja: Messages = {
       choose: 'ファイルを選ぶ',
       change: '別のファイルを選ぶ',
       play: '再生',
-      useKept: 'アプリケーションフォルダーの音楽を使う',
+      useKept: '内蔵の音楽を使う',
       remove: '削除',
       stands: {
         loading: '読み込み中',
@@ -626,7 +646,7 @@ export const ja: Messages = {
     },
     context: (percent: number) => `コンテキスト ${percent}%`,
     contextWindow: 'コンテキスト',
-    usage: 'このタスクのトークン',
+    usage: 'トークン使用量',
     usageIn: '入力',
     usageOut: '出力',
     usageCached: 'キャッシュ',
@@ -675,7 +695,7 @@ export const ja: Messages = {
       list: '一覧',
       search: '検索',
       run: '実行',
-      todo: 'やることを記録',
+      todo: 'TODO リストを更新',
       skill: 'スキルを使用',
       subagent: '委任',
       githubRepos: 'GitHub のリポジトリを一覧',
@@ -688,22 +708,22 @@ export const ja: Messages = {
       other: (tool: string) => `${tool} を呼び出し`,
     },
     subagentKind: 'サブエージェントの種類',
-    input: '渡した内容',
-    output: '返ってきた内容',
+    input: '入力',
+    output: '出力',
     noOutput: '出力なし',
     showAllLines: (lines: number) => `全 ${lines} 行を表示`,
     before: '変更前',
     after: '変更後',
-    thought: '考えたこと',
-    thinking: '考え中',
-    writing: '執筆中',
+    thought: '思考内容',
+    thinking: '思考中',
+    writing: '生成中',
     preparing: '呼び出しを準備中',
     saidOnTheWay: '途中で追加',
-    steeredAway: 'あなたの言葉で方向を変えました',
+    steeredAway: '追加の指示で方針を変更',
     waiting: '読み取り待ち',
     summary: 'これまでの対話の要約',
 
-    placeholderIdle: 'Columbina に頼みたいことを入力',
+    placeholderIdle: 'Columbina に依頼する内容を入力',
     placeholderChat: 'Columbina に話しかける',
     placeholderRunning: '次のステップへの補足を入力',
     placeholderNoProject: 'まずプロジェクトを開いてください',
@@ -711,7 +731,7 @@ export const ja: Messages = {
     placeholderOpening: 'タスクを開いています',
     placeholderStopped: 'このタスクは止まっています',
 
-    consentTitle: 'あなたの承認が必要です',
+    consentTitle: '承認が必要です',
     allowOnce: '今回だけ許可',
     allowAlways: '許可し、今後は確認しない',
     reject: '許可しない',
@@ -738,16 +758,16 @@ export const ja: Messages = {
       remove: '削除',
       moveToTrash: 'ごみ箱に移動',
       moveToTrashMac: 'ゴミ箱に移動',
-      title: '自分のテーマ',
+      title: 'カスタムテーマ',
       name: '名前',
       base: 'ベース',
-      groups: { surfaces: '背景', text: '文字と線', accent: 'アクセント', states: '状態', buttons: 'メインボタン', scrim: '覆い' },
+      groups: { surfaces: '背景と面', text: '文字と線', accent: 'アクセント', states: 'ステータス', buttons: 'メインボタン', scrim: 'オーバーレイ' },
       tokens: {
         'ink-0': 'ウィンドウ', 'ink-1': 'サイドパネル', 'ink-2': 'シートとカード', 'ink-3': '浮き上がりとホバー', 'ink-4': '押下',
         'moon-0': '本文', 'moon-1': '補足の文字', 'moon-2': '控えめな文字', 'moon-3': 'マーク', line: '線', 'line-strong': '強い線',
         accent: 'アクセント', 'accent-strong': '強いアクセント', 'accent-ink': 'アクセント上の文字', 'accent-wash': 'アクセントの淡い背景', focus: 'フォーカスの枠',
-        ok: '完了', 'ok-wash': '完了の淡い背景', warn: '警告', 'warn-wash': '警告の淡い背景', bad: 'エラー', 'bad-wash': 'エラーの淡い背景',
-        button: 'メインボタン', 'button-ink': 'メインボタンの文字', 'button-hover': 'メインボタンのホバー', scrim: '背景の覆い',
+        ok: '成功', 'ok-wash': '成功の淡い背景', warn: '警告', 'warn-wash': '警告の淡い背景', bad: 'エラー', 'bad-wash': 'エラーの淡い背景',
+        button: 'メインボタン', 'button-ink': 'メインボタンの文字', 'button-hover': 'メインボタンのホバー', scrim: '背景のオーバーレイ',
       },
       picker: '色',
       hex: '16 進数',
@@ -894,10 +914,10 @@ export const ja: Messages = {
         inverseDrt: 'SDR から HDR への変換に逆 DRT を使用', whitePoint: 'ホワイトポイント適応を使用', aware: 'カラースペース認識グレーディングツールを使用',
         resizeIn: 'リサイズ変換を適用',
         resizes: { timeline: 'タイムライン', linear: 'リニア', linear_mapped: 'リニアマップ', gamma: 'ガンマ', gamma_mapped: 'ガンママップ' },
-        graphicsWhite: 'グラフィックの白レベル', displayHdr: '可能な場合はビューアーで HDR を表示',
+        graphicsWhite: 'グラフィックの白レベル', displayHdr: '可能な場合はビューアで HDR を表示',
         acesVersion: 'ACES バージョン', idt: 'ACES 入力デバイス変換', odt: 'ACES 出力デバイス変換',
         gamutCompress: 'ACES リファレンス色域圧縮を適用', nodeLuts: 'ノード LUT の処理',
-        inputLut: '入力ルックアップテーブル', outputLut: '出力ルックアップテーブル', viewerLut: 'カラービューアールックアップテーブル',
+        inputLut: '入力ルックアップテーブル', outputLut: '出力ルックアップテーブル', viewerLut: 'カラービューアルックアップテーブル',
         lut1d: '1D ルックアップテーブル', lut3d: '3D ルックアップテーブル', noLut: 'LUT 未選択', missing: '見つかりません',
         interpolation: '3D ルックアップテーブル補間', trilinear: 'トライリニア', tetrahedral: 'テトラヘドラル', updateLists: 'リストを更新',
         openLutFolder: 'LUT フォルダーを開く', sCurve: 'コントラストに S カーブを使用', save: '保存',
@@ -967,7 +987,7 @@ export const ja: Messages = {
             user: 'マイプリセット',
           },
           amount: '適用量', last: '最後に適用', save: '現在の仕上がりをプリセットとして保存…', saveTitle: '新規プリセット', name: '名前',
-          keep: '保存する内容', sliders: '写真タブのスライダー', grade: 'カラーページのノード', saveConfirm: '保存', rename: '名前を変更',
+          keep: '保存する内容', sliders: 'フォトタブのスライダー', grade: 'カラーページのノード', saveConfirm: '保存', rename: '名前を変更',
           renameTitle: 'プリセット名を変更', renameConfirm: '変更', duplicate: '複製', copy: 'コピー', delete: '削除',
           deleteTitle: 'プリセットを削除', deleteConfirm: '削除', export: '書き出す…', exportMine: 'マイプリセットを書き出す…',
           import: '読み込む…', more: 'その他の操作', builtin: '内蔵プリセット',
@@ -986,15 +1006,15 @@ export const ja: Messages = {
             temperature: '色温度', tint: '色かぶり補正', exposure: '露光量', contrast: 'コントラスト', highlights: 'ハイライト', shadows: 'シャドウ',
             whites: '白レベル', blacks: '黒レベル', texture: 'テクスチャ', clarity: '明瞭度', dehaze: 'かすみの除去', vibrance: '自然な彩度', saturation: '彩度',
           },
-          value: '値', histogram: 'ヒストグラム', setByPreset: '最後に適用したプリセットで設定', resetAll: 'すべてリセット…', resetAllTitle: '写真タブをリセット',
+          value: '値', histogram: 'ヒストグラム', setByPreset: '最後に適用したプリセットで設定', resetAll: 'すべてリセット…', resetAllTitle: 'フォトタブをリセット',
           resetConfirm: 'リセット',
         },
         settings: {
           copy: '設定をコピー…', paste: '設定をペースト', sync: '設定を同期…', reset: '設定をリセット…',
           copyTitle: '設定をコピー', syncTitle: '設定を同期', resetTitle: '設定をリセット',
           copyConfirm: 'コピー', syncConfirm: '同期', resetConfirm: 'リセット', checkAll: 'すべて選択', checkNone: 'すべて解除',
-          frame: '切り抜き', frameParts: '切り抜き、回転、角度補正', sliders: '写真タブ', allSliders: 'すべてのスライダー',
-          grade: 'カラーページ', gradeParts: '写真タブより後のノード', preset: '最後に適用したプリセット', written: 'メタデータ',
+          frame: '切り抜き', frameParts: '切り抜き、回転、角度補正', sliders: 'フォトタブ', allSliders: 'すべてのスライダー',
+          grade: 'カラーページ', gradeParts: 'フォトタブより後のノード', preset: '最後に適用したプリセット', written: 'メタデータ',
           raw: 'RAW 設定', rawParts: 'RAW 設定タブの設定',
           rating: 'レーティング', flag: 'フラグ', label: 'カラーラベル', keywords: 'キーワード', title: 'タイトル', caption: 'キャプション',
         },
@@ -1179,12 +1199,12 @@ export const ja: Messages = {
           removeFavorite: 'お気に入りから削除', name: 'LUT 名', clips: 'クリップ', none: 'なし',
           broken: '読み込めません',
           options: 'LUT ブラウザーのオプション', livePreview: 'ライブプレビュー', hoverScrub: 'ホバースクラブプレビュー',
-          scrubs: { both: 'サムネイルとビューアー', thumbnail: 'サムネイルのみ', off: 'オフ' },
+          scrubs: { both: 'サムネイルとビューア', thumbnail: 'サムネイルのみ', off: 'オフ' },
         },
-        viewerOptions: 'ビューアーオプション', displayHdr: '可能な場合はビューアーで HDR を表示', viewerLut: 'ビューアー LUT',
+        viewerOptions: 'ビューアオプション', displayHdr: '可能な場合はビューアで HDR を表示', viewerLut: 'ビューア LUT',
         galleryPanel: {
           albums: 'アルバム', memories: 'メモリー', stills: 'スチル', stillSize: 'スチルのサイズ', search: '検索',
-          albumMenu: 'アルバムメニュー', stillMenu: 'スチルメニュー', galleryMenu: 'ギャラリーメニュー', memoryMenu: 'メモリーメニュー', viewerMenu: 'ビューアーメニュー',
+          albumMenu: 'アルバムメニュー', stillMenu: 'スチルメニュー', galleryMenu: 'ギャラリーメニュー', memoryMenu: 'メモリーメニュー', viewerMenu: 'ビューアメニュー',
           addStillAlbum: 'スチルアルバムを追加', addPowerGradeAlbum: 'PowerGrade アルバムを追加', removeAlbum: '現在のアルバムを削除', renameAlbum: 'アルバム名',
           applyGrade: 'グレードを適用', appendNodeGraph: 'ノードグラフを追加', deleteSelected: '選択したものを削除', properties: 'プロパティ',
           changeLabel: 'ラベルを変更', export: '書き出し', import: '読み込み', grabStill: 'スチルを取り込む',
@@ -1197,7 +1217,7 @@ export const ja: Messages = {
           recordTimecode: 'レコードタイムコード', sourceTimecode: 'ソースタイムコード', size: 'サイズ', imported: '読み込み元', ok: '決定', delete: '削除',
         },
         compare: {
-          modes: 'ビューアーモード', imageWipe: 'イメージワイプ', splitScreen: '分割画面', wipeOnOff: 'ワイプのオン/オフ', wipeStyle: 'ワイプスタイル',
+          modes: 'ビューアモード', imageWipe: 'イメージワイプ', splitScreen: '分割画面', wipeOnOff: 'ワイプのオン/オフ', wipeStyle: 'ワイプスタイル',
           styles: {
             horizontal: '水平', vertical: '垂直', diagonal: '斜め', mix: 'ミックス', difference: '差分', box: 'ボックス',
             venetian_blind: 'ベネチアンブラインド', checkerboard: 'チェッカーボード',
@@ -1370,7 +1390,7 @@ export const ja: Messages = {
     work: {
       spent: 'Columbina が知っている価格で見積もった、このタスクのリクエストの費用です。実際の金額はサービスの請求に従います。',
       videoTools: {
-        about: 'オンにすると、プロジェクトのエージェントが自分のツールでスタジオのプロジェクトを編集します。各ページであなたが操作するのと同じです。'
+        about: 'オンにすると、プロジェクトのエージェントが専用ツールでスタジオのプロジェクトを編集します。各ページでの手動操作と同じように動作します。'
           + 'チャットではこのツールは使えません。',
         restart: 'プロジェクトのサービスを次に起動したときから使えます。',
       },
@@ -1391,7 +1411,7 @@ export const ja: Messages = {
         runHere: 'タスクをすぐに実行するには、プロジェクトを開いてください。',
       },
       worktrees: {
-        about: 'ワークツリーは、プロジェクトを専用のブランチに写したものです。そこでのタスクは、マージするまであなたのファイルを変えません。',
+        about: 'ワークツリーは、プロジェクトを専用のブランチに複製した作業コピーです。そこでのタスクは、マージするまで元のファイルを変えません。',
         mergeAsk: (name: string) => `「${name}」の作業をプロジェクトにマージして、ワークツリーを削除しますか？作業で変わったファイルが変わります。`,
         removeAsk: (name: string) => `ワークツリー「${name}」を削除して、作業を捨てますか？元には戻せません。`,
         failed: 'ワークツリーを変更できませんでした。',
@@ -1427,7 +1447,7 @@ export const ja: Messages = {
       turns: number; steps: number; speed: string | null; tokens: string; read: string; cached: string | null; written: string;
     }) => [
       `${told.turns} ターン、${told.steps} ステップです。`,
-      told.speed === null ? '' : `モデルは平均で毎秒 ${told.speed} トークンを書きました（リクエストを送ってから答え終わるまでの時間で計算しています）。`,
+      told.speed === null ? '' : `モデルの平均出力速度は毎秒 ${told.speed} トークンです（リクエスト送信から応答完了までの時間で計算しています）。`,
       `合計 ${told.tokens} トークンです。入力は ${told.read}${told.cached === null ? '' : `（うち ${told.cached} はキャッシュから）`}、出力は ${told.written} です。`,
     ].filter(Boolean).join(''),
     trace: {
@@ -1458,7 +1478,7 @@ export const ja: Messages = {
       pullRequest: 'Columbina が GitHub でプルリクエストを作成しようとしています。',
       comment: 'Columbina が GitHub にコメントを書こうとしています。',
     },
-    consentWaiting: 'Columbina はあなたの回答を待っています。',
+    consentWaiting: 'Columbina は回答を待っています。',
     consentSent: '回答を送りました。',
     afterNo: '実行されませんでした。別のやり方を Columbina に伝えられます。',
     scope: {
@@ -1514,7 +1534,7 @@ export const ja: Messages = {
       unreadable: '条項を読み込めなかったため、エンジンは FXC でシェーダーをコンパイルします。',
     },
     themeEditor: {
-      about: '自分のテーマは、Moonveil か Moonwhite をベースに、変える色だけを 16 進数で書いたものです。テーマのフォルダーにあるファイルなので、ほかの人と共有できます。',
+      about: 'カスタムテーマは、Moonveil か Moonwhite をベースに、変更する色だけを 16 進数で指定したものです。テーマのフォルダーにあるファイルなので、ほかの人と共有できます。',
       removeAsk: (name: string) => `「${name}」をごみ箱に移動します。あとでごみ箱から元に戻せます。`,
       removeAskMac: (name: string) => `「${name}」をゴミ箱に移動します。あとでゴミ箱から元に戻せます。`,
       imported: (name: string) => `「${name}」を読み込みました。`,
@@ -1646,20 +1666,20 @@ export const ja: Messages = {
     start: {
       lead: 'あと少しの手順で、Columbina が作業を始められます。',
       noKey: (service: string) => `${service} のキーがまだ設定されていません。`,
-      github: 'サインインすると、Columbina があなたのリポジトリ、issue、プルリクエストを扱えるようになります。'
+      github: 'サインインすると、Columbina がリポジトリ、Issue、プルリクエストを扱えるようになります。'
         + 'あとで設定からサインインすることもできます。',
     },
 
     github: {
-      lead: 'サインインすると、Columbina はあなたの名前でリポジトリ、issue、プルリクエスト、チェックを読み、'
+      lead: 'サインインすると、Columbina はサインインしたアカウントでリポジトリ、Issue、プルリクエスト、チェックを読み、'
         + 'クローン、プッシュ、プルリクエストの作成、コメントができるようになります。'
-        + 'プッシュ、プルリクエスト、コメントの前には毎回確認します。フルアクセスか規則で許可されている場合は確認しません。',
-      checking: 'GitHub にサインインしている人を確認しています。',
+        + 'プッシュ、プルリクエスト、コメントの前には毎回確認します。フルアクセスかルールで許可されている場合は確認しません。',
+      checking: 'GitHub にサインインしているアカウントを確認しています。',
       asking: 'GitHub にコードを求めています。',
       waiting: 'ブラウザーで確認されるまで、Columbina は待っています。',
       expired: 'コードの有効期限が切れました。',
       signedIn: (login: string) => `@${login} として GitHub にサインインしました。`,
-      noRepositories: 'Columbina がアクセスできるのは、あなたが GitHub で選んだリポジトリだけです。まだ一つも選ばれていません。',
+      noRepositories: 'Columbina がアクセスできるのは、GitHub で許可したリポジトリだけです。まだ一つも選ばれていません。',
       moreRepositories: (count: number) => `ほかに ${count} 件あります。`,
       offline: 'Columbina がアクセスできるリポジトリを GitHub に問い合わせられませんでした。',
       ended: 'GitHub のサインインの有効期限が切れました。もう一度サインインしてください。',
@@ -1686,8 +1706,8 @@ export const ja: Messages = {
     },
 
     feishu: {
-      lead: 'Feishu や Lark で Columbina と話せます。オープンプラットフォームで作ったあなた自身のアプリを使います。'
-        + 'アシスタントはあなたにだけ返信し、アプリに共有されたドキュメントを読みます。コマンドは実行せず、あなたのファイルも変更しません。'
+      lead: 'Feishu や Lark で Columbina と話せます。オープンプラットフォームで作成したカスタムアプリを使います。'
+        + 'アシスタントはボットの所有者にだけ返信し、アプリに共有されたドキュメントを読みます。コマンドは実行せず、ローカルのファイルも変更しません。'
         + '送ったファイルとスキルは、アシスタント専用のフォルダーに保存されます。',
       reading: 'Feishu アシスタントの状態を確認しています。',
       unavailable: 'Feishu アシスタントの設定は、アプリケーションが実際のサービスを動かしているときに行えます。リプレイ中は行えません。',
@@ -1695,7 +1715,7 @@ export const ja: Messages = {
       notRunning: 'アシスタントは動いていません。',
       connecting: (platform: string) => `${beforeWord(platform)}に接続しています。`,
       reconnecting: (platform: string) => `いまは${between(platform)}に接続できません。アシスタントは接続を試し続けます。`,
-      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}であなたに返信します。`,
+      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}で返信します。`,
       trouble: '最近、うまくいかなかったことがあります。',
       pairNote: '最初にコードを送った人が、アシスタントの返信する相手になります。コードの有効期限は 10 分です。'
         + '期限が切れたあとにボットへメッセージを送ると、ここに新しいコードが表示されます。',
@@ -1758,18 +1778,18 @@ export const ja: Messages = {
     },
 
     wecom: {
-      lead: 'WeCom で Columbina と話せます。あなた自身が作ったスマートボットを使います。'
-        + 'アシスタントはボットとの 1 対 1 のチャットで、あなたにだけ返信します。コマンドは実行せず、あなたのファイルも変更しません。'
+      lead: 'WeCom で Columbina と話せます。作成したスマートボットを使います。'
+        + 'アシスタントはボットとの 1 対 1 のチャットでのみ返信します。コマンドは実行せず、ローカルのファイルも変更しません。'
         + '送ったファイルとスキルは、アシスタント専用のフォルダーに保存されます。'
         + 'グループでは、ボットをメンションした人に誰でも返信し、グループごとに別の会話になります。'
-        + 'グループでは読むだけで、あなたのファイル、スキル、個人的な指示は見えません。',
+        + 'グループでは読み取り専用で、ローカルのファイル、スキル、個人設定は見えません。',
       reading: 'WeCom アシスタントの状態を確認しています。',
       unavailable: 'WeCom アシスタントの設定は、アプリケーションが実際のサービスを動かしているときに行えます。リプレイ中は行えません。',
       statusFailed: 'Columbina は WeCom アシスタントの状態を確認できませんでした。',
       notRunning: 'アシスタントは動いていません。',
       connecting: (platform: string) => `${beforeWord(platform)}に接続しています。`,
       reconnecting: (platform: string) => `いまは${between(platform)}に接続できません。アシスタントは接続を試し続けます。`,
-      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}であなたに返信します。`,
+      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}で返信します。`,
       trouble: '最近、うまくいかなかったことがあります。',
       pairNote: '最初にコードを送った人が、アシスタントの返信する相手になります。コードの有効期限は 10 分です。'
         + '期限が切れたあとにボットへメッセージを送ると、ここに新しいコードが表示されます。',
@@ -1815,21 +1835,21 @@ export const ja: Messages = {
     },
 
     qq: {
-      lead: 'QQ で Columbina とチャットできます。あなた自身が作ったボットを使います。個別のチャットではあなたにだけ返信し、'
-        + 'グループに入れるとメンションした人に誰でも返信し、グループごとに別の会話になります。すばやく答え、深くは考えず、'
-        + 'ファイルの変更もコマンドの実行もしません。グループではあなたのファイルや個人的な指示は見えません。',
+      lead: 'QQ で Columbina とチャットできます。作成したボットを使います。1 対 1 のチャットでは所有者にだけ返信し、'
+        + 'グループに入れるとメンションした人に誰でも返信し、グループごとに別の会話になります。すばやく応答し、深くは推論せず、'
+        + 'ファイルの変更もコマンドの実行もしません。グループではローカルのファイルや個人設定は見えません。',
       reading: 'QQ アシスタントの状態を確認しています。',
       unavailable: 'QQ アシスタントは、アプリが自分でサービスを動かしているときにここで設定できます。再生中はできません。',
       statusFailed: 'Columbina は QQ アシスタントの状態を確認できませんでした。',
       notRunning: 'アシスタントは動いていません。',
       connecting: (platform: string) => `${beforeWord(platform)}に接続しています。`,
       reconnecting: (platform: string) => `いまは${between(platform)}に接続できません。アシスタントは接続を試し続けます。`,
-      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}であなたに返信します。`,
+      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}で返信します。`,
       trouble: '最近うまくいかなかったことがあります。',
       pairNote: '最初にコードを送った人が、個別のチャットでアシスタントが返信する相手になります。コードは 10 分間有効です。'
         + 'その後はボットに何かメッセージを送ると、ここに新しいコードが出ます。',
       pairNotHeard: 'ボットが答えないときは、オープンプラットフォームでイベントが WebSocket で届く設定になっているか、'
-        + '公開前のボットを使えるメンバーにあなたが入っているかを確認してください。',
+        + '公開前のボットの利用メンバーに自分のアカウントが入っているかを確認してください。',
       noCode: 'コードの入力を何度も間違えたため、コードは無効になりました。アシスタントを停止して起動し直すと、新しいコードが出ます。',
       stopping: 'アシスタントを停止しています。',
       elsewhere: 'アシスタントはこのコンピューターの別の場所（ターミナルなど）で動いています。そこで停止してください。',
@@ -1875,17 +1895,17 @@ export const ja: Messages = {
       kinds: 'MP3、WAV、M4A、OGG、FLAC に対応し、100 MB までです。ファイルはこのコンピューターにだけ保存されます。',
       problem: {
         cannotPlay: 'このファイルは再生できません。別のファイルを選んでください。',
-        cannotOpenKept: 'アプリケーションフォルダーの音楽を開けません。別のファイルを選んでください。',
+        cannotOpenKept: '内蔵の音楽を開けません。別のファイルを選んでください。',
         wrongKind: 'MP3、WAV、M4A、OGG、FLAC のいずれかのファイルを選んでください。',
         wrongSize: '空ではなく、100 MB 以下のファイルを選んでください。',
-        noKept: 'アプリケーションフォルダーに音楽がありません。ファイルを選んでください。',
+        noKept: '内蔵の音楽がありません。ファイルを選んでください。',
       },
       unkept: {
         cannotRead: '以前の選択を読み取れません。今の選択は、このウィンドウでだけ有効です。',
         thisWindowOnly: 'このファイルは、このウィンドウでだけ再生されます。次回の起動に向けて保存することはできませんでした。',
         notCleared: '音楽はこのウィンドウから削除されました。保存されていたコピーは消せなかったため、'
           + '次回の起動時にまた現れる可能性があります。',
-        choiceNotKept: 'アプリケーションフォルダーの音楽は、このウィンドウで再生されます。この選択は保存できませんでした。',
+        choiceNotKept: '内蔵の音楽は、このウィンドウで再生されます。この選択は保存できませんでした。',
       },
     },
 
@@ -2021,11 +2041,11 @@ export const ja: Messages = {
         folderFailed: 'フォルダーを開けませんでした。',
         noProject: 'スタジオでプロジェクトを開くと設定を変更できます。',
         regrade: 'グレーディングを始めた後にこれを変更すると、すべてのグレードの見え方が変わります。',
-        displayHdr: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。Windows のディスプレイ設定で HDR がオンのときだけ、ビューアーは HDR を表示します。',
+        displayHdr: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。Windows のディスプレイ設定で HDR がオンのときだけ、ビューアは HDR を表示します。',
         notYet: 'まだ反映されません。プロジェクトには保存されますが、このバージョンでは画像を変えません。',
-        hdrOff: 'ビューアーのディスプレイで Windows の HDR がオフのため、SDR で表示しています。',
-        displayHdrMac: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。macOS が HDR（EDR）を表示できるディスプレイでだけ、ビューアーは HDR の画像を HDR で表示します。',
-        hdrOffMac: 'ビューアーのディスプレイは HDR を表示できないため、SDR で表示しています。',
+        hdrOff: 'ビューアのディスプレイで Windows の HDR がオフのため、SDR で表示しています。',
+        displayHdrMac: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。macOS が HDR（EDR）を表示できるディスプレイでだけ、ビューアは HDR の画像を HDR で表示します。',
+        hdrOffMac: 'ビューアのディスプレイは HDR を表示できないため、SDR で表示しています。',
         lutFolders: 'LUT は次のフォルダーをこの順に探します。',
       },
       loadSource: 'メディアプールでメディアをダブルクリックすると、ここに表示されます。',
@@ -2170,11 +2190,11 @@ export const ja: Messages = {
           noPhotos: 'プロジェクトに写真がありません。フォトページで追加してください。',
           emptyAlbum: 'このアルバムには写真がありません。',
           noPhoto: '下のストリップで写真を選ぶと、グレーディングできます。',
-          notDrawn: 'ビューアーではこの写真を表示できません。',
+          notDrawn: 'ビューアではこの写真を表示できません。',
           level: '写真には自身のグレードしかなく、グループやタイムラインのグレードはありません。',
           noKeyframes: '写真にはフレームがないため、グレードにキーフレームはありません。',
           noTracking: '写真にはフレームがないため、ウィンドウはトラッキングされません。',
-          windows: '写真のウィンドウはここの数値で調整します。ビューアーにはまだ描かれません。',
+          windows: '写真のウィンドウはここの数値で調整します。ビューアにはまだ描かれません。',
           noComparison: 'ワイプと分割画面はタイムラインのフレームを比べます。写真を元のファイルや他のバージョンと比べるには、フォトページを使ってください。',
           noTimeline: '写真にはタイムラインがありません。',
         },
@@ -2197,8 +2217,8 @@ export const ja: Messages = {
             link: 'ギャラリーのフォルダーがリンクなので、使われません。',
             gallery: 'ギャラリーのフォルダーを読み書きできませんでした。',
             write: 'そこにスチルを書き出せませんでした。',
-            not_loaded: 'スチルを取り込むには、ビューアーでタイムラインを開いてください。',
-            draw: 'ビューアーからフレームを読み取れませんでした。',
+            not_loaded: 'スチルを取り込むには、ビューアでタイムラインを開いてください。',
+            draw: 'ビューアからフレームを読み取れませんでした。',
           },
         },
         lutsFailed: 'LUT を一覧にできませんでした。',
@@ -2362,7 +2382,7 @@ export const ja: Messages = {
         },
         keys: (held: string, copy: string, paste: string, sync: string, exported: string) => `キー操作：0 から 5 でレーティング、P で採用、X で不採用、U でフラグを外し、6 から 9 でオレンジ、イエロー、グリーン、ブルーのラベルを付け、矢印キーでフィルムストリップを移動し、${held} と矢印キーで選んだ写真をアルバム内で移動し、G でライトボックスを表示し、R で切り抜きツールを切り替え、\\ で補正前と補正後を比較し、${copy} で設定をコピー、${paste} で選んだ写真に設定をペースト、${sync} で設定を同期、${exported} で写真を書き出します。`,
         crop: (held: string) => `角や辺をドラッグすると切り抜き、枠の内側をドラッグすると枠が移動します。「角度補正」を押すか ${held} を押したままにすると、地平線に沿って線を引けます。Enter で適用し、Esc で取り消します。`,
-        compareNeedsView: '比較の画像はエンジンのビューアーで描画されます。ブラウザーにはこのビューアーがありません。',
+        compareNeedsView: '比較の画像はエンジンのビューアで描画されます。ブラウザーにはこのビューアがありません。',
         draft: '設定の変更中は下書きを表示し、そのあと鮮明な画像を表示します。',
         missingLuts: 'これらの LUT は読み込めないため、写真はそれらを適用せずに表示しています。',
         timeInvalid: '1 年から 9999 年までの日付と時刻を入力してください。',
@@ -2373,7 +2393,7 @@ export const ja: Messages = {
           changed: 'プリセットを適用したあとで仕上がりが変更されたため、適用量はそのままです。もう一度プリセットを適用すると設定できます。',
           noPhoto: '写真を選ぶと、各プリセットを適用した様子が表示されます。',
           noneMine: '保存または読み込んだプリセットがここに表示されます。',
-          save: '写真の現在のバージョンから、写真タブのスライダー、カラーページのノード、またはその両方をプリセットに保存します。',
+          save: '写真の現在のバージョンから、フォトタブのスライダー、カラーページのノード、またはその両方をプリセットに保存します。',
           nameTaken: '同じ名前のプリセットがすでにあります。',
           nameInvalid: '名前は 1 から 100 文字で入力してください。',
           nothingToKeep: '現在のバージョンには保存できる内容がありません。スライダーを保存するか、カラーページでノードを追加してください。',
@@ -2387,8 +2407,8 @@ export const ja: Messages = {
         },
         basic: {
           keys: 'スライダーをドラッグして調整します。Shift を押すとより細かく動きます。矢印キーでも動かせ、Shift を押すと刻みが小さくなります。スライダーかその名前をダブルクリックすると 0 に戻ります。',
-          locked: '写真タブのノードがカラーページでロックされているため、スライダーを動かせません。',
-          resetAll: '選んだ写真の写真タブのスライダーをすべて 0 に戻します。取り消すと元に戻ります。',
+          locked: 'フォトタブのノードがカラーページでロックされているため、スライダーを動かせません。',
+          resetAll: '選んだ写真のフォトタブのスライダーをすべて 0 に戻します。取り消すと元に戻ります。',
         },
         settings: {
           copy: '現在の写真からコピーする項目を選んでください。「設定をペースト」で選んだ写真に適用します。',
@@ -2396,7 +2416,7 @@ export const ja: Messages = {
           reset: '写真を追加したときの状態に戻す項目を選んでください。',
           step: '写真が何枚でも、取り消しは 1 回です。',
           presetNone: '現在の写真には、適用したときのままのプリセットがありません。',
-          presetNeeds: '最後に適用したプリセットは、それが設定したスライダーと写真タブより後のノードと一緒にコピーされます。',
+          presetNeeds: '最後に適用したプリセットは、それが設定したスライダーとフォトタブより後のノードと一緒にコピーされます。',
           copied: '設定をコピーしました。',
           nothing: '少なくとも 1 つ選んでください。',
         },

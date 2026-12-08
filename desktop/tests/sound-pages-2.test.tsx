@@ -128,11 +128,13 @@ describe('the words of the sound pages of wave 4', () => {
       'Delivery Standard', 'EBU R128 (−23 LUFS)', 'Auto Mix', 'Undo Mix', 'Capture Dialogue Profile', 'Apply Dialogue Profile', 'Remove Applied Profile',
       'Target Length', 'Adjust', 'Live Trim', 'Version {n}',
     ] as const;
+    const standards = new Set<string>(['EBU R128 (−23 LUFS)', 'ATSC A/85 (−24 LUFS)']);
     for (const label of labels) {
       expect(soundAiLabelsEn[label]).toBe(label);
-      // The name of a standard reads the same in Chinese.
-      if (label !== 'EBU R128 (−23 LUFS)') expect(soundAiLabelsZh[label], label).not.toBe(label);
-      expect(soundAiLabelsJa[label], label).not.toBe(label);
+      if (!standards.has(label)) {
+        expect(soundAiLabelsZh[label], label).not.toBe(label);
+        expect(soundAiLabelsJa[label], label).not.toBe(label);
+      }
       expect([soundAiLabelsZh[label], soundAiLabelsJa[label]].some(text => /[.。]$/.test(text)), label).toBe(false);
     }
     const polite = /(です|ます|ました|ません|でした|ください)$/;

@@ -46,7 +46,7 @@ export const REASON_HINTS: Readonly<Partial<Record<string, JobHint>>> = {
   not_yet: 'This is not built yet.',
   pointer: 'The tool was let go: another took the pointer.',
   photo: 'The tool was let go: another photo is shown.',
-  licence_missing: 'The licence of this model is not with it.',
+  licence_missing: 'The license of this model is not with it.',
 };
 /** The sentence of a reason that has none of its own. */
 export const OTHER_REASON: JobHint = 'It failed.';

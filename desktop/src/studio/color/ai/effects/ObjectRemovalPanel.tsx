@@ -195,10 +195,10 @@ export function ObjectRemovalPanel({ edit, effect, place, bridge, session, ctx, 
     </Group>
     {at === null ? <p className="caption effect-hint" data-test="removal-no-clip">{hints['Choose a clip of the timeline to work on its picture.']}</p>
       : <JobRow kind="object_removal" job={{ kind: 'object_removal', target: at.target }} place={at} bridge={bridge} session={session} ctx={ctx}
-        again={fillSettings(removal)} settled={!edit.pending()} label="Frames filled" empty="These settings have not been analysed yet." test="removal-filled" />}
+        again={fillSettings(removal)} settled={!edit.pending()} label="Frames filled" empty="These settings have not been analyzed yet." test="removal-filled" />}
     {failed !== null && <p className="caption effects-why" role="status" data-test="removal-failed">{failed}</p>}
     {unfilled !== null && <p className="caption effect-hint" role="status" data-test="removal-unfilled">
-      {unfilled > 0 ? hints['{n} frames could not be filled: they are shown gray.'].replace('{n}', String(unfilled)) : hints['Every frame that was analysed is filled.']}
+      {unfilled > 0 ? hints['{n} frames could not be filled: they are shown gray.'].replace('{n}', String(unfilled)) : hints['Every frame that was analyzed is filled.']}
     </p>}
   </div>;
 }

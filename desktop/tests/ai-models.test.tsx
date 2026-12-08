@@ -257,7 +257,7 @@ describe('the AI models panel', () => {
     openModelLicence.mockResolvedValueOnce(false);
     fireEvent.click(within(rowOf('migan')).getByTestId('ai-open-licence'));
     await settle();
-    expect(screen.getByTestId('ai-problem').textContent).toBe('The licence could not be opened.');
+    expect(screen.getByTestId('ai-problem').textContent).toBe('The license could not be opened.');
     // What the engine refuses of an import is said by its reason.
     importModel.mockResolvedValueOnce({
       ok: false, error: { code: -32602, message: 'pose.onnx is named as none of the files of birefnet_lite', data: { reason: 'file_name' } },
@@ -282,7 +282,7 @@ describe('the AI models panel', () => {
     await settle();
     // Pinned: its licence files are downloaded.
     expect(within(rowOf('face_mesh')).getByTestId('ai-licence-missing').textContent)
-      .toBe('Its licence files are not with it: download them, or import them.');
+      .toBe('Its license files are not with it: download them, or import them.');
     expect(within(rowOf('face_mesh')).getByTestId('ai-download')).toBeTruthy();
     // Imported by hand where nothing is pinned: it is told, and only an import is offered.
     expect(within(rowOf('modnet')).getByTestId('ai-state').textContent).toBe('Imported');

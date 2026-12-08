@@ -1151,7 +1151,7 @@ describe('workflow words at the existing tool and effort entry points', () => {
       <EffortPicker effort="default" efforts={['default', 'max', 'ultra']} choice="free" placement="up" onChoose={vi.fn()} />
     </WorkflowsAvailable.Provider></Words.Provider>);
     fireEvent.click(marked('effort-button'));
-    expect(screen.getByText(words.hint.workflows['Ultracode: the most thinking, and a workflow for every task that is more than a question. The slowest and the dearest, and only for this run.'])).toBeDefined();
+    expect(screen.getByText(words.hint.workflows['Ultracode: the most thinking, and a workflow for every task that is more than a question. The slowest and most expensive, and only for this run.'])).toBeDefined();
     page.rerender(<Words.Provider value={words}><WorkflowsAvailable.Provider value>
       <EffortPicker effort="default" efforts={['default', 'ultra']} choice="free" placement="up" onChoose={vi.fn()} />
     </WorkflowsAvailable.Provider></Words.Provider>);

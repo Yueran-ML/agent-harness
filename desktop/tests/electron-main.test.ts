@@ -4722,13 +4722,13 @@ describe('the pet', () => {
   });
 
   it('says what the task does in English and in Japanese too', async () => {
-    for (const [language, bubble] of [['en', 'Waiting for your yes to shell.'], ['ja', 'shell の承認を待っています。']] as const) {
+    for (const [language, bubble] of [['en', 'Waiting for your approval of shell.'], ['ja', 'shell の承認を待っています。']] as const) {
       const shell = await shellHarness(JSON.stringify({ petOn: true, language }));
       shell.files.set(stateFile, told('waiting', 'shell'));
       shell.again(1000);
       expect(shell.sent.at(-1), language).toEqual(['columbina-pet:shown', { state: 'waiting', label: 'shell', bubble }]);
     }
-    const words = { en: ['Waiting for your yes.', 'Something went wrong.', 'Done.'], ja: ['承認を待っています。', 'うまくいきませんでした。', '終わりました。'] };
+    const words = { en: ['Waiting for your approval.', 'Something went wrong.', 'Done.'], ja: ['承認を待っています。', 'うまくいきませんでした。', '終わりました。'] };
     for (const [language, [waiting, failed, done]] of Object.entries(words)) {
       const shell = await shellHarness(JSON.stringify({ petOn: true, language }));
       shell.window.focused = false;

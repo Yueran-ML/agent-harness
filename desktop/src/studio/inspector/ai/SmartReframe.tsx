@@ -101,7 +101,7 @@ export function SmartReframe({ bridge, session, project, timeline, clip }: AiCli
 
   return <div className="inspector-ai smart-reframe" data-section="smart-reframe" data-clip={clip.id} data-test="smart-reframe">
     <h3 className="inspector-section">{labels['Smart Reframe']}</h3>
-    {!moving ? <p className="caption smart-reframe-line" data-test="smart-reframe-unusable">{hints['Smart Reframe works on clips of moving pictures.']}</p> : <>
+    {!moving ? <p className="caption smart-reframe-line" data-test="smart-reframe-unusable">{hints['Smart Reframe works on video clips.']}</p> : <>
       <div className="inspector-row" data-field="smart-reframe-object">
         <label htmlFor={`${id}-object`} className="inspector-label">{labels['Object of Interest']}</label>
         <span className="inspector-value smart-reframe-object">

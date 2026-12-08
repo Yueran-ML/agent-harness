@@ -27,7 +27,7 @@ export type SceneDetectWindowProps = AiWindowProps & { media?: string; timeline?
 /** The sentence of each reason that a file of a cut list is not taken. */
 const REFUSED: Readonly<Record<CutFileRefusal, ScenesSentence>> = {
   not_cuts: 'This file is not a cut list of the Scene Detect window.',
-  other_media: 'This cut list is of another media.',
+  other_media: 'This cut list belongs to another media item.',
   other_rate: 'This cut list was made at another frame rate.',
 };
 
@@ -72,7 +72,7 @@ export function SceneDetectWindow({ ctx, onClose, media, timeline }: SceneDetect
   const shown = mediaToDetect(ctx.project, media, timeline);
   const count = shown === null ? 0 : frameCount(shown);
   if (shown === null || count <= 0) {
-    const said = shown === null && media !== undefined ? words.hints['This media is not in the project.'] : words.hints['Media with moving pictures is needed to find scene cuts.'];
+    const said = shown === null && media !== undefined ? words.hints['This media is not in the project.'] : words.hints['Video media is needed to find scene cuts.'];
     return <Sheet title={words.labels['Scene Detect']} onClose={onClose}
       foot={<button type="button" className="btn" onClick={onClose} data-first data-test="scene-detect-close">{words.close}</button>}>
       <div className="scene-detect scene-detect-empty" data-media={media} data-timeline={timeline} data-test="scene-detect-window">
@@ -256,7 +256,7 @@ function SceneDetector({ ctx, media, count, onClose }: { ctx: AiContext; media: 
       <div className="scene-detect-head">
         <span className="scene-detect-media" title={media.name} data-test="scene-detect-media">{media.name}</span>
         {scene.method !== null && <span className="caption" data-test="scene-detect-method">{labels[SCENE_FOUND_BY[scene.method]]}</span>}
-        <span className="caption" data-test="scene-detect-analysed">{`${labels.Analysed} ${analysed}%`}</span>
+        <span className="caption" data-test="scene-detect-analysed">{`${labels.Analyzed} ${analysed}%`}</span>
         <span className="scene-detect-gap" />
         <OptionsMenu label={labels.Options} items={options} />
       </div>
@@ -309,7 +309,7 @@ function SceneDetector({ ctx, media, count, onClose }: { ctx: AiContext; media: 
           {scene.state === 'failed' && <p className="scene-note scene-note-problem" role="alert" title={problemOf(scene.failure)} data-test="scene-detect-unread">
             {unreadText(scene.failure, words)}</p>}
           {nothingYet && <p className="scene-note" data-test="scene-detect-not-analysed">
-            {hints['This media has not been analysed yet. Press Auto Scene Detect to find its cuts.']}</p>}
+            {hints['This media has not been analyzed yet. Press Auto Scene Detect to find its cuts.']}</p>}
           {noneFound && <p className="scene-note" data-test="scene-detect-none-found">{hints['No cuts were found in this media.']}</p>}
           {ended !== null && <JobEnded job={ended} words={words} onDownload={openModels} test="scene-detect-job" />}
           {notice !== null && <p className={notice.problem ? 'scene-note scene-note-problem' : 'scene-note'} role={notice.problem ? 'alert' : 'status'}

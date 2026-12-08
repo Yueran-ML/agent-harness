@@ -130,6 +130,11 @@ describe('the pictures that went with a message', () => {
     expect(keptPicturesOf(withAttachments('', '附件：', kept), headings)).toEqual(kept.slice(1));
   });
 
+  it('are read where a message of Columbina named them in its folder', () => {
+    const old = ['.columbina/attachments/20261016-153012/shot.png', '.other/attachments/1/x.png'];
+    expect(keptPicturesOf(withAttachments('Look.', 'Attached files:', old), headings)).toEqual(old.slice(0, 1));
+  });
+
   it('are none where the message has no such list, or a list of something else', () => {
     expect(keptPicturesOf('Attached files: none, as it happens.', headings)).toEqual([]);
     expect(keptPicturesOf('Attached files:\n- shot.png', headings)).toEqual([]);

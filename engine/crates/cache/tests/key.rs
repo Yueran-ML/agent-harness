@@ -61,7 +61,7 @@ fn the_key_of_a_value_is_the_one_that_was_worked_out_by_hand() {
 
     let key = key_of_value("clavilux.cache.test", &value);
 
-    assert_eq!(key.hex(), "c3770c957d32178e46351397c4525ea2");
+    assert_eq!(key.hex(), "3b1ff53010d73f61dbdf83742fca5a01");
 }
 
 #[test]

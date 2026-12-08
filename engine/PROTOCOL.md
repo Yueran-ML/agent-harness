@@ -80,6 +80,33 @@ Library filesystem, index-format and lock failures return `-32002` with
 connect to the same running engine, send it changes, and are told of every change in one order.
 This is what a client is written against.
 
+## What an older version wrote
+
+Clavilux was called Columbina before. What a version of that name left is read still, and what
+this one writes has the new name:
+
+- **The environment.** As it starts, before anything else, the engine gives each variable
+  `COLUMBINA_<X>` of its environment the name `CLAVILUX_<X>` where that is not set, so that it
+  and every process that it starts read it by the new name.
+- **This user's folder.** Where `CLAVILUX_HOME` is not set and `~/.clavilux` is not there but
+  `~/.columbina` is (as where the program that the user starts could not rename it), that is the
+  folder of the presets, galleries, LUTs, plugins and Lensfun; so is `%LOCALAPPDATA%\Columbina`,
+  or `.columbina/ai`, for the data of AI where the folder of the new name is not there. Where
+  the data of AI is in the folder of the new name, the memo of the files hashed that names them
+  in the folder of the former name is taken as naming the same files.
+- **The project.** The engine is given the project in `<workspace>/.clavilux/studio`. The paths
+  of media, proxies and scaled files that a project or its journal names in
+  `<workspace>/.columbina` are taken as the same paths in `<workspace>/.clavilux`, where the
+  file is no longer at the old path and is at the new one (logged `path_moved`, with the media,
+  `from` and `to`), before the proxies and scaled files are checked to be the engine's own.
+- **Files.** Render presets that say `"format": "columbina.render_preset"`, files of them that
+  say `"columbina.render_presets"`, files of photo presets that say
+  `"columbina.photo_presets"`, OpenTimelineIO whose metadata holds `columbina` in place of
+  `clavilux`, and FCPXML whose comment begins `<!-- columbina-studio 1 ` are read as those of
+  the new names are.
+- **The render cache.** Its keys are made anew, as when the version of what the engine draws is
+  raised: the entries of the former keys are not read, and are deleted as room is wanted.
+
 ## Starting and finding an engine
 
 ```
@@ -7103,7 +7130,8 @@ media is unloaded; while playing, as the playhead moves, **at most 30 times a se
   needs one, or whose proxy failed before), `proxy_deleted` (a file of the cache that no media
   names, as the engine starts), `proxy_dropped` (a proxy that is not the engine's own, taken
   away as the project is opened), `proxy_not_deleted` (a file that was not deleted, not being one
-  of the proxies of the project).
+  of the proxies of the project), `path_moved` (a path that an older version wrote in
+  `.columbina`, written where the file now is in `.clavilux`, as the project is opened).
 
 | `-32004` `reason` | when |
 |---|---|

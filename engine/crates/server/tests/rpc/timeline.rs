@@ -1880,12 +1880,15 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
         })
         .await;
     tokio::time::sleep(Duration::from_millis(600)).await;
+    // The digest is asked for before the clock starts, and the clock stops when the engine has
+    // answered the first touch: the sample that the digest heard and the one at which the engine
+    // took the touch both lie within that time, however slow the machine is to answer.
+    let asked = std::time::Instant::now();
     let before = action(&mut client, "transport.frame_digest", json!({})).await;
     let heard_before = before["audio_sample"].as_i64().unwrap();
-    let asked_after = std::time::Instant::now();
     // The fader touched and held at −40 dB for a second, every 20 ms, then let go (Latch: it
     // holds to the stop).
-    let touched_after = asked_after.elapsed();
+    let mut touched_after = None;
     // B2's fader too, whose bus is taken away before the stop: its lane cannot be written.
     let mut on_b2 = touch(-20.0, true);
     on_b2.as_object_mut().unwrap().remove("track");
@@ -1895,6 +1898,7 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
         client
             .result("automation.touch", Some(touch(-40.0, true)))
             .await;
+        touched_after.get_or_insert_with(|| asked.elapsed());
         next += Duration::from_millis(20);
         tokio::time::sleep_until(next.into()).await;
     }
@@ -1937,11 +1941,11 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
         .as_i64()
         .unwrap();
     // Placed where it was heard when the engine took it: after the digest by no more than the
-    // time from the digest's answer until the touch was sent, and a little more; −40 dB is
+    // time from asking for the digest until the first touch was answered, and a little more; −40 dB is
     // reached 10 ms (480 samples) after it, as the fader was heard to ramp.
     let first = first - 480;
     assert!(first >= heard_before, "{first} before {heard_before}");
-    let slack = (touched_after + Duration::from_millis(15)).as_micros() * 48 / 1000;
+    let slack = (touched_after.unwrap() + Duration::from_millis(15)).as_micros() * 48 / 1000;
     let slack = i64::try_from(slack).unwrap();
     println!(
         "a touch placed {} samples after the sample the digest heard, {slack} allowed",

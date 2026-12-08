@@ -2,7 +2,8 @@ name: Release
 
 # A tag like v0.1.0 builds the package, tries it, and publishes it on PyPI. No token is kept
 # anywhere: PyPI trusts this workflow of this repository. That is set up once on pypi.org, in
-# the publishing settings of the project: owner Yueran-ML, repository agent-harness, workflow
+# the publishing settings of the project clavilux (for a project that PyPI does not have yet, as
+# a pending publisher of the account): owner Yueran-ML, repository agent-harness, workflow
 # release.yml, environment pypi.
 on:
   push:

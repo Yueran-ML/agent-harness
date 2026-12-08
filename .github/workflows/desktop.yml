@@ -441,22 +441,26 @@ jobs:
           VitTrack are downloaded when they are first used, each with its licence. The other models
           that the application lists can be imported by hand from their files.
 
-          ## Coming from 0.1.10
+          ## Coming from Columbina 0.1.10
 
-          The settings, the sessions of the agent and the keys stay where they are. The first start
-          of this version keeps a copy of the settings of 0.1.10 beside them, as
-          `preferences.0.1.10.json` (in `%APPDATA%\Clavilux` on Windows,
-          `~/Library/Application Support/Clavilux` on macOS). Video projects of 0.1.10 are migrated
-          into the studio, and their folders are left as they are, apart from a receipt
-          (`migrated.json`).
+          Columbina is called Clavilux now. The first start of this version moves what Columbina kept
+          to the new name: `%APPDATA%\Columbina` becomes `%APPDATA%\Clavilux` on Windows,
+          `~/Library/Application Support/Columbina` becomes `~/Library/Application Support/Clavilux`
+          on macOS, and `~/.columbina` becomes `~/.clavilux`. The `.columbina` folder of a project
+          becomes `.clavilux` when the project is opened. The settings, the sessions of the agent and
+          the keys come along, and a variable named `COLUMBINA_…` still works where the `CLAVILUX_…`
+          one is not set. The first start also keeps a copy of the settings of 0.1.10 beside them,
+          as `preferences.0.1.10.json`. Video projects of 0.1.10 are migrated into the studio, and
+          their folders are left as they are, apart from a receipt (`migrated.json`).
 
-          To go back, unpack the zip of [0.1.10](https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v0.1.10)
+          To go back, close the application and give those folders their old names again. Then
+          unpack the zip of [0.1.10](https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v0.1.10)
           and open it. It ignores the settings that it does not know. To have the settings of 0.1.10
-          exactly as they were, close the application and put `preferences.0.1.10.json` in the place
-          of `preferences.json` first.
+          exactly as they were, put `preferences.0.1.10.json` in the place of `preferences.json`
+          first.
 
-          The pictures, the opening film and the icon are AI-generated fan art and are not covered by
-          the MIT license of the code. See [ASSETS.md](https://github.com/Yueran-ML/agent-harness/blob/main/desktop/ASSETS.md).
+          The icon and the opening are drawn in this repository, and the MIT license covers them as it
+          covers the code.
           EOF
           # A release of the tag may have been drafted on the site already, with the tag. It is given the
           # packages and the sources of FFmpeg and of LibRaw, and keeps what it says.

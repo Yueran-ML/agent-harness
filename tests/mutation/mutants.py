@@ -2981,8 +2981,8 @@ _VIDEO_MEDIA = (
     mutant(
         "the programs forget where their way must not lead",
         VIDEO_MEDIA,
-        "    return ffmpeg, beside, tuple(Path(os.path.realpath(place)) for place in outside)\n",
-        "    return ffmpeg, beside, ()\n",
+        "    apart = tuple(Path(os.path.realpath(place)) for place in outside)\n",
+        "    apart = ()\n",
     ),
 )
 

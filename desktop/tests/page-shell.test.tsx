@@ -1304,7 +1304,7 @@ describe('the settings', () => {
       'Connected to the service process that runs in this folder.',
       'F:\\work',
       'Start it again',
-      'Copyright (c) 2026 Yueran Ma. Clavilux is under the MIT license. The pictures, the opening film and the icon are not.',
+      'Copyright (c) 2026 Yueran Ma. Clavilux is under the MIT license, its icon and its opening included.',
     ]);
     // The log is the shell's to show, and so is the folder of the licences of a package. Without a shell there is no button for either.
     expect(marked('about-log')).toEqual([]);
@@ -1341,7 +1341,7 @@ describe('the settings', () => {
     expect(workspace.showLog).toHaveBeenCalledTimes(1);
     expect(one('about-log').closest('.setting-row')?.nextElementSibling?.textContent)
       .toBe('What goes wrong in the service process is written to a log on this computer.');
-    expect(one('about').lastElementChild?.textContent).toBe('Copyright (c) 2026 Yueran Ma. Clavilux is under the MIT license. The pictures, the opening film and the icon are not.');
+    expect(one('about').lastElementChild?.textContent).toBe('Copyright (c) 2026 Yueran Ma. Clavilux is under the MIT license, its icon and its opening included.');
   });
 
   it('show the folder of the licences of a package, and have the shell open it', async () => {

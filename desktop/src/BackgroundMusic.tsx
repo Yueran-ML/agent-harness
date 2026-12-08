@@ -19,9 +19,15 @@ async function readLocalTrack(): Promise<Track | null> {
   return local ? { name: local.name, blob: new Blob([local.bytes], { type: local.mimeType }), source: 'local' } : null;
 }
 
-async function musicStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+/** The store of the music that was chosen, and the one that Columbina kept it in. */
+const MUSIC_DATABASE = 'clavilux-background-music';
+const OLD_MUSIC_DATABASE = 'columbina-background-music';
+/** What says that the music of Columbina was looked for once, whatever was found: it is not brought back after that. */
+const MUSIC_CARRIED = 'clavilux-music-carried';
+
+async function musicStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>, name = MUSIC_DATABASE): Promise<T> {
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('clavilux-background-music', 1);
+    const request = indexedDB.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('tracks');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -35,6 +41,25 @@ async function musicStore<T>(mode: IDBTransactionMode, action: (store: IDBObject
       transaction.onabort = () => reject(transaction.error ?? request.error);
     });
   } finally { database.close(); }
+}
+
+/**
+ * The music that Columbina kept, where nothing was chosen here yet: it is kept here as well, once, and the store of Columbina
+ * is left as it was. Undefined where there is none, or it was looked for before.
+ */
+async function carryOldMusic(): Promise<StoredSelection | undefined> {
+  try { if (localStorage.getItem(MUSIC_CARRIED) !== null) return undefined; } catch { return undefined; }
+  let found: StoredSelection | undefined;
+  try {
+    // A store that is not there would be made by opening it.
+    const known = await indexedDB.databases();
+    if (known.some(one => one.name === OLD_MUSIC_DATABASE)) {
+      found = await musicStore<StoredSelection | undefined>('readonly', store => store.get('current'), OLD_MUSIC_DATABASE);
+    }
+    if (found !== undefined) await musicStore('readwrite', store => store.put(found, 'current'));
+  } catch { return found; }
+  try { localStorage.setItem(MUSIC_CARRIED, '1'); } catch { /* It is looked for again at the next start. */ }
+  return found;
 }
 
 export function useBackgroundMusic() {
@@ -64,7 +89,7 @@ export function useBackgroundMusic() {
     let active = true;
     const restore = async () => {
       let saved: StoredSelection | undefined;
-      try { saved = await musicStore<StoredSelection | undefined>('readonly', store => store.get('current')); }
+      try { saved = await musicStore<StoredSelection | undefined>('readonly', store => store.get('current')) ?? await carryOldMusic(); }
       catch { if (active) setUnkept('cannotRead'); }
       if (!active || (saved && 'disabled' in saved)) return;
       if (saved && 'blob' in saved && saved.blob instanceof Blob && typeof saved.name === 'string') { setTrack(saved); return; }

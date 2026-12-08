@@ -97,6 +97,8 @@ from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from clavilux import former
+
 __all__ = [
     "CredentialsError",
     "Forgotten",
@@ -400,9 +402,11 @@ class _Asked:
         given_up: Set once nobody waits any more.
         nothing_there: What the keyring raises where it is asked to give up
             what it does not hold.
+        former: The names under which Columbina, as the program was called
+            before, filed the keys of the file.
     """
 
-    __slots__ = ("_behind", "_given_up", "_name", "_nothing_there", "_vault")
+    __slots__ = ("_behind", "_former", "_given_up", "_name", "_nothing_there", "_vault")
 
     def __init__(
         self,
@@ -411,12 +415,14 @@ class _Asked:
         name: str,
         given_up: Event,
         nothing_there: type[Exception],
+        former: Sequence[str] = (),
     ) -> None:
         self._vault = vault
         self._behind = behind
         self._name = name
         self._given_up = given_up
         self._nothing_there = nothing_there
+        self._former = former
 
     @property
     def called(self) -> str:
@@ -437,6 +443,22 @@ class _Asked:
         """Return what the keyring holds for a service."""
         self._still_wanted()
         return self._vault.get_password(self._name, provider)
+
+    def carried(self, provider: str) -> str | None:
+        """Return what the keyring holds for a service under a name of Columbina.
+
+        What is found is given to the keyring under the name of now too, so that it is found
+        there from then on. It stays under the old name as well.
+        """
+        for name in self._former:
+            self._still_wanted()
+            held = self._vault.get_password(name, provider)
+            if held is not None:
+                with contextlib.suppress(Exception):
+                    self._still_wanted()
+                    self._vault.set_password(self._name, provider, held)
+                return held
+        return None
 
     def put(self, provider: str, value: str | None) -> None:
         """Have the keyring hold a value for a service, or nothing, in the place of what it holds.
@@ -493,6 +515,7 @@ def _of_the_keyring(path: Path, ask: Callable[[_Asked], _T], *kept_out: str) -> 
         from keyring.errors import NoKeyringError, PasswordDeleteError
 
         name = f"{_FILED_UNDER} {path.resolve()}"
+        filed_before = former.keyring_names(path.resolve())
     except Exception as error:
         raise _NoKeyring(_said(error)) from None
     answer: Future[_T] = Future()
@@ -508,7 +531,8 @@ def _of_the_keyring(path: Path, ask: Callable[[_Asked], _T], *kept_out: str) -> 
             # Of several keyrings in a row, the first is the one that a key is given to.
             row = cast("Any", vault).backends if isinstance(vault, ChainerBackend) else [vault]
             first, *behind = cast("list[_Backend]", list(row))
-            answer.set_result(ask(_Asked(first, behind, name, given_up, PasswordDeleteError)))
+            asked = _Asked(first, behind, name, given_up, PasswordDeleteError, filed_before)
+            answer.set_result(ask(asked))
         except BaseException as error:
             # A keyring is the business of the system, and fails with whatever the system
             # fails with. All of it is for whoever waits for the answer.
@@ -599,7 +623,9 @@ def _from_the_keyring(path: Path, provider: str, recorded: str | None) -> tuple[
 
     def had(asked: _Asked) -> str | None:
         _another(recorded, asked)
-        return asked.get(provider)
+        held = asked.get(provider)
+        # A key that Columbina, as the program was called before, gave the keyring.
+        return asked.carried(provider) if held is None else held
 
     back: str | None = None
     refused: str | None = None

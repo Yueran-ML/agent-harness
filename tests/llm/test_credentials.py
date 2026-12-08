@@ -1649,3 +1649,67 @@ def test_a_keyring_that_does_not_answer_when_a_key_is_taken_back_fails_nobody(
     assert str(refused.value) == (
         f"the file of stored keys, {file}, cannot be written: Permission denied"
     )
+
+
+# What Columbina, as the program was called before, gave a keyring
+
+
+def recorded_in_the_keyring(path: Path, keyring_name: str) -> None:
+    """Put a file there that says that the key of DeepSeek is in a keyring of that name."""
+    written(
+        path,
+        {
+            "version": 1,
+            "keys": {"deepseek": {"sent_to": DEEPSEEK, "keyring": keyring_name}},
+        },
+    )
+
+
+def test_a_key_that_columbina_gave_the_keyring_is_found_and_kept_under_the_new_name(
+    file: Path,
+) -> None:
+    vault = Memory().install()
+    recorded_in_the_keyring(file, "vault Memory")
+    old = f"columbina {file.resolve()}"
+    vault.held[old, "deepseek"] = payload(KEY, DEEPSEEK)
+
+    assert key_for(file, "deepseek", DEEPSEEK) == KEY
+    settled()
+    # It is under the new name from now on, and still under the old one.
+    assert vault.held == {
+        (old, "deepseek"): payload(KEY, DEEPSEEK),
+        (filed(file), "deepseek"): payload(KEY, DEEPSEEK),
+    }
+
+
+def test_a_key_that_columbina_kept_for_its_own_home_is_found_once_the_home_is_renamed(
+    tmp_path: Path,
+) -> None:
+    vault = Memory().install()
+    file = tmp_path / ".clavilux" / "credentials.json"
+    recorded_in_the_keyring(file, "vault Memory")
+    before = tmp_path.resolve() / ".columbina" / "credentials.json"
+    vault.held[f"columbina {before}", "deepseek"] = payload(KEY, DEEPSEEK)
+
+    assert key_for(file, "deepseek", DEEPSEEK) == KEY
+    settled()
+    assert vault.held[filed(file), "deepseek"] == payload(KEY, DEEPSEEK)
+
+
+def test_the_key_under_the_new_name_counts_before_one_that_columbina_left(file: Path) -> None:
+    vault = Memory().install()
+    recorded_in_the_keyring(file, "vault Memory")
+    vault.held[f"columbina {file.resolve()}", "deepseek"] = payload("sk-old-0123456789", DEEPSEEK)
+    vault.held[filed(file), "deepseek"] = payload(KEY, DEEPSEEK)
+
+    assert key_for(file, "deepseek", DEEPSEEK) == KEY
+
+
+def test_a_key_that_neither_name_holds_is_not_there(file: Path) -> None:
+    Memory().install()
+    recorded_in_the_keyring(file, "vault Memory")
+
+    with pytest.raises(CredentialsError) as refused:
+        key_for(file, "deepseek", DEEPSEEK)
+
+    assert str(refused.value) == NOT_THERE

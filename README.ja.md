@@ -1,10 +1,4 @@
-<p align="center">
-  <img src="docs/assets/columbina-wings.png" width="100%"
-       alt="満月を背に翼を広げて浮かぶ人影と、その下で静かな水面に立つ廃墟。">
-</p>
-<p align="center">
-  <sub>ファンアートです。画像生成 AI で作成しました。<a href="#コロンビーナについて">画像について</a></sub>
-</p>
+<!-- ICON: the icon of Clavilux goes here once docs/assets has it. -->
 
 <h1 align="center">Clavilux</h1>
 
@@ -26,38 +20,15 @@
 </p>
 
 <p align="center">
-  <a href="#コロンビーナについて">名前</a> ·
+  <a href="#名前">名前</a> ·
   <a href="#概要">概要</a> ·
   <a href="#ダウンロードとセットアップ">ダウンロードとセットアップ</a> ·
   <a href="#ドキュメント">ドキュメント</a>
 </p>
 
-## コロンビーナについて
+## 名前
 
-このプロジェクトの名前は、『原神』のキャラクター、コロンビーナ（Clavilux）に由来します。彼女は、ファデュイの執行官「十一人のファトゥス」の第三位、「少女」として登場します。ほかの執行官と同じく、名前はイタリアの即興喜劇コンメディア・デッラルテの登場人物から取られており、彼女の場合はコロンビーナ（Colombina）です。彼女の物語はナド・クライを舞台とし、月と関わりがあります。ここにある画像のすべてに月が描かれているのはそのためです。2026 年の初めからはプレイアブルキャラクターになっており、法器を使う星 5 の水元素キャラクターです。
-
-画像は、一人のファンが思い描いた彼女の姿です。作者が画像生成 AI の ChatGPT で作成したもので、公式のイラストではありません。各ファイルは生成されたときのまま保存しており、作成方法を示すコンテンツクレデンシャル（Content Credentials）が含まれています。
-
-<p align="center">
-  <img src="docs/assets/columbina-ruins.png" width="100%"
-       alt="水辺の廃墟に座り、両手の間に小さな光を包んでいる同じ人物。">
-</p>
-
-<details>
-<summary>ストーリーボード</summary>
-<br>
-<p align="center">
-  <img src="docs/assets/columbina-storyboard.png" width="100%"
-       alt="同じ人物を描いた十二の小さな場面。Clavilux という名前と、そのためのマークが入っています。">
-</p>
-
-この画像の中の文字は、画像の一部です。プログラムの機能の一覧ではありません。
-
-</details>
-
-画像を見て彼女に興味を持った方は、ぜひゲームの中で彼女に会ってみてください。『原神』は基本プレイ無料です。公式サイトは [genshin.hoyoverse.com](https://genshin.hoyoverse.com/) で、中国本土向けの公式サイトは [ys.mihoyo.com](https://ys.mihoyo.com/) です。
-
-『原神』とそのキャラクターは HoYoverse（miHoYo）に帰属します。このプロジェクトはファンによるもので、HoYoverse とは関係がなく、公認も受けていません。画像はソフトウェアの一部ではなく、以下のライセンスの対象外です。詳しくは [`docs/assets`](docs/assets/README.md) をご覧ください。
+Clavilux は色の光を奏でる楽器です。最初の一台は 1920 年代に Thomas Wilfred が作り、光の作品を演奏しました。このプロジェクトは 2026 年 12 月まで Columbina という名前でした。更新するときのことは「[Columbina からの移行](#columbina-からの移行)」で説明しています。
 
 ## 概要
 
@@ -143,6 +114,17 @@ GitHub にサインインすると、エージェントはあなたが GitHub �
 ```bash
 clavilux login github
 ```
+
+### Columbina からの移行
+
+パッケージ名とコマンドは `clavilux` になりました。古いパッケージは次のように入れ替えます。
+
+```bash
+pip uninstall columbina
+pip install clavilux
+```
+
+uv の場合は、`uv tool uninstall columbina` のあとに `uv tool install clavilux` を実行します。Clavilux を初めて起動すると（コマンドラインでもデスクトップアプリでも）、`~/.columbina` が `~/.clavilux` に移されます。プロジェクトを開くと、その中の `.columbina` フォルダーは `.clavilux` に名前が変わります。デスクトップアプリ自身のデータも同じように移されます。`CLAVILUX_…` の変数が設定されていなければ、対応する `COLUMBINA_…` の変数がそのまま使われます。
 
 ### エージェントにできるほかのこと
 

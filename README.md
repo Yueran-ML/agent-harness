@@ -1,10 +1,4 @@
-<p align="center">
-  <img src="docs/assets/columbina-wings.png" width="100%"
-       alt="A winged figure floats before a full moon, above ruins that stand in still water.">
-</p>
-<p align="center">
-  <sub>Fan art, made with an AI image generator. <a href="#the-character-behind-the-name">About the pictures</a></sub>
-</p>
+<!-- ICON: the icon of Clavilux goes here once docs/assets has it. -->
 
 <h1 align="center">Clavilux</h1>
 
@@ -26,52 +20,18 @@
 </p>
 
 <p align="center">
-  <a href="#the-character-behind-the-name">The name</a> ·
+  <a href="#the-name">The name</a> ·
   <a href="#what-it-is">What it is</a> ·
   <a href="#download-and-set-up">Download and set up</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
-## The character behind the name
+## The name
 
-The project is named after Clavilux, a character of *Genshin Impact*. She is introduced
-as the third of the Eleven Fatui Harbingers and goes by the name Damselette. Like the
-other Harbingers she is named after a figure of the Italian commedia dell'arte, in her
-case Colombina. Her story is set in Nod-Krai and has to do with the moon, which is why
-there is a moon in every picture here. She has been a playable character since early in
-2026, a 5-star Hydro character who fights with a catalyst.
-
-The pictures show her as a fan sees her. The author made them with an AI image generator,
-ChatGPT, and they are not official artwork. Each file is kept as the generator wrote it,
-with the Content Credentials that say how it was made.
-
-<p align="center">
-  <img src="docs/assets/columbina-ruins.png" width="100%"
-       alt="The same figure sits among ruins by the water, with a small light between her hands.">
-</p>
-
-<details>
-<summary>A storyboard</summary>
-<br>
-<p align="center">
-  <img src="docs/assets/columbina-storyboard.png" width="100%"
-       alt="Twelve small scenes of the same figure, with the name Clavilux and a mark for it.">
-</p>
-
-The words in this picture belong to the picture. They are no list of what the program
-does.
-
-</details>
-
-If the pictures make you curious about her, you are welcome to meet her in the game.
-*Genshin Impact* is free to play. Its official site is
-[genshin.hoyoverse.com](https://genshin.hoyoverse.com/), and the one for mainland China is
-[ys.mihoyo.com](https://ys.mihoyo.com/).
-
-*Genshin Impact* and its characters belong to HoYoverse (miHoYo). This project is the work
-of a fan. It is not affiliated with HoYoverse and not endorsed by it. The pictures are not
-part of the software, and the license below does not cover them. See
-[`docs/assets`](docs/assets/README.md).
+A clavilux is an instrument of colored light. Thomas Wilfred built the first one in the
+1920s and played compositions of light on it. Until December 2026 this project was called
+Columbina; [Coming from Columbina](#coming-from-columbina) says what that means for an
+update.
 
 ## What it is
 
@@ -202,6 +162,21 @@ request and comments, and it asks you before every push, pull request and commen
 ```bash
 clavilux login github
 ```
+
+### Coming from Columbina
+
+The package and the command are `clavilux` now, and the old package is replaced like this:
+
+```bash
+pip uninstall columbina
+pip install clavilux
+```
+
+With uv, `uv tool uninstall columbina` and then `uv tool install clavilux`. The first start of
+Clavilux, at the command line or in the desktop application, moves `~/.columbina` to
+`~/.clavilux`, and a project's `.columbina` folder becomes `.clavilux` when the project is opened.
+The desktop application moves its own data in the same way. A variable named `COLUMBINA_…` still
+works where the `CLAVILUX_…` one is not set.
 
 ### More that the agent does
 

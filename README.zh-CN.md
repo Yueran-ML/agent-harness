@@ -1,10 +1,4 @@
-<p align="center">
-  <img src="docs/assets/columbina-wings.png" width="100%"
-       alt="一个展开双翼的身影悬在满月之前，下方是立在静水中的废墟。">
-</p>
-<p align="center">
-  <sub>同人图，由 AI 图像生成工具制作。<a href="#关于哥伦比娅">关于这些图片</a></sub>
-</p>
+<!-- ICON: the icon of Clavilux goes here once docs/assets has it. -->
 
 <h1 align="center">Clavilux</h1>
 
@@ -26,38 +20,15 @@
 </p>
 
 <p align="center">
-  <a href="#关于哥伦比娅">名字</a> ·
+  <a href="#名字">名字</a> ·
   <a href="#这是什么">这是什么</a> ·
   <a href="#下载与部署">下载与部署</a> ·
   <a href="#文档">文档</a>
 </p>
 
-## 关于哥伦比娅
+## 名字
 
-项目的名字取自《原神》中的角色哥伦比娅（Clavilux）。她登场时的身份是愚人众十一执行官的第三席，代号「少女」。和其他执行官一样，她的名字出自意大利即兴喜剧里的人物，对应的是 Colombina。她的故事发生在挪德卡莱，与月亮有关，所以这里的每张图里都有月亮。她在 2026 年初成为可以使用的角色，是使用法器的 5 星水元素角色。
-
-这些图片是一位爱好者眼中的她。它们由作者用 AI 图像生成工具 ChatGPT 制作，不是官方美术作品。每个文件都保持生成工具输出时的原样，带着说明其制作方式的内容凭证（Content Credentials）。
-
-<p align="center">
-  <img src="docs/assets/columbina-ruins.png" width="100%"
-       alt="同一个身影坐在水边的废墟之间，双手之间捧着一点微光。">
-</p>
-
-<details>
-<summary>分镜图</summary>
-<br>
-<p align="center">
-  <img src="docs/assets/columbina-storyboard.png" width="100%"
-       alt="同一个身影的十二个小画面，其中有 Clavilux 这个名字和为它设计的一个标记。">
-</p>
-
-这张图里的文字是画面的一部分，并不是在列举程序的功能。
-
-</details>
-
-如果这些图片让你对她有了兴趣，欢迎到游戏里认识她。《原神》可以免费游玩。它的官方网站是 [genshin.hoyoverse.com](https://genshin.hoyoverse.com/)，面向中国大陆的官方网站是 [ys.mihoyo.com](https://ys.mihoyo.com/)。
-
-《原神》及其角色归 HoYoverse（米哈游）所有。本项目是爱好者的作品，与 HoYoverse 没有关联，也未获得其认可。这些图片不是软件的一部分，下面的许可证不涵盖它们。详见 [`docs/assets`](docs/assets/README.md)。
+Clavilux 是一种演奏彩色光的乐器，第一台由 Thomas Wilfred 在 1920 年代造出，他用它演奏光的作品。本项目在 2026 年 12 月之前叫 Columbina，升级时要注意的事见[从 Columbina 升级](#从-columbina-升级)。
 
 ## 这是什么
 
@@ -143,6 +114,17 @@ clavilux run "What does this project do? Answer in three sentences."
 ```bash
 clavilux login github
 ```
+
+### 从 Columbina 升级
+
+包名和命令现在都是 `clavilux`，旧包这样换掉：
+
+```bash
+pip uninstall columbina
+pip install clavilux
+```
+
+用 uv 的话，先 `uv tool uninstall columbina`，再 `uv tool install clavilux`。Clavilux 第一次启动时（命令行或桌面应用都一样）会把 `~/.columbina` 移到 `~/.clavilux`；打开项目时，项目里的 `.columbina` 文件夹会改名为 `.clavilux`。桌面应用自己的数据也会这样移过去。没有设置 `CLAVILUX_…` 变量时，对应的 `COLUMBINA_…` 变量照样有效。
 
 ### Agent 还能做的事
 

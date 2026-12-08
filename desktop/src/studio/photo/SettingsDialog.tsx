@@ -109,10 +109,10 @@ export function SettingsDialog({ kind, parts, onParts, photo, onConfirm, onClose
       <fieldset className="photo-settings-group">
         <legend>{beauty.Beauty}</legend>
         <Check checked={parts.beauty} onChange={on => set('beauty', on)} label={beauty.Beauty} test="settings-beauty" />
-        <Check checked={parts.reshape} onChange={on => set('reshape', on)} label={beauty.Deformation} test="settings-reshape"
+        <Check checked={parts.reshape} onChange={on => set('reshape', on)} label={beauty.Reshaping} test="settings-reshape"
           describedBy={`${id}-reshape`} />
         <p id={`${id}-reshape`} className="caption" data-test="settings-reshape-said">
-          {words.hint.studio.photoBeauty['Deformation is copied with the settings of a photo only where it is ticked.']}
+          {words.hint.studio.photoBeauty['Reshaping is copied with the settings of a photo only when checked.']}
         </p>
       </fieldset>
       <fieldset className="photo-settings-group">

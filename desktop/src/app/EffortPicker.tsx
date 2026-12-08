@@ -57,7 +57,7 @@ export function EffortPicker({ effort, efforts, choice, placement, onOpen, onCho
   const thinks = efforts.includes('max');
   const noteOf = (level: Effort) => {
     if (level === 'ultra' && workflows) return thinks
-      ? words.hint.workflows['Ultracode: the most thinking, and a workflow for every task that is more than a question. The slowest and the dearest, and only for this run.']
+      ? words.hint.workflows['Ultracode: the most thinking, and a workflow for every task that is more than a question. The slowest and most expensive, and only for this run.']
       : words.hint.workflows['Ultracode: a workflow for every task that is more than a question. The service is not asked to think harder. Only for this run.'];
     return level === 'ultra' && !thinks ? words.hint.effort.notes.ultraTeam : words.hint.effort.notes[level];
   };

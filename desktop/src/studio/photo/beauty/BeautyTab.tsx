@@ -319,7 +319,7 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
     const ofFaces = row.layer === 'beauty' || row.own !== null;
     return <BeautySlider key={row.id} slider={row.id} label={labels[row.label]} least={row.least} most={row.most} value={shownValue(row.id)}
       disabled={(row.layer === 'beauty' ? beautyLocked : reshapeLocked) || legsLost || (ofFaces && faceless)}
-      deformation={isDeformation(row) ? labels.Deformation : null} hint={hintOf(row)}
+      deformation={isDeformation(row) ? labels.Reshaping : null} hint={hintOf(row)}
       onStart={() => { start(row.id); }} onMove={value => move(row.id, value)} onEnd={end} onReset={() => reset(row.id)} />;
   };
 
@@ -374,7 +374,7 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
         <button type="button" className="btn" disabled={beautyLocked || running('blemishes')}
           onClick={() => { void ask({ kind: 'blemishes' }, labels.Beauty); }} data-test="beauty-find-blemishes">
           <WandSparkles size={14} aria-hidden="true" />{labels['Find blemishes']}</button>
-        {spots > 0 && <span className="caption mono" data-test="beauty-spots">{/[\u4e00-\u9fff]/.test(labels['Spots healed']) ? `${labels['Spots healed']}：${spots}` : `${labels['Spots healed']} ${spots}`}</span>}
+        {spots > 0 && <span className="caption mono" data-test="beauty-spots">{/[\u3005\u3040-\u30ff\u4e00-\u9fff]/.test(labels['Spots healed']) ? `${labels['Spots healed']}：${spots}` : `${labels['Spots healed']} ${spots}`}</span>}
         <button type="button" className="btn" aria-pressed={erasing(beauty?.layer.id)} title={eraseTitle}
           disabled={!beautyOpen || onLayer === undefined || !tool.available} onClick={() => erase(beauty?.layer.id)} data-test="beauty-erase">
           <Eraser size={14} aria-hidden="true" />{labels['Erase beauty']}</button>
@@ -382,7 +382,7 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
     </section>
 
     <section className="photo-beauty-group" aria-labelledby={`${id}-deform`} data-test="beauty-deformation">
-      <h3 id={`${id}-deform`} className="overline">{labels.Deformation}</h3>
+      <h3 id={`${id}-deform`} className="overline">{labels.Reshaping}</h3>
       {reshapeLocked && <p className="caption photo-beauty-note" data-test="reshape-locked">{said['The reshape layer is locked.']}</p>}
       {RESHAPE_ROWS.map(itemSlider)}
       <div className="photo-beauty-row">
@@ -406,7 +406,7 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
       <div className="photo-beauty-row">
         <button type="button" className="btn" aria-pressed={erasing(reshape?.layer.id)} title={eraseTitle}
           disabled={!reshapeOpen || onLayer === undefined || !tool.available} onClick={() => erase(reshape?.layer.id)}
-          data-test="beauty-erase-deformation"><Eraser size={14} aria-hidden="true" />{labels['Erase deformation']}</button>
+          data-test="beauty-erase-deformation"><Eraser size={14} aria-hidden="true" />{labels['Erase reshaping']}</button>
       </div>
       {erasingNow && <p className="caption photo-beauty-note" data-test="beauty-erasing">
         {said['Paint black on the photo to take this away there, and white to bring it back.']}</p>}

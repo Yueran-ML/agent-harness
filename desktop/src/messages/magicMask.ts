@@ -102,7 +102,7 @@ const entries = {
     '魔法遮罩仅适用于片段级调色，不支持时间线或群组调色。',
     'マジックマスクはクリップのグレードに使えます。タイムラインやグループのグレードには使えません。',
   ],
-  'Magic Mask works on clips of media, not on titles, colours or nested timelines.': [
+  'Magic Mask works on clips of media, not on titles, colors or nested timelines.': [
     '魔法遮罩仅适用于视频素材片段，不支持标题、纯色或嵌套时间线。',
     'マジックマスクはメディアのクリップに使えます。タイトル、カラー、ネストされたタイムラインには使えません。',
   ],

@@ -446,7 +446,7 @@ function Analysing({ jobs, test }: { jobs: readonly VideoJob[]; test: string }) 
   const { labels, hints } = useSoundWords();
   const share = shareOfJobs(jobs);
   return <p className="caption inspector-note" role="status" data-test={test} title={hints['The sound plays as it is until its analysis is done.']}>
-    {`${labels.Analysing} ${percent(share)}%`}<progress max={1} value={share} aria-label={labels.Analysing} />
+    {`${labels.Analyzing} ${percent(share)}%`}<progress max={1} value={share} aria-label={labels.Analyzing} />
   </p>;
 }
 
@@ -667,7 +667,7 @@ export function TrackAiFx(props: TrackAiFxProps) {
         onClick={() => setOpen(item)}>{name}</button>;
     })}
     {analysing.length > 0 && <small role="status" data-test="track-ai-analysing" title={hints['The sound plays as it is until its analysis is done.']} style={SLOT}>
-      {`${labels.Analysing} ${percent(shareOfJobs(analysing))}%`}
+      {`${labels.Analyzing} ${percent(shareOfJobs(analysing))}%`}
     </small>}
     {open !== null && <TrackAiWindow item={open} props={props} onClose={() => setOpen(null)} />}
   </span>;

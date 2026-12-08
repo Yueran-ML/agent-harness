@@ -349,7 +349,7 @@ export function JobRow({ kind, job, place, bridge, session, ctx, again, settled,
           style={{ left: `${part.left * 100}%`, width: `${part.width * 100}%` }} />)}
         {atPlayhead && <span className="effects-playhead" style={{ left: `${((place.frame - span[0] + 0.5) / frames) * 100}%` }} />}
       </div>}
-      {known && share !== null && <span className="caption effects-analysed" data-test={`${test}-share`}>{`${labels.Analysed} ${percent(share)}`}</span>}
+      {known && share !== null && <span className="caption effects-analysed" data-test={`${test}-share`}>{`${labels.Analyzed} ${percent(share)}`}</span>}
     </div>
     {running !== null && <div className="effects-analysis-line" data-test={`${test}-job`}>
       <span className="caption" data-test={`${test}-stage`}>{jobLabels[jobStageLabel(running.stage)]}</span>

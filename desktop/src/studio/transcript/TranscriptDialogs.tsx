@@ -80,7 +80,7 @@ export function SubclipDialog({ initial, text, onCreate, onClose }: {
       <input id={id} className="field" value={name} maxLength={LONGEST_NAME} data-first spellCheck={false} data-test="transcript-subclip-name"
         onChange={event => setName(event.target.value)}
         onKeyDown={(event) => { if (!event.nativeEvent.isComposing && event.key === 'Enter') { event.preventDefault(); create(); } }} />
-      <p className="caption transcript-hint">{hints['The subclip is a media of the same file, marked In and Out at the words chosen.']}</p>
+      <p className="caption transcript-hint">{hints['The subclip references the same media file, marked In and Out at the words chosen.']}</p>
     </div>
   </Sheet>;
 }

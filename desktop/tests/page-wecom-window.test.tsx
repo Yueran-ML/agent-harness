@@ -71,7 +71,7 @@ describe('the window for the bot of WeCom', () => {
       'In the admin console of WeCom, make a smart bot.',
       'On the page of the bot, turn on the API mode and choose the long connection. The page then shows its Bot ID and Secret.',
       'Once the bot is stored here, start the assistant in the settings.',
-      'Find the bot in WeCom, and send it the code in a chat of your own.',
+      'Find the bot in WeCom, and send it the code in a direct message.',
     ]);
     expect(one('wecom-page').textContent).toContain('The Secret goes from this window to Columbina');
     // The window of Feishu asks for permissions, and this one for none.

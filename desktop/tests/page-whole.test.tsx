@@ -491,7 +491,7 @@ describe('the language that the model reasons in, as the program is told of it',
     expect(setReasoningLanguage.mock.calls).toEqual([['none']]);
     chord(',');
     expect([...reasoningIn().options].map(option => option.textContent))
-      .toEqual(['As the interface', 'Chinese', 'English', 'Not set']);
+      .toEqual(['Match interface', 'Chinese', 'English', 'Not set']);
     await act(async () => { fireEvent.change(reasoningIn(), { target: { value: 'interface' } }); });
     expect(setReasoningLanguage).toHaveBeenLastCalledWith('en');
     // The interface speaks another language, and the model reasons in it.
@@ -2162,7 +2162,7 @@ describe('how hard the model thinks', () => {
       ['Low', 'A little thinking.'],
       ['High', 'Thinks the task through.'],
       ['Max', 'The most thinking that the model does.'],
-      ['Ultra', 'The most thinking, and subagents that share the work and review it. The slowest and the dearest, and only for this run.'],
+      ['Ultra', 'The most thinking, and subagents that share the work and review it. The slowest and most expensive, and only for this run.'],
     ]);
     // The level in use is marked, and the keyboard is in the list, on it.
     expect(options().filter(option => option.getAttribute('aria-current') === 'true').map(option => option.dataset.level)).toEqual(['high']);

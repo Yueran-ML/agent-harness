@@ -74,7 +74,7 @@ describe('the window for the key', () => {
     const shell = await opened();
     expect(shell.context).toHaveBeenCalledTimes(1);
     expect(one('key-page').querySelector('h1')?.textContent).toBe('Model service');
-    expect(options()).toEqual(['DeepSeek', 'OpenAI', 'lab', 'A service of your own']);
+    expect(options()).toEqual(['DeepSeek', 'OpenAI', 'lab', 'Custom service']);
     expect((one('key-service') as HTMLSelectElement).selectedOptions[0].textContent).toBe('DeepSeek');
     expect([field('key-model').value, field('key-window').value, field('key-key').value]).toEqual(['deepseek-flash', '1048576', '']);
     expect(one('key-note').textContent).toBe('No key is there for this service yet.');
@@ -281,7 +281,7 @@ describe('the window for the key', () => {
 
   it('adds a service of the user\'s own once its name, its address and its model are written', async () => {
     const shell = await opened();
-    choose('A service of your own');
+    choose('Custom service');
     expect([field('key-name').value, field('key-address').value, field('key-model').value, field('key-window').value]).toEqual(['', '', '', '']);
     const able = () => !(one('key-store') as HTMLButtonElement).disabled;
     expect(able()).toBe(false);
@@ -303,7 +303,7 @@ describe('the window for the key', () => {
 
   it('says under the name what a name of one\'s own may be, and marks one that cannot be a name', async () => {
     const shell = await opened();
-    choose('A service of your own');
+    choose('Custom service');
     write('key-address', 'http://10.0.0.9/v1');
     write('key-model', 'a-model');
     const hint = () => document.getElementById(field('key-name').getAttribute('aria-describedby')!)!;
@@ -375,7 +375,7 @@ describe('the window for the key', () => {
     cleanup();
     // Without any service it begins at one of the user's own.
     await opened({ service: null, list: { use: null, services: [] } });
-    expect(options()).toEqual(['A service of your own']);
+    expect(options()).toEqual(['Custom service']);
     expect(marked('key-name')).toHaveLength(1);
     expect(document.activeElement).toBe(one('key-service'));
   });

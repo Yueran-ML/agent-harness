@@ -102,11 +102,11 @@ const entries = {
   'Every speaker of the project will be taken away from every transcript.': [
     '项目中的所有说话人标记将从全部转录文本中清除。', 'プロジェクトのすべての話者が、すべての文字起こしから外されます。',
   ],
-  'Only media with a moving picture can be made into a subclip.': [
+  'Only video media can be made into a subclip.': [
     '仅视频素材支持创建子片段。', 'サブクリップを作成できるのは、動画のあるメディアだけです。',
   ],
   'The subclip could not be made.': ['无法创建子片段。', 'サブクリップを作成できませんでした。'],
-  'The subclip is a media of the same file, marked In and Out at the words chosen.': [
+  'The subclip references the same media file, marked In and Out at the words chosen.': [
     '子片段将引用同一源素材文件，并按所选文字的起止时间标记入点和出点。', 'サブクリップは同じファイルのメディアで、選択した文字の位置にイン点とアウト点が付きます。',
   ],
 } as const;

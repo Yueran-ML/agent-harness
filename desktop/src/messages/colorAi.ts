@@ -120,14 +120,14 @@ const entries = {
   // The analysis of an effect: what its models have made of the clip's frames, and asking them for the rest.
   'Analysis': ['分析', '解析'],
   'Generate': ['生成', '生成'],
-  'Analysed': ['已分析', '解析済み'],
-  'The engine analyses the clip by itself while you are idle; Generate does it now.': [
+  'Analyzed': ['已分析', '解析済み'],
+  'The engine analyzes the clip by itself while you are idle; Generate does it now.': [
     '空闲时引擎会自动分析当前片段；点击“生成”可立即分析。', '操作していない間は、エンジンがクリップを自動で解析します。「生成」を押すとすぐに解析します。',
   ],
-  'The frame at the playhead is not analysed yet, so the node is drawn without its effect there.': [
+  'The frame at the playhead is not analyzed yet, so the node is drawn without its effect there.': [
     '播放头所在帧尚未完成分析，暂不显示该节点效果。', '再生ヘッドのフレームはまだ解析されていないため、そこではノードはエフェクトなしで表示されます。',
   ],
-  'This clip is cut from no media, so there is nothing to analyse.': [
+  'This clip is cut from no media, so there is nothing to analyze.': [
     '该片段不关联源素材，没有可分析的内容。', 'このクリップはメディアから作られていないため、解析するものがありません。',
   ],
   'The palette is not told where this node is, so it cannot ask for its analysis.': [
@@ -174,11 +174,11 @@ const entries = {
   'Press Scene Analysis again after changing a setting of the analysis.': [
     '修改场景分析参数后，请重新点击“场景分析”。', '解析の設定を変えたら、もう一度「シーン解析」を押してください。',
   ],
-  'These settings have not been analysed yet.': ['当前参数下尚未运行分析。', 'この設定ではまだ解析していません。'],
+  'These settings have not been analyzed yet.': ['当前参数下尚未运行分析。', 'この設定ではまだ解析していません。'],
   '{n} frames could not be filled: they are shown gray.': [
     '有 {n} 帧未能填补，这些帧将显示为灰色。', '{n} フレームを埋められませんでした。灰色で表示されます。',
   ],
-  'Every frame that was analysed is filled.': ['所有已分析的帧均已填补。', '解析したすべてのフレームを埋めました。'],
+  'Every frame that was analyzed is filled.': ['所有已分析的帧均已填补。', '解析したすべてのフレームを埋めました。'],
   'An external clean plate is a frame of the clip: choose one.': [
     '请从当前片段中选择一帧作为外部干净底板。', '外部のクリーンプレートはクリップのフレームです。フレームを選んでください。',
   ],

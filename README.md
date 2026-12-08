@@ -89,8 +89,8 @@ itself.
   <sub>A run of DeepSeek, played again at the terminal: the replies are those of a recorded run, and the tools ran for real. <a href="docs/assets/README.md#the-demo">How it was made</a></sub>
 </p>
 
-**Status:** early development. Nine of ten stages are done, and Columbina is on PyPI. Of
-the last, the service for other programs is built, and the desktop app on top of it is under way. `columbina` holds a
+**Status:** active development. Columbina is on PyPI and ships with its background service
+and cross-platform desktop application, including multi-agent workflows and the editing studio. `columbina` holds a
 conversation with an agent at the terminal, and `columbina run` gives it one task and
 prints the answer. The agent talks to a model over the OpenAI Chat Completions protocol,
 DeepSeek by default, and to Claude over the Messages API of Anthropic. A conversation that
@@ -104,8 +104,8 @@ network.
 
 ### The desktop application
 
-The desktop application holds a conversation with Columbina in a window. It brings a Python
-and the service of its own, so nothing else needs to be installed, and it is downloaded from
+The desktop application holds a conversation with Columbina in a window. It bundles Python
+and the service process, so nothing else needs to be installed, and it is downloaded from
 the [releases](https://github.com/Yueran-ML/agent-harness/releases) of this repository:
 
 - On Windows 10 or 11 on x64, unpack `Columbina-…-windows-x64.zip` and open `Columbina.exe`.
@@ -224,7 +224,7 @@ columbina login github
   Schema, and prints it as JSON.
 - **A network of a few hosts.** With Docker, the commands may reach the hosts that the profile
   allows, and no others.
-- **Tasks at set times.** `columbina schedules add` has a task run every so many minutes, every
+- **Scheduled tasks.** `columbina schedules add` has a task run every so many minutes, every
   hour, day or week while the desktop application is open.
 - **A worktree for a task.** `columbina worktrees add NAME` gives a task a copy of the project on a
   branch of its own, which is merged into the project, or dropped, when it is done.
@@ -296,9 +296,9 @@ and a CIE chromaticity diagram, docked or in a window of their own. Shot Match t
 makes clips look alike by an adjustment that no palette shows, as in Resolve, and Auto Color
 balances a clip into its Lift and Gain.
 
-Colour management follows Resolve's Project Settings. A new project is graded in DaVinci YRGB,
+Color management follows Resolve's Project Settings. A new project is graded in DaVinci YRGB,
 not managed, as in Resolve; DaVinci YRGB Color Managed, ACEScct and ACEScc are chosen there,
-their transforms those of OpenColorIO and its ACES configs, and the input colour space, the LUTs
+their transforms those of OpenColorIO and its ACES configs, and the input color space, the LUTs
 and the Inverse DRT of each clip are set in the media pool. The viewer shows HDR on a display
 for which Windows has HDR on, and on a Mac shows an HDR picture in extended dynamic range (EDR)
 on a display that has it; an export to an HDR output space (HLG or PQ) is written in 10 bits and
@@ -307,7 +307,7 @@ tagged as HDR.
 The Photo page is laid out as the Photo page of Resolve 21: the albums and stills of the project
 at the left, the viewer or the LightBox in the middle, an inspector with the tabs Raw, Photo,
 Beauty, Effects and File at the right, and the filmstrip of the album at the foot. Its keys are
-those of the Library of Lightroom, for ratings, flags and colour labels. A photo is cropped and
+those of the Library of Lightroom, for ratings, flags and color labels. A photo is cropped and
 straightened on the viewer and compared with its file or another version; the settings of one
 photo are copied, pasted or synced onto others, and the photos chosen are exported into a folder.
 What the page changes is undone in the one history of the studio.
@@ -320,7 +320,7 @@ standard, subtitles beside the film, inside it or burned into the picture, a wat
 of data, and a range from an In to an Out point. A preset keeps the settings that belong to no
 one timeline.
 
-The studio runs on Windows and macOS. On Linux its entry is greyed out and says why, and the
+The studio runs on Windows and macOS. On Linux its entry is grayed out and says why, and the
 rest of Columbina runs there as usual. The agent's video tools and `columbina video` use the same
 engine as the studio: each package brings its own (`resources/engine` on Windows,
 `Columbina.app/Contents/Resources/engine` on macOS), and in development the desktop application
@@ -357,7 +357,7 @@ group. In a group it only reads, and only the files of the folder that the group
 ### An assistant in QQ
 
 Columbina can chat in [QQ](https://q.qq.com) too, through a bot of your own whose events come by
-WebSocket. In a chat of your own it answers you alone; put it in a group, and it answers whoever
+WebSocket. In a direct message it answers you alone; put it in a group, and it answers whoever
 mentions it there, in a conversation for each group. It answers quickly with a fast model that
 thinks not at all, changes none of your files and runs no command, and is given none of your own
 instructions. In a group its one tool is `remember`: whoever writes there may ask it to remember

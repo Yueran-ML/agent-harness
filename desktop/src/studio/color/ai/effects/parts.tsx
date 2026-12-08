@@ -281,14 +281,14 @@ function AnalysisRow({ kind, place, bridge, session, ctx, settled, again, primar
   return <div className="effects-analysis-row" data-kind={kind} data-test={`effects-analysis-${kind}`}>
     <div className="effects-analysis-line">
       <span className="effects-analysis-name">{name}</span>
-      {span !== null && <div className="effects-runs" role="img" aria-label={share === null ? name : `${name}: ${labels.Analysed} ${percent(share)}`}
+      {span !== null && <div className="effects-runs" role="img" aria-label={share === null ? name : `${name}: ${labels.Analyzed} ${percent(share)}`}
         data-test={`effects-runs-${kind}`}>
         {runParts(runs, span).map((part, at) => <span key={at} className="effects-run" data-test="effects-run"
           style={{ left: `${part.left * 100}%`, width: `${part.width * 100}%` }} />)}
         {atPlayhead && <span className="effects-playhead" style={{ left: `${((place.frame - span[0] + 0.5) / frames) * 100}%` }} />}
       </div>}
       {known && share !== null && <span className="caption effects-analysed" data-test={`effects-analysed-${kind}`}>
-        {`${labels.Analysed} ${percent(share)}`}
+        {`${labels.Analyzed} ${percent(share)}`}
       </span>}
     </div>
     {running !== null && <div className="effects-analysis-line" data-test={`effects-job-${kind}`}>
@@ -300,7 +300,7 @@ function AnalysisRow({ kind, place, bridge, session, ctx, settled, again, primar
     </div>}
     {why !== null && <p className="caption effects-why" title={why.message} data-test={`effects-why-${kind}`}>{jobHints[reasonHint(why.reason)]}</p>}
     {primary && known && atPlayhead && !isHeld(runs, place.frame) && <p className="caption effects-note" data-test="effects-not-at-playhead">
-      {hints['The frame at the playhead is not analysed yet, so the node is drawn without its effect there.']}
+      {hints['The frame at the playhead is not analyzed yet, so the node is drawn without its effect there.']}
     </p>}
   </div>;
 }
@@ -326,7 +326,7 @@ export function Analysis({ effect, place, edit, bridge, session, ctx }: {
   }
   if (place.found && place.media === null) {
     return <Group title={labels.Analysis} test="effects-analysis">
-      <p className="caption" data-test="effects-no-media">{hints['This clip is cut from no media, so there is nothing to analyse.']}</p>
+      <p className="caption" data-test="effects-no-media">{hints['This clip is cut from no media, so there is nothing to analyze.']}</p>
     </Group>;
   }
   const settled = !edit.pending();
@@ -343,7 +343,7 @@ export function Analysis({ effect, place, edit, bridge, session, ctx }: {
       {ctx !== null && <button type="button" className="btn" disabled={!settled} onClick={generate} data-test="effects-generate">
         <Sparkles size={13} aria-hidden="true" />{labels.Generate}
       </button>}
-      <span className="caption">{hints['The engine analyses the clip by itself while you are idle; Generate does it now.']}</span>
+      <span className="caption">{hints['The engine analyzes the clip by itself while you are idle; Generate does it now.']}</span>
     </div>
   </section>;
 }

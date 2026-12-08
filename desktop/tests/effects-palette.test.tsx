@@ -383,7 +383,7 @@ describe('the analysis of an effect (video spec §6.2, §7.2, §14.3, §14.4)', 
     const edit = mount({ params: { effect: depthMap() }, answers: held, extra: { frame: 60 } });
     await waitForSeries();
     expect(edit.asked('video.series')).toEqual([{ job: { kind: 'depth', target: NODE } }]);
-    expect(byTest('effects-analysed-depth')!.textContent).toBe('Analysed 50%');
+    expect(byTest('effects-analysed-depth')!.textContent).toBe('Analyzed 50%');
     expect(document.querySelectorAll('[data-test="effects-runs-depth"] [data-test="effects-run"]')).toHaveLength(1);
     expect(byTest('effects-not-at-playhead')).not.toBeNull();
   });
@@ -406,7 +406,7 @@ describe('the analysis of an effect (video spec §6.2, §7.2, §14.3, §14.4)', 
     await waitForSeries();
     expect(byTest('effects-job-depth')!.textContent).toContain('Running the model');
     expect(byTest('effects-job-depth')!.textContent).toContain('25%');
-    expect(byTest('effects-analysed-depth')!.textContent).toBe('Analysed 60%');
+    expect(byTest('effects-analysed-depth')!.textContent).toBe('Analyzed 60%');
     fireEvent.click(byTest('effects-cancel-depth')!);
     expect(edit.cancel).toHaveBeenCalledWith('vj3');
   });

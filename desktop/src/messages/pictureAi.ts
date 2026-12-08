@@ -25,9 +25,9 @@ const entries = {
   // Super Scale of media (pp. 286, 428–429), and of the output of the project (p. 149).
   'Super Scale': ['超级缩放', 'スーパースケール'],
   'None': ['无', 'なし'],
-  '2x': ['2x', '2 倍'],
-  '3x': ['3x', '3 倍'],
-  '4x': ['4x', '4 倍'],
+  '2x': ['2x', '2x'],
+  '3x': ['3x', '3x'],
+  '4x': ['4x', '4x'],
   'Auto': ['自动', '自動'],
   'Enhanced': ['增强', '拡張'],
   'Sharpness': ['锐度', 'シャープネス'],
@@ -50,19 +50,19 @@ const entries = {
   'Smart Bins for Sound Categories': ['音频类别智能素材箱', 'サウンドカテゴリーのスマートビン'],
   // The Motion Effects palette of the Color page: Spatial NR, of which UltraNR alone is made (pp. 3446–3451).
   'Spatial NR': ['空间降噪', '空間ノイズ除去'],
-  'UltraNR': ['UltraNR', 'UltraNR ノイズ除去'],
+  'UltraNR': ['UltraNR', 'UltraNR'],
   'Radius': ['半径', '半径'],
   'Luma Threshold': ['亮度阈值', '輝度しきい値'],
   'Chroma Threshold': ['色度阈值', '色度しきい値'],
   'Link Luma and Chroma': ['联动亮度和色度', '輝度と色度を連動'],
   'NR Blend': ['降噪混合', 'ノイズ除去のブレンド'],
-  'Analyze': ['分析', '分析'],
-  'Analyzing': ['正在分析', '分析中'],
+  'Analyze': ['分析', '解析'],
+  'Analyzing': ['正在分析', '解析中'],
   'Show Patch': ['显示取样框', 'パッチを表示'],
   'Hide Patch': ['隐藏取样框', 'パッチを非表示'],
   // The cache of AI in the Render Cache panel of the Project Settings.
   'AI Cache': ['AI 缓存', 'AI キャッシュ'],
-  'Made by models': ['模型生成的内容', 'モデルが作成した内容'],
+  'AI cache files': ['模型生成的内容', 'モデルが作成した内容'],
   'Delete AI Cache': ['删除 AI 缓存', 'AI キャッシュを削除'],
   'Not known': ['未知', '不明'],
   // What is said of the settings: how they are used, and why some cannot be set.
@@ -99,7 +99,7 @@ const entries = {
     '作为未单独配置片段的默认运动估计与运动范围；变速处理方式仍保留各片段自身的设置。',
     '個別に設定していないクリップのモーション推定とモーション範囲です。リタイムプロセスはクリップごとの設定のままです。',
   ],
-  'Super Scale of every media that sets none of its own. Auto scales media that is at most half as wide and as high as its timeline.': [
+  'Default Super Scale for media without its own setting. Auto scales media that is at most half as wide and as high as its timeline.': [
     '用于未单独设置超级缩放的素材。“自动”会放大宽高均不超过时间线一半的素材。',
     '個別に設定していないメディアのスーパースケールです。「自動」では、幅と高さがタイムラインの半分以下のメディアを拡大します。',
   ],
@@ -119,14 +119,14 @@ const entries = {
     '运动特效仅适用于视频片段，不支持照片调色。', 'モーションエフェクトはクリップの映像に対するものです。写真のグレードでは使えません。',
   ],
   'Analyze finds a flat part of the picture and sets both thresholds by its noise.': [
-    '“分析”会在画面中寻找平坦区域，并根据其噪点自动设置两个阈值。', '「分析」は映像の平坦な部分を探し、そのノイズから 2 つのしきい値を設定します。',
+    '“分析”会在画面中寻找平坦区域，并根据其噪点自动设置两个阈值。', '「解析」は映像の平坦な部分を探し、そのノイズから 2 つのしきい値を設定します。',
   ],
-  'Analyze needs the clip at the playhead.': ['请先将播放头移至片段上再执行“分析”。', '「分析」を使うには、再生ヘッドの位置にクリップが必要です。'],
+  'Analyze needs the clip at the playhead.': ['请先将播放头移至片段上再执行“分析”。', '「解析」を使うには、再生ヘッドの位置にクリップが必要です。'],
   'Linked, Chroma Threshold follows Luma Threshold.': ['联动时，色度阈值跟随亮度阈值。', '連動中は、色度しきい値が輝度しきい値に合わせられます。'],
   'Radius is kept and does not change UltraNR.': ['半径值会保留，但不影响 UltraNR。', '半径は保存されますが、UltraNR には影響しません。'],
   'What models made for this project: frames of Speed Warp and UltraNR, masks, depth and analyses. It is made again when it is needed.': [
     '模型为本项目生成的缓存内容（包括速度变形与 UltraNR 帧、遮罩、深度图及分析结果），需要时会自动重新生成。',
-    'モデルがこのプロジェクト用に作成した内容です。スピードワープと UltraNR のフレーム、マスク、深度、分析結果が含まれ、必要になると作り直されます。',
+    'モデルがこのプロジェクト用に作成した内容です。スピードワープと UltraNR のフレーム、マスク、深度、解析結果が含まれ、必要になると作り直されます。',
   ],
   'Delete what models made for this project? It is made again when it is needed, which can take a long time.': [
     '要删除模型为这个项目生成的内容吗？需要时会重新生成，这可能要花很长时间。',

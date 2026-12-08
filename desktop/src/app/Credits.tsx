@@ -19,7 +19,7 @@ export type Credit = {
 /** The software and the data that the application brings, in the order in which they are listed. */
 export const SOFTWARE: readonly Credit[] = [
   { name: 'FFmpeg', licence: 'LGPL-3.0-or-later', page: 'https://ffmpeg.org', use: 'Reads, writes and converts video and sound.' },
-  { name: 'OpenColorIO', licence: 'BSD-3-Clause', page: 'https://opencolorio.org', use: 'Manages colour, with the ACES configs that are built into it.' },
+  { name: 'OpenColorIO', licence: 'BSD-3-Clause', page: 'https://opencolorio.org', use: 'Manages color, with the ACES configs that are built into it.' },
   { name: 'LibRaw', licence: 'CDDL-1.0', page: 'https://www.libraw.org', use: 'Reads the raw files of cameras.' },
   {
     name: 'Lensfun',
@@ -28,7 +28,7 @@ export const SOFTWARE: readonly Credit[] = [
     use: 'Finds the corrections of a lens.',
     notices: [
       "Lens profiles from the Lensfun project's database, CC BY-SA 3.0.",
-      'Changed files of the database would be released under the same licence.',
+      'Changed files of the database would be released under the same license.',
     ],
   },
   {
@@ -113,8 +113,8 @@ export function Credits({ onOpen }: { onOpen: (url: string) => void }) {
   const labels = words.label.app.credits;
   const hints = words.hint.app.credits;
   return <section className="setting" data-test="credits">
-    <h3>{labels['Credits and licences']}</h3>
-    <p className="caption">{hints['Columbina is made with the software and the data of others, each under its own licence.']}</p>
+    <h3>{labels['Credits and licenses']}</h3>
+    <p className="caption">{hints['Columbina is made with the software and the data of others, each under its own license.']}</p>
     <ul className="credits" data-test="credits-software">
       {SOFTWARE.map(credit => <Row key={credit.name} credit={credit} onOpen={onOpen} />)}
     </ul>
@@ -122,6 +122,6 @@ export function Credits({ onOpen }: { onOpen: (url: string) => void }) {
     <ul className="credits" data-test="credits-models">
       {MODELS.map(credit => <Row key={credit.name} credit={credit} onOpen={onOpen} />)}
     </ul>
-    <p className="caption">{hints['Their whole notices and the texts of their licences come with the application, beside its engine.']}</p>
+    <p className="caption">{hints['Their whole notices and the texts of their licenses come with the application, beside its engine.']}</p>
   </section>;
 }

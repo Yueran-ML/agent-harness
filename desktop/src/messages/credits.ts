@@ -10,21 +10,21 @@
  * sentence (which ends with one) under `hint.app.credits`. The list reads both as one.
  */
 const entries = {
-  'Credits and licences': ['致谢与许可', 'クレジットとライセンス'],
+  'Credits and licenses': ['致谢与许可', 'クレジットとライセンス'],
   'Models that are downloaded when they are first used': ['首次使用时才下载的模型', '初めて使うときにダウンロードするモデル'],
   'Open its page': ['打开项目主页', 'ページを開く'],
   // What the list is, and where the whole notices are.
-  'Columbina is made with the software and the data of others, each under its own licence.': [
+  'Columbina is made with the software and the data of others, each under its own license.': [
     'Columbina 使用了第三方开源软件与数据，均遵循各自的许可证。',
     'Columbina は他者のソフトウェアとデータを使っています。それぞれに固有のライセンスがあります。',
   ],
-  'Their whole notices and the texts of their licences come with the application, beside its engine.': [
+  'Their whole notices and the texts of their licenses come with the application, beside its engine.': [
     '完整版权声明与许可证全文随应用程序附带，存放在引擎同级目录中。',
     'それらの表示とライセンスの全文は、アプリケーションのエンジンの隣にあります。',
   ],
   // What Columbina does with each piece of software.
   'Reads, writes and converts video and sound.': ['读取、写入和转换视频与音频。', '動画と音声の読み込み、書き出し、変換を行います。'],
-  'Manages colour, with the ACES configs that are built into it.': [
+  'Manages color, with the ACES configs that are built into it.': [
     '管理色彩，并使用其内置的 ACES 配置。',
     'カラーを管理します。ACES の構成が組み込まれています。',
   ],
@@ -32,7 +32,7 @@ const entries = {
   'Finds the corrections of a lens.': ['查找镜头的校正数据。', 'レンズの補正データを見つけます。'],
   'Runs the models of the Photo page on the processor, and on the graphics card when it is chosen.': [
     '默认在 CPU 上运行照片页模型，选用显卡时则通过 GPU 运行。',
-    '写真ページのモデルをプロセッサーで実行します。グラフィックスカードを選んだ場合はそちらで実行します。',
+    'フォトページのモデルをプロセッサーで実行します。グラフィックカードを選んだ場合はそちらで実行します。',
   ],
   'FFmpeg holds code of libjpeg for its discrete cosine transforms.': [
     'FFmpeg 的离散余弦变换使用了 libjpeg 的代码。',
@@ -53,7 +53,7 @@ const entries = {
     '镜头配置文件来自 Lensfun 项目的数据库，依据 CC BY-SA 3.0 许可。',
     'レンズプロファイルは Lensfun プロジェクトのデータベースのもので、CC BY-SA 3.0 のもとで提供されています。',
   ],
-  'Changed files of the database would be released under the same licence.': [
+  'Changed files of the database would be released under the same license.': [
     '数据库中被修改的文件将以相同的许可发布。',
     '変更したデータベースのファイルは、同じライセンスで公開します。',
   ],

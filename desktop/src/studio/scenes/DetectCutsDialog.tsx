@@ -83,7 +83,7 @@ export function DetectCutsDialog({ ctx, onClose, timeline, from, to }: DetectCut
           </p>}
           {ended !== null && <JobEnded job={ended} words={words} onDownload={openModels} test="detect-cuts-job" />}
           {!anyToCut && <p className="scene-note scene-note-problem" role="alert" data-test="detect-cuts-nothing">
-            {hints['This timeline has no clips with moving pictures to cut.']}</p>}
+            {hints['This timeline has no video clips to cut.']}</p>}
           {method === 'model' && <ModelNote installed={installed} words={words} onDownload={openModels} test="detect-cuts" />}
           <p className="caption">{hints['Each clip of the tracks chosen is cut where a new shot begins, at the frames whose probability of a cut is the threshold or more.']}</p>
           <div className="detect-cuts-row">

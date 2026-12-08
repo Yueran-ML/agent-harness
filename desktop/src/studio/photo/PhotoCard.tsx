@@ -24,7 +24,7 @@ function DeformedMark() {
   const words = useWords();
   const said = words.hint.studio.photoBeauty['Its faces or its body are reshaped, or it is liquified.'];
   return <span className="photo-deformed" title={said} data-test="photo-deformed">
-    {words.label.studio.photoBeauty.Deformed}</span>;
+    {words.label.studio.photoBeauty.Reshaped}</span>;
 }
 
 /** What is marked on a photo: its flag, its stars and its colour label, each where it has one. */

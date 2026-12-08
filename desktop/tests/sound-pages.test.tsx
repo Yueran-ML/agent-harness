@@ -226,10 +226,13 @@ describe('the sound by models worked out without the page', () => {
     expect(Object.keys(soundAiLabelsZh)).toEqual(Object.keys(soundAiLabelsEn));
     expect(Object.keys(soundAiLabelsJa)).toEqual(Object.keys(soundAiLabelsEn));
     expect(Object.keys(soundAiHintsJa)).toEqual(Object.keys(soundAiHintsEn));
+    const standards = new Set(['EBU R128 (−23 LUFS)', 'ATSC A/85 (−24 LUFS)']);
     for (const [key, english] of Object.entries(soundAiLabelsEn)) {
       expect(english).toBe(key);
-      expect(soundAiLabelsZh[key as keyof typeof soundAiLabelsZh], key).not.toBe(english);
-      expect(soundAiLabelsJa[key as keyof typeof soundAiLabelsJa], key).not.toBe(english);
+      if (!standards.has(key)) {
+        expect(soundAiLabelsZh[key as keyof typeof soundAiLabelsZh], key).not.toBe(english);
+        expect(soundAiLabelsJa[key as keyof typeof soundAiLabelsJa], key).not.toBe(english);
+      }
     }
     for (const sentence of Object.keys(soundAiHintsEn) as (keyof typeof soundAiHintsEn)[]) {
       expect(sentence.endsWith('.'), sentence).toBe(true);
@@ -321,7 +324,7 @@ describe('the Track FX of a strip', () => {
     expect(one('track-ai-fx').dataset.track).toBe('a1');
     expect(SOUND_AI_ITEMS.map(item => one(`track-ai-fx-${item}`).getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
     expect(SOUND_AI_ITEMS.map(item => one(`track-ai-fx-${item}`).textContent)).toEqual(['Voice Isolation', 'Dialogue Leveler', 'Dialogue Separator', 'Music Remixer']);
-    expect(one('track-ai-analysing').textContent).toBe('Analysing 42%');
+    expect(one('track-ai-analysing').textContent).toBe('Analyzing 42%');
     expect(one('track-ai-analysing').title).toBe('The sound plays as it is until its analysis is done.');
     expect(one('track-ai-fx').dataset.analysing).toBe('true');
     view.unmount();
@@ -451,7 +454,7 @@ describe('the sound section of a clip', () => {
   it('says how far the stems of its media have come in the section of the process in force, and what is heard in place of another', () => {
     const remixed = of('c1', 'm1', { ai: { sound: { music_remixer: NEW_SOUND_AI.music_remixer } } });
     sectionOf(voiced({ clips: [remixed] }), 'c1', { jobs: [job('vj1', 'stems', 'm1', 0.5), job('vj2', 'leveler', 'm1', 0.25)] });
-    expect(one('sound-ai-music_remixer-analysing').textContent).toBe('Analysing 50%');
+    expect(one('sound-ai-music_remixer-analysing').textContent).toBe('Analyzing 50%');
     // Voice Isolation, the track's and on, is not heard beside the clip's Remixer; the Leveler is off, and nothing analyses it here.
     expect([none('sound-ai-voice_isolation-analysing'), none('sound-ai-dialogue_leveler-analysing')]).toEqual([true, true]);
     expect(one('sound-ai-voice_isolation-note').textContent).toBe('The Music Remixer or the Dialogue Separator is on, so Voice Isolation is not heard.');

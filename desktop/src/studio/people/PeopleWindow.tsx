@@ -363,7 +363,7 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
   return <Sheet title={labels['People Management']} wide onClose={onClose} foot={foot}>
     <div className="people-window" data-view={view.kind} data-test="people-window">
       {missing && <p className="people-models" role="status" data-test="people-models">
-        {hints['The models that find and recognise faces are not installed.']}
+        {hints['The models that find and recognize faces are not installed.']}
         <button type="button" className="btn btn-quiet" onClick={() => { onClose(); ctx.openSettings('ai'); }} data-test="people-download">
           <Download size={14} aria-hidden="true" />{labels.Download}
         </button>
@@ -373,9 +373,9 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
         {problem.said}<span className="caption" title={problem.detail}>{problem.detail}</span>
       </p>}
       {resetting ? <p className="people-ask" data-test="people-reset-words">
-        {hints['Every face analysed and every person are taken away from the project. Undo brings them back.']}
+        {hints['All analyzed faces and people will be removed from the project. Undo brings them back.']}
       </p> : nothing ? <p className="people-empty" data-test="people-empty">
-        {hints['No faces have been analysed yet: choose media in the media pool, then Analyze clips for people in its AI Tools.']}
+        {hints['No faces have been analyzed yet: choose media in the media pool, then Analyze clips for people in its AI Tools.']}
       </p> : <div className="people-body">
         {bins}
         <section className="people-main" aria-label={mainLabel}>

@@ -721,7 +721,7 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     <footer className="transcript-foot">
       {view.mode === 'media' ? <>
         <FootButton id="subclip" label={labels['Create Subclip']} Icon={Clapperboard} disabled={chosen === null || !subclippable}
-          title={subclippable ? labels['Create Subclip'] : hints['Only media with a moving picture can be made into a subclip.']} onClick={askSubclip} />
+          title={subclippable ? labels['Create Subclip'] : hints['Only video media can be made into a subclip.']} onClick={askSubclip} />
         <FootButton id="marker" label={labels.Marker} title={hints['Media has no markers of its own, so mark the clips on the timeline instead.']}
           Icon={Bookmark} disabled onClick={() => {}} />
         <FootButton id="remove-silences" label={labels['Remove Silent Portions']} Icon={RemoveFormatting} disabled={silences.length === 0} onClick={removeSilences} />

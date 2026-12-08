@@ -54,7 +54,7 @@ const entries = {
   'People': ['人物', '人物'],
   'Audio Category': ['音频类别', 'オーディオカテゴリー'],
   'Dialogue': ['对白', 'ダイアログ'],
-  'Effect': ['音效', 'エフェクト'],
+  'Effect': ['音效', '効果音'],
   'Music': ['音乐', '音楽'],
   'Silence': ['静音', '無音'],
   'Uncategorized': ['未分类', '未分類'],

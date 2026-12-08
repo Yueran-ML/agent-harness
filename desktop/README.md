@@ -11,14 +11,13 @@ releases of the repository, as the [README](../README.md#the-desktop-application
 Each bundles Python with Clavilux, and nothing else needs to be
 installed. The application also runs from source.
 
-Clavilux is an unofficial fan project. The illustrations, the video and the icon of
-this application are AI-generated, are kept in [`assets/`](assets) and are not covered
-by the MIT license of the code. See [ASSETS.md](ASSETS.md).
+The icon of the application, an indigo prism, is a drawing kept in the repository, and the
+opening, a beam of light, is drawn by code. The MIT license covers both, as it covers the
+rest. [ASSETS.md](ASSETS.md) says where they and the typefaces come from.
 
 ## Run from source
 
-Node.js 22.12 or newer is needed. The build copies the three artwork files from
-`assets/`, and [ASSETS.md](ASSETS.md) says how other ones are used instead.
+Node.js 22.12 or newer is needed.
 
 ```console
 npm install
@@ -166,8 +165,9 @@ with `--hidden`. On macOS the application itself is the login item (SMAppService
 later) and learns from the system that it was opened at login; where macOS waits for the user to
 allow the item, under General, Login Items in System Settings, the settings say so.
 
-The first start begins with a short film. Any key or a click leaves it, and the starts
-after that go without it unless the settings say that it is to play every time.
+The first start begins with a short opening, a beam of light that the application draws. Any
+key or a click leaves it, and the starts after that go without it unless the settings say that
+it is to play every time.
 
 ## The editing studio
 

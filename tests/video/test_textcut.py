@@ -207,6 +207,18 @@ def test_words_struck_out_in_the_middle_of_a_sentence_cut_the_frames_that_show_t
     assert first == [Range(53, 95)]
 
 
+def test_a_story_that_columbina_wrote_is_read_as_one_of_now() -> None:
+    timeline = spoken(clip_of("c2", 0, 125))
+    story = of_track(timeline, "A1", {"m1": talk()}, 7)
+    # Columbina, as the program was called before, wrote its own name at the head.
+    old = story.replace("<!-- clavilux story:", "<!-- columbina story:", 1)
+
+    found = cuts(struck(old, ("uh today", "~~uh today~~")), timeline, {"m1": talk()})
+
+    assert old != story
+    assert found == [Range(15, 33)]
+
+
 def test_a_clip_twice_as_fast_cuts_half_as_many_frames() -> None:
     timeline = spoken(clip_of("c2", 0, 63, speed=2))
     story = of_track(timeline, "A1", {"m1": talk()}, 7)

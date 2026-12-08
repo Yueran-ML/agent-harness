@@ -205,7 +205,10 @@ def _kept_of(shown: Sequence[str], text: str) -> set[int] | None:
 STORIES = "story"
 """The directory of a project of the engine that the stories of its timelines are kept in."""
 
-_TRACK_HEAD = re.compile(r"^<!--\s*clavilux story:\s*(\S+)\s+(\d+)\s+([0-9a-f]{12})\s*-->$")
+# A story that Columbina, as the program was called before, wrote says its old name there.
+_TRACK_HEAD = re.compile(
+    r"^<!--\s*(?:clavilux|columbina) story:\s*(\S+)\s+(\d+)\s+([0-9a-f]{12})\s*-->$"
+)
 _TRACK_LINE = re.compile(r"^\[([^\s\]]+)(?:\s+([\d:.]+))?\]\s?(.*)$")
 _TIMELINE_ID = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
 

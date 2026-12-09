@@ -446,14 +446,23 @@ jobs:
           Columbina is called Clavilux now. The first start of this version moves what Columbina kept
           to the new name: `%APPDATA%\Columbina` becomes `%APPDATA%\Clavilux` on Windows,
           `~/Library/Application Support/Columbina` becomes `~/Library/Application Support/Clavilux`
-          on macOS, and `~/.columbina` becomes `~/.clavilux`. The `.columbina` folder of a project
-          becomes `.clavilux` when the project is opened. The settings, the sessions of the agent and
+          on macOS, and `~/.columbina` becomes `~/.clavilux`. The folder of the assistant's chats,
+          `~/Columbina`, becomes `~/Clavilux`, and on Windows the folder of the AI models,
+          `%LOCALAPPDATA%\Columbina`, becomes `%LOCALAPPDATA%\Clavilux`. On Windows the entry that
+          opens Columbina at login now opens Clavilux; on macOS that login item cannot be taken over,
+          so turn *Open at login* on again in the settings. The `.columbina` folder of a project
+          becomes `.clavilux` when the project is opened; where that folder is kept in git, git sees
+          the change as files removed and added. The logs of Columbina on macOS
+          (`~/Library/Logs/Columbina`) are left where they are. The settings, the sessions of the agent and
           the keys come along, and a variable named `COLUMBINA_…` still works where the `CLAVILUX_…`
           one is not set. The first start also keeps a copy of the settings of 0.1.10 beside them,
           as `preferences.0.1.10.json`. Video projects of 0.1.10 are migrated into the studio, and
           their folders are left as they are, apart from a receipt (`migrated.json`).
 
-          To go back, close the application and give those folders their old names again. Then
+          To go back, close the application and give those folders their old names again, the folder
+          of the chats and the folder of the AI models among them. Columbina cannot read a colour theme
+          that Clavilux has saved, and it shows a `workflows.yml` that Clavilux has rewritten without
+          writing over it. Then
           unpack the zip of [0.1.10](https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v0.1.10)
           and open it. It ignores the settings that it does not know. To have the settings of 0.1.10
           exactly as they were, put `preferences.0.1.10.json` in the place of `preferences.json`

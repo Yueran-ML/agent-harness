@@ -127,7 +127,7 @@ pip uninstall columbina
 pip install clavilux
 ```
 
-uv の場合は、`uv tool uninstall columbina` のあとに `uv tool install clavilux` を実行します。Clavilux を初めて起動すると（コマンドラインでもデスクトップアプリでも）、`~/.columbina` が `~/.clavilux` に移されます。プロジェクトを開くと、その中の `.columbina` フォルダーは `.clavilux` に名前が変わります。デスクトップアプリ自身のデータも同じように移されます。`CLAVILUX_…` の変数が設定されていなければ、対応する `COLUMBINA_…` の変数がそのまま使われます。
+uv の場合は、`uv tool uninstall columbina` のあとに `uv tool install clavilux` を実行します。Clavilux を初めて起動すると（コマンドラインでもデスクトップアプリでも）、`~/.columbina` が `~/.clavilux` に移されます。プロジェクトを開くと、その中の `.columbina` フォルダーは `.clavilux` に名前が変わります。デスクトップアプリ自身のデータも同じように移されます。アシスタントのチャットのフォルダー（`~/Columbina` から `~/Clavilux` へ）と、Windows では AI モデルのフォルダー（`%LOCALAPPDATA%\Columbina` から `%LOCALAPPDATA%\Clavilux` へ）も含みます。`CLAVILUX_…` の変数が設定されていなければ、対応する `COLUMBINA_…` の変数がそのまま使われます。
 
 ### エージェントにできるほかのこと
 

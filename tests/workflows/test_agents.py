@@ -10,36 +10,36 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, JsonValue
 
-import columbina.approval
-import columbina.fs
-import columbina.guard.budget
-import columbina.permissions
-import columbina.sandbox
-import columbina.subagents
-from columbina.agent import Agent, ContextSource
-from columbina.approval import APPROVAL
-from columbina.builtin_tools.read import read_tool
-from columbina.fs import FS, Access, locate
-from columbina.llm import LLM, CallConfig, LlmFailure, Usage
-from columbina.llm.adapters.scripted import Call, Reply, Scripted
-from columbina.llm.throttle import LANE
-from columbina.permissions import Permissions, PolicyLease, RuleSet
-from columbina.permissions.rules import Rule
-from columbina.places import Root
-from columbina.prices import Money
-from columbina.project_policy import ORIGINS, ProjectOrigins
-from columbina.sandbox import SANDBOX
-from columbina.session import Session, ToolResultEvent, TurnStartEvent, UserMessageEvent
-from columbina.subagents import SUBAGENTS, Subagents
-from columbina.subagents.types import Found, SubagentType
-from columbina.tools import Tool, ToolFailure, ToolRun
-from columbina.workflows.agents import FRAME, GO_ON, REMIND, WorkflowAgents
-from columbina.workflows.config import Config
-from columbina.workflows.events import WORKFLOW_EVENTS, WorkflowAgentEvent
-from columbina.workflows.isolation import Isolation, IsolationError, IsolationUsage
-from columbina.workflows.spending import SpendPermit
-from columbina.workflows.structured import STRUCTURED, STRUCTURED_NOTE, StructuredAnswers
-from columbina.workflows.types import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.guard.budget
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.subagents
+from clavilux.agent import Agent, ContextSource
+from clavilux.approval import APPROVAL
+from clavilux.builtin_tools.read import read_tool
+from clavilux.fs import FS, Access, locate
+from clavilux.llm import LLM, CallConfig, LlmFailure, Usage
+from clavilux.llm.adapters.scripted import Call, Reply, Scripted
+from clavilux.llm.throttle import LANE
+from clavilux.permissions import Permissions, PolicyLease, RuleSet
+from clavilux.permissions.rules import Rule
+from clavilux.places import Root
+from clavilux.prices import Money
+from clavilux.project_policy import ORIGINS, ProjectOrigins
+from clavilux.sandbox import SANDBOX
+from clavilux.session import Session, ToolResultEvent, TurnStartEvent, UserMessageEvent
+from clavilux.subagents import SUBAGENTS, Subagents
+from clavilux.subagents.types import Found, SubagentType
+from clavilux.tools import Tool, ToolFailure, ToolRun
+from clavilux.workflows.agents import FRAME, GO_ON, REMIND, WorkflowAgents
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import WORKFLOW_EVENTS, WorkflowAgentEvent
+from clavilux.workflows.isolation import Isolation, IsolationError, IsolationUsage
+from clavilux.workflows.spending import SpendPermit
+from clavilux.workflows.structured import STRUCTURED, STRUCTURED_NOTE, StructuredAnswers
+from clavilux.workflows.types import (
     AgentOrder,
     AgentRef,
     AgentResult,
@@ -170,10 +170,10 @@ async def bench(
     policies: bool = False,
 ) -> Bench:
     if policies:
-        await harness.ctx.plugin(columbina.fs)
-        await harness.ctx.plugin(columbina.sandbox)
-        await harness.ctx.plugin(columbina.approval)
-        await harness.ctx.plugin(columbina.permissions)
+        await harness.ctx.plugin(clavilux.fs)
+        await harness.ctx.plugin(clavilux.sandbox)
+        await harness.ctx.plugin(clavilux.approval)
+        await harness.ctx.plugin(clavilux.permissions)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     answers = StructuredAnswers()
     harness.tools.add(harness.ctx, answers.tool())
@@ -314,7 +314,7 @@ async def test_kind_narrows_steps_prompt_tools_and_model(
 ) -> None:
     for name in ("read", "write", "computer"):
         add_tool(harness, name)
-    await harness.ctx.plugin(columbina.subagents, {"home": harness.cwd / "kinds"})
+    await harness.ctx.plugin(clavilux.subagents, {"home": harness.cwd / "kinds"})
     named = SubagentType(
         "reviewer",
         "review",
@@ -357,7 +357,7 @@ async def test_named_kind_requires_service_and_existing_name(harness: Harness) -
     with pytest.raises(RunError, match="unavailable"):
         await made.result(replace(made.order(), agent_type="missing"))
     assert not made.run.children
-    await harness.ctx.plugin(columbina.subagents, {"home": harness.cwd / "empty-kinds"})
+    await harness.ctx.plugin(clavilux.subagents, {"home": harness.cwd / "empty-kinds"})
     made.runner.install(harness.ctx, made.run.owner)
     with pytest.raises(RunError, match="no agent kind"):
         await made.result(replace(made.order(), agent_type="missing"))
@@ -513,7 +513,7 @@ async def test_incomplete_output_never_becomes_a_value(
 
 
 async def test_step_budget_result_and_no_extra_request(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.guard.budget)
+    await harness.ctx.plugin(clavilux.guard.budget)
     add_tool(harness, "noop")
     made = await bench(harness)
     made.run.limits = replace(made.run.limits, agent_steps=1)
@@ -901,9 +901,7 @@ async def test_retained_checkout_with_deleted_subdirectory_is_left_untouched(
     content = path / "valuable.txt"
     content.write_text("previous work", encoding="utf-8")
     missing = path / "deleted"
-    note = WorktreeNote(
-        path.name, "columbina/" + path.name, str(path), "old-base", "old-head", True
-    )
+    note = WorktreeNote(path.name, "clavilux/" + path.name, str(path), "old-base", "old-head", True)
     saved: list[IsolationUsage] = []
     bound = made.runner.for_run(
         made.run.id, usage=IsolationUsage(calls=4, kept=(note,)), changed=saved.append
@@ -929,9 +927,7 @@ async def test_missing_retained_checkout_starts_fresh_without_erasing_old_reserv
     isolation = CheckoutIsolation(harness.cwd.parent / "checkouts")
     made = await bench(harness, isolation=isolation)
     path = isolation.root / "earlier-001"
-    note = WorktreeNote(
-        path.name, "columbina/" + path.name, str(path), "old-base", "old-head", True
-    )
+    note = WorktreeNote(path.name, "clavilux/" + path.name, str(path), "old-base", "old-head", True)
     saved: list[IsolationUsage] = []
     bound = made.runner.for_run(
         made.run.id,
@@ -959,9 +955,7 @@ async def test_locked_retained_checkout_never_runs_cleanup(harness: Harness) -> 
     made = await bench(harness, isolation=isolation)
     path = isolation.root / "earlier-001"
     path.mkdir(parents=True)
-    note = WorktreeNote(
-        path.name, "columbina/" + path.name, str(path), "old-base", "old-head", True
-    )
+    note = WorktreeNote(path.name, "clavilux/" + path.name, str(path), "old-base", "old-head", True)
     session = harness.sessions.create(harness.ctx, path, session_id="locked")
     # Its file and its lock are taken with its first event.
     session.append(TurnStartEvent(turn=1))
@@ -1130,7 +1124,7 @@ async def test_an_isolated_agent_needs_the_parents_repository_and_base(
     made = await bench(harness)
     kept = harness.cwd.parent / "checkouts" / "earlier-001"
     kept.mkdir(parents=True)
-    note = WorktreeNote(kept.name, "columbina/" + kept.name, str(kept), "base", "head", True)
+    note = WorktreeNote(kept.name, "clavilux/" + kept.name, str(kept), "base", "head", True)
     if resumed:
         made.run.parent = replace(made.run.parent, top=None)
         order = replace(made.order(), resumption=Resumption("earlier", str(kept), note))

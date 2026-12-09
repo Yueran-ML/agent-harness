@@ -4,7 +4,7 @@
 //! Presses and releases are each told. Moves are told as fast as the client reads them: one is
 //! queued once the one before it was written to the connection, and those that come meanwhile
 //! only take the place of the one held, which is told before the next press or release, or a
-//! moment later by a thread of its own (`columbina-pointer`), so that the last place the pointer
+//! moment later by a thread of its own (`clavilux-pointer`), so that the last place the pointer
 //! stopped at is always told. A client that reads slowly is told fewer moves, and is never closed
 //! for them.
 //!
@@ -16,14 +16,14 @@
 //! told that it lost the pointer, and the tool is unbound.
 //!
 //! Where the page tells the view what the pointer does over it (on macOS,
-//! [`columbina_view::pointer::FROM_PAGE`]), the connection that the pointer is told to is also told
+//! [`clavilux_view::pointer::FROM_PAGE`]), the connection that the pointer is told to is also told
 //! when the view takes the pointer for it and when it no longer does (`view.pointer_taken`): the
 //! page then hands on what the pointer does over the viewer (`view.input`) and shows the cursor.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use columbina_view::{Cursor, Pointer, PointerKind};
+use clavilux_view::{Cursor, Pointer, PointerKind};
 use serde_json::json;
 
 use super::Monitor;
@@ -90,7 +90,7 @@ fn lose(taps: impl IntoIterator<Item = Tap>) {
 /// Tell `sender` whether the view of `monitor` takes the pointer for it now, with `cursor`, or no
 /// longer does (none), where the page tells the view what the pointer does over it.
 fn tell_taken(sender: &queue::Sender, monitor: Monitor, cursor: Option<Cursor>) {
-    if !columbina_view::pointer::FROM_PAGE {
+    if !clavilux_view::pointer::FROM_PAGE {
         return;
     }
     let line = rpc::notification_line(
@@ -313,7 +313,7 @@ impl Pointers {
     fn start(&self) {
         let inner = Arc::downgrade(&self.0);
         let _ = std::thread::Builder::new()
-            .name("columbina-pointer".into())
+            .name("clavilux-pointer".into())
             .spawn(move || loop {
                 let Some(inner) = inner.upgrade() else { return };
                 let mut sinks = inner.sinks.lock().unwrap_or_else(PoisonError::into_inner);
@@ -365,7 +365,7 @@ fn written(
         "presentation": crate::presentation::written(pointer.presentation),
         "snapshot": snapshot.map(crate::presentation::FrameSnapshot::written),
         "kind": pointer.kind.name(),
-        "button": pointer.button.map(columbina_view::Button::name),
+        "button": pointer.button.map(clavilux_view::Button::name),
         "buttons": buttons,
         "delta": pointer.delta,
         "clicks": pointer.clicks,
@@ -397,7 +397,7 @@ mod tests {
     // |                                        | of the tap counts as made under the lock      |
 
     use super::*;
-    use columbina_view::{Button, Pen};
+    use clavilux_view::{Button, Pen};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
@@ -461,7 +461,7 @@ mod tests {
         };
         let nothing = Vec::<serde_json::Value>::new;
         pointers.tell(Monitor::Timeline, 7, first.clone(), Some(Cursor::Crosshair));
-        let expected = if columbina_view::pointer::FROM_PAGE {
+        let expected = if clavilux_view::pointer::FROM_PAGE {
             (vec![on("crosshair")], nothing())
         } else {
             (nothing(), nothing())
@@ -469,7 +469,7 @@ mod tests {
         assert_eq!(told(&mut first_told, &mut second_told), expected);
         // Its cursor changed for the same connection: told the new one, and nothing else.
         pointers.tell(Monitor::Timeline, 7, first.clone(), None);
-        let expected = if columbina_view::pointer::FROM_PAGE {
+        let expected = if clavilux_view::pointer::FROM_PAGE {
             (vec![on("arrow")], nothing())
         } else {
             (nothing(), nothing())
@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(told(&mut first_told, &mut second_told), expected);
         // Taken for another connection: the one before is told that it is no longer its own.
         pointers.tell(Monitor::Timeline, 8, second.clone(), Some(Cursor::None));
-        let expected = if columbina_view::pointer::FROM_PAGE {
+        let expected = if clavilux_view::pointer::FROM_PAGE {
             (vec![off.clone()], vec![on("none")])
         } else {
             (nothing(), nothing())
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(told(&mut first_told, &mut second_told), expected);
         // Let go.
         pointers.stop(Monitor::Timeline);
-        let expected = if columbina_view::pointer::FROM_PAGE {
+        let expected = if clavilux_view::pointer::FROM_PAGE {
             (nothing(), vec![off])
         } else {
             (nothing(), nothing())
@@ -504,10 +504,10 @@ mod tests {
     #[test]
     fn pointer_keeps_the_successful_presentation_identity_and_map() {
         let mut event = pointer(PointerKind::Down, 2.0);
-        event.presentation = Some(columbina_view::Presentation {
+        event.presentation = Some(clavilux_view::Presentation {
             serial: 19,
             tag: Some(71),
-            map: columbina_view::Viewport::Fit.map((320, 180), (640, 360), 0),
+            map: clavilux_view::Viewport::Fit.map((320, 180), (640, 360), 0),
         });
         let value = written(Monitor::Timeline, 3, &event, None);
         assert_eq!(value["presentation"]["serial"], 19);

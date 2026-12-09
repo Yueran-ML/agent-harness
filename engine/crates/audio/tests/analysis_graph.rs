@@ -15,17 +15,17 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use columbina_audio::analysis::{
+use clavilux_audio::analysis::{
     alone, analyze, normalize_clips, run_strip, run_strips, Analysis, Analyzer, Level, SetLevel,
     Volume,
 };
-use columbina_audio::feed::FeedError;
-use columbina_audio::graph::{node_of, Context, Graph, Made, Options, Owner, Point, Purpose};
-use columbina_audio::node::Layout;
-use columbina_audio::standards::Measure;
-use columbina_audio::testing::Delay;
-use columbina_model::audio::fx::GainFx;
-use columbina_model::{AudioParam, Effect, Insert, Project, TrackKind};
+use clavilux_audio::feed::FeedError;
+use clavilux_audio::graph::{node_of, Context, Graph, Made, Options, Owner, Point, Purpose};
+use clavilux_audio::node::Layout;
+use clavilux_audio::standards::Measure;
+use clavilux_audio::testing::Delay;
+use clavilux_model::audio::fx::GainFx;
+use clavilux_model::{AudioParam, Effect, Insert, Project, TrackKind};
 
 const RATE: u32 = 48_000;
 
@@ -390,7 +390,7 @@ fn moved(volume: &AudioParam, db: f64) -> AudioParam {
         AudioParam::Fixed(value) => AudioParam::Fixed(value + db),
         AudioParam::Keys(keys) => AudioParam::Keys(
             keys.iter()
-                .map(|key| columbina_model::AudioKey {
+                .map(|key| clavilux_model::AudioKey {
                     value: key.value + db,
                     ..key.clone()
                 })

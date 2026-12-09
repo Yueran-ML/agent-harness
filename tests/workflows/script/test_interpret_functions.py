@@ -8,8 +8,8 @@ from typing import cast
 
 import pytest
 
-from columbina.workflows.script.errors import ScriptError, ScriptLimit, Where
-from columbina.workflows.script.values import (
+from clavilux.workflows.script.errors import ScriptError, ScriptLimit, Where
+from clavilux.workflows.script.values import (
     BoundMethod,
     Builtin,
     Caller,

@@ -56,7 +56,7 @@ function shellOfFeishu(answer: unknown = app) {
       return () => { listeners.delete(listener); };
     }),
   };
-  vi.stubGlobal('columbina', shell);
+  vi.stubGlobal('clavilux', shell);
   return {
     shell,
     /** Say what the assistant says of itself, line by line. */
@@ -78,7 +78,7 @@ async function drawn(language = 'en') {
 }
 
 describe('whether the assistant may change the files of its folder', () => {
-  const folder = 'C:\\Users\\me\\Columbina\\feishu';
+  const folder = 'C:\\Users\\me\\Clavilux\\feishu';
   const box = () => one('feishu-writable') as HTMLInputElement;
 
   it('is said, and changed at a click, after which the page asks again how the assistant is doing', async () => {
@@ -209,7 +209,7 @@ describe('the assistant in the settings', () => {
   it('offers to set up an app where none is, in the window of its own, and asks again once it closed', async () => {
     const { shell } = shellOfFeishu({ set_up: false, running: false, own: false, on: false, ended: null });
     await drawn('ja');
-    expect(document.body.textContent).toContain('Feishu や Lark で Columbina と話せます。');
+    expect(document.body.textContent).toContain('Feishu や Lark で Clavilux と話せます。');
     shell.feishuStatus.mockResolvedValueOnce(app);
     shell.setUpFeishu.mockResolvedValueOnce({ changed: true });
     await press('feishu-set-up');
@@ -226,11 +226,11 @@ describe('the assistant in the settings', () => {
     const { opened } = await drawn();
     expect(one('feishu-app').textContent).toBe('Feishucli_a1b2c3d4');
     expect(one('feishu-app').querySelector('.assistant-light')?.hasAttribute('data-on')).toBe(false);
-    expect(one('feishu-not-running').textContent).toBe('The assistant does not run.');
+    expect(one('feishu-not-running').textContent).toBe('The assistant is not running.');
     expect(buttons()).toEqual([
       'Start the assistant', 'Change the app', 'Delete the app', 'Keep', 'Open the developer console', 'Show the log',
     ]);
-    expect(document.body.textContent).toContain('While the assistant runs, closing the window keeps Columbina in the tray');
+    expect(document.body.textContent).toContain('While the assistant runs, closing the window keeps Clavilux in the tray');
     // Of the service it is told once it runs.
     expect(marked('feishu-service')).toEqual([]);
 
@@ -258,11 +258,11 @@ describe('the assistant in the settings', () => {
     expect(shell.feishuLog).toHaveBeenCalledOnce();
   });
 
-  it('says on a Mac that the window leaves Columbina in the menu bar and the Dock, and that ⌘Q quits', async () => {
+  it('says on a Mac that the window leaves Clavilux in the menu bar and the Dock, and that ⌘Q quits', async () => {
     const { shell } = shellOfFeishu();
-    vi.stubGlobal('columbina', { ...shell, platform: 'darwin' });
+    vi.stubGlobal('clavilux', { ...shell, platform: 'darwin' });
     await drawn();
-    expect(document.body.textContent).toContain('closing the window keeps Columbina in the menu bar and the Dock');
+    expect(document.body.textContent).toContain('closing the window keeps Clavilux in the menu bar and the Dock');
     expect(document.body.textContent).toContain('Quit with ⌘Q or from the menu bar to stop both.');
     expect(document.body.textContent).not.toContain('tray');
   });
@@ -309,7 +309,7 @@ describe('the assistant in the settings', () => {
     await tell({ ended: true, code: 0, said: 'stopped' });
     shell.feishuStatus.mockResolvedValueOnce({ ...app, paired: true });
     await act(async () => stopping.release());
-    expect(one('feishu-not-running').textContent).toBe('The assistant does not run.');
+    expect(one('feishu-not-running').textContent).toBe('The assistant is not running.');
     expect(marked('feishu-ended')).toEqual([]);
   });
 
@@ -341,15 +341,15 @@ describe('the assistant in the settings', () => {
   it('leaves an assistant that runs elsewhere to be stopped there', async () => {
     shellOfFeishu({ ...app, running: true, state: 'connected', paired: true });
     await drawn();
-    expect(one('feishu-doing').textContent).toBe('The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.');
+    expect(one('feishu-doing').textContent).toBe('The assistant is running elsewhere on this computer, such as in a terminal, and must be stopped there.');
     expect(marked('feishu-stop')).toEqual([]);
     expect(marked('feishu-start')).toEqual([]);
     // It goes on with the app that it read, so the app is changed where it is stopped.
     expect(marked('feishu-change')).toEqual([]);
     expect(marked('feishu-forget')).toEqual([]);
-    expect(document.body.textContent).not.toContain('While the assistant runs, closing the window keeps Columbina in the tray');
+    expect(document.body.textContent).not.toContain('While the assistant runs, closing the window keeps Clavilux in the tray');
     // It talks to the service that was in use when it started.
-    expect(one('feishu-service').textContent).toBe('The assistant talks to the service that Columbina uses when the assistant '
+    expect(one('feishu-service').textContent).toBe('The assistant talks to the service that Clavilux uses when the assistant '
       + 'starts. After another service is chosen, stop the assistant and start it again.');
   });
 
@@ -440,7 +440,7 @@ describe('the assistant in the settings', () => {
     const { shell } = shellOfFeishu({ error: 'what is kept of the app cannot be read', code: 'STORE' });
     await drawn();
     expect(one('feishu-status-failed').querySelector('p')?.textContent).toBe(
-      'Columbina could not find out how the assistant in Feishu is doing.',
+      'Clavilux could not find out how the assistant in Feishu is doing.',
     );
     shell.feishuStatus.mockRejectedValueOnce(new Error('The setup program did not end in time.'));
     await press('feishu-check-again');
@@ -461,7 +461,7 @@ describe('the assistant in the settings', () => {
 
 describe('the assistant in WeCom in the settings', () => {
   const bot = {
-    set_up: true, bot_id: 'aibTestBot0123', paired: false, folder: 'C:\Users\me\Columbina\wecom', writable: false,
+    set_up: true, bot_id: 'aibTestBot0123', paired: false, folder: 'C:\Users\me\Clavilux\wecom', writable: false,
     running: false, state: null, code: null, error: null, own: false, on: false, ended: null,
   };
 
@@ -484,7 +484,7 @@ describe('the assistant in WeCom in the settings', () => {
         return () => { listeners.delete(listener); };
       }),
     };
-    vi.stubGlobal('columbina', shell);
+    vi.stubGlobal('clavilux', shell);
     return {
       shell,
       tell: (...said: Record<string, unknown>[]) => act(() => {
@@ -505,7 +505,7 @@ describe('the assistant in WeCom in the settings', () => {
   it('offers to set up a bot where none is, and asks the shell of WeCom alone', async () => {
     const { shell } = shellOfWecom({ set_up: false, running: false, folder: bot.folder, own: false, on: false, ended: null });
     await drawnWecom();
-    expect(document.body.textContent).toContain('Talk to Columbina in WeCom, through a smart bot of your own.');
+    expect(document.body.textContent).toContain('Talk to Clavilux in WeCom, through a smart bot of your own.');
     expect(buttons()).toEqual(['Set up a bot']);
     shell.wecomStatus.mockResolvedValueOnce(bot);
     shell.setUpWecom.mockResolvedValueOnce({ changed: true });
@@ -519,7 +519,7 @@ describe('the assistant in WeCom in the settings', () => {
   it('shows the bot that does not run, starts its assistant, and shows the code to send it in WeCom', async () => {
     const { shell, tell } = shellOfWecom();
     const { opened } = await drawnWecom();
-    expect(one('wecom-not-running').textContent).toBe('The assistant does not run.');
+    expect(one('wecom-not-running').textContent).toBe('The assistant is not running.');
     expect(buttons()).toEqual([
       'Start the assistant', 'Change the bot', 'Delete the bot', 'Keep', 'Open the admin console', 'Open its folder', 'Show the log',
     ]);
@@ -531,7 +531,7 @@ describe('the assistant in WeCom in the settings', () => {
 
     await tell({ state: 'connected', paired: false, code: '123456', error: null, bot_id: 'aibTestBot0123' });
     expect(one('wecom-code').textContent).toBe('123456');
-    expect(one('wecom-pair').textContent).toContain('Send the bot this code in a chat of your own in WeCom');
+    expect(one('wecom-pair').textContent).toContain('Send the bot this code in a direct message in WeCom');
     expect(one('wecom-not-heard').textContent).toContain('the bot uses the API mode with a long connection');
     await tell({ state: 'connected', paired: true, code: null, error: null, bot_id: 'aibTestBot0123' });
     expect(one('wecom-doing').textContent).toBe('Connected. The assistant answers you in WeCom.');
@@ -574,7 +574,7 @@ describe('the assistant in WeCom in the settings', () => {
     const { shell } = shellOfWecom({ error: 'what is kept of the bot cannot be read', code: 'STORE' });
     await drawnWecom();
     expect(one('wecom-status-failed').querySelector('p')?.textContent).toBe(
-      'Columbina could not find out how the assistant in WeCom is doing.',
+      'Clavilux could not find out how the assistant in WeCom is doing.',
     );
     shell.wecomStatus.mockResolvedValue(bot);
     await press('wecom-check-again');
@@ -594,7 +594,7 @@ describe('the assistant in WeCom in the settings', () => {
 
 describe('the assistant in QQ in the settings', () => {
   const bot = {
-    set_up: true, app_id: '102030405', paired: false, folder: 'C:/Users/me/Columbina/qq',
+    set_up: true, app_id: '102030405', paired: false, folder: 'C:/Users/me/Clavilux/qq',
     running: false, state: null, code: null, error: null, own: false, on: false, ended: null,
   };
 
@@ -616,7 +616,7 @@ describe('the assistant in QQ in the settings', () => {
         return () => { listeners.delete(listener); };
       }),
     };
-    vi.stubGlobal('columbina', shell);
+    vi.stubGlobal('clavilux', shell);
     return {
       shell,
       tell: (...said: Record<string, unknown>[]) => act(() => {
@@ -637,7 +637,7 @@ describe('the assistant in QQ in the settings', () => {
   it('offers to set up a bot where none is, and asks the shell of QQ alone', async () => {
     const { shell } = shellOfQq({ set_up: false, running: false, folder: bot.folder, own: false, on: false, ended: null });
     await drawnQq();
-    expect(document.body.textContent).toContain('Chat with Columbina in QQ, through a bot of your own.');
+    expect(document.body.textContent).toContain('Chat with Clavilux in QQ, through a bot of your own.');
     shell.qqStatus.mockResolvedValueOnce(bot);
     shell.setUpQq.mockResolvedValueOnce({ changed: true });
     await press('qq-set-up');
@@ -659,7 +659,7 @@ describe('the assistant in QQ in the settings', () => {
 
     await tell({ state: 'connected', paired: false, code: '123456', error: null, app_id: '102030405' });
     expect(one('qq-code').textContent).toBe('123456');
-    expect(one('qq-pair').textContent).toContain('Send the bot this code in a chat of your own in QQ');
+    expect(one('qq-pair').textContent).toContain('Send the bot this code in a direct message in QQ');
     expect(one('qq-not-heard').textContent).toContain('its events come by WebSocket');
     await tell({ state: 'connected', paired: true, code: null, error: null, app_id: '102030405' });
     expect(one('qq-doing').textContent).toBe('Connected. The assistant answers you in QQ.');
@@ -695,7 +695,7 @@ describe('the assistant in QQ in the settings', () => {
 
 describe('the model of an assistant and how hard it thinks, in the settings', () => {
   const bot = {
-    set_up: true, app_id: '102030405', paired: true, folder: 'C:/Users/me/Columbina/qq', model: null, effort: 'off',
+    set_up: true, app_id: '102030405', paired: true, folder: 'C:/Users/me/Clavilux/qq', model: null, effort: 'off',
     running: false, state: null, code: null, error: null, own: false, on: false, ended: null,
   };
 
@@ -705,7 +705,7 @@ describe('the model of an assistant and how hard it thinks, in the settings', ()
       qqThinking: vi.fn(async (asked: { model: string | null; effort: string | null }): Promise<unknown> => asked),
       onQq: vi.fn(() => () => {}),
     };
-    vi.stubGlobal('columbina', shell);
+    vi.stubGlobal('clavilux', shell);
     return shell;
   }
 
@@ -723,9 +723,9 @@ describe('the model of an assistant and how hard it thinks, in the settings', ()
   it('shows what was kept, and keeps a change, where empty follows what holds for all', async () => {
     const shell = shellOf();
     await drawnQq();
-    expect([model().value, model().placeholder, effort().value]).toEqual(['', 'The model that Columbina uses', 'off']);
+    expect([model().value, model().placeholder, effort().value]).toEqual(['', 'The model that Clavilux uses', 'off']);
     expect([...effort().options].map(option => option.textContent)).toEqual([
-      'As for all', 'As the service has it', 'Off', 'Low', 'High', 'The most',
+      'Same as default', 'Service default', 'Off', 'Low', 'High', 'Max',
     ]);
     expect(keep().disabled).toBe(true);
     fireEvent.change(model(), { target: { value: ' deepseek-v4-pro ' } });
@@ -785,7 +785,7 @@ describe('the model of an assistant and how hard it thinks, in the settings', ()
   it('says it in Chinese', async () => {
     shellOf();
     await drawnQq('zh-CN');
-    expect(model().placeholder).toBe('跟随 Columbina 当前用的模型');
+    expect(model().placeholder).toBe('跟随 Clavilux 当前用的模型');
     expect(effort().selectedOptions[0]?.textContent).toBe('不思考');
   });
 });

@@ -1,6 +1,6 @@
 """A service of models on this machine, which answers the list of its models as a test says.
 
-The doctor asks a service for that list, and so does ``columbina setup --check``.
+The doctor asks a service for that list, and so does ``clavilux setup --check``.
 """
 
 import json

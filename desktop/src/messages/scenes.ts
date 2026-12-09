@@ -12,7 +12,7 @@ const entries = {
   'Scene Detect': ['场景检测', 'シーン検出'],
   'Found by TransNetV2': ['由 TransNetV2 检测', 'TransNetV2 で検出'],
   'Found by the classic method': ['由传统方法检测', '従来の方法で検出'],
-  'Analysed': ['已分析', '分析済み'],
+  'Analyzed': ['已分析', '解析済み'],
   'Playhead': ['播放头', '再生ヘッド'],
   // The three viewers (p. 459).
   'Last frame of the outgoing shot': ['前一镜头的最后一帧', '前のショットの最後のフレーム'],
@@ -63,15 +63,15 @@ const entries = {
   'Detect': ['检测', '検出'],
   // What the window tells.
   'No cuts were found in this media.': ['未在该素材中检测到切点。', 'このメディアにカットは見つかりませんでした。'],
-  'This media has not been analysed yet. Press Auto Scene Detect to find its cuts.': [
-    '该素材尚未分析，点击“自动场景检测”即可查找切点。', 'このメディアはまだ分析されていません。「自動シーン検出」を押すとカットを検出します。',
+  'This media has not been analyzed yet. Press Auto Scene Detect to find its cuts.': [
+    '该素材尚未分析，点击“自动场景检测”即可查找切点。', 'このメディアはまだ解析されていません。「自動シーン検出」を押すとカットを検出します。',
   ],
   'TransNetV2 is not installed, so the cuts are found by the classic method, which needs no model.': [
     '尚未安装 TransNetV2 模型，将改用无需模型的传统算法检测切点。', 'TransNetV2 がインストールされていないため、モデルを使わない従来の方法でカットを検出します。',
   ],
-  'Media with moving pictures is needed to find scene cuts.': ['场景切点检测仅支持视频素材。', 'シーンカットを検出するには、動画のあるメディアが必要です。'],
+  'Video media is needed to find scene cuts.': ['场景切点检测仅支持视频素材。', 'シーンカットを検出するには、動画のあるメディアが必要です。'],
   'This media is not in the project.': ['项目中不存在该素材。', 'このメディアはプロジェクトにありません。'],
-  'The analysis of this media could not be read.': ['无法读取该素材的分析结果。', 'このメディアの分析結果を読み込めませんでした。'],
+  'The analysis of this media could not be read.': ['无法读取该素材的分析结果。', 'このメディアの解析結果を読み込めませんでした。'],
   'Cuts within one frame of each other between In and Out are pruned to the most likely one.': [
     '入点到出点之间相距一帧以内的相邻切点，仅保留概率最高的一处。', 'イン点とアウト点の間で 1 フレーム以内に並ぶカットは、確率が最も高いものだけを残します。',
   ],
@@ -80,12 +80,12 @@ const entries = {
   'The cut list was saved.': ['切点列表已保存。', 'カットリストを保存しました。'],
   'The cut list was loaded.': ['切点列表已载入。', 'カットリストを読み込みました。'],
   'This file is not a cut list of the Scene Detect window.': ['该文件不是有效的场景检测切点列表。', 'このファイルはシーン検出ウィンドウのカットリストではありません。'],
-  'This cut list is of another media.': ['该切点列表对应的是其他素材。', 'このカットリストは別のメディアのものです。'],
+  'This cut list belongs to another media item.': ['该切点列表对应的是其他素材。', 'このカットリストは別のメディアのものです。'],
   'This cut list was made at another frame rate.': ['该切点列表是在其他帧率下生成的。', 'このカットリストは別のフレームレートで作成されました。'],
   'Files cannot be chosen or saved here.': ['当前环境不支持选择或保存文件。', 'ここではファイルを選択または保存できません。'],
   // What Detect Scene Cuts tells.
   'This timeline is not in the project.': ['项目里没有这条时间线。', 'このタイムラインはプロジェクトにありません。'],
-  'This timeline has no clips with moving pictures to cut.': ['当前时间线上没有可分割的视频片段。', 'このタイムラインには、カットできる動画のクリップがありません。'],
+  'This timeline has no video clips to cut.': ['当前时间线上没有可分割的视频片段。', 'このタイムラインには、カットできる動画のクリップがありません。'],
   'Each clip of the tracks chosen is cut where a new shot begins, at the frames whose probability of a cut is the threshold or more.': [
     '将在所选轨道上切点概率达到阈值的镜头切换帧处自动分割片段。',
     '選んだトラックの各クリップを、新しいショットが始まる位置、つまりカットの確率がしきい値以上のフレームでカットします。',

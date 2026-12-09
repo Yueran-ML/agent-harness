@@ -201,7 +201,7 @@
 //! A Tracker is Fusion's Tracker node (Reference Manual 20, Chapter 82, pp. 1724–1759, and
 //! pp. 2773–2784), with its patterns and the Match Move of its Operation tab; Corner
 //! Positioning and Perspective Positioning are not kept. The mathematics is that of
-//! `columbina_track::matchmove`, which says what a motion is and is not written a second
+//! `clavilux_track::matchmove`, which says what a motion is and is not written a second
 //! time.
 //!
 //! **Its patterns.** A Tracker has a list of patterns ([`Pattern`]), at most

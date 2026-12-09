@@ -1,6 +1,6 @@
 /**
  * What the page makes of the balance of a service: how much money the account of its key has
- * left, as `columbina balance --json` says. Nothing here draws, so all of it can be tried with
+ * left, as `clavilux balance --json` says. Nothing here draws, so all of it can be tried with
  * plain values.
  */
 
@@ -26,7 +26,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const fields = (value: unknown): Record<string, unknown> =>
   (value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 
-/** Read what `columbina balance --json` answered. A service of no title is called by its name. */
+/** Read what `clavilux balance --json` answered. A service of no title is called by its name. */
 export function balanceOf(answer: unknown): Balance {
   const given = fields(answer);
   const title = text(given.title) || text(given.service);

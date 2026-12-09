@@ -8,7 +8,7 @@
 
 mod common;
 
-use columbina_model::{apply, History, Op, OpError, Project, TransactionError};
+use clavilux_model::{apply, History, Op, OpError, Project, TransactionError};
 use common::{check, messy, op_of, spec, tidy, Spec};
 use proptest::prelude::*;
 

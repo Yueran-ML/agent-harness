@@ -260,7 +260,10 @@ impl Runtime {
     #[must_use]
     pub fn with_registry(paths: Paths, registry: Registry) -> Runtime {
         let wanted = wanted_in(&paths.settings());
-        let checks = Checks::with_memo(paths.hashes());
+        let checks = Checks::with_memo_moved(
+            paths.hashes(),
+            paths.former_root().map(|former| (former, paths.root())),
+        );
         Runtime {
             paths,
             registry,
@@ -559,7 +562,7 @@ impl Runtime {
         });
         let environment = guarded(|| {
             builder
-                .with_name("columbina")
+                .with_name("clavilux")
                 .with_telemetry(false)
                 .build()
                 .map_err(|error| InferError::Load(error.to_string()))
@@ -986,7 +989,7 @@ impl Runtime {
         if notes.contains(&text) {
             return;
         }
-        eprintln!("columbina-infer: {text}");
+        eprintln!("clavilux-infer: {text}");
         if notes.len() == NOTES {
             notes.pop_front();
         }

@@ -12,21 +12,21 @@ from typing import Any
 
 import pytest
 
-import columbina.schedules
-from columbina.agent.inbox import INBOX, InboxItem, InboxSplicedEvent
-from columbina.apps.serve import server as server_module
-from columbina.apps.serve.rpc import (
+import clavilux.schedules
+from clavilux.agent.inbox import INBOX, InboxItem, InboxSplicedEvent
+from clavilux.apps.serve import server as server_module
+from clavilux.apps.serve.rpc import (
     CANNOT_OPEN,
     INVALID_PARAMS,
     METHOD_NOT_FOUND,
     NO_SESSION,
     SESSION_BUSY,
 )
-from columbina.llm import TextBlock, UserMessage
-from columbina.llm.adapters.scripted import Reply
-from columbina.schedules import SCHEDULE_DONE, Done
-from columbina.schedules.store import Schedule, Schedules, changed, read
-from columbina.session import (
+from clavilux.llm import TextBlock, UserMessage
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.schedules import SCHEDULE_DONE, Done
+from clavilux.schedules.store import Schedule, Schedules, changed, read
+from clavilux.session import (
     EventData,
     Listed,
     Session,
@@ -38,12 +38,12 @@ from columbina.session import (
     encode_event,
     now_ms,
 )
-from columbina.session.store import SESSION_FILE
+from clavilux.session.store import SESSION_FILE
 from support.loop import MODEL
 from support.served import Served
 from support.terminal import until
 
-LOGGER = "columbina.apps.serve.server"
+LOGGER = "clavilux.apps.serve.server"
 SECOND = 1_000_000_000
 NO_SESSION_OPEN = (NO_SESSION, "No session is open. session/open opens one.")
 PLAIN = {"title": None, "pinned": False, "archived": False}
@@ -226,7 +226,7 @@ async def test_a_file_of_marks_that_cannot_be_read_says_nothing_of_the_sessions(
     (place / "_marks.json").write_text("{", encoding="utf-8")
     await served.greeted()
 
-    with caplog.at_level(logging.WARNING, "columbina.session"):
+    with caplog.at_level(logging.WARNING, "clavilux.session"):
         listed = await served.far.result("session/list")
 
     assert listed["sessions"][0] == {
@@ -651,7 +651,7 @@ async def test_a_session_that_could_not_be_ended_properly_is_told_by_the_exit_co
             raise OSError(28, "No space left on device")
         return encode_event(event)
 
-    monkeypatch.setattr("columbina.session.store.encode_event", full)
+    monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
     with caplog.at_level(logging.CRITICAL), caplog.at_level(logging.ERROR, logger=LOGGER):
         # The first session is ended on the side, when nothing of it is told any more.
@@ -678,7 +678,7 @@ def disk_full(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(event: SessionEvent[EventData]) -> str:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("columbina.session.store.encode_event", refuse)
+    monkeypatch.setattr("clavilux.session.store.encode_event", refuse)
 
 
 async def thinking_with_a_task_waiting(served: Served) -> None:
@@ -883,7 +883,7 @@ async def test_a_task_is_run_at_once_when_it_is_asked_for_and_its_session_is_nam
     made = Schedule.model_validate({**task, "every": "day", "at": "00:00", "created": now_ms()})
     changed(home, lambda kept: Schedules(schedules=[made]))
     await harness.ctx.plugin(
-        columbina.schedules, {"home": str(home), "model": MODEL.model_dump(), "seconds": 3600}
+        clavilux.schedules, {"home": str(home), "model": MODEL.model_dump(), "seconds": 3600}
     )
     harness.model.add(Reply(text="All quiet."))
     await served.greeted()

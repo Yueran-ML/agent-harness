@@ -6,8 +6,9 @@ name: Desktop
 # the packages with the run for a week, without a release. The package on PyPI is not touched.
 #
 # Each package brings the engine of the studio, built here for release, with the LGPL shared build
-# of FFmpeg 9.0 that it is built with (see desktop/electron/engine-bundle.mjs): on Windows that of
-# BtbN, on macOS one built here from the source of its release by
+# of FFmpeg 9.0 that it is built with (see desktop/electron/engine-bundle.mjs): on Windows
+# Clavilux's own (.github/scripts/ffmpeg-lgpl-windows.sh), from the release ffmpeg-build-<n> of
+# this repository, on macOS one built here from the source of its release by
 # .github/scripts/ffmpeg-lgpl-macos.sh, which links nothing but macOS and the libraries of others
 # that the build of Windows has too (dav1d, SVT-AV1, Opus, LAME), built by it from pinned
 # tarballs. On macOS the package also brings the host of the studio's view (desktop/build/view-host, built by electron/package.mjs),
@@ -72,13 +73,23 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Test
-        run: npm test
+      # The checks of the desktop job of ci.yml: the types, and the unit tests. The tests of
+      # performance (npm test runs them too) time the page on a runner whose processor is shared,
+      # and are left to the computer of the author.
+      - name: Type check
+        run: npx tsc --noEmit
 
-      # On Windows, the LGPL shared build of BtbN that the engine is built with and that goes into
-      # the package (FFMPEG_DIR), checked against the checksums of its release as for the engine of
-      # CI; and a GPL build, which only makes the film that the engine of the package is tried with
-      # (COLUMBINA_TEST_FFMPEG) and is not packaged. Neither is put on PATH.
+      - name: The host of the view
+        if: runner.os == 'macOS'
+        run: node scripts/build-view-host.mjs
+
+      - name: Test
+        run: npx vitest run --project unit
+
+      # On Windows, Columbina's LGPL shared build that the engine is built with and that goes into
+      # the package (FFMPEG_DIR), the zip of the release ffmpeg-build-<n> checked against its
+      # SHA-256 and its manifest, as for the engine of CI; and a GPL build of BtbN, which only makes the film that the engine of the package is tried with
+      # (CLAVILUX_TEST_FFMPEG) and is not packaged. Neither is put on PATH.
       - name: FFmpeg 9.0
         if: runner.os == 'Windows'
         run: bash ../.github/scripts/ffmpeg.sh
@@ -96,9 +107,9 @@ jobs:
         if: runner.os == 'macOS'
         id: ffmpeg-macos
         env:
-          RECIPE: ${{ hashFiles('.github/scripts/ffmpeg-lgpl-macos.sh') }}
+          RECIPE: ${{ hashFiles('.github/scripts/ffmpeg-lgpl-macos.sh', '.github/scripts/ffmpeg-pins.sh') }}
         run: |
-          version="$(awk -F= '$1 == "version" { print $2; exit }' ../.github/scripts/ffmpeg-lgpl-macos.sh)"
+          version="$(awk -F= '$1 == "ffmpeg_version" { print $2; exit }' ../.github/scripts/ffmpeg-pins.sh)"
           xcode="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
           echo "key=ffmpeg-$version-lgpl-$ImageOS-xcode$xcode-macos$MACOSX_DEPLOYMENT_TARGET-$RECIPE" >> "$GITHUB_OUTPUT"
           echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg-lgpl-$version" >> "$GITHUB_ENV"
@@ -206,30 +217,56 @@ jobs:
           path: ${{ env.OCIO_DIR }}
           key: ${{ steps.ocio.outputs.key || steps.ocio-macos.outputs.key }}
 
+      # The engine names no folder of the runner: a panic of Rust names the file of the crate that it
+      # is in, so the folders of the crates of Cargo and of the checkout are written as /cargo and
+      # /clavilux (desktop/scripts/try-package.mjs refuses a package whose engine names them).
+      # RUSTFLAGS takes the place of the rustflags of engine/.cargo/config.toml, so the C runtime of
+      # Microsoft that it links statically on Windows is asked for here too.
       - name: Build the engine
         working-directory: engine
-        run: cargo build --release --locked --package columbina-server --bin columbina-engine
+        run: |
+          native() {
+            if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
+          }
+          cargo_home="$(native "${CARGO_HOME:-$HOME/.cargo}")"
+          workspace="$(native "$GITHUB_WORKSPACE")"
+          case "$cargo_home$workspace" in
+            *' '*) echo "::error::a folder with a space cannot be given in RUSTFLAGS: $cargo_home, $workspace"; exit 1 ;;
+          esac
+          flags="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$workspace=/clavilux"
+          if [ "$RUNNER_OS" = Windows ]; then flags="-C target-feature=+crt-static $flags"; fi
+          export RUSTFLAGS="$flags"
+          cargo build --release --locked --package clavilux-server --bin clavilux-engine
 
-      # The page, the Python with Columbina built from this commit, the icon of the system, the
+      # The database of Lensfun at a pinned commit (CLAVILUX_LENSFUN_DB), and ONNX Runtime 1.32.0 for
+      # the processor from Microsoft's NuGet package, checked against pinned SHA-256s (CLAVILUX_ORT),
+      # which the package brings beside the engine with their licences.
+      - name: The database of Lensfun
+        run: bash ../.github/scripts/lensfun.sh
+
+      - name: ONNX Runtime 1.32.0
+        run: bash ../.github/scripts/onnxruntime.sh
+
+      # The page, the Python with Clavilux built from this commit, the icon of the system, the
       # application around them, and a zip of it. Also the engine, the libraries of FFmpeg and its
       # ffmpeg (checked to be of the LGPL), and their notices, with those of the OpenColorIO of
       # OCIO_DIR linked into the engine (checked to be of their version) and of the LibRaw of
       # LIBRAW_DIR compiled into it (its CDDL licence and COPYRIGHT), in resources/engine
-      # (Columbina.app/Contents/Resources/engine on macOS): the engine of engine/target/release and
+      # (Clavilux.app/Contents/Resources/engine on macOS): the engine of engine/target/release and
       # the FFmpeg of FFMPEG_DIR. On macOS the files load one another by @loader_path, and nothing
       # but macOS besides (otool -L), and are signed with the application. On Windows also
       # dxcompiler.dll and dxil.dll of the Windows SDK of the image (Redist/D3D/x64, which the
       # Windows 11 SDK 10.0.26100 of Visual Studio 2022 puts there), of 1.8.2502 or later, the
       # newest found. Without one the packaging ends and says so, so that no package loses DXC
-      # unnoticed: set COLUMBINA_DXC to a folder with both files, or to none to package with FXC
-      # alone (and try the package with the same COLUMBINA_DXC). The database of Lensfun and ONNX
-      # Runtime for the processor are not fetched here yet: the package is made without them
-      # (COLUMBINA_LENSFUN_DB and COLUMBINA_ORT none, see electron/engine-bundle.mjs).
+      # unnoticed: set CLAVILUX_DXC to a folder with both files, or to none to package with FXC
+      # alone (and try the package with the same CLAVILUX_DXC). The database of Lensfun and ONNX
+      # Runtime of the steps above (CLAVILUX_LENSFUN_DB, CLAVILUX_ORT). Last, the folder of the
+      # licences (resources/licenses): Clavilux's, Electron's and Chromium's, the notices of the
+      # packages of npm in the page and of the Python, and what the package brings, which the
+      # settings list (scripts/package-licences.mjs). The try below checks it, and that the package
+      # names no folder of the runner and holds no key (scripts/package-hygiene.mjs).
       - name: Package
         run: npm run package
-        env:
-          COLUMBINA_LENSFUN_DB: none
-          COLUMBINA_ORT: none
 
       - name: Try the package
         run: npm run package:try
@@ -244,10 +281,10 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           command -v ffmpeg > /dev/null || brew install --quiet ffmpeg
-          echo "COLUMBINA_TEST_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+          echo "CLAVILUX_TEST_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
 
       # With nothing but the system on PATH: the engine starts with the libraries beside it, and
-      # makes the proxy of a film of 4K HEVC of 10 bits (made by COLUMBINA_TEST_FFMPEG) with the
+      # makes the proxy of a film of 4K HEVC of 10 bits (made by CLAVILUX_TEST_FFMPEG) with the
       # ffmpeg beside it.
       - name: Try the engine of the package
         run: node scripts/try-engine.mjs
@@ -261,61 +298,182 @@ jobs:
           # A zip is compressed already.
           compression-level: 0
 
-  # ##########################################################################################
-  # DO NOT TAG desktop-v* FOR PUBLIC RELEASE until FFmpeg is built from pinned sources with
-  # complete notices (see plans). The package of Windows brings BtbN's build of 2026-10-31, whose
-  # SHA-256 is pinned but whose sources are not, and the libraries that it links into the DLLs of
-  # FFmpeg have no notices of their own in it yet.
-  # ##########################################################################################
+  # The packages bring FFmpeg built from pinned sources (the release ffmpeg-build-1), whose complete
+  # source is published with every release below.
   release:
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     needs: package
     runs-on: ubuntu-latest
+    # The job waits for a reviewer of the environment desktop-release, whom the author names in the
+    # settings of the repository on GitHub.
+    environment: desktop-release
     permissions:
       contents: write
+    env:
+      # The archive of the complete source of the FFmpeg that the packages bring (with that of the
+      # libraries that it is built with), an asset of the release ffmpeg-build-1 of this repository,
+      # published with every release of the desktop.
+      FFMPEG_SOURCE: columbina-ffmpeg-9.0.3-1-source.tar.xz
+      FFMPEG_SOURCE_SHA256: 7930763d56a7bdaa08ad441af7a69e2900041a74175a5390fe3a69a03a186ddf
     steps:
+      # A tag alone does not publish: the author also sets the variable DESKTOP_RELEASE_ALLOWED of the
+      # repository to the tag, before each release.
+      - name: The release of this tag is allowed
+        env:
+          ALLOWED: ${{ vars.DESKTOP_RELEASE_ALLOWED }}
+        run: |
+          if [ "$ALLOWED" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::the variable DESKTOP_RELEASE_ALLOWED of the repository is '$ALLOWED', not $GITHUB_REF_NAME: set it to the tag on GitHub to publish this release, and run the job again"
+            exit 1
+          fi
+
       - uses: actions/download-artifact@v8
         with:
           path: packages
           merge-multiple: true
+
+      # The models that the notes and the settings say are downloaded when they are first used are
+      # those of the registry whose files are all pinned. Their licence files are only on the
+      # mirror (the release ai-models-1), so each file of theirs there is asked for, one byte of it.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            engine/crates/infer/src/models.json
+            .github/scripts/libraw.sh
+          sparse-checkout-cone-mode: false
+          path: source
+
+      - name: The models that can be downloaded are on the mirror
+        run: |
+          urls="$(jq -r '.mirror as $mirror | .models[] | select(all(.files[]; .sha256 != null)) | .files[].urls[]
+            | select(startswith("<mirror>")) | sub("^<mirror>"; $mirror)' source/engine/crates/infer/src/models.json)"
+          if [ -z "$urls" ]; then
+            echo "::error::the registry of the models names no file on the mirror"
+            exit 1
+          fi
+          missing=0
+          while read -r url; do
+            if ! curl -fsSL --retry 3 --range 0-0 -o /dev/null "$url"; then
+              echo "::error::$url cannot be downloaded"
+              missing=1
+            fi
+          done <<< "$urls"
+          exit "$missing"
+
+      # The source of LibRaw, which the engine compiles in under the CDDL, published beside the
+      # packages: the tarball of its release that .github/scripts/libraw.sh pins, checked against
+      # the SHA-256 there.
+      - name: The source of LibRaw
+        run: |
+          version="$(awk -F= '$1 == "version" { print $2; exit }' source/.github/scripts/libraw.sh)"
+          sha256="$(awk -F= '$1 == "sha256" { print $2; exit }' source/.github/scripts/libraw.sh)"
+          file="packages/LibRaw-$version.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://www.libraw.org/data/LibRaw-$version.tar.gz"
+          echo "$sha256  $file" | sha256sum --check --strict
+          echo "LIBRAW_SOURCE=$file" >> "$GITHUB_ENV"
+
+      - name: The source of FFmpeg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$FFMPEG_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::the SHA-256 of $FFMPEG_SOURCE is not filled in (FFMPEG_SOURCE_SHA256 of .github/workflows/desktop.yml)"
+            exit 1
+          fi
+          gh release download ffmpeg-build-1 --repo "$GITHUB_REPOSITORY" --pattern "$FFMPEG_SOURCE" --dir packages
+          echo "$FFMPEG_SOURCE_SHA256  packages/$FFMPEG_SOURCE" | sha256sum --check --strict
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          The desktop application of Columbina, with the service and a Python of its own in it.
-          Nothing else needs to be installed.
+          The desktop application of Clavilux: the agent, the editing studio and the photo editor, with
+          the engine of the studio and a Python of its own in it. Nothing else needs to be installed.
 
-          - **Windows 10 or 11 on x64**: `Columbina-…-windows-x64.zip`. Unpack it and open
-            `Columbina.exe`. The application is not signed, so SmartScreen asks once: choose
+          ## Install
+
+          - **Windows 10 or 11 on x64**: `Clavilux-…-windows-x64.zip`. Unpack it and open
+            `Clavilux.exe`. The application is not signed, so SmartScreen asks once: choose
             *More info*, then *Run anyway*.
-          - **macOS 12 or later on Apple silicon**: `Columbina-…-macos-arm64.zip`. Unpack it, move
-            `Columbina.app` into *Applications*, and let it open once in a terminal, since it is
-            not signed with a certificate of Apple:
-            `xattr -dr com.apple.quarantine /Applications/Columbina.app`
+          - **macOS 12 or later on Apple silicon**: `Clavilux-…-macos-arm64.zip`. Unpack it, move
+            `Clavilux.app` into *Applications*, and let it open once in a terminal, since it is
+            not signed with a certificate of Apple, so Gatekeeper would not open it:
+            `xattr -dr com.apple.quarantine /Applications/Clavilux.app`
 
-          The engine of the studio in each package (`resources/engine` on Windows,
-          `Columbina.app/Contents/Resources/engine` on macOS) brings the libraries of FFmpeg, under
-          the LGPL, and Rust crates under their own licenses, and on Windows the DirectX Shader
-          Compiler of Microsoft, under the terms of the Windows SDK: see `THIRD_PARTY_ENGINE.md`
-          there. The editing studio opens on both systems, and the agent edits video with the same
-          engine.
+          The first start asks for the service of a model and its key, and on Windows whether you
+          accept the terms of the DirectX Shader Compiler of Microsoft. How to set up, and what the
+          application can do: [README](https://github.com/Yueran-ML/agent-harness#the-desktop-application).
 
-          The first start asks for the service of a model and its key. How to set up, and what
-          the application can do: [README](https://github.com/Yueran-ML/agent-harness#the-desktop-application).
+          ## System requirements
 
-          The pictures, the opening film and the icon are AI-generated fan art and are not covered by
-          the MIT license of the code. See [ASSETS.md](https://github.com/Yueran-ML/agent-harness/blob/main/desktop/ASSETS.md).
+          - **Windows**: the studio draws with Direct3D 12, so it needs a graphics card that supports
+            Direct3D 12, with a recent driver. Exports are encoded on a graphics card of NVIDIA, Intel
+            or AMD where there is one, and otherwise by the encoders of Windows (Media Foundation) or
+            as ProRes. The AI models need the Visual C++ Redistributable of Microsoft (x64), which
+            most computers have already; without it, the models do not run.
+          - **macOS**: 12 or later on Apple silicon. The AI models need macOS 14 or later.
+          - **Disk**: about 0.8 GB once unpacked, plus the proxies and caches that the studio writes
+            into `.clavilux/studio` of each project folder (several GB for long 4K footage).
+
+          ## What is in the package
+
+          - The engine of the studio, with FFmpeg 9.0.3 built for Clavilux under the
+            LGPL-2.1-or-later. The complete source of that FFmpeg, and of the libraries that it is
+            built with, is `columbina-ffmpeg-9.0.3-1-source.tar.xz` on this page.
+          - LibRaw 0.22.3, compiled into the engine under the CDDL-1.0; its source is
+            `LibRaw-0.22.3.tar.gz` on this page.
+          - OpenColorIO, Signalsmith Stretch, the database of Lensfun (lens profiles,
+            CC BY-SA 3.0), ONNX Runtime 1.32 for the processor, and on Windows the DirectX Shader
+            Compiler of the Windows SDK.
+          - Python 3.12 with the agent and its packages, and Electron with Chromium.
+
+          The licences and notices of all of it are in the folder `licenses` of the resources of
+          the application (`resources/licenses` on Windows, `Clavilux.app/Contents/Resources/licenses`
+          on macOS), which *Settings → About → Open the licences* opens.
+
+          The AI models are not in the package. MI-GAN, EfficientSAM, BiRefNet, MODNet, Silero VAD and
+          VitTrack are downloaded when they are first used, each with its licence. The other models
+          that the application lists can be imported by hand from their files.
+
+          ## Coming from Columbina 0.1.10
+
+          Columbina is called Clavilux now. The first start of this version moves what Columbina kept
+          to the new name: `%APPDATA%\Columbina` becomes `%APPDATA%\Clavilux` on Windows,
+          `~/Library/Application Support/Columbina` becomes `~/Library/Application Support/Clavilux`
+          on macOS, and `~/.columbina` becomes `~/.clavilux`. The folder of the assistant's chats,
+          `~/Columbina`, becomes `~/Clavilux`, and on Windows the folder of the AI models,
+          `%LOCALAPPDATA%\Columbina`, becomes `%LOCALAPPDATA%\Clavilux`. On Windows the entry that
+          opens Columbina at login now opens Clavilux; on macOS that login item cannot be taken over,
+          so turn *Open at login* on again in the settings. The `.columbina` folder of a project
+          becomes `.clavilux` when the project is opened; where that folder is kept in git, git sees
+          the change as files removed and added. The logs of Columbina on macOS
+          (`~/Library/Logs/Columbina`) are left where they are. The settings, the sessions of the agent and
+          the keys come along, and a variable named `COLUMBINA_…` still works where the `CLAVILUX_…`
+          one is not set. The first start also keeps a copy of the settings of 0.1.10 beside them,
+          as `preferences.0.1.10.json`. Video projects of 0.1.10 are migrated into the studio, and
+          their folders are left as they are, apart from a receipt (`migrated.json`).
+
+          To go back, close the application and give those folders their old names again, the folder
+          of the chats and the folder of the AI models among them. Columbina cannot read a colour theme
+          that Clavilux has saved, and it shows a `workflows.yml` that Clavilux has rewritten without
+          writing over it. Then
+          unpack the zip of [0.1.10](https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v0.1.10)
+          and open it. It ignores the settings that it does not know. To have the settings of 0.1.10
+          exactly as they were, put `preferences.0.1.10.json` in the place of `preferences.json`
+          first.
+
+          The icon and the opening are drawn in this repository, and the MIT license covers them as it
+          covers the code.
           EOF
           # A release of the tag may have been drafted on the site already, with the tag. It is given the
-          # packages, and keeps what it says.
+          # packages and the sources of FFmpeg and of LibRaw, and keeps what it says.
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" packages/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" "$LIBRAW_SOURCE" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" packages/*.zip \
+            gh release create "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" "$LIBRAW_SOURCE" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Columbina desktop ${GITHUB_REF_NAME#desktop-v}" \
+              --title "Clavilux desktop ${GITHUB_REF_NAME#desktop-v}" \
               --notes-file notes.md
           fi

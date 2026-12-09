@@ -484,14 +484,14 @@ fn restoring_complete_windows_or_a_virtual_nodes_grade_leaves_no_empty_undo_step
     for virtual_node in [false, true] {
         let mut state = state();
         let now = Instant::now();
-        let add = json!({"op":"add_node", "grade":{"level":"timeline","timeline":"t1"}, "node":columbina_model::Node::corrector(""), "links":[
+        let add = json!({"op":"add_node", "grade":{"level":"timeline","timeline":"t1"}, "node":clavilux_model::Node::corrector(""), "links":[
             {"from":"source","to":"","kind":"rgb","input":0}, {"from":"","to":"output","kind":"rgb","input":0}
         ]});
         if !virtual_node {
             let node: Op = serde_json::from_value(add.clone()).unwrap();
             let mut project = Project::sample();
-            columbina_model::apply(&mut project, node).unwrap();
-            columbina_model::apply(
+            clavilux_model::apply(&mut project, node).unwrap();
+            clavilux_model::apply(
                 &mut project,
                 serde_json::from_value(set_windows(&windows())).unwrap(),
             )
@@ -569,7 +569,7 @@ fn replay(
         assert_eq!(change["base"].as_u64().unwrap_or(next - 1), *revision);
         project.next_id = change["next_id"].as_u64().unwrap();
         for op in serde_json::from_value::<Vec<Op>>(change["done"].clone()).unwrap() {
-            columbina_model::apply(project, op).unwrap();
+            clavilux_model::apply(project, op).unwrap();
         }
         *revision = next;
         changes.push(change.clone());

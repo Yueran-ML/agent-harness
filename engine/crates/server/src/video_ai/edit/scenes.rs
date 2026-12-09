@@ -1,5 +1,5 @@
 //! Scene cuts (spec §13.1, V2.1 and V2.2): where the shots of media begin, found by `TransNetV2`
-//! or, without it, by the classic detection of content ([`columbina_ai::vision::scenes`]), and
+//! or, without it, by the classic detection of content ([`clavilux_ai::vision::scenes`]), and
 //! kept as the media's `scene` series in the derived cache (spec §6); the clips of a timeline cut
 //! there (Detect Scene Cuts, Reference Manual 20, pp. 458, 816); and the shots of media added to
 //! the media pool (Add Cuts to Media Pool, p. 463).
@@ -37,7 +37,7 @@
 //!   each clip of media with a moving picture on the tracks of picture given (every one where none
 //!   is), those locked left as they are, has its media's series made where it is missing over
 //!   what the clip shows; the source frames at the threshold or above that are the greatest within
-//!   one frame are cuts ([`columbina_ai::vision::scenes::prune`]); and the clip is cut, on its own
+//!   one frame are cuts ([`clavilux_ai::vision::scenes::prune`]); and the clip is cut, on its own
 //!   track and with the clips linked to it, at each frame of the timeline within `from..to` where
 //!   it shows a frame of another shot than the frame before it does. One step: `{cuts}`, the frames
 //!   of the timeline cut, and `unread`, the media whose files could not be read, where there are
@@ -54,19 +54,19 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_ai::ranges::Ranges;
-use columbina_ai::vision::scenes as classic;
-use columbina_infer::models::frames::transnet;
-use columbina_infer::models::Run;
-use columbina_infer::tensor::resized;
-use columbina_infer::{Cancel, Device, InferError, Input, Runtime};
-use columbina_model::footage::footage;
-use columbina_model::span::{self, Reading};
-use columbina_model::{
+use clavilux_ai::ranges::Ranges;
+use clavilux_ai::vision::scenes as classic;
+use clavilux_infer::models::frames::transnet;
+use clavilux_infer::models::Run;
+use clavilux_infer::tensor::resized;
+use clavilux_infer::{Cancel, Device, InferError, Input, Runtime};
+use clavilux_model::footage::footage;
+use clavilux_model::span::{self, Reading};
+use clavilux_model::{
     Clip, Edit, EditError, Footage, Id, Media, Op, Project, Shared, Time, Timeline, Track,
     TrackKind,
 };
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -1092,7 +1092,7 @@ fn blade_on(work: &mut Project, timeline: &str, track: &str, at: i64) -> Option<
             linked,
             grouped: false,
         };
-        match columbina_model::expand(work, edit.clone()) {
+        match clavilux_model::expand(work, edit.clone()) {
             Ok(_) => return Some(edit),
             Err(EditError::NothingAt { .. }) => return None,
             Err(_) => {}
@@ -1412,7 +1412,7 @@ fn shots(count: i64, cuts: &[i64]) -> Option<Vec<[i64; 2]>> {
     Some(shots)
 }
 
-/// A media of each of `shots` of `media` (Add Cuts to Media Pool, p. 463: Columbina has no
+/// A media of each of `shots` of `media` (Add Cuts to Media Pool, p. 463: Clavilux has no
 /// subclips): its file, identity and facts, its proxy and its settings, and what its analyses of
 /// AI found of the file (its transcript, people, sound class and beats, and its Super Scale), in
 /// `bin`, named by its name and the shot's number from 1 (`talk.mp4 2`), and marked In at the
@@ -1448,7 +1448,7 @@ fn shot_media(media: &Media, shots: &[[i64; 2]], bin: Option<&Id>) -> Vec<Media>
                 ticks: mark_out,
                 scale: duration.scale,
             }),
-            ai: columbina_model::ai::MediaAi {
+            ai: clavilux_model::ai::MediaAi {
                 scaled: None,
                 ..media.ai.clone()
             },
@@ -1586,8 +1586,8 @@ mod tests {
     //! | a clip played backward | a blade at 40 | frame `k` shows frame `99 - k`: 60 then 59 |
     //! | marks of shots | ticks 30 720, 61 440, 153 600 | 50 and 100 frames of 614.4 ticks, and the 10 s of the media |
 
-    use columbina_infer::{Output, OutputData, Paths};
-    use columbina_model::Speed;
+    use clavilux_infer::{Output, OutputData, Paths};
+    use clavilux_model::Speed;
 
     use super::*;
 
@@ -1699,7 +1699,7 @@ mod tests {
     fn applied(project: &Project, edits: &[(i64, Edit)]) -> Project {
         let mut cut = Project::clone(project);
         for (_, edit) in edits {
-            columbina_model::expand(&mut cut, edit.clone()).unwrap();
+            clavilux_model::expand(&mut cut, edit.clone()).unwrap();
         }
         cut
     }

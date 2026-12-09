@@ -105,13 +105,13 @@ it.each(['Edit', 'Fairlight'] as const)('%s sends the same gain edit from keys a
   expect(transactions(app)).toHaveLength(2); expect(transactions(app)[1]).toEqual(transactions(app)[0]);
 });
 it.each(['Edit', 'Fairlight'] as const)('%s sends the same gain edit for ⌥⌘ with plus on a Mac, which holds ⌘ in the place of Ctrl', async page => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const app = setup(page); await settle(); selectClips(['sound1', 'sound2']);
   fireEvent.keyDown(document.querySelector('.timeline')!, { ...gainKey, key: '≠', ctrlKey: false, metaKey: true }); await settle();
   expect(transactions(app)).toEqual([{ revision: 7, ops: [{ edit: 'nudge_clip_gain', timeline: 't1', clips: ['sound1', 'sound2'], delta_db: 1, linked: false }] }]);
 });
 it.each(['Edit', 'Fairlight'] as const)('%s sends no gain edit on Windows for the Windows key with Alt and plus, with Ctrl or without', async page => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   const app = setup(page); await settle(); selectClips(['sound1', 'sound2']);
   fireEvent.keyDown(document.querySelector('.timeline')!, { ...gainKey, key: '≠', ctrlKey: false, metaKey: true });
   fireEvent.keyDown(document.querySelector('.timeline')!, { ...gainKey, metaKey: true }); await settle();
@@ -175,7 +175,7 @@ it('classifies gain by physical code and exact modifiers, preserving zoom and tr
   expect(editKey({ ...key, ctrl: false, alt: false, shift: true, key: 'T' })).toEqual({ kind: 'audio-transition' });
 });
 it('changes the gain by a decibel with ⌥⌘ and plus or minus on a Mac, as with Ctrl+Alt, since ⌘ is held in the place of Ctrl there', () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const key = { key: '≠', code: 'Equal', ctrl: false, alt: true, shift: false, meta: true, repeat: false, composing: false };
   expect(editKey(key)).toEqual({ kind: 'gain', delta: 1 });
   expect(editKey({ ...key, key: '–', code: 'Minus' })).toEqual({ kind: 'gain', delta: -1 });
@@ -185,7 +185,7 @@ it('changes the gain by a decibel with ⌥⌘ and plus or minus on a Mac, as wit
   expect(editKey({ ...key, ctrl: true })).toBeNull();
 });
 it('changes no gain on Windows with the Windows key, Alt and plus or minus, with Ctrl or without', () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   const key = { key: '=', code: 'Equal', ctrl: false, alt: true, shift: false, meta: true, repeat: false, composing: false };
   expect(editKey(key)).toBeNull();
   expect(editKey({ ...key, key: '-', code: 'Minus' })).toBeNull();

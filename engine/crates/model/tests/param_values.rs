@@ -2,15 +2,15 @@
 //! out for the copies that clients keep: a curve editor draws a curve where the engine reads it,
 //! to the last bit, and an ease that it sets is the ease that the engine would set.
 //!
-//! The file `tests/data/param-values.json` is written anew when `COLUMBINA_WRITE_EXAMPLES=1` is
+//! The file `tests/data/param-values.json` is written anew when `CLAVILUX_WRITE_EXAMPLES=1` is
 //! set; otherwise it is checked to be as the engine finds the values now. It holds `values`,
 //! each a setting with the frames it was asked at and the value at each, and `eases`, each a
 //! row of keys, the key that was eased, the way, and the keys after it.
 
 use std::path::Path;
 
-use columbina_model::grade::ease::{ease, ease_of, Ease, EASE_SHARE};
-use columbina_model::grade::{Interp, Key, Param};
+use clavilux_model::grade::ease::{ease, ease_of, Ease, EASE_SHARE};
+use clavilux_model::grade::{Interp, Key, Param};
 use serde_json::{json, Value};
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/param-values.json");
@@ -195,7 +195,7 @@ fn written() -> String {
 #[test]
 fn the_values_of_keys_are_written_as_the_engine_finds_them() {
     let text = written();
-    if std::env::var("COLUMBINA_WRITE_EXAMPLES").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_EXAMPLES").as_deref() == Ok("1") {
         std::fs::write(FILE, &text).unwrap();
         return;
     }
@@ -204,7 +204,7 @@ fn the_values_of_keys_are_written_as_the_engine_finds_them() {
     assert!(
         read(&kept).is_some() && read(&kept) == read(&text),
         "{FILE} is not as the engine finds the values of keys now: run the tests of \
-         columbina-model with COLUMBINA_WRITE_EXAMPLES=1 to write it anew"
+         clavilux-model with CLAVILUX_WRITE_EXAMPLES=1 to write it anew"
     );
 }
 

@@ -7,8 +7,8 @@ import pytest
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
-from columbina.apps.cli import terminal
-from columbina.apps.cli.terminal import Terminal
+from clavilux.apps.cli import terminal
+from clavilux.apps.cli.terminal import Terminal
 from support.terminal import desk
 
 DOT = chr(0x25CF)

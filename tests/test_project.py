@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from columbina.project import root_of, way_down
+from clavilux.project import root_of, way_down
 from support.links import link_directory
 
 

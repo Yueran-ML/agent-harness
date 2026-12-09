@@ -20,9 +20,9 @@
     reason = "places and sizes of pixels, held within the picture before they are made whole"
 )]
 
-use columbina_model::layers::{Affine, FIELD_CELL};
-use columbina_model::{Look, Project};
-use columbina_pixels::{Plane, Rect, Store};
+use clavilux_model::layers::{Affine, FIELD_CELL};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{Plane, Rect, Store};
 use serde_json::json;
 
 use crate::photo::geometry::Dihedral;

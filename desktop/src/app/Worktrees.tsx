@@ -20,7 +20,7 @@ export function Worktrees({ workspace }: { workspace: Workspace }) {
   const words = useWords();
   const said = words.label.work.worktrees;
   const told = words.hint.work.worktrees;
-  const bridge = window.columbina?.worktrees ? window.columbina : undefined;
+  const bridge = window.clavilux?.worktrees ? window.clavilux : undefined;
   const folder = workspace.chat ? null : workspace.folder;
   const [found, setFound] = useState<Worktree[]>([]);
   const [name, setName] = useState('');

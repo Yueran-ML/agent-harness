@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.llm import (
+from clavilux.llm import (
     AssistantMessage,
     ReasoningBlock,
     SystemMessage,
@@ -18,7 +18,7 @@ from columbina.llm import (
     ToolSchema,
     UserMessage,
 )
-from columbina.token_meter import (
+from clavilux.token_meter import (
     PER_MESSAGE,
     RATES,
     TOOLS_DECLARED,

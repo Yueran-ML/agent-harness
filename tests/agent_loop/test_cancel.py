@@ -7,8 +7,8 @@ from collections.abc import Mapping
 import pytest
 from pydantic import BaseModel, JsonValue, ValidationError
 
-import columbina.agent_loop
-from columbina.agent import (
+import clavilux.agent_loop
+from clavilux.agent import (
     INBOX,
     PRE_STEP,
     STREAM,
@@ -19,10 +19,10 @@ from columbina.agent import (
     StepInfo,
     StreamFrame,
 )
-from columbina.kernel import Next
-from columbina.llm import AssistantMessage, TextBlock, TextDelta, ToolMessage, Usage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import (
+from clavilux.kernel import Next
+from clavilux.llm import AssistantMessage, TextBlock, TextDelta, ToolMessage, Usage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import (
     SESSION_EVENT,
     AssistantAttemptEvent,
     AssistantMessageEvent,
@@ -34,7 +34,7 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.tools import Tool, ToolRun, Tools
+from clavilux.tools import Tool, ToolRun, Tools
 from support.loop import (
     STOPPED,
     SYSTEM,
@@ -403,7 +403,7 @@ async def test_every_turn_has_its_own_three_times(harness: Harness) -> None:
 async def test_how_often_a_reply_is_taken_up_is_for_the_config_to_say(
     harness: Harness, times: int, requests: int
 ) -> None:
-    await harness.ctx.plugin(columbina.agent_loop, {"name": "strict", "continuations": times})
+    await harness.ctx.plugin(clavilux.agent_loop, {"name": "strict", "continuations": times})
     cut = Reply(text="and on", finish="max-tokens")
     agent = await harness.agent(*[cut] * requests, loop="strict")
 
@@ -416,7 +416,7 @@ async def test_how_often_a_reply_is_taken_up_is_for_the_config_to_say(
 
 def test_a_reply_cannot_be_taken_up_less_than_no_times() -> None:
     with pytest.raises(ValidationError):
-        columbina.agent_loop.Config(continuations=-1)
+        clavilux.agent_loop.Config(continuations=-1)
 
 
 async def test_a_call_that_was_being_written_when_a_reply_was_cut_off_is_named(
@@ -850,7 +850,7 @@ async def test_a_turn_that_breaks_ends_with_an_error_and_the_agent_goes_on(
     agent = await harness.agent(Reply(text="Hello!"))
     monkeypatch.setattr(Tools, "schemas", broken)
 
-    with caplog.at_level(logging.ERROR, logger="columbina.agent_loop"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.agent_loop"):
         agent.followup("Say hello.")
         await idle(agent)
     monkeypatch.undo()
@@ -876,11 +876,11 @@ async def test_an_agent_that_cannot_write_its_log_stops_and_says_why(
     agent = await harness.agent(Reply(text="thinking", hold=True))
     agent.followup("Think.")
     await asyncio.wait_for(harness.model.held(), timeout=5)
-    monkeypatch.setattr("columbina.session.store.encode_event", full)
+    monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
     harness.model.release()
     with (
-        caplog.at_level(logging.ERROR, logger="columbina.agent_loop"),
+        caplog.at_level(logging.ERROR, logger="clavilux.agent_loop"),
         pytest.raises(SessionStoreError, match="No space left on device"),
     ):
         await idle(agent)
@@ -906,14 +906,14 @@ async def test_a_turn_is_stopped_although_what_was_dropped_cannot_be_written_dow
     await asyncio.wait_for(harness.model.held(), timeout=5)
     # Something waits, so stopping has something to write down: that it was dropped.
     agent.followup("And then this.")
-    monkeypatch.setattr("columbina.session.store.encode_event", full)
+    monkeypatch.setattr("clavilux.session.store.encode_event", full)
 
     # Whoever stops the turn is told that this could not be written down.
     with pytest.raises(SessionStoreError, match="No space left on device"):
         agent.cancel()
     # The turn is stopped all the same. Nobody goes on waiting for the model.
     with (
-        caplog.at_level(logging.CRITICAL, logger="columbina.agent_loop"),
+        caplog.at_level(logging.CRITICAL, logger="clavilux.agent_loop"),
         pytest.raises(SessionStoreError),
     ):
         await idle(agent)
@@ -932,7 +932,7 @@ async def test_history_without_instructions_gets_none_later(
     await first.close()
 
     second = await harness.agents.resume(harness.ctx, harness.spec(), "s-1")
-    with caplog.at_level(logging.WARNING, logger="columbina.agent_loop"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.agent_loop"):
         second.followup("Again.")
         await idle(second)
 

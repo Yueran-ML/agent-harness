@@ -7,13 +7,13 @@
 //!
 //! - `content_aware` (the default): the hole is filled by exemplars after Criminisi (patches of
 //!   9 × 9, sought within a window of 3 × the longer side of the hole's bounding box, by priority
-//!   of confidence times the data term: `columbina_retouch::inpaint::criminisi`) from the
+//!   of confidence times the data term: `clavilux_retouch::inpaint::criminisi`) from the
 //!   picture about it, sampled "current and below" (§9.1); where the hole's bounding box is longer
 //!   than [`LONGEST`] pixels it is filled at the pyramid level that makes it so, read there by the
 //!   stack, and resampled bicubically to the picture's pixels. Then the Laplace correction about
 //!   its edge, as healing makes it (§9.2).
 //! - `proximity`: the offset of a ring of 1.5 to 3 times the hole's radius whose band about the
-//!   hole fits best (`columbina_retouch::heal::proximity_offset`), then healed from there as the
+//!   hole fits best (`clavilux_retouch::heal::proximity_offset`), then healed from there as the
 //!   healing brush heals.
 //!
 //! The result is laid into the Retouch layer by the hole's soft edge: one `set_layer` (or the
@@ -23,12 +23,12 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_compose::Gpu;
-use columbina_model::layers::Hash;
-use columbina_model::{Look, Project};
-use columbina_pixels::{Format, Plane, Rect, Store, TileSet};
-use columbina_retouch::{filter, inpaint};
-use columbina_view::{Cursor, PointerKind};
+use clavilux_compose::Gpu;
+use clavilux_model::layers::Hash;
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{Format, Plane, Rect, Store, TileSet};
+use clavilux_retouch::{filter, inpaint};
+use clavilux_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{
@@ -269,7 +269,7 @@ fn near(pixels: &mut dyn Pixels, coverage: &Coverage, bounds: Rect) -> Result<Ne
 impl Near {
     /// The hole healed from the offset of the ring that fits best: what is written.
     fn healed(self, gpu: Option<&Arc<Gpu>>) -> Patch {
-        let offset = columbina_retouch::heal::proximity_offset(&self.plane, &self.mask);
+        let offset = clavilux_retouch::heal::proximity_offset(&self.plane, &self.mask);
         let local = [
             self.rect.x0 - self.region.x0,
             self.rect.y0 - self.region.y0,
@@ -279,7 +279,7 @@ impl Near {
         let healing = Healing {
             rect: self.rect,
             dest: cropped(&self.plane, self.region, self.rect),
-            source: columbina_retouch::heal::shifted(&self.plane, offset, local),
+            source: clavilux_retouch::heal::shifted(&self.plane, offset, local),
             mask: cropped(&self.mask, self.region, self.rect),
         };
         healing.healed(gpu)
@@ -407,7 +407,7 @@ impl Spotting {
         let Some(rect) = spot.unshown.filter(|_| due) else {
             return Ok(Changed::Marks);
         };
-        let tint = columbina_pixels::write_r8(
+        let tint = clavilux_pixels::write_r8(
             store,
             &spot.tint,
             (rect.x0, rect.y0),

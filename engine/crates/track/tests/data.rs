@@ -1,7 +1,7 @@
 //! The track data: its curves, their clearing and interpolation, Clip and Frame mode, copy and
 //! paste, and the change of scale.
 
-use columbina_track::{Adjusted, Component, Components, Mat3, Mode, Motion, TrackData};
+use clavilux_track::{Adjusted, Component, Components, Mat3, Mode, Motion, TrackData};
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9

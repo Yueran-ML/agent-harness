@@ -1,5 +1,5 @@
 [package]
-name = "columbina-audio"
+name = "clavilux-audio"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -11,13 +11,13 @@ workspace = true
 # The module `testing`: the check that a node's output does not depend on how the sound is cut
 # into blocks, the allocator that counts, the test nodes and the signals, for the tests of this
 # crate and of the crates that use it.
-# The allocations of the C++ of the stretch are counted too (`columbina-stretch`'s
+# The allocations of the C++ of the stretch are counted too (`clavilux-stretch`'s
 # `count-allocations`).
-testing = ["columbina-stretch/count-allocations"]
+testing = ["clavilux-stretch/count-allocations"]
 
 [dependencies]
 # The project that the graph is built from (src/graph/build.rs), and its resolved clips.
-columbina-model = { path = "../model" }
+clavilux-model = { path = "../model" }
 # The transforms of Fourier of real signals (src/fft.rs), and the complex numbers of their spectra.
 realfft.workspace = true
 rustfft.workspace = true
@@ -31,7 +31,7 @@ thiserror.workspace = true
 nnnoiseless.workspace = true
 # Signalsmith Stretch: the change of speed that keeps the pitch, and Pitch (src/fx/stretch.rs,
 # src/fx/pitch.rs, src/graph/clip.rs).
-columbina-stretch = { path = "../stretch" }
+clavilux-stretch = { path = "../stretch" }
 
 [target.'cfg(windows)'.dependencies]
 # The thread of the mix asks the system for the priority of audio (MMCSS "Pro Audio", or a time
@@ -45,9 +45,9 @@ libc.workspace = true
 
 [dev-dependencies]
 # The crate itself with its module `testing`, for the tests in tests/.
-columbina-audio = { path = ".", features = ["testing"] }
+clavilux-audio = { path = ".", features = ["testing"] }
 # The random projects of schema 3 (`samples::schema3_project`) and `Project::sample`.
-columbina-model = { path = "../model", features = ["sample"] }
+clavilux-model = { path = "../model", features = ["sample"] }
 proptest.workspace = true
 # The loudness of BS.1770 by another hand, to check ours against (tests/loudness.rs).
 ebur128.workspace = true

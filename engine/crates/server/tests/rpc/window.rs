@@ -446,7 +446,7 @@ async fn esc_restores_entire_keyed_windows_without_a_new_undo_step() {
 async fn native_outline_is_interpolated_while_numeric_movement_writes_the_left_key() {
     // The pixels of the outline are looked at: on a card, not on the software adapter, which
     // draws its edge otherwise.
-    if columbina_compose::card_for_tests().is_none() {
+    if clavilux_compose::card_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -534,13 +534,13 @@ async fn fixture(client: &mut Client) -> Value {
     let timeline = made["names"]["$timeline"].clone();
     let clip = made["names"]["$clip"].clone();
     let target = json!({"level":"clip","timeline":timeline,"clip":clip});
-    let mut node = columbina_model::Node::corrector("$node");
-    let columbina_model::NodeKind::Corrector(c) = &mut node.kind else {
+    let mut node = clavilux_model::Node::corrector("$node");
+    let clavilux_model::NodeKind::Corrector(c) = &mut node.kind else {
         unreachable!()
     };
-    c.windows.push(columbina_model::grade::Window::new(
+    c.windows.push(clavilux_model::grade::Window::new(
         "w1",
-        columbina_model::grade::WindowShape::circular(),
+        clavilux_model::grade::WindowShape::circular(),
     ));
     let added = client
         .apply(json!([{"op":"add_node","grade":target,"node":node,"links":[

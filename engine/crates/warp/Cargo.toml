@@ -1,5 +1,5 @@
 [package]
-name = "columbina-warp"
+name = "clavilux-warp"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -10,4 +10,4 @@ workspace = true
 [dependencies]
 # The planes of samples that the stack, the retouching and the warping share, in which the
 # fields, the freeze masks and the masks of an analysis come in and go out (src/field.rs).
-columbina-pixels = { path = "../pixels" }
+clavilux-pixels = { path = "../pixels" }

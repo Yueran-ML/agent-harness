@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundMusic } from '../src/BackgroundMusic';
-import { Credits, MODELS, SOFTWARE } from '../src/app/Credits';
+import { broughtSoftware, CLAVILUX_COPYRIGHT, Credits, FFMPEG_LICENCE, MODELS, SOFTWARE } from '../src/app/Credits';
 import { Words } from '../src/app/locale';
 import { Settings } from '../src/app/Settings';
 import {
@@ -61,32 +62,54 @@ describe('the credits and licences', () => {
     const credits = one('credits');
     expect(credits.previousElementSibling).toBe(one('about'));
     expect(credits.nextElementSibling).toBeNull();
-    expect(credits.querySelector('h3')?.textContent).toBe('Credits and licences');
+    expect(credits.querySelector('h3')?.textContent).toBe('Credits and licenses');
     expect(credits.querySelector('h3 + p')?.textContent)
-      .toBe('Columbina is made with the software and the data of others, each under its own licence.');
+      .toBe('Clavilux is made with the software and the data of others, each under its own license.');
     expect(credits.lastElementChild?.textContent)
-      .toBe('Their whole notices and the texts of their licences come with the application, beside its engine.');
+      .toBe('Their whole notices and the texts of their licenses come with the application, in its folder of licenses.');
   });
 
   it('name the software that the application brings, each with its licence and what it is used for', () => {
     render(sheet());
     expect(rows('credits-software').map(row => [row.name, row.licence])).toEqual([
-      ['FFmpeg', 'LGPL-3.0-or-later'],
+      ['FFmpeg', 'LGPL-2.1-or-later'],
       ['OpenColorIO', 'BSD-3-Clause'],
       ['LibRaw', 'CDDL-1.0'],
       ['Lensfun', 'CC BY-SA 3.0'],
       ['ONNX Runtime', 'MIT'],
+      ['DirectX Shader Compiler', 'Windows SDK'],
+      ['Signalsmith Stretch', 'MIT'],
       ['Independent JPEG Group', 'IJG'],
+      ['Electron', 'MIT'],
+      ['Chromium', 'BSD-3-Clause'],
+      ['Python', 'PSF-2.0'],
     ]);
-    const [ffmpeg, , , lensfun, , ijg] = rows('credits-software');
-    expect(ffmpeg.said).toEqual(['Reads, writes and converts video and sound.']);
+    const software = rows('credits-software');
+    const named = (name: string) => software.find(row => row.name === name)!;
+    expect(named('FFmpeg').said).toEqual(['Reads, writes and converts video and sound.']);
     // What the licence of the database of Lensfun asks to be said, and what that of the IJG does.
-    expect(lensfun.said).toEqual([
+    expect(named('Lensfun').said).toEqual([
       'Finds the corrections of a lens.',
       "Lens profiles from the Lensfun project's database, CC BY-SA 3.0.",
-      'Changed files of the database would be released under the same licence.',
+      'Changed files of the database would be released under the same license.',
     ]);
-    expect(ijg.said).toContain('This software is based in part on the work of the Independent JPEG Group.');
+    expect(named('Independent JPEG Group').said).toContain('This software is based in part on the work of the Independent JPEG Group.');
+    expect(named('DirectX Shader Compiler').said)
+      .toContain('It comes from the Windows SDK of Microsoft, whose terms for it are in the notices of the engine.');
+  });
+
+  it('name only what a package says it brings, with the licence of its FFmpeg', () => {
+    const bundled = { ffmpeg: 'LGPL-2.1-or-later', dxc: false, lensfun: false, onnxruntime: true };
+    expect(broughtSoftware(null)).toBe(SOFTWARE);
+    const brought = broughtSoftware(bundled).map(credit => credit.name);
+    expect(brought).not.toContain('Lensfun');
+    expect(brought).not.toContain('DirectX Shader Compiler');
+    expect(brought).toContain('ONNX Runtime');
+    expect(brought).toHaveLength(SOFTWARE.length - 2);
+    expect(broughtSoftware({ ...bundled, ffmpeg: 'LGPL-3.0-or-later' })[0].licence).toBe('LGPL-3.0-or-later');
+    expect(FFMPEG_LICENCE).toBe('LGPL-2.1-or-later');
+    render(<Credits onOpen={vi.fn()} bundled={{ ...bundled, onnxruntime: false }} />);
+    expect(rows('credits-software').map(row => row.name)).not.toContain('ONNX Runtime');
   });
 
   it('name the models that are downloaded, each with its licence, and what the makers of each ask to be said', () => {
@@ -94,23 +117,31 @@ describe('the credits and licences', () => {
     expect(one('credits').querySelector('.credits-title')?.textContent).toBe('Models that are downloaded when they are first used');
     const models = rows('credits-models');
     expect(models.map(row => [row.name, row.licence])).toEqual([
-      ['BlazeFace (MediaPipe)', 'Apache-2.0'],
-      ['Face Landmarker (MediaPipe)', 'Apache-2.0'],
-      ['Pose Landmarker (MediaPipe)', 'Apache-2.0'],
-      ['Selfie Multiclass Segmentation (MediaPipe)', 'Apache-2.0'],
       ['MI-GAN', 'MIT'],
       ['EfficientSAM', 'Apache-2.0'],
       ['BiRefNet', 'MIT'],
       ['MODNet', 'Apache-2.0'],
-      ['Real-ESRGAN', 'BSD-3-Clause'],
+      ['Silero VAD', 'MIT'],
+      ['VitTrack (OpenCV Zoo)', 'Apache-2.0'],
     ]);
     const migan = models.find(row => row.name === 'MI-GAN')!;
     expect(migan.said).toContain('MI-GAN was trained on the Places2 dataset, which its makers offer for non-commercial research and education only.');
-    // The models that the Columbina project made ONNX of say so, as their licences ask of a changed work.
-    for (const row of models.slice(0, 4)) {
-      expect(row.said).toContain('Converted to ONNX from the models of MediaPipe by the Columbina project.');
+  });
+
+  it('say the copyright of Clavilux as its LICENSE does', () => {
+    const licence = readFileSync('../LICENSE', 'utf8');
+    expect(licence.split(/\r?\n/)).toContain(CLAVILUX_COPYRIGHT);
+  });
+
+  it('name the models of the registry that can be downloaded, and no other', () => {
+    // A model can be downloaded only where every one of its files is pinned by its SHA-256.
+    type Entry = { id: string; licence: string; files: { sha256: string | null }[] };
+    const registry: { models: Entry[] } = JSON.parse(readFileSync('../engine/crates/infer/src/models.json', 'utf8'));
+    const pinned = registry.models.filter(model => model.files.every(file => typeof file.sha256 === 'string'));
+    expect(MODELS.map(credit => credit.id)).toEqual(pinned.map(model => model.id));
+    for (const credit of MODELS) {
+      expect(pinned.find(model => model.id === credit.id)!.licence.startsWith(credit.licence)).toBe(true);
     }
-    expect(models.at(-1)!.said).toContain('Converted to ONNX from the models of Real-ESRGAN by the Columbina project.');
   });
 
   it('open the page of what a name names in the browser of the system', () => {
@@ -148,8 +179,8 @@ describe('the credits and licences', () => {
     for (const table of [creditsHintsZh, creditsHintsJa]) expect(Object.values(table).filter(text => !text.endsWith('。'))).toEqual([]);
     // No sentence is held that the list does not say.
     const said = new Set([
-      'Columbina is made with the software and the data of others, each under its own licence.',
-      'Their whole notices and the texts of their licences come with the application, beside its engine.',
+      'Clavilux is made with the software and the data of others, each under its own license.',
+      'Their whole notices and the texts of their licenses come with the application, in its folder of licenses.',
       ...[...SOFTWARE, ...MODELS].flatMap(credit => [credit.use, ...(credit.notices ?? [])]),
     ]);
     expect(Object.keys(creditsHintsEn).filter(sentence => !said.has(sentence))).toEqual([]);

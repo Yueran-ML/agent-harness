@@ -5,7 +5,7 @@ from collections.abc import Callable
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.descent import descended
+from clavilux.descent import descended
 
 
 def times(table: dict[int, int]) -> Callable[[int], int | None]:

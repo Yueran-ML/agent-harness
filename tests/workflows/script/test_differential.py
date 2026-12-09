@@ -16,10 +16,10 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from columbina.workflows.script.errors import ScriptError, Where
-from columbina.workflows.script.interpret import Interpreter
-from columbina.workflows.script.validate import parsed
-from columbina.workflows.script.values import Limits, TaskValue
+from clavilux.workflows.script.errors import ScriptError, Where
+from clavilux.workflows.script.interpret import Interpreter
+from clavilux.workflows.script.validate import parsed
+from clavilux.workflows.script.values import Limits, TaskValue
 
 META = "META = {'name': 'differential', 'description': 'Generated local oracle.'}\n"
 

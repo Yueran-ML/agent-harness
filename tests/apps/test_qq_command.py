@@ -1,4 +1,4 @@
-"""The command ``columbina qq``: setting the assistant in QQ up, and running it."""
+"""The command ``clavilux qq``: setting the assistant in QQ up, and running it."""
 
 import io
 import json
@@ -8,14 +8,14 @@ from typing import cast
 
 import pytest
 
-from columbina.apps import launcher
-from columbina.apps import setup as chosen_service
-from columbina.apps.launcher import main
-from columbina.kernel import Entry
-from columbina.qq import setup as qq_setup
-from columbina.qq import store
-from columbina.qq.app import TOKEN_URL
-from columbina.session.lock import acquire
+from clavilux.apps import launcher
+from clavilux.apps import setup as chosen_service
+from clavilux.apps.launcher import main
+from clavilux.kernel import Entry
+from clavilux.qq import setup as qq_setup
+from clavilux.qq import store
+from clavilux.qq.app import TOKEN_URL
+from clavilux.session.lock import acquire
 from support.fake_qq import APP_ID, SECRET
 from support.vault import Memory
 
@@ -167,7 +167,7 @@ def test_the_status_is_answered_in_json(home: Path, capsys: pytest.CaptureFixtur
     answer = answer_of(capsys)
     assert isinstance(answer, dict)
     assert (answer["set_up"], answer["app_id"], answer["running"]) == (True, APP_ID, False)
-    assert answer["folder"] == str(home.parent / "Columbina" / "qq")
+    assert answer["folder"] == str(home.parent / "Clavilux" / "qq")
 
 
 def test_nothing_set_up_is_said_to_a_person(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -185,9 +185,9 @@ def test_an_assistant_that_does_not_run_is_said_to_a_person(
     assert main(["qq", "--status"]) == 0
 
     out = capsys.readouterr().out
-    where = home.parent / "Columbina" / "qq"
+    where = home.parent / "Clavilux" / "qq"
     assert f"The bot {APP_ID} is set up, and its assistant works in {where}." in out
-    assert "Its assistant does not run. 'columbina qq' runs it." in out
+    assert "Its assistant does not run. 'clavilux qq' runs it." in out
     assert "Nobody has paired with it yet." in out
     assert "What went wrong last: QQ refuses it" in out
 
@@ -262,7 +262,7 @@ def test_the_profile_of_the_assistant_is_printed(
     assert main(["qq", "--dump-config"]) == 0
 
     out = capsys.readouterr().out
-    assert "plugin: columbina.qq.bot" in out
+    assert "plugin: clavilux.qq.bot" in out
     assert "preset: read-only" in out
     assert "reasoning: 'off'" in out
 
@@ -279,7 +279,7 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[tuple[dict[str, Entry], Map
 
 
 def chosen(home: Path, text: str) -> None:
-    """What 'columbina setup' would have written: the service in use, and how hard it thinks."""
+    """What 'clavilux setup' would have written: the service in use, and how hard it thinks."""
     home.mkdir(parents=True, exist_ok=True)
     (home / chosen_service.CHOICE).write_text(text, encoding="utf-8")
 
@@ -300,9 +300,9 @@ def test_the_assistant_works_beside_the_home_of_the_program_or_where_it_is_told(
     assert main(["qq"]) == 0
 
     (entries, beside), (_, told) = runs
-    assert beside[store.ASSISTANT_HOME] == str(home.parent / "Columbina" / "qq")
+    assert beside[store.ASSISTANT_HOME] == str(home.parent / "Clavilux" / "qq")
     assert told[store.ASSISTANT_HOME] == str(home / "mine")
-    assert cast("dict[str, object]", entries["frontend"].config)["cwd"] == "${COLUMBINA_QQ_HOME}"
+    assert cast("dict[str, object]", entries["frontend"].config)["cwd"] == "${CLAVILUX_QQ_HOME}"
     # Nothing that changes files, runs commands or loads skills is loaded.
     for left_out in ("tool-write", "tool-edit", "tool-shell", "skills", "subagents"):
         assert entries[left_out].disabled

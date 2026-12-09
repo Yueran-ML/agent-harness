@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use columbina_media::{Converter, Hardware, MediaError, NativePicture, VideoDecoder};
-use columbina_model::{Identity, Media, Project, Rate, Time};
+use clavilux_media::{Converter, Hardware, MediaError, NativePicture, VideoDecoder};
+use clavilux_model::{Identity, Media, Project, Rate, Time};
 
 use super::camera_raw::{RawRead, Raws};
 use crate::transport::{Again, Source};
@@ -80,7 +80,7 @@ impl Input {
         // show frame 0 at the first frame's boundary (614 ticks for 25 fps in scale 15360).
         // This does not round fractional-speed positions up by half a frame: a tick before the
         // boundary still belongs to the preceding frame.
-        columbina_model::span::media_frame(tick, self.rate, self.duration)
+        clavilux_model::span::media_frame(tick, self.rate, self.duration)
     }
 }
 
@@ -629,7 +629,7 @@ impl Sources {
 pub(super) mod tests {
     use super::*;
     use crate::test_media::{media, number_in, Sample};
-    use columbina_model::{Identity, Proxy};
+    use clavilux_model::{Identity, Proxy};
 
     pub(in crate::play) fn sample() -> Option<Media> {
         sample_of(Sample::Fhd)
@@ -637,7 +637,7 @@ pub(super) mod tests {
 
     pub(in crate::play) fn sample_of(sample: Sample) -> Option<Media> {
         let made = media(sample)?;
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         Some(Media {
             id: "m1".into(),
             path: made.path.to_string_lossy().into_owned(),
@@ -652,12 +652,12 @@ pub(super) mod tests {
             bin: None,
             mark_in: None,
             mark_out: None,
-            color_override: columbina_model::ColorOverride::default(),
+            color_override: clavilux_model::ColorOverride::default(),
             audio_config: None,
-            slate: columbina_model::Slate::default(),
+            slate: clavilux_model::Slate::default(),
             raw: None,
             read_by: None,
-            ai: columbina_model::ai::MediaAi::default(),
+            ai: clavilux_model::ai::MediaAi::default(),
         })
     }
 
@@ -848,7 +848,7 @@ pub(super) mod tests {
         let pool = export.lock();
         assert_eq!(
             pool.slots[0].reader.as_ref().unwrap().decoder.path_used(),
-            columbina_media::HardwarePath::Software
+            clavilux_media::HardwarePath::Software
         );
         drop(pool);
         drop(sources);
@@ -1016,7 +1016,7 @@ pub(super) mod tests {
     /// the media's own, of 10, recorded as made of it where `current`, else of another source.
     fn scaled_media(dir: &std::path::Path, current: bool) -> Option<Media> {
         use crate::video_ai::made::super_scale::{file_name, settings_digest, MODEL, VERSION};
-        use columbina_model::super_scale::{Scaled, SuperScale};
+        use clavilux_model::super_scale::{Scaled, SuperScale};
         let other = crate::test_media::media(Sample::Fhd)?;
         let mut media = sample_of(Sample::Fhd10)?;
         let scale = SuperScale::new(2);

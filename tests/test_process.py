@@ -17,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from columbina import process, reaper
-from columbina.process import Completed, HeadTail, cleaned
+from clavilux import process, reaper
+from clavilux.process import Completed, HeadTail, cleaned
 from support.processes import alive, end, gone, python
 
 pytestmark = pytest.mark.timeout(60)
@@ -298,10 +298,10 @@ async def test_a_program_runs_in_the_directory_it_is_given(tmp_path: Path) -> No
 
 
 async def test_a_program_sees_the_environment_it_is_given(tmp_path: Path) -> None:
-    environment = {**os.environ, "COLUMBINA_TEST_API_KEY": "halyard"}
+    environment = {**os.environ, "CLAVILUX_TEST_API_KEY": "halyard"}
 
     done = await process.run(
-        python("import os; print(os.environ['COLUMBINA_TEST_API_KEY'])"),
+        python("import os; print(os.environ['CLAVILUX_TEST_API_KEY'])"),
         cwd=tmp_path,
         env=environment,
         timeout_seconds=30,
@@ -313,11 +313,11 @@ async def test_a_program_sees_the_environment_it_is_given(tmp_path: Path) -> Non
 async def test_a_program_given_no_environment_gets_this_one_without_its_secrets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_TEST_API_KEY", "sk-not-for-programs")
-    monkeypatch.setenv("COLUMBINA_TEST_WORD", "halyard")
+    monkeypatch.setenv("CLAVILUX_TEST_API_KEY", "sk-not-for-programs")
+    monkeypatch.setenv("CLAVILUX_TEST_WORD", "halyard")
     code = (
         "import os\n"
-        "print(os.environ.get('COLUMBINA_TEST_API_KEY'), os.environ.get('COLUMBINA_TEST_WORD'))\n"
+        "print(os.environ.get('CLAVILUX_TEST_API_KEY'), os.environ.get('CLAVILUX_TEST_WORD'))\n"
     )
 
     done = await process.run(python(code), cwd=tmp_path, timeout_seconds=30)
@@ -374,8 +374,8 @@ async def test_what_a_program_wrote_just_before_it_ended_is_not_lost(tmp_path: P
 
 
 async def test_a_program_that_cannot_be_started_raises(tmp_path: Path) -> None:
-    with pytest.raises(OSError, match="'no-such-program-of-columbina' could not be started"):
-        await process.run(["no-such-program-of-columbina"], cwd=tmp_path, timeout_seconds=30)
+    with pytest.raises(OSError, match="'no-such-program-of-clavilux' could not be started"):
+        await process.run(["no-such-program-of-clavilux"], cwd=tmp_path, timeout_seconds=30)
 
 
 async def test_arguments_that_no_program_can_be_given_raise_the_same_way(tmp_path: Path) -> None:
@@ -552,7 +552,7 @@ class SlowStart:
 ENDS_AS_A_COMMAND_STARTS = """
 import asyncio, sys, tempfile
 from pathlib import Path
-from columbina import process
+from clavilux import process
 
 
 async def main():
@@ -857,7 +857,7 @@ Two sleeps stay with it in its group. The file to write to is given after the co
 HOLDS_A_GROUP = """
 import asyncio, sys, threading
 from pathlib import Path
-from columbina import process, reaper
+from clavilux import process, reaper
 
 command, note, watched = sys.argv[1:]
 really_watch = reaper.watch
@@ -1126,7 +1126,7 @@ async def test_a_reaper_that_has_gone_is_started_again(
     assert await gone(first.pid)
     running = leaders(stays=True)
 
-    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.reaper"):
         reaping.watch(running.pid)
         running.kill()
 
@@ -1147,7 +1147,7 @@ async def test_a_reaper_that_cannot_be_told_of_a_program_even_once_more_is_given
 
     monkeypatch.setattr(reaper, "_told", refused)
 
-    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.reaper"):
         first = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
         second = await process.run(python("print('two')"), cwd=tmp_path, timeout_seconds=60)
 
@@ -1157,7 +1157,7 @@ async def test_a_reaper_that_cannot_be_told_of_a_program_even_once_more_is_given
         0,
         "two\n",
     )
-    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    (record,) = [record for record in caplog.records if record.name == "clavilux.reaper"]
     assert record.getMessage().endswith("the reaper could not be told of a command")
     # Both that were started were let go of, and none is started again.
     assert reaping._running is None
@@ -1199,7 +1199,7 @@ def test_the_reaper_holds_nothing_of_this_process(
 async def warned(caplog: pytest.LogCaptureFixture) -> None:
     """Wait until a failure of the reaper has been written down."""
     deadline = time.monotonic() + 20
-    while not any(record.name == "columbina.reaper" for record in caplog.records):
+    while not any(record.name == "clavilux.reaper" for record in caplog.records):
         assert time.monotonic() < deadline, "no failure of the reaper was written down"
         await asyncio.sleep(0.05)
 
@@ -1231,7 +1231,7 @@ async def test_where_no_reaper_runs_programs_run_all_the_same(
     def started() -> list[int]:
         return [int(pid) for pid in notes.read_text().split()] if notes.exists() else []
 
-    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.reaper"):
         first = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
         await warned(caplog)
         before = started()
@@ -1243,7 +1243,7 @@ async def test_where_no_reaper_runs_programs_run_all_the_same(
         0,
         "two\n",
     )
-    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    (record,) = [record for record in caplog.records if record.name == "clavilux.reaper"]
     assert record.levelno == logging.WARNING
     assert record.getMessage().startswith(
         "a command that runs when this process is killed goes on, with what it started: "
@@ -1263,11 +1263,11 @@ async def test_where_python_does_not_know_its_own_program_programs_run_all_the_s
     unknown: Any = (None, "-I", "-S", "-B", REAPER)
     monkeypatch.setattr(reaper, "_REAPERS", vars(reaper)["_Reapers"](unknown))
 
-    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.reaper"):
         done = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
 
     assert (done.exit_code, done.output) == (0, "one\n")
-    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    (record,) = [record for record in caplog.records if record.name == "clavilux.reaper"]
     assert "no reaper could be started" in record.getMessage()
 
 
@@ -1285,13 +1285,13 @@ async def test_a_reaper_that_no_thread_can_wait_for_is_let_go(
     monkeypatch.setattr(reaper, "_REAPERS", vars(reaper)["_Reapers"](python(SLEEPER)))
     began = time.monotonic()
 
-    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.reaper"):
         done = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
 
     assert (done.exit_code, done.output) == (0, "one\n")
     # What was started in its place was killed and waited for, not waited for until it ended.
     assert time.monotonic() - began < 20
-    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    (record,) = [record for record in caplog.records if record.name == "clavilux.reaper"]
     assert "the reaper could not be looked after: can't start new thread" in record.getMessage()
 
 
@@ -1540,7 +1540,7 @@ async def test_a_caller_that_fails_when_it_is_heard_does_not_keep_its_program_ru
     async def fails(exited: asyncio.Future[None]) -> None:
         raise RuntimeError("the service did not answer")
 
-    with caplog.at_level(logging.ERROR, logger="columbina.process"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.process"):
         done = await process.run(
             python(SAYS_WHO_AND_STAYS), cwd=tmp_path, timeout_seconds=1.0, before_stop=fails
         )
@@ -1565,7 +1565,7 @@ async def test_a_caller_that_takes_too_long_when_it_is_heard_is_given_up(
             left.append("told to stop")
 
     began = time.monotonic()
-    with caplog.at_level(logging.ERROR, logger="columbina.process"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.process"):
         done = await process.run(
             python(SAYS_WHO_AND_STAYS), cwd=tmp_path, timeout_seconds=0.5, before_stop=never_ends
         )
@@ -1595,7 +1595,7 @@ async def test_a_caller_that_does_not_let_go_when_it_is_given_up_does_not_hold_t
         over.set()
 
     began = time.monotonic()
-    with caplog.at_level(logging.ERROR, logger="columbina.process"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.process"):
         done = await process.run(
             python(SAYS_WHO_AND_STAYS), cwd=tmp_path, timeout_seconds=0.5, before_stop=holds_on
         )
@@ -1616,7 +1616,7 @@ async def test_a_caller_that_is_cancelled_inside_what_it_does_is_no_cancellation
     async def gives_up(exited: asyncio.Future[None]) -> None:
         raise asyncio.CancelledError
 
-    with caplog.at_level(logging.ERROR, logger="columbina.process"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.process"):
         done = await process.run(
             python(SAYS_WHO_AND_STAYS), cwd=tmp_path, timeout_seconds=1.0, before_stop=gives_up
         )
@@ -1673,7 +1673,7 @@ if sys.platform == "win32":
     import functools
     import itertools
 
-    from columbina.descent import descended
+    from clavilux.descent import descended
 
     class Failing:
         """A library of the system, of which one function fails."""
@@ -1731,7 +1731,7 @@ if sys.platform == "win32":
         monkeypatch.setattr(process, "_REAP_SECONDS", 0.3)
         monkeypatch.setattr(process, "_DRAIN_SECONDS", 0.3)
 
-        with caplog.at_level(logging.ERROR, logger="columbina.process"):
+        with caplog.at_level(logging.ERROR, logger="clavilux.process"):
             done = await process.run(
                 python(STARTS_ANOTHER_AND_STAYS), cwd=tmp_path, timeout_seconds=1.0
             )
@@ -2135,13 +2135,13 @@ def test_variables_that_sound_like_secrets_are_not_passed_on() -> None:
         "DB_PASSWORD": "p",
         "Client_Secret": "s",
         "HOME": "/home/me",
-        "COLUMBINA_HOME": "/home/me/.columbina",
+        "CLAVILUX_HOME": "/home/me/.clavilux",
     }
 
     assert cleaned(environment) == {
         "PATH": "/usr/bin",
         "HOME": "/home/me",
-        "COLUMBINA_HOME": "/home/me/.columbina",
+        "CLAVILUX_HOME": "/home/me/.clavilux",
     }
 
 

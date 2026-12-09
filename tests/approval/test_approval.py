@@ -8,9 +8,9 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-import columbina.approval
-import columbina.session
-from columbina.approval import (
+import clavilux.approval
+import clavilux.session
+from clavilux.approval import (
     APPROVAL,
     APPROVAL_ASK,
     Approval,
@@ -21,15 +21,15 @@ from columbina.approval import (
     Outcome,
     Policy,
 )
-from columbina.kernel import Context
-from columbina.session import SESSIONS, Session, Sessions
+from clavilux.kernel import Context
+from clavilux.session import SESSIONS, Session, Sessions
 
 OUTCOMES: tuple[Outcome, ...] = ("allowed-once", "rejected", "cancelled", "unavailable")
 
 
 async def program(ctx: Context, tmp_path: Path, **config: str) -> tuple[Sessions, Approval]:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.approval, config)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.approval, config)
     return ctx.use(SESSIONS), ctx.use(APPROVAL)
 
 
@@ -178,7 +178,7 @@ async def test_a_listener_that_fails_is_nobody_and_the_failure_is_logged(
 
     ctx.on(APPROVAL_ASK, responder)
 
-    with caplog.at_level(logging.ERROR, logger="columbina.approval"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.approval"):
         outcome = await approval.ask(ctx, question(session))
 
     assert outcome == "unavailable"
@@ -210,7 +210,7 @@ async def test_an_answer_that_is_none_of_the_four_allows_nothing(
 ) -> None:
     answering(ctx, answer)
 
-    with caplog.at_level(logging.ERROR, logger="columbina.approval"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.approval"):
         outcome = await approval.ask(ctx, question(session))
 
     assert isinstance(outcome, str)
@@ -329,7 +329,7 @@ async def test_a_policy_that_does_not_exist_is_refused(
 
     assert written(session) == []
     with pytest.raises(ValidationError):
-        await Context().plugin(columbina.approval, {"policy": "always"})
+        await Context().plugin(clavilux.approval, {"policy": "always"})
 
 
 async def test_a_session_that_is_taken_up_again_has_the_policy_it_had(
@@ -366,7 +366,7 @@ async def test_a_session_with_questions_can_be_read_by_a_program_without_approva
 
     second = Context()
     try:
-        await second.plugin(columbina.session, {"root": tmp_path / "sessions"})
+        await second.plugin(clavilux.session, {"root": tmp_path / "sessions"})
 
         resumed = second.use(SESSIONS).resume(second, work, "s-1")
 

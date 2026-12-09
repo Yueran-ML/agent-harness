@@ -145,22 +145,22 @@ def _ran(
         yaml.safe_dump(
             [
                 {"insert": plugins},
-                {"id": "model", "plugin": "columbina.llm.adapters.scripted", "config": model},
+                {"id": "model", "plugin": "clavilux.llm.adapters.scripted", "config": model},
             ]
         ),
         encoding="utf-8",
     )
-    env = {name: value for name, value in os.environ.items() if not name.startswith("COLUMBINA_")}
+    env = {name: value for name, value in os.environ.items() if not name.startswith("CLAVILUX_")}
     env.pop("DEEPSEEK_API_KEY", None)
     env |= {
-        "COLUMBINA_HOME": str(work.parent / "home"),
-        "COLUMBINA_AGENTS_HOME": str(work.parent / "agents"),
+        "CLAVILUX_HOME": str(work.parent / "home"),
+        "CLAVILUX_AGENTS_HOME": str(work.parent / "agents"),
         "PYTHONPATH": str(ROOT / "examples"),
         "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
     }
 
     done = subprocess.run(
-        [sys.executable, "-m", "columbina", "run", "--json", "--profile", "headless",
+        [sys.executable, "-m", "clavilux", "run", "--json", "--profile", "headless",
          "--patch", str(patch), "--cwd", str(work), *more, "Do it."],
         env=env, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False,
     )  # fmt: skip

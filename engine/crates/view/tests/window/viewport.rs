@@ -1,5 +1,5 @@
 use super::*;
-use columbina_view::{Cursor, Navigation, Pointer, Presentation, Viewport};
+use clavilux_view::{Cursor, Navigation, Pointer, Presentation, Viewport};
 use windows::Win32::UI::WindowsAndMessaging::WM_MOUSEMOVE;
 
 pub(super) fn until_presentation(
@@ -48,7 +48,7 @@ fn pointer(view: &View, events: &Mutex<Vec<Event>>) -> Pointer {
 }
 
 fn reject_unpresented_picture_dimensions(in_flight: bool) {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(800, 300, 400, 300);
     let events = Arc::new(Mutex::new(Vec::new()));
     let report = {
@@ -129,7 +129,7 @@ fn an_in_flight_new_picture_size_rejects_navigation_before_presentation() {
 #[test]
 #[ignore = "needs a Windows desktop: run with --ignored"]
 fn same_size_submissions_allow_navigation_and_clear_retires_it() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(800, 300, 400, 300);
     let events = Arc::new(Mutex::new(Vec::new()));
     let report = {
@@ -196,8 +196,8 @@ fn same_size_submissions_allow_navigation_and_clear_retires_it() {
 
     // Every RGB entry shares the submission path, including overlay-bearing timeline frames.
     let card = view.gpu();
-    let original = columbina_compose::Target::preview(&card, 128, 72).unwrap();
-    let larger = columbina_compose::Target::preview(&card, 256, 144).unwrap();
+    let original = clavilux_compose::Target::preview(&card, 128, 72).unwrap();
+    let larger = clavilux_compose::Target::preview(&card, 256, 144).unwrap();
     view.show(false).unwrap();
     view.present_texture_overlay(Arc::clone(larger.texture()), Arc::clone(&card), 43, None)
         .unwrap();
@@ -234,7 +234,7 @@ fn same_size_submissions_allow_navigation_and_clear_retires_it() {
 #[test]
 #[ignore = "needs a Windows desktop: run with --ignored"]
 fn pending_navigation_composes_while_pointer_geometry_stays_successfully_presented() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(800, 300, 400, 300);
     let events = Arc::new(Mutex::new(Vec::new()));
     let report = {
@@ -317,7 +317,7 @@ fn pending_navigation_composes_while_pointer_geometry_stays_successfully_present
 #[test]
 #[ignore = "needs a Windows desktop: run with --ignored"]
 fn a_pointer_uses_the_last_presented_frame_until_a_queued_frame_or_viewport_is_shown() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(800, 300, 400, 300);
     let events = Arc::new(Mutex::new(Vec::new()));
     let report = {

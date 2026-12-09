@@ -12,7 +12,7 @@ export function QqGroups() {
   const words = useWords();
   const said = words.label.work.groups;
   const told = words.hint.work.groups;
-  const bridge = window.columbina?.qqGroups ? window.columbina : undefined;
+  const bridge = window.clavilux?.qqGroups ? window.clavilux : undefined;
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   // The memory that is shown, of one group at a time.

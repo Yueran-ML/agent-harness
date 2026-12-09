@@ -56,8 +56,8 @@ pub mod mask;
 pub mod relight;
 pub mod removal;
 
-use columbina_model::grade::ai::{MagicMask, NodeEffect};
-use columbina_model::grade::window::WindowTracking;
+use clavilux_model::grade::ai::{MagicMask, NodeEffect};
+use clavilux_model::grade::window::WindowTracking;
 
 use crate::color::Filter;
 
@@ -166,14 +166,14 @@ impl std::fmt::Debug for Codes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::grade::ai::{DepthMap, MaskFinesse, MaskQuality, ObjectRemoval};
+    use clavilux_model::grade::ai::{DepthMap, MaskFinesse, MaskQuality, ObjectRemoval};
 
     /// A Magic Mask of one object, clicked once.
     fn one_object() -> MagicMask {
         MagicMask {
-            objects: vec![columbina_model::grade::ai::MaskObject {
+            objects: vec![clavilux_model::grade::ai::MaskObject {
                 id: "o1".into(),
-                clicks: vec![columbina_model::grade::ai::MaskClick {
+                clicks: vec![clavilux_model::grade::ai::MaskClick {
                     frame: 0,
                     x: 0.5,
                     y: 0.5,

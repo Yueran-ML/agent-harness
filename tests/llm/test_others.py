@@ -15,29 +15,29 @@ import httpx
 import pytest
 from pydantic import JsonValue
 
-import columbina.llm.others
-import columbina.llm.throttle
-from columbina.agent import REQUEST, RequestDraft
-from columbina.kernel import Context, Next
-from columbina.llm import LLM, CallConfig, LlmRequest, TextBlock, UserMessage
-from columbina.llm.adapters.anthropic_messages import AnthropicMessages
-from columbina.llm.adapters.openai_chat import OpenAIChat
-from columbina.llm.adapters.openai_responses import OpenAIResponses
-from columbina.llm.adapters.scripted import Call, Reply, Scripted
-from columbina.llm.credentials import keep, origin_of
-from columbina.llm.others import OTHERS, Others, known_services, named
-from columbina.llm.services import PRESETS, preset
-from columbina.llm.throttle import THROTTLE, ServiceState
-from columbina.prices import SPENDING, Price, Prices, Spending, SpentElsewhereEvent
-from columbina.session import ToolResultEvent
-from columbina.workflows import RunError, Workflows
-from columbina.workflows.agents import refused_service
-from columbina.workflows.config import Config
-from columbina.workflows.events import WorkflowStartedEvent
-from columbina.workflows.journal import read_journal
-from columbina.workflows.notices import SERVICE_DENIED
-from columbina.workflows.records import RunFiles, RunRecord, RunStore
-from columbina.workflows.types import RunHandle
+import clavilux.llm.others
+import clavilux.llm.throttle
+from clavilux.agent import REQUEST, RequestDraft
+from clavilux.kernel import Context, Next
+from clavilux.llm import LLM, CallConfig, LlmRequest, TextBlock, UserMessage
+from clavilux.llm.adapters.anthropic_messages import AnthropicMessages
+from clavilux.llm.adapters.openai_chat import OpenAIChat
+from clavilux.llm.adapters.openai_responses import OpenAIResponses
+from clavilux.llm.adapters.scripted import Call, Reply, Scripted
+from clavilux.llm.credentials import keep, origin_of
+from clavilux.llm.others import OTHERS, Others, known_services, named
+from clavilux.llm.services import PRESETS, preset
+from clavilux.llm.throttle import THROTTLE, ServiceState
+from clavilux.prices import SPENDING, Price, Prices, Spending, SpentElsewhereEvent
+from clavilux.session import ToolResultEvent
+from clavilux.workflows import RunError, Workflows
+from clavilux.workflows.agents import refused_service
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import WorkflowStartedEvent
+from clavilux.workflows.journal import read_journal
+from clavilux.workflows.notices import SERVICE_DENIED
+from clavilux.workflows.records import RunFiles, RunRecord, RunStore
+from clavilux.workflows.types import RunHandle
 from support.loop import Harness, idle
 from workflows import test_run
 from workflows.test_agents import AnthropicScripted
@@ -179,7 +179,7 @@ def test_the_known_services_are_those_known_by_name_with_an_adapter_or_allowed(
 async def test_a_stored_key_makes_the_adapter_when_the_service_is_first_named(
     harness: Harness, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="columbina.llm.others")
+    caplog.set_level(logging.INFO, logger="clavilux.llm.others")
     others, fake = others_of(harness, stored_key(tmp_path / "credentials.json"))
     llm = harness.ctx.use(LLM)
 
@@ -334,7 +334,7 @@ async def test_the_plugin_provides_the_adapters_and_takes_them_when_it_goes(
     harness: Harness, tmp_path: Path
 ) -> None:
     keys = stored_key(tmp_path / "credentials.json")
-    fiber = harness.ctx.plugin(columbina.llm.others, {"keys": keys})
+    fiber = harness.ctx.plugin(clavilux.llm.others, {"keys": keys})
     await fiber
     others = harness.ctx.use(OTHERS)
     assert await others.adapter("moonshot")
@@ -591,7 +591,7 @@ async def test_a_project_script_never_reaches_another_service(harness: Harness) 
 
 async def test_another_service_is_priced_and_throttled_as_itself(harness: Harness) -> None:
     await harness.ctx.plugin(
-        columbina.llm.throttle, {"services": {"moonshot": {"start": 1, "most": 1}}}
+        clavilux.llm.throttle, {"services": {"moonshot": {"start": 1, "most": 1}}}
     )
     throttle = harness.ctx.use(THROTTLE)
     seen: list[tuple[ServiceState, ServiceState]] = []
@@ -757,7 +757,7 @@ async def test_a_service_that_nothing_can_ask_is_refused_with_none_to_use(
     assert refusal == (
         "there is no usable service 'moonshot' for the model 'moonshot/kimi': it is not known, "
         "or no key is stored for it. None of the services that may receive the prompts of this "
-        "run can be used now (fake, moonshot): enter a key for one of them with 'columbina setup'."
+        "run can be used now (fake, moonshot): enter a key for one of them with 'clavilux setup'."
     )
     assert await refused_service(factory.ctx, config, run, "fake/m") is None
     assert await refused_service(factory.ctx, config, run, "m") is None

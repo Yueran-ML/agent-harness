@@ -5,7 +5,7 @@ from typing import cast
 import pytest
 from pydantic import JsonValue
 
-from columbina.llm import (
+from clavilux.llm import (
     Assembler,
     AssistantMessage,
     BlockEnd,

@@ -77,7 +77,7 @@ const entries = {
   'Audio': ['音频', 'オーディオ'],
   'Still': ['静帧', 'スチル'],
   'Dialogue': ['对白', 'ダイアログ'],
-  'Effect': ['音效', 'エフェクト'],
+  'Effect': ['音效', '効果音'],
   'Music': ['音乐', '音楽'],
   'Silence': ['静音', '無音'],
   'Uncategorized': ['未分类', '未分類'],
@@ -90,9 +90,9 @@ const entries = {
   'Clear Classification': ['清除分类', '分類を消去'],
   'Remove': ['移除', '削除'],
   // The sentences of the window, of the Collections and of Clear Classification.
-  'No faces have been analysed yet: choose media in the media pool, then Analyze clips for people in its AI Tools.': [
+  'No faces have been analyzed yet: choose media in the media pool, then Analyze clips for people in its AI Tools.': [
     '还没有分析过人脸。请在媒体池中选择媒体，然后在“AI 工具”中选择“分析片段中的人物”。',
-    'まだ顔を分析していません。メディアプールでメディアを選び、「AI ツール」の「クリップの人物を分析」を選んでください。',
+    'まだ顔を解析していません。メディアプールでメディアを選び、「AI ツール」の「クリップの人物を解析」を選んでください。',
   ],
   'Drag faces onto a person to tag them, onto Other People to untag them, or onto New Person.': [
     '把人脸拖到某个人物上即可标记，拖到“其他人物”上即取消标记，拖到“新建人物”上即新建人物。',
@@ -101,14 +101,14 @@ const entries = {
   'A name given here is written to the People of the media that the person is seen in.': [
     '在此输入的姓名将写入该人物所出现素材的“人物”字段。', 'ここで付けた名前は、その人物が映っているメディアの「人物」に書き込まれます。',
   ],
-  'Every face analysed and every person are taken away from the project. Undo brings them back.': [
-    '将从项目中移除所有已分析的人脸和所有人物。撤销可以恢复。', 'プロジェクトから分析済みの顔とすべての人物を削除します。元に戻すと復元されます。',
+  'All analyzed faces and people will be removed from the project. Undo brings them back.': [
+    '将从项目中移除所有已分析的人脸和所有人物。撤销可以恢复。', 'プロジェクトから解析済みの顔とすべての人物を削除します。元に戻すと復元されます。',
   ],
   'The people could not be listed.': ['无法列出人物。', '人物を一覧にできませんでした。'],
   'The faces could not be tagged.': ['无法标记这些人脸。', '顔にタグを付けられませんでした。'],
   'The name or the role could not be written.': ['无法写入姓名或角色。', '名前または役割を書き込めませんでした。'],
   'The face database could not be reset.': ['无法重置人脸数据库。', '顔データベースをリセットできませんでした。'],
-  'The models that find and recognise faces are not installed.': [
+  'The models that find and recognize faces are not installed.': [
     '用于查找和识别人脸的模型还没有安装。', '顔を見つけて識別するモデルがインストールされていません。',
   ],
   'A smart bin needs a name and at least one rule.': ['智能素材箱需要一个名称和至少一条规则。', 'スマートビンには名前と 1 つ以上のルールが必要です。'],
@@ -129,7 +129,7 @@ const entries = {
     '「マスター設定」で「自動スマートビン」をオンにすると、人物とサウンドのコレクションが自動で作られます。',
   ],
   'The smart bin could not be saved.': ['无法保存智能素材箱。', 'スマートビンを保存できませんでした。'],
-  'The audio category and subcategories of {n} media are removed. Undo brings them back.': [
+  'The audio category and subcategories of {n} media items will be removed. Undo brings them back.': [
     '将移除 {n} 项素材的音频类别和子类别。撤销可以恢复。',
     '{n} 件のメディアのオーディオカテゴリーとサブカテゴリーを削除します。元に戻すと復元されます。',
   ],

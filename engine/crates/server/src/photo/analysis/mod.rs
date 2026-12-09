@@ -36,13 +36,13 @@ mod tests;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use columbina_infer::models::Run;
-use columbina_infer::{Cancel, InferError, Input, Output, Registry, Runtime};
-use columbina_model::beauty::Reshape;
-use columbina_model::layers::{Hash, LayerContent};
-use columbina_model::photo_analysis::{band_of, mesh, Analysis};
-use columbina_model::{Look, Op, Project};
-use columbina_pixels::{PixelsError, Store};
+use clavilux_infer::models::Run;
+use clavilux_infer::{Cancel, InferError, Input, Output, Registry, Runtime};
+use clavilux_model::beauty::Reshape;
+use clavilux_model::layers::{Hash, LayerContent};
+use clavilux_model::photo_analysis::{band_of, mesh, Analysis};
+use clavilux_model::{Look, Op, Project};
+use clavilux_pixels::{PixelsError, Store};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -63,7 +63,7 @@ pub const PEOPLE: &str = "people";
 /// The stage while its parts are found.
 pub const PARTS: &str = "parts";
 
-/// A file of a model of the registry (`columbina_infer::registry`).
+/// A file of a model of the registry (`clavilux_infer::registry`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Model {
     pub id: &'static str,

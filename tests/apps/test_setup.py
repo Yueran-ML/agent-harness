@@ -1,4 +1,4 @@
-"""What ``columbina setup`` does: the service of the model is chosen, and its key is stored."""
+"""What ``clavilux setup`` does: the service of the model is chosen, and its key is stored."""
 
 import json
 import traceback
@@ -8,16 +8,16 @@ from typing import Any
 import pytest
 import yaml
 
-from columbina.apps import setup
-from columbina.apps.setup import Chosen, Own, SetupError, chosen, forget, service_named
-from columbina.llm import credentials
-from columbina.llm.credentials import CredentialsError, Kept, keep
-from columbina.llm.services import PRESETS, Service, adapter_config
+from clavilux.apps import setup
+from clavilux.apps.setup import Chosen, Own, SetupError, chosen, forget, service_named
+from clavilux.llm import credentials
+from clavilux.llm.credentials import CredentialsError, Kept, keep
+from clavilux.llm.services import PRESETS, Service, adapter_config
 from support.vault import Memory
 
 KEY = "sk-test-0123456789"
 OTHER = "sk-other-9876543210"
-HEAD = "# Written by 'columbina setup'. It holds no key.\n"
+HEAD = "# Written by 'clavilux setup'. It holds no key.\n"
 ASK_SERVICE = "Service, by its number or its name [deepseek]: "
 ASK_WINDOW = "How many tokens the model takes, if you know (Enter if not): "
 ASK_ADDRESS = "Its address, up to but without /chat/completions (Enter goes back): "
@@ -159,12 +159,12 @@ def test_what_a_person_is_told_the_first_time(home: Path) -> None:
             "   9  ollama       Ollama on this machine     asks for no key",
             "  10  lmstudio     LM Studio on this machine  asks for no key",
             "",
-            "None of them is chosen yet. The profiles that come with Columbina talk to deepseek.",
+            "None of them is chosen yet. The profiles that come with Clavilux talk to deepseek.",
             ADDED,
             "",
             NOT_SHOWN,
             "",
-            "Stored. Columbina talks to deepseek now, with the model deepseek-flash.",
+            "Stored. Clavilux talks to deepseek now, with the model deepseek-flash.",
             f"What was chosen is in {home / 'provider.yml'}.",
             in_the_file(home),
         ]
@@ -179,9 +179,9 @@ def test_a_key_that_a_keyring_took_lies_in_no_file_and_the_person_is_told_so(hom
     set_up(home, person)
 
     assert person.shown[-3:] == [
-        "Stored. Columbina talks to deepseek now, with the model deepseek-flash.",
+        "Stored. Clavilux talks to deepseek now, with the model deepseek-flash.",
         f"What was chosen is in {home / 'provider.yml'}.",
-        f"The key is in {IN_A_KEYRING}. No file of Columbina holds it.",
+        f"The key is in {IN_A_KEYRING}. No file of Clavilux holds it.",
     ]
     assert KEY not in person.told
     assert keys(home) == {"deepseek": None}
@@ -220,7 +220,7 @@ def test_a_service_is_chosen_by_its_name(home: Path) -> None:
     assert person.asked == [ASK_SERVICE, "Model: ", ASK_WINDOW]
     assert written(home) == {"use": "openai", "services": {"openai": {"model": "gpt-test"}}}
     assert person.shown[-3:] == [
-        "Stored. Columbina talks to openai now, with the model gpt-test.",
+        "Stored. Clavilux talks to openai now, with the model gpt-test.",
         f"What was chosen is in {home / 'provider.yml'}.",
         "No key is stored for openai. Set the variable OPENAI_API_KEY before the program is "
         "started, or run this again.",
@@ -629,10 +629,10 @@ def test_the_key_of_a_service_of_ones_own_may_be_in_the_variable_for_such_keys(
     by_hand(home, "services:\n  mine:\n    base_url: http://localhost:8000/v1\n    model: tiny\n")
     person = Person("mine", "", "")
 
-    set_up(home, person, {"COLUMBINA_API_KEY": KEY})
+    set_up(home, person, {"CLAVILUX_API_KEY": KEY})
 
     assert (
-        "  11  mine         http://localhost:8000/v1   its key is in the variable COLUMBINA_API_KEY"
+        "  11  mine         http://localhost:8000/v1   its key is in the variable CLAVILUX_API_KEY"
     ) in person.told.splitlines()
     assert person.asked_unseen == ["A key to store as well, or Enter for none: "]
 
@@ -691,10 +691,10 @@ def test_the_file_of_what_was_chosen_holds_no_key_and_says_so(home: Path) -> Non
 def test_the_variables_that_go_before_what_is_stored_are_named(home: Path) -> None:
     quiet, told = Person("", ""), Person("", "")
     env = {
-        "COLUMBINA_MODEL": "another-model",
-        "COLUMBINA_CONTEXT_WINDOW": "1000",
-        "COLUMBINA_PROVIDER": "openai",
-        "COLUMBINA_HOME": str(home),
+        "CLAVILUX_MODEL": "another-model",
+        "CLAVILUX_CONTEXT_WINDOW": "1000",
+        "CLAVILUX_PROVIDER": "openai",
+        "CLAVILUX_HOME": str(home),
     }
 
     set_up(home, quiet)
@@ -702,9 +702,9 @@ def test_the_variables_that_go_before_what_is_stored_are_named(home: Path) -> No
 
     assert not any("goes before what is stored here" in line for line in quiet.shown)
     assert told.shown[-3:] == [
-        "The variable COLUMBINA_PROVIDER is set, and it goes before what is stored here.",
-        "The variable COLUMBINA_MODEL is set, and it goes before what is stored here.",
-        "The variable COLUMBINA_CONTEXT_WINDOW is set, and it goes before what is stored here.",
+        "The variable CLAVILUX_PROVIDER is set, and it goes before what is stored here.",
+        "The variable CLAVILUX_MODEL is set, and it goes before what is stored here.",
+        "The variable CLAVILUX_CONTEXT_WINDOW is set, and it goes before what is stored here.",
     ]
 
 
@@ -714,44 +714,44 @@ def test_the_variables_that_go_before_what_is_stored_are_named(home: Path) -> No
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
-        ("use: [", "is not YAML. Run 'columbina setup' again, or delete the file"),
+        ("use: [", "is not YAML. Run 'clavilux setup' again, or delete the file"),
         (
             "- deepseek\n",
-            "is not what 'columbina setup' writes: the whole of it: Input should be a valid "
-            "dictionary or instance of Chosen. Run 'columbina setup' again, or delete the file",
+            "is not what 'clavilux setup' writes: the whole of it: Input should be a valid "
+            "dictionary or instance of Chosen. Run 'clavilux setup' again, or delete the file",
         ),
         (
             "use: deepseek\nkey: sk-test\n",
-            "is not what 'columbina setup' writes: key: Extra inputs are not permitted. Run "
-            "'columbina setup' again, or delete the file",
+            "is not what 'clavilux setup' writes: key: Extra inputs are not permitted. Run "
+            "'clavilux setup' again, or delete the file",
         ),
         (
             "services:\n  mine:\n    context_window: 0\n",
-            "is not what 'columbina setup' writes: services.mine.context_window: Input should "
-            "be greater than 0. Run 'columbina setup' again, or delete the file",
+            "is not what 'clavilux setup' writes: services.mine.context_window: Input should "
+            "be greater than 0. Run 'clavilux setup' again, or delete the file",
         ),
         (
             "services:\n  mine:\n    api_key: sk-test\n",
-            "is not what 'columbina setup' writes: services.mine.api_key: Extra inputs are not "
-            "permitted. Run 'columbina setup' again, or delete the file",
+            "is not what 'clavilux setup' writes: services.mine.api_key: Extra inputs are not "
+            "permitted. Run 'clavilux setup' again, or delete the file",
         ),
         (
             "use: 2026-13-01\n",
-            "gives a value that cannot be read: month must be in 1..12. Run 'columbina setup' "
+            "gives a value that cannot be read: month must be in 1..12. Run 'clavilux setup' "
             "again, or delete the file",
         ),
         (
             "use: 2026-01-01\n",
-            "is not what 'columbina setup' writes: use: Input should be a valid string. Run "
-            "'columbina setup' again, or delete the file",
+            "is not what 'clavilux setup' writes: use: Input should be a valid string. Run "
+            "'clavilux setup' again, or delete the file",
         ),
         (
             "use: " + "[" * 3000 + "]" * 3000 + "\n",
-            "is nested too deeply. Run 'columbina setup' again, or delete the file",
+            "is nested too deeply. Run 'clavilux setup' again, or delete the file",
         ),
         (
             "services:\n  mine: &said\n    model: tiny\n  other: *said\n",
-            "uses a value again by its name, which is not read here. Run 'columbina setup' "
+            "uses a value again by its name, which is not read here. Run 'clavilux setup' "
             "again, or delete the file",
         ),
     ],
@@ -822,8 +822,8 @@ def test_keys_that_cannot_be_read_are_said_before_anything_is_asked(home: Path) 
         set_up(home, person)
 
     assert str(refused.value) == (
-        f"the file of stored keys, {home / 'credentials.json'}, is not what 'columbina setup' "
-        "writes, so it is not used. Delete it, and enter the keys again with 'columbina setup'"
+        f"the file of stored keys, {home / 'credentials.json'}, is not what 'clavilux setup' "
+        "writes, so it is not used. Delete it, and enter the keys again with 'clavilux setup'"
     )
     assert person.asked == []
     assert person.shown == []
@@ -921,7 +921,7 @@ def test_a_service_of_ones_own_is_what_was_said_of_it() -> None:
         name="mine",
         title="http://localhost:8000/v1",
         base_url="http://localhost:8000/v1",
-        key_env="COLUMBINA_API_KEY",
+        key_env="CLAVILUX_API_KEY",
         key_required=False,
         model="tiny",
         context_window=32768,
@@ -941,7 +941,7 @@ def test_a_service_that_was_added_under_a_name_that_is_known_now_stays_ones_own(
         name="google",
         title=gateway,
         base_url=gateway,
-        key_env="COLUMBINA_API_KEY",
+        key_env="CLAVILUX_API_KEY",
         key_required=False,
         model="tiny",
         effort="low",
@@ -977,7 +977,7 @@ def test_a_name_that_no_service_has_is_refused_with_the_names_that_there_are() -
         assert str(refused.value) == (
             f"there is no service {name!r}. The services are: deepseek, openai, anthropic, "
             "google, openrouter, moonshot, zhipu, siliconflow, ollama, lmstudio, mine, zebra. "
-            "Another one is added with 'columbina setup'"
+            "Another one is added with 'clavilux setup'"
         )
 
 
@@ -1087,7 +1087,7 @@ def test_keys_that_cannot_be_read_are_not_forgotten(home: Path) -> None:
     with pytest.raises(SetupError) as refused:
         forget(home, "deepseek", print)
 
-    assert "is not what 'columbina setup' writes" in str(refused.value)
+    assert "is not what 'clavilux setup' writes" in str(refused.value)
     assert KEY not in str(refused.value)
 
 
@@ -1202,7 +1202,7 @@ def test_asking_stores_nothing_and_storing_asks_nothing(home: Path) -> None:
     }
     assert person.shown[len(shown_while_asking) :] == [
         "",
-        "Stored. Columbina talks to openai now, with the model gpt-test.",
+        "Stored. Clavilux talks to openai now, with the model gpt-test.",
         f"What was chosen is in {home / 'provider.yml'}.",
         in_the_file(home),
     ]
@@ -1286,7 +1286,7 @@ def entry(
 
 def added(name: str, base_url: str, **said: Any) -> dict[str, object]:
     """What another program is told of a service that the user added."""
-    return entry(name, base_url, base_url, own=True, key_env="COLUMBINA_API_KEY", **said)
+    return entry(name, base_url, base_url, own=True, key_env="CLAVILUX_API_KEY", **said)
 
 
 PAGES = {service.name: service.key_page for service in PRESETS}
@@ -1423,7 +1423,7 @@ def test_a_service_that_was_added_under_a_name_that_is_known_now_is_told_as_ones
         "use": "google",
         "services": [*the_rest, there],
     }
-    assert setup.listed(home, {"COLUMBINA_API_KEY": KEY})["services"] == [
+    assert setup.listed(home, {"CLAVILUX_API_KEY": KEY})["services"] == [
         *the_rest,
         there | {"key": "environment"},
     ]
@@ -1448,7 +1448,7 @@ def test_a_program_is_told_where_the_key_of_each_service_comes_from(home: Path) 
         "services:\n  moonshot:\n    base_url: https://api.moonshot.ai/v1\n"
         "  mine:\n    base_url: http://localhost:8000/v1\n",
     )
-    env = {"OPENAI_API_KEY": f" {OTHER}\n", "ZAI_API_KEY": " \n", "COLUMBINA_API_KEY": OTHER}
+    env = {"OPENAI_API_KEY": f" {OTHER}\n", "ZAI_API_KEY": " \n", "CLAVILUX_API_KEY": OTHER}
 
     assert setup.listed(home, env)["services"] == services(
         KNOWN["deepseek"] | {"key": "stored"},
@@ -1515,11 +1515,11 @@ def test_what_is_stored_and_cannot_be_read_is_not_told_to_a_program(home: Path) 
         setup.listed(home, {})
 
     assert str(no_choice.value) == (
-        f"{home / 'provider.yml'} is not YAML. Run 'columbina setup' again, or delete the file"
+        f"{home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or delete the file"
     )
     assert str(no_keys.value) == (
-        f"the file of stored keys, {home / 'credentials.json'}, is not what 'columbina setup' "
-        "writes, so it is not used. Delete it, and enter the keys again with 'columbina setup'"
+        f"the file of stored keys, {home / 'credentials.json'}, is not what 'clavilux setup' "
+        "writes, so it is not used. Delete it, and enter the keys again with 'clavilux setup'"
     )
 
 
@@ -1735,7 +1735,7 @@ def test_a_document_is_read_in_one_step_and_stored_in_another(home: Path) -> Non
     }
     assert shown == [
         "",
-        "Stored. Columbina talks to openai now, with the model gpt-test.",
+        "Stored. Clavilux talks to openai now, with the model gpt-test.",
         f"What was chosen is in {home / 'provider.yml'}.",
         in_the_file(home),
     ]
@@ -1828,7 +1828,7 @@ def test_a_document_that_gives_the_address_that_is_known_means_the_service_that_
     google = next(service for service in PRESETS if service.name == "google")
     sent = document(service="google", base_url=google.base_url, model=google.model)
 
-    read = setup.given(home, {"COLUMBINA_API_KEY": KEY}, sent, unheard)
+    read = setup.given(home, {"CLAVILUX_API_KEY": KEY}, sent, unheard)
 
     # It is checked, and said to want a key, as the one that it is once it is stored.
     assert service_named("google", read.chosen) == google
@@ -2093,7 +2093,7 @@ def test_a_document_is_not_gone_by_where_what_is_stored_cannot_be_read(home: Pat
         setup.given(home, {}, sent, unheard)
 
     assert str(refused.value) == (
-        f"{home / 'provider.yml'} is not YAML. Run 'columbina setup' again, or delete the file"
+        f"{home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or delete the file"
     )
     assert not (home / "credentials.json").exists()
 

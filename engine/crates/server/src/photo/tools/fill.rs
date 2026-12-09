@@ -23,14 +23,14 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use columbina_model::layers::{self, Affine, Hash, LayerContent, Mask, Selection};
-use columbina_model::{Look, Project};
-use columbina_pixels::raster::{self, Combine};
-use columbina_pixels::{
+use clavilux_model::layers::{self, Affine, Hash, LayerContent, Mask, Selection};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::raster::{self, Combine};
+use clavilux_pixels::{
     read_r8, read_rgba, write_r8, write_rgba, Digest, PixelsError, Plane, Rect, Store, TileSet,
     TILE,
 };
-use columbina_view::{Button, Cursor, PointerKind};
+use clavilux_view::{Button, Cursor, PointerKind};
 use serde_json::{Map, Value};
 
 use super::input::Mapping;
@@ -1159,9 +1159,9 @@ pub(super) mod tests {
 
     use std::path::Path;
 
-    use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Selection};
-    use columbina_model::{Composite, History, Op, Project};
-    use columbina_pixels::{
+    use clavilux_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Selection};
+    use clavilux_model::{Composite, History, Op, Project};
+    use clavilux_pixels::{
         read_r8, read_rgba, write_r8, write_rgba, Format, Plane, Rect, Store, TileSet,
     };
     use serde_json::Value;
@@ -1215,7 +1215,7 @@ pub(super) mod tests {
     /// The pixel `(x, y)` of the set `hash`.
     pub(crate) fn pixel_of(store: &Store, hash: &Hash, (x, y): (i64, i64)) -> [f32; 4] {
         let set = store
-            .set(&columbina_pixels::Digest::parse(&hash.0).unwrap())
+            .set(&clavilux_pixels::Digest::parse(&hash.0).unwrap())
             .unwrap();
         read_rgba(
             store,
@@ -1235,7 +1235,7 @@ pub(super) mod tests {
     /// The value `(x, y)` of the mask `hash`.
     pub(crate) fn value_of(store: &Store, hash: &Hash, (x, y): (i64, i64)) -> u8 {
         let set = store
-            .set(&columbina_pixels::Digest::parse(&hash.0).unwrap())
+            .set(&clavilux_pixels::Digest::parse(&hash.0).unwrap())
             .unwrap();
         read_r8(
             store,
@@ -1490,7 +1490,7 @@ pub(super) mod tests {
         assert_eq!(value_of(&store, mask, (4, 4)), 255);
         assert_eq!(value_of(&store, mask, (40, 20)), 255);
         let set = store
-            .set(&columbina_pixels::Digest::parse(&mask.0).unwrap())
+            .set(&clavilux_pixels::Digest::parse(&mask.0).unwrap())
             .unwrap();
         assert_eq!((set.fill, set.width, set.height), (255, 64, 32));
         // The content of the layer is as it was: the mask alone is set.
@@ -1594,7 +1594,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_fill_floods_only_the_region_like_the_point_clicked() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();

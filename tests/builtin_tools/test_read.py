@@ -15,18 +15,18 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-import columbina.fs
-import columbina.tools
-from columbina import pictures
-from columbina.builtin_tools import read
-from columbina.builtin_tools import read as read_module
-from columbina.fs import FS, Access, Fingerprint, Fs, Permit, Refuse, locate
-from columbina.kernel import Context, Next
-from columbina.llm import Picture, ToolCallBlock
-from columbina.session import CORE_EVENTS, Session
-from columbina.spill import LIMIT
-from columbina.token_meter import estimate
-from columbina.tools import (
+import clavilux.fs
+import clavilux.tools
+from clavilux import pictures
+from clavilux.builtin_tools import read
+from clavilux.builtin_tools import read as read_module
+from clavilux.fs import FS, Access, Fingerprint, Fs, Permit, Refuse, locate
+from clavilux.kernel import Context, Next
+from clavilux.llm import Picture, ToolCallBlock
+from clavilux.session import CORE_EVENTS, Session
+from clavilux.spill import LIMIT
+from clavilux.token_meter import estimate
+from clavilux.tools import (
     POST_EXECUTE,
     TOOLS,
     Accept,
@@ -44,8 +44,8 @@ from support.links import link_directory, unlink_directory
 
 @pytest.fixture
 async def tools(ctx: Context) -> Tools:
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
     await ctx.plugin(read)
     return ctx.use(TOOLS)
 

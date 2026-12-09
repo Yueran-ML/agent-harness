@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use columbina_model::{Edit, Op};
+use clavilux_model::{Edit, Op};
 use serde_json::json;
 
 /// The directory of this crate.

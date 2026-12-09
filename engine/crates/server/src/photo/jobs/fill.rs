@@ -1,8 +1,8 @@
 //! The content-aware fill of the selection (photo spec §9.5, §11 `fill`): a job, one step.
 //!
 //! The hole is the selection of the photo's current version thresholded at 128 and dilated by 2
-//! pixels (`columbina_pixels::raster::grow`). It is filled by exemplars after Criminisi
-//! (`columbina_retouch::inpaint::criminisi`, patches of 9 × 9 sought within 3 × the longer side of
+//! pixels (`clavilux_pixels::raster::grow`). It is filled by exemplars after Criminisi
+//! (`clavilux_retouch::inpaint::criminisi`, patches of 9 × 9 sought within 3 × the longer side of
 //! the hole's bounding box) from the picture about it, sampled "current and below" (§9.1: the
 //! zone-L composite of the background and the layers up to and including the Retouch layer,
 //! `tools::sample::sampled_in`), at the pyramid level that makes the longer side of the hole's
@@ -22,11 +22,11 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use columbina_compose::Gpu;
-use columbina_model::layers::{Hash, LayerContent};
-use columbina_model::{Look, Project};
-use columbina_pixels::{raster, Digest, Plane, Rect, Store, TileSet, TILE};
-use columbina_retouch::{filter, inpaint};
+use clavilux_compose::Gpu;
+use clavilux_model::layers::{Hash, LayerContent};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{raster, Digest, Plane, Rect, Store, TileSet, TILE};
+use clavilux_retouch::{filter, inpaint};
 use serde_json::{json, Value};
 
 use super::{JobContext, JobFailure, JobOutcome};
@@ -283,7 +283,7 @@ fn nothing_selected() -> JobFailure {
 }
 
 /// What the pixel store could not do, as the job's failure (`pixels`).
-fn pixels_failure(error: &columbina_pixels::PixelsError) -> JobFailure {
+fn pixels_failure(error: &clavilux_pixels::PixelsError) -> JobFailure {
     failed(
         "pixels",
         format!("the selection of the photo cannot be read: {error}"),
@@ -379,7 +379,7 @@ impl<'p> Planned<'p> {
             return Err(nothing_selected());
         }
         let area = grown(tiles, MARGIN + 2, picture);
-        let read = columbina_pixels::read_r8(store, &set, area, 0)
+        let read = clavilux_pixels::read_r8(store, &set, area, 0)
             .map_err(|error| pixels_failure(&error))?;
         let mask = raster::grow(&read, GROW);
         let [x, y, width, height] = raster::bounds(&mask).ok_or_else(nothing_selected)?;
@@ -634,10 +634,10 @@ mod tests {
     //! |---|---|---|
     //! | `FLAT` | a pixel of a flat picture filled from it, through the processor's Poisson pass | 1e-3 |
 
-    use columbina_model::layers::{Affine, Layer, Selection, GRADE_LAYER};
-    use columbina_model::ops::{self as model_ops, Op};
-    use columbina_model::{Media, Photo};
-    use columbina_pixels::Format;
+    use clavilux_model::layers::{Affine, Layer, Selection, GRADE_LAYER};
+    use clavilux_model::ops::{self as model_ops, Op};
+    use clavilux_model::{Media, Photo};
+    use clavilux_pixels::Format;
 
     use super::*;
 
@@ -652,7 +652,7 @@ mod tests {
             name: String::new(),
             content,
             opacity: 1.0,
-            blend: columbina_model::grade::Composite::Normal,
+            blend: clavilux_model::grade::Composite::Normal,
             visible: true,
             locked: false,
             mask: None,
@@ -685,7 +685,7 @@ mod tests {
     fn selection_of(store: &Store, rect: [f64; 4]) -> Hash {
         let mask = raster::rect(PICTURE.0, PICTURE.1, rect);
         let base = TileSet::new(Format::R8, PICTURE.0, PICTURE.1, 1);
-        let set = columbina_pixels::write_r8(store, &base, (0, 0), &mask, true).unwrap();
+        let set = clavilux_pixels::write_r8(store, &base, (0, 0), &mask, true).unwrap();
         Hash(store.put_set(&set).unwrap().hex())
     }
 

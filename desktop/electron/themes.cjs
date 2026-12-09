@@ -62,7 +62,9 @@ function themeOf(text) {
     return { usable: false, why: 'json' };
   }
   if (!isPlainObject(document)) return { usable: false, why: 'json' };
-  if (!Object.hasOwn(document, 'columbina-theme') || document['columbina-theme'] !== VERSION) return { usable: false, why: 'version' };
+  // A theme that Columbina wrote says its version by the old name, and is read as one of Clavilux; it is written with the new.
+  const versionKey = ['clavilux-theme', 'columbina-theme'].find((key) => Object.hasOwn(document, key));
+  if (versionKey === undefined || document[versionKey] !== VERSION) return { usable: false, why: 'version' };
   const base = Object.hasOwn(document, 'base') ? document.base : undefined;
   if (!BASES.includes(base)) return { usable: false, why: 'base' };
   const name = nameOf(Object.hasOwn(document, 'name') ? document.name : undefined);
@@ -108,7 +110,7 @@ function checkedTheme(given) {
 
 /** The text of a theme as it is written to a file: always the same for the same theme. */
 function textOf(theme) {
-  return `${JSON.stringify({ 'columbina-theme': VERSION, name: theme.name, base: theme.base, colors: ordered(theme.colors) }, null, 2)}\n`;
+  return `${JSON.stringify({ 'clavilux-theme': VERSION, name: theme.name, base: theme.base, colors: ordered(theme.colors) }, null, 2)}\n`;
 }
 
 /** The path of the file of a theme, by its name, which can lead nowhere else. */

@@ -2,16 +2,16 @@
 //! at a frame whose place in its source lies between two pictures. The two are mixed as they
 //! are stored, before they are made R'G'B', and all that is done to a layer is done to the
 //! mixed picture as it is to one. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1.
+//! `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::yuv;
-use columbina_compose::{
+use clavilux_compose::yuv;
+use clavilux_compose::{
     gpu_for_tests, ColorRange, ComposeError, Composite, Compositor, Crop, Gpu, LayerColor, Scene,
     SceneLayer, Source, Target, Transform, YuvCoding, YuvMatrix,
 };
-use columbina_media::{Alpha, NativePicture, PictureFormat};
+use clavilux_media::{Alpha, NativePicture, PictureFormat};
 
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 8;

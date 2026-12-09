@@ -31,7 +31,7 @@ use std::collections::VecDeque;
 use std::f64::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::json;
 
 use super::super::draw::{Drawer, Output};

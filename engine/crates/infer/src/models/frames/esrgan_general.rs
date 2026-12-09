@@ -15,7 +15,7 @@
 //! smaller by area, a band of rows at a time (each band begins and ends on a row of the
 //! picture, so that no row of the smaller result lies across two bands).
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{Laid, Span, Sums};
 use crate::error::InferError;

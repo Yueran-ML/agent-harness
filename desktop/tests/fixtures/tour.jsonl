@@ -3,7 +3,7 @@
 {"type":"turn/start","seq":1,"time":1791590400540,"data":{"turn":1}}
 {"type":"sandbox/mode","seq":2,"time":1791590400720,"data":{"mode":"workspace-write"},"ignorable":true}
 {"type":"approval/policy","seq":3,"time":1791590400900,"data":{"policy":"ask"},"ignorable":true}
-{"type":"system/message","seq":4,"time":1791590401080,"data":{"message":{"role":"system","content":[{"type":"text","text":"You are Columbina, an agent that works in a directory on the user's machine. The user gives you tasks. You do them with the tools you are given, and you tell the user what came of them."}]}},"surface_op":"append"}
+{"type":"system/message","seq":4,"time":1791590401080,"data":{"message":{"role":"system","content":[{"type":"text","text":"You are Clavilux, an agent that works in a directory on the user's machine. The user gives you tasks. You do them with the tools you are given, and you tell the user what came of them."}]}},"surface_op":"append"}
 {"type":"user/message","seq":5,"time":1791590401260,"data":{"message":{"role":"user","content":[{"type":"text","text":"<context source=\"project\">\nThe project is a small calculator. Its check is run with `python check.py`.\n</context>"}]},"source":"context/project"},"surface_op":"append"}
 {"type":"agent/inbox/spliced","seq":6,"time":1791590401440,"data":{"queue":"next-turn","removed":1,"added":[]}}
 {"type":"user/message","seq":7,"time":1791590401620,"data":{"message":{"role":"user","content":[{"type":"text","text":"check.py fails. Find the mistake in calc.py and fix it, and make sure that `python check.py` prints ok."}]},"source":"user"},"surface_op":"append"}

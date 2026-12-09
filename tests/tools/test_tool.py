@@ -7,10 +7,10 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from columbina.kernel import Context
-from columbina.llm import ToolSchema
-from columbina.session import CORE_EVENTS, Session
-from columbina.tools import JsonArguments, Tool, ToolFailure, ToolRun
+from clavilux.kernel import Context
+from clavilux.llm import ToolSchema
+from clavilux.session import CORE_EVENTS, Session
+from clavilux.tools import JsonArguments, Tool, ToolFailure, ToolRun
 
 
 class ReadArgs(BaseModel):

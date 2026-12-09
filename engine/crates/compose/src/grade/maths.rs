@@ -158,7 +158,7 @@ pub fn s_contrast(x: f32, k: f32, pivot: f32) -> f32 {
 }
 
 /// A channel through a shot match: its exponent `e`, its gain and its offset, then the S-curve
-/// of contrast `k` about `pivot` (`columbina_model::grade::ShotMatch`).
+/// of contrast `k` about `pivot` (`clavilux_model::grade::ShotMatch`).
 #[must_use]
 pub fn shot_match(x: f32, e: f32, gain: f32, offset: f32, k: f32, pivot: f32) -> f32 {
     s_contrast(gain * spow(x, e) + offset, k, pivot)

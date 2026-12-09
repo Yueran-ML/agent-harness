@@ -10,10 +10,10 @@ A change to the profile loads it into any program. In a file ``word_count.yml``:
 
 and from the root of the repository, with Python told where the module is::
 
-    PYTHONPATH=examples uv run columbina run --patch word_count.yml "Count the words in README.md."
+    PYTHONPATH=examples uv run clavilux run --patch word_count.yml "Count the words in README.md."
 
 The tool reaches the file through the seam of the file system, the way the tools that come
-with Columbina do. So the permissions decide whether a call may go ahead, a path that leads
+with Clavilux do. So the permissions decide whether a call may go ahead, a path that leads
 out of the working directory is asked about, and what is read is the file that the decision
 was about.
 """
@@ -22,9 +22,9 @@ import asyncio
 
 from pydantic import BaseModel, Field
 
-from columbina.fs import FS, Access
-from columbina.kernel import Context
-from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
+from clavilux.fs import FS, Access
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun
 
 # What the profile calls the plugin, and the services it needs: it loads once both are there.
 name = "word-count"

@@ -26,14 +26,14 @@ export function videoToolsWaiting(tools: VideoTools | null): boolean {
 export function useVideoTools(started: unknown): { tools: VideoTools | null; choose: (on: boolean) => Promise<VideoTools | null> } {
   const [tools, setTools] = useState<VideoTools | null>(null);
   useEffect(() => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge?.videoTools) return undefined;
     let gone = false;
     void bridge.videoTools().then((answer) => { if (!gone) setTools(videoToolsOf(answer)); }).catch(() => {});
     return () => { gone = true; };
   }, [started]);
   const choose = useCallback(async (on: boolean) => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge?.setVideoTools) return null;
     const told = videoToolsOf(await bridge.setVideoTools(on));
     if (told !== null) setTools(told);

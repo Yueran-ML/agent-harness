@@ -19,11 +19,11 @@
 //! drawing, binding the tool or starting the stroke, through `stack::reshape::field`. Moving a
 //! pointer neither reads an analysis nor constructs a field.
 
-use columbina_model::layers::{self, Hash, Layer, LayerContent};
-use columbina_model::Look;
-use columbina_pixels::{read_field, read_r8, Digest, Rect, Store};
-use columbina_view::{Pointer, PointerKind};
-use columbina_warp::Field;
+use clavilux_model::layers::{self, Hash, Layer, LayerContent};
+use clavilux_model::Look;
+use clavilux_pixels::{read_field, read_r8, Digest, Rect, Store};
+use clavilux_view::{Pointer, PointerKind};
+use clavilux_warp::Field;
 
 use super::{ToolContext, ToolEvent};
 use crate::photo::geometry::{self, Framing};

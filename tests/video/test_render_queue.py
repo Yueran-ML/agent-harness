@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from columbina.video import edits
-from columbina.video.engine import (
+from clavilux.video import edits
+from clavilux.video.engine import (
     Engine,
     EngineError,
     PresetSettings,
@@ -208,7 +208,7 @@ async def test_presets_are_listed_saved_renamed_exported_imported_and_removed(
         assert written == 2
         assert reason(there) == "exists"
         kept = json.loads(file.read_text(encoding="utf-8"))
-        assert kept["format"] == "columbina.render_presets"
+        assert kept["format"] == "clavilux.render_presets"
         assert [one["name"] for one in kept["presets"]] == ["YouTube 1080p", "Theirs"]
         assert all("id" not in one for one in kept["presets"])
         # A name that a preset has already is numbered.

@@ -1,6 +1,6 @@
 //! `IntelliTrack`'s predictor (the video spec §14.6, D19; Reference Manual 20, pp. 2770, 3234):
 //! where a model of points puts the points of a track at each frame, coarsely, for
-//! `columbina_track::run_intelli` (the crosshairs of a window of the Color page) and
+//! `clavilux_track::run_intelli` (the crosshairs of a window of the Color page) and
 //! `PatternTracker::step_near` (the patterns of a Tracker of a composition) to find to a
 //! fraction of a pixel by Lucas–Kanade, and for Audio Panning to Video (§14.7).
 //!
@@ -30,10 +30,10 @@
 
 use std::sync::Arc;
 
-use columbina_infer::models::region::{tapir, vittrack};
-use columbina_infer::{Cancel, InferError, Input, Output, Runtime};
-use columbina_pixels::Plane;
-use columbina_track::Coarse;
+use clavilux_infer::models::region::{tapir, vittrack};
+use clavilux_infer::{Cancel, InferError, Input, Output, Runtime};
+use clavilux_pixels::Plane;
+use clavilux_track::Coarse;
 use serde_json::json;
 
 use crate::photo::jobs::JobFailure;
@@ -389,8 +389,8 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
 
-    use columbina_infer::paths::AI_HOME_VARIABLE;
-    use columbina_infer::{OutputData, Paths, Registry};
+    use clavilux_infer::paths::AI_HOME_VARIABLE;
+    use clavilux_infer::{OutputData, Paths, Registry};
 
     use super::*;
 
@@ -420,7 +420,7 @@ mod tests {
         Registry::parse(&json.to_string()).unwrap()
     }
 
-    /// The runtime of [`registry`] whose folder of AI is `ai` in `dir`, as `COLUMBINA_AI_HOME`
+    /// The runtime of [`registry`] whose folder of AI is `ai` in `dir`, as `CLAVILUX_AI_HOME`
     /// names it.
     fn runtime_in(dir: &Path) -> Arc<Runtime> {
         let home: OsString = dir.join("ai").into_os_string();

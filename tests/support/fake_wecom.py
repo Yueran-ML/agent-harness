@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from columbina.wecom.link import Socket
+from clavilux.wecom.link import Socket
 
 __all__ = [
     "BOT_ID",

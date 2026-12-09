@@ -2,7 +2,7 @@
 //! timeline, and what the dynamic metadata of HDR Vivid would make of it, for the panel that
 //! sets `hdr.vivid` of `render.start`: the light of the frame, its four statistics, the scene
 //! that it is in, the curve that a display of each luminance asked for makes of the statistics
-//! itself (9.2.2 and 9.2.3 of T/UWA 005.1, [`columbina_media::vivid`]), and, of sets of
+//! itself (9.2.2 and 9.2.3 of T/UWA 005.1, [`clavilux_media::vivid`]), and, of sets of
 //! parameters that are given, the base curve that they say and whether each is one that the
 //! writer takes. Each curve is given as points, so that a page draws it without the formulas.
 //! Nothing is written, and nothing of the project changes.
@@ -12,7 +12,7 @@
 //! The frame is drawn off screen as `timeline.thumbnail` and `scopes.statistics` draw theirs
 //! ([`crate::probe`]): the scene of the frame, graded, through the output transform of the
 //! project. An export measures the frames that it gives its encoder
-//! ([`columbina_media::light`]), and this is not one of them:
+//! ([`clavilux_media::light`]), and this is not one of them:
 //!
 //! - it is the R'G'B' of the output as the card has it, in half floats, not the Y'CbCr of 10
 //!   bits and 4:2:0 that the encoder takes;
@@ -44,11 +44,11 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use columbina_media::light::{pq_nits, pq_value, FrameLight, Histogram, BINS};
-use columbina_media::vivid::{
+use clavilux_media::light::{pq_nits, pq_value, FrameLight, Histogram, BINS};
+use clavilux_media::vivid::{
     self, BaseCurve, Curve, Display, Metadata, Spline, Statistics, ToneMapping,
 };
-use columbina_model::{resolve, Project};
+use clavilux_model::{resolve, Project};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -934,8 +934,8 @@ pub fn preview(
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::color_management::{Preset, Science};
-    use columbina_model::ColorSettings;
+    use clavilux_model::color_management::{Preset, Science};
+    use clavilux_model::ColorSettings;
 
     use super::*;
     use crate::grading::LutPlaces;

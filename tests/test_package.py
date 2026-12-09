@@ -6,8 +6,8 @@ from importlib.metadata import version
 
 import pytest
 
-import columbina
-from columbina.kernel import flatten, import_plugin
+import clavilux
+from clavilux.kernel import flatten, import_plugin
 from support.launch import bundle
 
 BUNDLES = [
@@ -27,15 +27,15 @@ BUNDLES = [
 
 
 def test_version_matches_the_installed_distribution() -> None:
-    assert columbina.__version__ == version("columbina")
+    assert clavilux.__version__ == version("clavilux")
 
 
 def test_version_looks_like_a_release_number() -> None:
-    assert re.match(r"^\d+\.\d+\.\d+", columbina.__version__)
+    assert re.match(r"^\d+\.\d+\.\d+", clavilux.__version__)
 
 
 def test_the_bundles_come_with_the_package() -> None:
-    files = resources.files("columbina.bundles").iterdir()
+    files = resources.files("clavilux.bundles").iterdir()
 
     assert sorted(file.name for file in files if file.name.endswith(".yml")) == sorted(
         f"{name}.yml" for name in BUNDLES

@@ -71,7 +71,7 @@ fn a_sample_between_samples_is_a_windowed_sinc_of_those_about_it() {
 mod cursor {
     use std::time::Instant;
 
-    use columbina_model::{Lane, LaneKind, LanePoint, LaneScale, Time};
+    use clavilux_model::{Lane, LaneKind, LanePoint, LaneScale, Time};
     use proptest::prelude::*;
 
     use super::super::automation::Cursor;
@@ -191,7 +191,7 @@ mod cursor {
 
     /// What a lane costs at each sample, read by `value_at` (T4b) and by the cursor (T14): a
     /// lane of 200 points over 10 s, read for 60 s in blocks of 480. Run with
-    /// `cargo test --release -p columbina-audio --lib cost_of_a_lane -- --ignored --nocapture`.
+    /// `cargo test --release -p clavilux-audio --lib cost_of_a_lane -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measurement, not a check"]
     #[allow(clippy::cast_precision_loss, reason = "a measurement")]
@@ -270,7 +270,7 @@ fn a_stretched_clip_reads_within_its_reach_once_its_run_has_started() {
     use std::ops::Range;
     use std::rc::Rc;
 
-    use columbina_model::{ClipPitch, Project, Speed, Time, TrackKind};
+    use clavilux_model::{ClipPitch, Project, Speed, Time, TrackKind};
 
     use super::{Graph, Options, Purpose};
     use crate::feed::FeedError;
@@ -360,9 +360,9 @@ fn clip_with_a_pitch(
     speed: (u32, u32),
     corrected: bool,
     semitones: i32,
-) -> columbina_model::Project {
-    use columbina_model::audio::fx::PitchFx;
-    use columbina_model::{ClipPitch, Effect, Insert, Project, Speed, Time, TrackKind};
+) -> clavilux_model::Project {
+    use clavilux_model::audio::fx::PitchFx;
+    use clavilux_model::{ClipPitch, Effect, Insert, Project, Speed, Time, TrackKind};
 
     let mut project = Project::sample();
     project.timelines[0]
@@ -478,7 +478,7 @@ fn a_clip_with_effects_reads_where_its_reach_says_once_its_run_has_started() {
 #[test]
 fn a_value_held_on_a_lane_of_logarithms_comes_in_and_goes_on_its_scale() {
     use super::automation::{Held, Live};
-    use columbina_model::LaneKind;
+    use clavilux_model::LaneKind;
     let mut held = Held::new(48_000);
     held.take(Live::Hold(10_000.0), LaneKind::Continuous);
     let mut values = vec![100.0_f32; 960];

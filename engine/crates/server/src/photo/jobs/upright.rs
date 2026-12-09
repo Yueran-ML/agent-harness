@@ -3,12 +3,12 @@
 //!
 //! It reads the picture that the version starts from (its camera raw developed as the version
 //! develops it) at the level of its pyramid whose long side is at most
-//! [`columbina_media::lens::upright::LONGEST`] pixels, corrected by the version's lens with its
+//! [`clavilux_media::lens::upright::LONGEST`] pixels, corrected by the version's lens with its
 //! Transform at rest and its crop not constrained (`crate::photo::lens::correction`); finds the
 //! lines of its grey, leaving out those along an edge of nothing that the corrections leave, and
 //! takes them into the orientation that the Transform is made in
 //! (`crate::photo::lens::shown_matrix`); and solves for the Transform of the mode asked
-//! (`columbina_media::lens::upright::solve`).
+//! (`clavilux_media::lens::upright::solve`).
 //!
 //! Its change is one `set_photo_lens` of the version's lens with that Transform, whose values are
 //! within the model's bounds and whose `upright` is the mode: one step. A version without lens
@@ -19,13 +19,13 @@
 //! read (else the job fails as `stale`): a change of anything else (its grade, its layers) leaves
 //! the lines where they were.
 
-use columbina_media::lens::upright::{self, Line, LONGEST};
-use columbina_media::lens::Correction;
-use columbina_media::photo::float_of_half;
-use columbina_model::lens::{Lens, Transform, Upright};
-use columbina_model::raw::CameraRaw;
-use columbina_model::{Look, Media, Op, Project};
-use columbina_warp::Plane;
+use clavilux_media::lens::upright::{self, Line, LONGEST};
+use clavilux_media::lens::Correction;
+use clavilux_media::photo::float_of_half;
+use clavilux_model::lens::{Lens, Transform, Upright};
+use clavilux_model::raw::CameraRaw;
+use clavilux_model::{Look, Media, Op, Project};
+use clavilux_warp::Plane;
 use serde_json::{json, Value};
 
 use super::{JobContext, JobFailure, JobOutcome};
@@ -290,8 +290,8 @@ mod tests {
 
     use std::path::Path;
 
-    use columbina_model::lens::LensProfile;
-    use columbina_model::Shared;
+    use clavilux_model::lens::LensProfile;
+    use clavilux_model::Shared;
 
     use super::*;
 
@@ -311,7 +311,7 @@ mod tests {
                 } else {
                     0.6_f32
                 };
-                halves.extend([value, value, value, 1.0].map(columbina_media::photo::half));
+                halves.extend([value, value, value, 1.0].map(clavilux_media::photo::half));
             }
         }
         Still::new(width, height, false, halves)

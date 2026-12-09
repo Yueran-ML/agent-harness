@@ -19,8 +19,8 @@ use super::{Pixels, Samples};
 /// | 7 | on the right | at the bottom | mirrored, turned 90° |
 /// | 8 | on the left | at the bottom | turned 270° |
 ///
-/// The turn is that of [`columbina_model::VideoFacts::rotation`], and the mirror that of
-/// [`columbina_model::VideoFacts::mirror`], which comes first.
+/// The turn is that of [`clavilux_model::VideoFacts::rotation`], and the mirror that of
+/// [`clavilux_model::VideoFacts::mirror`], which comes first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Orientation {
     /// Quarter turns clockwise, from 0 to 3.

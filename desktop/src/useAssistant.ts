@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { assistantAfter, assistantOf, type Assistant, type Effort, type Kind } from './app/assistant';
-import type { ColumbinaBridge } from './bridge';
+import type { ClaviluxBridge } from './bridge';
 
 const said = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
@@ -20,7 +20,7 @@ export interface Thinking {
 }
 
 /** What the shell is asked of an assistant, by what the assistant is. */
-function callsOf(bridge: ColumbinaBridge, kind: Kind) {
+function callsOf(bridge: ClaviluxBridge, kind: Kind) {
   return kind === 'feishu' ? {
     status: () => bridge.feishuStatus(),
     start: (asked: { language: string }) => bridge.feishuStart(asked),
@@ -59,7 +59,7 @@ function callsOf(bridge: ColumbinaBridge, kind: Kind) {
 }
 
 /** The calls for an assistant, where there is a shell to call. */
-const shellFor = (kind: Kind) => (window.columbina ? callsOf(window.columbina, kind) : null);
+const shellFor = (kind: Kind) => (window.clavilux ? callsOf(window.clavilux, kind) : null);
 
 /**
  * An assistant in Feishu or in WeCom, as the shell tells of it, and what the settings do with it:
@@ -67,7 +67,7 @@ const shellFor = (kind: Kind) => (window.columbina ? callsOf(window.columbina, k
  * comes this way.
  */
 export function useAssistant(kind: Kind, language: string) {
-  const [assistant, setAssistant] = useState<Assistant>(window.columbina ? { kind: 'unknown' } : { kind: 'unavailable' });
+  const [assistant, setAssistant] = useState<Assistant>(window.clavilux ? { kind: 'unknown' } : { kind: 'unavailable' });
   const [busy, setBusy] = useState<Busy | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   // That the app or the bot was deleted here, which is said until something else is done.

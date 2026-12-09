@@ -74,11 +74,11 @@ async fn grey_node(
     saturation: f64,
 ) -> (Value, String) {
     let target = json!({"level": "clip", "timeline": timeline, "clip": clip});
-    let mut node = columbina_model::Node::corrector("$node");
-    let columbina_model::NodeKind::Corrector(settings) = &mut node.kind else {
+    let mut node = clavilux_model::Node::corrector("$node");
+    let clavilux_model::NodeKind::Corrector(settings) = &mut node.kind else {
         unreachable!("a corrector")
     };
-    settings.primaries.saturation = columbina_model::Param::Fixed(saturation);
+    settings.primaries.saturation = clavilux_model::Param::Fixed(saturation);
     let names = client
         .apply(
             json!([{"op": "add_node", "grade": target, "node": node, "links": [
@@ -202,7 +202,7 @@ fn saturation(
     reason = "one drag, from its first change to its undo"
 )]
 async fn a_dragged_control_is_seen_as_it_goes_and_is_one_step_to_undo() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -569,7 +569,7 @@ async fn failed_wire_transactions_preserve_a_gesture_until_its_explicit_end() {
     reason = "the samples of one frame, then their refusals"
 )]
 async fn a_sample_gives_the_colour_of_the_picture_and_of_a_node_there() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -691,7 +691,7 @@ async fn a_sample_gives_the_colour_of_the_picture_and_of_a_node_there() {
 
 #[tokio::test]
 async fn the_figures_at_a_node_are_those_of_its_input_and_its_output() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -769,7 +769,7 @@ async fn the_figures_at_a_node_are_those_of_its_input_and_its_output() {
 
 #[tokio::test]
 async fn a_headless_engine_measures_a_frame_drawn_off_screen() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -829,7 +829,7 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
         WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
         WS_DISABLED,
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1166,7 +1166,7 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
     reason = "the pointer, from asked for to let go"
 )]
 async fn the_pointer_that_the_page_tells_is_told_only_while_it_is_asked_for() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1183,7 +1183,7 @@ async fn the_pointer_that_the_page_tells_is_told_only_while_it_is_asked_for() {
     if let Some(error) = attached.get("error") {
         assert!(
             error["data"]["reason"] == "window"
-                && std::env::var("COLUMBINA_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
+                && std::env::var("CLAVILUX_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
             "{error}"
         );
         eprintln!("skipped: no context of Core Animation: {error}");
@@ -1544,7 +1544,7 @@ async fn the_pointer_that_the_page_tells_is_told_only_while_it_is_asked_for() {
 
 #[tokio::test]
 async fn a_blur_dragged_in_its_palette_is_drawn_and_is_one_step_to_undo() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1555,12 +1555,12 @@ async fn a_blur_dragged_in_its_palette_is_drawn_and_is_one_step_to_undo() {
     // A node of the timeline's grade whose Blur palette is at rest in the Mist tab, with what
     // does nothing there set: the canvas is drawn as it was.
     let target = json!({"level": "timeline", "timeline": timeline_id});
-    let mut node = columbina_model::Node::corrector("$node");
-    let columbina_model::NodeKind::Corrector(settings) = &mut node.kind else {
+    let mut node = clavilux_model::Node::corrector("$node");
+    let clavilux_model::NodeKind::Corrector(settings) = &mut node.kind else {
         unreachable!("a corrector")
     };
-    settings.blur.mode = columbina_model::grade::BlurMode::Mist;
-    settings.blur.level = columbina_model::Param::Fixed(0.5);
+    settings.blur.mode = clavilux_model::grade::BlurMode::Mist;
+    settings.blur.level = clavilux_model::Param::Fixed(0.5);
     let names = client
         .apply(
             json!([{"op": "add_node", "grade": target, "node": node, "links": [

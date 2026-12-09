@@ -4,8 +4,8 @@
 
 mod session;
 
-use columbina_audio::graph::{Graph, Options, Purpose};
-use columbina_model::{ClipPitch, Project, Speed};
+use clavilux_audio::graph::{Graph, Options, Purpose};
+use clavilux_model::{ClipPitch, Project, Speed};
 
 use session::{one_track, Sim, Tone, RATE};
 
@@ -79,8 +79,8 @@ fn a_stretched_clip_plays_as_it_exports_to_the_bit() {
 fn a_clip_with_effects_plays_as_it_exports_to_the_bit() {
     // Its media read as far ahead as its effects are late (T4c): a Pitch and a Limiter, on a clip
     // as it is and on one stretched, from 1 s.
-    use columbina_model::audio::fx::{LimiterFx, PitchFx};
-    use columbina_model::{Effect, Insert};
+    use clavilux_model::audio::fx::{LimiterFx, PitchFx};
+    use clavilux_model::{Effect, Insert};
     for project in [
         stretched((1, 1), false, 0, false),
         stretched((4, 5), true, 0, false),

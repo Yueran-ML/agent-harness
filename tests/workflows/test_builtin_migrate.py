@@ -18,13 +18,13 @@ from typing import cast
 import pytest
 from pydantic import JsonValue
 
-from columbina import worktrees
-from columbina.kernel import Context
-from columbina.places import Root
-from columbina.workflows.isolation import Isolation, IsolationUsage
-from columbina.workflows.run import Run
-from columbina.workflows.saved import BUILTIN, scan, script_of
-from columbina.workflows.types import AgentOrder, AgentResult
+from clavilux import worktrees
+from clavilux.kernel import Context
+from clavilux.places import Root
+from clavilux.workflows.isolation import Isolation, IsolationUsage
+from clavilux.workflows.run import Run
+from clavilux.workflows.saved import BUILTIN, scan, script_of
+from clavilux.workflows.types import AgentOrder, AgentResult
 from support.git_repos import GIT, apart, git, needs_git
 from support.workflows import result
 from workflows.test_run import Factory
@@ -119,7 +119,7 @@ async def test_migrate_changes_each_place_in_a_worktree_and_checks_it(
             "file": "f1.py",
             "summary": "renamed",
             "worktree": str(first),
-            "branch": f"columbina/{SHORT}-m-1",
+            "branch": f"clavilux/{SHORT}-m-1",
             "ok": True,
         }
     ]
@@ -136,7 +136,7 @@ async def test_migrate_changes_each_place_in_a_worktree_and_checks_it(
     assert all(order.isolation is None for order in runner.orders)
     assert "Rename." in orders["change:f1.py"].prompt
     assert "worktree" not in orders["change:f1.py"].prompt
-    assert f"columbina/{SHORT}-m-1" in orders["check:f1.py"].prompt
+    assert f"clavilux/{SHORT}-m-1" in orders["check:f1.py"].prompt
     # The change stays in its worktree for a person to merge; the parent checkout is as it was.
     assert (first / "f1.py").read_text(encoding="utf-8") == "new()\n"
     assert (project / "f1.py").read_text(encoding="utf-8") == "old()\n"
@@ -164,7 +164,7 @@ async def test_migrate_marks_a_change_whose_check_gave_nothing_as_not_ok(
             "file": "f1.py",
             "summary": "renamed",
             "worktree": str(place(project, "m-1")),
-            "branch": f"columbina/{SHORT}-m-1",
+            "branch": f"clavilux/{SHORT}-m-1",
             "ok": False,
         }
     ]

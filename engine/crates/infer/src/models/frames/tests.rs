@@ -19,7 +19,7 @@
 use std::cell::{Cell, RefCell};
 use std::iter::repeat_n;
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::depth::{self, VdaGraphs};
 use super::esrgan_general::{self, Tiling, TILING};

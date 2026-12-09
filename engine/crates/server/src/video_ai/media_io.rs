@@ -35,7 +35,7 @@
 //! libav's), through the reader of the mixer (`play/mix/reader.rs`): counted in media time as
 //! the mixer counts it, from the first picture of media that has one, else from its first sample,
 //! silence before and after the media. [`resample`] makes samples that are in memory another
-//! rate, by the windowed sinc of the sound of an export (`columbina_audio::deliver::Rerate`): the
+//! rate, by the windowed sinc of the sound of an export (`clavilux_audio::deliver::Rerate`): the
 //! server has no libav of its own.
 
 #![allow(
@@ -49,17 +49,17 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_audio::deliver::Rerate;
-use columbina_compose::ocio::{self, catalogue, Processor};
-use columbina_compose::{yuv, YuvCoding};
-use columbina_media::photo::{float_of_half, Orientation};
-use columbina_media::{
+use clavilux_audio::deliver::Rerate;
+use clavilux_compose::ocio::{self, catalogue, Processor};
+use clavilux_compose::{yuv, YuvCoding};
+use clavilux_media::photo::{float_of_half, Orientation};
+use clavilux_media::{
     Converter, Hardware, MediaError, NativePicture, PictureFormat, Rgba, VideoDecoder,
 };
-use columbina_model::color::CAMERA_RAW_CODECS;
-use columbina_model::color_management::{self, MediaInput};
-use columbina_model::{Basis, Gamma, Gamut, InputSpace, Media, Project, Rate, Time, VideoFacts};
-use columbina_pixels::Plane;
+use clavilux_model::color::CAMERA_RAW_CODECS;
+use clavilux_model::color_management::{self, MediaInput};
+use clavilux_model::{Basis, Gamma, Gamut, InputSpace, Media, Project, Rate, Time, VideoFacts};
+use clavilux_pixels::Plane;
 use serde_json::json;
 
 use crate::log::log;
@@ -70,7 +70,7 @@ use crate::rpc::Fault;
 use crate::session::cannot_read;
 
 /// The colour space that managed pictures are passed to (in the config of the engine,
-/// `Config::columbina`): what the models take.
+/// `Config::clavilux`): what the models take.
 pub const DISPLAY: &str = "Gamma 2.4 Encoded Rec.709";
 
 /// How many of the last pictures given a reader keeps, to give again without reading.
@@ -394,7 +394,7 @@ pub fn managed_space(project: &Project, media: &Media) -> Option<&'static str> {
         Some((MediaInput::Space(name), _)) => name,
         Some((MediaInput::Bypass | MediaInput::CameraRaw, _)) => return None,
         None => {
-            let (space, basis) = columbina_model::input_space(video, None, InputSpace::REC709);
+            let (space, basis) = clavilux_model::input_space(video, None, InputSpace::REC709);
             if basis != Basis::Metadata {
                 return None;
             }
@@ -750,7 +750,7 @@ fn saturated(value: i128) -> i64 {
 }
 
 /// Samples of `channels` interleaved channels at `from` Hz made `to` Hz, by
-/// `columbina_audio::deliver::Rerate` (its windowed sinc, as the sound of an export is made the
+/// `clavilux_audio::deliver::Rerate` (its windowed sinc, as the sound of an export is made the
 /// rate of its file), not clipped: the first sample made at the time of the first given, the
 /// ends padded with silence for the reach of the filter, `round(len × to / from)` samples a
 /// channel. The samples as they are where the rates are the same; nothing where a rate is 0.
@@ -809,8 +809,8 @@ pub fn resample(samples: &[f32], channels: u16, from: u32, to: u32) -> Vec<f32> 
 mod tests {
     use super::*;
     use crate::test_media::{media as made, number_in, Sample};
-    use columbina_media::YuvMatrix;
-    use columbina_model::{ColorFacts, ColorRange, Proxy, Science};
+    use clavilux_media::YuvMatrix;
+    use clavilux_model::{ColorFacts, ColorRange, Proxy, Science};
 
     // The bounds of these tests that are guesses, to be confirmed by their first run:
 
@@ -850,7 +850,7 @@ mod tests {
         let file = made(sample)?;
         let mut project = Project::sample();
         project.media[0].path = file.path.to_string_lossy().into_owned();
-        project.media[0].facts = columbina_media::probe(&file.path).unwrap();
+        project.media[0].facts = clavilux_media::probe(&file.path).unwrap();
         Some(project)
     }
 
@@ -891,7 +891,7 @@ mod tests {
         std::fs::write(&path, quadrants(value)).unwrap();
         let mut project = Project::sample();
         project.media[0].path = path.to_string_lossy().into_owned();
-        project.media[0].facts = columbina_media::probe(&path).unwrap();
+        project.media[0].facts = clavilux_media::probe(&path).unwrap();
         project
     }
 

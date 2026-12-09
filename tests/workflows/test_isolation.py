@@ -9,10 +9,10 @@ from typing import Protocol, cast
 
 import pytest
 
-from columbina import worktrees
-from columbina.workflows.config import Config
-from columbina.workflows.isolation import Isolation, IsolationError, IsolationUsage
-from columbina.workflows.types import WorktreeNote
+from clavilux import worktrees
+from clavilux.workflows.config import Config
+from clavilux.workflows.isolation import Isolation, IsolationError, IsolationUsage
+from clavilux.workflows.types import WorktreeNote
 from support.git_repos import GIT, apart, git, needs_git
 from support.links import link_directory
 
@@ -615,7 +615,7 @@ def test_restored_counters_and_run_ids_are_validated(tmp_path: Path) -> None:
     for usage in (IsolationUsage(-1), IsolationUsage(copied_bytes=-1)):
         with pytest.raises(IsolationError, match="negative"):
             service.for_run(RUN, config, usage=usage, changed=lambda use: None)
-    note = WorktreeNote("one", "columbina/one", str(tmp_path / "one"), "base", None, False)
+    note = WorktreeNote("one", "clavilux/one", str(tmp_path / "one"), "base", None, False)
     with pytest.raises(IsolationError, match="duplicates"):
         service.for_run(
             RUN, config, usage=IsolationUsage(kept=(note, note)), changed=lambda u: None

@@ -29,7 +29,7 @@
 //! A record holds the operations of one revision as they were done, with every id that the
 //! engine gave, and the `next_id` of the project after them: what every client is told of a
 //! change, a step back or forth, or a change of the engine that is no step. Doing them again to
-//! the project before makes the project after, with the same ids (`columbina_model::history`).
+//! the project before makes the project after, with the same ids (`clavilux_model::history`).
 //!
 //! # What is read of it
 //!
@@ -68,7 +68,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use columbina_model::{apply_done, Op, OpError, Project, SCHEMA};
+use clavilux_model::{apply_done, Op, OpError, Project, SCHEMA};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 

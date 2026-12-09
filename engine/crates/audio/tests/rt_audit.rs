@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use columbina_audio::testing::{rt_violations, RT_FORBIDDEN};
+use clavilux_audio::testing::{rt_violations, RT_FORBIDDEN};
 
 /// The files of the threads of the sound, and whether `src/graph/` is there.
 fn realtime_files() -> (Vec<PathBuf>, bool) {

@@ -10,11 +10,11 @@
 //! effects, whose finish would be laid over the key, are left out of that drawing, and a hidden
 //! grade layer is shown for it.
 
-use columbina_compose::grade::{Look as NodeLook, Show};
-use columbina_model::grade::{Grade, Link, Node, NodeKind, Qualifier, OUTPUT, SOURCE};
-use columbina_model::layers;
-use columbina_model::Project;
-use columbina_pixels::Plane;
+use clavilux_compose::grade::{Look as NodeLook, Show};
+use clavilux_model::grade::{Grade, Link, Node, NodeKind, Qualifier, OUTPUT, SOURCE};
+use clavilux_model::layers;
+use clavilux_model::Project;
+use clavilux_pixels::Plane;
 
 use super::wand::{put, to_picture};
 use super::{areas, most_texture, no_version, unit_byte, Placement};

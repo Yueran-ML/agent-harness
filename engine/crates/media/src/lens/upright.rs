@@ -3,7 +3,7 @@
 //!
 //! The lines are found in the picture that a version starts from, its lens corrected and no
 //! Transform, at a level of its pyramid at most [`LONGEST`] pixels long ([`lines_of`]:
-//! `columbina_warp::lines::detect`, each at least [`LEAST_LINE`] of its long side, none along an
+//! `clavilux_warp::lines::detect`, each at least [`LEAST_LINE`] of its long side, none along an
 //! edge of nothing that the corrections leave), and taken into the picture as it is shown, about
 //! its middle, in units of half its shorter side, as the Transform is made ([`shown_lines`]). A
 //! line within [`LEAN`] degrees of upright is a vertical, within as many of level a horizontal.
@@ -26,9 +26,9 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use columbina_model::lens::{Transform, Upright, MOST_MANUAL, MOST_ROTATE};
-use columbina_warp::lines::{self, Segment};
-use columbina_warp::Plane;
+use clavilux_model::lens::{Transform, Upright, MOST_MANUAL, MOST_ROTATE};
+use clavilux_warp::lines::{self, Segment};
+use clavilux_warp::Plane;
 
 use super::transform_inverse;
 
@@ -88,7 +88,7 @@ impl Line {
 }
 
 /// The lines of `grey` (its values 0 for black to 1 for white: the picture with its lens
-/// corrected and no Transform) that Upright weighs: those that `columbina_warp::lines::detect`
+/// corrected and no Transform) that Upright weighs: those that `clavilux_warp::lines::detect`
 /// finds at least [`LEAST_LINE`] of its long side long, but those that come within `REACH`
 /// pixels of a pixel that `opaque` (of its size; 0 for a pixel of nothing) says is of nothing.
 #[must_use]

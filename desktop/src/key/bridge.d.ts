@@ -23,5 +23,5 @@ export interface KeyBridge {
 }
 
 declare global {
-  interface Window { columbinaKey?: KeyBridge }
+  interface Window { claviluxKey?: KeyBridge }
 }

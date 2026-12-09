@@ -74,8 +74,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use columbina_model::fusion::{FusedKind, FusionMagicMask, MatteFilter};
-use columbina_model::grade::ai::{DepthMap, LightKind, ObjectRemoval, Relight};
+use clavilux_model::fusion::{FusedKind, FusionMagicMask, MatteFilter};
+use clavilux_model::grade::ai::{DepthMap, LightKind, ObjectRemoval, Relight};
 
 use crate::color::Filter;
 use crate::fusion::{Pass, Reads, PARAMS};
@@ -706,8 +706,8 @@ mod tests {
         reason = "pixels of small pictures and settings of 0 to 1, which floats keep as they are"
     )]
 
-    use columbina_model::fusion::{Fused, FusedNode, Transformed};
-    use columbina_model::grade::ai::DepthIsolate;
+    use clavilux_model::fusion::{Fused, FusedNode, Transformed};
+    use clavilux_model::grade::ai::DepthIsolate;
 
     use super::*;
     use crate::fusion::{plan, plan_with, Plan};
@@ -820,7 +820,7 @@ mod tests {
                 .collect(),
             PlaneFormat::R16Float | PlaneFormat::Rgba16Float => values
                 .iter()
-                .flat_map(|value| columbina_media::photo::half(*value).to_le_bytes())
+                .flat_map(|value| clavilux_media::photo::half(*value).to_le_bytes())
                 .collect(),
         };
         Arc::new(Plane {
@@ -910,7 +910,7 @@ mod tests {
                 .as_chunks::<2>()
                 .0
                 .iter()
-                .map(|pair| columbina_media::photo::float_of_half(u16::from_le_bytes(*pair)))
+                .map(|pair| clavilux_media::photo::float_of_half(u16::from_le_bytes(*pair)))
                 .collect(),
         };
         let pixels = match plane.format {

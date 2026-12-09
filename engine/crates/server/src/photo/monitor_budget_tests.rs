@@ -1,7 +1,7 @@
 //! Pointer samples through the real tools, budget boundary, commit, and undo history.
 
-use columbina_model::layers::{Affine, Hash, Layer, LayerContent};
-use columbina_pixels::{read_rgba, Digest, Format, Rect, TileSet, TILE};
+use clavilux_model::layers::{Affine, Hash, Layer, LayerContent};
+use clavilux_pixels::{read_rgba, Digest, Format, Rect, TileSet, TILE};
 
 use super::monitor_tests::{photo_project, pointer, worker};
 use super::*;
@@ -35,7 +35,7 @@ struct Harness {
 
 impl Harness {
     fn new(kind: &str) -> Option<Self> {
-        columbina_compose::gpu_for_tests()?;
+        clavilux_compose::gpu_for_tests()?;
         let dir = tempfile::tempdir().unwrap();
         let mut project = photo_project(&dir.path().join("still.png"), (TILE * 2, 32), |_, _| {
             [128; 3]
@@ -53,11 +53,11 @@ impl Harness {
         if kind == "liquify" {
             let field = TileSet::over_picture(Format::Rg16f, (TILE * 2, 32), 4);
             let mask = TileSet::over_picture(Format::R8, (TILE * 2, 32), 4);
-            let mask = columbina_pixels::write_r8(
+            let mask = clavilux_pixels::write_r8(
                 &pixels,
                 &mask,
                 (0, 0),
-                &columbina_pixels::Plane::new(mask.width, mask.height, 255),
+                &clavilux_pixels::Plane::new(mask.width, mask.height, 255),
                 true,
             )
             .unwrap();
@@ -101,8 +101,8 @@ impl Harness {
                 crate::session::State::with_project_for_tests(Project::clone(&project)),
             )),
             pixels,
-            ai: Arc::new(columbina_infer::Runtime::new(
-                columbina_infer::Paths::from_env(),
+            ai: Arc::new(clavilux_infer::Runtime::new(
+                clavilux_infer::Paths::from_env(),
             )),
             prober: Arc::new(crate::photo::Prober::new(
                 Graphics::new(),
@@ -241,7 +241,7 @@ fn cancelling_after_a_budget_commit_keeps_that_step_and_drops_only_the_continuat
         run.pointer(PointerKind::Down, 8.5);
         assert_eq!(lock(&run.sink.commits).len(), 1);
         run.pointer(PointerKind::Move, 40.5);
-        run.worker.most_staged = columbina_pixels::MOST_STAGED;
+        run.worker.most_staged = clavilux_pixels::MOST_STAGED;
         if !waiting {
             run.land();
         }

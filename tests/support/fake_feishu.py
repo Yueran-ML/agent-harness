@@ -11,8 +11,8 @@ from typing import Any
 
 import httpx
 
-from columbina.feishu.app import Host
-from columbina.feishu.client import TOKEN, Feishu
+from clavilux.feishu.app import Host
+from clavilux.feishu.client import TOKEN, Feishu
 
 __all__ = ["HOST", "SECRET", "FakeFeishu", "Pauses", "Reply", "done", "feishu_with", "refused"]
 

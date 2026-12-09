@@ -16,20 +16,20 @@ from datetime import datetime
 
 import pytest
 
-import columbina.commands
+import clavilux.commands
 from apps.cli.workflow_support import INLINE, RUN_ID, FrontendWorkflows, row, served, summary
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import workflows as workflow_commands
-from columbina.kernel import FiberState
-from columbina.llm import UserMessage
-from columbina.llm.adapters.scripted import Reply
-from columbina.prices import Money
-from columbina.session import UserMessageEvent
-from columbina.workflows.script import ScriptInvalid
-from columbina.workflows.script.errors import NOWHERE, Problem
-from columbina.workflows.service import WORKFLOWS, StartRequest
-from columbina.workflows.types import RunError
-from columbina.workflows.views import HeldView, PhaseView
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import workflows as workflow_commands
+from clavilux.kernel import FiberState
+from clavilux.llm import UserMessage
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.prices import Money
+from clavilux.session import UserMessageEvent
+from clavilux.workflows.script import ScriptInvalid
+from clavilux.workflows.script.errors import NOWHERE, Problem
+from clavilux.workflows.service import WORKFLOWS, StartRequest
+from clavilux.workflows.types import RunError
+from clavilux.workflows.views import HeldView, PhaseView
 from support.loop import Harness, user
 from support.terminal import until
 from support.workflows import script
@@ -38,7 +38,7 @@ WAIT = 10
 
 
 async def loaded(harness: Harness, service: FrontendWorkflows | None = None) -> Commands:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     fiber = await harness.ctx.plugin(workflow_commands)
     assert fiber.state is FiberState.ACTIVE
     assert fiber.missing == ()
@@ -409,7 +409,7 @@ async def test_the_user_saves_a_run_as_a_workflow_and_lists_the_saved_ones(
         run = await service.start(agent, StartRequest(script("return 1"), INLINE, None))
         await asyncio.wait_for(service.wait_cleaned(run.id), WAIT)
         short = run.id[-8:]
-        path = harness.cwd.resolve() / ".columbina" / "workflows" / "review.md"
+        path = harness.cwd.resolve() / ".clavilux" / "workflows" / "review.md"
 
         assert await commands.run(agent, f"/workflows save {short} review") == (
             f"Saved workflow {run.id} as review at {path}."

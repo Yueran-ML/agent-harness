@@ -48,7 +48,7 @@ def run_parser() -> argparse.ArgumentParser:
         prog="python -m bench run", description="Make attempts at the tasks."
     )
     parser.add_argument(
-        "--provider", required=True, help="the service of the model, as columbina run takes it"
+        "--provider", required=True, help="the service of the model, as clavilux run takes it"
     )
     parser.add_argument("--model", required=True, help="the model")
     parser.add_argument("--base-url", help="another address of the service")

@@ -34,7 +34,7 @@
 #include <string.h>
 
 /** What is used of `CALayerHost`, found by its name. */
-@protocol ColumbinaLayerHost
+@protocol ClaviluxLayerHost
 @property uint32_t contextId;
 @end
 
@@ -42,13 +42,13 @@
 static const CGFloat ABOVE_THE_PAGE = 1000;
 
 /** The view of the hosts, over the whole content of the window. */
-@interface ColumbinaViewHolder : NSView
+@interface ClaviluxViewHolder : NSView
 - (void)host:(NSString *)monitor context:(uint32_t)context;
 - (void)unhost:(NSString *)monitor;
 @end
 
-@implementation ColumbinaViewHolder {
-  NSMutableDictionary<NSString *, CALayer<ColumbinaLayerHost> *> *_hosts;
+@implementation ClaviluxViewHolder {
+  NSMutableDictionary<NSString *, CALayer<ClaviluxLayerHost> *> *_hosts;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -93,7 +93,7 @@ static const CGFloat ABOVE_THE_PAGE = 1000;
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
   self.layer.zPosition = ABOVE_THE_PAGE;
-  CALayer<ColumbinaLayerHost> *host = _hosts[monitor];
+  CALayer<ClaviluxLayerHost> *host = _hosts[monitor];
   if (host == nil) {
     host = [NSClassFromString(@"CALayerHost") layer];
     host.anchorPoint = CGPointZero;
@@ -148,13 +148,13 @@ static NSString *monitorOf(napi_env env, napi_value value) {
 }
 
 /** The holder in `content`, made over it if there is none and `make`; kept above its other views. */
-static ColumbinaViewHolder *holderIn(NSView *content, BOOL make) {
-  ColumbinaViewHolder *holder = nil;
+static ClaviluxViewHolder *holderIn(NSView *content, BOOL make) {
+  ClaviluxViewHolder *holder = nil;
   for (NSView *view in content.subviews) {
-    if ([view isKindOfClass:[ColumbinaViewHolder class]]) holder = (ColumbinaViewHolder *)view;
+    if ([view isKindOfClass:[ClaviluxViewHolder class]]) holder = (ClaviluxViewHolder *)view;
   }
   if (holder == nil && !make) return nil;
-  if (holder == nil) holder = [[ColumbinaViewHolder alloc] initWithFrame:content.bounds];
+  if (holder == nil) holder = [[ClaviluxViewHolder alloc] initWithFrame:content.bounds];
   // Added, or put back on top of what was added since (a view of the page's, of the devtools).
   if (content.subviews.lastObject != holder) [content addSubview:holder positioned:NSWindowAbove relativeTo:nil];
   return holder;

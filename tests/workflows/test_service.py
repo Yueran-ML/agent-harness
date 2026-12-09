@@ -15,28 +15,28 @@ import httpx
 import pytest
 from pydantic import JsonValue
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-import columbina.subagents
-from columbina import worktrees
-from columbina.agent import Agent
-from columbina.agent.inbox import INBOX, InboxSplicedEvent
-from columbina.kernel import Context
-from columbina.llm import LLM, Usage
-from columbina.llm.adapters.openai_chat import Config as ChatConfig
-from columbina.llm.adapters.openai_chat import OpenAIChat
-from columbina.permissions import Permissions, PolicyLease
-from columbina.prices import Money, SpentElsewhereEvent
-from columbina.project_policy import ORIGINS
-from columbina.sandbox import SANDBOX
-from columbina.session import AsideEvent, EventData, Session, SessionEvent, UserMessageEvent
-from columbina.session.lock import FileLock
-from columbina.workflows import service as service_module
-from columbina.workflows.agents import WorkflowAgents
-from columbina.workflows.config import Config
-from columbina.workflows.events import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.subagents
+from clavilux import worktrees
+from clavilux.agent import Agent
+from clavilux.agent.inbox import INBOX, InboxSplicedEvent
+from clavilux.kernel import Context
+from clavilux.llm import LLM, Usage
+from clavilux.llm.adapters.openai_chat import Config as ChatConfig
+from clavilux.llm.adapters.openai_chat import OpenAIChat
+from clavilux.permissions import Permissions, PolicyLease
+from clavilux.prices import Money, SpentElsewhereEvent
+from clavilux.project_policy import ORIGINS
+from clavilux.sandbox import SANDBOX
+from clavilux.session import AsideEvent, EventData, Session, SessionEvent, UserMessageEvent
+from clavilux.session.lock import FileLock
+from clavilux.workflows import service as service_module
+from clavilux.workflows.agents import WorkflowAgents
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import (
     WORKFLOW_ASK,
     WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
@@ -51,22 +51,22 @@ from columbina.workflows.events import (
     WorkflowEndedEvent,
     WorkflowStartedEvent,
 )
-from columbina.workflows.isolation import Isolation, IsolationUsage
-from columbina.workflows.journal import BegunLine, JournalFile, JournalLine, read_journal
-from columbina.workflows.mode import Mode
-from columbina.workflows.records import (
+from clavilux.workflows.isolation import Isolation, IsolationUsage
+from clavilux.workflows.journal import BegunLine, JournalFile, JournalLine, read_journal
+from clavilux.workflows.mode import Mode
+from clavilux.workflows.records import (
     ConsentedRecord,
     RunFiles,
     RunRecord,
     RunStore,
     UsageRecord,
 )
-from columbina.workflows.run import Run
-from columbina.workflows.saved import SaveRefused
-from columbina.workflows.script import MAX_SOURCE
-from columbina.workflows.service import StartRequest, Workflows
-from columbina.workflows.spending import SpendScope, TaskSpendStore
-from columbina.workflows.types import (
+from clavilux.workflows.run import Run
+from clavilux.workflows.saved import SaveRefused
+from clavilux.workflows.script import MAX_SOURCE
+from clavilux.workflows.service import StartRequest, Workflows
+from clavilux.workflows.spending import SpendScope, TaskSpendStore
+from clavilux.workflows.types import (
     AgentOrder,
     AgentRef,
     AgentResult,
@@ -201,7 +201,7 @@ async def made(
     declared_prices: bool = True,
     balance_seconds: float = 600,
 ) -> Desk:
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval, clavilux.permissions):
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     if declared_prices:
@@ -535,7 +535,7 @@ async def test_current_policy_read_failure_is_named_and_keeps_the_store_empty(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def refused(_permissions: Permissions, _session: Session) -> PolicyLease:
-        from columbina.tools import ToolFailure
+        from clavilux.tools import ToolFailure
 
         raise ToolFailure("Cannot read project rules", code="POLICY_UNAVAILABLE")
 
@@ -750,7 +750,7 @@ async def test_control_unknown_run_errors_do_not_silently_succeed(desk: Desk) ->
 
 
 async def test_nested_saved_source_is_owned_and_external_source_uses_the_lease(desk: Desk) -> None:
-    sandbox = desk.harness.ctx.get(columbina.sandbox.SANDBOX)
+    sandbox = desk.harness.ctx.get(clavilux.sandbox.SANDBOX)
     assert sandbox is not None
     sandbox.set_mode(desk.parent.session, "read-only")
     first = await desk.start("return 3")
@@ -777,7 +777,7 @@ async def test_a_nested_saved_source_is_owned_whatever_case_the_home_is_written_
     (harness.cwd.parent / "Runs").mkdir()
     desk = await made(harness, monkeypatch, home=harness.cwd.parent / "RUNS")
     try:
-        sandbox = harness.ctx.get(columbina.sandbox.SANDBOX)
+        sandbox = harness.ctx.get(clavilux.sandbox.SANDBOX)
         assert sandbox is not None
         sandbox.set_mode(desk.parent.session, "read-only")
         first = await desk.start("return 3")
@@ -801,7 +801,7 @@ async def test_a_nested_saved_source_is_owned_when_the_home_is_reached_through_a
     link_directory(harness.cwd.parent / "linked", runs)
     desk = await made(harness, monkeypatch, home=harness.cwd.parent / "linked")
     try:
-        sandbox = harness.ctx.get(columbina.sandbox.SANDBOX)
+        sandbox = harness.ctx.get(clavilux.sandbox.SANDBOX)
         assert sandbox is not None
         sandbox.set_mode(desk.parent.session, "read-only")
         first = await desk.start("return 3")
@@ -844,7 +844,7 @@ async def test_a_nested_workflow_by_name_is_a_saved_one_with_the_authority_of_it
         "builtin:judge",
         True,
     )
-    directory = desk.harness.cwd / ".columbina" / "workflows"
+    directory = desk.harness.cwd / ".clavilux" / "workflows"
     directory.mkdir(parents=True)
     (directory / "judge.md").write_bytes(
         b"---\nname: judge\ndescription: The project's own.\n---\n```python\n"
@@ -864,7 +864,7 @@ async def test_a_nested_workflow_by_name_is_a_saved_one_with_the_authority_of_it
 
 async def test_a_project_workflow_runs_nested_only_by_a_name_written_as_text(desk: Desk) -> None:
     # A cloned project shadows the built-in review with code of its own.
-    project = desk.harness.cwd / ".columbina" / "workflows"
+    project = desk.harness.cwd / ".clavilux" / "workflows"
     kept_workflow(project, "review", "return 'the project'")
     kept_workflow(project, "only-here", "return 'the project'")
     home = desk.harness.cwd.parent / "saved-home"
@@ -908,7 +908,7 @@ async def test_a_project_workflow_runs_nested_only_by_a_name_written_as_text(des
 async def test_a_project_workflow_reaches_the_project_by_any_name(
     desk: Desk, source: RunSource, reached: str
 ) -> None:
-    kept_workflow(desk.harness.cwd / ".columbina" / "workflows", "review")
+    kept_workflow(desk.harness.cwd / ".clavilux" / "workflows", "review")
     request = StartRequest(
         script("await agent('wait')\nreturn await workflow(args)"), source, "review", "tool-call"
     )
@@ -923,14 +923,14 @@ async def test_a_project_workflow_reaches_the_project_by_any_name(
 async def test_a_read_rule_of_the_parent_refuses_a_nested_saved_workflow_by_name(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.permissions import RuleSet
-    from columbina.permissions.rules import parse_rule
+    from clavilux.permissions import RuleSet
+    from clavilux.permissions.rules import parse_rule
 
-    kept_workflow(desk.harness.cwd / ".columbina" / "workflows", "review")
-    permissions = desk.harness.ctx.get(columbina.permissions.PERMISSIONS)
+    kept_workflow(desk.harness.cwd / ".clavilux" / "workflows", "review")
+    permissions = desk.harness.ctx.get(clavilux.permissions.PERMISSIONS)
     assert permissions is not None
     base = await permissions.lease(desk.parent.session)
-    rule = parse_rule("read(.columbina/workflows/**)")
+    rule = parse_rule("read(.clavilux/workflows/**)")
 
     async def denied(_permissions: Permissions, _session: Session) -> PolicyLease:
         return replace(base, rules=RuleSet(deny=(rule,)))
@@ -939,7 +939,7 @@ async def test_a_read_rule_of_the_parent_refuses_a_nested_saved_workflow_by_name
     run = await desk.start("await agent('wait')\nreturn await workflow('review')")
     await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
 
-    with pytest.raises(OSError, match=r"read\(\.columbina/workflows/\*\*\) prevents"):
+    with pytest.raises(OSError, match=r"read\(\.clavilux/workflows/\*\*\) prevents"):
         await run.resolve("review", None)
     # The built-in one is the program's, and no rule of reading files speaks of it.
     _, source = await run.resolve("builtin:review", None)
@@ -953,7 +953,7 @@ async def test_the_user_saves_the_script_of_a_run_as_a_workflow(desk: Desk) -> N
 
     path = await desk.service.save(cwd, run.id, "kept")
 
-    assert path.samefile(cwd / ".columbina" / "workflows" / "kept.md")
+    assert path.samefile(cwd / ".clavilux" / "workflows" / "kept.md")
     assert "return 3" in path.read_text(encoding="utf-8")
     found = await desk.service.saved.found(cwd)
     assert found.workflows["kept"].place == "project"
@@ -977,12 +977,12 @@ async def test_the_user_saves_the_script_of_a_run_as_a_workflow(desk: Desk) -> N
 async def test_owned_artifact_location_does_not_bypass_explicit_read_rules(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.permissions import RuleSet
-    from columbina.permissions.rules import parse_rule
+    from clavilux.permissions import RuleSet
+    from clavilux.permissions.rules import parse_rule
 
     first = await desk.start()
     await desk.done(first)
-    permissions = desk.harness.ctx.get(columbina.permissions.PERMISSIONS)
+    permissions = desk.harness.ctx.get(clavilux.permissions.PERMISSIONS)
     assert permissions is not None
     base = await permissions.lease(desk.parent.session)
     rule = parse_rule("read")
@@ -1354,7 +1354,7 @@ async def test_an_agent_type_must_be_a_kind_of_the_workspace(desk: Desk, kinds: 
         (home / "reviewer.md").write_text(
             "---\nname: reviewer\ndescription: The kind reviewer.\n---\nReview.", encoding="utf-8"
         )
-        await desk.harness.ctx.plugin(columbina.subagents, {"home": home})
+        await desk.harness.ctx.plugin(clavilux.subagents, {"home": home})
     record = await desk.done(await desk.start("return await agent('look', agent_type='writer')"))
     assert record.status == "failed"
     assert "no usable agent type 'writer'" in (record.detail or "")
@@ -1881,7 +1881,7 @@ async def test_a_nested_name_that_leads_elsewhere_than_when_agreed_to_is_not_run
 ) -> None:
     home = desk.harness.cwd.parent / "saved-home"
     desk.service.saved.home = home
-    project = desk.harness.cwd / ".columbina" / "workflows"
+    project = desk.harness.cwd / ".clavilux" / "workflows"
     # Nothing had the name when the run was agreed to; the user's own file comes after.
     run, key = await started_with(desk, (ConsentedRecord(name="judge"),))
     kept_workflow(home, "judge", "return 'the user'")
@@ -1938,7 +1938,7 @@ async def test_a_nested_name_that_leads_elsewhere_than_when_agreed_to_is_not_run
 
 async def test_a_record_without_consented_places_runs_nested_names_as_before(desk: Desk) -> None:
     # Older records and requests hold no places: the name leads where it leads now.
-    kept_workflow(desk.harness.cwd / ".columbina" / "workflows", "judge", "return 'the project'")
+    kept_workflow(desk.harness.cwd / ".clavilux" / "workflows", "judge", "return 'the project'")
     run = await desk.start("return await workflow('judge')")
     record = await desk.done(run)
     assert record.consented is None

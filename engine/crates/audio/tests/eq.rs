@@ -12,17 +12,17 @@
 
 use std::f64::consts::{PI, TAU};
 
-use columbina_audio::constants::{samples, EQ_CROSSFADE, SILENCE_DB};
-use columbina_audio::fx::biquad::{butterworth_q, butterworth_q_of, Coefficients};
-use columbina_audio::fx::eq::{
+use clavilux_audio::constants::{samples, EQ_CROSSFADE, SILENCE_DB};
+use clavilux_audio::fx::biquad::{butterworth_q, butterworth_q_of, Coefficients};
+use clavilux_audio::fx::eq::{
     param, response, settle_for, Band, Eq, Field, Kind, Settings, Variant, Zone, FREQUENCY_RANGE,
     GAIN, GAIN_RANGE_DB, LANE_SETTLE, MAX_BANDS, ON, Q_RANGE,
 };
-use columbina_audio::testing::{
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, impulse, noise, realtime, render, sine,
     CountingAllocator, Run,
 };
-use columbina_audio::{
+use clavilux_audio::{
     Automated, Automation, Block, Layout, Node, ParamId, Planar, Spec, Unsupported,
 };
 
@@ -781,7 +781,7 @@ fn every_filter_at_the_ends_of_its_ranges_is_stable_at_every_rate() {
 fn automation_that_jumps_at_every_sample_keeps_the_sound_bounded() {
     for rate in [8_000, 48_000] {
         let frames = rate as usize;
-        let mut rng = columbina_audio::testing::Rng::new(77);
+        let mut rng = clavilux_audio::testing::Rng::new(77);
         let mut lane = |low: f32, high: f32| -> Vec<f32> {
             (0..frames)
                 .map(|_| low + (high - low) * rng.unit() as f32)
@@ -970,7 +970,7 @@ fn values_out_of_range_are_kept_in_and_what_a_band_cannot_be_is_ignored() {
         (param(2, Field::Gain), f32::NAN),
         (param(2, Field::Freq), f32::INFINITY),
         (param(6, Field::Gain), 3.0),
-        (columbina_audio::ParamId(2), 3.0),
+        (clavilux_audio::ParamId(2), 3.0),
     ] {
         assert!(
             same_bits(&with(&|eq| eq.set(ignored.0, ignored.1)), &unchanged),
@@ -1072,7 +1072,7 @@ fn the_butterworth_qs_are_those_of_the_angles_of_the_poles() {
 
 /// The cost of a 6-band strip on stereo at 48 kHz, every band on, still and with every band's
 /// frequency, gain and Q automated (designed again at every sample). Run in release:
-/// `cargo test --release -p columbina-audio --test eq -- --ignored --nocapture`.
+/// `cargo test --release -p clavilux-audio --test eq -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measure of time, run in release by hand"]
 #[allow(clippy::cast_precision_loss, reason = "the numbers of a measure")]
@@ -1401,7 +1401,7 @@ fn a_frequency_ramps_in_its_logarithm_and_a_gain_in_its_amplitude() {
     eq.prepare(&spec).unwrap();
     eq.set(param(1, Field::Freq), 10_000.0);
     eq.set(param(1, Field::Gain), 20.0);
-    let half = samples(columbina_audio::constants::SMOOTHING, RATE) / 2;
+    let half = samples(clavilux_audio::constants::SMOOTHING, RATE) / 2;
     let input = vec![0.0; half];
     let mut output = vec![0.0; half];
     eq.process(
@@ -1674,7 +1674,7 @@ fn the_settling_is_two_crossfades_the_ramps_of_a_lane_and_the_decay_of_each_band
         s.bands[3].kind = Kind::Bell;
     });
     let rate = f64::from(RATE);
-    let ramp = samples(columbina_audio::constants::SMOOTHING, RATE);
+    let ramp = samples(clavilux_audio::constants::SMOOTHING, RATE);
     let mut expected = 2 * samples(EQ_CROSSFADE, RATE) as u64 + LANE_SETTLE * ramp as u64;
     for band in settings.bands() {
         let bell = Coefficients::peaking(rate, f64::from(band.freq), f64::from(band.q), 1.0);

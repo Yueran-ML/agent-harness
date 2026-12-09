@@ -62,7 +62,7 @@ pub fn copy_with(
     let mut encoder = gpu
         .device()
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina overlay"),
+            label: Some("clavilux overlay"),
         });
     encoder.copy_texture_to_texture(
         from.texture().as_image_copy(),
@@ -147,7 +147,7 @@ pub fn copy_part(
     let mut encoder = gpu
         .device()
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina part"),
+            label: Some("clavilux part"),
         });
     encoder.copy_texture_to_texture(
         read,

@@ -108,10 +108,22 @@ const ZH_BUILTIN_WORKFLOWS: Readonly<Record<string, string>> = {
     '按维度并行审查分支或提交范围的变更，仅保留多数质疑 Agent 未能推翻的问题。参数：{"base": 对比基准引用, "dimensions": 审查维度列表（可选）, "votes": 每条发现的复核人数（可选，默认 3）}。',
 };
 
+const JA_BUILTIN_WORKFLOWS: Readonly<Record<string, string>> = {
+  'A task with many good answers, where the best one is worth several tries: a design, a hard fix, a text. Args: {"task": what to do, "attempts": how many tries (optional, 3), "criteria": what a good answer has (optional, a list)}.':
+    '設計、難解な修正、文章作成など複数の解が考えられるタスクで、複数案を並列に試して評価・統合し最良案を導きます。引数：{"task": タスク内容, "attempts": 試行回数（任意、既定 3）, "criteria": 評価基準のリスト（任意）}。',
+  'Move many places from one interface to another. Args: {"old": the old interface, "new": the new one, "how": how to change a use (optional), "most": how many places in one run (optional, 40)}.':
+    '独立したワークツリーで旧インターフェースから新インターフェースへ一括移行し、箇所ごとに検証します。引数：{"old": 旧インターフェース, "new": 新インターフェース, "how": 書き換え方針（任意）, "most": 1 回の最大処理箇所数（任意、既定 40）}。',
+  'Answer a question that needs sources: documents, issue trackers, code, recent changes. Args: {"question": what to find out, "angles": where to look (optional, a list)}.':
+    'ドキュメント、Issue、コード、最近の変更など複数の観点から並列に調査し、出典付きで回答をまとめます。引数：{"question": 調べたい内容, "angles": 調査観点のリスト（任意）}。',
+  'Review the changes of a branch or of a range of commits. Args: {"base": the ref to compare with, "dimensions": what to look for (optional, a list), "votes": skeptics for each finding (optional, 3)}.':
+    'ブランチやコミット範囲の変更を観点別に並列レビューし、複数の検証エージェントが妥当と認めた指摘のみを残します。引数：{"base": 比較元の参照, "dimensions": レビュー観点のリスト（任意）, "votes": 各指摘の検証人数（任意、既定 3）}。',
+};
+
 function SavedList({ saved, onRunSaved }: { saved: SavedWorkflow[]; onRunSaved?(name: string): void }) {
   const words = useWords();
   const labels = words.label.workflows;
   const isZh = labels.Saved === '已保存的工作流';
+  const isJa = labels.Saved === '保存したワークフロー';
   const where = (workflow: SavedWorkflow) => workflow.place === 'project' ? labels['This project']
     : workflow.place === 'home' ? labels['All projects'] : labels['Built in'];
   return <section className="workflow-saved" data-test="workflow-saved" aria-label={labels.Saved}><h3>{labels.Saved}</h3>
@@ -119,7 +131,9 @@ function SavedList({ saved, onRunSaved }: { saved: SavedWorkflow[]; onRunSaved?(
       // One passed over in the project or the user's own directory cannot be reached by any name.
       const reached = !workflow.shadowed || workflow.place === 'builtin';
       const rawAbout = workflow.when_to_use ?? workflow.description;
-      const about = isZh && workflow.place === 'builtin' ? (ZH_BUILTIN_WORKFLOWS[rawAbout] ?? rawAbout) : rawAbout;
+      const about = workflow.place === 'builtin'
+        ? (isZh ? (ZH_BUILTIN_WORKFLOWS[rawAbout] ?? rawAbout) : isJa ? (JA_BUILTIN_WORKFLOWS[rawAbout] ?? rawAbout) : rawAbout)
+        : rawAbout;
       return <li key={`${workflow.place}:${workflow.name}`}>
         <strong>{savedName(workflow)}</strong> <small>{where(workflow)}</small>
         {workflow.shadowed && <> <small>{labels['Passed over']}</small></>}
@@ -172,7 +186,7 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
     </dl>
     {run.unpriced.length > 0 && <p>{colonAfter(labels['Not priced'])}{run.unpriced.join(', ')}</p>}
     {run.fallback.unknown && <p className="workflow-held">{words.hint.workflows['Some prices are unknown; the token ceiling applies, but dollar cost cannot be bounded.']}</p>}
-    {elsewhere && <p className="workflow-held">{words.hint.workflows['This run is held by another window of Columbina.']}</p>}
+    {elsewhere && <p className="workflow-held">{words.hint.workflows['This run is held by another window of Clavilux.']}</p>}
     {run.status === 'paused' && <p>{words.hint.workflows['The run is paused: no agent begins, and the agents at work stop before their next step.']}</p>}
     {run.held && <div className="workflow-held" role="status">
       <p>{words.hint.workflows[heldKey(run.held)]}</p>

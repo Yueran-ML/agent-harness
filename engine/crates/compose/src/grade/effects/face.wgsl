@@ -1,5 +1,5 @@
 // The functions of the code of Face Refinement (`effects/face.rs`), named `face_…`: the regions
-// of the face read from its two planes (laid as `columbina_ai::vision::mesh` lays them), the
+// of the face read from its two planes (laid as `clavilux_ai::vision::mesh` lays them), the
 // skin told by its colours there, and each group of the effect's settings done within its
 // regions. `face_refine` is what the code calls; it reads the effect's parameters from `base` on
 // (`param`, the function of the program that holds the parameters).

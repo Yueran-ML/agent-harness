@@ -68,7 +68,7 @@ impl Samples {
 /// # Errors
 /// The file cannot be opened (as [`crate::probe`]), or it has no sound that this build of libav
 /// can decode ([`MediaError::NoStreams`]).
-pub fn sound_start(path: &Path) -> Result<columbina_model::Time, MediaError> {
+pub fn sound_start(path: &Path) -> Result<clavilux_model::Time, MediaError> {
     // The sound of camera raw starts with its first picture.
     if raw_audio::source_of(path).is_some() {
         return Ok(ZERO);
@@ -78,7 +78,7 @@ pub fn sound_start(path: &Path) -> Result<columbina_model::Time, MediaError> {
 }
 
 /// The time that the best stream of sound of `input` starts at, as [`sound_start`] says.
-fn start_of_sound(input: &Input) -> Result<columbina_model::Time, MediaError> {
+fn start_of_sound(input: &Input) -> Result<clavilux_model::Time, MediaError> {
     let stream = probe::sound_stream(input).ok_or(MediaError::NoStreams)?;
     let found = input.stream(stream).ok_or(MediaError::NoStreams)?;
     let (num, den) = probe::base(&found)?;
@@ -86,7 +86,7 @@ fn start_of_sound(input: &Input) -> Result<columbina_model::Time, MediaError> {
 }
 
 /// Time 0 of a file.
-const ZERO: columbina_model::Time = columbina_model::Time { ticks: 0, scale: 1 };
+const ZERO: clavilux_model::Time = clavilux_model::Time { ticks: 0, scale: 1 };
 
 /// The tick that a stream starts at, or 0 where the file does not say.
 fn first_tick_of(stream: &ff::format::stream::Stream) -> i64 {
@@ -96,8 +96,8 @@ fn first_tick_of(stream: &ff::format::stream::Stream) -> i64 {
 }
 
 /// A tick of a time base `num/den` as a time of the model.
-fn time_of(tick: i64, (num, den): (i64, i64)) -> columbina_model::Time {
-    columbina_model::Time {
+fn time_of(tick: i64, (num, den): (i64, i64)) -> clavilux_model::Time {
+    clavilux_model::Time {
         ticks: tick.saturating_mul(num),
         scale: u32::try_from(den).unwrap_or(u32::MAX),
     }
@@ -326,7 +326,7 @@ impl AudioDecoder {
     /// file: `ticks / scale` seconds (0 where the file does not say). The duration of media
     /// that is sound alone counts from there.
     #[must_use]
-    pub fn start(&self) -> columbina_model::Time {
+    pub fn start(&self) -> clavilux_model::Time {
         match &self.of {
             Decoding::Libav { track, .. } => time_of(track.first_tick, track.base),
             Decoding::Raw(_) => ZERO,
@@ -388,7 +388,7 @@ enum Streams {
         tracks: Vec<Track>,
         /// The packets read for one stream and kept for another, a queue for each.
         kept: Vec<VecDeque<ff::Packet>>,
-        start: columbina_model::Time,
+        start: clavilux_model::Time,
     },
     /// The one stream of a clip of camera raw, where it was asked for; none where it was not.
     Raw(Vec<RawDecoder>),
@@ -429,7 +429,7 @@ impl AudioStreams {
             .iter()
             .map(|&index| Track::open(&input, index, format, true))
             .collect::<Result<Vec<_>, _>>()?;
-        let start = start_of_sound(&input).unwrap_or(columbina_model::Time { ticks: 0, scale: 1 });
+        let start = start_of_sound(&input).unwrap_or(clavilux_model::Time { ticks: 0, scale: 1 });
         ffi::discard_all_but(&mut input, &indices);
         Ok(Self {
             of: Streams::Libav {
@@ -480,7 +480,7 @@ impl AudioStreams {
     /// The time that the sound of the file starts at, as [`sound_start`] says (time 0 where it
     /// has no best stream of sound): the streams are placed by it.
     #[must_use]
-    pub fn start(&self) -> columbina_model::Time {
+    pub fn start(&self) -> clavilux_model::Time {
         match &self.of {
             Streams::Libav { start, .. } => *start,
             Streams::Raw(_) => ZERO,

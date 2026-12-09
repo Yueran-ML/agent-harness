@@ -1,5 +1,5 @@
 [package]
-name = "columbina-lut"
+name = "clavilux-lut"
 edition.workspace = true
 license.workspace = true
 version.workspace = true

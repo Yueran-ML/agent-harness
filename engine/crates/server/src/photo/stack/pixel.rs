@@ -3,7 +3,7 @@
 //! layer pixels to picture pixels.
 //!
 //! A layer moved by whole pixels of the level drawn is read from the pyramids of its tiles
-//! (`Store::mips`, through `columbina_pixels::read_rgba`) as they lie, each sample of the level
+//! (`Store::mips`, through `clavilux_pixels::read_rgba`) as they lie, each sample of the level
 //! the mean of the layer pixels that it covers: so a layer of the picture's size meets the
 //! background as the background's own levels do, and a translation moves it exactly. Any other
 //! transform samples a level of its pyramid bilinearly at the point that the transform's inverse
@@ -12,8 +12,8 @@
 //! or smaller by its transform a level finer or coarser). Outside its tiles a layer is
 //! transparent.
 
-use columbina_model::layers::{Affine, Hash};
-use columbina_pixels::{Format, Plane, Rect, TileSet};
+use clavilux_model::layers::{Affine, Hash};
+use clavilux_pixels::{Format, Plane, Rect, TileSet};
 
 use super::cache::size_of;
 use super::compose::{by_rows, Place, Run};

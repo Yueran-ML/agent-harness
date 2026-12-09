@@ -1,10 +1,10 @@
 // The notices of the Rust crates that are compiled into the engine of the studio, for the package:
 // a table of each crate with its version and license, and the license files that each crate brings,
 // copied into a folder of its own. The crates are those that `cargo metadata` resolves for the target
-// from the package of the engine (columbina-server), following normal dependencies only: what is
+// from the package of the engine (clavilux-server), following normal dependencies only: what is
 // only built for the build (bindgen, cc) or only for the tests is not in the program, and neither
 // is a procedural macro (serde_derive, thiserror-impl), which runs in the compiler: it and what only
-// it depends on (syn, quote) are left out. The crates of the workspace are Columbina's own, under
+// it depends on (syn, quote) are left out. The crates of the workspace are Clavilux's own, under
 // its MIT license, and are not listed.
 //
 //   node scripts/engine-notices.mjs --out <folder> [--engine <engine/>] [--target <triple>]
@@ -34,11 +34,12 @@
 // writeLensfunNotices() and writeOrtNotices(): their licence files, copied unchanged from the
 // checkout of Lensfun and the zip of ONNX Runtime, and what of them is brought.
 //
-// The FFmpeg of the package of macOS is built from the tarball of its release by
-// .github/scripts/ffmpeg-lgpl-macos.sh: FFMPEG_MACOS_VERSION, FFMPEG_MACOS_SOURCE and
-// FFMPEG_MACOS_SHA256 below are what its notices name, and FFMPEG_MACOS_LIBRARIES the libraries of
-// others that the script links into it, written by ffmpegMacNotice();
-// tests/engine-bundle-macos.test.ts holds them to that script. THIRD_PARTY_ENGINE.md has a few
+// The FFmpeg of each package is built from the tarballs of the releases that
+// .github/scripts/ffmpeg-pins.sh pins: by .github/scripts/ffmpeg-lgpl-windows.sh for Windows and
+// .github/scripts/ffmpeg-lgpl-macos.sh for macOS. FFMPEG_VERSION, FFMPEG_SOURCE and FFMPEG_SHA256
+// below are what its notices name, and FFMPEG_LIBRARIES the libraries of others linked into it,
+// written by ffmpegBuildNotice(); tests/engine-bundle-macos.test.ts and
+// tests/engine-bundle-windows.test.ts hold them to the pins and the scripts. THIRD_PARTY_ENGINE.md has a few
 // passages for one system only, which forSystem() keeps in the package of that system alone
 // (shippedText() also drops the comments for those who keep the repository).
 import { spawnSync } from 'node:child_process';
@@ -48,7 +49,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** The package whose binary is the engine. */
-const ENGINE_PACKAGE = 'columbina-server';
+const ENGINE_PACKAGE = 'clavilux-server';
 
 /** The folder of the license files that are shipped in place of those that a crate publishes. */
 const CRATE_LICENSES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'crate-licenses');
@@ -69,7 +70,7 @@ const OVERRIDES = new Map([
 ]);
 
 /**
- * OpenColorIO, which the crate columbina-ocio links statically into the engine, and the libraries
+ * OpenColorIO, which the crate clavilux-ocio links statically into the engine, and the libraries
  * linked with it: those of engine/crates/ocio/build.rs (`library` is its name there, `prefixes` the
  * beginnings of the names of its files there). They are built by engine/crates/ocio/ci/build-ocio.ps1
  * on Windows, and by build-ocio.sh beside it on macOS, from the release of OpenColorIO, whose CMake fetches the others at the versions that it
@@ -169,73 +170,175 @@ export async function writeOcioNotices({ out, from = OCIO_LICENSES }) {
 }
 
 /**
- * The FFmpeg of the package of macOS, which .github/scripts/ffmpeg-lgpl-macos.sh builds from the
- * tarball of its release, checked against its SHA-256: an LGPL shared build that links nothing but
- * macOS. electron/engine-bundle.mjs checks that the ffmpeg it brings says this version.
+ * The FFmpeg of the packages, which Clavilux builds from the tarballs of the releases that
+ * .github/scripts/ffmpeg-pins.sh pins, each checked against its SHA-256: on Windows once, by
+ * .github/scripts/ffmpeg-lgpl-windows.sh, as the build FFMPEG_WINDOWS_BUILD whose zip and source are the
+ * assets of the release ffmpeg-build-<build> of the repository; on macOS by .github/scripts/ffmpeg-lgpl-macos.sh,
+ * in CI. Both are LGPL shared builds, under the LGPL version 2.1 or later (neither --enable-gpl,
+ * --enable-nonfree nor --enable-version3), that link nothing but the system and the libraries of
+ * FFMPEG_LIBRARIES. electron/engine-bundle.mjs checks that the ffmpeg it brings says this version.
+ * tests/engine-bundle-*.test.ts hold these to ffmpeg-pins.sh and the two scripts.
  */
-export const FFMPEG_MACOS_VERSION = '9.0.3';
-export const FFMPEG_MACOS_SHA256 = 'ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da';
-export const FFMPEG_MACOS_SOURCE = `https://ffmpeg.org/releases/ffmpeg-${FFMPEG_MACOS_VERSION}.tar.xz`;
+export const FFMPEG_VERSION = '9.0.3';
+export const FFMPEG_SHA256 = 'ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da';
+export const FFMPEG_SOURCE = `https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz`;
+export const FFMPEG_PINS = '.github/scripts/ffmpeg-pins.sh';
+export const FFMPEG_LICENSE = 'GNU Lesser General Public License, version 2.1 or later';
+/** The license files of FFmpeg itself that each build puts into share/licenses/FFmpeg/, from its source. */
+export const FFMPEG_OWN_LICENSES = ['COPYING.LGPLv2.1', 'LICENSE.md'];
 export const FFMPEG_MACOS_SCRIPT = '.github/scripts/ffmpeg-lgpl-macos.sh';
-
+export const FFMPEG_WINDOWS_SCRIPT = '.github/scripts/ffmpeg-lgpl-windows.sh';
+/** The build of Windows that the package brings (ffmpeg_build of ffmpeg-pins.sh): its folder, its zip and its source. */
+export const FFMPEG_WINDOWS_BUILD = 1;
+export const FFMPEG_WINDOWS_NAME = `columbina-ffmpeg-${FFMPEG_VERSION}-${FFMPEG_WINDOWS_BUILD}`;
+export const FFMPEG_WINDOWS_RELEASE = `ffmpeg-build-${FFMPEG_WINDOWS_BUILD}`;
+export const FFMPEG_WINDOWS_SOURCE = `${FFMPEG_WINDOWS_NAME}-source.tar.xz`;
+/** The files of the root of the build of Windows besides bin/, lib/, include/ and share/, which the packaging checks and ships. */
+export const FFMPEG_WINDOWS_RECORDS = ['MANIFEST.sha256', 'BUILD.txt', 'NOTICES.txt', 'changes.diff'];
+/** What the packaging refuses in the configuration of an FFmpeg that it brings, besides --enable-gpl and --enable-nonfree. */
+export const FFMPEG_FORBIDDEN = ['--enable-version3', '--enable-cuda-nvcc', '--enable-libnpp'];
 /**
- * The libraries of others that ffmpeg-lgpl-macos.sh builds as static libraries, each from the tarball of its release checked
- * against its SHA-256, and links into the libraries of FFmpeg, as the LGPL build of Windows links them: `key` is the prefix of
- * their lines in the script, `option` the option of configure that enables each, `files` its license files, which the script
- * puts into share/licenses/<name>/ of its prefix and the packaging into licenses/FFmpeg/<name>/.
- * tests/engine-bundle-macos.test.ts holds them to that script.
+ * What the toolchain of the build of Windows (MSYS2 UCRT64) links into its files, whose notices go with them: the
+ * start-up code of MinGW-w64, and winpthreads, which the C++ runtime of the dispatcher of libvpl uses. ffmpeg-lgpl-windows.sh
+ * copies their license files from the packages of MSYS2 into share/licenses/<name>/, and its BUILD.txt names the versions
+ * of those packages. libgcc and libstdc++, also linked in, are of GCC under its Runtime Library Exception.
  */
-export const FFMPEG_MACOS_LIBRARIES = [
+export const FFMPEG_WINDOWS_RUNTIME = [
   {
-    name: 'dav1d', key: 'dav1d', option: '--enable-libdav1d', use: 'decodes AV1', version: '1.5.3',
-    source: 'https://downloads.videolan.org/pub/videolan/dav1d/1.5.3/dav1d-1.5.3.tar.xz',
-    sha256: '732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011',
-    license: 'BSD 2-Clause', files: ['COPYING'],
+    name: 'MinGW-w64', use: 'the start-up code and runtime support of each file', package: 'mingw-w64-ucrt-x86_64-crt',
+    license: 'MinGW-w64 runtime licensing (its own BSD-style license and those of the parts it names)', files: ['COPYING.MinGW-w64-runtime.txt'],
   },
   {
-    name: 'SVT-AV1', key: 'svtav1', option: '--enable-libsvtav1', use: 'encodes AV1', version: '4.1.0',
-    source: 'https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.1.0/SVT-AV1-v4.1.0.tar.gz',
-    sha256: '6c4c0c44ff0ba3d136d6f57f3a707f9de8e9c866f50f809c1d22a43f0d8c9583',
+    name: 'winpthreads', use: 'the threads of the C++ runtime of the dispatcher of libvpl', package: 'mingw-w64-ucrt-x86_64-winpthreads',
+    license: 'MIT, with parts under BSD 3-Clause', files: ['COPYING'],
+  },
+];
+
+/**
+ * The libraries of others in the FFmpeg of each system, as ffmpeg-pins.sh pins them: `key` is the prefix of their lines there,
+ * `option` the option of configure that enables each (those of --enable-lib… are the only ones that the build is configured with),
+ * `files` its license files, which the builds put into share/licenses/<name>/ and the packaging into licenses/FFmpeg/<name>/,
+ * `systems` the packages that bring it. Each is built from its tarball as a static library and linked into the files of FFmpeg;
+ * nv-codec-headers and AMF are headers, whose code loads the driver of the graphics card where there is one.
+ */
+export const FFMPEG_LIBRARIES = [
+  {
+    name: 'dav1d', key: 'dav1d', option: '--enable-libdav1d', use: 'decodes AV1', version: '1.5.5',
+    source: 'https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz',
+    sha256: 'ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e',
+    license: 'BSD 2-Clause', files: ['COPYING'], systems: ['win32', 'darwin'],
+  },
+  {
+    name: 'SVT-AV1', key: 'svtav1', option: '--enable-libsvtav1', use: 'encodes AV1', version: '4.3.0',
+    source: 'https://github.com/AOMediaCodec/SVT-AV1/archive/refs/tags/v4.3.0.tar.gz',
+    sha256: '687da7bc19b7f1bc8a18325d4ce2a468ecb41e3e59a807a5bd3393c537c95363',
     license: 'BSD 3-Clause Clear and BSD 2-Clause, with the Alliance for Open Media Patent License 1.0',
-    files: ['LICENSE.md', 'LICENSE-BSD2.md', 'PATENTS.md'],
+    files: ['LICENSE.md', 'LICENSE-BSD2.md', 'PATENTS.md'], systems: ['win32', 'darwin'],
   },
   {
     name: 'Opus', key: 'opus', option: '--enable-libopus', use: 'encodes Opus', version: '1.6.1',
     source: 'https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz',
     sha256: '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1',
-    license: 'BSD 3-Clause', files: ['COPYING'],
+    license: 'BSD 3-Clause', files: ['COPYING'], systems: ['win32', 'darwin'],
   },
   {
     name: 'LAME', key: 'lame', option: '--enable-libmp3lame', use: 'encodes MP3', version: '3.100',
     source: 'https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz',
     sha256: 'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e',
-    license: 'LGPL version 2 or later', files: ['COPYING', 'LICENSE'],
+    license: 'LGPL version 2 or later', files: ['COPYING', 'LICENSE'], systems: ['win32', 'darwin'],
+  },
+  {
+    name: 'zlib', key: 'zlib', option: '--enable-zlib', use: 'compresses in PNG, TIFF, OpenEXR, MOV and Matroska', version: '1.4',
+    source: 'https://zlib.net/zlib-1.4.tar.gz',
+    sha256: '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584',
+    license: 'zlib License', files: ['LICENSE'], systems: ['win32'],
+  },
+  {
+    name: 'nv-codec-headers', key: 'nvcodec', option: '--enable-ffnvcodec', use: 'loads NVENC, NVDEC and CUDA of an NVIDIA driver', version: '13.0.19.1',
+    source: 'https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.0.19.1/nv-codec-headers-13.0.19.1.tar.gz',
+    sha256: 'eab9d02d461035a4baded23d4f2e2834e5b17934820b79cea45baaf0c85383eb',
+    license: 'MIT', files: ['LICENSE'], systems: ['win32'],
+  },
+  {
+    name: 'AMF', key: 'amf', option: '--enable-amf', use: 'loads AMF of an AMD driver', version: '1.5.3',
+    source: 'https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz',
+    sha256: '0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be',
+    license: 'MIT', files: ['LICENSE'], systems: ['win32'],
+  },
+  {
+    name: 'libvpl', key: 'libvpl', option: '--enable-libvpl', use: 'loads the Intel VPL runtime of an Intel graphics', version: '2.17.0',
+    source: 'https://github.com/intel/libvpl/archive/refs/tags/v2.17.0.tar.gz',
+    sha256: '4de3e2faf1e8307fb282e4a43f443191810f6a6b0a484fffa7995ba1c814c6ec',
+    license: 'MIT', files: ['LICENSE', 'third-party-programs.txt'], systems: ['win32'],
   },
 ];
 
-/** The notice of the FFmpeg of the package of macOS that only the build can tell: its version, its source, how it was configured. */
-export function ffmpegMacNotice(versionLine, options) {
+/** The libraries of others in the FFmpeg of a system (win32 or darwin). */
+export function ffmpegLibraries(platform) {
+  return FFMPEG_LIBRARIES.filter((one) => one.systems.includes(platform));
+}
+
+/** The --enable-lib… options that the FFmpeg of a system is configured with, and no other. */
+export function ffmpegLibOptions(platform) {
+  return ffmpegLibraries(platform).map((one) => one.option).filter((option) => option.startsWith('--enable-lib')).sort();
+}
+
+/** The FFmpeg of macOS, as it was named before both systems shared one list (kept for what imports these names). */
+export const FFMPEG_MACOS_VERSION = FFMPEG_VERSION;
+export const FFMPEG_MACOS_SHA256 = FFMPEG_SHA256;
+export const FFMPEG_MACOS_SOURCE = FFMPEG_SOURCE;
+export const FFMPEG_MACOS_LIBRARIES = ffmpegLibraries('darwin');
+
+/**
+ * The notice of the FFmpeg of a package that only the build can tell: its version, its source, the libraries linked into it,
+ * how it was configured. `platform` is win32 or darwin.
+ */
+export function ffmpegBuildNotice(versionLine, options, platform) {
+  const mac = platform === 'darwin';
+  const script = mac ? FFMPEG_MACOS_SCRIPT : FFMPEG_WINDOWS_SCRIPT;
   return [
     '## This build of FFmpeg',
     '',
     `\`ffmpeg -version\` of the files in this folder says: \`${versionLine.trim()}\``,
     '',
-    `- The source of FFmpeg that it is built from is the tarball of its release ${FFMPEG_MACOS_VERSION},`,
-    `  ${FFMPEG_MACOS_SOURCE} (SHA-256 \`${FFMPEG_MACOS_SHA256}\`),`,
-    `  whose files are those of the tag \`n${FFMPEG_MACOS_VERSION}\`: https://github.com/FFmpeg/FFmpeg/tree/n${FFMPEG_MACOS_VERSION}`,
+    `- The source of FFmpeg that it is built from is the tarball of its release ${FFMPEG_VERSION},`,
+    `  ${FFMPEG_SOURCE} (SHA-256 \`${FFMPEG_SHA256}\`),`,
+    `  whose files are those of the tag \`n${FFMPEG_VERSION}\`: https://github.com/FFmpeg/FFmpeg/tree/n${FFMPEG_VERSION}`,
     '  (the same as https://git.ffmpeg.org/ffmpeg.git). No file of it is changed.',
-    `- It is built by \`${FFMPEG_MACOS_SCRIPT}\` of Columbina's repository, which checks the tarball`,
-    '  against that SHA-256, as a shared build that links no library but those of macOS itself and the',
-    '  libraries below. The install names of its libraries are then changed to `@loader_path/<name>`, so',
-    '  that each finds the others beside it.',
+    `- It is built by \`${script}\` of Clavilux's repository, from the versions that \`${FFMPEG_PINS}\``,
+    '  pins, which checks each tarball against its SHA-256, as a shared build under the',
+    `  ${FFMPEG_LICENSE}, that links no library but those of ${mac ? 'macOS' : 'Windows'} itself and the libraries below.`,
+    ...(mac
+      ? [
+        '  The install names of its libraries are then changed to `@loader_path/<name>`, so',
+        '  that each finds the others beside it.',
+      ]
+      : [
+        `  It is the build \`${FFMPEG_WINDOWS_NAME}\`: its zip and the archive of all of its source,`,
+        `  \`${FFMPEG_WINDOWS_SOURCE}\` (every tarball unchanged, with the scripts that built it), are the`,
+        `  assets of the release \`${FFMPEG_WINDOWS_RELEASE}\` of Clavilux's repository and of each release of Clavilux`,
+        '  that brings it. How it was configured and built, with which tools, is `licenses/FFmpeg/BUILD.txt`;',
+        '  its own notices are `licenses/FFmpeg/NOTICES.txt`.',
+      ]),
     '- The libraries of others linked into it are built by the same script as static libraries, each from',
     '  the tarball of its release, checked against its SHA-256, unchanged. None is a file of its own in',
-    '  this folder. Their license files are copied unchanged into `licenses/FFmpeg/<name>/`.',
+    '  this folder. Their license files are copied unchanged into `licenses/FFmpeg/<name>/`, and those of',
+    '  FFmpeg itself into `licenses/FFmpeg/FFmpeg/`.',
     '',
     '| Library | Version | What it does | License | Source (SHA-256) | License files |',
     '| --- | --- | --- | --- | --- | --- |',
-    ...FFMPEG_MACOS_LIBRARIES.map((one) => `| ${one.name} | ${one.version} | ${one.use} (\`${one.option}\`) | ${one.license} | ${one.source} (\`${one.sha256}\`) | ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')} |`),
+    ...ffmpegLibraries(platform).map((one) => `| ${one.name} | ${one.version} | ${one.use} (\`${one.option}\`) | ${one.license} | ${one.source} (\`${one.sha256}\`) | ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')} |`),
     '',
+    ...(mac
+      ? []
+      : [
+        '- The toolchain that built it, MSYS2 UCRT64, links into each of its files what is below, at the versions of',
+        '  its packages that `licenses/FFmpeg/BUILD.txt` lists. libgcc and libstdc++ of GCC are linked in too, under',
+        '  the GCC Runtime Library Exception.',
+        '',
+        ...FFMPEG_WINDOWS_RUNTIME.map((one) => `  - ${one.name} (the package \`${one.package}\`): ${one.use}. ${one.license}: ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')}.`),
+        '',
+      ]),
     '- It is configured (`ffmpeg -hide_banner -buildconf`) with:',
     '',
     '```',
@@ -243,6 +346,11 @@ export function ffmpegMacNotice(versionLine, options) {
     '```',
     '',
   ].join('\n');
+}
+
+/** The notice of the FFmpeg of the package of macOS (ffmpegBuildNotice of darwin). */
+export function ffmpegMacNotice(versionLine, options) {
+  return ffmpegBuildNotice(versionLine, options, 'darwin');
 }
 
 /**
@@ -260,7 +368,7 @@ export function shippedText(text, platform) {
 }
 
 /**
- * LibRaw, which the crate columbina-libraw compiles from its source into the engine, statically
+ * LibRaw, which the crate clavilux-libraw compiles from its source into the engine, statically
  * (engine/crates/libraw/build.rs), from the folder that LIBRAW_DIR names: the tarball of its release,
  * unpacked unchanged by .github/scripts/libraw.sh, which checks it against LIBRAW_SHA256. LibRaw is
  * under a choice of the LGPL 2.1 and the CDDL 1.0, and the engine uses it under the CDDL. Its licence
@@ -415,7 +523,7 @@ export async function writeOrtNotices({ out, ort, platform = 'win32', least = [1
 
 /**
  * The C++ libraries that the engine is compiled from, their headers vendored into a crate of it
- * (`engine/crates/stretch/vendor/<name>/`, columbina-stretch, which links them statically): the
+ * (`engine/crates/stretch/vendor/<name>/`, clavilux-stretch, which links them statically): the
  * name of each folder there, its version and source (as `engine/crates/stretch/src/lib.rs` lists
  * them, with the SHA-256 of each archive), and its license files, which are shipped unchanged from
  * that folder. tests/engine-vendored-notices.test.ts holds this list to the folders and to that table.
@@ -548,8 +656,42 @@ async function licenseText(spdx, crates) {
   return null;
 }
 
-/** Write the license files of the crates into <out>/licenses/crates, and answer the Markdown that lists them. */
-export async function writeCrateNotices({ crates, out }) {
+/** A line of a license text that says who holds the copyright ("Copyright (c) 2019 Someone", "Copyright 2020 ..."). */
+export const BORROWED_COPYRIGHT = /^\s*copyright\s+(\(c\)|©|\d{4})/im;
+
+/** Where the notices of the standard library of Rust are put, in the folder of the engine. */
+export const RUST_LIBRARY_NOTICES = path.join('licenses', 'Rust', 'COPYRIGHT-library.html');
+
+/**
+ * The notices of the standard library of Rust as the toolchain of the engine brings them
+ * (share/doc/rust/COPYRIGHT-library.html of its sysroot: the library's licenses, and those of the
+ * crates that it is built from, with their texts). rustc runs in the engine's folder, so that its
+ * rust-toolchain.toml holds; it is taken from RUSTC, else PATH.
+ */
+export function rustLibraryNotices(engine) {
+  const rustc = process.env.RUSTC || 'rustc';
+  const result = spawnSync(rustc, ['--print', 'sysroot'], { cwd: engine, encoding: 'utf8', timeout: 120_000, shell: false });
+  if (result.error) throw new Error(`rustc could not be run (${rustc}): ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`rustc --print sysroot ended with ${result.status}:\n${result.stderr}`);
+  const file = path.join(result.stdout.trim(), 'share', 'doc', 'rust', 'COPYRIGHT-library.html');
+  if (!existsSync(file)) throw new Error(`The toolchain of the engine has no notices of the standard library of Rust: there is no ${file}.`);
+  return file;
+}
+
+/**
+ * Write the license files of the crates into <out>/licenses/crates, and answer the Markdown that
+ * lists them. With `engine`, the notices of the standard library of Rust of its toolchain are
+ * written into <out>/licenses/Rust too.
+ * @param {{ crates: any[], out: string, engine?: string }} options
+ */
+export async function writeCrateNotices({ crates, out, engine }) {
+  let library = null;
+  if (engine) {
+    const target = path.join(out, RUST_LIBRARY_NOTICES);
+    await mkdir(path.dirname(target), { recursive: true });
+    await copyFile(rustLibraryNotices(engine), target);
+    library = RUST_LIBRARY_NOTICES.split(path.sep).join('/');
+  }
   const root = path.join(out, 'licenses', 'crates');
   await rm(root, { recursive: true, force: true });
   await mkdir(root, { recursive: true });
@@ -586,6 +728,10 @@ export async function writeCrateNotices({ crates, out }) {
       const chosen = offered.includes('Apache-2.0') ? 'Apache-2.0' : offered.length === 1 ? offered[0] : null;
       const found = chosen ? await licenseText(chosen, crates) : null;
       if (!found) throw new Error(`${one.name} ${one.version} brings no license file, and no text of ${one.license ?? 'its license'} was found among the other crates.`);
+      // A text that names who holds the copyright names the authors of the other crate, not of this one.
+      if (BORROWED_COPYRIGHT.test(found.text)) {
+        throw new Error(`${one.name} ${one.version} brings no license file, and the text of ${chosen} of ${found.from} names its own copyright: give ${one.name} the text with its own authors in the overrides of scripts/engine-notices.mjs.`);
+      }
       const head = [
         `${one.name} ${one.version} (${one.repository ?? `https://crates.io/crates/${one.name}`})`,
         `Authors: ${one.authors.join(', ') || 'not named'}`,
@@ -603,7 +749,7 @@ export async function writeCrateNotices({ crates, out }) {
       await writeFile(path.join(folder, notice), [
         `Noise Reduction Voice mode uses the built-in neural-network weights from nnnoiseless ${one.version}.`,
         'The model is weights.rnn included by src/rnn.rs in that crate. Its source README describes',
-        'this built-in model and the separate option of loading custom models. Columbina uses the',
+        'this built-in model and the separate option of loading custom models. Clavilux uses the',
         'built-in model; no custom model is bundled. The crate\'s original license and copyright',
         'notices are included alongside this file.', '',
       ].join('\n'));
@@ -613,8 +759,9 @@ export async function writeCrateNotices({ crates, out }) {
     rows.push(`| ${one.name} | ${one.version} | ${license} | ${source} | ${shipped.map((file) => `\`licenses/crates/${named}/${file}\``).join(', ')} |`);
   }
   return [
-    `The engine is compiled from ${crates.length} crates of crates.io besides Columbina's own (MIT), and with`,
-    'the standard library of Rust (MIT OR Apache-2.0, https://github.com/rust-lang/rust). Each crate\'s',
+    `The engine is compiled from ${crates.length} crates of crates.io besides Clavilux's own (MIT), and with`,
+    `the standard library of Rust (MIT OR Apache-2.0, https://github.com/rust-lang/rust)${library ? `, whose notices, with the texts of`
+      + ` the licenses of the crates that it is built from, are \`${library}\` as its toolchain brings them` : ''}. Each crate's`,
     'license files are copied unchanged into `licenses/crates/<name>-<version>/`.',
     '',
     '| Crate | Version | License | Source | License files |',
@@ -633,6 +780,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const engine = path.resolve(args.get('--engine') ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'engine'));
   const crates = await rustCrates({ engine, target: args.get('--target') ?? hostTarget() });
   await mkdir(out, { recursive: true });
-  await writeFile(path.join(out, 'RUST-CRATES.md'), `# Rust crates in the engine\n\n${await writeCrateNotices({ crates, out })}`);
+  await writeFile(path.join(out, 'RUST-CRATES.md'), `# Rust crates in the engine\n\n${await writeCrateNotices({ crates, out, engine })}`);
   console.log(`${crates.length} crates, written to ${path.resolve(out)}`);
 }

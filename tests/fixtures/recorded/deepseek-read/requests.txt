@@ -1,6 +1,6 @@
 request 1 to deepseek/deepseek-flash, tools: read
 1 system
-    text: "You are Columbina, an agent that works in a directory on the user's machine. Use the tools you are given to look at what is there before you answer. When the task is done, say briefly what you found or did."
+    text: "You are Clavilux, an agent that works in a directory on the user's machine. Use the tools you are given to look at what is there before you answer. When the task is done, say briefly what you found or did."
 2 user
     text: 'What is the codename of release 0.1? It is written in notes.txt. Answer with the codename only.'
 

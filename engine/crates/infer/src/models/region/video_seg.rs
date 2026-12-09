@@ -39,7 +39,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::path::Path;
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 use serde::Deserialize;
 
 use super::{any_floats, floats_named, taken};

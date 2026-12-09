@@ -3,7 +3,7 @@
 //! which never waits for the store; a layer whose frame is in the cache is drawn from it as its
 //! composition drew it, and its source is not read; an edit of what comes out of its
 //! composition makes the frame miss, and one of its grade does not. Without an adapter the
-//! tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 //!
 //! Bounds that are guesses until run: how long the keys, and the writing of an entry, are
 //! waited for ([`WAITED`]).
@@ -11,9 +11,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use columbina_cache::{Budget, Store, Volume};
-use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
-use columbina_model::shared::shared;
+use clavilux_cache::{Budget, Store, Volume};
+use clavilux_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+use clavilux_model::shared::shared;
 
 use super::grades::{colour, grey, monitor, timeline_of, ORANGE};
 use super::*;
@@ -132,7 +132,7 @@ fn written(monitor: &Worker, count: usize) {
 
 #[test]
 fn the_frame_where_playback_stops_is_written_and_then_drawn_from_the_cache_to_the_bit() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -153,7 +153,7 @@ fn the_frame_where_playback_stops_is_written_and_then_drawn_from_the_cache_to_th
 
 #[test]
 fn an_edit_of_the_grade_keeps_the_frame_in_the_cache_and_one_of_the_composition_does_not() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -192,7 +192,7 @@ fn a_layer_drawn_from_the_cache_reads_nothing_of_its_source() {
     else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -227,7 +227,7 @@ fn a_layer_drawn_from_the_cache_reads_nothing_of_its_source() {
 
 #[test]
 fn nothing_is_written_where_the_project_sets_no_mode_and_nothing_is_told() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -243,7 +243,7 @@ fn nothing_is_written_where_the_project_sets_no_mode_and_nothing_is_told() {
 
 #[test]
 fn nothing_is_written_while_playing_nor_of_a_frame_drawn_without_stopping() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -263,7 +263,7 @@ fn nothing_is_written_while_playing_nor_of_a_frame_drawn_without_stopping() {
 
 #[test]
 fn the_monitor_draws_on_while_the_store_is_held_and_the_frame_is_written_once_it_is_not() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();

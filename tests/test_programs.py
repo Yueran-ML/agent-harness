@@ -1,4 +1,4 @@
-"""Where a program that this one runs by its name may come from: ``columbina.programs``."""
+"""Where a program that this one runs by its name may come from: ``clavilux.programs``."""
 
 import os
 import sys
@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from columbina import programs
+from clavilux import programs
 from support.links import link_directory, link_file
 from support.spellings import needs_case_ignored
 

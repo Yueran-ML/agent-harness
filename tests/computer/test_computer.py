@@ -9,13 +9,13 @@ from typing import Any, cast
 import pytest
 from pydantic import ValidationError
 
-import columbina.tools
-from columbina import computer, pictures
-from columbina.agent import RUNTIME_FACTS, Agent, Facts
-from columbina.computer import Computer, ComputerArgs, Config, Seen, computer_tool
-from columbina.computer.desktop import Button, DesktopError
-from columbina.kernel import Context
-from columbina.tools import TOOLS, ToolFailure, ToolRun
+import clavilux.tools
+from clavilux import computer, pictures
+from clavilux.agent import RUNTIME_FACTS, Agent, Facts
+from clavilux.computer import Computer, ComputerArgs, Config, Seen, computer_tool
+from clavilux.computer.desktop import Button, DesktopError
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, ToolFailure, ToolRun
 
 RUN = cast("ToolRun", None)
 """The tool asks nothing of the run of a call."""
@@ -461,7 +461,7 @@ def test_the_tool_runs_something_and_names_nothing_that_it_acts_on() -> None:
 
 
 async def test_the_plugin_offers_nothing_unless_it_is_switched_on(ctx: Context) -> None:
-    await ctx.plugin(columbina.tools)
+    await ctx.plugin(clavilux.tools)
 
     await ctx.plugin(computer, {})
 
@@ -473,7 +473,7 @@ async def test_the_plugin_offers_the_tool_where_the_desktop_is_reached(
 ) -> None:
     desktop = Fake()
     monkeypatch.setattr(computer, "find", lambda: desktop)
-    await ctx.plugin(columbina.tools)
+    await ctx.plugin(clavilux.tools)
 
     await ctx.plugin(computer, {"enabled": "1"})
 
@@ -485,7 +485,7 @@ async def test_where_no_desktop_is_reached_there_is_no_tool_and_the_model_is_tol
     ctx: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(computer, "find", lambda: "there is no display")
-    await ctx.plugin(columbina.tools)
+    await ctx.plugin(clavilux.tools)
 
     await ctx.plugin(computer, {"enabled": True})
 

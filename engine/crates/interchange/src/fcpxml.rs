@@ -83,8 +83,8 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use columbina_model::retime::{SignedSpeed, SpeedPoint};
-use columbina_model::{Rate, Time};
+use clavilux_model::retime::{SignedSpeed, SpeedPoint};
+use clavilux_model::{Rate, Time};
 
 use crate::ir::{
     Clip, Content, Item, Keyed, Media, Multicam, Note, NoteKind, Place, SourceRange, Timeline,
@@ -101,7 +101,11 @@ pub use read::{import, FcpxmlError};
 pub const VERSION: &str = "1.10";
 
 /// What the comment that carries the timeline as the studio keeps it begins with.
-const OWN: &str = " columbina-studio 1 ";
+const OWN: &str = " clavilux-studio 1 ";
+
+/// What that comment began with where an older version of the program, Columbina, wrote the
+/// file: it is read as one that begins with [`OWN`] is.
+const FORMER_OWN: &str = " columbina-studio 1 ";
 
 /// The key of the name of the reel of a file, among the metadata of Final Cut.
 const REEL_KEY: &str = "com.apple.proapps.studio.reel";
@@ -1675,6 +1679,25 @@ fn own_comment(timeline: &Timeline) -> String {
     format!("<!--{OWN}{} -->", kept.trim_end())
 }
 
+/// `text`, a file as this version writes it, as an older version wrote the same timeline: its
+/// comment begins with [`FORMER_OWN`], and the timeline in it has what only the studio reads under
+/// the key of that version (`otio::FORMER_OWN`). In the JSON of the comment the key is the only
+/// text that is `"clavilux":`, since a quote within a text of the JSON is written `\"`.
+fn as_written_before(text: &str) -> String {
+    let start = format!("<!--{OWN}");
+    let Some(at) = text.rfind(&start) else {
+        return text.to_owned();
+    };
+    let (body, comment) = text.split_at(at);
+    let comment = comment
+        .replacen(&start, &format!("<!--{FORMER_OWN}"), 1)
+        .replace(
+            &format!("\"{}\":", otio::OWN),
+            &format!("\"{}\":", otio::FORMER_OWN),
+        );
+    format!("{body}{comment}")
+}
+
 /// `timeline` as the text of an `.fcpxml` file, or of the `Info.fcpxml` of an `.fcpxmld`,
 /// with what the file does not carry for other programs.
 #[must_use]
@@ -1727,7 +1750,7 @@ pub fn export(timeline: &Timeline) -> Exported {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use columbina_model::Time;
+    use clavilux_model::Time;
 
     use super::*;
     use crate::from_model;
@@ -1745,7 +1768,7 @@ pub(crate) mod tests {
     }
 
     fn parsed(text: &str) -> roxmltree::Document<'_> {
-        columbina_model::xml::check(text).expect("the XML written by the studio passes the scan");
+        clavilux_model::xml::check(text).expect("the XML written by the studio passes the scan");
         let options = roxmltree::ParsingOptions {
             allow_dtd: true,
             ..roxmltree::ParsingOptions::default()

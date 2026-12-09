@@ -13,13 +13,13 @@ from typing import Literal
 import pytest
 from pydantic import JsonValue
 
-from columbina.approval import ApprovalAskedEvent, ApprovalDecidedEvent
-from columbina.kernel import Context
-from columbina.kernel.fiber import Fiber
-from columbina.llm import AssistantMessage, LlmFailure, ToolMessage, Usage
-from columbina.places import Root
-from columbina.prices import Money, SpentElsewhereEvent
-from columbina.session import (
+from clavilux.approval import ApprovalAskedEvent, ApprovalDecidedEvent
+from clavilux.kernel import Context
+from clavilux.kernel.fiber import Fiber
+from clavilux.llm import AssistantMessage, LlmFailure, ToolMessage, Usage
+from clavilux.places import Root
+from clavilux.prices import Money, SpentElsewhereEvent
+from clavilux.session import (
     CORE_EVENTS,
     AsideEvent,
     AssistantAttemptEvent,
@@ -30,13 +30,13 @@ from columbina.session import (
     ToolCallEvent,
     ToolResultEvent,
 )
-from columbina.session.lock import FileLock
-from columbina.subagents.types import SubagentType
-from columbina.workflows import run as run_module
-from columbina.workflows.config import Config
-from columbina.workflows.events import RunAnswer, WorkflowUsageEvent
-from columbina.workflows.isolation import IsolationUsage
-from columbina.workflows.journal import (
+from clavilux.session.lock import FileLock
+from clavilux.subagents.types import SubagentType
+from clavilux.workflows import run as run_module
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import RunAnswer, WorkflowUsageEvent
+from clavilux.workflows.isolation import IsolationUsage
+from clavilux.workflows.journal import (
     BegunLine,
     FinishedLine,
     JournalFile,
@@ -44,19 +44,19 @@ from columbina.workflows.journal import (
     Replay,
     read_journal,
 )
-from columbina.workflows.pool import AgentPool
-from columbina.workflows.records import (
+from clavilux.workflows.pool import AgentPool
+from clavilux.workflows.records import (
     PhaseRecord,
     RunFiles,
     RunRecord,
     RunStore,
     RunStoreError,
 )
-from columbina.workflows.run import Run
-from columbina.workflows.script import Script
-from columbina.workflows.script.values import Limits
-from columbina.workflows.spending import SpendPermit, SpendScope, SpendSnapshot, TaskSpendStore
-from columbina.workflows.types import (
+from clavilux.workflows.run import Run
+from clavilux.workflows.script import Script
+from clavilux.workflows.script.values import Limits
+from clavilux.workflows.spending import SpendPermit, SpendScope, SpendSnapshot, TaskSpendStore
+from clavilux.workflows.types import (
     LIVE,
     AgentOrder,
     AgentResult,

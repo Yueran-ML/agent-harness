@@ -88,7 +88,7 @@ export class RpcClient {
   }
 }
 
-export function createElectronTransport(bridge = window.columbina): Transport {
+export function createElectronTransport(bridge = window.clavilux): Transport {
   if (!bridge) throw new Error('The Electron service bridge is not available on this page.');
   const listeners = new Set<(message: RpcMessage) => void>();
   const closeListeners = new Set<(reason: string) => void>();

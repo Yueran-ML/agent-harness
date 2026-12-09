@@ -3,15 +3,15 @@
 //!
 //! # Where plugins are
 //!
-//! A plugin is a folder of this user's, shared by every project: `%COLUMBINA_HOME%\plugins\<id>`,
-//! else `%USERPROFILE%\.columbina\plugins\<id>`, or a folder of the folder that
-//! `COLUMBINA_PLUGINS` names (an absolute path), which the tests give. The folder holds the
+//! A plugin is a folder of this user's, shared by every project: `%CLAVILUX_HOME%\plugins\<id>`,
+//! else `%USERPROFILE%\.clavilux\plugins\<id>`, or a folder of the folder that
+//! `CLAVILUX_PLUGINS` names (an absolute path), which the tests give. The folder holds the
 //! program of the plugin, whatever that program needs (the library of the maker of a camera,
 //! its licence), and `plugin.json`, its manifest:
 //!
 //! ```text
 //! {"manifest": 1, "id": "blackmagic-raw", "name": "Blackmagic RAW", "version": "1.0.0",
-//!  "executable": "columbina-braw.exe", "args": [], "protocol": 1, "vendor": "…",
+//!  "executable": "clavilux-braw.exe", "args": [], "protocol": 1, "vendor": "…",
 //!  "formats": [{"id": "braw", "name": "Blackmagic RAW", "extensions": ["braw"]}]}
 //! ```
 //!
@@ -26,7 +26,7 @@
 //!
 //! # How they run
 //!
-//! [`columbina_media::plugin`] runs them. Each process of a plugin is made to end with the
+//! [`clavilux_media::plugin`] runs them. Each process of a plugin is made to end with the
 //! engine ([`crate::proxy::end_with_engine`]: a job of the system on Windows, the reaper of the
 //! engine on macOS, for which it is prepared as it is started,
 //! [`crate::proxy::prepare_to_end_with_engine`]), so that none goes on however the engine ends;
@@ -35,15 +35,15 @@
 //! moment ([`stop`]).
 //!
 //! The plugins that can be used are the sources of camera raw of the process
-//! ([`columbina_media::raw::shared`]): a file whose extension one of them claims is read by it,
+//! ([`clavilux_media::raw::shared`]): a file whose extension one of them claims is read by it,
 //! by `media.import` and by whatever else reads a file, and never by libav.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_media::plugin::message::{is_id, MAJORS};
-use columbina_media::plugin::{Launch, Plugin, PluginSource, State};
-use columbina_media::raw::{self, RawSource};
+use clavilux_media::plugin::message::{is_id, MAJORS};
+use clavilux_media::plugin::{Launch, Plugin, PluginSource, State};
+use clavilux_media::raw::{self, RawSource};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -53,10 +53,10 @@ use crate::rpc::{self, Fault};
 use crate::session::{Connection, Reply};
 
 /// The variable that names the folder of the plugins.
-pub const VARIABLE: &str = "COLUMBINA_PLUGINS";
+pub const VARIABLE: &str = "CLAVILUX_PLUGINS";
 
 /// The variable that keeps plugins from the graphics card, where it is `0`.
-pub const GPU_VARIABLE: &str = "COLUMBINA_PLUGIN_GPU";
+pub const GPU_VARIABLE: &str = "CLAVILUX_PLUGIN_GPU";
 
 /// The name of the manifest of a plugin, in its folder.
 pub const MANIFEST: &str = "plugin.json";
@@ -484,7 +484,7 @@ impl Plugins {
 /// before FFmpeg 9), then `CinemaDNG` and the raw files of cameras (`LibRaw`, always there), each
 /// with the settings of its developing, which the defaults of a project are made of.
 fn builtin(registry: &raw::Registry) -> Value {
-    use columbina_media::{cinema_dng, prores_raw, raw_still};
+    use clavilux_media::{cinema_dng, prores_raw, raw_still};
     let problem = prores_raw::problem(
         registry.prores_raw_on(),
         prores_raw::avcodec_major(),
@@ -571,7 +571,7 @@ pub fn folder() -> Option<PathBuf> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| crate::gallery::columbina_home().map(|home| home.join("plugins")))
+        .or_else(|| crate::gallery::clavilux_home().map(|home| home.join("plugins")))
 }
 
 static SHARED: OnceLock<Plugins> = OnceLock::new();
@@ -684,7 +684,7 @@ mod tests {
     fn manifest(id: &str, extension: &str) -> Value {
         json!({
             "manifest": 1, "id": id, "name": "Fake RAW", "version": "1.2.3",
-            "executable": "fake.exe", "args": ["--serial"], "protocol": 1, "vendor": "Columbina",
+            "executable": "fake.exe", "args": ["--serial"], "protocol": 1, "vendor": "Clavilux",
             "formats": [{"id": "fraw", "name": "Fake RAW", "extensions": [extension]}],
         })
     }
@@ -703,7 +703,7 @@ mod tests {
                 id: "fake-raw".into(),
                 name: "Fake RAW".into(),
                 version: "1.2.3".into(),
-                vendor: Some("Columbina".into()),
+                vendor: Some("Clavilux".into()),
                 executable: dir.join("fake.exe"),
                 args: vec!["--serial".into()],
                 formats: vec![Format {
@@ -914,7 +914,7 @@ mod tests {
         assert_eq!(
             listed["plugins"][2],
             json!({
-                "id": "fake-raw", "name": "Fake RAW", "version": "1.2.3", "vendor": "Columbina",
+                "id": "fake-raw", "name": "Fake RAW", "version": "1.2.3", "vendor": "Clavilux",
                 "directory": root.path().join("fake-raw").to_string_lossy(),
                 "formats": [{"id": "fraw", "name": "Fake RAW", "extensions": ["fraw"]}],
                 "state": "installed", "pids": [],

@@ -164,7 +164,7 @@ export function Avatar({ person, size = 40 }: { person: Person; size?: number })
 }
 
 /**
- * Who is signed in to GitHub, and what Columbina may reach in that name: in the settings. Where
+ * Who is signed in to GitHub, and what Clavilux may reach in that name: in the settings. Where
  * nobody is, the way to sign in stands here.
  */
 export function GitHubAccount({ github, onOpen }: { github: GitHub; onOpen: Open }) {

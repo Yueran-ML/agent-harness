@@ -1,18 +1,18 @@
 //! The pipelines of programs of colour, made on threads of their own: a compositor that does not
 //! wait for them draws a frame with the grade before, or with none, until they are made; one
 //! that waits draws each frame as its scene says. And how long the pipelines of grades take to
-//! make. Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! make. Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_compose::grade::{stage_of, GradeOptions, NoLuts};
-use columbina_compose::{
+use clavilux_compose::grade::{stage_of, GradeOptions, NoLuts};
+use clavilux_compose::{
     gpu_for_tests, ColorOp, ComposeError, Compositor, Gpu, LayerColor, Scene, SceneLayer, Source,
     Stage, Target, Transform,
 };
-use columbina_model::grade::{
+use clavilux_model::grade::{
     Composite, Corrector, Grade, LayerMixer, Link, Node, NodeKind, Param, Port, OUTPUT, SOURCE,
 };
 
@@ -46,7 +46,7 @@ fn serial(gains: &[f64]) -> Grade {
             corrector(id, |c| {
                 c.primaries.gain.y = Param::Fixed(gain);
                 c.curves.y.points =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.0], [0.4, 0.38], [1.0, 1.0]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.0], [0.4, 0.38], [1.0, 1.0]]);
             })
         })
         .collect();
@@ -81,7 +81,7 @@ fn six_nodes() -> Grade {
         nodes: vec![
             corrector("n1", |c| {
                 c.primaries.contrast = Param::Fixed(1.2);
-                c.curves.y.points = columbina_model::grade::fixed_points(&[
+                c.curves.y.points = clavilux_model::grade::fixed_points(&[
                     [0.0, 0.0],
                     [0.3, 0.25],
                     [0.7, 0.75],
@@ -91,7 +91,7 @@ fn six_nodes() -> Grade {
             corrector("n2", |c| {
                 c.primaries.saturation = Param::Fixed(60.0);
                 c.hsl.hue_vs_sat =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
                 c.soft_clip.high_soft.r = Param::Fixed(20.0);
             }),
             corrector("n3", |c| c.log.shadow.b = Param::Fixed(0.1)),
@@ -101,7 +101,7 @@ fn six_nodes() -> Grade {
             }),
             mixer,
             corrector("n6", |c| {
-                c.hsl.sat_vs_lum = columbina_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
+                c.hsl.sat_vs_lum = clavilux_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
             }),
         ],
         links: vec![
@@ -147,8 +147,8 @@ fn scene(input: Stage, grade: Stage, over: Stage) -> Scene {
                 grade,
                 ..LayerColor::default()
             },
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         }],
         grade: over,
         ..Scene::default()

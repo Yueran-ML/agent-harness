@@ -1,6 +1,6 @@
 """Service keys shared by the demo plugins. This module is not a plugin."""
 
-from columbina.kernel import ServiceKey
+from clavilux.kernel import ServiceKey
 
 CLOCK = ServiceKey[int]("clock")
 STORE = ServiceKey[dict[str, int]]("store")

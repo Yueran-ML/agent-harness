@@ -1,7 +1,7 @@
 //! Static curves use the same model conversion and DSP as the graph; no device or GPU.
-use columbina_audio::fx::{dynamics, eq};
-use columbina_audio::graph::{dynamics_curve, eq_response};
-use columbina_model::audio::fx::{Dynamics, Equalizer};
+use clavilux_audio::fx::{dynamics, eq};
+use clavilux_audio::graph::{dynamics_curve, eq_response};
+use clavilux_model::audio::fx::{Dynamics, Equalizer};
 
 #[test]
 fn model_eq_response_has_bypass_clip_strip_and_gain() {
@@ -56,7 +56,7 @@ fn model_dynamics_curve_reuses_mix_makeup_gate_and_bypass() {
         dynamics::curve(&settings, &inputs)
     );
     model.expander.on = true;
-    model.expander.mode = columbina_model::audio::fx::GateMode::Gate;
+    model.expander.mode = clavilux_model::audio::fx::GateMode::Gate;
     settings.expander.on = true;
     settings.expander.gate = true;
     assert_eq!(

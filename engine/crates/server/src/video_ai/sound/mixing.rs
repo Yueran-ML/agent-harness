@@ -14,7 +14,7 @@
 //!   transaction of the client that asked, one step.
 //! - **`music_edit {timeline, clip, length}`** ([`music_edit`]): the beats of the clip's media
 //!   (found in the job where it has none) and a vector of chroma and cepstrum of each, the plans of
-//!   `columbina_ai::sound::music`, and each plan laid on the timeline as the changes that a
+//!   `clavilux_ai::sound::music`, and each plan laid on the timeline as the changes that a
 //!   transaction applies (the clip cut to the plan's first piece, a copy of it for each other
 //!   piece, a crossfade at each seam), worked out on the snapshot that the job read and tried on
 //!   it, so that the ids it names are those that the transaction gives. The page applies the one
@@ -30,7 +30,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use columbina_model::{Id, Op, Project, Timeline};
+use clavilux_model::{Id, Op, Project, Timeline};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -113,7 +113,7 @@ pub fn lane(parts: &VideoParts, params: &Value) -> Lane {
 }
 
 /// [`lane`], where each model runs as `device` says.
-fn lane_by(params: &Value, device: impl Fn(&str) -> columbina_infer::Device) -> Lane {
+fn lane_by(params: &Value, device: impl Fn(&str) -> clavilux_infer::Device) -> Lane {
     use super::plan::Process;
 
     let assistant = params.get("kind").and_then(Value::as_str) == Some("audio_assistant");
@@ -129,7 +129,7 @@ fn lane_by(params: &Value, device: impl Fn(&str) -> columbina_infer::Device) -> 
             process
                 .models()
                 .first()
-                .is_some_and(|model| device(model) == columbina_infer::Device::Gpu)
+                .is_some_and(|model| device(model) == clavilux_infer::Device::Gpu)
         });
     if card {
         Lane::Gpu
@@ -210,7 +210,7 @@ fn simulated(project: &Project, changes: &[Value]) -> Result<Project, String> {
             }
         }
         let op: Op = serde_json::from_value(change).map_err(|error| error.to_string())?;
-        let inverse = columbina_model::apply(&mut tried, op).map_err(|error| error.to_string())?;
+        let inverse = clavilux_model::apply(&mut tried, op).map_err(|error| error.to_string())?;
         if let (Some(name), Op::RemoveClip { id, .. }) = (name, &inverse) {
             named.insert(name, id.clone());
         }

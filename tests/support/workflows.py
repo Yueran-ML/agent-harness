@@ -9,17 +9,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Literal, cast
 
-from columbina.kernel import Context
-from columbina.llm import Usage
-from columbina.prices import Money
-from columbina.project_policy import ORIGINS
-from columbina.session import Session
-from columbina.workflows.events import RunAnswer
-from columbina.workflows.journal import JournalFile, JournalLine
-from columbina.workflows.records import RunRecord
-from columbina.workflows.script import Script, parsed
-from columbina.workflows.script.values import Limits
-from columbina.workflows.types import (
+from clavilux.kernel import Context
+from clavilux.llm import Usage
+from clavilux.prices import Money
+from clavilux.project_policy import ORIGINS
+from clavilux.session import Session
+from clavilux.workflows.events import RunAnswer
+from clavilux.workflows.journal import JournalFile, JournalLine
+from clavilux.workflows.records import RunRecord
+from clavilux.workflows.script import Script, parsed
+from clavilux.workflows.script.values import Limits
+from clavilux.workflows.types import (
     AgentOrder,
     AgentResult,
     Held,
@@ -29,10 +29,10 @@ from columbina.workflows.types import (
     RunStatus,
     WorktreeNote,
 )
-from columbina.workflows.views import AgentRow, RunSummary, summary_of
+from clavilux.workflows.views import AgentRow, RunSummary, summary_of
 
 if TYPE_CHECKING:
-    from columbina.workflows.spending import SpendPermit
+    from clavilux.workflows.spending import SpendPermit
 
 
 @dataclass
@@ -184,7 +184,7 @@ class FakeContext:
         return self.spending.get(key, (Usage(), (), ()))
 
     async def request_permit(self, key: str) -> SpendPermit:
-        from columbina.workflows.spending import SpendPermit
+        from clavilux.workflows.spending import SpendPermit
 
         self.permits += 1
 

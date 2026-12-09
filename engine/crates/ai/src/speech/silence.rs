@@ -40,9 +40,9 @@
 
 use std::ops::Range;
 
-use columbina_model::project::{Clip, Id};
-use columbina_model::time::Rate;
-use columbina_model::transcript::Transcript;
+use clavilux_model::project::{Clip, Id};
+use clavilux_model::time::Rate;
+use clavilux_model::transcript::Transcript;
 
 use crate::speech::textcut::{merged, ticks_up, us_down, Places, TimedWord};
 
@@ -451,7 +451,7 @@ mod tests {
     //! frame is counted by hand in the comments.
 
     use super::*;
-    use columbina_model::time::{Speed, Time};
+    use clavilux_model::time::{Speed, Time};
     use serde_json::json;
 
     const PAL: Rate = Rate { num: 25, den: 1 };

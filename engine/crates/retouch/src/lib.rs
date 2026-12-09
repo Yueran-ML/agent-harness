@@ -3,7 +3,7 @@
 //! layer does, and the items of the beauty layer.
 //!
 //! Nothing here reads a file, draws on the card or knows a project. Every function takes planes
-//! of samples ([`Plane`], the type of `columbina_pixels` that the server and the warping share)
+//! of samples ([`Plane`], the type of `clavilux_pixels` that the server and the warping share)
 //! and gives planes or changes one in place; every one is pure and deterministic: the same planes
 //! and numbers give the same result to the bit, on one thread, in a fixed order.
 //!
@@ -47,7 +47,7 @@
               names its quantities by the letters of their formulas"
 )]
 
-pub use columbina_pixels::Plane;
+pub use clavilux_pixels::Plane;
 
 pub mod blemish;
 pub mod filter;

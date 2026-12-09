@@ -8,18 +8,18 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ValidationError
 
-import columbina.fs
-import columbina.session
-import columbina.spill.local
-import columbina.spill.policy
-import columbina.tools
-from columbina.kernel import Context, Next
-from columbina.llm import CallConfig, TextBlock, ToolCallBlock, UserMessage
-from columbina.session import SESSIONS, RequestHeaderEvent, Session, UserMessageEvent
-from columbina.spill import LIMIT, Saved
-from columbina.spill.policy import Config, two_ends
-from columbina.token_meter import estimate
-from columbina.tools import (
+import clavilux.fs
+import clavilux.session
+import clavilux.spill.local
+import clavilux.spill.policy
+import clavilux.tools
+from clavilux.kernel import Context, Next
+from clavilux.llm import CallConfig, TextBlock, ToolCallBlock, UserMessage
+from clavilux.session import SESSIONS, RequestHeaderEvent, Session, UserMessageEvent
+from clavilux.spill import LIMIT, Saved
+from clavilux.spill.policy import Config, two_ends
+from clavilux.token_meter import estimate
+from clavilux.tools import (
     POST_EXECUTE,
     TOOLS,
     Accept,
@@ -79,12 +79,12 @@ async def bench(ctx: Context, tmp_path: Path, *, store: bool = True, **config: o
     work = tmp_path / "work"
     work.mkdir()
     root = tmp_path / "home" / "spill"
-    await ctx.plugin(columbina.session)
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.session)
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
     if store:
-        await ctx.plugin(columbina.spill.local, {"root": root})
-    await ctx.plugin(columbina.spill.policy, config)
+        await ctx.plugin(clavilux.spill.local, {"root": root})
+    await ctx.plugin(clavilux.spill.policy, config)
     session = ctx.use(SESSIONS).create(ctx, work, session_id="s-1")
     return Bench(ctx, session, work, root)
 
@@ -386,7 +386,7 @@ async def test_a_tool_that_hands_out_its_result_in_pages_is_left_alone(
 
 
 async def test_the_read_tool_hands_out_its_result_in_pages(ctx: Context, tmp_path: Path) -> None:
-    from columbina.builtin_tools import read
+    from clavilux.builtin_tools import read
 
     await bench(ctx, tmp_path)
     await ctx.plugin(read)
@@ -398,14 +398,14 @@ async def test_the_read_tool_hands_out_its_result_in_pages(ctx: Context, tmp_pat
 async def test_a_page_of_the_read_tool_is_as_large_as_a_result_may_be_for_its_model(
     ctx: Context, tmp_path: Path
 ) -> None:
-    from columbina.builtin_tools import read
+    from clavilux.builtin_tools import read
 
     # The tool is there before whoever says how large a result may be, as in the program.
-    await ctx.plugin(columbina.session)
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.session)
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
     await ctx.plugin(read)
-    await ctx.plugin(columbina.spill.policy, {"max_tokens": 4000})
+    await ctx.plugin(clavilux.spill.policy, {"max_tokens": 4000})
     work = tmp_path / "work"
     work.mkdir()
     (work / "long.txt").write_text("".join(f"line {n}: {LINE}" for n in range(400)), "utf-8")
@@ -556,7 +556,7 @@ async def test_what_another_check_made_of_a_result_is_what_is_measured(
 
 
 async def test_a_result_that_is_withheld_stays_withheld(ctx: Context, tmp_path: Path) -> None:
-    from columbina.tools import Block
+    from clavilux.tools import Block
 
     at = await bench(ctx, tmp_path, max_tokens=300)
 

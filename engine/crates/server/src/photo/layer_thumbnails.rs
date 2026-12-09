@@ -22,9 +22,9 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_model::layers::{Affine, Hash, Layer, LayerContent, GRADE_LAYER};
-use columbina_model::{Look, Project};
-use columbina_pixels::{
+use clavilux_model::layers::{Affine, Hash, Layer, LayerContent, GRADE_LAYER};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{
     read_r8, read_rgba, Digest, Format, PixelsError, Plane, Rect, Store, TileSet,
 };
 use serde::Deserialize;
@@ -535,9 +535,9 @@ mod tests {
 
     use std::io::Cursor;
 
-    use columbina_model::grade::{Composite, Grade};
-    use columbina_model::layers::Mask;
-    use columbina_pixels::{write_r8, write_rgba};
+    use clavilux_model::grade::{Composite, Grade};
+    use clavilux_model::layers::Mask;
+    use clavilux_pixels::{write_r8, write_rgba};
 
     use super::*;
 
@@ -766,7 +766,7 @@ mod tests {
 
     #[test]
     fn the_grade_layer_has_the_photos_own_thumbnail_where_there_is_a_card() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();

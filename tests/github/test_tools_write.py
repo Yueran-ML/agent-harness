@@ -1,4 +1,4 @@
-"""The tools that write, into the working directory and to GitHub: ``columbina.github.tools``."""
+"""The tools that write, into the working directory and to GitHub: ``clavilux.github.tools``."""
 
 import base64
 import os
@@ -9,24 +9,24 @@ from typing import Any
 
 import pytest
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-import columbina.session
-import columbina.tools
-from columbina import process, programs
-from columbina.fs import FS
-from columbina.github import store
-from columbina.github.app import app
-from columbina.github.client import GitHub
-from columbina.github.store import Tokens
-from columbina.github.tools import write_tools
-from columbina.kernel import Context
-from columbina.permissions import PERMISSIONS
-from columbina.sandbox import SANDBOX
-from columbina.session import SESSIONS
-from columbina.tools import TOOLS, Deny, Invocation, ToolRun
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.session
+import clavilux.tools
+from clavilux import process, programs
+from clavilux.fs import FS
+from clavilux.github import store
+from clavilux.github.app import app
+from clavilux.github.client import GitHub
+from clavilux.github.store import Tokens
+from clavilux.github.tools import write_tools
+from clavilux.kernel import Context
+from clavilux.permissions import PERMISSIONS
+from clavilux.sandbox import SANDBOX
+from clavilux.session import SESSIONS
+from clavilux.tools import TOOLS, Deny, Invocation, ToolRun
 from support.desk import Desk
 from support.fake_github import FakeGitHub, github
 from support.git_repos import apart, git, needs_git
@@ -69,13 +69,13 @@ async def writing_desk(
     """
     work = tmp_path / "work"
     work.mkdir()
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
     if permissions is not None:
-        await ctx.plugin(columbina.approval)
-        await ctx.plugin(columbina.permissions, permissions)
+        await ctx.plugin(clavilux.approval)
+        await ctx.plugin(clavilux.permissions, permissions)
     client = GitHub(tmp_path / "home", os.environ)
 
     def remote(owner: str, repo: str) -> str:

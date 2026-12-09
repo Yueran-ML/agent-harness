@@ -18,7 +18,7 @@ afterEach(() => {
 
 const SECRET = 'made-up-secret-0123456789';
 const set = {
-  set_up: true, bot_id: 'aibTestBot0123', paired: true, folder: 'C:/me/Columbina/wecom', writable: false,
+  set_up: true, bot_id: 'aibTestBot0123', paired: true, folder: 'C:/me/Clavilux/wecom', writable: false,
   running: false, state: null, code: null, error: null,
 };
 
@@ -49,7 +49,7 @@ async function opened(given: { language?: string; theme?: unknown; status?: unkn
     openPage: vi.fn(async (_address: string) => {}),
     close: vi.fn(async () => {}),
   };
-  vi.stubGlobal('columbinaWecom', shell);
+  vi.stubGlobal('claviluxWecom', shell);
   render(<WecomApp />);
   await settled();
   return shell;
@@ -71,9 +71,9 @@ describe('the window for the bot of WeCom', () => {
       'In the admin console of WeCom, make a smart bot.',
       'On the page of the bot, turn on the API mode and choose the long connection. The page then shows its Bot ID and Secret.',
       'Once the bot is stored here, start the assistant in the settings.',
-      'Find the bot in WeCom, and send it the code in a chat of your own.',
+      'Find the bot in WeCom, and send it the code in a direct message.',
     ]);
-    expect(one('wecom-page').textContent).toContain('The Secret goes from this window to Columbina');
+    expect(one('wecom-page').textContent).toContain('The Secret goes from this window to Clavilux');
     // The window of Feishu asks for permissions, and this one for none.
     expect(document.querySelector('.setup-scopes')).toBeNull();
   });
@@ -133,7 +133,7 @@ describe('the window for the bot of WeCom', () => {
     write('wecom-secret', SECRET);
     await store();
     expect(one('wecom-done').querySelector('[data-tone="warn"]')?.textContent)
-      .toBe('No keyring took the Secret. It lies in a file in the folder of Columbina, as it is and not encrypted.');
+      .toBe('No keyring took the Secret. It lies in a file in the folder of Clavilux, as it is and not encrypted.');
   });
 
   it('says what the program says is wrong, and keeps the form', async () => {
@@ -204,7 +204,7 @@ describe('the window for the bot of WeCom', () => {
     await opened({ status: null });
     expect(document.querySelector('[role="alert"]')?.textContent).toBe('That did not go through.');
     cleanup();
-    vi.stubGlobal('columbinaWecom', {
+    vi.stubGlobal('claviluxWecom', {
       context: vi.fn(async () => { throw new Error('The setup program did not end in time.'); }),
       store: vi.fn(), openPage: vi.fn(), close: vi.fn(),
     });

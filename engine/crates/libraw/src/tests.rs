@@ -3,8 +3,8 @@
 //!
 //! None of these has run yet: they were written without a build (2026-11-24).
 
-use columbina_raw::colour::{self, Matrix};
-use columbina_raw::{Area, CameraColour, Cfa, Channel, SensorLevels, XTrans};
+use clavilux_raw::colour::{self, Matrix};
+use clavilux_raw::{Area, CameraColour, Cfa, Channel, SensorLevels, XTrans};
 
 use super::*;
 use crate::ffi::Info;
@@ -58,7 +58,7 @@ fn a_bayer_dng_is_read_as_its_mosaic_with_its_levels() {
     assert_eq!(raw.sensor.linearization, None);
     assert_eq!(raw.sensor.area, None);
     assert_eq!(raw.sensor.gain, 1.0);
-    assert_eq!(raw.described.make, "Columbina");
+    assert_eq!(raw.described.make, "Clavilux");
     assert_eq!(raw.described.model, "Synthetic");
     assert_eq!(raw.described.size, (32, 24));
     assert_eq!(raw.described.cfa, Cfa::Rggb);
@@ -258,7 +258,7 @@ fn the_pattern_of_an_x_trans_dng_within_its_crop_is_the_pattern_that_begins_at_t
         })
     );
     assert_eq!(raw.mosaic.cfa, cfa);
-    let plane = columbina_raw::develop::linear(&raw.mosaic, &raw.sensor).unwrap();
+    let plane = clavilux_raw::develop::linear(&raw.mosaic, &raw.sensor).unwrap();
     assert_eq!(plane.cfa, cfa.shifted(1, 4));
     assert_ne!(plane.cfa, cfa);
     assert_eq!(plane.values.len(), 30 * 24);
@@ -276,7 +276,7 @@ fn the_pattern_of_an_x_trans_dng_within_its_crop_is_the_pattern_that_begins_at_t
             height: 22
         })
     );
-    let plane = columbina_raw::develop::linear(&raw.mosaic, &raw.sensor).unwrap();
+    let plane = clavilux_raw::develop::linear(&raw.mosaic, &raw.sensor).unwrap();
     assert_eq!(plane.cfa, cfa);
 }
 
@@ -609,9 +609,9 @@ fn a_decoder_that_this_build_cannot_use_is_refused_by_its_compression() {
 }
 
 #[test]
-#[ignore = "needs raw files of cameras (a CR2, a CR3, a NEF, an ARW), named by COLUMBINA_RAW_SAMPLES"]
+#[ignore = "needs raw files of cameras (a CR2, a CR3, a NEF, an ARW), named by CLAVILUX_RAW_SAMPLES"]
 fn the_raw_files_of_cameras_are_read_as_mosaics_behind_bayer_patterns() {
-    let folder = std::env::var_os("COLUMBINA_RAW_SAMPLES").expect("COLUMBINA_RAW_SAMPLES");
+    let folder = std::env::var_os("CLAVILUX_RAW_SAMPLES").expect("CLAVILUX_RAW_SAMPLES");
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         let raw = read_file(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -662,7 +662,7 @@ fn the_lens_that_the_exif_of_a_dng_names_is_said_with_its_focal_lengths_and_its_
     assert_eq!(
         said,
         Metadata {
-            make: "Columbina".to_owned(),
+            make: "Clavilux".to_owned(),
             model: "Synthetic".to_owned(),
             lens: described.lens.clone(),
             lens_maker: described.lens_maker.clone(),
@@ -699,7 +699,7 @@ fn the_camera_and_the_lens_of_a_linear_dng_are_read_where_identify_refuses_it() 
     let said = metadata(dng.bytes()).unwrap();
     assert_eq!(
         (said.make.as_str(), said.model.as_str()),
-        ("Columbina", "Synthetic")
+        ("Clavilux", "Synthetic")
     );
     assert_eq!(said.lens.as_deref(), Some("EF24-105mm f/4L IS USM"));
     assert_eq!(said.focal_35, Some(80.0));

@@ -8,12 +8,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from columbina.agent import Agent
-from columbina.context import instructions, runtime
-from columbina.fs import bound
-from columbina.llm.adapters.scripted import Reply
-from columbina.project_policy import ProjectOrigins
-from columbina.session import TurnEndEvent, UserMessageEvent
+from clavilux.agent import Agent
+from clavilux.context import instructions, runtime
+from clavilux.fs import bound
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.project_policy import ProjectOrigins
+from clavilux.session import TurnEndEvent, UserMessageEvent
 from support.links import link_directory, link_file
 from support.loop import SYSTEM, Harness, context, idle, user
 from support.spellings import needs_case_ignored

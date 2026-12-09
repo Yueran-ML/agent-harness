@@ -10,20 +10,20 @@ from typing import Literal
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import CallConfig
-from columbina.workflows.journal import (
+from clavilux.kernel import Context
+from clavilux.llm import CallConfig
+from clavilux.workflows.journal import (
     DeliveredLine,
     EndedLine,
     Recorded,
     Replay,
     StartedLine,
 )
-from columbina.workflows.records import WorktreeLine
-from columbina.workflows.scheduler import Decision, Scheduler, ScriptTask
-from columbina.workflows.script import ScriptError, ScriptLimit, Where
-from columbina.workflows.script.values import Limits
-from columbina.workflows.types import (
+from clavilux.workflows.records import WorktreeLine
+from clavilux.workflows.scheduler import Decision, Scheduler, ScriptTask
+from clavilux.workflows.script import ScriptError, ScriptLimit, Where
+from clavilux.workflows.script.values import Limits
+from clavilux.workflows.types import (
     AgentOrder,
     Held,
     ParentInfo,

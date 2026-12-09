@@ -8,9 +8,9 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use columbina_model::grade::{Node, Target};
-use columbina_model::keyframes::Align;
-use columbina_model::{
+use clavilux_model::grade::{Node, Target};
+use clavilux_model::keyframes::Align;
+use clavilux_model::{
     apply, apply_done, expand, Edit, EditError, Group, Link, Op, OpError, Project,
 };
 use common::grades::{grade_of, grade_op_of, targets};

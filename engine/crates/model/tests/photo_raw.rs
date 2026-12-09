@@ -2,9 +2,9 @@
 //! by the look of the version, written only where something is set, taken back by its inverse,
 //! refused where it cannot be kept, and copied with the look.
 
-use columbina_model::photo_settings::Settings;
-use columbina_model::raw::{CameraRaw, RawValue, MOST_SETTINGS};
-use columbina_model::{
+use clavilux_model::photo_settings::Settings;
+use clavilux_model::raw::{CameraRaw, RawValue, MOST_SETTINGS};
+use clavilux_model::{
     apply, apply_done, expand, Edit, EditError, Look, Media, Op, OpError, Photo, Project,
 };
 

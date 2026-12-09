@@ -7,10 +7,10 @@ from typing import ClassVar
 
 import pytest
 
-import columbina.session
-from columbina.kernel import Context, Plugin
-from columbina.llm import TextBlock, UserMessage
-from columbina.session import (
+import clavilux.session
+from clavilux.kernel import Context, Plugin
+from clavilux.llm import TextBlock, UserMessage
+from clavilux.session import (
     CORE_EVENTS,
     SESSIONS,
     EventData,
@@ -24,7 +24,7 @@ from columbina.session import (
     UnreadableSessionError,
     UserMessageEvent,
 )
-from columbina.session.store import SESSION_FILE, read_session, workspace_key
+from clavilux.session.store import SESSION_FILE, read_session, workspace_key
 
 
 class NoteEvent(EventData):
@@ -40,7 +40,7 @@ def said(text: str) -> UserMessageEvent:
 @pytest.fixture
 async def sessions(ctx: Context, tmp_path: Path) -> Sessions:
     """The session service, storing under a temporary directory, with a clock that ticks."""
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     service = ctx.use(SESSIONS)
     ticks = itertools.count(1_791_234_567_890, 1000)
     service.clock = lambda: next(ticks)
@@ -48,7 +48,7 @@ async def sessions(ctx: Context, tmp_path: Path) -> Sessions:
 
 
 async def test_the_plugin_provides_the_service_with_the_core_events(ctx: Context) -> None:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
 
     sessions = ctx.use(SESSIONS)
 
@@ -57,7 +57,7 @@ async def test_the_plugin_provides_the_service_with_the_core_events(ctx: Context
 
 
 async def test_without_a_root_a_session_lives_in_memory(ctx: Context, tmp_path: Path) -> None:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     sessions = ctx.use(SESSIONS)
 
     session = sessions.create(ctx, tmp_path)
@@ -161,7 +161,7 @@ async def test_a_session_that_is_not_stored_cannot_be_resumed(
 async def test_a_session_closes_when_its_owner_unloads(
     ctx: Context, sessions: Sessions, tmp_path: Path
 ) -> None:
-    opened: list[columbina.session.Session] = []
+    opened: list[clavilux.session.Session] = []
 
     def apply(inner: Context, config: object) -> None:
         opened.append(inner.use(SESSIONS).create(inner, tmp_path, session_id="s-1"))
@@ -221,7 +221,7 @@ async def test_the_session_of_a_subagent_that_is_open_stays_when_its_conversatio
     child = sessions.create(ctx, tmp_path, session_id="child", parent="talk", delegation_depth=1)
     child.append(said("Look."))
 
-    with caplog.at_level(logging.WARNING, "columbina.session"):
+    with caplog.at_level(logging.WARNING, "clavilux.session"):
         gone = sessions.delete(tmp_path, "talk")
 
     assert gone == ("talk",)
@@ -246,7 +246,7 @@ async def test_a_session_that_is_open_for_writing_is_not_deleted(
 
 
 async def test_sessions_in_memory_have_no_marks(ctx: Context, tmp_path: Path) -> None:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     sessions = ctx.use(SESSIONS)
 
     assert sessions.marks(tmp_path) == {}

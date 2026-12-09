@@ -5,8 +5,8 @@ import random
 import struct
 import zlib
 
-from columbina.video import shotmatch
-from columbina.video.shotmatch import Figures, ShotMatch
+from clavilux.video import shotmatch
+from clavilux.video.shotmatch import Figures, ShotMatch
 
 __all__ = ["SCENE", "Pixel", "figures_of", "pixels", "png_of", "through"]
 

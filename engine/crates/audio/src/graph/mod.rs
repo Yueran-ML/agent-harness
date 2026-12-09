@@ -55,7 +55,7 @@ mod taps;
 #[cfg(test)]
 mod tests;
 
-use columbina_model::Id;
+use clavilux_model::Id;
 
 pub use automation::Live;
 pub use build::{

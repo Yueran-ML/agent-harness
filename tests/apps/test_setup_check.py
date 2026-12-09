@@ -1,4 +1,4 @@
-"""``columbina setup --check``: a service is asked for its models with a key. Nothing is kept."""
+"""``clavilux setup --check``: a service is asked for its models with a key. Nothing is kept."""
 
 import errno
 import json
@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from columbina.apps import setup
-from columbina.apps.launcher import main
-from columbina.llm import LlmError, LlmFailure
-from columbina.llm.adapters import openai_chat
-from columbina.llm.credentials import keep, origin_of, spellings, stored
+from clavilux.apps import setup
+from clavilux.apps.launcher import main
+from clavilux.llm import LlmError, LlmFailure
+from clavilux.llm.adapters import openai_chat
+from clavilux.llm.credentials import keep, origin_of, spellings, stored
 from support.documents import one_document, said, written_by_a_program
 from support.model_service import Service, serving
 from support.vault import Memory
@@ -28,7 +28,7 @@ MODELS = ("deepseek-flash", "deepseek-pro")
 
 @pytest.fixture
 def service(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Service]:
-    """DeepSeek, as the profiles of Columbina reach it, on this machine."""
+    """DeepSeek, as the profiles of Clavilux reach it, on this machine."""
     with serving(*MODELS) as service:
         monkeypatch.setenv("DEEPSEEK_BASE_URL", service.address)
         yield service
@@ -198,7 +198,7 @@ async def test_a_service_that_cannot_be_reached_is_said_to_be_so_with_a_word_on_
 HINTS = {
     "local_network": (
         "The service or its proxy is on the local network: the computer that it runs on may be "
-        "off, or macOS may not let the app that runs Columbina use the local network. Turn that "
+        "off, or macOS may not let the app that runs Clavilux use the local network. Turn that "
         "app on in System Settings, under Privacy & Security, Local Network"
     ),
     "network": "If the service is reached through a proxy, see that the proxy is on",
@@ -444,7 +444,7 @@ def test_the_command_reads_no_terminal(
 
     assert code == 2
     assert (
-        "'columbina setup --check' reads what another program writes"
+        "'clavilux setup --check' reads what another program writes"
         in one_document(capsys.readouterr().out)["error"]
     )
 

@@ -5,7 +5,7 @@
 //! - its beauty layer, made where it has none (at the bottom of its stack), of the items of the
 //!   style at the strength (`Beauty::styled`; where it had a layer, `Beauty::restyled`, which keeps
 //!   the items set by hand, its faces' own values and its spots), of the analysis, with the spots
-//!   that the style's blemishes find on its faces (`columbina_retouch::blemish::find`), those near
+//!   that the style's blemishes find on its faces (`clavilux_retouch::blemish::find`), those near
 //!   a spot taken away by hand, or near one it heals already, left out;
 //! - where `deform` (true unless given) and the style reshapes the face at that strength, its
 //!   reshape layer likewise (`Reshape::styled`, of the face alone: the body and the legs 0), of the
@@ -32,11 +32,11 @@
 
 use std::sync::Arc;
 
-use columbina_model::beauty::{Beauty, Blemishes, FaceBeauty, FaceShape, Reshape, Spot, Style};
-use columbina_model::layers::{Hash, Layer, LayerContent};
-use columbina_model::photo_analysis::{band_of, Analysis, Face};
-use columbina_model::{Look, Project};
-use columbina_retouch::{blemish, oklab};
+use clavilux_model::beauty::{Beauty, Blemishes, FaceBeauty, FaceShape, Reshape, Spot, Style};
+use clavilux_model::layers::{Hash, Layer, LayerContent};
+use clavilux_model::photo_analysis::{band_of, Analysis, Face};
+use clavilux_model::{Look, Project};
+use clavilux_retouch::{blemish, oklab};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -683,8 +683,8 @@ fn share(done: usize, of: usize) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::grade::Composite;
-    use columbina_model::photo_analysis::Person;
+    use clavilux_model::grade::Composite;
+    use clavilux_model::photo_analysis::Person;
 
     use super::*;
     use crate::photo::stack::beauty::samples::{analysis, face, KEY};
@@ -814,7 +814,7 @@ mod tests {
     fn a_style_change_keeps_the_items_set_by_hand() {
         let own = Beauty {
             smoothing: 0.1,
-            edited: vec![columbina_model::beauty::BeautyItem::Smoothing],
+            edited: vec![clavilux_model::beauty::BeautyItem::Smoothing],
             analysis: Some(hash()),
             ..Beauty::styled(Style::Natural, 1.0)
         };
@@ -877,7 +877,7 @@ mod tests {
             legs: 0.5,
             band: Some([900.0, 1700.0]),
             person: Some("b1".into()),
-            edited: vec![columbina_model::beauty::ReshapeItem::Legs],
+            edited: vec![clavilux_model::beauty::ReshapeItem::Legs],
             ..Reshape::styled(Style::Natural, 1.0)
         };
         let mut look = Look::new("v1");

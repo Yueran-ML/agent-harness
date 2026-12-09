@@ -16,11 +16,11 @@ pub const CBLACK_SIZE: usize = 4104;
 /// The code of a handle that could not be made (`LibRaw` could not be given its memory).
 pub const NO_HANDLE: i32 = -200_000;
 
-/// The code of a shim whose `struct columbina_libraw_info` is not of the size of [`Info`]: one
+/// The code of a shim whose `struct clavilux_libraw_info` is not of the size of [`Info`]: one
 /// of the two was changed without the other, and nothing is read through them.
 pub const LAYOUT: i32 = -200_005;
 
-/// What the shim reads of a file (`struct columbina_libraw_info` of `src/shim.cpp`), field for
+/// What the shim reads of a file (`struct clavilux_libraw_info` of `src/shim.cpp`), field for
 /// field and in the same order.
 #[repr(C)]
 #[derive(Clone)]
@@ -100,20 +100,20 @@ struct Opaque {
 }
 
 extern "C" {
-    fn columbina_libraw_new(max_raw_memory_mb: c_uint) -> *mut Opaque;
-    fn columbina_libraw_open(raw: *mut Opaque, bytes: *const c_void, size: usize) -> c_int;
-    fn columbina_libraw_unpack(raw: *mut Opaque) -> c_int;
-    fn columbina_libraw_info(raw: *mut Opaque, out: *mut Info) -> c_int;
-    fn columbina_libraw_copy(raw: *mut Opaque, out: *mut u16, count: usize) -> c_int;
-    fn columbina_libraw_close(raw: *mut Opaque);
-    fn columbina_libraw_info_size() -> usize;
+    fn clavilux_libraw_new(max_raw_memory_mb: c_uint) -> *mut Opaque;
+    fn clavilux_libraw_open(raw: *mut Opaque, bytes: *const c_void, size: usize) -> c_int;
+    fn clavilux_libraw_unpack(raw: *mut Opaque) -> c_int;
+    fn clavilux_libraw_info(raw: *mut Opaque, out: *mut Info) -> c_int;
+    fn clavilux_libraw_copy(raw: *mut Opaque, out: *mut u16, count: usize) -> c_int;
+    fn clavilux_libraw_close(raw: *mut Opaque);
+    fn clavilux_libraw_info_size() -> usize;
 }
 
-/// Whether the shim lays out `struct columbina_libraw_info` in as many bytes as [`Info`] takes.
+/// Whether the shim lays out `struct clavilux_libraw_info` in as many bytes as [`Info`] takes.
 #[must_use]
 pub fn info_laid_out_alike() -> bool {
     // SAFETY: the function takes nothing and gives a number.
-    let shim = unsafe { columbina_libraw_info_size() };
+    let shim = unsafe { clavilux_libraw_info_size() };
     shim == std::mem::size_of::<Info>()
 }
 
@@ -132,13 +132,13 @@ impl Handle {
     /// fails: it is closed before this returns.
     pub fn open(bytes: Vec<u8>, max_raw_memory_mb: u32) -> Result<Handle, i32> {
         // SAFETY: the shim makes a handle or gives null, and catches every exception.
-        let raw = unsafe { columbina_libraw_new(max_raw_memory_mb) };
+        let raw = unsafe { clavilux_libraw_new(max_raw_memory_mb) };
         let raw = NonNull::new(raw).ok_or(NO_HANDLE)?;
         let handle = Handle { raw, bytes };
         // SAFETY: the handle is live, and the bytes are owned by it and not moved (a vector's
         // buffer stays where it is when the vector is moved) until it is closed.
         let code = unsafe {
-            columbina_libraw_open(
+            clavilux_libraw_open(
                 handle.raw.as_ptr(),
                 handle.bytes.as_ptr().cast::<c_void>(),
                 handle.bytes.len(),
@@ -155,7 +155,7 @@ impl Handle {
     /// Unpack the samples of the file. `LibRaw`'s code of why not.
     pub fn unpack(&mut self) -> Result<(), i32> {
         // SAFETY: the handle is live and used by this thread alone.
-        let code = unsafe { columbina_libraw_unpack(self.raw.as_ptr()) };
+        let code = unsafe { clavilux_libraw_unpack(self.raw.as_ptr()) };
         if code == 0 {
             Ok(())
         } else {
@@ -170,8 +170,8 @@ impl Handle {
         }
         let mut info = Info::empty();
         // SAFETY: the handle is live; `info` is a whole `Info`, which the shim writes field for
-        // field (`struct columbina_libraw_info` is laid out alike).
-        let code = unsafe { columbina_libraw_info(self.raw.as_ptr(), &raw mut *info) };
+        // field (`struct clavilux_libraw_info` is laid out alike).
+        let code = unsafe { clavilux_libraw_info(self.raw.as_ptr(), &raw mut *info) };
         if code == 0 {
             Ok(info)
         } else {
@@ -184,7 +184,7 @@ impl Handle {
     pub fn copy(&mut self, out: &mut [u16]) -> Result<(), i32> {
         // SAFETY: the handle is live; the shim writes no more than `out.len()` samples, and
         // refuses a length that is not that of the area.
-        let code = unsafe { columbina_libraw_copy(self.raw.as_ptr(), out.as_mut_ptr(), out.len()) };
+        let code = unsafe { clavilux_libraw_copy(self.raw.as_ptr(), out.as_mut_ptr(), out.len()) };
         if code == 0 {
             Ok(())
         } else {
@@ -196,6 +196,6 @@ impl Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         // SAFETY: the handle is live, and closed once, here; the bytes are dropped after.
-        unsafe { columbina_libraw_close(self.raw.as_ptr()) };
+        unsafe { clavilux_libraw_close(self.raw.as_ptr()) };
     }
 }

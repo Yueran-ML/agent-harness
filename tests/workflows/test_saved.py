@@ -20,16 +20,16 @@ from typing import Any, BinaryIO, cast
 import pytest
 from pydantic import JsonValue
 
-import columbina.workflows
-from columbina import files
-from columbina.agent import Agent
-from columbina.fs import bound
-from columbina.kernel import Context
-from columbina.llm.adapters.scripted import Reply
-from columbina.places import LINK, NOWHERE, Root
-from columbina.session import UserMessageEvent
-from columbina.workflows import saved
-from columbina.workflows.saved import (
+import clavilux.workflows
+from clavilux import files
+from clavilux.agent import Agent
+from clavilux.fs import bound
+from clavilux.kernel import Context
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.places import LINK, NOWHERE, Root
+from clavilux.session import UserMessageEvent
+from clavilux.workflows import saved
+from clavilux.workflows.saved import (
     BUILTIN,
     CATALOG_CHARS,
     LINE_CHARS,
@@ -57,8 +57,8 @@ from columbina.workflows.saved import (
     valid_name,
     written,
 )
-from columbina.workflows.script import MAX_SOURCE, Script, ScriptError, ScriptInvalid, parsed
-from columbina.workflows.types import AgentOrder, AgentResult, RunSource
+from clavilux.workflows.script import MAX_SOURCE, Script, ScriptError, ScriptInvalid, parsed
+from clavilux.workflows.types import AgentOrder, AgentResult, RunSource
 from support.links import link_directory
 from support.loop import Harness, idle, user
 from support.workflows import result
@@ -78,7 +78,7 @@ NAME_RULE = (
     "letter or a digit, and has 64 characters at most"
 )
 BUILT_IN = ["judge", "migrate", "research", "review"]
-LOGGER = "columbina.workflows.saved"
+LOGGER = "clavilux.workflows.saved"
 BUILT_IN_ROOT = Root(BUILTIN, "builtin", own=True)
 
 
@@ -485,16 +485,16 @@ def test_the_place_of_the_user_follows_its_links(place: Path) -> None:
 def test_the_places_come_in_a_fixed_order_and_the_first_of_a_name_counts(place: Path) -> None:
     project = place / "project"
     assert roots(project, None) == (
-        of_a_project(project / ".columbina" / "workflows"),
+        of_a_project(project / ".clavilux" / "workflows"),
         BUILT_IN_ROOT,
     )
     home = place / "home"
     assert [root.path for root in roots(project, home)] == [
-        project / ".columbina" / "workflows",
+        project / ".clavilux" / "workflows",
         home,
         BUILTIN,
     ]
-    put(project / ".columbina" / "workflows", "review", description="The project's.")
+    put(project / ".clavilux" / "workflows", "review", description="The project's.")
     put(home, "review", description="The user's.")
     put(home, "notes")
     put(home, "Broken")
@@ -515,7 +515,7 @@ def test_the_places_come_in_a_fixed_order_and_the_first_of_a_name_counts(place: 
 def test_a_built_in_workflow_is_reached_by_its_prefix_even_where_another_shadows_it(
     place: Path,
 ) -> None:
-    put(place / ".columbina" / "workflows", "review")
+    put(place / ".clavilux" / "workflows", "review")
     found = merged([scan(root) for root in roots(place, None)])
 
     assert cast(SavedWorkflow, named(found, "review")).place == "project"
@@ -531,9 +531,9 @@ def test_a_built_in_workflow_is_reached_by_its_prefix_even_where_another_shadows
 def test_without_the_project_a_name_reaches_the_first_of_the_other_places(place: Path) -> None:
     project = place / "project"
     home = place / "home"
-    put(project / ".columbina" / "workflows", "review", description="The project's.")
-    put(project / ".columbina" / "workflows", "judge", description="The project's.")
-    put(project / ".columbina" / "workflows", "notes", description="The project's.")
+    put(project / ".clavilux" / "workflows", "review", description="The project's.")
+    put(project / ".clavilux" / "workflows", "judge", description="The project's.")
+    put(project / ".clavilux" / "workflows", "notes", description="The project's.")
     put(home, "review", description="The user's.")
     found = merged([scan(root) for root in roots(project, home)])
 
@@ -596,7 +596,7 @@ def parsed_script(body: str) -> Script:
 
 
 async def test_a_name_that_may_not_reach_the_project_says_why(place: Path) -> None:
-    project = place / ".columbina" / "workflows"
+    project = place / ".clavilux" / "workflows"
     put(project, "review", description="The project's.")
     put(project, "notes")
     workflows = SavedWorkflows(None)
@@ -623,7 +623,7 @@ async def test_a_name_that_may_not_reach_the_project_says_why(place: Path) -> No
 async def test_the_consent_is_told_where_each_nested_name_leads_now(
     place: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = place / ".columbina" / "workflows"
+    project = place / ".clavilux" / "workflows"
     home = place / "home"
     put(project, "review", description="The project's.")
     put(home, "notes")
@@ -831,7 +831,7 @@ async def test_what_is_found_is_found_anew_and_told_in_the_log_once(
         "same name",
     ]
 
-    put(place / ".columbina" / "workflows", "notes")
+    put(place / ".clavilux" / "workflows", "notes")
     caplog.clear()
 
     assert "notes" in (await workflows.found(place)).workflows
@@ -862,7 +862,7 @@ async def test_a_file_that_has_not_changed_since_it_was_read_is_not_read_again(
     home = place / "home"
     review = put(home, "review", description="The user's.")
     put(home, "bad", "---\nname: other\ndescription: Misnamed.\n---\n")
-    put(place / ".columbina" / "workflows", "local")
+    put(place / ".clavilux" / "workflows", "local")
     workflows = SavedWorkflows(home)
     reads: list[int] = []
     reading = saved._content  # pyright: ignore[reportPrivateUsage]
@@ -898,7 +898,7 @@ async def test_a_file_that_has_not_changed_since_it_was_read_is_not_read_again(
 
     # Another project is read on its own, and what was found in this one is kept.
     other = place / "other"
-    put(other / ".columbina" / "workflows", "notes")
+    put(other / ".clavilux" / "workflows", "notes")
     assert "notes" in (await workflows.found(other)).workflows
     assert len(reads) == 3
     reads.clear()
@@ -912,14 +912,14 @@ async def test_a_file_that_has_not_changed_since_it_was_read_is_not_read_again(
 
 
 async def test_a_workflow_is_loaded_by_its_name_with_where_it_comes_from(place: Path) -> None:
-    put(place / ".columbina" / "workflows", "review")
+    put(place / ".clavilux" / "workflows", "review")
     workflows = SavedWorkflows(None)
 
     script, source = await workflows.loaded(place, "review")
 
     assert script.meta.name == "review"
     assert source == RunSource(
-        "saved", str(place / ".columbina" / "workflows" / "review.md"), "review", False
+        "saved", str(place / ".clavilux" / "workflows" / "review.md"), "review", False
     )
     script, source = await workflows.loaded(place, "builtin:review")
     assert (script.meta.name, source.name, source.may_choose_model) == (
@@ -948,7 +948,7 @@ async def test_an_unknown_name_is_told_with_the_names_there_are(
 
 
 async def test_a_workflow_whose_file_holds_no_script_cannot_be_used(place: Path) -> None:
-    put(place / ".columbina" / "workflows", "review", "---\nname: review\ndescription: Do.\n---\n")
+    put(place / ".clavilux" / "workflows", "review", "---\nname: review\ndescription: Do.\n---\n")
     workflows = SavedWorkflows(None)
 
     with pytest.raises(SavedWorkflowError) as caught:
@@ -965,7 +965,7 @@ async def test_a_script_is_saved_for_the_project_or_for_the_user(place: Path) ->
 
     path = await workflows.save(place, "kept", body_of("whatever"))
 
-    assert path == place / ".columbina" / "workflows" / "kept.md"
+    assert path == place / ".clavilux" / "workflows" / "kept.md"
     assert path.read_text(encoding="utf-8") == written("kept", body_of("whatever"))
     assert (await workflows.found(place)).workflows["kept"].place == "project"
 
@@ -998,7 +998,7 @@ async def test_a_name_that_is_no_name_of_a_workflow_is_refused(place: Path, name
         await SavedWorkflows(place / "home").save(place, name, body_of("kept"))
     assert caught.value.kind == "name"
     assert str(caught.value) == f"{name!r} cannot be the name of a workflow: {NAME_RULE}."
-    assert not (place / ".columbina").exists()
+    assert not (place / ".clavilux").exists()
 
 
 async def test_a_place_that_does_not_allow_it_refuses_the_save(
@@ -1012,7 +1012,7 @@ async def test_a_place_that_does_not_allow_it_refuses_the_save(
     project = place / "project"
     (project / ".git").mkdir(parents=True)
     (place / "elsewhere").mkdir()
-    link_directory(project / ".columbina", place / "elsewhere")
+    link_directory(project / ".clavilux", place / "elsewhere")
 
     with pytest.raises(SaveRefused) as caught:
         await SavedWorkflows(None).save(project / "src", "kept", body_of("kept"))
@@ -1081,7 +1081,7 @@ async def test_the_plugin_tells_the_conversation_its_saved_workflows(harness: Ha
     home = harness.cwd.parent / "saved"
     put(home, "deploy", description="Deploy the service.")
     await harness.ctx.plugin(
-        columbina.workflows,
+        clavilux.workflows,
         {"home": harness.cwd.parent / "runs", "saved": home, "background": False},
     )
     agent = await harness.agent(Reply(text="Hello."))

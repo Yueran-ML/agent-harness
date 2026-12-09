@@ -6,10 +6,10 @@
 //! one that the photo's layer has before a draft of camera raw corrects it, so that its pixels are
 //! taken into the space of the grades as they would be below the grade layer.
 
-use columbina_compose::{Composite, Crop, LayerColor, SceneLayer, Source, Stage, YuvCoding};
-use columbina_media::NativePicture;
-use columbina_model::layers::{Layer, LayerContent};
-use columbina_pixels::Plane;
+use clavilux_compose::{Composite, Crop, LayerColor, SceneLayer, Source, Stage, YuvCoding};
+use clavilux_media::NativePicture;
+use clavilux_model::layers::{Layer, LayerContent};
+use clavilux_pixels::Plane;
 
 use super::compose::{by_rows, Place, Run};
 use super::{masks, pixel};

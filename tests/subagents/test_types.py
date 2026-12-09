@@ -5,11 +5,11 @@ from typing import Any
 
 import pytest
 
-from columbina import places
-from columbina.fs import bound
-from columbina.places import Root
-from columbina.subagents import types
-from columbina.subagents.types import (
+from clavilux import places
+from clavilux.fs import bound
+from clavilux.places import Root
+from clavilux.subagents import types
+from clavilux.subagents.types import (
     MAX_BYTES,
     SUFFIX,
     Found,
@@ -749,9 +749,9 @@ def test_roots_that_hold_nothing_come_to_nothing() -> None:
 
 def test_the_places_where_kinds_are_looked_for_come_in_a_fixed_order(place: Path) -> None:
     assert roots(place / "project", place / "home" / "agents") == (
-        Root(place / "project" / ".columbina" / "agents", "project", own=False),
+        Root(place / "project" / ".clavilux" / "agents", "project", own=False),
         Root(place / "home" / "agents", "home", own=True),
     )
     assert roots(place / "project", None) == (
-        Root(place / "project" / ".columbina" / "agents", "project", own=False),
+        Root(place / "project" / ".clavilux" / "agents", "project", own=False),
     )

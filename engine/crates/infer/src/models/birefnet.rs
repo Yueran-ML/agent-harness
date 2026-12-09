@@ -5,7 +5,7 @@
 //! `[1, 1, 1024, 1024]`, made shares by the logistic function and resized back to the
 //! picture's.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::letterbox::resized;
 use super::{floats, nchw, sigmoid, Run};

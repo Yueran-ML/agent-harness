@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from typing import Any, cast
 
-from columbina.apps.serve.rpc import on_the_wire
+from clavilux.apps.serve.rpc import on_the_wire
 
 __all__ = ["Far"]
 

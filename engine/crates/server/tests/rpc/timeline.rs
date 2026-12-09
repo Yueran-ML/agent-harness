@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use columbina_compose::{
+use clavilux_compose::{
     Compositor, LayerColor, Scene, SceneLayer, Source, Target, Transform, YuvCoding,
 };
-use columbina_media::{Converter, Hardware, VideoDecoder};
+use clavilux_media::{Converter, Hardware, VideoDecoder};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -80,16 +80,16 @@ fn decoded_layer(decoder: &mut VideoDecoder, frame: i64, opacity: f32) -> SceneL
         source: Source::Picture(Arc::new(picture), 0),
         transform: Transform::NONE,
         opacity,
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
 #[tokio::test]
 async fn an_engine_that_a_test_starts_draws_on_the_adapter_that_the_test_draws_on() {
     // What the engine draws is compared with what the tests draw, to the bit: so it takes the
-    // software adapter where `COLUMBINA_TEST_ADAPTER` has the tests take it beside a card.
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    // software adapter where `CLAVILUX_TEST_ADAPTER` has the tests take it beside a card.
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = project_dir();
@@ -114,7 +114,7 @@ async fn an_engine_that_a_test_starts_draws_on_the_adapter_that_the_test_draws_o
 
 #[tokio::test]
 async fn seeking_during_timeline_playback_keeps_the_speed_and_direction() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -161,7 +161,7 @@ async fn seeking_during_timeline_playback_keeps_the_speed_and_direction() {
 
 #[tokio::test]
 async fn timeline_cuts_dissolve_and_reverse_speed_show_the_expected_frames() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = project_dir();
@@ -246,7 +246,7 @@ async fn timeline_cuts_dissolve_and_reverse_speed_show_the_expected_frames() {
 /// model from the clip as the engine keeps it, and written out beside it.
 #[tokio::test]
 async fn a_clip_with_speed_points_shows_the_pictures_of_its_path_frame_by_frame() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = project_dir();
@@ -260,7 +260,7 @@ async fn a_clip_with_speed_points_shows_the_pictures_of_its_path_frame_by_frame(
         return;
     };
     let got = project(&mut client).await;
-    let media: columbina_model::Media =
+    let media: clavilux_model::Media =
         serde_json::from_value(got["project"]["media"][0].clone()).unwrap();
     let duration = media.facts.duration;
     let scale = i64::from(duration.scale);
@@ -296,15 +296,15 @@ async fn a_clip_with_speed_points_shows_the_pictures_of_its_path_frame_by_frame(
         ]}),
         "{made}"
     );
-    let made: columbina_model::Clip = serde_json::from_value(made).unwrap();
+    let made: clavilux_model::Clip = serde_json::from_value(made).unwrap();
     assert_eq!(made.length, 22);
     // The picture of the media at each frame, as the model reads the clip along its course.
     let video = media.facts.video.as_ref().unwrap();
-    let rate = columbina_model::Rate { num: 25, den: 1 };
+    let rate = clavilux_model::Rate { num: 25, den: 1 };
     let pictures: Vec<i64> = (0..made.length)
         .map(|k| {
-            let tick = columbina_model::span::source_tick(&made, k, rate, duration.scale);
-            columbina_model::span::media_frame(tick, video.rate, duration)
+            let tick = clavilux_model::span::source_tick(&made, k, rate, duration.scale);
+            clavilux_model::span::media_frame(tick, video.rate, duration)
         })
         .collect();
     let path: Vec<i64> = (10..22).chain([22; 6]).chain([20, 18, 16, 14]).collect();
@@ -352,7 +352,7 @@ fn shown_layer(decoder: &mut VideoDecoder, frame: i64, weight: f32, flow: bool) 
             .unwrap();
         Arc::new(picture)
     });
-    let flow = flow.then(|| columbina_compose::flow::Pair {
+    let flow = flow.then(|| clavilux_compose::flow::Pair {
         media: "the decoder of the test".into(),
         first: frame,
         second: frame + 1,
@@ -371,8 +371,8 @@ fn shown_layer(decoder: &mut VideoDecoder, frame: i64, weight: f32, flow: bool) 
         },
         transform: Transform::NONE,
         opacity: 1.0,
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -401,7 +401,7 @@ async fn set_process(client: &mut Client, timeline: &Value, id: &Value, process:
 /// pictures found once by a compositor that draws them.
 #[tokio::test]
 async fn a_clip_that_mixes_two_pictures_shows_them_mixed_at_the_frames_between_them() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = project_dir();
@@ -415,7 +415,7 @@ async fn a_clip_that_mixes_two_pictures_shows_them_mixed_at_the_frames_between_t
         return;
     };
     let got = project(&mut client).await;
-    let media: columbina_model::Media =
+    let media: clavilux_model::Media =
         serde_json::from_value(got["project"]["media"][0].clone()).unwrap();
     let scale = i64::from(media.facts.duration.scale);
     // From picture 10 of the media, 12 frames at half the speed: the places 10, 10.5, 11 and
@@ -510,7 +510,7 @@ async fn timeline_plays_three_seconds_without_late_reads_and_switches_monitors()
     ) {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -585,7 +585,7 @@ async fn timeline_plays_three_seconds_without_late_reads_and_switches_monitors()
 
 #[tokio::test]
 async fn timeline_undo_while_playing_changes_the_picture_without_stopping() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -630,8 +630,8 @@ async fn timeline_undo_while_playing_changes_the_picture_without_stopping() {
 
 #[tokio::test]
 async fn timeline_shows_a_clip_that_has_a_composition_as_what_comes_out_of_it() {
-    use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
-    if columbina_compose::gpu_for_tests().is_none() {
+    use clavilux_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -760,7 +760,7 @@ async fn timeline_transport_requires_a_monitor_and_hides_test_hooks_by_default()
 
 #[tokio::test]
 async fn timeline_scrubbing_settles_on_the_exact_frame() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -812,7 +812,7 @@ async fn timeline_scrubbing_settles_on_the_exact_frame() {
 /// its first frame and stops at its last; with Loop on it goes round to its first.
 #[tokio::test]
 async fn timeline_plays_a_range_to_its_end_and_round_again_where_it_loops() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -904,7 +904,7 @@ async fn timeline_plays_a_range_to_its_end_and_round_again_where_it_loops() {
 
 #[tokio::test]
 async fn timeline_rebuilds_a_broken_shared_proxy_instead_of_reusing_its_twin() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -997,7 +997,7 @@ async fn timeline_picture_follows_the_mixed_audio_clock_and_pauses_it() {
     if !crate::plays_in_real_time("timeline_picture_follows_the_mixed_audio_clock_and_pauses_it") {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1067,7 +1067,7 @@ async fn timeline_sound_plays_on_through_changes_that_it_does_not_hear() {
     if !crate::plays_in_real_time("timeline_sound_plays_on_through_changes_that_it_does_not_hear") {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1201,7 +1201,7 @@ async fn timeline_sound_muted_while_it_plays_is_silent_within_60_ms() {
     if !crate::plays_in_real_time("timeline_sound_muted_while_it_plays_is_silent_within_60_ms") {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1268,7 +1268,7 @@ async fn timeline_sound_plays_through_two_hundred_changes_without_a_click() {
     ) {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1342,7 +1342,7 @@ async fn timeline_sound_plays_through_two_hundred_changes_without_a_click() {
 
 #[tokio::test]
 async fn timeline_sound_survives_seek_and_is_handed_over_before_source_playback() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1412,7 +1412,7 @@ async fn timeline_sound_survives_seek_and_is_handed_over_before_source_playback(
 
 #[tokio::test]
 async fn timeline_falls_back_to_system_time_after_audio_device_failure() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1510,7 +1510,7 @@ async fn both_monitors_show(sample: support::Sample) {
 
 #[tokio::test]
 async fn the_source_and_timeline_monitors_show_a_picture_alike() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     for sample in [
@@ -1529,7 +1529,7 @@ async fn timeline_sound_plays_on_the_output_device_through_a_change() {
     if !crate::plays_in_real_time("timeline_sound_plays_on_the_output_device_through_a_change") {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1601,7 +1601,7 @@ async fn timeline_sound_plays_an_octave_up_at_twice_the_speed_and_changes_speed_
     ) {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1649,7 +1649,7 @@ async fn timeline_sound_plays_an_octave_up_at_twice_the_speed_and_changes_speed_
     );
     assert_eq!(back["audio_swaps"], 1, "{back}");
     assert!(
-        !columbina_server_capture_file(&capture, 2).exists(),
+        !clavilux_server_capture_file(&capture, 2).exists(),
         "a second session"
     );
     let left: Vec<f32> = captured(&capture).into_iter().step_by(2).collect();
@@ -1664,7 +1664,7 @@ async fn timeline_sound_plays_an_octave_up_at_twice_the_speed_and_changes_speed_
 }
 
 /// The file of session `session` of a capture at `path` (`path`, then `path.2`, ...).
-fn columbina_server_capture_file(path: &std::path::Path, session: u64) -> std::path::PathBuf {
+fn clavilux_server_capture_file(path: &std::path::Path, session: u64) -> std::path::PathBuf {
     if session <= 1 {
         path.to_owned()
     } else {
@@ -1692,7 +1692,7 @@ fn sounding(signal: &[f32]) -> Vec<(usize, usize)> {
 
 #[tokio::test]
 async fn timeline_scrubbing_plays_a_grain_of_60_ms_for_each_seek_and_none_once_turned_off() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1767,7 +1767,7 @@ async fn timeline_scrubbing_plays_a_grain_of_60_ms_for_each_seek_and_none_once_t
     drop(client);
     drop(engine);
     assert!(
-        !columbina_server_capture_file(&capture, 2).exists(),
+        !clavilux_server_capture_file(&capture, 2).exists(),
         "a session of grains after audio scrubbing was turned off"
     );
     let left: Vec<f32> = captured(&capture).into_iter().step_by(2).collect();
@@ -1828,7 +1828,7 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
     ) {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -1880,12 +1880,15 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
         })
         .await;
     tokio::time::sleep(Duration::from_millis(600)).await;
+    // The digest is asked for before the clock starts, and the clock stops when the engine has
+    // answered the first touch: the sample that the digest heard and the one at which the engine
+    // took the touch both lie within that time, however slow the machine is to answer.
+    let asked = std::time::Instant::now();
     let before = action(&mut client, "transport.frame_digest", json!({})).await;
     let heard_before = before["audio_sample"].as_i64().unwrap();
-    let asked_after = std::time::Instant::now();
     // The fader touched and held at −40 dB for a second, every 20 ms, then let go (Latch: it
     // holds to the stop).
-    let touched_after = asked_after.elapsed();
+    let mut touched_after = None;
     // B2's fader too, whose bus is taken away before the stop: its lane cannot be written.
     let mut on_b2 = touch(-20.0, true);
     on_b2.as_object_mut().unwrap().remove("track");
@@ -1895,6 +1898,7 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
         client
             .result("automation.touch", Some(touch(-40.0, true)))
             .await;
+        touched_after.get_or_insert_with(|| asked.elapsed());
         next += Duration::from_millis(20);
         tokio::time::sleep_until(next.into()).await;
     }
@@ -1937,11 +1941,11 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
         .as_i64()
         .unwrap();
     // Placed where it was heard when the engine took it: after the digest by no more than the
-    // time from the digest's answer until the touch was sent, and a little more; −40 dB is
+    // time from asking for the digest until the first touch was answered, and a little more; −40 dB is
     // reached 10 ms (480 samples) after it, as the fader was heard to ramp.
     let first = first - 480;
     assert!(first >= heard_before, "{first} before {heard_before}");
-    let slack = (touched_after + Duration::from_millis(15)).as_micros() * 48 / 1000;
+    let slack = (touched_after.unwrap() + Duration::from_millis(15)).as_micros() * 48 / 1000;
     let slack = i64::try_from(slack).unwrap();
     println!(
         "a touch placed {} samples after the sample the digest heard, {slack} allowed",
@@ -2004,7 +2008,7 @@ async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_ste
     reason = "each method of the menu asked for in turn"
 )]
 async fn fill_range_copy_all_read_and_join_mix_are_asked_for_over_the_protocol() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -2117,7 +2121,7 @@ async fn fill_range_copy_all_read_and_join_mix_are_asked_for_over_the_protocol()
 
 #[tokio::test]
 async fn automation_playback_and_parameters_are_session_only_and_model_derived() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

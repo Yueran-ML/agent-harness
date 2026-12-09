@@ -15,8 +15,8 @@
     reason = "values of half floats that are kept exactly, compared to the bit"
 )]
 
-use columbina_model::grade::ai::RemovalBlend;
-use columbina_model::grade::{
+use clavilux_model::grade::ai::RemovalBlend;
+use clavilux_model::grade::{
     Corrector, Grade, Link, Node, NodeKind, Window, WindowShape, OUTPUT, SOURCE,
 };
 
@@ -131,7 +131,7 @@ fn the_series_of_a_job_is_of_its_clip_s_media_and_a_node_without_object_removal_
     // A clip with a composition of its own: its grade's nodes have no plane.
     let mut composed = project_with(ObjectRemoval::default(), |_| {});
     composed.timelines[0].tracks[0].clips[0].fusion =
-        Some(columbina_model::fusion::Composition::default());
+        Some(clavilux_model::fusion::Composition::default());
     assert!(series_for(&composed, &on_the_grade(), &inference()).is_err());
 }
 

@@ -11,18 +11,16 @@
     reason = "the numbers of tests"
 )]
 
-use columbina_audio::constants::{
-    DYNAMICS_HOLD_BIN, DYNAMICS_TIME_CONSTANT_FRACTION, MAX_CHANNELS,
-};
-use columbina_audio::fx::dynamics::{
+use clavilux_audio::constants::{DYNAMICS_HOLD_BIN, DYNAMICS_TIME_CONSTANT_FRACTION, MAX_CHANNELS};
+use clavilux_audio::fx::dynamics::{
     compressor_gain_db, curve, expander_gain_db, gate_gain_db, limiter_gain_db, mixed_gain_db,
     Dynamics, Param, Settings, PARAMS,
 };
-use columbina_audio::testing::{
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, realtime, render, sine,
     CountingAllocator, Run,
 };
-use columbina_audio::{db_to_gain, Automated, Automation, Block, Layout, Node, Planar, Spec};
+use clavilux_audio::{db_to_gain, Automated, Automation, Block, Layout, Node, Planar, Spec};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -819,10 +817,7 @@ fn the_parameters_have_their_ids_paths_ranges_and_defaults() {
         assert_eq!(param.id().0 as usize, index);
         assert_eq!(Param::from_id(param.id()), Some(param));
     }
-    assert_eq!(
-        Param::from_id(columbina_audio::ParamId(PARAMS as u32)),
-        None
-    );
+    assert_eq!(Param::from_id(clavilux_audio::ParamId(PARAMS as u32)), None);
     let mut paths: Vec<_> = Param::ALL.iter().map(|p| p.path()).collect();
     paths.sort_unstable();
     paths.dedup();
@@ -847,7 +842,7 @@ fn the_parameters_have_their_ids_paths_ranges_and_defaults() {
     node.set(Param::MakeupDb.id(), -6.0);
     node.set(Param::LimiterOn.id(), 0.7);
     node.set(Param::CompressorThresholdDb.id(), f32::NAN);
-    node.set(columbina_audio::ParamId(999), 1.0);
+    node.set(clavilux_audio::ParamId(999), 1.0);
     let set = node.settings();
     assert_eq!(set.compressor.ratio, 10.0);
     assert_eq!(set.expander.release_ms, 50.0);

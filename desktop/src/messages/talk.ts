@@ -117,14 +117,14 @@ export const talkHintsEn = {
     refused: 'The task was not changed.',
   },
   queue: {
-    sendNow: 'Columbina reads it at once, and the step at work is cut short.',
+    sendNow: 'Clavilux reads it at once, and the step at work is cut short.',
   },
   said: {
     edited: 'What you said is in the field. Sent, it is a new message, and what came after it stays in the task.',
   },
   price: {
     /** The models whose requests are left out of what the task cost, with commas between them. */
-    unpriced: (models: string) => `Columbina knows no price for ${models}, so what their requests cost is not counted.`,
+    unpriced: (models: string) => `Clavilux knows no price for ${models}, so what their requests cost is not counted.`,
   },
 };
 
@@ -134,7 +134,7 @@ export const talkHintsZh: typeof talkHintsEn = {
     refused: '未能更改该任务。',
   },
   queue: {
-    sendNow: '立即发送给 Columbina，并中断当前正在执行的步骤。',
+    sendNow: '立即发送给 Clavilux，并中断当前正在执行的步骤。',
   },
   said: {
     edited: '原消息已填入输入框。发送后将作为新消息追加，此前的后续对话仍会保留。',
@@ -150,12 +150,12 @@ export const talkHintsJa: typeof talkHintsEn = {
     refused: 'タスクは変更されませんでした。',
   },
   queue: {
-    sendNow: 'Columbina がすぐに読みます。作業中のステップは中断されます。',
+    sendNow: 'Clavilux がすぐに読みます。作業中のステップは中断されます。',
   },
   said: {
     edited: '以前の発言を入力欄に入れました。送信すると新しいメッセージになり、その後の会話はタスクに残ります。',
   },
   price: {
-    unpriced: (models: string) => `Columbina は ${models} の価格を知らないため、そのリクエストの費用は含まれていません。`,
+    unpriced: (models: string) => `Clavilux は ${models} の価格を知らないため、そのリクエストの費用は含まれていません。`,
   },
 };

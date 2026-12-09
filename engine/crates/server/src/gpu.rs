@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use columbina_compose::{Gpu, GpuError, Preference, Refusal, ShaderCompiler, Watch};
+use clavilux_compose::{Gpu, GpuError, Preference, Refusal, ShaderCompiler, Watch};
 use serde_json::json;
 
 use crate::log::log;
@@ -257,7 +257,7 @@ impl Graphics {
         }
         let me = self.me.clone();
         let spawned = std::thread::Builder::new()
-            .name("columbina-gpu-remake".into())
+            .name("clavilux-gpu-remake".into())
             .spawn(move || {
                 let mut failures = 0_u32;
                 let mut logged_at: Option<Instant> = None;
@@ -298,7 +298,7 @@ impl Graphics {
         }
         let me = self.me.clone();
         let spawned = std::thread::Builder::new()
-            .name("columbina-gpu-upgrade".into())
+            .name("clavilux-gpu-upgrade".into())
             .spawn(move || loop {
                 std::thread::sleep(UPGRADE);
                 let Some(graphics) = me.upgrade() else {
@@ -331,8 +331,8 @@ mod tests {
     use std::sync::mpsc;
 
     /// `count` correctors one after another, each raising red a little.
-    fn correctors(count: usize) -> columbina_model::grade::Grade {
-        use columbina_model::grade::{Grade, Link, Node, NodeKind, OUTPUT, SOURCE};
+    fn correctors(count: usize) -> clavilux_model::grade::Grade {
+        use clavilux_model::grade::{Grade, Link, Node, NodeKind, OUTPUT, SOURCE};
         let mut ids = vec![SOURCE.to_owned()];
         ids.extend((0..count).map(|n| format!("n{n}")));
         ids.push(OUTPUT.to_owned());
@@ -357,8 +357,8 @@ mod tests {
 
     #[test]
     fn a_grade_that_the_software_adapter_does_not_draw_is_told_once_of_each_card() {
-        use columbina_compose::grade::{stage_of, GradeOptions, NoLuts};
-        use columbina_compose::{
+        use clavilux_compose::grade::{stage_of, GradeOptions, NoLuts};
+        use clavilux_compose::{
             Compiler, Compositor, Correctors, Drawn, LayerColor, Scene, SceneLayer, Source, Target,
             Transform,
         };
@@ -371,15 +371,15 @@ mod tests {
             Ok(gpu) => gpu,
             Err(error) => {
                 assert!(
-                    std::env::var("COLUMBINA_REQUIRE_GPU").as_deref() != Ok("1"),
-                    "COLUMBINA_REQUIRE_GPU is 1, and there is no graphics card: {error}"
+                    std::env::var("CLAVILUX_REQUIRE_GPU").as_deref() != Ok("1"),
+                    "CLAVILUX_REQUIRE_GPU is 1, and there is no graphics card: {error}"
                 );
                 return;
             }
         };
         // The bound of the compiler of its shaders; of FXC on a card, which draws more.
         let compiler = gpu.shader_compiler().map_or(Compiler::Fxc, Compiler::of);
-        let most = columbina_compose::software::most(
+        let most = clavilux_compose::software::most(
             compiler,
             Drawn::Layer,
             Correctors {
@@ -405,8 +405,8 @@ mod tests {
                     grade,
                     ..LayerColor::default()
                 },
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             }],
             ..Scene::default()
         };
@@ -459,8 +459,8 @@ mod tests {
             Ok(gpu) => gpu,
             Err(error) => {
                 assert!(
-                    std::env::var("COLUMBINA_REQUIRE_GPU").as_deref() != Ok("1"),
-                    "COLUMBINA_REQUIRE_GPU is 1, and there is no graphics card: {error}"
+                    std::env::var("CLAVILUX_REQUIRE_GPU").as_deref() != Ok("1"),
+                    "CLAVILUX_REQUIRE_GPU is 1, and there is no graphics card: {error}"
                 );
                 return;
             }

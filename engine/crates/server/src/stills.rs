@@ -35,11 +35,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use columbina_compose::Target as Canvas;
-use columbina_model::grade::{OUTPUT, SOURCE};
-use columbina_model::keyframes::{Align, KeyBase, KeyClock};
-use columbina_model::project::{Source, TrackKind};
-use columbina_model::{
+use clavilux_compose::Target as Canvas;
+use clavilux_model::grade::{OUTPUT, SOURCE};
+use clavilux_model::keyframes::{Align, KeyBase, KeyClock};
+use clavilux_model::project::{Source, TrackKind};
+use clavilux_model::{
     Change, Clip, Edit, Given, Grade, Kind as NodeKind, Link, Media, Project, Rate, Shared, Target,
     Timeline,
 };
@@ -1067,7 +1067,7 @@ pub(crate) fn grade_of<'a>(project: &'a Project, target: &Target) -> Result<&'a 
         // that is not there `missing` with its `what` and `id`, a version that is not there or a
         // layer of another kind `out_of_range` (`versions`, `layer_grade`).
         Target::Layer { photo, layer } => {
-            columbina_model::layers::adjust_grade(project, photo, layer).map_err(|error| {
+            clavilux_model::layers::adjust_grade(project, photo, layer).map_err(|error| {
                 let data = serde_json::to_value(&error).unwrap_or(Value::Null);
                 Fault::new(rpc::REFUSED, error.to_string()).with_data(data)
             })
@@ -1675,7 +1675,7 @@ mod tests {
     /// photo `p1` of it whose grade is a node of the Photo tab and a corrector that takes every
     /// colour away.
     fn photo_project(path: &Path, (width, height): (u32, u32)) -> Project {
-        use columbina_model::grade::{Basic, Node, NodeKind as Settings, Param};
+        use clavilux_model::grade::{Basic, Node, NodeKind as Settings, Param};
         image::RgbImage::from_fn(width, height, |_, _| image::Rgb([200, 40, 40]))
             .save(path)
             .unwrap();
@@ -1702,7 +1702,7 @@ mod tests {
             unreachable!("a corrector")
         };
         settings.primaries.saturation = Param::Fixed(0.0);
-        let mut photo = columbina_model::photo::Photo::new("p1", "m9");
+        let mut photo = clavilux_model::photo::Photo::new("p1", "m9");
         photo.current_mut().unwrap().grade = Grade {
             nodes: vec![tab, grey],
             links: vec![
@@ -1725,7 +1725,7 @@ mod tests {
 
     #[test]
     fn a_still_of_a_photo_is_its_graded_picture_with_its_grade_as_the_clip_grade() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -1779,7 +1779,7 @@ mod tests {
 
     #[test]
     fn a_photo_longer_than_a_still_is_drawn_as_long_as_a_still_is() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -1823,7 +1823,7 @@ mod tests {
             let Change::Edit(edit) = change else {
                 panic!("an edit")
             };
-            columbina_model::expand(&mut project, edit).unwrap();
+            clavilux_model::expand(&mut project, edit).unwrap();
         }
         project
             .photos
@@ -1839,7 +1839,7 @@ mod tests {
     /// The exposure of the node of the Photo tab of `grade`.
     fn exposure_of(grade: &Grade) -> f64 {
         match &grade.photo_node().expect("a node of the Photo tab").kind {
-            columbina_model::grade::NodeKind::Photo(basic) => basic.exposure,
+            clavilux_model::grade::NodeKind::Photo(basic) => basic.exposure,
             _ => unreachable!("a node of the Photo tab"),
         }
     }
@@ -1855,7 +1855,7 @@ mod tests {
         // A still of a clip, of one corrector (of an id of no shape of the engine's, so kept):
         // after p1's own node of the Photo tab.
         let mut clip_grade = Grade::default();
-        let corrector = columbina_model::grade::Node::corrector("clipped");
+        let corrector = clavilux_model::grade::Node::corrector("clipped");
         clip_grade.nodes.push(corrector);
         clip_grade.links = vec![Link::rgb(SOURCE, "clipped"), Link::rgb("clipped", OUTPUT)];
         clip_grade.sort_links();
@@ -1880,7 +1880,7 @@ mod tests {
         // A still of a photo of other sliders (Exposure 2): p1's own stay, the rest comes after.
         let mut other = project.clone();
         let look = other.photos[0].current_mut().unwrap();
-        let columbina_model::grade::NodeKind::Photo(basic) = &mut look.grade.nodes[0].kind else {
+        let clavilux_model::grade::NodeKind::Photo(basic) = &mut look.grade.nodes[0].kind else {
             unreachable!("a node of the Photo tab")
         };
         basic.exposure = 2.0;
@@ -1902,7 +1902,7 @@ mod tests {
         let mut project = Project::sample();
         project
             .photos
-            .push(columbina_model::photo::Photo::new("p1", "m1").into());
+            .push(clavilux_model::photo::Photo::new("p1", "m1").into());
         project.photos[0].current_mut().unwrap().layers = serde_json::from_value(json!([
             {"id": "y5", "content": {"kind": "adjust", "grade": grade}},
             {"id": "y6", "content": {"kind": "pixel", "pixels": "0".repeat(64)}},
@@ -1917,7 +1917,7 @@ mod tests {
         let mut grade = Grade::default();
         grade
             .nodes
-            .push(columbina_model::grade::Node::corrector("n1"));
+            .push(clavilux_model::grade::Node::corrector("n1"));
         grade.links = vec![Link::rgb(SOURCE, "n1"), Link::rgb("n1", OUTPUT)];
         let project = layered(&grade);
         let of = |photo: &str, layer: &str| Target::Layer {

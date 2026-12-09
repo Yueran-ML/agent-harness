@@ -9,7 +9,7 @@ import { drawPets } from '../scripts/draw-pets.mjs';
 const folders: string[] = [];
 afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
 const scratch = () => {
-  const folder = mkdtempSync(path.join(tmpdir(), 'columbina-pets-'));
+  const folder = mkdtempSync(path.join(tmpdir(), 'clavilux-pets-'));
   folders.push(folder);
   return folder;
 };

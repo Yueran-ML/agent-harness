@@ -3,7 +3,7 @@
 //! the room of the cache folder of a project, counted and cleaned, and a render of the sequence
 //! cache asked for.
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::json;
 
 use super::{engine, project, project_dir, Client};

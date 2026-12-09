@@ -342,7 +342,7 @@ describe('the Deliver page', () => {
 
   it('renders the entire timeline again by ⌥X on a Mac, where Option types ≈ with X, and elsewhere by Alt with the key that types X', async () => {
     const marked = () => field<HTMLInputElement>('deliver-range-marked').checked;
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     setup({ frame: 30 });
     await settle();
     fireEvent.keyDown(document.body, { key: 'i' });
@@ -354,7 +354,7 @@ describe('the Deliver page', () => {
     expect(field<HTMLInputElement>('deliver-range-whole').checked).toBe(true);
     // On Windows the letter is the one typed, wherever it lies: on a Dvorak keyboard the key where a US keyboard has X types Q.
     cleanup();
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     setup({ frame: 30 });
     await settle();
     fireEvent.keyDown(document.body, { key: 'i' });
@@ -780,7 +780,7 @@ describe('the Render Queue', () => {
     const named = { darwin: ['10.5 MB', 'Show in Finder'], win32: ['10.0 MB', 'Show in folder'] };
     for (const [platform, [size, reveal]] of Object.entries(named)) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const { shell } = setup({ queue: queue(3, [job('job-1', 'done', { result })]) });
       await settle();
       expect(card('job-1').querySelector('[data-test="deliver-job-result"]')!.textContent, platform).toBe(`250 of 250 frames · ${size}`);
@@ -907,7 +907,7 @@ describe('the Render Queue', () => {
     const t = (key: string) => key;
     expect(refusalWords(new EngineError({ code: -32001, message: 'x', data: { reason: 'duplicate' } }), t as never)).toContain('Another job that waits writes the same file');
     expect(refusalWords({ code: -32602, message: 'a size cannot be', data: { reason: 'size' } }, t as never)).toBe('a size cannot be');
-    expect(refusalWords(new Error("Error invoking remote method 'columbina:engine-queue-add': Error: Name 1 to 64 jobs to add to the render queue."), t as never))
+    expect(refusalWords(new Error("Error invoking remote method 'clavilux:engine-queue-add': Error: Name 1 to 64 jobs to add to the render queue."), t as never))
       .toBe('Name 1 to 64 jobs to add to the render queue.');
   });
 });

@@ -3,7 +3,7 @@
 //! Operation, the blur of a key coming in) held to the processor, wherever they are in a graph,
 //! on a layer and over the canvas; what the Highlight modes show; and keyframed settings that
 //! make no shader from frame to frame. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1.
+//! `CLAVILUX_REQUIRE_GPU` is 1.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -18,16 +18,16 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::{
+use clavilux_compose::grade::{
     evaluate_picture_showing, stage_of, GradeOptions, Look, NoLuts, Prepared, Show,
 };
-use columbina_compose::neighbourhood::half;
-use columbina_compose::{
+use clavilux_compose::neighbourhood::half;
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, ColorRange, Compositor, Gpu, LayerColor, Scene, SceneLayer,
     Source, Stage, Target, Transform,
 };
-use columbina_media::{NativePicture, PictureFormat};
-use columbina_model::grade::{
+use clavilux_media::{NativePicture, PictureFormat};
+use clavilux_model::grade::{
     Corrector, Grade, Interp, Key, KeyMixer, Link, Morph, Node, NodeKind, Param, Port, Qualifier,
     QualifierMode, OUTPUT, SOURCE,
 };
@@ -150,8 +150,8 @@ fn layer(picture: &Arc<NativePicture>, grade: Stage) -> SceneLayer {
             grade,
             ..LayerColor::default()
         },
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 
@@ -210,7 +210,7 @@ fn rgb_of(gpu: &Arc<Gpu>, compositor: &mut Compositor, scene: &Scene) -> Vec<[f3
 
 /// How far apart two pictures are: the most but for the farthest 1 in 200 of their values, and
 /// how many of their values are more than 0.01 apart. A key that Morph Operation takes through
-/// its edge ([`columbina_compose::grade::layout::MORPH_EDGE`]) at almost exactly that edge goes
+/// its edge ([`clavilux_compose::grade::layout::MORPH_EDGE`]) at almost exactly that edge goes
 /// one way on the card and the other on the processor, as the half float of its filtered key
 /// falls; such pixels are few, and alone.
 fn apart(card: &[[f32; 3]], processor: &[[f32; 3]]) -> (f32, usize) {

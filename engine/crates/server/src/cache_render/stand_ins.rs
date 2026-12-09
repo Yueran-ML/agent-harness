@@ -3,19 +3,19 @@
 //! it is read back and never written, its keys left out of the plan until the derived cache is
 //! written, the engine's video parts are attached, or the table is another; drawn again once
 //! the derived cache holds what it lacked, it is made. Where a test needs an adapter and there
-//! is none, it is skipped, unless `COLUMBINA_REQUIRE_GPU` is 1. No file of a model is run.
+//! is none, it is skipped, unless `CLAVILUX_REQUIRE_GPU` is 1. No file of a model is run.
 
 use std::sync::atomic::AtomicBool;
 
-use columbina_cache::key::Memo;
-use columbina_cache::{Engine as Card, Key, Kind};
-use columbina_lut::Roots;
-use columbina_model::motion::{Motion, MotionEstimation};
-use columbina_model::project::{Clip, Project, Track, TrackKind};
-use columbina_model::render_cache::{CacheMode, Mark as Marked};
-use columbina_model::retime::RetimeProcess;
-use columbina_model::shared::shared;
-use columbina_model::{Speed, Time};
+use clavilux_cache::key::Memo;
+use clavilux_cache::{Engine as Card, Key, Kind};
+use clavilux_lut::Roots;
+use clavilux_model::motion::{Motion, MotionEstimation};
+use clavilux_model::project::{Clip, Project, Track, TrackKind};
+use clavilux_model::render_cache::{CacheMode, Mark as Marked};
+use clavilux_model::retime::RetimeProcess;
+use clavilux_model::shared::shared;
+use clavilux_model::{Speed, Time};
 use serde_json::json;
 
 use super::*;
@@ -81,7 +81,7 @@ fn made_of(project: &Project) -> Made {
 /// through an intermediate picture of its source, RC16). None where the media cannot be made.
 fn warped() -> Option<Project> {
     let made = crate::test_media::media(crate::test_media::Sample::Bt709Limited)?;
-    let facts = columbina_media::probe(&made.path).unwrap();
+    let facts = clavilux_media::probe(&made.path).unwrap();
     let mut project = Project::sample();
     project.media[0].path = made.path.to_string_lossy().into_owned();
     project.media[0].facts = facts.clone();
@@ -112,7 +112,7 @@ fn a_frame_of_a_stand_in_is_dropped_before_it_is_read_back_and_made_once_its_ser
     let Some(project) = warped() else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -162,7 +162,7 @@ fn a_frame_of_a_stand_in_is_dropped_before_it_is_read_back_and_made_once_its_ser
     let video = media.facts.video.as_ref().unwrap();
     let device = parts.ai.device_of(speed_warp::MODEL);
     let id = speed_warp::warp_id(&project, clip, media, device);
-    let picture = Picture::of(&columbina_pixels::Plane::new(
+    let picture = Picture::of(&clavilux_pixels::Plane::new(
         video.width,
         video.height,
         [0.5, 0.5, 0.5, 1.0],

@@ -29,11 +29,11 @@
 
 use std::sync::Arc;
 
-use columbina_model::beauty::Reshape;
-use columbina_model::grade::{Composite, LONGEST_LABEL};
-use columbina_model::layers::{self, Affine, Hash, Layer, LayerContent};
-use columbina_model::{Look, Project};
-use columbina_pixels::{Format, Plane, Rect, Store, TileSet};
+use clavilux_model::beauty::Reshape;
+use clavilux_model::grade::{Composite, LONGEST_LABEL};
+use clavilux_model::layers::{self, Affine, Hash, Layer, LayerContent};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{Format, Plane, Rect, Store, TileSet};
 use serde_json::{json, Value};
 
 use super::merge::{
@@ -212,7 +212,7 @@ fn flattened(
             return Err(cancelled("flatten"));
         }
         let plane = cleaned(composite(square).map_err(|fault| failure(&fault))?);
-        set = columbina_pixels::write_rgba(store, &set, (square.x0, square.y0), &plane, true)
+        set = clavilux_pixels::write_rgba(store, &set, (square.x0, square.y0), &plane, true)
             .map_err(|error| pixels_failure(&error))?;
     }
     Ok(set)
@@ -362,11 +362,11 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use columbina_model::beauty::{Beauty, ReshapeItem, Style};
-    use columbina_model::layers::{Mask, GRADE_LAYER};
-    use columbina_model::photo_analysis::{Analysis, Parts};
-    use columbina_model::{History, Media, Photo};
-    use columbina_pixels::{read_rgba, write_field, write_rgba, Digest};
+    use clavilux_model::beauty::{Beauty, ReshapeItem, Style};
+    use clavilux_model::layers::{Mask, GRADE_LAYER};
+    use clavilux_model::photo_analysis::{Analysis, Parts};
+    use clavilux_model::{History, Media, Photo};
+    use clavilux_pixels::{read_rgba, write_field, write_rgba, Digest};
 
     use super::*;
     use crate::photo::jobs::merge::rect_of;
@@ -415,7 +415,7 @@ mod tests {
         layer(
             id,
             LayerContent::Adjust {
-                grade: columbina_model::grade::Grade::default(),
+                grade: clavilux_model::grade::Grade::default(),
             },
         )
     }
@@ -736,7 +736,7 @@ mod tests {
 
     #[test]
     fn the_flattened_layer_draws_zone_l_as_the_layers_below_the_grade_layer_drew_it() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -767,7 +767,7 @@ mod tests {
 
     #[test]
     fn a_flatten_fails_as_missing_pixels_where_something_of_a_layer_cannot_be_read() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -846,7 +846,7 @@ mod tests {
 
     #[test]
     fn a_flatten_reads_again_what_was_missing_when_its_drawer_drew_before() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();

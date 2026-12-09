@@ -12,13 +12,13 @@ from typing import cast
 import pytest
 from pydantic import JsonValue
 
-from columbina import json_schema
-from columbina.kernel import Context
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import CORE_EVENTS, Session, ToolResultEvent, TurnEndEvent
-from columbina.tools import JsonArguments, ToolFailure, ToolRun
-from columbina.workflows.script.errors import ScriptError
-from columbina.workflows.structured import (
+from clavilux import json_schema
+from clavilux.kernel import Context
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import CORE_EVENTS, Session, ToolResultEvent, TurnEndEvent
+from clavilux.tools import JsonArguments, ToolFailure, ToolRun
+from clavilux.workflows.script.errors import ScriptError
+from clavilux.workflows.structured import (
     SENT_KEYWORDS,
     STRUCTURED,
     STRUCTURED_NOTE,

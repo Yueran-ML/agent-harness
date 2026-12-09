@@ -6,7 +6,7 @@
 //! The one time of these tests is [`SHORT`], the quiet time of the writer, as in the tests of
 //! the writer itself (`sidecars_tests.rs`).
 
-use columbina_model::raw::CameraRaw;
+use clavilux_model::raw::CameraRaw;
 
 use crate::sidecars::Sidecars;
 

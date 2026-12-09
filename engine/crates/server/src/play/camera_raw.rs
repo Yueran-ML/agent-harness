@@ -1,5 +1,5 @@
 //! Camera raw in the pool of readers ([`super::sources::Sources`]): a file that a source of
-//! camera raw claims ([`columbina_media::raw`]) is opened through that source and never by
+//! camera raw claims ([`clavilux_media::raw`]) is opened through that source and never by
 //! libav, by the same pool that holds the decoders of every other file.
 //!
 //! A clip of camera raw is opened once for all who read it (its frames may be asked for from
@@ -8,9 +8,9 @@
 //! media, the number of the frame, the tier, the pixels and the settings that it was developed
 //! with. So a change of the settings, or of the tier, never gives a frame that was developed
 //! otherwise; and what is shown smaller than the clip asks for a tier that is cheaper to
-//! develop ([`columbina_media::raw::RawFacts::tier_for`]).
+//! develop ([`clavilux_media::raw::RawFacts::tier_for`]).
 //!
-//! The settings in force are those of the model ([`columbina_model::raw::in_force`]): of the
+//! The settings in force are those of the model ([`clavilux_model::raw::in_force`]): of the
 //! clip of the timeline, over those of its media, over those of the project for the source
 //! that reads the file. Only those that the source describes for the clip, with values that
 //! it takes, are sent to it.
@@ -25,13 +25,13 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use columbina_media::raw::{
+use clavilux_media::raw::{
     self, RawClip, RawPixels, RawRequest, RawSettings, RawSource, Registry, Route, SettingSpec,
     SettingValue, Tier,
 };
-use columbina_media::{MediaError, NativePicture};
-use columbina_model::raw::{CameraRaw, RawValue};
-use columbina_model::{Identity, Media, Project, Time};
+use clavilux_media::{MediaError, NativePicture};
+use clavilux_model::raw::{CameraRaw, RawValue};
+use clavilux_model::{Identity, Media, Project, Time};
 
 use super::sources::{Provenance, Read};
 use crate::transport::Source;
@@ -130,8 +130,8 @@ pub fn sent(settings: &CameraRaw, specs: &[SettingSpec]) -> RawSettings {
 #[must_use]
 pub fn in_force(project: Option<&Project>, media: &Media, clip: &str, source: &str) -> CameraRaw {
     if let Some(project) = project {
-        let of_clip = columbina_model::raw::clip_of(project, clip);
-        columbina_model::raw::in_force(project, media, of_clip, source)
+        let of_clip = clavilux_model::raw::clip_of(project, clip);
+        clavilux_model::raw::in_force(project, media, of_clip, source)
     } else {
         media.raw.clone().unwrap_or_default()
     }
@@ -186,16 +186,16 @@ pub fn needed(known: raw::KnownRaw, problem: Option<String>) -> MediaError {
 
 /// Refuse media that is a still where `source`, which reads its file, is that of `CinemaDNG`. A
 /// sequence of `CinemaDNG` is never a still, and a DNG taken in as one is read by its codec, as
-/// the raw file of a camera ([`columbina_media::raw_still`]): such media is a DNG that an engine
+/// the raw file of a camera ([`clavilux_media::raw_still`]): such media is a DNG that an engine
 /// which did not read `CinemaDNG` yet took in as a picture of TIFF, and in its place the source
 /// would give the first frame of the files that are numbered beside it.
 ///
 /// # Errors
-/// It is such media: the refusal of a single DNG ([`columbina_media::cinema_dng::single`]).
+/// It is such media: the refusal of a single DNG ([`clavilux_media::cinema_dng::single`]).
 pub fn no_still(media: &Media, source: &Arc<dyn RawSource>) -> Result<(), MediaError> {
     let still = media.facts.video.as_ref().is_some_and(|video| video.still);
-    if still && source.id() == columbina_media::cinema_dng::ID {
-        return Err(columbina_media::cinema_dng::single());
+    if still && source.id() == clavilux_media::cinema_dng::ID {
+        return Err(clavilux_media::cinema_dng::single());
     }
     Ok(())
 }
@@ -447,7 +447,7 @@ impl Raws {
         let frame = if video.still {
             0
         } else {
-            columbina_model::span::media_frame(tick, video.rate, media.facts.duration)
+            clavilux_model::span::media_frame(tick, video.rate, media.facts.duration)
         };
         let tier = tier_of(&facts.sizes, shown);
         // What is asked at the whole size without saying how large it is shown is a render,

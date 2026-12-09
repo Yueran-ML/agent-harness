@@ -6,9 +6,9 @@
 //! mask that shows everything (Reveal All); every other set is of 0. A set has no tiles, so the
 //! same format and size are always the same hash.
 
-use columbina_model::layers::FIELD_CELL;
-use columbina_model::Project;
-use columbina_pixels::{Format, TileSet};
+use clavilux_model::layers::FIELD_CELL;
+use clavilux_model::Project;
+use clavilux_pixels::{Format, TileSet};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};

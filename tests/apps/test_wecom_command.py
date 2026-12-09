@@ -1,4 +1,4 @@
-"""The command ``columbina wecom``: setting the assistant in WeCom up, and running it."""
+"""The command ``clavilux wecom``: setting the assistant in WeCom up, and running it."""
 
 import io
 import json
@@ -12,12 +12,12 @@ from typing import cast
 
 import pytest
 
-from columbina.apps import launcher
-from columbina.apps.launcher import main
-from columbina.kernel import Entry
-from columbina.session.lock import acquire
-from columbina.wecom import setup as wecom_setup
-from columbina.wecom import store
+from clavilux.apps import launcher
+from clavilux.apps.launcher import main
+from clavilux.kernel import Entry
+from clavilux.session.lock import acquire
+from clavilux.wecom import setup as wecom_setup
+from clavilux.wecom import store
 from support.fake_wecom import BOT_ID, PLACE, SECRET
 from support.vault import Memory
 
@@ -168,7 +168,7 @@ def test_the_status_is_answered_in_json(home: Path, capsys: pytest.CaptureFixtur
     answer = answer_of(capsys)
     assert isinstance(answer, dict)
     assert (answer["set_up"], answer["bot_id"], answer["running"]) == (True, BOT_ID, False)
-    assert answer["folder"] == str(home.parent / "Columbina" / "wecom")
+    assert answer["folder"] == str(home.parent / "Clavilux" / "wecom")
 
 
 def test_nothing_set_up_is_said_to_a_person(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -187,9 +187,9 @@ def test_an_assistant_that_does_not_run_is_said_to_a_person(
 
     out = capsys.readouterr().out
     assert f"The bot {BOT_ID} is set up." in out
-    where = home.parent / "Columbina" / "wecom"
+    where = home.parent / "Clavilux" / "wecom"
     assert f"Its assistant works in {where}, and changes no file there." in out
-    assert "Its assistant does not run. 'columbina wecom' runs it." in out
+    assert "Its assistant does not run. 'clavilux wecom' runs it." in out
     assert "Nobody has paired with it yet." in out
     assert "What went wrong last: WeCom refuses it" in out
 
@@ -265,7 +265,7 @@ def test_the_profile_of_the_assistant_is_printed(
     assert main(["wecom", "--dump-config"]) == 0
 
     out = capsys.readouterr().out
-    assert "plugin: columbina.wecom.bot" in out
+    assert "plugin: clavilux.wecom.bot" in out
     assert "preset: read-only" in out
 
 
@@ -292,16 +292,16 @@ def test_the_assistant_works_beside_the_home_of_the_program_or_where_it_is_told(
     assert main(["wecom"]) == 0
 
     (entries, beside), (_, told) = runs
-    assert beside[store.ASSISTANT_HOME] == str(home.parent / "Columbina" / "wecom")
+    assert beside[store.ASSISTANT_HOME] == str(home.parent / "Clavilux" / "wecom")
     assert told[store.ASSISTANT_HOME] == str(home / "mine")
     frontend = cast("dict[str, object]", entries["frontend"].config)
     skills = cast("dict[str, object]", entries["skills"].config)
     assert (frontend["cwd"], skills["home"]) == (
-        "${COLUMBINA_WECOM_HOME}",
-        "${COLUMBINA_WECOM_HOME}/skills",
+        "${CLAVILUX_WECOM_HOME}",
+        "${CLAVILUX_WECOM_HOME}/skills",
     )
     # And every command is told where it is, as it is told where that of Feishu is.
-    assert "COLUMBINA_FEISHU_HOME" in beside
+    assert "CLAVILUX_FEISHU_HOME" in beside
 
 
 def test_an_assistant_whose_agent_may_change_files_has_the_tools_for_it(
@@ -327,7 +327,7 @@ def test_an_assistant_whose_agent_may_change_files_has_the_tools_for_it(
     # The rules of the user hold for it, as for every other agent.
     for loaded in (reads, writes):
         permissions = cast("dict[str, object]", loaded["permissions"].config)
-        assert permissions["user_file"] == "${COLUMBINA_HOME}/permissions.yml"
+        assert permissions["user_file"] == "${CLAVILUX_HOME}/permissions.yml"
 
 
 def test_a_profile_that_is_named_is_the_one_loaded(
@@ -339,7 +339,7 @@ def test_a_profile_that_is_named_is_the_one_loaded(
     assert main(["wecom", "--profile", "cli"]) == 0
 
     ((entries, _),) = runs
-    assert entries["frontend"].plugin != "columbina.wecom.bot"
+    assert entries["frontend"].plugin != "clavilux.wecom.bot"
 
 
 def test_a_bot_that_cannot_be_read_lets_the_agent_change_nothing(
@@ -416,9 +416,9 @@ def test_a_program_runs_the_assistant_and_stops_it_by_closing_the_input(home: Pa
         for name, value in os.environ.items()
         if name.lower() not in {"http_proxy", "https_proxy", "all_proxy"}
     }
-    env["COLUMBINA_WECOM_WS"] = nowhere
+    env["CLAVILUX_WECOM_WS"] = nowhere
     child = subprocess.Popen(
-        [sys.executable, "-m", "columbina", "wecom", "--json"],
+        [sys.executable, "-m", "clavilux", "wecom", "--json"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

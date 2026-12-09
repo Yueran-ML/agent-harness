@@ -3,7 +3,7 @@
 
 use std::thread;
 
-use columbina_audio::rt::{messages, samples};
+use clavilux_audio::rt::{messages, samples};
 
 const COUNT: u64 = 10_000_000;
 

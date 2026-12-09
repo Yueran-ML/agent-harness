@@ -1,12 +1,12 @@
-"""Setting up the assistant in QQ: ``columbina.qq.setup``."""
+"""Setting up the assistant in QQ: ``clavilux.qq.setup``."""
 
 from pathlib import Path
 
 import pytest
 
-from columbina.qq import store
-from columbina.qq.app import TOKEN_URL, QqError
-from columbina.qq.setup import (
+from clavilux.qq import store
+from clavilux.qq.app import TOKEN_URL, QqError
+from clavilux.qq.setup import (
     NEXT,
     at_a_terminal,
     forgotten,
@@ -15,7 +15,7 @@ from columbina.qq.setup import (
     read_given,
     status_of,
 )
-from columbina.session.lock import acquire
+from clavilux.session.lock import acquire
 from support.fake_qq import APP_ID, SECRET, FakeApi
 from support.vault import Memory
 
@@ -129,7 +129,7 @@ def test_nothing_set_up_is_said_so(home: Path, tmp_path: Path) -> None:
     assert status_of(home, {}) == {
         "set_up": False,
         "running": False,
-        "folder": str(tmp_path / "Columbina" / "qq"),
+        "folder": str(tmp_path / "Clavilux" / "qq"),
     }
 
 

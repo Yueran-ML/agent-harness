@@ -11,7 +11,7 @@
 //!   upright as the models are given pictures (§2) and made 8-bit display sRGB. The pipeline is
 //!   given it with the hole and runs once for each part of the hole (its components, those nearer
 //!   each other than 128 pixels together) on a crop about the part
-//!   (`columbina_infer::models::migan`); only those crops are drawn, the rest of the picture that
+//!   (`clavilux_infer::models::migan`); only those crops are drawn, the rest of the picture that
 //!   it is given is never read.
 //! - **The seam**: what the model made is made linear Rec.2020 again, laid into the hole, and its
 //!   seam corrected by the Laplace correction of §9.2 (`retouch::seam_corrected`), so that what the
@@ -36,12 +36,12 @@
 
 use std::sync::Arc;
 
-use columbina_compose::Gpu;
-use columbina_infer::models::{efficientsam, migan, Run};
-use columbina_infer::{InferError, Input, Runtime};
-use columbina_model::layers::{self, Affine, Layer, LayerContent};
-use columbina_model::{Look, Media, Photo, Project};
-use columbina_pixels::{raster, read_r8, Digest, Format, PixelsError, Plane, Rect, Store};
+use clavilux_compose::Gpu;
+use clavilux_infer::models::{efficientsam, migan, Run};
+use clavilux_infer::{InferError, Input, Runtime};
+use clavilux_model::layers::{self, Affine, Layer, LayerContent};
+use clavilux_model::{Look, Media, Photo, Project};
+use clavilux_pixels::{raster, read_r8, Digest, Format, PixelsError, Plane, Rect, Store};
 use serde_json::{json, Value};
 
 use super::{EngineParts, JobContext, JobFailure, JobOutcome};
@@ -1042,10 +1042,10 @@ mod tests {
 
     use std::cell::Cell;
 
-    use columbina_infer::{InferError, Input, Output, OutputData};
-    use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Selection};
-    use columbina_model::{Look, Project};
-    use columbina_pixels::{read_rgba, write_r8, Digest, Format, Plane, Rect, Store, TileSet};
+    use clavilux_infer::{InferError, Input, Output, OutputData};
+    use clavilux_model::layers::{Affine, Hash, Layer, LayerContent, Selection};
+    use clavilux_model::{Look, Project};
+    use clavilux_pixels::{read_rgba, write_r8, Digest, Format, Plane, Rect, Store, TileSet};
     use serde_json::{json, Value};
 
     use super::{
@@ -1467,7 +1467,7 @@ mod tests {
         let mut project = Project::sample();
         project
             .photos
-            .push(columbina_model::Photo::new("p1", "m1").into());
+            .push(clavilux_model::Photo::new("p1", "m1").into());
         let photo = project.photos.last().unwrap();
         let read = Read {
             photo: "p1".to_owned(),

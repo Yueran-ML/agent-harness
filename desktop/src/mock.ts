@@ -243,7 +243,7 @@ export function createMockEngine(): EngineBridge {
 
   return {
     async open(cwd) {
-      const opened = { session, project: `${cwd}\\.columbina\\studio`, owned: true, pid: 4242, revision };
+      const opened = { session, project: `${cwd}\\.clavilux\\studio`, owned: true, pid: 4242, revision };
       tell({ kind: 'opened', ...opened });
       proxy({ media: 'm1', state: 'running', progress: 0.4 });
       proxy({ media: 'm3', state: 'failed', message: 'ffmpeg wrote no frame for 60 s' });

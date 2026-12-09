@@ -12,20 +12,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_audio::constants::{samples, MIX_BLOCK, OUTPUT_AHEAD};
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::graph::{node_of, Context, Graph, Made, Options, Owner, Purpose};
-use columbina_audio::node::{Block, Node, ParamId, Spec, Unsupported};
-use columbina_audio::play::device::{self, Feeding, Order};
-use columbina_audio::play::engine::{Command, Engine, Run, Session, MOST_BLOCK};
-use columbina_audio::play::fetcher::{ring_feed, Fetcher};
-use columbina_audio::play::thread::MixThread;
-use columbina_audio::play::Counters;
-use columbina_audio::rt::{messages, samples as ring};
-use columbina_audio::stream::Resampler;
-use columbina_audio::testing::Rng;
-use columbina_model::audio::fx::GainFx;
-use columbina_model::{Effect, Insert, Project};
+use clavilux_audio::constants::{samples, MIX_BLOCK, OUTPUT_AHEAD};
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::graph::{node_of, Context, Graph, Made, Options, Owner, Purpose};
+use clavilux_audio::node::{Block, Node, ParamId, Spec, Unsupported};
+use clavilux_audio::play::device::{self, Feeding, Order};
+use clavilux_audio::play::engine::{Command, Engine, Run, Session, MOST_BLOCK};
+use clavilux_audio::play::fetcher::{ring_feed, Fetcher};
+use clavilux_audio::play::thread::MixThread;
+use clavilux_audio::play::Counters;
+use clavilux_audio::rt::{messages, samples as ring};
+use clavilux_audio::stream::Resampler;
+use clavilux_audio::testing::Rng;
+use clavilux_model::audio::fx::GainFx;
+use clavilux_model::{Effect, Insert, Project};
 
 use session::{largest_step, one_track, Sim, Tone, PERIOD, RATE};
 
@@ -136,7 +136,7 @@ fn delays(effect: &Effect, _: &Context) -> Option<Made> {
     };
     Some(Made {
         reading: None,
-        node: Box::new(columbina_audio::testing::Delay::new(64)),
+        node: Box::new(clavilux_audio::testing::Delay::new(64)),
         param: |_| None,
         settle: 0,
         switched: false,
@@ -168,7 +168,7 @@ fn a_new_graph_is_swapped_in_at_its_sample_on_time_and_without_a_click() {
     // A graph that sounds 6 dB lower, and one that is 64 samples late inside: from the end of
     // the crossfade each sounds as it does played from the start, and the swap makes no click.
     for (project, maker) in [
-        (with_gain(-6.0), node_of as columbina_audio::graph::Maker),
+        (with_gain(-6.0), node_of as clavilux_audio::graph::Maker),
         (with_gain(-6.0), delays),
     ] {
         let mut before = Sim::start(&one_track(), 0, TONE, maker);
@@ -381,9 +381,9 @@ fn sixteen_costly_tracks(seconds: i64) -> Project {
     let length = seconds.max(30) + 30;
     let mut project = one_track();
     let timeline = &mut project.timelines[0];
-    let mut b2 = columbina_model::Bus::first();
+    let mut b2 = clavilux_model::Bus::first();
     b2.id = "B2".into();
-    b2.strip.outputs = vec![columbina_model::Output {
+    b2.strip.outputs = vec![clavilux_model::Output {
         bus: "B1".into(),
         on: true,
     }];
@@ -402,17 +402,17 @@ fn sixteen_costly_tracks(seconds: i64) -> Project {
                 effect: Effect::Gain(GainFx { gain_db: 0.0 }),
             });
             strip.fader_db = -24.0;
-            strip.sends.push(columbina_model::Send {
+            strip.sends.push(clavilux_model::Send {
                 bus: "B2".into(),
                 on: true,
                 pre: n % 2 == 0,
                 level_db: -12.0,
-                pan: columbina_model::Pan::default(),
+                pan: clavilux_model::Pan::default(),
             });
             track
         })
         .collect();
-    project.media[0].facts.duration = columbina_model::Time {
+    project.media[0].facts.duration = clavilux_model::Time {
         ticks: (length + 60) * 48_000,
         scale: 48_000,
     };
@@ -429,7 +429,7 @@ fn sixteen_tracks_play_thirty_seconds_on_threads_with_nothing_short() {
         eprintln!("not tried on a Mac that is a virtual machine, which plays late");
         return;
     }
-    let seconds = std::env::var("COLUMBINA_STRESS_SECONDS")
+    let seconds = std::env::var("CLAVILUX_STRESS_SECONDS")
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(30);
@@ -505,7 +505,7 @@ fn sixteen_tracks_play_thirty_seconds_on_threads_with_nothing_short() {
         "the thread of the mix: priority {priority:?}, busy {busy:?}, on the processor {cpu:?}"
     );
     if cfg!(any(windows, target_os = "macos")) {
-        assert_ne!(priority, columbina_audio::play::thread::Priority::Normal);
+        assert_ne!(priority, clavilux_audio::play::thread::Priority::Normal);
     }
     println!(
         "{seconds} s of 16 tracks: {runs} runs, {} short, {} reads short, the mix busy {:.1} % of \
@@ -593,7 +593,7 @@ fn the_clips_are_read_half_a_second_ahead_of_the_graph() {
     // filter's reach of the clips at 1.5 times aside), and not much more.
     let from = graph.reads_at();
     let reaches = graph.reaches();
-    let ahead = i64::try_from(samples(columbina_audio::constants::PREFETCH_AHEAD, RATE)).unwrap();
+    let ahead = i64::try_from(samples(clavilux_audio::constants::PREFETCH_AHEAD, RATE)).unwrap();
     let mut out = vec![vec![0.0_f32; 2048]; 24];
     for (clip, reach) in reaches.iter().enumerate() {
         let channels = graph.clips()[clip].channels;
@@ -624,9 +624,9 @@ fn a_media_that_hangs_holds_up_only_the_clips_of_its_reader() {
     let mut a2 = timeline.tracks[0].clone();
     a2.id = "A2".into();
     a2.clips[0].id = "c9".into();
-    a2.clips[0].source = columbina_model::Source::Media {
+    a2.clips[0].source = clavilux_model::Source::Media {
         media: "m2".into(),
-        source_in: columbina_model::Time {
+        source_in: clavilux_model::Time {
             ticks: 0,
             scale: 48_000,
         },

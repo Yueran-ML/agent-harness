@@ -1,4 +1,4 @@
-// columbina-lut: LUTs read on the card, point by point with textureLoad (no sampler), so that
+// clavilux-lut: LUTs read on the card, point by point with textureLoad (no sampler), so that
 // the card computes what the reference of the crate computes on the processor, in f32.
 //
 // Each table comes with two vec4s of parameters:

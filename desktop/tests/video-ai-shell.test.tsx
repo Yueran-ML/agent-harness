@@ -133,7 +133,7 @@ describe('the words of the video jobs', () => {
     expect(VIDEO_JOB_KINDS.map(jobKindLabel).filter(label => label === null)).toEqual([]);
     expect([jobKindLabel('transcribe'), jobKindLabel('audio_pan'), jobKindLabel('another'), jobKindLabel(null)])
       .toEqual(['Transcribe', 'Audio Panning to Video', null, null]);
-    expect([jobStageLabel('queued'), jobStageLabel('recognising_speech'), jobStageLabel('tiling')]).toEqual(['Queued', 'Recognising speech', 'Running the model']);
+    expect([jobStageLabel('queued'), jobStageLabel('recognising_speech'), jobStageLabel('tiling')]).toEqual(['Queued', 'Recognizing speech', 'Running the model']);
     expect([outcomeLabel('done'), outcomeLabel('cancelled'), outcomeLabel('failed')]).toEqual(['Done', 'Cancelled', 'Failed']);
     const reasons = ['stale', 'model', 'cancelled', 'not_yet', 'job_kind', 'job_fields', 'mock', 'disk_space', 'vram', 'vda_cpu', 'no_transcript',
       'no_speech', 'no_media', 'no_beats', 'with_missing', 'language'];
@@ -328,11 +328,11 @@ describe('the job bar', () => {
     render(<VideoJobBar ctx={ctx} />);
     const [first, second] = [...document.querySelectorAll<HTMLElement>('[data-test="video-job"]')];
     expect(['video-job-kind', 'video-job-subject', 'video-job-stage', 'video-job-share', 'video-job-left'].map(name => one(name, first).textContent))
-      .toEqual(['Transcribe', 'Interview', 'Recognising speech', '40%', 'About 3 min left']);
+      .toEqual(['Transcribe', 'Interview', 'Recognizing speech', '40%', 'About 3 min left']);
     fireEvent.click(one('video-job-cancel', first));
     expect(ctx.jobs.cancel).toHaveBeenCalledWith('vj1');
     // Of several media, the first three are named; one being cancelled cannot be cancelled again, and has no estimate to say.
-    expect([one('video-job-kind', second).textContent, one('video-job-subject', second).textContent]).toEqual(['Sound by models', 'Interview, Poster, Song, …']);
+    expect([one('video-job-kind', second).textContent, one('video-job-subject', second).textContent]).toEqual(['AI Audio Separation', 'Interview, Poster, Song, …']);
     expect((one('video-job-cancel', second) as HTMLButtonElement).disabled).toBe(true);
     expect(second.querySelector('[data-test="video-job-left"]')).toBeNull();
   });
@@ -633,7 +633,7 @@ async function studio(project: Project = projectOf()) {
   let jobs = 0;
   const bridge = {
     open: vi.fn(async () => {
-      const said = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision: 0 };
+      const said = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision: 0 };
       for (const listener of [...listeners]) listener({ kind: 'opened', ...said });
       return said;
     }),
@@ -670,7 +670,7 @@ describe('the AI tools of the studio', () => {
     expect(bridge.call.mock.calls.filter(([method]) => method === 'video.job').map(([, params]) => params)).toEqual([{ job: { kind: 'transcribe', media: 'm1' } }]);
     expect(['video-job-kind', 'video-job-subject', 'video-job-stage', 'video-job-share'].map(name => one(name).textContent)).toEqual(['Transcribe', 'Interview', 'Queued', '0%']);
     tell('video.job.progress', { job: 'vj1', kind: 'transcribe', subject: { media: 'm1' }, stage: 'recognising_speech', share: 0.5, eta: 30 });
-    expect(['video-job-stage', 'video-job-share', 'video-job-left'].map(name => one(name).textContent)).toEqual(['Recognising speech', '50%', 'Less than a minute left']);
+    expect(['video-job-stage', 'video-job-share', 'video-job-left'].map(name => one(name).textContent)).toEqual(['Recognizing speech', '50%', 'Less than a minute left']);
     tell('video.job.finished', { job: 'vj1', kind: 'transcribe', subject: { media: 'm1' }, outcome: 'failed', reason: 'model',
       result: { model: 'qwen3_asr_06b', or: ['whisper_large_v3_turbo'] } });
     await settle();

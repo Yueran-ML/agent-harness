@@ -12,9 +12,9 @@ mod gen;
 
 use std::collections::BTreeSet;
 
-use columbina_model::audio::automation::{fixed_value, paths, view, Owner};
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::audio::automation::{fixed_value, paths, view, Owner};
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, Clip, Edit, History, Lane, LanePoint, Project, Time, Track, TrackKind,
 };
 use proptest::prelude::*;
@@ -77,7 +77,7 @@ fn op(project: &mut Project, op: Value) {
 
 fn edit(project: &mut Project, edit: Value) {
     let edit: Edit = serde_json::from_value(edit).unwrap();
-    columbina_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
+    clavilux_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
 }
 
 fn track<'p>(project: &'p Project, id: &str) -> &'p Track {
@@ -204,7 +204,7 @@ fn a_lift_leaves_the_values_at_the_ends_of_the_gap_and_moves_nothing() {
     let mut project = project();
     let lift: Edit =
         serde_json::from_value(json!({"edit": "lift", "timeline": "t1", "clips": ["c2"]})).unwrap();
-    let done = columbina_model::expand(&mut project, lift).unwrap().done;
+    let done = clavilux_model::expand(&mut project, lift).unwrap().done;
     // The lane changes by one splice of the points that change, so that its undo holds them
     // only.
     let lanes: Vec<Value> = done
@@ -609,7 +609,7 @@ fn each_applied(
     for making in makings {
         let edit = gen::edit_of(&project, making);
         let before = project.clone();
-        if columbina_model::expand(&mut project, edit.clone()).is_ok() {
+        if clavilux_model::expand(&mut project, edit.clone()).is_ok() {
             look(&before, &edit, &project)?;
         }
     }
@@ -840,7 +840,7 @@ proptest! {
         ),
     ) {
         each_applied(&recipe, &makings, true, |before, edit, after| {
-            if !matches!(edit, Edit::Trim { edge: columbina_model::Edge::In, ripple: true, .. }) {
+            if !matches!(edit, Edit::Trim { edge: clavilux_model::Edge::In, ripple: true, .. }) {
                 return Ok(());
             }
             for (track, clip) in sound_clips(before) {
@@ -1204,7 +1204,7 @@ fn a_linked_clip_that_starts_after_the_place_of_a_ripple_trim_keeps_its_lane() {
 fn a_ripple_at_29_97_frames_a_second_adds_points_only_where_a_slope_crosses_a_moved_clip() {
     let mut project = project();
     let timeline = &mut project.timelines[0];
-    timeline.rate = columbina_model::Rate {
+    timeline.rate = clavilux_model::Rate {
         num: 30000,
         den: 1001,
     };
@@ -1221,7 +1221,7 @@ fn a_ripple_at_29_97_frames_a_second_adds_points_only_where_a_slope_crosses_a_mo
                 30,
             )
         })
-        .map(columbina_model::Shared::new)
+        .map(clavilux_model::Shared::new)
         .collect();
     timeline.tracks[2].clips.clear();
     project.validate().unwrap();
@@ -1328,7 +1328,7 @@ fn a_clip_moved_where_its_frame_is_a_tick_shorter_keeps_its_lane_to_its_last_tic
     // frame 2 [3203, 4804). A clip of frame 1 moved to frame 2 is a tick shorter there.
     let mut project = project();
     let timeline = &mut project.timelines[0];
-    timeline.rate = columbina_model::Rate {
+    timeline.rate = clavilux_model::Rate {
         num: 30000,
         den: 1001,
     };
@@ -1575,7 +1575,7 @@ fn an_edit_that_leaves_a_lane_as_it_is_writes_nothing_of_it() {
     lane(&mut project, "A1", "fader_db", &[(1, 0.1), (6, -7.3)]);
     let lift: Edit =
         serde_json::from_value(json!({"edit": "lift", "timeline": "t1", "clips": ["c2"]})).unwrap();
-    let done = columbina_model::expand(&mut project, lift).unwrap().done;
+    let done = clavilux_model::expand(&mut project, lift).unwrap().done;
     let of_lanes = done
         .iter()
         .map(|op| serde_json::to_value(op).unwrap())

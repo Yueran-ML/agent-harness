@@ -14,7 +14,7 @@ async fn presets_learn_and_live_fx_readings_use_real_engine() {
         dir.path(),
         &["--no-proxies", "--sound", "null"],
         super::Stderr::Read,
-        &[("COLUMBINA_AUDIO_PRESETS", library.path().as_os_str())],
+        &[("CLAVILUX_AUDIO_PRESETS", library.path().as_os_str())],
     )
     .await
     {

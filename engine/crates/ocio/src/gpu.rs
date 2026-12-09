@@ -1,5 +1,5 @@
 //! A processor as an operation of colour for the card: plain data that the compositor wraps in
-//! its `ColorOp` (as it wraps a LUT of `columbina-lut`).
+//! its `ColorOp` (as it wraps a LUT of `clavilux-lut`).
 //!
 //! # Two paths
 //!
@@ -12,13 +12,13 @@
 //!    of the processor's own (from OCIO's cache identifier), so libraries of different processors
 //!    do not meet in one shader, and the same processor's are the same text, put in once.
 //! 2. **Baked**, where the shader cannot be translated: the processor on the processor, sampled
-//!    into a cube of `columbina-lut` ([`Bake`]), after a shaper where the input is linear. A cube
+//!    into a cube of `clavilux-lut` ([`Bake`]), after a shaper where the input is linear. A cube
 //!    loses what is between its points, and clips what is beyond its domain (as Resolve says of
 //!    LUTs, p. 225); it is the fallback, and [`GpuOp::path`] says which path an operation took.
 //!
 //! # Textures
 //!
-//! [`TextureData`] of `columbina-lut`: OCIO's 1D tables are 2D textures of at most
+//! [`TextureData`] of `clavilux-lut`: OCIO's 1D tables are 2D textures of at most
 //! [`MAX_TEXTURE_WIDTH`] texels a row (as OCIO lays them out, so its shader reads them as it
 //! wrote them), its 3D tables 3D textures, red along x. `Rgba16Float` by default, as the
 //! compositor binds filterable floats; a table of one channel has it in R, G and B.
@@ -27,8 +27,8 @@
 //! OCIO samples its tables that it wants read to the nearest texel at the centres of their
 //! texels, where a linear sampler gives the texel itself.
 
-use columbina_lut::gpu::{Dimension, TexelFormat, TextureData};
-use columbina_lut::{half, Domain, Interpolation, Lut, Lut3d};
+use clavilux_lut::gpu::{Dimension, TexelFormat, TextureData};
+use clavilux_lut::{half, Domain, Interpolation, Lut, Lut3d};
 
 use crate::translate::{self, Resource, TranslateError};
 use crate::{Error, Processor};
@@ -284,7 +284,7 @@ impl Processor {
         let gpu = lut.gpu(bake.interpolation, format);
         Ok(GpuOp {
             body: format!("{}{}", bake.shaper.wgsl(), gpu.body),
-            library: columbina_lut::gpu::WGSL.to_owned(),
+            library: clavilux_lut::gpu::WGSL.to_owned(),
             params: gpu.params,
             textures: gpu.textures,
             path: GpuPath::Baked(None),

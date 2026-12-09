@@ -70,7 +70,7 @@ export function ClearClassificationAsk() {
     settle();
     if (ctx !== null) shown.remove(ctx);
   };
-  const said = hints['The audio category and subcategories of {n} media are removed. Undo brings them back.'].replace('{n}', String(shown.count));
+  const said = hints['The audio category and subcategories of {n} media items will be removed. Undo brings them back.'].replace('{n}', String(shown.count));
   return <Sheet title={labels['Clear Classification']} onClose={settle} foot={<>
     <button type="button" className="btn" onClick={settle} data-first data-test="clear-classification-cancel">{labels.Cancel}</button>
     <button type="button" className="btn btn-main" onClick={remove} data-test="clear-classification-remove">{labels.Remove}</button>

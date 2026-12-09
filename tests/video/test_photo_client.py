@@ -18,8 +18,8 @@ from typing import Any
 
 import pytest
 
-from columbina import pictures
-from columbina.video.engine import UNEXPECTED, Engine, EngineError, PhotoJobProgress, PhotoLook
+from clavilux import pictures
+from clavilux.video.engine import UNEXPECTED, Engine, EngineError, PhotoJobProgress, PhotoLook
 from support import fake_engine
 from support.fake_engine import Fake, served
 

@@ -1,10 +1,10 @@
 """The reader on real libraries: the test libraries of osxphotos, of macOS 10.15, 14.6 and 27.
 
 Only their databases are kept, outside the repository, each as
-``<COLUMBINA_APPLE_FIXTURES>/<name>.photoslibrary/database/Photos.sqlite`` with its ``-wal`` and
+``<CLAVILUX_APPLE_FIXTURES>/<name>.photoslibrary/database/Photos.sqlite`` with its ``-wal`` and
 ``-shm``, downloaded from https://github.com/RhetTbull/osxphotos/tree/main/tests (MIT). No file
 of an asset is there, so no render of an edit is found. A library that is not there is passed
-over, and all of them where ``COLUMBINA_APPLE_FIXTURES`` names no folder.
+over, and all of them where ``CLAVILUX_APPLE_FIXTURES`` names no folder.
 """
 
 import os
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from columbina.video.apple_photos import Album, Folder, read_library
+from clavilux.video.apple_photos import Album, Folder, read_library
 
 ELDER_PARK = "3DD2C897-F19E-4CA6-8C22-B027D5A71907"
 TULIPS = "6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"
@@ -116,9 +116,9 @@ LIBRARIES = [
 
 
 def located(name: str) -> Path:
-    named = os.environ.get("COLUMBINA_APPLE_FIXTURES")
+    named = os.environ.get("CLAVILUX_APPLE_FIXTURES")
     if not named:
-        pytest.skip("COLUMBINA_APPLE_FIXTURES names no folder of Photos libraries")
+        pytest.skip("CLAVILUX_APPLE_FIXTURES names no folder of Photos libraries")
     library = Path(named) / name
     if not (library / "database" / "Photos.sqlite").is_file():
         pytest.skip(f"{library} has no database/Photos.sqlite")

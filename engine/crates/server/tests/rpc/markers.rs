@@ -182,10 +182,10 @@ async fn markers_a_start_timecode_and_a_name_are_set_by_name_in_one_transaction_
 fn timed(directory: &Path) -> Option<PathBuf> {
     let Some(program) = support::ffmpeg_program() else {
         assert!(
-            std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
-            "COLUMBINA_REQUIRE_FFMPEG is 1, and there is no ffmpeg on PATH or in COLUMBINA_FFMPEG"
+            std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+            "CLAVILUX_REQUIRE_FFMPEG is 1, and there is no ffmpeg on PATH or in CLAVILUX_FFMPEG"
         );
-        eprintln!("skipped: there is no ffmpeg on PATH or in COLUMBINA_FFMPEG");
+        eprintln!("skipped: there is no ffmpeg on PATH or in CLAVILUX_FFMPEG");
         return None;
     };
     let path = directory.join("timed.mov");

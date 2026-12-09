@@ -5,7 +5,7 @@
 //! ([`View::input`]), where Windows posts it to the window of the view.
 
 use super::*;
-use columbina_view::{Navigation, Pointer, Presentation, Viewport};
+use clavilux_view::{Navigation, Pointer, Presentation, Viewport};
 
 pub(super) fn until_presentation(
     view: &View,
@@ -58,7 +58,7 @@ fn pointer(view: &View, events: &Mutex<Vec<Event>>) -> Pointer {
 /// Another device of the card that the view was made on, as the engine makes one in place of a
 /// device that was lost.
 pub(super) fn another_gpu() -> Arc<Gpu> {
-    columbina_compose::gpu_for_tests().expect("the card that the view was made on")
+    clavilux_compose::gpu_for_tests().expect("the card that the view was made on")
 }
 
 fn reject_unpresented_picture_dimensions(in_flight: bool) {
@@ -190,8 +190,8 @@ fn same_size_submissions_allow_navigation_and_clear_retires_it() {
 
     // Every RGB entry shares the submission path, including overlay-bearing timeline frames.
     let card = view.gpu();
-    let original = columbina_compose::Target::preview(&card, 128, 72).unwrap();
-    let larger = columbina_compose::Target::preview(&card, 256, 144).unwrap();
+    let original = clavilux_compose::Target::preview(&card, 128, 72).unwrap();
+    let larger = clavilux_compose::Target::preview(&card, 256, 144).unwrap();
     view.show(false).unwrap();
     view.present_texture_overlay(Arc::clone(larger.texture()), Arc::clone(&card), 43, None)
         .unwrap();

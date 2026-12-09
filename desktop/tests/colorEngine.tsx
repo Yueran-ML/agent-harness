@@ -26,7 +26,7 @@ export const lutGrade = (lut: string | null = null): Grade => ({
 
 /** A library of two roots: the project's with a LUT at its root and one in Looks, and the library's with Film and a shadowed copy. */
 export const library = (): LutLibrary => ({
-  roots: [{ place: 'project', path: 'F:\\film\\.columbina\\studio', exists: true }, { place: 'library', path: 'C:\\Users\\me\\.columbina\\luts', exists: true }],
+  roots: [{ place: 'project', path: 'F:\\film\\.clavilux\\studio', exists: true }, { place: 'library', path: 'C:\\Users\\me\\.clavilux\\luts', exists: true }],
   luts: [
     { name: 'Looks/Teal.cube', root: 0, size: 10, modified_us: 1, shadowed: false, kind: '3d', status: 'ok' },
     { name: 'shaper.cube', root: 0, size: 10, modified_us: 1, shadowed: false, kind: 'shaper+3d', status: 'ok' },
@@ -60,7 +60,7 @@ export function fakeEngine(project: Project, luts: LutLibrary = library()) {
   let state: TransportState = { monitor: 'timeline', timeline: null, frame: null, shown: null, last: null, speed: 1, playing: false, proxies: true, exact: true, sound: 'off', source: null, late: 0 };
   let session = 1;
   const opened = () => {
-    const said = { session, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision };
+    const said = { session, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision };
     listeners.forEach(listener => listener({ kind: 'opened', ...said }));
     return said;
   };

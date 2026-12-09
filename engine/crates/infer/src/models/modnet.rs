@@ -6,7 +6,7 @@
 //! the matte `[1, 1, H, W]`, 0..1, which is resized back to the picture's (bilinearly where the
 //! picture is larger, so that the matte's edges stay smooth).
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::letterbox::{area, resized};
 use super::{floats, nchw, Run};

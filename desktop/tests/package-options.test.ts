@@ -36,6 +36,12 @@ vi.mock('node:fs/promises', () => ({
   }),
 }));
 vi.mock('../scripts/check-package-assets.mjs', () => ({ checkPackageAssets: vi.fn(async () => undefined) }));
+vi.mock('../scripts/package-licences.mjs', () => ({
+  gatherLicences: vi.fn(async ({ resources }: { resources: string }) => {
+    made.steps.push(`licences ${resources}`);
+    return {};
+  }),
+}));
 vi.mock('../electron/engine-bundle.mjs', () => ({
   locateEngine: vi.fn(() => ({})),
   bundleEngine: vi.fn(async ({ resources }: { resources: string }) => ({ folder: `${resources}/engine`, code: [] })),
@@ -73,11 +79,11 @@ describe('the package of macOS', () => {
   it('says in its Info.plist, and in Japanese and in Chinese beside it, why it reaches the local network', async () => {
     const options = await packagedOn('darwin');
     expect(options.extendInfo).toEqual({
-      NSLocalNetworkUsageDescription: 'Columbina uses the local network to reach the services that you set up there, '
+      NSLocalNetworkUsageDescription: 'Clavilux uses the local network to reach the services that you set up there, '
         + 'such as a model service or a proxy on another computer.',
     });
     // In the folders of the languages that Electron brings, which macOS takes for Japanese and for Simplified Chinese.
-    const resources = path.join(desktop, 'release', 'Columbina-darwin-arm64', 'Columbina.app', 'Contents', 'Resources');
+    const resources = path.join(desktop, 'release', 'Clavilux-darwin-arm64', 'Clavilux.app', 'Contents', 'Resources');
     expect([...made.written]).toEqual([
       [
         path.join(resources, 'ja.lproj', 'InfoPlist.strings'),
@@ -94,6 +100,10 @@ describe('the package of macOS', () => {
     expect(writes).toHaveLength(2);
     expect(Math.min(...writes)).toBeGreaterThan(made.steps.indexOf('packager'));
     expect(Math.max(...writes)).toBeLessThan(signed);
+    // The licences are gathered into its resources after the packager, and before it is signed too.
+    const licences = made.steps.indexOf(`licences ${resources}`);
+    expect(licences).toBeGreaterThan(made.steps.indexOf('packager'));
+    expect(licences).toBeLessThan(signed);
   });
 });
 
@@ -105,11 +115,14 @@ describe('the package of Windows', () => {
       'ignore', 'name', 'out', 'overwrite', 'platform', 'prune', 'win32metadata',
     ]);
     expect(options).toMatchObject({
-      dir: desktop, out: path.join(desktop, 'release'), name: 'Columbina', executableName: 'Columbina', platform: 'win32', arch: 'x64',
-      appBundleId: 'dev.columbina.desktop', appCategoryType: 'public.app-category.developer-tools',
-      win32metadata: { CompanyName: 'Columbina', FileDescription: 'Columbina agent workspace', ProductName: 'Columbina' },
+      dir: desktop, out: path.join(desktop, 'release'), name: 'Clavilux', executableName: 'Clavilux', platform: 'win32', arch: 'x64',
+      appBundleId: 'dev.clavilux.desktop', appCategoryType: 'public.app-category.developer-tools',
+      win32metadata: { CompanyName: 'Clavilux', FileDescription: 'Clavilux agent workspace', ProductName: 'Clavilux' },
       asar: false, prune: false, overwrite: true,
     });
     expect(made.written.size).toBe(0);
+    // Its licences are gathered into the resources of the package, after the packager.
+    const resources = path.join(desktop, 'release', 'Clavilux-win32-x64', 'resources');
+    expect(made.steps.indexOf(`licences ${resources}`)).toBeGreaterThan(made.steps.indexOf('packager'));
   });
 });

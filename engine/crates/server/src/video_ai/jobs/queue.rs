@@ -1,7 +1,7 @@
 //! The queue of the video jobs (video spec §7.3–§7.6): the jobs asked, in two lanes, each run one
-//! at a time on a thread of its own (`columbina-video-gpu`, `columbina-video-cpu`); what they
-//! tell, told to every connection on another (`columbina-video-notes`); and the fill of the
-//! engine's own jobs on a fourth (`columbina-video-fill`, `crate::video_ai::fill`).
+//! at a time on a thread of its own (`clavilux-video-gpu`, `clavilux-video-cpu`); what they
+//! tell, told to every connection on another (`clavilux-video-notes`); and the fill of the
+//! engine's own jobs on a fourth (`clavilux-video-fill`, `crate::video_ai::fill`).
 //!
 //! Within a lane the jobs that clients asked run first, in the order asked, then the engine's own,
 //! in the order asked. An engine's own job starts only while the background permit allows work and
@@ -24,8 +24,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use columbina_infer::Cancel;
-use columbina_model::{Op, Project};
+use clavilux_infer::Cancel;
+use clavilux_model::{Op, Project};
 use serde_json::{json, Map, Value};
 
 use super::{checked, lane_of, run_kind, subject_of, Lane, Progress, Refusal, VideoJobContext};
@@ -243,20 +243,20 @@ impl VideoJobs {
             return;
         };
         for (name, lane) in [
-            ("columbina-video-gpu", Lane::Gpu),
-            ("columbina-video-cpu", Lane::Cpu),
+            ("clavilux-video-gpu", Lane::Gpu),
+            ("clavilux-video-cpu", Lane::Cpu),
         ] {
             let queue = Arc::clone(jobs);
             let running = Arc::downgrade(parts);
             spawned(name, move || queue.serve(lane, &running));
         }
         let telling = Arc::downgrade(parts);
-        spawned("columbina-video-notes", move || {
+        spawned("clavilux-video-notes", move || {
             tell_all(&told, &telling, &teller);
         });
         let queue = Arc::clone(jobs);
         let filling = Arc::downgrade(parts);
-        spawned("columbina-video-fill", move || {
+        spawned("clavilux-video-fill", move || {
             fill::serve(&queue, &filling, &wants);
         });
     }

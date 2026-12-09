@@ -1,5 +1,5 @@
 //! The job `blemishes` (photo spec §11, §13.5 item 6): the spots of the faces of the current
-//! version of a photo found (`columbina_retouch::blemish::find`) into its beauty layer, made where
+//! version of a photo found (`clavilux_retouch::blemish::find`) into its beauty layer, made where
 //! it has none, in one step. It analyses the picture first where it is not analysed yet
 //! (`crate::photo::analysis::ensure`).
 //!
@@ -12,8 +12,8 @@
 //!
 //! Its result is `{spots}`: how many spots it added.
 
-use columbina_model::beauty::{Beauty, Blemishes, Style};
-use columbina_model::layers::LayerContent;
+use clavilux_model::beauty::{Beauty, Blemishes, Style};
+use clavilux_model::layers::LayerContent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -98,7 +98,7 @@ fn made() -> Beauty {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::beauty::Spot;
+    use clavilux_model::beauty::Spot;
 
     use super::*;
 

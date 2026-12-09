@@ -25,12 +25,12 @@
 
 use std::sync::Arc;
 
-use columbina_compose::Stage;
-use columbina_model::fusion::Input as FusionInput;
-use columbina_model::grade::{Composite, NodeKind, Target as GradeTarget};
-use columbina_model::project::{Cropped, Placed, TrackKind};
-use columbina_model::stabilize::Matrix;
-use columbina_model::{resolve, Clip, Project, Timeline, VideoFacts};
+use clavilux_compose::Stage;
+use clavilux_model::fusion::Input as FusionInput;
+use clavilux_model::grade::{Composite, NodeKind, Target as GradeTarget};
+use clavilux_model::project::{Cropped, Placed, TrackKind};
+use clavilux_model::stabilize::Matrix;
+use clavilux_model::{resolve, Clip, Project, Timeline, VideoFacts};
 
 use super::{Place, Probe};
 use crate::highlight::{Highlight, Mode};
@@ -239,7 +239,7 @@ fn layers_of(
     let stabilize = layers
         .first()
         .and_then(|layer| layer.stabilize)
-        .filter(|matrix| !of.fusion && columbina_model::stabilize::moves(matrix));
+        .filter(|matrix| !of.fusion && clavilux_model::stabilize::moves(matrix));
     for layer in &mut layers {
         layer.transform = Placed::NONE;
         layer.crop = Cropped::NONE;
@@ -363,7 +363,7 @@ fn canvas_of(project: &Project, timeline: &Timeline, of: &KeyOf<'_>) -> Result<(
 #[must_use]
 pub fn analysis_size(video: &VideoFacts) -> (u32, u32) {
     let upright =
-        columbina_compose::geometry::shown_size((video.width, video.height), video.rotation);
+        clavilux_compose::geometry::shown_size((video.width, video.height), video.rotation);
     fitted(upright, KEY_SIDE)
 }
 

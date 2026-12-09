@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from columbina.video.duck import speech
-from columbina.video.duck_keys import sample_at, source_at
-from columbina.video.edits import Rate, Speed, Time
-from columbina.video.retime import MOST_POINTS, Course, course_of
-from columbina.video.span import (
+from clavilux.video.duck import speech
+from clavilux.video.duck_keys import sample_at, source_at
+from clavilux.video.edits import Rate, Speed, Time
+from clavilux.video.retime import MOST_POINTS, Course, course_of
+from clavilux.video.span import (
     Placed,
     first_frame_at,
     frames_showing,
@@ -24,9 +24,9 @@ from columbina.video.span import (
     source_span,
     source_tick,
 )
-from columbina.video.story import of_track, telling
-from columbina.video.textcut import Range, cuts
-from columbina.video.transcript import Transcript, Word
+from clavilux.video.story import of_track, telling
+from clavilux.video.textcut import Range, cuts
+from clavilux.video.transcript import Transcript, Word
 from support.studio import clip_of, timeline_of, track_of
 
 PAL = Rate(num=25, den=1)

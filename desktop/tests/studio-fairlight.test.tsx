@@ -282,7 +282,7 @@ it('maps a visible audio track move to the final full track index and uses ADC a
   expect(edit).toHaveBeenCalledWith([{ op: 'set_track_audio', timeline: 't1', track: 'a1', patch: { adc: false } }]);
 });
 it('adds a track of the index to those chosen by Ctrl or by ⌘ with a click on a Mac, and takes it away again', () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   render(<IndexTracks timeline={song()} hidden={[]} onHidden={() => {}} onSelect={() => {}} onEdit={() => {}} />);
   const chosen = () => [...document.querySelectorAll('[data-index-track][aria-selected="true"]')].map(row => row.getAttribute('data-index-track'));
   fireEvent.click(screen.getByRole('button', { name: 'a1' }));
@@ -292,7 +292,7 @@ it('adds a track of the index to those chosen by Ctrl or by ⌘ with a click on 
   fireEvent.click(screen.getByRole('button', { name: 'a3' })); expect(chosen()).toEqual(['a3']);
 });
 it('chooses only the track of the index clicked with the Windows key on Windows, as without it, and adds one by Ctrl', () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   render(<IndexTracks timeline={song()} hidden={[]} onHidden={() => {}} onSelect={() => {}} onEdit={() => {}} />);
   const chosen = () => [...document.querySelectorAll('[data-index-track][aria-selected="true"]')].map(row => row.getAttribute('data-index-track'));
   fireEvent.click(screen.getByRole('button', { name: 'a1' }));
@@ -394,7 +394,7 @@ it('shows the native cinema viewer from every entry when the embedded viewer is 
   }
 });
 it('opens the cinema viewer by ⌘F, as a Mac holds Ctrl+F, and leaves ⌃⌘F to the full screen of the window', async () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   mountLayout(); await settle();
   expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true, metaKey: true })).toBe(true);
   expect(document.querySelector('.fairlight-cinema')).toBeNull();
@@ -408,7 +408,7 @@ it('opens the cinema viewer by ⌘F, as a Mac holds Ctrl+F, and leaves ⌃⌘F t
 });
 it('opens the cinema viewer by Ctrl+F alone on Windows and Linux, and not with the Windows key held', async () => {
   for (const platform of ['win32', 'linux']) {
-    vi.stubGlobal('columbina', { platform });
+    vi.stubGlobal('clavilux', { platform });
     mountLayout(); await settle();
     expect(fireEvent.keyDown(document.body, { key: 'f', metaKey: true })).toBe(true);
     expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true, metaKey: true })).toBe(true);

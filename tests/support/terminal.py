@@ -21,7 +21,7 @@ from prompt_toolkit.input import PipeInput, create_pipe_input
 from prompt_toolkit.key_binding import KeyPress
 from prompt_toolkit.keys import Keys
 
-from columbina.apps.cli.terminal import Terminal
+from clavilux.apps.cli.terminal import Terminal
 from support.vt import Display, Emulated
 
 __all__ = ["Desk", "Screen", "desk", "stands", "until"]

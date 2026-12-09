@@ -74,11 +74,11 @@ const write = (text: string) => { fireEvent.change(filter(), { target: { value: 
 const press = (key: string, held: KeyboardEventInit = {}, at: Element = filter()) => !fireEvent.keyDown(at, { key, ...held });
 
 const asking = 'Asking DeepSeek for its models.';
-const whenIdle = 'The model can be changed when Columbina is at rest.';
+const whenIdle = 'The model can be changed when Clavilux is at rest.';
 const noMatch = 'No model matches.';
 /** What is said on macOS of a service or a proxy on the local network that does not answer. */
 const localNetwork = 'The service or the proxy on the local network did not answer. The computer that it runs on may be off, or '
-  + 'macOS may not let Columbina use the local network: turn Columbina on in System Settings, under Privacy & Security, Local Network.';
+  + 'macOS may not let Clavilux use the local network: turn Clavilux on in System Settings, under Privacy & Security, Local Network.';
 
 describe('the button of the model', () => {
   it('shows the model in use, names it for whoever cannot see it, and says its service when pointed at', () => {
@@ -386,7 +386,7 @@ describe('the panel of the models', () => {
     expect(panel()).toBeNull();
   });
 
-  it('lets the models be looked at while Columbina is at work, and none be chosen', () => {
+  it('lets the models be looked at while Clavilux is at work, and none be chosen', () => {
     const { onChoose } = drawn({ choice: 'busy' });
     open();
     expect(notes()).toEqual([whenIdle]);
@@ -461,10 +461,10 @@ describe('the panel of the models', () => {
     const ollama = services.services[1];
     expect(sayListFailed(en, 'local_network', 'no route to host', ollama)).toBe(localNetwork);
     expect(sayListFailed(zhCN, 'local_network', 'no route to host', ollama)).toBe('局域网里的服务或代理没有回答。它所在的电脑可能没有开机，'
-      + '也可能是 macOS 不允许 Columbina 使用本地网络：请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Columbina。');
+      + '也可能是 macOS 不允许 Clavilux 使用本地网络：请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Clavilux。');
     expect(sayListFailed(ja, 'local_network', 'no route to host', null)).toBe('ローカルネットワーク上のサービスまたはプロキシが応答しません。'
-      + 'それが動いているコンピューターの電源が入っていないか、macOS が Columbina にローカルネットワークの使用を許可していない可能性があります。'
-      + '「システム設定」の「プライバシーとセキュリティ」にある「ローカルネットワーク」で Columbina を許可してください。');
+      + 'それが動いているコンピューターの電源が入っていないか、macOS が Clavilux にローカルネットワークの使用を許可していない可能性があります。'
+      + '「システム設定」の「プライバシーとセキュリティ」にある「ローカルネットワーク」で Clavilux を許可してください。');
   });
 
   it('asks again from where it says what went wrong, gives the keyboard to the filter, and offers what is written', () => {
@@ -542,7 +542,7 @@ describe('the other services that are set up, in the panel', () => {
     choices()[at].focus();
     fireEvent.click(choices()[at]);
   };
-  const switchNote = 'Choosing a model of Anthropic (Claude) starts Columbina again with Anthropic (Claude), and the task goes on.';
+  const switchNote = 'Choosing a model of Anthropic (Claude) starts Clavilux again with Anthropic (Claude), and the task goes on.';
 
   it('names each one, the one in use pressed and marked, where there is another one', () => {
     drawn({ switching: switching() });
@@ -629,7 +629,7 @@ describe('the other services that are set up, in the panel', () => {
     expect(offered()).toEqual(['✓ deepseek-flash <', 'deepseek-pro']);
   });
 
-  it('switches to nothing while Columbina is at work, and says so', () => {
+  it('switches to nothing while Clavilux is at work, and says so', () => {
     const given = switching();
     drawn({ switching: given, choice: 'busy' });
     open();
@@ -669,7 +669,7 @@ describe('the other services that are set up, in the panel', () => {
 
 describe('the model at the foot of the field', () => {
   const able = {
-    protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work',
+    protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work',
     commands: [{ name: 'model', summary: 'Show the model, or name another.' }, { name: 'compact', summary: 'Sum up.' }],
   };
   /** The field with what is written in it kept by whoever shows it, as the page does. */

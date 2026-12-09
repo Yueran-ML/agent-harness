@@ -15,9 +15,9 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use columbina_model::super_scale::{OutputScale, OutputSuperScale};
-use columbina_model::{Op, Rate};
-use columbina_store::{JOURNAL_FILE, PROJECT_FILE};
+use clavilux_model::super_scale::{OutputScale, OutputSuperScale};
+use clavilux_model::{Op, Rate};
+use clavilux_store::{JOURNAL_FILE, PROJECT_FILE};
 
 use super::*;
 use crate::test_media::Sample;
@@ -604,7 +604,7 @@ fn filmed() -> Option<Project> {
     let film = crate::test_media::media(Sample::Bt709Limited)?;
     let mut project = Project::sample();
     project.media[0].path = film.path.to_string_lossy().into_owned();
-    project.media[0].facts = columbina_media::probe(&film.path).unwrap();
+    project.media[0].facts = clavilux_media::probe(&film.path).unwrap();
     Some(project)
 }
 

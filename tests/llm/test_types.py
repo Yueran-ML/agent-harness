@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from columbina.llm import (
+from clavilux.llm import (
     AssistantMessage,
     BlockEnd,
     BlockStart,

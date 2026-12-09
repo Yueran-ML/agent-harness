@@ -1,5 +1,5 @@
 /** Internal drags name media IDs in the current engine session, never filesystem paths. */
-export const MEDIA_DRAG = 'application/x-columbina-media';
+export const MEDIA_DRAG = 'application/x-clavilux-media';
 export function draggedMedia(data: Pick<DataTransfer, 'getData'>, session: number): string[] {
   try {
     const value = JSON.parse(data.getData(MEDIA_DRAG));

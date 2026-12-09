@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Clavilux</title>
+  <defs>
+    <clipPath id="square"><rect x="64" y="64" width="896" height="896" rx="196"/></clipPath>
+    <linearGradient id="ground" x1="0" y1="64" x2="0" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#141414"/><stop offset="0.5" stop-color="#0a0a0a"/><stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <radialGradient id="lift" cx="554.3" cy="534.2" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#141414" stop-opacity="0.75"/><stop offset="1" stop-color="#141414" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="spectrum" x1="909" y1="428" x2="803.6" y2="277.4" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff4f6d"/><stop offset="0.17" stop-color="#ff8c42"/><stop offset="0.33" stop-color="#ffd65a"/><stop offset="0.5" stop-color="#7ae6a4"/><stop offset="0.68" stop-color="#45b8ff"/><stop offset="0.85" stop-color="#6f6cff"/><stop offset="1" stop-color="#b36cff"/></linearGradient>
+    <linearGradient id="reach" x1="554.3" y1="564.2" x2="980.2" y2="265.9" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.35"/><stop offset="0.15" stop-color="#fff" stop-opacity="1"/><stop offset="1" stop-color="#fff" stop-opacity="0.7"/>
+    </linearGradient>
+    <mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="url(#reach)"/></mask>
+    <linearGradient id="beam" x1="-362.7" y1="455.4" x2="322" y2="601" gradientUnits="userSpaceOnUse">
+      <stop offset="0.2" stop-color="#f7f8ff" stop-opacity="0"/><stop offset="0.7" stop-color="#f7f8ff"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="470" y1="783.9" x2="413.1" y2="424.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e4e8ff" stop-opacity="0.12"/><stop offset="1" stop-color="#e4e8ff" stop-opacity="0.3"/>
+    </linearGradient>
+    <radialGradient id="bloom"><stop offset="0" stop-color="#fff" stop-opacity="0.7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <filter id="soft" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="haze" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="40"/></filter>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feGaussianBlur stdDeviation="12"/></filter>
+  </defs>
+  <g clip-path="url(#square)">
+    <rect width="1024" height="1024" fill="url(#ground)"/>
+    <rect width="1024" height="1024" fill="url(#lift)"/>
+    <g mask="url(#fade)">
+      <polygon points="554.3 564.2 1441.8 415 998 -218.8" fill="url(#spectrum)" opacity="0.22" filter="url(#haze)"/>
+      <polygon points="554.3 564.2 1394.5 241.7 1144.7 -115.1" fill="url(#spectrum)" opacity="0.92" filter="url(#soft)"/>
+    </g>
+    <polygon points="470 783.9 205.7 457.2 620.5 391.5" fill="url(#glass)"/>
+    <polygon points="461.9 732.5 254.2 475.9 580.1 424.3" fill="none" stroke="#e4e8ff" stroke-opacity="0.16" stroke-width="4"/>
+    <line x1="322" y1="601" x2="554.3" y2="564.2" stroke="#f7f8ff" stroke-width="22" stroke-opacity="0.35" filter="url(#glow)"/>
+    <line x1="322" y1="601" x2="554.3" y2="564.2" stroke="#f7f8ff" stroke-width="11" stroke-opacity="0.8"/>
+    <line x1="-362.7" y1="455.4" x2="322" y2="601" stroke="url(#beam)" stroke-width="30" stroke-opacity="0.3" filter="url(#glow)"/>
+    <line x1="-362.7" y1="455.4" x2="322" y2="601" stroke="url(#beam)" stroke-width="14"/>
+    <polygon points="470 783.9 205.7 457.2 620.5 391.5" fill="none" stroke="#e4e8ff" stroke-opacity="0.85" stroke-width="11" stroke-linejoin="miter"/>
+    <line x1="470" y1="783.9" x2="205.7" y2="457.2" stroke="#f7f8ff" stroke-width="11"/>
+    <circle cx="322" cy="601" r="26" fill="url(#bloom)"/>
+    <circle cx="554.3" cy="564.2" r="22" fill="url(#bloom)"/>
+  </g>
+</svg>

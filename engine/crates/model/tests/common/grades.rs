@@ -3,10 +3,10 @@
 //! reserved, links that go round or into inputs that are not there, and settings out of their
 //! bounds.
 
-use columbina_model::grade::{
+use clavilux_model::grade::{
     Grade, Group, Interp, Key, Kind, Link, Node, Param, Port, Pos, Qualifier, Target,
 };
-use columbina_model::{Op, Project};
+use clavilux_model::{Op, Project};
 
 /// The grades of a project, each by its target, and one that is not there.
 pub fn targets(project: &Project) -> Vec<Target> {
@@ -69,7 +69,7 @@ pub fn grade_of<'a>(project: &'a Project, target: &Target) -> Option<&'a Grade> 
             .and_then(|p| p.current())
             .map(|look| &look.grade),
         Target::Layer { photo, layer } => {
-            columbina_model::layers::adjust_grade(project, photo, layer).ok()
+            clavilux_model::layers::adjust_grade(project, photo, layer).ok()
         }
     }
 }

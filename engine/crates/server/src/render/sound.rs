@@ -1,19 +1,19 @@
 //! The sound of an export (plan T6): the graph of playback built for export from the snapshot of
 //! the project, its clips read by readers that wait for them, the bus asked for taken as it is in
-//! its own format (`columbina_audio::deliver`), Audio Normalization after it where it is asked
+//! its own format (`clavilux_audio::deliver`), Audio Normalization after it where it is asked
 //! for, at the rate asked for, laid on the speakers of the file and written as AAC, PCM, FLAC,
 //! MP3 or Opus. A film may hold several tracks of sound: one for each bus asked for, or one
 //! for each channel of a bus.
 
 use std::sync::Arc;
 
-use columbina_audio::analysis::{Analysis, Analyzer, Level};
-use columbina_audio::deliver::{normalization, Aim, Finish, Mode, Normalization, Render};
-use columbina_audio::graph::{Graph, Options, Purpose};
-use columbina_audio::node::{Layout, Role};
-use columbina_audio::standards;
-use columbina_media::{AudioCodec, AudioSettings, SoundTrack, Tracks, AUDIO_BIT_RATE};
-use columbina_model::{Project, Timeline};
+use clavilux_audio::analysis::{Analysis, Analyzer, Level};
+use clavilux_audio::deliver::{normalization, Aim, Finish, Mode, Normalization, Render};
+use clavilux_audio::graph::{Graph, Options, Purpose};
+use clavilux_audio::node::{Layout, Role};
+use clavilux_audio::standards;
+use clavilux_media::{AudioCodec, AudioSettings, SoundTrack, Tracks, AUDIO_BIT_RATE};
+use clavilux_model::{Project, Timeline};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -44,7 +44,7 @@ const AAC_RATES: [u32; 13] = [
 /// The most times that Audio Normalization measures the sound: once to Normalize; to Optimize,
 /// once as it is, once with the limiter, once more with the loudness given back, and once for
 /// each lowering of the ceiling.
-const MOST_PASSES: u32 = 3 + columbina_audio::constants::NORMALIZE_CEILING_LOWERINGS;
+const MOST_PASSES: u32 = 3 + clavilux_audio::constants::NORMALIZE_CEILING_LOWERINGS;
 
 /// The `audio` of `render.start`.
 #[derive(Default, Deserialize)]
@@ -88,7 +88,7 @@ enum SoundCodec {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NormalizeRequest {
-    /// The id of a standard of `columbina_audio::standards`.
+    /// The id of a standard of `clavilux_audio::standards`.
     standard: String,
     /// LUFS: the standard's target (or the timeline's Target Loudness) where it is left out.
     #[serde(default)]
@@ -422,7 +422,7 @@ pub(super) fn plan(
     })
 }
 
-/// Audio Normalization as `asked`, to a standard of `columbina_audio::standards`.
+/// Audio Normalization as `asked`, to a standard of `clavilux_audio::standards`.
 fn normalizing(asked: &NormalizeRequest, timeline: &Timeline) -> Result<Normalizing, Fault> {
     let standard = standards::by_id(&asked.standard).ok_or_else(|| {
         refused(
@@ -437,7 +437,7 @@ fn normalizing(asked: &NormalizeRequest, timeline: &Timeline) -> Result<Normaliz
     let target = asked
         .target
         .unwrap_or_else(|| f64::from(standard.target_or(timeline.audio.loudness.target as f32)));
-    let (low, high) = columbina_audio::constants::NORMALIZE_RANGE;
+    let (low, high) = clavilux_audio::constants::NORMALIZE_RANGE;
     if !target.is_finite() || target < f64::from(low) || target > f64::from(high) {
         return Err(refused(
             format!("a target of {low} to {high} LUFS"),

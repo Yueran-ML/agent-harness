@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from columbina.workflows.script.scopes import Scope, resolved
+from clavilux.workflows.script.scopes import Scope, resolved
 
 
 def test_each_scope_has_its_own_locals_and_async_context() -> None:

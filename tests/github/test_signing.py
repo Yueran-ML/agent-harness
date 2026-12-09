@@ -1,4 +1,4 @@
-"""Who signed in to GitHub, and what Columbina may reach: ``columbina.github.signing``."""
+"""Who signed in to GitHub, and what Clavilux may reach: ``clavilux.github.signing``."""
 
 import base64
 import os
@@ -9,11 +9,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from columbina import files
-from columbina.github import signing, store
-from columbina.github.app import GitHubError, app
-from columbina.github.client import GitHub
-from columbina.github.store import Tokens
+from clavilux import files
+from clavilux.github import signing, store
+from clavilux.github.app import GitHubError, app
+from clavilux.github.client import GitHub
+from clavilux.github.store import Tokens
 from support.fake_github import FakeGitHub, github
 
 __all__ = ["github"]
@@ -22,7 +22,7 @@ FIRST = "ghu_first0123456789"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 PICTURE_AT = "https://avatars.githubusercontent.com/u/583231?v=4"
-ENV = {"COLUMBINA_GITHUB_CLIENT_ID": "Iv23liTest", "COLUMBINA_GITHUB_SLUG": "test"}
+ENV = {"CLAVILUX_GITHUB_CLIENT_ID": "Iv23liTest", "CLAVILUX_GITHUB_SLUG": "test"}
 USER = {"login": "octocat", "name": "The Octocat", "avatar_url": PICTURE_AT}
 
 Answer = Callable[[httpx.Request], httpx.Response]

@@ -1,4 +1,4 @@
-"""The REST API of GitHub, asked in the name of the user: ``columbina.github.client``."""
+"""The REST API of GitHub, asked in the name of the user: ``clavilux.github.client``."""
 
 import os
 import socket
@@ -10,12 +10,12 @@ from typing import Any
 import httpx
 import pytest
 
-import columbina
-from columbina.github import client as github_client
-from columbina.github import store
-from columbina.github.app import App, GitHubError
-from columbina.github.client import GitHub
-from columbina.github.store import Tokens
+import clavilux
+from clavilux.github import client as github_client
+from clavilux.github import store
+from clavilux.github.app import App, GitHubError
+from clavilux.github.client import GitHub
+from clavilux.github.store import Tokens
 from support.fake_github import CLIENT_ID, SLUG, FakeGitHub, github
 
 __all__ = ["github"]
@@ -23,7 +23,7 @@ __all__ = ["github"]
 FIRST = "ghu_first0123456789"
 RENEWED = "ghu_renewed10123456789"
 NOW = 1_000_000.0
-APP_ENV = {"COLUMBINA_GITHUB_CLIENT_ID": CLIENT_ID, "COLUMBINA_GITHUB_SLUG": SLUG}
+APP_ENV = {"CLAVILUX_GITHUB_CLIENT_ID": CLIENT_ID, "CLAVILUX_GITHUB_SLUG": SLUG}
 """An app on the GitHub of the Internet, which a transport of a test stands in for."""
 
 
@@ -60,7 +60,7 @@ async def test_a_request_goes_with_the_token_and_the_version_of_the_api(
     assert headers["authorization"] == f"Bearer {FIRST}"
     assert headers["x-github-api-version"] == "2022-11-28"
     assert headers["accept"] == "application/vnd.github+json"
-    assert headers["user-agent"] == f"Columbina/{columbina.__version__}"
+    assert headers["user-agent"] == f"Clavilux/{clavilux.__version__}"
 
 
 async def test_a_token_near_its_end_is_renewed_before_the_request(
@@ -183,8 +183,8 @@ async def test_the_token_for_git_holds(github: FakeGitHub, home: Path, client: G
             {"message": "Not Found"},
             {},
             "NOT_FOUND",
-            "GitHub has nothing there that Columbina may see: Not Found. A repository of yours "
-            "may not be chosen for Columbina yet: ",
+            "GitHub has nothing there that Clavilux may see: Not Found. A repository of yours "
+            "may not be chosen for Clavilux yet: ",
             id="not-found",
         ),
         pytest.param(
@@ -285,8 +285,8 @@ async def test_github_that_cannot_be_reached_is_said_to_be_so(home: Path) -> Non
         port = closed.getsockname()[1]
     env = {
         **APP_ENV,
-        "COLUMBINA_GITHUB_WEB": f"http://127.0.0.1:{port}",
-        "COLUMBINA_GITHUB_API": f"http://127.0.0.1:{port}",
+        "CLAVILUX_GITHUB_WEB": f"http://127.0.0.1:{port}",
+        "CLAVILUX_GITHUB_API": f"http://127.0.0.1:{port}",
     }
     made = GitHub(home, env)
     signed_in(home, made.app)

@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.kernel import Context
+from clavilux.kernel import Context
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio import clip_of, timeline_of, track_of
@@ -23,7 +23,7 @@ async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake
     """A project of two raw media (``m1`` read, ``m2`` whose plugin is not installed) and a
     media that is not raw (``m3``), with a clip of each on ``t2``."""
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         fake.project["media"] = [
             {"id": "m1", "name": "A001_C001.braw", "path": "/raw/A001_C001.braw", "facts": {}},
             {"id": "m2", "name": "A001_C002.braw", "path": "/raw/A001_C002.braw", "facts": {}},

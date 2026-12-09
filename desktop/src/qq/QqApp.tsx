@@ -16,7 +16,7 @@ const STORED_AT = 3;
 function StepList({ words, from = 1 }: { words: Messages; from?: number }) {
   return <>
     <div className="key-link setup-console">
-      <button type="button" className="btn btn-quiet" onClick={() => void window.columbinaQq?.openPage(CONSOLE)}
+      <button type="button" className="btn btn-quiet" onClick={() => void window.claviluxQq?.openPage(CONSOLE)}
         data-test="qq-console">
         <ExternalLink size={14} aria-hidden="true" />{words.label.qq.console}
       </button>
@@ -54,7 +54,7 @@ export function QqApp() {
     let here = true;
     void (async () => {
       try {
-        const context = await window.columbinaQq!.context();
+        const context = await window.claviluxQq!.context();
         if (!here) return;
         setLanguage(context.language);
         document.documentElement.lang = context.language;
@@ -99,14 +99,14 @@ export function QqApp() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && !storing) {
         event.preventDefault();
-        void window.columbinaQq?.close();
+        void window.claviluxQq?.close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [storing]);
 
-  const close = () => void window.columbinaQq?.close();
+  const close = () => void window.claviluxQq?.close();
   const change = (given: Partial<Form>) => {
     setAnswer(null);
     setForm(current => (current === null ? current : { ...current, ...given }));
@@ -117,7 +117,7 @@ export function QqApp() {
     setStoring(true);
     setAnswer(null);
     try {
-      const told = storedOf(await window.columbinaQq!.store(documentOf(form)));
+      const told = storedOf(await window.claviluxQq!.store(documentOf(form)));
       setAnswer(told);
       // Once it is stored, the AppSecret has no business in this window any more.
       if (told.kind === 'stored') setForm(current => (current === null ? current : { ...current, secret: '' }));

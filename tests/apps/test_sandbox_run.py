@@ -1,6 +1,6 @@
 """The end of stage 7: the commands of a task run in a container, and cannot reach the network.
 
-These go through the command line, ``columbina run``, with a model that is
+These go through the command line, ``clavilux run``, with a model that is
 scripted and a real engine. What the provider does with a container is tried
 piece by piece in ``tests/sandbox``. Here it is the whole program: the tool
 that the model is offered, the permissions that let a held command through,
@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
+from clavilux.apps.launcher import main
 from support.engines import BARE, IMAGE, containers, left_behind, real
 from support.launch import lines, profile
 
@@ -48,7 +48,7 @@ def engine() -> str:
 
 @dataclass(frozen=True)
 class Held:
-    """``columbina run`` with the commands of the task in a container."""
+    """``clavilux run`` with the commands of the task in a container."""
 
     work: Path
     tmp_path: Path
@@ -254,11 +254,11 @@ def test_a_command_whose_time_is_up_is_stopped_with_all_that_it_started(held: He
 
 
 def test_an_image_that_is_not_on_this_machine_is_said_and_nothing_is_run(held: Held) -> None:
-    (result,) = held.run(bash("echo x > made.txt"), docker={"image": "columbina-no-such-image:1"})
+    (result,) = held.run(bash("echo x > made.txt"), docker={"image": "clavilux-no-such-image:1"})
 
     text, error = result
     assert error == "SANDBOX_UNAVAILABLE"
-    assert "docker pull columbina-no-such-image:1" in text
+    assert "docker pull clavilux-no-such-image:1" in text
     assert not (held.work / "made.txt").exists()
 
 

@@ -255,8 +255,8 @@ mod tests {
 
     #[test]
     fn the_correctors_of_the_grades_of_a_layer_are_counted_in_its_program() {
-        use columbina_model::grade::ai::MagicMask;
-        use columbina_model::grade::{Grade, Link, Node, NodeKind, Qualifier};
+        use clavilux_model::grade::ai::MagicMask;
+        use clavilux_model::grade::{Grade, Link, Node, NodeKind, Qualifier};
 
         use crate::grade::{GradeOptions, NoLuts, Prepared};
         use crate::Stage;

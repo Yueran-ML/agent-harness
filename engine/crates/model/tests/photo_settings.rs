@@ -9,10 +9,10 @@
     reason = "an edit is given as a client gives it; a chain of steps, or refusals"
 )]
 
-use columbina_model::grade::{Basic, BasicChange, Link, Node, NodeKind, Param};
-use columbina_model::photo_preset::{builtin, is_live, Preset};
-use columbina_model::photo_settings::{CopiedFrame, Settings, Size};
-use columbina_model::{
+use clavilux_model::grade::{Basic, BasicChange, Link, Node, NodeKind, Param};
+use clavilux_model::photo_preset::{builtin, is_live, Preset};
+use clavilux_model::photo_settings::{CopiedFrame, Settings, Size};
+use clavilux_model::{
     AppliedPreset, Edit, EditError, Flag, Frame, Grade, History, Label, Media, Op, OpError, Photo,
     PhotoPlace, Project, Rect, Target,
 };
@@ -48,7 +48,7 @@ fn studio() -> Project {
             albums: vec![],
         })
         .collect();
-    columbina_model::apply(&mut project, Op::AddPhotos { photos }).unwrap();
+    clavilux_model::apply(&mut project, Op::AddPhotos { photos }).unwrap();
     let mut history = History::new(project);
     history
         .edit(
@@ -76,7 +76,7 @@ fn studio() -> Project {
     grade.nodes.push(own);
     grade.sort_links();
     project.next_id = 21;
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut project,
         Op::SetGrade {
             grade: photo_target("p11"),
@@ -84,7 +84,7 @@ fn studio() -> Project {
         },
     )
     .unwrap();
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut project,
         Edit::ApplyPhotoPreset {
             photos: vec!["p11".into()],
@@ -93,7 +93,7 @@ fn studio() -> Project {
         },
     )
     .unwrap();
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut project,
         Op::SetPhotoFrame {
             photo: "p11".into(),
@@ -112,14 +112,14 @@ fn studio() -> Project {
         },
     )
     .unwrap();
-    let mut written = columbina_model::PhotoChange::of("p11");
+    let mut written = clavilux_model::PhotoChange::of("p11");
     written.rating = Some(4);
     written.flag = Some(Flag::Pick);
     written.label = Some(Some(Label::Teal));
     written.keywords = Some(vec!["Harbour".into()]);
     written.title = Some("Evening".into());
     written.caption = Some("From the pier".into());
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut project,
         Op::SetPhotos {
             photos: vec![written],
@@ -156,7 +156,7 @@ fn photo<'a>(project: &'a Project, id: &str) -> &'a Photo {
     project.photos.iter().find(|p| p.id == id).unwrap()
 }
 
-fn version<'a>(project: &'a Project, id: &str) -> &'a columbina_model::Look {
+fn version<'a>(project: &'a Project, id: &str) -> &'a clavilux_model::Look {
     photo(project, id).current().unwrap()
 }
 
@@ -179,7 +179,7 @@ fn copied(project: &Project, id: &str) -> Settings {
             _ => unreachable!(),
         });
     let mut sliders = BasicChange::default();
-    for (name, value) in columbina_model::grade::basic::SETTINGS
+    for (name, value) in clavilux_model::grade::basic::SETTINGS
         .iter()
         .map(|(name, _)| *name)
         .zip(basic.values())
@@ -217,7 +217,7 @@ fn paste(photos: &[&str], settings: Settings) -> Edit {
 /// Work `edit` out, which is refused, and check that it changed nothing; give why.
 fn refused(project: &Project, edit: Edit) -> OpError {
     let mut tried = project.clone();
-    let Err(error) = columbina_model::expand(&mut tried, edit.clone()) else {
+    let Err(error) = clavilux_model::expand(&mut tried, edit.clone()) else {
         panic!("{edit:?} is refused")
     };
     assert_eq!(&tried, project, "{edit:?}");
@@ -302,7 +302,7 @@ fn every_setting_pasted_onto_photos_makes_them_look_as_the_one_copied_in_one_ste
     history.redo("desktop").unwrap().unwrap();
     assert_eq!(history.project(), &after);
     // Moving the amount on a photo pasted onto works there as on the one copied.
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut history.project().clone(),
         Edit::SetPhotoPresetAmount {
             photos: vec!["p10".into(), "p11".into()],
@@ -317,7 +317,7 @@ fn settings_pasted_onto_the_photo_they_were_copied_from_change_nothing() {
     let before = studio();
     let mut project = before.clone();
     let done =
-        columbina_model::expand(&mut project, paste(&["p11"], copied(&before, "p11"))).unwrap();
+        clavilux_model::expand(&mut project, paste(&["p11"], copied(&before, "p11"))).unwrap();
     assert!(done.done.is_empty(), "{:?}", done.done);
     assert_eq!(project, before);
 }
@@ -328,7 +328,7 @@ fn a_node_given_whose_id_the_photo_holds_is_named_anew_with_the_preset_given() {
     let source = version(&before, "p11").clone();
     // p12 has a node of the Photo tab whose id is that of the preset's node in p11's grade.
     let taken = source.grade.nodes.last().unwrap().id.clone();
-    let mut tab = Node::new(taken.as_str(), columbina_model::grade::Kind::Photo);
+    let mut tab = Node::new(taken.as_str(), clavilux_model::grade::Kind::Photo);
     if let NodeKind::Photo(basic) = &mut tab.kind {
         basic.clarity = 30.0;
     }
@@ -339,7 +339,7 @@ fn a_node_given_whose_id_the_photo_holds_is_named_anew_with_the_preset_given() {
             Link::rgb(taken.as_str(), "output"),
         ],
     };
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut before,
         Op::SetGrade {
             grade: photo_target("p12"),
@@ -353,7 +353,7 @@ fn a_node_given_whose_id_the_photo_holds_is_named_anew_with_the_preset_given() {
         ..Settings::default()
     };
     let mut project = before.clone();
-    columbina_model::expand(&mut project, paste(&["p12"], settings)).unwrap();
+    clavilux_model::expand(&mut project, paste(&["p12"], settings)).unwrap();
     valid(&project);
     let look = version(&project, "p12");
     // Its own node of the Photo tab stays first, with its own sliders; the corrector keeps its id.
@@ -378,7 +378,7 @@ fn a_crop_pasted_onto_a_picture_of_another_size_keeps_its_place_and_shape() {
         ..Settings::default()
     };
     let mut project = before.clone();
-    columbina_model::expand(&mut project, paste(&["p13"], settings)).unwrap();
+    clavilux_model::expand(&mut project, paste(&["p13"], settings)).unwrap();
     let frame = &version(&project, "p13").frame;
     assert_eq!(frame.angle, 2.5);
     assert!(frame.flip_horizontal);
@@ -394,7 +394,7 @@ fn a_crop_pasted_onto_a_picture_of_another_size_keeps_its_place_and_shape() {
 fn reset_settings_take_the_photo_back_to_where_nobody_touched_it_but_its_node_of_the_photo_tab() {
     let before = studio();
     let mut zeros = BasicChange::default();
-    for (name, _) in columbina_model::grade::basic::SETTINGS {
+    for (name, _) in clavilux_model::grade::basic::SETTINGS {
         *zeros.setting_mut(name).unwrap() = Some(0.0);
     }
     let reset = Settings {
@@ -445,7 +445,7 @@ fn the_last_preset_taken_away_alone_puts_back_what_it_changed() {
         preset: Some(None),
         ..Settings::default()
     };
-    columbina_model::expand(&mut project, paste(&["p11"], settings)).unwrap();
+    clavilux_model::expand(&mut project, paste(&["p11"], settings)).unwrap();
     let look = version(&project, "p11");
     assert_eq!(look.preset, None);
     // Its sliders are back where they were, and its node is gone; the photo's own stay.
@@ -456,7 +456,7 @@ fn the_last_preset_taken_away_alone_puts_back_what_it_changed() {
     assert_eq!(ids[1], "n20");
     // One whose look was changed by hand is only forgotten.
     let mut changed = before.clone();
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut changed,
         Edit::SetPhotoBasic {
             photo: "p11".into(),
@@ -473,7 +473,7 @@ fn the_last_preset_taken_away_alone_puts_back_what_it_changed() {
         preset: Some(None),
         ..Settings::default()
     };
-    columbina_model::expand(&mut changed, paste(&["p11"], settings)).unwrap();
+    clavilux_model::expand(&mut changed, paste(&["p11"], settings)).unwrap();
     assert_eq!(version(&changed, "p11").grade, grade);
     assert_eq!(version(&changed, "p11").preset, None);
 }
@@ -488,7 +488,7 @@ fn what_is_written_of_photos_is_one_set_photos_of_those_that_change() {
     };
     let mut project = before.clone();
     let done =
-        columbina_model::expand(&mut project, paste(&["p10", "p11", "p12"], settings)).unwrap();
+        clavilux_model::expand(&mut project, paste(&["p10", "p11", "p12"], settings)).unwrap();
     let [Op::SetPhotos { photos }] = &done.done[..] else {
         panic!("{:?}", done.done)
     };
@@ -511,7 +511,7 @@ fn paste_photo_settings_is_read_as_a_client_writes_it_and_refuses_what_is_not_so
     assert_eq!(settings.preset, Some(None));
     assert_eq!(settings.flag, Some(Flag::Reject));
     let mut done = project.clone();
-    columbina_model::expand(&mut done, edit).unwrap();
+    clavilux_model::expand(&mut done, edit).unwrap();
     assert_eq!(basic_of(&version(&done, "p10").grade).exposure, 1.0);
     let range = |what| OpError::OutOfRange { what };
     let one = Settings {
@@ -583,7 +583,7 @@ fn paste_photo_settings_is_read_as_a_client_writes_it_and_refuses_what_is_not_so
     let mut grade = version(&locked, "p11").grade.clone();
     grade.nodes[0].locked = true;
     let tab = grade.nodes[0].id.clone();
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut locked,
         Op::SetGrade {
             grade: photo_target("p11"),

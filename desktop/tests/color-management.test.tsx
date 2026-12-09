@@ -34,7 +34,7 @@ beforeEach(() => {
     return rect(0, 0, 600, 300);
   });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; localStorage.clear(); });
 
 const settings = (fields: Partial<ColorSettings> = {}): ColorSettings => ({ ...defaultColorSettings(), ...fields });
 const rcm = (fields: Partial<ColorSettings> = {}) => settings({ science: 'yrgb_managed', ...fields });
@@ -415,13 +415,13 @@ describe('the Color Management panel', () => {
     expect(buttons[2].title).toBe('This folder does not exist yet.');
     fireEvent.click(buttons[1]);
     await settle();
-    expect(bridge.openLutFolder).toHaveBeenCalledWith('C:\\Users\\me\\.columbina\\luts');
+    expect(bridge.openLutFolder).toHaveBeenCalledWith('C:\\Users\\me\\.clavilux\\luts');
     expect(screen.queryByRole('alert')).toBeNull();
     // The shell would not open it: said at the top.
     bridge.openLutFolder.mockResolvedValueOnce(false);
     fireEvent.click(buttons[0]);
     await settle();
-    expect(bridge.openLutFolder).toHaveBeenLastCalledWith('F:\\film\\.columbina\\studio');
+    expect(bridge.openLutFolder).toHaveBeenLastCalledWith('F:\\film\\.clavilux\\studio');
     expect(screen.getByRole('alert').textContent).toBe('The folder could not be opened.');
     expect(sent(bridge)).toEqual([]);
   });
@@ -442,13 +442,13 @@ describe('the Color Management panel', () => {
   });
 
   it('is not offered outside Windows and macOS', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'linux' };
     await mount();
     expect(screen.queryByRole('button', { name: 'Project Settings' })).toBeNull();
   });
 
   it('is offered on macOS as on Windows', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount();
     expect(screen.queryByRole('button', { name: 'Project Settings' })).not.toBeNull();
   });
@@ -456,7 +456,7 @@ describe('the Color Management panel', () => {
 
 describe('Display HDR On Viewers If Available', () => {
   it('is sent to each engine as it is opened, also when it is started again, as the user chose it on this computer', async () => {
-    localStorage.setItem('columbina-studio-viewer-hdr', 'false');
+    localStorage.setItem('clavilux-studio-viewer-hdr', 'false');
     const { bridge, restart } = await mount();
     expect(calls(bridge, 'view.display')).toEqual([{ hdr: false }]);
     await restart();
@@ -470,22 +470,22 @@ describe('Display HDR On Viewers If Available', () => {
     await settle();
     expect(box.checked).toBe(true);
     expect(calls(bridge, 'view.display')).toHaveLength(2);
-    expect(localStorage.getItem('columbina-studio-viewer-hdr')).toBe('false');
+    expect(localStorage.getItem('clavilux-studio-viewer-hdr')).toBe('false');
     // The engine said that Windows has HDR off for the monitors: the panel says why the viewer shows SDR.
     expect(screen.getByText(/Windows has HDR off for the display of the viewer/)).toBeDefined();
     await save();
     // Nothing of the project changed: no transaction, only the choice of this computer.
     expect(sent(bridge)).toEqual([]);
     expect(calls(bridge, 'view.display').at(-1)).toEqual({ hdr: true });
-    expect(localStorage.getItem('columbina-studio-viewer-hdr')).toBe('true');
+    expect(localStorage.getItem('clavilux-studio-viewer-hdr')).toBe('true');
     await restart();
     await settle();
     expect(calls(bridge, 'view.display').at(-1)).toEqual({ hdr: true });
   });
 
   it('on macOS says that the viewers show HDR on a display that macOS shows HDR on, and that this one shows none', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
-    localStorage.setItem('columbina-studio-viewer-hdr', 'false');
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
+    localStorage.setItem('clavilux-studio-viewer-hdr', 'false');
     await mount();
     await open();
     expect(screen.getByText(/on a display that macOS shows HDR on \(EDR\)/)).toBeDefined();
@@ -504,7 +504,7 @@ describe('Display HDR On Viewers If Available', () => {
     refuse({ reason: 'color_settings' });
     await save();
     expect(calls(bridge, 'view.display')).toEqual([{ hdr: true }]);
-    expect(localStorage.getItem('columbina-studio-viewer-hdr')).toBeNull();
+    expect(localStorage.getItem('clavilux-studio-viewer-hdr')).toBeNull();
     refuse(null);
     await save();
     expect(calls(bridge, 'view.display').at(-1)).toEqual({ hdr: false });
@@ -520,7 +520,7 @@ describe('Display HDR On Viewers If Available', () => {
     fireEvent.click(hdr);
     await settle();
     expect(calls(bridge, 'view.display').at(-1)).toEqual({ hdr: false });
-    expect(localStorage.getItem('columbina-studio-viewer-hdr')).toBe('false');
+    expect(localStorage.getItem('clavilux-studio-viewer-hdr')).toBe('false');
     // The menu lies over the viewer: the engine's view is hidden while it is open.
     fireEvent.click(screen.getByRole('button', { name: 'Viewer options' }));
     expect(document.body.dataset.overlay).toBe('1');

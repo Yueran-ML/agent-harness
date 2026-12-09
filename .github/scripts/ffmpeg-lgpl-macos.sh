@@ -5,62 +5,51 @@
 # is built here from the source of its release, on macOS, in CI (.github/workflows/desktop.yml)
 # and on the Mac of whoever packages alike.
 #
-# The source is the tarball of the release on ffmpeg.org, checked against its SHA-256 below, as
-# .github/scripts/ffmpeg.sh checks the builds of BtbN; its files are those of the tag n$version of
-# https://git.ffmpeg.org/ffmpeg.git (mirrored at https://github.com/FFmpeg/FFmpeg). It is
-# configured as the LGPL build of Windows is: shared, --enable-version3, and neither --enable-gpl
-# nor --enable-nonfree. --disable-autodetect, so that nothing that Homebrew or anything else put on
+# The source is the tarball of the release on ffmpeg.org, checked against its SHA-256; its files
+# are those of the tag n$version of https://git.ffmpeg.org/ffmpeg.git (mirrored at
+# https://github.com/FFmpeg/FFmpeg). The versions, sources and SHA-256 of everything built here are
+# those of .github/scripts/ffmpeg-pins.sh, which the build of Windows
+# (.github/scripts/ffmpeg-lgpl-windows.sh) reads too. It is configured as that build is: shared, and
+# neither --enable-gpl, --enable-nonfree nor --enable-version3, so that it is under the LGPL
+# version 2.1 or later. --disable-autodetect, so that nothing that Homebrew or anything else put on
 # the machine is found: the libraries and frameworks of macOS itself are enabled by name
 # (VideoToolbox, AudioToolbox, zlib, bzip2, iconv), and so are the four libraries of others that the
 # LGPL build of Windows links too and that the engine encodes and decodes with: dav1d (AV1), SVT-AV1
 # (AV1), Opus and LAME (MP3). Each of these is built here first, as a static library, from the
-# tarball of its release, checked against its SHA-256 below, and linked into the libraries of
-# FFmpeg, so that they load nothing but macOS still. Their license files are put into the prefix,
-# in share/licenses/<name>/, where the packaging takes them from. Of the programs only ffmpeg is
-# built, which makes the proxies of the engine. Everything is built for the oldest macOS that the
+# tarball of its release, checked against its SHA-256, and linked into the libraries of FFmpeg, so
+# that they load nothing but macOS still. Their license files are put into the prefix, in
+# share/licenses/<name>/, where the packaging takes them from, and so are those of FFmpeg itself
+# (share/licenses/FFmpeg/). Of the programs ffmpeg is built, which makes the proxies of the engine,
+# and ffprobe, which the agent runs beside it. Everything is built for the oldest macOS that the
 # desktop runs on, 12, unless MACOSX_DEPLOYMENT_TARGET names another, with room in the headers for
 # the install names that the packaging gives the libraries (@loader_path/<name>). The text of the
-# LGPL version 3 is put into the prefix as LICENSE.txt, where the packaging takes it from, as from
-# a build of BtbN.
+# LGPL version 2.1 is put into the prefix as LICENSE.txt, where the packaging takes it from, as from
+# the build of Windows.
 #
 # Building the four libraries takes meson and ninja (dav1d), cmake (SVT-AV1) and make, on PATH.
 #
 # ffmpeg-lgpl-macos.sh --prefix DIR [--work-dir DIR] [--tarball FILE] [--sources DIR] [--jobs N]
 #
 #   --prefix    The directory to install into, which FFMPEG_DIR names for the build of the engine,
-#               and --ffmpeg= or COLUMBINA_FFMPEG_LGPL (else FFMPEG_DIR) for the packaging.
+#               and --ffmpeg= or CLAVILUX_FFMPEG_LGPL (else FFMPEG_DIR) for the packaging.
 #   --work-dir  Where the sources are unpacked (src/), built (build/, codecs/) and, without
 #               --tarball or --sources, downloaded. A folder of the system's temporary files by
 #               default.
 #   --tarball   The tarball of the source of FFmpeg already on disk, used in place of downloading
 #               one. It is checked against the same SHA-256.
-#   --sources   A folder of tarballs already on disk, each by the name of its release below
-#               (ffmpeg-9.0.3.tar.xz, dav1d-1.5.3.tar.xz, ...): those found there are used in place
+#   --sources   A folder of tarballs already on disk, each by the name that ffmpeg-pins.sh gives it
+#               (ffmpeg-9.0.3.tar.xz, dav1d-1.5.5.tar.xz, ...): those found there are used in place
 #               of downloading them, checked against the same SHA-256s.
 #   --jobs      The number of jobs that make builds with: the processors of the machine by default.
 set -euo pipefail
 
-version=9.0.3
-sha256=ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
-url="${COLUMBINA_FFMPEG_SOURCE_URL:-https://ffmpeg.org/releases/ffmpeg-$version.tar.xz}"
-
-# The libraries of others linked into it: the tarballs of their releases, and their license files.
-dav1d_version=1.5.3
-dav1d_sha256=732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011
-dav1d_url="https://downloads.videolan.org/pub/videolan/dav1d/$dav1d_version/dav1d-$dav1d_version.tar.xz"
-dav1d_licenses="COPYING"
-svtav1_version=4.1.0
-svtav1_sha256=6c4c0c44ff0ba3d136d6f57f3a707f9de8e9c866f50f809c1d22a43f0d8c9583
-svtav1_url="https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v$svtav1_version/SVT-AV1-v$svtav1_version.tar.gz"
-svtav1_licenses="LICENSE.md LICENSE-BSD2.md PATENTS.md"
-opus_version=1.6.1
-opus_sha256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
-opus_url="https://downloads.xiph.org/releases/opus/opus-$opus_version.tar.gz"
-opus_licenses="COPYING"
-lame_version=3.100
-lame_sha256=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
-lame_url="https://downloads.sourceforge.net/project/lame/lame/$lame_version/lame-$lame_version.tar.gz"
-lame_licenses="COPYING LICENSE"
+# The sources, of FFmpeg and of the libraries of others linked into it (ffmpeg_libraries_macos):
+# <key>_file, _url, _sha256, _dir (what it unpacks into) and _licenses (its license files).
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=ffmpeg-pins.sh
+. "$here/ffmpeg-pins.sh"
+version=$ffmpeg_version
+url="${CLAVILUX_FFMPEG_SOURCE_URL:-$ffmpeg_url}"
 
 prefix=
 work=
@@ -142,18 +131,18 @@ fetch() {
   printf '%s\n' "$file"
 }
 
-tarball="$(fetch "ffmpeg-$version.tar.xz" "$url" "$sha256" "$tarball")"
-dav1d_tarball="$(fetch "dav1d-$dav1d_version.tar.xz" "$dav1d_url" "$dav1d_sha256")"
-svtav1_tarball="$(fetch "SVT-AV1-v$svtav1_version.tar.gz" "$svtav1_url" "$svtav1_sha256")"
-opus_tarball="$(fetch "opus-$opus_version.tar.gz" "$opus_url" "$opus_sha256")"
-lame_tarball="$(fetch "lame-$lame_version.tar.gz" "$lame_url" "$lame_sha256")"
+tarball="$(fetch "$ffmpeg_file" "$url" "$ffmpeg_sha256" "$tarball")"
+dav1d_tarball="$(fetch "$dav1d_file" "$dav1d_url" "$dav1d_sha256")"
+svtav1_tarball="$(fetch "$svtav1_file" "$svtav1_url" "$svtav1_sha256")"
+opus_tarball="$(fetch "$opus_file" "$opus_url" "$opus_sha256")"
+lame_tarball="$(fetch "$lame_file" "$lame_url" "$lame_sha256")"
 rm -rf "$work/src" "$work/build" "$work/codecs"
 mkdir -p "$work/src" "$work/build" "$work/codecs"
 tar -xJf "$tarball" -C "$work/src"
 for each in "$dav1d_tarball" "$svtav1_tarball" "$opus_tarball" "$lame_tarball"; do
   tar -xf "$each" -C "$work/src"
 done
-tree="$work/src/ffmpeg-$version"
+tree="$work/src/$ffmpeg_dir"
 said="$(cat "$tree/VERSION")"
 if [ "$said" != "$version" ]; then
   echo "ffmpeg-lgpl-macos.sh: the VERSION of $tarball says $said, not $version" >&2
@@ -168,35 +157,34 @@ export MACOSX_DEPLOYMENT_TARGET="$target"
 export PKG_CONFIG_LIBDIR="$codecs/lib/pkgconfig"
 unset PKG_CONFIG_PATH
 
-meson setup "$work/build/dav1d" "$work/src/dav1d-$dav1d_version" \
+meson setup "$work/build/dav1d" "$work/src/$dav1d_dir" \
   --prefix="$codecs" --libdir=lib --buildtype=release --default-library=static \
   -Denable_tools=false -Denable_examples=false -Denable_tests=false -Denable_docs=false
 ninja -C "$work/build/dav1d" -j "$jobs" install
 
-cmake -S "$work/src/SVT-AV1-v$svtav1_version" -B "$work/build/svtav1" -G Ninja \
+cmake -S "$work/src/$svtav1_dir" -B "$work/build/svtav1" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$codecs" -DCMAKE_INSTALL_LIBDIR=lib \
   -DCMAKE_OSX_DEPLOYMENT_TARGET="$target" -DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF -DBUILD_TESTING=OFF
 cmake --build "$work/build/svtav1" -j "$jobs"
 cmake --install "$work/build/svtav1"
 
 mkdir -p "$work/build/opus"
-(cd "$work/build/opus" && "$work/src/opus-$opus_version/configure" --prefix="$codecs" \
+(cd "$work/build/opus" && "$work/src/$opus_dir/configure" --prefix="$codecs" \
   --disable-shared --enable-static --disable-doc --disable-extra-programs \
   CFLAGS="-O2 -mmacosx-version-min=$target")
 make -C "$work/build/opus" -j"$jobs" install
 
 mkdir -p "$work/build/lame"
-(cd "$work/build/lame" && "$work/src/lame-$lame_version/configure" --prefix="$codecs" \
+(cd "$work/build/lame" && "$work/src/$lame_dir/configure" --prefix="$codecs" \
   --disable-shared --enable-static --disable-frontend --disable-decoder --disable-gtktest \
   CFLAGS="-O2 -mmacosx-version-min=$target")
 make -C "$work/build/lame" -j"$jobs" install
 
 rm -rf "$prefix/share/licenses"
-for each in dav1d:"dav1d-$dav1d_version":"$dav1d_licenses" SVT-AV1:"SVT-AV1-v$svtav1_version":"$svtav1_licenses" \
-  Opus:"opus-$opus_version":"$opus_licenses" LAME:"lame-$lame_version":"$lame_licenses"; do
-  IFS=: read -r name unpacked files <<< "$each"
-  mkdir -p "$prefix/share/licenses/$name"
-  for file in $files; do cp "$work/src/$unpacked/$file" "$prefix/share/licenses/$name/$file"; done
+for key in ffmpeg $ffmpeg_libraries_macos; do
+  name="${key}_name" unpacked="${key}_dir" files="${key}_licenses"
+  mkdir -p "$prefix/share/licenses/${!name}"
+  for file in ${!files}; do cp "$work/src/${!unpacked}/$file" "$prefix/share/licenses/${!name}/$file"; done
 done
 
 # Built out of the tree of the source, which is left as it was unpacked. Once autodetection is off,
@@ -208,7 +196,6 @@ cd "$work/build/ffmpeg"
   --prefix="$prefix" \
   --enable-shared \
   --disable-static \
-  --enable-version3 \
   --disable-autodetect \
   --enable-videotoolbox \
   --enable-audiotoolbox \
@@ -222,6 +209,7 @@ cd "$work/build/ffmpeg"
   --pkg-config-flags=--static \
   --disable-programs \
   --enable-ffmpeg \
+  --enable-ffprobe \
   --disable-doc \
   --disable-debug \
   --extra-cflags="-mmacosx-version-min=$target -I$codecs/include" \
@@ -229,11 +217,11 @@ cd "$work/build/ffmpeg"
   --extra-libs=-liconv
 make -j"$jobs"
 make install
-cp "$tree/COPYING.LGPLv3" "$prefix/LICENSE.txt"
+cp "$tree/COPYING.LGPLv2.1" "$prefix/LICENSE.txt"
 
 # What was built loads nothing but itself and macOS: the libraries of this prefix, and those of
 # /usr/lib and /System/Library/Frameworks, which every macOS has in itself.
-for file in "$prefix/bin/ffmpeg" "$prefix"/lib/lib*.dylib; do
+for file in "$prefix/bin/ffmpeg" "$prefix/bin/ffprobe" "$prefix"/lib/lib*.dylib; do
   [ -L "$file" ] && continue
   otool -L "$file" | tail -n +2 | awk '{ print $1 }' | while read -r library; do
     case "$library" in
@@ -246,4 +234,4 @@ for file in "$prefix/bin/ffmpeg" "$prefix"/lib/lib*.dylib; do
   done
 done
 "$prefix/bin/ffmpeg" -hide_banner -version | head -n 1
-echo "FFmpeg $version, LGPL version 3 or later, for macOS $target and later, is in $prefix"
+echo "FFmpeg $version, LGPL version 2.1 or later, for macOS $target and later, is in $prefix"

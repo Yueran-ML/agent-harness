@@ -21,7 +21,7 @@ mod tests;
 
 use std::sync::Arc;
 
-use columbina_model::{Id, Project};
+use clavilux_model::{Id, Project};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
@@ -94,7 +94,7 @@ pub struct VideoJobContext<'a> {
     pub progress: &'a mut dyn FnMut(Progress),
     /// Set by `video.job.cancel` and by the engine's end: given to every `Runtime::run` and
     /// stepper, so that a running inference is terminated.
-    pub cancel: columbina_infer::Cancel,
+    pub cancel: clavilux_infer::Cancel,
     /// Whether an engine's own job is to give way now (video spec §7.3).
     should_yield: &'a dyn Fn() -> bool,
 }
@@ -136,7 +136,7 @@ impl<'a> VideoJobContext<'a> {
             parts,
             asker: Some(Kind::Desktop),
             progress,
-            cancel: columbina_infer::Cancel::new(),
+            cancel: clavilux_infer::Cancel::new(),
             should_yield,
         }
     }
@@ -151,7 +151,7 @@ pub struct Progress {
     pub share: f64,
     /// The items made so far, as runs (source frames, or blocks of sound), of a kind that makes a
     /// series: what a page draws as analysed.
-    pub done: Option<columbina_ai::ranges::Ranges>,
+    pub done: Option<clavilux_ai::ranges::Ranges>,
     /// The seconds left, as the kind estimates them.
     pub eta: Option<f64>,
 }

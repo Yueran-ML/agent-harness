@@ -1,11 +1,11 @@
-"""`columbina reasoning-language`: the language that the model reasons in, from the next turn."""
+"""`clavilux reasoning-language`: the language that the model reasons in, from the next turn."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-from columbina.apps.launcher import main
+from clavilux.apps.launcher import main
 
 
 def test_a_language_is_chosen_and_said(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -71,5 +71,5 @@ def test_a_choice_that_cannot_be_kept_is_said(
     assert main(["reasoning-language", "ja"]) == 2
 
     said = capsys.readouterr().err
-    assert said.startswith("columbina: the language of reasoning cannot be kept in ")
+    assert said.startswith("clavilux: the language of reasoning cannot be kept in ")
     assert str(home / "reasoning-language") in said

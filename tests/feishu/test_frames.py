@@ -1,10 +1,10 @@
-"""The frames of the long connection to Feishu: ``columbina.feishu.frames``."""
+"""The frames of the long connection to Feishu: ``clavilux.feishu.frames``."""
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.feishu.frames import CONTROL, DATA, Frame, FrameError, decoded, encoded
+from clavilux.feishu.frames import CONTROL, DATA, Frame, FrameError, decoded, encoded
 
 PING = Frame(service=12345, headers=(("type", "ping"),))
 PING_BYTES = bytes.fromhex("0800 1000 18b960 2000 2a0c 0a0474797065 120470696e67".replace(" ", ""))

@@ -69,7 +69,7 @@ describe('a chat on the first page', () => {
     expect(marked('first-steps')).toHaveLength(1);
     const chat = one('open-chat-start');
     expect([chat.textContent, chat.className]).toEqual(['Just chat', 'btn btn-quiet start-chat']);
-    expect(chat.getAttribute('title')).toBe('A conversation that belongs to no project. Columbina changes no file in it and runs no command.');
+    expect(chat.getAttribute('title')).toBe('A conversation that belongs to no project. Clavilux changes no file in it and runs no command.');
     fireEvent.click(chat);
     expect(calls.onOpenChat).toHaveBeenCalledTimes(1);
     expect(calls.onOpenProject).not.toHaveBeenCalled();
@@ -113,7 +113,7 @@ describe('the first steps', () => {
     const github = gitHubWith();
     const { calls, firstButton } = page(before({ services: listed() }), github);
     expect(title()).toBe('Getting started');
-    expect(one('start').querySelector('.start-lead')?.textContent).toBe('A few steps, and Columbina is ready to work.');
+    expect(one('start').querySelector('.start-lead')?.textContent).toBe('A few steps, and Clavilux is ready to work.');
     expect(marks()).toEqual(['1', '2', '3']);
     expect(one('step-model').querySelector('p')?.textContent).toBe('No key is set up for DeepSeek yet.');
     const connect = one('step-model-set-up');
@@ -201,7 +201,7 @@ describe('the first steps', () => {
 
   it('lead to choosing repositories where the user is signed in and has chosen none', () => {
     const { calls } = page(before({ services: listed() }), gitHubWith({ account: signedIn([]) }));
-    expect(one('step-github').textContent).toContain('Columbina reaches only the repositories that you choose for it on GitHub');
+    expect(one('step-github').textContent).toContain('Clavilux reaches only the repositories that you choose for it on GitHub');
     fireEvent.click(one('step-github-choose'));
     expect(calls.onOpenPage.mock.calls).toEqual([[INSTALL_URL]]);
     cleanup();

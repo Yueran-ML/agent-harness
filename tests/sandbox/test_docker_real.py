@@ -2,7 +2,7 @@
 
 What a command can reach, and what is left of it, cannot be shown with a
 stand-in. These tests start containers. They are passed over where no engine
-answers or an image is missing, unless ``COLUMBINA_REQUIRE_DOCKER`` is ``1``:
+answers or an image is missing, unless ``CLAVILUX_REQUIRE_DOCKER`` is ``1``:
 then that is a failure, so that a machine which is meant to run them cannot
 pass without them.
 
@@ -21,13 +21,13 @@ from typing import Any
 
 import pytest
 
-import columbina.session
-from columbina.builtin_tools import shell
-from columbina.kernel import Context
-from columbina.process import Completed
-from columbina.sandbox import Mode, SandboxUnavailableError, docker
-from columbina.sandbox.docker import Docker, DockerConfig
-from columbina.session import SESSIONS, Session, Sessions
+import clavilux.session
+from clavilux.builtin_tools import shell
+from clavilux.kernel import Context
+from clavilux.process import Completed
+from clavilux.sandbox import Mode, SandboxUnavailableError, docker
+from clavilux.sandbox.docker import Docker, DockerConfig
+from clavilux.session import SESSIONS, Session, Sessions
 from support.engines import BARE, IMAGE, asked, containers, left_behind, real
 from support.links import link_directory
 from support.sandboxes import closed
@@ -79,7 +79,7 @@ def provider(make: Make) -> Docker:
 
 @pytest.fixture
 async def sessions(ctx: Context, tmp_path: Path) -> Sessions:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     return ctx.use(SESSIONS)
 
 
@@ -260,17 +260,17 @@ if sys.platform == "linux":
 async def test_a_command_gets_a_home_of_its_own_and_nothing_of_the_environment_of_this_program(
     make: Make, session: Session, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_TEST_PLAIN", "of-this-machine")
+    monkeypatch.setenv("CLAVILUX_TEST_PLAIN", "of-this-machine")
     provider = make(env={"CI": "1"})
 
     wrote = await said(
         provider,
         session,
         work,
-        'echo "$HOME|$LANG|$TERM|$CI|${COLUMBINA_TEST_PLAIN:-none}"; test -d "$HOME" && echo home',
+        'echo "$HOME|$LANG|$TERM|$CI|${CLAVILUX_TEST_PLAIN:-none}"; test -d "$HOME" && echo home',
     )
 
-    assert wrote.splitlines() == ["/tmp/columbina-home|C.UTF-8|dumb|1|none", "home"]
+    assert wrote.splitlines() == ["/tmp/clavilux-home|C.UTF-8|dumb|1|none", "home"]
 
 
 async def test_a_command_reaches_nothing_of_this_machine_but_the_working_directory(
@@ -372,11 +372,11 @@ async def test_what_is_protected_cannot_be_written_removed_or_moved_aside(
 ) -> None:
     (work / ".git" / "hooks").mkdir(parents=True)
     (work / ".git" / "config").write_text("[core]\n")
-    (work / ".columbina").mkdir()
+    (work / ".clavilux").mkdir()
 
     wrote = await says(
         "echo x > .git/hooks/pre-commit; echo $?; echo x >> .git/config; echo $?; "
-        "mv .git aside; echo $?; rm -rf .git; echo $?; echo x > .columbina/rules.yml; echo $?; "
+        "mv .git aside; echo $?; rm -rf .git; echo $?; echo x > .clavilux/rules.yml; echo $?; "
         "echo fine > beside.txt && cat beside.txt"
     )
 
@@ -386,7 +386,7 @@ async def test_what_is_protected_cannot_be_written_removed_or_moved_aside(
     assert (work / ".git" / "config").read_text() == "[core]\n"
     assert sorted(path.name for path in (work / ".git").iterdir()) == ["config", "hooks"]
     assert list((work / ".git" / "hooks").iterdir()) == []
-    assert list((work / ".columbina").iterdir()) == []
+    assert list((work / ".clavilux").iterdir()) == []
 
 
 async def test_where_a_command_reaches_what_is_protected_under_another_name_it_is_held_in_part(
@@ -496,7 +496,7 @@ async def test_a_command_that_makes_a_protected_name_cannot_write_it_from_the_ne
 
     assert made.output.strip() == "made"
     assert len(made.notes) == 1
-    assert made.notes[0].startswith("This command changed what .git or .columbina is")
+    assert made.notes[0].startswith("This command changed what .git or .clavilux is")
     assert [line for line in after.output.splitlines() if line.isdigit()] == ["1"]
     assert after.notes == ()
     assert list((work / ".git").iterdir()) == []
@@ -667,8 +667,8 @@ async def test_a_command_whose_caller_is_cancelled_is_stopped_in_its_container(
 HOLDS_A_CONTAINER = """
 import asyncio, sys
 from pathlib import Path
-from columbina.builtin_tools import shell
-from columbina.sandbox.docker import Docker, DockerConfig
+from clavilux.builtin_tools import shell
+from clavilux.sandbox.docker import Docker, DockerConfig
 
 class Held:
     id, closed = "held", False
@@ -738,14 +738,14 @@ async def test_an_image_without_bash_is_told_and_leaves_no_container(
 async def test_an_image_that_is_not_on_this_machine_is_not_fetched(
     make: Make, session: Session, work: Path
 ) -> None:
-    provider = make(image="columbina/no-such-image:1")
+    provider = make(image="clavilux/no-such-image:1")
 
     with pytest.raises(SandboxUnavailableError) as refused:
         await sh(provider, session, work, "echo hi")
 
     assert str(refused.value) == (
-        "the image columbina/no-such-image:1 is not on this machine, and no image is fetched "
-        "for a command. Fetch it with: docker pull columbina/no-such-image:1"
+        "the image clavilux/no-such-image:1 is not on this machine, and no image is fetched "
+        "for a command. Fetch it with: docker pull clavilux/no-such-image:1"
     )
 
 
@@ -763,14 +763,14 @@ async def test_an_engine_with_the_image_could_run_a_command(
 async def test_an_image_that_is_not_on_this_machine_would_keep_a_command_from_running(
     make: Make, work: Path
 ) -> None:
-    provider = make(image="columbina/no-such-image:1")
+    provider = make(image="clavilux/no-such-image:1")
 
     with pytest.raises(SandboxUnavailableError) as refused:
         await provider.ready(work)
 
     assert str(refused.value) == (
-        "the image columbina/no-such-image:1 is not on this machine, and no image is fetched "
-        "for a command. Fetch it with: docker pull columbina/no-such-image:1"
+        "the image clavilux/no-such-image:1 is not on this machine, and no image is fetched "
+        "for a command. Fetch it with: docker pull clavilux/no-such-image:1"
     )
 
 

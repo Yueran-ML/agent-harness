@@ -11,14 +11,14 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-import columbina.fs
-import columbina.sandbox
-import columbina.session
-from columbina import process, shells, worktrees
-from columbina.fs import FS, Access, Fs, Kind, locate
-from columbina.kernel import Context, Plugin
-from columbina.process import Completed, Writable
-from columbina.sandbox import (
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.session
+from clavilux import process, shells, worktrees
+from clavilux.fs import FS, Access, Fs, Kind, locate
+from clavilux.kernel import Context, Plugin
+from clavilux.process import Completed, Writable
+from clavilux.sandbox import (
     SANDBOX,
     Mode,
     Sandbox,
@@ -27,8 +27,8 @@ from columbina.sandbox import (
     Strength,
     held_less_well,
 )
-from columbina.session import SESSIONS, Session, Sessions
-from columbina.tools import ToolFailure
+from clavilux.session import SESSIONS, Session, Sessions
+from clavilux.tools import ToolFailure
 from support.git_repos import GIT, apart, git, needs_git
 from support.links import link_directory, link_file
 from support.names import short_name
@@ -45,10 +45,10 @@ PATHS = (
     ".git/config",
     ".git",
     "sub/.git/hooks/pre-commit",
-    ".columbina/permissions.yml",
+    ".clavilux/permissions.yml",
     ".GIT/config",
     "sub/.GIT/config",
-    "sub/deep/.Columbina/rules.yml",
+    "sub/deep/.Clavilux/rules.yml",
     ".gitignore",
     "git/config",
     "../outside.txt",
@@ -86,7 +86,7 @@ async def test_registered_checkout_allows_actual_file_writes_at_the_session_cwd(
 
 @needs_git
 @pytest.mark.parametrize("subdir", ["", "src"])
-@pytest.mark.parametrize("destination", [".git", ".columbina/x", "src/.git/config"])
+@pytest.mark.parametrize("destination", [".git", ".clavilux/x", "src/.git/config"])
 async def test_registration_never_grants_git_or_program_settings(
     ctx: Context,
     tmp_path: Path,
@@ -177,13 +177,13 @@ async def test_studio_exceptions_keep_the_actual_cwd_inside_a_registered_checkou
     cwd = registered_worktree / subdir
     sessions, fs, _ = await program(ctx, tmp_path)
     session = sessions.create(ctx, cwd)
-    story = ".columbina/studio/story/t1.md"
+    story = ".clavilux/studio/story/t1.md"
     fs.permit(Access(session, cwd, locate(cwd, story), "write", "write")).replace(b"story")
     assert (cwd / story).read_bytes() == b"story"
-    allowed = Access(session, cwd, locate(cwd, ".columbina/studio"), "write", "video_info")
+    allowed = Access(session, cwd, locate(cwd, ".clavilux/studio"), "write", "video_info")
     assert fs.judge(allowed) is None
     refused = fs.judge(
-        Access(session, cwd, locate(cwd, ".columbina/permissions.yml"), "write", "video_info")
+        Access(session, cwd, locate(cwd, ".clavilux/permissions.yml"), "write", "video_info")
     )
     assert refused is not None
     assert refused.code == "PROTECTED"
@@ -195,7 +195,7 @@ async def test_protected_directory_links_remain_protected_from_a_subdirectory(
 ) -> None:
     data = registered_worktree / "data"
     data.mkdir()
-    link_directory(registered_worktree / ".columbina", data)
+    link_directory(registered_worktree / ".clavilux", data)
     cwd = registered_worktree / "src"
     sessions, fs, _ = await program(ctx, tmp_path)
     session = sessions.create(ctx, cwd)
@@ -206,9 +206,9 @@ async def test_protected_directory_links_remain_protected_from_a_subdirectory(
 
 
 async def program(ctx: Context, tmp_path: Path, **config: str) -> tuple[Sessions, Fs, Sandbox]:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, config)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, config)
     return ctx.use(SESSIONS), ctx.use(FS), ctx.use(SANDBOX)
 
 
@@ -291,7 +291,7 @@ async def test_a_mode_that_does_not_exist_is_refused(
 
     assert modes_of(session) == []
     with pytest.raises(ValidationError):
-        await ctx.plugin(columbina.sandbox, {"mode": "write-everything"})
+        await ctx.plugin(clavilux.sandbox, {"mode": "write-everything"})
 
 
 async def test_a_session_that_is_taken_up_again_has_the_mode_it_had(
@@ -326,7 +326,7 @@ async def test_a_session_with_a_mode_can_be_read_by_a_program_without_the_sandbo
 
     second = Context()
     try:
-        await second.plugin(columbina.session, {"root": tmp_path / "sessions"})
+        await second.plugin(clavilux.session, {"root": tmp_path / "sessions"})
 
         resumed = second.use(SESSIONS).resume(second, work, "s-1")
 
@@ -341,7 +341,7 @@ async def test_a_session_with_a_mode_can_be_read_by_a_program_without_the_sandbo
 def by_definition(mode: Mode, kind: Kind, written: str) -> str | None:
     """The error code that an access is refused with, straight from what the modes mean."""
     inside = not written.startswith("..")
-    protected = any(part.lower() in (".git", ".columbina") for part in written.split("/"))
+    protected = any(part.lower() in (".git", ".clavilux") for part in written.split("/"))
     if kind == "read":
         return None if inside or mode == "danger-full-access" else "OUTSIDE_WORKING_DIRECTORY"
     if mode == "read-only":
@@ -394,7 +394,7 @@ def test_a_write_into_a_protected_directory_is_refused_in_words_that_name_it(
     assert refusal.reason == "sub/.git/config is in .git, which is not written in this mode."
 
 
-@pytest.mark.parametrize("protected", [".git", ".columbina"])
+@pytest.mark.parametrize("protected", [".git", ".clavilux"])
 def test_the_short_name_that_a_disk_keeps_for_a_protected_directory_leads_to_it(
     seam: tuple[Fs, Sandbox, Session], work: Path, protected: str
 ) -> None:
@@ -411,7 +411,7 @@ def test_the_short_name_that_a_disk_keeps_for_a_protected_directory_leads_to_it(
         assert refusal.code == "PROTECTED", written
 
 
-@pytest.mark.parametrize("protected", [".git", ".columbina"])
+@pytest.mark.parametrize("protected", [".git", ".clavilux"])
 async def test_a_working_directory_inside_a_protected_directory_is_not_written(
     ctx: Context, tmp_path: Path, work: Path, protected: str
 ) -> None:
@@ -428,7 +428,7 @@ async def test_a_working_directory_inside_a_protected_directory_is_not_written(
     assert fs.judge(Access(session, inner, locate(inner, "pre-commit"), "read", "probe")) is None
 
 
-@pytest.mark.parametrize("protected", [".git", ".columbina"])
+@pytest.mark.parametrize("protected", [".git", ".clavilux"])
 def test_what_a_protected_name_leads_to_is_protected_under_its_own_name_too(
     seam: tuple[Fs, Sandbox, Session], work: Path, protected: str
 ) -> None:
@@ -504,9 +504,9 @@ async def test_the_mode_of_one_session_is_not_the_mode_of_another(
 async def test_what_the_sandbox_registered_leaves_with_it(
     ctx: Context, tmp_path: Path, work: Path
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.fs)
-    fiber = await ctx.plugin(columbina.sandbox)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.fs)
+    fiber = await ctx.plugin(clavilux.sandbox)
     fs = ctx.use(FS)
     session = ctx.use(SESSIONS).create(ctx, work)
     access = Access(session, work, locate(work, "a.txt"), "write", "probe")
@@ -844,7 +844,7 @@ async def test_a_sandbox_that_is_to_use_containers_says_at_once_that_it_finds_no
 ) -> None:
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox"):
         await program(ctx, tmp_path, provider="docker")
 
     assert caplog.messages == [NO_PROGRAM]
@@ -854,11 +854,11 @@ async def test_a_docker_program_that_the_config_names_and_that_is_not_there_is_t
     ctx: Context, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     named = str(tmp_path / "nowhere" / "docker")
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.fs)
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox"):
-        await ctx.plugin(columbina.sandbox, {"provider": "docker", "docker": {"program": named}})
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox"):
+        await ctx.plugin(clavilux.sandbox, {"provider": "docker", "docker": {"program": named}})
 
     assert caplog.messages == [
         f"commands are to run in containers with the docker program {named}, which is not "
@@ -877,7 +877,7 @@ async def test_a_docker_program_that_is_there_is_found_and_not_run_when_the_sand
     planted.chmod(0o755)
     monkeypatch.setenv("PATH", str(tools))
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox"):
         await program(ctx, tmp_path, provider="docker")
 
     assert caplog.messages == []
@@ -888,7 +888,7 @@ async def test_no_docker_program_is_looked_for_while_commands_run_on_this_machin
 ) -> None:
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox"):
         await program(ctx, tmp_path)
 
     assert caplog.messages == []
@@ -916,15 +916,15 @@ async def test_a_provider_leaves_with_the_plugin_that_brought_it(
 @pytest.mark.parametrize(
     ("tool", "path", "allowed"),
     [
-        ("video_edit", ".columbina/studio", True),
-        ("video_import", ".columbina/studio", True),
-        ("edit", ".columbina/studio/story/t12.md", True),
-        ("write", ".columbina/studio/story/t12.md", True),
-        ("edit", ".columbina/studio/project.json", False),
-        ("write", ".columbina/studio/engine.lock", False),
-        ("video_edit", ".columbina/permissions.yml", False),
+        ("video_edit", ".clavilux/studio", True),
+        ("video_import", ".clavilux/studio", True),
+        ("edit", ".clavilux/studio/story/t12.md", True),
+        ("write", ".clavilux/studio/story/t12.md", True),
+        ("edit", ".clavilux/studio/project.json", False),
+        ("write", ".clavilux/studio/engine.lock", False),
+        ("video_edit", ".clavilux/permissions.yml", False),
         ("video_edit", ".git", False),
-        ("edit", ".columbina/studio/story/permissions.yml", False),
+        ("edit", ".clavilux/studio/story/permissions.yml", False),
     ],
 )
 async def test_studio_exception_is_limited_to_engine_tools_and_story_files(
@@ -952,15 +952,15 @@ async def test_studio_link_cannot_make_agent_settings_writable(
     tmp_path: Path,
     work: Path,
 ) -> None:
-    (work / ".columbina").mkdir()
-    (work / ".columbina" / "settings").mkdir()
-    link_directory(work / ".columbina" / "studio", work / ".columbina" / "settings")
+    (work / ".clavilux").mkdir()
+    (work / ".clavilux" / "settings").mkdir()
+    link_directory(work / ".clavilux" / "studio", work / ".clavilux" / "settings")
     sessions, fs, sandbox = await program(ctx, tmp_path)
     session = sessions.create(ctx, work)
     access = Access(
         session=session,
         cwd=work,
-        where=fs.locate(session, work, ".columbina/studio"),
+        where=fs.locate(session, work, ".clavilux/studio"),
         kind="write",
         tool="video_edit",
     )

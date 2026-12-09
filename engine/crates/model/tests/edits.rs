@@ -10,9 +10,9 @@ mod gen;
 
 use std::collections::{BTreeMap, HashSet};
 
-use columbina_model::resolve::duration;
-use columbina_model::span::source_span;
-use columbina_model::{
+use clavilux_model::resolve::duration;
+use clavilux_model::span::source_span;
+use clavilux_model::{
     expand, Clip, Edit, EditError, History, Project, Straddling, Track, TrackKind,
 };
 use gen::{check, clips_of, edit_of, making, making_of, project_of, recipe, Making, Recipe};
@@ -287,7 +287,7 @@ proptest! {
             // A client that applies what was done to its copy keeps up.
             let mut client = Project { next_id: changed.applied.next_id, ..before.clone() };
             for op in &changed.applied.done {
-                columbina_model::apply(&mut client, op.clone())
+                clavilux_model::apply(&mut client, op.clone())
                     .unwrap_or_else(|e| panic!("the client refused {op:?} of {edit:?}: {e}"));
             }
             prop_assert_eq!(&client, &after, "{:?}", edit);
@@ -436,7 +436,7 @@ proptest! {
         let at = at.min(duration(&project.timelines[0]));
         let edit = Edit::Insert {
             timeline: "t1".into(), at,
-            source: columbina_model::Material::Color { color: columbina_model::Rgba([0, 0, 0, 255]), length },
+            source: clavilux_model::Material::Color { color: clavilux_model::Rgba([0, 0, 0, 255]), length },
             video_track: Some(Some("V1".into())), audio_track: None,
         };
         expand(&mut project, edit).unwrap();

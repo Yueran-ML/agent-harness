@@ -27,11 +27,11 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use columbina_compose::poisson::{harmonic_cpu, PoissonPass, Problem, CYCLES};
-use columbina_compose::Gpu;
-use columbina_model::layers::{Affine, Hash, LayerContent};
-use columbina_model::Look;
-use columbina_pixels::{read_rgba, write_rgba, Format, PixelsError, Plane, Rect, Store, TileSet};
+use clavilux_compose::poisson::{harmonic_cpu, PoissonPass, Problem, CYCLES};
+use clavilux_compose::Gpu;
+use clavilux_model::layers::{Affine, Hash, LayerContent};
+use clavilux_model::Look;
+use clavilux_pixels::{read_rgba, write_rgba, Format, PixelsError, Plane, Rect, Store, TileSet};
 use serde_json::{json, Value};
 
 use crate::log::log;
@@ -61,7 +61,7 @@ fn pass_of(gpu: &Arc<Gpu>) -> Arc<PoissonPass> {
 }
 
 /// g made harmonic on the unknown samples of `problem` (spec §9.2): on the card through
-/// `columbina_compose::poisson::PoissonPass` where `gpu` is given and it does not fail, else
+/// `clavilux_compose::poisson::PoissonPass` where `gpu` is given and it does not fail, else
 /// `harmonic_cpu`; [`CYCLES`] V-cycles.
 #[must_use]
 pub fn harmonic(gpu: Option<&Arc<Gpu>>, problem: &Problem<'_>) -> Vec<[f32; 4]> {
@@ -93,7 +93,7 @@ pub fn seam_corrected(
     if (source.width, source.height) != size || (mask.width, mask.height) != size {
         return dest.clone();
     }
-    let (values, known) = columbina_retouch::heal::boundary_problem(dest, source, mask);
+    let (values, known) = clavilux_retouch::heal::boundary_problem(dest, source, mask);
     let problem = Problem {
         width: size.0,
         height: size.1,
@@ -232,7 +232,7 @@ pub fn write_patch(
 
 /// The set named by `pixels`.
 fn set_of(store: &Store, pixels: &Hash) -> Result<TileSet, Fault> {
-    let digest = columbina_pixels::Digest::parse(&pixels.0).ok_or_else(|| {
+    let digest = clavilux_pixels::Digest::parse(&pixels.0).ok_or_else(|| {
         Fault::new(rpc::CANNOT_READ, format!("{} names no set", pixels.0))
             .with_data(json!({"reason": "missing_pixels", "hash": pixels.0}))
     })?;

@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import edits
-from columbina.video.edits import LEFT_OUT
+from clavilux.kernel import Context
+from clavilux.video import edits
+from clavilux.video.edits import LEFT_OUT
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio_tools import desk_of, result
@@ -23,7 +23,7 @@ def media_of(id: str, name: str, **more: Any) -> dict[str, Any]:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         fake.project.update(
             media=[
                 media_of("m1", "a.wav"),

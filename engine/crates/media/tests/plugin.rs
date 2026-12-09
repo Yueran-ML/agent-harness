@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_media::plugin::{Backoff, Launch, Plugin, PluginSource, State};
-use columbina_media::raw::{
+use clavilux_media::plugin::{Backoff, Launch, Plugin, PluginSource, State};
+use clavilux_media::raw::{
     Cancel, RawClip, RawPixels, RawRequest, RawSettings, RawSource, Registry, SettingValue, Tier,
 };
-use columbina_media::{probe, probe_in, Hardware, MediaError, Rate, Time, VideoDecoder};
+use clavilux_media::{probe, probe_in, Hardware, MediaError, Rate, Time, VideoDecoder};
 use serde_json::{json, Value};
 
 /// A fake plugin in a folder of its own, where its clips are made too.
@@ -27,7 +27,7 @@ struct Fake {
 
 /// How the fake plugin is started with `args`, in `dir`.
 fn launch(dir: &Path, args: &[&str]) -> Launch {
-    let program = PathBuf::from(env!("CARGO_BIN_EXE_columbina-media-fake-plugin"));
+    let program = PathBuf::from(env!("CARGO_BIN_EXE_clavilux-media-fake-plugin"));
     let mut launch = Launch::new("fake-raw", program, dir.to_owned());
     "Fake RAW".clone_into(&mut launch.name);
     launch.extensions = vec!["fraw".to_owned()];
@@ -335,7 +335,7 @@ fn the_settings_of_a_frame_change_its_picture() {
     let floats = with(json!({"exposure": 1}), RawPixels::RgbaF16, None);
     assert_eq!(
         floats.picture.format,
-        columbina_media::PictureFormat::RgbaF16
+        clavilux_media::PictureFormat::RgbaF16
     );
     assert_eq!(
         floats.picture.rgba(63, 35)[0],

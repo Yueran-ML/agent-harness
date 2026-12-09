@@ -7,9 +7,9 @@
 
 use std::path::Path;
 
-use columbina_media::columbina_libraw::synthetic::Dng;
-use columbina_media::raw::{picture_of, RawPixels};
-use columbina_media::{NativePicture, PictureFormat};
+use clavilux_media::clavilux_libraw::synthetic::Dng;
+use clavilux_media::raw::{picture_of, RawPixels};
+use clavilux_media::{NativePicture, PictureFormat};
 
 use super::*;
 
@@ -93,7 +93,7 @@ fn a_dng_named_by_its_path_is_a_still_of_libraw_given_as_a_mosaic_at_its_whole_s
     let frames = RawFrames::of_path(&path)
         .expect("a DNG is camera raw")
         .unwrap();
-    assert_eq!(frames.facts().source, columbina_media::raw_still::ID);
+    assert_eq!(frames.facts().source, clavilux_media::raw_still::ID);
     assert_eq!(frames.tier(), Tier::Full);
     assert_eq!(frames.last(), 0, "a still has one frame");
     let picture = still_of_path(&path).unwrap().unwrap();
@@ -155,6 +155,6 @@ fn a_dng_taken_in_as_a_still_of_tiff_is_refused_and_not_read_as_the_first_of_its
     let frames = RawFrames::of_media(None, &media, "", None, false)
         .expect("a DNG is camera raw")
         .unwrap();
-    assert_eq!(frames.facts().source, columbina_media::cinema_dng::ID);
+    assert_eq!(frames.facts().source, clavilux_media::cinema_dng::ID);
     assert_eq!(frames.last(), 2);
 }

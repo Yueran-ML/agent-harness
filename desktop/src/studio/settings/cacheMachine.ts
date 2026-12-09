@@ -8,7 +8,7 @@
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type CacheStatus } from '../engine';
 
-const KEY = 'columbina-studio-cache-machine';
+const KEY = 'clavilux-studio-cache-machine';
 
 /** A gibibyte, the unit that the room is set in. */
 export const GIB = 1024 * 1024 * 1024;

@@ -211,7 +211,7 @@ impl Connection {
         let writer = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
-                .name("columbina-plugin-write".into())
+                .name("clavilux-plugin-write".into())
                 .spawn(move || {
                     let mut output = output;
                     write_all(&mut output, &written, &shared);
@@ -220,7 +220,7 @@ impl Connection {
         let reader = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
-                .name("columbina-plugin-read".into())
+                .name("clavilux-plugin-read".into())
                 .spawn(move || {
                     let mut input = input;
                     let why = read_all(&mut input, &shared);

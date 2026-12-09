@@ -11,11 +11,11 @@ mod support;
 
 use std::path::Path;
 
-use columbina_media::{
+use clavilux_media::{
     input_space, probe, Basis, ColorRange, Converter, Decoded, Hardware, HardwarePath, InputSpace,
     NativePicture, PictureFormat, VideoDecoder, VideoFacts, YuvMatrix,
 };
-use columbina_model::{DisplayPrimaries, LightLevel, Luminance};
+use clavilux_model::{DisplayPrimaries, LightLevel, Luminance};
 use support::{media, Sample};
 
 /// The picture of a sample, as `probe` reads it, and the path of the sample; None where the
@@ -383,7 +383,7 @@ fn a_picture_of_4_2_0_and_4_2_2_says_where_its_chroma_lies() {
 
 #[test]
 fn mxf_is_read_and_its_colours_are_those_that_mxf_says() {
-    assert!(columbina_media::DEMUXERS.contains(&"mxf"));
+    assert!(clavilux_media::DEMUXERS.contains(&"mxf"));
     let Some((path, video)) = probed(Sample::Mxf) else {
         return;
     };

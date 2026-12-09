@@ -36,7 +36,7 @@ fn logger() -> Option<&'static Logger> {
         .get_or_init(|| {
             let (entries, received) = mpsc::sync_channel(BACKLOG);
             std::thread::Builder::new()
-                .name("columbina-log".into())
+                .name("clavilux-log".into())
                 .spawn(move || write(&received))
                 .ok()
                 .map(|_| Logger {

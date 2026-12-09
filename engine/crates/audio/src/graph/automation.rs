@@ -11,7 +11,7 @@
 //! While automation is recorded (T16), a lane gives way to the value of a control that is
 //! touched, or is moved by an offset ([`Live`], [`Held`]), after its cursor has filled the block.
 
-use columbina_model::{Lane, LaneKind, LaneScale};
+use clavilux_model::{Lane, LaneKind, LaneScale};
 
 use crate::constants::{FADER_MAX_DB, SILENCE_DB};
 use crate::rt::{Domain, Smoothed};
@@ -74,7 +74,7 @@ impl Cursor {
         } else {
             for (sample, value) in (start..).zip(out.iter_mut()) {
                 let ticks = warp.timeline(sample);
-                *value = lane.value_at(columbina_model::Time { ticks, scale: rate }) as f32;
+                *value = lane.value_at(clavilux_model::Time { ticks, scale: rate }) as f32;
             }
         }
     }

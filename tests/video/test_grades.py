@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import ToolCallBlock
-from columbina.tools import ToolOutcome, ToolRun
-from columbina.video import grading
-from columbina.video.engine import LutRoot
+from clavilux.kernel import Context
+from clavilux.llm import ToolCallBlock
+from clavilux.tools import ToolOutcome, ToolRun
+from clavilux.video import grading
+from clavilux.video.engine import LutRoot
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.spellings import ignores_case, needs_case_ignored
@@ -69,7 +69,7 @@ def project(fake: Fake) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         project(fake)
         yield desk, fake
 
@@ -899,12 +899,12 @@ async def test_video_info_tells_grades_in_short(studio: tuple[Desk, Fake]) -> No
 async def test_the_engine_grades_as_the_tools_ask(
     ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.video import edits
+    from clavilux.video import edits
     from support.media import real_engine
 
     library = tmp_path / "library"
     library.mkdir()
-    monkeypatch.setenv("COLUMBINA_LUTS", str(library))
+    monkeypatch.setenv("CLAVILUX_LUTS", str(library))
     desk = await desk_of(ctx, tmp_path, engine=real_engine())
     rate = edits.Rate(num=25, den=1)
     batch = [
@@ -967,7 +967,7 @@ async def test_the_engine_grades_as_the_tools_ask(
     cube = "LUT_3D_SIZE 2\n" + "".join(
         f"{r} {g} {b}\n" for b in (0, 1) for g in (0, 1) for r in (0, 1)
     )
-    (desk.work / ".columbina" / "studio" / "film.cube").write_text(cube, encoding="utf-8")
+    (desk.work / ".clavilux" / "studio" / "film.cube").write_text(cube, encoding="utf-8")
     listed = result(await desk.call("video_grade_lut", action="list"))
     assert {"name": "film.cube", "kind": "3d"} in listed["luts"]
     result(await desk.call("video_grade_lut", grade=first, node=1, lut="film.cube"))
@@ -984,7 +984,7 @@ async def test_the_engine_grades_as_the_tools_ask(
 async def test_video_edit_sends_edits_of_grades_as_the_engine_reads_them(
     ctx: Context, tmp_path: Path
 ) -> None:
-    from columbina.video import edits
+    from clavilux.video import edits
     from support.media import real_engine
 
     desk = await desk_of(ctx, tmp_path, engine=real_engine())
@@ -1027,10 +1027,10 @@ async def test_video_edit_sends_edits_of_grades_as_the_engine_reads_them(
 async def test_a_grade_is_exported_as_a_cube_that_the_engine_bakes(
     ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.video import edits
+    from clavilux.video import edits
     from support.media import real_engine
 
-    monkeypatch.setenv("COLUMBINA_LUTS", str(tmp_path / "library"))
+    monkeypatch.setenv("CLAVILUX_LUTS", str(tmp_path / "library"))
     desk = await desk_of(ctx, tmp_path, engine=real_engine())
     rate = edits.Rate(num=25, den=1)
     batch = [
@@ -1047,7 +1047,7 @@ async def test_a_grade_is_exported_as_a_cube_that_the_engine_bakes(
             "video_grade_node", grade=first, action="append", settings={"primaries.saturation": 0}
         )
     )
-    folder = desk.work / ".columbina" / "studio" / "looks"
+    folder = desk.work / ".clavilux" / "studio" / "looks"
     folder.mkdir()
 
     # Node 1, as DaVinci numbers it, baked into 17 points on an edge in the project's folder.
@@ -1073,4 +1073,4 @@ async def test_a_grade_is_exported_as_a_cube_that_the_engine_bakes(
     assert "export needs path" in refused.text
     outside = await desk.call("video_grade_lut", action="export", grade=first, path="../x.cube")
     assert outside.error is not None
-    assert not (desk.work / ".columbina" / "x.cube").exists()
+    assert not (desk.work / ".clavilux" / "x.cube").exists()

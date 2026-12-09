@@ -31,7 +31,7 @@
 //! compiles nothing. [`laid`] is the same arithmetic on the processor, which the tests hold the
 //! card to.
 
-use columbina_model::grade::ai::{ObjectRemoval, RemovalBlend};
+use clavilux_model::grade::ai::{ObjectRemoval, RemovalBlend};
 
 use super::{EffectCode, PlaneKind};
 use crate::color::Filter;
@@ -166,9 +166,9 @@ mod tests {
 
     use std::sync::Arc;
 
-    use columbina_media::{Alpha, NativePicture, PictureFormat};
-    use columbina_model::grade::ai::NodeEffect;
-    use columbina_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+    use clavilux_media::{Alpha, NativePicture, PictureFormat};
+    use clavilux_model::grade::ai::NodeEffect;
+    use clavilux_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
 
     use super::*;
     use crate::color::{
@@ -241,8 +241,8 @@ mod tests {
 
     /// The plane of [`plane_at`], as half floats; and what the halves keep of each pixel.
     fn fill_plane() -> (Arc<Plane>, Vec<[f32; 4]>) {
-        let halves = columbina_media::photo::half;
-        let kept = |value: f32| columbina_media::photo::float_of_half(halves(value));
+        let halves = clavilux_media::photo::half;
+        let kept = |value: f32| clavilux_media::photo::float_of_half(halves(value));
         let mut bytes = Vec::new();
         let mut values = Vec::new();
         for y in 0..SIDE {

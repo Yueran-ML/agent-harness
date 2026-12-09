@@ -2,7 +2,8 @@ name: Release
 
 # A tag like v0.1.0 builds the package, tries it, and publishes it on PyPI. No token is kept
 # anywhere: PyPI trusts this workflow of this repository. That is set up once on pypi.org, in
-# the publishing settings of the project: owner Yueran-ML, repository agent-harness, workflow
+# the publishing settings of the project clavilux (for a project that PyPI does not have yet, as
+# a pending publisher of the account): owner Yueran-ML, repository agent-harness, workflow
 # release.yml, environment pypi.
 on:
   push:
@@ -41,7 +42,7 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/patch.yml" <<'EOF'
           - id: model
-            plugin: columbina.llm.adapters.scripted
+            plugin: clavilux.llm.adapters.scripted
             config:
               provider: deepseek
               replies:
@@ -51,9 +52,9 @@ jobs:
             env="$RUNNER_TEMP/py$version"
             uv venv --python "$version" "$env"
             uv pip install --python "$env" dist/*.whl
-            export COLUMBINA_HOME="$RUNNER_TEMP/home$version"
-            "$env/bin/columbina" --version
-            answer="$("$env/bin/columbina" run --patch "$RUNNER_TEMP/patch.yml" \
+            export CLAVILUX_HOME="$RUNNER_TEMP/home$version"
+            "$env/bin/clavilux" --version
+            answer="$("$env/bin/clavilux" run --patch "$RUNNER_TEMP/patch.yml" \
               --cwd "$RUNNER_TEMP" "Say whether the wheel works.")"
             test "$answer" = "The wheel works."
           done

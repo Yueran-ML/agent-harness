@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
+from clavilux.kernel import Context
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio_tools import desk_of, result
@@ -32,7 +32,7 @@ def timeline() -> dict[str, Any]:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         fake.project.update(timelines=[timeline()])
         yield desk, fake
 

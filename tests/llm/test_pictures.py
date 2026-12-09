@@ -4,8 +4,8 @@ import struct
 
 import pytest
 
-from columbina import pictures
-from columbina.llm import (
+from clavilux import pictures
+from clavilux.llm import (
     AssistantMessage,
     CallConfig,
     LlmRequest,
@@ -17,8 +17,8 @@ from columbina.llm import (
     ToolSchema,
     UserMessage,
 )
-from columbina.llm.adapters import anthropic_messages, openai_chat
-from columbina.token_meter import PER_PICTURE, estimate_message
+from clavilux.llm.adapters import anthropic_messages, openai_chat
+from clavilux.token_meter import PER_PICTURE, estimate_message
 
 SHOT = Picture(media_type="image/png", data="iVBORw0K")
 READ = ToolSchema(name="read", description="Read.", parameters={"type": "object"})

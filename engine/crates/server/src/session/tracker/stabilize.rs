@@ -1,6 +1,6 @@
 //! `track.stabilize` (T18a): the motion of the whole picture of a clip measured frame by frame
 //! for its stabilizer (Reference Manual of Resolve 20, pp. 633–634 and 1064–1065), and written
-//! into the clip as the analysis of its stabilizer (`columbina_model::stabilize`).
+//! into the clip as the analysis of its stabilizer (`clavilux_model::stabilize`).
 //!
 //! It goes as a track does (the module above): it is checked against the project as it is, a
 //! native gesture of the connection that asked is reserved, it is answered at once and runs on
@@ -13,7 +13,7 @@
 //!   the frames of its media as a track of a window of the clip reads them (its proxy where it
 //!   has a usable one, upright, at the analysis size, as luma).
 //! - **What is followed.** The whole picture, by the cloud tracker
-//!   (`columbina_track::CloudTracker`) over a region that holds the frame wherever the picture
+//!   (`clavilux_track::CloudTracker`) over a region that holds the frame wherever the picture
 //!   goes within a frame of it, its motion fitted as a homography for Perspective and as a
 //!   similarity for Similarity and Translation. The tracker is started anew every [`RESTART`]
 //!   frames from the frame that it reached, so that its features are found anew all over the
@@ -31,9 +31,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_model::stabilize::{numbers_of, Analysis, Method, Stabilize};
-use columbina_model::{Media, Project, TrackKind};
-use columbina_track::{CloudOptions, CloudTracker, Luma, Mat3, Motion, Region, TrackError};
+use clavilux_model::stabilize::{numbers_of, Analysis, Method, Stabilize};
+use clavilux_model::{Media, Project, TrackKind};
+use clavilux_track::{CloudOptions, CloudTracker, Luma, Mat3, Motion, Region, TrackError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
@@ -409,8 +409,8 @@ mod tests {
         reason = "numbers that are written rounded, and compared as they were written"
     )]
 
-    use columbina_model::retime::{Retime, SignedSpeed, SpeedPoint};
-    use columbina_model::Source;
+    use clavilux_model::retime::{Retime, SignedSpeed, SpeedPoint};
+    use clavilux_model::Source;
 
     use super::*;
 
@@ -470,7 +470,7 @@ mod tests {
         let project = Project::sample();
         let mut colour = project.clone();
         colour.timelines[0].tracks[0].clips[0].source = Source::Color {
-            color: columbina_model::Rgba([0, 0, 0, 255]),
+            color: clavilux_model::Rgba([0, 0, 0, 255]),
         };
         let mut still = project.clone();
         still.media[0].facts.video.as_mut().unwrap().still = true;
@@ -654,7 +654,7 @@ mod tests {
         );
         // The turn is about the point half a pixel from the corner: about the middle of the
         // frame, it is the same turn and a shift.
-        let about = columbina_model::stabilize::motion_of(&analysis.path()[&11]);
+        let about = clavilux_model::stabilize::motion_of(&analysis.path()[&11]);
         let moved = about.matrix([80.0, 60.0]).apply([0.5, 0.5]);
         assert!(
             (moved[0] - 0.5).abs() < 1e-3 && (moved[1] - 0.5).abs() < 1e-3,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 /** Where the page keeps whether the on-screen Transform controls of the timeline viewer are on. */
-export const TRANSFORM_CONTROLS_KEY = 'columbina.studio.edit.transform-controls';
+export const TRANSFORM_CONTROLS_KEY = 'clavilux.studio.edit.transform-controls';
 
 function kept(): boolean {
   try { return localStorage.getItem(TRANSFORM_CONTROLS_KEY) === 'true'; } catch { return false; }

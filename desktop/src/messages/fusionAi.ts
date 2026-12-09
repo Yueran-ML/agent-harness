@@ -8,7 +8,7 @@
  * under `hint.studio.fusionAi`.
  */
 const entries = {
-  'Nodes of models': ['AI 节点', 'モデルのノード'],
+  'AI Nodes': ['AI 节点', 'AI ノード'],
   // Magic Mask: its Tracking tab.
   'Tracking': ['跟踪', 'トラッキング'],
   'Strokes': ['笔画', 'ストローク'],
@@ -33,8 +33,8 @@ const entries = {
   'Box': ['均值方框', 'ボックス'],
   'Linear': ['线性', 'リニア'],
   'Gaussian': ['高斯', 'ガウス'],
-  'Mitchell': ['Mitchell', 'ミッチェル'],
-  'Lanczos': ['Lanczos', 'ランチョス'],
+  'Mitchell': ['Mitchell', 'Mitchell'],
+  'Lanczos': ['Lanczos', 'Lanczos'],
   'Blur': ['模糊', 'ブラー'],
   'Erode/Dilate': ['腐蚀/扩张', '収縮/膨張'],
   'Gamma': ['伽马', 'ガンマ'],

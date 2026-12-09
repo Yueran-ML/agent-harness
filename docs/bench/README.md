@@ -152,7 +152,7 @@ measurements to loose budgets in CI.
 
 | Measurement | Result |
 |---|---|
-| Composing the program, `columbina run --dump-config` | 0.96 s |
+| Composing the program, `clavilux run --dump-config` | 0.96 s |
 | One task with a scripted model | 1.14 s |
 | A session of 1,000 steps, on disk | 3.9 MB |
 | Taking it up again | 0.18 s |

@@ -40,7 +40,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; });
 
 /** A node of a grade, with only what the node editor reads of it. */
 const corrector = (id: string, given: { label?: string; enabled?: boolean; matched?: boolean } = {}): GradeNode => ({
@@ -90,7 +90,7 @@ function fakeEngine(timelines: Timeline[] = [graded()]) {
   const tell = (method: string, params: unknown) => listeners.forEach(listener => listener({ kind: 'notification', session: 1, method, params }));
   let state: TransportState = { monitor: 'timeline', timeline: null, frame: null, shown: null, last: null, speed: 1, playing: false, proxies: true, exact: true, sound: 'off', source: null, late: 0 };
   const bridge = {
-    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
+    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return new Promise(() => {});
@@ -593,22 +593,22 @@ describe('the Color page', () => {
 
   it('is a page of the studio on Windows and macOS', () => {
     for (const platform of ['win32', 'darwin']) {
-      (window as { columbina?: unknown }).columbina = { platform };
+      (window as { clavilux?: unknown }).clavilux = { platform };
       expect(studioPages()).toEqual(['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight', 'deliver']);
     }
-    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'linux' };
     expect(studioPages()).toEqual(['media', 'cut', 'edit']);
   });
 
   it('has a tab of its own where the studio is shown on macOS, and none elsewhere', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     const engine = fakeEngine();
     const { unmount } = render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
     await settle();
     expect([...document.querySelectorAll('.studio-pages [role="tab"]')].map(tab => tab.textContent))
       .toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight', 'Deliver']);
     unmount();
-    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'linux' };
     render(<Studio cwd="F:/film" engine={{ ...fakeEngine(), native: true }} language="en" onClose={() => {}} />);
     await settle();
     expect([...document.querySelectorAll('.studio-pages [role="tab"]')].map(tab => tab.textContent)).toEqual(['Media', 'Cut', 'Edit']);
@@ -641,7 +641,7 @@ describe('the viewer modes, the pickers and the thumbnail menu of the Color page
   });
 
   it('names the keys of Highlight, Bypass Color and the enhanced viewer as a Mac writes them', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount();
     key('H', { code: 'KeyH', shiftKey: true }); await settle();
     const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
@@ -885,7 +885,7 @@ describe('the viewer modes, the pickers and the thumbnail menu of the Color page
 
 describe('the scopes of the Color page', () => {
   it('measure the timeline monitor while the Scopes panel is shown, and the Keyframes panel lets them go', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     const { bridge } = await mount();
     expect(calls(bridge, 'scopes.subscribe')).toEqual([{ view: 'timeline', settings: expect.objectContaining({ kind: 'parade' }) }]);
     // The fake engine answers no scope: the pane says so, and nothing else breaks.
@@ -904,7 +904,7 @@ describe('the scopes of the Color page', () => {
   });
 
   it('are not there where the studio is shown on macOS', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     const engine = fakeEngine();
     render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
     await settle();

@@ -72,7 +72,7 @@ describe('the Tracker palette\'s model (pp. 3231–3238)', () => {
   });
 
   it('takes ⌘ for Ctrl on a Mac, which holds it in its place: ⌘T tracks forward and ⌥⌘T stops', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const key = (k: string, mods: Partial<{ meta: boolean; alt: boolean; shift: boolean }> = {}) =>
       trackerKey({ key: k, ctrl: false, alt: false, shift: false, meta: false, repeat: false, composing: false, ...mods });
     expect(key('t', { meta: true })).toBe('forward');
@@ -82,7 +82,7 @@ describe('the Tracker palette\'s model (pp. 3231–3238)', () => {
   });
 
   it('takes no key with the Windows key held on Windows, with Ctrl, with Alt or alone', () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const key = (k: string, mods: Partial<{ ctrl: boolean; meta: boolean; alt: boolean }> = {}) =>
       trackerKey({ key: k, ctrl: false, alt: false, shift: false, meta: false, repeat: false, composing: false, ...mods });
     expect(key('t', { meta: true })).toBeNull();

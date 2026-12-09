@@ -9,10 +9,10 @@
     reason = "an edit is given as a client gives it; a chain of steps, or refusals"
 )]
 
-use columbina_model::grade::{Basic, BasicChange, Link, Node, NodeKind, Param};
-use columbina_model::photo_preset::builtin;
-use columbina_model::photo_preset::{is_live, Preset, PresetLook, FULL};
-use columbina_model::{
+use clavilux_model::grade::{Basic, BasicChange, Link, Node, NodeKind, Param};
+use clavilux_model::photo_preset::builtin;
+use clavilux_model::photo_preset::{is_live, Preset, PresetLook, FULL};
+use clavilux_model::{
     apply_done, AppliedPreset, Change, Edit, EditError, Grade, History, Media, Op, OpError, Photo,
     PhotoPlace, Project, Target, TransactionError,
 };
@@ -44,7 +44,7 @@ fn studio() -> Project {
             albums: vec![],
         })
         .collect();
-    columbina_model::apply(&mut project, Op::AddPhotos { photos }).unwrap();
+    clavilux_model::apply(&mut project, Op::AddPhotos { photos }).unwrap();
     let mut history = History::new(project);
     history
         .edit(
@@ -72,7 +72,7 @@ fn studio() -> Project {
     grade.nodes.push(own);
     grade.sort_links();
     project.next_id = 21;
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut project,
         Op::SetGrade {
             grade: photo_target("p11"),
@@ -135,7 +135,7 @@ fn amount(photos: &[&str], amount: f64) -> Edit {
     }
 }
 
-fn version<'a>(project: &'a Project, photo: &str) -> &'a columbina_model::Look {
+fn version<'a>(project: &'a Project, photo: &str) -> &'a clavilux_model::Look {
     project
         .photos
         .iter()
@@ -155,7 +155,7 @@ fn basic_of(grade: &Grade) -> Basic {
 /// Work `edit` out, which is refused, and check that it changed nothing; give why.
 fn refused(project: &Project, edit: Edit) -> OpError {
     let mut tried = project.clone();
-    let Err(error) = columbina_model::expand(&mut tried, edit.clone()) else {
+    let Err(error) = clavilux_model::expand(&mut tried, edit.clone()) else {
         panic!("{edit:?} is refused")
     };
     assert_eq!(&tried, project, "{edit:?}");
@@ -250,7 +250,7 @@ fn a_preset_applied_to_photos_chosen_is_one_step_and_undone_whole() {
 fn at_0_a_photo_is_as_it_was_and_at_100_as_the_preset_makes_it() {
     let before = studio();
     let mut at_zero = before.clone();
-    columbina_model::expand(&mut at_zero, apply_preset(&["p11"], film(), 0.0)).unwrap();
+    clavilux_model::expand(&mut at_zero, apply_preset(&["p11"], film(), 0.0)).unwrap();
     assert_eq!(
         version(&at_zero, "p11").grade,
         version(&before, "p11").grade
@@ -261,7 +261,7 @@ fn at_0_a_photo_is_as_it_was_and_at_100_as_the_preset_makes_it() {
     );
     // A photo that nobody adjusted keeps a grade of no node.
     let mut plain = before.clone();
-    columbina_model::expand(&mut plain, apply_preset(&["p10"], film(), 0.0)).unwrap();
+    clavilux_model::expand(&mut plain, apply_preset(&["p10"], film(), 0.0)).unwrap();
     assert_eq!(version(&plain, "p10").grade, Grade::default());
 }
 
@@ -292,7 +292,7 @@ fn the_amount_is_moved_in_a_drag_as_one_step_and_lands_where_applying_there_does
         let kept = version.preset.as_ref().unwrap();
         assert_eq!(kept.amount, 42.0);
         assert!(is_live(&version.grade, kept));
-        let (expected, _) = columbina_model::photo_preset::applied(
+        let (expected, _) = clavilux_model::photo_preset::applied(
             from,
             None,
             (&kept.preset, &kept.name, &kept.look),
@@ -312,8 +312,8 @@ fn the_amount_is_moved_in_a_drag_as_one_step_and_lands_where_applying_there_does
 #[test]
 fn a_preset_is_put_in_place_of_the_last_while_that_one_is_as_it_left_it() {
     let mut project = studio();
-    columbina_model::expand(&mut project, apply_preset(&["p11"], film(), FULL)).unwrap();
-    columbina_model::expand(&mut project, apply_preset(&["p11"], mono(), FULL)).unwrap();
+    clavilux_model::expand(&mut project, apply_preset(&["p11"], film(), FULL)).unwrap();
+    clavilux_model::expand(&mut project, apply_preset(&["p11"], mono(), FULL)).unwrap();
     let version = version(&project, "p11");
     // The film's corrector is gone and its sliders back where they were; the toning's is there.
     let ids: Vec<&str> = version.grade.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -329,7 +329,7 @@ fn a_preset_is_put_in_place_of_the_last_while_that_one_is_as_it_left_it() {
         "builtin:bw_selenium"
     );
     // A slider of the preset moved by hand: the next one goes on top.
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut project,
         Edit::SetPhotoBasic {
             photo: "p11".into(),
@@ -345,12 +345,12 @@ fn a_preset_is_put_in_place_of_the_last_while_that_one_is_as_it_left_it() {
         &version_of(&project, "p11").grade,
         version_of(&project, "p11").preset.as_ref().unwrap()
     ));
-    columbina_model::expand(&mut project, apply_preset(&["p11"], film(), FULL)).unwrap();
+    clavilux_model::expand(&mut project, apply_preset(&["p11"], film(), FULL)).unwrap();
     assert_eq!(version_of(&project, "p11").grade.nodes.len(), 4);
     valid(&project);
 }
 
-fn version_of<'a>(project: &'a Project, photo: &str) -> &'a columbina_model::Look {
+fn version_of<'a>(project: &'a Project, photo: &str) -> &'a clavilux_model::Look {
     version(project, photo)
 }
 
@@ -401,7 +401,7 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
             id: "p10".into()
         }
     );
-    columbina_model::expand(&mut project, apply_preset(&["p10"], film(), FULL)).unwrap();
+    clavilux_model::expand(&mut project, apply_preset(&["p10"], film(), FULL)).unwrap();
     assert_eq!(refused(&project, amount(&["p10"], 101.0)), range("amount"));
     let preset_node = version(&project, "p10")
         .grade
@@ -410,7 +410,7 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
         .unwrap()
         .id
         .clone();
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut project,
         Op::SetNode {
             grade: photo_target("p10"),
@@ -429,7 +429,7 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
     );
     // A locked node's settings are not set.
     let mut locked = studio();
-    columbina_model::expand(&mut locked, apply_preset(&["p11"], film(), FULL)).unwrap();
+    clavilux_model::expand(&mut locked, apply_preset(&["p11"], film(), FULL)).unwrap();
     let node = version(&locked, "p11")
         .grade
         .nodes
@@ -437,7 +437,7 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
         .unwrap()
         .id
         .clone();
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut locked,
         Op::SetNode {
             grade: photo_target("p11"),
@@ -456,7 +456,7 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
     );
     let tab = version(&locked, "p11").grade.nodes[0].id.clone();
     let mut tab_locked = studio();
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut tab_locked,
         Op::SetNode {
             grade: photo_target("p11"),
@@ -489,10 +489,10 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
 #[test]
 fn a_version_keeps_its_preset_through_a_copy_an_operation_and_a_read() {
     let mut project = studio();
-    columbina_model::expand(&mut project, apply_preset(&["p11"], film(), 70.0)).unwrap();
+    clavilux_model::expand(&mut project, apply_preset(&["p11"], film(), 70.0)).unwrap();
     let kept = version(&project, "p11").preset.clone().unwrap();
     // A copy of the version keeps it, and its amount can be moved there too.
-    columbina_model::apply(
+    clavilux_model::apply(
         &mut project,
         Op::AddVersion {
             photo: "p11".into(),
@@ -518,19 +518,19 @@ fn a_version_keeps_its_preset_through_a_copy_an_operation_and_a_read() {
     assert_eq!(done, set(None));
     assert_eq!(inverse, set(Some(kept.clone())));
     valid(&project);
-    columbina_model::apply(&mut project, inverse).unwrap();
+    clavilux_model::apply(&mut project, inverse).unwrap();
     assert_eq!(project, before);
     // A preset that is not one, or whose nodes have ids that the engine has not made, is refused.
     let mut wrong = kept.clone();
     wrong.amount = 120.0;
     assert_eq!(
-        columbina_model::apply(&mut project, set(Some(wrong))).unwrap_err(),
+        clavilux_model::apply(&mut project, set(Some(wrong))).unwrap_err(),
         OpError::OutOfRange { what: "amount" }
     );
     let mut unmade = kept.clone();
     unmade.look = unmade.look.with_node_ids(&["n9999".to_owned()]);
     assert_eq!(
-        columbina_model::apply(&mut project, set(Some(unmade))).unwrap_err(),
+        clavilux_model::apply(&mut project, set(Some(unmade))).unwrap_err(),
         OpError::Reserved { id: "n9999".into() }
     );
     // The project reads its presets back, and refuses one that is not one.

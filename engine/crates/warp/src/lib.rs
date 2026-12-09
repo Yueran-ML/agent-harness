@@ -35,7 +35,7 @@
               that floats hold exactly to the bit"
 )]
 
-pub use columbina_pixels::Plane;
+pub use clavilux_pixels::Plane;
 
 pub mod brush;
 pub mod falloff;

@@ -11,18 +11,18 @@ from typing import Any
 
 import pytest
 
-import columbina.fs
-from columbina.fs import FS, Access, Fs, Refuse, bound, locate
-from columbina.fs.paths import below
-from columbina.fs.walk import Tally, walk
-from columbina.kernel import Context
-from columbina.session import CORE_EVENTS, Session
+import clavilux.fs
+from clavilux.fs import FS, Access, Fs, Refuse, bound, locate
+from clavilux.fs.paths import below
+from clavilux.fs.walk import Tally, walk
+from clavilux.kernel import Context
+from clavilux.session import CORE_EVENTS, Session
 from support.links import link_directory
 
 
 @pytest.fixture
 async def fs(ctx: Context) -> Fs:
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.fs)
     return ctx.use(FS)
 
 
@@ -93,9 +93,9 @@ async def test_the_history_of_a_repository_and_the_worktrees_of_tasks_are_passed
     (work / "sub" / ".git").mkdir()
     (work / "sub" / ".git" / "HEAD").write_text("ref")
     (work / ".gitignore").write_text("*.pyc")
-    (work / ".columbina" / "worktrees" / "task").mkdir(parents=True)
-    (work / ".columbina" / "worktrees" / "task" / "a.txt").write_text("a copy")
-    (work / ".columbina" / "notes.txt").write_text("kept")
+    (work / ".clavilux" / "worktrees" / "task").mkdir(parents=True)
+    (work / ".clavilux" / "worktrees" / "task" / "a.txt").write_text("a copy")
+    (work / ".clavilux" / "notes.txt").write_text("kept")
     (work / "lib" / "worktrees").mkdir()
     (work / "lib" / "worktrees" / "e.txt").write_text("not a task")
 
@@ -105,7 +105,7 @@ async def test_the_history_of_a_repository_and_the_worktrees_of_tasks_are_passed
         ".gitignore",
         "a.txt",
         "z.txt",
-        ".columbina/notes.txt",
+        ".clavilux/notes.txt",
         "lib/d.txt",
         "sub/b.txt",
         "lib/worktrees/e.txt",

@@ -21,7 +21,7 @@ let replay: EngineBridge | null = null;
 
 /** The engine of the studio of this page. */
 export function studioEngine(): StudioEngine {
-  const shell = window.columbina?.engine;
+  const shell = window.clavilux?.engine;
   const bridge = shell ?? (replay ??= createMockEngine());
   let engine = made.get(bridge);
   if (!engine) {

@@ -1,6 +1,6 @@
 //! Clipboard operations through the actual revision-checked engine connection.
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::json;
 
 use super::{engine, project, project_dir, Client};

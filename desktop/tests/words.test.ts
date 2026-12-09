@@ -56,7 +56,7 @@ const samples: Record<string, unknown[][]> = {
   'hint.studio.colorPage.gallery.deleted': [['Ctrl+Z'], ['⌘Z']],
   'hint.studio.photoPage.keys': [['Alt', 'Ctrl+Shift+C', 'Ctrl+Shift+V', 'Ctrl+Shift+S', 'Ctrl+Shift+E'], ['⌥', '⇧⌘C', '⇧⌘V', '⇧⌘S', '⇧⌘E']],
   'hint.studio.photoPage.crop': [['Ctrl'], ['⌘']],
-  'hint.pet.stateFile': [['C:\\Users\\me\\AppData\\Roaming\\Columbina\\pet-state.json']],
+  'hint.pet.stateFile': [['C:\\Users\\me\\AppData\\Roaming\\Clavilux\\pet-state.json']],
   'hint.reading': [[0, 4200], [1500, 4200]],
   'hint.consentOther': [['fetch']],
   'hint.scope.anyCall': [['fetch']],
@@ -183,7 +183,7 @@ const samples: Record<string, unknown[][]> = {
   'hint.themeEditor.imported': [['Sakura'], ['樱花']],
   'hint.themeEditor.unknownKeys': [['glow'], ['glow, Accent']],
   'hint.themeEditor.badValues': [['accent'], ['accent, ok']],
-  'hint.themeEditor.contrast': [['Text', 'Window', null, '3.2', '7'], ['Warning', 'Warning, wash', 'Sheets and cards', '4.4', '4.5']],
+  'hint.themeEditor.contrast': [['Text', 'Window', null, '3.2', '7'], ['Warning', 'Warning wash', 'Sheets and cards', '4.4', '4.5']],
 };
 
 type Said = { path: string; text: string };
@@ -194,6 +194,7 @@ const NAMES = new Set([
   'Feishu', 'Lark', 'WeCom', 'QQ', 'App ID', 'App Secret', 'Bot ID', 'Secret', 'AppID', 'AppSecret', 'Fairlight', 'Fusion',
   'Mitchell', 'Lanczos', 'UltraNR', 'Upright', 'Ultra', '2x', '3x', '4x',
   'EBU R128 (−23 LUFS)', 'ATSC A/85 (−24 LUFS)', 'Alpha', 'ISO',
+  'IntelliScript', 'IntelliTrack', 'IntelliCut', 'Ultracode',
 ]);
 // What is written with the units of an editor, as editors write them in every language: 29.97 fps, 10 bit.
 const UNITS = new Set(['label.studio.fps', 'label.studio.bits']);
@@ -488,7 +489,11 @@ describe('the catalogues', () => {
   it('name nothing of Windows in what they say on both systems', () => {
     // What has words of a Mac beside it is said on Windows alone. Of the rest, one names both systems, and one names the windows
     // of a grade, which are shapes and not the system. A sentence that is given the name of a key is tried with the keys of a Mac.
-    const kept = new Set(['hint.studio.notHere', 'label.studio.colorPage.windowControls.list']);
+    // The credit of the DirectX Shader Compiler is shown only where the package brings it, which is on Windows alone.
+    const kept = new Set([
+      'hint.studio.notHere', 'label.studio.colorPage.windowControls.list',
+      'hint.app.credits.It comes from the Windows SDK of Microsoft, whose terms for it are in the notices of the engine.',
+    ]);
     for (const [, messages] of catalogues) {
       const paths = new Set(everythingSaid(messages).map(({ path }) => path));
       const hasMacWords = (path: string) => path.split('.').some((_part, at, parts) =>
@@ -615,7 +620,7 @@ describe('the catalogues', () => {
     expect(sentences.length).toBeGreaterThan(150);
     expect(sentences.filter(({ sentence }) => !polite.test(sentence))).toEqual([]);
     // A word from English that ends in a long vowel keeps its long mark.
-    const clipped = /(フォルダ|ブラウザ|コンピュータ|フィルタ|サーバ|ユーザ|プロバイダ|メモリ)(?!ー)/;
+    const clipped = /(フォルダ|ブラウザ|コンピュータ|フィルタ|サーバ|ユーザ|プロバイダ|メモリ|プロセッサ)(?!ー)/;
     expect(said.filter(({ text }) => clipped.test(text))).toEqual([]);
   });
 });
@@ -948,12 +953,12 @@ describe('the words of the design', () => {
 
   it('are said in Japanese too', () => {
     const [first, second] = turnsOf('tour');
-    expect(sayTurn(ja, turnOutcome(second)!)).toEqual({ what: 'あなたがこのターンを止めました。' });
+    expect(sayTurn(ja, turnOutcome(second)!)).toEqual({ what: 'このターンを停止しました。' });
     expect(ja.turn.took((first.end!.time - first.startedAt) / 1000, first.rounds)).toBe('14 秒、5 ステップで完了');
     expect(ja.wait.retry(4, 2)).toBe('4 秒後に再試行します（2 回目）。');
     expect(ja.wait.retry(0, 3)).toBe('再試行しています（3 回目）。');
-    expect(ja.tool.allowedByYou).toBe('あなたが承認');
-    expect(ja.tool.declined.what).toBe('あなたが却下');
+    expect(ja.tool.allowedByYou).toBe('承認済み');
+    expect(ja.tool.declined.what).toBe('却下');
     expect(ja.tool.exited(1).what).toBe('終了コード 1');
     expect(ja.turn.limit.steps(30).what).toBe('このターンは、上限の 30 ステップに達しました。');
     expect(ja.turn.limit.steps(null).what).toBe('このターンは、ステップ数の上限に達しました。');

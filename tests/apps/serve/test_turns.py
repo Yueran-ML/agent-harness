@@ -8,15 +8,15 @@ from typing import Any
 
 import pytest
 
-import columbina.prices
-from columbina.agent import STREAM, StreamFrame
-from columbina.apps.serve.rpc import INVALID_PARAMS, NO_SESSION, NOT_QUEUED, STOPPED
-from columbina.llm import BlockEnd, BlockStart, Finish, TextDelta, Usage
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import Session, TurnEndEvent, UserMessageEvent, encode_event
+import clavilux.prices
+from clavilux.agent import STREAM, StreamFrame
+from clavilux.apps.serve.rpc import INVALID_PARAMS, NO_SESSION, NOT_QUEUED, STOPPED
+from clavilux.llm import BlockEnd, BlockStart, Finish, TextDelta, Usage
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import Session, TurnEndEvent, UserMessageEvent, encode_event
 from support.served import Served
 
-LOGGER = "columbina.apps.serve.server"
+LOGGER = "clavilux.apps.serve.server"
 HALF = chr(0xD83D)
 
 
@@ -435,7 +435,7 @@ async def stopped(served: Served, monkeypatch: pytest.MonkeyPatch) -> None:
     model.add(Reply(text="Thinking...", hold=True))
     await served.far.result("session/prompt", {"text": "Think."})
     await model.held()
-    monkeypatch.setattr("columbina.session.store.encode_event", full)
+    monkeypatch.setattr("clavilux.session.store.encode_event", full)
     model.release()
     await rested(served)
     monkeypatch.undo()
@@ -518,7 +518,7 @@ def last_status(served: Served) -> dict[str, Any]:
 async def test_the_models_that_have_no_known_price_are_named_from_the_beginning(
     served: Served, tmp_path: Path
 ) -> None:
-    await served.harness.ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    await served.harness.ctx.plugin(clavilux.prices, {"home": str(tmp_path)})
     await served.opened()
     before = last_status(served)
     served.harness.model.add(Reply(text="Hi.", usage=Usage(input_tokens=5, output_tokens=1)))
@@ -537,7 +537,7 @@ async def test_a_model_whose_price_is_known_is_not_named(served: Served, tmp_pat
     (tmp_path / "prices.yml").write_text(
         "- provider: scripted\n  model: script\n  input: 1\n  output: 2\n", encoding="utf-8"
     )
-    await served.harness.ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    await served.harness.ctx.plugin(clavilux.prices, {"home": str(tmp_path)})
     await served.opened()
     served.harness.model.add(Reply(text="Hi.", usage=Usage(input_tokens=5, output_tokens=1)))
 

@@ -1,6 +1,6 @@
 use super::*;
-use columbina_model::grade::{Grade, Link, Node, Param};
-use columbina_model::{Look, Photo};
+use clavilux_model::grade::{Grade, Link, Node, Param};
+use clavilux_model::{Look, Photo};
 
 fn reason(fault: &Fault) -> Value {
     serde_json::to_value(fault).unwrap()["data"]["reason"].clone()
@@ -222,11 +222,28 @@ fn a_file_that_is_not_one_of_presets_imports_nothing() {
     );
 }
 
+#[test]
+fn a_file_of_presets_that_an_older_version_exported_under_its_former_name_is_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let file = dir.path().join("in.json");
+    let good = json!({"name": "Good", "look": {"basic": {"exposure": 1.0}}});
+    fs::write(
+        &file,
+        json!({"format": legacy::PHOTO_PRESETS_FORMAT, "version": 1, "presets": [good]})
+            .to_string(),
+    )
+    .unwrap();
+    let kept = import(&root, &file).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].name, "Good");
+}
+
 /// A project with photo p1 whose grade has the node of the Photo tab and a corrector of its own.
 fn project_with_photo() -> Project {
     let mut project = Project::new();
     let mut photo = Photo::new("p1", "m1");
-    let mut tab = Node::new("n2", columbina_model::Kind::Photo);
+    let mut tab = Node::new("n2", clavilux_model::Kind::Photo);
     tab.kind = NodeKind::Photo(Box::new(Basic {
         exposure: 1.5,
         tint: -10.0,
@@ -276,7 +293,7 @@ fn the_look_saved_from_a_photo_is_every_slider_and_the_nodes_after_the_photo_tab
     assert_eq!(grade.nodes[0].id, "n3");
     assert_eq!(
         grade
-            .link_into("n3", columbina_model::Port::Rgb, 0)
+            .link_into("n3", clavilux_model::Port::Rgb, 0)
             .unwrap()
             .from,
         "source"
@@ -337,8 +354,8 @@ fn the_edit_of_applying_a_preset_is_written_as_the_wire_reads_it() {
         look: look(),
     };
     let written = apply_edit(&preset, &["p1".into(), "p2".into()], 60.0);
-    let edit: columbina_model::Change = serde_json::from_value(written).unwrap();
-    let columbina_model::Change::Edit(columbina_model::Edit::ApplyPhotoPreset {
+    let edit: clavilux_model::Change = serde_json::from_value(written).unwrap();
+    let clavilux_model::Change::Edit(clavilux_model::Edit::ApplyPhotoPreset {
         photos,
         preset: given,
         amount,

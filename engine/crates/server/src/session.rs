@@ -31,10 +31,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_media::MediaError;
-use columbina_model::grade::Target as GradeTarget;
-use columbina_model::{Applied, Change, History, Media, Op, Project, Proxy};
-use columbina_store::Saver;
+use clavilux_media::MediaError;
+use clavilux_model::grade::Target as GradeTarget;
+use clavilux_model::{Applied, Change, History, Media, Op, Project, Proxy};
+use clavilux_store::Saver;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -180,7 +180,7 @@ pub struct Engine {
     /// Whether the engine is headless, as `hello` answers it.
     headless: bool,
     /// Edits that recovery could not apply, delivered to every client after hello.
-    recovered_journals: Vec<columbina_store::JournalBackup>,
+    recovered_journals: Vec<clavilux_store::JournalBackup>,
     /// Told when the engine is to end, having yielded the project to the desktop
     /// (`engine.yield`).
     pub yielded: Arc<Notify>,
@@ -196,9 +196,9 @@ pub struct Engine {
     /// The project as `project.get` answers it, written once for a revision (`got`).
     got: got::Shared,
     /// The pixel store of the project: the bitmaps of the layers of its photos (photo spec §5).
-    pixels: Arc<columbina_pixels::Store>,
+    pixels: Arc<clavilux_pixels::Store>,
     /// What runs the models of the Photo page (photo spec §12).
-    ai: Arc<columbina_infer::Runtime>,
+    ai: Arc<clavilux_infer::Runtime>,
     /// The jobs on photos, run one at a time (photo spec §11).
     photo_jobs: Arc<crate::photo::jobs::Jobs>,
     /// What of the engine the jobs and the tools of photos hold: made the first time that it is
@@ -352,7 +352,7 @@ impl Engine {
         setup: transport::Setup,
         proxy_setup: &proxy::Setup,
     ) -> Engine {
-        let recovered_journals: Vec<columbina_store::JournalBackup> = saver
+        let recovered_journals: Vec<clavilux_store::JournalBackup> = saver
             .recovered_journals()
             .iter()
             .filter(|backup| backup.missing)
@@ -370,9 +370,23 @@ impl Engine {
         // for, deletes nothing written since.
         let started = std::time::SystemTime::now();
         let pixels = Arc::new(crate::photo::store::open(Path::new(&project)));
-        let ai = Arc::new(columbina_infer::Runtime::new(
-            columbina_infer::Paths::from_env(),
-        ));
+        let paths = clavilux_infer::Paths::from_env();
+        // The data root of an older version, renamed here where the desktop had not.
+        if let Some(renamed) = paths.renamed() {
+            log(
+                if renamed.error.is_none() {
+                    "ai_folder_renamed"
+                } else {
+                    "ai_folder_not_renamed"
+                },
+                &json!({
+                    "from": renamed.from,
+                    "to": renamed.to,
+                    "message": renamed.error,
+                }),
+            );
+        }
+        let ai = Arc::new(clavilux_infer::Runtime::new(paths));
         let photo_jobs = Arc::new(crate::photo::jobs::Jobs::new());
         // The video jobs, and the handle of the parts of video AI, made before anything that
         // draws or mixes, which each is given: the parts are attached to it once they are made
@@ -522,7 +536,7 @@ impl Engine {
         }
         let cache_folder = Arc::new(std::sync::Mutex::new(crate::cache_room::Folder::open(
             Path::new(&project),
-            columbina_cache::Budget::default(),
+            clavilux_cache::Budget::default(),
         )));
         // The timeline monitor draws from the render cache of the project and writes into it
         // what the settings of the project keep (plan of phase 6, RC8 and RC14).
@@ -606,7 +620,7 @@ impl Engine {
         let streams = facts::Reader::start(&state, limits);
         // Delete the files of the pixel store that nothing of this session names and that have
         // been unnamed for 30 days, a minute after the project is opened (photo spec §5.6): only
-        // where `COLUMBINA_PIXELS_GARBAGE` is `1`, and never in a session that names too little.
+        // where `CLAVILUX_PIXELS_GARBAGE` is `1`, and never in a session that names too little.
         crate::photo::store::start_garbage(crate::photo::store::Garbage {
             store: Arc::downgrade(&pixels),
             jobs: Arc::downgrade(&photo_jobs),
@@ -717,12 +731,12 @@ impl Engine {
     }
 
     /// The pixel store of the project (photo spec §5).
-    pub(crate) fn pixels(&self) -> &Arc<columbina_pixels::Store> {
+    pub(crate) fn pixels(&self) -> &Arc<clavilux_pixels::Store> {
         &self.pixels
     }
 
     /// What runs the models of the Photo page (photo spec §12).
-    pub(crate) fn ai(&self) -> &Arc<columbina_infer::Runtime> {
+    pub(crate) fn ai(&self) -> &Arc<clavilux_infer::Runtime> {
         &self.ai
     }
 
@@ -971,7 +985,7 @@ fn tell_waveform(
     state: &Mutex<State>,
     media: &Media,
     stream: Option<usize>,
-    mix: Option<&[columbina_model::ChannelSource]>,
+    mix: Option<&[clavilux_model::ChannelSource]>,
     remix: Option<u16>,
     bins: Option<(u64, u64)>,
     limits: Limits,
@@ -1091,7 +1105,7 @@ fn passes_written(state: &Arc<Mutex<State>>, limits: Limits) -> crate::play::rec
     let (passes, written) = std::sync::mpsc::channel::<crate::play::record::Commit>();
     let state = Arc::clone(state);
     let spawned = std::thread::Builder::new()
-        .name("columbina-record".into())
+        .name("clavilux-record".into())
         .spawn(move || {
             while let Ok(commit) = written.recv() {
                 write_pass(&state, commit, limits);
@@ -1126,9 +1140,9 @@ fn passes_written(state: &Arc<Mutex<State>>, limits: Limits) -> crate::play::rec
 fn write_pass(state: &Mutex<State>, commit: crate::play::record::Commit, limits: Limits) {
     let crate::play::record::Commit { edit, by, punch } = commit;
     let lanes = match edit {
-        columbina_model::Edit::RecordPass { timeline, lanes } => (timeline, lanes),
+        clavilux_model::Edit::RecordPass { timeline, lanes } => (timeline, lanes),
         // Fill Range and Glide Range (T16b): one edit, written whole.
-        columbina_model::Edit::LaneFill { .. } => {
+        clavilux_model::Edit::LaneFill { .. } => {
             write_whole(state, edit, by, limits);
             return;
         }
@@ -1140,13 +1154,13 @@ fn write_pass(state: &Mutex<State>, commit: crate::play::record::Commit, limits:
     let mut trial = Project::clone(locked.history.project());
     let (mut kept, mut failed, mut back) = (Vec::new(), Vec::new(), Vec::new());
     for lane in lanes {
-        let one = columbina_model::Edit::RecordPass {
+        let one = clavilux_model::Edit::RecordPass {
             timeline: timeline.clone(),
             lanes: vec![lane.clone()],
         };
-        match columbina_model::expand(&mut trial, one) {
+        match clavilux_model::expand(&mut trial, one) {
             Ok(_) => kept.push(lane),
-            Err(columbina_model::EditError::EmptyRange) => {}
+            Err(clavilux_model::EditError::EmptyRange) => {}
             Err(error) => {
                 let reason = serde_json::to_value(&error).unwrap_or_default()["reason"].clone();
                 let mut told = serde_json::to_value(&lane.of).unwrap_or_default();
@@ -1165,7 +1179,7 @@ fn write_pass(state: &Mutex<State>, commit: crate::play::record::Commit, limits:
     let revision = if kept.is_empty() {
         None
     } else {
-        let edit = columbina_model::Edit::RecordPass {
+        let edit = clavilux_model::Edit::RecordPass {
             timeline: timeline.clone(),
             lanes: kept,
         };
@@ -1215,8 +1229,8 @@ fn write_pass(state: &Mutex<State>, commit: crate::play::record::Commit, limits:
 
 /// Write an edit of the recording of automation that is not a pass (Fill Range, Glide Range;
 /// T16b) as one transaction, and tell everyone `automation.written`, as a pass is told.
-fn write_whole(state: &Mutex<State>, edit: columbina_model::Edit, by: Kind, limits: Limits) {
-    let columbina_model::Edit::LaneFill {
+fn write_whole(state: &Mutex<State>, edit: clavilux_model::Edit, by: Kind, limits: Limits) {
+    let clavilux_model::Edit::LaneFill {
         timeline,
         lanes,
         from,
@@ -1232,16 +1246,16 @@ fn write_whole(state: &Mutex<State>, edit: columbina_model::Edit, by: Kind, limi
     let mut trial = Project::clone(locked.history.project());
     let (mut kept, mut failed) = (Vec::new(), Vec::new());
     for lane in lanes {
-        let one = columbina_model::Edit::LaneFill {
+        let one = clavilux_model::Edit::LaneFill {
             timeline: timeline.clone(),
             lanes: vec![lane.clone()],
             from,
             to,
             glide,
         };
-        match columbina_model::expand(&mut trial, one) {
+        match clavilux_model::expand(&mut trial, one) {
             Ok(_) => kept.push(lane),
-            Err(columbina_model::EditError::EmptyRange) => {}
+            Err(clavilux_model::EditError::EmptyRange) => {}
             Err(error) => {
                 let reason = serde_json::to_value(&error).unwrap_or_default()["reason"].clone();
                 let mut told = serde_json::to_value(&lane.of).unwrap_or_default();
@@ -1255,7 +1269,7 @@ fn write_whole(state: &Mutex<State>, edit: columbina_model::Edit, by: Kind, limi
     let revision = if kept.is_empty() {
         None
     } else {
-        let edit = columbina_model::Edit::LaneFill {
+        let edit = clavilux_model::Edit::LaneFill {
             timeline: timeline.clone(),
             lanes: kept,
             from,
@@ -1333,8 +1347,8 @@ async fn automation_call(
 
 /// Read-only parameter catalogue, derived from the exact model used by lane validation.
 async fn automation_parameters(engine: &Engine, params: Option<&RawValue>) -> Result<Value, Fault> {
-    use columbina_model::audio::{automation as a, param::LaneScale};
-    use columbina_model::{LanesOf, TrackKind};
+    use clavilux_model::audio::{automation as a, param::LaneScale};
+    use clavilux_model::{LanesOf, TrackKind};
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Asked {
@@ -1387,7 +1401,7 @@ async fn automation_parameters(engine: &Engine, params: Option<&RawValue>) -> Re
         let (min, max) = a::range_of(owner, &path, value);
         // Legal negative levels are unbounded; the UI shares the mixer's silence stop.
         #[allow(clippy::float_cmp, reason = "exact sentinel supplied by the parameter schema")]
-        let display_min = if min == -f64::MAX { f64::from(columbina_audio::constants::SILENCE_DB) } else { min };
+        let display_min = if min == -f64::MAX { f64::from(clavilux_audio::constants::SILENCE_DB) } else { min };
         Some(json!({ "path": path, "kind": kind, "scale": LaneScale::of_path(&path), "value": value, "min": min, "max": max, "display_min": display_min, "display_max": max }))
     }).collect();
     Ok(json!({ "revision": state.history.revision(), "of": asked.of, "parameters": parameters }))
@@ -1398,13 +1412,13 @@ async fn automation_parameters(engine: &Engine, params: Option<&RawValue>) -> Re
 #[serde(deny_unknown_fields)]
 struct CopyParams {
     timeline: String,
-    of: Vec<columbina_model::LanesOf>,
+    of: Vec<clavilux_model::LanesOf>,
     #[serde(default)]
-    from: Option<columbina_model::Time>,
+    from: Option<clavilux_model::Time>,
     #[serde(default)]
-    to: Option<columbina_model::Time>,
+    to: Option<clavilux_model::Time>,
     #[serde(default)]
-    at: Option<columbina_model::Time>,
+    at: Option<clavilux_model::Time>,
 }
 
 /// `automation.copy` (T16b, p. 3913): of the tracks, buses and VCAs named, the lanes of the
@@ -1434,7 +1448,7 @@ async fn automation_copy(engine: &Engine, params: Option<&RawValue>) -> Result<V
                     json!({"reason": "missing", "what": "timeline", "id": asked.timeline}),
                 )
             })?;
-        let lanes = columbina_model::edit::copy_lanes(timeline, &asked.of, range, asked.at)
+        let lanes = clavilux_model::edit::copy_lanes(timeline, &asked.of, range, asked.at)
             .map_err(|error| {
                 let data = serde_json::to_value(&error).unwrap_or_default();
                 Fault::params(error.to_string()).with_data(data)
@@ -1500,7 +1514,7 @@ fn tell_named(state: &Mutex<State>, method: &str, params: &serde_json::Value, li
 /// waited for: so it is told from a thread of its own.
 fn refusal_teller(state: &Arc<Mutex<State>>, limits: Limits) -> crate::gpu::Teller {
     let state = Arc::downgrade(state);
-    Arc::new(move |refusal: &columbina_compose::Refusal| {
+    Arc::new(move |refusal: &clavilux_compose::Refusal| {
         let params = json!({
             "message": refusal.message,
             "kind": "software_grade",
@@ -1510,7 +1524,7 @@ fn refusal_teller(state: &Arc<Mutex<State>>, limits: Limits) -> crate::gpu::Tell
         });
         let state = state.clone();
         let spawned = std::thread::Builder::new()
-            .name("columbina-tell-refusal".into())
+            .name("clavilux-tell-refusal".into())
             .spawn(move || {
                 if let Some(state) = state.upgrade() {
                     tell_named(&state, "engine.error", &params, limits);
@@ -1530,7 +1544,7 @@ fn refusal_teller(state: &Arc<Mutex<State>>, limits: Limits) -> crate::gpu::Tell
 /// cannot be started (which is logged).
 fn sidecars_of(state: &Arc<Mutex<State>>, limits: Limits) -> Option<crate::sidecars::Sidecars> {
     let report = sidecar_report(state, limits);
-    let started = crate::sidecars::Sidecars::of(columbina_media::raw::shared(), report);
+    let started = crate::sidecars::Sidecars::of(clavilux_media::raw::shared(), report);
     if let Err(error) = &started {
         log(
             "sidecars_not_started",
@@ -1986,7 +2000,7 @@ impl State {
                 .change_with(requested, kind.as_str(), &mut names),
         }
         .map_err(|error| {
-            if matches!(error, columbina_model::TransactionError::Empty)
+            if matches!(error, clavilux_model::TransactionError::Empty)
                 && gesture.is_some_and(|(key, end)| {
                     !end && self.history.gesture().is_some_and(|(open, _)| open == key)
                 })
@@ -3045,7 +3059,7 @@ fn sampled(
             probe::Drawn {
                 gpu,
                 target,
-                signal: columbina_compose::scopes::Signal::default(),
+                signal: clavilux_compose::scopes::Signal::default(),
             },
             None,
         ),
@@ -3429,6 +3443,7 @@ struct Hello {
 struct HelloResult<'a> {
     engine: &'a str,
     protocol: u32,
+    features: u32,
     revision: u64,
     project: &'a str,
     pid: u32,
@@ -3483,6 +3498,7 @@ async fn hello(
         &HelloResult {
             engine: ENGINE_VERSION,
             protocol: rpc::PROTOCOL,
+            features: rpc::FEATURES,
             revision: state.history.revision(),
             project: &engine.project,
             pid: engine.pid,
@@ -3594,7 +3610,7 @@ async fn timeline_duration(
         })?;
     let line = rpc::result_line(
         id,
-        &json!({"frames": columbina_model::resolve::duration(timeline)}),
+        &json!({"frames": clavilux_model::resolve::duration(timeline)}),
     );
     Ok(engine.finish(state, connection, line))
 }
@@ -3989,12 +4005,13 @@ fn check_proxies(ops: &[names::Input], dir: &Path) -> Result<(), Fault> {
             _ => None,
         };
         if let Some(proxy) = proxy.filter(|proxy| !proxy::owned(dir, Path::new(&proxy.path))) {
-            let error = columbina_model::OpError::NotAProxyPath {
+            let error = clavilux_model::OpError::NotAProxyPath {
                 path: proxy.path.clone(),
             };
-            return Err(Fault::refused(
-                &columbina_model::TransactionError::Refused { index, error },
-            ));
+            return Err(Fault::refused(&clavilux_model::TransactionError::Refused {
+                index,
+                error,
+            }));
         }
     }
     Ok(())
@@ -4175,7 +4192,7 @@ struct Import {
     bin: Option<String>,
     /// The rate of a sequence of `CinemaDNG` whose frames say none (`needs_rate`).
     #[serde(default)]
-    rate: Option<columbina_model::Rate>,
+    rate: Option<clavilux_model::Rate>,
     /// Whether the raw files of cameras, DNGs among them, are taken in as stills, never as
     /// frames of `CinemaDNG`: as the Photo page takes them in.
     #[serde(default)]
@@ -4189,7 +4206,7 @@ struct Inspect {
     paths: Vec<String>,
     /// As [`Import::rate`].
     #[serde(default)]
-    rate: Option<columbina_model::Rate>,
+    rate: Option<clavilux_model::Rate>,
     /// As [`Import::stills`].
     #[serde(default)]
     stills: bool,
@@ -4318,13 +4335,13 @@ async fn read_all(
     reading: &Arc<Semaphore>,
     gate: Option<&PathBuf>,
     paths: Vec<String>,
-    rate: Option<columbina_model::Rate>,
+    rate: Option<clavilux_model::Rate>,
     stills: bool,
 ) -> Result<Vec<Media>, Fault> {
     let paths = if stills {
         paths
     } else {
-        columbina_media::cinema_dng::once_each(paths)
+        clavilux_media::cinema_dng::once_each(paths)
     };
     let stop = Arc::new(AtomicBool::new(false));
     let mut tasks = Vec::with_capacity(paths.len());
@@ -4414,10 +4431,10 @@ fn read(path: &str) -> Result<Media, MediaError> {
 /// is a still.
 pub(crate) fn read_as(
     path: &str,
-    rate: Option<columbina_model::Rate>,
+    rate: Option<clavilux_model::Rate>,
     stills: bool,
 ) -> Result<Media, MediaError> {
-    use columbina_media::{cinema_dng, raw_still};
+    use clavilux_media::{cinema_dng, raw_still};
     let full = std::path::absolute(Path::new(path))?;
     let sequence = if stills {
         None
@@ -4429,14 +4446,14 @@ pub(crate) fn read_as(
         let facts = cinema_dng::probe(&first, rate)?.facts;
         (first, sequence.identity()?, facts, Some(sequence.name()))
     } else if stills && raw_still::is_raw(&full, true) {
-        let identity = columbina_media::identity(&full)?;
+        let identity = clavilux_media::identity(&full)?;
         (full.clone(), identity, raw_still::probe(&full)?.facts, None)
     } else {
-        let identity = columbina_media::identity(&full)?;
-        (full.clone(), identity, columbina_media::probe(&full)?, None)
+        let identity = clavilux_media::identity(&full)?;
+        (full.clone(), identity, clavilux_media::probe(&full)?, None)
     };
     let codec = facts.video.as_ref().map(|video| video.codec.as_str());
-    let read_by = crate::raw_state::read_by(columbina_media::raw::shared(), &full, codec);
+    let read_by = crate::raw_state::read_by(clavilux_media::raw::shared(), &full, codec);
     let name = match shown {
         Some(shown) => shown,
         None => full
@@ -4456,11 +4473,11 @@ pub(crate) fn read_as(
         bin: None,
         mark_in: None,
         mark_out: None,
-        color_override: columbina_model::ColorOverride::default(),
+        color_override: clavilux_model::ColorOverride::default(),
         audio_config: None,
-        slate: columbina_model::Slate::default(),
+        slate: clavilux_model::Slate::default(),
         raw: None,
         read_by,
-        ai: columbina_model::ai::MediaAi::default(),
+        ai: clavilux_model::ai::MediaAi::default(),
     })
 }

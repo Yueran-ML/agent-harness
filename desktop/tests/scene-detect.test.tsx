@@ -305,7 +305,7 @@ describe('the actions of scene cuts', () => {
     openSceneDetector(ctx, 'm2');
     openSceneDetector(ctx, 'gone');
     expect(vi.mocked(ctx.openWindow).mock.calls).toHaveLength(1);
-    expect(vi.mocked(ctx.onProblem).mock.calls).toEqual([['Media with moving pictures is needed to find scene cuts.'], ['This media is not in the project.']]);
+    expect(vi.mocked(ctx.onProblem).mock.calls).toEqual([['Video media is needed to find scene cuts.'], ['This media is not in the project.']]);
   });
 
   it('open Detect Scene Cuts on a timeline with clips of moving pictures, on the In to Out of the page where it gives one', () => {
@@ -318,7 +318,7 @@ describe('the actions of scene cuts', () => {
     ]);
     detectSceneCuts(ctx, 't2');
     detectSceneCuts(ctx, 't9');
-    expect(vi.mocked(ctx.onProblem).mock.calls).toEqual([['This timeline has no clips with moving pictures to cut.'], ['This timeline is not in the project.']]);
+    expect(vi.mocked(ctx.onProblem).mock.calls).toEqual([['This timeline has no video clips to cut.'], ['This timeline is not in the project.']]);
   });
 });
 
@@ -335,7 +335,7 @@ describe('the Scene Detect window', () => {
     expect([...first.children].map(cell => cell.textContent)).toEqual(['1', '50', '01:00:02:00']);
     expect(byTest('scene-cut-count').textContent).toBe('4 cuts');
     expect(byTest('scene-detect-method').textContent).toBe('Found by TransNetV2');
-    expect(byTest('scene-detect-analysed').textContent).toBe('Analysed 100%');
+    expect(byTest('scene-detect-analysed').textContent).toBe('Analyzed 100%');
     expect(byTest('scene-graph-cuts').getAttribute('d')).toBe('M202 100V10M206 100V40M798 100V30M802 100V20');
     expect(byTest('scene-graph-below').getAttribute('d')).toBe('M482 100V70');
     expect(screen.queryByTestId('scene-detect-model')).toBeNull();
@@ -431,7 +431,7 @@ describe('the Scene Detect window', () => {
   it('tells a reader the key of Delete as the system has it: Backspace on macOS, which deletes the cut as Delete does, and Delete elsewhere', async () => {
     for (const [platform, named] of [['darwin', 'Backspace'], ['win32', 'Delete'], ['linux', 'Delete']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const shell = shellOf();
       shell.mount(ctx => <SceneDetectWindow ctx={ctx} onClose={() => {}} media="m1" />);
       await settle();
@@ -501,7 +501,7 @@ describe('the Scene Detect window', () => {
     shell.mount(ctx => <SceneDetectWindow ctx={ctx} onClose={() => {}} media="m1" />);
     await settle();
     expect(shell.calls('scene.probabilities')).toEqual([]);
-    expect(byTest('scene-detect-not-analysed').textContent).toBe('This media has not been analysed yet. Press Auto Scene Detect to find its cuts.');
+    expect(byTest('scene-detect-not-analysed').textContent).toBe('This media has not been analyzed yet. Press Auto Scene Detect to find its cuts.');
     fireEvent.click(button('scene-auto-detect'));
     await settle();
     expect(shell.calls('video.job')).toEqual([{ job: { kind: 'scene_cuts', media: 'm1' } }]);
@@ -580,7 +580,7 @@ describe('the Scene Detect window', () => {
     fireEvent.click(button('scene-options'));
     fireEvent.click(button('scene-option-load'));
     await settle();
-    expect(byTest('scene-detect-notice').textContent).toBe('This cut list is of another media.');
+    expect(byTest('scene-detect-notice').textContent).toBe('This cut list belongs to another media item.');
     expect(listed()).toEqual([50, 120, 200]);
   });
 
@@ -605,7 +605,7 @@ describe('the Scene Detect window', () => {
     const shell = shellOf();
     shell.mount(ctx => <SceneDetectWindow ctx={ctx} onClose={() => {}} media="m2" />);
     await settle();
-    expect(byTest('scene-detect-none').textContent).toBe('Media with moving pictures is needed to find scene cuts.');
+    expect(byTest('scene-detect-none').textContent).toBe('Video media is needed to find scene cuts.');
     expect(byTest('scene-detect-window').dataset.media).toBe('m2');
     expect(shell.calls('video.series')).toEqual([]);
   });
@@ -659,7 +659,7 @@ describe('the dialog of Detect Scene Cuts', () => {
     const shell = shellOf({ installed: false });
     shell.mount(ctx => <DetectCutsDialog ctx={ctx} onClose={() => {}} timeline="t2" />);
     await settle();
-    expect(byTest('detect-cuts-nothing').textContent).toBe('This timeline has no clips with moving pictures to cut.');
+    expect(byTest('detect-cuts-nothing').textContent).toBe('This timeline has no video clips to cut.');
     expect(button('detect-cuts-detect').disabled).toBe(true);
     expect(byTest('detect-cuts-model')).toBeTruthy();
     fireEvent.change(byTest('detect-cuts-method'), { target: { value: 'classic' } });

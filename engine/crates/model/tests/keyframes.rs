@@ -4,13 +4,13 @@
 
 use std::collections::BTreeMap;
 
-use columbina_model::edit::Edge;
-use columbina_model::grade::{Interp, Key, Kind, Link, Node, NodeKind, Param};
-use columbina_model::keyframes::{Align, KeyClock};
-use columbina_model::resolve::{video_at, Content};
-use columbina_model::shared::shared;
-use columbina_model::span::media_frame;
-use columbina_model::{
+use clavilux_model::edit::Edge;
+use clavilux_model::grade::{Interp, Key, Kind, Link, Node, NodeKind, Param};
+use clavilux_model::keyframes::{Align, KeyClock};
+use clavilux_model::resolve::{video_at, Content};
+use clavilux_model::shared::shared;
+use clavilux_model::span::media_frame;
+use clavilux_model::{
     apply, expand, Clip, Edit, Grade, Group, Material, Project, Rate, Source, Speed, Target, Time,
     TitleStyle, TrackKind,
 };
@@ -332,10 +332,10 @@ fn a_title_a_colour_and_a_still_count_the_frames_of_the_clip() {
     let style = TitleStyle {
         font: String::new(),
         size: 40.0.into(),
-        color: columbina_model::Rgba([255; 4]),
+        color: clavilux_model::Rgba([255; 4]),
         x: 0.5.into(),
         y: 0.5.into(),
-        align: columbina_model::TextAlign::Center,
+        align: clavilux_model::TextAlign::Center,
         stroke: None,
         shadow: None,
         background: None,
@@ -374,7 +374,7 @@ fn a_title_a_colour_and_a_still_count_the_frames_of_the_clip() {
     let colour = Clip::new(
         "c3",
         Source::Color {
-            color: columbina_model::Rgba([0, 0, 0, 255]),
+            color: clavilux_model::Rgba([0, 0, 0, 255]),
         },
         300,
         10,
@@ -509,7 +509,7 @@ fn keys_copied_to_or_from_a_clip_of_no_source_align_with_the_start_frames() {
     let colour = Clip::new(
         "c6",
         Source::Color {
-            color: columbina_model::Rgba([0, 0, 0, 255]),
+            color: clavilux_model::Rgba([0, 0, 0, 255]),
         },
         200,
         30,

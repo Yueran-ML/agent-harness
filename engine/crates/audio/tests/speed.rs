@@ -10,9 +10,9 @@ mod session;
 
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::graph::{Graph, Options, Purpose, Warp};
-use columbina_model::{Lane, LaneKind, LanePoint, Project, Time};
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::graph::{Graph, Options, Purpose, Warp};
+use clavilux_model::{Lane, LaneKind, LanePoint, Project, Time};
 
 use common::{cents, peak_frequency};
 use session::{largest_step, one_track, Sim, Tone, RATE};
@@ -317,7 +317,7 @@ fn a_change_of_speed_while_it_plays_is_a_crossfade_with_no_click_and_no_new_sess
             &project,
             at,
             TONE,
-            (columbina_audio::graph::node_of, warp, None),
+            (clavilux_audio::graph::node_of, warp, None),
         );
         let after = played(&mut after, 60);
         let at = usize::try_from(at - MIDDLE).unwrap();
@@ -466,7 +466,7 @@ fn the_span_of_a_warp_is_exactly_the_samples_out_that_lie_in_a_range_of_the_time
 fn corrected() -> Project {
     let mut project = one_track();
     let track = &mut project.timelines[0].tracks[0];
-    track.clips[0].speed = columbina_model::Speed { num: 4, den: 5 };
+    track.clips[0].speed = clavilux_model::Speed { num: 4, den: 5 };
     track.clips[0].pitch_correction = true;
     let point = |ticks: i64, value: f64| LanePoint {
         at: Time { ticks, scale: RATE },

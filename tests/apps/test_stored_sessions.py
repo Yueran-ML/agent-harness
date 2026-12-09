@@ -1,4 +1,4 @@
-"""``columbina sessions``: the stored sessions of a directory, listed, shown and copied."""
+"""``clavilux sessions``: the stored sessions of a directory, listed, shown and copied."""
 
 import asyncio
 import os
@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 import yaml
 
-import columbina.agent
-import columbina.session
-from columbina.agent import CUT_OFF
-from columbina.apps.launcher import main
-from columbina.apps.sessions import shown
-from columbina.apps.terminal_text import STAND_IN
-from columbina.kernel import Context
-from columbina.llm import (
+import clavilux.agent
+import clavilux.session
+from clavilux.agent import CUT_OFF
+from clavilux.apps.launcher import main
+from clavilux.apps.sessions import shown
+from clavilux.apps.terminal_text import STAND_IN
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     TextBlock,
     ToolCallBlock,
@@ -24,7 +24,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     SESSIONS,
     AssistantMessageEvent,
     EndSeedEvent,
@@ -39,7 +39,7 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.session.store import SESSION_FILE, workspace_key
+from clavilux.session.store import SESSION_FILE, workspace_key
 from support.launch import profile, stored, with_notes
 from support.spellings import needs_case_ignored
 
@@ -84,8 +84,8 @@ def written(home: Path, work: Path, session_id: str, *happened: EventData) -> No
     async def write() -> None:
         ctx = Context()
         try:
-            await ctx.plugin(columbina.session, {"root": home / "sessions"})
-            await ctx.plugin(columbina.agent)
+            await ctx.plugin(clavilux.session, {"root": home / "sessions"})
+            await ctx.plugin(clavilux.agent)
             session = ctx.use(SESSIONS).create(ctx, work, session_id=session_id)
             for data in happened:
                 session.append(data)
@@ -222,7 +222,7 @@ def test_a_directory_of_a_profile_in_another_case_keeps_the_dollar_signs_of_its_
     assert len(list((home / "sessions" / workspace_key(work)).iterdir())) == 1
 
 
-@pytest.mark.parametrize("name", ["Work$$1", "Work${1", "Work${COLUMBINA_HOME}"])
+@pytest.mark.parametrize("name", ["Work$$1", "Work${1", "Work${CLAVILUX_HOME}"])
 @pytest.mark.parametrize("named", [True, False], ids=["named", "started-in"])
 def test_a_session_in_a_directory_whose_name_holds_a_dollar_sign_is_kept_where_its_sessions_are(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, named: bool
@@ -535,7 +535,7 @@ def test_a_session_in_which_no_turn_has_ended_is_not_copied(
 
     assert (code, out) == (2, "")
     assert err == (
-        "columbina: no turn of the session 's-1' has come to its end, so there is nothing to copy\n"
+        "clavilux: no turn of the session 's-1' has come to its end, so there is nothing to copy\n"
     )
     assert sorted(path.name for path in file_of(home, work, "s-1").parent.parent.iterdir()) == [
         "s-1"
@@ -552,7 +552,7 @@ def test_a_session_that_is_not_stored_is_said_to_be_missing(
     code, out, err = looked(what, "nowhere", "--cwd", str(work), capsys=capsys)
 
     assert (code, out) == (2, "")
-    assert err.startswith("columbina: there is no session file at ")
+    assert err.startswith("clavilux: there is no session file at ")
 
 
 def test_an_id_that_cannot_name_a_session_is_refused(
@@ -579,7 +579,7 @@ def test_a_copy_does_not_take_the_place_of_a_session_that_is_stored(
     code, out, err = looked("fork", "s-1", "--cwd", str(work), "--session-id", "s-1", capsys=capsys)
 
     assert (code, out) == (2, "")
-    assert err == "columbina: a session 's-1' is stored already\n"
+    assert err == "clavilux: a session 's-1' is stored already\n"
     assert file_of(home, work, "s-1").read_bytes() == before
 
 
@@ -636,7 +636,7 @@ def test_a_profile_that_stores_no_sessions_has_none_to_look_at(
     code, _, err = looked("list", "--cwd", str(work), "--patch", str(without), capsys=capsys)
     assert code == 2
     assert err == (
-        "columbina: the profile has no entry 'session', or it is disabled, so there are no "
+        "clavilux: the profile has no entry 'session', or it is disabled, so there are no "
         "stored sessions to look at\n"
     )
 
@@ -646,14 +646,14 @@ def test_an_entry_that_is_called_session_and_stores_none_is_told_apart(
 ) -> None:
     # The name of an entry says nothing about what its plugin provides.
     only = tmp_path / "only.yml"
-    entry = {"id": "session", "plugin": "columbina.commands"}
+    entry = {"id": "session", "plugin": "clavilux.commands"}
     only.write_text(yaml.safe_dump([{"insert": [entry]}]), encoding="utf-8")
 
     code, out, err = looked("list", "--cwd", str(work), "--profile", str(only), capsys=capsys)
 
     assert (code, out) == (2, "")
     assert err == (
-        "columbina: the entry 'session' of this profile provides no sessions, so there are "
+        "clavilux: the entry 'session' of this profile provides no sessions, so there are "
         "none to look at\n"
     )
 

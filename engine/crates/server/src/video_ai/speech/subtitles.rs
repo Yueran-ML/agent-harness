@@ -35,20 +35,20 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_ai::speech::captions::{self, Broken, Parsed};
-use columbina_ai::speech::textcut::{self, TimedWord};
-use columbina_infer::models::sound::yamnet;
-use columbina_infer::models::speech::qwen3_aligner;
-use columbina_infer::{InferError, Input};
-use columbina_model::captions::{CueWord, SubtitleSettings};
-use columbina_model::transcript::{
+use clavilux_ai::speech::captions::{self, Broken, Parsed};
+use clavilux_ai::speech::textcut::{self, TimedWord};
+use clavilux_infer::models::sound::yamnet;
+use clavilux_infer::models::speech::qwen3_aligner;
+use clavilux_infer::{InferError, Input};
+use clavilux_model::captions::{CueWord, SubtitleSettings};
+use clavilux_model::transcript::{
     Speaker, Transcript, TranscriptRef, VoicePrints, Word, SILENCE_US, TRANSCRIPT_VERSION,
 };
-use columbina_model::{
+use clavilux_model::{
     expand, Clip, CueItem, Edit, EditError, Id, Identity, Media, Op, Project, Rate, Shared,
     Timeline, Track, TrackKind,
 };
-use columbina_pixels::Store;
+use clavilux_pixels::Store;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -680,8 +680,8 @@ fn media_span(clip: &Clip, first: i64, end: i64, rate: Rate) -> (i64, i64) {
         return (0, 0);
     };
     let scale = source_in.scale.max(1);
-    let one = columbina_model::span::source_tick(clip, first, rate, scale);
-    let other = columbina_model::span::source_tick(clip, end, rate, scale);
+    let one = clavilux_model::span::source_tick(clip, first, rate, scale);
+    let other = clavilux_model::span::source_tick(clip, end, rate, scale);
     (us_of(one.min(other), scale), us_of(one.max(other), scale))
 }
 
@@ -1597,7 +1597,7 @@ mod tests {
     //! rules of the module, at the 25 frames a second of the sample project (a frame is 40 ms),
     //! whose media `m1` lasts 10 s and is cut whole by the clips `c1` (V1) and `c2` (A1).
 
-    use columbina_model::{apply, Change, Cue, Time};
+    use clavilux_model::{apply, Change, Cue, Time};
 
     use super::*;
 

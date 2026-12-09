@@ -1,6 +1,6 @@
 //! The sound of a clip whose sound by models is in force (video spec §15.1): its media's sound as
 //! the mixer reads it ([`Reader`]), the stems that the `stems` job made of it mixed in
-//! (`columbina_ai::sound::mix`), and the Dialogue Leveler's envelope after the mix.
+//! (`clavilux_ai::sound::mix`), and the Dialogue Leveler's envelope after the mix.
 //!
 //! The stems are kept at 48 kHz in blocks of 10 s of media time (`sound::plan`). At another rate
 //! of the timeline, each run of them is made that rate by `media_io::resample`, from a little
@@ -18,13 +18,13 @@
 //! envelope of the two seconds ahead, are read into the store's memory on its own thread.
 //!
 //! Nothing here runs on the thread of the mix: the readers ahead of playback
-//! (`columbina_audio::play::fetcher`), the thread that builds a graph, an export's worker and an
+//! (`clavilux_audio::play::fetcher`), the thread that builds a graph, an export's worker and an
 //! analysis read through it.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use columbina_ai::sound::mix::{apply_gain_envelope, Along, Mix, BLOCKS_A_SECOND};
+use clavilux_ai::sound::mix::{apply_gain_envelope, Along, Mix, BLOCKS_A_SECOND};
 
 use super::reader::Reader;
 use crate::video_ai::media_io;
@@ -35,7 +35,7 @@ use crate::video_ai::store::{Series, SeriesId, Stores};
 
 /// How many samples at 48 kHz a run of the stems that is made the rate of the timeline reaches
 /// beyond what is read on either side, at the least: more than the filter of the resampler
-/// reaches (16 to 18 samples at the rates of sound, `columbina_audio::graph::clip::radius`).
+/// reaches (16 to 18 samples at the rates of sound, `clavilux_audio::graph::clip::radius`).
 const MARGIN: i64 = 64;
 
 /// How many blocks of the envelope of the Leveler (of 100 ms) are read into the store's memory

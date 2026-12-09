@@ -44,7 +44,7 @@ function whySaid(why: Why, hints: MaskHints, noCorrector: string): string {
     case 'photo': return hints['Photos are not masked by Magic Mask.'];
     case 'node': return noCorrector;
     case 'level': return hints['Magic Mask works on the grade of a clip, not on that of a timeline or a group.'];
-    case 'media': return hints['Magic Mask works on clips of media, not on titles, colours or nested timelines.'];
+    case 'media': return hints['Magic Mask works on clips of media, not on titles, colors or nested timelines.'];
     default: return hints['There is no clip at the playhead.'];
   }
 }

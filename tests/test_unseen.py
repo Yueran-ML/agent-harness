@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.unseen import unseen
+from clavilux.unseen import unseen
 
 SEEN = ["a", "Z", "0", "-", "~", chr(0xE9), chr(0x4E2D), chr(0x1F600), chr(0x0301), chr(0x3042)]
 """Letters of several scripts, a digit, signs, a face, and an accent that sits on a letter."""

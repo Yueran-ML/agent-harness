@@ -8,8 +8,8 @@
 //! many pictures the export drew from the cache ([`Exporting::read`]), and one case fills the
 //! cache with pictures that are wrong, under the right keys, and finds the export changed.
 //!
-//! Without a card the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1; the one of a clip
-//! of media also without ffmpeg (`COLUMBINA_REQUIRE_FFMPEG`).
+//! Without a card the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1; the one of a clip
+//! of media also without ffmpeg (`CLAVILUX_REQUIRE_FFMPEG`).
 //!
 //! The clips of Optical Flow and of camera raw that have no composition are drawn through an
 //! intermediate picture of their source where the cache may keep them (RC16), and their exports
@@ -29,24 +29,24 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_cache::key::Memo;
-use columbina_cache::payload::{self, Picture as Payload};
-use columbina_cache::{gate, Budget, Engine, Entry, Format, Key, Kind, Reader, Store, Volume};
-use columbina_compose::{Compositor, Target};
-use columbina_media::columbina_libraw::synthetic::Dng;
-use columbina_media::Hardware;
-use columbina_model::fusion::{
+use clavilux_cache::key::Memo;
+use clavilux_cache::payload::{self, Picture as Payload};
+use clavilux_cache::{gate, Budget, Engine, Entry, Format, Key, Kind, Reader, Store, Volume};
+use clavilux_compose::{Compositor, Target};
+use clavilux_media::clavilux_libraw::synthetic::Dng;
+use clavilux_media::Hardware;
+use clavilux_model::fusion::{
     Composition, Input, Kind as NodeKind, Link, Node, NodeKind as Params,
 };
-use columbina_model::project::{
+use clavilux_model::project::{
     Clip, Source as ClipSource, TextAlign, TitleStyle, Track, TrackKind,
 };
-use columbina_model::render_cache::{CacheMode, Mark};
-use columbina_model::retime::RetimeProcess;
-use columbina_model::shared::shared;
-use columbina_model::stabilize::{numbers_of, Analysis, Method, Stabilize};
-use columbina_model::{resolve, Project, Rgba, Time};
-use columbina_track::Motion;
+use clavilux_model::render_cache::{CacheMode, Mark};
+use clavilux_model::retime::RetimeProcess;
+use clavilux_model::shared::shared;
+use clavilux_model::stabilize::{numbers_of, Analysis, Method, Stabilize};
+use clavilux_model::{resolve, Project, Rgba, Time};
+use clavilux_track::Motion;
 use serde_json::Value;
 
 use super::{Plan, Renders, Request, Shot, VideoCodec, VideoQuality, Worker};
@@ -159,14 +159,14 @@ fn title(id: &str, text: &str, start: i64, length: i64) -> Clip {
 }
 
 /// A grade of one corrector, set by `set`.
-fn corrector(set: impl FnOnce(&mut columbina_model::Corrector)) -> columbina_model::Grade {
-    use columbina_model::{Kind, Link, Node, NodeKind};
+fn corrector(set: impl FnOnce(&mut clavilux_model::Corrector)) -> clavilux_model::Grade {
+    use clavilux_model::{Kind, Link, Node, NodeKind};
     let mut node = Node::new("n1", Kind::Corrector);
     let NodeKind::Corrector(settings) = &mut node.kind else {
         unreachable!("a corrector")
     };
     set(settings);
-    columbina_model::Grade {
+    clavilux_model::Grade {
         nodes: vec![node],
         links: vec![Link::rgb("source", "n1"), Link::rgb("n1", "output")],
     }
@@ -352,7 +352,7 @@ fn bytes_of(shot: &Shot, kept: bool) -> Vec<u8> {
 /// and none written.
 fn frames_of(worker: &mut Worker) -> Vec<Vec<u8>> {
     let project = Arc::clone(&worker.plan.project);
-    let timeline: &columbina_model::Timeline = &project.timelines[worker.plan.timeline];
+    let timeline: &clavilux_model::Timeline = &project.timelines[worker.plan.timeline];
     let mut drawing = worker.drawing(timeline).unwrap();
     let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
     let indexed = resolve::Indexed::of(timeline);
@@ -470,7 +470,7 @@ const SAME: [usize; 0] = [];
 
 /// Whether there is a card; where there is none, a test is skipped.
 fn card() -> bool {
-    columbina_compose::gpu_for_tests().is_some()
+    clavilux_compose::gpu_for_tests().is_some()
 }
 
 #[test]
@@ -504,10 +504,10 @@ fn an_export_that_reads_the_pictures_of_compositions_gives_the_frames_that_it_wo
 /// t1 of [`project_of`] with c1 alone, 6 frames of the sample of 1080p from its first, made
 /// smaller and composed over blue, the colour of the project as `color` says; none without the
 /// sample.
-fn media_composed(color: columbina_model::ColorSettings) -> Option<Project> {
+fn media_composed(color: clavilux_model::ColorSettings) -> Option<Project> {
     let sample = test_media::media(Sample::Fhd)?;
     let mut project = project_of();
-    let facts = columbina_media::probe(&sample.path).unwrap();
+    let facts = clavilux_media::probe(&sample.path).unwrap();
     let scale = facts.duration.scale;
     project.media[0].path = sample.path.to_string_lossy().into_owned();
     project.media[0].facts = facts;
@@ -526,7 +526,7 @@ fn an_export_of_a_clip_of_media_composed_reads_its_pictures_and_gives_the_same_f
     if !card() {
         return;
     }
-    let Some(project) = media_composed(columbina_model::ColorSettings::default()) else {
+    let Some(project) = media_composed(clavilux_model::ColorSettings::default()) else {
         return;
     };
     let exports = Exports::new();
@@ -543,9 +543,9 @@ fn under_colour_management_an_export_that_reads_the_pictures_of_media_gives_the_
     if !card() {
         return;
     }
-    let managed = columbina_model::ColorSettings {
-        science: columbina_model::Science::YrgbManaged,
-        ..columbina_model::ColorSettings::default()
+    let managed = clavilux_model::ColorSettings {
+        science: clavilux_model::Science::YrgbManaged,
+        ..clavilux_model::ColorSettings::default()
     };
     let Some(project) = media_composed(managed) else {
         return;
@@ -582,7 +582,7 @@ fn an_export_that_reads_the_pictures_of_a_stabilized_clip_of_media_gives_the_sam
     if !card() {
         return;
     }
-    let Some(mut project) = media_composed(columbina_model::ColorSettings::default()) else {
+    let Some(mut project) = media_composed(clavilux_model::ColorSettings::default()) else {
         return;
     };
     let clip = clip_mut(&mut project, "c1");
@@ -750,7 +750,7 @@ fn after_the_grade_of_the_timeline_changes_the_pictures_of_clips_are_read_and_th
     assert_eq!(exports.fill(&project, 0..20, Fill::Spans), 20);
     let mut graded = project.clone();
     graded.timelines[0].grade = corrector(|settings| {
-        settings.primaries.gain.y = columbina_model::Param::Fixed(0.8);
+        settings.primaries.gain.y = clavilux_model::Param::Fixed(0.8);
     });
     assert_eq!(exports.span_key(&graded, 5), exports.span_key(&project, 5));
     let (differ, read) = exports.compared(&graded);
@@ -770,7 +770,7 @@ fn after_the_grade_of_a_clip_changes_its_pictures_are_read_its_spans_are_not_and
     assert_eq!(exports.fill(&project, 0..20, Fill::Spans), 20);
     let mut graded = project.clone();
     clip_mut(&mut graded, "c1").grade = corrector(|settings| {
-        settings.primaries.saturation = columbina_model::Param::Fixed(0.0);
+        settings.primaries.saturation = clavilux_model::Param::Fixed(0.0);
     });
     // The span of a frame of c1 is cut after its grade: its key is another.
     assert_ne!(exports.span_key(&graded, 5), exports.span_key(&project, 5));
@@ -892,7 +892,7 @@ fn an_export_of_another_rate_than_its_timeline_gives_the_same_frames_reading_the
     assert_eq!(exports.fill(&project, 0..40, Fill::Clips), 40);
     let retimed = |reads: bool| -> Request {
         let mut request = request(exports.dir.path(), reads);
-        request.rate = Some(columbina_model::Rate { num: 30, den: 1 });
+        request.rate = Some(clavilux_model::Rate { num: 30, den: 1 });
         request
     };
     let (drawn, _) = exports.frames(&project, retimed(false), false);
@@ -930,8 +930,8 @@ fn ended(notes: &Mutex<Vec<Value>>, job: &str) -> Value {
 
 /// The frames of the film at `path`, of 64 × 36, as RGBA.
 fn decoded(path: &Path, frames: i64) -> Vec<Vec<u8>> {
-    let mut decoder = columbina_media::VideoDecoder::open(path, Hardware::Off).unwrap();
-    let mut converter = columbina_media::Converter::new();
+    let mut decoder = clavilux_media::VideoDecoder::open(path, Hardware::Off).unwrap();
+    let mut converter = clavilux_media::Converter::new();
     (0..frames)
         .map(|frame| {
             let raw = decoder.decoded_at(frame).unwrap();
@@ -1021,10 +1021,10 @@ fn an_export_reads_the_cache_without_writing_into_it_or_taking_from_it() {
 /// so that the clip is drawn through an intermediate picture of its source. None without the
 /// sample.
 fn flowing() -> Option<Project> {
-    let mut project = media_composed(columbina_model::ColorSettings::default())?;
+    let mut project = media_composed(clavilux_model::ColorSettings::default())?;
     let clip = clip_mut(&mut project, "c1");
     clip.fusion = None;
-    clip.speed = columbina_model::Speed { num: 1, den: 2 };
+    clip.speed = clavilux_model::Speed { num: 1, den: 2 };
     clip.retime_process = RetimeProcess::OpticalFlow;
     Some(project)
 }
@@ -1053,12 +1053,12 @@ fn camera_raw(folder: &Path) -> Project {
         std::fs::write(folder.join(format!("A001_{number:06}.dng")), &bytes).unwrap();
     }
     let first = folder.join("A001_000001.dng");
-    let probed = columbina_media::cinema_dng::probe(&first, None).unwrap();
+    let probed = clavilux_media::cinema_dng::probe(&first, None).unwrap();
     let mut project = project_of();
     let media = &mut project.media[0];
     media.path = first.to_string_lossy().into_owned();
     media.facts = probed.facts;
-    media.read_by = Some(columbina_media::cinema_dng::ID.into());
+    media.read_by = Some(clavilux_media::cinema_dng::ID.into());
     let scale = media.facts.duration.scale;
     let clip = Clip::of_media("c1", "m1", Time { ticks: 0, scale }, 0, 3);
     project.timelines[0].tracks = shared(vec![
@@ -1281,13 +1281,13 @@ fn the_route_through_an_intermediate_picture_moves_the_pixels_of_a_clip_little_a
 #[test]
 fn the_codecs_that_tell_camera_raw_are_those_of_the_formats_that_the_engine_develops() {
     // The model tells camera raw by what the project holds alone, never by the sources there are
-    // (`columbina_model::render_cache::is_camera_raw`): its list is the codecs of these.
+    // (`clavilux_model::render_cache::is_camera_raw`): its list is the codecs of these.
     assert_eq!(
-        columbina_model::color::DEVELOPED_RAW_CODECS,
+        clavilux_model::color::DEVELOPED_RAW_CODECS,
         [
-            columbina_media::prores_raw::CODEC,
-            columbina_media::cinema_dng::CODEC,
-            columbina_media::raw_still::CODEC,
+            clavilux_media::prores_raw::CODEC,
+            clavilux_media::cinema_dng::CODEC,
+            clavilux_media::raw_still::CODEC,
         ]
     );
 }

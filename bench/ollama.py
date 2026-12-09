@@ -56,7 +56,7 @@ class Ollama:
 
     @property
     def base_url(self) -> str:
-        """The address that Columbina talks to it at, as a service of the OpenAI protocol."""
+        """The address that Clavilux talks to it at, as a service of the OpenAI protocol."""
         return f"http://127.0.0.1:{self.port}/v1"
 
     async def __aenter__(self) -> "Ollama":

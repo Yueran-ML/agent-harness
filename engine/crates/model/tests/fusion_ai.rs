@@ -1,4 +1,4 @@
-//! The nodes of a composition that models serve (`columbina_model::fusion::ai`, the video spec
+//! The nodes of a composition that models serve (`clavilux_model::fusion::ai`, the video spec
 //! §3.11): Magic Mask, Depth Map, Relight and Object Removal. The inputs of each and the one that
 //! it hands on, a new one as it is set and written, the operations that add, link and set them
 //! and what they refuse, that none of their settings takes keys, and what a frame of the
@@ -7,17 +7,17 @@
 //! Guessed bounds: none. Every bound below is one of the settings' own (the video spec §3.9 and
 //! §3.11).
 
-use columbina_model::catalog;
-use columbina_model::fusion::{
+use clavilux_model::catalog;
+use clavilux_model::fusion::{
     Composition, Fused, FusedKind, FusionMagicMask, Input, Kind, Link, MatteFilter, Node, NodeKind,
     MEDIA_IN, MEDIA_OUT,
 };
-use columbina_model::grade::ai::{
+use clavilux_model::grade::ai::{
     CleanPlate, DepthIsolate, DepthMap, LightKind, MagicMask, MaskClick, MaskObject, MaskQuality,
     NodeEffect, ObjectRemoval, Quality, Relight, SceneMode,
 };
-use columbina_model::resolve::{video_at, Layer};
-use columbina_model::{apply, apply_done, Op, OpError, Param, Project};
+use clavilux_model::resolve::{video_at, Layer};
+use clavilux_model::{apply, apply_done, Op, OpError, Param, Project};
 use serde_json::{json, Value};
 
 /// The kinds of node of models, in the order that the spec names them.

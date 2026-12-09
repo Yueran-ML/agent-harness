@@ -1,10 +1,10 @@
 //! Power Windows survive project edits, reject invalid geometry atomically, and share the
 //! grade's keyframe clock. These tests use the wire form as the editors do.
 
-use columbina_model::grade::{
+use clavilux_model::grade::{
     Corrector, Interp, Key, Link, Node, Param, Window, WindowShape, WindowTransform,
 };
-use columbina_model::{apply, apply_done, expand, Edit, Grade, Op, OpError, Project, Target};
+use clavilux_model::{apply, apply_done, expand, Edit, Grade, Op, OpError, Project, Target};
 use serde_json::{json, Value};
 
 fn target() -> Target {
@@ -510,7 +510,7 @@ fn a_window_frozen_at_a_frame_keeps_its_interpolated_values_without_keys() {
 /// clip, and the preset is recalled on any node of any project, to be tracked there again.
 #[test]
 fn a_window_frozen_at_a_frame_keeps_no_tracking() {
-    use columbina_model::grade::window::tracking::{Mode, Motion, TrackData, WindowTracking};
+    use clavilux_model::grade::window::tracking::{Mode, Motion, TrackData, WindowTracking};
     let mut data = TrackData::new([639.5, 359.5], [1280, 720]);
     data.set_sample(4, Motion::IDENTITY, 1.0);
     data.set_key(4, Motion::IDENTITY);

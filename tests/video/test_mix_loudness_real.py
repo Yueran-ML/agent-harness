@@ -7,9 +7,9 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from columbina.video import edits
-from columbina.video.audio import Loudness
-from columbina.video.engine import Engine
+from clavilux.video import edits
+from clavilux.video.audio import Loudness
+from clavilux.video.engine import Engine
 from support.media import real_engine
 
 

@@ -9,13 +9,13 @@ from typing import cast
 
 import pytest
 
-import columbina.tools
-import columbina.video
-from columbina.agent import RUNTIME_FACTS, Agent, Facts
-from columbina.apps import video_command
-from columbina.kernel import Context
-from columbina.tools import TOOLS
-from columbina.video.engine import NOT_FOUND, NOT_HERE
+import clavilux.tools
+import clavilux.video
+from clavilux.agent import RUNTIME_FACTS, Agent, Facts
+from clavilux.apps import video_command
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS
+from clavilux.video.engine import NOT_FOUND, NOT_HERE
 
 HERE = ["win32", "darwin"]
 """Where the studio runs: their packages bring the engine."""
@@ -42,8 +42,8 @@ async def test_on_windows_and_macos_the_tools_are_offered(
     ctx: Context, monkeypatch: pytest.MonkeyPatch, platform: str
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.video, {"enabled": True})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.video, {"enabled": True})
     assert set(ctx.use(TOOLS).registry) >= VIDEO_TOOLS
     assert "video editing" not in told(ctx)
 
@@ -56,22 +56,22 @@ async def test_elsewhere_no_tool_is_offered_and_the_model_is_told_why(
     platform: str,
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
-    await ctx.plugin(columbina.tools)
-    with caplog.at_level(logging.WARNING, logger="columbina.video"):
-        await ctx.plugin(columbina.video, {"enabled": True})
+    await ctx.plugin(clavilux.tools)
+    with caplog.at_level(logging.WARNING, logger="clavilux.video"):
+        await ctx.plugin(clavilux.video, {"enabled": True})
     assert not [name for name in ctx.use(TOOLS).registry if name.startswith("video_")]
     assert told(ctx)["video editing"] == (
         "not here: video editing currently needs Windows or macOS; there are no video tools"
     )
-    assert caplog.messages == [f"columbina: {NOT_HERE}"]
+    assert caplog.messages == [f"clavilux: {NOT_HERE}"]
 
 
 async def test_a_plugin_that_is_not_enabled_says_nothing_anywhere(
     ctx: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.video, {"enabled": False})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.video, {"enabled": False})
     assert "video editing" not in told(ctx)
 
 
@@ -91,7 +91,7 @@ def test_elsewhere_every_command_says_windows_or_macos_is_needed(
     monkeypatch.setattr(sys, "platform", platform)
     said: list[str] = []
     assert video_command.run(parsed(*argv), said.append) == 2
-    assert said == ["columbina: video editing currently needs Windows or macOS"]
+    assert said == ["clavilux: video editing currently needs Windows or macOS"]
 
 
 @pytest.mark.parametrize("what", ["engine", "migrate"])
@@ -111,8 +111,8 @@ def test_on_windows_and_macos_a_command_goes_on_to_look_for_the_engine(
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("COLUMBINA_ENGINE", raising=False)
+    monkeypatch.delenv("CLAVILUX_ENGINE", raising=False)
     monkeypatch.setenv("PATH", "")
     said: list[str] = []
     assert video_command.run(parsed("engine", "--project", "film"), said.append) == 2
-    assert said == [f"columbina: {NOT_FOUND}"]
+    assert said == [f"clavilux: {NOT_FOUND}"]

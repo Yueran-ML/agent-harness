@@ -1,5 +1,5 @@
 [package]
-name = "columbina-view"
+name = "clavilux-view"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -12,8 +12,8 @@ workspace = true
 test-hooks = []
 
 [dependencies]
-columbina-compose = { path = "../compose" }
-columbina-media = { path = "../media" }
+clavilux-compose = { path = "../compose" }
+clavilux-media = { path = "../media" }
 pollster.workspace = true
 raw-window-handle.workspace = true
 thiserror.workspace = true
@@ -34,7 +34,7 @@ objc2-quartz-core.workspace = true
 
 [dev-dependencies]
 # The crate itself with its hooks, for the tests in tests/.
-columbina-view = { path = ".", features = ["test-hooks"] }
+clavilux-view = { path = ".", features = ["test-hooks"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # PrintWindow, for the shots of examples/view_file.rs.

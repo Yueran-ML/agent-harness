@@ -12,10 +12,10 @@
     reason = "the sizes compared are numbers that floats hold whole, as written"
 )]
 
-use columbina_track::pattern::{
+use clavilux_track::pattern::{
     levels_for, radius_for, reach_for, LEAST_RADIUS, MOST_LEVELS, MOST_RADIUS,
 };
-use columbina_track::{Luma, Pattern, PatternOptions, PatternTracker, Point, TrackError};
+use clavilux_track::{Luma, Pattern, PatternOptions, PatternTracker, Point, TrackError};
 
 const W: usize = 256;
 const H: usize = 192;

@@ -4,7 +4,7 @@
 //!
 //! A track of subtitles without a style draws its subtitles as it always did: white with a black
 //! outline, in the middle at the bottom ([`crate::Scene::subtitles`]). One with a style
-//! (`columbina_model::captions::CaptionStyle`) gives a [`Caption`] for each of its subtitles
+//! (`clavilux_model::captions::CaptionStyle`) gives a [`Caption`] for each of its subtitles
 //! that a frame shows ([`shown`], [`of_track`]): its text, its style in pixels of the canvas
 //! ([`CaptionDrawn`]), how far each of its words is said at the frame and when each began, and
 //! how long since the subtitle began. The block of its lines is centred where its style puts it,
@@ -34,9 +34,9 @@
 
 use std::ops::Range;
 
-use columbina_model::captions::{CaptionAnimation, CaptionStyle, CueWord};
-use columbina_model::project::{Cue, TextAlign, Timeline, Track, TrackKind};
-use columbina_model::Rate;
+use clavilux_model::captions::{CaptionAnimation, CaptionStyle, CueWord};
+use clavilux_model::project::{Cue, TextAlign, Timeline, Track, TrackKind};
+use clavilux_model::Rate;
 
 use crate::text::{Backing, Dress, Fill, Spec, Stroke, WordLook};
 
@@ -77,7 +77,7 @@ pub struct CaptionWord {
 }
 
 /// The style of a track of subtitles in pixels of a canvas: the
-/// `columbina_model::captions::CaptionStyle` of the track, whose lengths are shares of the
+/// `clavilux_model::captions::CaptionStyle` of the track, whose lengths are shares of the
 /// picture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CaptionDrawn {
@@ -208,7 +208,7 @@ pub fn of_track(track: &Track, frame: i64, rate: Rate, canvas: (u32, u32)) -> Ve
 }
 
 /// What frame `frame` of `timeline` shows of the subtitles `cues` that cover it, as
-/// `columbina_model::resolve::cues_at` gives them of `timeline` itself, on a canvas of `canvas`
+/// `clavilux_model::resolve::cues_at` gives them of `timeline` itself, on a canvas of `canvas`
 /// pixels: the texts of those of tracks without a style, in their order, drawn as subtitles
 /// always were; and the captions of those of tracks with one, in their order. Where no track of
 /// the timeline has a style, the texts of all of them, as a frame always showed them. A cue
@@ -423,9 +423,9 @@ mod tests {
     //! | 0.4 to 0.62 | how wide a word drawn at half its size is, of its width |
     //! | 3 | how far apart, in pixels, the middles of a word drawn at two sizes are |
 
-    use columbina_model::captions::{CaptionBox, CaptionOutline};
-    use columbina_model::project::Rgba;
-    use columbina_model::shared::shared;
+    use clavilux_model::captions::{CaptionBox, CaptionOutline};
+    use clavilux_model::project::Rgba;
+    use clavilux_model::shared::shared;
 
     use super::*;
     use crate::text::{draw, lay_out};

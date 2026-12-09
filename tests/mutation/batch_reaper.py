@@ -11,8 +11,8 @@ that would kill programs of the machine that have nothing to do with a test.
 
 from mutation.mutants import MutantSet, mutant, on_macos
 
-REAPER = "src/columbina/reaper.py"
-PROCESS = "src/columbina/process.py"
+REAPER = "src/clavilux/reaper.py"
+PROCESS = "src/clavilux/process.py"
 
 _REAPER = (
     mutant(

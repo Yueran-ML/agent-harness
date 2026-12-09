@@ -2,7 +2,7 @@
 //! (`PictureFormat::Mosaic`, `ProRes` RAW) drawn by the compositor: developed on the card as it
 //! is uploaded, and drawn as the picture of half floats that the processor develops it into
 //! (`NativePicture::developed`) is drawn, in each way of demosaicing and with its area cut out.
-//! Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1. Not run yet:
+//! Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1. Not run yet:
 //! the bound below is a guess, to be set on the first run against a card.
 
 #![allow(
@@ -14,14 +14,14 @@
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     gpu_for_tests, Compositor, Gpu, LayerColor, Scene, SceneLayer, Source, Target, Transform,
 };
-use columbina_media::columbina_raw::colour::{xyz_from_rgb, D65, REC2020};
-use columbina_media::columbina_raw::{
+use clavilux_media::clavilux_raw::colour::{xyz_from_rgb, D65, REC2020};
+use clavilux_media::clavilux_raw::{
     Area, CameraColour, Cfa, Demosaic, Develop, Highlights, Mosaic, Sensor, SensorLevels,
 };
-use columbina_media::{NativePicture, PictureFormat, RawMosaic};
+use clavilux_media::{NativePicture, PictureFormat, RawMosaic};
 
 /// The most that a pixel drawn from the mosaic may be off the one drawn from the picture that
 /// the processor developed, as a part of the pixel where it is above 1: both are drawn through
@@ -82,8 +82,8 @@ fn layer(picture: NativePicture) -> SceneLayer {
         transform: Transform::NONE,
         opacity: 1.0,
         color: LayerColor::default(),
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     }
 }
 

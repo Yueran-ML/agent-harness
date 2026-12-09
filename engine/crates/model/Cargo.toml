@@ -1,5 +1,5 @@
 [package]
-name = "columbina-model"
+name = "clavilux-model"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -17,7 +17,7 @@ count = []
 
 [dependencies]
 # The track data of a window (T24), kept with its window.
-columbina-track = { path = "../track" }
+clavilux-track = { path = "../track" }
 serde.workspace = true
 # Exact doubles, so that a transform or a gain is read back as it was written.
 serde_json = { workspace = true, features = ["float_roundtrip"] }
@@ -25,5 +25,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 # The crate itself with Project::sample, for the tests in tests/.
-columbina-model = { path = ".", features = ["sample", "count"] }
+clavilux-model = { path = ".", features = ["sample", "count"] }
 proptest.workspace = true

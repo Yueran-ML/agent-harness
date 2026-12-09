@@ -31,14 +31,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_infer::{Cancel, InferError, Input, Output, OutputData};
-use columbina_model::beauty::{Beauty, Reshape, Style};
-use columbina_model::grade::Composite;
-use columbina_model::layers::{Affine, Hash, Layer, LayerContent};
-use columbina_model::lens::Lens;
-use columbina_model::photo_analysis::{mesh, pose, Analysis, Face, Person, ANALYSIS_VERSION};
-use columbina_model::{Frame, History, Look, Op, Project};
-use columbina_pixels::{Digest, Format, PixelsError, Plane, Rect, Store};
+use clavilux_infer::{Cancel, InferError, Input, Output, OutputData};
+use clavilux_model::beauty::{Beauty, Reshape, Style};
+use clavilux_model::grade::Composite;
+use clavilux_model::layers::{Affine, Hash, Layer, LayerContent};
+use clavilux_model::lens::Lens;
+use clavilux_model::photo_analysis::{mesh, pose, Analysis, Face, Person, ANALYSIS_VERSION};
+use clavilux_model::{Frame, History, Look, Op, Project};
+use clavilux_pixels::{Digest, Format, PixelsError, Plane, Rect, Store};
 use serde_json::{json, Value};
 
 use super::cache::{self, Made};

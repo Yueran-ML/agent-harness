@@ -5,7 +5,7 @@
 //!
 //! # Text-based editing
 //!
-//! `timeline.transcript` gives the words that a timeline plays (`columbina_ai::speech::textcut`):
+//! `timeline.transcript` gives the words that a timeline plays (`clavilux_ai::speech::textcut`):
 //! of each clip of its tracks of sound that are on, or of the tracks named, the words of its
 //! media's transcript whose middle the clip shows, at the frames that show them. A clip whose
 //! media has no transcript of the file that it is now is pending ("Transcription Pending",
@@ -34,7 +34,7 @@
 //! The clips named (a clip of picture standing for the clips of sound linked to it), or the clips
 //! of the tracks of sound named (those that are on) within `from..to`, are decided on in groups:
 //! the clips of sound of one group of linked clips are cut together, where each of them that has
-//! a frame is silent there (`columbina_ai::speech::silence`). What sounds in a clip is measured
+//! a frame is silent there (`clavilux_ai::speech::silence`). What sounds in a clip is measured
 //! by `level`, the RMS of 10 ms blocks of its media's sound at 16 kHz mono, the clip's own gain
 //! added, against `threshold_db`; or by `speech`, the segments of Silero over its media's VAD
 //! series (made where it is missing), or, where Silero is not installed, the words of its media's
@@ -50,7 +50,7 @@
 //!
 //! The media named are transcribed where they have no transcript of their file (inline, as the
 //! job `transcribe` does; their transcripts committed with the timeline); each sentence of the
-//! script is found in each transcript (`columbina_ai::speech::script`); and a new timeline, of the
+//! script is found in each transcript (`clavilux_ai::speech::script`); and a new timeline, of the
 //! rate and size of the first media with a moving picture, named `name` (else `IntelliScript`),
 //! is laid with the best take of each sentence on V1 and its sound on A1, one after another in
 //! the order of the script, and the alternatives of each under it, at the same frame, on tracks
@@ -66,7 +66,7 @@
 //! the next, the transcripts, the speakers and the voices committed with the rest). Each speaker
 //! heard gets a new track of sound after the last, of the format of the first clip's track, named
 //! by the speaker ("Speaker N" by its place where it has no name); on it, a copy of each clip cut
-//! to each of that speaker's parts of it (`columbina_ai::speech::silence::parts`): the piece that
+//! to each of that speaker's parts of it (`clavilux_ai::speech::silence::parts`): the piece that
 //! the blade would make of the clip there, with all its settings, at the same frame, put by
 //! `insert_clip` and linked to nothing. The clips split are turned off (by `set_clip` of
 //! `enabled: false`) and are otherwise left as they were. The result is `{tracks}`, the tracks
@@ -76,19 +76,19 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use columbina_ai::speech::script::{self, Said, Take};
-use columbina_ai::speech::silence::{self, Member, Part, Trim};
-use columbina_ai::speech::textcut::{self, Places};
-use columbina_infer::models::speech::silero;
-use columbina_model::shared::shared;
-use columbina_model::transcript::{
+use clavilux_ai::speech::script::{self, Said, Take};
+use clavilux_ai::speech::silence::{self, Member, Part, Trim};
+use clavilux_ai::speech::textcut::{self, Places};
+use clavilux_infer::models::speech::silero;
+use clavilux_model::shared::shared;
+use clavilux_model::transcript::{
     Speaker, Transcript, TranscriptRef, VoicePrints, TRANSCRIPT_VERSION,
 };
-use columbina_model::{
+use clavilux_model::{
     apply, expand, AudioParam, Change, Clip, Id, Media, Project, Rate, Time, Timeline, Track,
     TrackAudio, TrackKind,
 };
-use columbina_pixels::Store;
+use clavilux_pixels::Store;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -1983,8 +1983,8 @@ impl Worked {
 }
 
 /// The change that the wire writes as `change` applied to `project`, as the session applies a
-/// change of a transaction: an operation as `columbina_model::apply` does, an edit as
-/// `columbina_model::expand` does.
+/// change of a transaction: an operation as `clavilux_model::apply` does, an edit as
+/// `clavilux_model::expand` does.
 ///
 /// # Errors
 /// It is no change, or why it was refused; `project` is then left as it was.
@@ -2237,8 +2237,8 @@ mod tests {
     //! and its timeline 25 frames a second, so frame `k` of a clip from the media's start shows
     //! tick `floor(614.4 k)`; every frame below is counted by hand from that in the comments.
 
-    use columbina_ai::speech::silence::BLOCK_US;
-    use columbina_model::Shared;
+    use clavilux_ai::speech::silence::BLOCK_US;
+    use clavilux_model::Shared;
 
     use super::*;
 

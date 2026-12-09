@@ -241,7 +241,7 @@ describe('the inspectors of the nodes of models', () => {
   it('name the key held that makes a stroke take from a Magic Mask as the system writes it: ⌥ on macOS, Alt elsewhere', async () => {
     for (const [platform, held] of [['darwin', '⌥'], ['win32', 'Alt']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       mount(aiNode('magic_mask'));
       await settle();
       expect(marked('fusion-ai-strokes-hint')!.textContent, platform).toBe('Draw strokes over what to pick on the picture below. '

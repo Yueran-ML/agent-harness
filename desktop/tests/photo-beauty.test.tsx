@@ -234,7 +234,7 @@ describe('the Beauty tab', () => {
     const tab = mountTab(photoWith([BEAUTY, RESHAPE, GRADE]));
     await settle();
     expect(all('beauty-deformation-mark')).toHaveLength(5);
-    expect(one('beauty-reshape-face').querySelector('[data-test="beauty-deformation-mark"]')!.textContent).toBe('Deformation');
+    expect(one('beauty-reshape-face').querySelector('[data-test="beauty-deformation-mark"]')!.textContent).toBe('Reshaping');
     expect(one('beauty-beauty-smoothing').querySelector('[data-test="beauty-deformation-mark"]')).toBeNull();
     await drag('reshape-face', 30);
     const sent = tab.calledWith('transaction.apply') as Sent[];
@@ -458,7 +458,7 @@ describe('the deformed mark of a photo', () => {
 
   it('is on the card of a photo whose current version shows a reshape or a liquify layer, and on no other', () => {
     card(photoWith([BEAUTY, RESHAPE, GRADE]));
-    expect(one('photo-deformed').textContent).toBe('Deformed');
+    expect(one('photo-deformed').textContent).toBe('Reshaped');
     expect(one('photo-deformed').title).toBe(en.hint.studio.photoBeauty['Its faces or its body are reshaped, or it is liquified.']);
     cleanup();
     card(photoWith([LIQUIFY, GRADE]));

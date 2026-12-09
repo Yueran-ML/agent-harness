@@ -4,13 +4,13 @@ from dataclasses import dataclass
 
 import pytest
 
-from columbina.agent import CONTEXT_PREFIX, Agent
-from columbina.agent.events import RequestDraft
-from columbina.apps import FRONTEND
-from columbina.apps.effort import Effort, EffortHolder
-from columbina.llm import CallConfig
-from columbina.session import Session, UserMessageEvent
-from columbina.workflows.mode import LEFT_ULTRACODE, ORDER, SOURCE, ULTRACODE, Mode
+from clavilux.agent import CONTEXT_PREFIX, Agent
+from clavilux.agent.events import RequestDraft
+from clavilux.apps import FRONTEND
+from clavilux.apps.effort import Effort, EffortHolder
+from clavilux.llm import CallConfig
+from clavilux.session import Session, UserMessageEvent
+from clavilux.workflows.mode import LEFT_ULTRACODE, ORDER, SOURCE, ULTRACODE, Mode
 from support.loop import Harness, user
 from support.thinking import Thinking
 
@@ -64,7 +64,7 @@ async def test_keyword_can_be_disabled_without_touching_standing(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = await harness.agent()
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
+    monkeypatch.setattr("clavilux.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=7)
     assert mode.keyword(agent.session)
     assert mode.on(agent)
@@ -85,7 +85,7 @@ async def test_source_writes_leave_once_only_while_its_own_text_is_visible(
         assert session is agent.session
         return keyword
 
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", enabled)
+    monkeypatch.setattr("clavilux.workflows.mode.keyword_on", enabled)
     mode = Mode(harness.ctx, guideline=23)
     source = mode.source()
     assert (source.order, source.kind) == (ORDER, "append") == (165, "append")
@@ -117,7 +117,7 @@ async def test_reasoning_is_unchanged_outside_keyword_parent(
     def enabled(session: Session) -> bool:
         return keyword
 
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", enabled)
+    monkeypatch.setattr("clavilux.workflows.mode.keyword_on", enabled)
     harness.ctx.provide(FRONTEND, Frontend("ultra" if standing else "low"))
     mode = Mode(harness.ctx, guideline=10)
     selected = CallConfig(provider="planned", model="other", reasoning="high")
@@ -134,13 +134,13 @@ async def test_reasoning_is_unchanged_outside_keyword_parent(
 async def test_keyword_changes_only_reasoning_after_other_request_listeners(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.llm import LLM
+    from clavilux.llm import LLM
 
     harness.ctx.use(LLM).adapters.add(harness.ctx, "thinking", Thinking(harness.model))
     agent = await harness.agent(
         model=CallConfig(provider="thinking", model="initial", reasoning="low")
     )
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
+    monkeypatch.setattr("clavilux.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=10)
     selected = agent.spec.model.model_copy(update={"model": "plan"})
 
@@ -159,7 +159,7 @@ async def test_keyword_unknown_style_keeps_configured_reasoning(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = await harness.agent()
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
+    monkeypatch.setattr("clavilux.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=10)
     assert mode.call_of(agent) == agent.spec.model
 
@@ -170,14 +170,14 @@ async def test_keyword_unknown_style_keeps_configured_reasoning(
 async def test_switched_off_the_mode_is_never_on_says_nothing_and_leaves_reasoning(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.llm import LLM
+    from clavilux.llm import LLM
 
     harness.ctx.use(LLM).adapters.add(harness.ctx, "thinking", Thinking(harness.model))
     agent = await harness.agent(
         model=CallConfig(provider="thinking", model="initial", reasoning="low")
     )
     # The word stands in the task, and later the frontend holds ultra: neither counts.
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
+    monkeypatch.setattr("clavilux.workflows.mode.keyword_on", keyword_present)
     on = Mode(harness.ctx, guideline=10)
     off = Mode(harness.ctx, guideline=10, enabled=False)
     assert on.on(agent)
@@ -206,13 +206,13 @@ async def test_switched_off_the_mode_is_never_on_says_nothing_and_leaves_reasoni
 async def test_switched_off_the_keyword_alone_leaves_standing_ultra_and_the_reasoning(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.llm import LLM
+    from clavilux.llm import LLM
 
     harness.ctx.use(LLM).adapters.add(harness.ctx, "thinking", Thinking(harness.model))
     agent = await harness.agent(
         model=CallConfig(provider="thinking", model="initial", reasoning="low")
     )
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
+    monkeypatch.setattr("clavilux.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=10, keyword=False, enabled=True)
     assert not mode.on(agent)
     assert await mode.source().render(agent) is None

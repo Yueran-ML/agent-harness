@@ -4,7 +4,7 @@
 //!
 //! Bounds (guesses until run): the lag found to within 2 samples at 8000 a second.
 
-use columbina_model::Project;
+use clavilux_model::Project;
 
 use super::*;
 

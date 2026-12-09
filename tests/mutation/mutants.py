@@ -31,32 +31,32 @@ no test can notice it, and ``mutate.py`` passes it over.
 import sys
 from dataclasses import dataclass, replace
 
-LOOP = "src/columbina/agent_loop/loop.py"
-PETS = "src/columbina/pets/__init__.py"
-LOOP_PLUGIN = "src/columbina/agent_loop/__init__.py"
-REPLIES = "src/columbina/agent/replies.py"
-ASSEMBLER = "src/columbina/llm/assembler.py"
-LLM_RUNTIME = "src/columbina/llm/runtime.py"
-REPLAY_ADAPTER = "src/columbina/llm/adapters/replay.py"
-INBOX = "src/columbina/agent/inbox.py"
-AGENT_CONTEXT = "src/columbina/agent/context.py"
-AGENT_PACKAGE = "src/columbina/agent/__init__.py"
-AGENT_EVENTS = "src/columbina/agent/events.py"
-SESSION_EVENTS = "src/columbina/session/events.py"
-CANCELLATION = "src/columbina/cancellation.py"
-READ = "src/columbina/builtin_tools/read.py"
-PROCESS = "src/columbina/process.py"
-DESCENT = "src/columbina/descent.py"
-PIPELINE = "src/columbina/tools/pipeline.py"
-SEAM = "src/columbina/fs/__init__.py"
-PATHS = "src/columbina/fs/paths.py"
-BOUND = "src/columbina/fs/bound.py"
-SPELLING = "src/columbina/spelling.py"
-SANDBOX = "src/columbina/sandbox/__init__.py"
-SANDBOX_BASE = "src/columbina/sandbox/base.py"
-DOCKER = "src/columbina/sandbox/docker.py"
-PROGRAMS = "src/columbina/programs.py"
-VIDEO_MEDIA = "src/columbina/video/media.py"
+LOOP = "src/clavilux/agent_loop/loop.py"
+PETS = "src/clavilux/pets/__init__.py"
+LOOP_PLUGIN = "src/clavilux/agent_loop/__init__.py"
+REPLIES = "src/clavilux/agent/replies.py"
+ASSEMBLER = "src/clavilux/llm/assembler.py"
+LLM_RUNTIME = "src/clavilux/llm/runtime.py"
+REPLAY_ADAPTER = "src/clavilux/llm/adapters/replay.py"
+INBOX = "src/clavilux/agent/inbox.py"
+AGENT_CONTEXT = "src/clavilux/agent/context.py"
+AGENT_PACKAGE = "src/clavilux/agent/__init__.py"
+AGENT_EVENTS = "src/clavilux/agent/events.py"
+SESSION_EVENTS = "src/clavilux/session/events.py"
+CANCELLATION = "src/clavilux/cancellation.py"
+READ = "src/clavilux/builtin_tools/read.py"
+PROCESS = "src/clavilux/process.py"
+DESCENT = "src/clavilux/descent.py"
+PIPELINE = "src/clavilux/tools/pipeline.py"
+SEAM = "src/clavilux/fs/__init__.py"
+PATHS = "src/clavilux/fs/paths.py"
+BOUND = "src/clavilux/fs/bound.py"
+SPELLING = "src/clavilux/spelling.py"
+SANDBOX = "src/clavilux/sandbox/__init__.py"
+SANDBOX_BASE = "src/clavilux/sandbox/base.py"
+DOCKER = "src/clavilux/sandbox/docker.py"
+PROGRAMS = "src/clavilux/programs.py"
+VIDEO_MEDIA = "src/clavilux/video/media.py"
 BENCH_TASK = "bench/task.py"
 BENCH_GRADE = "bench/grade.py"
 BENCH_CHECK = "bench/check.py"
@@ -69,144 +69,144 @@ BENCH_RUN = "bench/run.py"
 BENCH_TABLE = "bench/table.py"
 BENCH_OLLAMA = "bench/ollama.py"
 BENCH_CLI = "bench/cli.py"
-WRITE = "src/columbina/builtin_tools/write.py"
-EDIT = "src/columbina/builtin_tools/edit.py"
-WALK = "src/columbina/fs/walk.py"
-GLOB = "src/columbina/builtin_tools/glob.py"
-APPROVAL = "src/columbina/approval/__init__.py"
-GREP = "src/columbina/builtin_tools/grep.py"
-SHELL = "src/columbina/builtin_tools/shell.py"
-SHELLS = "src/columbina/shells.py"
-PATTERNS = "src/columbina/fs/patterns.py"
-RUNTIME = "src/columbina/context/runtime.py"
-LAUNCHER = "src/columbina/apps/launcher.py"
-BASE_BUNDLE = "src/columbina/bundles/base.yml"
-HEADLESS_BUNDLE = "src/columbina/bundles/headless.yml"
-INSTRUCTIONS = "src/columbina/context/instructions.py"
-PROMPT = "src/columbina/system_prompt/__init__.py"
-CONDUCT = "src/columbina/system_prompt/conduct.py"
-CONDUCT_TEXT = "src/columbina/system_prompt/conduct.md"
-RULES = "src/columbina/permissions/rules.py"
-COMMANDS = "src/columbina/permissions/commands.py"
-PERMISSIONS = "src/columbina/permissions/__init__.py"
-GREP_WORKER = "src/columbina/builtin_tools/grep_worker.py"
-CLI_LINES = "src/columbina/apps/cli/lines.py"
-CLI_TRANSCRIPT = "src/columbina/apps/cli/transcript.py"
-APPS_COMMON = "src/columbina/apps/common.py"
-CLI_PROMPT = "src/columbina/apps/cli/prompt.py"
-CLI_APPROVAL = "src/columbina/apps/cli/approval.py"
-CLI_STATUS = "src/columbina/apps/cli/status.py"
-CLI_FRONTEND = "src/columbina/apps/cli/__init__.py"
-CLI_BUNDLE = "src/columbina/bundles/cli.yml"
-SLASH = "src/columbina/commands/__init__.py"
-COMMAND_TOOLS = "src/columbina/commands/tools.py"
-COMMAND_SESSIONS = "src/columbina/commands/sessions.py"
-COMMAND_PERMISSIONS = "src/columbina/commands/permissions.py"
-COMMAND_COMPACT = "src/columbina/commands/compact.py"
-COMMAND_TODOS = "src/columbina/commands/todos.py"
-COMMAND_FORK = "src/columbina/commands/fork.py"
-COMMAND_SKILLS = "src/columbina/commands/skills.py"
-AGENTS_SERVICE = "src/columbina/agent/agent.py"
-APPS_SESSIONS = "src/columbina/apps/sessions.py"
-TODO = "src/columbina/todo/__init__.py"
-TERMINAL_TEXT = "src/columbina/apps/terminal_text.py"
-HEADLESS = "src/columbina/apps/headless.py"
-SESSION_STORE = "src/columbina/session/store.py"
-SURFACE = "src/columbina/session/surface.py"
-SESSION_SERVICE = "src/columbina/session/service.py"
-UNSEEN = "src/columbina/unseen.py"
-TOKEN_METER = "src/columbina/token_meter/__init__.py"
-SPILL_LOCAL = "src/columbina/spill/local.py"
-SPILL_POLICY = "src/columbina/spill/policy.py"
-SPILL_SEAM = "src/columbina/spill/__init__.py"
-COMPACTION_SEAM = "src/columbina/compaction/__init__.py"
-TRIM = "src/columbina/compaction/basic/trim.py"
-REGION = "src/columbina/compaction/basic/region.py"
-SUMMARY = "src/columbina/compaction/basic/summary.py"
-BASIC = "src/columbina/compaction/basic/__init__.py"
-PROJECTION = "src/columbina/session/projection.py"
-BUDGET = "src/columbina/guard/budget.py"
-TOOL = "src/columbina/tools/tool.py"
-PROJECT = "src/columbina/project.py"
-SKILL_FILES = "src/columbina/skills/files.py"
-FRONT_MATTER = "src/columbina/frontmatter.py"
-PLACES = "src/columbina/places.py"
-TEXT = "src/columbina/text.py"
-PLAIN_YAML = "src/columbina/plain_yaml.py"
-SUBAGENT_TYPES = "src/columbina/subagents/types.py"
-SKILLS_PLUGIN = "src/columbina/skills/__init__.py"
-HOOK_FILES = "src/columbina/hooks/config.py"
-HOOK_RUN = "src/columbina/hooks/run.py"
-HOOKS_PLUGIN = "src/columbina/hooks/__init__.py"
-HOOK_PLACES = "src/columbina/hooks/files.py"
-HOOKS_APP = "src/columbina/apps/hooks.py"
-SESSION_LOG = "src/columbina/session/log.py"
-SUBAGENTS_SEAM = "src/columbina/subagents/__init__.py"
-SPAWN = "src/columbina/subagents/spawn.py"
-TOOL_SUBAGENT = "src/columbina/builtin_tools/subagent.py"
-CREDENTIALS = "src/columbina/llm/credentials.py"
-OPENAI_CHAT = "src/columbina/llm/adapters/openai_chat.py"
-ADAPTERS_COMMON = "src/columbina/llm/adapters/common.py"
-ANTHROPIC_MESSAGES = "src/columbina/llm/adapters/anthropic_messages.py"
-SERVICES = "src/columbina/llm/services.py"
-SCRIPTED = "src/columbina/llm/adapters/scripted.py"
-THINKING = "src/columbina/apps/thinking.py"
-QQ_STORE = "src/columbina/qq/store.py"
-QQ_SETUP = "src/columbina/qq/setup.py"
-QQ_APP = "src/columbina/qq/app.py"
-QQ_LINK = "src/columbina/qq/link.py"
-QQ_BOT = "src/columbina/qq/bot.py"
-QQ_BUNDLE = "src/columbina/bundles/qq.yml"
-REASONING_LANGUAGE = "src/columbina/context/reasoning_language.py"
-SETUP_APP = "src/columbina/apps/setup.py"
-NET = "src/columbina/net.py"
-GITHUB_APP = "src/columbina/github/app.py"
-GITHUB_STORE = "src/columbina/github/store.py"
-GITHUB_OAUTH = "src/columbina/github/oauth.py"
-GITHUB_SESSION = "src/columbina/github/session.py"
-GITHUB_CLIENT = "src/columbina/github/client.py"
-GITHUB_SIGNING = "src/columbina/github/signing.py"
-GITHUB_GIT = "src/columbina/github/git.py"
-GITHUB_TOOLS = "src/columbina/github/tools.py"
-DOCTOR = "src/columbina/apps/doctor.py"
-MCP_NAMES = "src/columbina/mcp/server/names.py"
-MCP_SCHEMA = "src/columbina/mcp/server/schema.py"
-MCP_CONTENT = "src/columbina/mcp/server/content.py"
-MCP_CONNECTION = "src/columbina/mcp/server/connection.py"
-MCP_LIST = "src/columbina/mcp/__init__.py"
-MCP_SERVER = "src/columbina/mcp/server/__init__.py"
-MCP_OFFER = "src/columbina/mcp/server/offer.py"
-MCP_REACH = "src/columbina/mcp/server/reach.py"
-MCP_SERVED = "src/columbina/mcp/server/served.py"
-COMMAND_MCP = "src/columbina/commands/mcp.py"
-SERVE_RPC = "src/columbina/apps/serve/rpc.py"
-SERVE_WIRE = "src/columbina/apps/serve/wire.py"
-SERVE_SERVER = "src/columbina/apps/serve/server.py"
-SERVE_PLUGIN = "src/columbina/apps/serve/__init__.py"
-SERVE_BUNDLE = "src/columbina/bundles/serve.yml"
-EFFORT_APP = "src/columbina/apps/effort.py"
-WITHHELD = "src/columbina/withheld.py"
-FEISHU_FRAMES = "src/columbina/feishu/frames.py"
-FEISHU_APP = "src/columbina/feishu/app.py"
-FEISHU_STORE = "src/columbina/feishu/store.py"
-FEISHU_LINK = "src/columbina/feishu/link.py"
-FEISHU_CLIENT = "src/columbina/feishu/client.py"
-FEISHU_MESSAGES = "src/columbina/feishu/messages.py"
-FEISHU_DOCUMENTS = "src/columbina/feishu/documents.py"
-FEISHU_BOT = "src/columbina/feishu/bot.py"
-FEISHU_SETUP = "src/columbina/feishu/setup.py"
-FEISHU_BUNDLE = "src/columbina/bundles/feishu.yml"
-FEISHU_WRITABLE_BUNDLE = "src/columbina/bundles/feishu-writable.yml"
-CHAT_BUNDLE = "src/columbina/bundles/chat.yml"
-WECOM_LINK = "src/columbina/wecom/link.py"
-WECOM_MEDIA = "src/columbina/wecom/media.py"
-WECOM_APP = "src/columbina/wecom/app.py"
-WECOM_STORE = "src/columbina/wecom/store.py"
-WECOM_SETUP = "src/columbina/wecom/setup.py"
-WECOM_BOT = "src/columbina/wecom/bot.py"
-WECOM_MESSAGES = "src/columbina/wecom/messages.py"
-WECOM_BUNDLE = "src/columbina/bundles/wecom.yml"
-WECOM_WRITABLE_BUNDLE = "src/columbina/bundles/wecom-writable.yml"
+WRITE = "src/clavilux/builtin_tools/write.py"
+EDIT = "src/clavilux/builtin_tools/edit.py"
+WALK = "src/clavilux/fs/walk.py"
+GLOB = "src/clavilux/builtin_tools/glob.py"
+APPROVAL = "src/clavilux/approval/__init__.py"
+GREP = "src/clavilux/builtin_tools/grep.py"
+SHELL = "src/clavilux/builtin_tools/shell.py"
+SHELLS = "src/clavilux/shells.py"
+PATTERNS = "src/clavilux/fs/patterns.py"
+RUNTIME = "src/clavilux/context/runtime.py"
+LAUNCHER = "src/clavilux/apps/launcher.py"
+BASE_BUNDLE = "src/clavilux/bundles/base.yml"
+HEADLESS_BUNDLE = "src/clavilux/bundles/headless.yml"
+INSTRUCTIONS = "src/clavilux/context/instructions.py"
+PROMPT = "src/clavilux/system_prompt/__init__.py"
+CONDUCT = "src/clavilux/system_prompt/conduct.py"
+CONDUCT_TEXT = "src/clavilux/system_prompt/conduct.md"
+RULES = "src/clavilux/permissions/rules.py"
+COMMANDS = "src/clavilux/permissions/commands.py"
+PERMISSIONS = "src/clavilux/permissions/__init__.py"
+GREP_WORKER = "src/clavilux/builtin_tools/grep_worker.py"
+CLI_LINES = "src/clavilux/apps/cli/lines.py"
+CLI_TRANSCRIPT = "src/clavilux/apps/cli/transcript.py"
+APPS_COMMON = "src/clavilux/apps/common.py"
+CLI_PROMPT = "src/clavilux/apps/cli/prompt.py"
+CLI_APPROVAL = "src/clavilux/apps/cli/approval.py"
+CLI_STATUS = "src/clavilux/apps/cli/status.py"
+CLI_FRONTEND = "src/clavilux/apps/cli/__init__.py"
+CLI_BUNDLE = "src/clavilux/bundles/cli.yml"
+SLASH = "src/clavilux/commands/__init__.py"
+COMMAND_TOOLS = "src/clavilux/commands/tools.py"
+COMMAND_SESSIONS = "src/clavilux/commands/sessions.py"
+COMMAND_PERMISSIONS = "src/clavilux/commands/permissions.py"
+COMMAND_COMPACT = "src/clavilux/commands/compact.py"
+COMMAND_TODOS = "src/clavilux/commands/todos.py"
+COMMAND_FORK = "src/clavilux/commands/fork.py"
+COMMAND_SKILLS = "src/clavilux/commands/skills.py"
+AGENTS_SERVICE = "src/clavilux/agent/agent.py"
+APPS_SESSIONS = "src/clavilux/apps/sessions.py"
+TODO = "src/clavilux/todo/__init__.py"
+TERMINAL_TEXT = "src/clavilux/apps/terminal_text.py"
+HEADLESS = "src/clavilux/apps/headless.py"
+SESSION_STORE = "src/clavilux/session/store.py"
+SURFACE = "src/clavilux/session/surface.py"
+SESSION_SERVICE = "src/clavilux/session/service.py"
+UNSEEN = "src/clavilux/unseen.py"
+TOKEN_METER = "src/clavilux/token_meter/__init__.py"
+SPILL_LOCAL = "src/clavilux/spill/local.py"
+SPILL_POLICY = "src/clavilux/spill/policy.py"
+SPILL_SEAM = "src/clavilux/spill/__init__.py"
+COMPACTION_SEAM = "src/clavilux/compaction/__init__.py"
+TRIM = "src/clavilux/compaction/basic/trim.py"
+REGION = "src/clavilux/compaction/basic/region.py"
+SUMMARY = "src/clavilux/compaction/basic/summary.py"
+BASIC = "src/clavilux/compaction/basic/__init__.py"
+PROJECTION = "src/clavilux/session/projection.py"
+BUDGET = "src/clavilux/guard/budget.py"
+TOOL = "src/clavilux/tools/tool.py"
+PROJECT = "src/clavilux/project.py"
+SKILL_FILES = "src/clavilux/skills/files.py"
+FRONT_MATTER = "src/clavilux/frontmatter.py"
+PLACES = "src/clavilux/places.py"
+TEXT = "src/clavilux/text.py"
+PLAIN_YAML = "src/clavilux/plain_yaml.py"
+SUBAGENT_TYPES = "src/clavilux/subagents/types.py"
+SKILLS_PLUGIN = "src/clavilux/skills/__init__.py"
+HOOK_FILES = "src/clavilux/hooks/config.py"
+HOOK_RUN = "src/clavilux/hooks/run.py"
+HOOKS_PLUGIN = "src/clavilux/hooks/__init__.py"
+HOOK_PLACES = "src/clavilux/hooks/files.py"
+HOOKS_APP = "src/clavilux/apps/hooks.py"
+SESSION_LOG = "src/clavilux/session/log.py"
+SUBAGENTS_SEAM = "src/clavilux/subagents/__init__.py"
+SPAWN = "src/clavilux/subagents/spawn.py"
+TOOL_SUBAGENT = "src/clavilux/builtin_tools/subagent.py"
+CREDENTIALS = "src/clavilux/llm/credentials.py"
+OPENAI_CHAT = "src/clavilux/llm/adapters/openai_chat.py"
+ADAPTERS_COMMON = "src/clavilux/llm/adapters/common.py"
+ANTHROPIC_MESSAGES = "src/clavilux/llm/adapters/anthropic_messages.py"
+SERVICES = "src/clavilux/llm/services.py"
+SCRIPTED = "src/clavilux/llm/adapters/scripted.py"
+THINKING = "src/clavilux/apps/thinking.py"
+QQ_STORE = "src/clavilux/qq/store.py"
+QQ_SETUP = "src/clavilux/qq/setup.py"
+QQ_APP = "src/clavilux/qq/app.py"
+QQ_LINK = "src/clavilux/qq/link.py"
+QQ_BOT = "src/clavilux/qq/bot.py"
+QQ_BUNDLE = "src/clavilux/bundles/qq.yml"
+REASONING_LANGUAGE = "src/clavilux/context/reasoning_language.py"
+SETUP_APP = "src/clavilux/apps/setup.py"
+NET = "src/clavilux/net.py"
+GITHUB_APP = "src/clavilux/github/app.py"
+GITHUB_STORE = "src/clavilux/github/store.py"
+GITHUB_OAUTH = "src/clavilux/github/oauth.py"
+GITHUB_SESSION = "src/clavilux/github/session.py"
+GITHUB_CLIENT = "src/clavilux/github/client.py"
+GITHUB_SIGNING = "src/clavilux/github/signing.py"
+GITHUB_GIT = "src/clavilux/github/git.py"
+GITHUB_TOOLS = "src/clavilux/github/tools.py"
+DOCTOR = "src/clavilux/apps/doctor.py"
+MCP_NAMES = "src/clavilux/mcp/server/names.py"
+MCP_SCHEMA = "src/clavilux/mcp/server/schema.py"
+MCP_CONTENT = "src/clavilux/mcp/server/content.py"
+MCP_CONNECTION = "src/clavilux/mcp/server/connection.py"
+MCP_LIST = "src/clavilux/mcp/__init__.py"
+MCP_SERVER = "src/clavilux/mcp/server/__init__.py"
+MCP_OFFER = "src/clavilux/mcp/server/offer.py"
+MCP_REACH = "src/clavilux/mcp/server/reach.py"
+MCP_SERVED = "src/clavilux/mcp/server/served.py"
+COMMAND_MCP = "src/clavilux/commands/mcp.py"
+SERVE_RPC = "src/clavilux/apps/serve/rpc.py"
+SERVE_WIRE = "src/clavilux/apps/serve/wire.py"
+SERVE_SERVER = "src/clavilux/apps/serve/server.py"
+SERVE_PLUGIN = "src/clavilux/apps/serve/__init__.py"
+SERVE_BUNDLE = "src/clavilux/bundles/serve.yml"
+EFFORT_APP = "src/clavilux/apps/effort.py"
+WITHHELD = "src/clavilux/withheld.py"
+FEISHU_FRAMES = "src/clavilux/feishu/frames.py"
+FEISHU_APP = "src/clavilux/feishu/app.py"
+FEISHU_STORE = "src/clavilux/feishu/store.py"
+FEISHU_LINK = "src/clavilux/feishu/link.py"
+FEISHU_CLIENT = "src/clavilux/feishu/client.py"
+FEISHU_MESSAGES = "src/clavilux/feishu/messages.py"
+FEISHU_DOCUMENTS = "src/clavilux/feishu/documents.py"
+FEISHU_BOT = "src/clavilux/feishu/bot.py"
+FEISHU_SETUP = "src/clavilux/feishu/setup.py"
+FEISHU_BUNDLE = "src/clavilux/bundles/feishu.yml"
+FEISHU_WRITABLE_BUNDLE = "src/clavilux/bundles/feishu-writable.yml"
+CHAT_BUNDLE = "src/clavilux/bundles/chat.yml"
+WECOM_LINK = "src/clavilux/wecom/link.py"
+WECOM_MEDIA = "src/clavilux/wecom/media.py"
+WECOM_APP = "src/clavilux/wecom/app.py"
+WECOM_STORE = "src/clavilux/wecom/store.py"
+WECOM_SETUP = "src/clavilux/wecom/setup.py"
+WECOM_BOT = "src/clavilux/wecom/bot.py"
+WECOM_MESSAGES = "src/clavilux/wecom/messages.py"
+WECOM_BUNDLE = "src/clavilux/bundles/wecom.yml"
+WECOM_WRITABLE_BUNDLE = "src/clavilux/bundles/wecom-writable.yml"
 
 
 @dataclass(frozen=True, slots=True)
@@ -2981,8 +2981,8 @@ _VIDEO_MEDIA = (
     mutant(
         "the programs forget where their way must not lead",
         VIDEO_MEDIA,
-        "    return ffmpeg, beside, tuple(Path(os.path.realpath(place)) for place in outside)\n",
-        "    return ffmpeg, beside, ()\n",
+        "    apart = tuple(Path(os.path.realpath(place)) for place in outside)\n",
+        "    apart = ()\n",
     ),
 )
 
@@ -3344,15 +3344,15 @@ _BENCH_RUN = (
         '        "--profile", "headless",\n',
     ),
     mutant(
-        "what the environment says of Columbina reaches an attempt",
+        "what the environment says of Clavilux reaches an attempt",
         BENCH_RUN,
-        '        **{name: value for name, value in os.environ.items() if not name.startswith("COLUMBINA_")},\n',
-        "        **os.environ,\n",
+        '            if not name.startswith(("CLAVILUX_", "COLUMBINA_"))\n',
+        "            if True\n",
     ),
     mutant(
         "the skills and agents of the user reach an attempt",
         BENCH_RUN,
-        '        "COLUMBINA_AGENTS_HOME": str(place / "agents"),\n',
+        '        "CLAVILUX_AGENTS_HOME": str(place / "agents"),\n',
         "",
     ),
     mutant(
@@ -4147,8 +4147,8 @@ _DOCKER = (
     mutant(
         "what keeps a container is the user that the image names",
         DOCKER,
-        '    argv += ["--user", "0:0", "--name", name, "--label", "columbina=1"]\n',
-        '    argv += ["--name", name, "--label", "columbina=1"]\n',
+        '    argv += ["--user", "0:0", "--name", name, "--label", "clavilux=1"]\n',
+        '    argv += ["--name", name, "--label", "clavilux=1"]\n',
     ),
     mutant(
         "a container has a network whatever the config says",
@@ -7997,25 +7997,25 @@ _BASE = (
     mutant(
         "the skills that tools share are not looked for",
         BASE_BUNDLE,
-        "          user: ${COLUMBINA_AGENTS_HOME}/skills\n",
+        "          user: ${CLAVILUX_AGENTS_HOME}/skills\n",
         "",
     ),
     mutant(
         "the skills that tools share are looked for in the home of the program",
         BASE_BUNDLE,
-        "          user: ${COLUMBINA_AGENTS_HOME}/skills\n",
-        "          user: ${COLUMBINA_HOME}/skills\n",
+        "          user: ${CLAVILUX_AGENTS_HOME}/skills\n",
+        "          user: ${CLAVILUX_HOME}/skills\n",
     ),
     mutant(
         "a place of shared skills that nobody names is not the one in the home of the user",
         LAUNCHER,
-        '    env.setdefault("COLUMBINA_AGENTS_HOME", str(Path.home() / ".agents"))\n',
-        '    env.setdefault("COLUMBINA_AGENTS_HOME", str(Path.home() / ".columbina"))\n',
+        '    env.setdefault("CLAVILUX_AGENTS_HOME", str(Path.home() / ".agents"))\n',
+        '    env.setdefault("CLAVILUX_AGENTS_HOME", str(Path.home() / ".clavilux"))\n',
     ),
     mutant(
         "a place of shared skills that nobody names stops the program",
         LAUNCHER,
-        '    env.setdefault("COLUMBINA_AGENTS_HOME", str(Path.home() / ".agents"))\n',
+        '    env.setdefault("CLAVILUX_AGENTS_HOME", str(Path.home() / ".agents"))\n',
         "",
     ),
     mutant(
@@ -8039,14 +8039,14 @@ _BASE = (
     mutant(
         "the bundle has commands run on this machine whatever the environment says",
         BASE_BUNDLE,
-        "          provider: ${COLUMBINA_SANDBOX:-none}\n",
+        "          provider: ${CLAVILUX_SANDBOX:-none}\n",
         "          provider: none\n",
     ),
     mutant(
         "the bundle has commands run in a container unless something says otherwise",
         BASE_BUNDLE,
-        "          provider: ${COLUMBINA_SANDBOX:-none}\n",
-        "          provider: ${COLUMBINA_SANDBOX:-docker}\n",
+        "          provider: ${CLAVILUX_SANDBOX:-none}\n",
+        "          provider: ${CLAVILUX_SANDBOX:-docker}\n",
     ),
     mutant(
         "the preset of the command line is not handed on",
@@ -8111,193 +8111,193 @@ _BASE = (
     mutant(
         "the rules of the user are not read",
         BASE_BUNDLE,
-        "          user_file: ${COLUMBINA_HOME}/permissions.yml",
+        "          user_file: ${CLAVILUX_HOME}/permissions.yml",
         "          deny: []",
     ),
     mutant(
         "the instructions of the user are not read",
         BASE_BUNDLE,
-        "          user_file: ${COLUMBINA_HOME}/AGENTS.md",
+        "          user_file: ${CLAVILUX_HOME}/AGENTS.md",
         "          max_bytes: 65536",
     ),
     mutant(
         "the base program has no tool that runs commands",
         BASE_BUNDLE,
-        "        plugin: columbina.builtin_tools.shell",
-        "        plugin: columbina.builtin_tools.shell\n        disabled: true",
+        "        plugin: clavilux.builtin_tools.shell",
+        "        plugin: clavilux.builtin_tools.shell\n        disabled: true",
     ),
     mutant(
         "the base program has no tool that searches in files",
         BASE_BUNDLE,
-        "        plugin: columbina.builtin_tools.grep",
-        "        plugin: columbina.builtin_tools.grep\n        disabled: true",
+        "        plugin: clavilux.builtin_tools.grep",
+        "        plugin: clavilux.builtin_tools.grep\n        disabled: true",
     ),
     mutant(
         "the model is not told where it runs",
         BASE_BUNDLE,
-        "        plugin: columbina.context.runtime",
-        "        plugin: columbina.context.runtime\n        disabled: true",
+        "        plugin: clavilux.context.runtime",
+        "        plugin: clavilux.context.runtime\n        disabled: true",
     ),
     mutant(
         "a request that fails for a passing reason is not made again",
         BASE_BUNDLE,
-        "      - id: retry\n        plugin: columbina.retry",
-        "      - id: retry\n        plugin: columbina.retry\n        disabled: true",
+        "      - id: retry\n        plugin: clavilux.retry",
+        "      - id: retry\n        plugin: clavilux.retry\n        disabled: true",
     ),
     mutant(
         "plugins have nowhere to add to the system prompt",
         BASE_BUNDLE,
-        "        plugin: columbina.system_prompt\n",
-        "        plugin: columbina.system_prompt\n        disabled: true\n",
+        "        plugin: clavilux.system_prompt\n",
+        "        plugin: clavilux.system_prompt\n        disabled: true\n",
     ),
     mutant(
         "the base program has no estimate of the size of a conversation",
         BASE_BUNDLE,
-        "      - id: token-meter\n        plugin: columbina.token_meter\n",
+        "      - id: token-meter\n        plugin: clavilux.token_meter\n",
         "",
     ),
     mutant(
         "the base program has no place for what is too large",
         BASE_BUNDLE,
-        "      - id: spill\n        plugin: columbina.spill.local\n        config:\n          root: ${COLUMBINA_HOME}/spill\n",
+        "      - id: spill\n        plugin: clavilux.spill.local\n        config:\n          root: ${CLAVILUX_HOME}/spill\n",
         "",
     ),
     mutant(
         "the base program puts no limit on what a tool gives back",
         BASE_BUNDLE,
-        "      - id: spill-policy\n        plugin: columbina.spill.policy\n",
+        "      - id: spill-policy\n        plugin: clavilux.spill.policy\n",
         "",
     ),
     mutant(
         "the base program does not make a conversation shorter",
         BASE_BUNDLE,
-        "      - id: compaction\n        plugin: columbina.compaction.basic\n",
+        "      - id: compaction\n        plugin: clavilux.compaction.basic\n",
         "",
     ),
     mutant(
         "the base program has no list of things to do",
         BASE_BUNDLE,
-        "      - id: todo\n        plugin: columbina.todo\n",
+        "      - id: todo\n        plugin: clavilux.todo\n",
         "",
     ),
     mutant(
         "a conversation at the terminal cannot be made shorter when the user asks",
         CLI_BUNDLE,
-        "      - id: command-compact\n        plugin: columbina.commands.compact\n",
+        "      - id: command-compact\n        plugin: clavilux.commands.compact\n",
         "",
     ),
     mutant(
         "a conversation at the terminal cannot show the list of things to do",
         CLI_BUNDLE,
-        "      - id: command-todos\n        plugin: columbina.commands.todos\n",
+        "      - id: command-todos\n        plugin: clavilux.commands.todos\n",
         "",
     ),
     mutant(
         "a conversation at the terminal cannot go on in a copy of its session",
         CLI_BUNDLE,
-        "      - id: command-fork\n        plugin: columbina.commands.fork\n",
+        "      - id: command-fork\n        plugin: clavilux.commands.fork\n",
         "",
     ),
     mutant(
         "a conversation at the terminal is not told how much its model takes",
         CLI_BUNDLE,
-        "            context_window: ${COLUMBINA_CONTEXT_WINDOW:-1048576}\n",
+        "            context_window: ${CLAVILUX_CONTEXT_WINDOW:-1048576}\n",
         "",
     ),
     mutant(
         "a run without an interface is not told how much its model takes",
         HEADLESS_BUNDLE,
-        "            context_window: ${COLUMBINA_CONTEXT_WINDOW:-1048576}\n",
+        "            context_window: ${CLAVILUX_CONTEXT_WINDOW:-1048576}\n",
         "",
     ),
     mutant(
         "the base program puts no limit on what a turn takes",
         BASE_BUNDLE,
-        "      - id: turn-budget\n        plugin: columbina.guard.budget\n",
+        "      - id: turn-budget\n        plugin: clavilux.guard.budget\n",
         "",
     ),
     mutant(
         "the base program has no skills",
         BASE_BUNDLE,
-        "        plugin: columbina.skills\n",
-        "        plugin: columbina.skills\n        disabled: true\n",
+        "        plugin: clavilux.skills\n",
+        "        plugin: clavilux.skills\n        disabled: true\n",
     ),
     mutant(
         "the skills of the user are not looked for",
         BASE_BUNDLE,
-        "        config:\n          home: ${COLUMBINA_HOME}/skills\n          user: ${COLUMBINA_AGENTS_HOME}/skills\n",
+        "        config:\n          home: ${CLAVILUX_HOME}/skills\n          user: ${CLAVILUX_AGENTS_HOME}/skills\n",
         "",
     ),
     mutant(
         "the skills of the user are looked for among the kinds of subagent",
         BASE_BUNDLE,
-        "          home: ${COLUMBINA_HOME}/skills\n",
-        "          home: ${COLUMBINA_HOME}/agents\n",
+        "          home: ${CLAVILUX_HOME}/skills\n",
+        "          home: ${CLAVILUX_HOME}/agents\n",
     ),
     mutant(
         "the base program runs no hooks",
         BASE_BUNDLE,
-        "        plugin: columbina.hooks\n",
-        "        plugin: columbina.hooks\n        disabled: true\n",
+        "        plugin: clavilux.hooks\n",
+        "        plugin: clavilux.hooks\n        disabled: true\n",
     ),
     mutant(
         "the hooks of the user are not read",
         BASE_BUNDLE,
-        "          user_file: ${COLUMBINA_HOME}/hooks.json\n",
+        "          user_file: ${CLAVILUX_HOME}/hooks.json\n",
         "",
     ),
     mutant(
         "no hook file of a project can be trusted",
         BASE_BUNDLE,
-        "          trust_file: ${COLUMBINA_HOME}/trusted-hooks.json\n",
+        "          trust_file: ${CLAVILUX_HOME}/trusted-hooks.json\n",
         "",
     ),
     mutant(
         "the hook file of the user is taken for the record of what is trusted",
         BASE_BUNDLE,
-        "          trust_file: ${COLUMBINA_HOME}/trusted-hooks.json\n",
-        "          trust_file: ${COLUMBINA_HOME}/hooks.json\n",
+        "          trust_file: ${CLAVILUX_HOME}/trusted-hooks.json\n",
+        "          trust_file: ${CLAVILUX_HOME}/hooks.json\n",
     ),
     mutant(
         "the kinds of subagent of the user are not looked for",
         BASE_BUNDLE,
-        "        config:\n          home: ${COLUMBINA_HOME}/agents\n",
+        "        config:\n          home: ${CLAVILUX_HOME}/agents\n",
         "",
     ),
     mutant(
         "nothing in the base program runs a subagent",
         BASE_BUNDLE,
-        "      - id: subagent-spawn\n        plugin: columbina.subagents.spawn\n",
+        "      - id: subagent-spawn\n        plugin: clavilux.subagents.spawn\n",
         "",
     ),
     mutant(
         "the base program has no tool that hands a task to a subagent",
         BASE_BUNDLE,
-        "        plugin: columbina.builtin_tools.subagent\n",
-        "        plugin: columbina.builtin_tools.subagent\n        disabled: true\n",
+        "        plugin: clavilux.builtin_tools.subagent\n",
+        "        plugin: clavilux.builtin_tools.subagent\n        disabled: true\n",
     ),
     mutant(
         "the base program knows of no MCP servers",
         BASE_BUNDLE,
-        "        plugin: columbina.mcp\n",
-        "        plugin: columbina.mcp\n        disabled: true\n",
+        "        plugin: clavilux.mcp\n",
+        "        plugin: clavilux.mcp\n        disabled: true\n",
     ),
     mutant(
         "what an MCP server writes beside its answers is thrown away",
         BASE_BUNDLE,
-        "        config:\n          log_dir: ${COLUMBINA_HOME}/logs\n",
+        "        config:\n          log_dir: ${CLAVILUX_HOME}/logs\n",
         "",
     ),
     mutant(
         "a conversation at the terminal cannot list the skills",
         CLI_BUNDLE,
-        "      - id: command-skills\n        plugin: columbina.commands.skills\n",
+        "      - id: command-skills\n        plugin: clavilux.commands.skills\n",
         "",
     ),
     mutant(
         "a conversation at the terminal cannot list the MCP servers",
         CLI_BUNDLE,
-        "      - id: command-mcp\n        plugin: columbina.commands.mcp\n",
+        "      - id: command-mcp\n        plugin: clavilux.commands.mcp\n",
         "",
     ),
     mutant(
@@ -8333,19 +8333,19 @@ _BASE = (
     mutant(
         "the program that serves has no command that lists the MCP servers",
         SERVE_BUNDLE,
-        "      - id: command-mcp\n        plugin: columbina.commands.mcp\n",
+        "      - id: command-mcp\n        plugin: clavilux.commands.mcp\n",
         "",
     ),
     mutant(
         "the program that serves talks to another model than the one that is the default",
         SERVE_BUNDLE,
-        "            model: ${COLUMBINA_MODEL:-deepseek-flash}\n            # How many tokens",
-        "            model: ${COLUMBINA_MODEL:-deepseek-pro}\n            # How many tokens",
+        "            model: ${CLAVILUX_MODEL:-deepseek-flash}\n            # How many tokens",
+        "            model: ${CLAVILUX_MODEL:-deepseek-pro}\n            # How many tokens",
     ),
     mutant(
         "the program that serves is not told how much its model takes",
         SERVE_BUNDLE,
-        "            # it refuses a request as too long.\n            context_window: ${COLUMBINA_CONTEXT_WINDOW:-1048576}\n",
+        "            # it refuses a request as too long.\n            context_window: ${CLAVILUX_CONTEXT_WINDOW:-1048576}\n",
         "            # it refuses a request as too long.\n",
     ),
 )
@@ -9504,20 +9504,20 @@ _CLI = (
     mutant(
         "every record is taken for one of this program",
         CLI_FRONTEND,
-        '    return record.name != "columbina" and not record.name.startswith("columbina.")\n',
+        '    return record.name != "clavilux" and not record.name.startswith("clavilux.")\n',
         "    return False\n",
     ),
     mutant(
         "every record is taken for one of somebody else",
         CLI_FRONTEND,
-        '    return record.name != "columbina" and not record.name.startswith("columbina.")\n',
+        '    return record.name != "clavilux" and not record.name.startswith("clavilux.")\n',
         "    return True\n",
     ),
     mutant(
         "a library whose name begins like the name of this program is taken for this program",
         CLI_FRONTEND,
-        '    return record.name != "columbina" and not record.name.startswith("columbina.")\n',
-        '    return not record.name.startswith("columbina")\n',
+        '    return record.name != "clavilux" and not record.name.startswith("clavilux.")\n',
+        '    return not record.name.startswith("clavilux")\n',
     ),
     mutant(
         "the line below the prompt shows the tokens of the first request and not of the last",
@@ -9833,8 +9833,8 @@ _CLI = (
     mutant(
         "a session that cannot be opened is told as a conversation that went well",
         CLI_FRONTEND,
-        '            prompt.show([fit(f"columbina: {error}", _BAD)])\n            return 1\n',
-        '            prompt.show([fit(f"columbina: {error}", _BAD)])\n            return 0\n',
+        '            prompt.show([fit(f"clavilux: {error}", _BAD)])\n            return 1\n',
+        '            prompt.show([fit(f"clavilux: {error}", _BAD)])\n            return 0\n',
     ),
     mutant(
         "the terminal that a test provides is passed over for the real one",
@@ -10625,8 +10625,8 @@ _TEXT = (
     mutant(
         "what is said about a run goes out as it came",
         HEADLESS,
-        '    print(harmless(f"columbina: {message}"), file=sys.stderr)\n',
-        '    print(f"columbina: {message}", file=sys.stderr)\n',
+        '    print(harmless(f"clavilux: {message}"), file=sys.stderr)\n',
+        '    print(f"clavilux: {message}", file=sys.stderr)\n',
     ),
     mutant(
         "the lines of json of a run leave such characters as they are",
@@ -10637,8 +10637,8 @@ _TEXT = (
     mutant(
         "what the launcher says goes out as it came",
         LAUNCHER,
-        '    print(harmless(f"columbina: {message}"), file=sys.stderr)\n',
-        '    print(f"columbina: {message}", file=sys.stderr)\n',
+        '    print(harmless(f"clavilux: {message}"), file=sys.stderr)\n',
+        '    print(f"clavilux: {message}", file=sys.stderr)\n',
     ),
     mutant(
         "what is logged during a run goes out as it came",
@@ -11019,14 +11019,14 @@ _CHAT = (
     mutant(
         "a task does not write its log to the standard error",
         LAUNCHER,
-        "    log.addHandler(handler)\n    try:\n",
-        "    if args.command == _CHAT:\n        log.addHandler(handler)\n    try:\n",
+        "    log.addHandler(handler)\n    env = dict(os.environ)\n",
+        "    if args.command == _CHAT:\n        log.addHandler(handler)\n    env = dict(os.environ)\n",
     ),
     mutant(
         "what a conversation logs before its prompt is there has nowhere to go",
         LAUNCHER,
-        "    log.addHandler(handler)\n    try:\n",
-        "    if args.command == _RUN:\n        log.addHandler(handler)\n    try:\n",
+        "    log.addHandler(handler)\n    env = dict(os.environ)\n",
+        "    if args.command == _RUN:\n        log.addHandler(handler)\n    env = dict(os.environ)\n",
     ),
     mutant(
         "a session that the profile names is taken up though the last one was asked for",
@@ -11049,26 +11049,26 @@ _CHAT = (
     mutant(
         "the conversation has no command that lists the tools",
         CLI_BUNDLE,
-        "        plugin: columbina.commands.tools\n",
-        "        plugin: columbina.commands.tools\n        disabled: true\n",
+        "        plugin: clavilux.commands.tools\n",
+        "        plugin: clavilux.commands.tools\n        disabled: true\n",
     ),
     mutant(
         "the conversation has no command that shows what the session may do",
         CLI_BUNDLE,
-        "        plugin: columbina.commands.permissions\n",
-        "        plugin: columbina.commands.permissions\n        disabled: true\n",
+        "        plugin: clavilux.commands.permissions\n",
+        "        plugin: clavilux.commands.permissions\n        disabled: true\n",
     ),
     mutant(
         "the conversation has no command that lists the sessions",
         CLI_BUNDLE,
-        "        plugin: columbina.commands.sessions\n",
-        "        plugin: columbina.commands.sessions\n        disabled: true\n",
+        "        plugin: clavilux.commands.sessions\n",
+        "        plugin: clavilux.commands.sessions\n        disabled: true\n",
     ),
     mutant(
         "the conversation asks another model than the one that is the default",
         CLI_BUNDLE,
-        "            model: ${COLUMBINA_MODEL:-deepseek-flash}\n",
-        "            model: ${COLUMBINA_MODEL:-deepseek-pro}\n",
+        "            model: ${CLAVILUX_MODEL:-deepseek-flash}\n",
+        "            model: ${CLAVILUX_MODEL:-deepseek-pro}\n",
     ),
     mutant(
         "the conversation does not build on the base program",
@@ -14059,8 +14059,8 @@ _SKILLS = (
     mutant(
         "the place of a project is taken for the user's own",
         SKILL_FILES,
-        '        Root(project / ".columbina" / "skills", "project", own=False),\n',
-        '        Root(project / ".columbina" / "skills", "project", own=True),\n',
+        '        Root(project / former.folder(project) / "skills", "project", own=False),\n',
+        '        Root(project / former.folder(project) / "skills", "project", own=True),\n',
     ),
     mutant(
         "the place that a project shares with other tools is taken for the user's own",
@@ -14794,14 +14794,14 @@ _HOOKS = (
     mutant(
         "a file is trusted wherever it lies, if its content was trusted somewhere",
         HOOK_FILES,
-        "    return _record(record).get(str(file)) == digest(content)\n",
-        "    return digest(content) in _record(record).values()\n",
+        "    return any(files.get(str(place)) == wanted for place in (file, former.before(file)))\n",
+        "    return wanted in files.values()\n",
     ),
     mutant(
         "a file that was trusted once is trusted whatever it holds now",
         HOOK_FILES,
-        "    return _record(record).get(str(file)) == digest(content)\n",
-        "    return str(file) in _record(record)\n",
+        "    return any(files.get(str(place)) == wanted for place in (file, former.before(file)))\n",
+        "    return any(str(place) in files for place in (file, former.before(file)))\n",
     ),
     mutant(
         "trusting one file forgets the others",
@@ -15196,7 +15196,7 @@ _HOOKS = (
     mutant(
         "a hook does not find the project in its environment",
         HOOK_RUN,
-        '    env["CLAUDE_PROJECT_DIR"] = env["COLUMBINA_PROJECT_DIR"] = str(project)\n',
+        '    env["CLAUDE_PROJECT_DIR"] = env["CLAVILUX_PROJECT_DIR"] = str(project)\n',
         "",
     ),
     mutant(
@@ -15551,8 +15551,8 @@ _HOOKS = (
     mutant(
         "the hook file of a project lies under another name",
         HOOK_PLACES,
-        'PROJECT_FILE = ".columbina/hooks.json"\n',
-        'PROJECT_FILE = ".columbina/hook.json"\n',
+        'PROJECT_FILE = ".clavilux/hooks.json"\n',
+        'PROJECT_FILE = ".clavilux/hook.json"\n',
     ),
     mutant(
         "the hook file of a project is looked for in the working directory and not at the root",
@@ -16188,7 +16188,7 @@ _TRUST = (
         "        print(told)\n        # Whoever goes on after this",
     ),
     mutant(
-        "columbina hooks is taken for a conversation",
+        "clavilux hooks is taken for a conversation",
         LAUNCHER,
         "        if args.command == _HOOKS:\n            return _hooks(args, home, env)\n",
         "",
@@ -16648,8 +16648,8 @@ _SUBAGENTS = (
     mutant(
         "the kinds of a project are the user's own, links and all",
         SUBAGENT_TYPES,
-        '    found = [Root(project / ".columbina" / "agents", "project", own=False)]\n',
-        '    found = [Root(project / ".columbina" / "agents", "project", own=True)]\n',
+        '    found = [Root(project / former.folder(project) / "agents", "project", own=False)]\n',
+        '    found = [Root(project / former.folder(project) / "agents", "project", own=True)]\n',
     ),
     mutant(
         "the kinds of the user are another's, and no link of theirs is followed",
@@ -18018,7 +18018,7 @@ _KEYS = (
     mutant(
         "a stored key that cannot be sent is to be set again as a variable",
         ADAPTERS_COMMON,
-        "        again = \"Enter it again with 'columbina setup'\"\n",
+        "        again = \"Enter it again with 'clavilux setup'\"\n",
         "",
     ),
     mutant(
@@ -18785,8 +18785,8 @@ _SERVICES = (
     mutant(
         "the key of a service of one's own is in a variable of another name",
         SERVICES,
-        'KEY_OF_ONES_OWN = "COLUMBINA_API_KEY"\n',
-        'KEY_OF_ONES_OWN = "COLUMBINA_KEY"\n',
+        'KEY_OF_ONES_OWN = "CLAVILUX_API_KEY"\n',
+        'KEY_OF_ONES_OWN = "CLAVILUX_KEY"\n',
     ),
     mutant(
         "a service of one's own is talked to only with a key",
@@ -19016,7 +19016,7 @@ _SERVICES = (
     mutant(
         "the file of what was chosen does not say that it holds no key",
         SETUP_APP,
-        "    _kept(home / CHOICE, f\"# Written by 'columbina setup'. It holds no key.\\n{text}\")\n",
+        "    _kept(home / CHOICE, f\"# Written by 'clavilux setup'. It holds no key.\\n{text}\")\n",
         "    _kept(home / CHOICE, text)\n",
     ),
     mutant(
@@ -19466,8 +19466,8 @@ _SERVICES = (
     mutant(
         "the variable that names the service is not one that goes first",
         SETUP_APP,
-        'IN_THE_WAY = ("COLUMBINA_PROVIDER", "COLUMBINA_MODEL", "COLUMBINA_CONTEXT_WINDOW")\n',
-        'IN_THE_WAY = ("COLUMBINA_MODEL", "COLUMBINA_CONTEXT_WINDOW")\n',
+        'IN_THE_WAY = ("CLAVILUX_PROVIDER", "CLAVILUX_MODEL", "CLAVILUX_CONTEXT_WINDOW")\n',
+        'IN_THE_WAY = ("CLAVILUX_MODEL", "CLAVILUX_CONTEXT_WINDOW")\n',
     ),
     # Forgetting
     mutant(
@@ -19564,13 +19564,13 @@ _SERVICES = (
     mutant(
         "the variable that names a model goes before the option",
         LAUNCHER,
-        '    named = model or env.get("COLUMBINA_MODEL") or service.model\n',
-        '    named = env.get("COLUMBINA_MODEL") or model or service.model\n',
+        '    named = model or env.get("CLAVILUX_MODEL") or service.model\n',
+        '    named = env.get("CLAVILUX_MODEL") or model or service.model\n',
     ),
     mutant(
         "the variable that names a model does not count for a service that is named",
         LAUNCHER,
-        '    named = model or env.get("COLUMBINA_MODEL") or service.model\n',
+        '    named = model or env.get("CLAVILUX_MODEL") or service.model\n',
         "    named = model or service.model\n",
     ),
     mutant(
@@ -19582,8 +19582,8 @@ _SERVICES = (
     mutant(
         "the stored keys are looked for in another file",
         LAUNCHER,
-        '_STORED_KEYS = "${COLUMBINA_HOME}/" + chosen_service.KEYS\n',
-        '_STORED_KEYS = "${COLUMBINA_HOME}/keys.json"\n',
+        '_STORED_KEYS = "${CLAVILUX_HOME}/" + chosen_service.KEYS\n',
+        '_STORED_KEYS = "${CLAVILUX_HOME}/keys.json"\n',
     ),
     mutant(
         "the frontend is not told which service it talks to",
@@ -19594,8 +19594,8 @@ _SERVICES = (
     mutant(
         "the variable that names a model is written down by what it holds",
         LAUNCHER,
-        '                "${COLUMBINA_MODEL}"\n',
-        '                env.get("COLUMBINA_MODEL")\n',
+        '                "${CLAVILUX_MODEL}"\n',
+        '                env.get("CLAVILUX_MODEL")\n',
     ),
     mutant(
         "a dollar sign in the name of a stored model is the beginning of a variable",
@@ -19606,7 +19606,7 @@ _SERVICES = (
     mutant(
         "the variable of the size of a window does not count for a service that is named",
         LAUNCHER,
-        '            if env.get("COLUMBINA_CONTEXT_WINDOW"):\n',
+        '            if env.get("CLAVILUX_CONTEXT_WINDOW"):\n',
         "            if False:\n",
     ),
     mutant(
@@ -19636,13 +19636,13 @@ _SERVICES = (
     mutant(
         "the variable that names a service goes before the option",
         LAUNCHER,
-        '    named = args.provider or env.get("COLUMBINA_PROVIDER")\n',
-        '    named = env.get("COLUMBINA_PROVIDER") or args.provider\n',
+        '    named = args.provider or env.get("CLAVILUX_PROVIDER")\n',
+        '    named = env.get("CLAVILUX_PROVIDER") or args.provider\n',
     ),
     mutant(
         "the variable that names a service does not count",
         LAUNCHER,
-        '    named = args.provider or env.get("COLUMBINA_PROVIDER")\n',
+        '    named = args.provider or env.get("CLAVILUX_PROVIDER")\n',
         "    named = args.provider\n",
     ),
     mutant(
@@ -19674,10 +19674,10 @@ _SERVICES = (
         LAUNCHER,
         "    if not (sys.stdin.isatty() and sys.stdout.isatty()):\n"
         "        raise _UsageError(\n"
-        "            \"'columbina setup' asks",
+        "            \"'clavilux setup' asks",
         "    if not (sys.stdin.isatty() or sys.stdout.isatty()):\n"
         "        raise _UsageError(\n"
-        "            \"'columbina setup' asks",
+        "            \"'clavilux setup' asks",
     ),
     mutant(
         "setup that is interrupted says nothing of what was stored",
@@ -19816,8 +19816,8 @@ _SERVICES = (
     mutant(
         "the keyring that took the key is not named to whoever typed it",
         SETUP_APP,
-        '        show(f"The key is in {kept.keyring}. No file of Columbina holds it.")\n',
-        '        show("The key is in a keyring. No file of Columbina holds it.")\n',
+        '        show(f"The key is in {kept.keyring}. No file of Clavilux holds it.")\n',
+        '        show("The key is in a keyring. No file of Clavilux holds it.")\n',
     ),
     # The two entries for another program
     mutant(
@@ -22882,13 +22882,13 @@ _CONDUCT = (
     mutant(
         "the base program does not load the conduct",
         BASE_BUNDLE,
-        "      - id: system-prompt-conduct\n        plugin: columbina.system_prompt.conduct\n",
+        "      - id: system-prompt-conduct\n        plugin: clavilux.system_prompt.conduct\n",
         "",
     ),
     mutant(
-        "an agent is not told that it is Columbina",
+        "an agent is not told that it is Clavilux",
         APPS_COMMON,
-        '"You are Columbina, an agent that works in a directory on the user\'s machine. "',
+        '"You are Clavilux, an agent that works in a directory on the user\'s machine. "',
         '"You are an agent that works in a directory. "',
     ),
     mutant(
@@ -23056,8 +23056,8 @@ _MCP_REVIEWED = (
         "        call = _Call()\n",
         "        call = _EVERY\n",
         (
-            '_calling: ContextVar[_Call | None] = ContextVar("columbina.mcp.calling", default=None)\n',
-            '_EVERY = _Call()\n_calling: ContextVar[_Call | None] = ContextVar("columbina.mcp.calling", default=None)\n',
+            '_calling: ContextVar[_Call | None] = ContextVar("clavilux.mcp.calling", default=None)\n',
+            '_EVERY = _Call()\n_calling: ContextVar[_Call | None] = ContextVar("clavilux.mcp.calling", default=None)\n',
         ),
     ),
     mutant(
@@ -25242,32 +25242,32 @@ _FEISHU = (
     mutant(
         "the directory of the assistant is not where the environment says",
         FEISHU_STORE,
-        '    return Path(named) if named else home.parent / "Columbina" / "feishu"\n',
-        '    return home.parent / "Columbina" / "feishu"\n',
+        '    return Path(named) if named else former.beside(home) / "feishu"\n',
+        '    return former.beside(home) / "feishu"\n',
     ),
     mutant(
         "the directory of the assistant lies in the home of the program",
         FEISHU_STORE,
-        '    return Path(named) if named else home.parent / "Columbina" / "feishu"\n',
+        '    return Path(named) if named else former.beside(home) / "feishu"\n',
         '    return Path(named) if named else home / "feishu"\n',
     ),
     mutant(
         "an empty variable names the directory of the assistant",
         FEISHU_STORE,
-        '    return Path(named) if named else home.parent / "Columbina" / "feishu"\n',
-        '    return Path(named) if named is not None else home.parent / "Columbina" / "feishu"\n',
+        '    return Path(named) if named else former.beside(home) / "feishu"\n',
+        '    return Path(named) if named is not None else former.beside(home) / "feishu"\n',
     ),
     mutant(
         "the directory of the assistant is not named for its profile",
         LAUNCHER,
-        '    env[feishu_store.ASSISTANT_HOME] = str(feishu_store.directory(Path(env["COLUMBINA_HOME"]), env))\n',
+        '    env[feishu_store.ASSISTANT_HOME] = str(feishu_store.directory(Path(env["CLAVILUX_HOME"]), env))\n',
         "",
     ),
     mutant(
         "the directory of the assistant is not the one that the environment names",
         LAUNCHER,
-        '    env[feishu_store.ASSISTANT_HOME] = str(feishu_store.directory(Path(env["COLUMBINA_HOME"]), env))\n',
-        '    env[feishu_store.ASSISTANT_HOME] = str(feishu_store.directory(Path(env["COLUMBINA_HOME"]), {}))\n',
+        '    env[feishu_store.ASSISTANT_HOME] = str(feishu_store.directory(Path(env["CLAVILUX_HOME"]), env))\n',
+        '    env[feishu_store.ASSISTANT_HOME] = str(feishu_store.directory(Path(env["CLAVILUX_HOME"]), {}))\n',
     ),
     mutant(
         "the status says nothing of the directory where nothing is set up",
@@ -25576,13 +25576,13 @@ _FEISHU = (
     mutant(
         "the rules of the user do not hold for the assistant",
         FEISHU_BUNDLE,
-        "      user_file: ${COLUMBINA_HOME}/permissions.yml\n",
+        "      user_file: ${CLAVILUX_HOME}/permissions.yml\n",
         "",
     ),
     mutant(
         "the rules of the user do not hold for the assistant that changes files",
         FEISHU_WRITABLE_BUNDLE,
-        "      user_file: ${COLUMBINA_HOME}/permissions.yml\n",
+        "      user_file: ${CLAVILUX_HOME}/permissions.yml\n",
         "",
     ),
     mutant(
@@ -27642,7 +27642,7 @@ _CHAT_PROFILE = (
     mutant(
         "the rules of the user do not hold in a chat",
         CHAT_BUNDLE,
-        "      user_file: ${COLUMBINA_HOME}/permissions.yml\n",
+        "      user_file: ${CLAVILUX_HOME}/permissions.yml\n",
         "",
     ),
     mutant(
@@ -27654,14 +27654,14 @@ _CHAT_PROFILE = (
     mutant(
         "a chat talks to another model",
         CHAT_BUNDLE,
-        "        model: ${COLUMBINA_MODEL:-deepseek-flash}\n",
-        "        model: ${COLUMBINA_MODEL:-deepseek-pro}\n",
+        "        model: ${CLAVILUX_MODEL:-deepseek-flash}\n",
+        "        model: ${CLAVILUX_MODEL:-deepseek-pro}\n",
     ),
     mutant(
         "a chat is not told that it is in no project",
         CHAT_BUNDLE,
-        "        You are Columbina, an assistant whom the user talks with. This conversation belongs to\n",
-        "        You are Columbina, an assistant whom the user talks with. This conversation belongs to\n        a project:\n",
+        "        You are Clavilux, an assistant whom the user talks with. This conversation belongs to\n",
+        "        You are Clavilux, an assistant whom the user talks with. This conversation belongs to\n        a project:\n",
     ),
 )
 
@@ -27916,8 +27916,8 @@ _WECOM = (
     mutant(
         "the directory of the assistant is not where the environment says",
         WECOM_STORE,
-        '    return Path(named) if named else home.parent / "Columbina" / "wecom"\n',
-        '    return home.parent / "Columbina" / "wecom"\n',
+        '    return Path(named) if named else former.beside(home) / "wecom"\n',
+        '    return former.beside(home) / "wecom"\n',
     ),
     mutant(
         "a bot that WeCom does not take is kept",
@@ -28222,7 +28222,7 @@ _WECOM = (
     mutant(
         "the assistant in WeCom is not told where it works",
         LAUNCHER,
-        '    env[wecom_store.ASSISTANT_HOME] = str(wecom_store.directory(Path(env["COLUMBINA_HOME"]), env))\n',
+        '    env[wecom_store.ASSISTANT_HOME] = str(wecom_store.directory(Path(env["CLAVILUX_HOME"]), env))\n',
         "",
     ),
     mutant(
@@ -28258,13 +28258,13 @@ _WECOM = (
     mutant(
         "the rules of the user do not hold for the assistant in WeCom",
         WECOM_BUNDLE,
-        "      user_file: ${COLUMBINA_HOME}/permissions.yml\n",
+        "      user_file: ${CLAVILUX_HOME}/permissions.yml\n",
         "",
     ),
     mutant(
         "the rules of the user do not hold for the assistant in WeCom that changes files",
         WECOM_WRITABLE_BUNDLE,
-        "      user_file: ${COLUMBINA_HOME}/permissions.yml\n",
+        "      user_file: ${CLAVILUX_HOME}/permissions.yml\n",
         "",
     ),
     mutant(
@@ -29362,10 +29362,10 @@ _PETS = (
     ),
 )
 
-WORKFLOW_POOL = "src/columbina/workflows/pool.py"
-WORKFLOW_AGENTS = "src/columbina/workflows/agents.py"
-WORKFLOW_RUN = "src/columbina/workflows/run.py"
-WORKFLOW_CONFIG = "src/columbina/workflows/config.py"
+WORKFLOW_POOL = "src/clavilux/workflows/pool.py"
+WORKFLOW_AGENTS = "src/clavilux/workflows/agents.py"
+WORKFLOW_RUN = "src/clavilux/workflows/run.py"
+WORKFLOW_CONFIG = "src/clavilux/workflows/config.py"
 
 _MACHINE = (
     # Quiet hours
@@ -29517,10 +29517,10 @@ _MACHINE = (
     ),
 )
 
-WORKFLOW_MODE = "src/columbina/workflows/mode.py"
-WORKFLOW_TOOL = "src/columbina/workflows/tool.py"
-WORKFLOW_SERVICE = "src/columbina/workflows/service.py"
-WORKFLOW_PLUGIN = "src/columbina/workflows/__init__.py"
+WORKFLOW_MODE = "src/clavilux/workflows/mode.py"
+WORKFLOW_TOOL = "src/clavilux/workflows/tool.py"
+WORKFLOW_SERVICE = "src/clavilux/workflows/service.py"
+WORKFLOW_PLUGIN = "src/clavilux/workflows/__init__.py"
 
 _SWITCHES = (
     # Switched off in the settings
@@ -29653,7 +29653,7 @@ _SWITCHES = (
     ),
 )
 
-LLM_OTHERS = "src/columbina/llm/others.py"
+LLM_OTHERS = "src/clavilux/llm/others.py"
 
 # What a name of a model names: a service only where its first part is one.
 _SERVICE_NAMES = (

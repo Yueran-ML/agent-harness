@@ -1,14 +1,14 @@
 //! Immutable Window selection and evaluated geometry. This module never locks session State.
 use std::sync::Arc;
 
-use columbina_compose::grade::curve;
-use columbina_model::grade::{
+use clavilux_compose::grade::curve;
+use clavilux_model::grade::{
     window::{bounds, topology::TopologyError, MOST_POLYGON_POINTS},
     Bounds, Corrector, Grade, NodeKind, Param, Target, Window, WindowBezierPoint, WindowPoint,
     WindowShape,
 };
-use columbina_model::{Project, Timeline};
-use columbina_view::window_overlay::{
+use clavilux_model::{Project, Timeline};
+use clavilux_view::window_overlay::{
     Affine, Bezier, Control, Shape, ShapeKind, Style, WindowOverlay, AXES, BOX_PAD, CORNERS,
     SOFT_NORMAL,
 };
@@ -173,7 +173,7 @@ impl Selection {
                 .current()
                 .map(|look| &look.grade),
             Target::Layer { photo, layer } if photo == named => {
-                columbina_model::layers::adjust_grade(project, photo, layer).ok()
+                clavilux_model::layers::adjust_grade(project, photo, layer).ok()
             }
             _ => None,
         }
@@ -276,7 +276,7 @@ impl Selection {
     pub fn off_canvas(&self, project: &Project) -> Option<Fault> {
         match &self.target {
             Target::Layer { photo, layer }
-                if columbina_model::layers::warped_above(project, photo, layer) =>
+                if clavilux_model::layers::warped_above(project, photo, layer) =>
             {
                 Some(warped())
             }
@@ -386,7 +386,7 @@ impl Selection {
     pub fn overlay(
         &self,
         frame: &FrameSnapshot,
-        coverage: Option<columbina_compose::wipe::Wipe>,
+        coverage: Option<clavilux_compose::wipe::Wipe>,
     ) -> Option<Arc<WindowOverlay>> {
         if !self.visible || !self.outline || self.tool != Tool::Window {
             return None;
@@ -501,7 +501,7 @@ pub fn shape_at(w: &Window, placement: Affine, size: (u32, u32), at: i64) -> Opt
     let [xx, yx, xy, yy, tx, ty] = transform;
     Some(Shape {
         id: w.id.clone(),
-        radius: columbina_model::grade::window::DEFAULT_EXTENT,
+        radius: clavilux_model::grade::window::DEFAULT_EXTENT,
         kind,
         feather,
         points: match &w.shape {
@@ -753,7 +753,7 @@ impl RotationBasis {
     }
     /// The angle at a native pixel centre. Within one device pixel of the centre the
     /// direction is noise (a pass near it could add an arbitrary half turn), so it is unread.
-    pub fn angle_at(self, map: columbina_view::ViewportMap, point: (i32, i32)) -> Option<f64> {
+    pub fn angle_at(self, map: clavilux_view::ViewportMap, point: (i32, i32)) -> Option<f64> {
         let p = self.placement;
         let (x, y) = self.centre;
         let centre = map.to_device((p.xx * x + p.xy * y + p.tx, p.yx * x + p.yy * y + p.ty));
@@ -906,7 +906,7 @@ impl Movement {
     /// Device pixels per canvas pixel on each axis of `map`, the map a capture's down was shown
     /// with.
     #[must_use]
-    pub fn device_per_canvas(map: columbina_view::ViewportMap) -> [f64; 2] {
+    pub fn device_per_canvas(map: clavilux_view::ViewportMap) -> [f64; 2] {
         [
             f64::from(map.dest[2]) / f64::from(map.picture.0),
             f64::from(map.dest[3]) / f64::from(map.picture.1),
@@ -1235,7 +1235,7 @@ impl Movement {
                 .iter()
                 .flat_map(|t| &t.clips)
                 .find(|c| Some(&c.id) == selection.clip.as_ref())?;
-            if columbina_model::keyframes::KeyClock::of(clip, &frame.project, timeline.rate)
+            if clavilux_model::keyframes::KeyClock::of(clip, &frame.project, timeline.rate)
                 .counts_source()
             {
                 "source"
@@ -1461,7 +1461,7 @@ impl Movement {
         let picture = unplace(self.placement, canvas)?;
         let local = unplace(self.transform, picture)?;
         let delta = [local.0 - self.local_down.0, local.1 - self.local_down.1];
-        let extent = columbina_model::grade::window::DEFAULT_EXTENT;
+        let extent = clavilux_model::grade::window::DEFAULT_EXTENT;
         let amount = match self.control {
             Control::Move
             | Control::Point(_)

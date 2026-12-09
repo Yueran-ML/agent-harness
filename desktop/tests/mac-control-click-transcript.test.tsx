@@ -31,7 +31,7 @@ function transcript() {
 
 describe('the words of the Transcription window', () => {
   it('take a press with Control on a Mac as no press of the word, and open the menu on it', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const { onPress, onRelease, onMenu, word } = transcript();
     fireEvent.mouseDown(word(1), { button: 0, buttons: 1, ctrlKey: true, detail: 1 });
     fireEvent.contextMenu(word(1), { button: 0, ctrlKey: true, clientX: 20, clientY: 30 });
@@ -47,7 +47,7 @@ describe('the words of the Transcription window', () => {
   });
 
   it('take a press with Ctrl on Windows as a press of the word, as a press without it', () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const { onPress, onRelease, word } = transcript();
     fireEvent.mouseDown(word(1), { button: 0, buttons: 1, ctrlKey: true, detail: 1 });
     fireEvent.mouseUp(word(1), { button: 0, ctrlKey: true });

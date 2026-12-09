@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 
-import columbina.session
-from columbina.kernel import Context
-from columbina.llm import TextBlock, UserMessage
-from columbina.session import SESSIONS, Listed, Sessions, TurnStartEvent, UserMessageEvent
-from columbina.session.store import SESSION_FILE
+import clavilux.session
+from clavilux.kernel import Context
+from clavilux.llm import TextBlock, UserMessage
+from clavilux.session import SESSIONS, Listed, Sessions, TurnStartEvent, UserMessageEvent
+from clavilux.session.store import SESSION_FILE
 
 SECOND = 1_000_000_000
 
@@ -22,7 +22,7 @@ def said(text: str, source: str = "user") -> UserMessageEvent:
 
 @pytest.fixture
 async def sessions(ctx: Context, tmp_path: Path) -> Sessions:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     return ctx.use(SESSIONS)
 
 
@@ -159,7 +159,7 @@ async def test_a_directory_that_holds_no_session_is_passed_over(
     (beside / "not-a-session").mkdir()
     (beside / "a-file").write_text("x", encoding="utf-8")
 
-    with caplog.at_level(logging.WARNING, logger="columbina.session"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.session"):
         listed = sessions.stored(work)
 
     assert [one.id for one in listed] == ["s-1"]
@@ -180,7 +180,7 @@ async def test_a_session_that_cannot_be_read_is_left_out_and_the_rest_is_listed(
     lines = other.read_bytes().split(b"\n")
     other.write_bytes(b"\n".join([lines[0], b"{ not json", *lines[2:]]))
 
-    with caplog.at_level(logging.WARNING, logger="columbina.session"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.session"):
         listed = sessions.stored(work)
 
     assert [one.id for one in listed] == ["good"]
@@ -213,7 +213,7 @@ async def test_a_line_that_is_no_event_makes_a_session_unreadable(
     lines = file.read_bytes().split(b"\n")
     file.write_bytes(b"\n".join([lines[0], lines[1], line, *lines[3:]]))
 
-    with caplog.at_level(logging.WARNING, logger="columbina.session"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.session"):
         listed = sessions.stored(work)
 
     assert listed == []
@@ -240,7 +240,7 @@ async def test_a_session_file_that_cannot_be_opened_is_left_out(
 
     monkeypatch.setattr(Path, "open", locked)
 
-    with caplog.at_level(logging.WARNING, logger="columbina.session"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.session"):
         listed = sessions.stored(work)
 
     assert listed == []
@@ -282,7 +282,7 @@ async def test_a_working_directory_without_sessions_has_none(
 async def test_sessions_that_are_kept_in_memory_are_not_listed(
     ctx: Context, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     sessions = ctx.use(SESSIONS)
     session = sessions.create(ctx, tmp_path, session_id="s-1")
     session.append(said("One."))
@@ -331,7 +331,7 @@ async def test_a_copy_knows_what_it_is_a_copy_of_and_is_delegated_by_nobody(
 
 
 async def test_a_session_that_is_kept_in_memory_knows_it_too(ctx: Context, tmp_path: Path) -> None:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     sessions = ctx.use(SESSIONS)
 
     child = sessions.create(ctx, tmp_path, session_id="child", parent="talk", delegation_depth=1)

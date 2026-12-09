@@ -36,7 +36,7 @@ pub(crate) fn identity(path: &Path) -> PathBuf {
 /// Refuse an output that is a file the project reads: the media of the snapshot, or a proxy of
 /// it. Writing over a source would lose it, and an export that decodes it meanwhile as well. The
 /// file of `timeline.export`, which decodes nothing, is refused so too.
-pub(crate) fn not_a_source(path: &Path, project: &columbina_model::Project) -> Result<(), Fault> {
+pub(crate) fn not_a_source(path: &Path, project: &clavilux_model::Project) -> Result<(), Fault> {
     let output = identity(path);
     for media in &project.media {
         let proxy = media.proxy.as_ref().map(|proxy| Path::new(&proxy.path));
@@ -177,7 +177,7 @@ impl Files {
                     ));
                 }
                 let backup = tempfile::Builder::new()
-                    .prefix(".columbina-export-previous-")
+                    .prefix(".clavilux-export-previous-")
                     .tempfile_in(file.path.parent().expect("absolute output"))?
                     .into_temp_path();
                 fs::rename(&file.path, &backup)?;
@@ -265,7 +265,7 @@ mod tests {
             .unwrap()
             .file_name()
             .to_string_lossy()
-            .starts_with(".columbina-export-previous-")));
+            .starts_with(".clavilux-export-previous-")));
     }
 
     #[test]
@@ -316,11 +316,11 @@ mod tests {
     #[test]
     fn an_export_over_its_own_media_or_proxy_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let mut project = columbina_model::Project::sample();
+        let mut project = clavilux_model::Project::sample();
         let source = dir.path().join("Source.MP4");
         fs::write(&source, b"media").unwrap();
         project.media[0].path = source.to_string_lossy().into_owned();
-        project.media[0].proxy = Some(columbina_model::Proxy {
+        project.media[0].proxy = Some(clavilux_model::Proxy {
             path: dir.path().join("proxy.mov").to_string_lossy().into_owned(),
             width: 64,
             height: 36,

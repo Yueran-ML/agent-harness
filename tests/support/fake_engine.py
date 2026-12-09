@@ -119,7 +119,7 @@ more each time that they run, so there the two ask the system to write none as t
 
 As the engine, it refuses an idle time that is not a whole number of seconds.
 
-It imports nothing of Columbina.
+It imports nothing of Clavilux.
 """
 
 import argparse
@@ -169,7 +169,7 @@ def address_of() -> str:
     """A new address of the form of an engine's, that nothing listens at yet."""
     digits = os.urandom(8).hex()
     if sys.platform == "win32":
-        return rf"\\.\pipe\columbina-engine-{digits}"
+        return rf"\\.\pipe\clavilux-engine-{digits}"
     return str(_sockets() / f"{digits}.sock")
 
 
@@ -178,11 +178,11 @@ def _sockets() -> Path:
     assert sys.platform != "win32"
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime and Path(runtime).is_absolute():
-        made = Path(runtime) / "columbina"
+        made = Path(runtime) / "clavilux"
     else:
         temporary = os.environ.get("TMPDIR")
         base = Path(temporary) if temporary and Path(temporary).is_absolute() else Path("/tmp")
-        made = base / f"columbina-{os.geteuid()}"
+        made = base / f"clavilux-{os.geteuid()}"
     made.mkdir(mode=0o700, exist_ok=True)
     return made
 
@@ -656,6 +656,8 @@ class Fake:
         self.noise: list[bytes] = []
         self.project_dir: str | None = None
         self.headless: bool | None = True
+        # What hello tells of `features`; None leaves it out, as an engine before 0.2.0 did.
+        self.features: int | None = 1
         self.asked: list[str] = []
         self.edits: list[dict[str, Any]] = []
         self.clamped: list[int] = []
@@ -802,6 +804,8 @@ class Fake:
         }
         if self.headless is not None:
             said["headless"] = self.headless
+        if self.features is not None:
+            said["features"] = self.features
         return said
 
     def automation_playback(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
@@ -3831,7 +3835,7 @@ class Fake:
         for preset in kept:
             for key in ("id", "builtin", "group", "official"):
                 preset.pop(key, None)
-        file = {"format": "columbina.render_presets", "version": 1, "presets": kept}
+        file = {"format": "clavilux.render_presets", "version": 1, "presets": kept}
         path.write_text(json.dumps(file), encoding="utf-8")
         return {"path": str(path), "presets": len(kept)}
 
@@ -3840,7 +3844,7 @@ class Fake:
         try:
             file = json.loads(path.read_text(encoding="utf-8"))
             read = cast("list[dict[str, Any]]", file["presets"])
-            if file["format"] != "columbina.render_presets" or not read:
+            if file["format"] != "clavilux.render_presets" or not read:
                 raise ValueError(file["format"])
         except (OSError, ValueError, KeyError, TypeError) as error:
             told = {"reason": "render_presets", "path": str(path), "message": str(error)}

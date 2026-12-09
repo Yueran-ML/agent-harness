@@ -7,7 +7,7 @@
 //! - **Candidates**, read from the model: a clip whose composition draws a picture of its own
 //!   (not the one that a clip has at first, its `MediaIn` straight into its `MediaOut`), whose
 //!   stabilizer has its analysis, or that is drawn through an intermediate picture of its source
-//!   (RC16: Optical Flow and camera raw, `columbina_model::render_cache::held`) ([`candidate`]).
+//!   (RC16: Optical Flow and camera raw, `clavilux_model::render_cache::held`) ([`candidate`]).
 //! - **Measured by the renderer.** Before it stores a frame of a candidate, the renderer times
 //!   how long the frame took to make. A frame made in less than [`SLOW_PART`] of the length of a
 //!   frame of the timeline is not stored; after [`MEASURED`] frames of a source side, the side
@@ -22,9 +22,9 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use columbina_cache::Key;
-use columbina_model::fusion::{Composition, Input, Kind};
-use columbina_model::project::{Clip, Project};
+use clavilux_cache::Key;
+use clavilux_model::fusion::{Composition, Input, Kind};
+use clavilux_model::project::{Clip, Project};
 
 /// How many frames of a source side are measured before it is judged.
 pub(crate) const MEASURED: usize = 3;
@@ -63,7 +63,7 @@ pub(crate) fn candidate(project: &Project, clip: &Clip) -> bool {
         .stabilize
         .as_ref()
         .is_some_and(|stabilize| stabilize.analysis.is_some());
-    composed || stabilized || columbina_model::render_cache::held(project, clip)
+    composed || stabilized || clavilux_model::render_cache::held(project, clip)
 }
 
 /// What was found of a source side.

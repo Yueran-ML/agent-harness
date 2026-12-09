@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.builtin_tools import shell
+from clavilux.apps.launcher import main
+from clavilux.builtin_tools import shell
 from support.scenario import ALLOWED, TASK, check, fresh
 
 pytestmark = [
@@ -30,8 +30,8 @@ pytestmark = [
 @pytest.fixture
 def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A copy of the repository, and a data directory that is thrown away."""
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "agents"))
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "agents"))
     return fresh(tmp_path / "repository", monkeypatch)
 
 

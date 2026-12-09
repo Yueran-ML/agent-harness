@@ -40,7 +40,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
   vi.stubGlobal('cancelAnimationFrame', () => {});
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; delete (window as { columbina?: unknown }).columbina; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; delete (window as { clavilux?: unknown }).clavilux; });
 
 /** A still of the media pool, `size` bytes (3 MB where not said). */
 const still = (id: string, name: string, width = 6000, height = 4000, size = 3 * 1024 * 1024): Media => ({
@@ -80,7 +80,7 @@ const NO_EXIF: Omit<MediaMetadata, 'id'> = {
 /** What the EXIF of beach.jpg (m1) says: taken at 21:30:05.25 at UTC+08:00 on 2026-11-18, with a place below the sea. */
 const BEACH_EXIF: Omit<MediaMetadata, 'id'> = {
   exif: true, orientation: 1, taken: { date: '2026-11-18T21:30:05.25', offset: 480, utc: 1_795_008_605 },
-  make: 'Columbina Optics', model: 'Model One', lens: '35mm F1.4', iso: 400, exposure: [1, 250], aperture: 2.8, focal_length: 35,
+  make: 'Clavilux Optics', model: 'Model One', lens: '35mm F1.4', iso: 400, exposure: [1, 250], aperture: 2.8, focal_length: 35,
   gps: { latitude: 31.24, longitude: 121.471667, altitude: -12.5 },
 };
 
@@ -124,7 +124,7 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
   };
   const bridge = {
     open: vi.fn(async () => {
-      const opened = { session: 1, project: 'F:/photos/.columbina/studio', owned: true, pid: 9, revision };
+      const opened = { session: 1, project: 'F:/photos/.clavilux/studio', owned: true, pid: 9, revision };
       listeners.forEach(listener => listener({ kind: 'opened', ...opened }));
       return opened;
     }),
@@ -362,7 +362,7 @@ describe('what the Photo page works out', () => {
   });
 
   it('takes ⌘ for Ctrl on a Mac, which holds it in its place, and leaves ⌘B, ⌘N, ⌘K and the keys of the system to the window', () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     expect(photoKey(key({ key: 'z', meta: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.undo' });
     expect(photoKey(key({ key: 'z', meta: true, shift: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.redo' });
     expect(photoKey(key({ key: 'a', meta: true, code: 'KeyA' }))).toEqual({ kind: 'all' });
@@ -377,7 +377,7 @@ describe('what the Photo page works out', () => {
   });
 
   it('takes no key with the Windows key held on Windows, with Ctrl, with Shift or alone, as no tool is asked about it', () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     const asked = vi.fn(() => false);
     for (const fields of [{ meta: true }, { meta: true, ctrl: true }, { meta: true, shift: true }, { meta: true, ctrl: true, shift: true }]) {
       for (const each of ['z', 'y', 'a', 'c', 'v', 's', 'e', 'p', 'x', 'u', 'g', '3', '0', 'Backspace', 'Delete', 'ArrowLeft']) {
@@ -396,12 +396,12 @@ describe('what the Photo page works out', () => {
     const cropped = { ...PHOTOS[0], versions: [{ ...newLook('Version 1'), frame: { ...newLook('').frame, crop: { x: 10, y: 10, width: 1999.6, height: 1000.4 } } }] };
     expect(photoSize(cropped, MEDIA[0])).toEqual({ width: 2000, height: 1000 });
     expect([512, 2048, 3 * 1024 * 1024, 5 * 1024 ** 3].map(fileSize)).toEqual(['512 B', '2.0 KB', '3.0 MB', '5.0 GB']);
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     expect([1000, 5_000_000].map(fileSize)).toEqual(['1000 B', '4.8 MB']);
   });
 
   it('measures a file on a Mac as the Finder does, in units of 1000', () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     expect([512, 999, 1000, 2048, 5_000_000, 3 * 1024 * 1024, 5 * 1024 ** 3].map(fileSize))
       .toEqual(['512 B', '999 B', '1.0 KB', '2.0 KB', '5.0 MB', '3.1 MB', '5.4 GB']);
   });
@@ -422,9 +422,9 @@ describe('the Photo page among the pages', () => {
     expect([...one('photo-page').children].map(each => each.className)).toEqual(['photo-bar', 'photo-side', 'photo-center', 'photo-inspector', 'photo-strip']);
     fireEvent.click(tabs[0]);
     expect(marked('photo-page')).toEqual([]);
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     expect(studioPages()).toContain('photo');
-    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'linux' };
     expect(studioPages()).not.toContain('photo');
   });
 });
@@ -604,7 +604,7 @@ describe('the stills and the photos', () => {
   });
 
   it('chooses every still by ⌘A on a Mac, which holds it in the place of Ctrl+A, and one more by a ⌘-click', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount();
     const chosen = () => marked('still').filter(each => each.getAttribute('aria-selected') === 'true').map(each => each.dataset.media);
     fireEvent.click(stillRow('m2'));
@@ -615,7 +615,7 @@ describe('the stills and the photos', () => {
   });
 
   it('chooses no still by the Windows key and A on Windows, or by the Windows key and an arrow, but one more by a click with it as before', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     await mount();
     const chosen = () => marked('still').filter(each => each.getAttribute('aria-selected') === 'true').map(each => each.dataset.media);
     fireEvent.click(stillRow('m2'));
@@ -1411,7 +1411,7 @@ describe('the keys of the Photo page', () => {
 
   it('are written in the button that takes the photos out as the system writes them, ⌫ on a Mac, where Backspace takes them out too, and Delete on Windows', async () => {
     const labels = en.label.studio.photoPage;
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     const engine = await mount();
     expect(button('remove-photos').title).toBe(`${labels.removePhotos} (⌫)`);
     fireEvent.click(row('Trip'));
@@ -1420,7 +1420,7 @@ describe('the keys of the Photo page', () => {
     await settle();
     expect(last(engine.bridge)).toEqual([{ op: 'take_photos', album: 'l5', photos: ['p1'] }]);
     cleanup();
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     await mount();
     expect(button('remove-photos').title).toBe(`${labels.removePhotos} (Delete)`);
     fireEvent.click(row('Trip'));
@@ -1658,7 +1658,7 @@ describe('the File tab and what the file says', () => {
     expect(calls(engine.bridge, 'media.metadata')).toEqual([{ id: 'm1' }]);
     const text = (name: string) => one(name).textContent;
     expect(['exif-camera', 'exif-lens', 'exif-exposure', 'exif-aperture', 'exif-focal', 'exif-iso'].map(text)).toEqual([
-      'Columbina Optics Model One', '35mm F1.4', '1/250 s', 'f/2.8', '35 mm', '400',
+      'Clavilux Optics Model One', '35mm F1.4', '1/250 s', 'f/2.8', '35 mm', '400',
     ]);
     expect(one('photo-time').dataset.source).toBe('file');
     expect(text('photo-time-value')).toBe('2026-11-18 21:30:05 UTC+08:00');
@@ -1843,7 +1843,7 @@ describe('the order of the photos of an album', () => {
 
   it('writes the keys that move the photos as the system does, Alt+← on Windows and ⌥← on a Mac, in the buttons and in the list of keys', async () => {
     const labels = en.label.studio.photoPage;
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount(inOrder());
     expect([button('move-earlier').title, button('move-later').title]).toEqual([`${labels.moveEarlier} (⌥←)`, `${labels.moveLater} (⌥→)`]);
     const keys = document.querySelector<HTMLElement>('.photo-keys')!.title;
@@ -1851,7 +1851,7 @@ describe('the order of the photos of an album', () => {
     expect(keys).toContain('⇧⌘C copies its settings');
     expect(keys).not.toMatch(/Alt|Ctrl/);
     cleanup();
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     await mount(inOrder());
     expect([button('move-earlier').title, button('move-later').title]).toEqual([`${labels.moveEarlier} (Alt+←)`, `${labels.moveLater} (Alt+→)`]);
     expect(document.querySelector<HTMLElement>('.photo-keys')!.title).toContain('Alt with the arrow keys moves the photos chosen within the album');
@@ -2018,7 +2018,7 @@ describe('the import of photos', () => {
   });
 
   it('says on a Mac what to do of what it left out there, with nothing copied to another computer', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     const shell = await withImports();
     fireEvent.click(one('import-library'));
     fireEvent.click(one('import-start'));

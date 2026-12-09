@@ -2,7 +2,7 @@
 //! D23): smart bins and the automatic collections, the class of media's sound, and its beats.
 //!
 //! - **Smart bins** are the rules of `Project.ai.smart_bins`, each media tested by
-//!   `columbina_model::smart_bin::matches`; their members are worked out when they are asked
+//!   `clavilux_model::smart_bin::matches`; their members are worked out when they are asked
 //!   for (`smart_bins.members`, and `media.list {smart_bin}` through [`members_of`]), never
 //!   stored. A bin whose rules test a transcript is given the text of each media's transcript
 //!   (its words not struck out, its silences left out), read from the pixel store and kept by its
@@ -28,7 +28,7 @@
 //! - **`beats {media}`** reads the sound at 22 050 Hz, the mean of its channels, and finds its
 //!   beats by Beat This where it is installed (its spectrogram, logits and peaks, in parts of ten
 //!   minutes that share twenty seconds, so that a long recording is never held whole:
-//!   `columbina_ai::sound::beats::parts`), else by the DSP of `columbina_ai::sound::beats`,
+//!   `clavilux_ai::sound::beats::parts`), else by the DSP of `clavilux_ai::sound::beats`,
 //!   which tells no downbeats. The tempo is 60 over the median interval, each measured over eight
 //!   beats; the meter the median count of beats from one downbeat to the next where it is 3 or
 //!   4, else 0. The `Beats` analysis is put in the pixel store and committed as
@@ -40,17 +40,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use columbina_ai::sound::beats as pulse;
-use columbina_infer::audio::mel;
-use columbina_infer::models::sound::{beat_this, yamnet};
-use columbina_infer::models::Run;
-use columbina_infer::{Cancel, InferError, Input, Runtime};
-use columbina_model::beats::{Beats, BeatsRef, BEATS_VERSION, LEAST_BPM, MOST_BPM};
-use columbina_model::project::{Id, Media, Project};
-use columbina_model::smart_bin::{self, RuleField, SmartBin};
-use columbina_model::sound_class::{SoundCategory, SoundClass, LONGEST_LABEL, MANUAL, MOST_LABELS};
-use columbina_model::transcript::Transcript;
-use columbina_pixels::{Digest, Store};
+use clavilux_ai::sound::beats as pulse;
+use clavilux_infer::audio::mel;
+use clavilux_infer::models::sound::{beat_this, yamnet};
+use clavilux_infer::models::Run;
+use clavilux_infer::{Cancel, InferError, Input, Runtime};
+use clavilux_model::beats::{Beats, BeatsRef, BEATS_VERSION, LEAST_BPM, MOST_BPM};
+use clavilux_model::project::{Id, Media, Project};
+use clavilux_model::smart_bin::{self, RuleField, SmartBin};
+use clavilux_model::sound_class::{SoundCategory, SoundClass, LONGEST_LABEL, MANUAL, MOST_LABELS};
+use clavilux_model::transcript::Transcript;
+use clavilux_pixels::{Digest, Store};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -1288,10 +1288,10 @@ mod tests {
     //! Bounds of these tests: none is guessed (the classes, the members and the windows are
     //! counted exactly). The rules of smart bins are tested in the model's own tests
     //! (`model/tests/smart_bins.rs`); the parts of Beat This and the DSP in
-    //! `columbina_ai::sound::beats`.
+    //! `clavilux_ai::sound::beats`.
 
-    use columbina_infer::{Output, OutputData};
-    use columbina_model::Shared;
+    use clavilux_infer::{Output, OutputData};
+    use clavilux_model::Shared;
 
     use super::*;
 

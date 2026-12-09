@@ -1,4 +1,4 @@
-"""The tokens of GitHub, from the device flow and renewed: ``columbina.github.oauth``."""
+"""The tokens of GitHub, from the device flow and renewed: ``clavilux.github.oauth``."""
 
 import os
 import socket
@@ -8,9 +8,9 @@ from typing import Any
 import httpx
 import pytest
 
-from columbina.github.app import App, GitHubError, app
-from columbina.github.oauth import Code, ask_for_a_code, renewed, wait_for_the_user
-from columbina.github.store import Tokens
+from clavilux.github.app import App, GitHubError, app
+from clavilux.github.oauth import Code, ask_for_a_code, renewed, wait_for_the_user
+from clavilux.github.store import Tokens
 from support.fake_github import CLIENT_ID, FakeGitHub, github
 
 __all__ = ["github"]

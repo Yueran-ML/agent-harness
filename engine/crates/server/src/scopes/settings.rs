@@ -1,16 +1,16 @@
 //! The settings of a scope as the protocol writes them (`PROTOCOL.md`, Scopes), and the figures
 //! that a scope gives back: its graticule and the statistics of a frame.
 //!
-//! The settings are those of [`columbina_compose::scopes::ScopeSettings`], written flat: the
+//! The settings are those of [`clavilux_compose::scopes::ScopeSettings`], written flat: the
 //! kind, the kind's own fields beside it, and the signal and the look as objects of their own.
 //! Every field but `kind` may be left out, and is then what the compositor makes it; the settings
 //! are given back with every field written, as they were taken.
 
-use columbina_compose::scopes::{
+use clavilux_compose::scopes::{
     self as compose, Bins, Channel, Graticule, HistogramChannels, Mapping, Primaries, ScaleStyle,
     Targets, Tones, Triangle, WaveformChannels,
 };
-use columbina_model::{Gamma, Gamut};
+use clavilux_model::{Gamma, Gamut};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 

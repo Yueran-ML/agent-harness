@@ -6,7 +6,7 @@
 //!
 //! Each effect numbers its parameters by an enum of its own (`Param`, made by a macro here): the
 //! id of a parameter is its place in the enum, and [`ParamInfo`] gives its path in the
-//! model's effect (`audio/fx.rs` of `columbina-model`, the fields of `GainFx`, `LimiterFx` and
+//! model's effect (`audio/fx.rs` of `clavilux-model`, the fields of `GainFx`, `LimiterFx` and
 //! the others, in the units there), its kind, its range and its default. `on` is the switch of
 //! the insert (`Insert::on` beside the effect in the model): off, the effect lets its input
 //! through, delayed by its latency, and still runs underneath, so that it sounds at once as it

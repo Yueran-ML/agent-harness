@@ -44,35 +44,35 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-import columbina.approval
-import columbina.checkpoints
-import columbina.compaction.basic
-import columbina.fs
-import columbina.hooks
-import columbina.permissions
-import columbina.prices
-import columbina.retry
-import columbina.sandbox
-import columbina.subagents
-import columbina.subagents.spawn
-import columbina.todo
-import columbina.token_meter
-import columbina.workflows
-import columbina.workflows.service
-from columbina import plan, shells, verdicts
-from columbina.agent import Agent, AgentSpec, ContextSource
-from columbina.agent.inbox import reword
-from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
-from columbina.apps.common import DEFAULT_PROMPT
-from columbina.builtin_tools import edit, read, subagent
-from columbina.checkpoints import Checkpoints
-from columbina.compaction import COMPACTION, CompactionEndEvent
-from columbina.hooks.config import Hook
-from columbina.hooks.run import Result
-from columbina.llm import LLM, CallConfig, LlmFailure, Usage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.permissions import PERMISSIONS, split_bash
-from columbina.session import (
+import clavilux.approval
+import clavilux.checkpoints
+import clavilux.compaction.basic
+import clavilux.fs
+import clavilux.hooks
+import clavilux.permissions
+import clavilux.prices
+import clavilux.retry
+import clavilux.sandbox
+import clavilux.subagents
+import clavilux.subagents.spawn
+import clavilux.todo
+import clavilux.token_meter
+import clavilux.workflows
+import clavilux.workflows.service
+from clavilux import plan, shells, verdicts
+from clavilux.agent import Agent, AgentSpec, ContextSource
+from clavilux.agent.inbox import reword
+from clavilux.approval import APPROVAL_ASK, ApprovalRequest, Outcome
+from clavilux.apps.common import DEFAULT_PROMPT
+from clavilux.builtin_tools import edit, read, subagent
+from clavilux.checkpoints import Checkpoints
+from clavilux.compaction import COMPACTION, CompactionEndEvent
+from clavilux.hooks.config import Hook
+from clavilux.hooks.run import Result
+from clavilux.llm import LLM, CallConfig, LlmFailure, Usage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.permissions import PERMISSIONS, split_bash
+from clavilux.session import (
     ToolResultEvent,
     TurnEndEvent,
     UserMessageEvent,
@@ -80,11 +80,11 @@ from columbina.session import (
     encode_header,
     read_session,
 )
-from columbina.session.store import SESSION_FILE
-from columbina.todo import TOOL as TODO_TOOL
-from columbina.tools import Tool, ToolRun, pipeline
-from columbina.workflows import WORKFLOWS
-from columbina.workflows.records import RunStore
+from clavilux.session.store import SESSION_FILE
+from clavilux.todo import TOOL as TODO_TOOL
+from clavilux.tools import Tool, ToolRun, pipeline
+from clavilux.workflows import WORKFLOWS
+from clavilux.workflows.records import RunStore
 from support.loop import Harness, idle
 from support.protocol import event_kinds
 from support.scenario import REPOSITORY
@@ -237,20 +237,20 @@ async def toured(
     clock = Clock()
     harness.sessions.clock = clock
     ctx.use(LLM).adapters.add(ctx, MODEL.provider, harness.model)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
-    await ctx.plugin(columbina.approval)
-    await ctx.plugin(columbina.permissions)
-    await ctx.plugin(columbina.retry, {"base_delay_seconds": 0.02, "jitter": 0})
-    await ctx.plugin(columbina.token_meter)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
+    await ctx.plugin(clavilux.approval)
+    await ctx.plugin(clavilux.permissions)
+    await ctx.plugin(clavilux.retry, {"base_delay_seconds": 0.02, "jitter": 0})
+    await ctx.plugin(clavilux.token_meter)
     await ctx.plugin(
-        columbina.compaction.basic, {"trim_over": 2000, "trim_head": 800, "trim_tail": 400}
+        clavilux.compaction.basic, {"trim_over": 2000, "trim_head": 800, "trim_tail": 400}
     )
     await ctx.plugin(read)
     await ctx.plugin(edit)
-    await ctx.plugin(columbina.todo)
-    await ctx.plugin(columbina.subagents)
-    await ctx.plugin(columbina.subagents.spawn)
+    await ctx.plugin(clavilux.todo)
+    await ctx.plugin(clavilux.subagents)
+    await ctx.plugin(clavilux.subagents.spawn)
     await ctx.plugin(subagent)
     await ctx.plugin(verdicts)
     await ctx.plugin(plan)
@@ -261,9 +261,9 @@ async def toured(
         return "c0ffee" * 6 + "c0ff"
 
     monkeypatch.setattr(Checkpoints, "keep", kept)
-    await ctx.plugin(columbina.checkpoints, {"home": str(harness.cwd.parent / "checkpoints")})
+    await ctx.plugin(clavilux.checkpoints, {"home": str(harness.cwd.parent / "checkpoints")})
     # The session of a subagent gets an id that is made up. Here it is the same every time.
-    monkeypatch.setattr("columbina.session.store.secrets.token_hex", made_up)
+    monkeypatch.setattr("clavilux.session.store.secrets.token_hex", made_up)
     # The user has one hook, the most common one: a formatter after every change to a file.
     # It is not run here. What stands in for it takes a third of a second of the clock.
     hooks = harness.cwd.parent / "hooks.json"
@@ -281,10 +281,10 @@ async def toured(
         return Result(exit_code=0)
 
     monkeypatch.setattr(shells, "find", lambda: "bash")
-    monkeypatch.setattr(columbina.hooks, "run", formatted)
-    monkeypatch.setattr(columbina.hooks, "_now", lambda: clock.now / 1000)
+    monkeypatch.setattr(clavilux.hooks, "run", formatted)
+    monkeypatch.setattr(clavilux.hooks, "_now", lambda: clock.now / 1000)
     monkeypatch.setattr(pipeline, "_now", lambda: took_by[asyncio.current_task()] / 1000)
-    await ctx.plugin(columbina.hooks, {"user_file": hooks})
+    await ctx.plugin(clavilux.hooks, {"user_file": hooks})
     for name in ("calc.py", "check.py"):
         shutil.copy(REPOSITORY / name, harness.cwd / name)
 
@@ -464,18 +464,18 @@ async def toured(
         update={"model": MODEL.model_copy(update={"context_window": 32000})}
     )
     agent = await harness.agents.resume(ctx, workflow_spec, "tour")
-    await ctx.plugin(columbina.prices)
+    await ctx.plugin(clavilux.prices)
     run_id = "wr-20261010T000000-5eed5eed"
 
     def fixed_id(now_ms: int) -> str:
         return run_id
 
-    monkeypatch.setattr(columbina.workflows.service, "new_run_id", fixed_id)
+    monkeypatch.setattr(clavilux.workflows.service, "new_run_id", fixed_id)
     timed = SimpleNamespace(time_ns=lambda: clock.now * 1_000_000, monotonic=time.monotonic)
-    monkeypatch.setattr(columbina.workflows.service, "time", timed)
+    monkeypatch.setattr(clavilux.workflows.service, "time", timed)
     home = harness.cwd.parent / "runs"
     await ctx.plugin(
-        columbina.workflows,
+        clavilux.workflows,
         {"home": home, "background": False, "consent": False, "approvals": "never"},
     )
     workflows = ctx.use(WORKFLOWS)

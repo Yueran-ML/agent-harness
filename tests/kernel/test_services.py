@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from columbina.kernel import (
+from clavilux.kernel import (
     Context,
     Disposer,
     FiberState,

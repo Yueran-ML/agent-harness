@@ -6,7 +6,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use columbina_lut::parse_cube;
+use clavilux_lut::parse_cube;
 use proptest::prelude::*;
 
 struct Counting;

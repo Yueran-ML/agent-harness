@@ -11,14 +11,14 @@ use super::{engine, project, project_dir, saved, saved_with_journal, support, WA
 #[tokio::test]
 async fn every_client_is_told_of_unrecovered_edits_after_hello() {
     let dir = project_dir();
-    let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
-    let sample = columbina_model::Project::sample();
+    let (store, _) = clavilux_store::Store::open(dir.path()).unwrap();
+    let sample = clavilux_model::Project::sample();
     store.save(&sample).unwrap();
-    let saver = columbina_store::Saver::new(store.clone(), |_| {}).unwrap();
+    let saver = clavilux_store::Saver::new(store.clone(), |_| {}).unwrap();
     saver.committed(
         sample,
         3,
-        &[columbina_model::Op::RemoveClip {
+        &[clavilux_model::Op::RemoveClip {
             timeline: "t1".into(),
             id: "missing".into(),
         }],

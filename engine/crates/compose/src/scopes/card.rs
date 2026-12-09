@@ -200,7 +200,7 @@ impl Scopes {
             })
         };
         let accumulate_layout = layout(
-            "columbina scopes count",
+            "clavilux scopes count",
             &[
                 entry(0, texture),
                 entry(1, storage(true)),
@@ -209,7 +209,7 @@ impl Scopes {
             ],
         );
         let display_layout = layout(
-            "columbina scopes draw",
+            "clavilux scopes draw",
             &[
                 entry(1, storage(true)),
                 entry(2, storage(false)),
@@ -225,7 +225,7 @@ impl Scopes {
             ],
         );
         let statistics_layout = layout(
-            "columbina scopes statistics",
+            "clavilux scopes statistics",
             &[
                 entry(0, texture),
                 entry(1, storage(true)),
@@ -234,12 +234,12 @@ impl Scopes {
             ],
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("columbina scopes"),
+            label: Some("clavilux scopes"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
         let pipeline = |layout: &wgpu::BindGroupLayout, entry_point: &str| {
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("columbina scopes"),
+                label: Some("clavilux scopes"),
                 bind_group_layouts: &[Some(layout)],
                 immediate_size: 0,
             });
@@ -276,7 +276,7 @@ impl Scopes {
                 made.map(|made| made.join().expect("a pipeline of the scopes is made"))
             });
         let no_table = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina scopes no table"),
+            label: Some("clavilux scopes no table"),
             size: 4,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
@@ -311,7 +311,7 @@ impl Scopes {
         let device = self.gpu.device();
         let queue = self.gpu.queue();
         let counts = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina scope counts"),
+            label: Some("clavilux scope counts"),
             size: (settings.kind.count_size() * 4) as u64,
             usage: wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::COPY_SRC
@@ -319,7 +319,7 @@ impl Scopes {
             mapped_at_creation: false,
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina scope parameters"),
+            label: Some("clavilux scope parameters"),
             size: (PARAMS * 4) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -332,7 +332,7 @@ impl Scopes {
                 settings.signal.transfer,
             );
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("columbina scope linear light"),
+                label: Some("clavilux scope linear light"),
                 size: (integers.table.len() * 4) as u64,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -355,7 +355,7 @@ impl Scopes {
         };
         let graticule = graticule::graticule(&settings);
         let overlay = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("columbina scope graticule"),
+            label: Some("clavilux scope graticule"),
             size,
             mip_level_count: 1,
             sample_count: 1,
@@ -375,7 +375,7 @@ impl Scopes {
             size,
         );
         let picture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("columbina scope picture"),
+            label: Some("clavilux scope picture"),
             size,
             mip_level_count: 1,
             sample_count: 1,
@@ -425,7 +425,7 @@ impl Scopes {
         let device = self.gpu.device();
         let frame_view = frame.create_view(&wgpu::TextureViewDescriptor::default());
         let accumulate = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina scope count"),
+            label: Some("clavilux scope count"),
             layout: &self.accumulate_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -451,7 +451,7 @@ impl Scopes {
             ],
         });
         let display = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina scope draw"),
+            label: Some("clavilux scope draw"),
             layout: &self.display_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -473,7 +473,7 @@ impl Scopes {
             ],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("columbina scope"),
+            label: Some("clavilux scope"),
             timestamp_writes: None,
         });
         pass.set_bind_group(0, &accumulate, &[]);
@@ -521,7 +521,7 @@ impl Scopes {
             self.gpu
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("columbina scope"),
+                    label: Some("clavilux scope"),
                 });
         self.encode(&mut encoder, frame, scope, sampling)?;
         self.gpu.queue().submit([encoder.finish()]);
@@ -540,7 +540,7 @@ impl Scopes {
             self.gpu
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("columbina scope read"),
+                    label: Some("clavilux scope read"),
                 });
         encoder.copy_texture_to_buffer(
             scope.picture.as_image_copy(),
@@ -583,7 +583,7 @@ impl Scopes {
             self.gpu
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("columbina scope read"),
+                    label: Some("clavilux scope read"),
                 });
         encoder.copy_buffer_to_buffer(&scope.counts, 0, &read, 0, size);
         self.gpu.queue().submit([encoder.finish()]);
@@ -640,7 +640,7 @@ impl Scopes {
         };
         let storage = wgpu::BufferUsages::STORAGE;
         let params_buffer = buffer(
-            "columbina statistics parameters",
+            "clavilux statistics parameters",
             (PARAMS * 4) as u64,
             storage | wgpu::BufferUsages::COPY_DST,
         );
@@ -649,17 +649,17 @@ impl Scopes {
             .write_buffer(&params_buffer, 0, &params.bytes());
         let counts_size = u64::from(4 * bins + 4) * 4;
         let counts = buffer(
-            "columbina statistics histogram",
+            "clavilux statistics histogram",
             counts_size,
             storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
         );
         let partial_values = buffer(
-            "columbina statistics partials",
+            "clavilux statistics partials",
             u64::from(partials) * 5 * 16,
             storage,
         );
         let results = buffer(
-            "columbina statistics",
+            "clavilux statistics",
             5 * 16,
             storage | wgpu::BufferUsages::COPY_SRC,
         );
@@ -667,7 +667,7 @@ impl Scopes {
         let results_read = self.read_buffer(5 * 16);
         let frame_view = frame.create_view(&wgpu::TextureViewDescriptor::default());
         let accumulate = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina statistics histogram"),
+            label: Some("clavilux statistics histogram"),
             layout: &self.accumulate_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -689,7 +689,7 @@ impl Scopes {
             ],
         });
         let sums = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina statistics"),
+            label: Some("clavilux statistics"),
             layout: &self.statistics_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -711,12 +711,12 @@ impl Scopes {
             ],
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina statistics"),
+            label: Some("clavilux statistics"),
         });
         encoder.clear_buffer(&counts, 0, None);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("columbina statistics"),
+                label: Some("clavilux statistics"),
                 timestamp_writes: None,
             });
             pass.set_bind_group(0, &accumulate, &[]);
@@ -762,7 +762,7 @@ impl Scopes {
 
     fn read_buffer(&self, size: u64) -> wgpu::Buffer {
         self.gpu.device().create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina scope read"),
+            label: Some("clavilux scope read"),
             size,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,

@@ -7,13 +7,13 @@ use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, PoisonError};
 
-use columbina_media::raw::{
+use clavilux_media::raw::{
     picture_of, Cancel, RawAudio, RawClip, RawColor, RawFacts, RawFrame, RawPixels, RawRequest,
     RawSettings, SettingSpec, Tier,
 };
-use columbina_media::{MediaError, Rate};
-use columbina_model::raw::{CameraRaw, RawValue};
-use columbina_model::{Facts, Project, Proxy, Time};
+use clavilux_media::{MediaError, Rate};
+use clavilux_model::raw::{CameraRaw, RawValue};
+use clavilux_model::{Facts, Project, Proxy, Time};
 use serde_json::json;
 
 use super::{
@@ -515,9 +515,9 @@ mod fed {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use columbina_media::raw::{RawSettings, Tier};
-    use columbina_media::{Rate, Time, VideoFacts};
-    use columbina_model::Proxy;
+    use clavilux_media::raw::{RawSettings, Tier};
+    use clavilux_media::{Rate, Time, VideoFacts};
+    use clavilux_model::Proxy;
 
     use super::{fake, fake_facts, Drawn, Spoiling, Spoilt};
     use crate::proxy::raw::{arguments, encode_by_recipes, run_fed, Develop, ENDING};

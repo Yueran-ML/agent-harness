@@ -20,8 +20,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use columbina_model::{Media, Project};
-use columbina_track::Coarse;
+use clavilux_model::{Media, Project};
+use clavilux_track::Coarse;
 use serde_json::{json, Value};
 
 use crate::photo::jobs::JobFailure;

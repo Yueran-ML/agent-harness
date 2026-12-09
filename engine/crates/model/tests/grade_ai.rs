@@ -1,4 +1,4 @@
-//! What a corrector holds of the Neural Engine (`columbina_model::grade::ai`): its Motion
+//! What a corrector holds of the Neural Engine (`clavilux_model::grade::ai`): its Motion
 //! Effects with `UltraNR`, its Magic Mask and its one effect; how each is written and read, the
 //! bounds that each setting is checked against and the name that it is refused by, through the
 //! operations on a node too (and undone where a patch sets a field that is written only where it
@@ -8,15 +8,15 @@
 //! Guessed bounds: none. Every bound below is one of the settings' own (the video spec §3.9),
 //! named by the constants of the module where it has one.
 
-use columbina_model::grade::ai::{
+use clavilux_model::grade::ai::{
     ai_nodes, check_none, source_node, source_nr, CleanPlate, DepthMap, FaceRefinement,
     FinesseShape, LightKind, MagicMask, MaskClick, MaskFinesse, MaskObject, MaskQuality,
     MotionEffects, NodeEffect, NrRadius, ObjectRemoval, PersonPart, Quality, Relight, RemovalBlend,
     SceneMode, SkinSource, SpatialMode, SpatialNr, SurfaceSource, LANDMARKS, LONGEST_OBJECT_ID,
     MOST_CLICKS, MOST_CLICK_FRAMES, MOST_OBJECTS, MOST_STROKE_POINTS,
 };
-use columbina_model::grade::{Kind, Link, Node, NodeKind, Port, Target, OUTPUT, SOURCE};
-use columbina_model::{apply, apply_done, Clip, Corrector, Grade, Op, OpError, Project};
+use clavilux_model::grade::{Kind, Link, Node, NodeKind, Port, Target, OUTPUT, SOURCE};
+use clavilux_model::{apply, apply_done, Clip, Corrector, Grade, Op, OpError, Project};
 use serde_json::{json, Value};
 
 /// A project as an engine without these settings wrote it (`schema6-before-markers.json`, by

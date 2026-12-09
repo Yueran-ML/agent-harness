@@ -15,7 +15,7 @@
               where f32 loses a pixel"
 )]
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use crate::registry::{Element, Layout};
 use crate::InferError;

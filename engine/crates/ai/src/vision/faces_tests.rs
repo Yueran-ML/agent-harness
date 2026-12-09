@@ -15,9 +15,9 @@
     reason = "a box that a track was given is the one it keeps, to the bit"
 )]
 
-use columbina_model::people::{FaceCluster, FaceSample, FaceTrack, Faces, MediaFaces, Person};
-use columbina_model::time::Rate;
-use columbina_model::Id;
+use clavilux_model::people::{FaceCluster, FaceSample, FaceTrack, Faces, MediaFaces, Person};
+use clavilux_model::time::Rate;
+use clavilux_model::Id;
 
 use super::{
     carry_manual, cluster, frontality, iou, named_in, quality, replace, settle, sharpness,

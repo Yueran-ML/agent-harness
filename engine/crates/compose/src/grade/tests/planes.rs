@@ -4,7 +4,7 @@
 //! has no planes. The codes are the tests' own, which read planes as those of the later waves
 //! will.
 
-use columbina_model::grade::ai::{DepthMap, MagicMask, MaskClick, MaskObject, NodeEffect};
+use clavilux_model::grade::ai::{DepthMap, MagicMask, MaskClick, MaskObject, NodeEffect};
 
 use super::*;
 use crate::color::Filter;
@@ -41,7 +41,7 @@ fn mask_code(_: &MagicMask, _: f64) -> EffectCode {
 fn light_code(
     _: &NodeEffect,
     _: f64,
-    _: Option<&columbina_model::grade::window::WindowTracking>,
+    _: Option<&clavilux_model::grade::window::WindowTracking>,
 ) -> EffectCode {
     EffectCode {
         body: "effect_key = textureSampleLevel($U1, $S, pos, 0.0).r * param($P).x;\n\
@@ -212,9 +212,9 @@ fn an_effects_neighbourhoods_come_before_the_nodes_own_which_read_its_picture() 
 #[test]
 fn the_grade_passes_its_first_windows_tracking_to_relight_at_each_frame() {
     use crate::grade::effects::relight;
-    use columbina_model::grade::ai::{LightKind, Relight};
-    use columbina_model::grade::window::tracking::{Motion, TrackData};
-    use columbina_model::grade::window::{Window, WindowShape, WindowTracking};
+    use clavilux_model::grade::ai::{LightKind, Relight};
+    use clavilux_model::grade::window::tracking::{Motion, TrackData};
+    use clavilux_model::grade::window::{Window, WindowShape, WindowTracking};
 
     let mut data = TrackData::new([50.0, 50.0], [100, 100]);
     data.set_sample(0, Motion::IDENTITY, 1.0);

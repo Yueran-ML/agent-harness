@@ -9,9 +9,9 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel, ValidationError
 
-import columbina.compaction.basic
-import columbina.token_meter
-from columbina.agent import (
+import clavilux.compaction.basic
+import clavilux.token_meter
+from clavilux.agent import (
     PRE_STEP,
     REQUEST,
     Agent,
@@ -21,7 +21,7 @@ from columbina.agent import (
     StepDecision,
     StepInfo,
 )
-from columbina.compaction import (
+from clavilux.compaction import (
     COMPACTION,
     COMPACTIONS,
     EVENTS,
@@ -32,11 +32,11 @@ from columbina.compaction import (
     CompactionSummaryEvent,
     Outcome,
 )
-from columbina.compaction.basic import Basic, Budget, Config, Refusal, budget, refusal
-from columbina.compaction.basic.summary import INSTRUCTION, SummaryError, carried
-from columbina.fs import FS
-from columbina.kernel import Next
-from columbina.llm import (
+from clavilux.compaction.basic import Basic, Budget, Config, Refusal, budget, refusal
+from clavilux.compaction.basic.summary import INSTRUCTION, SummaryError, carried
+from clavilux.fs import FS
+from clavilux.kernel import Next
+from clavilux.llm import (
     LLM,
     CallConfig,
     LlmFailure,
@@ -46,8 +46,8 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import (
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import (
     USAGE,
     AssistantAttemptEvent,
     Session,
@@ -57,9 +57,9 @@ from columbina.session import (
     UsageTotal,
     UserMessageEvent,
 )
-from columbina.spill import SPILL, Saved, SpillFile
-from columbina.token_meter import TOKEN_METER, Measure, estimate, estimate_message
-from columbina.tools import Tool, ToolRun
+from clavilux.spill import SPILL, Saved, SpillFile
+from clavilux.token_meter import TOKEN_METER, Measure, estimate, estimate_message
+from clavilux.tools import Tool, ToolRun
 from support.loop import SYSTEM, Harness, assistant, idle, types, user
 
 WINDOW = 20_000
@@ -107,8 +107,8 @@ def wants(tokens: int) -> Reply:
 
 
 async def loaded(harness: Harness, **config: Any) -> Compaction:
-    await harness.ctx.plugin(columbina.token_meter)
-    await harness.ctx.plugin(columbina.compaction.basic, config or None)
+    await harness.ctx.plugin(clavilux.token_meter)
+    await harness.ctx.plugin(clavilux.compaction.basic, config or None)
     return harness.ctx.use(COMPACTION)
 
 
@@ -931,7 +931,7 @@ async def test_a_model_without_a_window_in_its_config_is_not_watched(
     assert attempts(agent) == []
     assert len(harness.model.requests) == 3
     # It is said once, not before every step.
-    (record,) = (r for r in caplog.records if r.name == "columbina.compaction.basic")
+    (record,) = (r for r in caplog.records if r.name == "clavilux.compaction.basic")
     assert record.levelno == logging.WARNING
     assert "the model script has no context window" in record.getMessage()
 
@@ -1160,7 +1160,7 @@ async def test_a_fault_of_the_service_does_not_end_the_turn(
     async def broken(*given: Any, **more: Any) -> Any:
         raise RuntimeError("the pencil broke")
 
-    monkeypatch.setattr(columbina.compaction.basic, "summarise", broken)
+    monkeypatch.setattr(clavilux.compaction.basic, "summarise", broken)
     agent = await harness.agent(
         Reply(text="One."), Reply(text="Two."), Reply(text="Three."), model=MODEL
     )
@@ -1219,7 +1219,7 @@ async def test_a_window_that_leaves_no_room_for_a_conversation_is_not_watched(
     await turn(agent, words(900))
 
     assert attempts(agent) == []
-    (record,) = (r for r in caplog.records if r.name == "columbina.compaction.basic")
+    (record,) = (r for r in caplog.records if r.name == "clavilux.compaction.basic")
     assert "no context window that leaves room" in record.getMessage()
 
 
@@ -1463,7 +1463,7 @@ async def test_attempts_that_the_user_asked_for_do_not_count_as_failures_in_a_ro
         raise SummaryError("the summary is no shorter than what it sums up")
 
     with monkeypatch.context() as patched:
-        patched.setattr(columbina.compaction.basic, "summarise", too_long)
+        patched.setattr(clavilux.compaction.basic, "summarise", too_long)
         for _ in range(2):
             assert (await service.compact(agent, "manual")).error is not None
     harness.model.add(Reply(text="They said words."), Reply(text="Three."))
@@ -1783,7 +1783,7 @@ async def test_a_summary_whose_place_is_gone_leaves_the_conversation_as_it_was(
     async def too_long(*given: Any, **more: Any) -> Any:
         raise SummaryError("the summary is no shorter than what it sums up")
 
-    monkeypatch.setattr(columbina.compaction.basic, "summarise", too_long)
+    monkeypatch.setattr(clavilux.compaction.basic, "summarise", too_long)
     seen = agent.session.messages
 
     outcome = await service.compact(agent, "manual")

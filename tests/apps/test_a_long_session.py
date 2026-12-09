@@ -20,17 +20,17 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.compaction import (
+from clavilux.apps.launcher import main
+from clavilux.compaction import (
     EVENTS,
     CompactionEndEvent,
     CompactionStartEvent,
     CompactionSummaryEvent,
 )
-from columbina.compaction.basic.summary import INSTRUCTION, carried
-from columbina.llm import AssistantMessage, LlmRequest, Message, TextBlock, ToolMessage, UserMessage
-from columbina.llm.adapters import scripted
-from columbina.session import (
+from clavilux.compaction.basic.summary import INSTRUCTION, carried
+from clavilux.llm import AssistantMessage, LlmRequest, Message, TextBlock, ToolMessage, UserMessage
+from clavilux.llm.adapters import scripted
+from clavilux.session import (
     AsideEvent,
     AssistantAttemptEvent,
     StepStartEvent,
@@ -38,9 +38,9 @@ from columbina.session import (
     TurnEndEvent,
     read_session,
 )
-from columbina.session.store import workspace_key
-from columbina.todo import TodoWriteEvent
-from columbina.token_meter import estimate
+from clavilux.session.store import workspace_key
+from clavilux.todo import TodoWriteEvent
+from clavilux.token_meter import estimate
 from support.launch import KINDS, profile
 
 WINDOW = 15_000

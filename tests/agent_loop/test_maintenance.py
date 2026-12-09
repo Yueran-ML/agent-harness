@@ -5,10 +5,10 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-from columbina.agent import Agent, AgentBusyError
-from columbina.llm import LlmRequest
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import TurnEndEvent
+from clavilux.agent import Agent, AgentBusyError
+from clavilux.llm import LlmRequest
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import TurnEndEvent
 from support.loop import Harness, assistant, ending, idle
 
 

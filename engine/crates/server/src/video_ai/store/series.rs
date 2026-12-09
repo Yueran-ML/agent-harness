@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use columbina_ai::ranges::Ranges;
+use clavilux_ai::ranges::Ranges;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 

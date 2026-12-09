@@ -4,7 +4,7 @@
 //! vectors, at any size), and which the engine also draws into the picture, as brightly as the
 //! look's `graticule` says, so that a picture of a scope reads alone (an agent shown it, say).
 
-use columbina_model::Gamma;
+use clavilux_model::Gamma;
 
 use super::reference::{CIE_X, CIE_Y};
 use super::{

@@ -1,8 +1,8 @@
 """A conversation that a test writes by hand, with messages of sizes that it can count."""
 
-from columbina.compaction.basic.region import Region, choose
-from columbina.kernel import Context
-from columbina.llm import (
+from clavilux.compaction.basic.region import Region, choose
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     Message,
     SystemMessage,
@@ -12,7 +12,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     CORE_EVENTS,
     AssistantMessageEvent,
     Session,

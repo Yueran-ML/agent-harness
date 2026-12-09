@@ -1,4 +1,4 @@
-"""``columbina hooks``: the hooks of a directory, listed, trusted, and trusted no more."""
+"""``clavilux hooks``: the hooks of a directory, listed, trusted, and trusted no more."""
 
 import json
 import os
@@ -8,30 +8,30 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.apps.terminal_text import STAND_IN
-from columbina.hooks.config import digest
-from columbina.hooks.run import MAX_COMMAND
+from clavilux.apps.launcher import main
+from clavilux.apps.terminal_text import STAND_IN
+from clavilux.hooks.config import digest
+from clavilux.hooks.run import MAX_COMMAND
 from support.hooks import needs_shell, python_hook
 from support.launch import profile
 
 FROM_HOME = {
-    "user_file": "${COLUMBINA_HOME}/hooks.json",
-    "trust_file": "${COLUMBINA_HOME}/trusted-hooks.json",
+    "user_file": "${CLAVILUX_HOME}/hooks.json",
+    "trust_file": "${CLAVILUX_HOME}/trusted-hooks.json",
 }
 """The config that has the hooks read from the home of the program, the way a profile says it."""
 
 NOT_TRUSTED = (
     "The file is not trusted as it is now, so none of these hooks runs. "
-    "'columbina hooks trust' trusts it.\n"
+    "'clavilux hooks trust' trusts it.\n"
 )
 TRUSTED = "The file is trusted as it is now, so these hooks run.\n"
 UNTIL_IT_CHANGES = (
     "When the file changes, its hooks stop until it is trusted again. "
-    "'columbina hooks distrust' takes the trust back.\n"
+    "'clavilux hooks distrust' takes the trust back.\n"
 )
 NO_HOOKS_RUN = (
-    "columbina: the profile runs no hooks: none of its entries loads columbina.hooks, or the "
+    "clavilux: the profile runs no hooks: none of its entries loads clavilux.hooks, or the "
     "one that does is disabled. So there are no hooks to look at\n"
 )
 VERIFY = {"Stop": [{"hooks": [{"type": "command", "command": "pytest -q"}]}]}
@@ -52,7 +52,7 @@ def chosen(tmp_path: Path, config: dict[str, Any] | None = None, **entry: Any) -
         return profile(tmp_path, {"text": "Done."}, extra=extra)
     said = {"config": FROM_HOME if config is None else config, **entry}
     off = {"id": "hooks", "disabled": True}
-    another = {"id": named, "plugin": "columbina.hooks", **said}
+    another = {"id": named, "plugin": "clavilux.hooks", **said}
     return profile(tmp_path, {"text": "Done."}, extra=[off, {"insert": [another]}])
 
 
@@ -77,7 +77,7 @@ def written(path: Path, hooks: Any) -> bytes:
 
 def theirs(work: Path) -> Path:
     """Where the hook file of a project lies, with every link on the way to it followed."""
-    return Path(os.path.realpath(work)) / ".columbina" / "hooks.json"
+    return Path(os.path.realpath(work)) / ".clavilux" / "hooks.json"
 
 
 def recorded(home: Path) -> Any:
@@ -389,7 +389,7 @@ def test_a_file_whose_commands_could_not_be_shown_is_not_trusted(
     assert code == 2
     assert not home.exists()
     assert capsys.readouterr().err == (
-        f"columbina: what the hook file {theirs(work)} would run could not be shown, so it is "
+        f"clavilux: what the hook file {theirs(work)} would run could not be shown, so it is "
         "not trusted: [Errno 32] Broken pipe\n"
     )
     assert asked("list", "--profile", which, "--cwd", str(work), capsys=capsys)[1].endswith(
@@ -415,7 +415,7 @@ def test_an_answer_that_cannot_be_written_is_said_where_it_can(
 
     assert code == 2
     assert capsys.readouterr().err == (
-        "columbina: what there is to say about the hooks could not be written: [Errno 32] "
+        "clavilux: what there is to say about the hooks could not be written: [Errno 32] "
         "Broken pipe\n"
     )
 
@@ -523,7 +523,7 @@ def test_without_a_hook_file_there_is_nothing_to_trust(
     assert asked("trust", "--profile", chosen(tmp_path), "--cwd", str(work), capsys=capsys) == (
         2,
         "",
-        "columbina: this project has no hook file, so there is nothing to trust. It would be "
+        "clavilux: this project has no hook file, so there is nothing to trust. It would be "
         f"{theirs(work)}\n",
     )
     assert not home.exists()
@@ -557,7 +557,7 @@ def test_a_file_that_cannot_be_read_or_used_is_not_trusted(
     )
 
     assert (code, out) == (2, "")
-    assert err.startswith(f"columbina: the hook file of this project, {theirs(work)}, {why}")
+    assert err.startswith(f"clavilux: the hook file of this project, {theirs(work)}, {why}")
     assert not home.exists()
 
 
@@ -566,12 +566,12 @@ def test_a_profile_that_keeps_no_record_trusts_no_project(
     home: Path, work: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], what: str
 ) -> None:
     written(theirs(work), VERIFY)
-    without = chosen(tmp_path, {"user_file": "${COLUMBINA_HOME}/hooks.json"})
+    without = chosen(tmp_path, {"user_file": "${CLAVILUX_HOME}/hooks.json"})
 
     assert asked(what, "--profile", without, "--cwd", str(work), capsys=capsys) == (
         2,
         "",
-        "columbina: the profile names no record of trust, so the hook file of no project can "
+        "clavilux: the profile names no record of trust, so the hook file of no project can "
         "be trusted\n",
     )
 
@@ -586,7 +586,7 @@ def test_a_profile_that_reads_no_hook_file_of_a_project_has_none_to_trust(
     assert asked(what, "--profile", apart, "--cwd", str(work), capsys=capsys) == (
         2,
         "",
-        "columbina: the profile does not read the hook file of a project, so there is nothing "
+        "clavilux: the profile does not read the hook file of a project, so there is nothing "
         "to trust\n",
     )
     assert not home.exists()
@@ -615,7 +615,7 @@ def test_a_record_that_cannot_be_written_is_said_and_nothing_is_left_behind(
         "      pytest -q\n",
     )
     assert err.startswith(
-        f"columbina: the record of trust, {home / 'trusted-hooks.json'}, cannot be written: "
+        f"clavilux: the record of trust, {home / 'trusted-hooks.json'}, cannot be written: "
     )
     if in_the_way == "the record":
         assert [entry.name for entry in home.iterdir()] == ["trusted-hooks.json"]
@@ -732,7 +732,7 @@ def test_a_working_directory_that_is_none_is_refused(
     assert asked("list", "--profile", chosen(tmp_path), "--cwd", nowhere, capsys=capsys) == (
         2,
         "",
-        f"columbina: the working directory {nowhere!r} is not a directory\n",
+        f"clavilux: the working directory {nowhere!r} is not a directory\n",
     )
 
 
@@ -772,7 +772,7 @@ def test_the_entry_of_the_hooks_is_known_by_what_it_loads_and_not_by_its_name(
     other = profile(
         tmp_path,
         {"text": "Done."},
-        extra=[{"insert": [{"id": "hooks", "plugin": "columbina.todo", "config": FROM_HOME}]}],
+        extra=[{"insert": [{"id": "hooks", "plugin": "clavilux.todo", "config": FROM_HOME}]}],
         extends="minimal",
     )
     assert asked("list", "--profile", other, "--cwd", str(work), capsys=capsys) == (
@@ -790,7 +790,7 @@ def test_a_config_of_the_hooks_that_is_wrong_is_said(
     code, out, err = asked("list", "--profile", wrong, "--cwd", str(work), capsys=capsys)
 
     assert (code, out) == (2, "")
-    assert err.startswith("columbina: hooks (columbina.hooks) has an invalid config: ")
+    assert err.startswith("clavilux: hooks (clavilux.hooks) has an invalid config: ")
     assert "hooks.json does not begin at a root" in err
 
 
@@ -801,13 +801,13 @@ def test_a_variable_that_the_config_of_the_hooks_needs_and_is_not_set_is_said(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.delenv("COLUMBINA_NOWHERE", raising=False)
-    wrong = chosen(tmp_path, {"user_file": "${COLUMBINA_NOWHERE}/hooks.json"})
+    monkeypatch.delenv("CLAVILUX_NOWHERE", raising=False)
+    wrong = chosen(tmp_path, {"user_file": "${CLAVILUX_NOWHERE}/hooks.json"})
 
     assert asked("list", "--profile", wrong, "--cwd", str(work), capsys=capsys) == (
         2,
         "",
-        "columbina: entry 'hooks': environment variable 'COLUMBINA_NOWHERE' is not set\n",
+        "clavilux: entry 'hooks': environment variable 'CLAVILUX_NOWHERE' is not set\n",
     )
 
 

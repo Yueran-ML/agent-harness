@@ -5,9 +5,9 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import TextBlock, ToolMessage
-from columbina.session import (
+from clavilux.kernel import Context
+from clavilux.llm import TextBlock, ToolMessage
+from clavilux.session import (
     CORE_EVENTS,
     SESSION_EVENT,
     Committed,

@@ -10,18 +10,18 @@ import keyring
 import pytest
 from keyring.backends import null
 
-import columbina.agent
-import columbina.agent_loop
-import columbina.llm
-import columbina.session
-import columbina.tools
-from columbina.agent import AGENTS
-from columbina.github import app as registered
-from columbina.kernel import Context
-from columbina.llm import LLM
-from columbina.llm.adapters.scripted import Scripted
-from columbina.session import SESSIONS
-from columbina.tools import TOOLS
+import clavilux.agent
+import clavilux.agent_loop
+import clavilux.llm
+import clavilux.session
+import clavilux.tools
+from clavilux.agent import AGENTS
+from clavilux.github import app as registered
+from clavilux.kernel import Context
+from clavilux.llm import LLM
+from clavilux.llm.adapters.scripted import Scripted
+from clavilux.session import SESSIONS
+from clavilux.tools import TOOLS
 from support import cases
 from support.loop import Harness
 
@@ -64,12 +64,12 @@ def the_default_handler_of_an_interrupt() -> Iterator[None]:
 
 @pytest.fixture
 def unregistered(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A build of Columbina for which no GitHub App is registered, whatever this one has.
+    """A build of Clavilux for which no GitHub App is registered, whatever this one has.
 
     A test of what the model is sent takes it where GitHub is not what it is about: the tools
     of GitHub would be among what is sent, and a recorded run was recorded without them.
     """
-    for variable in ("COLUMBINA_GITHUB_CLIENT_ID", "COLUMBINA_GITHUB_SLUG"):
+    for variable in ("CLAVILUX_GITHUB_CLIENT_ID", "CLAVILUX_GITHUB_SLUG"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(registered, "CLIENT_ID", "")
     monkeypatch.setattr(registered, "SLUG", "")
@@ -79,10 +79,10 @@ def unregistered(monkeypatch: pytest.MonkeyPatch) -> None:
 def studio_here(monkeypatch: pytest.MonkeyPatch) -> None:
     """Let the editing studio run on this platform, as it does on Windows and macOS.
 
-    What the video tools and ``columbina video`` do with an engine, a fake one or a real one,
+    What the video tools and ``clavilux video`` do with an engine, a fake one or a real one,
     is the same on every platform; tests/video/test_platform.py tests what is said elsewhere.
     """
-    from columbina.video import engine
+    from clavilux.video import engine
 
     here = frozenset({*engine.STUDIO_PLATFORMS, sys.platform})
     monkeypatch.setattr(engine, "STUDIO_PLATFORMS", here)
@@ -116,11 +116,11 @@ async def ctx() -> AsyncIterator[Context]:
 @pytest.fixture
 async def harness(ctx: Context, tmp_path: Path) -> Harness:
     """The loop with its services, a scripted model, and sessions stored in a temporary place."""
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 5})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.agent)
-    await ctx.plugin(columbina.agent_loop)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.llm, {"idle_timeout_seconds": 5})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.agent)
+    await ctx.plugin(clavilux.agent_loop)
     model = Scripted()
     ctx.use(LLM).adapters.add(ctx, "scripted", model)
     work = tmp_path / "work"

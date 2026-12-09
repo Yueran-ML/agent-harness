@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use columbina_compose::yuv::{self, Texel};
-use columbina_compose::{ColorOp, Gpu, OpTexture, TextureKind};
-use columbina_media::{photo, ColorRange, NativePicture, PictureFormat};
-use columbina_pixels::{read_r8, Digest, Format, Plane, Rect, Store, TileSet};
+use clavilux_compose::yuv::{self, Texel};
+use clavilux_compose::{ColorOp, Gpu, OpTexture, TextureKind};
+use clavilux_media::{photo, ColorRange, NativePicture, PictureFormat};
+use clavilux_pixels::{read_r8, Digest, Format, Plane, Rect, Store, TileSet};
 
 use super::geometry::{Area, Framing};
 use super::stack::LegsMap;
@@ -21,7 +21,7 @@ pub struct Pending {
     pub photo: String,
     pub version: usize,
     /// The current version as the tool would leave it: hashes may be provisional (§5.3).
-    pub look: columbina_model::Look,
+    pub look: clavilux_model::Look,
     /// Changes on every update.
     pub serial: u64,
     /// Rectangles of the picture (picture pixels) changed since the update before; none:
@@ -43,7 +43,7 @@ pub struct Pending {
     )
 )]
 pub struct Tint {
-    pub mask: columbina_model::layers::Hash,
+    pub mask: clavilux_model::layers::Hash,
     pub colour: [f32; 3],
     pub alpha: f32,
 }

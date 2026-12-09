@@ -15,7 +15,7 @@ const entries = {
   'Reference Point': ['参考点', 'リファレンスポイント'],
   'Show the box on the viewer': ['在检视器上显示参考框', 'ビューアにボックスを表示'],
   'Reframe': ['重构图', 'リフレーム'],
-  'Smart Reframe works on clips of moving pictures.': ['智能重构图仅适用于视频片段。', 'スマートリフレームは動画のクリップにのみ使えます。'],
+  'Smart Reframe works on video clips.': ['智能重构图仅适用于视频片段。', 'スマートリフレームは動画のクリップにのみ使えます。'],
   'The picture of this clip has the shape of the timeline: give the timeline another size to reframe it.': [
     '该片段画幅比例与时间线一致，请先修改时间线分辨率后再进行重构图。',
     'このクリップの画像はタイムラインと同じ縦横比です。リフレームするには、タイムラインのサイズを変えてください。',
@@ -52,8 +52,8 @@ const entries = {
   'Switch': ['切换', '切り替え'],
   'Video Only': ['仅视频', 'ビデオのみ'],
   'Video and Audio': ['视频和音频', 'ビデオとオーディオ'],
-  'Use Audio Only Fast Analysis': ['仅用音频快速分析', 'オーディオのみの高速分析を使用'],
-  'Analyze': ['分析', '分析'],
+  'Use Audio Only Fast Analysis': ['仅用音频快速分析', 'オーディオのみの高速解析を使用'],
+  'Analyze': ['分析', '解析'],
   'Choose a clip of a multicam clip on the timeline.': ['请在时间线上选择一个多机位片段。', 'タイムラインでマルチカムクリップを選んでください。'],
   'Some of the models that this needs are not installed.': ['这项操作需要的部分模型还没有安装。', 'これに必要なモデルの一部がインストールされていません。'],
 } as const;

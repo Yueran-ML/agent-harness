@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.fs.patterns import sequence_fits
+from clavilux.fs.patterns import sequence_fits
 
 ANY = None
 

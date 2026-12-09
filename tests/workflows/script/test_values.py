@@ -13,8 +13,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import JsonValue
 
-from columbina.workflows.script.errors import ScriptError, ScriptLimit, Where
-from columbina.workflows.script.values import (
+from clavilux.workflows.script.errors import ScriptError, ScriptLimit, Where
+from clavilux.workflows.script.values import (
     BoundMethod,
     BudgetValue,
     Builtin,

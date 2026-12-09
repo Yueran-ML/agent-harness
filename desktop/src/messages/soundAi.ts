@@ -47,10 +47,10 @@ const entries = {
   'Clip Settings': ['片段设置', 'クリップの設定'],
   'Track Settings': ['轨道设置', 'トラックの設定'],
   // The strip and the section while the stems or the envelope of the sound are made, and the models that they need.
-  'Analysing': ['正在分析', '分析中'],
+  'Analyzing': ['正在分析', '解析中'],
   'Download': ['下载', 'ダウンロード'],
   // The sentences.
-  'The sound plays as it is until its analysis is done.': ['分析完成之前，声音按原样播放。', '分析が終わるまで、サウンドはそのまま再生されます。'],
+  'The sound plays as it is until its analysis is done.': ['分析完成之前，声音按原样播放。', '解析が終わるまで、サウンドはそのまま再生されます。'],
   'This clip maps its channels one by one, so only the Dialogue Leveler acts on it.': [
     '该片段使用了独立声道映射，因此仅对白响度均衡器可生效。', 'このクリップはチャンネルを個別に割り当てているため、ダイアログレベラーだけが適用されます。',
   ],
@@ -73,8 +73,8 @@ const entries = {
 
   // --- Wave 4. The AI Audio Assistant (pp. 983, 3889–3890): the standard that it mixes to, Auto Mix, the progress and the end of the mix.
   'Delivery Standard': ['交付标准', '納品規格'],
-  'EBU R128 (−23 LUFS)': ['EBU R128 (−23 LUFS)', 'EBU R128 放送規格（−23 LUFS）'],
-  'ATSC A/85 (−24 LUFS)': ['ATSC A/85 (−24 LUFS)', 'ATSC A/85 放送規格（−24 LUFS）'],
+  'EBU R128 (−23 LUFS)': ['EBU R128 (−23 LUFS)', 'EBU R128 (−23 LUFS)'],
+  'ATSC A/85 (−24 LUFS)': ['ATSC A/85 (−24 LUFS)', 'ATSC A/85 (−24 LUFS)'],
   'Streaming (−14 LUFS)': ['流媒体（−14 LUFS）', 'ストリーミング（−14 LUFS）'],
   'Auto Mix': ['自动混音', 'オートミックス'],
   'Mix Progress': ['混音进度', 'ミックスの進行状況'],
@@ -102,7 +102,7 @@ const entries = {
   // The sentences of wave 4: of the AI Audio Assistant first, then of the Dialogue Matcher, then of the AI Music Editor.
   'The Audio Assistant sorts the tracks into dialogue, music and effects, evens out the dialogue, ducks the music under it and sets the main bus to the loudness of the standard.': [
     '音频助手会将轨道归类为对白、音乐和音效，均衡对白电平，在对白出现时自动压低背景音乐，并将主总线响度匹配至所选交付标准。',
-    'オーディオアシスタントは、トラックをダイアログ、音楽、エフェクトに分け、ダイアログのレベルをそろえ、ダイアログの下で音楽をダッキングし、メインバスを規格のラウドネスに合わせます。',
+    'オーディオアシスタントは、トラックをダイアログ、音楽、効果音に分け、ダイアログのレベルをそろえ、ダイアログの下で音楽をダッキングし、メインバスを規格のラウドネスに合わせます。',
   ],
   'The mix is done. Play it back and change what you like, or undo it in one step.': [
     '混音已完成。可以回放并按需调整，也可以一步撤销。', 'ミックスが完了しました。再生して必要に応じて調整するか、一度で取り消せます。',
@@ -119,12 +119,12 @@ const entries = {
   'Choose the clip whose dialogue the others should sound like, and capture its profile.': [
     '先选定作为音色参考的对白片段，并捕获其对白特征。', 'ほかのクリップのダイアログをそろえたいクリップを選び、そのプロファイルをキャプチャしてください。',
   ],
-  'Applying the profile sets the volume and the equaliser of each clip, and lowers the ambience of its Dialogue Separator where the reference is drier.': [
+  'Applying the profile sets the volume and the equalizer of each clip, and lowers the ambience of its Dialogue Separator where the reference is drier.': [
     '应用特征会调整每个片段的音量和均衡器；当参考片段混响更干时，还会相应降低对白分离器中的环境声。',
     'プロファイルを適用すると、各クリップの音量とイコライザーを設定し、参照クリップのほうが残響が少ない場合はダイアログセパレーターのアンビエンスを下げます。',
   ],
-  'Remove puts back the volume, the equaliser and the sound by models that a clip had before its profile was applied.': [
-    '移除后将恢复片段在应用对白特征前的音量、均衡器及 AI 音频效果设置。', '削除すると、プロファイルを適用する前のクリップの音量、イコライザー、モデルによるサウンド処理の設定に戻します。',
+  'Remove puts back the volume, the equalizer and the AI audio effects that a clip had before its profile was applied.': [
+    '移除后将恢复片段在应用对白特征前的音量、均衡器及 AI 音频效果设置。', '削除すると、プロファイルを適用する前のクリップの音量、イコライザー、AI オーディオ処理の設定に戻します。',
   ],
   'Remove is available only for profiles applied since this project was opened.': [
     '仅可移除本次打开项目后应用的特征。',

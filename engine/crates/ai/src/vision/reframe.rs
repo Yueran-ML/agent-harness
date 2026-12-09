@@ -324,7 +324,7 @@ impl Window {
         } else {
             (shown.0 * canvas.1 / shown.1, canvas.1)
         };
-        let most = columbina_model::Transform::MOST_SCALE;
+        let most = clavilux_model::Transform::MOST_SCALE;
         let scale = (canvas.0 / fitted.0).max(canvas.1 / fitted.1).min(most);
         Some(Window {
             width: side(canvas.0 / (scale * fitted.0)),

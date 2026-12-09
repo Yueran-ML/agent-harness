@@ -312,7 +312,7 @@ impl Band {
     }
 }
 
-/// The settings of an EQ: what the model keeps (`Equalizer` of `columbina-model`).
+/// The settings of an EQ: what the model keeps (`Equalizer` of `clavilux-model`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     /// Of a clip or of a strip.

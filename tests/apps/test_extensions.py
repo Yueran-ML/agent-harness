@@ -1,6 +1,6 @@
 """Where stage 6 ends: a skill, hooks, subagents and a server of tools, each in a real run.
 
-Every run here is ``columbina run`` with the bundle that comes with the
+Every run here is ``clavilux run`` with the bundle that comes with the
 package, as a user would start it. The model is scripted. It does what a
 model would do with what it is offered, and the tests look at what it was
 sent, at what its calls came to, and at what the run left behind.
@@ -13,14 +13,14 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.builtin_tools import shell
-from columbina.hooks import HookInvokedEvent, HookResultEvent
-from columbina.llm import LlmRequest, SystemMessage, UserMessage
-from columbina.llm.adapters import scripted
-from columbina.session import EventData, StoredSession, ToolCallEvent, read_session
-from columbina.session.store import stored_sessions, workspace_key
-from columbina.subagents import SubagentEndedEvent, SubagentStartedEvent
+from clavilux.apps.launcher import main
+from clavilux.builtin_tools import shell
+from clavilux.hooks import HookInvokedEvent, HookResultEvent
+from clavilux.llm import LlmRequest, SystemMessage, UserMessage
+from clavilux.llm.adapters import scripted
+from clavilux.session import EventData, StoredSession, ToolCallEvent, read_session
+from clavilux.session.store import stored_sessions, workspace_key
+from clavilux.subagents import SubagentEndedEvent, SubagentStartedEvent
 from support.hooks import needs_shell, python_hook
 from support.launch import KINDS, lines, profile
 
@@ -112,7 +112,7 @@ def test_a_model_is_told_of_a_skill_loads_it_and_reads_the_file_that_it_points_t
     models: list[scripted.Scripted],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    directory = skill(work / ".columbina" / "skills")
+    directory = skill(work / ".clavilux" / "skills")
     chosen = profile(
         tmp_path,
         call("skill", name="release-notes"),
@@ -314,7 +314,7 @@ def test_two_subagents_work_side_by_side_and_one_that_runs_out_of_steps_is_a_fai
 ) -> None:
     (work / "a.txt").write_text("Alpha is 1.\n", encoding="utf-8", newline="\n")
     (work / "b.txt").write_text("Beta is 2.\n", encoding="utf-8", newline="\n")
-    kinds = work / ".columbina" / "agents"
+    kinds = work / ".clavilux" / "agents"
     kinds.mkdir(parents=True)
     (kinds / "hasty.md").write_text(HASTY, encoding="utf-8", newline="\n")
 
@@ -431,7 +431,7 @@ def sums(starts: Path) -> dict[str, Any]:
         "args": [str(SUMS)],
         "env": {"STARTS": str(starts)},
     }
-    return {"id": "sums", "plugin": "columbina.mcp.server", "config": config}
+    return {"id": "sums", "plugin": "clavilux.mcp.server", "config": config}
 
 
 # The server is a program of its own, and it is started twice here. A machine that starts
@@ -485,8 +485,8 @@ def test_a_server_of_tools_is_started_and_called_and_started_again_when_it_has_d
     ]
     assert reported[-1]["text"] == "5 and 42."
     # The user is told what happened to the server, in one line.
-    assert [line for line in said.err.splitlines() if line.startswith("columbina: ")] == [
-        "columbina: the connection to the MCP server sums was lost. It is being made again"
+    assert [line for line in said.err.splitlines() if line.startswith("clavilux: ")] == [
+        "clavilux: the connection to the MCP server sums was lost. It is being made again"
     ]
     # The server was started twice: the process that died, and the one in its place. A system
     # may give the second the number that the first had, so the numbers are not compared.
@@ -495,7 +495,7 @@ def test_a_server_of_tools_is_started_and_called_and_started_again_when_it_has_d
         # A server gets what its entry names and the few variables that every program needs.
         # What else the user has in the environment does not reach it, a key least of all.
         assert {"PATH", "STARTS"} <= set(started["given"])
-        assert not {"KEY_OF_THE_USER", "COLUMBINA_HOME"} & set(started["given"])
+        assert not {"KEY_OF_THE_USER", "CLAVILUX_HOME"} & set(started["given"])
     # What a server writes to its standard error is in a file, and not in the terminal.
     written = (home / "logs" / "mcp-sums.log").read_text("utf-8").splitlines()
     assert [line for line in written if line.startswith("sums: ")] == [

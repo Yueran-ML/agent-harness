@@ -7,11 +7,11 @@
 
 use std::sync::Arc;
 
-use columbina_compose::plane::{Plane, PlaneFormat};
-use columbina_compose::Source;
-use columbina_model::fusion::{Fused, FusedKind, FusedNode, FusionMagicMask};
-use columbina_model::project::{Rgba, Source as ClipSource};
-use columbina_model::Project;
+use clavilux_compose::plane::{Plane, PlaneFormat};
+use clavilux_compose::Source;
+use clavilux_model::fusion::{Fused, FusedKind, FusedNode, FusionMagicMask};
+use clavilux_model::project::{Rgba, Source as ClipSource};
+use clavilux_model::Project;
 
 use super::{composed, matted};
 use crate::video_ai::draw::Wanted;
@@ -161,7 +161,7 @@ fn a_magic_masks_matte_through_its_matte_tab_is_kept_by_an_id_of_its_own() {
     assert_ne!(made.id, plane.id);
     assert_eq!(
         Some(made.id),
-        columbina_compose::fusion::matte_id(plane.id, &grown)
+        clavilux_compose::fusion::matte_id(plane.id, &grown)
     );
     // Asked again, it is the one kept, not made again.
     let again = matted(Arc::clone(&plane), &magic(grown));

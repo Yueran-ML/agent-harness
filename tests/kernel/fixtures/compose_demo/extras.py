@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, field_validator
 
-from columbina.kernel import Context, Plugin
+from clavilux.kernel import Context, Plugin
 from compose_demo.keys import CLOCK, STORE
 
 

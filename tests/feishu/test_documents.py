@@ -1,4 +1,4 @@
-"""Documents of Feishu that the user shares with the assistant: ``columbina.feishu.documents``."""
+"""Documents of Feishu that the user shares with the assistant: ``clavilux.feishu.documents``."""
 
 from types import SimpleNamespace
 from typing import cast
@@ -6,8 +6,8 @@ from typing import cast
 import httpx
 import pytest
 
-from columbina.feishu.documents import READ, Link, ReadArgs, located, read_tool
-from columbina.tools import ToolFailure, ToolRun
+from clavilux.feishu.documents import READ, Link, ReadArgs, located, read_tool
+from clavilux.tools import ToolFailure, ToolRun
 from support.fake_feishu import FakeFeishu, Pauses, done, feishu_with, refused
 
 DOCX = "/open-apis/docx/v1/documents/doxcnABCDEF123/raw_content"

@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import edits
+from clavilux.kernel import Context
+from clavilux.video import edits
 from support.media import made, real_engine
 from support.studio_tools import desk_of, result
 

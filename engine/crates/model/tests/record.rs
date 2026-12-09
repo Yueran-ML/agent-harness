@@ -10,7 +10,7 @@
     reason = "runs are given as a client gives them"
 )]
 
-use columbina_model::{apply, Edit, Lane, Project, Time};
+use clavilux_model::{apply, Edit, Lane, Project, Time};
 use proptest::prelude::*;
 use serde_json::{json, Value};
 
@@ -35,7 +35,7 @@ fn project(points: &[(i64, f64)]) -> Project {
     project
 }
 
-fn a1(project: &mut Project) -> &mut columbina_model::Track {
+fn a1(project: &mut Project) -> &mut clavilux_model::Track {
     project.timelines[0]
         .tracks
         .iter_mut()
@@ -69,7 +69,7 @@ fn record(project: &mut Project, edit: Value) {
     let before = project.clone();
     let edit: Edit = serde_json::from_value(edit).unwrap();
     let expansion =
-        columbina_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
+        clavilux_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
     let mut undone = project.clone();
     for inverse in expansion.inverse.iter().rev() {
         apply(&mut undone, inverse.clone()).unwrap();
@@ -80,7 +80,7 @@ fn record(project: &mut Project, edit: Value) {
 fn refused(project: &mut Project, edit: Value) -> Value {
     let before = project.clone();
     let edit: Edit = serde_json::from_value(edit).unwrap();
-    let error = columbina_model::expand(project, edit).unwrap_err();
+    let error = clavilux_model::expand(project, edit).unwrap_err();
     assert_eq!(*project, before);
     let mut value = serde_json::to_value(&error).unwrap();
     value.as_object_mut().unwrap().remove("message");
@@ -750,7 +750,7 @@ fn a_bus_and_a_vca_are_armed_by_a_patch_and_written_only_when_armed() {
         json!({"op": "set_vca", "timeline": "t1", "id": "VCA1",
             "patch": {"automation_arm": true}}),
     ] {
-        let op: columbina_model::Op = serde_json::from_value(op).unwrap();
+        let op: clavilux_model::Op = serde_json::from_value(op).unwrap();
         apply(&mut project, op).unwrap();
     }
     let t = &project.timelines[0];

@@ -5,10 +5,10 @@
 
 use std::path::Path;
 
-use columbina_model::color_management::{Preset, Science};
-use columbina_model::grade::{Kind, Link, Node, NodeKind, Param};
-use columbina_model::shared::shared;
-use columbina_model::{Clip, ColorSettings, Rgba, Source as ClipSource, Track};
+use clavilux_model::color_management::{Preset, Science};
+use clavilux_model::grade::{Kind, Link, Node, NodeKind, Param};
+use clavilux_model::shared::shared;
+use clavilux_model::{Clip, ColorSettings, Rgba, Source as ClipSource, Track};
 
 use super::*;
 
@@ -188,7 +188,7 @@ fn shown_rgba(monitor: &Worker) -> Vec<u8> {
     loop {
         match target.read_rgba() {
             Ok(pixels) => return pixels,
-            Err(columbina_compose::ComposeError::Read(why))
+            Err(clavilux_compose::ComposeError::Read(why))
                 if software && Instant::now() < deadline =>
             {
                 eprintln!("the frame shown is read again: {why}");
@@ -201,7 +201,7 @@ fn shown_rgba(monitor: &Worker) -> Vec<u8> {
 #[test]
 #[allow(clippy::cast_precision_loss, reason = "milliseconds")]
 fn settings_changed_while_playing_are_made_ready_without_a_frame_waiting_for_them() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -289,7 +289,7 @@ fn settings_changed_while_playing_are_made_ready_without_a_frame_waiting_for_the
     // What a monitor that waited would lose, against a frame of its own: a matter of the driver
     // of a card, which a Mac that is a virtual machine (the runners of GitHub's macOS) has from
     // the host, compiling and drawing in other measures.
-    if !columbina_media::virtual_machine() {
+    if !clavilux_media::virtual_machine() {
         assert!(stalled > worst * 3.0, "{stalled} against {worst}");
     }
     assert_eq!(gpu.uncaught_errors().0, 0);
@@ -297,7 +297,7 @@ fn settings_changed_while_playing_are_made_ready_without_a_frame_waiting_for_the
 
 #[test]
 fn a_frame_drawn_off_screen_is_measured_as_the_monitor_shows_it() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -307,8 +307,8 @@ fn a_frame_drawn_off_screen_is_measured_as_the_monitor_shows_it() {
         science: Science::YrgbManaged,
         preset: Preset::Custom,
         timeline: "DaVinci Wide Gamut/DaVinci Intermediate".into(),
-        working_luminance: columbina_model::color_management::WorkingLuminance::Hdr1000,
-        output_drt: columbina_model::color_management::ToneMapping::Davinci,
+        working_luminance: clavilux_model::color_management::WorkingLuminance::Hdr1000,
+        output_drt: clavilux_model::color_management::ToneMapping::Davinci,
         ..ColorSettings::default()
     };
     let project = Arc::new(graded_timeline(managed));

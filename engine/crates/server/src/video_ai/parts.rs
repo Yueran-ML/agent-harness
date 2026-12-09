@@ -25,9 +25,9 @@ pub struct VideoParts {
     pub state: Arc<tokio::sync::Mutex<crate::session::State>>,
     /// The project's pixel store, where the analyses of video are kept (transcripts, voice
     /// prints, faces, beats).
-    pub pixels: Arc<columbina_pixels::Store>,
+    pub pixels: Arc<clavilux_pixels::Store>,
     /// What runs the models.
-    pub ai: Arc<columbina_infer::Runtime>,
+    pub ai: Arc<clavilux_infer::Runtime>,
     /// The derived cache of the project: the series and the pictures that models made.
     pub stores: Arc<crate::video_ai::store::Stores>,
     /// The video jobs of the engine, which a draw path asks the engine's own of.
@@ -87,9 +87,9 @@ impl VideoParts {
         let plays = Arc::clone(playing);
         Arc::new(VideoParts {
             state: Arc::new(tokio::sync::Mutex::new(crate::session::State::for_tests())),
-            pixels: Arc::new(columbina_pixels::Store::in_memory()),
-            ai: Arc::new(columbina_infer::Runtime::new(
-                columbina_infer::Paths::from_env(),
+            pixels: Arc::new(clavilux_pixels::Store::in_memory()),
+            ai: Arc::new(clavilux_infer::Runtime::new(
+                clavilux_infer::Paths::from_env(),
             )),
             stores: Arc::new(crate::video_ai::store::Stores::in_memory()),
             jobs,

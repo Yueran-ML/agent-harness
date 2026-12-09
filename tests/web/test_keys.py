@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from columbina.llm.credentials import CredentialsError
-from columbina.web import keys
+from clavilux.llm.credentials import CredentialsError
+from clavilux.web import keys
 
 
 def test_a_key_that_is_kept_is_found_and_deleted(tmp_path: Path) -> None:
@@ -32,7 +32,7 @@ def test_a_key_that_cannot_be_had_counts_as_none(
 ) -> None:
     (tmp_path / keys.FILE).write_text("not json", encoding="utf-8")
 
-    with caplog.at_level(logging.WARNING, "columbina.web"):
+    with caplog.at_level(logging.WARNING, "clavilux.web"):
         assert keys.key_of(tmp_path, {}, "tavily") is None
 
     assert "the key of tavily for searching cannot be had" in caplog.text

@@ -2,20 +2,20 @@
 //! mode does to pictures, channel by channel, and with keys and windows; and the neighbourhoods
 //! and code that it makes.
 
-use columbina_model::grade::{blur as model_blur, BlurMode, Qualifier, Window, WindowShape};
+use clavilux_model::grade::{blur as model_blur, BlurMode, Qualifier, Window, WindowShape};
 
 use super::*;
 use crate::grade::blur::{self, BLUR_SIGMA, MIST_SIGMA, SHARPEN_GAIN};
 
 /// A corrector set by `set` with its Blur palette in `mode`.
-fn blurred(mode: BlurMode, set: impl FnOnce(&mut columbina_model::grade::Blur)) -> Grade {
+fn blurred(mode: BlurMode, set: impl FnOnce(&mut clavilux_model::grade::Blur)) -> Grade {
     one(|c| {
         c.blur.mode = mode;
         set(&mut c.blur);
     })
 }
 
-fn radius(r: f64) -> impl FnOnce(&mut columbina_model::grade::Blur) {
+fn radius(r: f64) -> impl FnOnce(&mut clavilux_model::grade::Blur) {
     move |b| {
         b.radius.r = fixed(r);
         b.radius.g = fixed(r);
@@ -621,7 +621,7 @@ fn the_detail_is_none_within_three_steps_of_half_floats() {
 #[test]
 fn a_palette_blurs_what_midtone_detail_of_its_node_made() {
     // Midtone Detail and a blur in one node, and the same in two nodes one after the other.
-    let detail = |c: &mut columbina_model::grade::Corrector| {
+    let detail = |c: &mut clavilux_model::grade::Corrector| {
         c.primaries.midtone_detail = fixed(80.0);
     };
     let both = one(|c| {

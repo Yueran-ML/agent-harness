@@ -3,16 +3,16 @@
 import pytest
 from pydantic import BaseModel
 
-import columbina.commands
-from columbina import plan
-from columbina.agent import Agent
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import plan as plan_command
-from columbina.llm import UserMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import ToolResultEvent, UserMessageEvent
-from columbina.tools import Tool, ToolRun
-from columbina.tools.tool import Effect
+import clavilux.commands
+from clavilux import plan
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import plan as plan_command
+from clavilux.llm import UserMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import ToolResultEvent, UserMessageEvent
+from clavilux.tools import Tool, ToolRun
+from clavilux.tools.tool import Effect
 from support.loop import Harness, idle, user
 
 
@@ -36,7 +36,7 @@ async def loaded(harness: Harness, **config: object) -> Commands:
             Tool(name=name, description=name, parameters=Args, execute=did, effect=effect),
         )
     await harness.ctx.plugin(plan, config)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(plan_command)
     return harness.ctx.use(COMMANDS)
 

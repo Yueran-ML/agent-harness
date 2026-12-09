@@ -8,16 +8,16 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-import columbina.fs
-import columbina.sandbox
-import columbina.skills
-from columbina.agent import Agent
-from columbina.builtin_tools import read, write
-from columbina.fs import Access, Located, locate
-from columbina.llm import LlmRequest
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
-from columbina.skills import (
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.skills
+from clavilux.agent import Agent
+from clavilux.builtin_tools import read, write
+from clavilux.fs import Access, Located, locate
+from clavilux.llm import LlmRequest
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
+from clavilux.skills import (
     MAX_DESCRIPTION,
     MIN_DESCRIPTION,
     SKILLS,
@@ -27,7 +27,7 @@ from columbina.skills import (
     files,
     loaded,
 )
-from columbina.skills.files import FILE, Root, Skill
+from clavilux.skills.files import FILE, Root, Skill
 from support.links import link_directory
 from support.loop import SYSTEM, Harness, context, idle, user
 from support.spellings import needs_case_ignored
@@ -83,12 +83,12 @@ def put(
 
 def of_the_project(harness: Harness) -> Path:
     """The place for skills in the working directory, by the name that the system has for it."""
-    return Path(os.path.realpath(harness.cwd)) / ".columbina" / "skills"
+    return Path(os.path.realpath(harness.cwd)) / ".clavilux" / "skills"
 
 
 async def working(harness: Harness, *script: Any, **config: Any) -> Agent:
     """Load the plugin and return an agent in the working directory of the harness."""
-    await harness.ctx.plugin(columbina.skills, config)
+    await harness.ctx.plugin(clavilux.skills, config)
     return await harness.agent(*(script or (Reply(text="Hello!"),)))
 
 
@@ -143,7 +143,7 @@ def logged(caplog: pytest.LogCaptureFixture, level: int = logging.WARNING) -> li
     return [
         record.getMessage()
         for record in caplog.records
-        if record.name == "columbina.skills" and record.levelno == level
+        if record.name == "clavilux.skills" and record.levelno == level
     ]
 
 
@@ -342,8 +342,8 @@ async def test_the_skills_of_a_project_are_those_at_its_root(
     project = tmp_path / "project"
     (project / ".git").mkdir(parents=True)
     (project / "src").mkdir()
-    put(project / ".columbina" / "skills", "deploy", "Deploy the service.")
-    await harness.ctx.plugin(columbina.skills)
+    put(project / ".clavilux" / "skills", "deploy", "Deploy the service.")
+    await harness.ctx.plugin(clavilux.skills)
     harness.model.add(Reply(text="Hello!"))
     agent = await harness.agents.create(harness.ctx, harness.spec(cwd=project / "src"))
 
@@ -569,7 +569,7 @@ async def test_a_skill_that_cannot_be_used_is_said_once(
 async def test_a_skill_that_is_passed_over_is_written_down(
     harness: Harness, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="columbina.skills")
+    caplog.set_level(logging.INFO, logger="clavilux.skills")
     home = tmp_path / "home"
     put(of_the_project(harness), "deploy", "The way of the project.")
     passed_over = put(home, "deploy", "The way of the user.")
@@ -758,7 +758,7 @@ async def test_a_skill_whose_file_cannot_be_read_says_so(
 
 
 async def test_skills_can_be_loaded_side_by_side(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.skills)
+    await harness.ctx.plugin(clavilux.skills)
 
     tool = harness.tools.registry["skill"]
     assert (tool.concurrency_safe, tool.effect) == (True, "none")
@@ -769,8 +769,8 @@ async def test_skills_can_be_loaded_side_by_side(harness: Harness) -> None:
 
 async def with_files(harness: Harness, home: Path, *script: Any) -> Agent:
     """An agent that can read and write files, with skills of the user in ``home``."""
-    await harness.ctx.plugin(columbina.fs)
-    await harness.ctx.plugin(columbina.sandbox)
+    await harness.ctx.plugin(clavilux.fs)
+    await harness.ctx.plugin(clavilux.sandbox)
     await harness.ctx.plugin(read)
     await harness.ctx.plugin(write)
     return await working(harness, *script, home=home)
@@ -828,7 +828,7 @@ async def test_without_the_seam_of_the_file_system_skills_are_told_of_and_loaded
 
 
 async def asked(harness: Harness, home: Path) -> tuple[Skills, Agent]:
-    await harness.ctx.plugin(columbina.skills, {"home": home})
+    await harness.ctx.plugin(clavilux.skills, {"home": home})
     agent = await harness.agent(Reply(text="Hello!"))
     return harness.ctx.use(SKILLS), agent
 
@@ -990,10 +990,10 @@ async def test_an_agent_that_talks_with_strangers_is_told_of_no_skill_and_reads_
 ) -> None:
     home = (tmp_path / "home").resolve()
     directory = put(home, "notes", text="The codenames are in codenames.txt.")
-    await harness.ctx.plugin(columbina.fs)
-    await harness.ctx.plugin(columbina.sandbox)
+    await harness.ctx.plugin(clavilux.fs)
+    await harness.ctx.plugin(clavilux.sandbox)
     await harness.ctx.plugin(read)
-    await harness.ctx.plugin(columbina.skills, {"home": home})
+    await harness.ctx.plugin(clavilux.skills, {"home": home})
     agent = await harness.agent(reads(directory / FILE), Reply(text="Done."), strangers=True)
 
     await turn(agent)
@@ -1011,7 +1011,7 @@ async def test_packaged_skills_are_last_and_follow_registry_lifetime(
     put(packaged, "shared", text="Packaged version.")
     extra = tmp_path / "extra"
     put(extra, "shared", text="User version.")
-    await harness.ctx.plugin(columbina.skills, {"extra": [str(extra)]})
+    await harness.ctx.plugin(clavilux.skills, {"extra": [str(extra)]})
     skills = harness.ctx.use(SKILLS)
     scope = harness.ctx.scope("packaged-skills")
     skills.packaged.add(scope, "plugin", packaged)

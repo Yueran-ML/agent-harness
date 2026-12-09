@@ -1,4 +1,4 @@
-"""git as the tools of GitHub run it: ``columbina.github.git``."""
+"""git as the tools of GitHub run it: ``clavilux.github.git``."""
 
 import base64
 import os
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from columbina.github.git import Push, described, git_env, remote_of
+from clavilux.github.git import Push, described, git_env, remote_of
 from support.git_repos import GIT, apart, git, needs_git
 
 TOKEN = "ghu_token0123456789"

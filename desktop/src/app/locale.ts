@@ -13,7 +13,7 @@ export const languages: { id: Exclude<LanguageChoice, 'system'>; name: string }[
   { id: 'ja', name: '日本語' },
 ];
 
-const storageKey = 'columbina-language';
+const storageKey = 'clavilux-language';
 
 export function storedLanguage(): LanguageChoice {
   try {

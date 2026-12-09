@@ -13,7 +13,7 @@
 //! which puts the new analysis into every beauty and reshape layer of the version. Without
 //! `force`, a layer whose analysis is of the version's picture keeps its own.
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::{json, Value};
 
 use super::{JobContext, JobFailure, JobOutcome};

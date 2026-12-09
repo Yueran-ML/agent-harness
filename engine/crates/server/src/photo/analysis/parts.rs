@@ -15,14 +15,14 @@
     reason = "places of the corner samples of a picture's cells, held within its grid"
 )]
 
-use columbina_infer::models::selfie;
-use columbina_pixels::{Plane, Rect};
-use columbina_retouch::filter;
+use clavilux_infer::models::selfie;
+use clavilux_pixels::{Plane, Rect};
+use clavilux_retouch::filter;
 
 use super::detect::{self, Pictures, Seen};
 use super::{Failed, Runs, Steps, PARTS, PARTS_MODEL};
 
-/// The parts, in the order of the model and of `columbina_model::photo_analysis::Parts`.
+/// The parts, in the order of the model and of `clavilux_model::photo_analysis::Parts`.
 pub const COUNT: usize = 6;
 
 /// The radius of the guided filter, in cells.

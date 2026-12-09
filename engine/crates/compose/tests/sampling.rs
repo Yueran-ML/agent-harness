@@ -1,17 +1,17 @@
 //! Pictures of 4:2:2 and 4:4:4 (`NativePicture`s of P216 and P416, in words of 16 bits whose top
 //! bits matter): every sample of their chroma drawn where it lies, their codes read by their own
 //! bits and levels, in a preview as in an export. Without an adapter the tests are skipped,
-//! unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_compose::yuv;
-use columbina_compose::{
+use clavilux_compose::yuv;
+use clavilux_compose::{
     gpu_for_tests, ColorRange, Compositor, Gpu, LayerColor, Scene, SceneLayer, Source, Target,
     Transform, YuvCoding, YuvMatrix,
 };
-use columbina_media::{NativePicture, Picture, PictureFormat};
+use clavilux_media::{NativePicture, Picture, PictureFormat};
 
 /// The codes of `bits` bits of R'G'B' from 0 to 1, made Y'CbCr by `coding`, unrounded.
 fn exact_codes(rgb: [f64; 3], coding: YuvCoding, bits: u8) -> [f64; 3] {
@@ -152,8 +152,8 @@ fn alone(picture: NativePicture) -> Scene {
                 coding,
                 ..LayerColor::default()
             },
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         }],
         ..Scene::default()
     }

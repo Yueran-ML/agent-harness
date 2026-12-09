@@ -16,7 +16,7 @@ const STORED_AT = 3;
 function StepList({ words, from = 1 }: { words: Messages; from?: number }) {
   return <>
     <div className="key-link setup-console">
-      <button type="button" className="btn btn-quiet" onClick={() => void window.columbinaWecom?.openPage(CONSOLE)}
+      <button type="button" className="btn btn-quiet" onClick={() => void window.claviluxWecom?.openPage(CONSOLE)}
         data-test="wecom-console">
         <ExternalLink size={14} aria-hidden="true" />{words.label.wecom.console}
       </button>
@@ -54,7 +54,7 @@ export function WecomApp() {
     let here = true;
     void (async () => {
       try {
-        const context = await window.columbinaWecom!.context();
+        const context = await window.claviluxWecom!.context();
         if (!here) return;
         setLanguage(context.language);
         document.documentElement.lang = context.language;
@@ -99,14 +99,14 @@ export function WecomApp() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && !storing) {
         event.preventDefault();
-        void window.columbinaWecom?.close();
+        void window.claviluxWecom?.close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [storing]);
 
-  const close = () => void window.columbinaWecom?.close();
+  const close = () => void window.claviluxWecom?.close();
   const change = (given: Partial<Form>) => {
     setAnswer(null);
     setForm(current => (current === null ? current : { ...current, ...given }));
@@ -117,7 +117,7 @@ export function WecomApp() {
     setStoring(true);
     setAnswer(null);
     try {
-      const told = storedOf(await window.columbinaWecom!.store(documentOf(form)));
+      const told = storedOf(await window.claviluxWecom!.store(documentOf(form)));
       setAnswer(told);
       // Once it is stored, the Secret has no business in this window any more.
       if (told.kind === 'stored') setForm(current => (current === null ? current : { ...current, secret: '' }));

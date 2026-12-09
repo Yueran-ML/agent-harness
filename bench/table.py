@@ -5,7 +5,7 @@ Wilson, which stays between 0 and 1 and holds for small counts. The
 difference of a variant from the whole program is given with the interval of
 Newcombe, made from the two intervals of Wilson. Tokens are given as the
 median of one attempt. Its input is all that it put in, whether the service
-read it from its cache or not, since Columbina counts the two apart. The
+read it from its cache or not, since Clavilux counts the two apart. The
 share from the cache is the tokens read from it over all the tokens put in,
 of all the attempts of a row together.
 
@@ -73,7 +73,7 @@ def _rate(lines: Sequence[dict[str, Any]]) -> str:
 
 
 _PUT = ("input_tokens", "cache_read_tokens", "cache_write_tokens")
-"""The counts of what goes in, which Columbina keeps apart: none of them holds another."""
+"""The counts of what goes in, which Clavilux keeps apart: none of them holds another."""
 
 
 def _put(line: dict[str, Any]) -> int:

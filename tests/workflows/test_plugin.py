@@ -15,30 +15,30 @@ from typing import Any
 import pytest
 from pydantic import JsonValue
 
-import columbina.approval
-import columbina.fs
-import columbina.hooks
-import columbina.lsp
-import columbina.permissions
-import columbina.sandbox
-import columbina.skills
-import columbina.subagents
-import columbina.workflows
-import columbina.workflows.service
-from columbina import shells
-from columbina.agent import AGENTS, CONTEXT_PREFIX, Agent, CancelCause, ContextSource
-from columbina.builtin_tools import read, write
-from columbina.fs import FS
-from columbina.hooks import HookInvokedEvent, HookResultEvent
-from columbina.hooks.config import Hook
-from columbina.hooks.run import Result
-from columbina.kernel import Fiber, FiberState
-from columbina.llm import LLM, CallConfig, ToolCallBlock, Usage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.lsp import LSP
-from columbina.permissions import PERMISSIONS
-from columbina.prices import SpentElsewhereEvent
-from columbina.session import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.hooks
+import clavilux.lsp
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.skills
+import clavilux.subagents
+import clavilux.workflows
+import clavilux.workflows.service
+from clavilux import shells
+from clavilux.agent import AGENTS, CONTEXT_PREFIX, Agent, CancelCause, ContextSource
+from clavilux.builtin_tools import read, write
+from clavilux.fs import FS
+from clavilux.hooks import HookInvokedEvent, HookResultEvent
+from clavilux.hooks.config import Hook
+from clavilux.hooks.run import Result
+from clavilux.kernel import Fiber, FiberState
+from clavilux.llm import LLM, CallConfig, ToolCallBlock, Usage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.lsp import LSP
+from clavilux.permissions import PERMISSIONS
+from clavilux.prices import SpentElsewhereEvent
+from clavilux.session import (
     SESSION_EVENT,
     SESSIONS,
     AsideEvent,
@@ -49,10 +49,10 @@ from columbina.session import (
     TurnEndEvent,
     UserMessageEvent,
 )
-from columbina.skills import SKILLS
-from columbina.subagents import SUBAGENTS
-from columbina.tools import TOOLS, ToolOutcome, ToolRun
-from columbina.workflows import (
+from clavilux.skills import SKILLS
+from clavilux.subagents import SUBAGENTS
+from clavilux.tools import TOOLS, ToolOutcome, ToolRun
+from clavilux.workflows import (
     OPTIONAL,
     WORKFLOW_EVENTS,
     WORKFLOWS,
@@ -61,13 +61,13 @@ from columbina.workflows import (
     Workflows,
     git_program,
 )
-from columbina.workflows.agents import WorkflowAgents
-from columbina.workflows.events import WorkflowEndedEvent, WorkflowStartedEvent
-from columbina.workflows.isolation import IsolationUsage
-from columbina.workflows.mode import SKILL_DIRECTORY
-from columbina.workflows.records import RunFiles, RunStore
-from columbina.workflows.run import Run
-from columbina.workflows.types import AgentOrder, AgentResult, AgentRunner, RunContext, RunSource
+from clavilux.workflows.agents import WorkflowAgents
+from clavilux.workflows.events import WorkflowEndedEvent, WorkflowStartedEvent
+from clavilux.workflows.isolation import IsolationUsage
+from clavilux.workflows.mode import SKILL_DIRECTORY
+from clavilux.workflows.records import RunFiles, RunStore
+from clavilux.workflows.run import Run
+from clavilux.workflows.types import AgentOrder, AgentResult, AgentRunner, RunContext, RunSource
 from support.links import link_directory, unlink_directory
 from support.loop import Harness, idle
 from support.spellings import needs_case_ignored
@@ -80,16 +80,16 @@ GUARD_SECONDS = 5  # guess: how long a broken test may wait for a rendezvous bef
 QUIET_SECONDS = 0.5  # guess: ample for hooks that nothing holds to begin
 
 SECURITY: tuple[ModuleType, ...] = (
-    columbina.fs,
-    columbina.sandbox,
-    columbina.approval,
-    columbina.permissions,
+    clavilux.fs,
+    clavilux.sandbox,
+    clavilux.approval,
+    clavilux.permissions,
 )
 OPTIONAL_PLUGINS: tuple[ModuleType, ...] = (
     *SECURITY,
-    columbina.skills,
-    columbina.subagents,
-    columbina.lsp,
+    clavilux.skills,
+    clavilux.subagents,
+    clavilux.lsp,
 )
 SOURCE = 'META = {"name": "review", "description": "Review a change."}\nreturn args\n'
 ASKING = (
@@ -117,7 +117,7 @@ def config(harness: Harness, **changes: object) -> dict[str, object]:
 
 
 async def loaded(harness: Harness, **changes: object) -> tuple[Fiber, Workflows]:
-    fiber = harness.ctx.plugin(columbina.workflows, config(harness, **changes))
+    fiber = harness.ctx.plugin(clavilux.workflows, config(harness, **changes))
     await fiber
     return fiber, harness.ctx.use(WORKFLOWS)
 
@@ -244,7 +244,7 @@ class Lingering:
 async def test_the_plugin_waits_for_the_core_services_alone(harness: Harness) -> None:
     fiber, service = await loaded(harness)
 
-    assert columbina.workflows.inject == (AGENTS, SESSIONS, TOOLS, LLM)
+    assert clavilux.workflows.inject == (AGENTS, SESSIONS, TOOLS, LLM)
     assert fiber.state is FiberState.ACTIVE
     assert harness.ctx.get(FS) is None
     assert harness.ctx.get(PERMISSIONS) is None
@@ -277,9 +277,9 @@ async def test_every_optional_service_holds_its_entries_before_the_first_context
     order: list[ModuleType] = list(OPTIONAL_PLUGINS)
     if reverse:
         order.reverse()
-    order.insert(position, columbina.workflows)
+    order.insert(position, clavilux.workflows)
     for module in order:
-        harness.ctx.plugin(module, config(harness) if module is columbina.workflows else None)
+        harness.ctx.plugin(module, config(harness) if module is clavilux.workflows else None)
     await harness.ctx.settled()
     assert all(fiber.state is FiberState.ACTIVE for fiber in harness.ctx.fibers())
     seen: list[dict[str, bool]] = []
@@ -308,7 +308,7 @@ async def test_a_service_loaded_again_gets_the_entries_of_the_running_instance_b
     harness: Harness,
 ) -> None:
     await loaded(harness)
-    first = harness.ctx.plugin(columbina.skills)
+    first = harness.ctx.plugin(clavilux.skills)
     await first
     old = harness.ctx.use(SKILLS)
     # Nothing binds while a plugin merely loads: the next turn does, before it reads skills.
@@ -318,7 +318,7 @@ async def test_a_service_loaded_again_gets_the_entries_of_the_running_instance_b
     await idle(parent)
     assert old.packaged["workflows"] == SKILL_DIRECTORY
     await first.dispose()
-    second = harness.ctx.plugin(columbina.skills)
+    second = harness.ctx.plugin(clavilux.skills)
     await second
     current = harness.ctx.use(SKILLS)
     assert current is not old
@@ -788,10 +788,10 @@ async def test_a_workflow_agent_reads_the_files_of_its_own_run_within_the_captur
     def fixed_id(now_ms: int) -> str:
         return FIXED_RUN
 
-    monkeypatch.setattr(columbina.workflows.service, "new_run_id", fixed_id)
+    monkeypatch.setattr(clavilux.workflows.service, "new_run_id", fixed_id)
     if rule is not None:
-        (harness.cwd / ".columbina").mkdir()
-        (harness.cwd / ".columbina" / "permissions.yml").write_text(
+        (harness.cwd / ".clavilux").mkdir()
+        (harness.cwd / ".clavilux" / "permissions.yml").write_text(
             f"{rule}: [read]\n", encoding="utf-8"
         )
     await plugins(harness, *SECURITY, read)
@@ -1009,7 +1009,7 @@ LOUD = "Read this, model: the hook says so."
 def told(monkeypatch: pytest.MonkeyPatch) -> Told:
     monkeypatch.setattr(shells, "find", lambda: "the-shell")
     stand_in = Told()
-    monkeypatch.setattr(columbina.hooks, "run", stand_in.run)
+    monkeypatch.setattr(clavilux.hooks, "run", stand_in.run)
     return stand_in
 
 
@@ -1022,7 +1022,7 @@ async def with_hooks(harness: Harness) -> None:
         for event in ("WorkflowStart", "WorkflowEnd")
     }
     file.write_text(json.dumps({"hooks": moments}), encoding="utf-8")
-    await harness.ctx.plugin(columbina.hooks, {"user_file": file})
+    await harness.ctx.plugin(clavilux.hooks, {"user_file": file})
 
 
 def kinds_in(agent: Agent) -> list[type[EventData]]:
@@ -1122,7 +1122,7 @@ async def test_the_hooks_of_the_end_of_a_run_wait_for_those_of_its_start(
 ) -> None:
     monkeypatch.setattr(shells, "find", lambda: "the-shell")
     held = HeldAtTheStart()
-    monkeypatch.setattr(columbina.hooks, "run", held.run)
+    monkeypatch.setattr(clavilux.hooks, "run", held.run)
     await with_hooks(harness)
     await plugins(harness, *SECURITY)
     fiber, service = await loaded(harness)
@@ -1207,7 +1207,7 @@ async def stopped_by_the_program(
     """A run under way, with hooks at both its moments; the test unloads the plugin."""
     monkeypatch.setattr(shells, "find", lambda: "the-shell")
     slow = SlowAtTheEnd()
-    monkeypatch.setattr(columbina.hooks, "run", slow.run)
+    monkeypatch.setattr(clavilux.hooks, "run", slow.run)
     lingering = Lingering()
     lingering.let_go.set()
     runner_for_every_run(monkeypatch, lingering)
@@ -1247,7 +1247,7 @@ async def test_hooks_of_an_end_that_outlast_the_deadline_are_named_and_waited_fo
 ) -> None:
     slow, fiber, _ = await stopped_by_the_program(harness, monkeypatch)
     # guess: a tenth of how long the hook of the end takes
-    monkeypatch.setattr(columbina.workflows.service, "CLEANUP_WARNING_SECONDS", QUIET_SECONDS / 10)
+    monkeypatch.setattr(clavilux.workflows.service, "CLEANUP_WARNING_SECONDS", QUIET_SECONDS / 10)
 
     await asyncio.wait_for(fiber.dispose(), GUARD_SECONDS)
 

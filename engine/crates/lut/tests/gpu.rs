@@ -9,8 +9,8 @@
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
-use columbina_lut::gpu::{Dimension, GpuLut, TexelFormat, TextureData, WGSL};
-use columbina_lut::{Domain, Interpolation, Lut, Lut1d, Lut3d};
+use clavilux_lut::gpu::{Dimension, GpuLut, TexelFormat, TextureData, WGSL};
+use clavilux_lut::{Domain, Interpolation, Lut, Lut1d, Lut3d};
 
 struct Card {
     device: wgpu::Device,
@@ -38,7 +38,7 @@ fn card() -> Option<Card> {
     .ok()?;
     eprintln!("on {}", adapter.get_info().name);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("columbina-lut test"),
+        label: Some("clavilux-lut test"),
         ..wgpu::DeviceDescriptor::default()
     }))
     .ok()?;

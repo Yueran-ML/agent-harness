@@ -23,14 +23,14 @@ from typing import Any, NoReturn
 
 import pytest
 
-import columbina.fs
-import columbina.sandbox
-import columbina.session
-from columbina.kernel import Context
-from columbina.process import Completed
-from columbina.sandbox import SANDBOX, Mode, SandboxUnavailableError, Strength, docker
-from columbina.sandbox.docker import Docker, DockerConfig
-from columbina.session import SESSIONS, Session, Sessions
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.session
+from clavilux.kernel import Context
+from clavilux.process import Completed
+from clavilux.sandbox import SANDBOX, Mode, SandboxUnavailableError, Strength, docker
+from clavilux.sandbox.docker import Docker, DockerConfig
+from clavilux.session import SESSIONS, Session, Sessions
 from support.links import link_directory, unlink_directory
 from support.processes import alive, end, gone, python
 from support.sandboxes import closed
@@ -55,7 +55,7 @@ LEFT = (
     "was removed."
 )
 RESHAPED = (
-    "This command changed what .git or .columbina is at the top of the working directory."
+    "This command changed what .git or .clavilux is at the top of the working directory."
     f"{NEW_ONE} There a command cannot write what is new of the two."
 )
 
@@ -207,7 +207,7 @@ async def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
     program.parent.mkdir()
     program.write_bytes(b"")
     program.chmod(0o755)
-    monkeypatch.setenv("COLUMBINA_FAKE_DOCKER", str(home))
+    monkeypatch.setenv("CLAVILUX_FAKE_DOCKER", str(home))
     # Whoever runs these tests: as root on Linux nothing would be put into a container.
     monkeypatch.setattr(docker, "_me", lambda: (1000, 1000))
     # And on whatever disk: one that knows a name under several spellings holds less, and
@@ -275,7 +275,7 @@ def provider(engine: Engine) -> Docker:
 
 @pytest.fixture
 async def sessions(ctx: Context, tmp_path: Path) -> Sessions:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     return ctx.use(SESSIONS)
 
 
@@ -352,7 +352,7 @@ async def test_the_first_command_of_a_session_makes_a_container_and_runs_in_it(
     assert Path(done.output.strip()).samefile(work)
     assert engine.verbs() == FIRST
     (name,) = engine.containers()
-    assert re.fullmatch(r"columbina-[0-9a-f]{12}", name)
+    assert re.fullmatch(r"clavilux-[0-9a-f]{12}", name)
 
 
 async def test_the_next_command_of_the_session_runs_in_the_same_container(
@@ -416,7 +416,7 @@ async def test_a_container_is_given_the_directory_the_way_its_mode_says(
     (started,) = engine.of("run")
     *given, probe = mounted(started)
     assert given == docker.mounts("workspace-write", work, target)
-    assert probe.endswith(",target=/run/columbina-probe,readonly,bind-recursive=disabled")
+    assert probe.endswith(",target=/run/clavilux-probe,readonly,bind-recursive=disabled")
     (command,) = engine.of("command")
     assert command[command.index("--workdir") + 1] == target
     assert command[command.index("--user") + 1] == docker.user_of_commands(
@@ -606,7 +606,7 @@ async def test_what_lies_over_a_protected_name_is_asked_about_like_the_directory
 ) -> None:
     monkeypatch.setattr(docker, "_ASKS", True)
     (work / ".git").mkdir()
-    (work / ".columbina").mkdir()
+    (work / ".clavilux").mkdir()
 
     done = await ran(provider, session, work, "print('held')", expected="full")
 
@@ -614,7 +614,7 @@ async def test_what_lies_over_a_protected_name_is_asked_about_like_the_directory
     assert provider.strength(session) == "full"
     # Each by a name that no program can take for an option, in the order of the mounts.
     (asking,) = engine.of("usable")
-    assert asking[-3:] == ["sh", "./.columbina", "./.git"]
+    assert asking[-3:] == ["sh", "./.clavilux", "./.git"]
 
 
 async def test_a_container_that_was_given_something_else_over_a_protected_name_runs_no_command(
@@ -838,7 +838,7 @@ if WINDOWS:
         # What is mounted over a protected name is a source of its own. A link in its place
         # at the moment of the mount would give commands another directory to read.
         (work / ".git").mkdir()
-        (work / ".columbina").write_text("a file of that name\n", encoding="utf-8")
+        (work / ".clavilux").write_text("a file of that name\n", encoding="utf-8")
         engine.held.add("run")
         making = asyncio.ensure_future(ran(provider, session, work, "print('held')"))
         await engine.holding.wait()
@@ -846,13 +846,13 @@ if WINDOWS:
         with pytest.raises(PermissionError):
             (work / ".git").rename(work / "aside")
         with pytest.raises(PermissionError):
-            (work / ".columbina").unlink()
+            (work / ".clavilux").unlink()
         engine.go_on.set()
 
         assert (await making).output.strip() == "held"
         # Held for that long, and no longer.
         (work / ".git").rename(work / "aside")
-        (work / ".columbina").unlink()
+        (work / ".clavilux").unlink()
 
     async def test_what_is_protected_and_was_changed_under_the_look_gets_no_container(
         provider: Docker,
@@ -870,7 +870,7 @@ if WINDOWS:
         def changed_after_the_first(cwd: Path) -> Any:
             looks.append(cwd)
             if len(looks) == 2:
-                (work / ".columbina").mkdir()
+                (work / ".clavilux").mkdir()
             return really_look(cwd)
 
         monkeypatch.setattr(docker, "_led", changed_after_the_first)
@@ -966,7 +966,7 @@ async def test_a_protected_name_that_came_from_elsewhere_costs_the_container_bef
 ) -> None:
     await ran(provider, session, work, "pass")
 
-    (work / ".columbina").mkdir()
+    (work / ".clavilux").mkdir()
     done = await ran(provider, session, work, "print('after')")
 
     # It was not this command that made it, so the command has nothing to say of it.
@@ -1258,7 +1258,7 @@ async def test_a_container_that_the_engine_will_not_remove_is_told_to_the_user(
     (name,) = engine.containers()
     engine.told(rm="fails", ps="stuck")
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"):
         await provider.close()
 
     assert caplog.messages == [
@@ -1272,7 +1272,7 @@ async def test_a_container_that_is_gone_is_let_go_without_a_word(
     provider = Docker(DockerConfig(program=engine.program))
     await ran(provider, session, work, "pass")
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"):
         await provider.close()
 
     assert caplog.messages == []
@@ -1288,7 +1288,7 @@ async def test_an_engine_that_no_longer_answers_may_still_run_a_container(
     (name,) = engine.containers()
     engine.told(engine="down")
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"):
         await provider.close()
 
     assert caplog.messages == [
@@ -1304,7 +1304,7 @@ async def test_a_container_that_never_came_to_be_is_not_warned_of(
     provider = Docker(DockerConfig(program=engine.program))
 
     with (
-        caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"),
+        caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"),
         pytest.raises(SandboxUnavailableError, match="is not on this machine"),
     ):
         await ran(provider, session, work, "pass")
@@ -1322,7 +1322,7 @@ async def test_a_container_that_no_engine_was_there_to_make_is_not_warned_of(
     engine.told(engine="down")
 
     with (
-        caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"),
+        caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"),
         pytest.raises(SandboxUnavailableError, match="the Docker engine does not answer"),
     ):
         await ran(provider, session, work, "pass", mode="read-only")
@@ -1344,7 +1344,7 @@ async def test_a_container_that_ended_without_a_word_may_be_there_where_nobody_c
     provider = Docker(DockerConfig(program=engine.program))
 
     with (
-        caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"),
+        caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"),
         pytest.raises(SandboxUnavailableError, match="Docker could not start a container"),
     ):
         await ran(provider, session, work, "pass")
@@ -1377,7 +1377,7 @@ async def test_a_container_that_is_seen_although_it_never_spoke_is_warned_of(
     provider = Docker(DockerConfig(program=engine.program))
 
     with (
-        caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"),
+        caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"),
         pytest.raises(SandboxUnavailableError, match=said),
     ):
         await ran(provider, session, work, "pass")
@@ -1514,7 +1514,7 @@ async def test_an_engine_that_cannot_say_whether_a_container_is_gone_leaves_it_i
     (name,) = engine.containers()
     engine.told(ps="fails")
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"):
         await provider.close()
 
     assert caplog.messages == [
@@ -1562,7 +1562,7 @@ async def test_a_program_that_cannot_be_started_when_a_container_is_let_go_is_no
     (keeper,) = engine.containers().values()
     engine.fails.add("rm")
 
-    with caplog.at_level(logging.WARNING, logger="columbina.sandbox.docker"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.sandbox.docker"):
         await provider.close()
 
     # Its input is closed all the same, which ends it. Whether the engine still has it
@@ -2124,7 +2124,7 @@ async def test_a_command_gets_its_input_and_the_variables_that_the_config_names(
 
     done = await ran(provider, session, work, says, stdin=b"hello")
 
-    assert done.output.splitlines() == ["HELLO", "['/tmp/columbina-home', 'C.UTF-8', 'dumb', '1']"]
+    assert done.output.splitlines() == ["HELLO", "['/tmp/clavilux-home', 'C.UTF-8', 'dumb', '1']"]
     await provider.close()
 
 
@@ -2132,15 +2132,15 @@ async def test_what_asks_the_engine_gets_no_secret_of_this_program(
     provider: Docker, engine: Engine, session: Session, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The drawing suite can name its adapter in the same prefix the stand-in records.
-    monkeypatch.delenv("COLUMBINA_TEST_ADAPTER", raising=False)
-    monkeypatch.setenv("COLUMBINA_TEST_TOKEN", "a-secret")
-    monkeypatch.setenv("COLUMBINA_TEST_PLAIN", "no-secret")
+    monkeypatch.delenv("CLAVILUX_TEST_ADAPTER", raising=False)
+    monkeypatch.setenv("CLAVILUX_TEST_TOKEN", "a-secret")
+    monkeypatch.setenv("CLAVILUX_TEST_PLAIN", "no-secret")
 
     await ran(provider, session, work, "pass")
     await provider.close()
 
     assert engine.verbs() == [*FIRST, "rm", "ps"]
-    assert engine.given() == [["COLUMBINA_TEST_PLAIN"]] * 7
+    assert engine.given() == [["CLAVILUX_TEST_PLAIN"]] * 7
 
 
 async def test_the_commands_of_a_session_run_one_after_another(
@@ -2475,7 +2475,7 @@ async def test_a_command_that_was_cancelled_as_it_was_handed_over_costs_the_cont
 ) -> None:
     # Whether the engine took the command cannot be known, so nothing may go on in there.
     # The handing over takes longer here than a caller that was cancelled waits for it.
-    monkeypatch.setattr("columbina.process._START_SECONDS", 0.2)
+    monkeypatch.setattr("clavilux.process._START_SECONDS", 0.2)
     await ran(provider, session, work, "pass")
     engine.held.add("command")
     running = asyncio.ensure_future(ran(provider, session, work, "print('never read')"))
@@ -2588,7 +2588,7 @@ async def test_what_is_waited_for_to_its_end_is_not_cut_short_by_a_cancellation(
     still_at_it = not waiting.done() and finished == []
     go_on.set()
 
-    quiet = caplog.at_level(logging.ERROR, logger="columbina.sandbox.docker")
+    quiet = caplog.at_level(logging.ERROR, logger="clavilux.sandbox.docker")
     with quiet, pytest.raises(asyncio.CancelledError):
         await waiting
     assert still_at_it
@@ -2612,7 +2612,7 @@ async def test_a_failure_of_what_was_waited_for_is_written_down_if_its_caller_ha
     await asyncio.sleep(0.05)
     go_on.set()
 
-    heard = caplog.at_level(logging.ERROR, logger="columbina.sandbox.docker")
+    heard = caplog.at_level(logging.ERROR, logger="clavilux.sandbox.docker")
     with heard, pytest.raises(asyncio.CancelledError):
         await waiting
     assert caplog.messages == ["what was done for a container failed after its caller had left"]
@@ -2744,7 +2744,7 @@ async def test_a_disk_is_asked_about_the_names_that_are_protected_and_about_what
 ) -> None:
     (work / "meta" / "git").mkdir(parents=True)
     link_directory(work / ".git", work / "meta" / "git")
-    (work / ".columbina").mkdir()
+    (work / ".clavilux").mkdir()
     spelled: list[tuple[Path, str]] = []
     short: list[Path] = []
 
@@ -2763,8 +2763,8 @@ async def test_a_disk_is_asked_about_the_names_that_are_protected_and_about_what
 
     # Whether the disk tells upper case from lower shows in the names at the top, which
     # are always written with letters. A short name is one of the thing that is mounted.
-    assert spelled == [(work, ".columbina"), (work, ".git")]
-    assert short == [work / ".columbina", work / "meta"]
+    assert spelled == [(work, ".clavilux"), (work, ".git")]
+    assert short == [work / ".clavilux", work / "meta"]
     assert provider.strength(session) == "full"
 
 
@@ -3136,9 +3136,9 @@ else:
 async def test_the_sandbox_brings_the_provider_and_lets_its_containers_go_when_it_leaves(
     ctx: Context, engine: Engine, sessions: Sessions, work: Path
 ) -> None:
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.fs)
     config = {"provider": "docker", "docker": {"program": engine.program}}
-    loaded = await ctx.plugin(columbina.sandbox, config)
+    loaded = await ctx.plugin(clavilux.sandbox, config)
     sandbox = ctx.use(SANDBOX)
     session = sessions.create(ctx, work)
 
@@ -3167,8 +3167,8 @@ async def test_the_provider_tells_where_its_commands_run_and_asks_nothing_for_th
 async def test_the_provider_asks_nothing_of_docker_until_a_command_is_to_run_in_a_container(
     ctx: Context, engine: Engine, sessions: Sessions, work: Path
 ) -> None:
-    await ctx.plugin(columbina.fs)
-    loaded = await ctx.plugin(columbina.sandbox, {"docker": {"program": engine.program}})
+    await ctx.plugin(clavilux.fs)
+    loaded = await ctx.plugin(clavilux.sandbox, {"docker": {"program": engine.program}})
     sandbox = ctx.use(SANDBOX)
     session = sessions.create(ctx, work)
 
@@ -3183,10 +3183,10 @@ async def test_the_provider_asks_nothing_of_docker_until_a_command_is_to_run_in_
 async def test_a_config_of_the_provider_that_makes_no_container_keeps_the_sandbox_from_loading(
     ctx: Context, sessions: Sessions
 ) -> None:
-    await ctx.plugin(columbina.fs)
+    await ctx.plugin(clavilux.fs)
 
     with pytest.raises(Exception, match="named by its whole path"):
-        await ctx.plugin(columbina.sandbox, {"docker": {"program": "docker"}})
+        await ctx.plugin(clavilux.sandbox, {"docker": {"program": "docker"}})
 
 
 # A network that is allowed
@@ -3224,7 +3224,7 @@ async def test_a_container_whose_network_is_allowed_has_a_proxy_in_a_network_of_
     ]
     (name,) = engine.containers()
     made, joined = engine.of("network")
-    assert made == ["network", "create", "--internal", "--label", "columbina=1", f"{name}-net"]
+    assert made == ["network", "create", "--internal", "--label", "clavilux=1", f"{name}-net"]
     assert joined == [
         "network", "connect", "--alias", docker.PROXY_ALIAS, f"{name}-net", f"{name}-proxy"
     ]  # fmt: skip
@@ -3297,8 +3297,8 @@ async def test_what_cannot_be_removed_of_a_network_is_said(
     await ran(provider, session, work, "print('one')")
     engine.told(network="rm")
 
-    with caplog.at_level(logging.WARNING, "columbina.sandbox"):
+    with caplog.at_level(logging.WARNING, "clavilux.sandbox"):
         await provider.close()
 
-    assert "what Columbina made for the container" in caplog.text
+    assert "what Clavilux made for the container" in caplog.text
     assert "no network rm today" in caplog.text

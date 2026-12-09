@@ -6,7 +6,7 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel
 
-from columbina.agent import (
+from clavilux.agent import (
     INBOX,
     PRE_STEP,
     REQUEST_ERROR,
@@ -19,11 +19,11 @@ from columbina.agent import (
     StepDecision,
     StepInfo,
 )
-from columbina.agent.context import INTERRUPTION
-from columbina.kernel import Context, Next
-from columbina.llm import LlmFailure, LlmRequest, Message, TextBlock, ToolMessage, UserMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import (
+from clavilux.agent.context import INTERRUPTION
+from clavilux.kernel import Context, Next
+from clavilux.llm import LlmFailure, LlmRequest, Message, TextBlock, ToolMessage, UserMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import (
     CORE_EVENTS,
     EventData,
     Session,
@@ -33,7 +33,7 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.tools import Tool, ToolRun
+from clavilux.tools import Tool, ToolRun
 from support.loop import STOPPED, SYSTEM, Harness, assistant, context, idle, types, user
 
 

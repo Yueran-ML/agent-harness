@@ -8,9 +8,9 @@ use crate::presentation::{FrameSnapshot, Input, PhotoShown, Pin, Registry, Tap};
 use crate::window::{
     refused, topology_refused, Chosen, Modifiers, Movement, Refusal, Selection, Tool, Update,
 };
-use columbina_model::grade::WindowShape;
-use columbina_view::window_overlay::{Control, ShapeKind};
-use columbina_view::{Button, PointerKind, Presentation};
+use clavilux_model::grade::WindowShape;
+use clavilux_view::window_overlay::{Control, ShapeKind};
+use clavilux_view::{Button, PointerKind, Presentation};
 #[cfg(test)]
 mod tests;
 
@@ -464,8 +464,8 @@ impl State {
     /// the overlay's hit, the selection box first.
     fn window_hit(
         selection: &Selection,
-        overlay: Option<&columbina_view::window_overlay::WindowOverlay>,
-        map: columbina_view::ViewportMap,
+        overlay: Option<&clavilux_view::window_overlay::WindowOverlay>,
+        map: clavilux_view::ViewportMap,
         point: [f32; 2],
         shift: bool,
     ) -> Result<(String, Control), Fault> {
@@ -829,31 +829,31 @@ impl State {
             .selection
             .clone()
             .ok_or_else(|| refused("binding"))?;
-        let rotation =
-            if capture.movement.control == columbina_view::window_overlay::Control::Rotate {
-                let evidence = input
-                    .rotation
-                    .as_ref()
-                    .filter(|e| e.basis == capture.movement.rotation)
-                    .ok_or_else(|| refused("rotation"))?;
-                for sample in &evidence.samples {
-                    if sample.owner != capture.owner
-                        || sample.instance != capture.pin.down.instance
-                        || sample.shown.and_then(|p| p.map) != Some(original)
-                        || (sample.sequence > capture.arming_through
-                            && sample
-                                .shown
-                                .zip(sample.frame.clone())
-                                .as_ref()
-                                .is_none_or(|s| !self.window_current(capture, s)))
-                    {
-                        return Err(refused("presentation"));
-                    }
+        let rotation = if capture.movement.control == clavilux_view::window_overlay::Control::Rotate
+        {
+            let evidence = input
+                .rotation
+                .as_ref()
+                .filter(|e| e.basis == capture.movement.rotation)
+                .ok_or_else(|| refused("rotation"))?;
+            for sample in &evidence.samples {
+                if sample.owner != capture.owner
+                    || sample.instance != capture.pin.down.instance
+                    || sample.shown.and_then(|p| p.map) != Some(original)
+                    || (sample.sequence > capture.arming_through
+                        && sample
+                            .shown
+                            .zip(sample.frame.clone())
+                            .as_ref()
+                            .is_none_or(|s| !self.window_current(capture, s)))
+                {
+                    return Err(refused("presentation"));
                 }
-                Some(evidence.degrees)
-            } else {
-                None
-            };
+            }
+            Some(evidence.degrees)
+        } else {
+            None
+        };
         let canvas = original.on_picture(input.pointer.window).0;
         let windows = if rotation.is_some() {
             capture.movement.at_rotation(canvas, rotation)

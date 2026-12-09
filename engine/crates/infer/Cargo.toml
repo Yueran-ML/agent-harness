@@ -1,5 +1,5 @@
 [package]
-name = "columbina-infer"
+name = "clavilux-infer"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -16,7 +16,7 @@ workspace = true
 # builds for macOS holds (`coreml` compiles its options in; it links nothing).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24", "directml", "coreml"] }
 # The planes of pixels that the code of the models takes and gives (src/models).
-columbina-pixels = { path = "../pixels" }
+clavilux-pixels = { path = "../pixels" }
 # The physical cores of the processor, which a session on the CPU runs on (the standard library
 # counts only logical ones): the version that the lock already has.
 num_cpus = "=1.17.0"

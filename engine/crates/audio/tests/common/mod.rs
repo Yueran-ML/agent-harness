@@ -10,8 +10,8 @@
 
 use std::f64::consts::TAU;
 
-use columbina_audio::testing::{realtime, render, Allocations, Run};
-use columbina_audio::{Automated, Automation, Block, Node, ParamId, Planar, Spec};
+use clavilux_audio::testing::{realtime, render, Allocations, Run};
+use clavilux_audio::{Automated, Automation, Block, Node, ParamId, Planar, Spec};
 
 pub const RATE: u32 = 48_000;
 
@@ -119,7 +119,7 @@ pub fn realtime_work<N: Node>(
     for channel in 0..spec.inputs() {
         input
             .channel_mut(channel)
-            .copy_from_slice(&columbina_audio::testing::noise(
+            .copy_from_slice(&clavilux_audio::testing::noise(
                 50 + channel as u64,
                 0.9,
                 512,
@@ -129,7 +129,7 @@ pub fn realtime_work<N: Node>(
     for channel in 0..spec.sidechain {
         sidechain
             .channel_mut(channel)
-            .copy_from_slice(&columbina_audio::testing::noise(
+            .copy_from_slice(&clavilux_audio::testing::noise(
                 80 + channel as u64,
                 0.9,
                 512,
@@ -182,7 +182,7 @@ pub fn realtime_work<N: Node>(
 /// the parabola through the logarithms of the three around it.
 pub fn peak_frequency(signal: &[f32]) -> f64 {
     const SIZE: usize = 1 << 16;
-    let mut fft = columbina_audio::fft::RealFft::new(SIZE);
+    let mut fft = clavilux_audio::fft::RealFft::new(SIZE);
     let mut windowed = fft.signal();
     let length = signal.len().min(SIZE);
     for (n, (out, x)) in windowed.iter_mut().zip(signal).enumerate() {

@@ -1,5 +1,5 @@
 [package]
-name = "columbina-compose"
+name = "clavilux-compose"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -8,11 +8,11 @@ version.workspace = true
 workspace = true
 
 [dependencies]
-columbina-lut = { path = "../lut" }
-columbina-media = { path = "../media" }
-columbina-model = { path = "../model" }
+clavilux-lut = { path = "../lut" }
+clavilux-media = { path = "../media" }
+clavilux-model = { path = "../model" }
 # The transforms of colour management, made operations of a stage (`ocio.rs`).
-columbina-ocio = { path = "../ocio" }
+clavilux-ocio = { path = "../ocio" }
 cosmic-text.workspace = true
 pollster.workspace = true
 thiserror.workspace = true

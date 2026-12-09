@@ -2,7 +2,7 @@ import type { ContentBlock } from '../../protocol';
 
 /**
  * The keyword and the directives of a task in what the user writes, found as the service finds
- * them: `KEYWORD`, `TOKENS` and `MONEY` of `src/columbina/workflows/directives.py`, ported
+ * them: `KEYWORD`, `TOKENS` and `MONEY` of `src/clavilux/workflows/directives.py`, ported
  * character for character. Their boundaries are ASCII on purpose, so that "用ultracode做" and
  * "花+500k做" are found, as they are by the service.
  *

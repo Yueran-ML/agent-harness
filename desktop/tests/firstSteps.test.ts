@@ -13,7 +13,7 @@ const octocat = { login: 'octocat', name: 'The Octocat', avatar: null };
 
 describe('the service that the application talks to where none was chosen', () => {
   it('is the one of the profile that the application starts', () => {
-    const profile = readFileSync(new URL('../../src/columbina/bundles/serve.yml', import.meta.url), 'utf8');
+    const profile = readFileSync(new URL('../../src/clavilux/bundles/serve.yml', import.meta.url), 'utf8');
     const model = /\n\s+model:\n\s+provider: ([a-z-]+)\n/.exec(profile);
     expect(model?.[1]).toBe(PROFILE_SERVICE);
   });

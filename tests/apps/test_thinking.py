@@ -1,8 +1,8 @@
-"""Which model an assistant asks, and how hard it thinks: ``columbina.apps.thinking``."""
+"""Which model an assistant asks, and how hard it thinks: ``clavilux.apps.thinking``."""
 
 import pytest
 
-from columbina.apps.thinking import EFFORTS, chosen, is_a_choice
+from clavilux.apps.thinking import EFFORTS, chosen, is_a_choice
 
 
 def test_the_levels_go_from_asking_nothing_to_asking_the_most() -> None:

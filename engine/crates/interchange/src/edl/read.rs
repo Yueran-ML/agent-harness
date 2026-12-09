@@ -48,7 +48,7 @@
 
 use std::collections::BTreeMap;
 
-use columbina_model::{Rate, Time};
+use clavilux_model::{Rate, Time};
 
 use super::EdlError;
 use crate::cdl::{self, Cdl};
@@ -758,7 +758,7 @@ impl Reader {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::retime::SignedSpeed;
+    use clavilux_model::retime::SignedSpeed;
 
     use super::*;
     use crate::edl::tests::{CUT, MARKERS};

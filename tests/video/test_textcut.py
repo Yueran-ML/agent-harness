@@ -11,9 +11,9 @@ import pytest
 from hypothesis import given, reject, settings
 from hypothesis import strategies as st
 
-from columbina.video.edits import Rate, Speed, Time
-from columbina.video.engine import Engine
-from columbina.video.span import (
+from clavilux.video.edits import Rate, Speed, Time
+from clavilux.video.engine import Engine
+from clavilux.video.span import (
     Placed,
     first_frame_at,
     frames_showing,
@@ -22,7 +22,7 @@ from columbina.video.span import (
     source_tick,
     ticks_of_scaled,
 )
-from columbina.video.story import (
+from clavilux.video.story import (
     Part,
     StaleStoryError,
     StoryError,
@@ -31,9 +31,9 @@ from columbina.video.story import (
     of_track,
     telling,
 )
-from columbina.video.textcut import Range, cuts, edits_of, merged
-from columbina.video.transcribe import transcript_of
-from columbina.video.transcript import Transcript, Word
+from clavilux.video.textcut import Range, cuts, edits_of, merged
+from clavilux.video.transcribe import transcript_of
+from clavilux.video.transcript import Transcript, Word
 from support import fake_engine
 from support.fake_engine import served
 from support.media import made, real_engine
@@ -181,9 +181,7 @@ def test_the_story_of_a_track_says_the_words_of_its_clips_and_their_pauses() -> 
     story = of_track(timeline, "A1", {"m1": talk()}, 7)
 
     head, blank, *lines = story.splitlines()
-    assert (
-        head == f"<!-- columbina story: t1 7 {telling(timeline, 'A1', {'m1': talk()}).digest} -->"
-    )
+    assert head == f"<!-- clavilux story: t1 7 {telling(timeline, 'A1', {'m1': talk()}).digest} -->"
     assert blank == ""
     assert lines == [
         "[c2 00:00] Hello, uh today we cut.",
@@ -207,6 +205,18 @@ def test_words_struck_out_in_the_middle_of_a_sentence_cut_the_frames_that_show_t
     assert middle == taken == [Range(15, 33)]
     # 120 ms of silence are left after "cut.", which ends at 2.00 s, and "tool" ends at 3.80 s.
     assert first == [Range(53, 95)]
+
+
+def test_a_story_that_columbina_wrote_is_read_as_one_of_now() -> None:
+    timeline = spoken(clip_of("c2", 0, 125))
+    story = of_track(timeline, "A1", {"m1": talk()}, 7)
+    # Columbina, as the program was called before, wrote its own name at the head.
+    old = story.replace("<!-- clavilux story:", "<!-- columbina story:", 1)
+
+    found = cuts(struck(old, ("uh today", "~~uh today~~")), timeline, {"m1": talk()})
+
+    assert old != story
+    assert found == [Range(15, 33)]
 
 
 def test_a_clip_twice_as_fast_cuts_half_as_many_frames() -> None:

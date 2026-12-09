@@ -53,7 +53,7 @@ function fakeEngine() {
     timeline: { monitor: 'timeline', timeline: null, frame: null, shown: null, last: null, speed: 1, playing: false, proxies: true, exact: true, sound: 'off', source: null, late: 0 },
   };
   const bridge = {
-    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision: 0 }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
+    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision: 0 }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
     call: vi.fn(async (method: string, params?: Record<string, unknown>): Promise<EngineAnswer> => {
       if (method === 'project.get') return { ok: true, result: { project: project(), revision: 0, next_id: 10 } };
       const monitor = params?.monitor as 'source' | 'timeline';
@@ -366,7 +366,7 @@ describe('the progress of the export', () => {
   it('names where the file is shown as the system does: in the Finder on macOS, in its folder on Windows', async () => {
     for (const [platform, reveal] of [['darwin', 'Show in Finder'], ['win32', 'Show in folder']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const { progress, bridge } = await started();
       progress({ state: 'done', frame: 200, encoder: 'hevc_nvenc', path: 'F:\\out\\Main.mp4' });
       expect(one('render-reveal')!.textContent, platform).toBe(reveal);

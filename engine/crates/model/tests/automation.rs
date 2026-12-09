@@ -8,7 +8,7 @@
     reason = "settings are given as a client gives them"
 )]
 
-use columbina_model::{apply, apply_done, Edit, Lane, LaneKind, Op, Project, Time};
+use clavilux_model::{apply, apply_done, Edit, Lane, LaneKind, Op, Project, Time};
 use serde_json::{json, Value};
 
 /// The sample, with a bus B2 that A1 sends to, a Gain on A1 (`fx1`) and a VCA.
@@ -56,7 +56,7 @@ fn edit(project: &mut Project, edit: Value) -> (Vec<Op>, bool) {
     let before = project.clone();
     let edit: Edit = serde_json::from_value(edit).unwrap();
     let expansion =
-        columbina_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
+        clavilux_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
     let mut undone = project.clone();
     for inverse in expansion.inverse.iter().rev() {
         apply(&mut undone, inverse.clone()).unwrap();
@@ -73,7 +73,7 @@ fn edit(project: &mut Project, edit: Value) -> (Vec<Op>, bool) {
 fn refused(project: &mut Project, edit: Value) -> Value {
     let before = project.clone();
     let edit: Edit = serde_json::from_value(edit).unwrap();
-    let error = columbina_model::expand(project, edit).unwrap_err();
+    let error = clavilux_model::expand(project, edit).unwrap_err();
     assert_eq!(*project, before);
     let mut value = serde_json::to_value(&error).unwrap();
     value.as_object_mut().unwrap().remove("message");
@@ -84,7 +84,7 @@ fn refused(project: &mut Project, edit: Value) -> Value {
 /// was.
 fn refused_as_given(project: &mut Project, edit: Edit) -> Value {
     let before = project.clone();
-    let error = columbina_model::expand(project, edit).unwrap_err();
+    let error = clavilux_model::expand(project, edit).unwrap_err();
     assert_eq!(*project, before);
     let mut value = serde_json::to_value(&error).unwrap();
     value.as_object_mut().unwrap().remove("message");
@@ -437,7 +437,7 @@ fn a_point_added_takes_the_value_of_the_lane_there_and_makes_a_lane_where_there_
     assert_eq!(done.len(), 1);
     assert_eq!(
         lane_of(&project, "A1", "fader_db").unwrap().points,
-        vec![columbina_model::LanePoint {
+        vec![clavilux_model::LanePoint {
             at: at(500),
             value: -6.0
         }]
@@ -1391,7 +1391,7 @@ fn a_send_taken_away_by_an_edit_takes_its_lanes_with_it() {
 
 mod outside {
     use super::{lane_of, project, set_lane};
-    use columbina_model::{Edit, Project, Time};
+    use clavilux_model::{Edit, Project, Time};
     use proptest::prelude::*;
     use serde_json::{json, Value};
 
@@ -1455,7 +1455,7 @@ mod outside {
                 change[key] = value;
             }
             let change: Edit = serde_json::from_value(change).unwrap();
-            if columbina_model::expand(&mut project, change).is_err() {
+            if clavilux_model::expand(&mut project, change).is_err() {
                 // Nothing to change (a range of no tick of a coarse scale, or a lane as thin as
                 // it was): nothing changed.
                 prop_assert_eq!(&project, &before);
@@ -1544,7 +1544,7 @@ fn effects_copied_of_the_kind_of_those_they_replace_still_take_their_lanes_away(
 }
 
 /// What a drawing of 1000 points costs, as the edit works it out. Run with
-/// `cargo test --release -p columbina-model --test automation cost_of_a_drawing -- --ignored --nocapture`.
+/// `cargo test --release -p clavilux-model --test automation cost_of_a_drawing -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, not a check"]
 fn cost_of_a_drawing_of_1000_points() {
@@ -1561,13 +1561,13 @@ fn cost_of_a_drawing_of_1000_points() {
     let begun = std::time::Instant::now();
     for _ in 0..10 {
         let mut copy = project.clone();
-        columbina_model::expand(&mut copy, edit.clone()).unwrap();
+        clavilux_model::expand(&mut copy, edit.clone()).unwrap();
     }
     println!(
         "a drawing of 1000 points: {:.2} ms",
         begun.elapsed().as_secs_f64() * 100.0
     );
-    columbina_model::expand(&mut project, edit).unwrap();
+    clavilux_model::expand(&mut project, edit).unwrap();
 }
 
 // The review of T14.
@@ -1849,7 +1849,7 @@ fn a_lane_of_a_frequency_is_made_on_a_scale_of_logarithms_and_goes_through_1_khz
             "from": ms(0), "to": ms(1000), "points": points}),
     );
     let made = lane_of(&project, "A1", "eq.0.freq").unwrap();
-    assert_eq!(made.scale, Some(columbina_model::LaneScale::Log));
+    assert_eq!(made.scale, Some(clavilux_model::LaneScale::Log));
     assert!((value(&project, "A1", "eq.0.freq", 500.0) - 1000.0).abs() < 1e-6);
     // A lane given with another scale than that of its path is refused.
     let mut wrong = lane(&[(0, 100.0)], "continuous");

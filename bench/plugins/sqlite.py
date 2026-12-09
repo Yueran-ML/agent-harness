@@ -17,8 +17,8 @@ from pydantic import BaseModel, Field
 
 from bench import database
 from bench.grade import SUBMIT_SQL
-from columbina.kernel import Context
-from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun
 
 __all__ = ["Config", "apply", "inject", "name", "shown"]
 

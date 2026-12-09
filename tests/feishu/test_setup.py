@@ -1,4 +1,4 @@
-"""Setting up the assistant in Feishu: ``columbina.feishu.setup``."""
+"""Setting up the assistant in Feishu: ``clavilux.feishu.setup``."""
 
 import json
 from collections.abc import Callable
@@ -7,11 +7,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from columbina.feishu import store
-from columbina.feishu.app import FeishuError, Host
-from columbina.feishu.client import TOKEN
-from columbina.feishu.link import ENDPOINT
-from columbina.feishu.setup import (
+from clavilux.feishu import store
+from clavilux.feishu.app import FeishuError, Host
+from clavilux.feishu.client import TOKEN
+from clavilux.feishu.link import ENDPOINT
+from clavilux.feishu.setup import (
     NEXT,
     at_a_terminal,
     checked,
@@ -23,7 +23,7 @@ from columbina.feishu.setup import (
     said,
     status_of,
 )
-from columbina.session.lock import acquire
+from clavilux.session.lock import acquire
 from support.fake_feishu import SECRET
 from support.spellings import needs_case_ignored
 from support.vault import Memory
@@ -225,7 +225,7 @@ def test_nothing_set_up_is_said(home: Path) -> None:
     assert status_of(home, {}) == {
         "set_up": False,
         "running": False,
-        "folder": str(home.parent / "Columbina" / "feishu"),
+        "folder": str(home.parent / "Clavilux" / "feishu"),
     }
     elsewhere = str(home / "mine")
     assert status_of(home, {store.ASSISTANT_HOME: elsewhere})["folder"] == elsewhere
@@ -246,7 +246,7 @@ def test_an_app_that_is_set_up_and_not_running_is_said(home: Path) -> None:
         "app_id": "cli_a1b2c3d4",
         "console": "https://open.larksuite.com/app",
         "paired": False,
-        "folder": str(home.parent / "Columbina" / "feishu"),
+        "folder": str(home.parent / "Clavilux" / "feishu"),
         "writable": False,
         "model": None,
         "effort": None,

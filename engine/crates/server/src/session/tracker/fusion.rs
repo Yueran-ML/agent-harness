@@ -14,7 +14,7 @@
 //!   reads them: the picture of its `MediaIn`, upright, at the analysis size. Not the picture
 //!   that comes into the Tracker: the nodes before it are not drawn for the track.
 //! - **What is followed.** The patterns named, or each that is on, each on its own
-//!   (`columbina_track::PatternTracker`), from where it is at the playhead: where its path has
+//!   (`clavilux_track::PatternTracker`), from where it is at the playhead: where its path has
 //!   it there, or where it was put where it has no path. Its box and its search area are made
 //!   samples of the frames read.
 //! - **Where.** A place of a path, `[x, y]` in shares of the width from the left and of the
@@ -40,9 +40,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_model::fusion::{Composition, NodeKind, Pattern, Tracker};
-use columbina_model::{Media, Project};
-use columbina_track::{Coarse, Direction, Luma, PatternOptions, PatternTracker, Point, TrackError};
+use clavilux_model::fusion::{Composition, NodeKind, Pattern, Tracker};
+use clavilux_model::{Media, Project};
+use clavilux_track::{Coarse, Direction, Luma, PatternOptions, PatternTracker, Point, TrackError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
@@ -123,7 +123,7 @@ pub(super) struct Plan {
     /// Where each is at `start`, as a place of a path: what is written there.
     starts: Vec<[f64; 2]>,
     /// Each, as it is followed, in samples of the frames read.
-    patterns: Vec<columbina_track::Pattern>,
+    patterns: Vec<clavilux_track::Pattern>,
     /// Of `IntelliTrack`, what its model is made with: given as the track is asked, none without
     /// it.
     pub(super) intelli: Option<Aid>,
@@ -280,14 +280,14 @@ fn sought(
     followed: &[usize],
     starts: &[[f64; 2]],
     size: [usize; 2],
-) -> Vec<columbina_track::Pattern> {
+) -> Vec<clavilux_track::Pattern> {
     let (width, height) = extent(size);
     followed
         .iter()
         .zip(starts)
         .map(|(&at, &start)| {
             let pattern = &trackers[at];
-            columbina_track::Pattern::new(
+            clavilux_track::Pattern::new(
                 pixels(start, size),
                 [
                     pattern.pattern.width * width,
@@ -680,9 +680,9 @@ mod tests {
         reason = "places that floats hold whole, or that are compared as they were written"
     )]
 
-    use columbina_model::fusion::{Input, Kind as FusionKind, Link, Node};
-    use columbina_model::retime::{Retime, SignedSpeed, SpeedPoint};
-    use columbina_track::matchmove::from_fusion;
+    use clavilux_model::fusion::{Input, Kind as FusionKind, Link, Node};
+    use clavilux_model::retime::{Retime, SignedSpeed, SpeedPoint};
+    use clavilux_track::matchmove::from_fusion;
 
     use super::super::{Asked, Request};
     use super::*;

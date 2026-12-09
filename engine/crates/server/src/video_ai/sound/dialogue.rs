@@ -2,7 +2,7 @@
 //! V5.6): the job `leveler`, which makes the envelope of the gain that levels the dialogue of
 //! media and keeps it as the series `leveler`; and the methods `sound.dialogue_profile` (Capture)
 //! and `sound.match_dialogue` (Apply). The algorithms are those of
-//! `columbina_ai::sound::{leveler, matcher}`; here, what reads the sound, finds the speech, keeps
+//! `clavilux_ai::sound::{leveler, matcher}`; here, what reads the sound, finds the speech, keeps
 //! the envelope and works out the changes.
 //!
 //! # The job `leveler`
@@ -11,7 +11,7 @@
 //! 48000 samples a second where it is left out): the speech of the media is found (its VAD
 //! series, which transcription's `vad_of` makes where blocks of it are missing), its sound is read
 //! at `rate` mixed to one channel and measured as BS.1770 measures it (the K filter of
-//! `columbina_audio::loudness`, in cells of 10 ms), and its envelope (`leveler::envelope`) is put
+//! `clavilux_audio::loudness`, in cells of 10 ms), and its envelope (`leveler::envelope`) is put
 //! into the series that `sound::plan::leveler_id` names: the gain of each block of 100 ms of the
 //! media, an `f32` little-endian in dB. The envelope is a function of the whole media (its target
 //! is the median loudness of its speech), so a job measures all of it and puts the blocks that the
@@ -31,7 +31,7 @@
 //! that no method makes a series of another kind.
 //!
 //! - `sound.dialogue_profile {timeline, clip}`: the profile of the clip (`matcher::profile`), its
-//!   own equaliser's response read as the engine's (`columbina_audio::graph::eq_response`).
+//!   own equaliser's response read as the engine's (`clavilux_audio::graph::eq_response`).
 //! - `sound.match_dialogue {timeline, clips, profile, revision?}`: each clip measured and matched
 //!   (`matcher::matched`), the changes worked out on the snapshot that was measured (D27): a
 //!   `set_clip` of its equaliser, a `nudge_clip_gain` of its Volume and, where the profile is
@@ -43,17 +43,17 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_ai::ranges::Ranges;
-use columbina_ai::sound::leveler;
-use columbina_ai::sound::matcher::{self, Matched, Measured, Profile, Spectrum, BANDS};
-use columbina_audio::constants::LOUDNESS_CELLS_KEPT;
-use columbina_audio::graph::eq_response;
-use columbina_audio::loudness::{loudness_tap, KFilter};
-use columbina_audio::node::Layout;
-use columbina_infer::models::speech::silero::{self, VadOptions};
-use columbina_infer::Cancel;
-use columbina_model::audio::sound_ai::{self, DialogueLeveler, DialogueSeparator, SoundAi};
-use columbina_model::{
+use clavilux_ai::ranges::Ranges;
+use clavilux_ai::sound::leveler;
+use clavilux_ai::sound::matcher::{self, Matched, Measured, Profile, Spectrum, BANDS};
+use clavilux_audio::constants::LOUDNESS_CELLS_KEPT;
+use clavilux_audio::graph::eq_response;
+use clavilux_audio::loudness::{loudness_tap, KFilter};
+use clavilux_audio::node::Layout;
+use clavilux_infer::models::speech::silero::{self, VadOptions};
+use clavilux_infer::Cancel;
+use clavilux_model::audio::sound_ai::{self, DialogueLeveler, DialogueSeparator, SoundAi};
+use clavilux_model::{
     span, AudioParam, Clip, Equalizer, Id, Media, Project, Rate, Time, Track, TrackFormat,
     TrackKind,
 };
@@ -485,7 +485,7 @@ fn mono(samples: &[f32], channels: usize) -> Vec<f32> {
         .collect()
 }
 
-/// The energy after the K filter of BS.1770 (`columbina_audio::loudness`, the weights of the
+/// The energy after the K filter of BS.1770 (`clavilux_audio::loudness`, the weights of the
 /// channels of `layout`) of each cell of 10 ms of the `length_us` microseconds that `sounds` reads
 /// at `rate` in the channels of `layout`, read 10 s at a time; the channels averaged into
 /// `spectrum` where it is given. The last cell, where it is not whole, is not counted (as BS.1770
@@ -1099,7 +1099,7 @@ mod tests {
     //! | `0.05` dB | a gain of the envelope settled in the middle of 10 s of a steady tone is within this of its share of the difference (the K filter's start and the windows across a change of level are far off) |
     //! | `1e-6` | the energy of a cell of a steady tone of 1 kHz is within this share of the tone's mean square times the K filter's power at 1 kHz |
 
-    use columbina_model::{Change, History};
+    use clavilux_model::{Change, History};
 
     use super::*;
     use crate::video_ai::store::Stores;
@@ -1464,7 +1464,7 @@ mod tests {
         // A clip trimmed into its media and played twice as fast reads twice its length from there.
         let mut faster = project.clone();
         let clip = &mut faster.timelines[0].tracks[1].clips[0];
-        clip.speed = columbina_model::Speed { num: 2, den: 1 };
+        clip.speed = clavilux_model::Speed { num: 2, den: 1 };
         clip.length = 50;
         *clip.source_in_mut().unwrap() = Time {
             ticks: 15_360,

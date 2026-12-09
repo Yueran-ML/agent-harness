@@ -116,7 +116,7 @@ fn lit(rgba: &[u8]) -> usize {
     reason = "one scope, from subscribed to unsubscribed"
 )]
 async fn a_scope_of_colour_bars_is_sent_by_its_settings_and_stops_when_unsubscribed() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -231,7 +231,7 @@ async fn a_scope_of_colour_bars_is_sent_by_its_settings_and_stops_when_unsubscri
 
 #[tokio::test]
 async fn a_scope_is_sent_at_most_30_frames_a_second_while_its_monitor_plays_at_60() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -263,7 +263,7 @@ async fn a_scope_is_sent_at_most_30_frames_a_second_while_its_monitor_plays_at_6
     assert!(frames.len() <= 62, "{} frames: {shown:?}", frames.len());
     // A Mac that is a virtual machine is not held to playing in real time, whose host may lend
     // it too little of its processors.
-    if !columbina_media::virtual_machine() {
+    if !clavilux_media::virtual_machine() {
         assert!(frames.len() >= 30, "{} frames: {shown:?}", frames.len());
     }
     assert!(shown.windows(2).all(|pair| pair[0] < pair[1]), "{shown:?}");
@@ -287,7 +287,7 @@ async fn a_scope_is_sent_at_most_30_frames_a_second_while_its_monitor_plays_at_6
 
 #[tokio::test]
 async fn the_statistics_of_a_grey_frame_are_grey() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -362,7 +362,7 @@ async fn the_statistics_of_a_grey_frame_are_grey() {
 
 #[tokio::test]
 async fn the_source_monitor_has_scopes_and_statistics_of_the_media_shown() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -467,7 +467,7 @@ async fn the_luts_of_the_project_and_the_library_are_listed_and_nothing_outside_
         dir.path(),
         &["--headless"],
         Stderr::Read,
-        &[("COLUMBINA_LUTS", roots.as_os_str())],
+        &[("CLAVILUX_LUTS", roots.as_os_str())],
     )
     .await;
     let Started::Listening(engine) = started else {
@@ -548,7 +548,7 @@ async fn the_luts_of_the_project_and_the_library_are_listed_and_nothing_outside_
 /// side by side, each in a fraction of a second (FXC took 40 s and more over them before).
 #[tokio::test]
 async fn the_first_frame_of_a_scope_and_the_first_statistics_come_at_once() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

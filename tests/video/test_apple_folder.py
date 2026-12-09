@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from columbina.video.apple_photos.files import Sidecar, picture_id, sidecar_of, video_id
-from columbina.video.apple_photos.folder import plan_folder
-from columbina.video.photo_import import APPLE_EDIT, PlannedAlbum, import_plan
+from clavilux.video.apple_photos.files import Sidecar, picture_id, sidecar_of, video_id
+from clavilux.video.apple_photos.folder import plan_folder
+from clavilux.video.photo_import import APPLE_EDIT, PlannedAlbum, import_plan
 from support.apple_files import heif_with, jpeg_with, movie_with, tiff_with, xmp
 from support.photo_studio import PhotoStudio
 

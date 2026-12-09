@@ -43,7 +43,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; localStorage.clear(); });
 const settle = () => act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
 
 const TARGET: Target = { level: 'clip', timeline: 't1', clip: 'c1' };
@@ -172,14 +172,14 @@ describe('the Keyframe Editor', () => {
   });
 
   it('names the keys of its tool bar as a Mac writes them', () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     wire({ frame: 45 });
     const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
     expect(['kf-add-dynamic', 'kf-add-static', 'kf-delete'].map(title)).toEqual(['Add Dynamic Keyframe (⌘[)', 'Add Static Keyframe (⌘])', 'Delete Keyframe (⌥])']);
   });
 
   it('names the keys of its tool bar as Windows writes them, on Windows', () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     wire({ frame: 45 });
     const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
     expect(['kf-add-dynamic', 'kf-add-static', 'kf-delete'].map(title)).toEqual(['Add Dynamic Keyframe (Ctrl+[)', 'Add Static Keyframe (Ctrl+])', 'Delete Keyframe (Alt+])']);

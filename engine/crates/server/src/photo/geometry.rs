@@ -1,6 +1,6 @@
 //! Where the pixels of a photo come from, worked out without the card: its picture as it is
 //! stored, put upright as its media is shown, turned and flipped by its frame, straightened about
-//! the middle of the canvas and cropped (`columbina_model::photo::Frame`), and what of that is
+//! the middle of the canvas and cropped (`clavilux_model::photo::Frame`), and what of that is
 //! drawn where, at what size.
 //!
 //! # Places
@@ -11,7 +11,7 @@
 //!   turned picture.
 //! - **Output**: the photo, a rectangle of whole pixels of the canvas once the picture is
 //!   straightened on it: its left and top are those of the crop, and its width and height those
-//!   of the crop rounded to whole pixels ([`columbina_model::photo::Frame::output_size`]).
+//!   of the crop rounded to whole pixels ([`clavilux_model::photo::Frame::output_size`]).
 //! - **Grid**: the photo drawn `scale` times as large, each side rounded to a whole pixel and 1
 //!   at least ([`grid`]). What is drawn is an [`Area`] of whole pixels of the grid: a tile of an
 //!   export, the part of the photo that a view shows, or the whole. A pixel of the grid is the
@@ -27,9 +27,9 @@
 //! grid or up to twice as many each way ([`level`]); a draft, drawn while a setting is dragged,
 //! one level coarser.
 
-use columbina_compose::geometry::fit;
-use columbina_compose::{Part, Transform};
-use columbina_model::photo::Frame;
+use clavilux_compose::geometry::fit;
+use clavilux_compose::{Part, Transform};
+use clavilux_model::photo::Frame;
 use serde::Serialize;
 
 /// The longest side of the picture that a view shows of a photo: a photo longer than this is
@@ -41,7 +41,7 @@ pub const MOST_SHOWN: u32 = 16384;
 pub const TILE: u32 = 4096;
 
 /// The rows of the frame that the reach of a neighbourhood is said in
-/// ([`columbina_compose::color::REFERENCE_HEIGHT`]).
+/// ([`clavilux_compose::color::REFERENCE_HEIGHT`]).
 const REFERENCE: f64 = 1080.0;
 
 /// One of the eight ways that a picture is put upright: mirrored left to right or not, then
@@ -447,7 +447,7 @@ pub fn tiles(size: (u32, u32), edge: u32) -> Vec<Area> {
 }
 
 /// How a part of a level of a picture is laid on the canvas of an area of the grid, as the
-/// compositor lays a picture ([`columbina_compose::Scene`]).
+/// compositor lays a picture ([`clavilux_compose::Scene`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placed {
     /// The pixels of the level that are read: x0, y0, x1, y1, its sides from x0 to x1 and y0 to
@@ -595,7 +595,7 @@ pub struct Seen {
 pub fn seen(
     picture: (u32, u32),
     surface: (u32, u32),
-    viewport: columbina_view::Viewport,
+    viewport: clavilux_view::Viewport,
 ) -> Option<Seen> {
     let map = viewport.map(surface, picture, 0)?;
     let [x, y, width, height] = map.dest.map(f64::from);
@@ -639,8 +639,8 @@ pub fn seen(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_compose::geometry::placement;
-    use columbina_model::photo::Rect;
+    use clavilux_compose::geometry::placement;
+    use clavilux_model::photo::Rect;
 
     fn near(a: (f64, f64), b: (f64, f64)) -> bool {
         (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6
@@ -1018,14 +1018,14 @@ mod tests {
     fn a_view_draws_the_whole_picture_at_up_to_twice_the_size_seen_or_the_part_seen() {
         let surface = (1000, 600);
         // Fitted: a picture of 6000 × 4000 is seen at 0.15, drawn at 0.25.
-        let fitted = seen((6000, 4000), surface, columbina_view::Viewport::Fit).unwrap();
+        let fitted = seen((6000, 4000), surface, clavilux_view::Viewport::Fit).unwrap();
         assert!((fitted.scale - 0.25).abs() < 1e-12);
         assert_eq!(fitted.area, Area::whole((1500, 1000)));
         // At 1:1 about its middle: the part seen, 1000 × 600, and half as much about it.
         let one = seen(
             (6000, 4000),
             surface,
-            columbina_view::Viewport::Scale {
+            clavilux_view::Viewport::Scale {
                 scale: 1.0,
                 center: [0.5, 0.5],
             },
@@ -1045,7 +1045,7 @@ mod tests {
         let four = seen(
             (6000, 4000),
             surface,
-            columbina_view::Viewport::Scale {
+            clavilux_view::Viewport::Scale {
                 scale: 4.0,
                 center: [0.0, 0.0],
             },
@@ -1058,7 +1058,7 @@ mod tests {
         let small = seen(
             (300, 200),
             surface,
-            columbina_view::Viewport::Scale {
+            clavilux_view::Viewport::Scale {
                 scale: 8.0,
                 center: [0.5, 0.5],
             },

@@ -9,9 +9,9 @@ pub mod magic_mask;
 pub mod pan;
 pub mod removal;
 
-use columbina_ai::ranges::Ranges;
-use columbina_model::resolve::Content;
-use columbina_model::{Clip, Media, Project, Timeline};
+use clavilux_ai::ranges::Ranges;
+use clavilux_model::resolve::Content;
+use clavilux_model::{Clip, Media, Project, Timeline};
 
 /// The frames of the timeline at which `clip` may be seen: its own, and those of the transitions
 /// about it that show it past its ends.
@@ -53,7 +53,7 @@ pub(super) fn shown_frames(
         return frames;
     }
     let frame_of =
-        |tick: i64| columbina_model::span::media_frame(tick, video.rate, media.facts.duration);
+        |tick: i64| clavilux_model::span::media_frame(tick, video.rate, media.facts.duration);
     let (from, to) = shown_span(timeline, clip);
     for at in from..to {
         for layer in crate::render::clip_layers(project, timeline, &clip.id, at) {

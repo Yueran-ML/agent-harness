@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
-from columbina import process
-from columbina.builtin_tools import grep, grep_worker
-from columbina.fs import Access, Refuse, bound, locate
-from columbina.fs.walk import Found
-from columbina.kernel import Context
-from columbina.tools import Deny, Invocation
+from clavilux import process
+from clavilux.builtin_tools import grep, grep_worker
+from clavilux.fs import Access, Refuse, bound, locate
+from clavilux.fs.walk import Found
+from clavilux.kernel import Context
+from clavilux.tools import Deny, Invocation
 from support.desk import Desk
 from support.links import link_directory, unlink_directory
 from support.processes import gone
@@ -953,10 +953,15 @@ async def test_a_search_that_is_cancelled_leaves_no_process_behind(
     )
     calling = asyncio.create_task(desk.call("grep", pattern="needle"))
     deadline = time.monotonic() + 20
-    while not note.exists():
-        assert time.monotonic() < deadline
-        await asyncio.sleep(0.02)
-    pid = int(note.read_text())
+    while True:
+        # On Windows a file just renamed into place can still be held for a moment (by a scanner
+        # of the system), and reading it is then refused.
+        try:
+            pid = int(note.read_text())
+            break
+        except (FileNotFoundError, PermissionError):
+            assert time.monotonic() < deadline
+            await asyncio.sleep(0.02)
 
     calling.cancel()
     with pytest.raises(asyncio.CancelledError):

@@ -33,7 +33,7 @@ import { clip, media, timeline } from './timeline-fixture';
 interface Entry { path: string }
 const catalog: { corrector: Entry[]; key_mixer: Entry[] } = JSON.parse(readFileSync(new URL('../../engine/crates/model/tests/data/catalog.json', import.meta.url), 'utf8'));
 
-// A test that stands on a system tells it (`window.columbina`); the others run with no page, as on no Mac.
+// A test that stands on a system tells it (`window.clavilux`); the others run with no page, as on no Mac.
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const TARGET: Target = { level: 'clip', timeline: 't1', clip: 'c1' };
@@ -309,7 +309,7 @@ describe('the commands of the Keyframe Editor', () => {
   });
 
   it('are asked for with ⌘ for Ctrl on a Mac, which holds it in its place: ⌘[ and ⌘] add, and ⌥⌘] deletes nothing', () => {
-    vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+    vi.stubGlobal('window', { clavilux: { platform: 'darwin' } });
     const pressed = (given: Partial<Key>): Key => ({ key: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...given });
     expect(keyframeKey(pressed({ key: '[', code: 'BracketLeft', meta: true }))).toEqual({ kind: 'add', key: 'dynamic' });
     expect(keyframeKey(pressed({ key: ']', code: 'BracketRight', meta: true }))).toEqual({ kind: 'add', key: 'static' });
@@ -319,7 +319,7 @@ describe('the commands of the Keyframe Editor', () => {
   });
 
   it('are not asked for with the Windows key held on Windows, with Ctrl, with Alt or alone', () => {
-    vi.stubGlobal('window', { columbina: { platform: 'win32' } });
+    vi.stubGlobal('window', { clavilux: { platform: 'win32' } });
     const pressed = (given: Partial<Key>): Key => ({ key: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...given });
     expect(keyframeKey(pressed({ key: '[', code: 'BracketLeft', meta: true }))).toBeNull();
     expect(keyframeKey(pressed({ key: ']', code: 'BracketRight', ctrl: true, meta: true }))).toBeNull();

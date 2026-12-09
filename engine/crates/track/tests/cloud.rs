@@ -2,7 +2,7 @@
 
 mod support;
 
-use columbina_track::{
+use clavilux_track::{
     CloudOptions, CloudTracker, Components, Direction, Luma, Mat3, Motion, Region, TrackData,
     TrackError, Tracker,
 };
@@ -450,7 +450,7 @@ proptest! {
 
 #[test]
 fn stop_ends_a_track_and_a_bad_job_is_refused() {
-    use columbina_track::{run, Job};
+    use clavilux_track::{run, Job};
     use std::sync::atomic::{AtomicBool, Ordering};
     let scene = Scene::new(13, W, H);
     let truths: Vec<Mat3> = (0..6)

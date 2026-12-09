@@ -547,7 +547,7 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
     await seriesAsked();
     expect(panel.calls('video.series')[0]).toEqual({ job: { kind: 'object_removal', target: NODE } });
     expect(byTest('removal-filled')!.dataset.frames).toBe('50');
-    expect(byTest('removal-filled-share')!.textContent).toBe(`${colorAiLabelsEn.Analysed} 50%`);
+    expect(byTest('removal-filled-share')!.textContent).toBe(`${colorAiLabelsEn.Analyzed} 50%`);
     await act(async () => panel.finish({
       job: 'vj1', kind: 'object_removal', subject: { timeline: 't1', clip: 'c1', node: 'n1' }, outcome: 'done', result: { done: [[0, 49]], unfilled: [[3, 5]] },
     }));
@@ -568,7 +568,7 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
   it('says that the settings are not analysed yet where the series holds nothing, and asks of other settings anew', async () => {
     const panel = mount({ params: removalParams() });
     await seriesAsked();
-    expect(byTest('removal-filled-empty')!.textContent).toBe(colorAiHintsEn['These settings have not been analysed yet.']);
+    expect(byTest('removal-filled-empty')!.textContent).toBe(colorAiHintsEn['These settings have not been analyzed yet.']);
     expect(fillSettings({ ...newObjectRemoval(), show_mask: true })).toBe(fillSettings(newObjectRemoval()));
     expect(fillSettings({ ...newObjectRemoval(), search: 20 })).not.toBe(fillSettings(newObjectRemoval()));
     const asked = panel.calls('video.series').length;

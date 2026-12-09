@@ -1,4 +1,4 @@
-"""Signing in to GitHub at the command line: ``columbina login`` and ``columbina logout``."""
+"""Signing in to GitHub at the command line: ``clavilux login`` and ``clavilux logout``."""
 
 import asyncio
 import json
@@ -15,11 +15,11 @@ from typing import Any, NoReturn
 
 import pytest
 
-from columbina.apps import launcher
-from columbina.apps.launcher import main
-from columbina.github import oauth, signing, store
-from columbina.github.app import GitHubError, app
-from columbina.github.store import Tokens
+from clavilux.apps import launcher
+from clavilux.apps.launcher import main
+from clavilux.github import oauth, signing, store
+from clavilux.github.app import GitHubError, app
+from clavilux.github.store import Tokens
 from support.fake_github import PICTURE, FakeGitHub, github
 
 __all__ = ["github"]
@@ -33,10 +33,10 @@ DEVICE = {
 }
 """What GitHub gives for a code, with no wait between two asks for the tokens."""
 GITHUB_VARIABLES = (
-    "COLUMBINA_GITHUB_CLIENT_ID",
-    "COLUMBINA_GITHUB_SLUG",
-    "COLUMBINA_GITHUB_WEB",
-    "COLUMBINA_GITHUB_API",
+    "CLAVILUX_GITHUB_CLIENT_ID",
+    "CLAVILUX_GITHUB_SLUG",
+    "CLAVILUX_GITHUB_WEB",
+    "CLAVILUX_GITHUB_API",
 )
 
 
@@ -145,10 +145,10 @@ def test_a_sign_in_says_the_code_and_where_to_enter_it_and_who_signed_in(
         "your browser.\n"
         "The code holds for 15 minutes. Ctrl+C stops the waiting.\n"
         "Signed in to GitHub as @octocat (The Octocat).\n"
-        "Columbina may reach these repositories:\n"
+        "Clavilux may reach these repositories:\n"
         "  octocat/hello\n"
         "  acme/tools\n"
-        f"Choose others on GitHub: {signing_in.address}/apps/columbina-test/installations/new\n"
+        f"Choose others on GitHub: {signing_in.address}/apps/clavilux-test/installations/new\n"
     )
     assert opened == ["https://github.com/login/device"]
     said = store.signed(home, app(os.environ))
@@ -194,8 +194,8 @@ def test_a_sign_in_that_reaches_no_repository_says_where_to_choose_them(
 
     assert capsys.readouterr().out.endswith(
         "Signed in to GitHub as @octocat (The Octocat).\n"
-        "Columbina may reach no repository of yours yet. Choose them on GitHub: "
-        f"{signing_in.address}/apps/columbina-test/installations/new\n"
+        "Clavilux may reach no repository of yours yet. Choose them on GitHub: "
+        f"{signing_in.address}/apps/clavilux-test/installations/new\n"
     )
 
 
@@ -242,7 +242,7 @@ def test_repositories_that_cannot_be_listed_leave_the_sign_in(
     out, err = capsys.readouterr()
     assert out.endswith("Signed in to GitHub as @octocat (The Octocat).\n")
     assert err == (
-        "columbina: GitHub could not be asked which repositories Columbina may reach: "
+        "clavilux: GitHub could not be asked which repositories Clavilux may reach: "
         "GitHub did not answer in time\n"
     )
 
@@ -280,7 +280,7 @@ def test_a_sign_in_that_github_does_not_give_ends_with_2(
 
     assert main(["login", "github"]) == 2
 
-    assert capsys.readouterr().err == f"columbina: {said}\n"
+    assert capsys.readouterr().err == f"clavilux: {said}\n"
     assert store.signed(home, app(os.environ)) is None
 
 
@@ -291,7 +291,7 @@ def test_a_build_without_an_app_says_that_it_cannot_sign_in(
 
     out, err = capsys.readouterr()
     assert out == ""
-    assert err.startswith("columbina: this build of Columbina has no GitHub App to sign in with")
+    assert err.startswith("clavilux: this build of Clavilux has no GitHub App to sign in with")
 
 
 def test_an_interrupted_wait_keeps_nothing(
@@ -308,7 +308,7 @@ def test_an_interrupted_wait_keeps_nothing(
 
     out, err = capsys.readouterr()
     assert out.endswith("Ctrl+C stops the waiting.\n\n")
-    assert err == "columbina: the sign-in was stopped\n"
+    assert err == "clavilux: the sign-in was stopped\n"
     assert store.signed(home, app(os.environ)) is None
 
 
@@ -325,7 +325,7 @@ def test_an_interrupted_listing_says_that_the_sign_in_was_kept(
     assert main(["login", "github"]) == 130
 
     assert capsys.readouterr().err == (
-        "columbina: signed in to GitHub as @octocat. The repositories were not listed\n"
+        "clavilux: signed in to GitHub as @octocat. The repositories were not listed\n"
     )
     assert store.signed(home, app(os.environ)) is not None
 
@@ -373,7 +373,7 @@ def test_login_without_a_service_is_told_what_to_say(
 ) -> None:
     assert main(["login"]) == 2
 
-    assert "columbina login github" in capsys.readouterr().err
+    assert "clavilux login github" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", [["login", "gitlab"], ["logout"], ["logout", "gitlab"]])
@@ -407,7 +407,7 @@ def no_input(monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
     os.close(write)
     # The command watches the input until its end, which has come now.
     for thread in threading.enumerate():
-        if thread.name == "columbina-input":
+        if thread.name == "clavilux-input":
             thread.join(timeout=5)
     os.close(read)
 
@@ -449,7 +449,7 @@ def test_a_sign_in_for_a_program_says_the_code_and_then_who_signed_in(
             "name": "The Octocat",
             "avatar": signing.avatar(home),
         },
-        "install_url": f"{signing_in.address}/apps/columbina-test/installations/new",
+        "install_url": f"{signing_in.address}/apps/clavilux-test/installations/new",
         "repositories": ["octocat/hello", "acme/tools"],
     }
     assert str(done["signed_in"]["avatar"]).startswith("data:image/png;base64,")
@@ -490,7 +490,7 @@ def test_a_program_reads_the_code_at_once_and_stops_the_sign_in_by_closing_the_i
     signing_in.device["interval"] = 0.05
     signing_in.polls = [{"error": "authorization_pending"}]
     child = subprocess.Popen(
-        [sys.executable, "-m", "columbina", "login", "github", "--json"],
+        [sys.executable, "-m", "clavilux", "login", "github", "--json"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -587,14 +587,14 @@ def test_nobody_signed_in_is_said_to_be_nobody(
 ) -> None:
     assert main(["login", "--status"]) == 0
     assert capsys.readouterr().out == (
-        "Nobody is signed in to GitHub. Sign in with 'columbina login github'.\n"
+        "Nobody is signed in to GitHub. Sign in with 'clavilux login github'.\n"
     )
 
     assert main(["login", "--status", "--json"]) == 0
     assert lines(capsys.readouterr().out) == [
         {
             "signed_in": None,
-            "install_url": f"{github.address}/apps/columbina-test/installations/new",
+            "install_url": f"{github.address}/apps/clavilux-test/installations/new",
         }
     ]
     assert github.asked == []
@@ -612,7 +612,7 @@ def test_who_is_signed_in_is_asked_of_github_with_what_may_be_reached(
     [said] = lines(capsys.readouterr().out)
     assert said == {
         "signed_in": {"login": "octocat", "name": "Mona", "avatar": signing.avatar(home)},
-        "install_url": f"{signing_in.address}/apps/columbina-test/installations/new",
+        "install_url": f"{signing_in.address}/apps/clavilux-test/installations/new",
         "repositories": ["octocat/hello", "acme/tools"],
     }
     assert said["signed_in"]["avatar"] is not None
@@ -646,10 +646,10 @@ def test_who_is_signed_in_is_said_to_a_person(
 
     assert capsys.readouterr().out == (
         "Signed in to GitHub as @octocat (The Octocat).\n"
-        "Columbina may reach these repositories:\n"
+        "Clavilux may reach these repositories:\n"
         "  octocat/hello\n"
         "  acme/tools\n"
-        f"Choose others on GitHub: {signing_in.address}/apps/columbina-test/installations/new\n"
+        f"Choose others on GitHub: {signing_in.address}/apps/clavilux-test/installations/new\n"
     )
 
 
@@ -669,7 +669,7 @@ def test_github_that_cannot_be_asked_leaves_who_signed_in(
     assert main(["login", "--status"]) == 0
     assert capsys.readouterr().out == (
         "Signed in to GitHub as @octocat (The Octocat). GitHub could not be asked which "
-        "repositories Columbina may reach: GitHub could not be reached: refused\n"
+        "repositories Clavilux may reach: GitHub could not be reached: refused\n"
     )
 
     assert main(["login", "--status", "--json"]) == 0
@@ -711,7 +711,7 @@ def test_a_sign_in_that_ran_out_is_said_to_be_over_at_a_terminal(
     assert main(["login", "--status"]) == 0
 
     assert capsys.readouterr().out == (
-        "The sign-in to GitHub has run out. Sign in again with 'columbina login github'.\n"
+        "The sign-in to GitHub has run out. Sign in again with 'clavilux login github'.\n"
     )
 
 
@@ -725,7 +725,7 @@ def test_a_build_without_an_app_says_so_when_asked_who_is_signed_in(
 
     assert main(["login", "--status"]) == 0
     assert capsys.readouterr().out.startswith(
-        "This build of Columbina has no GitHub App to sign in with."
+        "This build of Clavilux has no GitHub App to sign in with."
     )
 
 
@@ -739,7 +739,7 @@ def test_a_sign_in_that_cannot_be_read_is_an_error(
     assert refused["code"] == "STORE"
 
     assert main(["login", "--status"]) == 2
-    assert capsys.readouterr().err.startswith("columbina: ")
+    assert capsys.readouterr().err.startswith("clavilux: ")
 
 
 def test_tokens_that_cannot_be_read_are_an_error_and_no_sign_out(
@@ -762,13 +762,13 @@ def test_a_github_that_cannot_be_one_is_an_error(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_GITHUB_WEB", "ftp://github.example")
+    monkeypatch.setenv("CLAVILUX_GITHUB_WEB", "ftp://github.example")
 
     assert main(["login", "--status", "--json"]) == 2
 
     [refused] = lines(capsys.readouterr().out)
     assert refused["code"] == "MISCONFIGURED"
-    assert "COLUMBINA_GITHUB_WEB" in refused["error"]
+    assert "CLAVILUX_GITHUB_WEB" in refused["error"]
 
 
 # Signing out.
@@ -809,7 +809,7 @@ def test_signing_out_for_a_program_says_whether_anybody_was_signed_in(
 def test_signing_out_needs_no_app_and_no_good_address(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_GITHUB_WEB", "ftp://nowhere")
+    monkeypatch.setenv("CLAVILUX_GITHUB_WEB", "ftp://nowhere")
 
     assert main(["logout", "github", "--json"]) == 0
 
@@ -835,4 +835,4 @@ def test_a_sign_in_that_cannot_be_deleted_is_an_error(
     ]
 
     assert main(["logout", "github"]) == 2
-    assert capsys.readouterr().err == "columbina: the tokens of GitHub cannot be used: locked\n"
+    assert capsys.readouterr().err == "clavilux: the tokens of GitHub cannot be used: locked\n"

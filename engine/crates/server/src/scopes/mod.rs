@@ -7,7 +7,7 @@
 //! A monitor tells [`Scopes::shown`] each frame it shows: the timeline monitor the target it
 //! composed the frame into, once the compositor has handed the frame to the card, and the source
 //! monitor the picture it hands its view. Nothing is kept while no scope is subscribed to that
-//! monitor. A thread of the scopes (`columbina-scopes`) then counts each scope that is owed a
+//! monitor. A thread of the scopes (`clavilux-scopes`) then counts each scope that is owed a
 //! frame on the card, from that very texture (held until it is counted, so that the monitor draws
 //! its next frame into another), reads its picture back, and queues it on the connection that
 //! subscribed, as `scopes.frame`. The picture of the source monitor is first composed alone, as
@@ -36,9 +36,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
-use columbina_compose::scopes::{self as compose, Sampling, Scope, ScopeImage};
-use columbina_compose::{Compositor, Gpu, Scene, Target};
-use columbina_media::NativePicture;
+use clavilux_compose::scopes::{self as compose, Sampling, Scope, ScopeImage};
+use clavilux_compose::{Compositor, Gpu, Scene, Target};
+use clavilux_media::NativePicture;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -237,7 +237,7 @@ impl Scopes {
         }
         let inner = Arc::clone(&self.0);
         let started = std::thread::Builder::new()
-            .name("columbina-scopes-warm".into())
+            .name("clavilux-scopes-warm".into())
             .spawn(move || {
                 if let Ok(gpu) = inner.graphics.gpu() {
                     let _ = inner.pipelines(&gpu);
@@ -553,7 +553,7 @@ impl Scopes {
         hub.started = true;
         let inner = Arc::clone(&self.0);
         let started = std::thread::Builder::new()
-            .name("columbina-scopes".into())
+            .name("clavilux-scopes".into())
             .spawn(move || inner.run());
         if let Err(error) = started {
             log(
@@ -640,7 +640,7 @@ impl Inner {
         into: Option<Arc<Target>>,
     ) -> Result<Arc<Target>, String> {
         let (width, height) =
-            columbina_compose::geometry::shown_size((picture.width, picture.height), rotation);
+            clavilux_compose::geometry::shown_size((picture.width, picture.height), rotation);
         let target = match into {
             Some(target)
                 if target.size() == (width, height)

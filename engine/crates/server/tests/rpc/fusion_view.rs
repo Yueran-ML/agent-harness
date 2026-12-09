@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+use clavilux_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
 use serde_json::{json, Value};
 
 use super::{clip, engine, project_dir, Client};
@@ -122,7 +122,7 @@ async fn composed(client: &mut Client) -> Value {
             "clip": names["$a"], "value": serde_json::to_value(&composition).unwrap()}]))
         .await;
     // The grade of the clip halves it.
-    let mut node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    let mut node = serde_json::to_value(clavilux_model::Node::corrector("$node")).unwrap();
     node["params"]["primaries"]["gain"] = json!({"y": 0.5, "r": 0.5, "g": 0.5, "b": 0.5});
     let grade = json!({"level": "clip", "timeline": names["$timeline"], "clip": names["$a"]});
     client
@@ -214,7 +214,7 @@ async fn state(client: &mut Client) -> Value {
     reason = "each node, then a frame off the clip, the figures, and the refusals"
 )]
 async fn a_frame_drawn_off_screen_shows_the_picture_of_a_node_of_a_composition() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -327,7 +327,7 @@ async fn a_frame_drawn_off_screen_shows_the_picture_of_a_node_of_a_composition()
     reason = "the view on, edited, off its clip and off, then the refusals"
 )]
 async fn the_fusion_view_shows_the_picture_of_a_node_on_the_monitor_and_tells_where_it_lies() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

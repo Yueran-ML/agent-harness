@@ -4,7 +4,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::at;
 use super::letterbox::{sampled, Border, Sample};

@@ -22,12 +22,12 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use columbina_infer::models::region::yunet::Face;
-use columbina_infer::{Cancel, InferError, Paths, Runtime};
-use columbina_model::people::{FaceCluster, FaceSample, FaceTrack, Faces, MediaFaces, Person};
-use columbina_model::time::Rate;
-use columbina_model::{Id, Media, Project};
-use columbina_pixels::{Plane, Store};
+use clavilux_infer::models::region::yunet::Face;
+use clavilux_infer::{Cancel, InferError, Paths, Runtime};
+use clavilux_model::people::{FaceCluster, FaceSample, FaceTrack, Faces, MediaFaces, Person};
+use clavilux_model::time::Rate;
+use clavilux_model::{Id, Media, Project};
+use clavilux_pixels::{Plane, Store};
 use serde_json::{json, Value};
 
 use super::{

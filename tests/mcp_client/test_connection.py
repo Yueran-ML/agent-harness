@@ -15,8 +15,8 @@ from mcp.client.subscriptions import SubscriptionLost
 from mcp.shared import jsonrpc_dispatcher
 from mcp.types import CONNECTION_CLOSED, CallToolResult, ListToolsResult, Tool
 
-from columbina.mcp.server import connection as connection_module
-from columbina.mcp.server.connection import (
+from clavilux.mcp.server import connection as connection_module
+from clavilux.mcp.server.connection import (
     ATTEMPTS,
     FIRST_WAIT,
     LONGEST_WAIT,
@@ -24,13 +24,13 @@ from columbina.mcp.server.connection import (
     CallError,
     Connection,
 )
-from columbina.mcp.server.content import shown
-from columbina.mcp.server.reach import kept_out, reached
+from clavilux.mcp.server.content import shown
+from clavilux.mcp.server.reach import kept_out, reached
 from support.mcp_servers import INSTRUCTIONS, Cuttable, Hanging, Online, Served
 from support.terminal import until
 
 BASE = ["add", "nap", "grow", "grow_as_before", "stir"]
-LOGGER = "columbina.mcp.server.connection"
+LOGGER = "clavilux.mcp.server.connection"
 LOST = (
     "the connection to the MCP server served was lost while the call was under way. It is not "
     "known how far the call got, and it was not made again"

@@ -22,15 +22,15 @@ mod common;
 
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 
-use columbina_audio::constants::{LIMITER_LOOKAHEAD, LIMITER_TRUE_PEAK_MARGIN_DB};
-use columbina_audio::fx::limiter::{
+use clavilux_audio::constants::{LIMITER_LOOKAHEAD, LIMITER_TRUE_PEAK_MARGIN_DB};
+use clavilux_audio::fx::limiter::{
     settle_for, Limiter, Param, Settings, ATTACK, HOLD, TRUE_PEAK_DELAY,
 };
-use columbina_audio::fx::true_peak::TruePeak;
-use columbina_audio::testing::{
+use clavilux_audio::fx::true_peak::TruePeak;
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, render, CountingAllocator, Run,
 };
-use columbina_audio::{Layout, Node, Spec};
+use clavilux_audio::{Layout, Node, Spec};
 use common::{amplitude_at, db, no_zipper, peak, process, realtime_work, sine_at, RATE};
 
 #[global_allocator]
@@ -310,7 +310,7 @@ fn ffmpeg_true_peak(channels: &[Vec<f32>]) -> Option<f64> {
             wav.extend_from_slice(&channel[n].to_le_bytes());
         }
     }
-    let path = std::env::temp_dir().join(format!("columbina-limiter-{}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("clavilux-limiter-{}.wav", std::process::id()));
     std::fs::write(&path, &wav).unwrap();
     // The LGPL build of the toolchain (convention 5), unless FFMPEG names another.
     let lgpl = r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-9.0\bin\ffmpeg.exe";
@@ -733,15 +733,15 @@ fn the_sidechain_keys_it_and_listen_lets_the_sidechain_out() {
     });
     node.prepare(&spec).unwrap();
     let bare = Run::new(vec![main.clone(), main.clone()]);
-    let mut blocks = columbina_audio::Planar::new(2, 1_024);
-    let mut out = columbina_audio::Planar::new(2, 1_024);
+    let mut blocks = clavilux_audio::Planar::new(2, 1_024);
+    let mut out = clavilux_audio::Planar::new(2, 1_024);
     let mut heard = vec![Vec::new(), Vec::new()];
     for start in (0..frames).step_by(1_000) {
         for channel in 0..2 {
             blocks.channel_mut(channel)[..1_000]
                 .copy_from_slice(&bare.input[channel][start..start + 1_000]);
         }
-        let block = columbina_audio::Block::new(start as u64, RATE, 1_000);
+        let block = clavilux_audio::Block::new(start as u64, RATE, 1_000);
         blocks.read(1_000, |input| {
             out.write(1_000, |output| node.process(&block, input, output));
         });
@@ -852,12 +852,12 @@ fn the_latency_is_64_whatever_is_set_and_a_late_start_settles_as_reported() {
 struct Worst(Limiter, Settings);
 
 impl Node for Worst {
-    fn prepare(&mut self, spec: &Spec) -> Result<(), columbina_audio::Unsupported> {
+    fn prepare(&mut self, spec: &Spec) -> Result<(), clavilux_audio::Unsupported> {
         self.0.prepare(spec)
     }
     fn process(
         &mut self,
-        ctx: &columbina_audio::Block,
+        ctx: &clavilux_audio::Block,
         input: &[&[f32]],
         output: &mut [&mut [f32]],
     ) {
@@ -872,7 +872,7 @@ impl Node for Worst {
     fn reset(&mut self) {
         self.0.reset();
     }
-    fn set(&mut self, param: columbina_audio::ParamId, value: f32) {
+    fn set(&mut self, param: clavilux_audio::ParamId, value: f32) {
         self.0.set(param, value);
     }
 }

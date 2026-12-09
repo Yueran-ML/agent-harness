@@ -33,7 +33,7 @@
 //! place in the stream is lost to rounding (a time base is `1/den` in nearly every file, and
 //! then a tick is a tick). A time counts from the start of the stream, its first frame, which
 //! need not be at 0. So a place in a source that a client gives in the scale of the duration
-//! of its media is a place in that stream, as the model requires ([`columbina_model::Clip`]).
+//! of its media is a place in that stream, as the model requires ([`clavilux_model::Clip`]).
 //!
 //! # Frames
 //!
@@ -118,17 +118,17 @@ pub mod vivid;
 pub mod vivid_check;
 
 pub use audio::{sound_start, AudioDecoder, AudioFormat, AudioStreams, Samples};
-pub use color::{levels, YuvMatrix};
 /// Camera raw read with `LibRaw`, in the engine (`cinema_dng`, `raw_still`), and the small DNGs
-/// that tests write (`columbina_libraw::synthetic`).
-pub use columbina_libraw;
-pub use columbina_model::{
+/// that tests write (`clavilux_libraw::synthetic`).
+pub use clavilux_libraw;
+pub use clavilux_model::{
     input_space, AudioFacts, Basis, ColorFacts, ColorRange, Facts, Gamma, Gamut, Identity,
     InputSpace, Rate, Time, VideoFacts,
 };
 /// The developing of camera raw that the engine does itself, whose mosaics, sensors and
 /// developers a [`PictureFormat::Mosaic`] picture carries and is developed by.
-pub use columbina_raw;
+pub use clavilux_raw;
+pub use color::{levels, YuvMatrix};
 pub use decode::{
     video_start, Converter, Decoded, Hardware, HardwarePath, Picture, Rgba, VideoDecoder,
 };

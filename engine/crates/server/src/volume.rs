@@ -1,5 +1,5 @@
 //! How much of a volume is free, as the system says: what the room of the render cache keeps
-//! free whatever the room of the project ([`columbina_cache::Volume`]).
+//! free whatever the room of the project ([`clavilux_cache::Volume`]).
 //!
 //! On Windows the system is asked by `GetDiskFreeSpaceExW`; elsewhere by `statvfs`, through
 //! `rustix`. Both count what the user of the engine may write, which a quota of the volume may
@@ -9,7 +9,7 @@
 //! (caches, local snapshots, the copies of files that iCloud keeps elsewhere), which the Finder
 //! counts as available. There Core Foundation is asked too, for the capacity of the volume for
 //! important usage (`kCFURLVolumeAvailableCapacityForImportantUsageKey`), and the larger of the
-//! two is taken, as the worktrees of the agent (`_room` of `columbina/worktrees.py`) and the
+//! two is taken, as the worktrees of the agent (`_room` of `clavilux/worktrees.py`) and the
 //! downloads of models (`checkRoom` of `desktop/electron/models.cjs`) take it. Asking takes some
 //! milliseconds and writers ask before each chunk, so what it says beyond `statvfs` is kept for
 //! two seconds for each volume, and added to what `statvfs` says at each call. Where Core
@@ -25,7 +25,7 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemVolume;
 
-impl columbina_cache::Volume for SystemVolume {
+impl clavilux_cache::Volume for SystemVolume {
     fn free_bytes(&self, dir: &Path) -> io::Result<u64> {
         free_bytes(dir)
     }
@@ -206,7 +206,7 @@ fn free_bytes(_dir: &Path) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_cache::Volume as _;
+    use clavilux_cache::Volume as _;
 
     #[test]
     fn the_volume_of_a_folder_that_is_there_says_how_much_of_it_is_free() {

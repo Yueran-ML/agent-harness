@@ -2,18 +2,18 @@
 //!
 //! Everything of the cut is carried: the tracks in their order, each as its clips, the gaps
 //! between them and its transitions; what each clip shows of its media, counted as the project
-//! counts it ([`columbina_model::span`]), and how it plays it, at one speed either way, held on
+//! counts it ([`clavilux_model::span`]), and how it plays it, at one speed either way, held on
 //! one picture, or along speed points; titles and colours; subtitles; and the media that the
 //! clips are cut from.
 //!
 //! So is what more than one format has a place for: where the picture of a clip is put, how
 //! it is cut and laid over what is below it, and the level and the pan of its sound, each as
 //! its value and the points that it is keyed at, on the places of the source that the project
-//! keeps keys on ([`columbina_model::keyframes`]). A format that cannot write them says so in
+//! keeps keys on ([`clavilux_model::keyframes`]). A format that cannot write them says so in
 //! the notes of its export.
 //!
 //! So are the markers of the timeline, at their frames, and those of each clip, which the
-//! project keeps at places of the source of the clip ([`columbina_model::marker`]): each is
+//! project keeps at places of the source of the clip ([`clavilux_model::marker`]): each is
 //! given at the frame of the clip that shows its place, and lasts to the frame that shows
 //! where it ends. A marker at a place that its clip does not show is not exchanged; the
 //! project keeps it (`native`). A clip that has a name of its own is named by it. The media
@@ -26,7 +26,7 @@
 //! the project keeps of it as well (`native`), for a format that has room for it.
 //!
 //! The number of the first frame of the timeline, and whether its timecode is drop-frame, are
-//! those of the timecode that the project starts it at ([`columbina_model::timecode`]).
+//! those of the timecode that the project starts it at ([`clavilux_model::timecode`]).
 //!
 //! A clip that is cut from a track of another timeline is laid flat (`flatten`): no format
 //! here has a clip of a timeline of the project, so it is written as the clips that it shows
@@ -38,13 +38,13 @@
 //! each multicam clip that is so cut from is carried once beside the timeline, with its angles
 //! and the timeline that holds them ([`Timeline::multicams`]).
 
-use columbina_model::audio::{Equalizer, Strip};
-use columbina_model::keyframes::KeyClock;
-use columbina_model::project::{
+use clavilux_model::audio::{Equalizer, Strip};
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::project::{
     Crop as ModelCrop, Cue, Media as ModelMedia, Transform as ModelTransform,
 };
-use columbina_model::retime::SignedSpeed;
-use columbina_model::{
+use clavilux_model::retime::SignedSpeed;
+use clavilux_model::{
     span, AudioParam, Clip as ModelClip, ClipPitch, Composite, Marker as ModelMarker, Param,
     Project, Rate, Source, Time, Timeline as ModelTimeline, TimelineAudio, Track as ModelTrack,
     TrackKind as ModelTrackKind, Transition as ModelTransition,
@@ -153,7 +153,7 @@ pub fn timeline_with(
             Some(media.as_str())
         })
         .collect();
-    let used = |media: &&columbina_model::Shared<ModelMedia>| {
+    let used = |media: &&clavilux_model::Shared<ModelMedia>| {
         through.contains(media.id.as_str())
             || timeline
                 .tracks
@@ -430,7 +430,7 @@ fn timeline_notes(timeline: &ModelTimeline) -> Vec<Note> {
             ),
         });
     }
-    let mixer = timeline.buses != columbina_model::audio::first_buses()
+    let mixer = timeline.buses != clavilux_model::audio::first_buses()
         || !timeline.vcas.is_empty()
         || !timeline.track_groups.is_empty()
         || timeline.audio != TimelineAudio::default();
@@ -752,7 +752,7 @@ fn clip_of(
             let scale = source_in.scale;
             let range = SourceRange {
                 start: *source_in,
-                duration: columbina_model::Time {
+                duration: clavilux_model::Time {
                     ticks: span::source_span(clip, timeline.rate, scale),
                     scale,
                 },
@@ -987,9 +987,9 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use columbina_model::grade::Node;
-    use columbina_model::retime::{Retime, RetimeProcess, SpeedPoint};
-    use columbina_model::{
+    use clavilux_model::grade::Node;
+    use clavilux_model::retime::{Retime, RetimeProcess, SpeedPoint};
+    use clavilux_model::{
         Alignment, Composition, MarkerColor, Rgba, Shared, Speed, Stabilize,
         Timecode as ModelTimecode,
     };
@@ -1009,7 +1009,7 @@ pub(crate) mod tests {
     /// `tracks` on its timeline.
     fn project_with(tracks: Vec<ModelTrack>) -> Project {
         let mut project = Project::sample();
-        project.timelines[0].tracks = columbina_model::shared::shared(tracks);
+        project.timelines[0].tracks = clavilux_model::shared::shared(tracks);
         project.next_id = 100;
         project
     }
@@ -1098,7 +1098,7 @@ pub(crate) mod tests {
         project_with(vec![video, audio, subtitles])
     }
 
-    fn title_style() -> columbina_model::TitleStyle {
+    fn title_style() -> clavilux_model::TitleStyle {
         serde_json::from_value(json!({
             "font": "", "size": 96, "color": "#ffffffff", "x": 0.5, "y": 0.5, "align": "center",
         }))
@@ -1517,8 +1517,8 @@ pub(crate) mod tests {
     fn what_is_beyond_the_cut_is_noted_on_the_clip_that_has_it() {
         let mut project = cut();
         project.groups = vec![
-            columbina_model::Group::new("k1", "Interview"),
-            columbina_model::Group::new("k2", "Empty"),
+            clavilux_model::Group::new("k1", "Interview"),
+            clavilux_model::Group::new("k2", "Empty"),
         ];
         project.groups[0].pre.nodes.push(Node::corrector("n1"));
         let video = &mut project.timelines[0].tracks[0];
@@ -1529,8 +1529,8 @@ pub(crate) mod tests {
             first.grade.nodes.push(Node::corrector("n2"));
             first.group = Some("k1".into());
             first.stabilize = Some(Stabilize::default());
-            first.transform.scale = columbina_model::Param::Fixed(1.5);
-            first.crop.left = columbina_model::Param::Fixed(0.1);
+            first.transform.scale = clavilux_model::Param::Fixed(1.5);
+            first.crop.left = clavilux_model::Param::Fixed(0.1);
             first.composite = Composite::Screen;
             first.fade_in = 5;
             first.retime_process = RetimeProcess::OpticalFlow;

@@ -1,11 +1,11 @@
 use super::*;
 use crate::presentation::{LayerSnapshot, Origin};
 use crate::session::GESTURE_IDLE;
-use columbina_model::grade::{
+use clavilux_model::grade::{
     Interp, Key, Node, NodeKind, Param, Target, Window, WindowPoint, WindowShape,
 };
-use columbina_model::{History, Op};
-use columbina_view::window_overlay::Control;
+use clavilux_model::{History, Op};
+use clavilux_view::window_overlay::Control;
 
 #[cfg(windows)]
 #[allow(
@@ -40,7 +40,7 @@ mod ownership {
                 let child = FindWindowExW(
                     Some(HWND(self.hwnd as *mut _)),
                     None,
-                    w!("ColumbinaView"),
+                    w!("ClaviluxView"),
                     None,
                 )
                 .unwrap();
@@ -136,12 +136,12 @@ mod ownership {
         let selection = state.window.selection.as_ref().unwrap().as_ref().clone();
         let mut project = state.history.project().clone();
         project.timelines[0].tracks.truncate(1);
-        project.timelines[0].tracks[0].clips[0].source = columbina_model::Source::Color {
-            color: columbina_model::Rgba([80, 40, 20, 255]),
+        project.timelines[0].tracks[0].clips[0].source = clavilux_model::Source::Color {
+            color: clavilux_model::Rgba([80, 40, 20, 255]),
         };
         project.media.clear();
-        let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
-        let saver = columbina_store::Saver::new(store, |_| {}).unwrap();
+        let (store, _) = clavilux_store::Store::open(dir.path()).unwrap();
+        let saver = clavilux_store::Saver::new(store, |_| {}).unwrap();
         let engine = Engine::new(
             History::new(project),
             saver,
@@ -343,7 +343,7 @@ mod ownership {
                 .unwrap()
                 .pointer()
         };
-        assert_eq!(native_pointer(), Some(columbina_view::Cursor::Move));
+        assert_eq!(native_pointer(), Some(clavilux_view::Cursor::Move));
         unbind(
             &state,
             &viewer,
@@ -358,7 +358,7 @@ mod ownership {
         assert!(state.lock().await.window.pointer_binding.is_none());
     }
 
-    fn native_pointer(viewer: &crate::view::Viewer) -> Option<columbina_view::Cursor> {
+    fn native_pointer(viewer: &crate::view::Viewer) -> Option<clavilux_view::Cursor> {
         viewer
             .slot(Monitor::Timeline)
             .lock()
@@ -405,7 +405,7 @@ mod ownership {
             )
             .await
             .is_err());
-            assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+            assert_eq!(native_pointer(&viewer), Some(clavilux_view::Cursor::Move));
             assert_eq!(
                 viewer.test_pointer_owner(Monitor::Timeline),
                 Some(successor)
@@ -452,7 +452,7 @@ mod ownership {
                 .is_err());
                 assert_eq!(
                     native_pointer(&engine.viewer),
-                    Some(columbina_view::Cursor::Crosshair)
+                    Some(clavilux_view::Cursor::Crosshair)
                 );
                 assert_eq!(
                     engine.viewer.test_pointer_owner(Monitor::Timeline),
@@ -691,7 +691,7 @@ mod ownership {
         let mut hidden = selection;
         hidden.visible = false;
         assert!(finish_bind(&state, &change, b.id, hidden).await.is_err());
-        assert_eq!(native_cursor(), Some(columbina_view::Cursor::Move));
+        assert_eq!(native_cursor(), Some(clavilux_view::Cursor::Move));
         assert_eq!(state.lock().await.window.owner, Some(7));
         assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(7));
         assert_eq!(
@@ -729,7 +729,7 @@ mod ownership {
         drop(change);
         let lost = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let tap = crate::view::Tap {
-            pointer: Arc::new(|_: u64, _: &columbina_view::Pointer| {}),
+            pointer: Arc::new(|_: u64, _: &clavilux_view::Pointer| {}),
             lost: {
                 let lost = Arc::clone(&lost);
                 Arc::new(move || {
@@ -743,7 +743,7 @@ mod ownership {
             .unwrap();
         // Window takes the pointer: the tool's sink is replaced, and the tool told once.
         assert_eq!(lost.load(Ordering::SeqCst), 1);
-        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        assert_eq!(native_pointer(&viewer), Some(clavilux_view::Cursor::Move));
         assert_eq!(
             state
                 .lock()
@@ -763,8 +763,8 @@ mod ownership {
 /// the pointer did there (`view.input`), as `tests/rpc/window.rs` tells it. What the tests of
 /// Windows above ask of the window of the view is asked here of that. A session without a
 /// connection to the window server (no one logged in at the screen) cannot make the context of a
-/// view, and skips these tests, unless `COLUMBINA_REQUIRE_WINDOW_SERVER` is 1, where it must; a
-/// computer with no graphics card skips them too, unless `COLUMBINA_REQUIRE_GPU` is 1.
+/// view, and skips these tests, unless `CLAVILUX_REQUIRE_WINDOW_SERVER` is 1, where it must; a
+/// computer with no graphics card skips them too, unless `CLAVILUX_REQUIRE_GPU` is 1.
 #[cfg(target_os = "macos")]
 mod ownership {
     use super::*;
@@ -792,11 +792,11 @@ mod ownership {
         };
         let reason = fault.data.as_ref().map(|data| data["reason"].clone());
         let required = |name: &str| std::env::var(name).as_deref() == Ok("1");
-        if reason == Some(json!("window")) && !required("COLUMBINA_REQUIRE_WINDOW_SERVER") {
+        if reason == Some(json!("window")) && !required("CLAVILUX_REQUIRE_WINDOW_SERVER") {
             eprintln!("skipped: no context of Core Animation: {}", fault.message);
             return false;
         }
-        if reason == Some(json!("gpu")) && !required("COLUMBINA_REQUIRE_GPU") {
+        if reason == Some(json!("gpu")) && !required("CLAVILUX_REQUIRE_GPU") {
             eprintln!("skipped: no graphics card: {}", fault.message);
             return false;
         }
@@ -857,12 +857,12 @@ mod ownership {
         let selection = state.window.selection.as_ref().unwrap().as_ref().clone();
         let mut project = state.history.project().clone();
         project.timelines[0].tracks.truncate(1);
-        project.timelines[0].tracks[0].clips[0].source = columbina_model::Source::Color {
-            color: columbina_model::Rgba([80, 40, 20, 255]),
+        project.timelines[0].tracks[0].clips[0].source = clavilux_model::Source::Color {
+            color: clavilux_model::Rgba([80, 40, 20, 255]),
         };
         project.media.clear();
-        let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
-        let saver = columbina_store::Saver::new(store, |_| {}).unwrap();
+        let (store, _) = clavilux_store::Store::open(dir.path()).unwrap();
+        let saver = clavilux_store::Saver::new(store, |_| {}).unwrap();
         let engine = Engine::new(
             History::new(project),
             saver,
@@ -967,7 +967,7 @@ mod ownership {
         }
     }
 
-    fn native_pointer(viewer: &crate::view::Viewer) -> Option<columbina_view::Cursor> {
+    fn native_pointer(viewer: &crate::view::Viewer) -> Option<clavilux_view::Cursor> {
         viewer
             .slot(Monitor::Timeline)
             .lock()
@@ -1086,7 +1086,7 @@ mod ownership {
         disconnect_window_grade(&mut *state.lock().await);
         assert!(state.lock().await.window.owner.is_none());
         assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(a.id));
-        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        assert_eq!(native_pointer(&viewer), Some(clavilux_view::Cursor::Move));
         unbind(
             &state,
             &viewer,
@@ -1132,7 +1132,7 @@ mod ownership {
             )
             .await
             .is_err());
-            assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+            assert_eq!(native_pointer(&viewer), Some(clavilux_view::Cursor::Move));
             assert_eq!(
                 viewer.test_pointer_owner(Monitor::Timeline),
                 Some(successor)
@@ -1181,7 +1181,7 @@ mod ownership {
                 .is_err());
                 assert_eq!(
                     native_pointer(&engine.viewer),
-                    Some(columbina_view::Cursor::Crosshair)
+                    Some(clavilux_view::Cursor::Crosshair)
                 );
                 assert_eq!(
                     engine.viewer.test_pointer_owner(Monitor::Timeline),
@@ -1427,7 +1427,7 @@ mod ownership {
         let mut hidden = selection;
         hidden.visible = false;
         assert!(finish_bind(&state, &change, b.id, hidden).await.is_err());
-        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        assert_eq!(native_pointer(&viewer), Some(clavilux_view::Cursor::Move));
         assert_eq!(state.lock().await.window.owner, Some(7));
         assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(7));
         assert_eq!(
@@ -1467,7 +1467,7 @@ mod ownership {
         drop(change);
         let lost = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let tap = crate::view::Tap {
-            pointer: Arc::new(|_: u64, _: &columbina_view::Pointer| {}),
+            pointer: Arc::new(|_: u64, _: &clavilux_view::Pointer| {}),
             lost: {
                 let lost = Arc::clone(&lost);
                 Arc::new(move || {
@@ -1481,7 +1481,7 @@ mod ownership {
             .unwrap();
         // Window takes the pointer: the tool's sink is replaced, and the tool told once.
         assert_eq!(lost.load(Ordering::SeqCst), 1);
-        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        assert_eq!(native_pointer(&viewer), Some(clavilux_view::Cursor::Move));
         assert_eq!(
             state
                 .lock()
@@ -1531,8 +1531,8 @@ fn fixture() -> (State, Registry, Arc<Pin>, Arc<FrameSnapshot>) {
         .nodes
         .push(node);
     project.timelines[0].tracks[0].clips[0].grade.links = vec![
-        columbina_model::grade::Link::rgb("source", "n1"),
-        columbina_model::grade::Link::rgb("n1", "output"),
+        clavilux_model::grade::Link::rgb("source", "n1"),
+        clavilux_model::grade::Link::rgb("n1", "output"),
     ];
     state.history = History::new(project);
     let selection = Arc::new(Selection {
@@ -1592,10 +1592,10 @@ fn fixture() -> (State, Registry, Arc<Pin>, Arc<FrameSnapshot>) {
     let shown = Presentation {
         serial: 1,
         tag: Some(tag),
-        map: columbina_view::Viewport::Fit.map((128, 72), (128, 72), 0),
+        map: clavilux_view::Viewport::Fit.map((128, 72), (128, 72), 0),
     };
     registry.observe(Monitor::Timeline, 1, Some(shown));
-    let pointer = columbina_view::Pointer {
+    let pointer = clavilux_view::Pointer {
         kind: PointerKind::Down,
         delta: 0,
         clicks: 1,
@@ -1719,7 +1719,7 @@ fn first_window(state: &State) -> Window {
         .clone()
 }
 
-fn path_points(window: &Window) -> Vec<columbina_model::grade::WindowPoint> {
+fn path_points(window: &Window) -> Vec<clavilux_model::grade::WindowPoint> {
     match &window.shape {
         WindowShape::Linear { points, .. } => points.to_vec(),
         WindowShape::Polygon { points, .. } => points.clone(),
@@ -2057,7 +2057,7 @@ fn a_middle_tap_deletes_a_polygon_point_for_the_whole_animation_in_one_step() {
 
 #[test]
 fn a_middle_tap_keeps_three_polygon_points_and_never_deletes_linear_corners() {
-    use columbina_model::grade::WindowPoint;
+    use clavilux_model::grade::WindowPoint;
     let triangle = Window::new(
         "w1",
         WindowShape::Polygon {
@@ -2299,7 +2299,7 @@ fn transform_rotation_does_not_hide_an_intermediate_changed_map() {
     pointer.kind = PointerKind::Move;
     pointer.window = (74, 26);
     pointer.presentation.as_mut().unwrap().map =
-        columbina_view::Viewport::Fit.map((256, 144), (128, 72), 0);
+        clavilux_view::Viewport::Fit.map((256, 144), (128, 72), 0);
     registry.input(Monitor::Timeline, 7, 1, pointer, Some(frame.clone()));
     pointer.presentation = pin.down.pointer.presentation;
     pointer.window = (78, 36);
@@ -2316,7 +2316,7 @@ fn transform_rotation_does_not_hide_an_intermediate_changed_map() {
 
 #[test]
 fn transform_controls_use_evaluated_geometry_but_write_only_their_left_key() {
-    use columbina_view::window_overlay::Control;
+    use clavilux_view::window_overlay::Control;
     let (state, _, _, frame) = fixture();
     let selection = state.window.selection.as_ref().unwrap();
     let mut frame = (*frame).clone();
@@ -2405,7 +2405,7 @@ fn transform_controls_use_evaluated_geometry_but_write_only_their_left_key() {
 
 #[test]
 fn transform_softness_controls_restore_zero_and_clamp_without_touching_transforms() {
-    use columbina_view::window_overlay::Control;
+    use clavilux_view::window_overlay::Control;
     for shape in [WindowShape::circular(), WindowShape::gradient()] {
         let (state, _, _, frame) = control_fixture(shape.clone(), (64, 36));
         let selection = state.window.selection.as_ref().unwrap();
@@ -2461,7 +2461,7 @@ fn softness_rings_never_capture_but_their_handles_still_drag_softness() {
         control_window_fixture(soft(WindowShape::circular()), (85, 48));
     assert_eq!(
         state.window.active.as_ref().unwrap().movement.control,
-        columbina_view::window_overlay::Control::Softness(1)
+        clavilux_view::window_overlay::Control::Softness(1)
     );
     arm_capture(&mut state);
     drag(&mut state, &registry, &pin, &frame, (89, 48));
@@ -2475,7 +2475,7 @@ fn softness_rings_never_capture_but_their_handles_still_drag_softness() {
     let (state, _, _, _) = control_window_fixture(soft(WindowShape::gradient()), (82, 43));
     assert_eq!(
         state.window.active.as_ref().unwrap().movement.control,
-        columbina_view::window_overlay::Control::Softness(1)
+        clavilux_view::window_overlay::Control::Softness(1)
     );
 }
 
@@ -2699,7 +2699,7 @@ fn binding_retirement_queue_failure_stops_only_the_owner() {
                     clip: "c1".into(),
                 },
                 to: "n1".into(),
-                kind: columbina_model::grade::Port::Rgb,
+                kind: clavilux_model::grade::Port::Rgb,
                 input: 0,
             }],
             "engine",
@@ -3030,7 +3030,7 @@ fn group_membership_is_required_and_timeline_grade_uses_canvas_clock() {
     let mut selection = frame.selection.as_ref().unwrap().as_ref().clone();
     let project = Arc::make_mut(&mut frame.project);
     let grade = project.timelines[0].tracks[0].clips[0].grade.clone();
-    let mut group = columbina_model::grade::Group::new("g1", "group");
+    let mut group = clavilux_model::grade::Group::new("g1", "group");
     group.pre = grade.clone();
     group.post = grade.clone();
     project.groups.push(group);
@@ -3061,7 +3061,7 @@ fn a_captured_move_crosses_actual_wipe_coverage_and_old_instances_end_it() {
     let mut next = (*frame).clone();
     next.overlay = next.selection.as_ref().unwrap().overlay(
         &next,
-        Some(columbina_compose::wipe::Wipe {
+        Some(clavilux_compose::wipe::Wipe {
             position: 0.5,
             ..Default::default()
         }),
@@ -3115,10 +3115,10 @@ fn clicking_a_different_circle_reports_its_local_id_without_rebinding() {
     let shown = Presentation {
         serial: 2,
         tag: Some(tag),
-        map: columbina_view::Viewport::Fit.map((128, 72), (128, 72), 0),
+        map: clavilux_view::Viewport::Fit.map((128, 72), (128, 72), 0),
     };
     registry.observe(Monitor::Timeline, 1, Some(shown));
-    let pointer = columbina_view::Pointer {
+    let pointer = clavilux_view::Pointer {
         kind: PointerKind::Down,
         delta: 0,
         clicks: 1,
@@ -3210,8 +3210,8 @@ fn map_frame_placement_unknown_tag_gone_and_disconnect_finish_at_the_last_succes
 async fn a_valid_external_seek_before_the_orders_turn_cannot_be_rewound_by_late_freeze() {
     let (mut state, registry, _, _) = fixture();
     let mut project = state.history.project().clone();
-    project.timelines[0].tracks[0].clips[0].source = columbina_model::Source::Color {
-        color: columbina_model::Rgba([80, 40, 20, 255]),
+    project.timelines[0].tracks[0].clips[0].source = clavilux_model::Source::Color {
+        color: clavilux_model::Rgba([80, 40, 20, 255]),
     };
     state.history = History::new(project);
     let graphics = crate::gpu::Graphics::new();
@@ -3310,7 +3310,7 @@ fn curve_window(anchors: &[CurveAnchor], closed: bool) -> Window {
         WindowShape::Curve {
             points: anchors
                 .iter()
-                .map(|&(p, i, o)| columbina_model::grade::WindowBezierPoint {
+                .map(|&(p, i, o)| clavilux_model::grade::WindowBezierPoint {
                     position: WindowPoint::new(p[0], p[1]),
                     into: WindowPoint::new(i[0], i[1]),
                     out: WindowPoint::new(o[0], o[1]),
@@ -3334,7 +3334,7 @@ fn curve_square() -> Vec<CurveAnchor> {
     ]
 }
 
-fn curve_points(window: &Window) -> (Vec<columbina_model::grade::WindowBezierPoint>, bool) {
+fn curve_points(window: &Window) -> (Vec<clavilux_model::grade::WindowBezierPoint>, bool) {
     match &window.shape {
         WindowShape::Curve { points, closed, .. } => (points.clone(), *closed),
         _ => panic!("not a Curve"),
@@ -3392,7 +3392,7 @@ fn try_curve_shown(
     alt: bool,
     clicks: u8,
     selected: Option<&str>,
-    shown: Option<((u32, u32), columbina_view::ViewportMap)>,
+    shown: Option<((u32, u32), clavilux_view::ViewportMap)>,
 ) -> (
     State,
     Registry,
@@ -3489,7 +3489,7 @@ fn drawing_adds_a_corner_on_a_click_and_a_bezier_point_on_a_drag_each_one_undo_s
 
 #[test]
 fn the_pull_threshold_is_four_device_pixels_in_a_fit_4k_view_and_at_800_percent() {
-    use columbina_view::Viewport;
+    use clavilux_view::Viewport;
     // A 3840x2160 picture fitted to 1920x1080: half a device pixel per canvas pixel.
     let fit = Viewport::Fit.map((1920, 1080), (3840, 2160), 0).unwrap();
     // The fixture's 128x72 picture at 800%: eight device pixels per canvas pixel.
@@ -3826,8 +3826,8 @@ fn try_chosen_wiped(
     at: (i32, i32),
     shift: bool,
     chosen: &[u32],
-    wipe: Option<columbina_compose::wipe::Wipe>,
-    map: Option<columbina_view::ViewportMap>,
+    wipe: Option<clavilux_compose::wipe::Wipe>,
+    map: Option<clavilux_view::ViewportMap>,
 ) -> (
     State,
     Registry,
@@ -4001,7 +4001,7 @@ fn a_shift_drag_selects_the_anchors_its_band_encloses_without_history() {
     assert_eq!(chosen_points(&state), Vec::<u32>::new());
     assert!(state.window.selection.as_ref().unwrap().chosen.is_none());
     // Not on a pure reference part of a wipe, where no down is taken.
-    let wipe = columbina_compose::wipe::Wipe {
+    let wipe = clavilux_compose::wipe::Wipe {
         position: 0.5,
         ..Default::default()
     };
@@ -4016,7 +4016,7 @@ fn a_shift_drag_selects_the_anchors_its_band_encloses_without_history() {
 
 #[test]
 fn a_shift_click_takes_an_anchor_within_four_device_pixels_at_any_zoom() {
-    use columbina_view::Viewport;
+    use clavilux_view::Viewport;
     // 800% about anchor 2 (canvas 82, 54): eight device pixels per canvas pixel.
     let map = Viewport::Scale {
         scale: 8.0,
@@ -4290,7 +4290,7 @@ fn turned_pair() -> (Vec<[f64; 2]>, [f64; 4], [f64; 2]) {
 #[test]
 fn box_rotation_is_rigid_on_screen_on_a_widened_turned_curve() {
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    let pad = columbina_view::window_overlay::BOX_PAD;
+    let pad = clavilux_view::window_overlay::BOX_PAD;
     // Just beside the box's corner 2 (right, bottom), outside it: a rotation about the centre.
     let (before, b, c) = turned_pair();
     let at = pixel([b[2] + pad + 6.0, b[3] + pad + 6.0]);
@@ -4326,7 +4326,7 @@ fn box_rotation_is_rigid_on_screen_on_a_widened_turned_curve() {
 #[test]
 fn a_box_side_stretches_one_canvas_axis_on_a_widened_turned_curve() {
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    let pad = columbina_view::window_overlay::BOX_PAD;
+    let pad = clavilux_view::window_overlay::BOX_PAD;
     // The right side stretches them along the canvas x axis only, by one factor.
     let (before, b, c) = turned_pair();
     let at = pixel([b[2] + pad, c[1]]);
@@ -4362,7 +4362,7 @@ fn close_pair() -> Window {
 #[test]
 fn a_box_handle_stays_under_the_pointer_however_close_the_selected_anchors() {
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    let pad = columbina_view::window_overlay::BOX_PAD;
+    let pad = clavilux_view::window_overlay::BOX_PAD;
     // The right side's handle is at canvas (64 + 1.5 + 8, 18): native pixel (73, 17) holds it.
     let (mut state, registry, pin, frame, begun) =
         try_chosen(close_pair(), (73, 17), false, &[0, 1]);
@@ -4452,7 +4452,7 @@ fn a_project_change_that_drops_the_point_selection_tells_its_owner() {
 /// and the move becomes the tracker's keyframe at the playhead, its Transform kept.
 #[test]
 fn frame_mode_keys_a_move_of_a_window_never_tracked() {
-    use columbina_model::grade::window::tracking::{Mode, WindowTracking};
+    use clavilux_model::grade::window::tracking::{Mode, WindowTracking};
     let mut window = Window::new("w1", WindowShape::circular());
     window.tracking = Some(WindowTracking {
         mode: Mode::Frame,
@@ -4483,17 +4483,17 @@ fn frame_mode_keys_a_move_of_a_window_never_tracked() {
 
 /// The grade that the photo tests edit: the corrector `n1` with the Circular window `w1`, fixed
 /// (a photo's grade has no keys), between the source and the output.
-fn photo_grade() -> columbina_model::grade::Grade {
+fn photo_grade() -> clavilux_model::grade::Grade {
     let mut node = Node::corrector("n1");
     let NodeKind::Corrector(c) = &mut node.kind else {
         unreachable!()
     };
     c.windows = vec![Window::new("w1", WindowShape::circular())];
-    columbina_model::grade::Grade {
+    clavilux_model::grade::Grade {
         nodes: vec![node],
         links: vec![
-            columbina_model::grade::Link::rgb("source", "n1"),
-            columbina_model::grade::Link::rgb("n1", "output"),
+            clavilux_model::grade::Link::rgb("source", "n1"),
+            clavilux_model::grade::Link::rgb("n1", "output"),
         ],
     }
 }
@@ -4501,7 +4501,7 @@ fn photo_grade() -> columbina_model::grade::Grade {
 /// The fixture's project with a still `m9` of 128 × 72 and a photo `p1` of it, whose current
 /// version is graded by `photo_grade` and has an adjustment layer `y1` below its grade layer,
 /// graded alike.
-fn photo_project() -> columbina_model::Project {
+fn photo_project() -> clavilux_model::Project {
     photo_project_of(json!([
         {"id": "y1", "content": {"kind": "adjust", "grade": photo_grade()}},
         {"id": "grade", "content": {"kind": "grade"}},
@@ -4510,9 +4510,9 @@ fn photo_project() -> columbina_model::Project {
 
 /// The fixture's project with the photo `p1` of `photo_project`, its current version of the layers
 /// `layers`.
-fn photo_project_of(layers: Value) -> columbina_model::Project {
+fn photo_project_of(layers: Value) -> clavilux_model::Project {
     let mut project = crate::session::tests::state().history.project().clone();
-    let mut media = columbina_model::Media::clone(&project.media[0]);
+    let mut media = clavilux_model::Media::clone(&project.media[0]);
     media.id = "m9".into();
     media.path = "C:/photos/lake.png".into();
     let video = media.facts.video.as_mut().unwrap();
@@ -4520,7 +4520,7 @@ fn photo_project_of(layers: Value) -> columbina_model::Project {
     video.width = 128;
     video.height = 72;
     project.media.push(media.into());
-    let mut photo = columbina_model::Photo::new("p1", "m9");
+    let mut photo = clavilux_model::Photo::new("p1", "m9");
     let look = photo.current_mut().unwrap();
     look.grade = photo_grade();
     look.layers = serde_json::from_value(layers).unwrap();
@@ -4561,7 +4561,7 @@ fn photo_selection(target: Target) -> Selection {
 
 /// A frame of photo `p1` of `project` as the photo monitor presents it: its upright picture of
 /// 128 × 72 is its whole grid, which fills the fixture's view as a timeline's canvas does.
-fn photo_frame_of(project: Arc<columbina_model::Project>, revision: u64) -> FrameSnapshot {
+fn photo_frame_of(project: Arc<clavilux_model::Project>, revision: u64) -> FrameSnapshot {
     FrameSnapshot {
         revision,
         project,
@@ -4606,7 +4606,7 @@ fn try_photo(
 /// `try_photo`, of the photo `p1` of `project`.
 #[allow(clippy::type_complexity, reason = "one fixture tuple")]
 fn try_photo_of(
-    project: columbina_model::Project,
+    project: clavilux_model::Project,
     target: Target,
     at: (i32, i32),
 ) -> (
@@ -4763,7 +4763,7 @@ fn a_drag_on_a_photo_moves_its_window_in_one_owned_step_of_the_grade_it_names() 
         let look = project.photos[0].current().unwrap();
         let untouched = match &target {
             Target::Layer { .. } => &look.grade,
-            _ => columbina_model::layers::adjust_grade(project, "p1", "y1").unwrap(),
+            _ => clavilux_model::layers::adjust_grade(project, "p1", "y1").unwrap(),
         };
         assert_eq!(untouched, &photo_grade(), "{target:?}");
         state.window_end("up");
@@ -4786,7 +4786,7 @@ fn a_photo_shown_by_another_map_or_framed_anew_ends_a_drag_without_writing() {
         if change == "map" {
             // The view was zoomed: the move is shown by a map other than the down's.
             pointer.presentation.as_mut().unwrap().map =
-                columbina_view::Viewport::Fit.map((256, 144), (128, 72), 0);
+                clavilux_view::Viewport::Fit.map((256, 144), (128, 72), 0);
             registry.input(Monitor::Timeline, 7, 1, pointer, Some(frame.clone()));
         } else {
             // Another client cropped the photo: its next frame puts its picture elsewhere.

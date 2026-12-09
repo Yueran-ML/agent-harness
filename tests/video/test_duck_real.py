@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 
-from columbina.video import edits
-from columbina.video.duck import Duck
-from columbina.video.engine import Engine
-from columbina.video.transcript import Transcript, Word
-from columbina.video.words import Words, keep_words
+from clavilux.video import edits
+from clavilux.video.duck import Duck
+from clavilux.video.engine import Engine
+from clavilux.video.transcript import Transcript, Word
+from clavilux.video.words import Words, keep_words
 from support.media import real_engine
 
 

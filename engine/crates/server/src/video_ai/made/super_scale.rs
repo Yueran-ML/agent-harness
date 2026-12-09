@@ -2,7 +2,7 @@
 //! as large by realesr-general-x4v3, as a file of its own that the engine reads in place of the
 //! media's, as Resolve's Optimized Media are read.
 //!
-//! - **What is in force** is the model's (`columbina_model::super_scale::in_force`): the media's
+//! - **What is in force** is the model's (`clavilux_model::super_scale::in_force`): the media's
 //!   own Super Scale, else the project's Output Scaling. What a scaled file is made by is digested
 //!   here ([`settings_digest`]: the Super Scale in force, the model's id and version), and a file
 //!   is current ([`made_by`]) where its record in the media (`ai.scaled`) holds that digest and
@@ -53,18 +53,18 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use columbina_cache::{Volume, FREE_BYTES};
-use columbina_infer::models::frames::esrgan_general;
-use columbina_infer::models::Run;
-use columbina_infer::{Cancel, InferError, Input, Runtime};
-use columbina_media::{
+use clavilux_cache::{Volume, FREE_BYTES};
+use clavilux_infer::models::frames::esrgan_general;
+use clavilux_infer::models::Run;
+use clavilux_infer::{Cancel, InferError, Input, Runtime};
+use clavilux_media::{
     Alpha, Codec, ColorTags, NativePicture, PictureFormat, ProResProfile, Quality, VideoOptions,
     VideoSettings, Writer, YuvMatrix,
 };
-use columbina_model::resolve::{Content, Layer};
-use columbina_model::super_scale::{in_force, in_force_all, Scaled, SuperScale};
-use columbina_model::{ColorRange, Id, Media, Project, Timeline, TrackKind};
-use columbina_pixels::Plane;
+use clavilux_model::resolve::{Content, Layer};
+use clavilux_model::super_scale::{in_force, in_force_all, Scaled, SuperScale};
+use clavilux_model::{ColorRange, Id, Media, Project, Timeline, TrackKind};
+use clavilux_pixels::Plane;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};

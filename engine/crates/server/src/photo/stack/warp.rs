@@ -3,11 +3,11 @@
 //! (`super::reshape::field`) is a backward map, the warped picture at `x` showing what is below
 //! it at `u(x) = x + k(x)·D(x)`; `k`, the layer's opacity times its mask, lessens the warp where
 //! it is low, with no double picture. What is below is read bicubically
-//! (`columbina_warp::sample::backward`), beyond the place its edge repeated: the place is the part
+//! (`clavilux_warp::sample::backward`), beyond the place its edge repeated: the place is the part
 //! drawn grown by the reach of the stack, which holds every displacement of the warp.
 
-use columbina_pixels::Plane;
-use columbina_warp::Field;
+use clavilux_pixels::Plane;
+use clavilux_warp::Field;
 
 use super::compose::Place;
 use super::masks::Shares;
@@ -22,7 +22,7 @@ pub(super) fn warped(
 ) -> Plane<[f32; 4]> {
     let scale = shares.scale(c.width, c.height);
     let rect = place.rect;
-    columbina_warp::sample::backward(
+    clavilux_warp::sample::backward(
         c,
         (rect.x0, rect.y0),
         field,

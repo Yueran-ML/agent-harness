@@ -50,7 +50,7 @@ async fn photos_are_added_into_albums_graded_undone_and_drawn_from_their_files()
         { "op": "set_photos", "photos": [{ "id": "$p", "rating": 4, "label": "teal" }] },
         { "op": "add_node", "grade": { "level": "photo", "photo": "$p" },
           "node": { "id": "$n", "kind": "corrector", "label": "", "enabled": true,
-                    "params": serde_json::to_value(columbina_model::Node::corrector("x")).unwrap()["params"] },
+                    "params": serde_json::to_value(clavilux_model::Node::corrector("x")).unwrap()["params"] },
           "links": [
               { "from": "source", "to": "$n", "kind": "rgb", "input": 0 },
               { "from": "$n", "to": "output", "kind": "rgb", "input": 0 },

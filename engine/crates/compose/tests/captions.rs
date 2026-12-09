@@ -2,7 +2,7 @@
 //! on the graphics card and read back: their words as their animation draws them at each frame
 //! of their subtitle, a subtitle without words whole, each where its style puts it with its
 //! outline and its box, and subtitles without a style drawn to the bit as they were beside them.
-//! Without an adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! Without an adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 //!
 //! The bounds below of counts and lengths of pixels are guesses until the tests run (the letters
 //! are those of the fonts of the system):
@@ -18,14 +18,14 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use columbina_compose::captions::Caption;
-use columbina_compose::{gpu_for_tests, Compositor, Gpu, Scene, Target};
-use columbina_media::Picture;
-use columbina_model::captions::{
+use clavilux_compose::captions::Caption;
+use clavilux_compose::{gpu_for_tests, Compositor, Gpu, Scene, Target};
+use clavilux_media::Picture;
+use clavilux_model::captions::{
     CaptionAnimation, CaptionBox, CaptionOutline, CaptionStyle, CueWord,
 };
-use columbina_model::project::{Cue, Rgba, TextAlign};
-use columbina_model::Rate;
+use clavilux_model::project::{Cue, Rgba, TextAlign};
+use clavilux_model::Rate;
 
 /// The fewest pixels, nearly whole, of a word of four letters 18 pixels high (a guess).
 const LETTERS: usize = 20;

@@ -1,5 +1,5 @@
 //! The lens corrections of a photo on the card (photo plan P10): a part of a level of the
-//! picture of a photo, corrected as `columbina_media::lens::Correction` says, drawn by
+//! picture of a photo, corrected as `clavilux_media::lens::Correction` says, drawn by
 //! `lens.wgsl` from a window of the level ([`LensPass::draw`]) and read back.
 //!
 //! The window is the whole area of the level that the part's pixels are read from
@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use columbina_media::lens::{Correction, Distortion, Tca};
+use clavilux_media::lens::{Correction, Distortion, Tca};
 
 use crate::{ComposeError, Gpu, Target};
 
@@ -213,7 +213,7 @@ impl LensPass {
     pub fn new(gpu: &Gpu) -> LensPass {
         let device = gpu.device();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina lens"),
+            label: Some("clavilux lens"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -238,16 +238,16 @@ impl LensPass {
             ],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("columbina lens"),
+            label: Some("clavilux lens"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("columbina lens"),
+            label: Some("clavilux lens"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("columbina lens"),
+            label: Some("clavilux lens"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -311,7 +311,7 @@ impl LensPass {
         }
         let target = Target::preview(gpu, width, height)?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("columbina lens window"),
+            label: Some("clavilux lens window"),
             size: wgpu::Extent3d {
                 width: window.width,
                 height: window.height,
@@ -349,7 +349,7 @@ impl LensPass {
             },
         );
         let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina lens"),
+            label: Some("clavilux lens"),
             size: UNIFORM as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -357,7 +357,7 @@ impl LensPass {
         queue.write_buffer(&params, 0, &uniform(correction, part, window.origin));
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina lens"),
+            label: Some("clavilux lens"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -374,11 +374,11 @@ impl LensPass {
             .texture()
             .create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina lens"),
+            label: Some("clavilux lens"),
         });
         {
             let mut drawn = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("columbina lens"),
+                label: Some("clavilux lens"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &output,
                     depth_slice: None,
@@ -405,8 +405,8 @@ impl LensPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_media::lens::{Profiled, Vignetting};
-    use columbina_model::lens::{Lens as Settings, LensProfile, Transform};
+    use clavilux_media::lens::{Profiled, Vignetting};
+    use clavilux_model::lens::{Lens as Settings, LensProfile, Transform};
 
     const UPRIGHT: [[f64; 2]; 2] = [[1.0, 0.0], [0.0, 1.0]];
 
@@ -432,11 +432,11 @@ mod tests {
     fn the_shader_has_the_constants_of_the_correction_on_the_processor() {
         assert!(SHADER.contains(&format!(
             "MANUAL_DISTORTION: f32 = {:?};",
-            columbina_media::lens::MANUAL_DISTORTION
+            clavilux_media::lens::MANUAL_DISTORTION
         )));
         assert!(SHADER.contains(&format!(
             "LEAST_FALLOFF: f32 = {:?};",
-            columbina_media::lens::LEAST_FALLOFF
+            clavilux_media::lens::LEAST_FALLOFF
         )));
     }
 
@@ -532,7 +532,7 @@ mod tests {
     /// The pixels of a level of `width` × `height` whose red is its column, green its row, blue
     /// 1 and alpha 1.
     fn ramp(width: u32, height: u32) -> Vec<u16> {
-        let half = |value: f32| columbina_media::photo::half(value);
+        let half = |value: f32| clavilux_media::photo::half(value);
         let mut halves = Vec::new();
         for y in 0..height {
             for x in 0..width {

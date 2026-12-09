@@ -361,7 +361,7 @@ async fn a_shaken_picture_is_measured_held_still_and_its_analysis_is_one_step_to
     assert_eq!(f.stabilizer().await, stabilizer);
 
     // Drawn off screen, the square is where it was at the first frame at every frame.
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let mut first = Vec::new();
@@ -410,7 +410,7 @@ async fn the_fusion_view_shows_the_picture_as_it_was_shot_and_the_timeline_holds
     f.client.result("history.undo", None).await;
     assert_eq!(f.stabilizer().await, stabilizer);
 
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     // At frame 3 the picture was moved 5 pixels right: the timeline holds it where it was at

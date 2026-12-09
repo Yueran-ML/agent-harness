@@ -4,11 +4,11 @@
 //! large projects of the benchmarks, and every project file of the tests; that bytes it does not
 //! read are left to the JSON; and that a project of an earlier schema is still read through it.
 
-use columbina_model::count;
-use columbina_model::project::named_schema;
-use columbina_model::samples::large::{large, Size, Spec};
-use columbina_model::samples::schema3_project;
-use columbina_model::{Project, Proxy, SCHEMA};
+use clavilux_model::count;
+use clavilux_model::project::named_schema;
+use clavilux_model::samples::large::{large, Size, Spec};
+use clavilux_model::samples::schema3_project;
+use clavilux_model::{Project, Proxy, SCHEMA};
 use serde_json::Value;
 
 /// The project that the JSON of `bytes` gives, as it was read before, with `prepare` done to

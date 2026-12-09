@@ -85,7 +85,7 @@ function engineWith(project: Project, given: { state?: TransportState | null; op
   const bridge = {
     open: vi.fn(async (cwd: string) => {
       if (given.open) await given.open();
-      const opened = { session, project: `${cwd}\\.columbina\\studio`, owned: true, pid: 600, revision };
+      const opened = { session, project: `${cwd}\\.clavilux\\studio`, owned: true, pid: 600, revision };
       tell({ kind: 'opened', ...opened });
       return opened;
     }),
@@ -196,7 +196,7 @@ describe('the media pool', () => {
   });
 
   it('says how the proxy of each media stands, and makes a failed one again', async () => {
-    const proxy = { path: 'C:\\film\\.columbina\\studio\\cache\\proxies\\m4-000000000000.mov', width: 1920, height: 1080, codec: 'hevc', digest_of_source: '0'.repeat(64) };
+    const proxy = { path: 'C:\\film\\.clavilux\\studio\\cache\\proxies\\m4-000000000000.mov', width: 1920, height: 1080, codec: 'hevc', digest_of_source: '0'.repeat(64) };
     const engine = engineWith(projectOf(mediaOf('m1'), mediaOf('m2'), mediaOf('m3'), { ...mediaOf('m4'), proxy }, mediaOf('m5')));
     await studio(engine);
     const tell = (told: ProxyEvent) => engine.notify('media.proxy', told);
@@ -220,7 +220,7 @@ describe('the media pool', () => {
   });
 
   it('asks, from the menu of the media chosen, for the proxies of those with moving pictures and no proxy', async () => {
-    const proxy = { path: 'C:\\film\\.columbina\\studio\\cache\\proxies\\m2-000000000000.mov', width: 1920, height: 1080, codec: 'hevc', digest_of_source: '0'.repeat(64) };
+    const proxy = { path: 'C:\\film\\.clavilux\\studio\\cache\\proxies\\m2-000000000000.mov', width: 1920, height: 1080, codec: 'hevc', digest_of_source: '0'.repeat(64) };
     const engine = engineWith(projectOf(
       mediaOf('m1'), { ...mediaOf('m2'), proxy }, mediaOf('m3', { video: null }), mediaOf('m4', { video: { still: true } }), mediaOf('m5'),
     ));
@@ -350,7 +350,7 @@ describe('the media pool', () => {
     expect(names()).toEqual(['m1.mp4']);
     // The app went to another folder: the engine of its project is opened, and its project takes a while.
     engine.answers.set('project.get', () => new Promise<EngineAnswer>(() => {}) as unknown as EngineAnswer);
-    engine.tell({ kind: 'opened', session: engine.session + 1, project: 'F:\\other\\.columbina\\studio', owned: true, pid: 601, revision: 0 });
+    engine.tell({ kind: 'opened', session: engine.session + 1, project: 'F:\\other\\.clavilux\\studio', owned: true, pid: 601, revision: 0 });
     expect(names()).toEqual([]);
     expect(marked('pool-none')).toEqual([]);
   });
@@ -616,11 +616,11 @@ describe('the transport', () => {
 
 describe('the viewer', () => {
   it('says why there is no picture, or what it waits for', async () => {
-    let failing: Error | null = new Error("Error invoking remote method 'columbina:engine-open': Error: There is no engine program. Build engine/ of the repository, or name the program with COLUMBINA_ENGINE by its whole path.");
+    let failing: Error | null = new Error("Error invoking remote method 'clavilux:engine-open': Error: There is no engine program. Build engine/ of the repository, or name the program with CLAVILUX_ENGINE by its whole path.");
     const engine = engineWith(projectOf(), { open: async () => { if (failing) throw failing; } });
     await studio(engine);
     expect(one('viewer-words').textContent).toBe('The engine of the studio is not installed.');
-    expect(one('viewer-detail').textContent).toBe('There is no engine program. Build engine/ of the repository, or name the program with COLUMBINA_ENGINE by its whole path.');
+    expect(one('viewer-detail').textContent).toBe('There is no engine program. Build engine/ of the repository, or name the program with CLAVILUX_ENGINE by its whole path.');
     failing = new Error('The application is closing.');
     await act(async () => { fireEvent.click(one('retry')); });
     await settle();
@@ -633,7 +633,7 @@ describe('the viewer', () => {
 
     engine.tell({ kind: 'taking-over', session: engine.session, pid: 77 });
     expect(one('viewer-words').textContent).toBe('The project is being taken over from the agent.');
-    engine.tell({ kind: 'opened', session: engine.session, project: 'F:\\film\\.columbina\\studio', owned: true, pid: 600, revision: 0 });
+    engine.tell({ kind: 'opened', session: engine.session, project: 'F:\\film\\.clavilux\\studio', owned: true, pid: 600, revision: 0 });
     expect(marked('viewer-notice')).toEqual([]);
     engine.tell({ kind: 'unsupported', monitor: 'source', session: engine.session, reason: 'unsupported', message: 'views are not made on this system' });
     expect(one('viewer-words').textContent).toBe('The preview cannot be shown on this system yet.');
@@ -1032,7 +1032,7 @@ describe('the studio as a keyboard and a reader know it', () => {
   });
 
   it('shows the Deliver page at Control+M on a Mac, and leaves ⌘M to the system, whose menu minimizes the window with it', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);
     for (const held of [{ metaKey: true }, { ctrlKey: true, metaKey: true }]) {
@@ -1045,7 +1045,7 @@ describe('the studio as a keyboard and a reader know it', () => {
   });
 
   it('shows the Deliver page on Windows at Ctrl+M, and at M with the Windows key too', async () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);
     expect(fireEvent.keyDown(document.body, { key: 'm', metaKey: true })).toBe(false);
@@ -1097,11 +1097,11 @@ describe('the studio as a keyboard and a reader know it', () => {
   });
 
   it('says how to install the engine in the language of the page, with what the shell said beneath', async () => {
-    const engine = engineWith(projectOf(), { open: async () => { throw new Error('This package has no engine of its own. Download it again from the releases of Columbina.'); } });
+    const engine = engineWith(projectOf(), { open: async () => { throw new Error('This package has no engine of its own. Download it again from the releases of Clavilux.'); } });
     await studio(engine, true, zhCN);
     expect(one('viewer-words').textContent).toBe('还没有安装工作室的引擎。');
-    expect(one('viewer-install').textContent).toBe('重新下载 Columbina 就会带上引擎。如果用的是源代码，请先构建引擎。');
-    expect(one('viewer-detail').textContent).toBe('This package has no engine of its own. Download it again from the releases of Columbina.');
+    expect(one('viewer-install').textContent).toBe('重新下载 Clavilux 就会带上引擎。如果用的是源代码，请先构建引擎。');
+    expect(one('viewer-detail').textContent).toBe('This package has no engine of its own. Download it again from the releases of Clavilux.');
     expect(one('viewer-detail').lang).toBe('en');
   });
 });

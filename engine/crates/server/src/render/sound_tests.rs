@@ -6,10 +6,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_audio::graph::{Graph, Options, Purpose};
-use columbina_media::{probe, AudioDecoder, Samples};
-use columbina_model::audio::BusFormat;
-use columbina_model::{Project, Time, TrackKind};
+use clavilux_audio::graph::{Graph, Options, Purpose};
+use clavilux_media::{probe, AudioDecoder, Samples};
+use clavilux_model::audio::BusFormat;
+use clavilux_model::{Project, Time, TrackKind};
 use serde_json::json;
 
 use super::super::{Plan, Request, Worker};
@@ -35,7 +35,7 @@ fn project_with(path: &Path) -> Project {
         .tracks
         .retain(|track| track.kind == TrackKind::Audio);
     let clip = &mut timeline.tracks[0].clips[0];
-    clip.source = columbina_model::Source::Media {
+    clip.source = clavilux_model::Source::Media {
         media: "m1".into(),
         source_in: Time {
             ticks: 0,
@@ -145,7 +145,7 @@ fn the_rate_follows_the_timeline_and_the_channels_the_bus() {
     let timeline = &mut project.timelines[0];
     timeline.sample_rate = 96_000;
     timeline.buses[0].format = BusFormat::FiveOne;
-    timeline.tracks[0].audio.format = columbina_model::audio::TrackFormat::FiveOne;
+    timeline.tracks[0].audio.format = clavilux_model::audio::TrackFormat::FiveOne;
     timeline.tracks[0].audio.channels = 6;
     export(dir.path(), &project, "six.wav", json!({"video": null}));
     let path = dir.path().join("six.wav");
@@ -200,7 +200,7 @@ fn a_range_is_exported_with_its_preroll_as_the_whole_has_it() {
 /// way back plays the way up, the last sample first.
 #[test]
 fn a_clip_with_speed_points_is_exported_along_them() {
-    use columbina_model::retime::{Retime, SignedSpeed, SpeedPoint};
+    use clavilux_model::retime::{Retime, SignedSpeed, SpeedPoint};
     let Some(plain) = project_of(Sample::LeftRight) else {
         return;
     };
@@ -268,9 +268,9 @@ fn audio_normalization_brings_the_export_to_its_standard_and_tells_what_it_did()
     let got = read_back(&dir.path().join("loud.wav"));
     let left: Vec<f32> = got.iter().step_by(2).copied().collect();
     let right: Vec<f32> = got.iter().skip(1).step_by(2).copied().collect();
-    let reading = columbina_audio::analysis::analyze(
+    let reading = clavilux_audio::analysis::analyze(
         48_000,
-        columbina_audio::Layout::Stereo,
+        clavilux_audio::Layout::Stereo,
         true,
         &[&left, &right],
     );
@@ -414,11 +414,11 @@ fn what_the_sound_of_an_export_cannot_be_is_refused_with_its_reason() {
     }
     let rated = 192_000;
     for (leaf, codec) in [
-        ("b.flac", columbina_media::AudioCodec::Flac),
-        ("b.mp3", columbina_media::AudioCodec::Mp3 { bitrate: rated }),
+        ("b.flac", clavilux_media::AudioCodec::Flac),
+        ("b.mp3", clavilux_media::AudioCodec::Mp3 { bitrate: rated }),
         (
             "b.opus",
-            columbina_media::AudioCodec::Opus { bitrate: rated },
+            clavilux_media::AudioCodec::Opus { bitrate: rated },
         ),
     ] {
         let plan = Plan::new(
@@ -512,7 +512,7 @@ fn what_the_sound_of_an_export_cannot_be_is_refused_with_its_reason() {
         let sound = plan.sound.unwrap();
         assert_eq!(
             (sound.codec, sound.rate),
-            (columbina_media::AudioCodec::PcmS24, 48_000)
+            (clavilux_media::AudioCodec::PcmS24, 48_000)
         );
     }
     // A video of anything but null is not read.
@@ -524,7 +524,7 @@ fn what_the_sound_of_an_export_cannot_be_is_refused_with_its_reason() {
 
 #[test]
 fn the_speakers_of_each_format_of_a_bus() {
-    use columbina_audio::Layout;
+    use clavilux_audio::Layout;
     assert_eq!(super::speakers(Layout::Stereo), (0x3, vec![0, 1]));
     assert_eq!(super::speakers(Layout::Mono), (0x4, vec![0]));
     assert_eq!(
@@ -628,8 +628,8 @@ fn impulse(path: &Path) {
 
 #[test]
 fn an_impulse_on_a_track_with_a_limiter_and_one_on_a_track_without_meet_on_their_sample() {
-    use columbina_model::audio::fx::LimiterFx;
-    use columbina_model::{Effect, Insert};
+    use clavilux_model::audio::fx::LimiterFx;
+    use clavilux_model::{Effect, Insert};
     let dir = tempfile::tempdir().unwrap();
     let media = dir.path().join("impulse.wav");
     impulse(&media);
@@ -705,7 +705,7 @@ fn a_film_holds_a_track_for_each_bus_or_for_each_channel_as_it_is_asked() {
     let Some(mut project) = project_of(Sample::LeftRight) else {
         return;
     };
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -724,7 +724,7 @@ fn a_film_holds_a_track_for_each_bus_or_for_each_channel_as_it_is_asked() {
     };
     let want = graph_of(&project, "B1", 0, 9600);
     assert!(want.iter().any(|sample| sample.abs() > 0.05));
-    let streams = |path: &Path| columbina_media::sounds(path).unwrap().streams;
+    let streams = |path: &Path| clavilux_media::sounds(path).unwrap().streams;
     let read = |path: &Path, stream: usize| {
         let mut decoder = AudioDecoder::open_unmixed(path, stream, None).unwrap();
         let mut data: Vec<f32> = vec![];

@@ -8,7 +8,7 @@
 //! - [`pixels`]: the photo drawn in bands of tiles, in linear BT.2020, and made the size written
 //!   without seams.
 //! - [`write`](mod@write): the file, written as its rows are made, its colours made those of
-//!   its space (`columbina_media::photo::Converter`).
+//!   its space (`clavilux_media::photo::Converter`).
 //! - [`metadata`] and [`ifd`]: its EXIF and XMP, and, where it is asked to mark retouched
 //!   photos (`retouched_flag`), how its version was made.
 //! - [`names`]: the name of its file, and how it is kept from what is there.
@@ -36,8 +36,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_media::photo::{Converter, Space};
-use columbina_model::Project;
+use clavilux_media::photo::{Converter, Space};
+use clavilux_model::Project;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -324,7 +324,7 @@ pub struct One<'a> {
 }
 
 /// The refusal of a colour that cannot be converted, or a profile that cannot be written.
-fn colour_failed(error: &columbina_media::MediaError) -> Fault {
+fn colour_failed(error: &clavilux_media::MediaError) -> Fault {
     drawing(&error.to_string())
 }
 

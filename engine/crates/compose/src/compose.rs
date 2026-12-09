@@ -43,9 +43,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use columbina_media::{Alpha, ColorRange, NativePicture, Picture, PictureFormat, YuvMatrix};
-use columbina_model::grade::Composite;
-use columbina_model::project::{Rgba, TextAlign};
+use clavilux_media::{Alpha, ColorRange, NativePicture, Picture, PictureFormat, YuvMatrix};
+use clavilux_model::grade::Composite;
+use clavilux_model::project::{Rgba, TextAlign};
 
 use crate::color::{self, Filter, Inputs, LayerColor, Program, Stage, TextureKind};
 use crate::flow;
@@ -273,7 +273,7 @@ pub enum Source {
     /// place ([`Source::own`]).
     Fused(Box<Fusion>),
     /// A picture made of a scene of its own: what a track of another timeline shows at a frame,
-    /// of a clip that is cut from it (`columbina_model::resolve::Nested`). Its layers are put
+    /// of a clip that is cut from it (`clavilux_model::resolve::Nested`). Its layers are put
     /// together, from the bottom up, on a canvas of its size that is black at first, each
     /// through its input transform and its grade, as the layers of a frame are; it has no
     /// timeline grade, subtitles or output transform of its own, so that the canvas is in the
@@ -308,7 +308,7 @@ pub struct Inner {
     /// picture. These stay aligned with `clips`, including when a reader omits a layer.
     pub sources: Vec<Option<(String, i64)>>,
     /// Each layer's source-to-stabilized-picture matrix, at the same place as its clip.
-    pub stabilize: Vec<Option<columbina_model::stabilize::Matrix>>,
+    pub stabilize: Vec<Option<clavilux_model::stabilize::Matrix>>,
     /// The frame of its timeline that it shows, which the grades of its clips are at.
     pub frame: i64,
 }
@@ -761,7 +761,7 @@ impl Target {
         let words = u32::try_from(stride / 4).map_err(too_wide)?;
         let chroma_words = u32::try_from(chroma_stride / 4).map_err(too_wide)?;
         let params = buffer(
-            "columbina convert",
+            "clavilux convert",
             CONVERT_PARAMS_SIZE,
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
@@ -787,13 +787,13 @@ impl Target {
         gpu.queue().write_buffer(&params, 0, &bytes);
         let alpha = sampling.has_alpha().then(|| {
             (
-                buffer("columbina alpha", luma_size, written),
-                buffer("columbina alpha read", luma_size, read),
+                buffer("clavilux alpha", luma_size, written),
+                buffer("clavilux alpha read", luma_size, read),
             )
         });
         let scaled = scaled.map(|(picture, scaling)| {
             let params = buffer(
-                "columbina scale",
+                "clavilux scale",
                 SCALE_PARAMS_SIZE,
                 wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             );
@@ -827,10 +827,10 @@ impl Target {
             words,
             chroma_words,
             matrix: AtomicU8::new(0),
-            luma: buffer("columbina luma", luma_size, written),
-            chroma: buffer("columbina chroma", chroma_size, written),
-            luma_read: buffer("columbina luma read", luma_size, read),
-            chroma_read: buffer("columbina chroma read", chroma_size, read),
+            luma: buffer("clavilux luma", luma_size, written),
+            chroma: buffer("clavilux chroma", chroma_size, written),
+            luma_read: buffer("clavilux luma read", luma_size, read),
+            chroma_read: buffer("clavilux chroma read", chroma_size, read),
             alpha,
             params,
         };
@@ -1111,13 +1111,13 @@ impl Target {
         // bits would cost the thread that plays a timeline more, and it reads a frame so.
         let row = (self.width * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina preview read"),
+            label: Some("clavilux preview read"),
             size: u64::from(row) * u64::from(self.height),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina preview read"),
+            label: Some("clavilux preview read"),
         });
         encoder.copy_texture_to_buffer(
             self.texture.as_image_copy(),
@@ -1167,13 +1167,13 @@ impl Target {
         let device = self.gpu.device();
         let row = (self.width * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina preview read of halves"),
+            label: Some("clavilux preview read of halves"),
             size: u64::from(row) * u64::from(self.height),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina preview read of halves"),
+            label: Some("clavilux preview read of halves"),
         });
         encoder.copy_texture_to_buffer(
             self.texture.as_image_copy(),
@@ -1243,7 +1243,7 @@ fn canvas(
     label: &str,
 ) -> wgpu::Texture {
     gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some(&format!("columbina {label}")),
+        label: Some(&format!("clavilux {label}")),
         size: wgpu::Extent3d {
             width,
             height,
@@ -2073,8 +2073,8 @@ pub struct Compositor {
     /// ([`Compositor::put_canvas`]).
     canvas_in: Option<Arc<Ready>>,
     /// What develops the mosaics of camera raw as they are uploaded
-    /// ([`columbina_media::PictureFormat::Mosaic`]): made as the first is.
-    developer: OnceLock<columbina_media::columbina_raw::Developer>,
+    /// ([`clavilux_media::PictureFormat::Mosaic`]): made as the first is.
+    developer: OnceLock<clavilux_media::clavilux_raw::Developer>,
     /// The planes that programs of colour read, on the card by their ids (the last 32).
     plane_uploads: crate::plane::Uploads,
 }
@@ -2111,7 +2111,7 @@ impl Compositor {
             count: None,
         };
         let rgba_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina layer"),
+            label: Some("clavilux layer"),
             entries: &[
                 uniform_entry(LAYER_PARAMS_SIZE),
                 wgpu::BindGroupLayoutEntry {
@@ -2146,7 +2146,7 @@ impl Compositor {
                     count: None,
                 };
                 let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("columbina picture"),
+                    label: Some("clavilux picture"),
                     entries: &[
                         uniform_entry(yuv::PARAMS_SIZE),
                         plane(1),
@@ -2168,7 +2168,7 @@ impl Compositor {
             count: None,
         };
         let convert_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina convert"),
+            label: Some("clavilux convert"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -2195,19 +2195,19 @@ impl Compositor {
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("columbina layer"),
+            label: Some("clavilux layer"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..wgpu::SamplerDescriptor::default()
         });
         let colour_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("columbina colour"),
+            label: Some("clavilux colour"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..wgpu::SamplerDescriptor::default()
         });
         let white = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("columbina white"),
+            label: Some("clavilux white"),
             size: wgpu::Extent3d {
                 width: 1,
                 height: 1,
@@ -2236,7 +2236,7 @@ impl Compositor {
             .next_multiple_of(alignment);
         let uniform = uniform_buffer(device, u64::from(slot) * 8);
         let filter_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina filter"),
+            label: Some("clavilux filter"),
             entries: &[
                 uniform_entry(FILTER_PARAMS_SIZE),
                 wgpu::BindGroupLayoutEntry {
@@ -2538,7 +2538,7 @@ impl Compositor {
         };
         let device = self.gpu.device();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina merge"),
+            label: Some("clavilux merge"),
         });
         card.lay(
             device,
@@ -2569,7 +2569,7 @@ impl Compositor {
     pub fn key_for_tests(
         &mut self,
         pictures: [Option<&[[f32; 4]]>; 4],
-        settings: &columbina_model::fusion::DeltaKeyed,
+        settings: &clavilux_model::fusion::DeltaKeyed,
         target: &Target,
     ) -> Result<(), ComposeError> {
         if let Some(why) = self.gpu.lost_reason() {
@@ -2629,7 +2629,7 @@ impl Compositor {
             self.gpu
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("columbina key"),
+                    label: Some("clavilux key"),
                 });
         self.draw_offscreen(&mut encoder, &laid.offscreen, &[], &[], &lays, &filters);
         self.gpu.queue().submit([encoder.finish()]);
@@ -2984,7 +2984,7 @@ impl Compositor {
         let mut current = if passes % 2 == 1 { other(main) } else { main };
         let device = self.gpu.device();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina compose"),
+            label: Some("clavilux compose"),
         });
         // The flows between the two pictures of the layers that are retimed by Optical Flow,
         // where they are not kept: found before anything that reads them is drawn.
@@ -3388,7 +3388,7 @@ impl Compositor {
         };
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("columbina source of a composition"),
+            label: Some("clavilux source of a composition"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -3482,7 +3482,7 @@ impl Compositor {
             self.gpu
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("columbina stage over a picture"),
+                    label: Some("clavilux stage over a picture"),
                 });
         self.stage_pass(
             &mut encoder,
@@ -3571,7 +3571,7 @@ impl Compositor {
             .source
             .create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("columbina neighbourhood"),
+            label: Some("clavilux neighbourhood"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -3624,7 +3624,7 @@ impl Compositor {
     ) {
         let device = self.gpu.device();
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina filter"),
+            label: Some("clavilux filter"),
             layout: &self.filter_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -3645,7 +3645,7 @@ impl Compositor {
         });
         let view = to.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("columbina filter"),
+            label: Some("clavilux filter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -3742,7 +3742,7 @@ impl Compositor {
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("columbina layers"),
+                    label: Some("clavilux layers"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &view,
                         depth_slice: None,
@@ -3799,7 +3799,7 @@ impl Compositor {
         let bind = stage_bind(self.gpu.device(), &self.stage_layout, from);
         let view = to.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("columbina straight"),
+            label: Some("clavilux straight"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -3832,7 +3832,7 @@ impl Compositor {
             .scale
             .get_or_insert_with(|| scale_pipeline(device, scaled.texture.format()));
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina scale"),
+            label: Some("clavilux scale"),
             layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -3855,7 +3855,7 @@ impl Compositor {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("columbina scale"),
+            label: Some("clavilux scale"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -3888,7 +3888,7 @@ impl Compositor {
         let bind = stage_bind(device, &self.stage_layout, from);
         let view = to.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("columbina stage"),
+            label: Some("clavilux stage"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -4242,7 +4242,7 @@ impl Compositor {
                     });
                 }
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("columbina colour"),
+                    label: Some("clavilux colour"),
                     layout,
                     entries: &entries,
                 })
@@ -5086,7 +5086,7 @@ impl Compositor {
     /// again.
     fn lettering(
         &mut self,
-        settings: &columbina_model::fusion::TextPlused,
+        settings: &clavilux_model::fusion::TextPlused,
         raster: (u32, u32),
     ) -> Option<(wgpu::Texture, (u32, u32))> {
         let key = text::lettering_key(settings, raster);
@@ -5489,7 +5489,7 @@ impl Compositor {
         let device = self.gpu.device();
         let developer = self
             .developer
-            .get_or_init(|| columbina_media::columbina_raw::Developer::new(device));
+            .get_or_init(|| clavilux_media::clavilux_raw::Developer::new(device));
         yuv::develop_into(device, self.gpu.queue(), developer, textures, picture)
     }
 
@@ -5840,7 +5840,7 @@ impl Compositor {
         self.gpu
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("columbina picture"),
+                label: Some("clavilux picture"),
                 layout: &self.yuv_layouts[&texel],
                 entries: &[
                     self.uniform_entry(yuv::PARAMS_SIZE),
@@ -5922,7 +5922,7 @@ impl Compositor {
         self.gpu
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("columbina pictures"),
+                label: Some("clavilux pictures"),
                 layout: &layout,
                 entries: &entries,
             })
@@ -5975,7 +5975,7 @@ impl Compositor {
         self.gpu
             .device()
             .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("columbina layer"),
+                label: Some("clavilux layer"),
                 layout: &self.rgba_layout,
                 entries: &[
                     self.uniform_entry(LAYER_PARAMS_SIZE),
@@ -6015,17 +6015,17 @@ impl Compositor {
         let device = self.gpu.device();
         let (luma_pipeline, chroma_pipeline) = self.convert.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("columbina convert"),
+                label: Some("clavilux convert"),
                 source: wgpu::ShaderSource::Wgsl(CONVERT_SHADER.into()),
             });
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("columbina convert"),
+                label: Some("clavilux convert"),
                 bind_group_layouts: &[Some(&self.convert_layout)],
                 immediate_size: 0,
             });
             let pipeline = |entry| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some("columbina convert"),
+                    label: Some("clavilux convert"),
                     layout: Some(&layout),
                     module: &module,
                     entry_point: Some(entry),
@@ -6036,7 +6036,7 @@ impl Compositor {
             (pipeline("luma_main"), pipeline("chroma_main"))
         });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina convert"),
+            label: Some("clavilux convert"),
             layout: &self.convert_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -6062,17 +6062,17 @@ impl Compositor {
         let full = (export.sampling != Sampling::Yuv420).then(|| {
             self.convert_full.get_or_insert_with(|| {
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some("columbina convert full"),
+                    label: Some("clavilux convert full"),
                     source: wgpu::ShaderSource::Wgsl(CONVERT_FULL_SHADER.into()),
                 });
                 let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("columbina convert full"),
+                    label: Some("clavilux convert full"),
                     bind_group_layouts: &[Some(&self.convert_layout)],
                     immediate_size: 0,
                 });
                 let pipeline = |entry| {
                     device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                        label: Some("columbina convert full"),
+                        label: Some("clavilux convert full"),
                         layout: Some(&layout),
                         module: &module,
                         entry_point: Some(entry),
@@ -6086,7 +6086,7 @@ impl Compositor {
         // The plane of alpha is written by the shader of its own in the place of luma.
         let alpha_bind = export.alpha.as_ref().map(|(alpha, _)| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("columbina convert alpha"),
+                label: Some("clavilux convert alpha"),
                 layout: &self.convert_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
@@ -6110,7 +6110,7 @@ impl Compositor {
         });
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("columbina convert"),
+                label: Some("clavilux convert"),
                 timestamp_writes: None,
             });
             pass.set_bind_group(0, &bind, &[]);
@@ -6203,13 +6203,13 @@ fn layer_pipeline(
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina layer"),
+        label: Some("clavilux layer"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let (colour, backdrop) = groups;
     let all = [Some(layout), colour, backdrop];
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina layer"),
+        label: Some("clavilux layer"),
         bind_group_layouts: if backdrop.is_some() {
             &all[..]
         } else {
@@ -6218,7 +6218,7 @@ fn layer_pipeline(
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina layer"),
+        label: Some("clavilux layer"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -6252,7 +6252,7 @@ fn scale_pipeline(
     format: wgpu::TextureFormat,
 ) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina scale"),
+        label: Some("clavilux scale"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -6283,16 +6283,16 @@ fn scale_pipeline(
         ],
     });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina scale"),
+        label: Some("clavilux scale"),
         source: wgpu::ShaderSource::Wgsl(SCALE_SHADER.into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina scale"),
+        label: Some("clavilux scale"),
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina scale"),
+        label: Some("clavilux scale"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -6327,16 +6327,16 @@ fn straight_pipeline(
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina straight"),
+        label: Some("clavilux straight"),
         source: wgpu::ShaderSource::Wgsl(STRAIGHT_SHADER.into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina straight"),
+        label: Some("clavilux straight"),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina straight"),
+        label: Some("clavilux straight"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -6366,16 +6366,16 @@ fn straight_pipeline(
 /// 1 everywhere, and leaves the colours as they are.
 fn opaque_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina opaque"),
+        label: Some("clavilux opaque"),
         source: wgpu::ShaderSource::Wgsl(OPAQUE_SHADER.into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina opaque"),
+        label: Some("clavilux opaque"),
         bind_group_layouts: &[],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina opaque"),
+        label: Some("clavilux opaque"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -6499,7 +6499,7 @@ fn pictures_layout(device: &wgpu::Device, texel: Texel, flows: bool) -> wgpu::Bi
         });
     }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina pictures"),
+        label: Some("clavilux pictures"),
         entries: &entries,
     })
 }
@@ -6514,16 +6514,16 @@ fn stage_pipeline(
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina stage"),
+        label: Some("clavilux stage"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina stage"),
+        label: Some("clavilux stage"),
         bind_group_layouts: &[Some(layout), colour],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina stage"),
+        label: Some("clavilux stage"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -6553,16 +6553,16 @@ fn stage_pipeline(
 /// neighbourhoods.
 fn filter_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina filter"),
+        label: Some("clavilux filter"),
         source: wgpu::ShaderSource::Wgsl(FILTER_SHADER.into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina filter"),
+        label: Some("clavilux filter"),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina filter"),
+        label: Some("clavilux filter"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -6591,7 +6591,7 @@ fn filter_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgp
 /// What binds the canvas that a stage reads.
 fn stage_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina stage"),
+        label: Some("clavilux stage"),
         entries: &[wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -6612,7 +6612,7 @@ fn stage_bind(
     canvas: &wgpu::Texture,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("columbina stage"),
+        label: Some("clavilux stage"),
         layout,
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
@@ -6657,7 +6657,7 @@ fn colour_layout(device: &wgpu::Device, kinds: &[TextureKind]) -> wgpu::BindGrou
         });
     }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina colour"),
+        label: Some("clavilux colour"),
         entries: &entries,
     })
 }
@@ -6665,7 +6665,7 @@ fn colour_layout(device: &wgpu::Device, kinds: &[TextureKind]) -> wgpu::BindGrou
 /// A buffer of the parameters of programs of colour, of `size` bytes.
 fn colour_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("columbina colour"),
+        label: Some("clavilux colour"),
         size,
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -6675,7 +6675,7 @@ fn colour_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 /// A buffer of uniforms of `size` bytes.
 fn uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("columbina layers"),
+        label: Some("clavilux layers"),
         size,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -6685,7 +6685,7 @@ fn uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 /// Put the pixels of a text on the card.
 fn text_texture(gpu: &Gpu, raster: &Raster) -> wgpu::TextureView {
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina text"),
+        label: Some("clavilux text"),
         size: wgpu::Extent3d {
             width: raster.width.max(1),
             height: raster.height.max(1),
@@ -6718,7 +6718,7 @@ fn text_texture(gpu: &Gpu, raster: &Raster) -> wgpu::TextureView {
 /// the pictures of compositions: a texture that is copied into those.
 fn lettering_texture(gpu: &Gpu, lettering: &text::Lettering) -> wgpu::Texture {
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("columbina text of a composition"),
+        label: Some("clavilux text of a composition"),
         size: wgpu::Extent3d {
             width: lettering.width.max(1),
             height: lettering.height.max(1),
@@ -7158,7 +7158,7 @@ mod tests {
         let mut compositor = Compositor::new(gpu);
         // Some 512 × 256 pixels, well within 4096 × 2048.
         let spec = Spec {
-            text: "Columbina".into(),
+            text: "Clavilux".into(),
             family: None,
             size: 96.0,
             align: TextAlign::Center,

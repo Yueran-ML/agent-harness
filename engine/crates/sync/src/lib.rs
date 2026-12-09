@@ -37,7 +37,7 @@
 //!
 //! # Times
 //!
-//! A lag found by sound is a whole number of samples, a [`columbina_model::Time`] whose scale
+//! A lag found by sound is a whole number of samples, a [`clavilux_model::Time`] whose scale
 //! is the rate of the sound. Lags of other kinds, and places on the common timeline, are
 //! counted in [`FLICKS`], 705600000 to the second, which every usual rate of samples and of
 //! frames divides: [`framed`] turns a place into the frame of a timeline that a clip starts

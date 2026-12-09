@@ -20,9 +20,9 @@ from pathlib import Path
 import pytest
 from rich.text import Text
 
-import columbina.apps.cli
-import columbina.commands
-import columbina.session
+import clavilux.apps.cli
+import clavilux.commands
+import clavilux.session
 from apps.cli.workflow_support import (
     INLINE,
     RUN_ID,
@@ -31,22 +31,22 @@ from apps.cli.workflow_support import (
     served,
     summary,
 )
-from columbina.agent.inbox import INBOX
-from columbina.approval import ApprovalRequest
-from columbina.apps import FRONTEND
-from columbina.apps.cli import Cli
-from columbina.apps.cli.approval import RunResponder
-from columbina.apps.cli.prompt import Prompt
-from columbina.apps.cli.status import status
-from columbina.apps.cli.terminal import TERMINAL
-from columbina.apps.cli.transcript import Symbols, Transcript, on_screen
-from columbina.apps.effort import LEFT, SOURCE, ULTRA, EffortHolder
-from columbina.commands import workflows as workflow_commands
-from columbina.kernel import Context
-from columbina.llm import TextBlock, Usage, UserMessage
-from columbina.prices import Money
-from columbina.session import SESSIONS, Session, ToolCallEvent, UserMessageEvent
-from columbina.workflows.events import (
+from clavilux.agent.inbox import INBOX
+from clavilux.approval import ApprovalRequest
+from clavilux.apps import FRONTEND
+from clavilux.apps.cli import Cli
+from clavilux.apps.cli.approval import RunResponder
+from clavilux.apps.cli.prompt import Prompt
+from clavilux.apps.cli.status import status
+from clavilux.apps.cli.terminal import TERMINAL
+from clavilux.apps.cli.transcript import Symbols, Transcript, on_screen
+from clavilux.apps.effort import LEFT, SOURCE, ULTRA, EffortHolder
+from clavilux.commands import workflows as workflow_commands
+from clavilux.kernel import Context
+from clavilux.llm import TextBlock, Usage, UserMessage
+from clavilux.prices import Money
+from clavilux.session import SESSIONS, Session, ToolCallEvent, UserMessageEvent
+from clavilux.workflows.events import (
     WORKFLOW_ASK,
     WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
@@ -59,9 +59,9 @@ from columbina.workflows.events import (
     WorkflowEndedEvent,
     WorkflowStartedEvent,
 )
-from columbina.workflows.service import WORKFLOWS, StartRequest, Workflows
-from columbina.workflows.types import AgentOrder, AgentResult, RunContext, RunStatus
-from columbina.workflows.views import Counts
+from clavilux.workflows.service import WORKFLOWS, StartRequest, Workflows
+from clavilux.workflows.types import AgentOrder, AgentResult, RunContext, RunStatus
+from clavilux.workflows.views import Counts
 from support.loop import MODEL, Harness, user
 from support.terminal import CTRL_C, CTRL_D, ESCAPE, Desk, desk, until
 from support.workflows import FakeRunner, script
@@ -74,9 +74,9 @@ async def frontend(harness: Harness, at: Desk, service: Workflows | None = None)
     harness.ctx.provide(TERMINAL, at.terminal)
     if service is not None:
         harness.ctx.provide(WORKFLOWS, service)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(workflow_commands)
-    await harness.ctx.plugin(columbina.apps.cli, {"model": MODEL.model_dump(), "cwd": harness.cwd})
+    await harness.ctx.plugin(clavilux.apps.cli, {"model": MODEL.model_dump(), "cwd": harness.cwd})
     cli = harness.ctx.use(FRONTEND)
     assert isinstance(cli, Cli)
     return cli
@@ -98,7 +98,7 @@ def question(
 
 @pytest.fixture
 async def log(ctx: Context) -> Session:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     sessions = ctx.use(SESSIONS)
     sessions.declare(ctx, *WORKFLOW_EVENTS)
     return sessions.create(ctx, ".", session_id="parent")
@@ -364,9 +364,9 @@ async def test_leaving_waits_for_every_run_and_goes_past_one_that_does_not_end_p
         unstoppable.run_id,
         unclean.run_id,
     ]
-    assert f"columbina: The workflow {unstoppable.run_id} could not be stopped" in seen
+    assert f"clavilux: The workflow {unstoppable.run_id} could not be stopped" in seen
     assert (
-        f"columbina: The workflow {unclean.run_id} did not end properly: "
+        f"clavilux: The workflow {unclean.run_id} did not end properly: "
         "the journal could not be closed"
     ) in seen
 

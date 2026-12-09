@@ -1,7 +1,7 @@
 """Syncs of files that are written down instead of done, as one platform or another asks for them.
 
 On macOS a file is synced through the module ``fcntl``, and elsewhere through ``os.fsync``
-(:func:`columbina.files.synced`). A test says which platform it plays, and the module ``fcntl``
+(:func:`clavilux.files.synced`). A test says which platform it plays, and the module ``fcntl``
 of macOS is stood in for, so that a test of macOS runs on every system. What either is asked
 is written down, and nothing reaches the disk.
 """

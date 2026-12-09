@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use columbina_compose::{overlay, Gpu, Target};
+use clavilux_compose::{overlay, Gpu, Target};
 
 use crate::grading::MissingLut;
 use crate::managed::Output;
@@ -257,26 +257,26 @@ mod tests {
 
     #[test]
     fn the_words_are_written_over_a_copy_of_the_frame_at_its_lower_right() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let (width, height) = (640_u32, 360_u32);
         let shown = Target::preview(&gpu, width, height).unwrap();
         // A grey frame, as the compositor draws it.
-        let scene = columbina_compose::Scene {
+        let scene = clavilux_compose::Scene {
             width,
             height,
-            layers: vec![columbina_compose::SceneLayer {
-                source: columbina_compose::Source::Color([0.25, 0.25, 0.25, 1.0]),
-                transform: columbina_compose::Transform::NONE,
+            layers: vec![clavilux_compose::SceneLayer {
+                source: clavilux_compose::Source::Color([0.25, 0.25, 0.25, 1.0]),
+                transform: clavilux_compose::Transform::NONE,
                 opacity: 1.0,
-                color: columbina_compose::LayerColor::default(),
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                color: clavilux_compose::LayerColor::default(),
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             }],
-            ..columbina_compose::Scene::default()
+            ..clavilux_compose::Scene::default()
         };
-        columbina_compose::Compositor::new(Arc::clone(&gpu))
+        clavilux_compose::Compositor::new(Arc::clone(&gpu))
             .render(&scene, &shown)
             .unwrap();
         let into = Target::preview(&gpu, width, height).unwrap();

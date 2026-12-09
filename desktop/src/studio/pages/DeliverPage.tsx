@@ -357,7 +357,7 @@ export function DeliverPage({ bridge, native, session, revision, language, media
       onPreset={id => void apply(id, selected)} presetActions={presetActions} warnings={warnings}
       folder={jobFolder !== null ? { folder: '', path: jobFolder } : folder} onBrowse={() => void browse()} jobName={jobName} onJobName={setJobName} editing={editing}
       problems={problems} startTimecode={{ placeholder: selected ? timecodeText(startTimecode(selected), selected.rate) : '', invalid: !startOk }}
-      pq={pq} platform={window.columbina?.platform ?? 'win32'} standards={standards} busy={busy} several={editing === null ? several : null} onSeveral={setSeveral}
+      pq={pq} platform={window.clavilux?.platform ?? 'win32'} standards={standards} busy={busy} several={editing === null ? several : null} onSeveral={setSeveral}
       onChooseWatermark={() => void chooseWatermark()} onAdd={() => void add()} onUpdate={() => void updateJob()} onCancelEdit={() => { setEditing(null); setBrowsed(false); }}
       named={named} bridge={bridge} frame={frame} session={session} revision={revision} />
     <div className="deliver-viewer">

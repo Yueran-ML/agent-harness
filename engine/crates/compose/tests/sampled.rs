@@ -2,16 +2,16 @@
 //! 4:4:4 with alpha, beside the 4:2:0 that an export always read. Their luma is that of 4:2:0
 //! to the bit; their chroma is that of each row (4:2:2) or of each pixel (4:4:4); and with alpha
 //! the picture is nothing where no layer lies, its colours apart from its alpha. Without an
-//! adapter the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! adapter the tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     gpu_for_tests, ColorOp, Composite, Compositor, Crop, Gpu, LayerColor, Sampling, Scene,
     SceneLayer, Source, Stage, Target, Transform, YuvMatrix,
 };
-use columbina_media::{Alpha, NativePicture, Picture, PictureFormat};
-use columbina_model::project::Rgba;
+use clavilux_media::{Alpha, NativePicture, Picture, PictureFormat};
+use clavilux_model::project::Rgba;
 
 /// An orange and a blue, far from each other in luma and in both Cb and Cr.
 const ORANGE: [u8; 4] = [200, 110, 40, 255];
@@ -150,7 +150,7 @@ fn an_export_that_keeps_its_chroma_has_the_luma_of_4_2_0_and_the_chroma_of_each_
         assert_eq!(picture.format.chroma_shift(), (across, down));
         assert_eq!(picture.chroma_size(), (WIDTH >> across, HEIGHT));
         assert_eq!(picture.matrix, YuvMatrix::Bt709);
-        assert_eq!(picture.range, columbina_compose::ColorRange::Limited);
+        assert_eq!(picture.range, clavilux_compose::ColorRange::Limited);
         assert_eq!(picture.chroma_location, u8::from(across == 1));
         // Its planes are as long as their rows say.
         assert_eq!(picture.luma.len(), picture.luma_stride * HEIGHT as usize);

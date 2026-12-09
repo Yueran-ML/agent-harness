@@ -7,11 +7,11 @@
 #   --license lgpl  The LGPL shared build that the engine is built with and linked against:
 #                   pkg-config finds it in <prefix>/lib/pkgconfig, and the engine and its tests
 #                   load its libraries by their install names, which are <prefix>/lib. Its ffmpeg
-#                   makes the proxies (COLUMBINA_PROXY_FFMPEG).
+#                   makes the proxies (CLAVILUX_PROXY_FFMPEG).
 #   --license gpl   The same source with x264, x265, libaom and libvpx too, and libav linked
 #                   statically into ffmpeg and ffprobe, which alone are installed: the ffmpeg
 #                   that makes the media of the tests and decodes the frames that the decoders of
-#                   libav are compared with (COLUMBINA_FFMPEG), so it has to be of the version of
+#                   libav are compared with (CLAVILUX_FFMPEG), so it has to be of the version of
 #                   the libav linked. Nothing links it, and it has no libraries of libav that could
 #                   be loaded in place of those of the LGPL build.
 #
@@ -29,7 +29,7 @@
 #               whole; any other that is not empty is refused.
 #   --work-dir  Where the source is unpacked (src-<license>/), built (build-<license>/) and,
 #               without --tarball, downloaded. A folder of the system's temporary files by default.
-#   --version   The version of FFmpeg. Only versions whose SHA-256 is written below are built.
+#   --version   The version of FFmpeg. Only the version that ffmpeg-pins.sh pins is built.
 #   --tarball   A tarball of the source already on disk, used in place of downloading one. It is
 #               checked against the same SHA-256.
 #   --jobs      The number of jobs that make runs: the processors of the machine by default.
@@ -61,7 +61,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$(uname -s)" != Darwin ]; then
-  echo "build-ffmpeg.sh: for macOS; Linux and Windows take the builds of BtbN (.github/scripts/ffmpeg.sh)" >&2
+  echo "build-ffmpeg.sh: for macOS; Linux and Windows take the builds that .github/scripts/ffmpeg.sh fetches" >&2
   exit 2
 fi
 
@@ -76,14 +76,16 @@ case "$license" in
     ;;
 esac
 
-# The ffmpeg-<version>.tar.xz of https://ffmpeg.org/releases/.
-case "$version" in
-  9.0.3) sha256=ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da ;;
-  *)
-    echo "build-ffmpeg.sh: no SHA-256 is known for FFmpeg $version; add it to this script" >&2
-    exit 1
-    ;;
-esac
+# The ffmpeg-<version>.tar.xz of https://ffmpeg.org/releases/, of the version that
+# .github/scripts/ffmpeg-pins.sh pins for the builds of the packages too.
+# shellcheck source=ffmpeg-pins.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ffmpeg-pins.sh"
+if [ "$version" = "$ffmpeg_version" ]; then
+  sha256=$ffmpeg_sha256
+else
+  echo "build-ffmpeg.sh: no SHA-256 is known for FFmpeg $version; ffmpeg-pins.sh pins $ffmpeg_version" >&2
+  exit 1
+fi
 
 # A path made whole, for a folder that may not be there yet.
 whole() {

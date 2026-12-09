@@ -1,38 +1,33 @@
-import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { drawIcons } from './draw-icon.mjs';
 import { drawPets } from './draw-pets.mjs';
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// The artwork comes with the repository, in assets/. A directory of one's own may be put
-// in its place, by COLUMBINA_ASSET_DIR or by a local, ignored assets.local.json.
-let assetDirectory = process.env.COLUMBINA_ASSET_DIR;
-if (!assetDirectory) {
-  try {
-    const local = JSON.parse(await readFile(path.join(desktop, 'assets.local.json'), 'utf8'));
-    assetDirectory = local.assetDirectory;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-}
-assetDirectory ??= path.join(desktop, 'assets');
-if (typeof assetDirectory !== 'string' || !path.isAbsolute(assetDirectory)) {
-  throw new Error('COLUMBINA_ASSET_DIR and assets.local.json name the artwork directory by its absolute path, as described in ASSETS.md.');
+
+/**
+ * What an older build put into public/ and no build makes now: the film, the poster and the icon of
+ * the artwork that Clavilux had under its old name. Left there, the page would bring them along.
+ */
+export const RETIRED_ASSETS = ['columbina-intro-extended.mp4', 'columbina-intro.mp4', 'moonlit-columbina.png', 'columbina-icon.png'];
+
+/**
+ * Make the assets of the page in `out` (public/ of the desktop folder): everything that is drawn is
+ * drawn there, by code, for every build, and the repository keeps no picture of it. The icon, in
+ * every size (scripts/draw-icon.mjs), and the pets (scripts/draw-pets.mjs); the opening is drawn as
+ * it plays, by the page itself. ASSETS.md goes beside them as ASSET-NOTICES.txt.
+ */
+export async function prepareAssets(out = path.join(desktop, 'public')) {
+  await mkdir(out, { recursive: true });
+  for (const name of RETIRED_ASSETS) await rm(path.join(out, name), { force: true });
+  const icons = drawIcons(out);
+  const pets = drawPets(path.join(out, 'pets'));
+  await copyFile(path.join(desktop, 'ASSETS.md'), path.join(out, 'ASSET-NOTICES.txt'));
+  return { icons, pets };
 }
 
-// Only these three visual assets enter the application. The original source clip
-// and locally installed background music are never copied into public/.
-const assets = ['columbina-intro-extended.mp4', 'moonlit-columbina.png', 'columbina-icon.png'];
-for (const name of assets) {
-  if (!(await stat(path.join(assetDirectory, name))).isFile()) {
-    throw new Error(`Missing artwork file: ${name}. See ASSETS.md.`);
-  }
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { icons, pets } = await prepareAssets();
+  console.log(`Drew the icon (${icons.length} files) and the pets ${pets.join(', ')}.`);
 }
-await mkdir(path.join(desktop, 'public'), { recursive: true });
-for (const name of assets) {
-  await copyFile(path.join(assetDirectory, name), path.join(desktop, 'public', name));
-}
-await copyFile(path.join(desktop, 'ASSETS.md'), path.join(desktop, 'public', 'ASSET-NOTICES.txt'));
-console.log(`Prepared ${assets.length} visual assets from ${assetDirectory}; no audio copied.`);
-// The pets that come with the application are drawn, and no picture of them is kept.
-console.log(`Drew the pets ${drawPets(path.join(desktop, 'public', 'pets')).join(', ')}.`);

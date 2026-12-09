@@ -16,7 +16,7 @@
 //! in output pixels (at most [`MOST_POINTS`], as `photo.select` takes them: more are thinned),
 //! which its `finish` lays on the selection off the monitor's thread: one step.
 
-use columbina_view::{Cursor, PointerKind};
+use clavilux_view::{Cursor, PointerKind};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -348,13 +348,13 @@ mod tests {
     //! it is made freehand.
     //!
     //! The test that binds the lasso needs a graphics card (or the software adapter of the
-    //! system): without one it is skipped (`columbina_compose::gpu_for_tests`).
+    //! system): without one it is skipped (`clavilux_compose::gpu_for_tests`).
     //!
     //! No bound of this file is a guess: its points are whole or halves, which the frame of no
     //! change takes back as they are.
 
-    use columbina_model::Frame;
-    use columbina_pixels::Digest;
+    use clavilux_model::Frame;
+    use clavilux_pixels::Digest;
     use serde_json::json;
 
     use super::*;

@@ -10,8 +10,8 @@ mod remix_tests;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use columbina_media::{AudioDecoder, AudioFormat, AudioStreams, MediaError, Samples};
-use columbina_model::{ChannelSource, Clip, Media, RemixSource, Time};
+use clavilux_media::{AudioDecoder, AudioFormat, AudioStreams, MediaError, Samples};
+use clavilux_model::{ChannelSource, Clip, Media, RemixSource, Time};
 
 /// How the channels of a clip are made from its media: the `channels` of a clip of the model.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,7 +46,7 @@ impl Layout {
 }
 
 /// A channel of the media: the index of its stream among all the streams of the file (as
-/// `columbina_media::sounds` lists them), and the channel within that stream, from 0, in the
+/// `clavilux_media::sounds` lists them), and the channel within that stream, from 0, in the
 /// order of the stream's own layout (5.1 is L R C LFE Ls Rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Pick {
@@ -325,7 +325,7 @@ impl Reader {
             Layout::Auto(_) => Vec::new(),
         };
         let origin = if media.facts.video.is_some() {
-            columbina_media::video_start(path).map_err(cannot)?
+            clavilux_media::video_start(path).map_err(cannot)?
         } else {
             source.start()
         };
@@ -468,14 +468,14 @@ impl Reader {
 mod tests {
     use super::*;
     use crate::test_media::{media, Sample};
-    use columbina_model::Project;
+    use clavilux_model::Project;
 
     /// The media of a sample of the tests, probed.
     fn of(sample: Sample) -> Option<Media> {
         let made = media(sample)?;
-        let mut media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let mut media = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
         media.path = made.path.to_string_lossy().into_owned();
-        media.facts = columbina_media::probe(&made.path).unwrap();
+        media.facts = clavilux_media::probe(&made.path).unwrap();
         Some(media)
     }
 
@@ -749,16 +749,16 @@ mod tests {
     }
 
     /// A clip of the sample whose channels are mapped so.
-    fn mapped(maps: Option<Vec<columbina_model::ChannelMap>>) -> Clip {
+    fn mapped(maps: Option<Vec<clavilux_model::ChannelMap>>) -> Clip {
         let mut clip = Clip::clone(&Project::sample().timelines[0].tracks[1].clips[0]);
         clip.channels = maps;
         clip
     }
 
-    fn channel(picks: &[(u32, u32)]) -> columbina_model::ChannelMap {
-        columbina_model::ChannelMap {
+    fn channel(picks: &[(u32, u32)]) -> clavilux_model::ChannelMap {
+        clavilux_model::ChannelMap {
             remix: None,
-            source: columbina_model::ChannelSources(
+            source: clavilux_model::ChannelSources(
                 picks
                     .iter()
                     .map(|&(stream, channel)| ChannelSource { stream, channel })

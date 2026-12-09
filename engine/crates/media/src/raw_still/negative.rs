@@ -23,7 +23,7 @@
 //! highlights and to the demosaic.
 //!
 //! Behind a pattern of X-Trans, six by six sites, the superpixels are its cells of three by
-//! three, a third of each side ([`columbina_raw::Demosaic::size_behind`]), and there is no binned
+//! three, a third of each side ([`clavilux_raw::Demosaic::size_behind`]), and there is no binned
 //! plane: its sites of a colour are not two periods apart. Levels 1 and 2 of it are its cells
 //! made the size of the level between their pixels ([`resized`]).
 
@@ -35,7 +35,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_raw::{demosaic, Cfa, Develop, Developed, Mosaic, Plane, Sensor};
+use clavilux_raw::{demosaic, Cfa, Develop, Developed, Mosaic, Plane, Sensor};
 
 use crate::raw::{RawSettings, SettingSpec, Tier};
 use crate::MediaError;
@@ -131,7 +131,7 @@ impl std::fmt::Debug for Negative {
 }
 
 /// A developing that failed, as media fails.
-fn undeveloped(error: &columbina_raw::RawError) -> MediaError {
+fn undeveloped(error: &clavilux_raw::RawError) -> MediaError {
     MediaError::Unsupported(format!("the raw file cannot be developed: {error}"))
 }
 
@@ -141,8 +141,8 @@ impl Negative {
     /// # Errors
     /// The mosaic is not as its sensor says (its levels, its area).
     pub fn of(mosaic: Mosaic, sensor: Sensor) -> Result<Negative, MediaError> {
-        let linear = columbina_raw::develop::linear(&mosaic, &sensor)
-            .map_err(|error| undeveloped(&error))?;
+        let linear =
+            clavilux_raw::develop::linear(&mosaic, &sensor).map_err(|error| undeveloped(&error))?;
         let size = (linear.width as u32, linear.height as u32);
         let quarter = if matches!(linear.cfa, Cfa::XTrans(_)) {
             Plane {
@@ -195,12 +195,12 @@ impl Negative {
         let develop = self.sensing.develop(settings, size)?;
         let developed = if size == Size::Quarter && self.quarter.values.len() >= 4 {
             let plane =
-                columbina_raw::develop::balanced(&self.quarter, develop.gains, develop.highlights);
+                clavilux_raw::develop::balanced(&self.quarter, develop.gains, develop.highlights);
             let mut picture = demosaic::superpixel(&plane);
             picture.transform(&develop.matrix);
             picture
         } else {
-            let picture = columbina_raw::develop(&self.mosaic, &self.sensing.sensor, &develop)
+            let picture = clavilux_raw::develop(&self.mosaic, &self.sensing.sensor, &develop)
                 .map_err(|error| undeveloped(&error))?;
             if matches!(self.mosaic.cfa, Cfa::XTrans(_)) && size != Size::Full {
                 let factor = 1_u32 << size.level();
@@ -222,12 +222,12 @@ impl Negative {
 pub fn read(path: &Path) -> Result<(Negative, i32), MediaError> {
     crate::probe::checked(path)?;
     let size = std::fs::metadata(path)?.len();
-    if size > columbina_libraw::MOST_FILE_BYTES {
+    if size > clavilux_libraw::MOST_FILE_BYTES {
         return Err(MediaError::Unsupported(format!(
             "the raw file is {size} bytes, more than a raw file is read with"
         )));
     }
-    let raw = columbina_libraw::read(std::fs::read(path)?).map_err(super::failed)?;
+    let raw = clavilux_libraw::read(std::fs::read(path)?).map_err(super::failed)?;
     let flip = raw.described.flip;
     Ok((Negative::of(raw.mosaic, raw.sensor)?, flip))
 }
@@ -358,7 +358,7 @@ fn inverse(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use columbina_libraw::synthetic::Dng;
+    use clavilux_libraw::synthetic::Dng;
 
     use super::*;
     use crate::raw::SettingValue;
@@ -454,7 +454,7 @@ mod tests {
             let (developed, develop) = negative.develop(&RawSettings::default(), size).unwrap();
             assert_eq!((developed.width, developed.height), wanted, "{size:?}");
             assert_eq!(Size::for_level(size.level()), size);
-            let superpixels = develop.demosaic == columbina_raw::Demosaic::Superpixel;
+            let superpixels = develop.demosaic == clavilux_raw::Demosaic::Superpixel;
             assert_eq!(superpixels, size != Size::Full, "{size:?}");
         }
         assert_eq!(Size::for_level(7), Size::Quarter);

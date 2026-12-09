@@ -36,7 +36,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; localStorage.clear(); });
 
 const link = (from: string, to: string) => ({ from, to, kind: 'rgb' as const, input: 0 });
 /** The node of the Photo tab, its Exposure at half a stop. */
@@ -231,7 +231,7 @@ describe('the Color page grading photos', () => {
   });
 
   it('goes along the strip by an arrow with ⌘ on a Mac, which holds it in the place of Ctrl, as Ctrl with an arrow goes', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     await mountPhotos();
     await gradePhotos();
     const strip = document.querySelector<HTMLElement>('[data-test="color-photo-strip"]')!;
@@ -243,7 +243,7 @@ describe('the Color page grading photos', () => {
   });
 
   it('takes no arrow of the strip with the Windows key held on Windows, with Ctrl or without', async () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     await mountPhotos();
     await gradePhotos();
     const strip = document.querySelector<HTMLElement>('[data-test="color-photo-strip"]')!;

@@ -1,6 +1,6 @@
 //! Read-only clipboard capture. Cut and paste remain ordinary revision-checked transactions.
 
-use columbina_model::edit::copy_clips;
+use clavilux_model::edit::copy_clips;
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 

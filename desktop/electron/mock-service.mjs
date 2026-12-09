@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline';
 import { createReplayService } from '../src/replay.shared.js';
 
 let ending = false;
-const diagnostics = process.env.COLUMBINA_REPLAY_DIAGNOSTICS === '1';
+const diagnostics = process.env.CLAVILUX_REPLAY_DIAGNOSTICS === '1';
 const methods = new Map();
 const finish = () => {
   if (ending) return;

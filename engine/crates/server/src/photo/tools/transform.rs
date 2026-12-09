@@ -7,8 +7,8 @@
 //! pending look; Enter applies the transform as one `set_layer` of the layer's content, one step,
 //! and Esc puts the layer back as it was. The marks show the box and its handles.
 
-use columbina_model::layers::{Affine, LayerContent};
-use columbina_view::{Cursor, PointerKind};
+use clavilux_model::layers::{Affine, LayerContent};
+use clavilux_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{bad_option, entries, finite, flag_of, is_left, picture_box, refused};
@@ -516,9 +516,9 @@ mod tests {
     //! |---|---|---|
     //! | `CLOSE` | 1e-9 | the maps are of a few products and sums of numbers of a few digits |
 
-    use columbina_model::layers::{Affine, LayerContent};
-    use columbina_pixels::Store;
-    use columbina_view::PointerKind;
+    use clavilux_model::layers::{Affine, LayerContent};
+    use clavilux_pixels::Store;
+    use clavilux_view::PointerKind;
 
     use super::{dragged, grip_at, Grip, Transform};
     use crate::photo::tools::fill::tests::{applied, layer_of};

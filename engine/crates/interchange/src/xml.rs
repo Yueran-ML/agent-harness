@@ -1,6 +1,6 @@
 //! XML from outside, parsed: the one place of this crate that does.
 
-use columbina_model::xml::check;
+use clavilux_model::xml::check;
 
 /// The tree of `text`, which is parsed only where [`check`] lets it be. `too_much` makes an
 /// error of why it does not, and `no_xml` one of why the text is not XML. The text may have a
@@ -21,7 +21,7 @@ pub(crate) fn parsed<E>(
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::xml::DEEPEST;
+    use clavilux_model::xml::DEEPEST;
 
     use super::*;
 

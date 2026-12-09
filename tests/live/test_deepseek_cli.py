@@ -1,7 +1,7 @@
 """The real DeepSeek service in a conversation at a terminal. Skipped unless the key is set.
 
 The conversation is the one of ``tests/apps/cli``: the program that
-``columbina`` starts without a command, with a script at the terminal. Here
+``clavilux`` starts without a command, with a script at the terminal. Here
 the model is the real one, so the script cannot know what will be on the
 screen and when. It gives the task and says yes to every question, for the
 rest of the session where that is offered and for this once where it is
@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from columbina.apps.launcher import main
+from clavilux.apps.launcher import main
 from support import user as at_the_terminal
 from support.scenario import TASK, check, fresh
 
@@ -36,8 +36,8 @@ ENTER = "\r"
 @pytest.fixture
 def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A copy of the repository, and a data directory that is thrown away."""
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "agents"))
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "agents"))
     return fresh(tmp_path / "repository", monkeypatch)
 
 

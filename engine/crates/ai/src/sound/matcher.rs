@@ -43,8 +43,8 @@ use std::f64::consts::TAU;
 use std::fmt;
 use std::sync::Arc;
 
-use columbina_model::audio::fx::{EqBand, EqKind, Equalizer};
-use columbina_model::audio::sound_ai::{MOST_DB as AMBIENCE_MOST_DB, OFF_DB};
+use clavilux_model::audio::fx::{EqBand, EqKind, Equalizer};
+use clavilux_model::audio::sound_ai::{MOST_DB as AMBIENCE_MOST_DB, OFF_DB};
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
 use serde::{Deserialize, Serialize};

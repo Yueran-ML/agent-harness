@@ -1,9 +1,9 @@
 //! The tracking of a Power Window (T24): kept apart from the window's own Transform and keys,
 //! read and written exactly, checked, and composed after the window's own placement.
 
-use columbina_model::grade::window::tracking::{Mode, Motion, TrackData, WindowTracking};
-use columbina_model::grade::{Interp, Key, Link, Node, Param, Window, WindowShape};
-use columbina_model::{apply, Op, OpError, Project, Target};
+use clavilux_model::grade::window::tracking::{Mode, Motion, TrackData, WindowTracking};
+use clavilux_model::grade::{Interp, Key, Link, Node, Param, Window, WindowShape};
+use clavilux_model::{apply, Op, OpError, Project, Target};
 use serde_json::{json, Value};
 
 type Spoil = fn(&mut Value);

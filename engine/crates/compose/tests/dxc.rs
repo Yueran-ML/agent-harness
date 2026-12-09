@@ -1,27 +1,27 @@
 //! Microsoft's DXC beside the executable, as the package of the desktop brings it beside
-//! `columbina-engine.exe`: the card is made with it, and a grade of several nodes is compiled
+//! `clavilux-engine.exe`: the card is made with it, and a grade of several nodes is compiled
 //! and drawn with it.
 //!
 //! Ignored, since nothing puts the DLLs in `target/`: the tests of the engine compile with FXC.
 //! To run it, by hand, under the lock of the card:
 //!
-//! 1. build it: `cargo test -p columbina-compose --test dxc --no-run`, which names the
+//! 1. build it: `cargo test -p clavilux-compose --test dxc --no-run`, which names the
 //!    executable (`target\debug\deps\dxc-<hash>.exe`);
 //! 2. copy `dxcompiler.dll` and `dxil.dll` of the Windows SDK (`C:\Program Files
 //!    (x86)\Windows Kits\10\Redist\D3D\x64`, 1.8.2502 or later) beside that executable;
-//! 3. `cargo test -p columbina-compose --test dxc -- --ignored --exact
-//!    dxc_beside_the_executable_compiles_the_shaders`, without `COLUMBINA_DX12_COMPILER`;
+//! 3. `cargo test -p clavilux-compose --test dxc -- --ignored --exact
+//!    dxc_beside_the_executable_compiles_the_shaders`, without `CLAVILUX_DX12_COMPILER`;
 //! 4. delete the two DLLs again.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_compose::grade::{stage_of, GradeOptions, NoLuts};
-use columbina_compose::{
+use clavilux_compose::grade::{stage_of, GradeOptions, NoLuts};
+use clavilux_compose::{
     ChosenBy, CompilerKind, Compositor, Gpu, LayerColor, Preference, Scene, SceneLayer, Source,
     Target, Transform, COMPILER_VARIABLE,
 };
-use columbina_model::grade::{Corrector, Grade, Link, Node, NodeKind, Param, Port, OUTPUT, SOURCE};
+use clavilux_model::grade::{Corrector, Grade, Link, Node, NodeKind, Param, Port, OUTPUT, SOURCE};
 
 const WIDTH: u32 = 64;
 const HEIGHT: u32 = 36;
@@ -61,8 +61,8 @@ fn serial(count: usize) -> Grade {
 fn set(corrector: &mut Corrector) {
     corrector.primaries.gain.y = Param::Fixed(1.05);
     corrector.curves.y.points =
-        columbina_model::grade::fixed_points(&[[0.0, 0.0], [0.4, 0.38], [1.0, 1.0]]);
-    corrector.hsl.hue_vs_sat = columbina_model::grade::fixed_points(&[[0.0, 0.1], [0.5, -0.1]]);
+        clavilux_model::grade::fixed_points(&[[0.0, 0.0], [0.4, 0.38], [1.0, 1.0]]);
+    corrector.hsl.hue_vs_sat = clavilux_model::grade::fixed_points(&[[0.0, 0.1], [0.5, -0.1]]);
 }
 
 #[test]
@@ -111,8 +111,8 @@ fn dxc_beside_the_executable_compiles_the_shaders() {
                     grade: stage_of(&serial(nodes), 0.0, &GradeOptions::default(), &NoLuts),
                     ..LayerColor::default()
                 },
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             }],
             ..Scene::default()
         };

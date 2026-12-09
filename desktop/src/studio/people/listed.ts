@@ -105,7 +105,7 @@ export function byMedia(faces: readonly Pick<ListedFace, 'media' | 'track'>[]): 
 }
 
 /** The kind of data of faces dragged in the window: the session they are of, and each face's media and track. */
-export const FACES_DRAG = 'application/x-columbina-faces';
+export const FACES_DRAG = 'application/x-clavilux-faces';
 
 /** What a drag of faces carries. */
 export function facesDragData(session: number, faces: readonly Pick<ListedFace, 'media' | 'track'>[]): string {

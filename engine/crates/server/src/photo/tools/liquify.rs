@@ -11,9 +11,9 @@
 //! the pointer places dabs along its path a tenth of the brush's radius apart, at the pointer's
 //! place in the stack (`ToolEvent::at_target`), each of the brush's size, its density, and its
 //! pressure times its rate times the pressure of a pen; each is done with
-//! `columbina_warp::brush::apply` to the field and the freeze mask in memory, in their own corner
+//! `clavilux_warp::brush::apply` to the field and the freeze mask in memory, in their own corner
 //! samples (the tiles under a dab read from their sets as a dab first reaches them), and its change
-//! of the field is then held by `columbina_warp::jacobian::limit` so that the warp nowhere squeezes
+//! of the field is then held by `clavilux_warp::jacobian::limit` so that the warp nowhere squeezes
 //! a cell below 0.3 of its area, and so folds nowhere. Reconstruct and smooth go from the field as
 //! the stroke found it: a stroke takes each sample towards no displacement, or towards that field
 //! blurred, as far as the strongest of its dabs there takes it, however many dabs pass over it.
@@ -37,16 +37,16 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_model::grade::{Composite, LONGEST_LABEL};
-use columbina_model::layers::{self, Hash, Layer, LayerContent, FIELD_CELL, GRADE_LAYER};
-use columbina_model::{Look, Project};
-use columbina_pixels::{
+use clavilux_model::grade::{Composite, LONGEST_LABEL};
+use clavilux_model::layers::{self, Hash, Layer, LayerContent, FIELD_CELL, GRADE_LAYER};
+use clavilux_model::{Look, Project};
+use clavilux_pixels::{
     read_field, read_r8, write_field, write_r8, Digest, Format, PixelsError, Plane, Rect, Store,
     TileSet, TILE,
 };
-use columbina_view::{Button, Cursor, PointerKind};
-use columbina_warp::brush::{self, Brush, Dab};
-use columbina_warp::{jacobian, Field};
+use clavilux_view::{Button, Cursor, PointerKind};
+use clavilux_warp::brush::{self, Brush, Dab};
+use clavilux_warp::{jacobian, Field};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -1868,7 +1868,7 @@ mod tests {
     //! the dab; a stroke refused as stale where its target changed meanwhile; the target found;
     //! Esc unstaging what a stroke staged; and the tool bound through its context, which needs a
     //! graphics card for its drawer: without one that test is skipped, as the compositor's are
-    //! (`columbina_compose::gpu_for_tests`).
+    //! (`clavilux_compose::gpu_for_tests`).
     //!
     //! Bounds of these tests, guessed until they have run:
     //!
@@ -1882,15 +1882,15 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use columbina_model::grade::Composite;
-    use columbina_model::layers::{Affine, Hash, Layer, LayerContent, FIELD_CELL};
-    use columbina_model::{History, Look, Op, Project};
-    use columbina_pixels::{
+    use clavilux_model::grade::Composite;
+    use clavilux_model::layers::{Affine, Hash, Layer, LayerContent, FIELD_CELL};
+    use clavilux_model::{History, Look, Op, Project};
+    use clavilux_pixels::{
         read_field, write_field, Digest, Format, Kind as Stored, Plane, Rect, Store, TileSet,
     };
-    use columbina_view::{Button, Cursor, PointerKind};
-    use columbina_warp::brush::{Brush, Dab};
-    use columbina_warp::jacobian;
+    use clavilux_view::{Button, Cursor, PointerKind};
+    use clavilux_warp::brush::{Brush, Dab};
+    use clavilux_warp::jacobian;
     use serde_json::{json, Value};
 
     use super::{
@@ -2735,7 +2735,7 @@ mod tests {
 
     #[test]
     fn the_tool_bound_through_its_context_shows_a_pending_look_and_commits_once() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();

@@ -15,11 +15,11 @@
 
 use std::sync::Arc;
 
-use columbina_model::grade::Composite;
-use columbina_model::layers::{Hash, Layer, LayerContent, Mask, Smooth};
-use columbina_model::photo_analysis::{mesh, Analysis, Face, Parts};
-use columbina_model::Project;
-use columbina_pixels::{raster, read_r8, Digest, Plane, Rect, Store};
+use clavilux_model::grade::Composite;
+use clavilux_model::layers::{Hash, Layer, LayerContent, Mask, Smooth};
+use clavilux_model::photo_analysis::{mesh, Analysis, Face, Parts};
+use clavilux_model::Project;
+use clavilux_pixels::{raster, read_r8, Digest, Plane, Rect, Store};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -398,10 +398,10 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use columbina_model::layers::{Hash, LayerContent, Mask, Smooth};
-    use columbina_model::photo_analysis::{mesh, Analysis, Face, Parts, ANALYSIS_VERSION};
-    use columbina_model::{Media, Photo, Project};
-    use columbina_pixels::{read_r8, write_r8, Digest, Format, Plane, Rect, Store, TileSet};
+    use clavilux_model::layers::{Hash, LayerContent, Mask, Smooth};
+    use clavilux_model::photo_analysis::{mesh, Analysis, Face, Parts, ANALYSIS_VERSION};
+    use clavilux_model::{Media, Photo, Project};
+    use clavilux_pixels::{read_r8, write_r8, Digest, Format, Plane, Rect, Store, TileSet};
     use serde_json::{json, Value};
 
     use super::{made, outcome, smoothing, Asked, Skin, NAME};

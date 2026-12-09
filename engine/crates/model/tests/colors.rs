@@ -1,10 +1,10 @@
 //! The operations of colour management, one by one: what each does, what it gives back, and
 //! what it refuses; and the colour settings of a project as it is read.
 
-use columbina_model::color_management::{
+use clavilux_model::color_management::{
     media_input, AcesVersion, ColorSettings, LutPair, MediaInput, Pipeline, Preset, Science,
 };
-use columbina_model::{
+use clavilux_model::{
     apply, apply_done, Basis, Change, ColorOverride, History, Levels, Op, OpError, Project,
     ReadError, TransactionError,
 };
@@ -440,7 +440,7 @@ fn a_source_clip_has_its_luts_and_its_inverse_drt_set_by_hand() {
         );
     }
     // Media without a picture has none.
-    let mut sound = columbina_model::Media::clone(&project.media[0]);
+    let mut sound = clavilux_model::Media::clone(&project.media[0]);
     sound.id = "sound".into();
     sound.facts.video = None;
     sound.color_override = ColorOverride::default();
@@ -472,10 +472,10 @@ fn a_source_clip_has_its_luts_and_its_inverse_drt_set_by_hand() {
 #[test]
 fn camera_raw_and_media_without_a_picture_keep_what_they_are() {
     let mut project = Project::sample();
-    let mut raw = columbina_model::Media::clone(&project.media[0]);
+    let mut raw = clavilux_model::Media::clone(&project.media[0]);
     raw.id = "raw".into();
     raw.facts.video.as_mut().unwrap().codec = "braw".into();
-    let mut sound = columbina_model::Media::clone(&project.media[0]);
+    let mut sound = clavilux_model::Media::clone(&project.media[0]);
     sound.id = "sound".into();
     sound.facts.video = None;
     for media in [raw, sound] {
@@ -501,7 +501,7 @@ fn camera_raw_and_media_without_a_picture_keep_what_they_are() {
         OpError::NoStream { .. }
     ));
     // Media taken in with a colour that it cannot have is refused too.
-    let mut sound = columbina_model::Media::clone(&project.media[0]);
+    let mut sound = clavilux_model::Media::clone(&project.media[0]);
     sound.id = "silent".into();
     sound.facts.video = None;
     sound.color_override.levels = Levels::Video;
@@ -628,11 +628,11 @@ fn media_is_in_the_space_of_its_hand_its_file_or_the_project_as_colour_managemen
     );
     // The file says BT.709 and PQ.
     let mut hdr = media.clone();
-    hdr.facts.video.as_mut().unwrap().color = Some(columbina_model::ColorFacts {
+    hdr.facts.video.as_mut().unwrap().color = Some(clavilux_model::ColorFacts {
         primaries: 9,
         transfer: 16,
         matrix: 9,
-        ..columbina_model::ColorFacts::default()
+        ..clavilux_model::ColorFacts::default()
     });
     assert_eq!(
         media_input(&project.color, &hdr),

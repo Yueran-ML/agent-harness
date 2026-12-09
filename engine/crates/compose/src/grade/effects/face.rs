@@ -1,7 +1,7 @@
 //! The code of Face Refinement (pp. 3535–3542; video spec §16.2): what its node does to the face
 //! that its job tracked, within the regions of the face that its two planes lay over the
 //! picture ([`PlaneKind::FaceRegions`] and [`PlaneKind::FaceDetail`], made by the server of the
-//! face's mesh, as `columbina_ai::vision::mesh` lays them).
+//! face's mesh, as `clavilux_ai::vision::mesh` lays them).
 //!
 //! - **Skin**: the internal skin model keys the pixels whose luma, tint and warmth lie within
 //!   Skin Isolation's Shadow, Tint and Temp Ranges (each 0 to 1 over the span of people's skins),
@@ -36,7 +36,7 @@
 //! nothing of its node (its `effect_key` stays 1): what it does is within the face, and the node's
 //! corrections are done to its picture as the node's key says.
 
-use columbina_model::grade::ai::{FaceRefinement, SkinSource};
+use clavilux_model::grade::ai::{FaceRefinement, SkinSource};
 
 use super::{EffectCode, PlaneKind};
 use crate::color::Filter;
@@ -209,8 +209,8 @@ fn params(settings: &FaceRefinement) -> [[f32; 4]; PARAMS] {
 mod tests {
     use std::sync::Arc;
 
-    use columbina_model::grade::ai::{FacePick, NodeEffect, SkinIsolation};
-    use columbina_model::grade::{Grade, Link, Node, NodeKind, OUTPUT, SOURCE};
+    use clavilux_model::grade::ai::{FacePick, NodeEffect, SkinIsolation};
+    use clavilux_model::grade::{Grade, Link, Node, NodeKind, OUTPUT, SOURCE};
 
     use super::*;
     use crate::grade::{GradeOptions, NoLuts, Prepared};

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from columbina.video.engine import UNEXPECTED, Engine, EngineError
+from clavilux.video.engine import UNEXPECTED, Engine, EngineError
 from support import fake_engine
 from support.fake_engine import Fake, RefusedError, served
 

@@ -1,5 +1,5 @@
 //! The camera, angle, scene, shot and take of media through the real engine connection.
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::json;
 
 use super::{engine, project, project_dir, Client};

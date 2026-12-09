@@ -11,10 +11,10 @@ from typing import Literal
 import pytest
 from pydantic import BaseModel
 
-import columbina.approval
-import columbina.fs
-import columbina.workflows.agents as agents_module
-from columbina.agent import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.workflows.agents as agents_module
+from clavilux.agent import (
     REQUEST,
     REQUEST_ERROR,
     STREAM,
@@ -24,7 +24,7 @@ from columbina.agent import (
     Retry,
     StreamFrame,
 )
-from columbina.approval import (
+from clavilux.approval import (
     APPROVAL,
     APPROVAL_ASK,
     ApprovalAskedEvent,
@@ -32,17 +32,17 @@ from columbina.approval import (
     ApprovalRequest,
     Outcome,
 )
-from columbina.fs import FS
-from columbina.kernel import Next
-from columbina.llm import CallConfig, Finish, LlmFailure, Usage, UsageChunk
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.llm.throttle import THROTTLE, Throttle
-from columbina.llm.throttle import Config as ThrottleConfig
-from columbina.lsp import LSP, Servers
-from columbina.lsp import Config as LspConfig
-from columbina.permissions import PERMISSIONS, Rule, RuleSet
-from columbina.retry import RetryEvent
-from columbina.session import (
+from clavilux.fs import FS
+from clavilux.kernel import Next
+from clavilux.llm import CallConfig, Finish, LlmFailure, Usage, UsageChunk
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.llm.throttle import THROTTLE, Throttle
+from clavilux.llm.throttle import Config as ThrottleConfig
+from clavilux.lsp import LSP, Servers
+from clavilux.lsp import Config as LspConfig
+from clavilux.permissions import PERMISSIONS, Rule, RuleSet
+from clavilux.retry import RetryEvent
+from clavilux.session import (
     SESSION_EVENT,
     AssistantAttemptEvent,
     AssistantMessageEvent,
@@ -50,11 +50,11 @@ from columbina.session import (
     Session,
     ToolResultEvent,
 )
-from columbina.tools import Tool, ToolRun
-from columbina.workflows.config import Config
-from columbina.workflows.events import WORKFLOW_ASK, RunAnswer, RunQuestion, WorkflowUsageEvent
-from columbina.workflows.spending import SpendHeld, SpendPermit
-from columbina.workflows.types import Held
+from clavilux.tools import Tool, ToolRun
+from clavilux.workflows.config import Config
+from clavilux.workflows.events import WORKFLOW_ASK, RunAnswer, RunQuestion, WorkflowUsageEvent
+from clavilux.workflows.spending import SpendHeld, SpendPermit
+from clavilux.workflows.types import Held
 from support.loop import Harness, idle
 from workflows.test_agents import GUARD_SECONDS, Bench, CheckoutIsolation, NoArgs, bench
 from workflows.test_run import Factory
@@ -446,7 +446,7 @@ def approval_tool(harness: Harness, *, standing: str | None = "this target") -> 
 
 
 async def approval_bench(harness: Harness) -> Bench:
-    await harness.ctx.plugin(columbina.approval)
+    await harness.ctx.plugin(clavilux.approval)
     return await bench(harness)
 
 
@@ -738,8 +738,8 @@ async def test_optional_service_install_is_repeatable_and_preserves_artifact_bin
     harness: Harness,
 ) -> None:
     made = await bench(harness)
-    await harness.ctx.plugin(columbina.fs)
-    await harness.ctx.plugin(columbina.approval)
+    await harness.ctx.plugin(clavilux.fs)
+    await harness.ctx.plugin(clavilux.approval)
     fs = harness.ctx.use(FS)
     fs.grants.add(harness.ctx, "workflows", lambda access: False)
     servers = Servers(LspConfig())

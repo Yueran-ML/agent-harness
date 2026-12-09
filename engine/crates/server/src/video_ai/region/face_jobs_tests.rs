@@ -4,9 +4,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
-use columbina_model::grade::{Grade, Link, NodeKind, Port, OUTPUT, SOURCE};
-use columbina_model::retime::RetimeProcess;
-use columbina_model::{Speed, Time, TrackKind};
+use clavilux_model::grade::{Grade, Link, NodeKind, Port, OUTPUT, SOURCE};
+use clavilux_model::retime::RetimeProcess;
+use clavilux_model::{Speed, Time, TrackKind};
 
 use super::*;
 use crate::test_media::{self, Sample};
@@ -53,7 +53,7 @@ impl Finder for Fixed {
 fn project_of(path: &std::path::Path, speed: Speed, reverse: bool, rate: Rate) -> Project {
     let mut project = Project::sample();
     project.media[0].path = path.to_string_lossy().into_owned();
-    project.media[0].facts = columbina_media::probe(path).unwrap();
+    project.media[0].facts = clavilux_media::probe(path).unwrap();
     let video = project.media[0].facts.video.as_ref().unwrap();
     let first = if video.still { 0 } else { 20 };
     // The source of a clip of media is counted in the media's scale, which the media's frames
@@ -200,7 +200,7 @@ fn a_queued_face_track_covers_both_transition_handles_and_blend_frames() {
     let Some(media) = test_media::media(Sample::Fhd) else {
         return;
     };
-    let rate = columbina_media::probe(&media.path)
+    let rate = clavilux_media::probe(&media.path)
         .unwrap()
         .video
         .unwrap()
@@ -243,7 +243,7 @@ fn check_tracked_project(project: Project) {
         assert_eq!(required.runs(), [[0, 0]]);
     } else {
         let body =
-            columbina_model::keyframes::KeyClock::of(effect.clip, &project, effect.timeline.rate)
+            clavilux_model::keyframes::KeyClock::of(effect.clip, &project, effect.timeline.rate)
                 .shown()
                 .unwrap();
         assert!(

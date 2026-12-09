@@ -23,7 +23,7 @@
 //!
 //! # Whose counting it is
 //!
-//! The project is written with the timecode of the model (`columbina_model::timecode`), and the
+//! The project is written with the timecode of the model (`clavilux_model::timecode`), and the
 //! numbers are counted there: which frame a timecode numbers, which numbers drop-frame leaves
 //! out, and how many frames a day has. What is here is what the files of other editors need
 //! beside it: a timecode as its four numbers ([`Timecode`]), read however it is written (one
@@ -33,7 +33,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use columbina_model::{Rate, Timecode as Number};
+use clavilux_model::{Rate, Timecode as Number};
 
 /// Why a timecode cannot be counted or read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -139,7 +139,7 @@ impl FromStr for Timecode {
 
 /// How the frames of a rate are numbered: at what base, and which numbers are left out.
 ///
-/// The counting itself is the model's ([`columbina_model::Timecode`]), which the project is
+/// The counting itself is the model's ([`clavilux_model::Timecode`]), which the project is
 /// written with: this says which rates are counted, reads a timecode as the files of other
 /// editors write one, and says what is wrong with one that is not counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -1,9 +1,9 @@
 //! What a client is told of the sound of camera raw (plan R8).
 //!
 //! The sound of a file that a source of camera raw claims is read through that source, by the
-//! same readers as the sound of every other file ([`columbina_media::AudioDecoder`]): the
+//! same readers as the sound of every other file ([`clavilux_media::AudioDecoder`]): the
 //! mixer of the playback and of an export, the waveforms and the analyses. Where it cannot be
-//! read, why is kept by the file ([`columbina_media::unheard`]) until it is read again, and
+//! read, why is kept by the file ([`clavilux_media::unheard`]) until it is read again, and
 //! `raw.status` tells it of the media of that file as its `sound`:
 //!
 //! - `plugin`: the plugin failed as the sound was read (it could not be started, it ended, it
@@ -20,8 +20,8 @@
 
 use std::path::Path;
 
-use columbina_media::Unheard;
-use columbina_model::Media;
+use clavilux_media::Unheard;
+use clavilux_model::Media;
 use serde_json::{json, Value};
 
 /// What is told of the sound of `media`, where it could not be read when it was last read:
@@ -57,10 +57,10 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use columbina_model::Project;
+    use clavilux_model::Project;
 
     fn media(path: &str) -> Media {
-        let mut media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let mut media = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
         path.clone_into(&mut media.path);
         media
     }

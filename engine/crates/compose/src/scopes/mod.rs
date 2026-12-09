@@ -79,7 +79,7 @@ pub(crate) mod reference;
 #[cfg(test)]
 mod tests;
 
-use columbina_model::{Gamma, Gamut};
+use clavilux_model::{Gamma, Gamut};
 
 pub use card::{Scope, ScopeImage, Scopes};
 pub use graticule::{Graticule, Label, Line, Mark};

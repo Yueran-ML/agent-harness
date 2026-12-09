@@ -32,9 +32,9 @@
 
 use std::ops::Range;
 
-use columbina_model::resolve::AudioPiece;
-use columbina_model::retime::SoundLine;
-use columbina_model::{Clip, Timeline};
+use clavilux_model::resolve::AudioPiece;
+use clavilux_model::retime::SoundLine;
+use clavilux_model::{Clip, Timeline};
 
 use crate::constants::MAX_CHANNELS;
 use crate::feed::{ClipFeed, FeedError};

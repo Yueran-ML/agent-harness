@@ -15,14 +15,14 @@
 //! by name, in a release build:
 //!
 //! ```text
-//! cargo test --release -p columbina-server --bin columbina-engine session::counts -- --include-ignored --nocapture
+//! cargo test --release -p clavilux-server --bin clavilux-engine session::counts -- --include-ignored --nocapture
 //! ```
 
-use columbina_model::count;
-use columbina_model::samples::bounds::Bounds;
-use columbina_model::samples::large::{Size, Spec, Unshared};
-use columbina_model::samples::session::{session, Step, WHEEL};
-use columbina_store::samples::write_large;
+use clavilux_model::count;
+use clavilux_model::samples::bounds::Bounds;
+use clavilux_model::samples::large::{Size, Spec, Unshared};
+use clavilux_model::samples::session::{session, Step, WHEEL};
+use clavilux_store::samples::write_large;
 
 use super::*;
 

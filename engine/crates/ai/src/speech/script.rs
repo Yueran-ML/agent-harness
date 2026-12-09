@@ -33,7 +33,7 @@
 
 use std::collections::HashSet;
 
-use columbina_model::transcript::Transcript;
+use clavilux_model::transcript::Transcript;
 
 /// What a unit of a sentence that matches a unit said scores.
 pub const MATCH: i32 = 2;

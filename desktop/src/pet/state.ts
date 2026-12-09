@@ -1,5 +1,5 @@
 /**
- * What a task is doing, as the plugin columbina.pets writes it to the file of its state, and the
+ * What a task is doing, as the plugin clavilux.pets writes it to the file of its state, and the
  * shell hands it on to the window of the pet.
  */
 export type PetState = 'idle' | 'thinking' | 'review' | 'waiting' | 'failed' | 'done';

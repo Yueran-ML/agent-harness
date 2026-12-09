@@ -13,9 +13,9 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.workflows.script import operators
-from columbina.workflows.script.errors import ScriptError, ScriptLimit, Where
-from columbina.workflows.script.operators import (
+from clavilux.workflows.script import operators
+from clavilux.workflows.script.errors import ScriptError, ScriptLimit, Where
+from clavilux.workflows.script.operators import (
     binary,
     compare,
     formatted,
@@ -28,7 +28,7 @@ from columbina.workflows.script.operators import (
     mapping_setdefault,
     unary,
 )
-from columbina.workflows.script.values import Builtin, Limits, size_of
+from clavilux.workflows.script.values import Builtin, Limits, size_of
 
 HERE = Where(7, 9)
 DEFAULT_LIMITS = Limits()

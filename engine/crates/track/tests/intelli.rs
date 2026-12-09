@@ -16,7 +16,7 @@ mod support;
 
 use std::sync::atomic::AtomicBool;
 
-use columbina_track::{
+use clavilux_track::{
     run_intelli, run_watching, Coarse, Components, Direction, Job, Luma, Mat3, PointOptions,
     Region, Report, Step, TrackData, TrackError, Tracker,
 };

@@ -5,12 +5,12 @@
 //! The tests that need a desktop are ignored unless asked for:
 //!
 //! ```text
-//! cargo test -p columbina-view --test window -- --ignored
+//! cargo test -p clavilux-view --test window -- --ignored
 //! ```
 //!
 //! They put a window on top of the others for a few seconds and move the mouse for a moment
 //! (it is put back). They need the desktop to be seen: not locked, nothing of the system over
-//! the window. Where it cannot be, `COLUMBINA_VIEW_LOCKED=1` reads what the window shows with
+//! the window. Where it cannot be, `CLAVILUX_VIEW_LOCKED=1` reads what the window shows with
 //! `PrintWindow` instead of from the screen, and makes no click: the drawing, the moving and
 //! the hiding are checked, the input is not.
 #![cfg(windows)]
@@ -21,8 +21,8 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use columbina_compose::{Gpu, Preference};
-use columbina_view::{Event, NativePicture, Picture, RawParent, Rect, View, ViewError};
+use clavilux_compose::{Gpu, Preference};
+use clavilux_view::{Event, NativePicture, Picture, RawParent, Rect, View, ViewError};
 use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -106,14 +106,14 @@ impl Parent {
                 lpfnWndProc: Some(parent_procedure),
                 hInstance: instance.into(),
                 hbrBackground: CreateSolidBrush(COLORREF(red | green << 8 | blue << 16)),
-                lpszClassName: w!("ColumbinaTestParent"),
+                lpszClassName: w!("ClaviluxTestParent"),
                 ..WNDCLASSEXW::default()
             };
             RegisterClassExW(&raw const class);
             let window = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-                w!("ColumbinaTestParent"),
-                w!("columbina-view test"),
+                w!("ClaviluxTestParent"),
+                w!("clavilux-view test"),
                 WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN,
                 x,
                 y,
@@ -272,13 +272,13 @@ fn window_area(window: isize) -> (Vec<u8>, i32) {
 enum Seen {
     /// From the screen, as the user sees it.
     Screen,
-    /// From the window, with `PrintWindow`: where `COLUMBINA_VIEW_LOCKED` is 1, as when the
+    /// From the window, with `PrintWindow`: where `CLAVILUX_VIEW_LOCKED` is 1, as when the
     /// desktop is locked. Then nothing is clicked.
     Window,
 }
 
 fn seen() -> Seen {
-    if std::env::var("COLUMBINA_VIEW_LOCKED").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_VIEW_LOCKED").as_deref() == Ok("1") {
         Seen::Window
     } else {
         Seen::Screen
@@ -393,13 +393,13 @@ fn solid(width: u32, height: u32, codes: [u8; 3]) -> (Arc<NativePicture>, [u8; 3
         luma + 1.8556 * cb,
     ]
     .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8);
-    (Arc::new(columbina_compose::yuv::native_of(picture)), rgb)
+    (Arc::new(clavilux_compose::yuv::native_of(picture)), rgb)
 }
 
 /// A view kept to SDR: what the screen shows is read back in 8 bits, and a monitor with HDR on
 /// would show the picture at the white of SDR of Windows, which a copy of the screen does not
 /// keep.
-fn sdr_view(parent: RawParent, rect: Rect, gpu: Arc<Gpu>, report: columbina_view::Report) -> View {
+fn sdr_view(parent: RawParent, rect: Rect, gpu: Arc<Gpu>, report: clavilux_view::Report) -> View {
     View::attach_with_hdr(parent, rect, gpu, report, false).unwrap()
 }
 
@@ -410,7 +410,7 @@ fn gpu() -> Arc<Gpu> {
 
 #[test]
 fn a_parent_that_is_not_a_window_is_refused() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let rect = Rect {
@@ -433,7 +433,7 @@ fn a_parent_that_is_not_a_window_is_refused() {
 #[ignore = "needs a desktop that can be seen: run with --ignored"]
 #[allow(clippy::too_many_lines)]
 fn a_view_draws_in_its_parent_follows_it_and_lets_the_input_through() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(160, 160, 800, 480);
     let events = Arc::new(Mutex::new(Vec::new()));
     let report = {
@@ -460,7 +460,7 @@ fn a_view_draws_in_its_parent_follows_it_and_lets_the_input_through() {
     if seen() == Seen::Screen {
         parent.assert_seen(parent.on_screen(centre.0, centre.1));
     } else {
-        eprintln!("read with PrintWindow: COLUMBINA_VIEW_LOCKED is 1");
+        eprintln!("read with PrintWindow: CLAVILUX_VIEW_LOCKED is 1");
     }
 
     // Black at first, then the picture, over the rectangle and nowhere else.
@@ -587,7 +587,7 @@ fn a_view_draws_in_its_parent_follows_it_and_lets_the_input_through() {
 #[test]
 #[ignore = "needs a desktop that can be seen: run with --ignored"]
 fn a_view_whose_parent_is_destroyed_is_gone() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(1000, 700, 300, 200);
     let rect = Rect {
         x: 10,
@@ -636,7 +636,7 @@ fn a_view_whose_parent_is_destroyed_is_gone() {
 #[test]
 #[ignore = "needs a desktop: run with --ignored"]
 fn a_frame_that_hangs_hides_the_view_until_it_returns() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(1000, 160, 400, 300);
     let events = Arc::new(Mutex::new(Vec::new()));
     let report = {
@@ -708,7 +708,7 @@ fn a_frame_that_hangs_hides_the_view_until_it_returns() {
 #[test]
 #[ignore = "needs a desktop that can be seen: run with --ignored"]
 fn two_views_on_one_card_each_draw_their_own_picture() {
-    columbina_view::prepare_process();
+    clavilux_view::prepare_process();
     let parent = Parent::open(160, 700, 600, 260);
     let gpu = gpu();
     let rect = |x: i32| Rect {
@@ -765,8 +765,8 @@ fn two_views_on_one_card_each_draw_their_own_picture() {
 #[test]
 #[ignore = "needs a desktop that can be seen: run with --ignored"]
 fn composed_textures_share_the_device_and_are_replaced_after_a_device_change() {
-    use columbina_compose::{Compositor, Scene, SceneLayer, Source, Target};
-    columbina_view::prepare_process();
+    use clavilux_compose::{Compositor, Scene, SceneLayer, Source, Target};
+    clavilux_view::prepare_process();
     let parent = Parent::open(160, 500, 600, 260);
     let first_gpu = gpu();
     let rect = |x| Rect {
@@ -798,11 +798,11 @@ fn composed_textures_share_the_device_and_are_replaced_after_a_device_change() {
                     height: 36,
                     layers: vec![SceneLayer {
                         source: Source::Color(color),
-                        transform: columbina_compose::Transform::default(),
+                        transform: clavilux_compose::Transform::default(),
                         opacity: 1.0,
-                        color: columbina_compose::LayerColor::default(),
-                        crop: columbina_compose::Crop::NONE,
-                        composite: columbina_compose::Composite::Normal,
+                        color: clavilux_compose::LayerColor::default(),
+                        crop: clavilux_compose::Crop::NONE,
+                        composite: clavilux_compose::Composite::Normal,
                     }],
                     ..Default::default()
                 },
@@ -849,7 +849,7 @@ fn composed_textures_share_the_device_and_are_replaced_after_a_device_change() {
 }
 
 /// What the view says it shows, once its drawer has found it.
-fn display_of(view: &View) -> columbina_view::Display {
+fn display_of(view: &View) -> clavilux_view::Display {
     let deadline = Instant::now() + WAIT;
     loop {
         if let Some(display) = view.display() {
@@ -868,8 +868,8 @@ fn display_of(view: &View) -> columbina_view::Display {
 #[test]
 #[ignore = "needs a desktop: run with --ignored --nocapture, and read what it says"]
 fn the_view_reports_the_hdr_of_its_monitor() {
-    use columbina_view::{Content, HdrTransfer, Output};
-    columbina_view::prepare_process();
+    use clavilux_view::{Content, HdrTransfer, Output};
+    clavilux_view::prepare_process();
     let parent = Parent::open(200, 200, 480, 270);
     let events = Arc::new(Mutex::new(Vec::new()));
     let report = {

@@ -34,5 +34,5 @@ export interface PetBridge {
 }
 
 declare global {
-  interface Window { columbinaPet?: PetBridge }
+  interface Window { claviluxPet?: PetBridge }
 }

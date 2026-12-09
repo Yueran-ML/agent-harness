@@ -2,10 +2,10 @@
 //! p. 3384): where the points are at a frame, what is checked of them, how they are written, and
 //! how their keys are set.
 
-use columbina_model::grade::{
+use clavilux_model::grade::{
     fixed_points, points_at, CurvePoint, Interp, Key, Kind, Link, Node, NodeKind, Param,
 };
-use columbina_model::{apply, Grade, Op, OpError, Project, Target};
+use clavilux_model::{apply, Grade, Op, OpError, Project, Target};
 use serde_json::json;
 
 fn c1() -> Target {

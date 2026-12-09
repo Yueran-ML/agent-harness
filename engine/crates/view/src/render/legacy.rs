@@ -16,7 +16,7 @@ impl Painter {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("columbina-view"),
+                label: Some("clavilux-view"),
             });
         let mut display = self.display.borrow_mut();
         let mapped = self.mapping.map(|mapping| {
@@ -71,7 +71,7 @@ impl Painter {
         };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("columbina-view"),
+                label: Some("clavilux-view"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: mapped.map_or(target, |(_, view, _)| view),
                     depth_slice: None,
@@ -103,7 +103,7 @@ impl Painter {
         }
         if let Some((pipeline, _, bind)) = mapped {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("columbina-view mapping"),
+                label: Some("clavilux-view mapping"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,

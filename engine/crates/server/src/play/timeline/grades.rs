@@ -1,13 +1,13 @@
 //! The grades of a timeline as its monitor draws them: each held to the maths of the grade on the
-//! processor (`columbina_compose::grade::evaluate`), at the frame of its keys: of a clip of
+//! processor (`clavilux_compose::grade::evaluate`), at the frame of its keys: of a clip of
 //! media, the frame of the picture shown; of a colour or a title, the frame of the clip.
 
 use std::path::Path;
 
-use columbina_compose::grade::{evaluate, GradeOptions};
-use columbina_model::grade::{Corrector, Interp, Key, Kind, Link, Node, NodeKind, Param};
-use columbina_model::shared::shared;
-use columbina_model::{Clip, Cue, Group, Rgba, Source as ClipSource, Time, Track};
+use clavilux_compose::grade::{evaluate, GradeOptions};
+use clavilux_model::grade::{Corrector, Interp, Key, Kind, Link, Node, NodeKind, Param};
+use clavilux_model::shared::shared;
+use clavilux_model::{Clip, Cue, Group, Rgba, Source as ClipSource, Time, Track};
 
 use super::*;
 
@@ -249,7 +249,7 @@ fn presentation_uses_the_highlight_filtered_scene_and_split_is_not_editable() {
     monitor.status.frame = Some(7);
     monitor.status.highlight = Some(Highlight {
         mode: crate::highlight::Mode::Bw,
-        grade: columbina_model::grade::Target::Clip {
+        grade: clavilux_model::grade::Target::Clip {
             timeline: "t1".into(),
             clip: "c2".into(),
         },
@@ -340,7 +340,7 @@ fn is_grey(rgba: [u8; 4]) -> bool {
 
 #[test]
 fn a_grade_shows_as_it_is_set_and_goes_as_it_is_taken_away() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -380,7 +380,7 @@ fn a_grade_shows_as_it_is_set_and_goes_as_it_is_taken_away() {
 
 #[test]
 fn keyed_gain_of_a_colour_changes_over_the_frames_of_the_clip_whatever_its_speed() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -408,7 +408,7 @@ fn keyed_gain_of_a_colour_changes_over_the_frames_of_the_clip_whatever_its_speed
     // A colour has no frames of its own: its keys count the frames of the clip from its first,
     // and a clip played at another speed, or backwards, keeps them where they were.
     let clip = &mut project.timelines[0].tracks[0].clips[0];
-    clip.speed = columbina_model::Speed { num: 2, den: 1 };
+    clip.speed = clavilux_model::Speed { num: 2, den: 1 };
     clip.reverse = true;
     near(
         pixel(&shown(&mut monitor, &project, 30), 64, 32, 18),
@@ -457,10 +457,10 @@ fn bright_places(rgba: &[u8], width: u32, height: u32) -> Vec<(u32, u32)> {
     reason = "each edit, and the frames it is seen at"
 )]
 fn a_clip_of_media_is_graded_at_the_frame_of_the_picture_it_shows() {
-    use columbina_model::edit::Edge;
-    use columbina_model::keyframes::KeyClock;
-    use columbina_model::{expand, Edit, Speed};
-    if columbina_compose::gpu_for_tests().is_none() {
+    use clavilux_model::edit::Edge;
+    use clavilux_model::keyframes::KeyClock;
+    use clavilux_model::{expand, Edit, Speed};
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let Some(media) = crate::play::sources::tests::sample() else {
@@ -587,7 +587,7 @@ fn a_clip_of_media_is_graded_at_the_frame_of_the_picture_it_shows() {
 
 #[test]
 fn a_group_grades_each_of_its_clips_between_its_pre_and_post_clip_grades() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -626,7 +626,7 @@ fn a_group_grades_each_of_its_clips_between_its_pre_and_post_clip_grades() {
 
 #[test]
 fn the_timeline_grade_is_over_every_layer_and_under_the_subtitles() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -678,7 +678,7 @@ fn the_timeline_grade_is_over_every_layer_and_under_the_subtitles() {
 
 #[test]
 fn a_grade_that_is_not_complete_leaves_the_picture_as_it_is() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -700,7 +700,7 @@ const INVERT: &str = "LUT_3D_SIZE 2\n1 1 1\n0 1 1\n1 0 1\n0 0 1\n1 1 0\n0 1 0\n1
 
 #[test]
 fn a_lut_that_cannot_be_read_is_told_and_the_node_has_none() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -751,7 +751,7 @@ fn a_lut_that_cannot_be_read_is_told_and_the_node_has_none() {
 /// A grade of six nodes, as the compositor's measure has it: three serial correctors, two of
 /// them in parallel into a layer mixer, and one after; its contrast keyed.
 fn six_nodes(seed: f64) -> Grade {
-    use columbina_model::grade::{Composite, LayerMixer};
+    use clavilux_model::grade::{Composite, LayerMixer};
     let node = |id: &str, set: &dyn Fn(&mut Corrector)| {
         let mut node = Node::corrector(id);
         if let NodeKind::Corrector(settings) = &mut node.kind {
@@ -776,7 +776,7 @@ fn six_nodes(seed: f64) -> Grade {
             node("n1", &|c| {
                 c.primaries.contrast = contrast.clone();
                 c.primaries.lift.y = Param::Fixed(0.02);
-                c.curves.y.points = columbina_model::grade::fixed_points(&[
+                c.curves.y.points = clavilux_model::grade::fixed_points(&[
                     [0.0, 0.0],
                     [0.3, 0.25],
                     [0.7, 0.75],
@@ -786,7 +786,7 @@ fn six_nodes(seed: f64) -> Grade {
             node("n2", &|c| {
                 c.primaries.saturation = Param::Fixed(60.0);
                 c.hsl.hue_vs_sat =
-                    columbina_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
+                    clavilux_model::grade::fixed_points(&[[0.0, 0.2], [0.3, 0.0], [0.6, -0.2]]);
                 c.soft_clip.high_soft.r = Param::Fixed(20.0);
             }),
             node("n3", &|c| c.log.shadow.b = Param::Fixed(0.1)),
@@ -806,7 +806,7 @@ fn six_nodes(seed: f64) -> Grade {
                 }),
             },
             node("n6", &|c| {
-                c.hsl.sat_vs_lum = columbina_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
+                c.hsl.sat_vs_lum = clavilux_model::grade::fixed_points(&[[0.0, 0.0], [1.0, 0.1]]);
             }),
         ],
         links: vec![
@@ -832,16 +832,16 @@ fn six_nodes(seed: f64) -> Grade {
 #[ignore = "a measure of time: run it on its own, in release, under the lock of the card"]
 #[allow(clippy::too_many_lines, reason = "a scene, and how long it takes")]
 fn how_long_graded_frames_of_4k_take() {
-    use columbina_compose::{LayerColor, Transform};
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    use clavilux_compose::{LayerColor, Transform};
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let Some(made) = crate::test_media::media(crate::test_media::Sample::Uhd) else {
         return;
     };
-    let mut decoder = columbina_media::VideoDecoder::open(&made.path, Hardware::Auto).unwrap();
+    let mut decoder = clavilux_media::VideoDecoder::open(&made.path, Hardware::Auto).unwrap();
     let picture = Arc::new(
-        columbina_media::Converter::new()
+        clavilux_media::Converter::new()
             .native(&decoder.decoded_at(0).unwrap())
             .unwrap(),
     );
@@ -854,7 +854,7 @@ fn how_long_graded_frames_of_4k_take() {
         .map(|i| {
             let mut clip = colour(&format!("c{i}"), ORANGE, 0, 90);
             clip.grade = six_nodes(f64::from(i));
-            columbina_model::Shared::new(
+            clavilux_model::Shared::new(
                 Track::new(format!("V{i}"), TrackKind::Video).with_clips(vec![clip]),
             )
         })
@@ -874,14 +874,14 @@ fn how_long_graded_frames_of_4k_take() {
     let clips = ["c0", "c1", "c2"];
     let layer = |transform: Transform, opacity: f32| SceneLayer {
         color: LayerColor {
-            coding: columbina_compose::YuvCoding::of_native(&picture),
+            coding: clavilux_compose::YuvCoding::of_native(&picture),
             ..LayerColor::default()
         },
         source: LayerSource::Picture(Arc::clone(&picture), 0),
         transform,
         opacity,
-        crop: columbina_compose::Crop::NONE,
-        composite: columbina_compose::Composite::Normal,
+        crop: clavilux_compose::Crop::NONE,
+        composite: clavilux_compose::Composite::Normal,
     };
     let scene = || Scene {
         width,

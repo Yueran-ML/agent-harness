@@ -818,7 +818,7 @@ fn whole(count: i128) -> i64 {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use columbina_model::{Project, Rate};
+    use clavilux_model::{Project, Rate};
 
     use super::*;
     use crate::from_model;
@@ -1066,7 +1066,7 @@ M2   talk           050.0                00:00:00:00
 
     /// A project of one track of picture at 29.97 frames a second, whose media is of that
     /// rate too, with `clips` on it.
-    fn at_29_97(clips: Vec<columbina_model::Clip>) -> Project {
+    fn at_29_97(clips: Vec<clavilux_model::Clip>) -> Project {
         let rate = Rate {
             num: 30000,
             den: 1001,
@@ -1074,17 +1074,17 @@ M2   talk           050.0                00:00:00:00
         let mut project = Project::sample();
         project.media[0].facts.video.as_mut().unwrap().rate = rate;
         project.timelines[0].rate = rate;
-        let picture = columbina_model::Track::new("V1", columbina_model::TrackKind::Video);
+        let picture = clavilux_model::Track::new("V1", clavilux_model::TrackKind::Video);
         project.timelines[0].tracks = vec![picture.with_clips(clips).into()];
         project
     }
 
-    fn of_media(id: &str, start: i64, length: i64) -> columbina_model::Clip {
-        let from = columbina_model::Time {
+    fn of_media(id: &str, start: i64, length: i64) -> clavilux_model::Clip {
+        let from = clavilux_model::Time {
             ticks: 0,
             scale: 15360,
         };
-        columbina_model::Clip::of_media(id, "m1", from, start, length)
+        clavilux_model::Clip::of_media(id, "m1", from, start, length)
     }
 
     #[test]
@@ -1117,7 +1117,7 @@ FCM: DROP FRAME
         // Two seconds of media of 25 frames a second on a timeline of 30.
         let mut project = Project::sample();
         project.timelines[0].rate = Rate { num: 30, den: 1 };
-        let picture = columbina_model::Track::new("V1", columbina_model::TrackKind::Video);
+        let picture = clavilux_model::Track::new("V1", clavilux_model::TrackKind::Video);
         project.timelines[0].tracks = vec![picture.with_clips(vec![of_media("c1", 0, 60)]).into()];
         let timeline = from_model::timeline(&project, "t1").unwrap();
         let text = export(&timeline, "V1").unwrap().text;
@@ -1306,9 +1306,9 @@ check the cut |C:ResolveColorBlue |M:Scene 2 |D:1
     fn where_a_picture_is_put_has_no_place_in_an_edl() {
         let mut project = cut();
         let first = &mut project.timelines[0].tracks[0].clips[0];
-        first.transform.scale = columbina_model::Param::Fixed(1.5);
-        first.crop.left = columbina_model::Param::Fixed(0.1);
-        first.composite = columbina_model::Composite::Screen;
+        first.transform.scale = clavilux_model::Param::Fixed(1.5);
+        first.crop.left = clavilux_model::Param::Fixed(0.1);
+        first.composite = clavilux_model::Composite::Screen;
         let exported = export(&at_one_hour(&project), "V1").unwrap();
         assert_eq!(exported.text, CUT);
         let noted: Vec<_> = exported
@@ -1416,7 +1416,7 @@ check the cut |C:ResolveColorBlue |M:Scene 2 |D:1
         other.name = "talk.mov".into();
         project.media.push(other);
         let backward = &mut project.timelines[0].tracks[0].clips[3];
-        backward.source = columbina_model::Source::Media {
+        backward.source = clavilux_model::Source::Media {
             media: "m2".into(),
             source_in: backward.source_in().unwrap(),
         };

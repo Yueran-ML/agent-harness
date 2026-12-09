@@ -9,9 +9,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina import process
-from columbina.hooks.config import Hook
-from columbina.hooks.run import (
+from clavilux import process
+from clavilux.hooks.config import Hook
+from clavilux.hooks.run import (
     MAX_COMMAND,
     MAX_OUTPUT_BYTES,
     Result,
@@ -476,7 +476,7 @@ async def test_a_hook_reads_what_it_is_told_and_finds_the_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MY_API_KEY", "not for a hook")
-    monkeypatch.setenv("COLUMBINA_TEST_PLAIN", "for everybody")
+    monkeypatch.setenv("CLAVILUX_TEST_PLAIN", "for everybody")
     project = tmp_path / "project"
     project.mkdir()
     command = python_hook(
@@ -485,9 +485,9 @@ async def test_a_hook_reads_what_it_is_told_and_finds_the_project(
         "told = json.load(sys.stdin.buffer)\n"
         "seen = {'told': told, 'cwd': os.getcwd(),\n"
         "        'claude': os.environ.get('CLAUDE_PROJECT_DIR'),\n"
-        "        'columbina': os.environ.get('COLUMBINA_PROJECT_DIR'),\n"
+        "        'clavilux': os.environ.get('CLAVILUX_PROJECT_DIR'),\n"
         "        'key': os.environ.get('MY_API_KEY'),\n"
-        "        'plain': os.environ.get('COLUMBINA_TEST_PLAIN')}\n"
+        "        'plain': os.environ.get('CLAVILUX_TEST_PLAIN')}\n"
         # Beside the program, wherever it runs: a hook that runs in the wrong directory
         # is to be found out, and is not to leave a file there.
         "beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'seen.json')\n"
@@ -506,7 +506,7 @@ async def test_a_hook_reads_what_it_is_told_and_finds_the_project(
         "prompt": "把月亮画出来 naïve",
     }
     assert Path(seen["cwd"]).resolve() == tmp_path.resolve()
-    assert (seen["claude"], seen["columbina"]) == (str(project), str(project))
+    assert (seen["claude"], seen["clavilux"]) == (str(project), str(project))
     # What sounds like a secret stays behind. The rest of the environment comes along.
     assert (seen["key"], seen["plain"]) == (None, "for everybody")
 

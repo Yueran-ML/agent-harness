@@ -4,13 +4,13 @@ import asyncio
 
 import pytest
 
-import columbina.commands
-from columbina.agent import INBOX, Agent
-from columbina.commands import COMMANDS, SWITCH, Commands, Opener
-from columbina.commands import fork as fork_command
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import EndSeedEvent, SessionStoreError
-from columbina.session.store import SESSION_FILE
+import clavilux.commands
+from clavilux.agent import INBOX, Agent
+from clavilux.commands import COMMANDS, SWITCH, Commands, Opener
+from clavilux.commands import fork as fork_command
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import EndSeedEvent, SessionStoreError
+from clavilux.session.store import SESSION_FILE
 from support.loop import Harness, assistant, idle, types, user
 
 
@@ -30,7 +30,7 @@ class Holding:
 
 
 async def loaded(harness: Harness, *script: Reply) -> tuple[Commands, Holding]:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(fork_command)
     holding = Holding(harness, await harness.agent(*script))
     harness.ctx.provide(SWITCH, holding.switch)
@@ -120,7 +120,7 @@ async def test_a_session_is_not_copied_while_a_turn_runs(harness: Harness) -> No
 async def test_where_nothing_can_go_over_to_another_session_nothing_is_copied(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(fork_command)
     agent = await harness.agent(Reply(text="One."))
     await turn(agent, "First.")
@@ -129,7 +129,7 @@ async def test_where_nothing_can_go_over_to_another_session_nothing_is_copied(
 
     assert said == (
         "This program cannot go over to another session, so the session was not copied. "
-        "`columbina sessions fork ID` copies a stored one."
+        "`clavilux sessions fork ID` copies a stored one."
     )
     assert list(harness.agents.live) == ["s-1"]
     assert [listed.id for listed in harness.sessions.stored(harness.cwd)] == ["s-1"]
@@ -157,7 +157,7 @@ async def test_a_copy_that_cannot_be_made_is_told_and_the_conversation_stays(
 
 
 async def test_the_command_is_listed_and_leaves_with_its_plugin(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     plugin = await harness.ctx.plugin(fork_command)
     commands = harness.ctx.use(COMMANDS)
     agent = await harness.agent()

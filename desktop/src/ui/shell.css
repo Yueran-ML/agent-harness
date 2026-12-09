@@ -2069,3 +2069,13 @@ select.field {
 .assistant-links {
   margin-left: calc(-1 * var(--s3));
 }
+
+/* The terms of the DirectX Shader Compiler: in the sheet that asks for them, and folded in the settings. */
+.dxc-terms {
+  margin-top: var(--s3);
+}
+
+details.dxc-terms > summary {
+  cursor: pointer;
+  color: var(--moon-1);
+}

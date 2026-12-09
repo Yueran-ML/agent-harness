@@ -73,9 +73,9 @@ pub struct Translated {
 }
 
 /// The suffix of the sampler made for a texture.
-const SAMPLER: &str = "_columbina_sampler";
+const SAMPLER: &str = "_clavilux_sampler";
 /// The suffix of the texture of what a texture's half floats lose.
-pub const LOW: &str = "_columbina_low";
+pub const LOW: &str = "_clavilux_low";
 
 /// `glsl`, OCIO's shader whose main function is `function`, as a library of WGSL.
 ///
@@ -85,9 +85,9 @@ pub fn translate(glsl: &str, function: &str, split: bool) -> Result<Translated, 
     let source = separate_samplers(&single_swizzles(glsl), split)?;
     let source = format!(
         "#version 450\n{source}\n\
-         layout(location = 0) in vec4 columbina_in;\n\
-         layout(location = 0) out vec4 columbina_out;\n\
-         void main() {{ columbina_out = {function}(columbina_in); }}\n"
+         layout(location = 0) in vec4 clavilux_in;\n\
+         layout(location = 0) out vec4 clavilux_out;\n\
+         void main() {{ clavilux_out = {function}(clavilux_in); }}\n"
     );
     let mut module = naga::front::glsl::Frontend::default()
         .parse(

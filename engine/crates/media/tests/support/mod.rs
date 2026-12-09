@@ -2,10 +2,10 @@
 //! `target/test-media`, so that each is made once.
 //!
 //! That `ffmpeg` is any build, a full one of the GPL too: it only makes files, and nothing is
-//! linked with it. It is `COLUMBINA_FFMPEG` if that is set, else the first `ffmpeg` on `PATH`
+//! linked with it. It is `CLAVILUX_FFMPEG` if that is set, else the first `ffmpeg` on `PATH`
 //! (put the directory of the DLLs of libav at the end of `PATH`, since the LGPL build that holds
 //! them has an `ffmpeg` without the encoders of x264 and x265). Where there is none, or it
-//! cannot make a file, a test that needs the file is skipped, unless `COLUMBINA_REQUIRE_FFMPEG`
+//! cannot make a file, a test that needs the file is skipped, unless `CLAVILUX_REQUIRE_FFMPEG`
 //! is `1`: then it fails, as the tests of Python do. A few samples need an encoder that a full
 //! build has and others may not ([`Sample::optional`]); they are skipped without one, always.
 //!
@@ -47,6 +47,9 @@ pub enum Sample {
     TsMpeg2,
     /// MPEG-PS (`.mpg`) of MPEG-2: as [`Sample::TsMpeg2`].
     PsMpeg2,
+    /// MPEG-PS (`.mpg`, as `-f vob` writes it) of H.264, as some cameras write it: as
+    /// [`Sample::TsH264`], with AC-3 sound in stereo at 48 kHz for 4 s.
+    PsH264,
     /// M2TS, as AVCHD cameras write it, of H.264: as [`Sample::TsH264`].
     M2ts,
     /// Matroska: 4 s of picture (100 frames) and 6 s of sound; Matroska says how long the file
@@ -251,6 +254,7 @@ impl Sample {
             | Sample::TsH264
             | Sample::TsMpeg2
             | Sample::PsMpeg2
+            | Sample::PsH264
             | Sample::M2ts
             | Sample::MkvLongSound
             | Sample::MkvLateStart
@@ -319,6 +323,7 @@ impl Sample {
             Sample::TsH264 => "v1-ts-h264.ts",
             Sample::TsMpeg2 => "v1-ts-mpeg2.ts",
             Sample::PsMpeg2 => "v1-ps-mpeg2.mpg",
+            Sample::PsH264 => "v1-ps-h264-ac3.mpg",
             Sample::M2ts => "v1-avchd-h264.m2ts",
             Sample::MkvLongSound => "v1-mkv-sound-longer.mkv",
             Sample::MkvLateStart => "v1-mkv-picture-from-1s.mkv",
@@ -404,7 +409,7 @@ pub struct Made {
 /// it is not required: the test is then to be skipped.
 ///
 /// # Panics
-/// If ffmpeg is required (`COLUMBINA_REQUIRE_FFMPEG=1`) and a sample that is not optional
+/// If ffmpeg is required (`CLAVILUX_REQUIRE_FFMPEG=1`) and a sample that is not optional
 /// cannot be made.
 pub fn media(sample: Sample) -> Option<Made> {
     static MAKING: Mutex<()> = Mutex::new(());
@@ -419,7 +424,7 @@ pub fn media(sample: Sample) -> Option<Made> {
         return Some(Made { path, encoder });
     }
     let Some(ffmpeg) = ffmpeg() else {
-        return skip(sample, "there is no ffmpeg on PATH or in COLUMBINA_FFMPEG");
+        return skip(sample, "there is no ffmpeg on PATH or in CLAVILUX_FFMPEG");
     };
     std::fs::create_dir_all(&directory).unwrap();
     let mut failures = Vec::new();
@@ -462,8 +467,8 @@ pub fn media(sample: Sample) -> Option<Made> {
 /// Skip a test, or fail it where ffmpeg is required and the sample is not optional.
 fn skip<T>(sample: Sample, why: &str) -> Option<T> {
     assert!(
-        sample.optional() || std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref() != Ok("1"),
-        "COLUMBINA_REQUIRE_FFMPEG is 1, and {why}"
+        sample.optional() || std::env::var("CLAVILUX_REQUIRE_FFMPEG").as_deref() != Ok("1"),
+        "CLAVILUX_REQUIRE_FFMPEG is 1, and {why}"
     );
     eprintln!("skipped: {why}");
     None
@@ -490,7 +495,7 @@ fn ffmpeg() -> Option<&'static Ffmpeg> {
     static FOUND: OnceLock<Option<Ffmpeg>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
-            let program = std::env::var("COLUMBINA_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
+            let program = std::env::var("CLAVILUX_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
             let output = Command::new(&program)
                 .args(["-hide_banner", "-encoders"])
                 .output()
@@ -685,15 +690,46 @@ pub fn ffmpeg_program() -> Option<&'static str> {
     ffmpeg().map(|found| found.program.as_str())
 }
 
-/// The first frame of the picture of a file, decoded by the ffmpeg of the command line into
+/// The ffmpeg that decodes the frames of [`first_frame_raw`]: that of the build of FFmpeg that
+/// the engine is linked with (`FFMPEG_DIR` as it was built), where it is there and writes raw
+/// frames, so that it is of the version of the libav linked; else the ffmpeg that makes the
+/// media.
+fn decoding_program() -> Option<&'static str> {
+    static FOUND: OnceLock<Option<String>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let name = if cfg!(windows) {
+                "ffmpeg.exe"
+            } else {
+                "ffmpeg"
+            };
+            let linked = Path::new(option_env!("FFMPEG_DIR")?).join("bin").join(name);
+            let raw = |list: &str| {
+                Command::new(&linked)
+                    .args(["-hide_banner", list])
+                    .output()
+                    .ok()
+                    .filter(|output| output.status.success())
+                    .is_some_and(|output| {
+                        String::from_utf8_lossy(&output.stdout).contains(" rawvideo ")
+                    })
+            };
+            (raw("-muxers") && raw("-encoders")).then(|| linked.to_string_lossy().into_owned())
+        })
+        .as_deref()
+        .or_else(ffmpeg_program)
+}
+
+/// The first frame of the picture of a file, decoded by an ffmpeg of the command line into
 /// raw planes of `pixel_format` (as `yuv422p10le`): what a decoder of libav should give, where
 /// that ffmpeg is of the version of the libav linked (a decoder may change between versions:
-/// that of `DNxHR` gives other codes in 8.1 than in 9.0). None where there is no ffmpeg.
+/// that of `DNxHR` gives other codes in 8.1 than in 9.0, and in 9.0.3 than in 9.0.2), as that of
+/// [`decoding_program`] is. None where there is no ffmpeg.
 ///
 /// # Panics
 /// If ffmpeg cannot decode it.
 pub fn first_frame_raw(path: &Path, pixel_format: &str) -> Option<Vec<u8>> {
-    let program = ffmpeg_program()?;
+    let program = decoding_program()?;
     let output = Command::new(program)
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(path)
@@ -950,6 +986,12 @@ fn recipes(sample: Sample, encoders: &str) -> Vec<Recipe> {
         ),
         Sample::TsMpeg2 => one_step(mpeg2(), &small(""), false, &["-f", "mpegts"]),
         Sample::PsMpeg2 => one_step(mpeg2(), &small(""), false, &["-f", "vob"]),
+        Sample::PsH264 => one_step(
+            h264(encoders, 25),
+            &format!("{};{}", small(""), sound(4)),
+            true,
+            &["-c:a", "ac3", "-b:a", "192k", "-f", "vob"],
+        ),
         Sample::MkvLongSound => one_step(
             h264(encoders, 25),
             &format!("{};{}", small(""), sound(6)),

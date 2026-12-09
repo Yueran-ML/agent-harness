@@ -19,10 +19,10 @@
 //! A node that the grade does not run through (one that is not there, or a grade that is not
 //! complete) shows the picture as it is.
 
-use columbina_compose::grade::{Look, Show};
-use columbina_compose::{Scene, Stage};
-use columbina_model::grade::Target as GradeTarget;
-use columbina_model::Project;
+use clavilux_compose::grade::{Look, Show};
+use clavilux_compose::{Scene, Stage};
+use clavilux_model::grade::Target as GradeTarget;
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use columbina_media::{
+use clavilux_media::{
     probe, sounds, AudioCodec, AudioDecoder, AudioSettings, Codec, ColorTags, EncoderPath, Picture,
     Quality, Rate, Samples, SoundTrack, SoundWriter, Tracks, VideoOptions, VideoSettings, Writer,
 };

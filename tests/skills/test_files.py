@@ -9,11 +9,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina import places
-from columbina.fs import bound
-from columbina.places import RootError
-from columbina.skills import files
-from columbina.skills.files import (
+from clavilux import places
+from clavilux.fs import bound
+from clavilux.places import RootError
+from clavilux.skills import files
+from clavilux.skills.files import (
     FILE,
     MAX_BYTES,
     Found,
@@ -666,7 +666,7 @@ def test_links_that_go_in_a_circle_do_not_hide_the_skills_beside_them(place: Pat
 
 def test_a_link_in_a_project_is_not_followed(place: Path) -> None:
     elsewhere = skill(place / "elsewhere", "deploy")
-    root = of_a_project(place / "project" / ".columbina" / "skills")
+    root = of_a_project(place / "project" / ".clavilux" / "skills")
     skill(root.path, "honest")
     link_directory(root.path / "deploy", elsewhere)
 
@@ -681,7 +681,7 @@ def test_a_link_in_a_project_is_not_followed(place: Path) -> None:
 def test_a_project_whose_place_for_skills_is_a_link_has_no_skills(place: Path) -> None:
     real = place / "elsewhere"
     skill(real, "deploy")
-    project = place / "project" / ".columbina"
+    project = place / "project" / ".clavilux"
     project.mkdir(parents=True)
     link_directory(project / "skills", real)
 
@@ -693,7 +693,7 @@ def test_a_project_whose_place_for_skills_is_a_link_has_no_skills(place: Path) -
     ]
 
 
-@pytest.mark.parametrize("linked", [".columbina", "skills"])
+@pytest.mark.parametrize("linked", [".clavilux", "skills"])
 def test_nobody_goes_where_a_link_in_a_project_leads(
     place: Path, monkeypatch: pytest.MonkeyPatch, linked: str
 ) -> None:
@@ -701,11 +701,11 @@ def test_nobody_goes_where_a_link_in_a_project_leads(
     skill(real / "skills", "deploy")
     project = place / "project"
     project.mkdir()
-    if linked == ".columbina":
-        link_directory(project / ".columbina", real)
+    if linked == ".clavilux":
+        link_directory(project / ".clavilux", real)
     else:
-        (project / ".columbina").mkdir()
-        link_directory(project / ".columbina" / "skills", real / "skills")
+        (project / ".clavilux").mkdir()
+        link_directory(project / ".clavilux" / "skills", real / "skills")
     gone_to: list[Path] = []
     listing = bound.listing
     opening = bound.open_for_reading
@@ -720,7 +720,7 @@ def test_nobody_goes_where_a_link_in_a_project_leads(
 
     monkeypatch.setattr(bound, "listing", lists)
     monkeypatch.setattr(bound, "open_for_reading", opens)
-    root = of_a_project(project / ".columbina" / "skills")
+    root = of_a_project(project / ".clavilux" / "skills")
 
     found = scan(root)
 
@@ -769,7 +769,7 @@ def test_a_file_of_a_project_behind_a_link_is_not_opened(
 def test_a_skill_file_of_a_project_that_is_a_link_is_not_read(place: Path) -> None:
     secret = place / "secret.md"
     secret.write_text(written("deploy", "Nobody's business."))
-    root = of_a_project(place / "project" / ".columbina" / "skills")
+    root = of_a_project(place / "project" / ".clavilux" / "skills")
     (root.path / "deploy").mkdir(parents=True)
     link_file(root.path / "deploy" / FILE, secret)
 
@@ -848,7 +848,7 @@ def test_the_places_where_skills_are_looked_for_come_in_a_fixed_order(place: Pat
     extra = [place / "one", place / "two"]
 
     assert roots(project, home, user, extra) == (
-        Root(project / ".columbina" / "skills", "project", own=False),
+        Root(project / ".clavilux" / "skills", "project", own=False),
         Root(project / ".agents" / "skills", "project, .agents", own=False),
         Root(home, "home", own=True),
         Root(user, "user, .agents", own=True),

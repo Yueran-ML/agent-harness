@@ -6,8 +6,8 @@ from collections.abc import AsyncIterator
 import pytest
 from pydantic import ValidationError
 
-from columbina.sandbox import docker, proxy
-from columbina.sandbox.docker import DockerConfig
+from clavilux.sandbox import docker, proxy
+from clavilux.sandbox.docker import DockerConfig
 
 
 @pytest.mark.parametrize(
@@ -177,6 +177,6 @@ def test_a_command_is_told_of_the_proxy_and_others_are_not() -> None:
     told = docker.called("docker", allowed, "c", "1000:1000", "/w", ["true"])
     plain = docker.called("docker", DockerConfig(), "c", "1000:1000", "/w", ["true"])
 
-    assert "HTTPS_PROXY=http://columbina-proxy:3128" in told
+    assert "HTTPS_PROXY=http://clavilux-proxy:3128" in told
     assert "NO_PROXY=localhost,127.0.0.1" in told
     assert not any("PROXY" in word for word in plain)

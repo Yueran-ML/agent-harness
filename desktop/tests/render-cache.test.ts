@@ -44,7 +44,7 @@ describe('what this computer keeps to for the caches', () => {
   });
 
   it('takes the default of a setting that is kept out of its range', () => {
-    localStorage.setItem('columbina-studio-cache-machine', JSON.stringify({ paused: 'yes', projectGib: 0, freeGib: 5000 }));
+    localStorage.setItem('clavilux-studio-cache-machine', JSON.stringify({ paused: 'yes', projectGib: 0, freeGib: 5000 }));
     expect(storedCacheMachine()).toStrictEqual(DEFAULT_MACHINE);
     expect(gigabytes(1.5 * GIB)).toBe('1.50 GB');
     expect(gigabytes(250 * GIB)).toBe('250.0 GB');

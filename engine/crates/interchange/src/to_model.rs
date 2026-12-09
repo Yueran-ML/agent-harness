@@ -4,7 +4,7 @@
 //!
 //! An import is one transaction of the engine (`transaction.apply`, PROTOCOL "Names of a
 //! transaction"), so that it is one step to undo, as the migration of old projects is
-//! (`columbina.video.migrate`): the files of the timeline that the project does not have are
+//! (`clavilux.video.migrate`): the files of the timeline that the project does not have are
 //! inspected (`media.inspect`, which changes nothing), each is added (`add_media`) under a
 //! name of the transaction, `$media1`, and the timeline is added whole (`add_timeline`) with
 //! its clips naming their media by those names or by the ids of the media that the project
@@ -56,7 +56,7 @@
 //!
 //! The timeline that is added starts at the timecode that the file says, counted within the
 //! day, and has its markers; each clip has its name of its own and its markers, which the
-//! model keeps at places of the source of the clip ([`columbina_model::marker`]): a marker at
+//! model keeps at places of the source of the clip ([`clavilux_model::marker`]): a marker at
 //! a frame of the clip is put at the place that the frame shows. One place has one marker
 //! there: of two at one place the later is put at the next that is free, which is noted.
 //! Every marker is added without an id, for the engine to give it one, also those of a clip
@@ -87,16 +87,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use columbina_model::footage::nested_scale;
-use columbina_model::grade::{
+use clavilux_model::footage::nested_scale;
+use clavilux_model::grade::{
     Grade, Interp, Key, Link, Node, NodeKind, Port, Primaries, LONGEST_LABEL, SOURCE,
 };
-use columbina_model::marker::{LONGEST_NAME, LONGEST_NOTE, MOST_MARKERS};
-use columbina_model::multicam::{LONGEST_ANGLE_NAME, MOST_ANGLES};
-use columbina_model::retime::Retime;
-use columbina_model::shared::shared;
-use columbina_model::Shared;
-use columbina_model::{
+use clavilux_model::marker::{LONGEST_NAME, LONGEST_NOTE, MOST_MARKERS};
+use clavilux_model::multicam::{LONGEST_ANGLE_NAME, MOST_ANGLES};
+use clavilux_model::retime::Retime;
+use clavilux_model::shared::shared;
+use clavilux_model::Shared;
+use clavilux_model::{
     apply, span, Angle as ModelAngle, AudioKey, AudioParam, Clip as ModelClip, Composite, Cue,
     KeyInterp, Marker as ModelMarker, MarkerColor, Media as ModelMedia, Multicam as ModelMulticam,
     Op, Param, Project, Rate, Rgba, Source, SyncBy, Time, Timecode as ModelTimecode,
@@ -1310,7 +1310,7 @@ impl<'a> Builder<'a> {
             index: None,
         };
         if let Err(refused) = apply(&mut self.scratch.clone(), tried) {
-            let outside = matches!(refused, columbina_model::OpError::OutOfSource { .. });
+            let outside = matches!(refused, clavilux_model::OpError::OutOfSource { .. });
             let (kind, why) = if outside {
                 (
                     NoteKind::SourceTimecode,
@@ -1470,7 +1470,7 @@ impl<'a> Builder<'a> {
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::retime::SignedSpeed;
+    use clavilux_model::retime::SignedSpeed;
 
     use super::*;
     use crate::from_model;
@@ -2073,7 +2073,7 @@ mod tests {
             nodes: vec![Node::corrector(id)],
             links: vec![
                 Link::rgb(SOURCE, id),
-                Link::rgb(id, columbina_model::grade::OUTPUT),
+                Link::rgb(id, clavilux_model::grade::OUTPUT),
             ],
         };
         grade.sort_links();

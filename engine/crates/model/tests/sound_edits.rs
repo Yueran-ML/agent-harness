@@ -8,8 +8,8 @@
     reason = "settings are given as a client gives them"
 )]
 
-use columbina_model::audio::fx::GainFx;
-use columbina_model::{
+use clavilux_model::audio::fx::GainFx;
+use clavilux_model::{
     apply, AudioKey, AudioParam, Change, Edit, EditError, Effect, History, Insert, InsertsOf,
     KeyInterp, Op, Project, Time, Track, TrackKind,
 };
@@ -39,7 +39,7 @@ fn project() -> Project {
 
 fn edit(project: &mut Project, edit: Value) -> Vec<Op> {
     let edit: Edit = serde_json::from_value(edit).unwrap();
-    columbina_model::expand(project, edit.clone())
+    clavilux_model::expand(project, edit.clone())
         .unwrap_or_else(|e| panic!("{edit:?}: {e}"))
         .done
 }
@@ -47,7 +47,7 @@ fn edit(project: &mut Project, edit: Value) -> Vec<Op> {
 fn refused(project: &mut Project, edit: Value) -> Value {
     let before = project.clone();
     let edit: Edit = serde_json::from_value(edit).unwrap();
-    let error = columbina_model::expand(project, edit).unwrap_err();
+    let error = clavilux_model::expand(project, edit).unwrap_err();
     assert_eq!(*project, before);
     let mut value = serde_json::to_value(&error).unwrap();
     value.as_object_mut().unwrap().remove("message");
@@ -66,7 +66,7 @@ fn track<'p>(project: &'p Project, id: &str) -> &'p Track {
         .unwrap()
 }
 
-fn clip<'p>(project: &'p Project, id: &str) -> &'p columbina_model::Clip {
+fn clip<'p>(project: &'p Project, id: &str) -> &'p clavilux_model::Clip {
     project.timelines[0]
         .tracks
         .iter()
@@ -277,11 +277,11 @@ fn a_range_of_the_volume_is_raised_with_a_pair_of_keys_at_each_end() {
             "clip": "s5", "from": time(0, 1), "to": time(1, 1), "delta_db": delta}))
         .unwrap()
     };
-    let expansion = columbina_model::expand(&mut project, edit_of(-200.0)).unwrap();
+    let expansion = clavilux_model::expand(&mut project, edit_of(-200.0)).unwrap();
     assert!(expansion.clamped);
     assert_eq!(clip(&project, "s5").gain_db.value_at(0.5), -96.0);
     assert_eq!(
-        columbina_model::expand(&mut project.clone(), edit_of(0.0)).unwrap_err(),
+        clavilux_model::expand(&mut project.clone(), edit_of(0.0)).unwrap_err(),
         EditError::EmptyRange
     );
 }
@@ -456,7 +456,7 @@ fn clips_of_sound_are_nudged_keys_and_all_and_their_pictures_are_passed_over() {
     assert_eq!(done.len(), 1);
     assert_eq!(clip(&project, "c2").gain_db.value_at(0.0), -3.0);
     assert_eq!(clip(&project, "c1").gain_db, AudioParam::Fixed(0.0));
-    let expansion = columbina_model::expand(
+    let expansion = clavilux_model::expand(
         &mut project,
         serde_json::from_value(json!({"edit": "nudge_clip_gain", "timeline": "t1",
             "clips": ["s5"], "delta_db": 30}))
@@ -577,7 +577,7 @@ fn a_transition_of_picture_brings_a_crossfade_at_the_cut_of_its_linked_sound() {
         (a1[0].left.as_str(), a1[0].right.as_str(), a1[0].length),
         ("c2", "c5", 10)
     );
-    assert_eq!(a1[0].kind, columbina_model::TransitionKind::Crossfade);
+    assert_eq!(a1[0].kind, clavilux_model::TransitionKind::Crossfade);
     // Without `linked`, as before: the picture alone.
     let mut project = self::project();
     let done = edit(
@@ -611,7 +611,7 @@ fn a_linked_crossfade_is_left_out_where_a_clip_of_sound_fades_at_the_cut() {
         json!({"op": "set_clip", "timeline": "t1", "id": "c2",
             "audio_fade_out": {"length": {"ticks": 1, "scale": 5}}}),
     );
-    let expansion = columbina_model::expand(
+    let expansion = clavilux_model::expand(
         &mut project,
         serde_json::from_value(json!({"edit": "add_transition", "timeline": "t1",
             "left": "c1", "right": "c3", "length": 10, "linked": true}))
@@ -864,8 +864,8 @@ fn the_edit_of_a_transition_sets_the_levels_of_a_crossfade() {
     assert_eq!(
         (x.fade_in_level_db, x.fade_out_level_db),
         (
-            columbina_model::CrossfadeLevel::Plus3,
-            columbina_model::CrossfadeLevel::Minus3
+            clavilux_model::CrossfadeLevel::Plus3,
+            clavilux_model::CrossfadeLevel::Minus3
         )
     );
 }
@@ -894,7 +894,7 @@ fn a_pan_of_a_group_moves_the_others_by_as_much_where_they_stay_within_their_ran
 
 #[test]
 fn an_automation_arm_of_a_group_is_set_on_the_others_and_left_where_another_setting_changes() {
-    use columbina_model::AutomationArm;
+    use clavilux_model::AutomationArm;
     let mut project = grouped(json!(["automation"]), true);
     edit(
         &mut project,
@@ -997,7 +997,7 @@ fn a_send_of_a_group_keeps_its_own_switch_until_that_of_the_other_changes() {
 
 #[test]
 fn a_group_sets_on_the_others_only_what_it_links_and_only_where_they_differ() {
-    use columbina_model::AutomationArm;
+    use clavilux_model::AutomationArm;
     let both = json!({"edit": "set_track_audio", "timeline": "t1", "track": "A1",
         "patch": {"mute": true, "solo": true, "automation_arm": true}});
     let of_a2 = |project: &Project| {
@@ -1177,7 +1177,7 @@ fn the_keys_before_and_after_a_range_of_the_volume_stay_as_they_are() {
 #[test]
 fn an_equalizer_is_put_back_only_where_it_is_asked_and_is_not_as_a_new_one() {
     let mut project = project();
-    let mut eq = columbina_model::Equalizer::clip();
+    let mut eq = clavilux_model::Equalizer::clip();
     eq.on = true;
     op(
         &mut project,
@@ -1200,7 +1200,7 @@ fn an_equalizer_is_put_back_only_where_it_is_asked_and_is_not_as_a_new_one() {
         json!({"edit": "remove_attributes", "timeline": "t1", "clips": ["s5"], "items": ["equalizer"]}),
     );
     assert_eq!(done.len(), 1);
-    assert_eq!(clip(&project, "s5").eq, columbina_model::Equalizer::clip());
+    assert_eq!(clip(&project, "s5").eq, clavilux_model::Equalizer::clip());
 }
 
 #[test]
@@ -1221,7 +1221,7 @@ fn a_fade_in_to_the_playhead_is_from_the_start_of_its_clip_and_lasts_frames_of_t
     );
     // At 30000/1001 frames a second, 30 frames last 30030 ticks of 30000.
     let mut project = self::project();
-    project.timelines[0].rate = columbina_model::Rate {
+    project.timelines[0].rate = clavilux_model::Rate {
         num: 30000,
         den: 1001,
     };

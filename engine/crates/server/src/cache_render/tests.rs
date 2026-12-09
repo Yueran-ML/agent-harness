@@ -1,6 +1,6 @@
 //! The renderer of the render cache: what it plans, the bands, the keys that the timelines ask
 //! for, the jobs asked for (none of these needs a card); and, where there is an adapter, what it
-//! writes and when (else those tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1).
+//! writes and when (else those tests are skipped, unless `CLAVILUX_REQUIRE_GPU` is 1).
 //!
 //! Bounds that are guesses until run, in one place: how long the renderer is waited for
 //! ([`WAITED`]) and how long it is watched doing nothing ([`IDLE`]).
@@ -9,16 +9,16 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_cache::key::Memo;
-use columbina_cache::{Budget, Engine as Card, Entry, Format, Key, Kind, Store, Volume};
-use columbina_lut::Roots;
-use columbina_model::fusion::{
+use clavilux_cache::key::Memo;
+use clavilux_cache::{Budget, Engine as Card, Entry, Format, Key, Kind, Store, Volume};
+use clavilux_lut::Roots;
+use clavilux_model::fusion::{
     Composition, Input, Kind as NodeKind, Link, Node, NodeKind as Params,
 };
-use columbina_model::project::{Clip, Project, Source as ClipSource, Track, TrackKind};
-use columbina_model::render_cache::{CacheMode, Mark as Marked};
-use columbina_model::shared::shared;
-use columbina_model::Rgba;
+use clavilux_model::project::{Clip, Project, Source as ClipSource, Track, TrackKind};
+use clavilux_model::render_cache::{CacheMode, Mark as Marked};
+use clavilux_model::shared::shared;
+use clavilux_model::Rgba;
 use serde_json::{json, Value};
 
 use super::*;
@@ -306,7 +306,7 @@ fn a_clip_of_optical_flow_without_a_composition_is_a_candidate_whose_frames_are_
     let store = store_in(dir.path());
     let mut project = Project::sample();
     project.timelines[0].tracks[0].clips[0].retime_process =
-        columbina_model::retime::RetimeProcess::OpticalFlow;
+        clavilux_model::retime::RetimeProcess::OpticalFlow;
     let clip = project.timelines[0].tracks[0].clips[0].clone();
     assert!(smart::candidate(&project, &clip));
     let due = planned(&project, &Heavy::default(), &store, 0);
@@ -555,7 +555,7 @@ fn until_written(store: &Mutex<Store>, count: usize) {
 
 #[test]
 fn the_renderer_writes_what_the_mode_wants_nearest_first_and_only_while_it_is_allowed() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -593,7 +593,7 @@ fn the_renderer_writes_what_the_mode_wants_nearest_first_and_only_while_it_is_al
 
 #[test]
 fn a_frame_being_made_is_dropped_where_it_must_stop_and_nothing_is_drawn() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -618,7 +618,7 @@ fn a_frame_being_made_is_dropped_where_it_must_stop_and_nothing_is_drawn() {
 
 #[test]
 fn a_job_asked_for_reports_its_progress_to_the_end_and_its_entries_are_the_users() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -680,7 +680,7 @@ fn a_job_asked_for_reports_its_progress_to_the_end_and_its_entries_are_the_users
 
 #[test]
 fn the_renderer_tells_the_bands_when_they_change() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();

@@ -30,7 +30,7 @@
 //!   look in; [`LOST`] such frames running, and the face is lost: the detector looks for it at
 //!   each frame, nearest where it was last, until it is found again.
 //!
-//! The meshes are smoothed of zero phase (`columbina_ai::vision::mesh::smooth`: the head's pose
+//! The meshes are smoothed of zero phase (`clavilux_ai::vision::mesh::smooth`: the head's pose
 //! more than the places about it, so that blinks and the shapes of words are kept, gaps of two
 //! frames filled) and written to the series once [`REACH`] frames past them are tracked, each
 //! frame once, with the frames held about them as their context; so what a job cancelled or
@@ -66,19 +66,19 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use columbina_ai::ranges::Ranges;
-use columbina_ai::vision::mesh::{self, Limit, Point, POINTS};
-use columbina_compose::grade::effects::PlaneKind;
-use columbina_compose::plane::{Plane as Bitmap, PlaneFormat};
-use columbina_infer::models::{blazeface, face_mesh, FaceBox, Mesh, Run};
-use columbina_infer::{Cancel, InferError, Input, Output, Runtime};
-use columbina_model::grade::ai::{FacePick, FaceRefinement, NodeEffect};
-use columbina_model::grade::{Node, Target};
-use columbina_model::photo_analysis::mesh as landmark;
-use columbina_model::resolve::Content;
-use columbina_model::span;
-use columbina_model::{Clip, Footage, Id, Media, Project, Rate, Timeline};
-use columbina_pixels::Plane;
+use clavilux_ai::ranges::Ranges;
+use clavilux_ai::vision::mesh::{self, Limit, Point, POINTS};
+use clavilux_compose::grade::effects::PlaneKind;
+use clavilux_compose::plane::{Plane as Bitmap, PlaneFormat};
+use clavilux_infer::models::{blazeface, face_mesh, FaceBox, Mesh, Run};
+use clavilux_infer::{Cancel, InferError, Input, Output, Runtime};
+use clavilux_model::grade::ai::{FacePick, FaceRefinement, NodeEffect};
+use clavilux_model::grade::{Node, Target};
+use clavilux_model::photo_analysis::mesh as landmark;
+use clavilux_model::resolve::Content;
+use clavilux_model::span;
+use clavilux_model::{Clip, Footage, Id, Media, Project, Rate, Timeline};
+use clavilux_pixels::Plane;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -1752,7 +1752,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
 
-    use columbina_model::grade::ai::FaceKey;
+    use clavilux_model::grade::ai::FaceKey;
 
     use super::*;
 

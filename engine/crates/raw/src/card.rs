@@ -193,7 +193,7 @@ impl Developer {
         // Floats of 32 bits are not filtered, and nothing here is.
         let unfiltered = wgpu::TextureSampleType::Float { filterable: false };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("columbina develop"),
+            label: Some("clavilux develop"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -211,11 +211,11 @@ impl Developer {
             ],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("columbina develop"),
+            label: Some("clavilux develop"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("columbina develop"),
+            label: Some("clavilux develop"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
@@ -248,7 +248,7 @@ impl Developer {
         });
         let nothing = texture_of(
             device,
-            "columbina develop nothing",
+            "clavilux develop nothing",
             (1, 1),
             WORK,
             wgpu::TextureUsages::TEXTURE_BINDING,
@@ -294,7 +294,7 @@ impl Developer {
         let xtrans = cfa.xtrans().is_some();
         let source = uploaded(device, queue, mosaic, sensor);
         let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina develop"),
+            label: Some("clavilux develop"),
             size: UNIFORM as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -307,7 +307,7 @@ impl Developer {
         let whole = (area.width, area.height);
         let plane = view(&texture_of(
             device,
-            "columbina develop plane",
+            "clavilux develop plane",
             whole,
             PLANE,
             drawn,
@@ -317,7 +317,7 @@ impl Developer {
             .map(|format| {
                 view(&texture_of(
                     device,
-                    "columbina develop work",
+                    "clavilux develop work",
                     whole,
                     *format,
                     drawn,
@@ -330,7 +330,7 @@ impl Developer {
                 .size_behind(cfa, area.width as usize, area.height as usize);
         let output = texture_of(
             device,
-            "columbina developed",
+            "clavilux developed",
             (width as u32, height as u32),
             OUTPUT,
             drawn | wgpu::TextureUsages::COPY_SRC,
@@ -339,7 +339,7 @@ impl Developer {
         let source_view = view(&source);
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("columbina develop"),
+            label: Some("clavilux develop"),
         });
         let first = Inputs {
             params: &params,
@@ -381,7 +381,7 @@ impl Developer {
         target: &wgpu::TextureView,
     ) {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina develop"),
+            label: Some("clavilux develop"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -467,7 +467,7 @@ fn uploaded(
     }
     let texture = texture_of(
         device,
-        "columbina develop mosaic",
+        "clavilux develop mosaic",
         (mosaic.width, mosaic.height),
         SOURCE,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,

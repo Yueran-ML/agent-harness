@@ -7,10 +7,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from columbina.kernel import Context
-from columbina.tools import ToolOutcome
-from columbina.video import Config, Videos, clip_keys, edits, titles, tools_of
-from columbina.video.edits import (
+from clavilux.kernel import Context
+from clavilux.tools import ToolOutcome
+from clavilux.video import Config, Videos, clip_keys, edits, titles, tools_of
+from clavilux.video.edits import (
     Background,
     Key,
     Keys,
@@ -20,7 +20,7 @@ from columbina.video.edits import (
     TitleSource,
     TitleStyle,
 )
-from columbina.video.titles import TitleError
+from clavilux.video.titles import TitleError
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio import clip_of, timeline_of, track_of
@@ -56,7 +56,7 @@ def film(fake: Fake) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         film(fake)
         yield desk, fake
 

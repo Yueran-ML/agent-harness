@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.apps.serve.rpc import (
+from clavilux.apps.serve.rpc import (
     INVALID_PARAMS,
     INVALID_REQUEST,
     NO_SESSION,

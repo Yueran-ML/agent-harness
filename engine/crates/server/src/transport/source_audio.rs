@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use columbina_audio::graph::Purpose;
-use columbina_media::AudioFormat;
-use columbina_model::{Media, Project, Rate, Time};
+use clavilux_audio::graph::Purpose;
+use clavilux_media::AudioFormat;
+use clavilux_model::{Media, Project, Rate, Time};
 
 use crate::play::mix::Mixer;
 
@@ -63,7 +63,7 @@ mod tests {
             .expect("the local ffmpeg stereo PCM fixture");
         let mut media = Media::clone(&Project::sample().media[0]);
         media.path = made.path.to_string_lossy().into_owned();
-        media.facts = columbina_media::probe(&made.path).unwrap();
+        media.facts = clavilux_media::probe(&made.path).unwrap();
         media.audio_config = Some(
             serde_json::from_value(json!([{
                 "name":"Stereo", "format":"stereo", "channels":[
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(projected.timelines[0].tracks.len(), 1);
         assert_eq!(
             projected.timelines[0].tracks[0].audio.format,
-            columbina_model::audio::TrackFormat::Mono
+            clavilux_model::audio::TrackFormat::Mono
         );
         assert_eq!(
             projected.timelines[0].tracks[0].clips[0]
@@ -263,7 +263,7 @@ mod tests {
         // Ordinary project metadata must not interrupt the playing session.
         media.name = "Renamed while playing".into();
         let mut project = Project::sample();
-        project.media = columbina_model::shared::shared(vec![media.clone()]);
+        project.media = clavilux_model::shared::shared(vec![media.clone()]);
         transport.project_changed(&project);
         wait(|| transport.status().frame.is_some_and(|frame| frame >= 20)).await;
         assert!(!crate::audio::capture_file(&path, 2).exists());
@@ -271,13 +271,13 @@ mod tests {
         let channels = &mut media.audio_config.as_mut().unwrap()[0].channels;
         channels[0].level_db = -6.020_599_913_279_624;
         channels[1].mute = true;
-        project.media = columbina_model::shared::shared(vec![media.clone()]);
+        project.media = clavilux_model::shared::shared(vec![media.clone()]);
         transport.project_changed(&project);
         wait(|| transport.status().frame.is_some_and(|frame| frame >= 45)).await;
         transport.pause_for_switch().await.unwrap();
 
         media.audio_config = None;
-        project.media = columbina_model::shared::shared(vec![media]);
+        project.media = clavilux_model::shared::shared(vec![media]);
         transport.project_changed(&project);
         let seek = serde_json::value::to_raw_value(&json!({"frame":0})).unwrap();
         transport

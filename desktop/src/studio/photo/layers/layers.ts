@@ -22,7 +22,7 @@ export const LONGEST_NAME = 100;
 /** What a new smoothing layer starts from: strength 0.35, all the fine texture kept, a low pass of 20 picture pixels. */
 export const NEW_SMOOTH: Readonly<{ strength: number; texture: number; radius: number }> = { strength: 0.35, texture: 1, radius: 20 };
 /** What a drag of a layer carries: the session, the photo and the layer, as JSON. */
-export const LAYER_DRAG = 'application/x-columbina-layer';
+export const LAYER_DRAG = 'application/x-clavilux-layer';
 
 /** An adjustment layer: a layer whose content is a grade of its own, done to the layers below it. */
 export type AdjustLayer = PhotoLayer & { content: Extract<PhotoLayerContent, { kind: 'adjust' }> };

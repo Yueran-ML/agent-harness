@@ -28,7 +28,7 @@ describe('the language that a choice leads to', () => {
 describe('what is kept of the choice', () => {
   it('asks for no language where nothing was chosen, or what was kept is no choice', () => {
     expect(storedReasoning()).toBe('none');
-    localStorage.setItem('columbina-reasoning-language', 'fr');
+    localStorage.setItem('clavilux-reasoning-language', 'fr');
     expect(storedReasoning()).toBe('none');
   });
 

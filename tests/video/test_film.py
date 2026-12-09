@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import VIDEOS, edits
-from columbina.video.media import Tools, located, probed
-from columbina.video.transcribe import Scripted
+from clavilux.kernel import Context
+from clavilux.video import VIDEOS, edits
+from clavilux.video.media import Tools, located, probed
+from clavilux.video.transcribe import Scripted
 from support.desk import Desk
 from support.media import made, real, real_engine
 from support.studio_tools import desk_of, result

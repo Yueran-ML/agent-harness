@@ -1,6 +1,6 @@
 //! The beauty layer drawn (photo spec §13.5, BE3): the items of a beauty layer
-//! (`columbina_model::beauty::Beauty`) done to the composite below it, face by face, in `OKLab`,
-//! by the masks that the analysis of the picture gives (`columbina_model::photo_analysis`).
+//! (`clavilux_model::beauty::Beauty`) done to the composite below it, face by face, in `OKLab`,
+//! by the masks that the analysis of the picture gives (`clavilux_model::photo_analysis`).
 //!
 //! # Faces and spots
 //!
@@ -26,11 +26,11 @@
 //!   cells and snapped to the lightness by the guided filter, of this face alone (its oval grown and
 //!   feathered), without the features. Where it covers less than 60 % of the oval without the
 //!   features, the oval without them weighed by the person's own colour of skin, modelled on what
-//!   the mask took or on the cheeks (`columbina_retouch::skin`, §13.5 "Skin coverage").
+//!   the mask took or on the cheeks (`clavilux_retouch::skin`, §13.5 "Skin coverage").
 //! - The **body skin** about the face, which brightening takes too, and the **hair**, which
 //!   smoothing leaves.
 //! - Each open eye's **sclera**: the light and grey pixels within its outline grown by 0.1 of its
-//!   width, snapped to its edges (`columbina_retouch::tone::sclera`, §13.5 "Sclera by colour"),
+//!   width, snapped to its edges (`clavilux_retouch::tone::sclera`, §13.5 "Sclera by colour"),
 //!   without its iris; its **iris**, the circle of 1.05 of its radius within the outline, feathered
 //!   by 0.15 of it; its catchlights compressed within the grown outline.
 //! - The **mouth**: the inner outline of the lips, where the mouth is open and the lower half of
@@ -38,10 +38,10 @@
 //!
 //! # Items
 //!
-//! In this order: the spots healed (`columbina_retouch::blemish::repair`), smoothing (frequency
+//! In this order: the spots healed (`clavilux_retouch::blemish::repair`), smoothing (frequency
 //! separation of `Bands::of_face`, its low band the guided filter where F is above 1024 pixels of
 //! the picture), brightening the skin, then bright eyes and white teeth held to the cap of the
-//! skin as it is brightened (`columbina_retouch::tone`).
+//! skin as it is brightened (`clavilux_retouch::tone`).
 //!
 //! A layer of no analysis, of one that cannot be read, or of one whose key is not that of the
 //! picture of the version now, draws nothing of its own (§6.4 item 6).
@@ -59,13 +59,13 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use columbina_model::beauty::{Beauty, Spot};
-use columbina_model::layers::{Hash, LayerContent};
-use columbina_model::photo_analysis::{mesh, Analysis, Face};
-use columbina_model::Look;
-use columbina_pixels::{raster, read_r8, Digest, Format, Plane, Rect, Store};
-use columbina_retouch::smooth::{self, Bands};
-use columbina_retouch::{blemish, filter, oklab, skin, tone};
+use clavilux_model::beauty::{Beauty, Spot};
+use clavilux_model::layers::{Hash, LayerContent};
+use clavilux_model::photo_analysis::{mesh, Analysis, Face};
+use clavilux_model::Look;
+use clavilux_pixels::{raster, read_r8, Digest, Format, Plane, Rect, Store};
+use clavilux_retouch::smooth::{self, Bands};
+use clavilux_retouch::{blemish, filter, oklab, skin, tone};
 
 use super::StackParts;
 use crate::rpc::Fault;
@@ -1337,8 +1337,8 @@ pub(crate) mod samples {
     use std::collections::BTreeMap;
     use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-    use columbina_model::beauty::{Blemishes, Style};
-    use columbina_model::photo_analysis::ANALYSIS_VERSION;
+    use clavilux_model::beauty::{Blemishes, Style};
+    use clavilux_model::photo_analysis::ANALYSIS_VERSION;
 
     use super::*;
 
@@ -1546,7 +1546,7 @@ mod tests {
     //! | a spot is healed from the skin about it | what is left of the spot's darkness | < 0.35 |
     //! | smoothing changes the skin of a face | the share of the skin's pixels changed | > 0.3 |
 
-    use columbina_model::beauty::FaceBeauty;
+    use clavilux_model::beauty::FaceBeauty;
 
     use super::samples::{analysis, face, picture, plain, skin, KEY};
     use super::*;

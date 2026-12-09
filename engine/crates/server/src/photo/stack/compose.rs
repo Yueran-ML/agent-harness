@@ -7,7 +7,7 @@
 //!
 //! - a **pixel** layer `L` is laid over `C` by its blend: with `αs = L.a · k`, `f` and `b` the
 //!   straight colours of `L` and `C`, and `B` the blend of `f` over `b`
-//!   (`columbina_compose::grade::maths::composite`, luma of Rec.2020, no S-curve),
+//!   (`clavilux_compose::grade::maths::composite`, luma of Rec.2020, no S-curve),
 //!   `C.rgb ← αs·((1 − C.a)·f + C.a·B) + (1 − αs)·C.rgb` and `C.a ← αs + C.a·(1 − αs)`; Normal is
 //!   the plain premultiplied over, `C ← k·L + (1 − αs)·C`;
 //! - an **adjustment**, **smoothing** or **beauty** layer makes `A` of `C`, and `C` is taken
@@ -20,15 +20,15 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::layout;
-use columbina_compose::grade::maths::{self, Constants};
-use columbina_compose::scopes::REC2020_LUMA;
-use columbina_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
-use columbina_model::beauty::{Beauty, Reshape};
-use columbina_model::grade::Grade;
-use columbina_model::layers::{Hash, Layer, LayerContent};
-use columbina_pixels::{Format, Plane, Rect, Store, TileSet};
-use columbina_warp::Field;
+use clavilux_compose::grade::layout;
+use clavilux_compose::grade::maths::{self, Constants};
+use clavilux_compose::scopes::REC2020_LUMA;
+use clavilux_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
+use clavilux_model::beauty::{Beauty, Reshape};
+use clavilux_model::grade::Grade;
+use clavilux_model::layers::{Hash, Layer, LayerContent};
+use clavilux_pixels::{Format, Plane, Rect, Store, TileSet};
+use clavilux_warp::Field;
 
 use super::cache::{self, size_of, StackCache};
 use super::masks::{self, Shares};

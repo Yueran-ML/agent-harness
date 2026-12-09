@@ -10,13 +10,13 @@ mod session;
 
 use std::ops::Range;
 
-use columbina_audio::feed::FeedError;
-use columbina_audio::graph::{Graph, Options, Owner, Purpose};
-use columbina_audio::meter::{Detector, MeterType, PeakIndicator, Scale};
-use columbina_audio::metering::Board;
-use columbina_audio::play::engine::MOST_BLOCK;
-use columbina_audio::stream::Resampler;
-use columbina_model::{Project, TrackKind};
+use clavilux_audio::feed::FeedError;
+use clavilux_audio::graph::{Graph, Options, Owner, Purpose};
+use clavilux_audio::meter::{Detector, MeterType, PeakIndicator, Scale};
+use clavilux_audio::metering::Board;
+use clavilux_audio::play::engine::MOST_BLOCK;
+use clavilux_audio::stream::Resampler;
+use clavilux_model::{Project, TrackKind};
 
 use session::{one_track, Sim, Tone, RATE};
 

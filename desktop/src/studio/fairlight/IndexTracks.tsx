@@ -50,7 +50,7 @@ export function IndexTracks({ timeline, hidden, onHidden, onSelect, onEdit, sele
   const order = layout ? mixerOrder(timeline, layout) : timeline.tracks.map(t => `track:${t.id}`);
   const rows = layout ? [...timeline.tracks.filter(t => t.kind !== 'audio').map(t => `track:${t.id}`), ...order] : order;
   const drop = (event: React.DragEvent, key: string) => {
-    const raw = event.dataTransfer?.getData?.('application/x-columbina-mixer-order');
+    const raw = event.dataTransfer?.getData?.('application/x-clavilux-mixer-order');
     if (raw && onReorder) { event.preventDefault(); try { const keys: unknown = JSON.parse(raw); if (Array.isArray(keys) && keys.every(k => typeof k === 'string')) { const ops = key.startsWith('track:') && timeline.tracks.find(track => track.id === key.slice(6))?.kind !== 'audio' ? moveTracks(timeline, keys.filter(k => k.startsWith('track:')).map(k => k.slice(6)), key.slice(6)) : mixerTrackMoves(timeline, order, keys, key); if (ops.length) onEdit(ops); onReorder(keys, key); } } catch { /* Foreign drag. */ } return; }
     event.preventDefault(); onEdit(moveTracks(timeline, dragged.current, key.slice(6))); dragged.current = [];
   };
@@ -94,13 +94,13 @@ export function IndexTracks({ timeline, hidden, onHidden, onSelect, onEdit, sele
   return <section className="fairlight-index" aria-label={t('Index Tracks')}><h2>{t('Tracks')}</h2><table><thead><tr>
     {(['Color', 'Visible', '#', 'Name', 'Controls', 'Format', 'ADC', 'Order'] as const).map(label => <th key={label}>{label === '#' || label === 'ADC' ? label : t(label)}</th>)}<th>VCA</th>
   </tr></thead><tbody>{rows.map(key => {
-    if (key === MIXER_DIVIDER) return layout?.single ? null : <tr key={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-columbina-mixer-order', JSON.stringify([key]))} onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={9}><hr aria-label={t('Mixer divider')} /></td></tr>;
+    if (key === MIXER_DIVIDER) return layout?.single ? null : <tr key={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify([key]))} onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={9}><hr aria-label={t('Mixer divider')} /></td></tr>;
     const track = key.startsWith('track:') ? timeline.tracks.find(t => t.id === key.slice(6)) : undefined;
-    if (!track) { const owner = key.startsWith('bus:') ? timeline.buses?.find(b => b.id === key.slice(4)) : timeline.vcas?.find(v => v.id === key.slice(4)); return owner ? <tr key={key} data-index-owner={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-columbina-mixer-order', JSON.stringify([key]))} onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={3}>{owner.id}</td><td>{owner.name}</td><td colSpan={5}>{key.startsWith('bus:') ? t('Buses') : 'VCA'}</td></tr> : null; }
+    if (!track) { const owner = key.startsWith('bus:') ? timeline.buses?.find(b => b.id === key.slice(4)) : timeline.vcas?.find(v => v.id === key.slice(4)); return owner ? <tr key={key} data-index-owner={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify([key]))} onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={3}>{owner.id}</td><td>{owner.name}</td><td colSpan={5}>{key.startsWith('bus:') ? t('Buses') : 'VCA'}</td></tr> : null; }
     const index = timeline.tracks.indexOf(track);
     return <tr key={track.id} data-index-track={track.id} aria-selected={selected.includes(track.id)} draggable
-    onDragStart={event => { dragged.current = selected.includes(track.id) ? [...selected] : [track.id]; if (layout && track.kind === 'audio') event.dataTransfer.setData('application/x-columbina-mixer-order', JSON.stringify(dragged.current.map(id => `track:${id}`))); else event.dataTransfer.setData('application/x-fairlight-tracks', dragged.current.join(',')); }}
-    onDragOver={event => { if (dragged.current.length || event.dataTransfer.types.includes('application/x-columbina-mixer-order')) event.preventDefault(); }}
+    onDragStart={event => { dragged.current = selected.includes(track.id) ? [...selected] : [track.id]; if (layout && track.kind === 'audio') event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify(dragged.current.map(id => `track:${id}`))); else event.dataTransfer.setData('application/x-fairlight-tracks', dragged.current.join(',')); }}
+    onDragOver={event => { if (dragged.current.length || event.dataTransfer.types.includes('application/x-clavilux-mixer-order')) event.preventDefault(); }}
     onDrop={event => drop(event, key)} onDragEnd={() => { dragged.current = []; }}>
     <td><select aria-label={`${t('Color')} ${track.name}`} value={track.color ?? TRACK_COLORS[8]} style={{ color: track.color ?? TRACK_COLORS[8] }}
       onChange={event => onEdit((selected.includes(track.id) ? selected : [track.id]).map(id => ({ op: 'set_track', timeline: timeline.id, id, color: event.target.value })))}>

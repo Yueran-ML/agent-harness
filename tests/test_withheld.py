@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from columbina.withheld import withhold, without
+from clavilux.withheld import withhold, without
 
 TOKEN = "tok-9f2c7a11d4"
 LIBRARY = "a_library.transport"

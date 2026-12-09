@@ -33,7 +33,7 @@ function mount(t = timeline()) {
 
 describe('the timeline display', () => {
   it('names the keys of its tool bar as a Mac writes them', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     mount();
     const title = (name: string) => screen.getByRole('button', { name }).title;
     expect(['Linked selection', 'Zoom out', 'Zoom in', 'Fit timeline'].map(title))
@@ -41,7 +41,7 @@ describe('the timeline display', () => {
   });
 
   it('names the keys of its tool bar as Windows writes them, on Windows', () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     mount();
     const title = (name: string) => screen.getByRole('button', { name }).title;
     expect(['Linked selection', 'Zoom out', 'Zoom in', 'Fit timeline'].map(title))
@@ -165,7 +165,7 @@ describe('the timeline display', () => {
     expect(scroll.scrollLeft).toBeGreaterThan(0);
   });
   it('zooms on macOS as a pinch of the trackpad spreads, and goes in time with ⌘ and the wheel', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const t = timeline(Array.from({ length: 20 }, (_, i) => clip(`c${i}`, i * 100)));
     mount(t);
     const root = screen.getByRole('region', { name: 'Timeline' });

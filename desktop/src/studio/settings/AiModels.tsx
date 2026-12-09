@@ -64,7 +64,7 @@ const REFUSALS: Readonly<Record<string, PhotoAiSentence>> = {
 
 /** Why models do not run as wanted, by the problem that the engine tells of its runtime; any other is shown as it is told. */
 const PROBLEMS: Readonly<Record<string, PhotoAiSentence>> = {
-  no_runtime: 'The runtime for the processor is not in this installation of Columbina.',
+  no_runtime: 'The runtime for the processor is not in this installation of Clavilux.',
   old_runtime: 'The runtime for the processor is older than the engine takes.',
   runtime_failed: 'The runtime could not be loaded.',
   gpu_missing: 'The graphics card is wanted, but its runtime is not installed: models run on the processor.',
@@ -92,7 +92,7 @@ const PURPOSES: Readonly<Record<string, JobLabel>> = {
   'video:smooth_cut': ofVideo('Smooth Cut'), 'video:super_scale': ofVideo('Super Scale'), 'video:ultra_nr': ofVideo('UltraNR'),
   'video:magic_mask': ofVideo('Magic Mask'), 'video:parts': ofVideo('Person Parts'), 'video:depth': ofVideo('Depth Map'),
   'video:normals': ofVideo('Relight'), 'video:object_removal': ofVideo('Object Removal'),
-  'video:face_track': ofVideo('Face Refinement'), 'video:stems': ofVideo('Sound by models'),
+  'video:face_track': ofVideo('Face Refinement'), 'video:stems': ofVideo('AI Audio Separation'),
   'video:leveler': ofVideo('Dialogue Leveler'), 'video:audio_assistant': ofVideo('AI Audio Assistant'),
   'video:music_edit': ofVideo('AI Music Editor'), 'video:audio_pan': ofVideo('Audio Panning to Video'),
   'video:intellitrack': ofVideo('IntelliTrack'),
@@ -295,7 +295,7 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
   const openLicence = (id: string) => {
     if (bridge.openModelLicence === undefined) return;
     setProblem(null);
-    const failed = () => setProblem(said['The licence could not be opened.']);
+    const failed = () => setProblem(said['The license could not be opened.']);
     bridge.openModelLicence(id).then((opened) => { if (!opened) failed(); }, failed);
   };
   const setDevice = (device: AiDevice) => {
@@ -447,7 +447,7 @@ function EntryRow({ entry, kind, device, download, actions }: {
       <Fact label={labels.Version} test="ai-version"><span lang="en">{entry.version}</span></Fact>
       {purposes.length > 0 && <Fact label={labels['Used for']} test="ai-purpose">{purposes.map(each => <span key={each}>{each}</span>)}</Fact>}
       {entry.devices === 'cpu' && <Fact label={labels['Runs on']} test="ai-model-device">{labels['Processor only']}</Fact>}
-      <Fact label={labels.Licence} test="ai-licence"><span lang="en">{entry.licence}</span></Fact>
+      <Fact label={labels.License} test="ai-licence"><span lang="en">{entry.licence}</span></Fact>
       {entry.notice !== undefined && entry.notice !== '' && <Fact label={labels.Notice} test="ai-notice"><span lang="en">{entry.notice}</span></Fact>}
       <Fact label={labels.Size} test="ai-size">{size === null ? labels['Not known'] : sizeText(size)}</Fact>
       {entry.source !== undefined && entry.source !== '' && <Fact label={labels.Source} test="ai-source">
@@ -457,7 +457,7 @@ function EntryRow({ entry, kind, device, download, actions }: {
     {!present && !running && (entry.state === 'unpinned'
       ? <p className="caption" data-test="ai-unpinned">{said['Its files are not published yet, so it cannot be downloaded: import its files instead.']}</p>
       : kind === 'model' && <p className="caption" data-test="ai-missing">{said['This model is not installed: download it, or import its files.']}</p>)}
-    {lacking && <p className="caption" data-test="ai-licence-missing">{said['Its licence files are not with it: download them, or import them.']}</p>}
+    {lacking && <p className="caption" data-test="ai-licence-missing">{said['Its license files are not with it: download them, or import them.']}</p>}
     {download !== null && <DownloadLine download={download} />}
     <div className="project-settings-actions">
       {actions.can.download && pinned && (!present || lacking) && <button type="button" className="btn btn-main" disabled={running}
@@ -469,7 +469,7 @@ function EntryRow({ entry, kind, device, download, actions }: {
       {actions.can.import && <button type="button" className="btn btn-quiet" disabled={running} onClick={() => actions.importFiles(entry.id)}
         data-test="ai-import"><FolderInput size={13} aria-hidden="true" />{labels.Import}</button>}
       {actions.can.licence && licence && <button type="button" className="btn btn-quiet" onClick={() => actions.openLicence(entry.id)}
-        data-test="ai-open-licence"><FileText size={13} aria-hidden="true" />{labels.Licence}</button>}
+        data-test="ai-open-licence"><FileText size={13} aria-hidden="true" />{labels.License}</button>}
     </div>
   </section>;
 }

@@ -9,7 +9,7 @@ import { useOverlay } from './overlay';
 import { filtered, typedModel } from './models';
 import { useRoom } from './room';
 
-/** Whether a model can be chosen: now, once Columbina is at rest, or not here at all. */
+/** Whether a model can be chosen: now, once Clavilux is at rest, or not here at all. */
 export type ModelChoice = 'free' | 'busy' | 'off';
 
 /** What the panel needs to offer the models of the other services that are set up. */
@@ -22,7 +22,7 @@ export interface Switching {
   onShow: (service: string) => void;
   /** The models of a service are asked for again. */
   onAsk: (service: string) => void;
-  /** A model of another service is chosen: Columbina goes on with that service. */
+  /** A model of another service is chosen: Clavilux goes on with that service. */
   onSwitch: (service: string, model: string) => void;
 }
 
@@ -60,7 +60,7 @@ function Written({ words, model }: { words: string; model: string }) {
  *
  * Where more than one service is set up, the head of the panel names each of them, and shows the
  * models of the one that is pressed: the one in use when the panel opens. A model of another
- * service is chosen as one of the service in use is, and Columbina goes on with that service.
+ * service is chosen as one of the service in use is, and Clavilux goes on with that service.
  *
  * Args:
  *   provider: The name of the service that the service process talks to.
@@ -68,7 +68,7 @@ function Written({ words, model }: { words: string; model: string }) {
  *   services: The services that are set up, where the page has the list. They say what the
  *     service is called, and whether it runs on this computer.
  *   models: What is known of the models of the service.
- *   choice: Whether a model can be chosen. While Columbina is at work the list can be looked
+ *   choice: Whether a model can be chosen. While Clavilux is at work the list can be looked
  *     at, and nothing in it chosen.
  *   replay: Whether the page shows a replay, which no service answers.
  *   placement: Whether the panel opens above the button or below it, where it has the room.

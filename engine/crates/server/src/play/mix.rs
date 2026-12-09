@@ -1,4 +1,4 @@
-//! The sound of a timeline for the transport and the export: the graph of `columbina-audio`
+//! The sound of a timeline for the transport and the export: the graph of `clavilux-audio`
 //! (plan T4b), built from the project and fed by the media readers of its clips ([`Feed`]). The
 //! mix stays in 32-bit floats to the device; only the copy for the device is clipped.
 
@@ -10,12 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use columbina_audio::feed::{ClipFeed, ClipSource, FeedError};
-use columbina_audio::graph::{route, Graph, Options, Purpose};
-use columbina_audio::node::Layout as Channels;
-use columbina_audio::stream::Resampler;
-use columbina_media::AudioFormat;
-use columbina_model::{resolve, Project};
+use clavilux_audio::feed::{ClipFeed, ClipSource, FeedError};
+use clavilux_audio::graph::{route, Graph, Options, Purpose};
+use clavilux_audio::node::Layout as Channels;
+use clavilux_audio::stream::Resampler;
+use clavilux_media::AudioFormat;
+use clavilux_model::{resolve, Project};
 use serde_json::json;
 
 use crate::log::log;
@@ -443,7 +443,7 @@ impl Mixer {
 }
 
 /// The sample of the timeline at the end of `timeline`, at its rate of sound.
-pub(crate) fn end_of(timeline: &columbina_model::Timeline) -> i64 {
+pub(crate) fn end_of(timeline: &clavilux_model::Timeline) -> i64 {
     i64::try_from(
         i128::from(resolve::duration(timeline))
             * i128::from(timeline.sample_rate)
@@ -454,7 +454,7 @@ pub(crate) fn end_of(timeline: &columbina_model::Timeline) -> i64 {
 }
 
 /// The mix of the timeline made into the rate and channels of a device by the streaming
-/// resampler of T5 (`columbina_audio::stream`), which keeps the samples of the mix that its
+/// resampler of T5 (`clavilux_audio::stream`), which keeps the samples of the mix that its
 /// filter reaches back to: the graph runs through each sample once, in order (the plan's check of
 /// the code, 1), and the sound for the device is clipped there, and only there.
 struct OutputSource {
@@ -496,12 +496,12 @@ impl crate::audio::Source for OutputSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::{Time, TrackKind};
+    use clavilux_model::{Time, TrackKind};
 
     fn real_project(sample: crate::test_media::Sample) -> Option<Project> {
         let made = crate::test_media::media(sample)?;
         let mut project = Project::sample();
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         project.media[0].path = made.path.to_string_lossy().into_owned();
         project.media[0].facts = facts.clone();
         let timeline = &mut project.timelines[0];
@@ -509,7 +509,7 @@ mod tests {
             .tracks
             .retain(|track| track.kind == TrackKind::Audio);
         let clip = &mut timeline.tracks[0].clips[0];
-        clip.source = columbina_model::Source::Media {
+        clip.source = clavilux_model::Source::Media {
             media: "m1".into(),
             source_in: Time {
                 ticks: 0,
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn retained_automatic_channels_preserve_preview_and_export_in_film_order() {
-        use columbina_model::{ChannelOrder, TrackFormat};
+        use clavilux_model::{ChannelOrder, TrackFormat};
         let mut automatic = real_project(crate::test_media::Sample::SixSines)
             .expect("the local six-channel PCM fixture must be available");
         let track = &mut automatic.timelines[0].tracks[0];
@@ -562,7 +562,7 @@ mod tests {
         let Some(project) = real_project(crate::test_media::Sample::Wav) else {
             return;
         };
-        let mut decoder = columbina_media::AudioDecoder::open(
+        let mut decoder = clavilux_media::AudioDecoder::open(
             std::path::Path::new(&project.media[0].path),
             Some(AudioFormat {
                 rate: 48000,
@@ -678,7 +678,7 @@ mod tests {
         // 59 frames at 30000/1001 a second end at sample 94494; from 48000, blocks start 960
         // samples apart.
         let mut ntsc = (*project).clone();
-        ntsc.timelines[0].rate = columbina_model::Rate {
+        ntsc.timelines[0].rate = clavilux_model::Rate {
             num: 30000,
             den: 1001,
         };
@@ -716,7 +716,7 @@ mod tests {
         track.id = "A9".into();
         track.audio.mute = true;
         track.clips[0].id = "c9".into();
-        track.clips[0].source = columbina_model::Source::Media {
+        track.clips[0].source = clavilux_model::Source::Media {
             media: "m9".into(),
             source_in: Time {
                 ticks: 0,
@@ -800,7 +800,7 @@ mod tests {
         let path = dir.path().join("high.wav");
         wav(&path, 96000, |n| if n % 2 == 0 { 16000 } else { -16000 });
         let mut project = real_project(crate::test_media::Sample::Wav).unwrap();
-        let facts = columbina_media::probe(&path).unwrap();
+        let facts = clavilux_media::probe(&path).unwrap();
         project.media[0].path = path.to_string_lossy().into_owned();
         project.media[0].facts = facts;
         let project = Arc::new(project);

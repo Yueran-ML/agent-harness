@@ -11,7 +11,7 @@
 //! and the `state` of the next step. A point is hidden where it is not seen as tapnet sees it:
 //! `(1 − σ(occlusion)) · (1 − σ(uncertainty))` not above one half.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{floats_named, taken};
 use crate::error::InferError;

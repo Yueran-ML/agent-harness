@@ -51,14 +51,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use columbina_cache::key::Memo;
-use columbina_cache::Volume;
-use columbina_cache::{
+use clavilux_cache::key::Memo;
+use clavilux_cache::Volume;
+use clavilux_cache::{
     gate, payload, CacheError, ClipDigest, Entry, Format, Index, Key, Kind, Reader, Store,
 };
-use columbina_compose::{Compositor, Gpu, Read as Given, ReadBack, Ready, Target};
-use columbina_media::Hardware;
-use columbina_model::project::{Clip, Project, TrackKind};
+use clavilux_compose::{Compositor, Gpu, Read as Given, ReadBack, Ready, Target};
+use clavilux_media::Hardware;
+use clavilux_model::project::{Clip, Project, TrackKind};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -368,7 +368,7 @@ pub(crate) fn kind_of(
     clip: &Clip,
     source: Option<Key>,
 ) -> Option<Kind> {
-    if clip.fusion.is_none() && !columbina_model::render_cache::held(project, clip) {
+    if clip.fusion.is_none() && !clavilux_model::render_cache::held(project, clip) {
         return None;
     }
     let (mode, mark) = (marks.mode(project), marks.mark(project, clip));
@@ -450,7 +450,7 @@ pub(crate) fn plan(
             // through an intermediate picture of its source (RC16), and is not marked Off.
             Wanting::Asked(_) => {
                 let composed =
-                    clip.fusion.is_some() || columbina_model::render_cache::held(project, clip);
+                    clip.fusion.is_some() || clavilux_model::render_cache::held(project, clip);
                 (composed && marks.mark(project, clip) != Mark::Off).then_some(Kind::User)
             }
         };
@@ -1404,7 +1404,7 @@ impl Renderer {
     pub(crate) fn start(setup: Setup) -> Self {
         let hub = Arc::clone(&setup.hub);
         let thread = std::thread::Builder::new()
-            .name("columbina-cache-render".into())
+            .name("clavilux-cache-render".into())
             .spawn(move || Worker::new(setup).run());
         let thread = match thread {
             Ok(thread) => Some(thread),

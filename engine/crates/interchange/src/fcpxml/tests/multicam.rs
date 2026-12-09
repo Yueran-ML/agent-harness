@@ -1,7 +1,7 @@
 //! Multicam clips written as FCPXML (`mc-clip`, `media` with a `multicam`) and read back.
 
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, Angle as ModelAngle, Clip as ModelClip, Multicam as ModelMulticam, Op, Project, Rate,
     SyncBy, Time, Timecode, Timeline as ModelTimeline, Track as ModelTrack,
     TrackKind as ModelTrackKind,
@@ -397,7 +397,7 @@ fn a_multicam_clip_written_and_read_back_has_its_angles_and_its_clips_where_they
     let candidates: Vec<Candidate> = project
         .media
         .iter()
-        .map(|media| Candidate::of(columbina_model::Media::clone(media)))
+        .map(|media| Candidate::of(clavilux_model::Media::clone(media)))
         .collect();
     let made = to_model::import(&read, &candidates, &[]).unwrap();
     // The media is the project's: the multicam clip is added first, then the timeline that is

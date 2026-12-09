@@ -1,8 +1,8 @@
 //! The pictures of photos, decoded once and kept, with a pyramid of each, so that a photo is not
 //! decoded again for each setting that is moved.
 //!
-//! A picture is the still of a photo's media read whole (`columbina_media::photo::decode`), its
-//! colours made those of the working space of photos (`columbina_media::photo::working_halves`:
+//! A picture is the still of a photo's media read whole (`clavilux_media::photo::decode`), its
+//! colours made those of the working space of photos (`clavilux_media::photo::working_halves`:
 //! linear light of BT.2020, in half floats), as it is stored: not turned. Its pyramid
 //! ([`Still::level`]) halves it again and again across and down, each pixel the mean of the
 //! pixels it covers, to 64 pixels on its longer side or fewer: a view of the whole photo, and a
@@ -16,10 +16,10 @@
 //! # Camera raw
 //!
 //! The picture of a raw file of a camera is developed with the settings of the version of the
-//! photo drawn (`columbina_model::Look::raw`, as the Raw tab sets them), and kept by them too: a
+//! photo drawn (`clavilux_model::Look::raw`, as the Raw tab sets them), and kept by them too: a
 //! setting changed is another picture, and one that an undo brings back is kept still where it
 //! was among the last few ([`OTHER_DEVELOPINGS`]). The file is read once into a negative
-//! (`columbina_media::raw_still::negative`), kept beside the pictures and held to the same
+//! (`clavilux_media::raw_still::negative`), kept beside the pictures and held to the same
 //! budget, and developed as large as what is drawn needs ([`Wanted::level`]): its pyramid then
 //! begins at that level ([`Still::finest`]). A draft ([`Wanted::draft`]), drawn while a setting
 //! is dragged, is the picture of another developing of the file that is kept, with the matrix
@@ -30,14 +30,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use columbina_media::columbina_raw::{Develop, Developed};
-use columbina_media::raw_still::{
+use clavilux_media::clavilux_raw::{Develop, Developed};
+use clavilux_media::raw_still::{
     self,
     negative::{self, Negative, Sensing, Size},
 };
-use columbina_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
-use columbina_model::raw::CameraRaw;
-use columbina_model::Media;
+use clavilux_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
+use clavilux_model::raw::CameraRaw;
+use clavilux_model::Media;
 use serde_json::json;
 
 use crate::rpc::{self, Fault};
@@ -341,7 +341,7 @@ impl Still {
 
 /// The refusal of a photo whose picture cannot be read: as `media.thumbnail` refuses media whose
 /// file cannot be read (`-32002`, with the path, why, and what went wrong).
-pub fn unreadable(path: &str, error: &columbina_media::MediaError) -> Fault {
+pub fn unreadable(path: &str, error: &clavilux_media::MediaError) -> Fault {
     Fault::new(
         rpc::CANNOT_READ,
         format!("the picture of {path} cannot be read: {error}"),
@@ -405,7 +405,7 @@ struct Kept {
     /// The pixel store of the project whose photos are drawn, which every drawer made with the
     /// library reads the layers of their versions from ([`Library::use_pixels`]): none where it
     /// was given none, as in the tests.
-    pixels: Option<Arc<columbina_pixels::Store>>,
+    pixels: Option<Arc<clavilux_pixels::Store>>,
     /// How many pictures were kept, for the tests.
     #[cfg(test)]
     decoded: u64,
@@ -554,13 +554,13 @@ impl Library {
     /// Read the layers of the versions of photos from `pixels`, the pixel store of their
     /// project: every drawer made with this library from now on reads them there (photo spec
     /// §5). The engine gives it its store as it opens the project.
-    pub fn use_pixels(&self, pixels: Arc<columbina_pixels::Store>) {
+    pub fn use_pixels(&self, pixels: Arc<clavilux_pixels::Store>) {
         self.kept().pixels = Some(pixels);
     }
 
     /// The pixel store that it was given ([`Library::use_pixels`]), if any.
     #[must_use]
-    pub fn pixels(&self) -> Option<Arc<columbina_pixels::Store>> {
+    pub fn pixels(&self) -> Option<Arc<clavilux_pixels::Store>> {
         self.kept().pixels.clone()
     }
 
@@ -575,7 +575,7 @@ impl Library {
         let media = wanted.media;
         let path = PathBuf::from(&media.path);
         let stamp = Stamp::of(&path)
-            .map_err(|error| unreadable(&media.path, &columbina_media::MediaError::Io(error)))?;
+            .map_err(|error| unreadable(&media.path, &clavilux_media::MediaError::Io(error)))?;
         let raw = raw_still::is_raw(&path, true);
         let key = Key {
             media: media.id.clone(),
@@ -760,8 +760,8 @@ impl Library {
 mod tests {
     use std::collections::BTreeMap;
 
-    use columbina_media::columbina_libraw::synthetic::Dng;
-    use columbina_model::raw::RawValue;
+    use clavilux_media::clavilux_libraw::synthetic::Dng;
+    use clavilux_model::raw::RawValue;
 
     use super::*;
 
@@ -823,7 +823,7 @@ mod tests {
         // Its first pixel is (10, 1) of the picture, its last (12, 2).
         assert_eq!(half_at(0, 0), 20.0);
         assert_eq!(half_at(2, 1), 32.0);
-        assert!(columbina_compose::yuv::check(&part).is_ok());
+        assert!(clavilux_compose::yuv::check(&part).is_ok());
         // Held within the level, a pixel at least.
         let held = still.part(1, [149, 0, 400, 400], false);
         assert_eq!((held.width, held.height), (1, 3));
@@ -936,7 +936,7 @@ mod tests {
 
     /// Media of the raw file at `path`, as the Photo page takes it in.
     fn raw_media(path: &Path) -> Media {
-        let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
+        let mut media = Media::clone(&clavilux_model::Project::sample().media[0]);
         media.id = "m9".into();
         media.path = path.to_string_lossy().into_owned();
         media

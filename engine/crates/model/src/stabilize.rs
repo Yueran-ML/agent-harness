@@ -10,7 +10,7 @@
 //! that has none is written without the field, as it always was, and shows its source as it
 //! did. A clip of sound has none.
 //!
-//! The controls are those of [`columbina_track::stabilize`], fixed numbers that take no keys:
+//! The controls are those of [`clavilux_track::stabilize`], fixed numbers that take no keys:
 //! Camera Lock, Zoom, a Cropping Ratio and a Smooth from 0 to 1, and a Strength from −1 to 1. A
 //! clip that is given a stabilizer has them as the Inspector shows them at first
 //! ([`Stabilize::default`]): Perspective, Zoom on, a Cropping Ratio of 0.5, a Smooth of 0.25 and
@@ -63,8 +63,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use columbina_track::stabilize::{path, stabilized, Settings};
-use columbina_track::{Component, Mat3, Motion};
+use clavilux_track::stabilize::{path, stabilized, Settings};
+use clavilux_track::{Component, Mat3, Motion};
 use serde::{Deserialize, Serialize};
 
 use crate::keyframes::KeyClock;
@@ -72,7 +72,7 @@ use crate::ops::{OpError, LARGEST};
 use crate::project::{Clip, Project};
 use crate::time::Rate;
 
-pub use columbina_track::stabilize::Method;
+pub use clavilux_track::stabilize::Method;
 
 /// The most pixels of a side of the frames that an analysis measured.
 pub const MOST_SIDE: u32 = 16384;
@@ -153,7 +153,7 @@ impl Stabilize {
 
     /// The transform that the picture of frame `frame` of the source of the clip is drawn
     /// through: where each point of the picture is put, in shares of the picture (see the
-    /// module). It is that of [`columbina_track::stabilize::stabilized`] of the path of the
+    /// module). It is that of [`clavilux_track::stabilize::stabilized`] of the path of the
     /// camera that the analysis gives for the Method of the clip, by its controls, at the frame
     /// of the analysis that is `frame`, or the one before it, or the first. None where there is
     /// no analysis, or where its path turns the picture over, which no camera does.
@@ -460,8 +460,8 @@ impl Analysis {
 
     /// The transforms of every frame for `method` and `settings`: the steps from each frame to
     /// the next made the path of the camera for the Method
-    /// ([`columbina_track::stabilize::path`]), and that stabilized by the controls
-    /// ([`columbina_track::stabilize::stabilized`]), in pixels of the frames that were measured,
+    /// ([`clavilux_track::stabilize::path`]), and that stabilized by the controls
+    /// ([`clavilux_track::stabilize::stabilized`]), in pixels of the frames that were measured,
     /// and then made shares of them.
     fn solve(&self, method: Method, settings: &Settings) -> Solution {
         let frames: Vec<i64> = self.path.keys().copied().collect();
@@ -592,7 +592,7 @@ mod tests {
             .windows(2)
             .map(|pair| pair[1].mul(&pair[0].inverse().unwrap()))
             .collect();
-        let camera = columbina_track::stabilize::path(&steps, middle, Method::Similarity).unwrap();
+        let camera = clavilux_track::stabilize::path(&steps, middle, Method::Similarity).unwrap();
         let made = stabilized(&camera, &stabilize.settings(), (640.0, 360.0));
         for (at, frame) in (50..110).enumerate() {
             let shares = stabilize.transform_at(frame).unwrap();

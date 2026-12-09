@@ -7,7 +7,7 @@
 //! Every revision that is told hands its project to [`after`] (`State::publish`, undo and redo
 //! among them, and `State::publish_in_gesture` for the transaction that ends a gesture), which
 //! never waits and never takes the state: it hands the snapshot to the thread of the fill
-//! (`columbina-video-fill`, made by `VideoJobs::attach`), which keeps only the latest and looks at
+//! (`clavilux-video-fill`, made by `VideoJobs::attach`), which keeps only the latest and looks at
 //! one at most every [`EVERY`]. A look asks the `wanted` of each kind that the engine fills of the
 //! project, and asks each job that it gives as the engine's own: one of the same fields that waits
 //! or runs is not asked again, and one whose series is complete costs one look at what its series
@@ -18,7 +18,7 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::Value;
 
 use crate::video_ai::jobs::VideoJobs;

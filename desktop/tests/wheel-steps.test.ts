@@ -8,7 +8,7 @@ import { stepFactor, WHEEL_UNITS, wheelSteps, wheelTurn, type WheelRest } from '
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-const on = (platform: string) => vi.stubGlobal('window', { columbina: { platform } });
+const on = (platform: string) => vi.stubGlobal('window', { clavilux: { platform } });
 /** The steps of each turn in order, over one control, whose rest is given back too. */
 const turns = (deltas: readonly number[], deltaMode = 0, rest: WheelRest = { current: 0 }) => ({ steps: deltas.map(delta => wheelSteps(delta, deltaMode, rest)), rest });
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);

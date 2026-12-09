@@ -5,17 +5,17 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-import columbina.llm
-from columbina.compaction.basic.region import Region
-from columbina.compaction.basic.summary import (
+import clavilux.llm
+from clavilux.compaction.basic.region import Region
+from clavilux.compaction.basic.summary import (
     INSTRUCTION,
     Summary,
     SummaryError,
     carried,
     summarise,
 )
-from columbina.kernel import Context
-from columbina.llm import (
+from clavilux.kernel import Context
+from clavilux.llm import (
     LLM,
     BlockStart,
     CallConfig,
@@ -29,8 +29,8 @@ from columbina.llm import (
     UsageChunk,
     UserMessage,
 )
-from columbina.llm.adapters.scripted import Call, Reply, Scripted
-from columbina.session import USAGE, AsideEvent
+from clavilux.llm.adapters.scripted import Call, Reply, Scripted
+from clavilux.session import USAGE, AsideEvent
 from support.talk import Talk, letters
 
 MODEL = CallConfig(
@@ -44,7 +44,7 @@ TOO_LONG = LlmFailure(message="too long", code="CONTEXT_WINDOW_EXCEEDED", status
 
 @pytest.fixture
 async def model(ctx: Context) -> Scripted:
-    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 5})
+    await ctx.plugin(clavilux.llm, {"idle_timeout_seconds": 5})
     scripted = Scripted()
     ctx.use(LLM).adapters.add(ctx, "scripted", scripted)
     return scripted

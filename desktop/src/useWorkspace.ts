@@ -53,8 +53,8 @@ export function useWorkspace() {
   const pendingNavigation = useRef<(() => Promise<void>) | null>(null);
   const [outputs, setOutputs] = useState<CommandOutput[]>([]);
   const [connected, setConnected] = useState(false);
-  const [loading, setLoading] = useState(!window.columbina);
-  const [hasProject, setHasProject] = useState(!window.columbina);
+  const [loading, setLoading] = useState(!window.clavilux);
+  const [hasProject, setHasProject] = useState(!window.clavilux);
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -396,7 +396,7 @@ export function useWorkspace() {
 
   const refreshRecent = useCallback(async () => {
     try {
-      setRecent(await window.columbina?.recentProjects() ?? []);
+      setRecent(await window.clavilux?.recentProjects() ?? []);
     } catch {
       // Without the list, a folder can still be chosen in the dialog.
     }
@@ -406,7 +406,7 @@ export function useWorkspace() {
     const number = ++servicesAsked.current;
     setCheckingServices(true);
     try {
-      const listed = listedOf(await window.columbina?.services());
+      const listed = listedOf(await window.clavilux?.services());
       if (number === servicesAsked.current) setServices(listed);
       return listed;
     } catch (problem) {
@@ -420,7 +420,7 @@ export function useWorkspace() {
     }
   }, [fail]);
   const connect = useCallback(async (cwd?: string, resumeId?: string) => {
-    if (connecting.current || (window.columbina && !cwd && !inChat.current)) return;
+    if (connecting.current || (window.clavilux && !cwd && !inChat.current)) return;
     connecting.current = true;
     const attempt = ++attempts.current;
     // A start that was given up goes on to its next wait, and is to change nothing after that.
@@ -464,7 +464,7 @@ export function useWorkspace() {
     ++detailAsked.current;
     confirmedClose.current = false;
     try {
-      const bridge = window.columbina;
+      const bridge = window.clavilux;
       if (bridge) {
         await bridge.stop();
         if (!wanted()) return;
@@ -596,7 +596,7 @@ export function useWorkspace() {
         void rpc.request('shutdown').catch(() => {}).finally(() => bridge.stop());
       });
       connectionCleanup.current = () => { unsubscribe(); offClose?.(); offShutdown?.(); };
-      const initialized = rpc.request<Hello>('initialize', { protocol: 1, client: { name: 'columbina-desktop', version: '0.1.0' } });
+      const initialized = rpc.request<Hello>('initialize', { protocol: 1, client: { name: 'clavilux-desktop', version: '0.1.0' } });
       const inventory = initialized.then(async greeting => {
         if (!wanted()) return;
         setHello(greeting);
@@ -660,7 +660,7 @@ export function useWorkspace() {
       setHasProject(false);
       connecting.current = false;
       try {
-        await window.columbina?.stop();
+        await window.clavilux?.stop();
       } catch (problem) {
         fail(problem);
       }
@@ -675,10 +675,10 @@ export function useWorkspace() {
   }, [cancelClosing, fail, navigate]);
 
   useEffect(() => {
-    if (!window.columbina) void connect();
+    if (!window.clavilux) void connect();
     // The first page tells of the projects of earlier days, and of whether a service is set up.
     void refreshRecent();
-    if (window.columbina) void refreshServices();
+    if (window.clavilux) void refreshServices();
     return () => {
       ++generation.current;
       ++attempts.current;
@@ -832,9 +832,9 @@ export function useWorkspace() {
    * was stored or deleted there. The key itself never comes to this window.
    */
   const setUpService = useCallback(async (service: string | null, language: string): Promise<{ listed: Listed | null } | null> => {
-    if (!window.columbina) return null;
+    if (!window.clavilux) return null;
     try {
-      const { changed } = await window.columbina.setUpService({ service, language });
+      const { changed } = await window.clavilux.setUpService({ service, language });
       return changed ? { listed: await refreshServices() } : null;
     } catch (problem) {
       fail(problem);
@@ -850,11 +850,11 @@ export function useWorkspace() {
    *     titled in it.
    */
   const pickFolder = useCallback(async (language: string): Promise<string | null> => {
-    if (!window.columbina) { setError('Folder selection is available in the desktop app. This preview uses the replay workspace.'); return null; }
+    if (!window.clavilux) { setError('Folder selection is available in the desktop app. This preview uses the replay workspace.'); return null; }
     if (choosingDirectory.current || connecting.current) return null;
     choosingDirectory.current = true;
     try {
-      return await window.columbina.selectFolder({ language });
+      return await window.clavilux.selectFolder({ language });
     } catch (problem) {
       fail(problem);
       return null;
@@ -886,7 +886,7 @@ export function useWorkspace() {
   /** Take a folder off the recent projects, and list them anew. */
   const forgetRecent = useCallback(async (folder: string) => {
     try {
-      await window.columbina?.forgetRecent?.(folder);
+      await window.clavilux?.forgetRecent?.(folder);
     } catch (problem) {
       fail(problem);
     }
@@ -895,9 +895,9 @@ export function useWorkspace() {
 
   /** The folder to start in for one of the recent projects, or null if the shell does not let it through. */
   const pickRecent = useCallback(async (kept: string): Promise<string | null> => {
-    if (!window.columbina || connecting.current) return null;
+    if (!window.clavilux || connecting.current) return null;
     try {
-      return await window.columbina.openRecent(kept);
+      return await window.clavilux.openRecent(kept);
     } catch (problem) {
       fail(problem);
       // It may be gone, or lead somewhere else now. The list says what is still there.
@@ -924,7 +924,7 @@ export function useWorkspace() {
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, forgetRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,
     reconnect: () => navigate(inChat.current ? 'chat' : 'project', () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined)),
-    showLog: () => void window.columbina?.showLog().catch(fail),
+    showLog: () => void window.clavilux?.showLog().catch(fail),
     clearError: () => setError(null), fail,
   };
 }

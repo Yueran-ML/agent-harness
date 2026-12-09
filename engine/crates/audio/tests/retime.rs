@@ -17,12 +17,12 @@ mod common;
 
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::graph::{Graph, Options, Purpose, Warp};
-use columbina_audio::testing::{realtime, CountingAllocator};
-use columbina_model::audio::fx::{EqKind, LimiterFx};
-use columbina_model::retime::{Retime, SignedSpeed, SpeedPoint};
-use columbina_model::{
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::graph::{Graph, Options, Purpose, Warp};
+use clavilux_audio::testing::{realtime, CountingAllocator};
+use clavilux_model::audio::fx::{EqKind, LimiterFx};
+use clavilux_model::retime::{Retime, SignedSpeed, SpeedPoint};
+use clavilux_model::{
     AudioKey, AudioParam, Clip, Effect, Insert, KeyInterp, Project, Speed, Time, TrackKind,
 };
 
@@ -45,7 +45,7 @@ fn project(clips: Vec<Clip>) -> Project {
         ticks: 60 * 15_360,
         scale: 15_360,
     };
-    project.timelines[0].tracks[0].clips = columbina_model::shared::shared(clips);
+    project.timelines[0].tracks[0].clips = clavilux_model::shared::shared(clips);
     project
 }
 

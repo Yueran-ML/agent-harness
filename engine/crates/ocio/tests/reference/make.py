@@ -5,8 +5,8 @@ Run with the Python of a venv that has `opencolorio` of the version the crate li
     python -I make.py
 
 It reads spaces.txt (the OCIO names of the catalogue, one a line, which the Rust test holds to
-catalogue::spaces) and ../../config/columbina.ocio (our fragment), adds the fragment's colour
-spaces to the built-in studio config as Config::columbina does, and writes reference.json: for
+catalogue::spaces) and ../../config/clavilux.ocio (our fragment), adds the fragment's colour
+spaces to the built-in studio config as Config::clavilux does, and writes reference.json: for
 each space, fixed inputs to ACES2065-1, from ACES2065-1, and to the ACES 2.0 SDR view of a
 Rec.709 display, through OCIO's CPU processor (32-bit floats, default optimization).
 """
@@ -60,7 +60,7 @@ def main():
     """Write the fixed colour reference samples beside this generator."""
     config = PyOpenColorIO.Config.CreateFromFile("ocio://studio-config-latest")
     fragment = PyOpenColorIO.Config.CreateFromFile(
-        str(HERE / ".." / ".." / "config" / "columbina.ocio")
+        str(HERE / ".." / ".." / "config" / "clavilux.ocio")
     )
     for space in fragment.getColorSpaces(
         PyOpenColorIO.SEARCH_REFERENCE_SPACE_ALL, PyOpenColorIO.COLORSPACE_ALL

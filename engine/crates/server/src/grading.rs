@@ -85,19 +85,19 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use columbina_compose::grade::effects::{Codes, PlaneKind};
-use columbina_compose::grade::{CardLuts, GradeOptions, Look, LutCache, Prepared, Roots};
-use columbina_compose::ocio::CardOps;
-use columbina_compose::plane::Plane;
-use columbina_compose::{
+use clavilux_compose::grade::effects::{Codes, PlaneKind};
+use clavilux_compose::grade::{CardLuts, GradeOptions, Look, LutCache, Prepared, Roots};
+use clavilux_compose::ocio::CardOps;
+use clavilux_compose::plane::Plane;
+use clavilux_compose::{
     ColorOp, Compositor, Gpu, Inner, Interpolation, LayerColor, Scene, Source, Stage, Target,
 };
-use columbina_model::color_management::LutInterpolation;
-use columbina_model::grade::{Grade, NodeKind};
-use columbina_model::keyframes::KeyClock;
-use columbina_model::project::{Source as ClipSource, TrackKind};
-use columbina_model::stabilize::Matrix;
-use columbina_model::{Clip, Media, Project, Shared, Timeline};
+use clavilux_model::color_management::LutInterpolation;
+use clavilux_model::grade::{Grade, NodeKind};
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::project::{Source as ClipSource, TrackKind};
+use clavilux_model::stabilize::Matrix;
+use clavilux_model::{Clip, Media, Project, Shared, Timeline};
 use serde::Serialize;
 use serde_json::json;
 
@@ -112,7 +112,7 @@ const LUT_BUDGET: usize = 256 << 20;
 
 /// The environment variable naming the folders of the library of LUTs, as a list of paths
 /// (separated by `;` on Windows, `:` elsewhere).
-pub const LUTS_VARIABLE: &str = "COLUMBINA_LUTS";
+pub const LUTS_VARIABLE: &str = "CLAVILUX_LUTS";
 
 /// Where the LUTs of a project are read from: the folder of the project and the library, through
 /// one cache for the whole engine.
@@ -141,18 +141,12 @@ impl LutPlaces {
 }
 
 /// The folders of the library of LUTs, the app's: those that [`LUTS_VARIABLE`] names, absolute
-/// paths only; where it is not set, `luts` in `COLUMBINA_HOME`, the folder of the app's own
-/// files that the desktop gives its programs, or else in `.columbina` in the user's home.
+/// paths only; where it is not set, `luts` in `CLAVILUX_HOME`, the folder of the app's own
+/// files that the desktop gives its programs, or else in `.clavilux` in the user's home (or the
+/// `.columbina` of an older version, see [`crate::gallery::clavilux_home`]).
 pub fn library() -> Vec<PathBuf> {
     let named = std::env::var_os(LUTS_VARIABLE).filter(|value| !value.is_empty());
-    let home = std::env::var_os("COLUMBINA_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".columbina"))
-        });
+    let home = crate::gallery::clavilux_home();
     library_of(named.as_deref(), home.as_deref())
 }
 
@@ -177,7 +171,7 @@ pub struct MissingLut {
 /// `scene` without its grades, as Bypass Color shows it (`viewer.bypass`; p. 2987): each layer's
 /// grades and the timeline's left out, the input and output transforms of colour management
 /// and the project's LUTs kept.
-pub fn bypass(scene: &mut columbina_compose::Scene) {
+pub fn bypass(scene: &mut clavilux_compose::Scene) {
     for layer in &mut scene.layers {
         layer.color.grade = Stage::default();
         // And the grades of the clips of another timeline that a picture is made of.
@@ -1062,7 +1056,7 @@ impl Grading {
         let wake = Arc::clone(&background.wake);
         let finished = Arc::clone(&done);
         let started = std::thread::Builder::new()
-            .name("columbina-colour".into())
+            .name("clavilux-colour".into())
             .spawn(move || {
                 let since = Instant::now();
                 let made = warm.make(key);
@@ -1202,7 +1196,7 @@ fn layer_with(
 
 /// The clips of the tracks of picture of `timeline`, each with the timeline that it is on; and,
 /// after them, those of every track of another timeline that a clip among them is cut from,
-/// followed as deep as `resolve` follows it ([`columbina_model::footage::DEEPEST`]), each
+/// followed as deep as `resolve` follows it ([`clavilux_model::footage::DEEPEST`]), each
 /// track once.
 fn shown_clips<'p>(
     project: &'p Project,
@@ -1212,7 +1206,7 @@ fn shown_clips<'p>(
         video_clips(timeline).map(|clip| (clip, timeline)).collect();
     let mut seen: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
     let mut from = 0;
-    for _ in 0..columbina_model::footage::DEEPEST {
+    for _ in 0..clavilux_model::footage::DEEPEST {
         let to = shown.len();
         let mut found = Vec::new();
         for &(clip, _) in &shown[from..to] {
@@ -1283,15 +1277,15 @@ mod tests {
     /// `c3` of the sample's media and whose track `V3` holds `c5`; and, on the sample's
     /// timeline, `c4`, cut from `V2` of `t2`.
     fn with_nested() -> Project {
-        use columbina_model::project::{Clip, Track};
-        use columbina_model::{Rate, Time};
+        use clavilux_model::project::{Clip, Track};
+        use clavilux_model::{Rate, Time};
         let mut project = Project::sample();
         let mut other = Timeline::new("t2", "Angles", Rate { num: 50, den: 1 });
         let media = Time {
             ticks: 0,
             scale: 15360,
         };
-        other.tracks = columbina_model::shared::shared(vec![
+        other.tracks = clavilux_model::shared::shared(vec![
             Track::new("V2", TrackKind::Video)
                 .with_clips(vec![Clip::of_media("c3", "m1", media, 0, 100)]),
             Track::new("V3", TrackKind::Video)
@@ -1327,21 +1321,21 @@ mod tests {
     /// A Magic Mask whose matte is its plane at the pixel, as the code of a later wave reads it
     /// (the code of this wave reads none).
     fn mask_code(
-        _: &columbina_model::grade::ai::MagicMask,
+        _: &clavilux_model::grade::ai::MagicMask,
         _: f64,
-    ) -> columbina_compose::grade::effects::EffectCode {
-        columbina_compose::grade::effects::EffectCode {
+    ) -> clavilux_compose::grade::effects::EffectCode {
+        clavilux_compose::grade::effects::EffectCode {
             body: "magic_key = textureSampleLevel($U0, $S, pos, 0.0).r;",
             planes: vec![PlaneKind::Mask],
-            ..columbina_compose::grade::effects::EffectCode::default()
+            ..clavilux_compose::grade::effects::EffectCode::default()
         }
     }
 
     /// The sample, its clip `c1` graded by a corrector `n1` that raises red, with a Magic Mask
     /// where `masked`.
     fn with_mask(masked: bool) -> Project {
-        use columbina_model::grade::ai::{MagicMask, MaskClick, MaskObject};
-        use columbina_model::grade::{Link, Node, Port, OUTPUT, SOURCE};
+        use clavilux_model::grade::ai::{MagicMask, MaskClick, MaskObject};
+        use clavilux_model::grade::{Link, Node, Port, OUTPUT, SOURCE};
         let mut node = Node::corrector("n1");
         if let NodeKind::Corrector(corrector) = &mut node.kind {
             corrector.primaries.offset.r = 40.0.into();
@@ -1375,9 +1369,9 @@ mod tests {
 
     #[test]
     fn layers_graded_with_their_planes_tell_where_one_is_pending() {
-        use columbina_compose::grade::Show;
-        use columbina_compose::{SceneLayer, Transform};
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        use clavilux_compose::grade::Show;
+        use clavilux_compose::{SceneLayer, Transform};
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1387,8 +1381,8 @@ mod tests {
                 transform: Transform::NONE,
                 opacity: 1.0,
                 color: LayerColor::default(),
-                crop: columbina_compose::Crop::default(),
-                composite: columbina_model::grade::Composite::Normal,
+                crop: clavilux_compose::Crop::default(),
+                composite: clavilux_model::grade::Composite::Normal,
             }],
             ..Scene::default()
         };
@@ -1397,7 +1391,7 @@ mod tests {
             let mut grading = Grading::new(LutPlaces::with_library(dir.path(), vec![]));
             grading.set_codes(Codes {
                 mask: mask_code,
-                effect: columbina_compose::grade::effects::code_tracked,
+                effect: clavilux_compose::grade::effects::code_tracked,
             });
             grading.update(&gpu, &project, 0);
             (grading, project)
@@ -1451,7 +1445,7 @@ mod tests {
 
     #[test]
     fn bypass_takes_away_the_grades_of_the_clips_inside_a_picture_of_another_timeline_too() {
-        use columbina_compose::{SceneLayer, Transform};
+        use clavilux_compose::{SceneLayer, Transform};
         let graded = Stage {
             ops: vec![ColorOp::default()],
         };
@@ -1463,8 +1457,8 @@ mod tests {
                 grade: graded.clone(),
                 ..LayerColor::default()
             },
-            crop: columbina_compose::Crop::default(),
-            composite: columbina_model::grade::Composite::Normal,
+            crop: clavilux_compose::Crop::default(),
+            composite: clavilux_model::grade::Composite::Normal,
         };
         let inner = Scene {
             layers: vec![layer(Source::Color([0.0, 0.0, 0.0, 1.0]))],

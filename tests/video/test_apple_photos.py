@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from columbina.video.apple_photos import (
+from clavilux.video.apple_photos import (
     Album,
     AppleLibrary,
     AppleLibraryError,

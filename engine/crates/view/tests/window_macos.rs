@@ -15,7 +15,7 @@
 //! the window of Windows do:
 //!
 //! ```text
-//! cargo test -p columbina-view --test window_macos -- --ignored
+//! cargo test -p clavilux-view --test window_macos -- --ignored
 //! ```
 //!
 //! `AppKit` is used on the main thread alone, which the harness of the tests keeps for itself: so
@@ -42,7 +42,7 @@ mod host {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use columbina_view::{NativePicture, Picture, RawParent, Rect, View};
+    use clavilux_view::{NativePicture, Picture, RawParent, Rect, View};
     use objc2::msg_send;
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyClass, AnyObject};
@@ -214,7 +214,7 @@ mod host {
                 *code = if x % 2 == 0 { 16 } else { 235 };
             }
         }
-        Arc::new(columbina_compose::yuv::native_of(Picture {
+        Arc::new(clavilux_compose::yuv::native_of(Picture {
             frame: 0,
             width,
             height,
@@ -314,7 +314,7 @@ mod host {
     }
 
     pub(crate) fn a_hosted_view_draws_pixel_for_pixel_where_it_is_laid_and_hides() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let (window, view_of_window, scale, number) = open_window();

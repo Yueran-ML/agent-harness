@@ -1,5 +1,5 @@
 use super::*;
-use columbina_model::{AudioParam, Speed};
+use clavilux_model::{AudioParam, Speed};
 use serde_json::json;
 
 fn target() -> Target {
@@ -14,7 +14,7 @@ fn fixture() -> Project {
         .expect("local stereo PCM fixture");
     let mut project = Project::sample();
     project.media[0].path = file.path.to_string_lossy().into_owned();
-    project.media[0].facts = columbina_media::probe(&file.path).unwrap();
+    project.media[0].facts = clavilux_media::probe(&file.path).unwrap();
     project
 }
 
@@ -100,7 +100,7 @@ fn film_automatic_lanes_keep_their_speaker_and_media_rows_keep_native_indices() 
         [0, 2, 1, 4, 5, 3]
     );
     project.media[0].facts.audio.as_mut().unwrap().streams =
-        Some(vec![columbina_model::AudioStream {
+        Some(vec![clavilux_model::AudioStream {
             index: 3,
             channels: 2,
             layout: Some("stereo".into()),
@@ -213,7 +213,7 @@ async fn capture_uses_an_independent_filename_and_stops_at_the_skim_bound() {
     // The capture is as long as what played in real time, which a Mac that is a virtual machine
     // (the runners of GitHub's macOS) does not keep: the host takes its processors for longer
     // than the sound is ahead, and the capture comes short.
-    if columbina_media::virtual_machine() {
+    if clavilux_media::virtual_machine() {
         eprintln!("not tried on a Mac that is a virtual machine, which plays late");
         return;
     }

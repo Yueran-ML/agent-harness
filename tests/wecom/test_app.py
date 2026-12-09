@@ -1,19 +1,19 @@
-"""Where WeCom is: ``columbina.wecom.app``."""
+"""Where WeCom is: ``clavilux.wecom.app``."""
 
 import pytest
 
-from columbina.wecom.app import ADDRESS, WecomError, address, safe_to_fetch
+from clavilux.wecom.app import ADDRESS, WecomError, address, safe_to_fetch
 
 
 def test_the_long_connection_is_opened_at_wecom_unless_another_place_is_named() -> None:
     assert address({}) == ADDRESS == "wss://openws.work.weixin.qq.com"
-    assert address({"COLUMBINA_WECOM_WS": ""}) == ADDRESS
-    assert address({"COLUMBINA_WECOM_WS": "wss://wecom.example.com/ws/"}) == (
+    assert address({"CLAVILUX_WECOM_WS": ""}) == ADDRESS
+    assert address({"CLAVILUX_WECOM_WS": "wss://wecom.example.com/ws/"}) == (
         "wss://wecom.example.com/ws"
     )
     # This machine may be reached without encryption, as a test does.
-    assert address({"COLUMBINA_WECOM_WS": "ws://127.0.0.1:8765"}) == "ws://127.0.0.1:8765"
-    assert address({"COLUMBINA_WECOM_WS": "ws://[::1]:8765"}) == "ws://[::1]:8765"
+    assert address({"CLAVILUX_WECOM_WS": "ws://127.0.0.1:8765"}) == "ws://127.0.0.1:8765"
+    assert address({"CLAVILUX_WECOM_WS": "ws://[::1]:8765"}) == "ws://[::1]:8765"
 
 
 @pytest.mark.parametrize(
@@ -21,10 +21,10 @@ def test_the_long_connection_is_opened_at_wecom_unless_another_place_is_named() 
 )
 def test_a_place_that_is_not_reached_safely_is_not_taken(named: str) -> None:
     with pytest.raises(WecomError) as refused:
-        address({"COLUMBINA_WECOM_WS": named})
+        address({"CLAVILUX_WECOM_WS": named})
 
     assert refused.value.code == "SETUP"
-    assert str(refused.value).startswith(f"COLUMBINA_WECOM_WS names {named}.")
+    assert str(refused.value).startswith(f"CLAVILUX_WECOM_WS names {named}.")
 
 
 def test_a_file_is_downloaded_over_https_or_from_this_machine() -> None:

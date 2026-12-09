@@ -15,7 +15,7 @@
 //! Faces that overlap are suppressed as `NMSBoxes` suppresses them: the best kept, those that
 //! overlap one kept by more than [`IOU`] (intersection over union) left out.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{floats_named, planar, share, shares, BGR};
 use crate::error::InferError;

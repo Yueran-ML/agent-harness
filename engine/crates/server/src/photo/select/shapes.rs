@@ -9,14 +9,14 @@
 //! is the polygon of the picture under it. Where the legs of a reshape layer stretch the picture,
 //! which bends straight lines of the output, the edges are first cut into points a few pixels
 //! apart. Then the polygon is drawn at the picture's size with 4 × 4 samples a pixel
-//! (`columbina_pixels::raster`).
+//! (`clavilux_pixels::raster`).
 
 use std::f64::consts::{PI, TAU};
 
-use columbina_model::layers::{Affine, Hash, LayerContent};
-use columbina_model::Look;
-use columbina_pixels::raster::{self, Combine};
-use columbina_pixels::{read_rgba, Plane, Store};
+use clavilux_model::layers::{Affine, Hash, LayerContent};
+use clavilux_model::Look;
+use clavilux_pixels::raster::{self, Combine};
+use clavilux_pixels::{read_rgba, Plane, Store};
 
 use super::{
     bilinear_rgba, blocks, byte, count_of, digest_of, float_of, layer_of, pixels_fault, read_mask,

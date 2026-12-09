@@ -5,12 +5,12 @@ from collections.abc import Awaitable, Callable
 import pytest
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from columbina.agent import Agent
-from columbina.guard import repeats
-from columbina.kernel import Next
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import ToolResultEvent
-from columbina.tools import (
+from clavilux.agent import Agent
+from clavilux.guard import repeats
+from clavilux.kernel import Next
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import ToolResultEvent
+from clavilux.tools import (
     PRE_EXECUTE,
     Decision,
     Deny,
@@ -18,7 +18,7 @@ from columbina.tools import (
     Tool,
     ToolRun,
 )
-from columbina.tools.tool import Effect
+from clavilux.tools.tool import Effect
 from support.loop import Harness, idle
 
 

@@ -1,24 +1,23 @@
-# Columbina desktop
+# Clavilux desktop
 
-The desktop application is a window for a conversation with Columbina. An Electron
+The desktop application is a window for a conversation with Clavilux. An Electron
 shell opens the window, lets the user choose a project folder and starts the service
-process `columbina serve` in it. A React interface shows the session and turns what
+process `clavilux serve` in it. A React interface shows the session and turns what
 the user does into requests. The two talk in JSON-RPC, one message to a line, over the
 standard input and output of the service process.
 
 A package for Windows on x64 and one for macOS on Apple silicon are downloaded from the
 releases of the repository, as the [README](../README.md#the-desktop-application) says.
-Each brings a Python of its own with Columbina in it, and nothing else needs to be
+Each bundles Python with Clavilux, and nothing else needs to be
 installed. The application also runs from source.
 
-Columbina is an unofficial fan project. The illustrations, the video and the icon of
-this application are AI-generated, are kept in [`assets/`](assets) and are not covered
-by the MIT license of the code. See [ASSETS.md](ASSETS.md).
+The icon of the application, a prism of glass on black, and its opening, a beam of light,
+are drawn by code, the icon at each build and the opening as it plays, and the MIT license
+covers them as it covers the rest. [ASSETS.md](ASSETS.md) says where the typefaces come from.
 
 ## Run from source
 
-Node.js 22.12 or newer is needed. The build copies the three artwork files from
-`assets/`, and [ASSETS.md](ASSETS.md) says how other ones are used instead.
+Node.js 22.12 or newer is needed.
 
 ```console
 npm install
@@ -57,14 +56,14 @@ A click on it brings the window back. On macOS it stands on every desktop, over 
 screen too, such as that of the application, and is not listed in the menu Window. Three pets
 come with the application, the settings show and choose one, and a pet of your own is a folder
 put in the folder that they open. What the task is doing is written to a file by the plugin
-`columbina.pets`, which a pet program of your own can read too.
+`clavilux.pets`, which a pet program of your own can read too.
 
 Files go with a message through the paperclip at the foot of the field, or when they are
 dropped on it: ten at most, of up to 25 MB each. A MB is a million bytes on macOS, as the
 Finder counts it, and 1,048,576 bytes elsewhere, as Windows counts it, both in that limit and
 in the sizes that are shown. Each is shown with its name and size, and for a picture the field
-says that the model gets the file and does not see it. When the message is sent, the shell
-copies the files into `.columbina/attachments/` of the project, into a folder named for the
+notes that vision-capable models inspect it with the read tool. When the message is sent, the shell
+copies the files into `.clavilux/attachments/` of the project, into a folder named for the
 second it was sent at, and the message ends with a line for each file that says where it is. A
 `.gitignore` there keeps them out of git, and in the mode `workspace-write` the tools of the
 agent read them and write nothing there. A message may be files alone. A command takes none,
@@ -99,7 +98,7 @@ agents are done and what it cost. A run that is chosen shows its script, its log
 questions it asks and the tree of its agents. An agent that runs can be told something, which
 it reads at its next step; one that waits can be given another prompt; and one can be skipped.
 A run can be saved as a workflow, for the project or for all projects, and the saved
-workflows, with those that come with Columbina, are listed there to be run.
+workflows, with those that come with Clavilux, are listed there to be run.
 
 | Key | On macOS | What it does |
 |---|---|---|
@@ -138,7 +137,7 @@ up whenever the window comes back to the front.
 
 *Just chat*, under the button that opens a project and at the foot of the list of tasks,
 begins a conversation that belongs to no project. The shell starts the service with the
-profile `chat` in a folder of its own beside the home of the program, `~/Columbina/chat`, and
+profile `chat` in a folder of its own beside the home of the program, `~/Clavilux/chat`, and
 its agent changes no file there, runs no command and reaches no GitHub.
 The window calls it *Chat*, the list of tasks holds the conversations of the chat, and the foot
 of the list leads into a project from there. It is not among the recent projects.
@@ -148,7 +147,7 @@ system unless another is chosen in the settings. It has a dark theme and a light
 and three sizes of type.
 
 A package looks for a newer version of itself a few seconds after it starts and once a day
-after that. It asks GitHub for the list of releases of Columbina and sends nothing else.
+after that. It asks GitHub for the list of releases of Clavilux and sends nothing else.
 Where a newer version is out, a button at the end of the bar of the window names it and
 opens the page of its release, from which it is downloaded: the application does not
 replace itself. The settings show the version that runs and what the last look found. They
@@ -166,22 +165,23 @@ with `--hidden`. On macOS the application itself is the login item (SMAppService
 later) and learns from the system that it was opened at login; where macOS waits for the user to
 allow the item, under General, Login Items in System Settings, the settings say so.
 
-The first start begins with a short film. Any key or a click leaves it, and the starts
-after that go without it unless the settings say that it is to play every time.
+The first start begins with a short opening, a beam of light that the application draws. Any
+key or a click leaves it, and the starts after that go without it unless the settings say that
+it is to play every time.
 
 ## The editing studio
 
 *Studio* in the side bar opens the editing studio of the project folder, on Windows and macOS. It is made
 after DaVinci Resolve, with a Media, a Cut, an Edit, a Fusion, a Color, a Photo, a Fairlight and
 a Deliver page, and its project,
-`.columbina/studio`, is the one that the agent's video tools edit too. The shell starts
-`columbina-engine` for the folder, which draws the source and timeline viewers in windows of its
+`.clavilux/studio`, is the one that the agent's video tools edit too. The shell starts
+`clavilux-engine` for the folder, which draws the source and timeline viewers in windows of its
 own laid over the page (on macOS in layers of its own, which the shell lays over the page through
 `build/view-host`, built by `node scripts/build-view-host.mjs`; the page tells the engine what the
 pointer does over them); the page sends its edits to the engine, and never a path to write: an
 export asks for its file in the save dialog of the system, through the shell. When the studio
-opens a folder, the shell runs `columbina video migrate` in the background, and the page tells
-what came of it. On Linux the entry is greyed out and says that the studio runs only on Windows
+opens a folder, the shell runs `clavilux video migrate` in the background, and the page tells
+what came of it. On Linux the entry is grayed out and says that the studio runs only on Windows
 and macOS; the shell starts no engine there.
 
 The Color page grades each clip on a tree of nodes, with the palettes, Power Windows, tracker,
@@ -191,14 +191,14 @@ clip as a graph of nodes, with its Inspector and Spline Editor, and shows the no
 controls on the viewer. On the Edit and Cut pages a multicam clip, made in the media pool from
 clips laid against each other by timecode, In or Out points or sound, shows its angles as a grid
 in the source viewer, and a click chooses one. The Photo page keeps albums of stills, rated,
-flagged and labelled with the keys of Lightroom, and develops each photo in an inspector of its
+flagged and labeled with the keys of Lightroom, and develops each photo in an inspector of its
 own. The Deliver page puts renders of a timeline in a queue that the engine keeps beside the
 project: Add to Render Queue asks for the folder in the dialog of the system, and the page names
 no folder and no file. What the pages edit is undone in the one history of the engine.
 
 The agent of a project edits the same project with its video tools where *Video tools* in the
 settings, or its button in the head of the conversation beside the studio, lets it. The shell
-then starts the service of a project with `COLUMBINA_VIDEO=1`, and never that of a chat. The
+then starts the service of a project with `CLAVILUX_VIDEO=1`, and never that of a chat. The
 service starts again at once where nothing is under way; while a turn runs or the agent waits
 for a yes, the choice waits for the next start, and the settings offer to start it again.
 
@@ -208,7 +208,7 @@ The settings list the services that are set up and say where the key of each com
 from. A service is chosen and a key is given in a window of its own. That window shows
 nothing that a model wrote, and it is the only part of the application that ever holds
 a key. What is typed there goes to the shell, and the shell writes it to the standard
-input of `columbina setup --from-stdin`, which stores it: in the keyring of the system,
+input of `clavilux setup --from-stdin`, which stores it: in the keyring of the system,
 or in a file where no keyring takes it, and the window says which. The key is on no
 command line, in no environment and in no message of the protocol. Its field is given
 no value by the page, so the key is in no markup of the window either. The window that
@@ -216,7 +216,7 @@ shows the conversation is told only that something was stored. A service of the 
 own gets a name there, which the window holds to what the program takes for one.
 
 Before anything is stored, the window can check a service: it hands the service, its
-address and the key that is typed to `columbina setup --check`, which asks the service for
+address and the key that is typed to `clavilux setup --check`, which asks the service for
 its models and stores nothing. The window then offers those models for the field of the
 model, and says so where the model that is written is none of them. A check that fails
 says what to look at: the network and the proxy, the key, an account without money, the
@@ -228,15 +228,15 @@ is stored can be deleted there, once the window has asked whether it should be.
 
 The button at the foot of the field shows the model in use, and the settings show the same
 button where the model is set. It opens the models of the service in use, which the shell
-asks for with `columbina setup --check` and the key that a session would send, so that no key
+asks for with `clavilux setup --check` and the key that a session would send, so that no key
 comes to the page this way either. A filter goes over them: the model that is written comes
 first, then those that begin with it, then the others that hold it. A name that the service
 does not list can be used as it is written, unless it looks like a key, so a model can be
 chosen where the service lists none or cannot be asked. A list is asked for again once it is
 five minutes old, and at once after a failure, which says what to look at as the window for
 the key does. The model that is chosen is used from the next request on, and it is stored
-for its service through `columbina setup --from-stdin`, without a key, so that the next start
-uses it too. While Columbina is at work the list can be looked at, and nothing in it chosen.
+for its service through `clavilux setup --from-stdin`, without a key, so that the next start
+uses it too. While Clavilux is at work the list can be looked at, and nothing in it chosen.
 Where another service was chosen in the window for the key and waits for the next start, a
 model that is chosen is used and not stored, and the other service stays chosen.
 
@@ -244,7 +244,7 @@ Where more than one service is set up, the head of the list names them, the one 
 marked, and a click on one shows its models. A service is set up where its key is in its
 variable or is stored, where it is one of the user's own, and, for one that asks for no key,
 where a model was said for it. A model of another service is stored for that service through
-`columbina setup --from-stdin`, which chooses the service, and the service process is started
+`clavilux setup --from-stdin`, which chooses the service, and the service process is started
 again at the task that is open, which goes on with the other service. This too is done at
 rest only. The assistants in Feishu and in WeCom read the service when they start, so one is
 stopped and started again to follow a switch.
@@ -259,8 +259,8 @@ them but off, since not every model of Claude lets its thinking be turned off. A
 service is offered the default and ultra, and there ultra asks for the team and not for more
 thinking. A level is used from the next request on, by
 the subagents that are made from then on too, and it is kept for its service through
-`columbina setup --from-stdin` for the next start, except ultra, which holds for the run.
-While Columbina is at work the levels can be looked at, and none chosen.
+`clavilux setup --from-stdin` for the next start, except ultra, which holds for the run.
+While Clavilux is at work the levels can be looked at, and none chosen.
 
 This works where the application runs the service itself, and not in a replay. The
 service looks for the key with every request, so a key is used as soon as it is stored,
@@ -273,25 +273,25 @@ the turn has ended.
 ## GitHub
 
 The first page and the settings sign in to GitHub with the device flow of the GitHub App of
-Columbina. The page shows the code large, copies it, and opens the page of GitHub on which
+Clavilux. The page shows the code large, copies it, and opens the page of GitHub on which
 it is entered, with its full address written beside the button. A clock says how long the
 code holds, and a code that has run out offers a new one. The sign-in can be stopped at any
 time. Each kind of failure says what to look at: the network and the proxy, a code that ran
 out, a sign-in that was turned down on GitHub, a pause that GitHub asks for, or a build of
-Columbina that has no app to sign in with.
+Clavilux that has no app to sign in with.
 
 Once somebody is signed in, the settings show the picture, the name and the login, and the
-repositories that Columbina may reach in that name. Repositories are chosen on GitHub: a
+repositories that Clavilux may reach in that name. Repositories are chosen on GitHub: a
 user who has chosen none is led there, and the list is asked for again when the window
 comes back to the front. A sign-out is asked first, and then says where on GitHub the right
 that was given to the app is taken back.
 
-The shell runs `columbina login github --json` for a sign-in, `columbina login --status
---json` to say who is signed in and `columbina logout github --json` for a sign-out. No
+The shell runs `clavilux login github --json` for a sign-in, `clavilux login --status
+--json` to say who is signed in and `clavilux logout github --json` for a sign-out. No
 token comes to the page: the program keeps the tokens, and tells the page only who signed
 in and with which picture, as an address of data that the content security policy allows.
 In the conversation a call on GitHub says what it does there, such as `Push fix-parser`, and
-a question asks with a sentence of its own whether Columbina may push, open a pull request or
+a question asks with a sentence of its own whether Clavilux may push, open a pull request or
 comment, above the whole of what it would send.
 
 ## The assistant in Feishu
@@ -314,25 +314,25 @@ quit. A switch lets the assistant change the files in its folder, which the prog
 while no assistant runs, so an assistant that runs is stopped first and started again after; a
 button opens that folder.
 
-The shell runs `columbina feishu --json` for the assistant, `columbina feishu --status
---json` to say how it is doing and where its folder is, `columbina feishu --from-stdin` to
-store the app or whether its files may change, and `columbina feishu --forget --json` to delete
+The shell runs `clavilux feishu --json` for the assistant, `clavilux feishu --status
+--json` to say how it is doing and where its folder is, `clavilux feishu --from-stdin` to
+store the app or whether its files may change, and `clavilux feishu --forget --json` to delete
 it. Where the page speaks Chinese or English, the
 assistant is given `--language` for it, and keeps it when it starts again with the
 application. The assistant tells the page how it is doing in lines of JSON, and what it writes
-for errors goes into `columbina-feishu.log` in the folder of the logs.
+for errors goes into `clavilux-feishu.log` in the folder of the logs.
 
 ## The assistant in WeCom
 
 The assistant in WeCom has a part of the settings of its own, below the one in Feishu, and does
 there what that one does: it is started and stopped, shows the code of pairing and how it is
-doing, and is let change the files of its folder, `~/Columbina/wecom`. The Bot ID and the
+doing, and is let change the files of its folder, `~/Clavilux/wecom`. The Bot ID and the
 Secret of the smart bot are given in a window of their own, which lists the steps in the admin
 console of WeCom and opens it. WeCom is asked whether it takes the bot before it is stored.
 
-The shell runs `columbina wecom` with the same options as `columbina feishu`, and the two
+The shell runs `clavilux wecom` with the same options as `clavilux feishu`, and the two
 assistants run side by side, each in a process of its own with a log of its own,
-`columbina-wecom.log`. While either runs, closing the window keeps the application in the tray,
+`clavilux-wecom.log`. While either runs, closing the window keeps the application in the tray,
 and quitting stops both.
 
 ## The assistant in QQ
@@ -341,13 +341,13 @@ The assistant in QQ has its part of the settings below the one in WeCom, with th
 AppSecret of its bot. Under it are the groups that the bot was asked in. Each can be given a
 name, which its folder takes, and its memory, what the people of the group asked the assistant to
 remember, is shown with how many of its 4000 characters it holds, and forgotten after a question.
-The shell asks `columbina qq --groups` for the list, and `--name-group`, `--memory` and
+The shell asks `clavilux qq --groups` for the list, and `--name-group`, `--memory` and
 `--forget-memory` for the rest.
 
 ## On Windows and on macOS
 
 The page draws the bar of the window, and leaves room for the buttons of the system. On
-Windows they lie over its right end, in the colours of the theme. On macOS they stand at its
+Windows they lie over its right end, in the colors of the theme. On macOS they stand at its
 left end, in the middle of its height, and the bar gives their room back in full screen.
 
 On Windows the window has no menu, which would take the top of the viewers of the studio, and
@@ -359,7 +359,7 @@ minus, F11 and F12 for itself where it uses them, as DaVinci Resolve does.
 On the keyboard of a Mac the function keys of the studio, such as F2, F4 and F9 to F12, are
 pressed with Fn, unless they are made standard function keys under Keyboard, Keyboard Shortcuts, Function Keys in System
 Settings. macOS takes F11 for Show Desktop, so F11, which replaces a clip in the studio,
-reaches Columbina only once Show Desktop is turned off under Keyboard, Keyboard Shortcuts,
+reaches Clavilux only once Show Desktop is turned off under Keyboard, Keyboard Shortcuts,
 Mission Control there.
 
 A sheet of macOS, such as the dialog for a folder or the window for the key, comes down from
@@ -385,7 +385,7 @@ application was given goes first. A shell that says nothing within five seconds 
 ## The service
 
 A package starts the Python that it brings, in `resources/python`
-(`Columbina.app/Contents/Resources/python` on macOS): `python -I -B -m columbina serve`. `-I`
+(`Clavilux.app/Contents/Resources/python` on macOS): `python -I -B -m clavilux serve`. `-I`
 reads no `PYTHON` variable and no site of the user, and puts no folder of the project before
 the packages of the package. `-B` writes nothing into the package, whose modules are all
 compiled ahead. The environment of the service is that of the application, and the commands
@@ -398,24 +398,24 @@ a package as well.
 
 | Variable | Value |
 |---|---|
-| `COLUMBINA_SERVICE_EXECUTABLE` | The absolute path of the program to start, for example the `python` of an environment that has Columbina installed |
-| `COLUMBINA_SERVICE_ARGS` | Its arguments as a JSON array of strings. Without it they are `["-m", "columbina", "serve"]` |
+| `CLAVILUX_SERVICE_EXECUTABLE` | The absolute path of the program to start, for example the `python` of an environment that has Clavilux installed |
+| `CLAVILUX_SERVICE_ARGS` | Its arguments as a JSON array of strings. Without it they are `["-m", "clavilux", "serve"]` |
 
 ```powershell
-$env:COLUMBINA_SERVICE_EXECUTABLE = 'C:\path\to\python.exe'
+$env:CLAVILUX_SERVICE_EXECUTABLE = 'C:\path\to\python.exe'
 npm run desktop
 ```
 
 On macOS:
 
 ```console
-COLUMBINA_SERVICE_EXECUTABLE=/path/to/.venv/bin/python npm run desktop
+CLAVILUX_SERVICE_EXECUTABLE=/path/to/.venv/bin/python npm run desktop
 ```
 
 The service process runs in the folder that the user chose and inherits the environment
 of the shell, the key of the model service included. The key is in no message of the
 protocol, and the interface cannot read it. What the service process logs goes to
-`columbina-service.log` in the log directory of the application.
+`clavilux-service.log` in the log directory of the application.
 
 ## What the shell allows
 
@@ -431,7 +431,7 @@ protocol, and the interface cannot read it. What the service process logs goes t
 - The page knows a file that goes with a message by an id, its name and its size, and never
   by where it is. The shell takes the paths from the file dialog of the system and from
   files that were dropped on the window, and holds 200 at most. It checks each file again
-  before it copies any, and copies them only into `.columbina/attachments/` of the project
+  before it copies any, and copies them only into `.clavilux/attachments/` of the project
   that the service works in, never over a file that is there.
 - The window for the app of Feishu has a bridge of its own, with four calls: read what is set
   up, store, open the developer console of one of the two platforms, and close. The App
@@ -445,7 +445,7 @@ protocol, and the interface cannot read it. What the service process logs goes t
   program writes, each line at most 2 MB, and that it has ended. A sign-in is stopped by
   closing its input, and ended with what it started where it has not ended three seconds
   later; it is stopped when the page is gone and when the window is closed.
-- A package asks GitHub for the list of releases of Columbina, and that is the only request
+- A package asks GitHub for the list of releases of Clavilux, and that is the only request
   of the shell itself to the network. It keeps an answer for an hour unless the user asks
   again, and tells the page only the newer version and the page of its release, whose
   address the shell writes itself.
@@ -468,7 +468,7 @@ npm run package:try
 the application around them, with the icon of the system, and a zip of it in `release/`. It
 runs on Windows on x64 and on macOS on Apple silicon, and makes the package of the system
 that it runs on. The Python is a CPython of python-build-standalone at a fixed version,
-fetched by uv. Columbina is built from the checkout, and what it needs is installed at the
+fetched by uv. Clavilux is built from the checkout, and what it needs is installed at the
 versions and with the hashes of `uv.lock`. What a service never uses is taken out, and every
 module is compiled ahead. On macOS the host of the studio's view is built for the package, and
 the application is signed without a certificate, which Apple silicon needs, and zipped with its
@@ -480,10 +480,11 @@ window has it do, and writes nothing into the package. On macOS the seal of the 
 and the host of the view is signed, built for the processor, and loads.
 
 The package brings the engine of the studio too, built before for release (`cargo build
---release --locked -p columbina-server --bin columbina-engine` in `engine/`), with the LGPL
+--release --locked -p clavilux-server --bin clavilux-engine` in `engine/`), with the LGPL
 shared build of FFmpeg 9.0 that it is built with, named by `--ffmpeg=` or `FFMPEG_DIR`: on
-Windows that of BtbN, on macOS the one that `.github/scripts/ffmpeg-lgpl-macos.sh --prefix
-<dir>` builds from the source of its release, against which the engine is built with
+Windows the unpacked zip of Clavilux's own build (`.github/scripts/ffmpeg-lgpl-windows.sh`,
+an asset of the release `ffmpeg-build-1`), on macOS the one that
+`.github/scripts/ffmpeg-lgpl-macos.sh --prefix <dir>` builds from the source of its release, against which the engine is built with
 `MACOSX_DEPLOYMENT_TARGET=12.0`. `electron/package.mjs` says what else it takes.
 `node scripts/try-engine.mjs` then tries that engine with nothing but the system on PATH.
 

@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use columbina_media::{Converter, Hardware, VideoDecoder};
-use columbina_model::{Node, NodeKind, Param};
+use clavilux_media::{Converter, Hardware, VideoDecoder};
+use clavilux_model::{Node, NodeKind, Param};
 use serde_json::{json, Value};
 
 use super::{clip, engine, project, project_dir, Client, WAIT};
@@ -202,7 +202,7 @@ fn close(pixel: [u8; 4], wanted: [u8; 3], within: u8) -> bool {
 
 #[tokio::test]
 async fn the_input_and_output_luts_are_done_where_the_manual_puts_them_each_1d_first() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -272,7 +272,7 @@ async fn the_input_and_output_luts_are_done_where_the_manual_puts_them_each_1d_f
 #[cfg(windows)]
 #[tokio::test]
 async fn the_viewer_lut_is_on_the_view_alone_never_in_the_frame_its_scopes_or_an_export() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -354,7 +354,7 @@ async fn the_viewer_lut_is_on_the_view_alone_never_in_the_frame_its_scopes_or_an
 
 #[tokio::test]
 async fn a_lut_of_the_project_that_cannot_be_read_is_told_and_found_once_it_is_there() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -461,10 +461,10 @@ async fn a_grade_is_exported_as_a_cube_that_reads_back_as_the_grade() {
         assert_eq!(answer["name"], path.as_str(), "{answer}");
         assert_eq!(answer["nodes"], json!([node_id]), "{answer}");
         let text = std::fs::read(dir.path().join(&path)).unwrap();
-        let lut = columbina_lut::parse_cube(&text).unwrap();
+        let lut = clavilux_lut::parse_cube(&text).unwrap();
         assert_eq!(lut.cube().unwrap().size(), size);
         // White: its red by the gain, the rest towards its luma by the saturation.
-        let white = lut.eval([1.0; 3], columbina_lut::Interpolation::Trilinear);
+        let white = lut.eval([1.0; 3], clavilux_lut::Interpolation::Trilinear);
         assert!(
             white[0] > white[1] && (white[1] - white[2]).abs() < 1e-6,
             "{white:?}"
@@ -564,7 +564,7 @@ async fn until_hash(client: &mut Client, frame: i64, wanted: &Value) {
 
 #[tokio::test]
 async fn bypass_color_keeps_the_colour_management_and_the_luts_of_the_project() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

@@ -36,7 +36,7 @@ export function detectSceneCuts(ctx: AiContext, timeline: string, marks?: Marks 
     const media = ctx.project.media.find(each => each.id === id);
     return media !== undefined && hasMovingPicture(media);
   }));
-  if (!moving) { tell(ctx, 'This timeline has no clips with moving pictures to cut.'); return; }
+  if (!moving) { tell(ctx, 'This timeline has no video clips to cut.'); return; }
   const range = rangeOfMarks(marks);
   ctx.openWindow('detect_cuts', { timeline, ...(range === null ? {} : range) });
 }
@@ -48,6 +48,6 @@ export function detectSceneCuts(ctx: AiContext, timeline: string, marks?: Marks 
 export function openSceneDetector(ctx: AiContext, media: string): void {
   const found = ctx.project.media.find(each => each.id === media);
   if (found === undefined) { tell(ctx, 'This media is not in the project.'); return; }
-  if (frameCount(found) <= 0) { tell(ctx, 'Media with moving pictures is needed to find scene cuts.'); return; }
+  if (frameCount(found) <= 0) { tell(ctx, 'Video media is needed to find scene cuts.'); return; }
   ctx.openWindow('scene_detect', { media });
 }

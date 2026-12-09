@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from columbina.qq.link import GROUP, PRIVATE, Socket
+from clavilux.qq.link import GROUP, PRIVATE, Socket
 
 __all__ = [
     "APP_ID",

@@ -133,7 +133,7 @@
 //!
 //! # The Mosaic node of a composition
 //!
-//! The Mosaic node of the composition of a clip ([`columbina_model::fusion`]) keeps these
+//! The Mosaic node of the composition of a clip ([`clavilux_model::fusion`]) keeps these
 //! settings, by these names, in these units, within these ranges and with these values at
 //! first ([`of_node`] gives those of a node at one moment); it has no Cell Shape, and its cells
 //! are squares. Its key is its effect mask, the alpha of the picture that is linked to its
@@ -153,7 +153,7 @@
     reason = "places of pixels and counts of steps, far within the types that they are cast to"
 )]
 
-use columbina_model::fusion::{FusedKind, Mosaicked};
+use clavilux_model::fusion::{FusedKind, Mosaicked};
 
 /// The steps that a pixel is divided into: the grid is laid out in whole numbers of them, so
 /// that the card and the processor agree on the cell of every pixel (see the module).
@@ -288,7 +288,7 @@ impl Settings {
     }
 }
 
-// The settings of the Mosaic node of the model (`columbina_model::fusion`) are these, by the
+// The settings of the Mosaic node of the model (`clavilux_model::fusion`) are these, by the
 // same names and within the same ranges: a node at one moment is these settings as they are.
 
 impl From<&Mosaicked> for Settings {
@@ -1134,8 +1134,8 @@ mod tests {
 
     #[test]
     fn the_mosaic_of_the_model_has_these_settings_by_their_ranges_and_first_values() {
-        use columbina_model::fusion::{self as model, bounds};
-        use columbina_model::grade::{Interp, Key, Param};
+        use clavilux_model::fusion::{self as model, bounds};
+        use clavilux_model::grade::{Interp, Key, Param};
         // What a Mosaic node of the model is at first, at any frame, is what these are at first.
         let first = model::Mosaic::default();
         assert_eq!(Settings::from(&first.at(12.0)), Settings::default());

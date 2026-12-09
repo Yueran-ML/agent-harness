@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from columbina.agent import Agent
-from columbina.context import reasoning_language
-from columbina.context.reasoning_language import choose, chosen
-from columbina.llm.adapters.scripted import Reply
-from columbina.session import UserMessageEvent
+from clavilux.agent import Agent
+from clavilux.context import reasoning_language
+from clavilux.context.reasoning_language import choose, chosen
+from clavilux.llm.adapters.scripted import Reply
+from clavilux.session import UserMessageEvent
 from support.loop import SYSTEM, Harness, context, idle, user
 
 INSTEAD = "This takes the place of what the same source said earlier in the conversation."

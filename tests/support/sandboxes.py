@@ -6,10 +6,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
-from columbina import process
-from columbina.process import Completed, Writable
-from columbina.sandbox import Mode, Strength, held_less_well
-from columbina.session import Session
+from clavilux import process
+from clavilux.process import Completed, Writable
+from clavilux.sandbox import Mode, Strength, held_less_well
+from clavilux.session import Session
 
 __all__ = ["Holding", "closed"]
 

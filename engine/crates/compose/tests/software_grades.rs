@@ -28,17 +28,17 @@
 //! card:
 //!
 //! ```text
-//! cargo test --release --package columbina-compose --test software_grades -- --ignored --exact
+//! cargo test --release --package clavilux-compose --test software_grades -- --ignored --exact
 //!     the_correctors_that_the_software_adapter_holds_are_measured --nocapture --test-threads=1
 //! ```
 //!
-//! `COLUMBINA_MEASURE_DXC` names a `dxcompiler.dll` (with its `dxil.dll` beside it) for the
-//! cases of DXC, as the package of the desktop brings them; `COLUMBINA_MEASURE_KINDS` (e.g.
-//! `layer,yuv`), `COLUMBINA_MEASURE_VARIANTS` (`plain,masked`; also `qualified`, each corrector
-//! with a qualifier that keeps every pixel), `COLUMBINA_MEASURE_MOST` (12),
-//! `COLUMBINA_MEASURE_RUNS` (3) and `COLUMBINA_MEASURE_COMPILERS` (`fxc,dxc`) narrow it. Two rows
+//! `CLAVILUX_MEASURE_DXC` names a `dxcompiler.dll` (with its `dxil.dll` beside it) for the
+//! cases of DXC, as the package of the desktop brings them; `CLAVILUX_MEASURE_KINDS` (e.g.
+//! `layer,yuv`), `CLAVILUX_MEASURE_VARIANTS` (`plain,masked`; also `qualified`, each corrector
+//! with a qualifier that keeps every pixel), `CLAVILUX_MEASURE_MOST` (12),
+//! `CLAVILUX_MEASURE_RUNS` (3) and `CLAVILUX_MEASURE_COMPILERS` (`fxc,dxc`) narrow it. Two rows
 //! in a row of which no run was right end their series. The table of 2026-12-04 is in
-//! `columbina_compose::software`.
+//! `clavilux_compose::software`.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -46,17 +46,17 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_compose::grade::{evaluate, GradeOptions, NoLuts, Prepared};
-use columbina_compose::plane::{Plane, PlaneFormat};
-use columbina_compose::software::{self, Compiler, Drawn, Refusal};
-use columbina_compose::yuv::native_of;
-use columbina_compose::{
+use clavilux_compose::grade::{evaluate, GradeOptions, NoLuts, Prepared};
+use clavilux_compose::plane::{Plane, PlaneFormat};
+use clavilux_compose::software::{self, Compiler, Drawn, Refusal};
+use clavilux_compose::yuv::native_of;
+use clavilux_compose::{
     card_for_tests, ComposeError, Compositor, Correctors, Gpu, LayerColor, Preference, Scene,
     SceneLayer, Source, Stage, Target, Transform, Watch, COMPILER_VARIABLE,
 };
-use columbina_media::Picture;
-use columbina_model::grade::ai::{MagicMask, MaskClick, MaskObject};
-use columbina_model::grade::{Grade, Link, Node, NodeKind, Port, Qualifier, OUTPUT, SOURCE};
+use clavilux_media::Picture;
+use clavilux_model::grade::ai::{MagicMask, MaskClick, MaskObject};
+use clavilux_model::grade::{Grade, Link, Node, NodeKind, Port, Qualifier, OUTPUT, SOURCE};
 
 /// How far a channel drawn may be from what the processor makes: a few steps of a half float at
 /// 0.5, with the roundings of a dozen correctors. What WARP draws wrong is black, or tenths off.
@@ -73,7 +73,7 @@ const GREY: [f32; 3] = [0.4, 0.4, 0.4];
 const TIMEOUT: Duration = Duration::from_secs(240);
 
 /// The variable that tells a run of this executable which case it is to draw.
-const CASE: &str = "COLUMBINA_MEASURE_CASE";
+const CASE: &str = "CLAVILUX_MEASURE_CASE";
 
 /// What begins the line on which a case says how it came out.
 const SAID: &str = "measured-case:";
@@ -174,8 +174,8 @@ fn scene(source: Source, layer: Stage, timeline: Stage) -> Scene {
                 grade: layer,
                 ..LayerColor::default()
             },
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         }],
         grade: timeline,
         ..Scene::default()
@@ -535,7 +535,7 @@ fn run_case(executable: &Path, case: &str, compiler: &str) -> (Outcome, String) 
         ])
         .env(CASE, case)
         .env(COMPILER_VARIABLE, compiler)
-        .env_remove("COLUMBINA_TEST_ADAPTER")
+        .env_remove("CLAVILUX_TEST_ADAPTER")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -601,21 +601,21 @@ fn variable(name: &str, default: &str) -> String {
 #[ignore = "a measurement, by hand, in release: see the module"]
 fn the_correctors_that_the_software_adapter_holds_are_measured() {
     let executable = std::env::current_exe().expect("the executable of the test");
-    let most: usize = variable("COLUMBINA_MEASURE_MOST", "12")
+    let most: usize = variable("CLAVILUX_MEASURE_MOST", "12")
         .parse()
         .expect("a number");
-    let runs: usize = variable("COLUMBINA_MEASURE_RUNS", "3")
+    let runs: usize = variable("CLAVILUX_MEASURE_RUNS", "3")
         .parse()
         .expect("a number");
-    let kinds = variable("COLUMBINA_MEASURE_KINDS", "layer,yuv,stage");
-    let variants = variable("COLUMBINA_MEASURE_VARIANTS", "plain,masked");
-    let dxc = std::env::var("COLUMBINA_MEASURE_DXC").ok();
+    let kinds = variable("CLAVILUX_MEASURE_KINDS", "layer,yuv,stage");
+    let variants = variable("CLAVILUX_MEASURE_VARIANTS", "plain,masked");
+    let dxc = std::env::var("CLAVILUX_MEASURE_DXC").ok();
     let mut compilers = Vec::new();
-    for name in variable("COLUMBINA_MEASURE_COMPILERS", "fxc,dxc").split(',') {
+    for name in variable("CLAVILUX_MEASURE_COMPILERS", "fxc,dxc").split(',') {
         match (name, &dxc) {
             ("fxc", _) => compilers.push(("fxc", "fxc".to_owned())),
             ("dxc", Some(path)) => compilers.push(("dxc", path.clone())),
-            ("dxc", None) => println!("no COLUMBINA_MEASURE_DXC: the cases of DXC are not run"),
+            ("dxc", None) => println!("no CLAVILUX_MEASURE_DXC: the cases of DXC are not run"),
             (other, _) => panic!("no compiler {other}"),
         }
     }

@@ -1,5 +1,5 @@
 //! `timeline.export` and `timeline.import`: a timeline of the project written as the files that
-//! other editors exchange, and one read from them (`columbina_interchange`).
+//! other editors exchange, and one read from them (`clavilux_interchange`).
 //!
 //! `timeline.export` changes nothing: the timeline as the project has it now is written as
 //! OTIO, as FCPXML, as the EDL of one track of picture (with the CDLs of its clips, where they
@@ -37,15 +37,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_interchange::cdl::{self, Cdl, Fit, Working};
-use columbina_interchange::edl::{self, CdlForm};
-use columbina_interchange::from_model::Nesting;
-use columbina_interchange::ir::{Note, NoteKind, Place, Timeline};
-use columbina_interchange::to_model::{self, Beside, Candidate, Inspected};
-use columbina_interchange::{fcpxml, from_model, otio};
-use columbina_model::grade::Target;
-use columbina_model::keyframes::KeyClock;
-use columbina_model::{xml, Change, Media, Project, Rate};
+use clavilux_interchange::cdl::{self, Cdl, Fit, Working};
+use clavilux_interchange::edl::{self, CdlForm};
+use clavilux_interchange::from_model::Nesting;
+use clavilux_interchange::ir::{Note, NoteKind, Place, Timeline};
+use clavilux_interchange::to_model::{self, Beside, Candidate, Inspected};
+use clavilux_interchange::{fcpxml, from_model, otio};
+use clavilux_model::grade::Target;
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::{xml, Change, Media, Project, Rate};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -496,7 +496,7 @@ fn luts_of(
     let pictures = timeline
         .tracks
         .iter()
-        .filter(|track| track.kind == columbina_model::TrackKind::Video);
+        .filter(|track| track.kind == clavilux_model::TrackKind::Video);
     let named = asked.track.as_deref();
     let tracks: Vec<_> = pictures
         .filter(|track| named.is_none_or(|named| track.id == named))
@@ -600,7 +600,7 @@ fn written(project: &Project, asked: &Export) -> Result<Written, Fault> {
         let first = timeline
             .tracks
             .iter()
-            .find(|track| track.kind == columbina_interchange::ir::TrackKind::Video);
+            .find(|track| track.kind == clavilux_interchange::ir::TrackKind::Video);
         asked
             .track
             .clone()
@@ -1045,9 +1045,9 @@ pub(super) async fn call(
 
 #[cfg(test)]
 mod tests {
-    use columbina_compose::grade::{evaluate, GradeOptions};
-    use columbina_interchange::cdl::REC709_LUMA;
-    use columbina_model::grade::{Grade, Link, Node, NodeKind, Param, Primaries, OUTPUT, SOURCE};
+    use clavilux_compose::grade::{evaluate, GradeOptions};
+    use clavilux_interchange::cdl::REC709_LUMA;
+    use clavilux_model::grade::{Grade, Link, Node, NodeKind, Param, Primaries, OUTPUT, SOURCE};
 
     use super::*;
 
@@ -1444,15 +1444,15 @@ mod tests {
         let mut project = Project::sample();
         let mut primaries = Primaries::default();
         primaries.gain.r = Param::Fixed(1.25);
-        let mut graded = columbina_model::Clip::clone(&project.timelines[0].tracks[0].clips[0]);
+        let mut graded = clavilux_model::Clip::clone(&project.timelines[0].tracks[0].clips[0]);
         graded.grade = grade_of(&primaries);
         graded.length = 10;
-        let clips = (0..).zip(ids).map(|(place, id)| columbina_model::Clip {
+        let clips = (0..).zip(ids).map(|(place, id)| clavilux_model::Clip {
             id: id.to_owned(),
             start: place * 10,
             ..graded.clone()
         });
-        project.timelines[0].tracks[0].clips = columbina_model::shared::shared(clips);
+        project.timelines[0].tracks[0].clips = clavilux_model::shared::shared(clips);
         let asked = Export {
             timeline: "t1".into(),
             format: Format::Otio,

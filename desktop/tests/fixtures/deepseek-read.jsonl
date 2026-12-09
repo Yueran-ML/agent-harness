@@ -1,7 +1,7 @@
 {"type":"session","version":1,"id":"demo-1","created_at":1791517793978,"cwd":"/work","parent_session":null}
 {"type":"agent/inbox/spliced","seq":0,"time":1791517793979,"data":{"queue":"next-turn","removed":0,"added":[{"message":{"role":"user","content":[{"type":"text","text":"What is the codename of release 0.1? It is written in notes.txt. Answer with the codename only."}]},"source":"user"}]}}
 {"type":"turn/start","seq":1,"time":1791517793983,"data":{"turn":1}}
-{"type":"system/message","seq":2,"time":1791517793983,"data":{"message":{"role":"system","content":[{"type":"text","text":"You are Columbina, an agent that works in a directory on the user's machine. Use the tools you are given to look at what is there before you answer. When the task is done, say briefly what you found or did."}]}},"surface_op":"append"}
+{"type":"system/message","seq":2,"time":1791517793983,"data":{"message":{"role":"system","content":[{"type":"text","text":"You are Clavilux, an agent that works in a directory on the user's machine. Use the tools you are given to look at what is there before you answer. When the task is done, say briefly what you found or did."}]}},"surface_op":"append"}
 {"type":"agent/inbox/spliced","seq":3,"time":1791517793983,"data":{"queue":"next-turn","removed":1,"added":[]}}
 {"type":"user/message","seq":4,"time":1791517793983,"data":{"message":{"role":"user","content":[{"type":"text","text":"What is the codename of release 0.1? It is written in notes.txt. Answer with the codename only."}]},"source":"user"},"surface_op":"append"}
 {"type":"step/start","seq":5,"time":1791517793983,"data":{"turn":1,"step":1}}

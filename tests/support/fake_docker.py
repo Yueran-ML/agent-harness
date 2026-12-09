@@ -17,7 +17,7 @@ them: when a container is started, kept and let go, and what happens when
 the engine fails in one way or another.
 
 It keeps what it knows in the directory that the variable
-``COLUMBINA_FAKE_DOCKER`` names:
+``CLAVILUX_FAKE_DOCKER`` names:
 
 ``told.json``
     How it is to behave, written by the test. Without the file, or without
@@ -45,10 +45,10 @@ from typing import Any
 # This is run as a program, from wherever. What it shares with the tests is found from here.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from columbina.sandbox.proxy import LISTENING
+from clavilux.sandbox.proxy import LISTENING
 from support.processes import alive
 
-HOME = Path(os.environ["COLUMBINA_FAKE_DOCKER"])
+HOME = Path(os.environ["CLAVILUX_FAKE_DOCKER"])
 CONTAINERS = HOME / "containers"
 LOOKED = HOME / "looked"
 """There when a stop has looked and found nothing, where a test has a command wait for that."""
@@ -61,7 +61,7 @@ DOWN = (
     "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; "
     "check if the path is correct and if the daemon is running"
 )
-PROBE = "/run/columbina-probe"
+PROBE = "/run/clavilux-probe"
 STOPPED = 137
 """The exit code of a command that was killed, as the real program reports it."""
 
@@ -415,7 +415,7 @@ def remove(argv: list[str], how: dict[str, Any]) -> int:
 def main(argv: list[str]) -> int:
     how = told()
     # What of the variables of a test reached this program.
-    note(argv=argv, given=sorted(name for name in os.environ if name.startswith("COLUMBINA_TEST_")))
+    note(argv=argv, given=sorted(name for name in os.environ if name.startswith("CLAVILUX_TEST_")))
     verb, rest = argv[0], argv[1:]
     if verb == "info":
         return info(how)

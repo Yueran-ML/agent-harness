@@ -10,12 +10,12 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::{CardLuts, GradeOptions, Prepared};
-use columbina_compose::ocio::CardOps;
-use columbina_compose::{ColorOp, Gpu};
-use columbina_model::color_management::LutInterpolation;
-use columbina_model::grade::{Grade, NodeKind};
-use columbina_model::Project;
+use clavilux_compose::grade::{CardLuts, GradeOptions, Prepared};
+use clavilux_compose::ocio::CardOps;
+use clavilux_compose::{ColorOp, Gpu};
+use clavilux_model::color_management::LutInterpolation;
+use clavilux_model::grade::{Grade, NodeKind};
+use clavilux_model::Project;
 
 use crate::grading::{LutPlaces, MissingLut};
 use crate::managed::{Colour, Key};

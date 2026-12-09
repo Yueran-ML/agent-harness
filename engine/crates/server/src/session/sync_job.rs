@@ -7,10 +7,10 @@
 //! with what the method made, `failed` with why, or `cancelled`, when nothing was made.
 //! `sync.cancel {job}` stops one.
 //!
-//! The features of the sound of each media ([`columbina_sync::features()`]) are kept under the
+//! The features of the sound of each media ([`clavilux_sync::features()`]) are kept under the
 //! cache of the project, `cache/sync/<id>-<digest>.csyf`, named by the identity of the media as
 //! its waveform is: a second sync reads none of the sound but the short windows that measure a
-//! pair to the sample ([`columbina_sync::windows`]).
+//! pair to the sample ([`clavilux_sync::windows`]).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -19,10 +19,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_media::{AudioDecoder, AudioFormat};
-use columbina_model::project::Media;
-use columbina_model::Project;
-use columbina_sync::{
+use clavilux_media::{AudioDecoder, AudioFormat};
+use clavilux_model::project::Media;
+use clavilux_model::Project;
+use clavilux_sync::{
     by_sound, coarse, fit, judged, windows, CoarseOptions, Extractor, Feature, Features,
     FineOptions, Matcher, Measure, Outcome, Pair, ANALYSIS_RATE,
 };
@@ -116,7 +116,7 @@ impl InMemory {
             .map(|sound| {
                 sound
                     .as_ref()
-                    .and_then(|sound| columbina_sync::features(sound, ANALYSIS_RATE, FEATURE).ok())
+                    .and_then(|sound| clavilux_sync::features(sound, ANALYSIS_RATE, FEATURE).ok())
             })
             .collect();
         InMemory { sounds, features }
@@ -170,7 +170,7 @@ fn mono() -> AudioFormat {
     }
 }
 
-/// Samples `range` of what `decoder` reads, counted as [`columbina_media::Samples::start`]
+/// Samples `range` of what `decoder` reads, counted as [`clavilux_media::Samples::start`]
 /// counts them; silence where the file has nothing.
 fn window_of(decoder: &mut AudioDecoder, range: &Range<usize>) -> Option<Vec<f32>> {
     let from = i64::try_from(range.start).ok()?;
@@ -317,15 +317,15 @@ pub(super) fn matched(
 }
 
 /// The lag of a pair to the sample, about what its features found, from windows of its sound
-/// as [`columbina_sync::fine()`] measures sound in memory; none where no window measured
+/// as [`clavilux_sync::fine()`] measures sound in memory; none where no window measured
 /// anything.
 fn refined(
     heard: &mut dyn Heard,
     (first, second): (usize, usize),
     (long, other): (u64, u64),
-    found: &columbina_sync::Coarse,
+    found: &clavilux_sync::Coarse,
     options: &FineOptions,
-) -> Option<columbina_sync::Fine> {
+) -> Option<clavilux_sync::Fine> {
     let track = found.in_samples(ANALYSIS_RATE);
     let length = |samples: u64| usize::try_from(samples).unwrap_or(usize::MAX);
     let planned = windows(ANALYSIS_RATE, length(long), length(other), &track, options);
@@ -550,7 +550,7 @@ pub(super) fn start(
     };
     let project = PathBuf::from(&engine.project);
     let started = std::thread::Builder::new()
-        .name("columbina-sync".into())
+        .name("clavilux-sync".into())
         .spawn({
             let job = job.clone();
             move || {

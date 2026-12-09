@@ -10,24 +10,24 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel, PrivateAttr
 
-import columbina.approval
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-import columbina.session
-import columbina.tools
-from columbina.approval import APPROVAL, APPROVAL_ASK, Approval, ApprovalRequest, Outcome
-from columbina.builtin_tools import edit, glob, grep, read, write
-from columbina.fs import FS, Access, Fs, locate
-from columbina.kernel import Context
-from columbina.llm import ToolCallBlock
-from columbina.permissions import PERMISSIONS, PRESETS, PROJECT_FILE, Permissions
-from columbina.permissions.commands import split_bash
-from columbina.plan import PlanModeEvent
-from columbina.project_policy import ORIGINS, ProjectOrigins
-from columbina.sandbox import SANDBOX, Sandbox, Strength
-from columbina.session import SESSIONS, Session, Sessions, TurnStartEvent
-from columbina.tools import TOOLS, Tool, ToolFailure, ToolOutcome, ToolRun, Tools
+import clavilux.approval
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+import clavilux.session
+import clavilux.tools
+from clavilux.approval import APPROVAL, APPROVAL_ASK, Approval, ApprovalRequest, Outcome
+from clavilux.builtin_tools import edit, glob, grep, read, write
+from clavilux.fs import FS, Access, Fs, locate
+from clavilux.kernel import Context
+from clavilux.llm import ToolCallBlock
+from clavilux.permissions import PERMISSIONS, PRESETS, PROJECT_FILE, Permissions
+from clavilux.permissions.commands import split_bash
+from clavilux.plan import PlanModeEvent
+from clavilux.project_policy import ORIGINS, ProjectOrigins
+from clavilux.sandbox import SANDBOX, Sandbox, Strength
+from clavilux.session import SESSIONS, Session, Sessions, TurnStartEvent
+from clavilux.tools import TOOLS, Tool, ToolFailure, ToolOutcome, ToolRun, Tools
 from support.git_repos import apart, git, needs_git
 from support.links import link_directory
 from support.loop import Harness
@@ -97,14 +97,14 @@ async def bench(
     """
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, None if holding is None else {"provider": "holding"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, None if holding is None else {"provider": "holding"})
     if holding is not None:
         ctx.use(SANDBOX).providers.add(ctx, "holding", holding)
-    await ctx.plugin(columbina.approval)
-    await ctx.plugin(columbina.permissions, config)
+    await ctx.plugin(clavilux.approval)
+    await ctx.plugin(clavilux.permissions, config)
     for tool in (read, write, edit, glob, grep):
         await ctx.plugin(tool)
     made = Bench(
@@ -773,11 +773,11 @@ async def test_a_project_can_refuse_and_ask_and_cannot_allow(
     ctx: Context, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     work = tmp_path / "work"
-    (work / ".columbina").mkdir(parents=True)
+    (work / ".clavilux").mkdir(parents=True)
     (work / PROJECT_FILE).write_text(
         "deny:\n  - shell(rm *)\nask:\n  - read(config)\nallow:\n  - shell\n  - shell(make*)\n"
     )
-    with caplog.at_level(logging.WARNING, logger="columbina.permissions"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.permissions"):
         at = await bench(ctx, tmp_path)
         at.put("config/app.yml")
 
@@ -794,7 +794,7 @@ async def test_the_rules_of_a_project_count_beside_those_of_the_config(
     ctx: Context, tmp_path: Path
 ) -> None:
     work = tmp_path / "work"
-    (work / ".columbina").mkdir(parents=True)
+    (work / ".clavilux").mkdir(parents=True)
     (work / PROJECT_FILE).write_text("deny:\n  - shell(git push*)\n")
     at = await bench(ctx, tmp_path, allow=["shell(git *)"])
 
@@ -829,9 +829,9 @@ async def test_a_project_whose_rules_cannot_be_read_has_nothing_done_in_it(
     ctx: Context, tmp_path: Path, content: bytes, wrong: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     work = tmp_path / "work"
-    (work / ".columbina").mkdir(parents=True)
+    (work / ".clavilux").mkdir(parents=True)
     (work / PROJECT_FILE).write_bytes(content)
-    with caplog.at_level(logging.ERROR, logger="columbina.permissions"):
+    with caplog.at_level(logging.ERROR, logger="clavilux.permissions"):
         at = await bench(ctx, tmp_path, allow=["shell"])
         at.put("notes.txt")
         at.sandbox.set_mode(at.session, "danger-full-access")
@@ -846,7 +846,7 @@ async def test_a_project_whose_rules_cannot_be_read_has_nothing_done_in_it(
         assert wrong in refused.text
         assert refused.text.endswith("Nothing is done until that is put right. Tell the user.")
     assert outcome.text.startswith(
-        "The call was not allowed: The rules of the project in .columbina/permissions.yml"
+        "The call was not allowed: The rules of the project in .clavilux/permissions.yml"
     )
     assert at.ran == []
     assert at.permissions.rules(at.session) is None
@@ -865,7 +865,7 @@ async def test_rules_of_a_project_that_lead_out_of_it_are_not_read(
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "permissions.yml").write_text("password: hunter2\n- broken")
-    link_directory(work / ".columbina", elsewhere)
+    link_directory(work / ".clavilux", elsewhere)
     at = await bench(ctx, tmp_path)
 
     outcome = await at.call("note", text="x")
@@ -883,7 +883,7 @@ async def test_rules_of_a_project_that_no_path_leads_to_are_not_read(
         raise ToolFailure("a link on the way leads to another machine.", code="INVALID_PATH")
 
     at = await bench(ctx, tmp_path)
-    monkeypatch.setattr(columbina.permissions, "locate", nowhere)
+    monkeypatch.setattr(clavilux.permissions, "locate", nowhere)
 
     outcome = await at.call("note", text="x")
 
@@ -925,7 +925,7 @@ async def test_the_rules_of_a_project_are_read_once_for_a_session(
     ctx: Context, tmp_path: Path
 ) -> None:
     work = tmp_path / "work"
-    (work / ".columbina").mkdir(parents=True)
+    (work / ".clavilux").mkdir(parents=True)
     (work / PROJECT_FILE).write_text("deny:\n  - shell(rm *)\n")
     at = await bench(ctx, tmp_path)
     at.sandbox.set_mode(at.session, "danger-full-access")
@@ -1164,12 +1164,12 @@ async def test_what_the_permissions_registered_leaves_with_them(
 ) -> None:
     work = tmp_path / "work"
     work.mkdir()
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox)
-    await ctx.plugin(columbina.approval)
-    loaded = await ctx.plugin(columbina.permissions)
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox)
+    await ctx.plugin(clavilux.approval)
+    loaded = await ctx.plugin(clavilux.permissions)
     fs, tools = ctx.use(FS), ctx.use(TOOLS)
     assert "permissions" in fs.restrictions
     assert "permissions" in tools.guards
@@ -1215,7 +1215,7 @@ async def test_asks_first_authority_is_ordered(
     at.tools.add(ctx, replace(original, name="workflow", asks_first="A workflow starts agents."))
     seen: list[str | None] = []
 
-    def mode(invocation: columbina.tools.Invocation) -> bool:
+    def mode(invocation: clavilux.tools.Invocation) -> bool:
         seen.append(invocation.target)
         return consent
 
@@ -1235,7 +1235,7 @@ async def test_failed_consent_is_a_failed_check(ctx: Context, tmp_path: Path) ->
     async def run(args: NoteArgs, run: ToolRun) -> str:
         pytest.fail("failed consent executed")
 
-    def broken(invocation: columbina.tools.Invocation) -> bool:
+    def broken(invocation: clavilux.tools.Invocation) -> bool:
         raise ValueError("broken consent")
 
     at.tools.add(ctx, Tool("workflow", "Workflow", NoteArgs, run, asks_first="starts agents"))
@@ -1305,7 +1305,7 @@ async def test_first_call_prepares_policy_and_reads_a_frozen_source(
         args.keep_source(await asyncio.to_thread(read_source))
         return "script: " + args.source
 
-    def consent(invocation: columbina.tools.Invocation) -> bool:
+    def consent(invocation: clavilux.tools.Invocation) -> bool:
         seen.append(invocation.target)
         path.write_text("changed", encoding="utf-8")
         return True
@@ -1456,7 +1456,7 @@ async def test_policy_lease_refuses_invalid_target_and_unknown_sandbox(
     lease = await at.permissions.lease(at.session)
     child = at.sessions.create(ctx, at.work)
     access = Access(child, at.work, locate(at.work, "ok"), "read", "read")
-    unknown = replace(lease, sandbox=cast("columbina.sandbox.Mode", "unknown"))
+    unknown = replace(lease, sandbox=cast("clavilux.sandbox.Mode", "unknown"))
     assert Permissions.judge_lease(unknown, access) == "The captured sandbox mode is not known."
     malformed = replace(access, where=replace(access.where, written="\0"))
     assert Permissions.judge_lease(lease, malformed) is not None
@@ -1476,7 +1476,7 @@ async def test_policy_lease_never_asks_other_fs_grants(ctx: Context, tmp_path: P
 
 
 async def test_lease_uses_live_agent_cwd_before_its_first_tool(harness: Harness) -> None:
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval, clavilux.permissions):
         await harness.ctx.plugin(plugin)
     unrelated = await harness.agent(session_id="other")
     parent = await harness.agent(session_id="parent")
@@ -1490,7 +1490,7 @@ async def test_lease_uses_live_agent_cwd_before_its_first_tool(harness: Harness)
 async def test_lease_uses_prepared_session_cwd_when_only_other_agents_are_live(
     harness: Harness,
 ) -> None:
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval, clavilux.permissions):
         await harness.ctx.plugin(plugin)
     unrelated = await harness.agent(session_id="other")
     directory = harness.cwd / "offline"

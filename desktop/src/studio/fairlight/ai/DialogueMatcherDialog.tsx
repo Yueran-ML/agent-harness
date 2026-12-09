@@ -313,11 +313,11 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
             </label>)}
           </div>
           <p className="caption project-setting-hint">
-            {hints['Applying the profile sets the volume and the equaliser of each clip, and lowers the ambience of its Dialogue Separator where the reference is drier.']}
+            {hints['Applying the profile sets the volume and the equalizer of each clip, and lowers the ambience of its Dialogue Separator where the reference is drier.']}
           </p>
           <p className="caption project-setting-hint">
             {joinSentences(
-              hints['Remove puts back the volume, the equaliser and the sound by models that a clip had before its profile was applied.'],
+              hints['Remove puts back the volume, the equalizer and the AI audio effects that a clip had before its profile was applied.'],
               hints['Remove is available only for profiles applied since this project was opened.'],
             )}
           </p>

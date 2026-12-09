@@ -27,7 +27,7 @@
 //!    track of most weight the shot's subject ([`reframe::subject`]). Reference Point (a box drawn
 //!    at a source frame): that box followed from its frame to both ends of the clip, by
 //!    `VitTrack`, else by the predictor of `EdgeTAM` given the box by its corners, else by
-//!    the point tracker of `columbina-track` on the box's corners ([`Follower`]).
+//!    the point tracker of `clavilux-track` on the box's corners ([`Follower`]).
 //! 4. Each shot's path, still, a pan or a follow, held within the picture ([`reframe::path`]),
 //!    made keys ([`reframe::keys`]): `transform.scale` the fill, once; `transform.x` and
 //!    `transform.y` at the samples that each path needs, in the widths and heights of the
@@ -60,21 +60,21 @@ use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use columbina_ai::vision::reframe::{self, Class, Found, Planned, Sample, Window};
-use columbina_ai::vision::switch::{self, Heard, Measured, Seen, Segment, Settings};
-use columbina_infer::models::region::video_seg::{self, Geometry, Graphs};
-use columbina_infer::models::region::{dfine, vittrack};
-use columbina_infer::models::{birefnet, blazeface, face_mesh, pose, FaceBox, Mesh, Run};
-use columbina_infer::{Cancel, Device, InferError, Input, Output, Runtime};
-use columbina_model::edit::{expand, EditError};
-use columbina_model::keyframes::KeyClock;
-use columbina_model::transcript::{Transcript, Word};
-use columbina_model::{
+use clavilux_ai::vision::reframe::{self, Class, Found, Planned, Sample, Window};
+use clavilux_ai::vision::switch::{self, Heard, Measured, Seen, Segment, Settings};
+use clavilux_infer::models::region::video_seg::{self, Geometry, Graphs};
+use clavilux_infer::models::region::{dfine, vittrack};
+use clavilux_infer::models::{birefnet, blazeface, face_mesh, pose, FaceBox, Mesh, Run};
+use clavilux_infer::{Cancel, Device, InferError, Input, Output, Runtime};
+use clavilux_model::edit::{expand, EditError};
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::transcript::{Transcript, Word};
+use clavilux_model::{
     Clip, Edit, Footage, Id, Interp, Key, Media, Multicam, Op, Param, Project, Rate, Source, Speed,
     Timeline, Track, TrackKind, Transform, Which,
 };
-use columbina_pixels::Plane;
-use columbina_track::{Luma, PointOptions, PointTracker};
+use clavilux_pixels::Plane;
+use clavilux_track::{Luma, PointOptions, PointTracker};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -669,7 +669,7 @@ enum Follower<'r> {
     /// By the predictor of `EdgeTAM`, from sample to sample: its graphs, and the geometry of its
     /// memory.
     Predictor(Graphs<'r>, Geometry),
-    /// By the point tracker of `columbina-track` on the box's corners, from frame to frame.
+    /// By the point tracker of `clavilux-track` on the box's corners, from frame to frame.
     Corners,
 }
 
@@ -1894,7 +1894,7 @@ fn measured_of(
 
 /// The words of the transcript of media `id` of `project`, where it has one of its own file
 /// whose words were given speakers; none else, or where it cannot be read.
-fn words_of(pixels: &columbina_pixels::Store, project: &Project, id: &str) -> Option<Vec<Word>> {
+fn words_of(pixels: &clavilux_pixels::Store, project: &Project, id: &str) -> Option<Vec<Word>> {
     let media = media_in(project, id)?;
     let reference = media
         .ai
@@ -1937,7 +1937,7 @@ fn numbered(heard: &[Option<Id>]) -> Vec<Option<usize>> {
 /// block's middle in the transcript of the media of the first angle (of `tracks`) whose sound is
 /// there and whose transcript names one.
 fn speakers_of(
-    pixels: &columbina_pixels::Store,
+    pixels: &clavilux_pixels::Store,
     project: &Project,
     tracks: &[AngleTracks<'_>],
     blocks: &Blocks,
@@ -2229,9 +2229,9 @@ mod tests {
         reason = "shares, levels and probabilities that floats hold exactly, compared to the bit"
     )]
 
-    use columbina_compose::geometry;
-    use columbina_model::shared::shared;
-    use columbina_model::{Angle, Shared, SyncBy, Time};
+    use clavilux_compose::geometry;
+    use clavilux_model::shared::shared;
+    use clavilux_model::{Angle, Shared, SyncBy, Time};
 
     use super::*;
 

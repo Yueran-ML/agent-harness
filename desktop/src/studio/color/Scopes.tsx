@@ -508,7 +508,7 @@ function scopesShell(bridge: ScopeBridge): EngineBridge['scopesWindow'] | null {
 }
 
 /** Where the window of the scopes was last, as its page keeps it (screen pixels), or none. */
-export const SCOPES_WINDOW_KEY = 'columbina-scopes-window';
+export const SCOPES_WINDOW_KEY = 'clavilux-scopes-window';
 export function keptWindowBounds(): { x: number; y: number; width: number; height: number } | null {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(SCOPES_WINDOW_KEY) ?? 'null');

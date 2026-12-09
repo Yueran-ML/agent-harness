@@ -5,12 +5,12 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 
-import columbina.agent_loop
-from columbina.agent import INBOX, Agent
-from columbina.kernel import Context, Next
-from columbina.llm import AssistantMessage, TextBlock, ToolCallBlock, ToolMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import (
+import clavilux.agent_loop
+from clavilux.agent import INBOX, Agent
+from clavilux.kernel import Context, Next
+from clavilux.llm import AssistantMessage, TextBlock, ToolCallBlock, ToolMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import (
     SESSION_EVENT,
     AssistantMessageEvent,
     Committed,
@@ -21,7 +21,7 @@ from columbina.session import (
     ToolResultEvent,
     TurnEndEvent,
 )
-from columbina.tools import PRE_EXECUTE, Decision, Deny, Invocation, Tool, ToolFailure, ToolRun
+from clavilux.tools import PRE_EXECUTE, Decision, Deny, Invocation, Tool, ToolFailure, ToolRun
 from support.loop import SYSTEM, Harness, idle, types, user
 
 
@@ -411,7 +411,7 @@ async def test_a_call_that_must_be_alone_is_checked_only_when_it_can_run(
 async def test_a_call_that_waits_for_room_is_checked_only_when_there_is_room(
     harness: Harness, board: Board
 ) -> None:
-    await harness.ctx.plugin(columbina.agent_loop, {"name": "narrow", "max_parallel_tool_calls": 1})
+    await harness.ctx.plugin(clavilux.agent_loop, {"name": "narrow", "max_parallel_tool_calls": 1})
     watched(harness, board)
     board.gate("a")
     agent = await harness.agent(Reply(calls=shared("a", "b")), Reply(text="Done."), loop="narrow")
@@ -428,7 +428,7 @@ async def test_a_call_that_waits_for_room_is_checked_only_when_there_is_room(
 
 
 async def test_only_so_many_calls_run_beside_each_other(harness: Harness, board: Board) -> None:
-    await harness.ctx.plugin(columbina.agent_loop, {"name": "narrow", "max_parallel_tool_calls": 2})
+    await harness.ctx.plugin(clavilux.agent_loop, {"name": "narrow", "max_parallel_tool_calls": 2})
     for name in ("a", "b", "c"):
         board.gate(name)
     agent = await harness.agent(
@@ -456,7 +456,7 @@ async def test_only_so_many_calls_run_beside_each_other(harness: Harness, board:
 async def test_at_least_one_call_must_be_allowed_to_run(harness: Harness, limit: int) -> None:
     with pytest.raises(ValueError, match="max_parallel_tool_calls"):
         await harness.ctx.plugin(
-            columbina.agent_loop, {"name": "none", "max_parallel_tool_calls": limit}
+            clavilux.agent_loop, {"name": "none", "max_parallel_tool_calls": limit}
         )
 
 

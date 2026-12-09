@@ -1,4 +1,4 @@
-"""What a file holds, from what ffprobe answered of it: ``columbina.video.media.facts``."""
+"""What a file holds, from what ffprobe answered of it: ``clavilux.video.media.facts``."""
 
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.video.media import (
+from clavilux.video.media import (
     AudioFacts,
     Silence,
     Tools,

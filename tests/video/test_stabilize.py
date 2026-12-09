@@ -9,10 +9,10 @@ from typing import Any, cast, get_args
 
 import pytest
 
-from columbina.fs import Access
-from columbina.kernel import Context
-from columbina.video import Config, Videos, stabilize, tools_of
-from columbina.video.engine import Engine
+from clavilux.fs import Access
+from clavilux.kernel import Context
+from clavilux.video import Config, Videos, stabilize, tools_of
+from clavilux.video.engine import Engine
 from support import fake_engine
 from support.desk import Desk
 from support.fake_engine import Fake, served
@@ -58,7 +58,7 @@ def film(fake: Fake) -> None:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         film(fake)
         yield desk, fake
 
@@ -358,7 +358,7 @@ async def test_a_measure_is_one_track_of_the_engine_and_one_stopped_writes_nothi
     studio: tuple[Desk, Fake],
 ) -> None:
     desk, fake = studio
-    directory = desk.work / ".columbina" / "studio"
+    directory = desk.work / ".clavilux" / "studio"
     one = await Engine.attach(directory, program=str(Path(fake_engine.__file__)))
     fake.track_hold = True
     revision, _ = await one.project()
@@ -439,10 +439,10 @@ async def test_the_sandbox_lets_the_tool_reach_the_studio_project(
     ctx: Context, tmp_path: Path
 ) -> None:
     desk = await desk_of(ctx, tmp_path)
-    (desk.work / ".columbina" / "studio").mkdir(parents=True)
+    (desk.work / ".clavilux" / "studio").mkdir(parents=True)
     desk.sandbox.set_mode(desk.session, "workspace-write")
-    studio = desk.fs.locate(desk.session, desk.work, ".columbina/studio")
-    settings = desk.fs.locate(desk.session, desk.work, ".columbina/permissions.yml")
+    studio = desk.fs.locate(desk.session, desk.work, ".clavilux/studio")
+    settings = desk.fs.locate(desk.session, desk.work, ".clavilux/permissions.yml")
 
     def access(tool: str, where: Any) -> Access:
         return Access(session=desk.session, cwd=desk.work, where=where, kind="write", tool=tool)

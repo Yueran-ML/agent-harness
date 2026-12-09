@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
-use columbina_audio::rt::{seqlock, Words};
+use clavilux_audio::rt::{seqlock, Words};
 
 #[test]
 fn readers_never_see_a_value_half_written() {

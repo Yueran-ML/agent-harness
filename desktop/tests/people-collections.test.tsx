@@ -189,7 +189,7 @@ describe('the actions of people and of classes of sound', () => {
     await settle();
     act(() => { clearClassification(ctx, ['m4', 'm3', 'm1', 'gone']); });
     expect(screen.getByTestId('clear-classification-words').textContent)
-      .toBe('The audio category and subcategories of 2 media are removed. Undo brings them back.');
+      .toBe('The audio category and subcategories of 2 media items will be removed. Undo brings them back.');
     expect(calls('transaction.apply')).toEqual([]);
     fireEvent.click(screen.getByTestId('clear-classification-remove'));
     await settle();
@@ -548,7 +548,7 @@ describe('People Management', () => {
     await settle();
     fireEvent.click(screen.getByTestId('people-reset'));
     expect(screen.getByTestId('people-reset-words').textContent)
-      .toBe('Every face analysed and every person are taken away from the project. Undo brings them back.');
+      .toBe('All analyzed faces and people will be removed from the project. Undo brings them back.');
     fireEvent.click(screen.getByTestId('people-reset-cancel'));
     expect(calls('people.reset')).toEqual([]);
     fireEvent.click(screen.getByTestId('people-reset'));
@@ -570,7 +570,7 @@ describe('People Management', () => {
     windowOf({ listed: { people: [], unassigned: 0, others: [] } });
     await settle();
     expect(screen.getByTestId('people-empty').textContent).toBe(peopleHintsEn[
-      'No faces have been analysed yet: choose media in the media pool, then Analyze clips for people in its AI Tools.']);
+      'No faces have been analyzed yet: choose media in the media pool, then Analyze clips for people in its AI Tools.']);
     expect((screen.getByTestId('people-reset') as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -715,7 +715,7 @@ describe('the Collections of the pool', () => {
   it('write the key that deletes a smart bin in its menu as the system does, ⌫ on macOS, where Backspace deletes it too, and Delete elsewhere', async () => {
     for (const [platform, written, named] of [['darwin', '⌫', 'Backspace'], ['win32', 'Delete', 'Delete'], ['linux', 'Delete', 'Delete']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const { calls } = collectionsOf();
       await settle();
       fireEvent.contextMenu(collection('f1'));

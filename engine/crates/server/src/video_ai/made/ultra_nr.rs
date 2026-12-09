@@ -42,16 +42,16 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use columbina_ai::ranges::Ranges;
-use columbina_infer::models::frames::scunet;
-use columbina_infer::models::Run;
-use columbina_infer::{Cancel, Device, InferError, Input, Runtime};
-use columbina_media::photo::{float_of_half, half};
-use columbina_media::NativePicture;
-use columbina_model::grade::ai::{source_nr, SpatialNr};
-use columbina_model::resolve::Content;
-use columbina_model::{Clip, Id, Media, Project, Timeline, TrackKind};
-use columbina_pixels::Plane;
+use clavilux_ai::ranges::Ranges;
+use clavilux_infer::models::frames::scunet;
+use clavilux_infer::models::Run;
+use clavilux_infer::{Cancel, Device, InferError, Input, Runtime};
+use clavilux_media::photo::{float_of_half, half};
+use clavilux_media::NativePicture;
+use clavilux_model::grade::ai::{source_nr, SpatialNr};
+use clavilux_model::resolve::Content;
+use clavilux_model::{Clip, Id, Media, Project, Timeline, TrackKind};
+use clavilux_pixels::Plane;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -421,7 +421,7 @@ fn frames_of(
         return frames;
     }
     let frame_of =
-        |tick: i64| columbina_model::span::media_frame(tick, video.rate, media.facts.duration);
+        |tick: i64| clavilux_model::span::media_frame(tick, video.rate, media.facts.duration);
     if let Some([first, last]) = asked {
         frames.add(first.max(0), last.min(frame_of(i64::MAX)));
         return frames;
@@ -1435,7 +1435,7 @@ fn analyzed(project: &Project, asked: &Analyze) -> Result<Value, Fault> {
     let frame = if video.still {
         0
     } else {
-        columbina_model::span::media_frame(tick, video.rate, media.facts.duration)
+        clavilux_model::span::media_frame(tick, video.rate, media.facts.duration)
     };
     let native = Frames::open(project, media, original_want(media))?
         .native(frame)

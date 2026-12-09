@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from columbina.video import edits
+from clavilux.video import edits
 
 ROOT = Path(__file__).resolve().parents[2]
 PROTOCOL = (ROOT / "engine" / "PROTOCOL.md").read_text(encoding="utf-8")

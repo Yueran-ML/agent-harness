@@ -8,7 +8,7 @@
 //! A frame of a photo says where the windows of its grade lie on the picture that the view lays
 //! out ([`PhotoShown::upright_to_grid`]). They lie on the upright picture (the picture as its
 //! media puts it upright, before its frame), as the compositor places them on the whole of a
-//! photo drawn in parts (`columbina_compose::Part`, `colour_window_at` of `yuv.wgsl`); the frame
+//! photo drawn in parts (`clavilux_compose::Part`, `colour_window_at` of `yuv.wgsl`); the frame
 //! turns, flips, straightens and crops that picture into the photo, which the view is handed
 //! `shown_scale` times as large.
 //!
@@ -18,10 +18,10 @@
 
 use std::sync::Arc;
 
-use columbina_compose::{Gpu, Target};
-use columbina_model::Project;
-use columbina_view::window_overlay::WindowOverlay;
-use columbina_view::{Region, ViewError};
+use clavilux_compose::{Gpu, Target};
+use clavilux_model::Project;
+use clavilux_view::window_overlay::WindowOverlay;
+use clavilux_view::{Region, ViewError};
 use serde_json::json;
 use tokio::sync::oneshot;
 
@@ -397,9 +397,9 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::photo::{Frame, Rect};
-    use columbina_view::window_overlay::Style;
-    use columbina_view::{Presentation, Viewport};
+    use clavilux_model::photo::{Frame, Rect};
+    use clavilux_view::window_overlay::Style;
+    use clavilux_view::{Presentation, Viewport};
 
     fn near(a: (f64, f64), b: (f64, f64)) -> bool {
         (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6

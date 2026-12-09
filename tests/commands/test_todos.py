@@ -2,13 +2,13 @@
 
 from pydantic import JsonValue
 
-import columbina.commands
-import columbina.todo
-from columbina.agent import Agent
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import todos as todos_command
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.todo import TOOL
+import clavilux.commands
+import clavilux.todo
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import todos as todos_command
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.todo import TOOL
 from support.loop import Harness, idle
 
 
@@ -18,8 +18,8 @@ def wrote(*things: tuple[str, str]) -> Reply:
 
 
 async def loaded(harness: Harness) -> Commands:
-    await harness.ctx.plugin(columbina.todo)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.todo)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(todos_command)
     return harness.ctx.use(COMMANDS)
 
@@ -58,7 +58,7 @@ async def test_an_agent_that_wrote_nothing_down_has_nothing_to_show(harness: Har
 
 
 async def test_the_command_is_listed_and_leaves_with_its_plugin(harness: Harness) -> None:
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.commands)
     plugin = await harness.ctx.plugin(todos_command)
     commands = harness.ctx.use(COMMANDS)
     agent = await harness.agent()

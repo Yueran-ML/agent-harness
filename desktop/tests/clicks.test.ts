@@ -12,7 +12,7 @@ const press = (button: number, keys: { ctrlKey?: boolean; metaKey?: boolean; alt
   ({ button, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...keys });
 
 it('takes a press of the left button with Control on macOS for the right click, with ⌘, ⌥ or Shift held besides or without them', () => {
-  vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+  vi.stubGlobal('window', { clavilux: { platform: 'darwin' } });
   expect(contextClick(press(0, { ctrlKey: true }))).toBe(true);
   expect(contextClick(press(0, { ctrlKey: true, metaKey: true }))).toBe(true);
   expect(contextClick(press(0, { ctrlKey: true, altKey: true }))).toBe(true);
@@ -21,7 +21,7 @@ it('takes a press of the left button with Control on macOS for the right click, 
 });
 
 it('takes the right button, a click with ⌘ and a click without Control on macOS for what they are', () => {
-  vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+  vi.stubGlobal('window', { clavilux: { platform: 'darwin' } });
   // The right button with Control or without it is the right click already, as the page is told of it.
   expect(contextClick(press(2))).toBe(false);
   expect(contextClick(press(2, { ctrlKey: true }))).toBe(false);
@@ -34,14 +34,14 @@ it('takes the right button, a click with ⌘ and a click without Control on macO
 });
 
 it('takes a press of the left button with Control in the floating window of the video scopes on macOS for the right click, as its own bridge names the system', () => {
-  vi.stubGlobal('window', { columbinaScopes: { platform: 'darwin' } });
+  vi.stubGlobal('window', { claviluxScopes: { platform: 'darwin' } });
   expect(contextClick(press(0, { ctrlKey: true }))).toBe(true);
   expect(contextClick(press(0, { metaKey: true }))).toBe(false);
 });
 
 it('takes no click for the right click on Windows and on Linux, where Ctrl with a click is a click', () => {
   for (const platform of ['win32', 'linux']) {
-    vi.stubGlobal('window', { columbina: { platform } });
+    vi.stubGlobal('window', { clavilux: { platform } });
     for (const keys of [{ ctrlKey: true }, { ctrlKey: true, metaKey: true }, { ctrlKey: true, altKey: true }, { ctrlKey: true, shiftKey: true }, { metaKey: true }, {}]) {
       for (const button of [0, 1, 2]) expect(contextClick(press(button, keys)), `${platform} ${button} ${JSON.stringify(keys)}`).toBe(false);
     }
@@ -53,6 +53,6 @@ it('takes no click for the right click where the page has no bridge, or where th
   expect(contextClick(press(0, { ctrlKey: true }))).toBe(false);
   vi.stubGlobal('window', {});
   expect(contextClick(press(0, { ctrlKey: true }))).toBe(false);
-  vi.stubGlobal('window', { columbina: {} });
+  vi.stubGlobal('window', { clavilux: {} });
   expect(contextClick(press(0, { ctrlKey: true }))).toBe(false);
 });

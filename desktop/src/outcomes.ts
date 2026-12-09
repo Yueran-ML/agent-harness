@@ -7,7 +7,7 @@
  * are passed on beside the kind, for a view of the details.
  *
  * What a code means was read in the sources of the service, not guessed from
- * its name. Where a comment names a file, it lies under `src/columbina`.
+ * its name. Where a comment names a file, it lies under `src/clavilux`.
  */
 import type { RequestFailure, ToolItem } from './state';
 import type { Turn } from './turns';
@@ -244,7 +244,7 @@ const TOOL_CODES: Record<string, ToolRule> = {
   // The mode of the sandbox: `sandbox/__init__.py`.
   // The session is read-only, so nothing is written.
   READ_ONLY: refused('readOnly', 'openPermissions'),
-  // The file lies in `.git` or `.columbina`, which this mode does not write.
+  // The file lies in `.git` or `.clavilux`, which this mode does not write.
   PROTECTED: refused('protected'),
 
   // The seam through which tools reach files: `fs/__init__.py`, `fs/paths.py`.

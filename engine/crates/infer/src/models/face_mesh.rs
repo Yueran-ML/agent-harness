@@ -7,7 +7,7 @@
 //! `[1, 1, 1, 1434]` (478 × 3 in the crop's pixels, z in the same scale) and the face flag
 //! `[1, 1, 1, 1]`, a logit of whether a face is there (found by their sizes).
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::affine::{cropped, roll, Crop};
 use super::letterbox::Border;

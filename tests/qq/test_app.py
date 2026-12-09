@@ -1,4 +1,4 @@
-"""The open platform of QQ over HTTP: ``columbina.qq.app``."""
+"""The open platform of QQ over HTTP: ``clavilux.qq.app``."""
 
 import json
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
-from columbina.qq.app import API, TOKEN_URL, Api, QqError, token_url
+from clavilux.qq.app import API, TOKEN_URL, Api, QqError, token_url
 from support.fake_qq import APP_ID, GATEWAY, SECRET, TOKEN, FakeApi
 
 
@@ -128,8 +128,8 @@ async def test_an_answer_goes_to_the_group_or_the_person_that_it_answers() -> No
 async def test_other_addresses_may_be_named() -> None:
     fake = FakeApi()
     env = {
-        "COLUMBINA_QQ_TOKEN_URL": "http://qq.test/app/getAppAccessToken",
-        "COLUMBINA_QQ_API": "http://qq.test/",
+        "CLAVILUX_QQ_TOKEN_URL": "http://qq.test/app/getAppAccessToken",
+        "CLAVILUX_QQ_API": "http://qq.test/",
     }
     api = api_of(fake, env=env)
 

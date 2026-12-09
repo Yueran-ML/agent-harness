@@ -41,7 +41,7 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     Bordered, Followed, TextJustify, TextPlused, TextSelect, TextVertical,
 };
 use cosmic_text::{
@@ -863,8 +863,8 @@ mod tests {
         reason = "colours drawn opaque, which floats hold exactly; places of small pictures"
     )]
 
-    use columbina_model::fusion::{FollowerOrder, Outlined, TextFollower, TextPlus};
-    use columbina_model::grade::{Interp, Key, Param};
+    use clavilux_model::fusion::{FollowerOrder, Outlined, TextFollower, TextPlus};
+    use clavilux_model::grade::{Interp, Key, Param};
 
     use super::*;
 

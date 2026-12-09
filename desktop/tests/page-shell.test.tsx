@@ -196,7 +196,7 @@ describe('the status line', () => {
       expect(stats().querySelector('.status-stats-spent')!.textContent).toBe('1M tokens · 99.6% cached');
       expect(stats().getAttribute('title')).toBe(
         '2 turns and 3 steps. The model wrote 333 tokens a second on average, from when a request was made to when '
-        + 'its answer was in. 1,000,100 tokens in all: 1,000,000 read, 996,800 of them from the cache, and 100 written.',
+        + 'its answer was in. 1,000,100 tokens in total: 1,000,000 input, 996,800 of them from the cache, and 100 output.',
       );
       expect(stats().getAttribute('aria-label')).toBe(stats().getAttribute('title'));
       fireEvent.click(stats());
@@ -218,7 +218,7 @@ describe('the status line', () => {
       }]) }));
       expect(stats().querySelector('.status-stats-run')!.textContent).toBe('1 turn · 1 step');
       expect(stats().querySelector('.status-stats-spent')!.textContent).toBe('0 tokens');
-      expect(stats().getAttribute('title')).toBe('1 turn and 1 step. 0 tokens in all: 0 read, and 0 written.');
+      expect(stats().getAttribute('title')).toBe('1 turn and 1 step. 0 tokens in total: 0 input, and 0 output.');
     });
 
     it('says nothing of a task that has not begun, or of no task', () => {
@@ -404,12 +404,12 @@ describe('the list of tasks', () => {
     const calls = drawn(workspaceWith({ sessions }));
     const chat = one('open-chat');
     expect(chat.textContent).toBe('Just chat');
-    expect(chat.getAttribute('title')).toBe('A conversation that belongs to no project. Columbina changes no file in it and runs no command.');
+    expect(chat.getAttribute('title')).toBe('A conversation that belongs to no project. Clavilux changes no file in it and runs no command.');
     fireEvent.click(chat);
     expect(counted(calls)).toEqual({ onNewTask: 0, onOpenTask: 0, onOpenProject: 0, onOpenChat: 1, onSettings: 0, onHide: 0 });
     cleanup();
     // In a chat no project is open: the way into one says so, and the way into a chat is not offered.
-    const inChat = drawn(workspaceWith({ chat: true, sessions, hello: { ...workspaceWith().hello!, cwd: 'C:\\Users\\me\\Columbina\\chat' } }));
+    const inChat = drawn(workspaceWith({ chat: true, sessions, hello: { ...workspaceWith().hello!, cwd: 'C:\\Users\\me\\Clavilux\\chat' } }));
     expect(one('open-project').textContent).toBe('Open a project');
     expect(one('open-project').getAttribute('title')).toBe('Open a project');
     expect(one('open-project').getAttribute('aria-label')).toBe('Open a project');
@@ -623,9 +623,9 @@ describe('the page of a new task', () => {
   });
 
   it('says of a chat what it is, and not where its folder is', () => {
-    head(workspaceWith({ chat: true, hello: { ...workspaceWith().hello!, cwd: 'C:\\Users\\me\\Columbina\\chat' } }));
+    head(workspaceWith({ chat: true, hello: { ...workspaceWith().hello!, cwd: 'C:\\Users\\me\\Clavilux\\chat' } }));
     const lead = one('start').querySelector('.start-lead');
-    expect(lead?.textContent).toBe('A conversation that belongs to no project. Columbina changes no file in it and runs no command.');
+    expect(lead?.textContent).toBe('A conversation that belongs to no project. Clavilux changes no file in it and runs no command.');
     expect(lead?.className).toBe('start-lead');
     expect(lead?.hasAttribute('title')).toBe(false);
     expect(one('start-chat-lead')).toBe(lead);
@@ -674,7 +674,7 @@ describe('the page of a new task', () => {
     expect(rows.map(row => row.getAttribute('title')))
       .toEqual(['What release is for.', 'What review is for.', 'What house-style is for.']);
     // The one that only the agent loads says so, and takes no click.
-    expect(rows.map(row => row.querySelector('.task-when')?.textContent ?? null)).toEqual([null, null, 'Columbina loads it itself']);
+    expect(rows.map(row => row.querySelector('.task-when')?.textContent ?? null)).toEqual([null, null, 'Clavilux loads it itself']);
     expect(rows.map(row => row.dataset.own ?? null)).toEqual([null, null, 'agent']);
     fireEvent.click(rows[2]);
     expect(onUse).not.toHaveBeenCalled();
@@ -765,7 +765,7 @@ describe('the settings', () => {
   });
   /** A service process that knows both of the commands that the settings send. */
   const able = {
-    protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work',
+    protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work',
     commands: [{ name: 'permissions', summary: '' }, { name: 'model', summary: '' }],
   };
   const calls = {
@@ -789,7 +789,7 @@ describe('the settings', () => {
   const services = () => [...one('services').querySelectorAll('li')].map(row =>
     [...row.children].map(part => part.textContent).join(' | '));
   const modelButton = () => one('model-button') as HTMLButtonElement;
-  /** Whether a model can be chosen in the settings: now, once Columbina is at rest, or not there at all. */
+  /** Whether a model can be chosen in the settings: now, once Clavilux is at rest, or not there at all. */
   const modelChoice = () => {
     if (marked('model-button').length === 0) return 'none';
     if (modelButton().disabled) return 'off';
@@ -799,19 +799,19 @@ describe('the settings', () => {
     fireEvent.click(modelButton());
     return choice;
   };
-  const whenIdle = 'The model and the permissions can be changed when Columbina is at rest.';
+  const whenIdle = 'The model and the permissions can be changed when Clavilux is at rest.';
   const unavailable = 'Services are set up here when the application runs the service itself, not a replay.';
   beforeEach(() => { for (const call of Object.values(calls)) call.mockClear(); });
 
   it('offer to start the application with the system, in the tray, where the shell can', async () => {
     const loginItem = vi.fn(async (): Promise<unknown> => ({ offered: true, on: false }));
     const setLoginItem = vi.fn(async (on: boolean): Promise<unknown> => ({ offered: true, on }));
-    vi.stubGlobal('columbina', { loginItem, setLoginItem });
+    vi.stubGlobal('clavilux', { loginItem, setLoginItem });
     render(sheet(workspaceWith({ hello: able })));
     await act(async () => {});
     const box = () => one('login-item-on') as HTMLInputElement;
     expect(box().checked).toBe(false);
-    expect(one('login-item').textContent).toContain('Start Columbina in the tray when I sign in to Windows');
+    expect(one('login-item').textContent).toContain('Start Clavilux in the tray when I sign in to Windows');
     expect(one('login-item').textContent).toContain('A click on the icon in the tray opens the window.');
     await act(async () => { fireEvent.click(box()); });
     expect(setLoginItem.mock.calls).toEqual([[true]]);
@@ -823,16 +823,16 @@ describe('the settings', () => {
   it('offer it in the menu bar on macOS, and say where the system waits for the user to allow it', async () => {
     const loginItem = vi.fn(async (): Promise<unknown> => ({ offered: true, on: false, approval: false }));
     const setLoginItem = vi.fn(async (on: boolean): Promise<unknown> => ({ offered: true, on, approval: on }));
-    vi.stubGlobal('columbina', { platform: 'darwin', loginItem, setLoginItem });
+    vi.stubGlobal('clavilux', { platform: 'darwin', loginItem, setLoginItem });
     render(sheet(workspaceWith({ hello: able })));
     await act(async () => {});
-    expect(one('login-item').textContent).toContain('Start Columbina in the menu bar when I log in to this Mac');
+    expect(one('login-item').textContent).toContain('Start Clavilux in the menu bar when I log in to this Mac');
     expect(one('login-item').textContent).toContain('The window opens from its icon in the menu bar or in the Dock.');
     expect(one('login-item').textContent).not.toContain('Windows');
     expect(marked('login-item-approval')).toEqual([]);
     await act(async () => { fireEvent.click(one('login-item-on')); });
     expect((one('login-item-on') as HTMLInputElement).checked).toBe(true);
-    expect(one('login-item-approval').textContent).toContain('allow Columbina in System Settings, under General, Login Items.');
+    expect(one('login-item-approval').textContent).toContain('allow Clavilux in System Settings, under General, Login Items.');
     vi.unstubAllGlobals();
   });
 
@@ -842,7 +842,7 @@ describe('the settings', () => {
       { loginItem: vi.fn(async () => { throw new Error('no such call'); }) },
       undefined,
     ]) {
-      vi.stubGlobal('columbina', shell);
+      vi.stubGlobal('clavilux', shell);
       render(sheet(workspaceWith({ hello: able })));
       await act(async () => {});
       expect(marked('login-item')).toEqual([]);
@@ -853,7 +853,7 @@ describe('the settings', () => {
 
   it('say where the start with the system could not be changed, and leave it as it was', async () => {
     const fail = vi.fn();
-    vi.stubGlobal('columbina', {
+    vi.stubGlobal('clavilux', {
       loginItem: vi.fn(async () => ({ offered: true, on: true })),
       setLoginItem: vi.fn(async () => { throw new Error('The system said no.'); }),
     });
@@ -926,7 +926,7 @@ describe('the settings', () => {
     // Every part that is there, in its order, by the words of its head.
     expect(titles).toEqual([...document.querySelectorAll('.settings-parts > section.setting > h3')].map(head => head.textContent));
     expect(titles.slice(0, 3)).toEqual(['Appearance', 'Model', 'GitHub account']);
-    expect(titles.slice(-2)).toEqual(['About', 'Credits and licences']);
+    expect(titles.slice(-2)).toEqual(['About', 'Credits and licenses']);
     expect(one('settings-nav').getAttribute('aria-label')).toBe('Sections of the settings');
     expect(items().map(item => item.getAttribute('aria-current'))).toEqual(titles.map((_, at) => (at === 0 ? 'true' : null)));
     // Where the sheet is narrow, a list to choose from offers the same.
@@ -973,10 +973,10 @@ describe('the settings', () => {
   });
 
   it('ask before they are closed with changes that are not saved, and save them, drop them or stay open', async () => {
-    const FILE = 'C:/Users/me/.columbina/workflows.yml';
+    const FILE = 'C:/Users/me/.clavilux/workflows.yml';
     let now: unknown = { state: 'none', file: FILE, settings: {} };
     const setWorkflowSettings = vi.fn(async (settings: unknown) => { now = { state: 'kept', file: FILE, settings }; return now; });
-    vi.stubGlobal('columbina', { workflowSettings: vi.fn(async () => now), setWorkflowSettings });
+    vi.stubGlobal('clavilux', { workflowSettings: vi.fn(async () => now), setWorkflowSettings });
     render(sheet(workspaceWith({ hello: able })));
     await act(async () => {});
     // Nothing changed: Done closes them at once.
@@ -1027,7 +1027,7 @@ describe('the settings', () => {
     const language = one('language') as HTMLSelectElement;
     expect(language.value).toBe('system');
     expect([...language.options].map(option => [option.value, option.textContent]))
-      .toEqual([['system', 'As the system has it'], ['zh', '中文'], ['en', 'English'], ['ja', '日本語']]);
+      .toEqual([['system', 'System default'], ['zh', '中文'], ['en', 'English'], ['ja', '日本語']]);
     fireEvent.change(language, { target: { value: 'ja' } });
     expect(calls.onLanguage.mock.calls).toEqual([['ja']]);
 
@@ -1151,7 +1151,7 @@ describe('the settings', () => {
     };
     expect(from('none')).toEqual(['No key', 'none']);
     expect(from('stored')).toEqual(['Key stored', 'stored']);
-    expect(from('environment')).toEqual(['Key from a variable', 'environment']);
+    expect(from('environment')).toEqual(['From environment variable', 'environment']);
     expect(from('stored-for-another-address')).toEqual(['Key for another address', 'stored-for-another-address']);
     expect(from('none', null)).toEqual(['No key needed', 'none']);
   });
@@ -1189,7 +1189,7 @@ describe('the settings', () => {
   it('ask for a new start for as long as another service is chosen than the process talks to', () => {
     const workspace = workspaceWith({ services: listed('my-own') });
     const { rerender } = render(sheet(workspace));
-    expect(one('stored-note').querySelector('p')?.textContent).toBe('What was stored is used once Columbina is started again.');
+    expect(one('stored-note').querySelector('p')?.textContent).toBe('What was stored is used once Clavilux is started again.');
     expect(services()).toContain('my-own | In use | http://10.0.0.5:8000/v1 | Key stored');
     // The model is still that of the service that the process talks to.
     expect(one('model-service').textContent).toBe('DeepSeek');
@@ -1300,13 +1300,15 @@ describe('the settings', () => {
     const about = one('about');
     expect([...about.children].map(part => part.textContent)).toEqual([
       'About',
-      'Columbina 0.1.0, protocol 1.',
+      'Clavilux 0.1.0, protocol 1.',
       'Connected to the service process that runs in this folder.',
       'F:\\work',
       'Start it again',
+      'Copyright (c) 2026 Yueran Ma. Clavilux is under the MIT license, its icon and its opening included.',
     ]);
-    // The log is the shell's to show. Without a shell there is no button for it.
+    // The log is the shell's to show, and so is the folder of the licences of a package. Without a shell there is no button for either.
     expect(marked('about-log')).toEqual([]);
+    expect(marked('about-licences')).toEqual([]);
     fireEvent.click(button('Start it again', about));
     expect(workspace.reconnect).toHaveBeenCalledTimes(1);
     rerender(sheet({ ...workspace, status: atWork }));
@@ -1319,24 +1321,48 @@ describe('the settings', () => {
     const said = (given: Partial<Workspace>) => {
       cleanup();
       render(sheet(workspaceWith(given)));
-      return [...one('about').querySelectorAll('p')].map(part => part.textContent);
+      // The last says the licence of Clavilux, whatever the service process does.
+      return [...one('about').querySelectorAll('p')].map(part => part.textContent).slice(0, -1);
     };
-    expect(said({ connected: false })).toEqual(['Columbina 0.1.0, protocol 1.', 'The service process has ended.', 'F:\\work']);
+    expect(said({ connected: false })).toEqual(['Clavilux 0.1.0, protocol 1.', 'The service process has ended.', 'F:\\work']);
     expect(said({ mode: 'mock' }))
-      .toEqual(['Columbina 0.1.0, protocol 1.', 'This is a replay of a recorded session. No model is asked for anything.', 'F:\\work']);
+      .toEqual(['Clavilux 0.1.0, protocol 1.', 'This is a replay of a recorded session. No model is asked for anything.', 'F:\\work']);
     expect(said({ mode: 'mock', connected: false })[1]).toBe('The service process has ended.');
     // Before any service process has answered there is no version and no folder to name.
     expect(said({ hello: null, connected: false })).toEqual(['The service process has ended.']);
   });
 
   it('show the log of the service process where the shell can show it', () => {
-    vi.stubGlobal('columbina', {});
+    vi.stubGlobal('clavilux', {});
     const workspace = workspaceWith();
     render(sheet(workspace));
     expect(one('about-log').textContent).toBe('Show the log');
     fireEvent.click(one('about-log'));
     expect(workspace.showLog).toHaveBeenCalledTimes(1);
-    expect(one('about').lastElementChild?.textContent).toBe('What goes wrong in the service process is written to a log on this computer.');
+    expect(one('about-log').closest('.setting-row')?.nextElementSibling?.textContent)
+      .toBe('What goes wrong in the service process is written to a log on this computer.');
+    expect(one('about').lastElementChild?.textContent).toBe('Copyright (c) 2026 Yueran Ma. Clavilux is under the MIT license, its icon and its opening included.');
+  });
+
+  it('show the folder of the licences of a package, and have the shell open it', async () => {
+    const openLicences = vi.fn(async () => {});
+    vi.stubGlobal('clavilux', { openLicences });
+    const folder = 'C:\\Clavilux\\resources\\licenses';
+    const about = { version: '0.2.0', checks: true, licences: folder, bundled: null };
+    render(sheet(workspaceWith(), 'model', deepseekModels(), { updates: { ...updates, about } }));
+    expect(one('about-licences-folder').textContent).toBe(folder);
+    expect(one('about-licences').textContent).toBe('Open the licenses');
+    fireEvent.click(one('about-licences'));
+    expect(openLicences).toHaveBeenCalledTimes(1);
+    expect(one('about').lastElementChild?.textContent).toBe('The licenses and notices of all that Clavilux brings are in this folder.');
+    // What the shell cannot open is said as the settings say what failed.
+    const failing = { ...workspaceWith(), fail: vi.fn() };
+    openLicences.mockRejectedValueOnce(new Error('No application opens it.'));
+    cleanup();
+    render(sheet(failing, 'model', deepseekModels(), { updates: { ...updates, about } }));
+    fireEvent.click(one('about-licences'));
+    await act(async () => {});
+    expect(failing.fail).toHaveBeenCalledWith(new Error('No application opens it.'));
   });
 });
 
@@ -1424,7 +1450,7 @@ describe('the panel beside the conversation', () => {
       ['Model', 'deepseek-flash', 'DeepSeek'],
       ['Context', '', '26.5K of 32K tokens in the last request.'],
       // What was read is what was sent anew together with what the service had kept.
-      ['Tokens of this task', 'Read12KWritten1.5KCached17%'],
+      ['Token usage', 'Input12KOutput1.5KCached17%'],
       ['Tools', 'readRead a file of the project.'],
       ['Task', 's-1'],
     ]);
@@ -1445,7 +1471,7 @@ describe('the panel beside the conversation', () => {
   it('counts as the language of the page counts', () => {
     render(<Kept workspace={workspaceWith({ projection: { ...used, lastInputTokens: 12_000 }, status: window32 })} first="details" locale="zh" />);
     expect(parts()[1][2]).toBe('1.2万 of 3.2万 tokens in the last request.');
-    expect(parts()[2][1]).toBe('Read1.2万Written1500Cached17%');
+    expect(parts()[2][1]).toBe('Input1.2万Output1500Cached17%');
   });
 
   it('says what it does not know of: the window of a model, the tools, a task', () => {
@@ -1454,12 +1480,12 @@ describe('the panel beside the conversation', () => {
     expect(parts()).toEqual([
       ['Model', 'a-model', 'my-own'],
       ['Context', '0 tokens in the last request.'],
-      ['Tokens of this task', 'Read0Written0Cached0%'],
+      ['Token usage', 'Input0Output0Cached0%'],
       ['Tools', 'The tools are known once the first request is made.'],
     ]);
     cleanup();
     render(<Kept workspace={workspaceWith({ sessionId: null, status: null })} first="details" />);
-    expect(parts().map(([title]) => title)).toEqual(['Context', 'Tokens of this task', 'Tools']);
+    expect(parts().map(([title]) => title)).toEqual(['Context', 'Token usage', 'Tools']);
   });
 
   it('copies the name of the task, and says for a moment that it did', async () => {

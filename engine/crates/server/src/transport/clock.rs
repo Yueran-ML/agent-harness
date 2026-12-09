@@ -2,7 +2,7 @@
 //! change of speed that keeps the place, where a step or a seek lands, what a scrubbing seek
 //! shows first, and which sample of sound a place is.
 
-use columbina_media::{Rate, Time};
+use clavilux_media::{Rate, Time};
 
 /// Nanoseconds in a second.
 pub const NANOS: i128 = 1_000_000_000;

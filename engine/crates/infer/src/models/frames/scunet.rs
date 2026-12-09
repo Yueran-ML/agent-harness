@@ -7,7 +7,7 @@
 //! tile reads what lies past an edge in the picture's mirror there, so that the edges of the
 //! picture lie inside a tile as its middle does and a picture smaller than a tile fills one.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{reflected, Laid, Span, Sums};
 use crate::error::InferError;

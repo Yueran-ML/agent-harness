@@ -4,7 +4,7 @@ from typing import ClassVar
 
 import pytest
 
-from columbina.llm import (
+from clavilux.llm import (
     AssistantMessage,
     CallConfig,
     LlmFailure,
@@ -16,7 +16,7 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.session import (
+from clavilux.session import (
     CORE_EVENTS,
     AsideEvent,
     AssistantAttemptEvent,

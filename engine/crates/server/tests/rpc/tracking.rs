@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use columbina_track::{Mat3, TrackData};
+use clavilux_track::{Mat3, TrackData};
 use serde_json::{json, Value};
 
 use super::{clip, engine, project, project_dir, start_in, support, Client, Started, Stderr, WAIT};
@@ -115,17 +115,17 @@ async fn fixture_in(frames: i32, pace: f64, env: &[(&str, &OsStr)]) -> Option<Fi
         .await["names"]
         .clone();
     let target = json!({"level":"clip","timeline":names["$timeline"],"clip":names["$clip"]});
-    let mut node = columbina_model::Node::corrector("$node");
-    let columbina_model::NodeKind::Corrector(c) = &mut node.kind else {
+    let mut node = clavilux_model::Node::corrector("$node");
+    let clavilux_model::NodeKind::Corrector(c) = &mut node.kind else {
         unreachable!()
     };
-    c.windows.push(columbina_model::grade::Window::new(
+    c.windows.push(clavilux_model::grade::Window::new(
         "w1",
-        columbina_model::grade::WindowShape::linear(),
+        clavilux_model::grade::WindowShape::linear(),
     ));
-    c.windows.push(columbina_model::grade::Window::new(
+    c.windows.push(clavilux_model::grade::Window::new(
         "w2",
-        columbina_model::grade::WindowShape::circular(),
+        clavilux_model::grade::WindowShape::circular(),
     ));
     let added = client
         .apply(json!([{"op":"add_node","grade":target,"node":node,"links":[
@@ -262,21 +262,21 @@ async fn a_window_follows_a_pan_turn_and_zoom_tracked_through_the_engine_as_one_
     .await;
     let cleared = data_of(&window(&mut f.client, "w1").await);
     assert!(cleared
-        .curve(columbina_track::Component::Pan)
+        .curve(clavilux_track::Component::Pan)
         .unwrap()
         .get(&7)
         .is_none());
     assert!(cleared
-        .curve(columbina_track::Component::Tilt)
+        .curve(clavilux_track::Component::Tilt)
         .unwrap()
         .get(&7)
         .is_some());
-    let line = data.value_at(columbina_track::Component::Pan, 4)
-        + (data.value_at(columbina_track::Component::Pan, 10)
-            - data.value_at(columbina_track::Component::Pan, 4))
+    let line = data.value_at(clavilux_track::Component::Pan, 4)
+        + (data.value_at(clavilux_track::Component::Pan, 10)
+            - data.value_at(clavilux_track::Component::Pan, 4))
             * 3.0
             / 6.0;
-    assert!((cleared.value_at(columbina_track::Component::Pan, 7) - line).abs() < 1e-9);
+    assert!((cleared.value_at(clavilux_track::Component::Pan, 7) - line).abs() < 1e-9);
     f.edit("w1", json!({"kind":"mode","mode":"frame"})).await;
     assert_eq!(
         window(&mut f.client, "w1").await["tracking"]["mode"],
@@ -449,7 +449,7 @@ async fn the_point_tracker_follows_its_crosshairs_through_the_engine() {
 #[tokio::test]
 async fn intellitrack_without_its_models_ends_at_once_with_the_models_that_it_needs() {
     let models = tempfile::tempdir().unwrap();
-    let env = [("COLUMBINA_AI_HOME", models.path().as_os_str())];
+    let env = [("CLAVILUX_AI_HOME", models.path().as_os_str())];
     let Some(mut f) = fixture_in(16, 0.4, &env).await else {
         return;
     };

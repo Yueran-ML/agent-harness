@@ -7,8 +7,8 @@
 
 use std::collections::HashMap;
 
-use columbina_model::layers::LayerContent;
-use columbina_model::{Look, Media, Photo, Project, Shared};
+use clavilux_model::layers::LayerContent;
+use clavilux_model::{Look, Media, Photo, Project, Shared};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -180,7 +180,7 @@ mod tests {
 
     use std::path::Path;
 
-    use columbina_model::{Album, Photo, Project};
+    use clavilux_model::{Album, Photo, Project};
     use serde_json::{json, Value};
 
     use super::{listed, Asked, MOST};

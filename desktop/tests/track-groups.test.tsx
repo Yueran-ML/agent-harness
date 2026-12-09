@@ -84,7 +84,7 @@ it('only numpad shortcuts operate groups, including virtual All without initial 
   expect(screen.queryByRole('button', { name: 'Delete Group All Group' })).toBeNull();
 });
 it('takes ⌘ for Ctrl with the numeric keypad on a Mac, which holds it in its place', async () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   const { ui, call } = setup(); render(ui());
   fireEvent.keyDown(document.body, { code: 'Digit1', metaKey: true }); expect(call).not.toHaveBeenCalled();
   fireEvent.keyDown(document.body, { code: 'Numpad1', metaKey: true }); await settle();
@@ -93,7 +93,7 @@ it('takes ⌘ for Ctrl with the numeric keypad on a Mac, which holds it in its p
   expect(call.mock.calls[1].slice(0, 2)).toMatchObject(['transaction.apply', { ops: [{ op: 'set_timeline_audio', patch: { groups_bypassed: true } }] }]);
 });
 it('takes no key of the numeric keypad with the Windows key held on Windows, with Ctrl or without', async () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   const { ui, call } = setup(); render(ui());
   for (const code of ['Numpad1', 'Numpad0', 'NumpadMultiply']) {
     fireEvent.keyDown(document.body, { code, metaKey: true }); fireEvent.keyDown(document.body, { code, ctrlKey: true, metaKey: true });

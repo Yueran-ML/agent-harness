@@ -4,7 +4,7 @@
 //! they keep the analyses of photos.
 //!
 //! An analysis is the compact JSON of its type (`serde_json::to_vec` of the struct, its fields in
-//! their order, no spaces), put with `columbina_pixels::Store::put_analysis`, which names it by
+//! their order, no spaces), put with `clavilux_pixels::Store::put_analysis`, which names it by
 //! the SHA-256 of those bytes: the same analysis made twice is one file. A reader of one format
 //! refuses another `kind` or `version` ([`get_of`]).
 
@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use columbina_pixels::{Digest, PixelsError, Store};
+use clavilux_pixels::{Digest, PixelsError, Store};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};

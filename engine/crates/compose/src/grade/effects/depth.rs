@@ -20,7 +20,7 @@
 //! arithmetic on the processor, which the tests hold the card to and which a pass of a
 //! composition may use (video spec §14.5).
 
-use columbina_model::grade::ai::DepthMap;
+use clavilux_model::grade::ai::DepthMap;
 
 use super::{EffectCode, PlaneKind};
 
@@ -142,8 +142,8 @@ mod tests {
 
     use std::sync::Arc;
 
-    use columbina_model::grade::ai::{DepthIsolate, NodeEffect};
-    use columbina_model::grade::{Corrector, Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+    use clavilux_model::grade::ai::{DepthIsolate, NodeEffect};
+    use clavilux_model::grade::{Corrector, Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
 
     use super::*;
     use crate::color::{program, with_program};
@@ -207,12 +207,12 @@ mod tests {
         let depths: Vec<f32> = (0..SIDE)
             .map(|x| {
                 let depth = x as f32 / (SIDE - 1) as f32;
-                columbina_media::photo::float_of_half(columbina_media::photo::half(depth))
+                clavilux_media::photo::float_of_half(clavilux_media::photo::half(depth))
             })
             .collect();
         let bytes: Vec<u8> = (0..SIDE)
             .flat_map(|_| depths.iter())
-            .flat_map(|depth| columbina_media::photo::half(*depth).to_le_bytes())
+            .flat_map(|depth| clavilux_media::photo::half(*depth).to_le_bytes())
             .collect();
         let plane = Plane {
             id: 41,

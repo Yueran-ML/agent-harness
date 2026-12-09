@@ -25,12 +25,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_compose::{
+use clavilux_compose::{
     ColorRange, Composite, Compositor, Crop, LayerColor, Scene, SceneLayer, Source, Target,
     Transform, YuvCoding, YuvMatrix,
 };
-use columbina_media::{Codec, Converter, Hardware, NativePicture, PictureFormat, VideoDecoder};
-use columbina_model::fusion::{Kind, Node};
+use clavilux_media::{Codec, Converter, Hardware, NativePicture, PictureFormat, VideoDecoder};
+use clavilux_model::fusion::{Kind, Node};
 use serde_json::{json, Value};
 use tokio::io::AsyncBufReadExt;
 
@@ -80,7 +80,7 @@ impl Measure {
 /// 42 to 46 dB, 3.2 to 4.4 codes of R'G'B', and a worst block of 4.7 to 7.8 codes, always on
 /// the letters of the title, the sharpest edges of the picture; a wrong picture is 120 or more.
 /// On macOS the title and the Text+, which name no font, are drawn in Helvetica, the sans-serif
-/// of the system there (`columbina_compose::text`), whose letters lose more: 40 to 43 dB, 2.6 to
+/// of the system there (`clavilux_compose::text`), whose letters lose more: 40 to 43 dB, 2.6 to
 /// 3.4 codes of R'G'B', and a worst block of 7.8 to 10.3 codes; a wrong picture is 122 or more.
 const PRORES: Measure = Measure {
     psnr: 38.0,
@@ -109,10 +109,10 @@ pub(super) fn codec(stem: &str) -> Option<(&'static str, String, Measure)> {
         (Codec::H264, "h264", "mp4", H264),
     ]
     .into_iter()
-    .find(|(codec, ..)| !columbina_media::encoders_for(*codec).is_empty());
+    .find(|(codec, ..)| !clavilux_media::encoders_for(*codec).is_empty());
     let Some((_, codec, extension, tolerance)) = chosen else {
         assert!(
-            std::env::var_os("COLUMBINA_REQUIRE_GPU").is_none(),
+            std::env::var_os("CLAVILUX_REQUIRE_GPU").is_none(),
             "an encoder of ProRes or H.264 is required"
         );
         return None;
@@ -386,7 +386,7 @@ fn keys(pairs: &[(i64, f64)]) -> Value {
     json!({ "keys": each })
 }
 
-/// The style of the title: a stroke, a shadow, a box, and two spans of "Columbina phase", the
+/// The style of the title: a stroke, a shadow, a box, and two spans of "Clavilux phase", the
 /// first word bold in yellow and the second larger and italic.
 fn style() -> Value {
     json!({
@@ -395,8 +395,8 @@ fn style() -> Value {
         "shadow": {"color": "#000000b0", "x": 2.0, "y": 2.0, "blur": 1.5},
         "background": {"color": "#203a8cd0", "padding": 5.0, "radius": 4.0},
         "spans": [
-            {"from": 0, "to": 9, "color": "#ffd23cff", "bold": true},
-            {"from": 10, "to": 15, "scale": 1.25, "italic": true},
+            {"from": 0, "to": 8, "color": "#ffd23cff", "bold": true},
+            {"from": 9, "to": 14, "scale": 1.25, "italic": true},
         ],
     })
 }
@@ -410,7 +410,7 @@ async fn added(client: &mut Client, scale: i64) -> Value {
         made
     };
     let mut title = clip("$title", "unused", 0, 60);
-    title["source"] = json!({"kind": "title", "text": "Columbina phase", "style": style()});
+    title["source"] = json!({"kind": "title", "text": "Clavilux phase", "style": style()});
     let track = |id: &str, name: &str, clips: Vec<Value>| {
         json!({"id": id, "kind": "video", "name": name, "enabled": true, "locked": false,
             "clips": clips, "transitions": []})
@@ -643,7 +643,7 @@ async fn wrong_frames_fail(
     reason = "one timeline of what phase 4 draws, shown, exported and compared frame by frame"
 )]
 async fn what_phase_4_adds_to_the_picture_is_exported_as_the_timeline_monitor_shows_it() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let Some((codec, leaf, tolerance)) = codec("phase4") else {
@@ -686,7 +686,7 @@ async fn what_phase_4_adds_to_the_picture_is_exported_as_the_timeline_monitor_sh
     .await;
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(done["frame"], 60, "{done}");
-    let facts = columbina_media::probe(&path).unwrap();
+    let facts = clavilux_media::probe(&path).unwrap();
     assert_eq!(facts.video.as_ref().unwrap().codec, codec);
     let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
     let mut converter = Converter::new();

@@ -1,7 +1,7 @@
 """ffmpeg for the tests that need it, and the sources that they make with it.
 
 Such tests run ffmpeg. They are passed over where there is none, unless
-``COLUMBINA_REQUIRE_FFMPEG`` is ``1``: then that is a failure, so that a
+``CLAVILUX_REQUIRE_FFMPEG`` is ``1``: then that is a failure, so that a
 machine which is meant to run them cannot pass without them. Every source is
 made by the test from nothing, with the ``lavfi`` input of ffmpeg.
 """
@@ -13,7 +13,7 @@ from typing import NoReturn
 
 import pytest
 
-from columbina import programs
+from clavilux import programs
 
 __all__ = ["encodes", "made", "real", "real_engine"]
 
@@ -21,17 +21,17 @@ _REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 def real_engine() -> str:
-    """Return the path of the engine program: ``COLUMBINA_ENGINE``, or a build of the repository.
+    """Return the path of the engine program: ``CLAVILUX_ENGINE``, or a build of the repository.
 
     A build is looked for in ``CARGO_TARGET_DIR`` and in ``engine/target``, the newest of its
     debug and release builds. The libraries of FFmpeg that the engine reads media with are
     found beside it, or in ``FFMPEG_DIR``, the build that it was made with, which the engine is
     started with; also on the search path on Windows, and on macOS where that build put them,
     by the names that it gave them. Without an engine the test that asks is passed over, or
-    fails where ``COLUMBINA_REQUIRE_ENGINE`` is ``1``.
+    fails where ``CLAVILUX_REQUIRE_ENGINE`` is ``1``.
     """
-    named = os.environ.get("COLUMBINA_ENGINE")
-    program = "columbina-engine.exe" if os.name == "nt" else "columbina-engine"
+    named = os.environ.get("CLAVILUX_ENGINE")
+    program = "clavilux-engine.exe" if os.name == "nt" else "clavilux-engine"
     places = [Path(named)] if named else []
     for target in (os.environ.get("CARGO_TARGET_DIR"), _REPOSITORY / "engine" / "target"):
         if target:
@@ -44,16 +44,16 @@ def real_engine() -> str:
     found = next((one for one in places if one.is_file()), None)
     if found is None:
         why = "no engine program was found"
-        if os.environ.get("COLUMBINA_REQUIRE_ENGINE") == "1":
-            pytest.fail(f"COLUMBINA_REQUIRE_ENGINE is set, and {why}")
+        if os.environ.get("CLAVILUX_REQUIRE_ENGINE") == "1":
+            pytest.fail(f"CLAVILUX_REQUIRE_ENGINE is set, and {why}")
         pytest.skip(why)
     return str(found)
 
 
 def _without(why: str) -> NoReturn:
     """Pass the test that asks over, or fail it where ffmpeg is required."""
-    if os.environ.get("COLUMBINA_REQUIRE_FFMPEG") == "1":
-        pytest.fail(f"COLUMBINA_REQUIRE_FFMPEG is set, and {why}")
+    if os.environ.get("CLAVILUX_REQUIRE_FFMPEG") == "1":
+        pytest.fail(f"CLAVILUX_REQUIRE_FFMPEG is set, and {why}")
     pytest.skip(why)
 
 

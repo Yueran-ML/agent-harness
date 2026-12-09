@@ -1,7 +1,7 @@
 //! What aligning two recordings gives, by whatever it was done: where the second lies against
 //! the first, and how surely.
 
-use columbina_model::{Rate, Time};
+use clavilux_model::{Rate, Time};
 use serde::{Deserialize, Serialize};
 
 use crate::coarse::{Coarse, ACCEPTED, REJECTED};

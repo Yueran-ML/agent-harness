@@ -14,11 +14,11 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.fs import Access, Refuse
-from columbina.kernel import Context
-from columbina.tools import ToolOutcome, ToolRun
-from columbina.video import VIDEO_PROGRESS, VIDEOS, Config, RenderProgress, Videos, edits, tools_of
-from columbina.video.engine import Engine, EngineError
+from clavilux.fs import Access, Refuse
+from clavilux.kernel import Context
+from clavilux.tools import ToolOutcome, ToolRun
+from clavilux.video import VIDEO_PROGRESS, VIDEOS, Config, RenderProgress, Videos, edits, tools_of
+from clavilux.video.engine import Engine, EngineError
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio import clip_of, timeline_of, track_of
@@ -39,7 +39,7 @@ def preset(id: str) -> dict[str, Any]:
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         yield desk, fake
 
 

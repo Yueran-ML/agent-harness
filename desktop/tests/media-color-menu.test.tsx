@@ -17,7 +17,7 @@ import { media } from './timeline-fixture';
 import { likeABrowser } from './mounted';
 
 beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; });
 
 const rcm = (fields: Partial<ColorSettings> = {}): ColorSettings => ({ ...defaultColorSettings(), science: 'yrgb_managed', ...fields });
 const labels = en.label.studio.media;
@@ -130,14 +130,14 @@ describe('the menu of the media pool', () => {
   });
 
   it('is not offered outside Windows and macOS', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'linux' };
     await mount(projectOf({ color: rcm() }));
     fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
     expect(screen.queryByRole('menu', { name: 'Media menu' })).toBeNull();
   });
 
   it('is offered on macOS as on Windows', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount(projectOf({ color: rcm() }));
     fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
     expect(screen.queryByRole('menu', { name: 'Media menu' })).not.toBeNull();

@@ -6,12 +6,12 @@ from collections.abc import Sequence
 import pytest
 from rich.text import Text
 
-import columbina.session
-from columbina.approval import ApprovalRequest, Outcome
-from columbina.apps.cli.approval import Responder
-from columbina.apps.cli.prompt import Prompt
-from columbina.kernel import Context
-from columbina.session import SESSIONS, Session
+import clavilux.session
+from clavilux.approval import ApprovalRequest, Outcome
+from clavilux.apps.cli.approval import Responder
+from clavilux.apps.cli.prompt import Prompt
+from clavilux.kernel import Context
+from clavilux.session import SESSIONS, Session
 from support.terminal import ESCAPE, Desk, desk
 
 WHY = "No rule allows this command, and nothing holds it here."
@@ -34,7 +34,7 @@ class Grants:
 
 @pytest.fixture
 async def session(ctx: Context) -> Session:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     return ctx.use(SESSIONS).create(ctx, ".", session_id="s-1")
 
 

@@ -46,7 +46,7 @@ function shellEngine() {
   const listeners = new Set<(event: EngineEvent) => void>();
   return {
     open: vi.fn(async (cwd: string) => {
-      const opened = { session: 1, project: `${cwd}\\.columbina\\studio`, owned: true, pid: 600, revision: 0 };
+      const opened = { session: 1, project: `${cwd}\\.clavilux\\studio`, owned: true, pid: 600, revision: 0 };
       for (const listener of [...listeners]) listener({ kind: 'opened', ...opened });
       return opened;
     }),
@@ -77,7 +77,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem(openingStorageKey, 'seen');
   engine = shellEngine();
-  vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine });
+  vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), engine });
   // A window with room for the conversation beside the studio.
   vi.stubGlobal('innerWidth', 1440);
 });
@@ -129,7 +129,7 @@ describe('the studio in the page', () => {
   it('is greyed outside Windows and macOS, says why when chosen by mouse or keyboard, and opens nothing', async () => {
     const said = 'The editing studio runs only on Windows and macOS.';
     for (const platform of ['linux', 'freebsd']) {
-      vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
+      vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
       page(task());
       const way = one('open-studio');
       expect(way.textContent).toBe('Studio');
@@ -158,7 +158,7 @@ describe('the studio in the page', () => {
     }
     // On Windows and macOS the way in is the studio's.
     for (const platform of ['win32', 'darwin']) {
-      vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
+      vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
       page(task());
       expect(one('open-studio').getAttribute('aria-disabled')).toBeNull();
       expect(one('open-studio').title).toBe('');
@@ -172,8 +172,8 @@ describe('the studio in the page', () => {
   });
 
   it('says outside Windows and macOS, in Chinese too, where the studio runs', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'linux' });
-    localStorage.setItem('columbina-language', 'zh');
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'linux' });
+    localStorage.setItem('clavilux-language', 'zh');
     page(task());
     fireEvent.click(one('open-studio'));
     expect(one('studio-not-here').textContent).toBe('剪辑工作室只支持 Windows 和 macOS。');
@@ -221,7 +221,7 @@ describe('the studio in the page', () => {
   });
 
   it('hides the view while the list of commands or a panel over the page is open', async () => {
-    const hello = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands: [{ name: 'compact', summary: '' }] };
+    const hello = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands: [{ name: 'compact', summary: '' }] };
     page(task({ hello }));
     fireEvent.click(one('open-studio'));
     await settle();
@@ -250,7 +250,7 @@ describe('the studio in the page', () => {
     const drawn = page(task());
     fireEvent.click(one('open-studio'));
     await settle();
-    const other = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\other', commands: [] };
+    const other = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\other', commands: [] };
     // The service of the other folder starts: for a moment it has said nothing.
     drawn.now(task({ hello: null, folder: 'F:\\other', loading: true, connected: false }));
     drawn.now(task({ hello: other, folder: 'F:\\other' }));
@@ -324,7 +324,7 @@ describe('the studio in the page', () => {
   });
 
   it('leaves Control+Shift+B to the field of the conversation on macOS, where Control edits the text, and takes ⇧⌘B there', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
     page(task());
     fireEvent.click(one('open-studio'));
     await settle();
@@ -338,7 +338,7 @@ describe('the studio in the page', () => {
   });
 
   it('takes Control+Shift+B on macOS in a check box, a slider, a list and a field of a colour, which type no text, as it takes Ctrl+Shift+B on Windows', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
     page(task());
     fireEvent.click(one('open-studio'));
     await settle();
@@ -358,7 +358,7 @@ describe('the studio in the page', () => {
   });
 
   it('takes Ctrl+Shift+B in the field of the conversation too on Windows', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'win32' });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'win32' });
     page(task());
     fireEvent.click(one('open-studio'));
     await settle();
@@ -369,7 +369,7 @@ describe('the studio in the page', () => {
   it('lets the agent use the tools of video from the head of the conversation beside it, and starts the service again at rest', async () => {
     const videoTools = vi.fn(async () => ({ on: false, now: false }));
     const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine, videoTools, setVideoTools });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), engine, videoTools, setVideoTools });
     const workspace = task();
     page(workspace);
     await settle();
@@ -390,7 +390,7 @@ describe('the studio in the page', () => {
 
   it('cuts no turn off for the tools of video: the choice waits for the next start', async () => {
     const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine, videoTools: vi.fn(async () => ({ on: false, now: false })), setVideoTools });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), engine, videoTools: vi.fn(async () => ({ on: false, now: false })), setVideoTools });
     const workspace = task({ status: statusOf({ status: 'running' }) });
     page(workspace);
     fireEvent.click(one('open-studio'));
@@ -592,7 +592,7 @@ describe('the old projects of the folder, as the studio opens', () => {
   });
 
   it('is said in Chinese', async () => {
-    localStorage.setItem('columbina-language', 'zh');
+    localStorage.setItem('clavilux-language', 'zh');
     await opened();
     engine.tell(migrated(reports));
     expect(one('migration-done').textContent).toBe('已把 2 个旧工程转成时间线：film、trip。旧文件原样保留。');

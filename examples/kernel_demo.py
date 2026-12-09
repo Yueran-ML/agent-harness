@@ -1,6 +1,6 @@
 import asyncio
 
-from columbina.kernel import Context, EmitEvent, Plugin, ServiceKey
+from clavilux.kernel import Context, EmitEvent, Plugin, ServiceKey
 
 CLOCK = ServiceKey[int]("clock")
 TICK = EmitEvent[int]("demo/tick")

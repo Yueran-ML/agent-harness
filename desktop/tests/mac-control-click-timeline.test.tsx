@@ -93,7 +93,7 @@ const closeMenu = () => { fireEvent.keyDown(screen.getByRole('menu'), { key: 'Es
 const keyed = () => clip('c1', 10, 60, { transform: { ...NONE, x: { keys: [key(0, 0), key(20, 0.25), key(40, 0)] } } });
 
 describe('a click with Control on a Mac', () => {
-  beforeEach(() => { vi.stubGlobal('columbina', { platform: 'darwin' }); });
+  beforeEach(() => { vi.stubGlobal('clavilux', { platform: 'darwin' }); });
 
   it('chooses no clip and drags none, as the right click, and opens the menu of the clip, while ⌘ with a click adds a clip to those chosen', async () => {
     const { call } = wire(model([clip('c1', 10, 60), clip('c2', 100, 60)]));
@@ -205,7 +205,7 @@ describe('a click with Control on a Mac', () => {
 });
 
 it('adds a clip and a key to those chosen by Ctrl with a click on Windows, as it did', () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   wire(model([keyed(), clip('c2', 100, 60)]));
   click(clipOf('c2'), HEADER_WIDTH + 120 * 4, {}, root());
   click(clipOf('c1'), HEADER_WIDTH + 30 * 4, { ctrlKey: true }, root());
@@ -226,7 +226,7 @@ describe('a drag of media over the timeline', () => {
   };
 
   it('asks on a Mac for a copy where the drag allows one, and else for what the keys held let it do, so that ⌘⇧ inserts', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const { call } = wire(model([clip('c1', 200, 60)]));
     // A drag of the media pool allows a copy and a move; a Mac leaves a copy alone with Option, a move with ⌘, and a link with Control.
     expect(['copyMove', 'copy', 'move', 'link', 'linkMove', 'all', 'uninitialized'].map(over)).toEqual(['copy', 'copy', 'move', 'link', 'move', 'copy', 'copy']);
@@ -240,7 +240,7 @@ describe('a drag of media over the timeline', () => {
 
   it('asks for a copy on Windows and on Linux, whatever the drag allows', () => {
     for (const platform of ['win32', 'linux']) {
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       wire(model([clip('c1', 200, 60)]));
       expect(['copyMove', 'move', 'link', 'none'].map(over), platform).toEqual(['copy', 'copy', 'copy', 'copy']);
       expect(['move', 'link', ''].map(dropEffectOf), platform).toEqual(['copy', 'copy', 'copy']);

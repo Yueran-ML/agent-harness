@@ -14,7 +14,7 @@
 //!
 //! At most [`ROOM`] (64 GiB), and the volume keeps free what the budget of the render cache
 //! keeps free (Kept free on the disk, `free_bytes` of `cache.budget`; at first
-//! [`columbina_cache::FREE_BYTES`]) whatever that room, as it is set at the time of each look. Room is made by deleting chunk files of any series but those being
+//! [`clavilux_cache::FREE_BYTES`]) whatever that room, as it is set at the time of each look. Room is made by deleting chunk files of any series but those being
 //! written (a series is being written while a [`Series`] of it that was put to is open), the
 //! least recently read first, by the time of their last read, which reading sets on the file at
 //! most once a minute (a file written was read as it was written). The room is looked at before
@@ -27,7 +27,7 @@
 //! # Memory
 //!
 //! The items read are kept decoded, at most [`MEMORY`] (1 GiB) of them, the least used let go
-//! first. [`Stores::prefetch`] fills it on a thread of its own (`columbina-video-store`, made at
+//! first. [`Stores::prefetch`] fills it on a thread of its own (`clavilux-video-store`, made at
 //! its first ask), so that a draw finds the items of the frames about to be shown in memory and
 //! never reads them itself.
 
@@ -50,8 +50,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant, SystemTime};
 
-use columbina_ai::ranges::Ranges;
-use columbina_cache::Volume;
+use clavilux_ai::ranges::Ranges;
+use clavilux_cache::Volume;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
@@ -117,12 +117,12 @@ pub(crate) struct Limits {
 }
 
 impl Limits {
-    /// Those of a project: [`ROOM`], [`columbina_cache::FREE_BYTES`] of the volume as the system
+    /// Those of a project: [`ROOM`], [`clavilux_cache::FREE_BYTES`] of the volume as the system
     /// says it, [`MEMORY`].
     pub(crate) fn of_project() -> Limits {
         Limits {
             room: ROOM,
-            keep_free: Arc::new(AtomicU64::new(columbina_cache::FREE_BYTES)),
+            keep_free: Arc::new(AtomicU64::new(clavilux_cache::FREE_BYTES)),
             memory: MEMORY,
             volume: Arc::new(SystemVolume),
         }
@@ -398,7 +398,7 @@ impl Stores {
 
     /// Delete least-recently-used chunks (by the time of their last read, kept to a minute) of
     /// any series but those being written, until the cache holds at most [`ROOM`] and the volume
-    /// keeps [`columbina_cache::FREE_BYTES`] free. Where the volume does not say what is free,
+    /// keeps [`clavilux_cache::FREE_BYTES`] free. Where the volume does not say what is free,
     /// only [`ROOM`] is kept to.
     pub fn trim(&self) {
         self.inner.trim(self.inner.limits.room, 0, false);
@@ -454,7 +454,7 @@ impl Stores {
             let shared = Arc::clone(reading);
             let inner = Arc::downgrade(&self.inner);
             let spawned = std::thread::Builder::new()
-                .name("columbina-video-store".into())
+                .name("clavilux-video-store".into())
                 .spawn(move || read_ahead(&shared, &inner));
             if let Err(error) = spawned {
                 log(

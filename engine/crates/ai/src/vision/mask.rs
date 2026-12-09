@@ -48,8 +48,8 @@
 
 use std::borrow::Cow;
 
-use columbina_model::grade::ai::{FinesseShape, MaskFinesse, MaskStroke, PersonPart};
-use columbina_model::photo_analysis::{mesh, pose};
+use clavilux_model::grade::ai::{FinesseShape, MaskFinesse, MaskStroke, PersonPart};
+use clavilux_model::photo_analysis::{mesh, pose};
 
 /// The lines of the picture that the radii of Matte Finesse are counted in.
 pub const LINES: f64 = 1080.0;

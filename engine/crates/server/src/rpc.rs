@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use columbina_model::TransactionError;
+use clavilux_model::TransactionError;
 use serde::de::{Deserialize, Deserializer};
 use serde::Serialize;
 use serde_json::error::Category;
@@ -13,6 +13,11 @@ use serde_json::value::RawValue;
 
 /// The version of the protocol that this engine speaks.
 pub const PROTOCOL: u32 = 2;
+
+/// What this engine can do beyond protocol 2 as it first was, told in `hello`. It goes up by one
+/// whenever a method or a field is added that an older engine of the same protocol lacks, so that a
+/// client can say which engine it needs. An engine that does not tell it is of features 0.
+pub const FEATURES: u32 = 1;
 
 /// The longest line that the engine reads, without its newline.
 pub const MAX_LINE: usize = 16 * 1024 * 1024;

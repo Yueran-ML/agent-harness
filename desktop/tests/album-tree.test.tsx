@@ -17,7 +17,7 @@ const titles = () => ['album-up', 'album-down', 'album-out', 'album-in'].map(id 
 
 it('names the keys that move an album as Windows writes them on Windows and Linux', () => {
   for (const platform of ['win32', 'linux']) {
-    vi.stubGlobal('columbina', { platform });
+    vi.stubGlobal('clavilux', { platform });
     mount();
     expect(titles()).toEqual(['Move up (Alt+↑)', 'Move down (Alt+↓)', 'Move out of the album (Alt+←)', 'Move into the album above (Alt+→)']);
     cleanup();
@@ -25,7 +25,7 @@ it('names the keys that move an album as Windows writes them on Windows and Linu
 });
 
 it('names the keys that move an album with the signs of a Mac on macOS', () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   mount();
   expect(titles()).toEqual(['Move up (⌥↑)', 'Move down (⌥↓)', 'Move out of the album (⌥←)', 'Move into the album above (⌥→)']);
 });

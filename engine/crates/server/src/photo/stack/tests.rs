@@ -21,16 +21,16 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::layout;
-use columbina_compose::grade::maths::{self, Constants};
-use columbina_compose::scopes::REC2020_LUMA;
-use columbina_compose::{ColorOp, Part, Stage, Transform};
-use columbina_media::{photo, NativePicture};
-use columbina_model::beauty::{Beauty, Reshape, Style};
-use columbina_model::grade::{Composite, Grade, Kind, Link, Node};
-use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth};
-use columbina_model::Look;
-use columbina_pixels::{
+use clavilux_compose::grade::layout;
+use clavilux_compose::grade::maths::{self, Constants};
+use clavilux_compose::scopes::REC2020_LUMA;
+use clavilux_compose::{ColorOp, Part, Stage, Transform};
+use clavilux_media::{photo, NativePicture};
+use clavilux_model::beauty::{Beauty, Reshape, Style};
+use clavilux_model::grade::{Composite, Grade, Kind, Link, Node};
+use clavilux_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth};
+use clavilux_model::Look;
+use clavilux_pixels::{
     write_field, write_r8, write_rgba, Digest, Format, Plane, Rect, Store, Tile, TileSet,
 };
 
@@ -104,7 +104,7 @@ fn layer(id: &str, content: LayerContent) -> Layer {
 
 /// The grade layer.
 fn grade_layer() -> Layer {
-    layer(columbina_model::layers::GRADE_LAYER, LayerContent::Grade)
+    layer(clavilux_model::layers::GRADE_LAYER, LayerContent::Grade)
 }
 
 /// The set of `plane` (cell 1) put in `store`, by its hash.
@@ -466,7 +466,7 @@ fn a_reshape_layer_that_does_not_fit_leaves_how_far_it_is_known_to_reach() {
 
 #[test]
 fn a_part_that_flatten_writes_holds_what_its_warps_take_from_beyond_it() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();

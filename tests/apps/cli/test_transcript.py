@@ -8,17 +8,17 @@ from typing import Any
 import pytest
 from rich.text import Text
 
-import columbina.approval
-import columbina.retry
-import columbina.session
-from columbina.agent import CUT_OFF
-from columbina.approval import ApprovalDecidedEvent
-from columbina.apps.cli.transcript import Symbols, Transcript, on_screen, recap
-from columbina.compaction import EVENTS as COMPACTION_EVENTS
-from columbina.compaction import CompactionEndEvent, CompactionStartEvent, Outcome
-from columbina.hooks import HookInvokedEvent, HookResultEvent
-from columbina.kernel import Context
-from columbina.llm import (
+import clavilux.approval
+import clavilux.retry
+import clavilux.session
+from clavilux.agent import CUT_OFF
+from clavilux.approval import ApprovalDecidedEvent
+from clavilux.apps.cli.transcript import Symbols, Transcript, on_screen, recap
+from clavilux.compaction import EVENTS as COMPACTION_EVENTS
+from clavilux.compaction import CompactionEndEvent, CompactionStartEvent, Outcome
+from clavilux.hooks import HookInvokedEvent, HookResultEvent
+from clavilux.kernel import Context
+from clavilux.llm import (
     AssistantMessage,
     BlockEnd,
     BlockStart,
@@ -34,8 +34,8 @@ from columbina.llm import (
     Usage,
     UserMessage,
 )
-from columbina.retry import RetryEvent
-from columbina.session import (
+from clavilux.retry import RetryEvent
+from clavilux.session import (
     SESSIONS,
     AssistantAttemptEvent,
     AssistantMessageEvent,
@@ -49,9 +49,9 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.subagents import SubagentEndedEvent, SubagentStartedEvent
-from columbina.todo import TOOL as TODO_TOOL
-from columbina.todo import Item, TodoWriteEvent
+from clavilux.subagents import SubagentEndedEvent, SubagentStartedEvent
+from clavilux.todo import TOOL as TODO_TOOL
+from clavilux.todo import Item, TodoWriteEvent
 
 PLAIN = Symbols(call="*", done="ok", failed="failed", steer=">>")
 STAND_IN = chr(0xFFFD)
@@ -61,9 +61,9 @@ OVERRIDE, POP = chr(0x202E), chr(0x202C)
 @pytest.fixture
 async def log(ctx: Context) -> Session:
     """A session in memory whose clock goes on by a quarter of a second with every event."""
-    await ctx.plugin(columbina.session)
-    await ctx.plugin(columbina.retry)
-    await ctx.plugin(columbina.approval)
+    await ctx.plugin(clavilux.session)
+    await ctx.plugin(clavilux.retry)
+    await ctx.plugin(clavilux.approval)
     sessions = ctx.use(SESSIONS)
     ticks = itertools.count(1_000_000, 250)
     sessions.clock = lambda: next(ticks)

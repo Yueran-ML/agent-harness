@@ -16,12 +16,12 @@ mod common;
 
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::fx::pitch;
-use columbina_audio::graph::{Graph, Options, Owner, Purpose};
-use columbina_audio::testing::{realtime, CountingAllocator, Rng};
-use columbina_model::audio::fx::PitchFx;
-use columbina_model::{
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::fx::pitch;
+use clavilux_audio::graph::{Graph, Options, Owner, Purpose};
+use clavilux_audio::testing::{realtime, CountingAllocator, Rng};
+use clavilux_model::audio::fx::PitchFx;
+use clavilux_model::{
     ClipPitch, Effect, Insert, Lane, LaneKind, LanePoint, Project, Speed, Time, TrackKind,
 };
 
@@ -426,12 +426,12 @@ fn a_pitch_insert_moves_its_track_an_octave_and_the_graph_makes_up_its_delay() {
         });
     let mut graph = built(&project);
     let mut node = pitch::Pitch::default();
-    columbina_audio::Node::prepare(
+    clavilux_audio::Node::prepare(
         &mut node,
-        &columbina_audio::Spec::new(RATE, 4096, columbina_audio::Layout::Stereo),
+        &clavilux_audio::Spec::new(RATE, 4096, clavilux_audio::Layout::Stereo),
     )
     .unwrap();
-    assert_eq!(graph.latency(), columbina_audio::Node::latency(&node));
+    assert_eq!(graph.latency(), clavilux_audio::Node::latency(&node));
     assert!(graph.settle() >= pitch::settle_for(&pitch::Settings::default(), RATE));
     let owner = Owner::Track("A1".into());
     for path in [

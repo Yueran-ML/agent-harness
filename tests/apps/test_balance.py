@@ -1,4 +1,4 @@
-"""``columbina balance``: how much money the account of a service has left, as DeepSeek says."""
+"""``clavilux balance``: how much money the account of a service has left, as DeepSeek says."""
 
 import errno
 import json
@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from columbina.apps import setup
-from columbina.apps.launcher import main
-from columbina.llm import LlmError, LlmFailure
+from clavilux.apps import setup
+from clavilux.apps.launcher import main
+from clavilux.llm import LlmError, LlmFailure
 from support.model_service import Service, serving
 
 KEY = "sk-balance-0123456789"
@@ -147,7 +147,7 @@ async def test_a_service_that_cannot_be_reached_is_said_to_be_so_with_a_word_of_
             "darwin",
             "local_network",
             "The service or its proxy is on the local network: the computer that it runs on may "
-            "be off, or macOS may not let the app that runs Columbina use the local network. "
+            "be off, or macOS may not let the app that runs Clavilux use the local network. "
             "Turn that app on in System Settings, under Privacy & Security, Local Network",
         ),
         ("linux", "network", "If the service is reached through a proxy, see that the proxy is on"),
@@ -240,7 +240,7 @@ def test_a_person_is_told_why_the_service_could_not_be_asked(
     told = capsys.readouterr()
     assert told.out == ""
     assert told.err.startswith(
-        "columbina: DeepSeek could not be asked how much money its account has left: "
+        "clavilux: DeepSeek could not be asked how much money its account has left: "
     )
 
 
@@ -262,4 +262,4 @@ def test_a_service_that_is_not_there_is_said_in_either_way(
     assert json.loads(capsys.readouterr().out) == {"error": "there is no service named 'nowhere'"}
 
     assert main(["balance", "--service", "nowhere"]) == 2
-    assert capsys.readouterr().err == "columbina: there is no service named 'nowhere'\n"
+    assert capsys.readouterr().err == "clavilux: there is no service named 'nowhere'\n"

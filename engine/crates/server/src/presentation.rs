@@ -6,9 +6,9 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use columbina_compose::{geometry, Scene, Source};
-use columbina_model::Project;
-use columbina_view::Presentation;
+use clavilux_compose::{geometry, Scene, Source};
+use clavilux_model::Project;
+use clavilux_view::Presentation;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -57,7 +57,7 @@ pub struct PhotoShown {
     /// (`x' = xx·x + xy·y + tx`, `y' = yx·x + yy·y + ty`).
     pub upright_to_grid: [f64; 6],
     /// The rectangle of the grid that the picture handed to the view holds: its left, top, width
-    /// and height (`columbina_view::Region::rect`).
+    /// and height (`clavilux_view::Region::rect`).
     pub area: [f64; 4],
 }
 
@@ -74,7 +74,7 @@ pub struct FrameSnapshot {
     pub comparison: Value,
     pub ready: bool,
     pub selection: Option<Arc<crate::window::Selection>>,
-    pub overlay: Option<Arc<columbina_view::window_overlay::WindowOverlay>>,
+    pub overlay: Option<Arc<clavilux_view::window_overlay::WindowOverlay>>,
     pub frozen: u64,
     pub highlight: Option<crate::highlight::Highlight>,
     /// Whether the frame is the Fusion view (`crate::fusion_view`): the picture of a node of
@@ -218,7 +218,7 @@ impl Tap {
 #[derive(Clone)]
 pub struct TapFrame {
     pub selection: Option<Arc<crate::window::Selection>>,
-    pub overlay: Option<Arc<columbina_view::window_overlay::WindowOverlay>>,
+    pub overlay: Option<Arc<clavilux_view::window_overlay::WindowOverlay>>,
 }
 
 #[derive(Default)]
@@ -234,7 +234,7 @@ pub struct Input {
     pub sequence: u64,
     pub owner: u64,
     pub instance: u64,
-    pub pointer: columbina_view::Pointer,
+    pub pointer: clavilux_view::Pointer,
     pub frame: Option<Arc<FrameSnapshot>>,
     pub rotation: Option<RotationEvidence>,
 }
@@ -265,7 +265,7 @@ impl RotationTrace {
         reason = "native pixel centres share overlay device coordinates"
     )]
     fn begin(down: &Input) -> Option<Self> {
-        use columbina_view::window_overlay::Control;
+        use clavilux_view::window_overlay::Control;
         let frame = down.frame.as_ref()?;
         let map = down.pointer.presentation?.map?;
         let hit = frame.overlay.as_ref()?.hit_control(
@@ -356,10 +356,10 @@ impl Registry {
         monitor: Monitor,
         owner: u64,
         instance: u64,
-        pointer: columbina_view::Pointer,
+        pointer: clavilux_view::Pointer,
         frame: Option<Arc<FrameSnapshot>>,
     ) -> u64 {
-        use columbina_view::{Button, PointerKind};
+        use clavilux_view::{Button, PointerKind};
         let mut frames = self.lock();
         frames.next_event += 1;
         let sequence = frames.next_event;
@@ -692,7 +692,7 @@ mod tests {
     fn project() -> Arc<Project> {
         Arc::new(
             Project::from_value(
-                json!({"schema":columbina_model::SCHEMA,"next_id":1,"bins":[],"media":[],"timelines":[]}),
+                json!({"schema":clavilux_model::SCHEMA,"next_id":1,"bins":[],"media":[],"timelines":[]}),
             )
             .unwrap(),
         )
@@ -719,7 +719,7 @@ mod tests {
         Presentation {
             serial,
             tag: Some(tag),
-            map: columbina_view::Viewport::Fit.map((128, 64), (64, 32), 0),
+            map: clavilux_view::Viewport::Fit.map((128, 64), (64, 32), 0),
         }
     }
 
@@ -840,7 +840,7 @@ mod tests {
 
     #[test]
     fn presentation_rotation_and_placement_use_normalized_oriented_picture_coordinates() {
-        let picture = columbina_media::NativePicture {
+        let picture = clavilux_media::NativePicture {
             width: 640,
             height: 360,
             ..Default::default()
@@ -848,7 +848,7 @@ mod tests {
         let scene = Scene {
             width: 1280,
             height: 720,
-            layers: vec![columbina_compose::SceneLayer {
+            layers: vec![clavilux_compose::SceneLayer {
                 source: Source::Picture(Arc::new(picture), 90),
                 transform: geometry::Transform {
                     x: 0.1,
@@ -857,9 +857,9 @@ mod tests {
                     rotation: 90.0,
                 },
                 opacity: 1.0,
-                color: columbina_compose::LayerColor::default(),
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                color: clavilux_compose::LayerColor::default(),
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             }],
             ..Default::default()
         };

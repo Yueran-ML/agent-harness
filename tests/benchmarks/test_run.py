@@ -25,7 +25,7 @@ from bench.run import (
     said_of,
 )
 from bench.task import Loaded, load
-from columbina import process
+from clavilux import process
 
 MODEL = Model(provider="deepseek", model="deepseek-flash")
 CODE = load(TASKS / "code" / "code-lru-cache-eviction")
@@ -36,7 +36,7 @@ COMPUTE = load(TASKS / "compute" / "compute-01-factory")
 def scripted(*replies: dict[str, Any]) -> list[dict[str, Any]]:
     """The change to the profile that has a scripted model give these replies."""
     model = {"provider": "deepseek", "replies": [*replies, {"text": "Done."}]}
-    return [{"id": "model", "plugin": "columbina.llm.adapters.scripted", "config": model}]
+    return [{"id": "model", "plugin": "clavilux.llm.adapters.scripted", "config": model}]
 
 
 def call(name: str, **arguments: object) -> dict[str, Any]:
@@ -150,8 +150,8 @@ def test_the_directory_of_an_attempt_names_its_task_model_variant_and_repeat() -
 async def test_an_attempt_is_given_nothing_of_this_machine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_PROVIDER", "openai")
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "mine"))
+    monkeypatch.setenv("CLAVILUX_PROVIDER", "openai")
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "mine"))
     handed: dict[str, Any] = {}
 
     async def ran(argv: list[str], **choices: Any) -> process.Completed:
@@ -165,12 +165,12 @@ async def test_an_attempt_is_given_nothing_of_this_machine(
 
     place = tmp_path / "run" / attempt.place
     env: dict[str, str] = handed["env"]
-    assert {name for name in env if name.startswith("COLUMBINA_")} == {
-        "COLUMBINA_HOME",
-        "COLUMBINA_AGENTS_HOME",
+    assert {name for name in env if name.startswith("CLAVILUX_")} == {
+        "CLAVILUX_HOME",
+        "CLAVILUX_AGENTS_HOME",
     }
-    assert env["COLUMBINA_HOME"] == str(place / "home")
-    assert env["COLUMBINA_AGENTS_HOME"] == str(place / "agents")
+    assert env["CLAVILUX_HOME"] == str(place / "home")
+    assert env["CLAVILUX_AGENTS_HOME"] == str(place / "agents")
     assert not (place / "agents").exists()
     assert handed["cwd"] == place
     assert handed["timeout_seconds"] == SQL.task.timeout_seconds

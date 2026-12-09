@@ -103,7 +103,7 @@ it('uses the actual Fairlight inspector frame for track FX lane playback',async(
 it('keeps used VCA strips in shared layout order without changing audio routing or history',()=>{
   const t=song();(t.tracks[0] as any).strip.vcas=['V1'];t.vcas=[{id:'V1',name:'Master',fader_db:2},{id:'V2',name:'Unused'}];const bridge=wire();
   function Host(){const [layout,setLayout]=useMixerLayout(bridge,1,t.id);return <><IndexTracks timeline={t} layout={layout} hidden={[]} onHidden={()=>{}} onSelect={()=>{}} onEdit={()=>{throw Error('view move wrote project');}} onReorder={(keys,before)=>setLayout({order:moveMixerItems(mixerOrder(t,layout),keys,before)})}/><Mixer bridge={bridge} session={1} revision={7} timeline={t} frame={0} meters={null} selected={[]} onSelect={()=>{}}/></>;}
-  const view=render(<Host/>);const data:Record<string,string>={};const transfer={types:['application/x-columbina-mixer-order'],setData:(k:string,v:string)=>{data[k]=v;},getData:(k:string)=>data[k]??''};
+  const view=render(<Host/>);const data:Record<string,string>={};const transfer={types:['application/x-clavilux-mixer-order'],setData:(k:string,v:string)=>{data[k]=v;},getData:(k:string)=>data[k]??''};
   fireEvent.dragStart(view.container.querySelector('[data-index-owner="vca:V1"]')!,{dataTransfer:transfer});fireEvent.drop(view.container.querySelector('[data-index-track="a"]')!,{dataTransfer:transfer});
   const strips=[...view.container.querySelectorAll('[data-mixer-strip]')].map(n=>n.getAttribute('data-mixer-strip'));
   expect(strips).toEqual(['vca:V1','track:a']);expect(writes(bridge,'transaction.apply')).toEqual([]);

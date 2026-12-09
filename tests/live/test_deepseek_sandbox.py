@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 import yaml
 
-from columbina.apps.launcher import main
+from clavilux.apps.launcher import main
 from support.engines import containers, real
 from support.scenario import TASK, check, fresh
 
@@ -39,8 +39,8 @@ IMAGE = "python:3.12-slim"
 @pytest.fixture
 def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A copy of the repository, and a data directory that is thrown away."""
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(tmp_path / "agents"))
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(tmp_path / "agents"))
     return fresh(tmp_path / "repository", monkeypatch)
 
 

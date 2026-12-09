@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use columbina_model::audio::fx::{
+use clavilux_model::audio::fx::{
     Ducker as DuckerModel, Dynamics as DynamicsModel, EqKind, EqRange, GateMode,
 };
-use columbina_model::audio::{BusFormat, ChannelOrder, Pan as PanModel, TrackFormat};
-use columbina_model::retime::Sounding;
-use columbina_model::{
+use clavilux_model::audio::{BusFormat, ChannelOrder, Pan as PanModel, TrackFormat};
+use clavilux_model::retime::Sounding;
+use clavilux_model::{
     resolve, AudioParam, AutomationArm, Effect, Equalizer, Id, Lane, Lanes, Project, SourceRef,
     Stage as Order, Strip as StripModel, Timeline, TrackKind,
 };
@@ -452,7 +452,7 @@ pub(crate) fn unlistened(effect: &Effect) -> Effect {
 /// their latency besides: a run that starts in the middle of the clip starts them as far ahead
 /// of it, with nothing in them. None where none is left.
 fn clip_effects(
-    clip: &columbina_model::Clip,
+    clip: &clavilux_model::Clip,
     options: &Options,
     rate: u32,
     layout: Layout,
@@ -852,7 +852,7 @@ fn heard_by_solos(
 /// when a solo changes as the sound plays, as the graph did when it was built).
 #[must_use]
 pub fn audible(timeline: &Timeline) -> Vec<(Owner, bool)> {
-    let tracks: Vec<&columbina_model::Track> = timeline
+    let tracks: Vec<&clavilux_model::Track> = timeline
         .tracks
         .iter()
         .filter(|r| r.kind == TrackKind::Audio && r.enabled)
@@ -1017,7 +1017,7 @@ impl Graph {
         // The connections: outputs, then sends, to buses that there are.
         let mut metas: Vec<Meta> = vec![Meta::default(); count];
         let mut feeds: Vec<Vec<usize>> = vec![Vec::new(); count];
-        let mut connections: Vec<Vec<(usize, bool, Option<&columbina_model::Send>)>> =
+        let mut connections: Vec<Vec<(usize, bool, Option<&clavilux_model::Send>)>> =
             vec![Vec::new(); count];
         for (at, source) in sources.iter().enumerate() {
             for output in &source.strip.outputs {
@@ -2025,11 +2025,7 @@ struct Along {
 impl Along {
     /// That of `clip` of timeline `t`, which `piece` is a piece of; none where its speed points
     /// are not those of the clip, which the model gives no piece of.
-    fn of(
-        clip: &columbina_model::Clip,
-        t: &Timeline,
-        piece: &resolve::AudioPiece,
-    ) -> Option<Along> {
+    fn of(clip: &clavilux_model::Clip, t: &Timeline, piece: &resolve::AudioPiece) -> Option<Along> {
         let course = clip.retime.as_ref()?.course(clip.length).ok()?;
         Some(Along {
             track: piece.track.clone(),
@@ -2046,11 +2042,7 @@ impl Along {
 
     /// How `piece` of `clip` reads its media: along the line of the segment that its samples
     /// are of. None where the line is too far from the start of the media to count.
-    fn mapping(
-        &self,
-        clip: &columbina_model::Clip,
-        piece: &resolve::AudioPiece,
-    ) -> Option<Mapping> {
+    fn mapping(&self, clip: &clavilux_model::Clip, piece: &resolve::AudioPiece) -> Option<Mapping> {
         let part = self.sounding.part_of(piece.from);
         self.sounding
             .line(part, clip.source_in()?)
@@ -2063,7 +2055,7 @@ impl Along {
 /// clips hold a stretcher and the most input that one is fed by a chunk.
 #[derive(Default)]
 struct Stretching {
-    config: Option<columbina_stretch::Config>,
+    config: Option<clavilux_stretch::Config>,
     pools: Vec<PoolOf>,
 }
 
@@ -2095,7 +2087,7 @@ impl Stretching {
     )]
     fn of(
         &mut self,
-        clip: &columbina_model::Clip,
+        clip: &clavilux_model::Clip,
         piece: &resolve::AudioPiece,
         mapping: &Mapping,
         (rate, channels): (u32, usize),
@@ -2115,7 +2107,7 @@ impl Stretching {
         let config = if let Some(config) = self.config {
             config
         } else {
-            let config = columbina_stretch::Config::of(rate).ok()?;
+            let config = clavilux_stretch::Config::of(rate).ok()?;
             self.config = Some(config);
             config
         };

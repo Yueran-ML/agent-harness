@@ -6,7 +6,7 @@
 //!   sweep of hues from full colour to pale, a row of patches of things often graded (skin,
 //!   sky, foliage, shadow, highlight, grey) and a ramp of grey from black to white, in R'G'B'
 //!   that is read as it is shown. Each LUT is done to it on the processor, by the same tables and
-//!   reading between points that grade on the card ([`columbina_lut::Lut::eval`]), as the
+//!   reading between points that grade on the card ([`clavilux_lut::Lut::eval`]), as the
 //!   project's 3D Lookup Table Interpolation says (pp. 152–153); no card is needed.
 //! - **On a frame of the timeline** (`frame`): the live preview of a thumbnail, "how the current
 //!   clip looks with that LUT" (p. 3410), "applied to the currently selected node of the current
@@ -25,10 +25,10 @@
 //! read is answered with why, in its place, and the others are drawn.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_lut::Interpolation;
-use columbina_model::color_management::LutInterpolation;
-use columbina_model::grade::Target as GradeTarget;
-use columbina_model::{Op, Project};
+use clavilux_lut::Interpolation;
+use clavilux_model::color_management::LutInterpolation;
+use clavilux_model::grade::Target as GradeTarget;
+use clavilux_model::{Op, Project};
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 
@@ -262,7 +262,7 @@ pub fn preview(
 
 /// The test image `height` pixels high, at 16:9, through `lut`.
 fn on_test_image(
-    lut: &columbina_lut::Lut,
+    lut: &clavilux_lut::Lut,
     interpolation: Interpolation,
     height: u32,
 ) -> Result<Value, Fault> {
@@ -307,7 +307,7 @@ pub fn with_lut(
     }))
     .map_err(|error| refused("node", error.to_string()))?;
     let mut copy = project.clone();
-    columbina_model::apply(&mut copy, op).map_err(|error| {
+    clavilux_model::apply(&mut copy, op).map_err(|error| {
         refused(
             "node",
             format!("the LUT of node {node} cannot be set: {error}"),
@@ -514,7 +514,7 @@ mod tests {
         let grade = GradeTarget::Timeline {
             timeline: project.timelines[0].id.clone(),
         };
-        let node = serde_json::to_value(columbina_model::Node::corrector("n1")).unwrap();
+        let node = serde_json::to_value(clavilux_model::Node::corrector("n1")).unwrap();
         let add: Op = serde_json::from_value(json!({
             "op": "add_node", "grade": grade, "node": node, "links": [
                 {"from": "source", "to": "n1", "kind": "rgb", "input": 0},
@@ -522,7 +522,7 @@ mod tests {
             ],
         }))
         .unwrap();
-        columbina_model::apply(&mut project, add).unwrap();
+        clavilux_model::apply(&mut project, add).unwrap();
         let copy = with_lut(&project, &grade, "n1", "Film/Look.cube").unwrap();
         let lut = |project: &Project| {
             serde_json::to_value(&project.timelines[0].grade.nodes[0]).unwrap()["params"]["lut"]

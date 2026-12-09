@@ -68,28 +68,58 @@ applies; update keeps the same processor kind (including the Effect subtype). Si
 source references are excluded and its On/Listen are reset, so saved parameters never
 refer to another project's track or bus. Other parameters, including a learned noise
 profile, are kept. Names are trimmed, unique, and 1–100 characters without controls.
-The independent library is `%COLUMBINA_AUDIO_PRESETS%`, else
-`%COLUMBINA_HOME%/audio_presets` (the usual user-home fallback applies). It uses the
+The independent library is `%CLAVILUX_AUDIO_PRESETS%`, else
+`%CLAVILUX_HOME%/audio_presets` (the usual user-home fallback applies). It uses the
 same atomic file-replacement and inter-engine directory-lock pattern as Window Presets.
 Library filesystem, index-format and lock failures return `-32002` with
 `reason: "audio_presets"`, `path` and `message`. A missing preset id instead returns
 `-32602` with `reason: "missing"`.
 
 
-`columbina-engine` is the only program that writes a project. The desktop app and the agent
+`clavilux-engine` is the only program that writes a project. The desktop app and the agent
 connect to the same running engine, send it changes, and are told of every change in one order.
 This is what a client is written against.
+
+## What an older version wrote
+
+Clavilux was called Columbina before. What a version of that name left is read still, and what
+this one writes has the new name:
+
+- **The environment.** As it starts, before anything else, the engine gives each variable
+  `COLUMBINA_<X>` of its environment the name `CLAVILUX_<X>` where that is not set, so that it
+  and every process that it starts read it by the new name.
+- **This user's folder.** Where `CLAVILUX_HOME` is not set and `~/.clavilux` is not there but
+  `~/.columbina` is (as where the program that the user starts could not rename it), that is the
+  folder of the presets, galleries, LUTs, plugins and Lensfun; so is `.columbina/ai` for the
+  data of AI. On Windows, where `CLAVILUX_AI_HOME` is not set, `%LOCALAPPDATA%\Clavilux` is not
+  there and `%LOCALAPPDATA%\Columbina` is (an engine that runs without the desktop, which renames
+  it as it starts), the engine renames it (logged `ai_folder_renamed`, with `from` and `to`), and
+  uses it as it is where it cannot (logged `ai_folder_not_renamed`, with why). Where
+  the data of AI is in the folder of the new name, the memo of the files hashed that names them
+  in the folder of the former name is taken as naming the same files.
+- **The project.** The engine is given the project in `<workspace>/.clavilux/studio`. The paths
+  of media, proxies and scaled files that a project or its journal names in
+  `<workspace>/.columbina` are taken as the same paths in `<workspace>/.clavilux`, where the
+  file is no longer at the old path and is at the new one (logged `path_moved`, with the media,
+  `from` and `to`), before the proxies and scaled files are checked to be the engine's own.
+- **Files.** Render presets that say `"format": "columbina.render_preset"`, files of them that
+  say `"columbina.render_presets"`, files of photo presets that say
+  `"columbina.photo_presets"`, OpenTimelineIO whose metadata holds `columbina` in place of
+  `clavilux`, and FCPXML whose comment begins `<!-- columbina-studio 1 ` are read as those of
+  the new names are.
+- **The render cache.** Its keys are made anew, as when the version of what the engine draws is
+  raised: the entries of the former keys are not read, and are deleted as room is wanted.
 
 ## Starting and finding an engine
 
 ```
-columbina-engine --project <DIR> [--headless] [--idle-seconds <N>] [--no-proxies] [--test-hooks]
+clavilux-engine --project <DIR> [--headless] [--idle-seconds <N>] [--no-proxies] [--test-hooks]
 ```
 
 - `--no-proxies` starts an engine that makes no proxies (`media.make_proxy` is then `-32601`).
   `--test-hooks` opens the test hook of the transport (`transport.frame_digest`, below); it is
   for tests only. The engine takes a few more options for its own tests (`--proxy-ffmpeg
-  <absolute file>`, which comes before `COLUMBINA_PROXY_FFMPEG`, `--mute`, `--sound`,
+  <absolute file>`, which comes before `CLAVILUX_PROXY_FFMPEG`, `--mute`, `--sound`,
   `--queue-capacity`, `--queue-bytes`, `--read-gate`, `--fail-card-at`, `--proxy-readrate`,
   `--proxy-encoder`, `--proxy-watchdog`, `--proxy-unasked`, which makes proxies with no
   desktop to say that the user is there); clients do not use them. `--sound` takes `device`,
@@ -110,13 +140,13 @@ columbina-engine --project <DIR> [--headless] [--idle-seconds <N>] [--no-proxies
   on `PATH`: in the package of the application, beside the engine (`@loader_path/<name>`, as
   `desktop/electron/engine-bundle.mjs` names them); in a build for development, at the absolute
   paths of the build of FFmpeg that it was linked with. The desktop sets no `DYLD_*`. The Python
-  client (`columbina.video.engine`) puts the `lib` of `FFMPEG_DIR`, where that is set and holds
+  client (`clavilux.video.engine`) puts the `lib` of `FFMPEG_DIR`, where that is set and holds
   one, first in the `DYLD_FALLBACK_LIBRARY_PATH` of an engine that it starts, where dyld looks
   last, for a library that is not where the engine names it (a build of FFmpeg moved since).
   Without them it cannot start (on Windows it ends at once with `0xc0000135`; on macOS dyld
   writes `Library not loaded` on stderr and ends it at once with SIGABRT).
 - To make proxies (below), an engine that is not `--headless` runs the `ffmpeg` of the same LGPL
-  build, the first of: the file that `COLUMBINA_PROXY_FFMPEG` names, if it is an **absolute**
+  build, the first of: the file that `CLAVILUX_PROXY_FFMPEG` names, if it is an **absolute**
   path (one that is not is not taken, and is logged); `ffmpeg.exe` (`ffmpeg` elsewhere) **beside
   the engine**; and, in a debug build only, the `bin` of the `FFMPEG_DIR` it was built with. It
   never runs an `ffmpeg` found on `PATH`, which may be of the GPL. Without one, the engine works
@@ -138,9 +168,9 @@ columbina-engine --project <DIR> [--headless] [--idle-seconds <N>] [--no-proxies
   ever). For the record, the address is made from `<hash>`, the first 16 lowercase hex digits of
   the SHA-256 of the project directory as a full path (as `std::fs::canonicalize` gives it; on
   Windows `\\?\C:\…` is written `C:\…` and `\\?\UNC\server\…` is written `\\server\…`):
-  - Windows: the named pipe `\\.\pipe\columbina-engine-<hash>`.
-  - Unix: the socket `<hash>.sock` in `$XDG_RUNTIME_DIR/columbina/`, or, without
-    `XDG_RUNTIME_DIR`, in `${TMPDIR:-/tmp}/columbina-<uid>/`. The directory is made with mode
+  - Windows: the named pipe `\\.\pipe\clavilux-engine-<hash>`.
+  - Unix: the socket `<hash>.sock` in `$XDG_RUNTIME_DIR/clavilux/`, or, without
+    `XDG_RUNTIME_DIR`, in `${TMPDIR:-/tmp}/clavilux-<uid>/`. The directory is made with mode
     0700, and the engine refuses to start (exit code 2) if it is not a directory of this user
     that only this user can open. The socket is never in the project directory, whose path may
     be too long for a socket or be on a file system without sockets.
@@ -223,7 +253,7 @@ Before `hello`, every other request is refused with `-32600`.
 
 | method | params | result |
 |---|---|---|
-| `hello` | `{"client": "desktop" \| "agent" \| "cli", "protocol": 2}` | `{"engine": "0.1.0", "protocol": 2, "revision": n, "project": "<dir>", "pid": 1234, "headless": false}` |
+| `hello` | `{"client": "desktop" \| "agent" \| "cli", "protocol": 2}` | `{"engine": "0.2.0", "protocol": 2, "features": 1, "revision": n, "project": "<dir>", "pid": 1234, "headless": false}` |
 | `engine.yield` | none | `{}` (desktop only, to a `--headless` engine; see below) |
 | `project.get` | none | `{"revision": n, "next_id": k, "project": {...}}` |
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
@@ -395,6 +425,13 @@ Before `hello`, every other request is refused with `-32600`.
   register the connection: it may retry with version 2. `project` is the directory as the engine writes it (see
   Address); `pid` is the engine's; `headless` whether it was started `--headless` (an agent's or a
   command's engine, with no view, no transport and no proxies) or is the desktop's own.
+- `features` says what the engine can do within protocol 2. It is a whole number that goes up by
+  one whenever a method or a field is added that an engine of the same protocol did not have
+  before; 1 is the engine 0.2.0, the first to tell it (it has `project.summary`, for one). An engine that does not tell it
+  (one built before it was added) is of features 0. The params of `hello` do not change, so a
+  newer client can still greet an older engine; it then compares `features` with the least that
+  it needs and, if the engine is older, says so with both versions instead of failing later on
+  an unknown method or field. A change that breaks an existing method raises `protocol` instead.
 - `engine.yield` hands the project over from a headless engine to the desktop. When the desktop
   opens a project and finds it held by an engine whose `hello` says `"headless": true` (an
   agent's), it calls `engine.yield` on it, waits for that engine's process (`pid` of `hello`, or
@@ -1002,7 +1039,7 @@ of schema 5 that has one is refused, as one with `photos` is.
   of them (the tick at each frame, what is shown, the frame that shows a tick, the curves, the
   frames of keys, the pieces of sound and the samples they read, a head trimmed and a tail
   moved), for a client to check its copy against (`desktop/src/studio/retime.ts`,
-  `src/columbina/video/retime.py`).
+  `src/clavilux/video/retime.py`).
 - A clip may have `retime_process: "frame_blend"` as well, its Retime Process (Retime and
   Scaling of the Inspector, pp. 1081–1082): what it shows at a frame whose place in its media
   lies between two pictures, as at every second frame of a clip at half its speed, or where
@@ -2024,7 +2061,7 @@ picture.
   system's in software, and `compiler`, what compiles its shaders, with `compiler_path`), which
   the view draws with. On Windows the shaders are compiled by Microsoft's DXC where
   `dxcompiler.dll` and `dxil.dll` lie beside the engine (as the package of the desktop brings
-  them), else by FXC; `COLUMBINA_DX12_COMPILER` (`auto`, `fxc`, or the path of a
+  them), else by FXC; `CLAVILUX_DX12_COMPILER` (`auto`, `fxc`, or the path of a
   `dxcompiler.dll`) names another. The engine says which at its start (`shader_compiler`:
   `compiler`, `path`, `by`); a DXC with which no device can be made is given up for FXC for as
   long as the engine runs (`shader_compiler_fallback`, with why). A device that is lost
@@ -2764,7 +2801,7 @@ centre pivot and the anchor radius of a band are project choices.
 ## Window tracking
 
 T24: the window tracker of the Color page (Resolve 20, chapter 140, pp. 3229–3255), the cloud
-tracker and the point tracker of `columbina-track` (Q7), and IntelliTrack (V4.7, p. 3234), the
+tracker and the point tracker of `clavilux-track` (Q7), and IntelliTrack (V4.7, p. 3234), the
 point tracker's crosshairs placed at each frame where a model of points puts them (below); the
 stabilizer of the Edit and Cut pages is The stabilizer, below.
 
@@ -2800,7 +2837,7 @@ stabilizer of the Edit and Cut pages is The stabilizer, below.
 **Where a tracked window is.** With `A(f)` the window's own Transform (the map above, local to
 normalized picture), `T(f)` the tracked motion and `K(f)` Frame mode's keyframe about the
 tracked anchor (both homographies in pixels of `frame_size`, see `Motion` in
-`columbina-track`), and `S` from those pixels to normalized coordinates (pixel `(i, j)`'s centre
+`clavilux-track`), and `S` from those pixels to normalized coordinates (pixel `(i, j)`'s centre
 at `((i+0.5)/W, (j+0.5)/H)`):
 
 `picture(x, f) = S · K(f) · T(f) · S⁻¹ · A(f) · x`
@@ -3288,7 +3325,7 @@ tree is, which is what lets the inverses below put it back exactly.
   do. Its `done` has every id, every `index`, and each photo's albums in the order of the list
   of albums, each with its `at`. A client adds the photos of media ids by writing each photo
   with one version, `Version 1` (Resolve's name of a first version), whose grade has no node
-  and whose frame is the whole picture: what `columbina.video.edits.new_photo` and the
+  and whose frame is the whole picture: what `clavilux.video.edits.new_photo` and the
   desktop's `newPhoto` write.
 - `remove_photos` takes the photos away one after another, in their order, from the project
   and from every album; its inverse puts each back, the last first, where it was taken from in
@@ -3589,8 +3626,8 @@ machine:
 | `builtin:vintage_cross` | `vintage` | Cross Process | contrast 20, vibrance 10 | Shadow −0.06 0 0.16, Highlight 0.08 0.12 −0.16 |
 
 **The library** of the user's presets is this user's, shared by every project as the
-PowerGrades are: in the folder that `COLUMBINA_PHOTO_PRESETS` names (absolute), else
-`%COLUMBINA_HOME%\photo_presets`, else `%USERPROFILE%\.columbina\photo_presets` (`$HOME`
+PowerGrades are: in the folder that `CLAVILUX_PHOTO_PRESETS` names (absolute), else
+`%CLAVILUX_HOME%\photo_presets`, else `%USERPROFILE%\.clavilux\photo_presets` (`$HOME`
 elsewhere): `presets.json` `{"format": 1, "next": n, "presets": [{"id": "pp1", "name", "look"}]}`,
 written whole (to a file beside it, then put in its place), and a lock folder `.lock`, one change
 at a time of all the engines that share it (waited for at most 5 s, taken over after 30 s). Their
@@ -3621,7 +3658,7 @@ is not there `{"reason": "missing", "photo"}`. Every method that changes the lib
 client `photo_presets.changed` `{}` before it answers; `export` and `apply` change none. They all
 work in a headless engine.
 
-**Files of presets.** `photo_presets.export` writes `{"format": "columbina.photo_presets",
+**Files of presets.** `photo_presets.export` writes `{"format": "clavilux.photo_presets",
 "version": 1, "presets": [{"name", "look"}]}` to `path`, absolute (`{"reason": "relative"}`), in a
 folder that is there (`{"reason": "not_a_folder"}`), whole (to a file beside it, then put in its
 place); a file there is replaced only with `overwrite` (`-32001` `{"reason": "exists", "path"}`),
@@ -3765,7 +3802,7 @@ to a whole pixel.
 **Its picture.** The still that its current version starts from (the version's `media`, Apple's
 render of an edit or the JPEG of a pair of RAW and JPEG; else the photo's own `media`) is read
 whole, at the depth of its file, with what its file says of its colours: its ICC profile, or the numbers of a HEIF or AVIF, or else sRGB (see
-the media of photographs, `columbina_media::photo`). It is turned and mirrored upright as the
+the media of photographs, `clavilux_media::photo`). It is turned and mirrored upright as the
 facts of its media say (`rotation` and `mirror`, as a still on a timeline is), then as its
 frame says. Pictures are kept once read, with a pyramid of each (halved again and again, each
 pixel the mean of those it covers), by their media and their file's length and time of writing,
@@ -3985,8 +4022,8 @@ A change of the media's EXIF orientation moves nothing.
 
 **The database** is the XML of Lensfun (version 2), every `*.xml` of the folder `lensfun` of the
 app's resources (beside the folder of the engine's program) and then of `lensfun` in
-`COLUMBINA_HOME` (`~/.columbina/lensfun`), whose files win; or of the absolute folders that
-`COLUMBINA_LENSFUN` names. It is read once, when it is first wanted. A camera is found by the
+`CLAVILUX_HOME` (`~/.clavilux/lensfun`), whose files win; or of the absolute folders that
+`CLAVILUX_LENSFUN` names. It is read once, when it is first wanted. A camera is found by the
 `Make` and `Model` of the EXIF, without case; a lens by its `LensModel`, by the words of its name
 (the maker's taken out), the numbers of both the same, among the lenses of the camera's mount
 and those it takes (`compat`); a camera with a fixed lens finds it by its own mount. Distortion
@@ -4015,7 +4052,7 @@ current version, at the size asked for, in the space asked for, with its metadat
 (`crates/server/src/photo/export`). It is a job of the queue of exports that `render.start` makes
 jobs of, and is available to every greeted client, including a headless engine (the desktop's
 main process calls it with a folder chosen in its dialog, as it calls `render.start`
-(`columbina:engine-photo-export`); the page does not call it):
+(`clavilux:engine-photo-export`); the page does not call it):
 
 ```json
 {"photos": ["p1", "p2"], "folder": "C:/Exports/Trip", "format": "jpeg", "quality": 90, "space": "srgb", "size": {"mode": "long_edge", "pixels": 2048}, "enlarge": false, "strip_gps": false, "name": "{name}", "suffix": "-web", "overwrite": false}
@@ -4119,7 +4156,7 @@ its pixels were stored (size, samples, strips, tiles, compression), its thumbnai
 and its XMP. Its `Orientation` is 1, as the pixels are written upright; `PixelXDimension` and
 `PixelYDimension` are the size written; `ColorSpace` is 1 of sRGB and 65535 of the others, and
 the index of interoperability `R98` of sRGB and `R03` of Adobe RGB (none of Display P3);
-`Software` is `Columbina`. The maker's note is kept as it is (a note whose places count from the
+`Software` is `Clavilux`. The maker's note is kept as it is (a note whose places count from the
 start of the original's EXIF may not be read rightly where it is now). What the photo was given
 by hand is written over what its file says: its caption (else its title) as `ImageDescription`;
 its time as `DateTimeOriginal` (the clock of the place; UTC where its offset is not known) and
@@ -4146,7 +4183,7 @@ extension of its format (`.jpg`, `.png`, `.tif`). A name that is taken is number
 `overwrite`; with it, anything there but a file), the file of media of the project or of its
 proxy (always: an export never writes over its sources), or a name that the export gave another
 photo, in any case of its letters. A file is written beside where it goes as
-`.columbina-photo-*.part` and put in its place once it is whole; without `overwrite` it is put
+`.clavilux-photo-*.part` and put in its place once it is whole; without `overwrite` it is put
 there only where nothing is there by then (a file made there meanwhile makes it take the next
 name), and a file that is not made whole is taken away.
 
@@ -4298,7 +4335,7 @@ that shows everything), and answers its `hash`, `width`, `height` and `cell`; th
 sends `add_layer` or `set_layer` with it. Files that nothing names any more stay: a
 `project.json` that is missing or older (a checkout of git, a copy put back), or a folder that a
 sync has brought only in part, names too little, and what is deleted for that cannot be had back.
-Only where the variable `COLUMBINA_PIXELS_GARBAGE` of the engine is `1` are they deleted, once a
+Only where the variable `CLAVILUX_PIXELS_GARBAGE` of the engine is `1` are they deleted, once a
 start of the engine, a minute after the project is opened, while no job runs and no stroke is
 under way: kept are the hashes that the project names as it was opened and as it is then, those
 of every step that can be undone or redone, and those that the store wrote, read or held in this
@@ -4758,9 +4795,9 @@ already.
 The engine starts as ever with no runtime: what needs one says why it cannot run, and `ai.models`
 tells it. The models, and the licence files that go with each, are downloaded when a feature first
 needs them, by the desktop's main process, from the hosts that the registry names, each file
-checked by its SHA-256, into the user's folder of AI (`%LOCALAPPDATA%\Columbina` on Windows;
-elsewhere `ai` in the user's folder of Columbina, `$COLUMBINA_HOME/ai`, else `~/.columbina/ai`;
-`COLUMBINA_AI_HOME` for tests), or taken in by hand; the engine has no client of the web, and only
+checked by its SHA-256, into the user's folder of AI (`%LOCALAPPDATA%\Clavilux` on Windows;
+elsewhere `ai` in the user's folder of Clavilux, `$CLAVILUX_HOME/ai`, else `~/.clavilux/ai`;
+`CLAVILUX_AI_HOME` for tests), or taken in by hand; the engine has no client of the web, and only
 names files and paths. An entry of the registry that holds a file of no SHA-256 cannot be
 downloaded (its state is `unpinned`), only imported.
 
@@ -5618,7 +5655,7 @@ model's where it is installed), or, where that holds nothing and the other metho
 other's: `method` says which.
 
 **`scene.add_to_pool`** adds a media of each shot, as one step of the client (Add Cuts to Media
-Pool, p. 463; Columbina has no subclips): the shots run from frame 0 to the frame before the first
+Pool, p. 463; Clavilux has no subclips): the shots run from frame 0 to the frame before the first
 cut, from each cut to the frame before the next, and from the last to the end, a cut given twice
 being one. Each is of the file, identity and facts of the media, with its proxy and its settings,
 what its analyses of AI found of the file (transcript, people, sound class, beats) and its Super
@@ -7096,7 +7133,8 @@ media is unloaded; while playing, as the playhead moves, **at most 30 times a se
   needs one, or whose proxy failed before), `proxy_deleted` (a file of the cache that no media
   names, as the engine starts), `proxy_dropped` (a proxy that is not the engine's own, taken
   away as the project is opened), `proxy_not_deleted` (a file that was not deleted, not being one
-  of the proxies of the project).
+  of the proxies of the project), `path_moved` (a path that an older version wrote in
+  `.columbina`, written where the file now is in `.clavilux`, as the project is opened).
 
 | `-32004` `reason` | when |
 |---|---|
@@ -8735,8 +8773,8 @@ a thumbnail show the picture so made alike; nothing of the motion is read back f
   (they wait for it); an export always waits for its grades.
 - **LUTs**: a corrector's `lut` that is an absolute path is read there; another is looked for in
   the folder of the project, then in the library of LUTs: the folders that the environment
-  variable `COLUMBINA_LUTS` of the engine lists (absolute paths, separated as `PATH` is: `;` on
-  Windows), or, where it is not set, `luts` in `COLUMBINA_HOME`, else in `.columbina` in the
+  variable `CLAVILUX_LUTS` of the engine lists (absolute paths, separated as `PATH` is: `;` on
+  Windows), or, where it is not set, `luts` in `CLAVILUX_HOME`, else in `.clavilux` in the
   user's home. Only `.cube` is read; a cube is read between its points trilinearly (DaVinci's
   default, p. 152). A LUT is read again when the grade that names it changes; one that could not
   be read is looked for again at every change of the project.
@@ -10164,8 +10202,8 @@ Gallery is apart from the project's history; a still deleted is restored by `sti
   `s2`, …), "available only to the project in which they were saved" (p. 3266). It starts with
   one album, `Stills 1` (p. 3265).
 - **The PowerGrades**, shared by every project of the user (p. 3266): in the folder that
-  `COLUMBINA_POWERGRADES` names (absolute), else `%COLUMBINA_HOME%\powergrades`, else
-  `%USERPROFILE%\.columbina\powergrades` (`$HOME` elsewhere). Its albums are `pa1`, …, its stills
+  `CLAVILUX_POWERGRADES` names (absolute), else `%CLAVILUX_HOME%\powergrades`, else
+  `%USERPROFILE%\.clavilux\powergrades` (`$HOME` elsewhere). Its albums are `pa1`, …, its stills
   `ps1`, …; it starts with `PowerGrade 1`. Every engine of the user reads and writes it, one
   change at a time (a lock folder `.lock` in it, waited for at most 5 s, and taken over after
   30 s as left by an engine that ended).
@@ -10374,8 +10412,8 @@ Memories (Alt+1…8, p. 3271) are not kept by the engine: a client keeps which s
 ## Window presets
 
 Window presets (RM20 pp. 3198–3199) are windows saved to be recalled on any node. As the
-PowerGrades, they are this user's and shared by every project (`%COLUMBINA_HOME%\window_presets`,
-else `%USERPROFILE%\.columbina\window_presets`, or the folder that `COLUMBINA_WINDOW_PRESETS`
+PowerGrades, they are this user's and shared by every project (`%CLAVILUX_HOME%\window_presets`,
+else `%USERPROFILE%\.clavilux\window_presets`, or the folder that `CLAVILUX_WINDOW_PRESETS`
 names: `presets.json` `{"format": 1, "next", "presets"}` and a lock folder `.lock`, written whole,
 one change at a time of all the engines that share it; one of another format is refused). No
 project names a preset, and no change of the library is a step of a project's history.
@@ -10415,7 +10453,7 @@ them:
 
 ```
 {"roots": [{"place": "project", "path": "C:\\…\\studio", "exists": true},
-           {"place": "library", "path": "C:\\Users\\…\\.columbina\\luts", "exists": false}],
+           {"place": "library", "path": "C:\\Users\\…\\.clavilux\\luts", "exists": false}],
  "luts": [{"name": "LUTs/Film.cube", "root": 0, "size": 1234,
            "modified_us": 1790000000000000, "shadowed": false, "kind": "3d", "status": "ok"},
           {"name": "Log.cube", "root": 0, "size": 40, "modified_us": 1790000000000000,
@@ -10425,8 +10463,8 @@ them:
 ```
 
 - `roots` are in the order a name is looked for in them: the folder of the project, then each
-  folder of the library (`COLUMBINA_LUTS`, else `luts` in `COLUMBINA_HOME`, else in
-  `.columbina` in the user's home). A folder of the library that is not there is listed with
+  folder of the library (`CLAVILUX_LUTS`, else `luts` in `CLAVILUX_HOME`, else in
+  `.clavilux` in the user's home). A folder of the library that is not there is listed with
   `"exists": false`.
 - `luts` are the `.cube` files (the extension in any case) under each root, by root, then by
   name (code points). A file whose name begins with `._` is none of them, on every system: it
@@ -10927,7 +10965,7 @@ real ids. For example:
 
 ## Security
 
-`project.json` and `project.journal` live in the user's repository (`.columbina/studio`), and may
+`project.json` and `project.journal` live in the user's repository (`.clavilux/studio`), and may
 come from anyone who commits to it; and any client may send transactions. So:
 
 - **Proxies are the engine's own.** The engine reads the file of a proxy, and deletes it when it
@@ -11982,10 +12020,10 @@ clients keep no copy of it, and are tested against the file that the engine's te
 | `builtin:audio_only` | the sound alone, a WAV of 24 bits |
 
 **The library.** The user's presets are this user's, shared by every project, as the presets of
-the Photo page are: `%COLUMBINA_HOME%\render-presets`, else `%USERPROFILE%\.columbina\render-presets`
-(`~/.columbina/render-presets`), or the folder that `COLUMBINA_RENDER_PRESETS` names. Each is a
+the Photo page are: `%CLAVILUX_HOME%\render-presets`, else `%USERPROFILE%\.clavilux\render-presets`
+(`~/.clavilux/render-presets`), or the folder that `CLAVILUX_RENDER_PRESETS` names. Each is a
 file of its own, `<id>.json`: the preset as above without `id`, `builtin`, `group` and
-`official`, with `"format": "columbina.render_preset"` and `"version": 1`. Its id is the name of
+`official`, with `"format": "clavilux.render_preset"` and `"version": 1`. Its id is the name of
 its file: the name that it was first saved under, made safe as the name of a file (`._` at its
 start made `__`), and numbered (` (2)`) where a file of that name is there; it stays when the
 preset is renamed. A file is written whole (beside itself, then put in its place). Each file is
@@ -12012,7 +12050,7 @@ that `render.start` does not read (`settings`), a size whose sides are not even 
 
 **Files of presets.** `render.presets.export` writes presets (of the studio or of the user's, 1
 to 200, each once, else `-32602` and `presets`) into a file of JSON that `render.presets.import`
-reads back, here or on another computer: `{"format": "columbina.render_presets", "version": 1,
+reads back, here or on another computer: `{"format": "clavilux.render_presets", "version": 1,
 "presets": [preset, ...]}`, each as a file of the library holds it. The path is absolute, in a
 folder that is there (`relative`, `not_a_folder`); a file there is replaced only with
 `overwrite` (`-32001`, `exists`), and one that cannot be written is `-32001` and `write`. A file
@@ -12131,7 +12169,7 @@ by the integrated loudness to a tenth, `null` before there is one.
 
 ### Analyses
 
-`audio.standards` reads the 15 rows of `columbina_audio::standards::STANDARDS`, in menu order,
+`audio.standards` reads the 15 rows of `clavilux_audio::standards::STANDARDS`, in menu order,
 without changing the project or starting a job. Each row has `id`, `name`, `target` (LUFS or
 `null` for the timeline's Target Loudness), `tolerance` (LU or `null`), `true_peak` (dBTP or
 `null`), `measure` (`gated` or `ungated`), `dialogue`, `resolve`, `official`, `verified`, and
@@ -12351,14 +12389,14 @@ reads, and goes on. This phase knows one format that a plugin reads: Blackmagic 
 by the plugin `blackmagic-raw`.
 
 **Where they are.** A plugin is a folder of this user's, shared by every project:
-`%COLUMBINA_HOME%\plugins\<id>`, else `%USERPROFILE%\.columbina\plugins\<id>`, or a folder of
-the folder that `COLUMBINA_PLUGINS` names (an absolute path; for the tests). It comes in a
+`%CLAVILUX_HOME%\plugins\<id>`, else `%USERPROFILE%\.clavilux\plugins\<id>`, or a folder of
+the folder that `CLAVILUX_PLUGINS` names (an absolute path; for the tests). It comes in a
 package of its own, never with the studio. The folder holds the program of the plugin, what
 that program needs, and its manifest, `plugin.json`:
 
 ```json
 {"manifest": 1, "id": "blackmagic-raw", "name": "Blackmagic RAW", "version": "1.0.0",
- "executable": "columbina-braw.exe", "args": [], "protocol": 1, "vendor": "Blackmagic Design",
+ "executable": "clavilux-braw.exe", "args": [], "protocol": 1, "vendor": "Blackmagic Design",
  "formats": [{"id": "braw", "name": "Blackmagic RAW", "extensions": ["braw"]}]}
 ```
 
@@ -12383,9 +12421,9 @@ started.
 headless engine too) answers the plugins that are installed, in the order of their ids:
 
 ```json
-{"folder": "C:\\Users\\me\\.columbina\\plugins", "protocol": 1,
+{"folder": "C:\\Users\\me\\.clavilux\\plugins", "protocol": 1,
  "plugins": [{"id": "blackmagic-raw", "name": "Blackmagic RAW", "version": "1.0.0",
-              "vendor": "Blackmagic Design", "directory": "C:\\Users\\me\\.columbina\\plugins\\blackmagic-raw",
+              "vendor": "Blackmagic Design", "directory": "C:\\Users\\me\\.clavilux\\plugins\\blackmagic-raw",
               "formats": [{"id": "braw", "name": "Blackmagic RAW", "extensions": ["braw"]}],
               "state": "running", "pids": [4312], "said": {...}}],
  "known": [{"extension": "braw", "format": "Blackmagic RAW", "plugin": "blackmagic-raw",
@@ -12427,7 +12465,7 @@ headless engine too) answers the plugins that are installed, in the order of the
   as it is, with its process; one whose manifest changed or is gone is stopped, and what is
   there now is taken in its place. So a plugin that is installed while the engine runs is found.
 - Plugins develop on the graphics card where they can, unless the engine was started with
-  `COLUMBINA_PLUGIN_GPU=0`.
+  `CLAVILUX_PLUGIN_GPU=0`.
 
 **Files of plugins.** Before any file is given to libav, by `media.import` and by whatever else
 reads a file, the engine asks which plugin that can be used claims its extension. A file that
@@ -13004,7 +13042,7 @@ promise once a plugin is released: an engine of 1.x speaks with every plugin of 
 
 | request | params | reply |
 |---|---|---|
-| `hello` | `{"protocol": {"major": 1, "minor": 0}, "majors": [1], "engine": "0.1.0", "gpu": true}` | what the plugin is and can do, below |
+| `hello` | `{"protocol": {"major": 1, "minor": 0}, "majors": [1], "engine": "0.2.0", "gpu": true}` | what the plugin is and can do, below |
 | `probe` | `{"path": "<file>"}` | what the file holds, below; nothing stays open |
 | `open` | `{"path": "<file>"}` | as `probe`, and `"clip": n`, by which the clip is asked for until it is closed |
 | `close` | `{"clip": n}` | `{}` |

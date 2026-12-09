@@ -65,7 +65,7 @@ export function KeyApp() {
     let here = true;
     void (async () => {
       try {
-        const context = await window.columbinaKey!.context();
+        const context = await window.claviluxKey!.context();
         if (!here) return;
         setLanguage(context.language);
         document.documentElement.lang = context.language;
@@ -112,14 +112,14 @@ export function KeyApp() {
         event.preventDefault();
         // Esc while the deletion of a key is asked about goes back to the form, as its button does.
         if (forgetting === 'asking') setForgetting(null);
-        else void window.columbinaKey?.close();
+        else void window.claviluxKey?.close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [storing, forgetting]);
 
-  const close = () => void window.columbinaKey?.close();
+  const close = () => void window.claviluxKey?.close();
   /** Have what was checked, and a check that is under way, say nothing any more. */
   const unchecked = () => {
     checks.current += 1;
@@ -140,7 +140,7 @@ export function KeyApp() {
     setChecked(null);
     let told: Checked;
     try {
-      told = checkedOf(await window.columbinaKey!.check(checkOf(asking, list)));
+      told = checkedOf(await window.claviluxKey!.check(checkOf(asking, list)));
     } catch (problem) {
       told = { kind: 'failed', failure: 'unknown', said: problem instanceof Error ? problem.message : String(problem) };
     }
@@ -161,10 +161,10 @@ export function KeyApp() {
     setForgetting('working');
     let told: Forgotten;
     try {
-      told = forgottenOf(await window.columbinaKey!.forget(service.name));
+      told = forgottenOf(await window.claviluxKey!.forget(service.name));
       if (told.kind === 'forgotten') {
         // The list says anew where the key of each service comes from.
-        const read = listedOf((await window.columbinaKey!.context()).list);
+        const read = listedOf((await window.claviluxKey!.context()).list);
         if (read !== null) setListed(read);
       }
     } catch (problem) {
@@ -179,7 +179,7 @@ export function KeyApp() {
     setStoring(true);
     setAnswer(null);
     try {
-      const told = storedOf(await window.columbinaKey!.store(documentOf(form, listed)));
+      const told = storedOf(await window.claviluxKey!.store(documentOf(form, listed)));
       setKeyAlone(onlyTheKey(form, listed, asked));
       setAnswer(told);
       // Once it is stored, the key has no business in this window any more.
@@ -280,7 +280,7 @@ export function KeyApp() {
         {service !== null && <p className="caption key-under mono" title={service.base_url}>{service.base_url}</p>}
         {service?.key_page && <div className="key-under key-link">
           {/* Where the browser goes stands beside the button: the machine, and the whole address when it is pointed at. */}
-          <button type="button" className="btn btn-quiet" onClick={() => void window.columbinaKey?.openPage(service.key_page!)}
+          <button type="button" className="btn btn-quiet" onClick={() => void window.claviluxKey?.openPage(service.key_page!)}
             data-test="key-get">
             <ExternalLink size={14} aria-hidden="true" />{words.label.key.getKey}
           </button>

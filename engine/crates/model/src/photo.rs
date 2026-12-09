@@ -211,7 +211,7 @@ pub struct Look {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<AppliedPreset>,
     /// How the camera raw that it starts from is developed, where that picture is camera raw
-    /// (`columbina_media::raw_still`): settings by the ids of the settings of that source, as a
+    /// (`clavilux_media::raw_still`): settings by the ids of the settings of that source, as a
     /// clip's are ([`crate::raw`]), each one that is not there developed as the file says. Each
     /// version has its own, as the Raw tab of the Photo page sets them; a copy of the look keeps
     /// them. Written only where something is set, and may be left out, as none.

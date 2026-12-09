@@ -1,6 +1,6 @@
 //! `multicam.create`: a multicam clip made of media (Create New Multicam Clip, Reference Manual
-//! 20, pp. 890–891; see [`columbina_model::multicam`]). The media are laid on one clock by
-//! their timecode, by their In or Out points, or by their sound ([`columbina_sync`]), each put
+//! 20, pp. 890–891; see [`clavilux_model::multicam`]). The media are laid on one clock by
+//! their timecode, by their In or Out points, or by their sound ([`clavilux_sync`]), each put
 //! as an angle of its own on the tracks of a new timeline, which is added in one transaction
 //! and so in one step of undo. Media that cannot be laid are told with why, and left out.
 //!
@@ -11,10 +11,10 @@
 use std::path::Path;
 use std::time::Instant;
 
-use columbina_model::multicam::{make, AngleNames, Laid, MakeMulticam};
-use columbina_model::project::Media;
-use columbina_model::{Change, Op, Project, Rate, SyncBy, Time, Timecode};
-use columbina_sync::{
+use clavilux_model::multicam::{make, AngleNames, Laid, MakeMulticam};
+use clavilux_model::project::Media;
+use clavilux_model::{Change, Op, Project, Rate, SyncBy, Time, Timecode};
+use clavilux_sync::{
     by_mark, by_timecode, flicks_of, framed, place, same_camera, Clock, Described, Method, Outcome,
     Pair, PlaceOptions, Placed, Reason, Rules, FLICKS,
 };
@@ -495,7 +495,7 @@ pub(super) async fn create(
 
 #[cfg(test)]
 mod tests {
-    use columbina_sync::ANALYSIS_RATE;
+    use clavilux_sync::ANALYSIS_RATE;
 
     use super::*;
 
@@ -633,7 +633,7 @@ mod tests {
         let (placed, unsynced) = laid_out(&media, SyncBy::Sound, Vec::from(sounds));
         let starts: Vec<(usize, i64)> = placed
             .iter()
-            .map(|(at, start)| (*at, columbina_sync::in_scale(*start, ANALYSIS_RATE).ticks))
+            .map(|(at, start)| (*at, clavilux_sync::in_scale(*start, ANALYSIS_RATE).ticks))
             .collect();
         // Bound (a guess until run): to a sample or two of where the second was cut.
         assert_eq!(starts[0], (0, 0));

@@ -9,9 +9,9 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_model::project::TrackKind;
-use columbina_model::resolve::{self, Content};
-use columbina_model::Project;
+use clavilux_model::project::TrackKind;
+use clavilux_model::resolve::{self, Content};
+use clavilux_model::Project;
 
 use super::sources::{Read, Sources};
 
@@ -298,7 +298,7 @@ impl TrackReader {
     pub fn new(sources: Sources, budget: usize) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
         std::thread::Builder::new()
-            .name("columbina-track-read".into())
+            .name("clavilux-track-read".into())
             .spawn({
                 let shared = Arc::clone(&shared);
                 move || {
@@ -506,11 +506,11 @@ mod tests {
     use super::*;
     use crate::play::sources::tests::sample;
     use crate::test_media::number_in;
-    use columbina_media::Hardware;
-    use columbina_model::project::{
+    use clavilux_media::Hardware;
+    use clavilux_model::project::{
         Alignment, Clip, Timeline, Track, TrackKind, Transition, TransitionKind,
     };
-    use columbina_model::{Rate, Time};
+    use clavilux_model::{Rate, Time};
 
     fn project() -> Option<Arc<Project>> {
         let media = sample()?;
@@ -529,18 +529,18 @@ mod tests {
             )
         };
         Some(Arc::new(Project {
-            schema: columbina_model::SCHEMA,
+            schema: clavilux_model::SCHEMA,
             next_id: 20,
             bins: Vec::new(),
             media: vec![media.into()],
-            timelines: columbina_model::shared::shared(vec![Timeline {
+            timelines: clavilux_model::shared::shared(vec![Timeline {
                 id: "t1".into(),
                 name: "Timeline".into(),
                 width: 1920,
                 height: 1080,
                 rate,
                 sample_rate: 48000,
-                tracks: columbina_model::shared::shared(vec![Track {
+                tracks: clavilux_model::shared::shared(vec![Track {
                     color: None,
                     id: "V1".into(),
                     name: "Picture".into(),
@@ -549,7 +549,7 @@ mod tests {
                     locked: false,
                     language: String::new(),
                     cues: Vec::new(),
-                    clips: columbina_model::shared::shared(vec![
+                    clips: clavilux_model::shared::shared(vec![
                         clip("c1", 0, 25, 0),
                         clip("c2", 25, 25, 60),
                         clip("c3", 100, 20, 0),
@@ -561,30 +561,30 @@ mod tests {
                         length: 4,
                         kind: TransitionKind::Dissolve,
                         align: Alignment::Center,
-                        fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-                        fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                        fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+                        fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
                         smooth: None,
                     }],
-                    audio: columbina_model::TrackAudio::default(),
+                    audio: clavilux_model::TrackAudio::default(),
                     caption_style: None,
                     category: None,
                 }]),
-                grade: columbina_model::Grade::default(),
-                buses: columbina_model::audio::first_buses(),
+                grade: clavilux_model::Grade::default(),
+                buses: clavilux_model::audio::first_buses(),
                 vcas: Vec::new(),
                 track_groups: Vec::new(),
-                audio: columbina_model::TimelineAudio::default(),
-                start_timecode: columbina_model::Timecode::ZERO,
+                audio: clavilux_model::TimelineAudio::default(),
+                start_timecode: clavilux_model::Timecode::ZERO,
                 markers: Vec::new(),
                 multicam: None,
             }]),
             groups: Vec::new(),
-            color: columbina_model::ColorSettings::default(),
+            color: clavilux_model::ColorSettings::default(),
             photos: Vec::new(),
             albums: Vec::new(),
             raw: std::collections::BTreeMap::new(),
-            cache: columbina_model::render_cache::CacheSettings::default(),
-            ai: columbina_model::ai::ProjectAi::default(),
+            cache: clavilux_model::render_cache::CacheSettings::default(),
+            ai: clavilux_model::ai::ProjectAi::default(),
         }))
     }
 
@@ -683,7 +683,7 @@ mod tests {
         let path = dir.path().join("broken-proxy.mp4");
         std::fs::write(&path, b"broken").unwrap();
         let media = &mut Arc::make_mut(&mut project).media[0];
-        media.proxy = Some(columbina_model::Proxy {
+        media.proxy = Some(clavilux_model::Proxy {
             path: path.to_string_lossy().into_owned(),
             width: 1920,
             height: 1080,
@@ -714,7 +714,7 @@ mod tests {
         changed.generation = 2;
         changed.proxies = false;
         let timeline = &mut *Arc::make_mut(&mut changed.project).timelines[0];
-        if let columbina_model::project::Source::Media { source_in, .. } =
+        if let clavilux_model::project::Source::Media { source_in, .. } =
             &mut timeline.tracks[0].clips[0].source
         {
             source_in.ticks = timeline.rate.ticks_of(20, source_in.scale);
@@ -747,7 +747,7 @@ mod tests {
         let proxy = |name: &str| {
             let path = dir.path().join(name);
             std::fs::write(&path, b"broken").unwrap();
-            columbina_model::Proxy {
+            clavilux_model::Proxy {
                 path: path.to_string_lossy().into_owned(),
                 width: 1920,
                 height: 1080,
@@ -802,9 +802,9 @@ mod tests {
     fn slowed(blend: bool) -> Option<Arc<Project>> {
         let mut project = project()?;
         let clip = &mut Arc::make_mut(&mut project).timelines[0].tracks[0].clips[0];
-        clip.speed = columbina_model::Speed { num: 1, den: 2 };
+        clip.speed = clavilux_model::Speed { num: 1, den: 2 };
         if blend {
-            clip.retime_process = columbina_model::retime::RetimeProcess::FrameBlend;
+            clip.retime_process = clavilux_model::retime::RetimeProcess::FrameBlend;
         }
         Some(project)
     }
@@ -816,7 +816,7 @@ mod tests {
         wanted
             .iter()
             .filter(|want| want.clip == clip && want.frame == frame)
-            .map(|want| columbina_model::span::media_frame(want.tick, rate, media.facts.duration))
+            .map(|want| clavilux_model::span::media_frame(want.tick, rate, media.facts.duration))
             .collect()
     }
 
@@ -848,7 +848,7 @@ mod tests {
         // Optical Flow reads the two pictures that Frame Blend reads, at the same frames.
         let mut flowing = Arc::clone(&mixed);
         Arc::make_mut(&mut flowing).timelines[0].tracks[0].clips[0].retime_process =
-            columbina_model::retime::RetimeProcess::OpticalFlow;
+            clavilux_model::retime::RetimeProcess::OpticalFlow;
         assert_eq!(plan(&request(Arc::clone(&flowing), 4)), both);
         // Scrubbing reads the one picture, as it does with Nearest.
         let scrubbing = |project: Arc<Project>| {
@@ -1027,8 +1027,8 @@ mod tests {
             (clip.start, clip.length) = (start, length);
             clip.enabled = k % 3 != 2;
             if k % 4 == 1 {
-                clip.speed = columbina_model::Speed { num: 1, den: 2 };
-                clip.retime_process = columbina_model::retime::RetimeProcess::FrameBlend;
+                clip.speed = clavilux_model::Speed { num: 1, den: 2 };
+                clip.retime_process = clavilux_model::retime::RetimeProcess::FrameBlend;
             }
             let meets = track.clips.last().is_some_and(|last| last.end() == start);
             if k % 2 == 1 && meets {
@@ -1039,8 +1039,8 @@ mod tests {
                     length: 2 + i64::from(k % 4 == 3),
                     kind: [TransitionKind::Dissolve, TransitionKind::DipBlack][k / 2 % 2],
                     align: [Alignment::Center, Alignment::Start, Alignment::End][k / 2 % 3],
-                    fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
-                    fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                    fade_in_level_db: clavilux_model::CrossfadeLevel::Zero,
+                    fade_out_level_db: clavilux_model::CrossfadeLevel::Zero,
                     smooth: None,
                 });
             }
@@ -1096,7 +1096,7 @@ mod tests {
         let index = Arc::new(resolve::Snapshot::of(Arc::clone(&project), 0).unwrap());
         let mut changed = Arc::clone(&project);
         let timeline = &mut *Arc::make_mut(&mut changed).timelines[0];
-        if let columbina_model::project::Source::Media { source_in, .. } =
+        if let clavilux_model::project::Source::Media { source_in, .. } =
             &mut timeline.tracks[0].clips[0].source
         {
             source_in.ticks = timeline.rate.ticks_of(20, source_in.scale);
@@ -1117,7 +1117,7 @@ mod tests {
         let Some(project) = project() else { return };
         let mut composed = (*project).clone();
         for clip in &mut composed.timelines[0].tracks[0].clips {
-            clip.fusion = Some(columbina_model::fusion::Composition::default());
+            clip.fusion = Some(clavilux_model::fusion::Composition::default());
         }
         let composed = Arc::new(composed);
         let read = plan(&request(Arc::clone(&composed), 10));

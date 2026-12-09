@@ -80,7 +80,7 @@ async fn orange(client: &mut Client) -> (Value, Value) {
         .await["names"]
         .clone();
     let grade = json!({"level": "clip", "timeline": names["$timeline"], "clip": names["$c"]});
-    let node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    let node = serde_json::to_value(clavilux_model::Node::corrector("$node")).unwrap();
     let added = client
         .apply(
             json!([{"op": "add_node", "grade": grade, "node": node, "links": [
@@ -147,7 +147,7 @@ async fn shows(client: &mut Client, wanted: [f64; 3]) {
 
 #[tokio::test]
 async fn a_lut_is_previewed_on_the_test_image_and_on_the_clip_through_its_node() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -245,7 +245,7 @@ async fn a_lut_is_previewed_on_the_test_image_and_on_the_clip_through_its_node()
     reason = "on, at a frame of the clip, through another change, its still, and off"
 )]
 async fn a_live_preview_shows_a_lut_on_the_node_in_the_monitor_alone() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -404,7 +404,7 @@ async fn ended(client: &mut Client) {
 
 #[tokio::test]
 async fn a_live_preview_ends_with_the_connection_that_turned_it_on_last() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -452,7 +452,7 @@ async fn a_live_preview_ends_with_the_connection_that_turned_it_on_last() {
 
 #[tokio::test]
 async fn the_luts_of_a_source_clip_are_on_its_pictures_and_the_state_says_while_colour_is_made() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

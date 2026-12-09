@@ -4,8 +4,8 @@ use std::fs;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use columbina_model::Project;
-use columbina_store::{Saver, Store, StoreError, PROJECT_FILE, PROJECT_TMP, SAVE_PERIOD};
+use clavilux_model::Project;
+use clavilux_store::{Saver, Store, StoreError, PROJECT_FILE, PROJECT_TMP, SAVE_PERIOD};
 
 /// The sample project, told apart by `n`.
 fn version(n: u64) -> Project {

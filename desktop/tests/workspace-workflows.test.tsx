@@ -13,7 +13,7 @@ import { emptyRuns, withListed } from '../src/app/workflows/runs';
 import { messagesFor } from '../src/i18n';
 import type { ApprovalRequest, RpcId, SessionEvent, WorkflowAgent, WorkflowDetail, WorkflowRun } from '../src/protocol';
 import { useWorkspace, type Workspace } from '../src/useWorkspace';
-import type { ColumbinaBridge } from '../src/bridge';
+import type { ClaviluxBridge } from '../src/bridge';
 import { begin, call, end, gitHubWith, likeABrowser, log, reply, result, statusOf, user, workspaceWith } from './mounted';
 
 const heldPage = vi.hoisted(() => ({ workspace: null as Workspace | null }));
@@ -66,7 +66,7 @@ const agent = (given: Partial<WorkflowAgent> = {}): WorkflowAgent => ({
   queued_at: 7000, started_at: 7100, ended_at: null, usage, spent: { USD: 1 }, result: null, why: null, ...given,
 });
 const detail = (value: WorkflowRun): WorkflowDetail => ({ run: value, agents: [agent()], log: ['All log lines'], script: 'return "done"', args: {} });
-const hello = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands: [], features: ['workflows'] };
+const hello = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands: [], features: ['workflows'] };
 const question = (given: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   session_id: 'child', call_id: 'child-call', tool: 'powershell', summary: 'Run a check', reason: '', target: 'check', standing: null,
   run_id: 'wr-1', run_name: 'Review changes', parent_session_id: 's-1',
@@ -112,7 +112,7 @@ class Service {
     ['workflow/agent_events', () => ({ events: [], next: null })],
     ['workflow/resume', () => ({ run_id: 'wr-new' })],
     ['workflow/saved', () => ({ workflows: [] })],
-    ['workflow/save', () => ({ path: 'F:/work/.columbina/workflows/kept.md' })],
+    ['workflow/save', () => ({ path: 'F:/work/.clavilux/workflows/kept.md' })],
     ['session/cancel', () => ({})],
     ['session/command', () => ({ text: '' })],
     ['shutdown', () => ({})],
@@ -156,13 +156,13 @@ class Service {
 }
 const settled = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 async function started(service = new Service()) {
-  vi.stubGlobal('columbina', service.bridge);
+  vi.stubGlobal('clavilux', service.bridge);
   const hook = renderHook(() => useWorkspace());
   await act(async () => { await hook.result.current.openFolder('F:\\work'); });
   return { service, now: () => hook.result.current, unmount: hook.unmount };
 }
 async function openedApp(service = new Service()) {
-  vi.stubGlobal('columbina', service.bridge);
+  vi.stubGlobal('clavilux', service.bridge);
   render(<App />);
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open a project' })); });
   await settled();
@@ -462,7 +462,7 @@ describe('leaving a workspace with live workflows', () => {
     const service = new Service();
     const greeting = deferred<typeof hello>();
     service.handlers.set('initialize', () => greeting.promise);
-    vi.stubGlobal('columbina', service.bridge);
+    vi.stubGlobal('clavilux', service.bridge);
     const hook = renderHook(() => useWorkspace());
     let opening!: Promise<void>;
     act(() => { opening = hook.result.current.openFolder('F:\\work'); });
@@ -485,7 +485,7 @@ describe('leaving a workspace with live workflows', () => {
     const session = deferred<{ session_id: string; events: number }>();
     service.handlers.set('workflow/list', () => inventory.promise);
     service.handlers.set('session/open', () => session.promise);
-    vi.stubGlobal('columbina', service.bridge);
+    vi.stubGlobal('clavilux', service.bridge);
     const hook = renderHook(() => useWorkspace());
     let opening!: Promise<void>;
     act(() => { opening = hook.result.current.openFolder('F:\\work'); });
@@ -548,7 +548,7 @@ describe('leaving a workspace with live workflows', () => {
     const inventory = deferred<{ runs: WorkflowRun[] }>();
     service.handlers.set('initialize', () => greeting.promise);
     service.handlers.set('workflow/list', () => inventory.promise);
-    vi.stubGlobal('columbina', service.bridge);
+    vi.stubGlobal('clavilux', service.bridge);
     const hook = renderHook(() => useWorkspace());
     let opening!: Promise<void>;
     act(() => { opening = hook.result.current.openFolder('F:\\work'); });
@@ -870,8 +870,8 @@ describe('workflow controls through the actual page', () => {
   it('shows the native close sheet, keeps the bridge on cancel and awaits cleanup before confirmed close', async () => {
     const service = await openedApp();
     act(() => service.shutdown());
-    expect(screen.getByRole('dialog').textContent).toContain('Closing Columbina stops');
-    fireEvent.click(screen.getByRole('button', { name: 'Keep Columbina open' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Closing Clavilux stops');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Clavilux open' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(service.bridge.stop).not.toHaveBeenCalled();
     act(() => service.shutdown());
@@ -886,7 +886,7 @@ describe('workflow controls through the actual page', () => {
     expect(service.of('shutdown')).toEqual([{}]);
   });
 
-  it('keeps the runs going in the tray from the close sheet, and asks again when Columbina is quit from the tray', async () => {
+  it('keeps the runs going in the tray from the close sheet, and asks again when Clavilux is quit from the tray', async () => {
     const service = await openedApp();
     act(() => service.shutdown());
     expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
@@ -899,8 +899,8 @@ describe('workflow controls through the actual page', () => {
     // Quit from the tray: the shell shows the window again through keepOpen, and the sheet asks.
     act(() => service.shutdown());
     expect(service.bridge.keepOpen).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('dialog').textContent).toContain('Closing Columbina stops');
-    fireEvent.click(screen.getByRole('button', { name: 'Keep Columbina open' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Closing Clavilux stops');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Clavilux open' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     // A later close of the window asks once more, and closes only once the runs have stopped.
     act(() => service.shutdown());
@@ -1124,7 +1124,7 @@ describe('workflow controls through the actual page', () => {
   });
 
   it('honours the notification setting and does not announce historical completed runs', async () => {
-    localStorage.setItem('columbina-tell-me', 'false');
+    localStorage.setItem('clavilux-tell-me', 'false');
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     const service = await openedApp();
     act(() => { service.ask(1); service.tell('workflow.update', { run: run({ status: 'held' }) }); });
@@ -1146,12 +1146,12 @@ describe('workflow words at the existing tool and effort entry points', () => {
     const words = messagesFor(language);
     expect(toolKind('workflow')).toBe('workflow');
     expect(verbOf(words, 'workflow')).toBe(words.label.workflows['Run a workflow']);
-    expect(consentOf(words, 'workflow')).toBe(words.hint.workflows['Columbina wants to run a workflow, in which many agents work on this task at once.']);
+    expect(consentOf(words, 'workflow')).toBe(words.hint.workflows['Clavilux wants to run a workflow, in which many agents work on this task at once.']);
     const page = render(<Words.Provider value={words}><WorkflowsAvailable.Provider value>
       <EffortPicker effort="default" efforts={['default', 'max', 'ultra']} choice="free" placement="up" onChoose={vi.fn()} />
     </WorkflowsAvailable.Provider></Words.Provider>);
     fireEvent.click(marked('effort-button'));
-    expect(screen.getByText(words.hint.workflows['Ultracode: the most thinking, and a workflow for every task that is more than a question. The slowest and the dearest, and only for this run.'])).toBeDefined();
+    expect(screen.getByText(words.hint.workflows['Ultracode: the most thinking, and a workflow for every task that is more than a question. The slowest and most expensive, and only for this run.'])).toBeDefined();
     page.rerender(<Words.Provider value={words}><WorkflowsAvailable.Provider value>
       <EffortPicker effort="default" efforts={['default', 'ultra']} choice="free" placement="up" onChoose={vi.fn()} />
     </WorkflowsAvailable.Provider></Words.Provider>);
@@ -1220,11 +1220,11 @@ function closeShell() {
   const functions = ['checkSender', 'showWindow', 'quitFromTray', 'finishWindowClose', 'requestWindowClose']
     .map(name => block(`function ${name}(`, '\n}')).join('\n');
   const registration = ['stop', 'keep-open', 'close-after-runs', 'to-tray']
-    .map(name => block(`  ipcMain.handle('columbina:${name}',`, '\n  });')).join('\n');
+    .map(name => block(`  ipcMain.handle('clavilux:${name}',`, '\n  });')).join('\n');
   runInNewContext(`let exiting = false; let quitting = false; let closeTimer; let wanted = false;\n${functions}\n${registration}\n${block("  window.on('close',", '\n  });')}\ninspect = () => ({ exiting, quitting });`, context);
   const sender = { sender: nativeWindow.webContents, senderFrame: frame };
   const invoke = async (method: string, event: object = sender) => {
-    const handler = handlers.get(`columbina:${method}`);
+    const handler = handlers.get(`clavilux:${method}`);
     if (!handler) throw new Error(`No handler for ${method}`);
     await handler(event);
   };
@@ -1237,7 +1237,7 @@ describe('the actual Electron close and preload handlers', () => {
     const shell = closeShell();
     expect(shell.hidden()).toBe(true);
     shell.context.quitFromTray();
-    expect(shell.sent).toEqual(['columbina:shutdown']);
+    expect(shell.sent).toEqual(['clavilux:shutdown']);
     expect(shell.context.inspect()).toEqual({ exiting: true, quitting: true });
     await shell.invoke('keep-open');
     expect(shell.context.inspect()).toEqual({ exiting: false, quitting: false });
@@ -1249,7 +1249,7 @@ describe('the actual Electron close and preload handlers', () => {
     expect(shell.stopService).not.toHaveBeenCalled();
     expect(shell.destroyed()).toBe(false);
     await shell.invoke('close-after-runs');
-    expect(shell.sent).toEqual(['columbina:shutdown', 'columbina:shutdown']);
+    expect(shell.sent).toEqual(['clavilux:shutdown', 'clavilux:shutdown']);
     expect(shell.toTray).not.toHaveBeenCalled();
     await shell.invoke('stop');
     expect(shell.destroyed()).toBe(true);
@@ -1300,7 +1300,7 @@ describe('the actual Electron close and preload handlers', () => {
     expect(shell.destroyed()).toBe(false);
     // Quitting from the tray never ends a hidden window silently: the page is asked, and shows it.
     shell.context.quitFromTray();
-    expect(shell.sent).toEqual(['columbina:shutdown', 'columbina:shutdown']);
+    expect(shell.sent).toEqual(['clavilux:shutdown', 'clavilux:shutdown']);
     expect(shell.context.inspect()).toEqual({ exiting: true, quitting: true });
     expect(shell.destroyed()).toBe(false);
     await shell.invoke('keep-open');
@@ -1308,7 +1308,7 @@ describe('the actual Electron close and preload handlers', () => {
     expect(shell.context.inspect()).toEqual({ exiting: false, quitting: false });
     // Cancelled there, a normal close of the window asks the page again, as it did before.
     shell.nativeWindow.close();
-    expect(shell.sent).toEqual(['columbina:shutdown', 'columbina:shutdown', 'columbina:shutdown']);
+    expect(shell.sent).toEqual(['clavilux:shutdown', 'clavilux:shutdown', 'clavilux:shutdown']);
     expect(shell.toTray).toHaveBeenCalledOnce();
     expect(shell.destroyed()).toBe(false);
     await vi.advanceTimersByTimeAsync(1800);
@@ -1340,9 +1340,9 @@ describe('the actual Electron close and preload handlers', () => {
 
   it('exposes the new close calls alongside unchanged Studio, Photo and Video routes', async () => {
     const invoked: unknown[][] = [];
-    let exposed!: ColumbinaBridge;
+    let exposed!: ClaviluxBridge;
     const electron = {
-      contextBridge: { exposeInMainWorld: (name: string, value: ColumbinaBridge) => { expect(name).toBe('columbina'); exposed = value; } },
+      contextBridge: { exposeInMainWorld: (name: string, value: ClaviluxBridge) => { expect(name).toBe('clavilux'); exposed = value; } },
       ipcRenderer: { invoke: (...args: unknown[]) => { invoked.push(args); return Promise.resolve(); }, on: vi.fn(), removeListener: vi.fn() },
       webUtils: {},
     };
@@ -1359,12 +1359,12 @@ describe('the actual Electron close and preload handlers', () => {
     await exposed.engine.importPhotoFolder!({ language: 'ja', albums: true });
     await exposed.engine.call('video.jobs', {});
     expect(invoked).toEqual([
-      ['columbina:keep-open'], ['columbina:close-after-runs'], ['columbina:to-tray'],
-      ['columbina:engine-open', { cwd: 'F:\\project' }],
-      ['columbina:engine-call', { method: 'photo.analysis', params: { photo: 'photo' } }],
-      ['columbina:engine-still-import', { language: 'zh', album: 'album' }],
-      ['columbina:engine-import-photo-folder', { language: 'ja', albums: true }],
-      ['columbina:engine-call', { method: 'video.jobs', params: {} }],
+      ['clavilux:keep-open'], ['clavilux:close-after-runs'], ['clavilux:to-tray'],
+      ['clavilux:engine-open', { cwd: 'F:\\project' }],
+      ['clavilux:engine-call', { method: 'photo.analysis', params: { photo: 'photo' } }],
+      ['clavilux:engine-still-import', { language: 'zh', album: 'album' }],
+      ['clavilux:engine-import-photo-folder', { language: 'ja', albums: true }],
+      ['clavilux:engine-call', { method: 'video.jobs', params: {} }],
     ]);
   });
 });

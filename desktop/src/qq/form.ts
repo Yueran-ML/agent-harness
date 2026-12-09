@@ -17,7 +17,7 @@ const fields = (value: unknown): Record<string, unknown> =>
   (value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {});
 
 /**
- * The form that the window opens with, from what `columbina qq --status --json` says: the bot
+ * The form that the window opens with, from what `clavilux qq --status --json` says: the bot
  * that is set up, or an empty form. With it, whether a bot is set up.
  */
 export function formOf(status: unknown): { form: Form; setUp: boolean } {
@@ -39,7 +39,7 @@ export function complete(form: Form): boolean {
   return appIdFits(form.appId) && form.secret.trim() !== '' && !blankInside(form.secret);
 }
 
-/** What is handed to the program that checks and stores the bot, as `columbina qq --from-stdin` reads it. */
+/** What is handed to the program that checks and stores the bot, as `clavilux qq --from-stdin` reads it. */
 export function documentOf(form: Form): { app_id: string; secret: string } {
   return { app_id: form.appId.trim(), secret: form.secret.trim() };
 }
@@ -49,7 +49,7 @@ export type Stored =
   | { kind: 'stored'; appId: string; secretIn: 'keyring' | 'file' | null }
   | { kind: 'refused'; said: string };
 
-/** Read what `columbina qq --from-stdin` answered. It never holds the AppSecret. */
+/** Read what `clavilux qq --from-stdin` answered. It never holds the AppSecret. */
 export function storedOf(answer: unknown): Stored {
   const given = fields(answer);
   const stored = fields(given.stored);

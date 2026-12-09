@@ -6,7 +6,7 @@ use std::ffi::c_int;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use columbina_model::{ColorFacts, Rate, Time};
+use clavilux_model::{ColorFacts, Rate, Time};
 use ff::format::context::Input;
 use ff::format::Pixel;
 use ffmpeg_next as ff;

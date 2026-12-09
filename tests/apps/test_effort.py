@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from columbina.apps.effort import (
+from clavilux.apps.effort import (
     EFFORTS,
     ULTRA,
     Effort,
@@ -15,8 +15,8 @@ from columbina.apps.effort import (
     reasoning_of,
     style_of,
 )
-from columbina.kernel import Context
-from columbina.llm import LLM, Chunk, LlmRequest
+from clavilux.kernel import Context
+from clavilux.llm import LLM, Chunk, LlmRequest
 from support.loop import Harness
 from support.thinking import Thinking
 

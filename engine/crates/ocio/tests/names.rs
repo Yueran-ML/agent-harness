@@ -1,12 +1,12 @@
 //! The names of colour that the model keeps and checks without this crate
-//! (`columbina_model::color_management`) are those of this crate: the spaces of the catalogue,
+//! (`clavilux_model::color_management`) are those of this crate: the spaces of the catalogue,
 //! one for one and in its order, and the output transforms of ACES, each a display and a view of
 //! the built-in config of its version, or a space of the catalogue.
 
-use columbina_model::color_management::{
+use clavilux_model::color_management::{
     media_space, spaces, AcesVersion, OdtOutput, Preset, CAMERA_SPACES, REC709,
 };
-use columbina_ocio::{catalogue, Config};
+use clavilux_ocio::{catalogue, Config};
 
 #[test]
 fn the_model_names_the_spaces_of_the_catalogue_one_for_one_and_in_its_order() {

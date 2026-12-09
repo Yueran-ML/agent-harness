@@ -1,8 +1,8 @@
 //! The transform of Fourier of real signals: against the plain sum of its definition, and there
 //! and back.
 
-use columbina_audio::fft::{Complex32, RealFft};
-use columbina_audio::testing::noise;
+use clavilux_audio::fft::{Complex32, RealFft};
+use clavilux_audio::testing::noise;
 use proptest::prelude::*;
 
 /// The spectrum of `signal` by the sum of the definition, in `f64`.

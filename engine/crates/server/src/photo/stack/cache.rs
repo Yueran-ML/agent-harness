@@ -2,7 +2,7 @@
 //! §6.3, §6.4 item 7).
 //!
 //! The tiles and their pyramids are the store's own (`Store::tile`, `Store::mips`), read through
-//! `columbina_pixels::read_rgba` and its kin at the level drawn; the grades of adjustment layers
+//! `clavilux_pixels::read_rgba` and its kin at the level drawn; the grades of adjustment layers
 //! made ready are the colour's (`Colouring::adjust_grade`). What is kept here is what the store
 //! does not keep in the form the stack uses: the fields of liquify layers read whole, the keys of
 //! the analyses of beauty and reshape layers, and the hashes found missing, each logged once.
@@ -21,12 +21,12 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_model::beauty::Reshape;
-use columbina_model::layers::Hash;
-use columbina_pixels::{
+use clavilux_model::beauty::Reshape;
+use clavilux_model::layers::Hash;
+use clavilux_pixels::{
     read_field, read_r8, read_rgba, Digest, Format, PixelsError, Plane, Rect, Store, TileSet,
 };
-use columbina_warp::Field;
+use clavilux_warp::Field;
 use serde_json::json;
 
 /// How many fields of liquify layers are kept read, those used last.

@@ -1,16 +1,16 @@
-"""What is kept for the assistant in QQ: ``columbina.qq.store``."""
+"""What is kept for the assistant in QQ: ``clavilux.qq.store``."""
 
 import sys
 from pathlib import Path
 
 import pytest
 
-from columbina.llm import credentials
-from columbina.llm.credentials import key_for
-from columbina.qq import store as store_module
-from columbina.qq.app import TOKEN_URL as PLACE
-from columbina.qq.app import QqError
-from columbina.qq.store import (
+from clavilux.llm import credentials
+from clavilux.llm.credentials import key_for
+from clavilux.qq import store as store_module
+from clavilux.qq.app import TOKEN_URL as PLACE
+from clavilux.qq.app import QqError
+from clavilux.qq.store import (
     ASSISTANT_HOME,
     CREDENTIALS,
     FOLDER,
@@ -53,7 +53,7 @@ def test_the_secret_lies_in_the_keyring_under_a_file_of_its_own(home: Path) -> N
     kept = keep(home, BOT, SECRET, PLACE)
 
     assert kept.keyring is not None
-    filed_under = f"columbina {(home / CREDENTIALS).resolve()}"
+    filed_under = f"clavilux {(home / CREDENTIALS).resolve()}"
     assert list(vault.held) == [(filed_under, "qq-app-secret")]
     assert SECRET.encode() not in (home / CREDENTIALS).read_bytes()
     assert SECRET.encode() not in (home / SETTINGS).read_bytes()
@@ -221,12 +221,12 @@ def test_a_secret_that_its_keyring_does_not_give_up_is_said_to_be_so(home: Path)
 def test_the_directory_of_the_assistant_lies_beside_the_home_of_the_program(
     tmp_path: Path,
 ) -> None:
-    home = tmp_path / ".columbina"
+    home = tmp_path / ".clavilux"
 
-    assert directory(home, {}) == tmp_path / "Columbina" / "qq"
+    assert directory(home, {}) == tmp_path / "Clavilux" / "qq"
     assert directory(home, {ASSISTANT_HOME: str(tmp_path / "elsewhere")}) == tmp_path / "elsewhere"
     # A variable that names nothing is no directory.
-    assert directory(home, {ASSISTANT_HOME: ""}) == tmp_path / "Columbina" / "qq"
+    assert directory(home, {ASSISTANT_HOME: ""}) == tmp_path / "Clavilux" / "qq"
 
 
 def test_how_the_assistant_is_doing_is_written_down_and_read_again(home: Path) -> None:

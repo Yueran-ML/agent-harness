@@ -79,7 +79,7 @@ def test_a_conversation_of_a_service_without_a_cache_is_measured_turn_by_turn(
     for name in list(os.environ):
         if re.search("KEY|TOKEN|SECRET|PASSWORD", name.upper()):
             monkeypatch.delenv(name)
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
     work = tmp_path / "work"
     work.mkdir()
     chosen = profile(tmp_path, *({"text": "Blue."} for _ in range(6)), extends="serve")
@@ -108,7 +108,7 @@ def test_a_level_that_is_not_on_offer_ends_the_measure(
     for name in list(os.environ):
         if re.search("KEY|TOKEN|SECRET|PASSWORD", name.upper()):
             monkeypatch.delenv(name)
-    monkeypatch.setenv("COLUMBINA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAVILUX_HOME", str(tmp_path / "home"))
     chosen = profile(tmp_path, extends="serve")
 
     assert cache_levels.main(["--profile", chosen, "--levels", "max"]) == 1

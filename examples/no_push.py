@@ -7,8 +7,8 @@ reason of a refusal as the result of its call.
 
 import re
 
-from columbina.kernel import Context
-from columbina.tools import TOOLS, Deny, Invocation
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, Deny, Invocation
 
 name = "no-push"
 inject = (TOOLS,)

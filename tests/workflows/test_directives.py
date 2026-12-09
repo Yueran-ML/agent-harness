@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from columbina.agent.inbox import InboxItem, InboxSplicedEvent, enqueue
-from columbina.kernel import Context
-from columbina.llm import AssistantMessage, LlmFailure, TextBlock, Usage, UserMessage
-from columbina.prices import Money
-from columbina.session import (
+from clavilux.agent.inbox import InboxItem, InboxSplicedEvent, enqueue
+from clavilux.kernel import Context
+from clavilux.llm import AssistantMessage, LlmFailure, TextBlock, Usage, UserMessage
+from clavilux.prices import Money
+from clavilux.session import (
     CORE_EVENTS,
     AsideEvent,
     AssistantAttemptEvent,
@@ -24,7 +24,7 @@ from columbina.session import (
     UserMessageEvent,
     read_session,
 )
-from columbina.workflows.directives import (
+from clavilux.workflows.directives import (
     CURRENCIES,
     TASK,
     UNITS,
@@ -34,7 +34,7 @@ from columbina.workflows.directives import (
     keyword_on,
     pending_task,
 )
-from columbina.workflows.events import WORKFLOW_EVENTS, WorkflowEndedEvent
+from clavilux.workflows.events import WORKFLOW_EVENTS, WorkflowEndedEvent
 
 
 def session(ctx: Context) -> Session:

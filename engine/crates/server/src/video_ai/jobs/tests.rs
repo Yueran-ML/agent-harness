@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use columbina_ai::ranges::Ranges;
-use columbina_infer::Cancel;
-use columbina_model::{Op, Project};
+use clavilux_ai::ranges::Ranges;
+use clavilux_infer::Cancel;
+use clavilux_model::{Op, Project};
 use serde_json::{json, Value};
 
 use super::queue::{LaneOf, Note, Runner, Trim};
@@ -241,16 +241,16 @@ fn assistant_bench(speech_ready: bool, existing_leveler: bool) -> Option<Bench> 
     let bench = bench(runner(run_kind), cpu(), no_trim(), no_wants());
     let mut project = Project::sample();
     project.media[0].path = media.path.to_string_lossy().into_owned();
-    project.media[0].facts = columbina_media::probe(&media.path).unwrap();
+    project.media[0].facts = clavilux_media::probe(&media.path).unwrap();
     let timeline = &mut project.timelines[0];
     timeline
         .tracks
-        .retain(|track| track.kind == columbina_model::TrackKind::Audio);
+        .retain(|track| track.kind == clavilux_model::TrackKind::Audio);
     let track = &mut timeline.tracks[0];
-    track.category = Some(columbina_model::audio::sound_ai::TrackCategory::Dialogue);
+    track.category = Some(clavilux_model::audio::sound_ai::TrackCategory::Dialogue);
     track.clips[0].start = 0;
     track.clips[0].length = 50;
-    *track.clips[0].source_in_mut().unwrap() = columbina_model::Time {
+    *track.clips[0].source_in_mut().unwrap() = clavilux_model::Time {
         ticks: 0,
         scale: 25,
     };
@@ -284,7 +284,7 @@ fn assistant_bench(speech_ready: bool, existing_leveler: bool) -> Option<Bench> 
 fn an_audio_assistant_request_measures_its_completed_processing_in_a_cold_or_warm_cache() {
     use crate::video_ai::sound::plan::{leveler_id, leveler_job, ENCODING, LEVELER_CHUNK, RATE};
     use crate::video_ai::store::Series;
-    use columbina_model::audio::sound_ai::DialogueLeveler;
+    use clavilux_model::audio::sound_ai::DialogueLeveler;
 
     for existing in [false, true] {
         let mut answers = Vec::new();

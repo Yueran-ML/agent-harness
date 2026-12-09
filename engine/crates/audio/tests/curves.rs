@@ -4,7 +4,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use columbina_audio::constants::{crossfade_gain, fade_gain, CrossfadeLevel};
+use clavilux_audio::constants::{crossfade_gain, fade_gain, CrossfadeLevel};
 use proptest::prelude::*;
 
 fn db(gain: f64) -> f64 {

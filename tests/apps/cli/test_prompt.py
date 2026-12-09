@@ -7,8 +7,8 @@ import pytest
 from prompt_toolkit.keys import Keys
 from rich.text import Text
 
-from columbina.apps.cli import prompt as prompt_module
-from columbina.apps.cli.prompt import Prompt
+from clavilux.apps.cli import prompt as prompt_module
+from clavilux.apps.cli.prompt import Prompt
 from support.terminal import CTRL_C, CTRL_D, ENTER, ESCAPE, Desk, desk, stands, until
 
 STAND_IN = chr(0xFFFD)

@@ -7,7 +7,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use columbina_model::{apply, apply_done, OpError, Project};
+use clavilux_model::{apply, apply_done, OpError, Project};
 use common::colors::color_op_of;
 use common::{check, messy, op_of, spec, tidy, Spec};
 use proptest::prelude::*;

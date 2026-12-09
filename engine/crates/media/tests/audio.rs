@@ -3,7 +3,7 @@
 
 mod support;
 
-use columbina_media::{AudioDecoder, AudioFormat, AudioStreams, MediaError, Samples};
+use clavilux_media::{AudioDecoder, AudioFormat, AudioStreams, MediaError, Samples};
 use support::{media, Sample};
 
 /// Every sample from where the decoder is to the end, interleaved; checked to come in runs that
@@ -500,13 +500,13 @@ fn the_sound_of_a_file_starts_where_its_decoder_says() {
         };
         let decoder = AudioDecoder::open(&made.path, None).unwrap();
         assert_eq!(
-            columbina_media::sound_start(&made.path).unwrap(),
+            clavilux_media::sound_start(&made.path).unwrap(),
             decoder.start(),
             "{sample:?}"
         );
     }
     if let Some(made) = media(Sample::Uhd) {
-        let error = columbina_media::sound_start(&made.path).err().unwrap();
+        let error = clavilux_media::sound_start(&made.path).err().unwrap();
         assert!(matches!(error, MediaError::NoStreams), "{error}");
     }
 }
@@ -578,7 +578,7 @@ fn a_stream_that_starts_later_is_placed_where_it_starts() {
         return;
     };
     // The sound of the file starts with its first stream, at 0; the second 24000 samples on.
-    assert_eq!(columbina_media::sound_start(&made.path).unwrap().ticks, 0);
+    assert_eq!(clavilux_media::sound_start(&made.path).unwrap().ticks, 0);
     let (start, data) = all(&mut AudioDecoder::open_unmixed(&made.path, 1, None).unwrap());
     assert_eq!(start, 24000);
     assert_eq!(data.len(), 72000);

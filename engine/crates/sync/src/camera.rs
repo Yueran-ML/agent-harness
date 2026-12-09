@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 
-use columbina_model::{Rate, Time};
+use clavilux_model::{Rate, Time};
 use serde::{Deserialize, Serialize};
 
 use crate::clock::flicks_of;

@@ -1,7 +1,7 @@
 //! The smoothing of a parameter changed while the sound plays: a linear ramp of 10 ms, the same
 //! however the samples are asked for.
 
-use columbina_audio::rt::{Domain, Smoothed};
+use clavilux_audio::rt::{Domain, Smoothed};
 use proptest::prelude::*;
 
 #[test]

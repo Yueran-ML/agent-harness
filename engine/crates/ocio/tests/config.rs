@@ -1,14 +1,14 @@
 //! Configs: the built-in ones open, list their colour spaces, displays and views as OCIO has
 //! them, and ours extends the studio config with the spaces of the catalogue it lacks.
 
-use columbina_ocio::{catalogue, Config, Direction, Referred};
+use clavilux_ocio::{catalogue, Config, Direction, Referred};
 
 #[test]
 fn the_linked_ocio_is_2_6() {
     assert!(
-        columbina_ocio::version().starts_with("2.6."),
+        clavilux_ocio::version().starts_with("2.6."),
         "{}",
-        columbina_ocio::version()
+        clavilux_ocio::version()
     );
 }
 
@@ -80,7 +80,7 @@ fn the_studio_config_lists_its_displays_and_views() {
 
 #[test]
 fn the_cg_config_opens_too() {
-    let config = Config::open(columbina_ocio::CG_CONFIG).unwrap();
+    let config = Config::open(clavilux_ocio::CG_CONFIG).unwrap();
     assert!(config.name().starts_with("cg-config-"));
     assert!(config.color_space("ACEScg").unwrap().is_some());
 }
@@ -98,7 +98,7 @@ fn a_config_that_is_not_there_is_an_error_of_ocio() {
 
 #[test]
 fn ours_has_every_space_of_the_catalogue() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     config.validate().unwrap();
     for space in catalogue::spaces() {
         let found = config
@@ -117,23 +117,23 @@ fn ours_has_every_space_of_the_catalogue() {
 #[test]
 fn a_space_already_in_the_base_is_refused() {
     let fragment = Config::from_text(&catalogue::fragment(), "").unwrap();
-    let ours = Config::columbina().unwrap();
+    let ours = Config::clavilux().unwrap();
     let error = ours.extend(&fragment).unwrap_err();
     assert!(error.to_string().contains("already"), "{error}");
 }
 
 #[test]
 fn the_fragment_in_the_crate_is_the_one_the_code_writes() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/config/columbina.ocio");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/config/clavilux.ocio");
     let written = catalogue::fragment();
-    if std::env::var_os("COLUMBINA_WRITE_FRAGMENT").is_some() {
+    if std::env::var_os("CLAVILUX_WRITE_FRAGMENT").is_some() {
         std::fs::write(path, &written).unwrap();
     }
     let kept = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
     assert!(
         kept == written,
-        "config/columbina.ocio is not what catalogue::fragment writes: run the test with \
-         COLUMBINA_WRITE_FRAGMENT=1 to write it again"
+        "config/clavilux.ocio is not what catalogue::fragment writes: run the test with \
+         CLAVILUX_WRITE_FRAGMENT=1 to write it again"
     );
 }
 

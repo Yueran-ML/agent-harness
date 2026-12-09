@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use columbina_model::beauty::{Reshape, Style};
-use columbina_model::layers::{Affine, Hash, LayerContent, Mask};
-use columbina_model::{Frame, Project};
-use columbina_pixels::{Digest, Format, Plane, Rect, Store, TileSet};
-use columbina_view::{Button, Pointer, PointerKind};
+use clavilux_model::beauty::{Reshape, Style};
+use clavilux_model::layers::{Affine, Hash, LayerContent, Mask};
+use clavilux_model::{Frame, Project};
+use clavilux_pixels::{Digest, Format, Plane, Rect, Store, TileSet};
+use clavilux_view::{Button, Pointer, PointerKind};
 use serde_json::{json, Value};
 
 use super::marquee::tests::Fixture;
@@ -107,8 +107,8 @@ fn finish(fixture: &Fixture, commit: super::Commit) -> Vec<Value> {
             crate::session::State::with_project_for_tests(Project::clone(&fixture.project)),
         )),
         pixels: Arc::clone(&fixture.store),
-        ai: Arc::new(columbina_infer::Runtime::new(
-            columbina_infer::Paths::from_env(),
+        ai: Arc::new(clavilux_infer::Runtime::new(
+            clavilux_infer::Paths::from_env(),
         )),
         prober: Arc::new(crate::photo::Prober::new(
             crate::gpu::Graphics::new(),
@@ -232,14 +232,14 @@ fn pixels_of(ops: &[Value]) -> Hash {
 fn samples_of(store: &Store, pixels: &Hash, mask: bool) -> Vec<f32> {
     let set = store.set(&Digest::parse(&pixels.0).unwrap()).unwrap();
     if mask {
-        columbina_pixels::read_r8(store, &set, Rect::of_size(SIZE.0, SIZE.1), 0)
+        clavilux_pixels::read_r8(store, &set, Rect::of_size(SIZE.0, SIZE.1), 0)
             .unwrap()
             .data
             .into_iter()
             .map(f32::from)
             .collect()
     } else {
-        columbina_pixels::read_rgba(store, &set, Rect::of_size(SIZE.0, SIZE.1), 0)
+        clavilux_pixels::read_rgba(store, &set, Rect::of_size(SIZE.0, SIZE.1), 0)
             .unwrap()
             .data
             .into_iter()

@@ -16,7 +16,7 @@ export function PetSettings() {
   const [choices, setChoices] = useState<PetChoices | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   // A shell without a pet, as in a replay, has no part for it.
-  const bridge = window.columbina?.pets ? window.columbina : undefined;
+  const bridge = window.clavilux?.pets ? window.clavilux : undefined;
 
   useEffect(() => {
     if (!bridge) return;

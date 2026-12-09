@@ -1,6 +1,6 @@
 """Where stage 5 ends, the other half: a run that is killed can be taken up.
 
-A real ``columbina run`` is started as a process of its own. Its model, which
+A real ``clavilux run`` is started as a process of its own. Its model, which
 is scripted, has it run a command that goes on for two minutes. Once the
 command has begun, the process is killed the way the system kills: nothing in
 it gets to tidy up. Then a second run takes up the session by its id.
@@ -23,9 +23,9 @@ from pathlib import Path
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.builtin_tools import shell
-from columbina.session import (
+from clavilux.apps.launcher import main
+from clavilux.builtin_tools import shell
+from clavilux.session import (
     EndSeedEvent,
     StepEndEvent,
     ToolCallEvent,
@@ -79,7 +79,7 @@ def test_a_run_that_is_killed_in_the_middle_of_a_command_is_taken_up(
     where = ["--profile", first, "--cwd", str(work), "--session-id", "s-1"]
     allowed = ["--allow", f"run({COMMAND})"]
     process = subprocess.Popen(
-        [sys.executable, "-m", "columbina", "run", "Wait for it.", *where, *allowed],
+        [sys.executable, "-m", "clavilux", "run", "Wait for it.", *where, *allowed],
         env=os.environ.copy(),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -9,7 +9,7 @@
 //! `boxes` `[1, 300, 4]` (x0, y0, x1, y1 in the size given) and `scores` `[1, 300]` (0..1).
 //! It needs no suppression of boxes that overlap.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{floats_named, integers_named, shares};
 use crate::error::InferError;

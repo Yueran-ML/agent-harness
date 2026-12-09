@@ -15,12 +15,12 @@
 
 use std::ops::Range;
 
-use columbina_audio::feed::{ClipFeed, FeedError};
-use columbina_audio::fx::ducker;
-use columbina_audio::graph::{Graph, Options, Owner, Purpose};
-use columbina_audio::testing::Rng;
-use columbina_model::audio::fx::{Ducker, NoiseReductionFx};
-use columbina_model::{
+use clavilux_audio::feed::{ClipFeed, FeedError};
+use clavilux_audio::fx::ducker;
+use clavilux_audio::graph::{Graph, Options, Owner, Purpose};
+use clavilux_audio::testing::Rng;
+use clavilux_model::audio::fx::{Ducker, NoiseReductionFx};
+use clavilux_model::{
     Bus, Effect, Insert, Lane, LaneKind, LanePoint, Output, Project, SourceRef, Time, TrackKind,
 };
 
@@ -303,7 +303,7 @@ fn the_ducker_comes_before_the_inserts_of_its_track() {
         tracks[0].audio.strip.inserts.push(Insert {
             id: "fx1".into(),
             on: true,
-            effect: Effect::Limiter(columbina_model::audio::fx::LimiterFx {
+            effect: Effect::Limiter(clavilux_model::audio::fx::LimiterFx {
                 ceiling_db: -6.0,
                 ..Default::default()
             }),
@@ -508,7 +508,7 @@ fn sources_of_different_formats_are_summed_by_the_places_of_their_channels() {
     };
     let project = ducked(3, &[track("A2"), track("A3")], |p| {
         let tracks = &mut p.timelines[0].tracks;
-        tracks[1].audio.format = columbina_model::audio::TrackFormat::Mono;
+        tracks[1].audio.format = clavilux_model::audio::TrackFormat::Mono;
         tracks[1].audio.channels = 1;
         tracks[1].audio.mute = true;
         tracks[2].audio.mute = true;

@@ -5,7 +5,7 @@ from typing import get_args
 
 import pytest
 
-from columbina.workflows.script import (
+from clavilux.workflows.script import (
     CATCHABLE,
     NOWHERE,
     ErrorKind,
@@ -15,7 +15,7 @@ from columbina.workflows.script import (
     ScriptLimit,
     Where,
 )
-from columbina.workflows.script.errors import LimitKind, where_of
+from clavilux.workflows.script.errors import LimitKind, where_of
 
 
 def test_locations_use_one_based_ast_columns_and_keep_unknown_nodes_unlocated() -> None:

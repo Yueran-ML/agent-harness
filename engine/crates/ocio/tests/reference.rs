@@ -8,9 +8,9 @@
 
 use std::collections::BTreeSet;
 
-use columbina_model::{Gamma, Gamut, InputSpace};
-use columbina_ocio::catalogue::{self, flog2};
-use columbina_ocio::{Config, Direction};
+use clavilux_model::{Gamma, Gamut, InputSpace};
+use clavilux_ocio::catalogue::{self, flog2};
+use clavilux_ocio::{Config, Direction};
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reference");
 
@@ -49,7 +49,7 @@ fn names() -> Vec<String> {
 fn the_list_of_spaces_for_the_reference_is_the_catalogue() {
     let path = format!("{DIR}/spaces.txt");
     let written = names().join("\n") + "\n";
-    if std::env::var_os("COLUMBINA_WRITE_FRAGMENT").is_some() {
+    if std::env::var_os("CLAVILUX_WRITE_FRAGMENT").is_some() {
         std::fs::write(&path, &written).unwrap();
     }
     let kept = std::fs::read_to_string(&path)
@@ -57,7 +57,7 @@ fn the_list_of_spaces_for_the_reference_is_the_catalogue() {
         .replace("\r\n", "\n");
     assert!(
         kept == written,
-        "tests/reference/spaces.txt is not the catalogue: run with COLUMBINA_WRITE_FRAGMENT=1, \
+        "tests/reference/spaces.txt is not the catalogue: run with CLAVILUX_WRITE_FRAGMENT=1, \
          then make.py"
     );
 }
@@ -68,9 +68,9 @@ fn every_space_is_what_pyopencolorio_makes_of_it() {
     let reference: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
         reference["ocio"].as_str().unwrap(),
-        columbina_ocio::version()
+        clavilux_ocio::version()
     );
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     assert_eq!(reference["config"].as_str().unwrap(), config.name());
     let aces_inputs: Vec<[f32; 3]> = reference["aces_inputs"]
         .as_array()
@@ -134,7 +134,7 @@ fn every_space_is_what_pyopencolorio_makes_of_it() {
 
 #[test]
 fn flog2_is_the_curve_of_its_data_sheet() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     // F-Gamut has the primaries and white of BT.2020: grey in it is grey in Linear Rec.2020.
     let processor = config
         .processor(catalogue::FLOG2, "Linear Rec.2020")
@@ -188,7 +188,7 @@ fn our_spaces_are_written_as_the_studio_config_writes_its_own() {
         &format!("colorspace: {}}}", catalogue::FLOG2),
         &format!("colorspace: {} (ours)}}", catalogue::FLOG2),
     );
-    let config = Config::columbina()
+    let config = Config::clavilux()
         .unwrap()
         .extend(&Config::from_text(&text, "").unwrap())
         .unwrap();

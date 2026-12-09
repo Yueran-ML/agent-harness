@@ -5,7 +5,7 @@ from itertools import pairwise
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.apps.cli.lines import Lines
+from clavilux.apps.cli.lines import Lines
 
 
 def test_a_piece_completes_as_many_lines_as_it_has_line_breaks() -> None:

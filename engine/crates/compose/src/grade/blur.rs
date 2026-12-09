@@ -64,7 +64,7 @@
     reason = "the maths of the shader, line for line: exact comparisons with neutral settings"
 )]
 
-use columbina_model::grade::{blur, Blur, BlurMode, Param};
+use clavilux_model::grade::{blur, Blur, BlurMode, Param};
 
 use super::maths::{smoothstep, Params, Rgb};
 use crate::color::Filter;
@@ -108,7 +108,7 @@ fn f(value: f64) -> f32 {
     value as f32
 }
 
-fn channels(rgb: &columbina_model::grade::Rgb) -> [&Param; 3] {
+fn channels(rgb: &clavilux_model::grade::Rgb) -> [&Param; 3] {
     [&rgb.r, &rgb.g, &rgb.b]
 }
 

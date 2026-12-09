@@ -34,7 +34,7 @@ const MIRROR = 'https://github.com/Yueran-ML/agent-harness/releases/download/ai-
 
 /** A file of an entry as `ai.models` answers it: 4 MB, pinned, from the mirror, not there unless the test says. */
 function fileOf(entry: string, name: string, given: Partial<AiFile> = {}): AiFile {
-  const place = `C:\\Users\\me\\AppData\\Local\\Columbina\\models\\${entry}\\1\\${name}`;
+  const place = `C:\\Users\\me\\AppData\\Local\\Clavilux\\models\\${entry}\\1\\${name}`;
   return {
     name, size: 4 * MIB, sha256: 'a'.repeat(64), urls: [`${MIRROR}${entry}-1-${name}`], path: place, part: `${place}.part`, state: 'missing',
     ...given,
@@ -44,7 +44,7 @@ function fileOf(entry: string, name: string, given: Partial<AiFile> = {}): AiFil
 /** A model that nothing is of yet, of these files. */
 function modelOf(id: string, title: string, files: AiFile[], given: Partial<AiModelEntry> = {}): AiModelEntry {
   return {
-    id, version: '1', title, purpose: [], licence: 'Apache-2.0', source: `https://huggingface.co/columbina/${id}`, memory: 100 * MIB, files,
+    id, version: '1', title, purpose: [], licence: 'Apache-2.0', source: `https://huggingface.co/clavilux/${id}`, memory: 100 * MIB, files,
     state: 'missing', loaded: false, ...given,
   };
 }
@@ -60,7 +60,7 @@ const migan = modelOf('migan', 'MI-GAN', [
 function listing(given: Partial<AiListed> = {}): AiListed {
   return {
     runtime: {
-      available: true, device: 'cpu', wanted: 'cpu', loaded: null, cpu: { path: 'C:\\Columbina\\resources\\engine\\onnxruntime\\onnxruntime.dll', version: '1.32.0' },
+      available: true, device: 'cpu', wanted: 'cpu', loaded: null, cpu: { path: 'C:\\Clavilux\\resources\\engine\\onnxruntime\\onnxruntime.dll', version: '1.32.0' },
       gpu: { installed: false, version: null }, memory: { models: 0 },
     },
     runtimes: [{
@@ -145,12 +145,12 @@ describe('the AI models panel', () => {
     // The engine names the problem, and says it in words of its own beside it.
     const runtime = {
       ...shown.runtime, available: false, device: null, wanted: 'gpu', cpu: null, problem: 'no_runtime',
-      detail: 'C:\\Columbina\\resources\\engine\\onnxruntime\\onnxruntime.dll is not there',
+      detail: 'C:\\Clavilux\\resources\\engine\\onnxruntime\\onnxruntime.dll is not there',
     } as AiListed['runtime'];
     panelWith({ ...shown, runtime });
     await settle();
     expect(screen.getByTestId('ai-device-now').textContent).toBe('Cannot run models');
-    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('The runtime for the processor is not in this installation of Columbina.');
+    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('The runtime for the processor is not in this installation of Clavilux.');
     expect(screen.getByTestId('ai-runtime-detail').textContent).toContain('onnxruntime.dll is not there');
     expect(screen.getByTestId('ai-cannot-run').textContent).toBe('The engine cannot run models now.');
     expect(screen.getByTestId('ai-gpu-missing').textContent)
@@ -162,11 +162,11 @@ describe('the AI models panel', () => {
     const shown = listing();
     const runtime = {
       ...shown.runtime, available: false, device: null, wanted: 'gpu', cpu: null, problem: 'no_runtime',
-      detail: 'there is no ONNX Runtime at /Applications/Columbina.app/Contents/Resources/engine/onnxruntime/libonnxruntime.dylib',
+      detail: 'there is no ONNX Runtime at /Applications/Clavilux.app/Contents/Resources/engine/onnxruntime/libonnxruntime.dylib',
     } as AiListed['runtime'];
     panelWith({ ...shown, runtime, runtimes: [] });
     await settle();
-    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('The runtime for the processor is not in this installation of Columbina.');
+    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('The runtime for the processor is not in this installation of Clavilux.');
     expect(screen.getByTestId('ai-runtime-detail').textContent).toContain('libonnxruntime.dylib');
     // Nothing of the graphics card is to be downloaded: no hint says so, and no runtime is listed.
     expect(screen.queryByTestId('ai-gpu-missing')).toBeNull();
@@ -257,7 +257,7 @@ describe('the AI models panel', () => {
     openModelLicence.mockResolvedValueOnce(false);
     fireEvent.click(within(rowOf('migan')).getByTestId('ai-open-licence'));
     await settle();
-    expect(screen.getByTestId('ai-problem').textContent).toBe('The licence could not be opened.');
+    expect(screen.getByTestId('ai-problem').textContent).toBe('The license could not be opened.');
     // What the engine refuses of an import is said by its reason.
     importModel.mockResolvedValueOnce({
       ok: false, error: { code: -32602, message: 'pose.onnx is named as none of the files of birefnet_lite', data: { reason: 'file_name' } },
@@ -282,7 +282,7 @@ describe('the AI models panel', () => {
     await settle();
     // Pinned: its licence files are downloaded.
     expect(within(rowOf('face_mesh')).getByTestId('ai-licence-missing').textContent)
-      .toBe('Its licence files are not with it: download them, or import them.');
+      .toBe('Its license files are not with it: download them, or import them.');
     expect(within(rowOf('face_mesh')).getByTestId('ai-download')).toBeTruthy();
     // Imported by hand where nothing is pinned: it is told, and only an import is offered.
     expect(within(rowOf('modnet')).getByTestId('ai-state').textContent).toBe('Imported');
@@ -336,7 +336,7 @@ describe('the AI models panel', () => {
   });
 
   it('calls the memory of the card unified memory on macOS, where the processor and the graphics card share it', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     try {
       const shown = listing();
       panelWith({ ...shown, runtime: { ...shown.runtime, memory: { models: 0, card: { used: 1000 * 1000 * 1000, budget: 8 * 1000 * 1000 * 1000 } } } });
@@ -352,7 +352,7 @@ describe('the AI models panel', () => {
 
   it('says a count of bytes as the system counts them: in units of 1000 on macOS, as the Finder does, and of 1024 on Windows', () => {
     const said = (platform: string) => {
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       try {
         return [sizeText(512 * 1024), sizeText(224 * MIB), sizeText(3 * 1024 * MIB)];
       } finally {

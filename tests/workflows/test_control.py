@@ -14,15 +14,15 @@ from pathlib import Path
 import pytest
 from pydantic import JsonValue
 
-from columbina.kernel import Context
-from columbina.session import UserMessageEvent
-from columbina.workflows.events import WorkflowAgentEvent
-from columbina.workflows.journal import BegunLine, JournalFile, RepromptedLine, read_journal
-from columbina.workflows.primitives import PROMPT_CHARACTERS
-from columbina.workflows.run import Run
-from columbina.workflows.scheduler import Decision, Scheduler
-from columbina.workflows.script.values import Limits
-from columbina.workflows.types import (
+from clavilux.kernel import Context
+from clavilux.session import UserMessageEvent
+from clavilux.workflows.events import WorkflowAgentEvent
+from clavilux.workflows.journal import BegunLine, JournalFile, RepromptedLine, read_journal
+from clavilux.workflows.primitives import PROMPT_CHARACTERS
+from clavilux.workflows.run import Run
+from clavilux.workflows.scheduler import Decision, Scheduler
+from clavilux.workflows.script.values import Limits
+from clavilux.workflows.types import (
     AgentOrder,
     AgentResult,
     Edit,

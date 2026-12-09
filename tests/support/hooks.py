@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from columbina import shells
+from clavilux import shells
 
 __all__ = ["SHELL", "needs_shell", "python_hook", "quoted"]
 

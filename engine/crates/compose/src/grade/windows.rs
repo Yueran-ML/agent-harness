@@ -18,7 +18,7 @@
     reason = "the shader parameter layout and its f32 reference"
 )]
 
-use columbina_model::grade::{
+use clavilux_model::grade::{
     window::bounds, Bounds, Param, Window, WindowBezierPoint, WindowCombine, WindowPoint,
     WindowShape,
 };

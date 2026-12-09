@@ -23,7 +23,7 @@ function StepList({ words, platform, from = 1 }: { words: Messages; platform: Pl
   const page = CONSOLES[platform];
   return <>
     <div className="key-link setup-console">
-      <button type="button" className="btn btn-quiet" onClick={() => void window.columbinaFeishu?.openPage(page)}
+      <button type="button" className="btn btn-quiet" onClick={() => void window.claviluxFeishu?.openPage(page)}
         data-test="feishu-console">
         <ExternalLink size={14} aria-hidden="true" />{words.label.feishu.console}
       </button>
@@ -71,7 +71,7 @@ export function FeishuApp() {
     let here = true;
     void (async () => {
       try {
-        const context = await window.columbinaFeishu!.context();
+        const context = await window.claviluxFeishu!.context();
         if (!here) return;
         setLanguage(context.language);
         document.documentElement.lang = context.language;
@@ -116,14 +116,14 @@ export function FeishuApp() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && !storing) {
         event.preventDefault();
-        void window.columbinaFeishu?.close();
+        void window.claviluxFeishu?.close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [storing]);
 
-  const close = () => void window.columbinaFeishu?.close();
+  const close = () => void window.claviluxFeishu?.close();
   const change = (given: Partial<Form>) => {
     setAnswer(null);
     setForm(current => (current === null ? current : { ...current, ...given }));
@@ -134,7 +134,7 @@ export function FeishuApp() {
     setStoring(true);
     setAnswer(null);
     try {
-      const told = storedOf(await window.columbinaFeishu!.store(documentOf(form)));
+      const told = storedOf(await window.claviluxFeishu!.store(documentOf(form)));
       setAnswer(told);
       // Once it is stored, the App Secret has no business in this window any more.
       if (told.kind === 'stored') setForm(current => (current === null ? current : { ...current, secret: '' }));

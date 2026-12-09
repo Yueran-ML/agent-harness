@@ -26,5 +26,5 @@ export interface ScopesBridge {
 }
 
 declare global {
-  interface Window { columbinaScopes?: ScopesBridge }
+  interface Window { claviluxScopes?: ScopesBridge }
 }

@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-import columbina.agent
-import columbina.session
-from columbina.agent import (
+import clavilux.agent
+import clavilux.session
+from clavilux.agent import (
     INBOX,
     Arrivals,
     Inbox,
@@ -20,9 +20,9 @@ from columbina.agent import (
     take_back,
     waiting,
 )
-from columbina.kernel import Context
-from columbina.llm import TextBlock, UserMessage
-from columbina.session import SESSION_EVENT, SESSIONS, Committed, Session
+from clavilux.kernel import Context
+from clavilux.llm import TextBlock, UserMessage
+from clavilux.session import SESSION_EVENT, SESSIONS, Committed, Session
 
 
 def item(text: str, source: str = "user") -> InboxItem:
@@ -35,8 +35,8 @@ def claim_for_turn(session: Session) -> tuple[InboxItem, ...]:
 
 
 async def open_session(ctx: Context, root: Path | None = None) -> Session:
-    await ctx.plugin(columbina.session, None if root is None else {"root": root})
-    await ctx.plugin(columbina.agent)
+    await ctx.plugin(clavilux.session, None if root is None else {"root": root})
+    await ctx.plugin(clavilux.agent)
     return ctx.use(SESSIONS).create(ctx, Path.cwd(), session_id="s-1")
 
 

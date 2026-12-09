@@ -7,7 +7,7 @@
 //!   points (D30: the model cards of `BlazeFace` and of Face Mesh put the recognition of people
 //!   out of their scope, and `OpenCV` pairs `YuNet` with `SFace` for it), and embeds each face by
 //!   `SFace` from those points. The detector is reached through a closure of its own ([`Detect`]),
-//!   so that another may take its place (VQ3). `columbina_ai::vision::faces` links the faces into
+//!   so that another may take its place (VQ3). `clavilux_ai::vision::faces` links the faces into
 //!   tracks and the tracks of the whole project into people; the job commits, as one step, the
 //!   face library (a `Faces` analysis of the pixel store, the entries of the media analysed
 //!   replaced), `set_project_ai {people, faces}` and `set_media_ai {people}` of every media whose
@@ -34,18 +34,18 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use columbina_ai::vision::faces::{self, Found, Tracker};
-use columbina_infer::models::affine::{cropped, Crop};
-use columbina_infer::models::letterbox::Border;
-use columbina_infer::models::region::sface;
-use columbina_infer::models::region::yunet::{self, Face};
-use columbina_infer::{Cancel, InferError, Input, Output, Runtime};
-use columbina_model::people::{
+use clavilux_ai::vision::faces::{self, Found, Tracker};
+use clavilux_infer::models::affine::{cropped, Crop};
+use clavilux_infer::models::letterbox::Border;
+use clavilux_infer::models::region::sface;
+use clavilux_infer::models::region::yunet::{self, Face};
+use clavilux_infer::{Cancel, InferError, Input, Output, Runtime};
+use clavilux_model::people::{
     FaceSample, FaceTrack, Faces, MediaFaces, Person, FACES_MODEL, FACES_VERSION, LONGEST_NAME,
 };
-use columbina_model::time::Rate;
-use columbina_model::{Id, Media, Project};
-use columbina_pixels::{Digest, Plane, Store};
+use clavilux_model::time::Rate;
+use clavilux_model::{Id, Media, Project};
+use clavilux_pixels::{Digest, Plane, Store};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};

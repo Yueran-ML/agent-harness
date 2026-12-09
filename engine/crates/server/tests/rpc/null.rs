@@ -10,21 +10,21 @@
 //! Playback must start where it is asked: a session whose graph is not built and prerolled within
 //! 2 s falls back to the clock of the system and starts its sound again elsewhere (T5), outside
 //! the promise of the null test. The workspace's `Cargo.toml` therefore builds the DSP
-//! (`columbina-audio`, `columbina-stretch`, `rustfft`, `realfft`, `nnnoiseless`) optimised in
+//! (`clavilux-audio`, `clavilux-stretch`, `rustfft`, `realfft`, `nnnoiseless`) optimised in
 //! debug builds too; unoptimised, the preroll of these timelines took about 5 s. The sessions'
 //! starts are read from the digest (`audio_sample` less `audio_samples`): the first, started as
-//! the device is first made ready, may start a sample after its frame. `COLUMBINA_REQUIRE_GPU=1`
+//! the device is first made ready, may start a sample after its frame. `CLAVILUX_REQUIRE_GPU=1`
 //! makes a machine without a card fail the test instead of skipping it, and
-//! `COLUMBINA_NULL_KEEP=<folder>` keeps the captures and the exports there.
+//! `CLAVILUX_NULL_KEEP=<folder>` keeps the captures and the exports there.
 
 use std::path::Path;
 use std::time::Duration;
 
-use columbina_audio::graph::{Graph, Options, Purpose};
-use columbina_model::audio::fx::{Ducker, GainFx, LimiterFx, NoiseReductionFx, PitchFx};
-use columbina_model::audio::{BusFormat, TrackFormat};
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_audio::graph::{Graph, Options, Purpose};
+use clavilux_model::audio::fx::{Ducker, GainFx, LimiterFx, NoiseReductionFx, PitchFx};
+use clavilux_model::audio::{BusFormat, TrackFormat};
+use clavilux_model::shared::shared;
+use clavilux_model::{
     Alignment, Bus, Clip, CrossfadeLevel, Effect, Insert, Lane, LaneKind, LanePoint, Output,
     Project, Rgba, Send, Source, SourceRef, Speed, Time, Timeline, Track, TrackAudio, TrackKind,
     Transition, TransitionKind, Vca,
@@ -262,7 +262,7 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
         on: true,
         pre: false,
         level_db: -6.0,
-        pan: columbina_model::Pan::default(),
+        pan: clavilux_model::Pan::default(),
     });
     strip.vcas = vec![format!("{id}vca")];
     // C: the room, 5.1, ducked by the voice, its pitch up.
@@ -317,12 +317,12 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
     Timeline {
         id: id.into(),
         name: id.into(),
-        rate: columbina_model::Rate { num: 25, den: 1 },
+        rate: clavilux_model::Rate { num: 25, den: 1 },
         width: 64,
         height: 36,
         sample_rate: 48_000,
         tracks: shared(vec![pictures, a, b, c, d]),
-        grade: columbina_model::Grade::default(),
+        grade: clavilux_model::Grade::default(),
         buses: vec![Bus::first(), effects],
         vcas: vec![Vca {
             id: format!("{id}vca"),
@@ -331,12 +331,12 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
             mute: false,
             solo: false,
             vcas: vec![],
-            automation_arm: columbina_model::AutomationArm::Unarmed,
-            lanes: columbina_model::Lanes::new(),
+            automation_arm: clavilux_model::AutomationArm::Unarmed,
+            lanes: clavilux_model::Lanes::new(),
         }],
         track_groups: vec![],
-        audio: columbina_model::TimelineAudio::default(),
-        start_timecode: columbina_model::Timecode::ZERO,
+        audio: clavilux_model::TimelineAudio::default(),
+        start_timecode: clavilux_model::Timecode::ZERO,
         markers: vec![],
         multicam: None,
     }
@@ -428,7 +428,7 @@ async fn export(
 
 /// The samples of a WAV of floats that the engine wrote, interleaved.
 fn floats_of(path: &Path) -> Vec<f32> {
-    let mut decoder = columbina_media::AudioDecoder::open_unmixed(path, 0, None).unwrap();
+    let mut decoder = clavilux_media::AudioDecoder::open_unmixed(path, 0, None).unwrap();
     let mut data = vec![];
     while let Some(run) = decoder.next().unwrap() {
         data.extend(run.data);
@@ -464,12 +464,12 @@ async fn the_sound_played_less_the_sound_exported_is_nothing_but_zeros() {
     if !crate::plays_in_real_time("the_sound_played_less_the_sound_exported_is_nothing_but_zeros") {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         // Under the gate a machine without a card fails this test instead of passing it unrun.
         assert_ne!(
-            std::env::var("COLUMBINA_REQUIRE_GPU").as_deref(),
+            std::env::var("CLAVILUX_REQUIRE_GPU").as_deref(),
             Ok("1"),
-            "COLUMBINA_REQUIRE_GPU=1 and no graphics card"
+            "CLAVILUX_REQUIRE_GPU=1 and no graphics card"
         );
         return;
     }
@@ -549,7 +549,7 @@ async fn the_sound_played_less_the_sound_exported_is_nothing_but_zeros() {
             (2..=sessions).map(|n| std::path::PathBuf::from(format!("{}.{n}", capture.display()))),
         )
         .collect();
-    if let Ok(keep) = std::env::var("COLUMBINA_NULL_KEEP") {
+    if let Ok(keep) = std::env::var("CLAVILUX_NULL_KEEP") {
         for entry in std::fs::read_dir(dir.path()).unwrap() {
             let entry = entry.unwrap();
             let _ = std::fs::copy(entry.path(), Path::new(&keep).join(entry.file_name()));

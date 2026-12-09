@@ -4,9 +4,9 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from columbina.llm import Usage
-from columbina.prices import Money
-from columbina.workflows.records import (
+from clavilux.llm import Usage
+from clavilux.prices import Money
+from clavilux.workflows.records import (
     AgentRecord,
     CountsRecord,
     FallbackRecord,
@@ -14,7 +14,7 @@ from columbina.workflows.records import (
     PhaseRecord,
     UsageRecord,
 )
-from columbina.workflows.views import AgentRow, BudgetView, PhaseView, summary_of
+from clavilux.workflows.views import AgentRow, BudgetView, PhaseView, summary_of
 from workflows.test_records import sample
 
 

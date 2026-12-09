@@ -1,7 +1,7 @@
 //! The camera, angle, scene, shot and take of media: written only where set, set by one
 //! operation for any of them, and taken back whole.
-use columbina_model::slate::LONGEST_FIELD;
-use columbina_model::{apply, Change, History, Op, OpError, Project, Slate, TransactionError};
+use clavilux_model::slate::LONGEST_FIELD;
+use clavilux_model::{apply, Change, History, Op, OpError, Project, Slate, TransactionError};
 use serde_json::{json, Value};
 
 fn op(value: Value) -> Op {
@@ -11,7 +11,7 @@ fn op(value: Value) -> Op {
 /// The sample with a second media beside `m1`, and the id that the engine gave it.
 fn two_media() -> (Project, String) {
     let mut project = Project::sample();
-    let mut second = columbina_model::Media::clone(&project.media[0]);
+    let mut second = clavilux_model::Media::clone(&project.media[0]);
     second.id = String::new();
     second.path = "C:/media/second.mp4".into();
     second.name = "second.mp4".into();

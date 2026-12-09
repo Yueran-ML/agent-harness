@@ -1,6 +1,6 @@
 //! Keep startup clients informed while a project and its journal are being read: every five
 //! seconds a line on stderr, `{"event":"project_recovery","phase":"reading","progress":N}`,
-//! where `N` is how far the reading has come ([`columbina_store::reading_progress`]: bytes read
+//! where `N` is how far the reading has come ([`clavilux_store::reading_progress`]: bytes read
 //! and records done again). A client waits longer only while `N` grows, so that a read that
 //! hangs (a share that does not answer) is not waited for without end.
 //! Stdout remains the single, unchanged listening line understood by older clients.
@@ -39,7 +39,7 @@ impl Reading {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 while !*stop {
-                    eprintln!("{}", heartbeat(columbina_store::reading_progress()));
+                    eprintln!("{}", heartbeat(clavilux_store::reading_progress()));
                     stop = changed
                         .wait_timeout(stop, Duration::from_secs(5))
                         .unwrap_or_else(std::sync::PoisonError::into_inner)

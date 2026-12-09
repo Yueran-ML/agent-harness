@@ -23,12 +23,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_audio::constants::{AUTOMATION_MIN_SPACING, AUTOMATION_RETURN, SMOOTHING};
-use columbina_audio::graph::{Live, Owner};
-use columbina_model::audio::automation::{fixed_value, kind_of, range_of, view, Owner as Of};
-use columbina_model::audio::{AutomationArm, Record, RecordMode, Touch, SILENT_DB};
-use columbina_model::edit::{grouped_with, FilledLane, RecordedLane, RecordedRun, RunEnd};
-use columbina_model::{Edit, LaneKind, LanePoint, LanesOf, Project, Time, Timeline, TrackKind};
+use clavilux_audio::constants::{AUTOMATION_MIN_SPACING, AUTOMATION_RETURN, SMOOTHING};
+use clavilux_audio::graph::{Live, Owner};
+use clavilux_model::audio::automation::{fixed_value, kind_of, range_of, view, Owner as Of};
+use clavilux_model::audio::{AutomationArm, Record, RecordMode, Touch, SILENT_DB};
+use clavilux_model::edit::{grouped_with, FilledLane, RecordedLane, RecordedRun, RunEnd};
+use clavilux_model::{Edit, LaneKind, LanePoint, LanesOf, Project, Time, Timeline, TrackKind};
 
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
@@ -291,7 +291,7 @@ fn model_owner<'t>(
 }
 
 /// The lanes of `owner` on `timeline`.
-fn lanes_of<'t>(timeline: &'t Timeline, owner: &Owner) -> Option<&'t columbina_model::Lanes> {
+fn lanes_of<'t>(timeline: &'t Timeline, owner: &Owner) -> Option<&'t clavilux_model::Lanes> {
     match owner {
         Owner::Track(id) => timeline
             .tracks
@@ -654,9 +654,9 @@ impl Recorder {
         let t = project.timelines.iter().find(|t| t.id == pass.timeline)?;
         let settings = pass.settings;
         let then = match settings.on_stop {
-            columbina_model::audio::OnStop::Event => RunEnd::Event,
-            columbina_model::audio::OnStop::Hold => RunEnd::Hold,
-            columbina_model::audio::OnStop::Return => RunEnd::Return,
+            clavilux_model::audio::OnStop::Event => RunEnd::Event,
+            clavilux_model::audio::OnStop::Hold => RunEnd::Hold,
+            clavilux_model::audio::OnStop::Return => RunEnd::Return,
         };
         // Return takes as long as Snap's glide (C-A2).
         let back = samples(self.glide, pass.rate);
@@ -861,7 +861,7 @@ impl Recorder {
             if !arm.records() {
                 continue;
             }
-            for path in columbina_model::audio::automation::paths(model) {
+            for path in clavilux_model::audio::automation::paths(model) {
                 let new = !settings.iter().any(|(o, p)| o == owner && *p == path);
                 if categories.covers(&path) && new {
                     settings.push((owner.clone(), path));
@@ -1172,7 +1172,7 @@ impl Recorder {
                 arm.records()
                     && !locked
                     && categories.covers(path)
-                    && columbina_model::audio::automation::paths(of)
+                    && clavilux_model::audio::automation::paths(of)
                         .iter()
                         .any(|p| p == path)
             })
@@ -1260,7 +1260,7 @@ pub(crate) fn owner_of_lanes(of: &LanesOf) -> Owner {
 
 /// A time of the timeline as a sample at `rate`, on the nearest.
 fn sample_of(time: Time, rate: u32) -> i64 {
-    columbina_model::audio::automation::ticks_in(time, rate).unwrap_or(i64::MAX)
+    clavilux_model::audio::automation::ticks_in(time, rate).unwrap_or(i64::MAX)
 }
 
 /// A run as it is written within the Active Range `range` (p. 3908), if any of it is: its points
@@ -1653,7 +1653,7 @@ pub(crate) fn check(project: &Project, order: &Order) -> Result<(), Fault> {
         Owner::Bus(id) => missing("bus", id),
         Owner::Vca(id) => missing("vca", id),
     })?;
-    if !columbina_model::audio::automation::paths(of).contains(path) {
+    if !clavilux_model::audio::automation::paths(of).contains(path) {
         return Err(
             Fault::params(format!("{path} is no setting that a lane may be of"))
                 .with_data(json!({"reason": "path", "path": path})),
@@ -1676,9 +1676,7 @@ pub(crate) fn still_there(project: &Project, timeline: &str, lane: &RecordedLane
         .iter()
         .find(|t| t.id == timeline)
         .and_then(|t| model_owner(t, &owner))
-        .is_some_and(|(of, _, _)| {
-            columbina_model::audio::automation::paths(of).contains(&lane.path)
-        })
+        .is_some_and(|(of, _, _)| clavilux_model::audio::automation::paths(of).contains(&lane.path))
 }
 
 /// The recording of automation of the timeline monitor, as its thread keeps it: the recorder,

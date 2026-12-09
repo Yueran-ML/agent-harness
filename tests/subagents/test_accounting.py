@@ -7,20 +7,20 @@ from pathlib import Path
 
 import pytest
 
-import columbina.agent
-import columbina.agent_loop
-import columbina.llm
-import columbina.prices
-import columbina.session
-import columbina.subagents
-import columbina.subagents.spawn
-import columbina.tools
-from columbina.agent import AGENTS, Agent, CancelCause
-from columbina.kernel import Context
-from columbina.llm import LLM, AssistantMessage, CallConfig, Usage
-from columbina.llm.adapters.scripted import Reply, Scripted
-from columbina.prices import SPENDING, Money, Prices, SpentElsewhereEvent, spent
-from columbina.session import (
+import clavilux.agent
+import clavilux.agent_loop
+import clavilux.llm
+import clavilux.prices
+import clavilux.session
+import clavilux.subagents
+import clavilux.subagents.spawn
+import clavilux.tools
+from clavilux.agent import AGENTS, Agent, CancelCause
+from clavilux.kernel import Context
+from clavilux.llm import LLM, AssistantMessage, CallConfig, Usage
+from clavilux.llm.adapters.scripted import Reply, Scripted
+from clavilux.prices import SPENDING, Money, Prices, SpentElsewhereEvent, spent
+from clavilux.session import (
     SESSIONS,
     USAGE,
     AsideEvent,
@@ -31,8 +31,8 @@ from columbina.session import (
     TurnEndEvent,
     TurnStartEvent,
 )
-from columbina.stats import counted
-from columbina.subagents import (
+from clavilux.stats import counted
+from clavilux.subagents import (
     SUBAGENTS,
     Child,
     Order,
@@ -43,7 +43,7 @@ from columbina.subagents import (
     SubagentStartedEvent,
     Task,
 )
-from columbina.tools import TOOLS
+from clavilux.tools import TOOLS
 from support.loop import Harness, idle
 
 # The prices of the scripted service that these tests write into prices.yml, per million tokens.
@@ -89,8 +89,8 @@ async def parent_that_spent(harness: Harness) -> Agent:
 async def with_subagents(harness: Harness, tmp_path: Path, model: str = "small-model") -> Subagents:
     kinds = tmp_path / "kinds"
     a_kind(kinds, "counter", model)
-    await harness.ctx.plugin(columbina.subagents, {"home": kinds})
-    await harness.ctx.plugin(columbina.subagents.spawn)
+    await harness.ctx.plugin(clavilux.subagents, {"home": kinds})
+    await harness.ctx.plugin(clavilux.subagents.spawn)
     return harness.ctx.use(SUBAGENTS)
 
 
@@ -104,7 +104,7 @@ def after(events: list[SessionEvent[EventData]], start: int) -> list[EventData]:
 async def test_a_subagent_on_another_model_is_priced_by_its_own_model_before_its_tokens(
     harness: Harness, tmp_path: Path
 ) -> None:
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
     subagents = await with_subagents(harness, tmp_path)
     parent = await parent_that_spent(harness)
     before = len(parent.session.events)
@@ -135,7 +135,7 @@ async def test_a_subagent_on_another_model_is_priced_by_its_own_model_before_its
 async def test_the_conversation_counts_its_subagent_once_and_the_subagent_its_turns(
     harness: Harness, tmp_path: Path
 ) -> None:
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
     subagents = await with_subagents(harness, tmp_path)
     parent = await parent_that_spent(harness)
     harness.model.add(Reply(text="Three files.", usage=CHILD_USED))
@@ -164,7 +164,7 @@ async def test_the_conversation_counts_its_subagent_once_and_the_subagent_its_tu
 async def test_a_subagent_whose_model_has_no_price_is_named_and_costs_the_parent_nothing(
     harness: Harness, tmp_path: Path
 ) -> None:
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
     subagents = await with_subagents(harness, tmp_path, model="unknown-model")
     parent = await parent_that_spent(harness)
     harness.model.add(Reply(text="Three files.", usage=CHILD_USED))
@@ -184,7 +184,7 @@ async def test_prices_that_come_after_the_subagents_still_price_them(
     harness: Harness, tmp_path: Path
 ) -> None:
     subagents = await with_subagents(harness, tmp_path)
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
     parent = await parent_that_spent(harness)
     harness.model.add(Reply(text="Three files.", usage=CHILD_USED))
 
@@ -236,8 +236,8 @@ class _Far:
 async def test_a_subagent_whose_log_is_not_here_is_priced_as_before_by_its_parent(
     harness: Harness, tmp_path: Path
 ) -> None:
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
-    await harness.ctx.plugin(columbina.subagents, {"provider": "far"})
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
+    await harness.ctx.plugin(clavilux.subagents, {"provider": "far"})
     subagents = harness.ctx.use(SUBAGENTS)
     subagents.providers.add(harness.ctx, "far", _Far())
     parent = await parent_that_spent(harness)
@@ -323,19 +323,19 @@ async def test_a_program_that_loads_the_prices_before_the_sessions_prices_its_su
 ) -> None:
     # As in the bundles: prices stands before the agent and the subagents, and needs the
     # sessions, which come later here; it loads once they are there.
-    prices = ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    prices = ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
     await prices
-    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 5})
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.agent)
-    await ctx.plugin(columbina.agent_loop)
+    await ctx.plugin(clavilux.llm, {"idle_timeout_seconds": 5})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.agent)
+    await ctx.plugin(clavilux.agent_loop)
     model = Scripted()
     ctx.use(LLM).adapters.add(ctx, "scripted", model)
     kinds = tmp_path / "kinds"
     a_kind(kinds, "counter", "small-model")
-    await ctx.plugin(columbina.subagents, {"home": kinds})
-    await ctx.plugin(columbina.subagents.spawn)
+    await ctx.plugin(clavilux.subagents, {"home": kinds})
+    await ctx.plugin(clavilux.subagents.spawn)
     work = tmp_path / "work"
     work.mkdir()
     program = Harness(ctx, ctx.use(AGENTS), ctx.use(SESSIONS), ctx.use(TOOLS), model, work)
@@ -410,8 +410,8 @@ class _Unseeing:
 async def unseeing(harness: Harness, tmp_path: Path, *hows: str) -> tuple[Subagents, _Unseeing]:
     kinds = tmp_path / "kinds"
     a_kind(kinds, "counter", "small-model")
-    await harness.ctx.plugin(columbina.subagents, {"home": kinds, "provider": "unseeing"})
-    await harness.ctx.plugin(columbina.subagents.spawn)
+    await harness.ctx.plugin(clavilux.subagents, {"home": kinds, "provider": "unseeing"})
+    await harness.ctx.plugin(clavilux.subagents.spawn)
     subagents = harness.ctx.use(SUBAGENTS)
     spawn = subagents.providers.get("spawn")
     assert spawn is not None
@@ -449,7 +449,7 @@ def charged(paid: EventData) -> list[tuple[str, float]]:
 async def test_a_subagent_whose_end_cannot_be_read_is_priced_by_its_log_and_the_next_as_ever(
     harness: Harness, tmp_path: Path
 ) -> None:
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
     subagents, _ = await unseeing(harness, tmp_path, "fails")
     parent = await parent_that_spent(harness)
     before = len(parent.session.events)
@@ -488,8 +488,8 @@ async def test_a_subagent_whose_end_cannot_be_read_is_priced_by_its_log_and_the_
 async def test_a_subagent_that_is_given_up_is_priced_once_nothing_more_is_written_into_it(
     harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(columbina.subagents, "STOP_SECONDS", 0.05)
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    monkeypatch.setattr(clavilux.subagents, "STOP_SECONDS", 0.05)
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
     subagents, provider = await unseeing(harness, tmp_path, "hangs")
 
     def late(session_id: str) -> None:
@@ -523,7 +523,7 @@ async def test_a_subagent_that_is_given_up_is_priced_once_nothing_more_is_writte
 async def test_a_subagent_whose_parent_has_ended_is_said_to_be_counted_nowhere(
     harness: Harness, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    await harness.ctx.plugin(clavilux.prices, {"home": str(priced_home(tmp_path))})
     subagents = await with_subagents(harness, tmp_path)
     parent = await parent_that_spent(harness)
     before = len(parent.session.events)
@@ -533,7 +533,7 @@ async def test_a_subagent_whose_parent_has_ended_is_said_to_be_counted_nowhere(
     await asyncio.wait_for(harness.model.held(), timeout=5)
     parent.session.close()
     harness.model.release()
-    with caplog.at_level(logging.WARNING, logger="columbina.subagents"):
+    with caplog.at_level(logging.WARNING, logger="clavilux.subagents"):
         assert await asyncio.wait_for(run, timeout=5) == "Three files."
 
     # Nothing breaks, and the money that no log counts is not lost without a word.

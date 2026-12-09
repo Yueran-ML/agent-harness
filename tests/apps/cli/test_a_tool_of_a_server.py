@@ -1,6 +1,6 @@
 """A tool of a server in a conversation at a terminal: asked about once, for the session.
 
-The program is the one that ``columbina`` starts without a command. The model
+The program is the one that ``clavilux`` starts without a command. The model
 is scripted, the person at the terminal is a script, and the server is a
 program of its own, as in ``tests/apps/test_extensions.py``.
 """
@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from columbina.apps.launcher import main
-from columbina.session import ToolResultEvent
+from clavilux.apps.launcher import main
+from clavilux.session import ToolResultEvent
 from support import user as at_the_terminal
 from support.launch import profile, stored
 
@@ -32,7 +32,7 @@ def test_a_yes_for_the_session_is_asked_for_once_however_often_the_tool_is_calle
 ) -> None:
     sums = {
         "id": "sums",
-        "plugin": "columbina.mcp.server",
+        "plugin": "clavilux.mcp.server",
         "config": {
             "server": "sums",
             "command": sys.executable,

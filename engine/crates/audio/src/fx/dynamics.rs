@@ -82,7 +82,7 @@ use crate::rt::{flush, seqlock, Domain, SeqReader, SeqWriter, Smoothed, Words};
 // --- Parameters ------------------------------------------------------------------------------
 
 /// A parameter of [`Dynamics`], set by [`Node::set`] with its [`Param::id`], in the units of the
-/// model's `Dynamics` (`columbina-model`, `audio/fx.rs`): decibels, ratios, percent,
+/// model's `Dynamics` (`clavilux-model`, `audio/fx.rs`): decibels, ratios, percent,
 /// milliseconds, and switches as 0 or 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Param {

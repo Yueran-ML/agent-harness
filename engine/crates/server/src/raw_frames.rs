@@ -4,7 +4,7 @@
 //! reference of a wipe, the picture of a watermark).
 //!
 //! It opens camera raw as the pool does ([`crate::play::camera_raw`]), and never by libav: by the
-//! source that reads its file ([`columbina_media::raw::Registry::route_of`]), developed with the
+//! source that reads its file ([`clavilux_media::raw::Registry::route_of`]), developed with the
 //! settings in force ([`camera_raw::in_force`]: of the clip, over those of the media, over those
 //! of the project for its source; of the media and the project where there is no clip), sent as
 //! the source describes them ([`camera_raw::sent`]), at a tier ([`camera_raw::tier_of`]): the
@@ -13,7 +13,7 @@
 //! ([`MediaError::NeedsPlugin`]), never read as a picture of nothing.
 //!
 //! A frame comes as its source gives it: developed by a plugin (R'G'B'A), or a mosaic
-//! ([`columbina_media::PictureFormat::Mosaic`]) that whoever draws it develops on the card as it
+//! ([`clavilux_media::PictureFormat::Mosaic`]) that whoever draws it develops on the card as it
 //! is uploaded. Whoever reads its pixels on the processor asks for them developed
 //! ([`RawFrames::rgba`]).
 //!
@@ -24,12 +24,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_media::raw::{
+use clavilux_media::raw::{
     self, RawClip, RawFacts, RawPixels, RawRequest, RawSettings, RawSource, Route, Tier,
 };
-use columbina_media::{MediaError, NativePicture, PictureFormat, Rgba};
-use columbina_model::raw::CameraRaw;
-use columbina_model::{Media, Project};
+use clavilux_media::{MediaError, NativePicture, PictureFormat, Rgba};
+use clavilux_model::raw::CameraRaw;
+use clavilux_model::{Media, Project};
 
 use crate::play::camera_raw;
 
@@ -151,8 +151,8 @@ impl RawFrames {
             Route::Libav => return None,
             // A DNG named alone is a still, as the Photo page takes it in, and no frame of a
             // sequence of CinemaDNG (which is refused of a single file).
-            Route::Raw(source) if source.id() == columbina_media::cinema_dng::ID => {
-                columbina_media::raw_still::source()
+            Route::Raw(source) if source.id() == clavilux_media::cinema_dng::ID => {
+                clavilux_media::raw_still::source()
             }
             Route::Raw(source) => source,
             Route::Needs(known, problem) => {
@@ -259,7 +259,7 @@ impl RawFrames {
 
     /// The frame `frame` as a small picture of 8 bits of `width` × `height`, as it is stored (not
     /// turned), for whoever reads its pixels on the processor: a mosaic developed as its settings
-    /// say ([`columbina_media::prores_raw::rgba_of`]: made BT.709 and encoded by the curve of
+    /// say ([`clavilux_media::prores_raw::rgba_of`]: made BT.709 and encoded by the curve of
     /// sRGB), a developed picture taken as it is, each pixel the one nearest its middle. This
     /// blocks while it is developed.
     ///
@@ -283,7 +283,7 @@ pub fn rgba_of(picture: &NativePicture, width: u32, height: u32) -> Result<Rgba,
         let developed = raw.developed().map_err(|error| {
             MediaError::Decode(format!("the frame cannot be developed: {error}"))
         })?;
-        return Ok(columbina_media::prores_raw::rgba_of(
+        return Ok(clavilux_media::prores_raw::rgba_of(
             &developed, width, height,
         ));
     }

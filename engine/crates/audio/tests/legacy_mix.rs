@@ -13,10 +13,10 @@
 
 use std::ops::Range;
 
-use columbina_audio::feed::FeedError;
-use columbina_audio::graph::{Graph, Options, Purpose};
-use columbina_model::samples::schema3_project;
-use columbina_model::{resolve, Clip, Media, Project, Timeline};
+use clavilux_audio::feed::FeedError;
+use clavilux_audio::graph::{Graph, Options, Purpose};
+use clavilux_model::samples::schema3_project;
+use clavilux_model::{resolve, Clip, Media, Project, Timeline};
 
 type Stereo = [f32; 2];
 

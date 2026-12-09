@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Download, FileText, KeyRound, TriangleAlert } from 'lucide-react';
+import { Download, FileText, KeyRound, Scale, TriangleAlert } from 'lucide-react';
 import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
 import type { VideoTools, WorkflowSettings, WorkflowSettingsRead } from '../bridge';
 import { called, changedBeyondKey } from '../key/form';
@@ -14,7 +14,7 @@ import { sayConfinement, sayPermissions } from '../words';
 import { EffortPicker } from './EffortPicker';
 import { AssistantPanel, type OnUnsaved } from './AssistantPanel';
 import { BalanceLine } from './BalanceLine';
-import { Credits } from './Credits';
+import { CLAVILUX_COPYRIGHT, Credits } from './Credits';
 import { GitHubAccount } from './GitHubSignIn';
 import { ModelPicker } from './ModelPicker';
 import { PetSettings } from './PetSettings';
@@ -29,6 +29,7 @@ import { reasoningChoices, type ReasoningChoice } from './reasoning';
 import { loginItemOf, onMac, type LoginItem } from './system';
 import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesToTell, serviceTitle } from './tell';
 import { videoToolsWaiting } from './videoTools';
+import { DxcSettings } from './Dxc';
 
 /** The part of the settings that a way into them leads to. */
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
@@ -155,7 +156,7 @@ export function Settings({
   onOpen: (url: string) => void;
   /** Have the service process ask another model. */
   onChooseModel: (model: string) => void;
-  /** Have Columbina go on with a model of another service that is set up. Without it only the models of the service in use are offered. */
+  /** Have Clavilux go on with a model of another service that is set up. Without it only the models of the service in use are offered. */
   onSwitchService?: (service: string, model: string) => void;
   /** Have the model think as hard as another level says. */
   onChooseEffort: (effort: Effort) => void;
@@ -179,7 +180,7 @@ export function Settings({
   const off = running || workspace.loading || !workspace.connected || workspace.sending || status?.status === 'stopped';
   const canModel = commands.some(command => command.name === 'model');
   const canPermissions = commands.some(command => command.name === 'permissions');
-  // The list of models can be looked at while Columbina is at work. A model is chosen at rest.
+  // The list of models can be looked at while Clavilux is at work. A model is chosen at rest.
   const modelChoice = workspace.loading || !workspace.connected || status?.status === 'stopped' || !canModel ? 'off'
     : running || workspace.sending ? 'busy' : 'free';
   // How hard the model thinks, where the program tells of the levels and takes the command.
@@ -244,13 +245,13 @@ export function Settings({
   useEffect(() => {
     void (async () => {
       try {
-        setLoginItem(loginItemOf(await window.columbina!.loginItem()));
+        setLoginItem(loginItemOf(await window.clavilux!.loginItem()));
       } catch { /* The shell says nothing of it, and nothing is offered. */ }
     })();
   }, []);
   const startWithSystem = async (on: boolean) => {
     try {
-      setLoginItem(loginItemOf(await window.columbina!.setLoginItem(on)));
+      setLoginItem(loginItemOf(await window.clavilux!.setLoginItem(on)));
     } catch (problem) {
       workspace.fail(problem);
     }
@@ -478,6 +479,8 @@ export function Settings({
       </div>}
     </section>}
 
+    <DxcSettings onLink={onOpen} />
+
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>
       {running && <p className="caption">{words.hint.settingsWhenIdle}</p>}
@@ -599,15 +602,31 @@ export function Settings({
           {words.label.restart}
         </button>
         {/* Where the service process writes what goes wrong. The shell shows the file in its folder. */}
-        {window.columbina && <button type="button" className="btn btn-quiet" onClick={workspace.showLog} data-test="about-log">
+        {window.clavilux && <button type="button" className="btn btn-quiet" onClick={workspace.showLog} data-test="about-log">
           <FileText size={14} aria-hidden="true" />{words.label.showLog}
         </button>}
       </div>
-      {window.columbina && <p className="caption">{words.hint.logKept}</p>}
+      {window.clavilux && <p className="caption">{words.hint.logKept}</p>}
+      {/* Clavilux's own licence, and in a package the folder of the licences of all that it brings, which the shell opens. */}
+      <p className="caption" data-test="about-licence">{`${CLAVILUX_COPYRIGHT}. `}{words.hint.ownLicence}</p>
+      {window.clavilux && about?.licences && <>
+        <p className="caption mono setting-path" data-test="about-licences-folder">{about.licences}</p>
+        <div className="setting-row">
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={() => void window.clavilux!.openLicences().catch(workspace.fail)}
+            data-test="about-licences"
+          >
+            <Scale size={14} aria-hidden="true" />{words.label.openLicences}
+          </button>
+        </div>
+        <p className="caption">{words.hint.licencesKept}</p>
+      </>}
     </section>
 
-    {/* What the application is made with, after what it is. */}
-    <Credits onOpen={onOpen} />
+    {/* What the application is made with, after what it is: what the package says it brings. */}
+    <Credits onOpen={onOpen} bundled={about?.bundled ?? null} />
     </div>
     </div></div>
   </Sheet>
@@ -737,7 +756,7 @@ export function WorkflowSettingsPart({ workspace, onUnsaved }: {
   const words = useWords();
   const said = words.label.workflows;
   const told = words.hint.workflows;
-  const bridge = window.columbina?.workflowSettings ? window.columbina : undefined;
+  const bridge = window.clavilux?.workflowSettings ? window.clavilux : undefined;
   const [read, setRead] = useState<WorkflowSettingsRead | null>(null);
   const [form, setForm] = useState<WorkflowForm | null>(null);
   const [wrong, setWrong] = useState<ReadonlySet<WorkflowField>>(new Set());
@@ -802,7 +821,7 @@ export function WorkflowSettingsPart({ workspace, onUnsaved }: {
 
   return <section className="setting" data-test="workflow-settings">
     <h3>{said.Workflows}</h3>
-    <p className="caption">{told['Columbina reads these settings when it starts, so a change counts from the next start.']}</p>
+    <p className="caption">{told['Clavilux reads these settings when it starts, so a change counts from the next start.']}</p>
     {read?.state === 'other' && <>
       <p className="caption" data-tone="warn" data-test="workflow-other">
         {told['This file was not written by these settings, or cannot be read, so it is not changed here. Change it in a text editor, or delete it to use these settings.']}
@@ -847,7 +866,7 @@ export function WorkflowSettingsPart({ workspace, onUnsaved }: {
     {wrong.size > 0 && <p className="caption" data-tone="warn" role="alert" data-test="workflow-wrong">{told['The marked values cannot be used.']}</p>}
     {failed && <p className="caption" data-tone="warn" role="alert" data-test="workflow-failed">{failed}</p>}
     {saved && <div className="setting-row" data-test="workflow-saved">
-      <p className="caption setting-grow">{told['The settings were saved. They count from the next start of Columbina.']}</p>
+      <p className="caption setting-grow">{told['The settings were saved. They count from the next start of Clavilux.']}</p>
       {workspace.hasProject && <button
         type="button" className="btn" disabled={workspace.status?.status === 'running' || workspace.loading}
         onClick={() => void workspace.reconnect()} data-test="workflow-restart"

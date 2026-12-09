@@ -27,12 +27,12 @@ export function loginItemOf(answer: unknown): LoginItem {
 }
 
 /**
- * Whether the page is shown in the application on macOS: the main window is told the system by its bridge (`columbina`), and the
- * floating window of the video scopes by its own (`columbinaScopes`). Where there is no page, as for a key worked out apart from
+ * Whether the page is shown in the application on macOS: the main window is told the system by its bridge (`clavilux`), and the
+ * floating window of the video scopes by its own (`claviluxScopes`). Where there is no page, as for a key worked out apart from
  * one, it is not.
  */
 export function onMac(): boolean {
-  return typeof window !== 'undefined' && (window.columbina?.platform ?? window.columbinaScopes?.platform) === 'darwin';
+  return typeof window !== 'undefined' && (window.clavilux?.platform ?? window.claviluxScopes?.platform) === 'darwin';
 }
 
 /**
@@ -40,7 +40,7 @@ export function onMac(): boolean {
  * engine. A page in a browser, with no shell, shows the studio of the replay.
  */
 export function studioSupported(): boolean {
-  const platform = window.columbina?.platform;
+  const platform = window.clavilux?.platform;
   return platform === undefined || platform === 'win32' || platform === 'darwin';
 }
 

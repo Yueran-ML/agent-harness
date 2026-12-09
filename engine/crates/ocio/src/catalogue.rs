@@ -1,5 +1,5 @@
 //! The colour spaces that the engine offers, by the names of `DaVinci Resolve`, and the colour
-//! space of OCIO that each is in [`Config::columbina`](crate::Config::columbina).
+//! space of OCIO that each is in [`Config::clavilux`](crate::Config::clavilux).
 //!
 //! # Where they come from
 //!
@@ -32,7 +32,7 @@
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
-use columbina_model::{Gamma, Gamut, InputSpace};
+use clavilux_model::{Gamma, Gamut, InputSpace};
 
 use crate::Referred;
 
@@ -56,7 +56,7 @@ pub enum Family {
 pub struct Space {
     /// Its name, as Resolve names it.
     pub name: String,
-    /// The colour space of OCIO that it is, in [`crate::Config::columbina`].
+    /// The colour space of OCIO that it is, in [`crate::Config::clavilux`].
     pub ocio: String,
     pub family: Family,
     pub referred: Referred,
@@ -413,7 +413,7 @@ fn space_yaml(gamut: Gamut, gamma: Gamma) -> Option<String> {
         Gamma::St2084 => {
             let _ = write!(
                 out,
-                "  - !<ColorSpace>\n    name: {name}\n    family: Columbina/Display\n    \
+                "  - !<ColorSpace>\n    name: {name}\n    family: Clavilux/Display\n    \
                  encoding: hdr-video\n    description: \"SMPTE ST 2084 (PQ) of {label}, absolute, \
                  100 nits being 1.\"\n    from_display_reference: !<GroupTransform>\n      children:\n        \
                  - {}\n        - !<BuiltinTransform> {{style: CURVE - LINEAR_to_ST-2084}}\n",
@@ -424,7 +424,7 @@ fn space_yaml(gamut: Gamut, gamma: Gamma) -> Option<String> {
             let from_2020 = multiply(&from_xyz, &to_xyz_d65(Gamut::Rec2020)?);
             let _ = write!(
                 out,
-                "  - !<ColorSpace>\n    name: {name}\n    family: Columbina/Display\n    \
+                "  - !<ColorSpace>\n    name: {name}\n    family: Clavilux/Display\n    \
                  encoding: hdr-video\n    description: \"ITU-R BT.2100 HLG of {label} for a display \
                  of 1000 nits; the OOTF is done in BT.2020 and the gamut changed in scene light.\"\n    \
                  from_display_reference: !<GroupTransform>\n      children:\n        \
@@ -442,7 +442,7 @@ fn space_yaml(gamut: Gamut, gamma: Gamma) -> Option<String> {
             };
             let _ = write!(
                 out,
-                "  - !<ColorSpace>\n    name: {name}\n    family: Columbina/Utility\n    \
+                "  - !<ColorSpace>\n    name: {name}\n    family: Clavilux/Utility\n    \
                  encoding: {encoding}\n    description: \"{label}, {}.\"\n    \
                  from_scene_reference: !<GroupTransform>\n      children:\n        \
                  - {AP0_TO_XYZ}\n        - {}\n",
@@ -486,7 +486,7 @@ pub mod flog2 {
 fn flog2_yaml() -> String {
     let to_xyz = to_xyz_d65(Gamut::Rec2020).unwrap_or_default();
     format!(
-        "  - !<ColorSpace>\n    name: {FLOG2}\n    family: Columbina/Input/Fujifilm\n    \
+        "  - !<ColorSpace>\n    name: {FLOG2}\n    family: Clavilux/Input/Fujifilm\n    \
          encoding: log\n    description: \"Fujifilm F-Log2 with F-Gamut, after the F-Log2 Data \
          Sheet Ver.1.0 (Fujifilm); F-Gamut has the primaries and white of ITU-R BT.2020.\"\n    \
          to_scene_reference: !<GroupTransform>\n      children:\n        \
@@ -507,8 +507,8 @@ fn flog2_yaml() -> String {
 /// Our config fragment: the colour spaces of the catalogue that the studio config lacks, as a
 /// config of OCIO's (YAML) whose reference spaces are the studio config's (ACES2065-1 for the
 /// scene, CIE XYZ D65 for displays), made only of OCIO's built-in and formula transforms.
-/// [`crate::Config::columbina`] adds them to the studio config. The same text is kept in the
-/// crate as `config/columbina.ocio`, for a reader and for OCIO's tools.
+/// [`crate::Config::clavilux`] adds them to the studio config. The same text is kept in the
+/// crate as `config/clavilux.ocio`, for a reader and for OCIO's tools.
 #[must_use]
 pub fn fragment() -> String {
     fragment_of(spaces().iter().filter(|s| s.ours).filter_map(|s| s.input))
@@ -535,9 +535,9 @@ pub fn fragment_of(inputs: impl IntoIterator<Item = InputSpace>) -> String {
     scene.push_str(&flog2_yaml());
     format!(
         "ocio_profile_version: 2.4\n\
-         name: columbina\n\
+         name: clavilux\n\
          description: |\n  \
-         The colour spaces of the engine (columbina-ocio) that the built-in ACES Studio config \
+         The colour spaces of the engine (clavilux-ocio) that the built-in ACES Studio config \
          lacks, added to it. Written by catalogue::fragment; do not edit by hand.\n\
          roles:\n  {{}}\n\
          file_rules:\n  - !<Rule> {{name: Default, colorspace: {FLOG2}}}\n\

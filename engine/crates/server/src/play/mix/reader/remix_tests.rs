@@ -1,13 +1,13 @@
 use super::*;
 use crate::test_media::{media, Sample};
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde_json::json;
 
 fn input(sample: Sample) -> Media {
     let made = media(sample).expect("the local PCM fixture must be available");
-    let mut input = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+    let mut input = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
     input.path = made.path.to_string_lossy().into_owned();
-    input.facts = columbina_media::probe(&made.path).unwrap();
+    input.facts = clavilux_media::probe(&made.path).unwrap();
     input
 }
 

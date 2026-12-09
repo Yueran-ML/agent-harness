@@ -1,5 +1,5 @@
 [package]
-name = "columbina-media"
+name = "clavilux-media"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -9,26 +9,26 @@ workspace = true
 
 # The fake plugin of the tests (`plugin`, `raw`): a program that speaks the protocol of plugins
 # and serves clips that it makes up, and misbehaves where it is told to. Cargo builds it with the
-# tests of this crate, which find it by `CARGO_BIN_EXE_columbina-media-fake-plugin`; it is no
+# tests of this crate, which find it by `CARGO_BIN_EXE_clavilux-media-fake-plugin`; it is no
 # part of the engine, and nothing packages it (the engine is built by its own name).
 [[bin]]
-name = "columbina-media-fake-plugin"
+name = "clavilux-media-fake-plugin"
 path = "fake-plugin/main.rs"
 test = false
 doc = false
 bench = false
 
 [dependencies]
-columbina-model = { path = "../model" }
+clavilux-model = { path = "../model" }
 # The developing of camera raw that the engine does itself (`prores_raw`, and the mosaic of a
 # `NativePicture`): its mosaics, its sensors, and its developing on the processor and on the card.
-columbina-raw = { path = "../raw" }
+clavilux-raw = { path = "../raw" }
 # Camera raw read with LibRaw, in the engine (`cinema_dng`, `raw_still`, and the raw files of
 # photographs): a file made the mosaic of its sensor and what it says of it.
-columbina-libraw = { path = "../libraw" }
-# The lines of a picture (`columbina_warp::lines`), which Upright levels and straightens it by
+clavilux-libraw = { path = "../libraw" }
+# The lines of a picture (`clavilux_warp::lines`), which Upright levels and straightens it by
 # (`lens::upright`, photo spec §14.4).
-columbina-warp = { path = "../warp" }
+clavilux-warp = { path = "../warp" }
 ffmpeg-next.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true

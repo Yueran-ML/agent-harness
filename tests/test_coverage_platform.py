@@ -19,7 +19,7 @@ BEGINNINGS = {
 }
 """Lines that begin a block of code, by the platforms that the block is marked for."""
 
-SOURCE = Path(__file__).resolve().parents[1] / "src" / "columbina"
+SOURCE = Path(__file__).resolve().parents[1] / "src" / "clavilux"
 """The package whose lines are counted."""
 
 DONE_MORE_ON_MACOS = {

@@ -26,7 +26,7 @@ pub mod rife;
 pub mod scunet;
 pub mod transnet;
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use crate::error::InferError;
 use crate::models::broken;

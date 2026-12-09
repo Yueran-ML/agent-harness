@@ -312,7 +312,7 @@ impl SensorLevels {
     /// do not keep to the four sites of two by two that the levels hold: of an X-Trans pattern
     /// these are the blacks of the colours of its first four sites, and a reader of X-Trans whose
     /// colours have blacks of their own takes them from its samples instead (as
-    /// `columbina_libraw` does).
+    /// `clavilux_libraw` does).
     #[must_use]
     pub fn of_channels(cfa: Cfa, black: [f32; 3], white: f32) -> SensorLevels {
         SensorLevels {
@@ -483,7 +483,7 @@ impl Developed {
     }
 
     /// Its pixels as a picture of the engine holds them before they are made half floats (as
-    /// `columbina_media::photo::colour::working` gives those of a photograph): red, green,
+    /// `clavilux_media::photo::colour::working` gives those of a photograph): red, green,
     /// blue and alpha a pixel, alpha 1.
     #[must_use]
     pub fn rgba(&self) -> Vec<f32> {

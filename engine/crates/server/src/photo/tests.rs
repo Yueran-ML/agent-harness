@@ -5,17 +5,17 @@
 //! with a look before it, and lets it go.
 //!
 //! These need a graphics card (or the software adapter of the system): without one they are
-//! skipped, as the compositor's are (`columbina_compose::gpu_for_tests`).
+//! skipped, as the compositor's are (`clavilux_compose::gpu_for_tests`).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use columbina_compose::Gpu;
-use columbina_model::grade::{Grade, Kind, Link, Node, NodeKind, Param, Window, WindowShape};
-use columbina_model::photo::{Frame, Photo, Rect};
-use columbina_model::{Media, Project};
+use clavilux_compose::Gpu;
+use clavilux_model::grade::{Grade, Kind, Link, Node, NodeKind, Param, Window, WindowShape};
+use clavilux_model::photo::{Frame, Photo, Rect};
+use clavilux_model::{Media, Project};
 use serde_json::json;
 
 use super::draw::{Output, Quality, Request};
@@ -26,15 +26,15 @@ use crate::grading::LutPlaces;
 use crate::scopes::{Scopes, Shown};
 
 mod detail {
-    use columbina_compose::photo_effects::{self, Detail};
-    use columbina_compose::{ColorOp, Gpu};
-    use columbina_model::color_management::{ColorSettings, Preset, Science};
-    use columbina_model::photo_effects::{Effects, Noise, Sharpen};
+    use clavilux_compose::photo_effects::{self, Detail};
+    use clavilux_compose::{ColorOp, Gpu};
+    use clavilux_model::color_management::{ColorSettings, Preset, Science};
+    use clavilux_model::photo_effects::{Effects, Noise, Sharpen};
 
     use super::*;
 
     fn rec2020(detail: &Detail) -> Vec<ColorOp> {
-        photo_effects::detail_ops_with_luma(detail, columbina_compose::scopes::REC2020_LUMA)
+        photo_effects::detail_ops_with_luma(detail, clavilux_compose::scopes::REC2020_LUMA)
     }
 
     fn project_with_detail(path: &Path, space: &str, noise: bool) -> Project {
@@ -110,7 +110,7 @@ mod detail {
 
     #[test]
     fn the_drawer_keeps_rec709_detail_bits_and_uses_rec2020_weights_in_other_working_spaces() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         eprintln!("photo detail adapter: {} ({})", gpu.name(), gpu.backend());
@@ -229,7 +229,7 @@ fn pixel(floats: &[f32], width: u32, (x, y): (u32, u32)) -> [f32; 3] {
 
 #[test]
 fn a_photo_drawn_in_tiles_is_the_photo_drawn_whole() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -314,14 +314,14 @@ fn gpu_errors(drawer: &Drawer) -> u64 {
 /// moved (Highlights, Shadows, Texture, Clarity, Dehaze), and a blurred corrector after it.
 fn sliders_of_the_photo_tab() -> Grade {
     let mut photo = Node::new("p", Kind::Photo);
-    photo.kind = NodeKind::Photo(Box::new(columbina_model::grade::Basic {
+    photo.kind = NodeKind::Photo(Box::new(clavilux_model::grade::Basic {
         exposure: 0.3,
         highlights: -70.0,
         shadows: 60.0,
         texture: 70.0,
         clarity: 50.0,
         dehaze: 40.0,
-        ..columbina_model::grade::Basic::default()
+        ..clavilux_model::grade::Basic::default()
     }));
     let mut blurred = grey_window_blurred();
     blurred.nodes.insert(0, photo);
@@ -336,7 +336,7 @@ fn sliders_of_the_photo_tab() -> Grade {
 
 #[test]
 fn a_photo_with_the_sliders_of_the_photo_tab_drawn_in_tiles_is_the_photo_drawn_whole() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -415,7 +415,7 @@ fn a_photo_with_the_sliders_of_the_photo_tab_drawn_in_tiles_is_the_photo_drawn_w
     reason = "one case after another, each a tuple"
 )]
 fn each_setting_of_a_frame_puts_the_pixels_of_the_picture_where_it_should() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -557,7 +557,7 @@ fn each_setting_of_a_frame_puts_the_pixels_of_the_picture_where_it_should() {
 
 #[test]
 fn a_photo_wider_than_the_card_draws_at_once_is_drawn_in_tiles_and_refused_whole() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let most = gpu.device().limits().max_texture_dimension_2d;
@@ -608,7 +608,7 @@ fn a_photo_wider_than_the_card_draws_at_once_is_drawn_in_tiles_and_refused_whole
 
 #[test]
 fn a_thumbnail_is_drawn_again_only_when_its_frame_its_grade_or_its_file_changes() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -671,7 +671,7 @@ fn a_thumbnail_is_drawn_again_only_when_its_frame_its_grade_or_its_file_changes(
 
 #[test]
 fn a_draft_is_drawn_from_a_coarser_level_and_is_near_the_sharp_picture() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -701,7 +701,7 @@ fn a_draft_is_drawn_from_a_coarser_level_and_is_near_the_sharp_picture() {
 
 #[tokio::test]
 async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -725,7 +725,7 @@ async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
                 released.fetch_add(1, Ordering::SeqCst);
             }
         }),
-        page_marks: Arc::new(|| None::<Arc<columbina_view::marks::Marks>>),
+        page_marks: Arc::new(|| None::<Arc<clavilux_view::marks::Marks>>),
     });
     assert_eq!(
         monitor.told(),
@@ -787,7 +787,7 @@ async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
 #[allow(clippy::too_many_lines, reason = "one case after another")]
 async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it() {
     use super::compare::{Before, Compare, Layout, Shows};
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -819,7 +819,7 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
         held: Arc::new(AtomicBool::new(false)),
         scopes: Scopes::new(false, graphics),
         release: Arc::new(|| {}),
-        page_marks: Arc::new(|| None::<Arc<columbina_view::marks::Marks>>),
+        page_marks: Arc::new(|| None::<Arc<clavilux_view::marks::Marks>>),
     });
     let size = |told: &serde_json::Value| (told["width"].clone(), told["height"].clone());
     let told = monitor
@@ -987,13 +987,13 @@ fn chart(width: u32, height: u32) -> impl Fn(u32, u32) -> [u8; 3] {
 /// The project as the edit `apply_photo_preset` of the preset of the studio `id` at `amount`
 /// leaves it.
 fn with_preset(project: &Project, id: &str, amount: f64) -> Project {
-    let found = columbina_model::photo_preset::builtin::find(id).unwrap();
+    let found = clavilux_model::photo_preset::builtin::find(id).unwrap();
     let mut applied = project.clone();
-    columbina_model::expand(
+    clavilux_model::expand(
         &mut applied,
-        columbina_model::Edit::ApplyPhotoPreset {
+        clavilux_model::Edit::ApplyPhotoPreset {
             photos: vec!["p1".into()],
-            preset: columbina_model::photo_preset::Preset {
+            preset: clavilux_model::photo_preset::Preset {
                 id: found.id(),
                 name: found.name.into(),
                 look: found.look,
@@ -1012,7 +1012,7 @@ fn same_bits(a: &[f32], b: &[f32]) -> bool {
 
 #[test]
 fn a_preset_draws_the_photo_as_it_was_at_0_and_its_preview_as_applying_it_draws_it() {
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -1036,7 +1036,7 @@ fn a_preset_draws_the_photo_as_it_was_at_0_and_its_preview_as_applying_it_draws_
             let (at_zero, _) = floats(&mut drawer, &with_preset(&base, id, 0.0), &whole);
             assert!(same_bits(&before, &at_zero), "{id} at 0");
             // The preview of a card is the photo as applying the preset draws it, to the bit.
-            let found = columbina_model::photo_preset::builtin::find(id).unwrap();
+            let found = clavilux_model::photo_preset::builtin::find(id).unwrap();
             let preset = crate::photo_presets::Saved {
                 id: found.id(),
                 name: found.name.into(),
@@ -1061,13 +1061,13 @@ fn a_preset_draws_the_photo_as_it_was_at_0_and_its_preview_as_applying_it_draws_
 }
 
 /// Each preset of the studio drawn on the chart, a PNG of each in the folder that
-/// `COLUMBINA_PRESET_SHEET` names, to be looked at by eye; nothing without it.
+/// `CLAVILUX_PRESET_SHEET` names, to be looked at by eye; nothing without it.
 #[test]
 fn the_presets_of_the_studio_are_drawn_on_a_chart_where_they_are_asked_for() {
-    let Some(folder) = std::env::var_os("COLUMBINA_PRESET_SHEET") else {
+    let Some(folder) = std::env::var_os("CLAVILUX_PRESET_SHEET") else {
         return;
     };
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+    let Some(gpu) = clavilux_compose::gpu_for_tests() else {
         return;
     };
     let folder = std::path::PathBuf::from(folder);
@@ -1094,7 +1094,7 @@ fn the_presets_of_the_studio_are_drawn_on_a_chart_where_they_are_asked_for() {
         picture.save(folder.join(format!("{name}.png"))).unwrap();
     };
     write("original", &plain);
-    for preset in columbina_model::photo_preset::builtin::all() {
+    for preset in clavilux_model::photo_preset::builtin::all() {
         write(preset.key, &with_preset(&plain, &preset.id(), 100.0));
     }
 }
@@ -1122,17 +1122,15 @@ mod layers {
     use std::sync::Arc;
 
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use columbina_media::columbina_libraw::synthetic::Dng;
-    use columbina_model::beauty::{Reshape, Style};
-    use columbina_model::grade::{Composite, Grade, Kind, Link, Node, NodeKind, Param};
-    use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth, GRADE_LAYER};
-    use columbina_model::photo::{Frame, Rect as Crop};
-    use columbina_model::photo_effects::{Effects, Sharpen, Vignette, VignetteStyle};
-    use columbina_model::raw::{CameraRaw, RawValue};
-    use columbina_model::Project;
-    use columbina_pixels::{
-        write_field, write_r8, write_rgba, Format, Plane, Rect, Store, TileSet,
-    };
+    use clavilux_media::clavilux_libraw::synthetic::Dng;
+    use clavilux_model::beauty::{Reshape, Style};
+    use clavilux_model::grade::{Composite, Grade, Kind, Link, Node, NodeKind, Param};
+    use clavilux_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth, GRADE_LAYER};
+    use clavilux_model::photo::{Frame, Rect as Crop};
+    use clavilux_model::photo_effects::{Effects, Sharpen, Vignette, VignetteStyle};
+    use clavilux_model::raw::{CameraRaw, RawValue};
+    use clavilux_model::Project;
+    use clavilux_pixels::{write_field, write_r8, write_rgba, Format, Plane, Rect, Store, TileSet};
 
     use super::{
         drawer, floats, framed, graded, grey_window_blurred, pixel, png, project, same_bits,
@@ -1275,7 +1273,7 @@ mod layers {
 
     #[test]
     fn a_version_of_no_layers_or_of_its_grade_layer_alone_and_no_effects_is_drawn_as_before() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1312,7 +1310,7 @@ mod layers {
 
     #[test]
     fn layers_that_change_nothing_draw_the_photo_as_it_was_and_tiles_not_there_are_told() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1352,7 +1350,7 @@ mod layers {
 
     #[test]
     fn a_stack_drawn_in_tiles_is_the_stack_drawn_whole() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1426,7 +1424,7 @@ mod layers {
 
     #[test]
     fn an_adjustment_layer_grades_what_is_below_it_as_the_grade_of_its_version_would() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1470,7 +1468,7 @@ mod layers {
 
     #[test]
     fn the_layers_above_the_grade_layer_are_not_graded() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1495,7 +1493,7 @@ mod layers {
 
     #[test]
     fn a_layer_above_the_grade_layer_of_a_draft_of_camera_raw_is_not_corrected_by_its_matrix() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1557,7 +1555,7 @@ mod layers {
 
     #[test]
     fn a_photo_with_a_stack_and_its_thumbnail_agree() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1591,7 +1589,7 @@ mod layers {
 
     #[test]
     fn a_pending_look_is_drawn_and_never_kept_as_a_thumbnail() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1673,7 +1671,7 @@ mod layers {
 
     #[test]
     fn the_legs_grow_the_photo_and_not_where_the_reshape_layer_is_hidden() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1703,7 +1701,7 @@ mod layers {
 
     #[test]
     fn the_composite_below_a_layer_stops_below_it_and_layers_done_over_a_base_are_laid_on_it() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1776,7 +1774,7 @@ mod layers {
 
     #[test]
     fn a_picture_for_a_model_is_upright_and_its_affine_takes_it_back_to_the_picture() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1829,7 +1827,7 @@ mod layers {
 
     #[test]
     fn the_effects_of_a_version_darken_its_corners_alike_in_tiles() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();

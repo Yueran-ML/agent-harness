@@ -14,7 +14,7 @@
 //!
 //! Never by whoever holds the project: [`Sidecars::changed`] notes what is to be written, of
 //! the project as it is then, and comes back at once. A thread of its own writes it, as the
-//! saver keeps the project (the `Saver` of `columbina_store`: a state, a condition, a thread): once
+//! saver keeps the project (the `Saver` of `clavilux_store`: a state, a condition, a thread): once
 //! no change of settings was noted for [`QUIET`], each media whose settings changed since is
 //! written once, with its settings as they were last. So a control that is dragged writes one
 //! sidecar, after it is let go.
@@ -51,10 +51,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use columbina_media::raw::{Registry, Route};
-use columbina_media::MediaError;
-use columbina_model::raw::CameraRaw;
-use columbina_model::{Op, Project};
+use clavilux_media::raw::{Registry, Route};
+use clavilux_media::MediaError;
+use clavilux_model::raw::CameraRaw;
+use clavilux_model::{Op, Project};
 
 use crate::play::camera_raw::sent;
 
@@ -124,7 +124,7 @@ pub fn through(registry: &Registry, path: &Path, settings: &CameraRaw) -> Result
     // The sources of LibRaw (CinemaDNG, the raw files of cameras) write no sidecars, and their
     // files are not read for nothing.
     let id = source.id();
-    if id == columbina_media::cinema_dng::ID || id == columbina_media::raw_still::ID {
+    if id == clavilux_media::cinema_dng::ID || id == clavilux_media::raw_still::ID {
         return Ok(());
     }
     let facts = source.probe(path)?;
@@ -238,7 +238,7 @@ impl Sidecars {
             report,
         });
         let thread = std::thread::Builder::new()
-            .name("columbina-sidecars".into())
+            .name("clavilux-sidecars".into())
             .spawn({
                 let shared = Arc::clone(&shared);
                 move || run(&shared)

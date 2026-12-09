@@ -4,8 +4,8 @@
 //!
 //! Bounds (guesses until run): a lag by sound found to within a sample of 8000 a second.
 
-use columbina_model::Project;
-use columbina_sync::ANALYSIS_RATE;
+use clavilux_model::Project;
+use clavilux_sync::ANALYSIS_RATE;
 
 use super::*;
 

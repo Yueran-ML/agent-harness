@@ -9,7 +9,7 @@
 //! ([`needs_proxy`]). Media whose every frame is a key frame (`ProRes`, `DNxHR`, MJPEG, H.264 or
 //! HEVC of intra frames only) seeks quickly already, and so does H.264 of 8 bits up to 1080p
 //! without B-frames. The first [`GOP_PACKETS`] packets of the picture are read to tell
-//! ([`columbina_media::gop`]).
+//! ([`clavilux_media::gop`]).
 //!
 //! # How
 //!
@@ -23,14 +23,14 @@
 //! with their timestamps (`-fps_mode passthrough`, the time base of the media), so that frame `n`
 //! of the proxy is frame `n` of the media, numbered at the media's rate; it has no sound, which is
 //! read from the media. A proxy is checked before it is used: its first and last frames are
-//! numbered as the media's ([`columbina_media::frame_numbers`]), it has as many frames as the
-//! media where the index of the media says how many that is ([`columbina_media::frame_count`]),
+//! numbered as the media's ([`clavilux_media::frame_numbers`]), it has as many frames as the
+//! media where the index of the media says how many that is ([`clavilux_media::frame_count`]),
 //! and its frames are all key frames. A proxy may have fewer frames than the media has numbers:
 //! where a frame of the media comes late (as a phone that drops one makes it), no frame has the
 //! number it leaves, in the media as in the proxy, and the frame before it is shown there. It is
 //! written to `<project>/cache/proxies/<media>-<12 digits of the digest>.mov`, as a `.part`
 //! first, and set on the media by a change of the engine that is no step of the history to undo
-//! ([`columbina_model::History::apply_unrecorded`]). Media whose file is that of other media (the
+//! ([`clavilux_model::History::apply_unrecorded`]). Media whose file is that of other media (the
 //! same digest and the same facts) is given that media's proxy ([`twin_of`]).
 //!
 //! What it is at is told to every client in `media.proxy`: `queued`, `running` (with how far it
@@ -51,8 +51,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use columbina_media::{Gop, Time, VideoFacts};
-use columbina_model::{Media, Project, Proxy};
+use clavilux_media::{Gop, Time, VideoFacts};
+use clavilux_model::{Media, Project, Proxy};
 use serde::Serialize;
 use serde_json::json;
 
@@ -91,7 +91,7 @@ pub struct Setup {
     /// Whether proxies are made: not in a headless engine, nor with `--no-proxies`.
     pub make: bool,
     /// The `ffmpeg` to make them with (`--proxy-ffmpeg`, an absolute path), before
-    /// `COLUMBINA_PROXY_FFMPEG`.
+    /// `CLAVILUX_PROXY_FFMPEG`.
     pub ffmpeg: Option<PathBuf>,
     /// For the tests (`--proxy-readrate <R>`): the media is read no faster than R times as it
     /// plays (`-readrate`), so that a proxy takes long to make, or makes no progress.
@@ -332,7 +332,7 @@ pub fn usable(media: &Media) -> Option<&Proxy> {
 }
 
 /// The `ffmpeg` that proxies are made with: `given` (`--proxy-ffmpeg`, which is absolute), else
-/// `COLUMBINA_PROXY_FFMPEG` if it is an absolute path, else the one beside the engine, else, in a
+/// `CLAVILUX_PROXY_FFMPEG` if it is an absolute path, else the one beside the engine, else, in a
 /// build for development only, the one of the LGPL build of FFmpeg that it was built with
 /// (`FFMPEG_DIR` as it was built). Never one found on `PATH`: a name that is not an absolute path
 /// would be looked for there, and is not taken.
@@ -345,8 +345,7 @@ pub fn find_ffmpeg(given: Option<&Path>) -> Option<PathBuf> {
     if let Some(given) = given {
         return Some(given.to_owned());
     }
-    if let Some(named) =
-        std::env::var_os("COLUMBINA_PROXY_FFMPEG").filter(|named| !named.is_empty())
+    if let Some(named) = std::env::var_os("CLAVILUX_PROXY_FFMPEG").filter(|named| !named.is_empty())
     {
         let named = PathBuf::from(named);
         if named.is_absolute() {
@@ -356,7 +355,7 @@ pub fn find_ffmpeg(given: Option<&Path>) -> Option<PathBuf> {
             "proxy_ffmpeg",
             &json!({
                 "message": format!(
-                    "COLUMBINA_PROXY_FFMPEG is not an absolute path, and is not taken: {}",
+                    "CLAVILUX_PROXY_FFMPEG is not an absolute path, and is not taken: {}",
                     named.display()
                 ),
             }),
@@ -477,7 +476,7 @@ impl Job {
     /// reads neither of the others).
     fn of(media: &Media) -> Option<Job> {
         let video = media.facts.video.as_ref()?;
-        if columbina_model::color::DEVELOPED_RAW_CODECS.contains(&video.codec.as_str()) {
+        if clavilux_model::color::DEVELOPED_RAW_CODECS.contains(&video.codec.as_str()) {
             return None;
         }
         Some(Job {
@@ -745,11 +744,11 @@ impl Proxies {
         }
         let worker = Arc::clone(inner);
         let started = std::thread::Builder::new()
-            .name("columbina-proxy".into())
+            .name("clavilux-proxy".into())
             .spawn(move || run(&worker, &hooks));
         let watcher = Arc::clone(inner);
         let watching = std::thread::Builder::new()
-            .name("columbina-proxy-permit".into())
+            .name("clavilux-proxy-permit".into())
             .spawn(move || watch_permit(&watcher));
         if let Err(error) = watching {
             log(
@@ -1096,17 +1095,17 @@ fn stop_unasked(inner: &Inner, jobs: &Jobs) {
 /// through that plugin; one whose plugin cannot be used does not, and libav never reads it.
 fn check(inner: &Inner, job: &Job) -> bool {
     match raw::route(&job.source) {
-        columbina_media::raw::Route::Raw(_) => return lock(&inner.raws).contains_key(&job.media),
-        columbina_media::raw::Route::Needs(..) => {
+        clavilux_media::raw::Route::Raw(_) => return lock(&inner.raws).contains_key(&job.media),
+        clavilux_media::raw::Route::Needs(..) => {
             log(
                 "proxy_skipped",
                 &json!({ "media": job.media, "message": "its plugin of camera raw cannot be used" }),
             );
             return false;
         }
-        columbina_media::raw::Route::Libav => {}
+        clavilux_media::raw::Route::Libav => {}
     }
-    match columbina_media::gop(&job.source, GOP_PACKETS) {
+    match clavilux_media::gop(&job.source, GOP_PACKETS) {
         Ok(gop) => needs_proxy(&job.video, &gop),
         Err(error) => {
             log(
@@ -1169,7 +1168,7 @@ fn arguments(
         "-protocol_whitelist",
         "file",
         "-format_whitelist",
-        &columbina_media::DEMUXERS.join(","),
+        &clavilux_media::DEMUXERS.join(","),
         "-noautorotate",
     ]
     .iter()
@@ -1512,12 +1511,12 @@ impl Failure {
 /// The index of the stream of the picture of the media of a job, once its file is found to be
 /// the one that was taken in.
 fn picture_of(job: &Job) -> Result<usize, String> {
-    let identity = columbina_media::identity(&job.source)
+    let identity = clavilux_media::identity(&job.source)
         .map_err(|error| format!("the file of the media cannot be read: {error}"))?;
     if identity.digest != job.digest {
         return Err("the file of the media is not the one that was taken in".into());
     }
-    let gop = columbina_media::gop(&job.source, 1)
+    let gop = clavilux_media::gop(&job.source, 1)
         .map_err(|error| format!("the media cannot be read: {error}"))?;
     Ok(gop.stream)
 }
@@ -1555,13 +1554,13 @@ fn encode(
     cancelled: &AtomicBool,
     child: &Arc<Mutex<Option<Child>>>,
 ) -> Result<(Proxy, Recipe, i64, Option<u64>), Failure> {
-    if let columbina_media::raw::Route::Raw(source) = raw::route(&job.source) {
+    if let clavilux_media::raw::Route::Raw(source) = raw::route(&job.source) {
         return raw::encode(inner, hooks, job, cancelled, child, &source);
     }
     let Some(ffmpeg) = &inner.ffmpeg else {
         return Err(Failure::now(
             "there is no ffmpeg to make proxies with: none beside the engine, and \
-             COLUMBINA_PROXY_FFMPEG names none",
+             CLAVILUX_PROXY_FFMPEG names none",
         ));
     };
     let stream = picture_of(job).map_err(Failure::now)?;
@@ -1669,7 +1668,7 @@ fn remember(inner: &Inner, recipe: Recipe, message: &str) {
 /// keeping the last of it, to say why it failed.
 fn drain(stderr: Option<std::process::ChildStderr>) -> Option<JoinHandle<String>> {
     std::thread::Builder::new()
-        .name("columbina-proxy-stderr".into())
+        .name("clavilux-proxy-stderr".into())
         .spawn(move || {
             let mut said = String::new();
             if let Some(mut stderr) = stderr {
@@ -1705,7 +1704,7 @@ impl Watchdog {
         let done = Arc::new(AtomicBool::new(false));
         let stuck = Arc::new(AtomicBool::new(false));
         let thread = std::thread::Builder::new()
-            .name("columbina-proxy-watchdog".into())
+            .name("clavilux-proxy-watchdog".into())
             .spawn({
                 let (moved, done, stuck) =
                     (Arc::clone(&moved), Arc::clone(&done), Arc::clone(&stuck));
@@ -1891,13 +1890,13 @@ fn videotoolbox_itself_failed(message: &str) -> bool {
 /// says how many that is, and every frame of its start is a key frame. Gives its width, height
 /// and codec, and how many frames the media has, where that is known.
 fn checked_proxy(part: &Path, job: &Job) -> Result<(u32, u32, String, Option<u64>), String> {
-    let facts = columbina_media::probe(part)
+    let facts = clavilux_media::probe(part)
         .map_err(|error| format!("the proxy cannot be read: {error}"))?;
     let video = facts.video.ok_or("the proxy has no picture")?;
     let rate = job.video.rate;
-    let media = columbina_media::frame_numbers(&job.source, rate, CHECKED_FRAMES)
+    let media = clavilux_media::frame_numbers(&job.source, rate, CHECKED_FRAMES)
         .map_err(|error| format!("the media cannot be read: {error}"))?;
-    let proxy = columbina_media::frame_numbers(part, rate, CHECKED_FRAMES)
+    let proxy = clavilux_media::frame_numbers(part, rate, CHECKED_FRAMES)
         .map_err(|error| format!("the proxy cannot be read: {error}"))?;
     if media != proxy {
         return Err(format!(
@@ -1906,10 +1905,10 @@ fn checked_proxy(part: &Path, job: &Job) -> Result<(u32, u32, String, Option<u64
             proxy.0, media.0, proxy.1, media.1
         ));
     }
-    let counted = columbina_media::frame_count(&job.source)
+    let counted = clavilux_media::frame_count(&job.source)
         .map_err(|error| format!("the media cannot be read: {error}"))?;
     if let Some(counted) = counted {
-        let made = columbina_media::frame_count(part)
+        let made = clavilux_media::frame_count(part)
             .map_err(|error| format!("the proxy cannot be read: {error}"))?;
         if made != Some(counted) {
             return Err(format!(
@@ -1921,7 +1920,7 @@ fn checked_proxy(part: &Path, job: &Job) -> Result<(u32, u32, String, Option<u64
             ));
         }
     }
-    let gop = columbina_media::gop(part, GOP_PACKETS)
+    let gop = clavilux_media::gop(part, GOP_PACKETS)
         .map_err(|error| format!("the proxy cannot be read: {error}"))?;
     if !gop.all_intra() {
         return Err("the frames of the proxy are not all key frames".into());
@@ -2021,7 +2020,7 @@ pub fn end_with_engine(child: &Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_media::Rate;
+    use clavilux_media::Rate;
 
     fn video(width: u32, height: u32, bits: u8, codec: &str) -> VideoFacts {
         VideoFacts {
@@ -2303,7 +2302,7 @@ mod tests {
 
     #[test]
     fn the_maker_follows_the_permit_that_it_is_given_and_without_one_makes_freely() {
-        let dir = std::env::temp_dir().join(format!("columbina-permit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clavilux-permit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let proxies = Proxies::new(&Setup::default(), &dir);
         let inner = proxies.inner.as_ref().unwrap();
@@ -2386,7 +2385,7 @@ mod tests {
 
     #[test]
     fn what_needs_a_proxy_is_found_whatever_the_permit_says_and_waits_unless_asked_for_meanwhile() {
-        let dir = std::env::temp_dir().join(format!("columbina-found-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clavilux-found-{}", std::process::id()));
         let project = of_camera_raw();
         let media = &project.media[0];
         for asked in [false, true] {
@@ -2425,7 +2424,7 @@ mod tests {
 
     #[test]
     fn a_failure_that_a_client_forgets_as_the_check_ends_does_not_keep_the_proxy_from_the_queue() {
-        let dir = std::env::temp_dir().join(format!("columbina-forgot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clavilux-forgot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let project = of_camera_raw();
         let media = &project.media[0];
@@ -2455,7 +2454,7 @@ mod tests {
 
     #[test]
     fn a_proxy_asked_for_as_it_is_made_goes_on_and_one_that_is_stopping_is_made_again_at_once() {
-        let dir = std::env::temp_dir().join(format!("columbina-asked-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clavilux-asked-{}", std::process::id()));
         let media = (*Project::sample().media[0]).clone();
         for stopping in [false, true] {
             let proxies = Proxies::new(&Setup::default(), &dir);
@@ -2503,7 +2502,7 @@ mod tests {
 
     #[test]
     fn a_failure_is_remembered_by_the_digest_of_the_file_and_forgotten_when_asked() {
-        let dir = std::env::temp_dir().join(format!("columbina-proxy-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clavilux-proxy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let setup = Setup::default();
         let proxies = Proxies::new(&setup, &dir);
@@ -2523,7 +2522,7 @@ mod tests {
 
     #[test]
     fn only_a_file_of_the_proxies_of_the_project_is_one_of_its_proxies_or_deleted() {
-        let root = std::env::temp_dir().join(format!("columbina-owned-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("clavilux-owned-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let project = root.join("project");
         let dir = proxy_dir(&project);
@@ -2622,7 +2621,7 @@ mod tests {
 
     #[test]
     fn a_proxy_is_shared_only_by_media_of_the_same_digest_and_facts() {
-        let dir = std::env::temp_dir().join(format!("columbina-twin-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clavilux-twin-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("m1-000000000000.mov");
         std::fs::write(&file, b"a proxy").unwrap();

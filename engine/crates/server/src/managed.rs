@@ -1,6 +1,6 @@
 //! The colour management of a project on the card: each layer's input transform, the output
 //! transform, the space that grades work in, and what an export says of its colour, as the
-//! project's settings say (`columbina_model::color_management`, RM20 pp. 219–252).
+//! project's settings say (`clavilux_model::color_management`, RM20 pp. 219–252).
 //!
 //! # What each science does
 //!
@@ -47,8 +47,8 @@
 //! A LUT that cannot be read is left out of its level and told as one that a node names is
 //! ([`Colour::missing`]).
 //!
-//! The transforms between spaces are OCIO's ([`columbina_compose::ocio`]); the DRTs, gains,
-//! limits and matrices ours ([`columbina_compose::tone`]), on linear Rec.2020 where 1.0 is 100
+//! The transforms between spaces are OCIO's ([`clavilux_compose::ocio`]); the DRTs, gains,
+//! limits and matrices ours ([`clavilux_compose::tone`]), on linear Rec.2020 where 1.0 is 100
 //! nits.
 //!
 //! # Made once
@@ -62,17 +62,17 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use columbina_compose::grade::{CardLuts, Luts as _};
-use columbina_compose::ocio::{self, catalogue, CardOps, Direction, Processor};
-use columbina_compose::scopes::{Signal, REC2020_LUMA, REC601_LUMA, REC709_LUMA};
-use columbina_compose::tone::{self, Drt, Kind, Matrix};
-use columbina_compose::{ColorOp, ColorRange, Gpu, Interpolation, Scene, Source, Stage, YuvMatrix};
-use columbina_model::color_management::{
+use clavilux_compose::grade::{CardLuts, Luts as _};
+use clavilux_compose::ocio::{self, catalogue, CardOps, Direction, Processor};
+use clavilux_compose::scopes::{Signal, REC2020_LUMA, REC601_LUMA, REC709_LUMA};
+use clavilux_compose::tone::{self, Drt, Kind, Matrix};
+use clavilux_compose::{ColorOp, ColorRange, Gpu, Interpolation, Scene, Source, Stage, YuvMatrix};
+use clavilux_model::color_management::{
     self as cm, Aces, ColorSettings, Levels, LutInterpolation, LutPair, MediaInput, OdtOutput,
     Pipeline, Preset, Rcm, ToneMapping,
 };
-use columbina_model::{Gamma, Gamut, InputSpace, Media, Project};
-use columbina_view::{Content, HdrTransfer};
+use clavilux_model::{Gamma, Gamut, InputSpace, Media, Project};
+use clavilux_view::{Content, HdrTransfer};
 
 use crate::grading::{LutPlaces, MissingLut};
 
@@ -168,7 +168,7 @@ fn unmanaged_input(settings: &ColorSettings, media: &Media) -> Option<MediaInput
         return None;
     }
     let video = media.facts.video.as_ref()?;
-    columbina_model::color::DEVELOPED_RAW_CODECS
+    clavilux_model::color::DEVELOPED_RAW_CODECS
         .contains(&video.codec.as_str())
         .then(|| MediaInput::Space(InputSpace::DEVELOPED_RAW.name()))
 }
@@ -537,7 +537,7 @@ impl Colour {
     }
 
     /// Colour `scene`, what is burned into the pictures of an export once they went through
-    /// their output transform (`columbina_compose::Target::export_over`). Each of its layers
+    /// their output transform (`clavilux_compose::Target::export_over`). Each of its layers
     /// is coloured as a title is, white at the Graphics White Level, and then goes through the
     /// Output LUT and the output transform itself, since the picture under it went through
     /// them already: so what is burned in is where a title of the timeline would be, and not
@@ -585,7 +585,7 @@ impl Colour {
     }
 }
 
-/// The space that photos are decoded into (`columbina_media::photo::WORKING`): linear light of
+/// The space that photos are decoded into (`clavilux_media::photo::WORKING`): linear light of
 /// the primaries and the white of BT.2020, its 1.0 the white of SDR of the file.
 const PHOTO_SPACE: &str = LINEAR;
 
@@ -972,11 +972,11 @@ pub fn grade_luma(settings: &ColorSettings) -> Result<[f32; 3], String> {
 /// BT.2020 of limited range: the most nits of any channel of any pixel, and the mean over the
 /// pixels of the most of their channels (CTA-861.3's `MaxCLL` and `MaxFALL` of one frame).
 /// Each pair of rows on a thread of its own, at most eight.
-// HDR (studio5-vivid): an export measures by `columbina_media::light` now; this is kept with
+// HDR (studio5-vivid): an export measures by `clavilux_media::light` now; this is kept with
 // its tests until it is taken away.
 #[cfg_attr(not(test), allow(dead_code))]
 #[must_use]
-pub fn light_of(picture: &columbina_media::Picture) -> (f64, f64) {
+pub fn light_of(picture: &clavilux_media::Picture) -> (f64, f64) {
     let (width, height) = (picture.width as usize, picture.height as usize);
     if picture.bits <= 8 || width == 0 || height == 0 {
         return (0.0, 0.0);
@@ -1045,12 +1045,12 @@ pub fn light_of(picture: &columbina_media::Picture) -> (f64, f64) {
 /// [`light_of`] of a frame read back with its chroma kept (4:2:2 or 4:4:4 in 10 bits, as P216
 /// or P416), or of 4:2:0 as P010: each pixel by the sample of chroma that it lies in. Each run
 /// of rows on a thread of its own, at most eight.
-// HDR (studio5-vivid): an export measures by `columbina_media::light` now; this is kept with
+// HDR (studio5-vivid): an export measures by `clavilux_media::light` now; this is kept with
 // its tests until it is taken away.
 #[cfg_attr(not(test), allow(dead_code))]
 #[must_use]
-pub fn light_of_native(picture: &columbina_media::NativePicture) -> (f64, f64) {
-    use columbina_media::PictureFormat;
+pub fn light_of_native(picture: &clavilux_media::NativePicture) -> (f64, f64) {
+    use clavilux_media::PictureFormat;
     let (width, height) = (picture.width as usize, picture.height as usize);
     let coded = matches!(
         picture.format,
@@ -1117,7 +1117,7 @@ pub fn light_of_native(picture: &columbina_media::NativePicture) -> (f64, f64) {
 }
 
 /// The nits of a code of PQ (SMPTE ST 2084), from 0 to 1.
-// HDR (studio5-vivid): an export measures by `columbina_media::light` now; this is kept with
+// HDR (studio5-vivid): an export measures by `clavilux_media::light` now; this is kept with
 // its tests until it is taken away.
 #[cfg_attr(not(test), allow(dead_code))]
 fn pq_nits(code: f64) -> f64 {
@@ -1459,11 +1459,11 @@ pub fn content(output: &Output) -> Content {
 /// where their file says PQ or HLG, else SDR.
 #[must_use]
 #[allow(clippy::cast_precision_loss, reason = "nits")]
-pub fn content_of_media(facts: &columbina_model::Facts) -> Content {
+pub fn content_of_media(facts: &clavilux_model::Facts) -> Content {
     let Some(video) = &facts.video else {
         return Content::Sdr;
     };
-    let (space, _) = columbina_model::input_space(video, None, InputSpace::REC709);
+    let (space, _) = clavilux_model::input_space(video, None, InputSpace::REC709);
     let peak = video
         .color
         .as_ref()
@@ -1527,7 +1527,7 @@ fn display_output(display: &str, view: &str) -> Output {
 mod tests {
     use super::*;
 
-    use columbina_compose::TextureKind;
+    use clavilux_compose::TextureKind;
 
     /// What each layer's input and the output are made of, as the bodies of their operations.
     fn bodies(ops: &[ColorOp]) -> Vec<String> {
@@ -1540,7 +1540,7 @@ mod tests {
         reason = "a scene of two layers, and each stage of it"
     )]
     fn the_luts_of_the_project_come_after_the_input_transform_and_before_the_output_transform() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1571,7 +1571,7 @@ mod tests {
             ..ColorSettings::default()
         };
         for settings in [ColorSettings::default(), managed, aces] {
-            let mut project = columbina_model::Project::sample();
+            let mut project = clavilux_model::Project::sample();
             project.color = settings.clone();
             let without = Colour::make(&ops, &places, Key::of(&project)).unwrap();
             project.color.input_lut = both.clone();
@@ -1585,21 +1585,21 @@ mod tests {
             let scene = |colour: &Colour| {
                 let mut scene = Scene {
                     layers: vec![
-                        columbina_compose::SceneLayer {
+                        clavilux_compose::SceneLayer {
                             source: Source::Picture(Arc::default(), 0),
-                            transform: columbina_compose::Transform::NONE,
+                            transform: clavilux_compose::Transform::NONE,
                             opacity: 1.0,
-                            color: columbina_compose::LayerColor::default(),
-                            crop: columbina_compose::Crop::NONE,
-                            composite: columbina_compose::Composite::Normal,
+                            color: clavilux_compose::LayerColor::default(),
+                            crop: clavilux_compose::Crop::NONE,
+                            composite: clavilux_compose::Composite::Normal,
                         },
-                        columbina_compose::SceneLayer {
+                        clavilux_compose::SceneLayer {
                             source: Source::Color([1.0; 4]),
-                            transform: columbina_compose::Transform::NONE,
+                            transform: clavilux_compose::Transform::NONE,
                             opacity: 1.0,
-                            color: columbina_compose::LayerColor::default(),
-                            crop: columbina_compose::Crop::NONE,
-                            composite: columbina_compose::Composite::Normal,
+                            color: clavilux_compose::LayerColor::default(),
+                            crop: clavilux_compose::Crop::NONE,
+                            composite: clavilux_compose::Composite::Normal,
                         },
                     ],
                     ..Scene::default()
@@ -1634,7 +1634,7 @@ mod tests {
             assert!(without.viewer().is_identity());
         }
         // A LUT that cannot be read is left out and told.
-        let mut project = columbina_model::Project::sample();
+        let mut project = clavilux_model::Project::sample();
         project.color.output_lut = LutPair {
             one: Some("none.cube".into()),
             three: Some("grey.cube".into()),
@@ -1650,16 +1650,16 @@ mod tests {
 
     /// A picture of media and one of a colour, for [`Colour::apply`].
     fn layers(media: usize) -> Scene {
-        let picture = || columbina_compose::SceneLayer {
+        let picture = || clavilux_compose::SceneLayer {
             source: Source::Picture(Arc::default(), 0),
-            transform: columbina_compose::Transform::NONE,
+            transform: clavilux_compose::Transform::NONE,
             opacity: 1.0,
-            color: columbina_compose::LayerColor::default(),
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            color: clavilux_compose::LayerColor::default(),
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         };
         let mut layers: Vec<_> = (0..media).map(|_| picture()).collect();
-        layers.push(columbina_compose::SceneLayer {
+        layers.push(clavilux_compose::SceneLayer {
             source: Source::Color([1.0; 4]),
             ..picture()
         });
@@ -1670,8 +1670,8 @@ mod tests {
     }
 
     /// The sample project with a second media, `m2`, like `m1`.
-    fn two_media() -> columbina_model::Project {
-        let mut project = columbina_model::Project::sample();
+    fn two_media() -> clavilux_model::Project {
+        let mut project = clavilux_model::Project::sample();
         let mut other = project.media[0].clone();
         other.id = "m2".into();
         project.media.push(other);
@@ -1680,7 +1680,7 @@ mod tests {
 
     #[test]
     fn the_luts_of_a_source_clip_come_after_the_input_lut_on_its_own_pictures_alone() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1765,7 +1765,7 @@ mod tests {
             Some(MediaInput::Space("Rec.2020 Linear".into()))
         );
         assert_eq!(key.media["m1"].input, None, "drawn as its codes are");
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let ops = CardOps::new(Arc::clone(&gpu));
@@ -1780,7 +1780,7 @@ mod tests {
 
     #[test]
     fn media_whose_inverse_drt_is_off_is_not_mapped_up_where_the_others_are() {
-        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -1840,7 +1840,7 @@ mod tests {
             chroma.extend_from_slice(&(512u16 << 6).to_le_bytes());
         }
         let chroma = chroma.repeat(2);
-        let picture = columbina_media::Picture {
+        let picture = clavilux_media::Picture {
             frame: 0,
             width,
             height,
@@ -1863,7 +1863,7 @@ mod tests {
     /// nits; and a chroma that only one row of a pair has is counted of that row alone.
     #[test]
     fn the_light_of_a_frame_that_keeps_its_chroma_is_counted_by_the_chroma_of_each_pixel() {
-        use columbina_media::{NativePicture, PictureFormat};
+        use clavilux_media::{NativePicture, PictureFormat};
         let (width, height) = (4u32, 2u32);
         #[allow(
             clippy::cast_possible_truncation,
@@ -1882,7 +1882,7 @@ mod tests {
         }
         let grey = (512u16 << 6).to_le_bytes();
         let plane = |samples: usize| grey.repeat(2 * samples);
-        let flat = columbina_media::Picture {
+        let flat = clavilux_media::Picture {
             frame: 0,
             width,
             height,
@@ -1931,7 +1931,7 @@ mod tests {
     #[ignore = "a timing"]
     fn how_long_the_light_of_a_frame_of_4k_takes() {
         let (width, height) = (3840u32, 2160u32);
-        let picture = columbina_media::Picture {
+        let picture = clavilux_media::Picture {
             frame: 0,
             width,
             height,

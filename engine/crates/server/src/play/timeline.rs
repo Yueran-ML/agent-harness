@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_compose::{
+use clavilux_compose::{
     Compositor, Inner as SceneInner, LayerColor, Scene, SceneLayer, Source as LayerSource, Target,
     Text,
 };
-use columbina_media::Hardware;
-use columbina_model::project::{Clip, Track, TrackKind};
-use columbina_model::{resolve, Facts, Grade, Identity, Media, Project, Proxy, Time, VideoFacts};
+use clavilux_media::Hardware;
+use clavilux_model::project::{Clip, Track, TrackKind};
+use clavilux_model::{resolve, Facts, Grade, Identity, Media, Project, Proxy, Time, VideoFacts};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -34,7 +34,7 @@ use crate::transport::clock::{self, Clock};
 use crate::transport::{Again, Sound, SoundSlot, Source, POOL_BYTES, SETTLE, TOLD_EVERY};
 use crate::view::{Monitor, ViewSlot};
 use crate::viewer_preview::Preview;
-use columbina_model::keyframes::KeyClock;
+use clavilux_model::keyframes::KeyClock;
 
 const SEEK_WAIT: Duration = Duration::from_secs(5);
 
@@ -315,7 +315,7 @@ impl Timeline {
             })
         };
         let started = std::thread::Builder::new()
-            .name("columbina-timeline".into())
+            .name("clavilux-timeline".into())
             .spawn({
                 let shared = Arc::clone(&shared);
                 move || {
@@ -633,7 +633,7 @@ struct Worker {
     targets: Vec<Arc<Target>>,
     current: Option<Arc<Target>>,
     /// Why the frame at the playhead is not drawn, where the software adapter refused its grade
-    /// ([`columbina_compose::software::is_refusal`]): the view shows black in its place, and a
+    /// ([`clavilux_compose::software::is_refusal`]): the view shows black in its place, and a
     /// still or a digest of it is refused with the same error ([`Worker::draw`]).
     refused: Option<Fault>,
     /// Whether the frame being drawn is drawn aside, for a still, and not shown: handed to no
@@ -1710,7 +1710,7 @@ impl Worker {
                     let project = Arc::clone(self.project.as_ref().expect("loaded"));
                     let rate = project.timelines[self.timeline.unwrap_or(0)].sample_rate;
                     let (lanes, at) = self.automation.join(&timeline);
-                    let at = at.map(|ticks| columbina_model::Time { ticks, scale: rate });
+                    let at = at.map(|ticks| clavilux_model::Time { ticks, scale: rate });
                     Ok(json!({ "lanes": lanes, "at": at }))
                 } else {
                     Err(not_loaded())
@@ -2342,7 +2342,7 @@ impl Worker {
             Err(error) => {
                 self.status.exact = false;
                 Self::error(&error.message);
-                if columbina_compose::software::is_refusal(&error.message) {
+                if clavilux_compose::software::is_refusal(&error.message) {
                     self.show_refused(error.clone());
                 }
             }
@@ -2400,7 +2400,7 @@ impl Worker {
         self.request(frame, scrubbing);
         // The subtitles of the tracks without a style, as they always were, and the captions of
         // those with one, at the frame (AI Animated Subtitles): of the very timeline indexed.
-        let (subtitles, captions) = columbina_compose::captions::shown(
+        let (subtitles, captions) = clavilux_compose::captions::shown(
             indexed.timeline(),
             &indexed.cues_at(frame),
             frame,
@@ -2456,12 +2456,12 @@ impl Worker {
             None
         };
         let marks = self.cache.marks();
-        let format = marks.map_or(columbina_cache::Format::Lossless, |marks| {
+        let format = marks.map_or(clavilux_cache::Format::Lossless, |marks| {
             marks.format(&project)
         });
         let mut cache_hits = 0;
         let mut cache_misses = 0;
-        let mut kept: Vec<(usize, columbina_cache::Key, columbina_cache::Kind)> = Vec::new();
+        let mut kept: Vec<(usize, clavilux_cache::Key, clavilux_cache::Kind)> = Vec::new();
         // The render cache of the span of the frame, where the monitor shows the timeline as it
         // is: the frame is drawn from its canvas, and none of its layers is read or drawn
         // (`super::cache::span`); the viewer is told of the layers as they lie.
@@ -3253,7 +3253,7 @@ impl Worker {
         let _turn = self.graphics.draw_turn(true);
         let compositor = self.compositor.as_mut().expect("made above");
         if let Some(asking) = &asking {
-            compositor.read_back(columbina_compose::ReadBack {
+            compositor.read_back(clavilux_compose::ReadBack {
                 layers: asking.layers(),
                 canvas: asking.canvas(),
             });
@@ -3351,7 +3351,7 @@ impl Worker {
         &self,
         instance: u64,
         target: &Target,
-        gpu: &Arc<columbina_compose::Gpu>,
+        gpu: &Arc<clavilux_compose::Gpu>,
         snapshot: Option<&Arc<FrameSnapshot>>,
     ) -> Result<(), Fault> {
         let presentation = {
@@ -3389,7 +3389,7 @@ impl Worker {
             }
         }
         if let Some(Err(error)) = result {
-            if error == columbina_view::ViewError::Gone {
+            if error == clavilux_view::ViewError::Gone {
                 self.frames.gone(Monitor::Timeline, instance);
             }
             return Err(drawing(&error.to_string()));
@@ -3429,8 +3429,8 @@ fn played(facts: &Facts) -> Played<'_> {
 /// the media and the source frame that it shows, and its stabilize matrix.
 type Layered<'a> = (
     &'a [String],
-    &'a [Option<(columbina_model::Id, i64)>],
-    &'a [Option<columbina_model::stabilize::Matrix>],
+    &'a [Option<(clavilux_model::Id, i64)>],
+    &'a [Option<clavilux_model::stabilize::Matrix>],
 );
 
 /// What of media its picture depends on: its file, what it is and holds, its proxy, and its
@@ -3440,8 +3440,8 @@ type Seen<'m> = (
     &'m Identity,
     Played<'m>,
     Option<&'m Proxy>,
-    Option<&'m columbina_model::super_scale::SuperScale>,
-    Option<&'m columbina_model::super_scale::Scaled>,
+    Option<&'m clavilux_model::super_scale::SuperScale>,
+    Option<&'m clavilux_model::super_scale::Scaled>,
 );
 
 /// What of media the picture of a timeline depends on: its file, what it is and holds, and its
@@ -3473,7 +3473,7 @@ fn media_of<'p>(project: &'p Project, id: &str) -> Option<&'p Media> {
 
 /// How many tracks of picture of a timeline use each media: how many decoders of it the
 /// track readers may want at once.
-fn demand(project: &Project, timeline: &columbina_model::Timeline) -> BTreeMap<String, usize> {
+fn demand(project: &Project, timeline: &clavilux_model::Timeline) -> BTreeMap<String, usize> {
     let mut demand = BTreeMap::new();
     for track in &timeline.tracks {
         if track.kind != TrackKind::Video || !track.enabled {
@@ -3500,12 +3500,12 @@ fn demand(project: &Project, timeline: &columbina_model::Timeline) -> BTreeMap<S
 
 /// The media of the clips that `clip` shows, where it is cut from a track of another timeline
 /// of `project` ([`resolve::Nested`]), and of those that such clips show in their turn, as deep
-/// as they are drawn ([`columbina_model::footage::DEEPEST`]), into `into`.
+/// as they are drawn ([`clavilux_model::footage::DEEPEST`]), into `into`.
 fn media_inside<'p>(project: &'p Project, clip: &Clip, depth: u8, into: &mut BTreeSet<&'p str>) {
     let Some((timeline, track)) = clip.nested() else {
         return;
     };
-    if depth >= columbina_model::footage::DEEPEST {
+    if depth >= clavilux_model::footage::DEEPEST {
         return;
     }
     let tracks = project
@@ -3532,9 +3532,9 @@ fn media_inside<'p>(project: &'p Project, clip: &Clip, depth: u8, into: &mut BTr
 /// its clip, and changes no place in the media that is read.
 fn same_picture(
     before: &Project,
-    was: &columbina_model::Timeline,
+    was: &clavilux_model::Timeline,
     after: &Project,
-    now: &columbina_model::Timeline,
+    now: &clavilux_model::Timeline,
 ) -> bool {
     // A track of `was` and the track of `now` that it is compared with, or a clip of each,
     // that are one allocation shared by the two projects (`Shared::ptr_eq`, P7) are the same
@@ -3552,17 +3552,17 @@ fn same_picture(
 /// Auto depends on every timeline that uses the media, including ones outside this timeline's
 /// nested sources. A changed effective factor must redraw a paused monitor and discard its
 /// old source frames, just as a changed setting on the media does.
-fn same_auto_scale(before: &Project, after: &Project, now: &columbina_model::Timeline) -> bool {
+fn same_auto_scale(before: &Project, after: &Project, now: &clavilux_model::Timeline) -> bool {
     if !after
         .ai
         .output_super_scale
         .as_ref()
-        .is_some_and(|output| output.mode == columbina_model::super_scale::OutputScale::Auto)
+        .is_some_and(|output| output.mode == clavilux_model::super_scale::OutputScale::Auto)
     {
         return true;
     }
-    let was = columbina_model::super_scale::in_force_all(before);
-    let is = columbina_model::super_scale::in_force_all(after);
+    let was = clavilux_model::super_scale::in_force_all(before);
+    let is = clavilux_model::super_scale::in_force_all(after);
     demand(after, now)
         .keys()
         .all(|id| was.get(id) == is.get(id))
@@ -3570,11 +3570,11 @@ fn same_auto_scale(before: &Project, after: &Project, now: &columbina_model::Tim
 
 /// Whether each timeline that a clip of `now` is cut from a track of ([`resolve::Nested`]),
 /// and each that a clip of those is cut from in its turn, as deep as such a clip is drawn
-/// ([`columbina_model::footage::DEEPEST`]), is in `after` as it was in `before`, the whole of
+/// ([`clavilux_model::footage::DEEPEST`]), is in `after` as it was in `before`, the whole of
 /// it, with the media of its clips: a change of any is drawn anew, its grades too, and is heard
 /// anew (`same_sound`), the channels of its clips too.
-fn same_inside(before: &Project, after: &Project, now: &columbina_model::Timeline) -> bool {
-    fn cut_from(timeline: &columbina_model::Timeline) -> Vec<String> {
+fn same_inside(before: &Project, after: &Project, now: &clavilux_model::Timeline) -> bool {
+    fn cut_from(timeline: &clavilux_model::Timeline) -> Vec<String> {
         let clips = timeline.tracks.iter().flat_map(|track| &track.clips);
         clips
             .filter_map(|clip| clip.nested().map(|(other, _)| other.clone()))
@@ -3582,7 +3582,7 @@ fn same_inside(before: &Project, after: &Project, now: &columbina_model::Timelin
     }
     let mut ahead = cut_from(now);
     let mut visited: BTreeSet<String> = BTreeSet::new();
-    for _ in 0..columbina_model::footage::DEEPEST {
+    for _ in 0..clavilux_model::footage::DEEPEST {
         let mut next = Vec::new();
         for id in ahead {
             if !visited.insert(id.clone()) {
@@ -3617,11 +3617,8 @@ fn same_inside(before: &Project, after: &Project, now: &columbina_model::Timelin
 /// and the compositions of their clips. They are compared where they lie, a track at a time and
 /// on it a clip at a time, to the first that differs: nothing is copied but a clip that has
 /// changed ([`same_clip_of_picture`]).
-fn same_tracks_of_picture(
-    was: &columbina_model::Timeline,
-    now: &columbina_model::Timeline,
-) -> bool {
-    fn of_picture(timeline: &columbina_model::Timeline) -> Vec<&columbina_model::Shared<Track>> {
+fn same_tracks_of_picture(was: &clavilux_model::Timeline, now: &clavilux_model::Timeline) -> bool {
+    fn of_picture(timeline: &clavilux_model::Timeline) -> Vec<&clavilux_model::Shared<Track>> {
         timeline
             .tracks
             .iter()
@@ -3632,7 +3629,7 @@ fn same_tracks_of_picture(
     // A track that the two projects share is the same, and is not looked into.
     were.len() == are.len()
         && were.iter().zip(&are).all(|(was, now)| {
-            columbina_model::Shared::ptr_eq(was, now) || same_track_of_picture(was, now)
+            clavilux_model::Shared::ptr_eq(was, now) || same_track_of_picture(was, now)
         })
 }
 
@@ -3687,7 +3684,7 @@ fn same_track_of_picture(was: &Track, now: &Track) -> bool {
     rest == other
         && clips.len() == now.clips.len()
         && clips.iter().zip(&now.clips).all(|(was, now)| {
-            columbina_model::Shared::ptr_eq(was, now) || same_clip_of_picture(was, now)
+            clavilux_model::Shared::ptr_eq(was, now) || same_clip_of_picture(was, now)
         })
 }
 
@@ -3723,11 +3720,11 @@ fn same_colour(before: &Project, after: &Project) -> bool {
 /// are read for the clip whatever it is: the frame is drawn again, and nothing is read anew.
 fn same_grades(
     before: &Project,
-    was: &columbina_model::Timeline,
+    was: &clavilux_model::Timeline,
     after: &Project,
-    now: &columbina_model::Timeline,
+    now: &clavilux_model::Timeline,
 ) -> bool {
-    fn grades<'p>(project: &'p Project, timeline: &'p columbina_model::Timeline) -> GradesOf<'p> {
+    fn grades<'p>(project: &'p Project, timeline: &'p clavilux_model::Timeline) -> GradesOf<'p> {
         let clips = timeline
             .tracks
             .iter()
@@ -3747,12 +3744,12 @@ fn same_grades(
     // Where the groups are the same and each track of picture is one that the two projects
     // share, every clip is, and so its grade, its group and its composition: nothing is looked
     // into but the grade of the timeline.
-    let of_picture = |timeline: &columbina_model::Timeline| {
+    let of_picture = |timeline: &clavilux_model::Timeline| {
         timeline
             .tracks
             .iter()
             .filter(|track| track.kind == TrackKind::Video)
-            .map(columbina_model::Shared::as_ptr)
+            .map(clavilux_model::Shared::as_ptr)
             .collect::<Vec<_>>()
     };
     if before.groups == after.groups && of_picture(was) == of_picture(now) {
@@ -3769,7 +3766,7 @@ type GradesOf<'p> = (
         &'p str,
         &'p Grade,
         Option<(&'p Grade, &'p Grade)>,
-        Option<&'p columbina_model::fusion::Composition>,
+        Option<&'p clavilux_model::fusion::Composition>,
     )>,
 );
 
@@ -3778,9 +3775,9 @@ type GradesOf<'p> = (
 /// same ([`same_clips`], [`same_mixing`]).
 fn same_sound(
     before: &Project,
-    was: &columbina_model::Timeline,
+    was: &clavilux_model::Timeline,
     after: &Project,
-    now: &columbina_model::Timeline,
+    now: &clavilux_model::Timeline,
     from: i64,
 ) -> bool {
     same_mixing(was, now) && same_clips(before, was, after, now, from)
@@ -3792,9 +3789,9 @@ fn same_sound(
 /// project play on, its settings changed (T5, `sound.rs`).
 pub(super) fn same_clips(
     before: &Project,
-    was: &columbina_model::Timeline,
+    was: &clavilux_model::Timeline,
     after: &Project,
-    now: &columbina_model::Timeline,
+    now: &clavilux_model::Timeline,
     from: i64,
 ) -> bool {
     if (was.rate, was.sample_rate) != (now.rate, now.sample_rate)
@@ -3827,7 +3824,7 @@ pub(super) fn same_clips(
 /// The clip of each id of `wanted` on a timeline: the first clip of that id in the order of the
 /// tracks, as a search of the timeline for the id finds it.
 fn clips_among<'t>(
-    timeline: &'t columbina_model::Timeline,
+    timeline: &'t clavilux_model::Timeline,
     wanted: &BTreeSet<&str>,
 ) -> BTreeMap<&'t str, &'t Clip> {
     let mut found = BTreeMap::new();
@@ -3855,10 +3852,10 @@ fn media_among<'p>(project: &'p Project, wanted: &BTreeSet<&str>) -> BTreeMap<&'
 /// tracks of sound with the same strips, formats, mutes, solos and lanes, the same buses and
 /// VCAs, and the same bus monitored. While the sound plays, the graph takes a change of them as
 /// it plays, or another graph is swapped in (T5, `sound.rs`); this tells whether there is any.
-fn same_mixing(was: &columbina_model::Timeline, now: &columbina_model::Timeline) -> bool {
+fn same_mixing(was: &clavilux_model::Timeline, now: &clavilux_model::Timeline) -> bool {
     fn mixing(
-        timeline: &columbina_model::Timeline,
-    ) -> impl Iterator<Item = (&str, bool, &columbina_model::TrackAudio)> {
+        timeline: &clavilux_model::Timeline,
+    ) -> impl Iterator<Item = (&str, bool, &clavilux_model::TrackAudio)> {
         timeline
             .tracks
             .iter()
@@ -3875,18 +3872,18 @@ fn same_mixing(was: &columbina_model::Timeline, now: &columbina_model::Timeline)
 /// equalizer, effects and pitch, and its sound by models (video spec §15.1).
 type Chain<'t> = (
     &'t str,
-    &'t columbina_model::Equalizer,
-    &'t [columbina_model::Insert],
+    &'t clavilux_model::Equalizer,
+    &'t [clavilux_model::Insert],
     bool,
-    &'t columbina_model::ClipPitch,
-    Option<&'t columbina_model::audio::sound_ai::SoundAi>,
+    &'t clavilux_model::ClipPitch,
+    Option<&'t clavilux_model::audio::sound_ai::SoundAi>,
 );
 
 /// Whether the chain of each clip of sound does the same besides its gain, pan and fades: its
 /// equalizer, effects and pitch, and its sound by models, whose stems the mixer reads (video
 /// spec §15.1): a change of it plays a new graph.
-fn same_chains(was: &columbina_model::Timeline, now: &columbina_model::Timeline) -> bool {
-    fn chains(timeline: &columbina_model::Timeline) -> impl Iterator<Item = Chain<'_>> {
+fn same_chains(was: &clavilux_model::Timeline, now: &clavilux_model::Timeline) -> bool {
+    fn chains(timeline: &clavilux_model::Timeline) -> impl Iterator<Item = Chain<'_>> {
         timeline
             .tracks
             .iter()
@@ -3930,8 +3927,8 @@ mod spanned;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_compose::Transform;
-    use columbina_model::Rgba;
+    use clavilux_compose::Transform;
+    use clavilux_model::Rgba;
 
     #[test]
     fn an_older_selection_or_clear_cannot_replace_a_newer_worker_selection() {
@@ -3945,7 +3942,7 @@ mod tests {
             revision: 0,
             timeline: "t1".into(),
             photo: None,
-            target: columbina_model::grade::Target::Timeline {
+            target: clavilux_model::grade::Target::Timeline {
                 timeline: "t1".into(),
             },
             clip: None,
@@ -4054,8 +4051,8 @@ mod tests {
                 transform: Transform::NONE,
                 opacity: 1.0,
                 color: LayerColor::default(),
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             }],
             ..Scene::default()
         }
@@ -4074,7 +4071,7 @@ mod tests {
 
     #[test]
     fn a_change_of_a_composition_is_drawn_and_keeps_what_was_read_ahead() {
-        use columbina_model::fusion::{Composition, Kind, Node};
+        use clavilux_model::fusion::{Composition, Kind, Node};
         let mut worker = worker();
         worker.status.timeline = Some("t1".into());
         let project = Project::sample();
@@ -4109,11 +4106,11 @@ mod tests {
         worker.status.timeline = Some("t1".into());
         let mut project = Project::sample();
         project.timelines[0].tracks[0].clips[0].retime_process =
-            columbina_model::retime::RetimeProcess::OpticalFlow;
+            clavilux_model::retime::RetimeProcess::OpticalFlow;
         assert!(worker.replace(0, Arc::new(project.clone())));
         let read_ahead = worker.generation;
         let mut off = project;
-        off.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        off.cache.mode = clavilux_model::render_cache::CacheMode::Off;
         assert!(worker.replace(0, Arc::new(off.clone())));
         assert_eq!(worker.generation, read_ahead);
         // The same settings again change nothing.
@@ -4141,7 +4138,7 @@ mod tests {
         let mut streams = other.clone();
         let audio = streams.media[0].facts.audio.as_mut().unwrap();
         audio.layout = Some("stereo".into());
-        audio.streams = Some(vec![columbina_model::AudioStream {
+        audio.streams = Some(vec![clavilux_model::AudioStream {
             index: 1,
             channels: 2,
             layout: Some("stereo".into()),
@@ -4202,10 +4199,10 @@ mod tests {
         let mut affected = before.clone();
         affected.timelines[0].tracks[1].clips[0]
             .effects
-            .push(columbina_model::Insert {
+            .push(clavilux_model::Insert {
                 id: String::new(),
                 on: true,
-                effect: columbina_model::Effect::Gain(columbina_model::audio::fx::GainFx {
+                effect: clavilux_model::Effect::Gain(clavilux_model::audio::fx::GainFx {
                     gain_db: 3.0,
                 }),
             });
@@ -4263,13 +4260,13 @@ mod tests {
     #[test]
     fn a_pass_recorded_at_speed_1_ends_where_the_speed_changes() {
         use super::super::record::Order;
-        use columbina_audio::graph::Owner;
+        use clavilux_audio::graph::Owner;
         let mut worker = worker();
         worker.status.timeline = Some("t1".into());
         let mut project = Project::sample();
-        project.timelines[0].audio.record.touch = columbina_model::audio::Touch::Latch;
+        project.timelines[0].audio.record.touch = clavilux_model::audio::Touch::Latch;
         worker.replace(0, Arc::new(project.clone()));
-        let written: Arc<Mutex<Vec<columbina_model::Edit>>> = Arc::default();
+        let written: Arc<Mutex<Vec<clavilux_model::Edit>>> = Arc::default();
         worker.automate(Order::Hook(Arc::new({
             let written = Arc::clone(&written);
             move |commit: super::super::record::Commit| lock(&written).push(commit.edit)
@@ -4321,7 +4318,7 @@ mod tests {
             "heard at speed 2"
         );
         let edits = lock(&written).clone();
-        let [columbina_model::Edit::RecordPass { lanes, .. }] = &edits[..] else {
+        let [clavilux_model::Edit::RecordPass { lanes, .. }] = &edits[..] else {
             panic!("one pass written at the change: {edits:?}");
         };
         let to = lanes[0].runs[0].to.ticks;
@@ -4341,8 +4338,8 @@ mod tests {
     #[test]
     fn a_punch_in_of_a_track_answers_its_settings_and_its_pass_is_one_step_of_undo() {
         use super::super::record::Order;
-        use columbina_audio::graph::Owner;
-        use columbina_model::{Lane, LaneKind, LanePoint, Time};
+        use clavilux_audio::graph::Owner;
+        use clavilux_model::{Lane, LaneKind, LanePoint, Time};
         let a1 = || Owner::Track("A1".into());
         let mut worker = worker();
         worker.status.timeline = Some("t1".into());
@@ -4369,7 +4366,7 @@ mod tests {
             },
         );
         worker.replace(0, Arc::new(project.clone()));
-        let written: Arc<Mutex<Vec<columbina_model::Edit>>> = Arc::default();
+        let written: Arc<Mutex<Vec<clavilux_model::Edit>>> = Arc::default();
         worker.automate(Order::Hook(Arc::new({
             let written = Arc::clone(&written);
             move |commit: super::super::record::Commit| lock(&written).push(commit.edit)
@@ -4422,7 +4419,7 @@ mod tests {
         assert!(!worker.playback.holds(&a1(), "fader_db"), "let go");
         worker.pause();
         let edits = lock(&written).clone();
-        let [columbina_model::Edit::RecordPass { lanes, .. }] = &edits[..] else {
+        let [clavilux_model::Edit::RecordPass { lanes, .. }] = &edits[..] else {
             panic!("one pass, one step of undo: {edits:?}");
         };
         assert_eq!(
@@ -4441,9 +4438,9 @@ mod tests {
     fn stalls_once(
         project: &Arc<Project>,
         timeline: usize,
-        sources: &[columbina_audio::feed::ClipSource],
+        sources: &[clavilux_audio::feed::ClipSource],
         pool: &Arc<super::super::mix::Readers>,
-    ) -> Box<dyn columbina_audio::feed::ClipFeed + Send> {
+    ) -> Box<dyn clavilux_audio::feed::ClipFeed + Send> {
         let wait = STALL_ONCE.swap(0, std::sync::atomic::Ordering::AcqRel);
         std::thread::sleep(Duration::from_millis(wait));
         super::super::sound::media_feed(project, timeline, sources, pool)
@@ -4532,9 +4529,9 @@ mod tests {
         // Its channels mapped otherwise, the clip is read otherwise.
         let mut mapped = before.clone();
         mapped.timelines[0].tracks[1].clips[0].channels = Some(vec![
-            columbina_model::ChannelMap {
+            clavilux_model::ChannelMap {
                 remix: None,
-                source: columbina_model::ChannelSources(vec![]),
+                source: clavilux_model::ChannelSources(vec![]),
                 enabled: true,
                 mute: false,
                 level_db: 0.0,
@@ -4582,7 +4579,7 @@ mod tests {
 
     #[test]
     fn a_picture_that_a_view_still_shows_is_never_drawn_over() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let mut worker = worker();
@@ -4889,10 +4886,10 @@ mod tests {
     /// groups and the compositions of their clips, told as it was before they were compared
     /// where they lie: by a copy of every such track of each, without those three.
     fn same_tracks_by_copies(
-        was: &columbina_model::Timeline,
-        now: &columbina_model::Timeline,
+        was: &clavilux_model::Timeline,
+        now: &clavilux_model::Timeline,
     ) -> bool {
-        let video = |timeline: &columbina_model::Timeline| {
+        let video = |timeline: &clavilux_model::Timeline| {
             timeline
                 .tracks
                 .iter()
@@ -4912,11 +4909,11 @@ mod tests {
     }
 
     /// What is done to a timeline, and whether it shows the same pictures after it.
-    type Change = (fn(&mut columbina_model::Timeline), bool);
+    type Change = (fn(&mut clavilux_model::Timeline), bool);
 
     #[test]
     fn tracks_of_picture_compared_where_they_lie_are_the_same_or_not_as_copies_of_them_are() {
-        use columbina_model::fusion::Composition;
+        use clavilux_model::fusion::Composition;
         // The sample with a second clip, c8, after c1 on V1, and above its tracks a second
         // track of picture, V2, with two clips as those: V1, A1, V2.
         let mut before = Project::sample();

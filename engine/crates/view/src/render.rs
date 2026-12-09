@@ -1,5 +1,5 @@
 //! The picture drawn on the graphics card: its planes of Y'CbCr uploaded as they are, turned
-//! into R'G'B' as they are drawn (`yuv.wgsl` of `columbina-compose`, which composes the layers
+//! into R'G'B' as they are drawn (`yuv.wgsl` of `clavilux-compose`, which composes the layers
 //! of a timeline with the same shader), and fitted into the target with black around it.
 //!
 //! Nothing here knows of windows: [`Painter`] draws into any texture of the format it was made
@@ -12,14 +12,14 @@
 
 use std::cell::RefCell;
 
-use columbina_compose::yuv::{self, Layout, Texel};
-use columbina_compose::YuvCoding;
-use columbina_media::NativePicture;
+use clavilux_compose::yuv::{self, Layout, Texel};
+use clavilux_compose::YuvCoding;
+use clavilux_media::NativePicture;
 
 use crate::display::{self, Mapping};
 use crate::{Viewport, ViewportMap};
 
-pub use columbina_compose::quarter_turns;
+pub use clavilux_compose::quarter_turns;
 
 /// Where a picture is drawn in a target: in pixels, from the top left corner of the target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,7 +137,7 @@ impl DisplayPass {
         Self {
             pipeline: display_pipeline(device, format),
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("columbina-view mapping"),
+                label: Some("clavilux-view mapping"),
                 size: display::PARAMS_SIZE,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -151,7 +151,7 @@ impl DisplayPass {
         let size = (size.0.max(1), size.1.max(1));
         if self.drawn.as_ref().is_none_or(|drawn| drawn.size != size) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("columbina-view drawn"),
+                label: Some("clavilux-view drawn"),
                 size: wgpu::Extent3d {
                     width: size.0,
                     height: size.1,
@@ -167,7 +167,7 @@ impl DisplayPass {
             });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("columbina-view drawn"),
+                label: Some("clavilux-view drawn"),
                 layout: &self.pipeline.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
@@ -214,8 +214,8 @@ pub(crate) struct Painter {
     rgb_sampler: Option<wgpu::Sampler>,
     viewport_uniform: wgpu::Buffer,
     /// What develops the mosaics of camera raw as they are uploaded
-    /// ([`columbina_media::PictureFormat::Mosaic`]): made as the first is.
-    developer: Option<columbina_media::columbina_raw::Developer>,
+    /// ([`clavilux_media::PictureFormat::Mosaic`]): made as the first is.
+    developer: Option<clavilux_media::clavilux_raw::Developer>,
 }
 
 impl Painter {
@@ -227,14 +227,14 @@ impl Painter {
         format: wgpu::TextureFormat,
     ) -> Self {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("columbina-view params"),
+            label: Some("clavilux-view params"),
             size: yuv::PARAMS_SIZE,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Self {
             viewport_uniform: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("columbina-view viewport"),
+                label: Some("clavilux-view viewport"),
                 size: 16,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -298,10 +298,10 @@ impl Painter {
         let planes = self.planes.as_mut().expect("made above");
         planes.layout = layout;
         planes.coding = YuvCoding::of_native(picture);
-        if picture.format == columbina_media::PictureFormat::Mosaic {
-            let developer = self.developer.get_or_insert_with(|| {
-                columbina_media::columbina_raw::Developer::new(&self.device)
-            });
+        if picture.format == clavilux_media::PictureFormat::Mosaic {
+            let developer = self
+                .developer
+                .get_or_insert_with(|| clavilux_media::clavilux_raw::Developer::new(&self.device));
             yuv::develop_into(
                 &self.device,
                 &self.queue,
@@ -317,7 +317,7 @@ impl Painter {
     }
 
     /// Bind a composed RGBA frame on this same device, without a CPU readback or YUV roundtrip:
-    /// one of half floats, as the compositor makes them ([`columbina_compose::WORKING_FORMAT`]),
+    /// one of half floats, as the compositor makes them ([`clavilux_compose::WORKING_FORMAT`]),
     /// or of 8 bits. It is drawn into the format of the target, values beyond 0..1 clamped. The
     /// views draw parts of pictures now ([`Painter::use_texture_part`]); the tests a whole one.
     #[cfg(test)]
@@ -352,7 +352,7 @@ impl Painter {
             .get_or_insert_with(|| rgb_pipeline(&self.device, self.stage));
         let sampler = self.rgb_sampler.get_or_insert_with(|| {
             self.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("columbina-view composed sampler"),
+                label: Some("clavilux-view composed sampler"),
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
                 ..Default::default()
@@ -360,7 +360,7 @@ impl Painter {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina-view composed frame"),
+            label: Some("clavilux-view composed frame"),
             layout: &pipeline.layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -404,7 +404,7 @@ impl Painter {
                 .get_or_insert_with(|| pipeline(&self.device, self.stage, Texel::Uint)),
         };
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("columbina-view planes"),
+            label: Some("clavilux-view planes"),
             layout: &pipeline.layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -515,7 +515,7 @@ impl Painter {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("columbina-view"),
+                label: Some("clavilux-view"),
             });
         let mut display = self.display.borrow_mut();
         let mapped = self.mapping.map(|mapping| {
@@ -533,7 +533,7 @@ impl Painter {
         let drawn = self.picture_bind(map, rotation);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("columbina-view"),
+                label: Some("clavilux-view"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: mapped.map_or(target, |(_, view, _)| view),
                     depth_slice: None,
@@ -567,7 +567,7 @@ impl Painter {
         }
         if let Some((pipeline, _, bind)) = mapped {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("columbina-view mapping"),
+                label: Some("clavilux-view mapping"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,
@@ -676,7 +676,7 @@ fn yuv_pipeline(
         texel.shader()
     };
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina-view yuv"),
+        label: Some("clavilux-view yuv"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let plane = |binding| wgpu::BindGroupLayoutEntry {
@@ -690,7 +690,7 @@ fn yuv_pipeline(
         count: None,
     };
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina-view planes"),
+        label: Some("clavilux-view planes"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -708,13 +708,13 @@ fn yuv_pipeline(
         ],
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina-view"),
+        label: Some("clavilux-view"),
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
     let make = |entry_point| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("columbina-view"),
+            label: Some("clavilux-view"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -759,11 +759,11 @@ fn rgb_pipeline_source(
     viewport: bool,
 ) -> Pipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina-view composed frame"),
+        label: Some("clavilux-view composed frame"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina-view composed frame"),
+        label: Some("clavilux-view composed frame"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -794,13 +794,13 @@ fn rgb_pipeline_source(
         ],
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina-view composed frame"),
+        label: Some("clavilux-view composed frame"),
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
     let make = |entry_point| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("columbina-view composed frame"),
+            label: Some("clavilux-view composed frame"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -837,11 +837,11 @@ fn rgb_pipeline_source(
 /// The pipeline that maps the picture drawn in [`MAPPED_FORMAT`] onto targets of `format`.
 fn display_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> Pipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("columbina-view mapping"),
+        label: Some("clavilux-view mapping"),
         source: wgpu::ShaderSource::Wgsl(include_str!("display.wgsl").into()),
     });
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("columbina-view mapping"),
+        label: Some("clavilux-view mapping"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -866,12 +866,12 @@ fn display_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> Pipel
         ],
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("columbina-view mapping"),
+        label: Some("clavilux-view mapping"),
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("columbina-view mapping"),
+        label: Some("clavilux-view mapping"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -1130,7 +1130,7 @@ mod tests {
         });
         assert!(rgb.iter().all(|pixel| *pixel == [0; 3]));
     }
-    use columbina_media::PictureFormat;
+    use clavilux_media::PictureFormat;
     use std::sync::Arc;
 
     #[test]
@@ -1264,7 +1264,7 @@ mod tests {
     }
 
     // What follows draws with the graphics card, into a texture that is read back. Without an
-    // adapter or backend the tests are skipped, unless COLUMBINA_REQUIRE_GPU is 1.
+    // adapter or backend the tests are skipped, unless CLAVILUX_REQUIRE_GPU is 1.
 
     pub(super) struct Gpu {
         pub(super) device: wgpu::Device,
@@ -1272,7 +1272,7 @@ mod tests {
     }
 
     pub(super) fn gpu() -> Option<Gpu> {
-        let gpu = columbina_compose::gpu_for_tests()?;
+        let gpu = clavilux_compose::gpu_for_tests()?;
         Some(Gpu {
             device: gpu.device().clone(),
             queue: gpu.queue().clone(),
@@ -1566,7 +1566,7 @@ mod tests {
                 }
             }
         }
-        yuv::native_of(columbina_media::Picture {
+        yuv::native_of(clavilux_media::Picture {
             frame: 0,
             width,
             height,
@@ -1896,8 +1896,8 @@ mod tests {
     }
 
     /// The pixels of the picture composed by itself into a preview of its size, as R'G'B'.
-    fn composed(gpu: &Arc<columbina_compose::Gpu>, picture: &NativePicture) -> Vec<[u8; 3]> {
-        use columbina_compose::{Compositor, LayerColor, Scene, SceneLayer, Source, Target};
+    fn composed(gpu: &Arc<clavilux_compose::Gpu>, picture: &NativePicture) -> Vec<[u8; 3]> {
+        use clavilux_compose::{Compositor, LayerColor, Scene, SceneLayer, Source, Target};
         let mut compositor = Compositor::new(Arc::clone(gpu));
         let target = Target::preview(gpu, picture.width, picture.height).unwrap();
         let scene = Scene {
@@ -1905,14 +1905,14 @@ mod tests {
             height: picture.height,
             layers: vec![SceneLayer {
                 source: Source::Picture(Arc::new(picture.clone()), 0),
-                transform: columbina_compose::Transform::NONE,
+                transform: clavilux_compose::Transform::NONE,
                 opacity: 1.0,
                 color: LayerColor {
                     coding: YuvCoding::of_native(picture),
                     ..LayerColor::default()
                 },
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             }],
             ..Scene::default()
         };
@@ -1930,7 +1930,7 @@ mod tests {
     /// Add to `pictures` (of the sizes of `size`, made by the test below, in its order) ones
     /// of chroma sited centre, of alpha of a plane of its own, and of R'G'B'A with alpha.
     fn add_sited_and_alpha(pictures: &mut Vec<NativePicture>, size: (u32, u32)) {
-        use columbina_compose::ColorRange;
+        use clavilux_compose::ColorRange;
         // Chroma sited elsewhere than left: of 4:2:0 and 4:2:2, centred.
         for index in [0, 2] {
             let mut centred = pictures[index].clone();
@@ -1939,7 +1939,7 @@ mod tests {
         }
         // Alpha of 4:4:4 in a plane of its own, straight, rising across: over black.
         let mut prores = pictures[3].clone();
-        prores.alpha = columbina_media::Alpha::Straight;
+        prores.alpha = clavilux_media::Alpha::Straight;
         prores.alpha_plane = vec![0; prores.luma.len()];
         for y in 0..size.1 as usize {
             for x in 0..size.0 as usize {
@@ -1955,11 +1955,8 @@ mod tests {
             [f64::from(x) / 31.0, f64::from(y) / 15.0, 0.5, alpha]
         };
         for (format, alpha) in [
-            (PictureFormat::Rgba64, columbina_media::Alpha::Straight),
-            (
-                PictureFormat::RgbaF16,
-                columbina_media::Alpha::Premultiplied,
-            ),
+            (PictureFormat::Rgba64, clavilux_media::Alpha::Straight),
+            (PictureFormat::RgbaF16, clavilux_media::Alpha::Premultiplied),
         ] {
             let stride = size.0 as usize * 8;
             let mut plane = vec![0; stride * size.1 as usize];
@@ -1995,8 +1992,8 @@ mod tests {
 
     #[test]
     fn a_picture_is_drawn_by_its_own_sampling_matrix_and_range_as_the_compositor_draws_it() {
-        use columbina_compose::{ColorRange, YuvMatrix};
-        let Some(shared) = columbina_compose::gpu_for_tests() else {
+        use clavilux_compose::{ColorRange, YuvMatrix};
+        let Some(shared) = clavilux_compose::gpu_for_tests() else {
             return;
         };
         let gpu = Gpu {

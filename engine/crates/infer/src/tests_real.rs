@@ -40,7 +40,7 @@ use crate::tensor::{Input, Output, OutputData};
 const SLACK: f64 = 1e-3;
 
 /// The variable of the environment that names the folder of the models' files.
-const MODELS_VARIABLE: &str = "COLUMBINA_REAL_MODELS";
+const MODELS_VARIABLE: &str = "CLAVILUX_REAL_MODELS";
 
 /// The rows and the columns that a picture of a dynamic size is given: a photo of 3:2, each a
 /// multiple of 32 (as `MODNet` needs).
@@ -72,8 +72,8 @@ struct Report {
 }
 
 #[test]
-#[ignore = "needs COLUMBINA_ORT, the folder of onnxruntime.dll (libonnxruntime.dylib on macOS; \
-            ONNX Runtime 1.24 or later, for the processor), and COLUMBINA_REAL_MODELS, a folder \
+#[ignore = "needs CLAVILUX_ORT, the folder of onnxruntime.dll (libonnxruntime.dylib on macOS; \
+            ONNX Runtime 1.24 or later, for the processor), and CLAVILUX_REAL_MODELS, a folder \
             of the models' files, each named as the mirror names it (<id>-<version>-<name>, as \
             the release ai-models-1 holds them) or put in a folder of its model's id; run alone, \
             with --nocapture"]

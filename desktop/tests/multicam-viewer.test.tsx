@@ -164,7 +164,7 @@ describe('the Multicam Viewer of a page', () => {
     key({ key: '{', code: 'BracketLeft', altKey: true, shiftKey: true });
     expect(hook.result.current.which).toBe('both');
     // What a click switches is kept for the next time.
-    expect(JSON.parse(localStorage.getItem('columbina.multicamViewer') ?? 'null')).toMatchObject({ which: 'both' });
+    expect(JSON.parse(localStorage.getItem('clavilux.multicamViewer') ?? 'null')).toMatchObject({ which: 'both' });
   });
 
   it('leaves the keys 1–9 to the timeline, which takes them as Multicam Cut and Multicam Switch, and pages with Alt+Shift and an arrow', async () => {
@@ -188,7 +188,7 @@ describe('the Multicam Viewer of a page', () => {
   });
 
   it('switches to the angle before by ⇧⌘← on a Mac, which holds ⌘ in the place of Ctrl, but not with Ctrl besides', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const { bridge, hook } = mount(state(true, grid()));
     act(() => hook.result.current.setOn(true));
     await settle();
@@ -201,7 +201,7 @@ describe('the Multicam Viewer of a page', () => {
   });
 
   it('switches no angle by Shift and an arrow with the Windows key held on Windows, with Ctrl or without', async () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const { bridge, hook } = mount(state(true, grid()));
     act(() => hook.result.current.setOn(true));
     await settle();

@@ -1,5 +1,5 @@
 //! `ProRes` RAW, decoded by libav's own decoder (`prores_raw`) and developed by the engine
-//! (`columbina_raw`): the third kind of [`RawSource`] of [`crate::raw`], beside the plugins.
+//! (`clavilux_raw`): the third kind of [`RawSource`] of [`crate::raw`], beside the plugins.
 //!
 //! # What libav gives
 //!
@@ -68,8 +68,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use columbina_raw::colour::{self, Matrix};
-use columbina_raw::{
+use clavilux_raw::colour::{self, Matrix};
+use clavilux_raw::{
     Area, CameraColour, Cfa, Demosaic, Develop, Developed, Highlights, Mosaic, Sensor, SensorLevels,
 };
 use ff::format::Pixel;
@@ -388,7 +388,7 @@ pub(crate) fn thumbnail(
     let undeveloped = undeveloped(frame)?;
     let develop = Develop::as_shot(&undeveloped.sensor, Demosaic::Superpixel)
         .map_err(|error| refused(&error.to_string()))?;
-    let developed = columbina_raw::develop(&undeveloped.mosaic, &undeveloped.sensor, &develop)
+    let developed = clavilux_raw::develop(&undeveloped.mosaic, &undeveloped.sensor, &develop)
         .map_err(|error| refused(&error.to_string()))?;
     Ok(rgba_of(&developed, width, height))
 }
@@ -819,7 +819,7 @@ fn probed(path: &Path) -> Result<Probed, MediaError> {
     let mut facts = crate::probe::libav_facts(path)?;
     let mut decoder = VideoDecoder::open(path, Hardware::Off)?;
     let first = undeveloped(decoder.decoded_at(0)?.raw())?;
-    let area = columbina_raw::develop::area_of(&first.mosaic, &first.sensor)
+    let area = clavilux_raw::develop::area_of(&first.mosaic, &first.sensor)
         .map_err(|error| refused(&error.to_string()))?;
     let video = facts.video.as_mut().ok_or(MediaError::NoVideo)?;
     video.width = area.width;
@@ -828,7 +828,7 @@ fn probed(path: &Path) -> Result<Probed, MediaError> {
     CODEC.clone_into(&mut video.codec);
     let (rate, duration) = (video.rate, facts.duration);
     let frames = if duration.ticks > 0 {
-        columbina_model::span::media_frame(duration.ticks - 1, rate, duration) + 1
+        clavilux_model::span::media_frame(duration.ticks - 1, rate, duration) + 1
     } else {
         0
     };

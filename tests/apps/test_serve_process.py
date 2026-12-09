@@ -1,4 +1,4 @@
-"""``columbina serve`` as a process of its own, driven over real pipes.
+"""``clavilux serve`` as a process of its own, driven over real pipes.
 
 Everything else that is tested of the service process is tested inside the
 process of the tests. Here the program is started the way a desktop
@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from columbina.builtin_tools import shell
+from clavilux.builtin_tools import shell
 from support.launch import profile
 
 SIX_TIMES_SEVEN = "python -c 'print(6 * 7)'"
@@ -36,7 +36,7 @@ class Program:
 
     def __init__(self, arguments: list[str], env: dict[str, str]) -> None:
         self._child = subprocess.Popen(
-            [sys.executable, "-m", "columbina", "serve", *arguments],
+            [sys.executable, "-m", "clavilux", "serve", *arguments],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -159,7 +159,7 @@ def started(home: Path, work: Path, tmp_path: Path) -> Iterator[Callable[..., Pr
             for name, value in os.environ.items()
             if not re.search("KEY|TOKEN|SECRET|PASSWORD", name.upper())
         }
-        env["COLUMBINA_HOME"] = str(home)
+        env["CLAVILUX_HOME"] = str(home)
         env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), env.get("PYTHONPATH", "")])
         program = Program(["--profile", chosen, "--cwd", str(work)], env)
         programs.append(program)
@@ -228,7 +228,7 @@ def test_a_conversation_is_held_over_the_pipes_of_a_real_process(
 CHATTY = """
 import os
 
-from columbina.session import SESSION_EVENT
+from clavilux.session import SESSION_EVENT
 
 name = "chatty"
 

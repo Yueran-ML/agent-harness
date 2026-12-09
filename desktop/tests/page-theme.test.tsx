@@ -55,13 +55,13 @@ function shellWith(themes: ThemeEntry[]) {
   let listed = themes;
   const heard = new Set<() => void>();
   const shelf = {
-    list: vi.fn(async () => ({ folder: 'C:\\Users\\me\\AppData\\Roaming\\Columbina\\themes', themes: listed })),
+    list: vi.fn(async () => ({ folder: 'C:\\Users\\me\\AppData\\Roaming\\Clavilux\\themes', themes: listed })),
     save: vi.fn(), remove: vi.fn(), importFile: vi.fn(), exportFile: vi.fn(), openFolder: vi.fn(),
     previewBar: vi.fn(async () => {}),
     onChanged: vi.fn((listener: () => void) => { heard.add(listener); return () => { heard.delete(listener); }; }),
   };
   const setTheme = vi.fn(async (_theme: string) => {});
-  vi.stubGlobal('columbina', { setTheme, themes: shelf });
+  vi.stubGlobal('clavilux', { setTheme, themes: shelf });
   return {
     shelf, setTheme,
     change: async (next: ThemeEntry[]) => {

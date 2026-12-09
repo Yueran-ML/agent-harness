@@ -23,8 +23,8 @@ use std::sync::{Arc, Condvar, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use columbina_media::MediaError;
-use columbina_model::{AudioStream, Id, Identity, Op, Project};
+use clavilux_media::MediaError;
+use clavilux_model::{AudioStream, Id, Identity, Op, Project};
 use serde_json::json;
 use tokio::sync::Mutex;
 
@@ -92,7 +92,7 @@ pub(super) fn wanted(project: &Project) -> Vec<Wanted> {
 pub(super) fn read(wanted: &Wanted) -> Found {
     let path = Path::new(&wanted.path);
     // Not there, or not to be read now.
-    let Ok(identity) = columbina_media::identity(path) else {
+    let Ok(identity) = clavilux_media::identity(path) else {
         return Found::Later;
     };
     let seen = Seen {
@@ -102,7 +102,7 @@ pub(super) fn read(wanted: &Wanted) -> Found {
     if identity.digest != wanted.identity.digest {
         return Found::Kept(seen);
     }
-    match columbina_media::sounds(path) {
+    match clavilux_media::sounds(path) {
         Ok(sounds) => {
             let layout = sounds
                 .streams
@@ -184,7 +184,7 @@ impl Reader {
         let stop = Arc::new((std::sync::Mutex::new(false), Condvar::new()));
         let stopped = Arc::clone(&stop);
         let spawned = std::thread::Builder::new()
-            .name("columbina-streams".into())
+            .name("clavilux-streams".into())
             .spawn(move || {
                 let mut memory = Memory::default();
                 loop {
@@ -393,13 +393,13 @@ fn set(
 mod tests {
     use super::*;
 
-    use columbina_model::Project;
+    use clavilux_model::Project;
 
     /// The sample project, its m1 a file of `path` as it is now.
     fn project_of(path: &Path) -> Project {
         let mut project = Project::sample();
         project.media[0].path = path.to_str().unwrap().into();
-        project.media[0].identity = columbina_media::identity(path).unwrap();
+        project.media[0].identity = clavilux_media::identity(path).unwrap();
         project
     }
 

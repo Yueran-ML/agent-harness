@@ -7,8 +7,8 @@ from typing import cast
 
 import pytest
 
-from columbina.workflows.script import MAX_NESTING, MAX_SOURCE, ScriptInvalid, parsed
-from columbina.workflows.script.syntax import (
+from clavilux.workflows.script import MAX_NESTING, MAX_SOURCE, ScriptInvalid, parsed
+from clavilux.workflows.script.syntax import (
     EXPRESSIONS,
     GLOBALS,
     OTHER_NODES,

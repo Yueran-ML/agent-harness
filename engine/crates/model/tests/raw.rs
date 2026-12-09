@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use columbina_model::raw::{in_force, levels, CameraRaw, RawLevel, RawValue, MOST_SETTINGS};
-use columbina_model::super_scale::SuperScale;
-use columbina_model::{apply, Op, OpError, Project};
+use clavilux_model::raw::{in_force, levels, CameraRaw, RawLevel, RawValue, MOST_SETTINGS};
+use clavilux_model::super_scale::SuperScale;
+use clavilux_model::{apply, Op, OpError, Project};
 
 /// Settings of the pairs given.
 fn settings(pairs: &[(&str, RawValue)]) -> CameraRaw {
@@ -34,7 +34,7 @@ fn sample() -> (Project, String, String, String) {
 }
 
 fn clip_raw(project: &Project, clip: &str) -> Option<CameraRaw> {
-    columbina_model::raw::clip_of(project, clip)
+    clavilux_model::raw::clip_of(project, clip)
         .expect("the clip is there")
         .raw
         .clone()
@@ -145,7 +145,7 @@ fn the_settings_in_force_are_those_of_the_clip_over_the_medias_over_the_projects
         apply(&mut project, op).unwrap();
     }
     let of_media = project.media.iter().find(|m| m.id == media).unwrap();
-    let of_clip = columbina_model::raw::clip_of(&project, &clip);
+    let of_clip = clavilux_model::raw::clip_of(&project, &clip);
     assert_eq!(
         in_force(&project, of_media, of_clip, source),
         settings(&[

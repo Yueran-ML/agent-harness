@@ -33,11 +33,11 @@
 use std::f64::consts::{PI, TAU};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use columbina_model::layers::LayerContent;
-use columbina_model::{Frame, Look, Project};
-use columbina_pixels::raster::Combine;
-use columbina_pixels::Store;
-use columbina_view::{Button, Cursor, PointerKind};
+use clavilux_model::layers::LayerContent;
+use clavilux_model::{Frame, Look, Project};
+use clavilux_pixels::raster::Combine;
+use clavilux_pixels::Store;
+use clavilux_view::{Button, Cursor, PointerKind};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -986,7 +986,7 @@ pub(super) mod tests {
     //! [`begun`], [`Fixture`]).
     //!
     //! The tests that draw need a graphics card (or the software adapter of the system): without
-    //! one they are skipped, as the photos' are (`columbina_compose::gpu_for_tests`).
+    //! one they are skipped, as the photos' are (`clavilux_compose::gpu_for_tests`).
     //!
     //! Bounds of this file that are guesses until the tests run:
     //!
@@ -995,10 +995,10 @@ pub(super) mod tests {
     //! | 1e-6 of a pixel between a corner taken to the picture by `select` and by the frame | `a_marquee_dragged_on_a_straightened_photo_selects_the_polygon_of_the_picture_under_it` | the two ways back through the frame differ in their last bits |
     //! | 1e-9 of a pixel about the box dragged, for the points of an ellipse drawn | `the_marquee_bound_draws_its_outline_while_it_is_dragged_and_commits_as_it_is_let_go` | a frame that changes nothing takes a point there and back in floats |
 
-    use columbina_model::beauty::{Reshape, Style};
-    use columbina_model::grade::Composite;
-    use columbina_model::layers::{self, Hash, Layer, Selection};
-    use columbina_pixels::{raster, read_r8, Digest, Plane, Rect};
+    use clavilux_model::beauty::{Reshape, Style};
+    use clavilux_model::grade::Composite;
+    use clavilux_model::layers::{self, Hash, Layer, Selection};
+    use clavilux_pixels::{raster, read_r8, Digest, Plane, Rect};
     use serde_json::json;
 
     use super::*;
@@ -1101,7 +1101,7 @@ pub(super) mod tests {
             frame: &Frame,
             pixel: impl Fn(u32, u32) -> [u8; 3],
         ) -> Option<Fixture> {
-            let gpu = columbina_compose::gpu_for_tests()?;
+            let gpu = clavilux_compose::gpu_for_tests()?;
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("still.png");
             photos::png(&path, size.0, size.1, pixel);

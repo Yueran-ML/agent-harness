@@ -25,8 +25,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
-import columbina
-from columbina.llm import LlmRequest
+import clavilux
+from clavilux.llm import LlmRequest
 
 __all__ = ["copy_of", "neutral", "neutral_requests", "neutral_screen"]
 
@@ -93,7 +93,7 @@ def neutral_screen(lines: Sequence[str], work: Path, shell: str) -> str:
         shell: The name of the tool that runs commands.
     """
     text = "\n".join(lines).replace(str(work), WORK) + "\n"
-    text = text.replace(f"Columbina {columbina.__version__} ", "Columbina VERSION ", 1)
+    text = text.replace(f"Clavilux {clavilux.__version__} ", "Clavilux VERSION ", 1)
     named = re.escape(shell)
     text = re.sub(rf"^(. ){named}( |$)", r"\1shell\2", text, flags=re.MULTILINE)
     text = re.sub(rf"^{named}( asks for a yes)", r"shell\1", text, flags=re.MULTILINE)

@@ -12,7 +12,7 @@
 //! nothing of 16 bits or of floats is lost, and a colour beyond its gamut is a value below 0
 //! rather than one cut off.
 
-use columbina_model::{Gamma, Gamut, InputSpace};
+use clavilux_model::{Gamma, Gamut, InputSpace};
 use moxcms::{
     ColorProfile, DataColorSpace, Layout, RenderingIntent, ToneReprCurve, TransformOptions,
 };

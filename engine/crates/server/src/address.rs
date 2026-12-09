@@ -2,9 +2,9 @@
 //!
 //! The address is made from a hash of the directory of the project as it is written in full:
 //! the first 16 hexadecimal digits of its SHA-256, so that two engines of one project would
-//! listen at the same name. On Windows it is the named pipe `\\.\pipe\columbina-engine-<hash>`.
+//! listen at the same name. On Windows it is the named pipe `\\.\pipe\clavilux-engine-<hash>`.
 //! Elsewhere it is the socket `<hash>.sock` in a directory of the user that only the user can
-//! open: `$XDG_RUNTIME_DIR/columbina/`, or else `$TMPDIR/columbina-<uid>/` (`/tmp` when there
+//! open: `$XDG_RUNTIME_DIR/clavilux/`, or else `$TMPDIR/clavilux-<uid>/` (`/tmp` when there
 //! is no `TMPDIR`). It is never in the directory of the project, whose path may be too long for
 //! the name of a socket, or be on a file system that has no sockets.
 //!
@@ -45,7 +45,7 @@ impl Address {
     pub fn of(dir: &Path) -> io::Result<Address> {
         use interprocess::local_socket::{GenericNamespaced, ToNsName};
 
-        let base = format!("columbina-engine-{}", hash_of(dir));
+        let base = format!("clavilux-engine-{}", hash_of(dir));
         let text = format!(r"\\.\pipe\{base}");
         let name = base.to_ns_name::<GenericNamespaced>()?;
         Ok(Address { text, name })
@@ -103,10 +103,10 @@ fn sockets_dir() -> io::Result<std::path::PathBuf> {
             .filter(|path| path.is_absolute())
     };
     let dir = match absolute("XDG_RUNTIME_DIR") {
-        Some(runtime) => runtime.join("columbina"),
+        Some(runtime) => runtime.join("clavilux"),
         None => absolute("TMPDIR")
             .unwrap_or_else(|| PathBuf::from("/tmp"))
-            .join(format!("columbina-{uid}")),
+            .join(format!("clavilux-{uid}")),
     };
     match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
         Ok(()) => {}

@@ -1,5 +1,5 @@
 //! Readers of the currently playing graph. No object here is accessed by the real-time thread.
-use columbina_audio::graph::{FxGraph, FxOwner, FxReader, Graph, Owner};
+use clavilux_audio::graph::{FxGraph, FxOwner, FxReader, Graph, Owner};
 use serde_json::{json, Value};
 use std::sync::{Mutex, OnceLock};
 fn graphs() -> &'static Mutex<Vec<(String, FxGraph)>> {
@@ -50,9 +50,9 @@ pub(crate) fn shown(timeline: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_audio::graph::{Options, Purpose};
-    use columbina_model::audio::fx::{LimiterFx, NoiseReductionFx, StereoWidthFx};
-    use columbina_model::{Effect, Insert, Project, TrackKind};
+    use clavilux_audio::graph::{Options, Purpose};
+    use clavilux_model::audio::fx::{LimiterFx, NoiseReductionFx, StereoWidthFx};
+    use clavilux_model::{Effect, Insert, Project, TrackKind};
     #[test]
     fn reads_only_current_playing_graph_and_preserves_insert_identity() {
         let mut p = Project::sample();
@@ -87,7 +87,7 @@ mod tests {
         let mut feed = |_: usize,
                         _: std::ops::Range<i64>,
                         out: &mut [&mut [f32]]|
-         -> Result<(), columbina_audio::feed::FeedError> {
+         -> Result<(), clavilux_audio::feed::FeedError> {
             for c in out {
                 c.fill(0.2);
             }

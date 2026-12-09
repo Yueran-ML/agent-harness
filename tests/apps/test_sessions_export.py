@@ -1,15 +1,15 @@
-"""``columbina sessions export``: a stored session written as a page."""
+"""``clavilux sessions export``: a stored session written as a page."""
 
 import asyncio
 from pathlib import Path
 
 import pytest
 
-import columbina.agent
-import columbina.session
-from columbina.apps.launcher import main
-from columbina.kernel import Context
-from columbina.session import SESSIONS
+import clavilux.agent
+import clavilux.session
+from clavilux.apps.launcher import main
+from clavilux.kernel import Context
+from clavilux.session import SESSIONS
 from support.told_sessions import HAPPENED
 
 
@@ -17,8 +17,8 @@ def stored_one(home: Path, work: Path) -> str:
     async def write() -> str:
         ctx = Context()
         try:
-            await ctx.plugin(columbina.session, {"root": home / "sessions"})
-            await ctx.plugin(columbina.agent)
+            await ctx.plugin(clavilux.session, {"root": home / "sessions"})
+            await ctx.plugin(clavilux.agent)
             session = ctx.use(SESSIONS).create(ctx, work, session_id="s-1")
             for data in HAPPENED:
                 session.append(data)

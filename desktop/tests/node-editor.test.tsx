@@ -41,7 +41,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; });
 
 const corrector = (id: string, given: { label?: string; enabled?: boolean; matched?: boolean } = {}): GradeNode => ({
   id, kind: 'corrector', label: given.label ?? '', enabled: given.enabled ?? true,
@@ -117,7 +117,7 @@ function fakeEngine(timeline: Timeline = timelineOf()) {
     return [];
   };
   const bridge = {
-    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.columbina/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
+    open: vi.fn(async () => { const opened = { session: 1, project: 'F:/film/.clavilux/studio', owned: true, pid: 9, revision }; listeners.forEach(listener => listener({ kind: 'opened', ...opened })); return opened; }),
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return new Promise(() => {});
@@ -604,7 +604,7 @@ describe('the menus', () => {
   });
 
   it('of a node write the key of Delete Node with ⌦ on macOS, where the key marked delete is Backspace, which deletes no node', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     await mount();
     fireEvent.contextMenu(nodeOf('n4'), { clientX: 200, clientY: 60 });
     const item = screen.getByRole('menuitem', { name: 'Delete Node' });
@@ -614,7 +614,7 @@ describe('the menus', () => {
   });
 
   it('of a node write the key of Delete Node as Windows writes it on Windows', async () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     await mount();
     fireEvent.contextMenu(nodeOf('n4'), { clientX: 200, clientY: 60 });
     const item = screen.getByRole('menuitem', { name: 'Delete Node' });
@@ -747,7 +747,7 @@ describe('refusals and the history', () => {
 
 describe('the Color page on other systems', () => {
   it('is not there on Linux, so no key of the node editor sends anything', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'linux' };
     const engine = fakeEngine();
     render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
     await settle();
@@ -801,7 +801,7 @@ describe('the rules of the node editor', () => {
   });
 
   it('take ⌘ for Ctrl on a Mac, which holds it in its place, and leave ⌘H and ⌘Y to the system', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     expect(nodeKey(k('d', { meta: true, code: 'KeyD' }))).toEqual({ kind: 'enable' });
     expect(nodeKey(k('c', { meta: true, code: 'KeyC' }))).toEqual({ kind: 'copy' });
     expect(nodeKey(k('v', { meta: true, code: 'KeyV' }))).toEqual({ kind: 'paste' });
@@ -818,7 +818,7 @@ describe('the rules of the node editor', () => {
   });
 
   it('take no key with the Windows key held on Windows, with Ctrl, with Alt, with Shift or alone', () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     for (const fields of [{ meta: true }, { meta: true, ctrl: true }, { meta: true, alt: true }, { meta: true, shift: true }]) {
       for (const [value, code] of [['d', 'KeyD'], ['c', 'KeyC'], ['v', 'KeyV'], ['s', 'KeyS'], ['e', 'KeyE'], ['z', 'KeyZ'], ['y', 'KeyY'], ['Home', 'Home'], ['Delete', 'Delete'], ['=', 'Equal']]) {
         expect(nodeKey(k(value, { ...fields, code }))).toBeNull();

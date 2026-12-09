@@ -11,7 +11,7 @@
 //! leaves; on up it is laid into the Retouch layer as one `set_layer` (or the `add_layer` of a new
 //! one, below the lowest warp), one step.
 
-use columbina_pixels::{Plane, Rect};
+use clavilux_pixels::{Plane, Rect};
 
 use super::heal::{byte, Coverage, Laying, Patch, Pixels, Sourced};
 use super::{Tool, ToolContext, ToolRefusal, ToolSpec};

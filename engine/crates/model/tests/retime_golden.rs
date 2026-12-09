@@ -1,10 +1,10 @@
 //! Where clips with speed points read their source, as the engine finds it (`retime`, `span`,
 //! [`KeyClock`] and the pieces of sound of `resolve`), written out for the copies of this
 //! arithmetic that clients keep: the desktop (`desktop/src/studio/retime.ts`) and the agent
-//! (`src/columbina/video/retime.py`) are each held to every number here that they have a
+//! (`src/clavilux/video/retime.py`) are each held to every number here that they have a
 //! function for (PROTOCOL.md, "speed points").
 //!
-//! The file `tests/data/retime.json` is written anew when `COLUMBINA_WRITE_EXAMPLES=1` is set;
+//! The file `tests/data/retime.json` is written anew when `CLAVILUX_WRITE_EXAMPLES=1` is set;
 //! otherwise it is checked to be as the engine finds the numbers now. It is a list of cases,
 //! one on each line. A case is a clip of media on a timeline, and what the engine finds for it:
 //!
@@ -37,12 +37,12 @@
 
 use std::path::Path;
 
-use columbina_model::keyframes::KeyClock;
-use columbina_model::resolve::{audio_between, samples_at, AudioPiece};
-use columbina_model::retime::{Course, Retime, SignedSpeed, Sounding, SpeedPoint};
-use columbina_model::shared::shared;
-use columbina_model::span;
-use columbina_model::{Clip, Media, Project, Rate, Time, LARGEST};
+use clavilux_model::keyframes::KeyClock;
+use clavilux_model::resolve::{audio_between, samples_at, AudioPiece};
+use clavilux_model::retime::{Course, Retime, SignedSpeed, Sounding, SpeedPoint};
+use clavilux_model::shared::shared;
+use clavilux_model::span;
+use clavilux_model::{Clip, Media, Project, Rate, Time, LARGEST};
 use serde_json::{json, Value};
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/retime.json");
@@ -597,7 +597,7 @@ fn written() -> String {
 #[test]
 fn the_numbers_of_speed_points_are_written_as_the_engine_finds_them() {
     let text = written();
-    if std::env::var("COLUMBINA_WRITE_EXAMPLES").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_EXAMPLES").as_deref() == Ok("1") {
         std::fs::write(FILE, &text).unwrap();
         return;
     }
@@ -606,6 +606,6 @@ fn the_numbers_of_speed_points_are_written_as_the_engine_finds_them() {
     assert!(
         read(&kept).is_some() && read(&kept) == read(&text),
         "{FILE} is not as the engine finds the numbers of speed points now: run the tests of \
-         columbina-model with COLUMBINA_WRITE_EXAMPLES=1 to write it anew"
+         clavilux-model with CLAVILUX_WRITE_EXAMPLES=1 to write it anew"
     );
 }

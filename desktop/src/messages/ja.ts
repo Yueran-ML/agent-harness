@@ -62,6 +62,26 @@ const afterLimit = '次のステップの前で止まりました。続けさせ
 // The days of the week, for a task that runs on one of them.
 const weekdays = { mon: '月曜日', tue: '火曜日', wed: '水曜日', thu: '木曜日', fri: '金曜日', sat: '土曜日', sun: '日曜日' };
 
+const SCHEDULE_ENDS: Readonly<Record<string, string>> = {
+  completed: '完了',
+  running: '実行中',
+  aborted: '停止',
+  blocked: 'ブロック',
+  error: 'エラー',
+  'max-tokens': '長さの上限',
+  interrupted: '中断',
+  forked: '分岐',
+  'it did not end': '正常に終了せず',
+  'passed over: its time was missed': 'スキップ（予定時刻を経過）',
+  'stopped: the program ended': '停止（プログラム終了）',
+};
+
+function scheduleEnd(end: string): string {
+  if (Object.hasOwn(SCHEDULE_ENDS, end)) return SCHEDULE_ENDS[end];
+  if (end.startsWith('it could not run: ')) return `実行失敗（${end.slice('it could not run: '.length)}）`;
+  return end;
+}
+
 export const ja: Messages = {
   duration,
 
@@ -69,7 +89,7 @@ export const ja: Messages = {
     running: { what: '実行中' },
     waitingForApproval: { what: '承認待ち' },
     done: { what: '完了' },
-    allowedByYou: 'あなたが承認',
+    allowedByYou: '承認済み',
     exited: (code: number) => ({ what: `終了コード ${code}` }),
     timedOut: {
       call: { what: 'タイムアウト', why: '制限時間を超えたため、止められました。' },
@@ -79,13 +99,13 @@ export const ja: Messages = {
       }),
       search: { what: 'タイムアウト', why: '検索に時間がかかりすぎたため、止められました。' },
     },
-    declined: { what: 'あなたが却下' },
+    declined: { what: '却下' },
     refused: {
       rule: { what: 'ルールにより拒否', why: '権限のルールが、この操作を認めていません。' },
       hook: { what: 'フックが停止', why: 'フックがこの呼び出しを通しませんでした。' },
       policy: {
         what: '承認なし',
-        why: 'この操作にはあなたの承認が必要ですが、このタスクは誰にも確認しない設定になっています。',
+        why: 'この操作には承認が必要ですが、このタスクは確認を行わない設定になっています。',
       },
       nobody: { what: '承認なし', why: 'この操作には承認が必要ですが、確認できる相手がいませんでした。' },
       approval: { what: '承認なし', why: 'この操作には承認が必要ですが、承認されませんでした。' },
@@ -114,7 +134,7 @@ export const ja: Messages = {
       programEnded: { what: '未実行', why: 'これが始まる前に、プログラムが終了しました。' },
       questionWithdrawn: {
         what: '未実行',
-        why: 'あなたへの確認は、回答の前に取り下げられました。',
+        why: '確認は、回答の前に取り下げられました。',
       },
     },
     unknownTool: { what: '存在しないツール', why: 'モデルが、存在しないツールを呼び出そうとしました。' },
@@ -127,7 +147,7 @@ export const ja: Messages = {
       },
       sandboxUnavailable: {
         what: '未実行',
-        why: 'コマンドを閉じ込めるための仕組みが見つからないため、コマンドは実行されません。',
+        why: 'コマンドを隔離するサンドボックスが利用できないため、コマンドは実行されません。',
       },
       commandTooLong: { what: 'コマンドが長すぎる', why: 'シェルが受け取れる長さを超えています。' },
       projectMoved: {
@@ -215,14 +235,14 @@ export const ja: Messages = {
     cutOff: { what: 'モデルが回答を書いている途中で、接続が切れました。' },
     malformed: { what: 'モデルサービスから、読み取れない応答が返されました。' },
     empty: { what: 'モデルから空の回答が返されました。' },
-    internal: { what: '回答の受信中に、Columbina の内部で問題が起きました。' },
+    internal: { what: '回答の受信中に、Clavilux の内部で問題が起きました。' },
     unknown: { what: 'モデルへのリクエストに失敗しました。' },
   },
 
   turn: {
     took: (seconds: number, steps: number) => `${duration(seconds)}、${steps} ステップで完了`,
     stopped: {
-      you: { what: 'あなたがこのターンを止めました。' },
+      you: { what: 'このターンを停止しました。' },
       parent: { what: 'このタスクを任せたエージェントが、ターンを止めました。' },
       hook: { what: 'フックがこのターンを止めました。' },
       budget: { what: 'このターンは、設定された上限で止められました。' },
@@ -239,9 +259,9 @@ export const ja: Messages = {
       tokens: { what: 'このターンは、トークン数の上限に達しました。', why: afterLimit },
       time: { what: 'このターンは、時間の上限に達しました。', why: afterLimit },
     },
-    inputStopped: { what: 'フックがあなたの入力を止めました。', why: '入力はモデルに送られていません。' },
+    inputStopped: { what: 'フックが入力を止めました。', why: '入力はモデルに送られていません。' },
     blocked: { what: 'このターンは、続けることが認められませんでした。' },
-    crashed: { what: 'Columbina の内部で問題が起き、ターンを続けられませんでした。' },
+    crashed: { what: 'Clavilux の内部で問題が起き、ターンを続けられませんでした。' },
     outputLimit: {
       what: '回答が途中で切れました。',
       why: 'モデルが、一回の回答で書ける上限まで書きました。',
@@ -279,9 +299,9 @@ export const ja: Messages = {
   },
 
   confinement: {
-    none: 'このコンピューターでは、コマンドを閉じ込められません。実行されたコマンドは、あなたにできることを何でも行えます。',
-    partial: 'ここでは、コマンドを一部しか閉じ込められません。コマンドがこの権限の範囲を超える可能性があります。',
-    full: 'コマンドは、この権限の範囲内に閉じ込められます。',
+    none: 'このコンピューターでは、コマンドのサンドボックスが利用できません。実行されるコマンドには、現在のユーザーと同じ権限が与えられます。',
+    partial: 'ここでは、コマンドの制限が一部しか有効になりません。コマンドがこの権限の範囲を超える可能性があります。',
+    full: 'コマンドは、サンドボックスでこの権限の範囲内に制限されます。',
   },
 
   actions: {
@@ -304,26 +324,26 @@ export const ja: Messages = {
       plan: '計画',
       planning: '計画モード',
       exportTask: 'エクスポート',
-      right: '頼んだことができた',
-      wrong: '頼んだことができなかった',
-      rewind: 'ファイルを戻す',
-      rewindYes: '戻す',
+      right: '期待どおりに完了',
+      wrong: '期待と異なる結果',
+      rewind: 'ファイルの変更を戻す',
+      rewindYes: '変更を戻す',
       keep: 'そのままにする',
       schedules: {
         title: '定期タスク',
         name: '名前',
         folder: 'フォルダー',
         chooseFolder: '選ぶ',
-        prompt: 'エージェントに頼むこと',
+        prompt: 'プロンプト',
         every: '頻度',
         kinds: { minutes: '数分ごと', hour: '毎時', day: '毎日', week: '毎週' },
-        minutes: '分、5 以上',
+        minutes: '間隔（分、5 以上）',
         at: '時刻',
         minute: '分',
         days: weekdays,
         weekday: '曜日',
-        missed: 'Columbina が閉じている間に過ぎた時刻',
-        missedKinds: { run: '開いたときに一度実行する', skip: '飛ばす' },
+        missed: 'Clavilux の終了中に予定時刻を過ぎた場合',
+        missedKinds: { run: '起動時に 1 回実行する', skip: 'スキップする' },
         add: 'タスクを追加',
         remove: '削除',
         on: '有効',
@@ -337,11 +357,11 @@ export const ja: Messages = {
           day: (time: string) => `毎日 ${time}`,
           week: (day: Weekday, time: string) => `毎週${weekdays[day]} ${time}`,
         },
-        last: (when: string, end: string) => `前回 ${when}：${end}`,
+        last: (when: string, end: string) => `前回 ${when}：${scheduleEnd(end)}`,
       },
       worktrees: {
         title: 'ワークツリー',
-        new: 'ワークツリーでタスク',
+        new: 'ワークツリーで新規タスク',
         name: 'タスクの名前',
         merge: 'マージ',
         remove: '削除',
@@ -385,18 +405,19 @@ export const ja: Messages = {
     latest: '最新へ',
     replay: 'リプレイ',
     showLog: 'ログを表示',
+    openLicences: 'ライセンスのフォルダーを開く',
     lastWords: '最後の出力',
     recentProjects: '最近のプロジェクト',
     notices: '通知',
-    tellMe: 'Columbina が回答を待っているときや、作業を終えたときに知らせる',
+    tellMe: 'Clavilux が回答を待っているときや、作業を終えたときに知らせる',
     startup: '起動',
-    loginItem: 'Windows にサインインしたときに Columbina をトレイで起動する',
-    loginItemMac: 'この Mac にログインしたときに Columbina をメニューバーで起動する',
+    loginItem: 'Windows にサインインしたときに Clavilux をトレイで起動する',
+    loginItemMac: 'この Mac にログインしたときに Clavilux をメニューバーで起動する',
 
     key: {
       title: 'モデルサービス',
       service: 'サービス',
-      ownService: '自分で追加するサービス',
+      ownService: 'カスタムサービス',
       name: '名前',
       address: 'アドレス',
       model: 'モデル',
@@ -436,7 +457,7 @@ export const ja: Messages = {
     effort: {
       title: '思考の深さ',
       button: (level: string) => `思考：${level}`,
-      names: { default: '既定', off: 'オフ', low: '低', high: '高', max: '最高', ultra: 'Ultra 全力' },
+      names: { default: '既定', off: 'オフ', low: '低', high: '高', max: '最高', ultra: 'Ultra' },
     },
 
     attachments: {
@@ -455,7 +476,7 @@ export const ja: Messages = {
       newCode: '新しいコードを取得',
       tryAgain: 'もう一度試す',
       checkAgain: 'もう一度確認',
-      repositories: 'Columbina がアクセスできるリポジトリ',
+      repositories: 'Clavilux がアクセスできるリポジトリ',
       chooseRepositories: 'リポジトリを選ぶ',
       manageRepositories: 'リポジトリを管理',
       signOut: 'サインアウト',
@@ -535,19 +556,19 @@ export const ja: Messages = {
       folder: 'フォルダーを開く',
       checkAgain: 'もう一度確認',
       copyCode: 'コードをコピー',
-      pair: (platform: string) => `${beforeWord(platform)}でボットと個別にチャットし、このコードを送ってください`,
+      pair: (platform: string) => `このコードを${between(platform)}のボットとの 1 対 1 のチャットで送ってください`,
       appId: 'AppID',
       secret: 'AppSecret',
       store: '確認して保存',
       storing: '確認しています',
-      steps: 'オープンプラットフォームですること',
-      next: '次にすること',
+      steps: 'オープンプラットフォームで行うこと',
+      next: '次の手順',
     },
 
     assistantThinking: {
       model: 'モデル',
       effort: '思考の深さ',
-      followModel: 'Columbina が使っているモデル',
+      followModel: 'Clavilux が使っているモデル',
       keep: '保存',
       levels: { follow: '全体に合わせる', default: 'サービスの既定', off: '考えない', low: '低', high: '高', max: '最大' },
     },
@@ -565,9 +586,9 @@ export const ja: Messages = {
     },
 
     notice: {
-      consent: 'Columbina が承認を求めています',
-      finished: 'Columbina の作業が終わりました',
-      stopped: 'Columbina が止まりました',
+      consent: 'Clavilux が承認を求めています',
+      finished: 'Clavilux の作業が終わりました',
+      stopped: 'Clavilux が止まりました',
     },
     mute: '音を消す',
     unmute: '音を出す',
@@ -589,7 +610,7 @@ export const ja: Messages = {
       choose: 'ファイルを選ぶ',
       change: '別のファイルを選ぶ',
       play: '再生',
-      useKept: 'アプリケーションフォルダーの音楽を使う',
+      useKept: '内蔵の音楽を使う',
       remove: '削除',
       stands: {
         loading: '読み込み中',
@@ -625,7 +646,7 @@ export const ja: Messages = {
     },
     context: (percent: number) => `コンテキスト ${percent}%`,
     contextWindow: 'コンテキスト',
-    usage: 'このタスクのトークン',
+    usage: 'トークン使用量',
     usageIn: '入力',
     usageOut: '出力',
     usageCached: 'キャッシュ',
@@ -674,7 +695,7 @@ export const ja: Messages = {
       list: '一覧',
       search: '検索',
       run: '実行',
-      todo: 'やることを記録',
+      todo: 'TODO リストを更新',
       skill: 'スキルを使用',
       subagent: '委任',
       githubRepos: 'GitHub のリポジトリを一覧',
@@ -687,30 +708,30 @@ export const ja: Messages = {
       other: (tool: string) => `${tool} を呼び出し`,
     },
     subagentKind: 'サブエージェントの種類',
-    input: '渡した内容',
-    output: '返ってきた内容',
+    input: '入力',
+    output: '出力',
     noOutput: '出力なし',
     showAllLines: (lines: number) => `全 ${lines} 行を表示`,
     before: '変更前',
     after: '変更後',
-    thought: '考えたこと',
-    thinking: '考え中',
-    writing: '執筆中',
+    thought: '思考内容',
+    thinking: '思考中',
+    writing: '生成中',
     preparing: '呼び出しを準備中',
     saidOnTheWay: '途中で追加',
-    steeredAway: 'あなたの言葉で方向を変えました',
+    steeredAway: '追加の指示で方針を変更',
     waiting: '読み取り待ち',
     summary: 'これまでの対話の要約',
 
-    placeholderIdle: 'Columbina に頼みたいことを入力',
-    placeholderChat: 'Columbina に話しかける',
+    placeholderIdle: 'Clavilux に依頼する内容を入力',
+    placeholderChat: 'Clavilux に話しかける',
     placeholderRunning: '次のステップへの補足を入力',
     placeholderNoProject: 'まずプロジェクトを開いてください',
-    placeholderStarting: 'Columbina を起動しています',
+    placeholderStarting: 'Clavilux を起動しています',
     placeholderOpening: 'タスクを開いています',
     placeholderStopped: 'このタスクは止まっています',
 
-    consentTitle: 'あなたの承認が必要です',
+    consentTitle: '承認が必要です',
     allowOnce: '今回だけ許可',
     allowAlways: '許可し、今後は確認しない',
     reject: '許可しない',
@@ -722,7 +743,7 @@ export const ja: Messages = {
     recentTasks: '最近のタスク',
     skills: 'スキル',
     skillGiven: (name: string | null) => (name ? `スキル：${name}` : 'スキル'),
-    skillOfTheAgent: 'Columbina が自分で読み込みます',
+    skillOfTheAgent: 'Clavilux が自分で読み込みます',
 
     appearance: '外観',
     theme: 'テーマ',
@@ -737,16 +758,16 @@ export const ja: Messages = {
       remove: '削除',
       moveToTrash: 'ごみ箱に移動',
       moveToTrashMac: 'ゴミ箱に移動',
-      title: '自分のテーマ',
+      title: 'カスタムテーマ',
       name: '名前',
       base: 'ベース',
-      groups: { surfaces: '背景', text: '文字と線', accent: 'アクセント', states: '状態', buttons: 'メインボタン', scrim: '覆い' },
+      groups: { surfaces: '背景と面', text: '文字と線', accent: 'アクセント', states: 'ステータス', buttons: 'メインボタン', scrim: 'オーバーレイ' },
       tokens: {
         'ink-0': 'ウィンドウ', 'ink-1': 'サイドパネル', 'ink-2': 'シートとカード', 'ink-3': '浮き上がりとホバー', 'ink-4': '押下',
         'moon-0': '本文', 'moon-1': '補足の文字', 'moon-2': '控えめな文字', 'moon-3': 'マーク', line: '線', 'line-strong': '強い線',
         accent: 'アクセント', 'accent-strong': '強いアクセント', 'accent-ink': 'アクセント上の文字', 'accent-wash': 'アクセントの淡い背景', focus: 'フォーカスの枠',
-        ok: '完了', 'ok-wash': '完了の淡い背景', warn: '警告', 'warn-wash': '警告の淡い背景', bad: 'エラー', 'bad-wash': 'エラーの淡い背景',
-        button: 'メインボタン', 'button-ink': 'メインボタンの文字', 'button-hover': 'メインボタンのホバー', scrim: '背景の覆い',
+        ok: '成功', 'ok-wash': '成功の淡い背景', warn: '警告', 'warn-wash': '警告の淡い背景', bad: 'エラー', 'bad-wash': 'エラーの淡い背景',
+        button: 'メインボタン', 'button-ink': 'メインボタンの文字', 'button-hover': 'メインボタンのホバー', scrim: '背景のオーバーレイ',
       },
       picker: '色',
       hex: '16 進数',
@@ -781,7 +802,7 @@ export const ja: Messages = {
     updates: {
       title: 'アップデート',
       told: (version: string) => `新バージョン ${version}`,
-      toldInFull: (version: string) => `Columbina ${version} が公開されています。ダウンロードページを開きます`,
+      toldInFull: (version: string) => `Clavilux ${version} が公開されています。ダウンロードページを開きます`,
       open: 'ダウンロードページを開く',
       skip: 'このバージョンをスキップ',
       checking: '起動時と 1 日 1 回、新しいバージョンを確認する',
@@ -795,6 +816,13 @@ export const ja: Messages = {
       openFolder: '自作ペットのフォルダーを開く',
       builtin: { moon: 'ちいさな月', cat: 'ちいさな猫', star: 'ちいさな星' },
       mine: '自作',
+    },
+    dxc: {
+      title: 'DirectX シェーダーコンパイラー',
+      accept: '同意する',
+      decline: '同意しない',
+      use: '条項に同意して、エンジンに DirectX シェーダーコンパイラーを使わせる',
+      terms: '条項',
     },
 
     // The credits and licences of what the application is made with: their labels here, and their sentences among the hints.
@@ -886,10 +914,10 @@ export const ja: Messages = {
         inverseDrt: 'SDR から HDR への変換に逆 DRT を使用', whitePoint: 'ホワイトポイント適応を使用', aware: 'カラースペース認識グレーディングツールを使用',
         resizeIn: 'リサイズ変換を適用',
         resizes: { timeline: 'タイムライン', linear: 'リニア', linear_mapped: 'リニアマップ', gamma: 'ガンマ', gamma_mapped: 'ガンママップ' },
-        graphicsWhite: 'グラフィックの白レベル', displayHdr: '可能な場合はビューアーで HDR を表示',
+        graphicsWhite: 'グラフィックの白レベル', displayHdr: '可能な場合はビューアで HDR を表示',
         acesVersion: 'ACES バージョン', idt: 'ACES 入力デバイス変換', odt: 'ACES 出力デバイス変換',
         gamutCompress: 'ACES リファレンス色域圧縮を適用', nodeLuts: 'ノード LUT の処理',
-        inputLut: '入力ルックアップテーブル', outputLut: '出力ルックアップテーブル', viewerLut: 'カラービューアールックアップテーブル',
+        inputLut: '入力ルックアップテーブル', outputLut: '出力ルックアップテーブル', viewerLut: 'カラービューアルックアップテーブル',
         lut1d: '1D ルックアップテーブル', lut3d: '3D ルックアップテーブル', noLut: 'LUT 未選択', missing: '見つかりません',
         interpolation: '3D ルックアップテーブル補間', trilinear: 'トライリニア', tetrahedral: 'テトラヘドラル', updateLists: 'リストを更新',
         openLutFolder: 'LUT フォルダーを開く', sCurve: 'コントラストに S カーブを使用', save: '保存',
@@ -959,7 +987,7 @@ export const ja: Messages = {
             user: 'マイプリセット',
           },
           amount: '適用量', last: '最後に適用', save: '現在の仕上がりをプリセットとして保存…', saveTitle: '新規プリセット', name: '名前',
-          keep: '保存する内容', sliders: '写真タブのスライダー', grade: 'カラーページのノード', saveConfirm: '保存', rename: '名前を変更',
+          keep: '保存する内容', sliders: 'フォトタブのスライダー', grade: 'カラーページのノード', saveConfirm: '保存', rename: '名前を変更',
           renameTitle: 'プリセット名を変更', renameConfirm: '変更', duplicate: '複製', copy: 'コピー', delete: '削除',
           deleteTitle: 'プリセットを削除', deleteConfirm: '削除', export: '書き出す…', exportMine: 'マイプリセットを書き出す…',
           import: '読み込む…', more: 'その他の操作', builtin: '内蔵プリセット',
@@ -978,15 +1006,15 @@ export const ja: Messages = {
             temperature: '色温度', tint: '色かぶり補正', exposure: '露光量', contrast: 'コントラスト', highlights: 'ハイライト', shadows: 'シャドウ',
             whites: '白レベル', blacks: '黒レベル', texture: 'テクスチャ', clarity: '明瞭度', dehaze: 'かすみの除去', vibrance: '自然な彩度', saturation: '彩度',
           },
-          value: '値', histogram: 'ヒストグラム', setByPreset: '最後に適用したプリセットで設定', resetAll: 'すべてリセット…', resetAllTitle: '写真タブをリセット',
+          value: '値', histogram: 'ヒストグラム', setByPreset: '最後に適用したプリセットで設定', resetAll: 'すべてリセット…', resetAllTitle: 'フォトタブをリセット',
           resetConfirm: 'リセット',
         },
         settings: {
           copy: '設定をコピー…', paste: '設定をペースト', sync: '設定を同期…', reset: '設定をリセット…',
           copyTitle: '設定をコピー', syncTitle: '設定を同期', resetTitle: '設定をリセット',
           copyConfirm: 'コピー', syncConfirm: '同期', resetConfirm: 'リセット', checkAll: 'すべて選択', checkNone: 'すべて解除',
-          frame: '切り抜き', frameParts: '切り抜き、回転、角度補正', sliders: '写真タブ', allSliders: 'すべてのスライダー',
-          grade: 'カラーページ', gradeParts: '写真タブより後のノード', preset: '最後に適用したプリセット', written: 'メタデータ',
+          frame: '切り抜き', frameParts: '切り抜き、回転、角度補正', sliders: 'フォトタブ', allSliders: 'すべてのスライダー',
+          grade: 'カラーページ', gradeParts: 'フォトタブより後のノード', preset: '最後に適用したプリセット', written: 'メタデータ',
           raw: 'RAW 設定', rawParts: 'RAW 設定タブの設定',
           rating: 'レーティング', flag: 'フラグ', label: 'カラーラベル', keywords: 'キーワード', title: 'タイトル', caption: 'キャプション',
         },
@@ -1171,12 +1199,12 @@ export const ja: Messages = {
           removeFavorite: 'お気に入りから削除', name: 'LUT 名', clips: 'クリップ', none: 'なし',
           broken: '読み込めません',
           options: 'LUT ブラウザーのオプション', livePreview: 'ライブプレビュー', hoverScrub: 'ホバースクラブプレビュー',
-          scrubs: { both: 'サムネイルとビューアー', thumbnail: 'サムネイルのみ', off: 'オフ' },
+          scrubs: { both: 'サムネイルとビューア', thumbnail: 'サムネイルのみ', off: 'オフ' },
         },
-        viewerOptions: 'ビューアーオプション', displayHdr: '可能な場合はビューアーで HDR を表示', viewerLut: 'ビューアー LUT',
+        viewerOptions: 'ビューアオプション', displayHdr: '可能な場合はビューアで HDR を表示', viewerLut: 'ビューア LUT',
         galleryPanel: {
           albums: 'アルバム', memories: 'メモリー', stills: 'スチル', stillSize: 'スチルのサイズ', search: '検索',
-          albumMenu: 'アルバムメニュー', stillMenu: 'スチルメニュー', galleryMenu: 'ギャラリーメニュー', memoryMenu: 'メモリーメニュー', viewerMenu: 'ビューアーメニュー',
+          albumMenu: 'アルバムメニュー', stillMenu: 'スチルメニュー', galleryMenu: 'ギャラリーメニュー', memoryMenu: 'メモリーメニュー', viewerMenu: 'ビューアメニュー',
           addStillAlbum: 'スチルアルバムを追加', addPowerGradeAlbum: 'PowerGrade アルバムを追加', removeAlbum: '現在のアルバムを削除', renameAlbum: 'アルバム名',
           applyGrade: 'グレードを適用', appendNodeGraph: 'ノードグラフを追加', deleteSelected: '選択したものを削除', properties: 'プロパティ',
           changeLabel: 'ラベルを変更', export: '書き出し', import: '読み込み', grabStill: 'スチルを取り込む',
@@ -1189,7 +1217,7 @@ export const ja: Messages = {
           recordTimecode: 'レコードタイムコード', sourceTimecode: 'ソースタイムコード', size: 'サイズ', imported: '読み込み元', ok: '決定', delete: '削除',
         },
         compare: {
-          modes: 'ビューアーモード', imageWipe: 'イメージワイプ', splitScreen: '分割画面', wipeOnOff: 'ワイプのオン/オフ', wipeStyle: 'ワイプスタイル',
+          modes: 'ビューアモード', imageWipe: 'イメージワイプ', splitScreen: '分割画面', wipeOnOff: 'ワイプのオン/オフ', wipeStyle: 'ワイプスタイル',
           styles: {
             horizontal: '水平', vertical: '垂直', diagonal: '斜め', mix: 'ミックス', difference: '差分', box: 'ボックス',
             venetian_blind: 'ベネチアンブラインド', checkerboard: 'チェッカーボード',
@@ -1349,7 +1377,7 @@ export const ja: Messages = {
     },
 
     confirmFullAccess: 'フルアクセスを許可しますか？',
-    confirmWrite: 'Columbina にファイルの変更を許可しますか？',
+    confirmWrite: 'Clavilux にファイルの変更を許可しますか？',
     allowFullAccess: 'フルアクセスを許可',
     allowWrite: '変更を許可',
     openLinkTitle: 'このリンクを開きますか？',
@@ -1360,18 +1388,18 @@ export const ja: Messages = {
     workflows: workflowsHintsJa,
     talk: talkHintsJa,
     work: {
-      spent: 'Columbina が知っている価格で見積もった、このタスクのリクエストの費用です。実際の金額はサービスの請求に従います。',
+      spent: 'Clavilux が知っている価格で見積もった、このタスクのリクエストの費用です。実際の金額はサービスの請求に従います。',
       videoTools: {
-        about: 'オンにすると、プロジェクトのエージェントが自分のツールでスタジオのプロジェクトを編集します。各ページであなたが操作するのと同じです。'
+        about: 'オンにすると、プロジェクトのエージェントが専用ツールでスタジオのプロジェクトを編集します。各ページでの手動操作と同じように動作します。'
           + 'チャットではこのツールは使えません。',
         restart: 'プロジェクトのサービスを次に起動したときから使えます。',
       },
       plan: '計画モードでは、エージェントは読んで計画を立てるだけで、ファイルを変えずコマンドも実行しません。もう一度押すと終わります。',
-      exportTask: 'この会話を HTML のページにして、Columbina のエクスポート用フォルダーに保存します。',
+      exportTask: 'この会話を HTML のページにして、Clavilux のエクスポート用フォルダーに保存します。',
       rewindAsk: (turn: number) => `プロジェクトのファイルを、ターン ${turn} の前の状態に戻しますか？/rewind back で元に戻せます。`,
       scheduled: (name: string) => `タスク「${name}」を実行しました。`,
       schedules: {
-        about: '定期タスクは Columbina が開いている間に、それぞれ別の会話で実行され、自分のフォルダーのファイルだけを変えます。'
+        about: '定期タスクは Clavilux が開いている間に、それぞれ別の会話で実行され、自分のフォルダーのファイルだけを変えます。'
           + '実行中は誰にも確認しないので、確認が必要な操作は実行されません。',
         none: 'まだタスクはありません。',
         failed: 'タスクを変更できませんでした。',
@@ -1383,7 +1411,7 @@ export const ja: Messages = {
         runHere: 'タスクをすぐに実行するには、プロジェクトを開いてください。',
       },
       worktrees: {
-        about: 'ワークツリーは、プロジェクトを専用のブランチに写したものです。そこでのタスクは、マージするまであなたのファイルを変えません。',
+        about: 'ワークツリーは、プロジェクトを専用のブランチに複製した作業コピーです。そこでのタスクは、マージするまで元のファイルを変えません。',
         mergeAsk: (name: string) => `「${name}」の作業をプロジェクトにマージして、ワークツリーを削除しますか？作業で変わったファイルが変わります。`,
         removeAsk: (name: string) => `ワークツリー「${name}」を削除して、作業を捨てますか？元には戻せません。`,
         failed: 'ワークツリーを変更できませんでした。',
@@ -1400,26 +1428,26 @@ export const ja: Messages = {
     keysRunning: (sendNow: string) => `${sendNow} で送った内容はすぐに、Enter で送った内容は次のステップで読まれます。Esc を 2 回押すと、ターンが止まります。`,
     escAgain: 'もう一度 Esc を押すと、ターンが止まります。',
     returned: '送った内容は読まれなかったため、入力欄に戻しました。',
-    confirmLeave: 'Columbina はまだこのタスクの作業中です。離れると、ターンは止まります。',
+    confirmLeave: 'Clavilux はまだこのタスクの作業中です。離れると、ターンは止まります。',
     unsavedSettings: '保存していない設定の変更があります。このまま閉じると、元のままになります。',
     requestFailed: 'うまくいきませんでした。',
-    commandsWhenIdle: 'コマンドは、Columbina が待機中のときにだけ実行できます。',
-    starting: (folder: string) => `${folder} で Columbina を起動しています。`,
+    commandsWhenIdle: 'コマンドは、Clavilux が待機中のときにだけ実行できます。',
+    starting: (folder: string) => `${folder} で Clavilux を起動しています。`,
     stillStarting: 'まだ起動中です。',
     openingTask: 'タスクを開いています。',
     reading: (read: number, of: number) => `${of} 件のうち ${read} 件を読み込みました。`,
     compacting: 'これまでの対話を要約しています。',
     noTasks: 'このプロジェクトには、まだタスクがありません。',
     noMatch: '一致するタスクはありません。',
-    emptyNoProject: 'Columbina が作業するフォルダーを選んでください。',
-    justChat: 'どのプロジェクトにも属さない会話です。Columbina はここでファイルを変更せず、コマンドも実行しません。',
+    emptyNoProject: 'Clavilux が作業するフォルダーを選んでください。',
+    justChat: 'どのプロジェクトにも属さない会話です。Clavilux はここでファイルを変更せず、コマンドも実行しません。',
     moreSkills: (count: number) => `ほかに ${count} 件あります。/skills ですべて表示できます。`,
     replay: 'これは記録済みセッションのリプレイです。モデルへのリクエストは行われません。',
     stats: (told: {
       turns: number; steps: number; speed: string | null; tokens: string; read: string; cached: string | null; written: string;
     }) => [
       `${told.turns} ターン、${told.steps} ステップです。`,
-      told.speed === null ? '' : `モデルは平均で毎秒 ${told.speed} トークンを書きました（リクエストを送ってから答え終わるまでの時間で計算しています）。`,
+      told.speed === null ? '' : `モデルの平均出力速度は毎秒 ${told.speed} トークンです（リクエスト送信から応答完了までの時間で計算しています）。`,
       `合計 ${told.tokens} トークンです。入力は ${told.read}${told.cached === null ? '' : `（うち ${told.cached} はキャッシュから）`}、出力は ${told.written} です。`,
     ].filter(Boolean).join(''),
     trace: {
@@ -1431,28 +1459,28 @@ export const ja: Messages = {
         told.calls > 0 ? `ツールを ${told.calls} 回呼び出しました${told.wrong > 0 ? `（うち ${told.wrong} 回はエラー）` : ''}。` : '',
       ].filter(Boolean).join(''),
     },
-    taskStopped: 'このタスクは停止しており、これ以上入力を受け付けません。続けるには、Columbina を再起動してください。',
+    taskStopped: 'このタスクは停止しており、これ以上入力を受け付けません。続けるには、Clavilux を再起動してください。',
     serviceEnded: 'サービスプロセスが終了しました。',
     serviceNotStarted: 'サービスプロセスを起動できませんでした。',
     tellMe: 'このウィンドウが背面にあるときだけ知らせます。',
-    loginItem: '前回 Columbina を終了したときに Feishu のアシスタントが動いていれば、一緒に起動します。トレイのアイコンをクリックすると'
+    loginItem: '前回 Clavilux を終了したときに Feishu のアシスタントが動いていれば、一緒に起動します。トレイのアイコンをクリックすると'
       + 'ウィンドウが開きます。',
-    loginItemMac: '前回 Columbina を終了したときに Feishu のアシスタントが動いていれば、一緒に起動します。ウィンドウはメニューバーか '
+    loginItemMac: '前回 Clavilux を終了したときに Feishu のアシスタントが動いていれば、一緒に起動します。ウィンドウはメニューバーか '
       + 'Dock のアイコンから開けます。',
-    loginItemApproval: 'macOS はまだログイン時に開きません。「システム設定」の「一般」にある「ログイン項目」で Columbina を許可してください。',
+    loginItemApproval: 'macOS はまだログイン時に開きません。「システム設定」の「一般」にある「ログイン項目」で Clavilux を許可してください。',
 
-    consentRun: 'Columbina がこのコマンドを実行しようとしています。',
-    consentWrite: 'Columbina がこのファイルを変更しようとしています。',
-    consentOther: (tool: string) => `Columbina が ${tool} を使おうとしています。`,
+    consentRun: 'Clavilux がこのコマンドを実行しようとしています。',
+    consentWrite: 'Clavilux がこのファイルを変更しようとしています。',
+    consentOther: (tool: string) => `Clavilux が ${tool} を使おうとしています。`,
     consentGitHub: {
-      clone: 'Columbina が GitHub からリポジトリをクローンしようとしています。',
-      push: 'Columbina が GitHub にブランチをプッシュしようとしています。',
-      pullRequest: 'Columbina が GitHub でプルリクエストを作成しようとしています。',
-      comment: 'Columbina が GitHub にコメントを書こうとしています。',
+      clone: 'Clavilux が GitHub からリポジトリをクローンしようとしています。',
+      push: 'Clavilux が GitHub にブランチをプッシュしようとしています。',
+      pullRequest: 'Clavilux が GitHub でプルリクエストを作成しようとしています。',
+      comment: 'Clavilux が GitHub にコメントを書こうとしています。',
     },
-    consentWaiting: 'Columbina はあなたの回答を待っています。',
+    consentWaiting: 'Clavilux は回答を待っています。',
     consentSent: '回答を送りました。',
-    afterNo: '実行されませんでした。別のやり方を Columbina に伝えられます。',
+    afterNo: '実行されませんでした。別のやり方を Clavilux に伝えられます。',
     scope: {
       thisCommand: '「今後は確認しない」は、このタスクの、一字一句同じこのコマンドにだけ、プロジェクトを閉じるまで適用されます。',
       anyCall: (tool: string) => `「今後は確認しない」は、このタスクでの ${tool} のすべての呼び出しに、プロジェクトを閉じるまで適用されます。`,
@@ -1461,42 +1489,52 @@ export const ja: Messages = {
       other: '「今後は確認しない」は、このタスクでの同じ呼び出しに、プロジェクトを閉じるまで適用されます。',
     },
 
-    settingsWhenIdle: 'モデルと権限は、Columbina が待機中のときに変更できます。',
+    settingsWhenIdle: 'モデルと権限は、Clavilux が待機中のときに変更できます。',
     reasoningLanguage: '次のターンから、すべての対話でモデルはこの言語で推論します。',
-    confirmFullAccess: 'Columbina は確認なしでコマンドを実行するようになり、コマンドを制限するものは何もなくなります。',
-    confirmWrite: 'Columbina がこのプロジェクトのファイルを変更できるようになります。コマンドを実行する前の確認は、これまでどおり行われます。',
+    confirmFullAccess: 'Clavilux は確認なしでコマンドを実行するようになり、コマンドを制限するものは何もなくなります。',
+    confirmWrite: 'Clavilux がこのプロジェクトのファイルを変更できるようになります。コマンドを実行する前の確認は、これまでどおり行われます。',
     openLink: '対話の中に書かれていたリンクです。ブラウザーで開きます。',
-    commandsList: 'コマンドは Columbina 自身が実行します。モデルには見えません。',
+    commandsList: 'コマンドは Clavilux 自身が実行します。モデルには見えません。',
     connectedService: 'このフォルダーで動いているサービスプロセスに接続しています。',
     contextOf: (used: string, window: string) =>
       `直近のリクエストで、${beforeWord(window)}トークンのうち ${beforeWord(used)}を使いました。`,
     contextUnknown: (used: string) => `直近のリクエストで ${beforeWord(used)}トークンを使いました。`,
     noToolsYet: 'ツールは、最初のリクエストを送った後に分かります。',
     noChanges: 'このタスクでは、ファイルは変更されていません。',
-    about: (version: string, protocol: number) => `Columbina ${version}、プロトコル ${protocol}。`,
+    about: (version: string, protocol: number) => `Clavilux ${version}、プロトコル ${protocol}。`,
     logKept: 'サービスプロセスで起きた問題は、このコンピューター上のログに書き込まれます。',
+    ownLicence: 'Clavilux は MIT ライセンスで提供されています。アイコンとオープニングも含まれます。',
+    licencesKept: 'Clavilux に含まれるすべてのもののライセンスと表示は、このフォルダーにあります。',
 
     updates: {
       version: (version: string) => `デスクトップ版 ${version}。`,
       fromSource: 'ソースから実行しているときは、新しいバージョンを確認しません。',
       asking: 'GitHub に最新バージョンを問い合わせています。',
-      newer: (version: string) => `Columbina ${version} が公開されています。`,
+      newer: (version: string) => `Clavilux ${version} が公開されています。`,
       newest: '最新バージョンです。',
       failed: {
         network: 'GitHub に接続できませんでした。',
         busy: 'GitHub が今は問い合わせを受け付けていません。しばらくしてからもう一度お試しください。',
         unreadable: 'GitHub からリリース一覧を取得できませんでした。',
       },
-      sent: '確認では GitHub に Columbina のリリース一覧を問い合わせるだけで、ほかには何も送りません。',
+      sent: '確認では GitHub に Clavilux のリリース一覧を問い合わせるだけで、ほかには何も送りません。',
     },
     pet: {
-      about: 'ペットはほかのウィンドウの上に表示されます。クリックすると Columbina に戻り、好きな場所へドラッグできます。',
-      stateFile: (file: string) => `Columbina がここで作業している間、タスクの状態とツール名を ${file} に書き込みます。自作のペットのプログラムがこれに合わせて動けます。会話の内容は書き込みません。`,
+      about: 'ペットはほかのウィンドウの上に表示されます。クリックすると Clavilux に戻り、好きな場所へドラッグできます。',
+      stateFile: (file: string) => `Clavilux がここで作業している間、タスクの状態とツール名を ${file} に書き込みます。自作のペットのプログラムがこれに合わせて動けます。会話の内容は書き込みません。`,
       own: '自作ペットは、pet.json とフレームを並べた画像を入れたフォルダーです。並べ方は Codex のペットと同じです。このフォルダーに入れると、ここで選べます。',
       none: '表示できるペットがありません。',
     },
+    dxc: {
+      ask: 'Clavilux のエンジンには Microsoft の DirectX シェーダーコンパイラーが付いていて、シェーダーのコンパイルに使えます。'
+        + 'Microsoft の条項は下のとおりで、同意した場合にだけエンジンが使います。'
+        + '同意しない場合、エンジンはシステムに含まれる FXC でシェーダーをコンパイルし、これまでどおり動きます。',
+      about: '使わない場合、エンジンはシステムに含まれる FXC でシェーダーをコンパイルします。いつでも変更できます。',
+      restart: '変更はエンジンの次の起動から反映されます。',
+      unreadable: '条項を読み込めなかったため、エンジンは FXC でシェーダーをコンパイルします。',
+    },
     themeEditor: {
-      about: '自分のテーマは、Moonveil か Moonwhite をベースに、変える色だけを 16 進数で書いたものです。テーマのフォルダーにあるファイルなので、ほかの人と共有できます。',
+      about: 'カスタムテーマは、Moonveil か Moonwhite をベースに、変更する色だけを 16 進数で指定したものです。テーマのフォルダーにあるファイルなので、ほかの人と共有できます。',
       removeAsk: (name: string) => `「${name}」をごみ箱に移動します。あとでごみ箱から元に戻せます。`,
       removeAskMac: (name: string) => `「${name}」をゴミ箱に移動します。あとでゴミ箱から元に戻せます。`,
       imported: (name: string) => `「${name}」を読み込みました。`,
@@ -1505,7 +1543,7 @@ export const ja: Messages = {
       notATheme: 'このファイルはテーマとして使えません。',
       faults: {
         json: 'ファイルが読み取れる JSON ではありません。',
-        version: 'columbina-theme が 1 ではありません。',
+        version: 'clavilux-theme が 1 ではありません。',
         base: 'ベースが moonveil でも moonwhite でもありません。',
         name: '名前がないか、60 文字を超えています。',
         colors: '色が名前ごとに書かれていません。',
@@ -1536,13 +1574,13 @@ export const ja: Messages = {
       stored: 'このサービスのキーは保存済みです。そのまま使う場合は、空欄にしてください。',
       storedElsewhere: 'このサービスのキーは保存されていますが、現在とは別のアドレス用です。このアドレスには送られません。',
       none: 'このサービスのキーは、まだありません。',
-      whereItGoes: 'キーはこのウィンドウから Columbina に直接渡され、システムのキーリングに保存されます。'
+      whereItGoes: 'キーはこのウィンドウから Clavilux に直接渡され、システムのキーリングに保存されます。'
         + '対話を表示するウィンドウにキーが渡ることはありません。',
-      done: (service: string, model: string) => `Columbina は今後 ${service} を使います。モデルは ${model} です。`,
+      done: (service: string, model: string) => `Clavilux は今後 ${service} を使います。モデルは ${model} です。`,
       inKeyring: 'キーはシステムのキーリングに保存されました。',
-      inFile: 'キーを受け取るキーリングがありませんでした。キーは Columbina のフォルダー内のファイルに、暗号化されずそのまま保存されています。',
-      restart: '保存した内容は、Columbina を再起動した後に使われます。',
-      atOnce: 'Columbina は要求のたびにキーを読み込むため、再起動は必要ありません。',
+      inFile: 'キーを受け取るキーリングがありませんでした。キーは Clavilux のフォルダー内のファイルに、暗号化されずそのまま保存されています。',
+      restart: '保存した内容は、Clavilux を再起動した後に使われます。',
+      atOnce: 'Clavilux は要求のたびにキーを読み込むため、再起動は必要ありません。',
       reached: (service: string, count: number) => `${service} に接続でき、${count} 個のモデルがあります。`,
       noModels: (service: string) => `${service} に接続できましたが、モデルは一つもありません。`,
       notListed: (model: string) => `${model} は、このサービスのモデルの一覧にありません。`,
@@ -1551,8 +1589,8 @@ export const ja: Messages = {
       failed: {
         network: 'サービスに接続できません。このコンピューターがネットワークにつながっているか、プロキシを使っていればそれが動いているかを確かめてください。',
         local_network: 'ローカルネットワーク上のサービスまたはプロキシが応答しません。それが動いているコンピューターの電源が入っていないか、'
-          + 'macOS が Columbina にローカルネットワークの使用を許可していない可能性があります。'
-          + '「システム設定」の「プライバシーとセキュリティ」にある「ローカルネットワーク」で Columbina を許可してください。',
+          + 'macOS が Clavilux にローカルネットワークの使用を許可していない可能性があります。'
+          + '「システム設定」の「プライバシーとセキュリティ」にある「ローカルネットワーク」で Clavilux を許可してください。',
         timeout: 'サービスが時間内に応答しませんでした。少し待ってから、もう一度試してください。',
         key: 'サービスがこのキーを受け付けません。全体がコピーされているか確かめてください。',
         forbidden: 'サービスはキーを受け付けましたが、この使い方を許可していません。アカウントの残高がないか、キーにモデルを使う権限がない可能性があります。',
@@ -1580,7 +1618,7 @@ export const ja: Messages = {
         ultra: '最も深く考え、サブエージェントが作業を分担して最後に見直します。最も遅く、費用も最もかかります。この実行の間だけ有効です。',
         ultraTeam: 'サブエージェントが作業を分担して最後に見直します。サービスにより深く考えるよう求めることはしません。この実行の間だけ有効です。',
       },
-      whenIdle: '思考の深さは、Columbina が待機中のときに変更できます。',
+      whenIdle: '思考の深さは、Clavilux が待機中のときに変更できます。',
       notKept: '思考の深さは切り替わりましたが、次回の起動用に保存できませんでした。',
     },
 
@@ -1588,16 +1626,16 @@ export const ja: Messages = {
       asking: (service: string) => `${service} からモデルの一覧を取得しています。`,
       none: (service: string) => `${service} にはモデルが一つもありません。`,
       noMatch: '一致するモデルはありません。',
-      whenIdle: 'モデルは、Columbina が待機中のときに変更できます。',
+      whenIdle: 'モデルは、Clavilux が待機中のときに変更できます。',
       unavailable: 'モデルの一覧は、アプリケーションが実際のサービスを動かしているときに表示されます。リプレイ中は表示されません。',
       notKept: 'モデルは切り替わりましたが、次回の起動用に保存できませんでした。',
-      switch: (service: string) => `${service} のモデルを選ぶと、Columbina は ${service} で起動し直し、今のタスクを続けます。`,
+      switch: (service: string) => `${service} のモデルを選ぶと、Clavilux は ${service} で起動し直し、今のタスクを続けます。`,
       notSwitched: 'サービスは切り替わりませんでした。',
       failed: {
         network: 'サービスに接続できません。このコンピューターがネットワークにつながっているか、プロキシを使っていればそれが動いているかを確かめてください。',
         local_network: 'ローカルネットワーク上のサービスまたはプロキシが応答しません。それが動いているコンピューターの電源が入っていないか、'
-          + 'macOS が Columbina にローカルネットワークの使用を許可していない可能性があります。'
-          + '「システム設定」の「プライバシーとセキュリティ」にある「ローカルネットワーク」で Columbina を許可してください。',
+          + 'macOS が Clavilux にローカルネットワークの使用を許可していない可能性があります。'
+          + '「システム設定」の「プライバシーとセキュリティ」にある「ローカルネットワーク」で Clavilux を許可してください。',
         timeout: 'サービスが時間内に応答しませんでした。少し待ってから、もう一度試してください。',
         key: 'サービスが、設定されているキーを受け付けません。',
         forbidden: 'サービスはキーを受け付けましたが、モデルの一覧の取得を許可していません。アカウントの残高がないか、キーにモデルを使う権限がない可能性があります。',
@@ -1626,30 +1664,30 @@ export const ja: Messages = {
     },
 
     start: {
-      lead: 'あと少しの手順で、Columbina が作業を始められます。',
+      lead: 'あと少しの手順で、Clavilux が作業を始められます。',
       noKey: (service: string) => `${service} のキーがまだ設定されていません。`,
-      github: 'サインインすると、Columbina があなたのリポジトリ、issue、プルリクエストを扱えるようになります。'
+      github: 'サインインすると、Clavilux がリポジトリ、Issue、プルリクエストを扱えるようになります。'
         + 'あとで設定からサインインすることもできます。',
     },
 
     github: {
-      lead: 'サインインすると、Columbina はあなたの名前でリポジトリ、issue、プルリクエスト、チェックを読み、'
+      lead: 'サインインすると、Clavilux はサインインしたアカウントでリポジトリ、Issue、プルリクエスト、チェックを読み、'
         + 'クローン、プッシュ、プルリクエストの作成、コメントができるようになります。'
-        + 'プッシュ、プルリクエスト、コメントの前には毎回確認します。フルアクセスか規則で許可されている場合は確認しません。',
-      checking: 'GitHub にサインインしている人を確認しています。',
+        + 'プッシュ、プルリクエスト、コメントの前には毎回確認します。フルアクセスかルールで許可されている場合は確認しません。',
+      checking: 'GitHub にサインインしているアカウントを確認しています。',
       asking: 'GitHub にコードを求めています。',
-      waiting: 'ブラウザーで確認されるまで、Columbina は待っています。',
+      waiting: 'ブラウザーで確認されるまで、Clavilux は待っています。',
       expired: 'コードの有効期限が切れました。',
       signedIn: (login: string) => `@${login} として GitHub にサインインしました。`,
-      noRepositories: 'Columbina がアクセスできるのは、あなたが GitHub で選んだリポジトリだけです。まだ一つも選ばれていません。',
+      noRepositories: 'Clavilux がアクセスできるのは、GitHub で許可したリポジトリだけです。まだ一つも選ばれていません。',
       moreRepositories: (count: number) => `ほかに ${count} 件あります。`,
-      offline: 'Columbina がアクセスできるリポジトリを GitHub に問い合わせられませんでした。',
+      offline: 'Clavilux がアクセスできるリポジトリを GitHub に問い合わせられませんでした。',
       ended: 'GitHub のサインインの有効期限が切れました。もう一度サインインしてください。',
       unavailable: 'GitHub へのサインインは、アプリがサービスを自分で動かしているときにできます。再生中はできません。',
       unreadable: 'このコンピューターに保存された GitHub のサインイン情報を読み取れません。',
-      statusFailed: 'Columbina は GitHub にサインインしている人を確認できませんでした。',
+      statusFailed: 'Clavilux は GitHub にサインインしている人を確認できませんでした。',
       signOutAsk: (login: string) =>
-        `このコンピューターで GitHub からサインアウトしますか？その後、Columbina は @${login} の名前で操作できなくなります。`,
+        `このコンピューターで GitHub からサインアウトしますか？その後、Clavilux は @${login} の名前で操作できなくなります。`,
       signedOut: 'このコンピューターでサインアウトしました。アプリに与えた権限は、GitHub で取り消すまで有効です。',
       signOutFailed: 'サインアウトできませんでした。',
       failed: {
@@ -1659,7 +1697,7 @@ export const ja: Messages = {
         expired: '確認される前にコードの有効期限が切れました。新しいコードを取得してください。',
         denied: 'GitHub でサインインが拒否されました。',
         rateLimited: 'GitHub から、次のリクエストまで待つよう求められています。待つ時間は詳細に書かれています。',
-        unregistered: 'この Columbina では、まだ GitHub にサインインできません。',
+        unregistered: 'この Clavilux では、まだ GitHub にサインインできません。',
         store: 'サインインの情報をこのコンピューターに保存できませんでした。',
         ended: 'サインインが完了する前に止まりました。',
         notStarted: 'サインインを始められませんでした。',
@@ -1668,16 +1706,16 @@ export const ja: Messages = {
     },
 
     feishu: {
-      lead: 'Feishu や Lark で Columbina と話せます。オープンプラットフォームで作ったあなた自身のアプリを使います。'
-        + 'アシスタントはあなたにだけ返信し、アプリに共有されたドキュメントを読みます。コマンドは実行せず、あなたのファイルも変更しません。'
+      lead: 'Feishu や Lark で Clavilux と話せます。オープンプラットフォームで作成したカスタムアプリを使います。'
+        + 'アシスタントはボットの所有者にだけ返信し、アプリに共有されたドキュメントを読みます。コマンドは実行せず、ローカルのファイルも変更しません。'
         + '送ったファイルとスキルは、アシスタント専用のフォルダーに保存されます。',
       reading: 'Feishu アシスタントの状態を確認しています。',
       unavailable: 'Feishu アシスタントの設定は、アプリケーションが実際のサービスを動かしているときに行えます。リプレイ中は行えません。',
-      statusFailed: 'Columbina は Feishu アシスタントの状態を確認できませんでした。',
+      statusFailed: 'Clavilux は Feishu アシスタントの状態を確認できませんでした。',
       notRunning: 'アシスタントは動いていません。',
       connecting: (platform: string) => `${beforeWord(platform)}に接続しています。`,
       reconnecting: (platform: string) => `いまは${between(platform)}に接続できません。アシスタントは接続を試し続けます。`,
-      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}であなたに返信します。`,
+      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}で返信します。`,
       trouble: '最近、うまくいかなかったことがあります。',
       pairNote: '最初にコードを送った人が、アシスタントの返信する相手になります。コードの有効期限は 10 分です。'
         + '期限が切れたあとにボットへメッセージを送ると、ここに新しいコードが表示されます。',
@@ -1686,15 +1724,15 @@ export const ja: Messages = {
       noCode: '間違ったコードが多すぎたため、コードは無効になりました。アシスタントを停止してもう一度起動すると、新しいコードが表示されます。',
       stopping: 'アシスタントを停止しています。',
       elsewhere: 'アシスタントはこのコンピューターの別の場所（ターミナルなど）で動いています。停止はそちらで行ってください。',
-      withColumbina: 'アシスタントが動いている間は、ウィンドウを閉じても Columbina はトレイに残り、アシスタントは返事を続けます。'
+      withClavilux: 'アシスタントが動いている間は、ウィンドウを閉じても Clavilux はトレイに残り、アシスタントは返事を続けます。'
         + '両方を止めるにはトレイから終了してください。終了したときに動いていれば、次に開いたときにまた起動します。',
-      withColumbinaMac: 'アシスタントが動いている間は、ウィンドウを閉じても Columbina はメニューバーと Dock に残り、アシスタントは返事を続けます。'
+      withClaviluxMac: 'アシスタントが動いている間は、ウィンドウを閉じても Clavilux はメニューバーと Dock に残り、アシスタントは返事を続けます。'
         + '両方を止めるには ⌘Q を押すか、メニューバーから終了してください。終了したときに動いていれば、次に開いたときにまた起動します。',
       writable: 'オンにすると、アシスタントは自分のフォルダーでファイルを作成・変更できます。コマンドは引き続き実行しません。'
         + '動いているアシスタントは、変更のために起動し直します。',
       writableFailed: 'アシスタントがファイルを変更できるかどうかを切り替えられませんでした。',
       folderFailed: 'アシスタントのフォルダーを開けませんでした。',
-      service: 'アシスタントは、起動したときに Columbina が使っているサービスと話します。別のサービスを選んだあとは、'
+      service: 'アシスタントは、起動したときに Clavilux が使っているサービスと話します。別のサービスを選んだあとは、'
         + 'アシスタントを停止して、もう一度起動してください。',
       ended: 'アシスタントが止まりました。',
       lastError: '前回のアシスタントの実行は正常に終わりませんでした。',
@@ -1707,7 +1745,7 @@ export const ja: Messages = {
       windowLead: 'Feishu または Lark のオープンプラットフォームで作ったアプリです。App ID と App Secret はアプリの認証情報のページにあります。',
       appId: 'cli_ で始まります。',
       appIdWrong: 'App ID は cli_ で始まり、そのあとに英字と数字が続きます。',
-      secret: 'App Secret はこのウィンドウから Columbina に直接渡され、システムのキーリングに保存されます。'
+      secret: 'App Secret はこのウィンドウから Clavilux に直接渡され、システムのキーリングに保存されます。'
         + '会話を表示するウィンドウが受け取ることはありません。',
       secretAgain: '保存された App Secret は表示されません。アプリを保存し直すには、もう一度入力してください。',
       blankInSecret: 'App Secret の途中に空白は入りません。貼り付けたときに余分なものが入っていないか確かめてください。',
@@ -1715,7 +1753,7 @@ export const ja: Messages = {
         + `${beforeWord(other)}の開発者コンソールで作ったアプリなら、プラットフォームで${between(other)}を選んで、もう一度保存してください。`,
       done: (appId: string, platform: string) => `${beforeWord(platform)}がアプリ ${appId} を受け付け、保存しました。`,
       inKeyring: 'App Secret はシステムのキーリングに保存されました。',
-      inFile: 'App Secret を受け取るキーリングがありませんでした。Columbina のフォルダー内のファイルに、暗号化されずそのまま保存されています。',
+      inFile: 'App Secret を受け取るキーリングがありませんでした。Clavilux のフォルダー内のファイルに、暗号化されずそのまま保存されています。',
       steps: (platform: string) => [
         '開発者コンソールでカスタムアプリを作成します。App ID と App Secret は認証情報と基本情報にあります。',
         '機能の追加でボットを追加します。',
@@ -1740,18 +1778,18 @@ export const ja: Messages = {
     },
 
     wecom: {
-      lead: 'WeCom で Columbina と話せます。あなた自身が作ったスマートボットを使います。'
-        + 'アシスタントはボットとの 1 対 1 のチャットで、あなたにだけ返信します。コマンドは実行せず、あなたのファイルも変更しません。'
+      lead: 'WeCom で Clavilux と話せます。作成したスマートボットを使います。'
+        + 'アシスタントはボットとの 1 対 1 のチャットでのみ返信します。コマンドは実行せず、ローカルのファイルも変更しません。'
         + '送ったファイルとスキルは、アシスタント専用のフォルダーに保存されます。'
         + 'グループでは、ボットをメンションした人に誰でも返信し、グループごとに別の会話になります。'
-        + 'グループでは読むだけで、あなたのファイル、スキル、個人的な指示は見えません。',
+        + 'グループでは読み取り専用で、ローカルのファイル、スキル、個人設定は見えません。',
       reading: 'WeCom アシスタントの状態を確認しています。',
       unavailable: 'WeCom アシスタントの設定は、アプリケーションが実際のサービスを動かしているときに行えます。リプレイ中は行えません。',
-      statusFailed: 'Columbina は WeCom アシスタントの状態を確認できませんでした。',
+      statusFailed: 'Clavilux は WeCom アシスタントの状態を確認できませんでした。',
       notRunning: 'アシスタントは動いていません。',
       connecting: (platform: string) => `${beforeWord(platform)}に接続しています。`,
       reconnecting: (platform: string) => `いまは${between(platform)}に接続できません。アシスタントは接続を試し続けます。`,
-      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}であなたに返信します。`,
+      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}で返信します。`,
       trouble: '最近、うまくいかなかったことがあります。',
       pairNote: '最初にコードを送った人が、アシスタントの返信する相手になります。コードの有効期限は 10 分です。'
         + '期限が切れたあとにボットへメッセージを送ると、ここに新しいコードが表示されます。',
@@ -1760,15 +1798,15 @@ export const ja: Messages = {
       noCode: '間違ったコードが多すぎたため、コードは無効になりました。アシスタントを停止してもう一度起動すると、新しいコードが表示されます。',
       stopping: 'アシスタントを停止しています。',
       elsewhere: 'アシスタントはこのコンピューターの別の場所（ターミナルなど）で動いています。停止はそちらで行ってください。',
-      withColumbina: 'アシスタントが動いている間は、ウィンドウを閉じても Columbina はトレイに残り、アシスタントは返事を続けます。'
+      withClavilux: 'アシスタントが動いている間は、ウィンドウを閉じても Clavilux はトレイに残り、アシスタントは返事を続けます。'
         + '両方を止めるにはトレイから終了してください。終了したときに動いていれば、次に開いたときにまた起動します。',
-      withColumbinaMac: 'アシスタントが動いている間は、ウィンドウを閉じても Columbina はメニューバーと Dock に残り、アシスタントは返事を続けます。'
+      withClaviluxMac: 'アシスタントが動いている間は、ウィンドウを閉じても Clavilux はメニューバーと Dock に残り、アシスタントは返事を続けます。'
         + '両方を止めるには ⌘Q を押すか、メニューバーから終了してください。終了したときに動いていれば、次に開いたときにまた起動します。',
       writable: 'オンにすると、アシスタントは自分のフォルダーでファイルを作成・変更できます。コマンドは引き続き実行しません。'
         + '動いているアシスタントは、変更のために起動し直します。',
       writableFailed: 'アシスタントがファイルを変更できるかどうかを切り替えられませんでした。',
       folderFailed: 'アシスタントのフォルダーを開けませんでした。',
-      service: 'アシスタントは、起動したときに Columbina が使っているサービスと話します。別のサービスを選んだあとは、'
+      service: 'アシスタントは、起動したときに Clavilux が使っているサービスと話します。別のサービスを選んだあとは、'
         + 'アシスタントを停止して、もう一度起動してください。',
       ended: 'アシスタントが止まりました。',
       lastError: '前回のアシスタントの実行は正常に終わりませんでした。',
@@ -1781,13 +1819,13 @@ export const ja: Messages = {
       windowLead: 'WeCom の管理コンソールで作ったスマートボットです。API モードで長時間接続を選ぶと、ボットのページに Bot ID と Secret が表示されます。',
       botId: 'ボットのページに表示されているとおりに入力します。',
       botIdWrong: 'Bot ID は英字・数字・記号からなり、途中に空白は入りません。',
-      secret: 'Secret はこのウィンドウから Columbina に直接渡され、システムのキーリングに保存されます。'
+      secret: 'Secret はこのウィンドウから Clavilux に直接渡され、システムのキーリングに保存されます。'
         + '会話を表示するウィンドウが受け取ることはありません。',
       secretAgain: '保存された Secret は表示されません。ボットを保存し直すには、もう一度入力してください。',
       blankInSecret: 'Secret の途中に空白は入りません。貼り付けたときに余分なものが入っていないか確かめてください。',
       done: (botId: string) => `WeCom がボット ${botId} を受け付け、保存しました。`,
       inKeyring: 'Secret はシステムのキーリングに保存されました。',
-      inFile: 'Secret を受け取るキーリングがありませんでした。Columbina のフォルダー内のファイルに、暗号化されずそのまま保存されています。',
+      inFile: 'Secret を受け取るキーリングがありませんでした。Clavilux のフォルダー内のファイルに、暗号化されずそのまま保存されています。',
       steps: [
         'WeCom の管理コンソールでスマートボットを作成します。',
         'ボットのページで API モードを有効にし、長時間接続を選びます。ページに Bot ID と Secret が表示されます。',
@@ -1797,30 +1835,30 @@ export const ja: Messages = {
     },
 
     qq: {
-      lead: 'QQ で Columbina とチャットできます。あなた自身が作ったボットを使います。個別のチャットではあなたにだけ返信し、'
-        + 'グループに入れるとメンションした人に誰でも返信し、グループごとに別の会話になります。すばやく答え、深くは考えず、'
-        + 'ファイルの変更もコマンドの実行もしません。グループではあなたのファイルや個人的な指示は見えません。',
+      lead: 'QQ で Clavilux とチャットできます。作成したボットを使います。1 対 1 のチャットでは所有者にだけ返信し、'
+        + 'グループに入れるとメンションした人に誰でも返信し、グループごとに別の会話になります。すばやく応答し、深くは推論せず、'
+        + 'ファイルの変更もコマンドの実行もしません。グループではローカルのファイルや個人設定は見えません。',
       reading: 'QQ アシスタントの状態を確認しています。',
       unavailable: 'QQ アシスタントは、アプリが自分でサービスを動かしているときにここで設定できます。再生中はできません。',
-      statusFailed: 'Columbina は QQ アシスタントの状態を確認できませんでした。',
+      statusFailed: 'Clavilux は QQ アシスタントの状態を確認できませんでした。',
       notRunning: 'アシスタントは動いていません。',
       connecting: (platform: string) => `${beforeWord(platform)}に接続しています。`,
       reconnecting: (platform: string) => `いまは${between(platform)}に接続できません。アシスタントは接続を試し続けます。`,
-      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}であなたに返信します。`,
+      connected: (platform: string) => `接続しました。アシスタントは${between(platform)}で返信します。`,
       trouble: '最近うまくいかなかったことがあります。',
       pairNote: '最初にコードを送った人が、個別のチャットでアシスタントが返信する相手になります。コードは 10 分間有効です。'
         + 'その後はボットに何かメッセージを送ると、ここに新しいコードが出ます。',
       pairNotHeard: 'ボットが答えないときは、オープンプラットフォームでイベントが WebSocket で届く設定になっているか、'
-        + '公開前のボットを使えるメンバーにあなたが入っているかを確認してください。',
+        + '公開前のボットの利用メンバーに自分のアカウントが入っているかを確認してください。',
       noCode: 'コードの入力を何度も間違えたため、コードは無効になりました。アシスタントを停止して起動し直すと、新しいコードが出ます。',
       stopping: 'アシスタントを停止しています。',
       elsewhere: 'アシスタントはこのコンピューターの別の場所（ターミナルなど）で動いています。そこで停止してください。',
-      withColumbina: 'アシスタントが動いている間は、ウィンドウを閉じても Columbina はトレイに残り、アシスタントは返信を続けます。'
-        + 'トレイから終了すると両方が止まります。Columbina の終了時に動いていれば、次回の起動時にまた動きます。',
-      withColumbinaMac: 'アシスタントが動いている間は、ウィンドウを閉じても Columbina はメニューバーと Dock に残り、アシスタントは返信を続けます。'
-        + '⌘Q を押すかメニューバーから終了すると両方が止まります。Columbina の終了時に動いていれば、次回の起動時にまた動きます。',
+      withClavilux: 'アシスタントが動いている間は、ウィンドウを閉じても Clavilux はトレイに残り、アシスタントは返信を続けます。'
+        + 'トレイから終了すると両方が止まります。Clavilux の終了時に動いていれば、次回の起動時にまた動きます。',
+      withClaviluxMac: 'アシスタントが動いている間は、ウィンドウを閉じても Clavilux はメニューバーと Dock に残り、アシスタントは返信を続けます。'
+        + '⌘Q を押すかメニューバーから終了すると両方が止まります。Clavilux の終了時に動いていれば、次回の起動時にまた動きます。',
       folderFailed: 'アシスタントのフォルダーを開けませんでした。',
-      service: 'アシスタントは起動時に Columbina が使っているサービスを使います。サービスを変えたら、アシスタントを停止して起動し直してください。',
+      service: 'アシスタントは起動時に Clavilux が使っているサービスを使います。サービスを変えたら、アシスタントを停止して起動し直してください。',
       ended: 'アシスタントが止まりました。',
       lastError: 'アシスタントの前回の実行は正常に終わりませんでした。',
       startFailed: 'アシスタントを起動できませんでした。',
@@ -1832,13 +1870,13 @@ export const ja: Messages = {
       windowLead: 'QQ オープンプラットフォームで作ったボットです。開発設定に AppID と AppSecret が表示されます。',
       appId: 'ボットの開発設定に表示されているとおりに入力します。',
       appIdWrong: 'AppID は文字、数字、記号でできていて、空白は入りません。',
-      secret: 'AppSecret はこのウィンドウから Columbina に渡され、システムのキーリングに保存されます。'
+      secret: 'AppSecret はこのウィンドウから Clavilux に渡され、システムのキーリングに保存されます。'
         + '会話を表示するウィンドウには渡りません。',
       secretAgain: '保存済みの AppSecret は表示されません。もう一度入力するとボットを保存し直せます。',
       blankInSecret: 'AppSecret に空白は入りません。貼り付けたときに余計なものが入っていないか確認してください。',
       done: (appId: string) => `QQ がボット ${appId} を受け付け、保存しました。`,
       inKeyring: 'AppSecret はシステムのキーリングにあります。',
-      inFile: 'AppSecret を受け付けるキーリングがありませんでした。Columbina のフォルダーのファイルに暗号化されずに保存されています。',
+      inFile: 'AppSecret を受け付けるキーリングがありませんでした。Clavilux のフォルダーのファイルに暗号化されずに保存されています。',
       steps: [
         'QQ オープンプラットフォームでボットを作ります。',
         '開発設定で、イベントを WebSocket で受け取るようにします。そこに AppID と AppSecret が表示されます。',
@@ -1857,17 +1895,17 @@ export const ja: Messages = {
       kinds: 'MP3、WAV、M4A、OGG、FLAC に対応し、100 MB までです。ファイルはこのコンピューターにだけ保存されます。',
       problem: {
         cannotPlay: 'このファイルは再生できません。別のファイルを選んでください。',
-        cannotOpenKept: 'アプリケーションフォルダーの音楽を開けません。別のファイルを選んでください。',
+        cannotOpenKept: '内蔵の音楽を開けません。別のファイルを選んでください。',
         wrongKind: 'MP3、WAV、M4A、OGG、FLAC のいずれかのファイルを選んでください。',
         wrongSize: '空ではなく、100 MB 以下のファイルを選んでください。',
-        noKept: 'アプリケーションフォルダーに音楽がありません。ファイルを選んでください。',
+        noKept: '内蔵の音楽がありません。ファイルを選んでください。',
       },
       unkept: {
         cannotRead: '以前の選択を読み取れません。今の選択は、このウィンドウでだけ有効です。',
         thisWindowOnly: 'このファイルは、このウィンドウでだけ再生されます。次回の起動に向けて保存することはできませんでした。',
         notCleared: '音楽はこのウィンドウから削除されました。保存されていたコピーは消せなかったため、'
           + '次回の起動時にまた現れる可能性があります。',
-        choiceNotKept: 'アプリケーションフォルダーの音楽は、このウィンドウで再生されます。この選択は保存できませんでした。',
+        choiceNotKept: '内蔵の音楽は、このウィンドウで再生されます。この選択は保存できませんでした。',
       },
     },
 
@@ -2003,11 +2041,11 @@ export const ja: Messages = {
         folderFailed: 'フォルダーを開けませんでした。',
         noProject: 'スタジオでプロジェクトを開くと設定を変更できます。',
         regrade: 'グレーディングを始めた後にこれを変更すると、すべてのグレードの見え方が変わります。',
-        displayHdr: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。Windows のディスプレイ設定で HDR がオンのときだけ、ビューアーは HDR を表示します。',
+        displayHdr: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。Windows のディスプレイ設定で HDR がオンのときだけ、ビューアは HDR を表示します。',
         notYet: 'まだ反映されません。プロジェクトには保存されますが、このバージョンでは画像を変えません。',
-        hdrOff: 'ビューアーのディスプレイで Windows の HDR がオフのため、SDR で表示しています。',
-        displayHdrMac: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。macOS が HDR（EDR）を表示できるディスプレイでだけ、ビューアーは HDR の画像を HDR で表示します。',
-        hdrOffMac: 'ビューアーのディスプレイは HDR を表示できないため、SDR で表示しています。',
+        hdrOff: 'ビューアのディスプレイで Windows の HDR がオフのため、SDR で表示しています。',
+        displayHdrMac: 'この設定はこのコンピューターに保存され、すべてのプロジェクトに適用されます。macOS が HDR（EDR）を表示できるディスプレイでだけ、ビューアは HDR の画像を HDR で表示します。',
+        hdrOffMac: 'ビューアのディスプレイは HDR を表示できないため、SDR で表示しています。',
         lutFolders: 'LUT は次のフォルダーをこの順に探します。',
       },
       loadSource: 'メディアプールでメディアをダブルクリックすると、ここに表示されます。',
@@ -2152,11 +2190,11 @@ export const ja: Messages = {
           noPhotos: 'プロジェクトに写真がありません。フォトページで追加してください。',
           emptyAlbum: 'このアルバムには写真がありません。',
           noPhoto: '下のストリップで写真を選ぶと、グレーディングできます。',
-          notDrawn: 'ビューアーではこの写真を表示できません。',
+          notDrawn: 'ビューアではこの写真を表示できません。',
           level: '写真には自身のグレードしかなく、グループやタイムラインのグレードはありません。',
           noKeyframes: '写真にはフレームがないため、グレードにキーフレームはありません。',
           noTracking: '写真にはフレームがないため、ウィンドウはトラッキングされません。',
-          windows: '写真のウィンドウはここの数値で調整します。ビューアーにはまだ描かれません。',
+          windows: '写真のウィンドウはここの数値で調整します。ビューアにはまだ描かれません。',
           noComparison: 'ワイプと分割画面はタイムラインのフレームを比べます。写真を元のファイルや他のバージョンと比べるには、フォトページを使ってください。',
           noTimeline: '写真にはタイムラインがありません。',
         },
@@ -2179,8 +2217,8 @@ export const ja: Messages = {
             link: 'ギャラリーのフォルダーがリンクなので、使われません。',
             gallery: 'ギャラリーのフォルダーを読み書きできませんでした。',
             write: 'そこにスチルを書き出せませんでした。',
-            not_loaded: 'スチルを取り込むには、ビューアーでタイムラインを開いてください。',
-            draw: 'ビューアーからフレームを読み取れませんでした。',
+            not_loaded: 'スチルを取り込むには、ビューアでタイムラインを開いてください。',
+            draw: 'ビューアからフレームを読み取れませんでした。',
           },
         },
         lutsFailed: 'LUT を一覧にできませんでした。',
@@ -2271,7 +2309,7 @@ export const ja: Messages = {
       takingOver: 'エージェントからプロジェクトを引き継いでいます。',
       stopped: 'スタジオのエンジンが停止しました。',
       missing: 'スタジオのエンジンがインストールされていません。',
-      install: 'Columbina をダウンロードし直すと、エンジンも入ります。ソースコードから使う場合は、先にエンジンをビルドしてください。',
+      install: 'Clavilux をダウンロードし直すと、エンジンも入ります。ソースコードから使う場合は、先にエンジンをビルドしてください。',
       notOpened: 'スタジオを開けませんでした。',
       unsupported: 'このシステムでは、まだプレビューを表示できません。',
       headless: 'ウィンドウのないエンジンがプロジェクトを開いているため、プレビューを表示できません。',
@@ -2344,7 +2382,7 @@ export const ja: Messages = {
         },
         keys: (held: string, copy: string, paste: string, sync: string, exported: string) => `キー操作：0 から 5 でレーティング、P で採用、X で不採用、U でフラグを外し、6 から 9 でオレンジ、イエロー、グリーン、ブルーのラベルを付け、矢印キーでフィルムストリップを移動し、${held} と矢印キーで選んだ写真をアルバム内で移動し、G でライトボックスを表示し、R で切り抜きツールを切り替え、\\ で補正前と補正後を比較し、${copy} で設定をコピー、${paste} で選んだ写真に設定をペースト、${sync} で設定を同期、${exported} で写真を書き出します。`,
         crop: (held: string) => `角や辺をドラッグすると切り抜き、枠の内側をドラッグすると枠が移動します。「角度補正」を押すか ${held} を押したままにすると、地平線に沿って線を引けます。Enter で適用し、Esc で取り消します。`,
-        compareNeedsView: '比較の画像はエンジンのビューアーで描画されます。ブラウザーにはこのビューアーがありません。',
+        compareNeedsView: '比較の画像はエンジンのビューアで描画されます。ブラウザーにはこのビューアがありません。',
         draft: '設定の変更中は下書きを表示し、そのあと鮮明な画像を表示します。',
         missingLuts: 'これらの LUT は読み込めないため、写真はそれらを適用せずに表示しています。',
         timeInvalid: '1 年から 9999 年までの日付と時刻を入力してください。',
@@ -2355,7 +2393,7 @@ export const ja: Messages = {
           changed: 'プリセットを適用したあとで仕上がりが変更されたため、適用量はそのままです。もう一度プリセットを適用すると設定できます。',
           noPhoto: '写真を選ぶと、各プリセットを適用した様子が表示されます。',
           noneMine: '保存または読み込んだプリセットがここに表示されます。',
-          save: '写真の現在のバージョンから、写真タブのスライダー、カラーページのノード、またはその両方をプリセットに保存します。',
+          save: '写真の現在のバージョンから、フォトタブのスライダー、カラーページのノード、またはその両方をプリセットに保存します。',
           nameTaken: '同じ名前のプリセットがすでにあります。',
           nameInvalid: '名前は 1 から 100 文字で入力してください。',
           nothingToKeep: '現在のバージョンには保存できる内容がありません。スライダーを保存するか、カラーページでノードを追加してください。',
@@ -2369,8 +2407,8 @@ export const ja: Messages = {
         },
         basic: {
           keys: 'スライダーをドラッグして調整します。Shift を押すとより細かく動きます。矢印キーでも動かせ、Shift を押すと刻みが小さくなります。スライダーかその名前をダブルクリックすると 0 に戻ります。',
-          locked: '写真タブのノードがカラーページでロックされているため、スライダーを動かせません。',
-          resetAll: '選んだ写真の写真タブのスライダーをすべて 0 に戻します。取り消すと元に戻ります。',
+          locked: 'フォトタブのノードがカラーページでロックされているため、スライダーを動かせません。',
+          resetAll: '選んだ写真のフォトタブのスライダーをすべて 0 に戻します。取り消すと元に戻ります。',
         },
         settings: {
           copy: '現在の写真からコピーする項目を選んでください。「設定をペースト」で選んだ写真に適用します。',
@@ -2378,7 +2416,7 @@ export const ja: Messages = {
           reset: '写真を追加したときの状態に戻す項目を選んでください。',
           step: '写真が何枚でも、取り消しは 1 回です。',
           presetNone: '現在の写真には、適用したときのままのプリセットがありません。',
-          presetNeeds: '最後に適用したプリセットは、それが設定したスライダーと写真タブより後のノードと一緒にコピーされます。',
+          presetNeeds: '最後に適用したプリセットは、それが設定したスライダーとフォトタブより後のノードと一緒にコピーされます。',
           copied: '設定をコピーしました。',
           nothing: '少なくとも 1 つ選んでください。',
         },

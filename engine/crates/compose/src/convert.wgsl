@@ -2,7 +2,7 @@
 // encoder, by the matrix of that space (BT.709 by default; BT.2020 of non-constant luminance for
 // Rec.2100; BT.601):
 // NV12 (8 bits) or P010 (10 bits in the high bits of 16), each plane written into a buffer of
-// words laid out as `columbina_media::Picture` lays its planes out, rows `stride` bytes apart, so
+// words laid out as `clavilux_media::Picture` lays its planes out, rows `stride` bytes apart, so
 // that it is read back as it is.
 //
 // Chroma is sited as the decoder and the view take it ("left", chroma location type 0): a sample

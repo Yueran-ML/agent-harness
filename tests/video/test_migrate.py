@@ -10,15 +10,15 @@ from typing import Any
 
 import pytest
 
-from columbina.video import edits
-from columbina.video.engine import Engine, EngineError
-from columbina.video.media import Tools, located
-from columbina.video.migrate import discover, migrate
-from columbina.video.project import ProjectError, written
+from clavilux.video import edits
+from clavilux.video.engine import Engine, EngineError
+from clavilux.video.media import Tools, located
+from clavilux.video.migrate import discover, migrate
+from clavilux.video.project import ProjectError, written
 from support.legacy import installed
 from support.media import encodes, made, real, real_engine
 
-# `columbina video migrate` runs where the studio does: here too, as on Windows and macOS.
+# `clavilux video migrate` runs where the studio does: here too, as on Windows and macOS.
 pytestmark = pytest.mark.usefixtures("studio_here")
 
 
@@ -90,7 +90,7 @@ def test_discover_obeys_depth_and_excludes_internal_directories(tmp_path: Path) 
         tmp_path / "a/b/c/four",
         tmp_path / ".git/film",
         tmp_path / "node_modules/film",
-        tmp_path / ".columbina/film",
+        tmp_path / ".clavilux/film",
         tmp_path / "already",
     ]:
         old(path)
@@ -104,9 +104,7 @@ async def test_migration_preserves_sources_maps_layers_and_undoes_once(
     workspace, tools = old_project
     old = workspace / "Old Film"
     before = preserved(old)
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         reports = await migrate(workspace, engine, tools=tools)
         assert len(reports) == 1
         report = reports[0]
@@ -169,9 +167,7 @@ async def test_migration_reuses_existing_media_and_undo_keeps_it(
     old_project: tuple[Path, Tools],
 ) -> None:
     workspace, tools = old_project
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         _, ids = await engine.imported([workspace / "raw/talk.mp4"])
         report = (await migrate(workspace, engine, tools=tools))[0]
         assert report["media"]["talk"] == ids[0]
@@ -185,9 +181,7 @@ async def test_migration_refreshes_pre_studio_still_metadata_without_duplicate_m
     old_project: tuple[Path, Tools],
 ) -> None:
     workspace, tools = old_project
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         old_image = (await engine.inspected([workspace / "raw/yellow.png"]))[0]
         old_image["facts"]["video"].pop("still")
         imported = await engine.apply([{"op": "add_media", "media": old_image}])
@@ -259,9 +253,7 @@ async def test_a_changed_source_refuses_migration_without_a_partial_project(
     workspace, tools = old_project
     with (workspace / "raw/talk.mp4").open("ab") as source:
         source.write(b"changed source")
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         (report,) = await migrate(workspace, engine, tools=tools)
         assert "changed since import" in report["error"]
         assert report["source"] == str(workspace / "Old Film")
@@ -286,9 +278,7 @@ async def test_a_project_that_cannot_be_migrated_is_reported_and_the_others_are_
     shutil.copytree(workspace / "Old Film", missing)
     (missing / "transcripts/talk.json").unlink()
     told: list[dict[str, Any]] = []
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         reports = await migrate(workspace, engine, tools=tools, told=told.append)
         again = await migrate(workspace, engine, tools=tools)
         _, project = await engine.project()
@@ -309,9 +299,7 @@ async def test_a_migration_given_up_after_the_engine_took_it_is_not_made_twice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workspace, tools = old_project
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         applying = engine.apply
 
         async def taken_then_given_up(*args: Any, **kwargs: Any) -> Any:
@@ -341,9 +329,7 @@ async def test_a_migration_that_was_undone_is_made_again_and_says_so(
     old_project: tuple[Path, Tools],
 ) -> None:
     workspace, tools = old_project
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         (first,) = await migrate(workspace, engine, tools=tools)
         await engine.undo()
         (second,) = await migrate(workspace, engine, tools=tools)
@@ -373,9 +359,7 @@ async def test_old_relative_sources_are_found_beside_the_old_project_wherever_th
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         (report,) = await migrate(workspace, engine, tools=tools)
         _, project = await engine.project()
 
@@ -391,9 +375,7 @@ async def test_silences_that_cannot_be_found_in_time_leave_the_cuts_at_the_words
     workspace, tools = old_project
     for cached in (workspace / "Old Film/cache").glob("talk-*-silences-*.json"):
         cached.unlink()
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         (report,) = await migrate(workspace, engine, tools=tools, analysis_seconds=0.001)
 
     assert report["timeline"]
@@ -432,9 +414,7 @@ async def test_short_clips_shorten_legacy_transitions_to_the_longest_the_engine_
     old["crossfades"] = {"0": 1000, "1": 1000}
     old["captions"] = False
     path.write_text(json.dumps(old), encoding="utf-8")
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         (report,) = await migrate(workspace, engine, tools=tools)
         _, project = await engine.project()
 
@@ -459,8 +439,8 @@ async def test_concurrent_migration_clients_only_create_one_timeline(
 ) -> None:
     workspace, tools = old_project
     async with (
-        await Engine.attach(workspace / ".columbina/studio", program=real_engine()) as first,
-        await Engine.attach(workspace / ".columbina/studio", program=real_engine()) as second,
+        await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as first,
+        await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as second,
     ):
         reports = await asyncio.gather(
             migrate(workspace, first, tools=tools), migrate(workspace, second, tools=tools)
@@ -475,7 +455,7 @@ async def test_a_failed_marker_is_reported_and_repaired_without_duplicate_edits(
     old_project: tuple[Path, Tools],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from columbina.video import migrate as migration
+    from clavilux.video import migrate as migration
 
     workspace, tools = old_project
     original = written
@@ -485,9 +465,7 @@ async def test_a_failed_marker_is_reported_and_repaired_without_duplicate_edits(
             raise ProjectError("legacy directory is read only")
         original(path, text)
 
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         with monkeypatch.context() as patch:
             patch.setattr(migration, "written", fail_marker)
             result = (await migrate(workspace, engine, tools=tools))[0]
@@ -505,13 +483,13 @@ async def test_cli_migration_reports_json_and_then_has_nothing_to_do(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from columbina.apps.launcher import main
+    from clavilux.apps.launcher import main
 
     workspace, _ = old_project
     monkeypatch.chdir(workspace)
-    monkeypatch.setenv("COLUMBINA_HOME", str(workspace / "home"))
-    monkeypatch.setenv("COLUMBINA_AGENTS_HOME", str(workspace / "agents"))
-    monkeypatch.setenv("COLUMBINA_ENGINE", real_engine())
+    monkeypatch.setenv("CLAVILUX_HOME", str(workspace / "home"))
+    monkeypatch.setenv("CLAVILUX_AGENTS_HOME", str(workspace / "agents"))
+    monkeypatch.setenv("CLAVILUX_ENGINE", real_engine())
     args = ["video", "migrate", "--workspace", str(workspace)]
     assert await asyncio.to_thread(main, [*args, "--json"]) == 0
     said = json.loads(capsys.readouterr().out)
@@ -540,9 +518,7 @@ async def test_audio_only_legacy_frame_positions_keep_their_millisecond_timebase
         "pcm_s16le",
     )
     installed(workspace, "Audio")
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         reports = await migrate(workspace, engine, tools=tools)
         id = next(
             report["timeline"] for report in reports if Path(report["source"]).name == "Audio"
@@ -565,9 +541,7 @@ async def test_short_clips_shorten_legacy_transitions_and_report_the_change(
     old["captions"] = False
     path.write_text(json.dumps(old), encoding="utf-8")
     before = preserved(path.parent)
-    async with await Engine.attach(
-        workspace / ".columbina/studio", program=real_engine()
-    ) as engine:
+    async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         reports = await migrate(workspace, engine, tools=tools)
         assert any("available handles" in item for item in reports[0]["dropped"])
         _, project = await engine.project()

@@ -1,4 +1,4 @@
-"""Files that are written whole or not at all, and kept through a crash: ``columbina.files``."""
+"""Files that are written whole or not at all, and kept through a crash: ``clavilux.files``."""
 
 import ast
 import errno
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from columbina.files import replaced, synced
+from clavilux.files import replaced, synced
 from support.links import link_file
 from support.syncs import BARRIER, FULL, Asked, watched
 
@@ -203,7 +203,7 @@ def test_on_this_mac_a_file_and_its_directory_are_synced_with_the_cache_of_the_d
     assert asked == [fcntl.F_FULLFSYNC, fcntl.F_FULLFSYNC]
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "src" / "columbina"
+SOURCE = Path(__file__).resolve().parents[1] / "src" / "clavilux"
 """The package whose files are synced."""
 
 

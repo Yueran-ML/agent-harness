@@ -1,5 +1,5 @@
 //! The tests of the AI Audio Assistant's changes and measures, and of the AI Music Editor's plans
-//! laid on a timeline. The search of the plans is tested in `columbina_ai::sound::music`.
+//! laid on a timeline. The search of the plans is tested in `clavilux_ai::sound::music`.
 //!
 //! Bounds of these tests, the guessed ones marked (every other number is counted exactly):
 //!
@@ -16,10 +16,10 @@
 
 use std::collections::BTreeMap;
 
-use columbina_ai::sound::music::{Jump, Plan};
-use columbina_model::audio::sound_ai::TrackCategory;
-use columbina_model::sound_class::{SoundCategory, SoundClass};
-use columbina_model::{
+use clavilux_ai::sound::music::{Jump, Plan};
+use clavilux_model::audio::sound_ai::TrackCategory;
+use clavilux_model::sound_class::{SoundCategory, SoundClass};
+use clavilux_model::{
     Clip, Effect, Project, Shared, SourceRef, Speed, Time, Track, TrackKind, TransitionKind,
 };
 use serde_json::{json, Value};
@@ -487,7 +487,7 @@ fn a_plan_longer_than_the_room_after_the_clip_on_its_track_is_refused_on_the_sna
 
 #[test]
 fn a_crossfade_lasts_the_frames_nearest_to_twenty_milliseconds_and_one_at_least() {
-    let rate = |num, den| columbina_model::Rate { num, den };
+    let rate = |num, den| clavilux_model::Rate { num, den };
     assert_eq!(music_edit::crossfade(rate(25, 1)), 1);
     assert_eq!(music_edit::crossfade(rate(24_000, 1001)), 1);
     assert_eq!(music_edit::crossfade(rate(120, 1)), 2);
@@ -554,7 +554,7 @@ fn the_params_of_the_jobs_are_read_by_their_kind_and_others_refused() {
 
 #[test]
 fn the_assistant_runs_on_the_card_where_a_model_of_stems_does_and_music_edit_never() {
-    use columbina_infer::Device;
+    use clavilux_infer::Device;
 
     use crate::video_ai::jobs::Lane;
 

@@ -31,7 +31,7 @@ pub mod upscale;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -71,9 +71,9 @@ pub struct EngineParts {
     /// thread that is none of the runtime's (a job's).
     pub state: Arc<tokio::sync::Mutex<State>>,
     /// The project's pixel store.
-    pub pixels: Arc<columbina_pixels::Store>,
+    pub pixels: Arc<clavilux_pixels::Store>,
     /// What runs the models.
-    pub ai: Arc<columbina_infer::Runtime>,
+    pub ai: Arc<clavilux_infer::Runtime>,
     /// What draws photos apart from the monitors: `prober.with(|drawer| …)` for a drawer.
     pub prober: Arc<crate::photo::Prober>,
     /// The jobs on photos, which a tool asks its jobs of.
@@ -104,7 +104,7 @@ pub struct JobContext<'a> {
     pub progress: &'a mut dyn FnMut(&str, f64),
     /// Set by `photo.job.cancel` and by the asker's connection ending: read at least every
     /// 100 ms, and given to every `Runtime::run`, so that a running inference is terminated.
-    pub cancel: columbina_infer::Cancel,
+    pub cancel: clavilux_infer::Cancel,
 }
 
 impl JobContext<'_> {

@@ -23,11 +23,11 @@
 
 use std::sync::Arc;
 
-use columbina_infer::models::{birefnet, efficientsam, modnet, selfie, Run};
-use columbina_model::layers::{grade_index, Affine, Hash};
-use columbina_model::Project;
-use columbina_pixels::raster::Combine;
-use columbina_pixels::{Plane, Store};
+use clavilux_infer::models::{birefnet, efficientsam, modnet, selfie, Run};
+use clavilux_model::layers::{grade_index, Affine, Hash};
+use clavilux_model::Project;
+use clavilux_pixels::raster::Combine;
+use clavilux_pixels::{Plane, Store};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -548,11 +548,11 @@ mod tests {
 
     use std::cell::RefCell;
 
-    use columbina_infer::models::Run;
-    use columbina_infer::{InferError, Input, Output, OutputData};
-    use columbina_model::layers::{Affine, Hash, Selection};
-    use columbina_model::{Media, Photo, Project};
-    use columbina_pixels::{read_r8, Digest, Plane, Rect, Store};
+    use clavilux_infer::models::Run;
+    use clavilux_infer::{InferError, Input, Output, OutputData};
+    use clavilux_model::layers::{Affine, Hash, Selection};
+    use clavilux_model::{Media, Photo, Project};
+    use clavilux_pixels::{read_r8, Digest, Plane, Rect, Store};
     use serde_json::{json, Value};
 
     use super::{combine, outcome, selected, Mode, Request, Runs};

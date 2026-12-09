@@ -3,10 +3,10 @@
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from columbina.compaction import SUMMARY_SOURCE
-from columbina.compaction.basic.region import Region
-from columbina.kernel import Context
-from columbina.session import SystemMessageEvent, ToolResultEvent, UserMessageEvent
+from clavilux.compaction import SUMMARY_SOURCE
+from clavilux.compaction.basic.region import Region
+from clavilux.kernel import Context
+from clavilux.session import SystemMessageEvent, ToolResultEvent, UserMessageEvent
 from support.talk import FAR, Talk, letters
 
 

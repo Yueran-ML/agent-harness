@@ -6,12 +6,12 @@ from collections.abc import AsyncGenerator, Generator
 from dataclasses import dataclass
 from pathlib import Path
 
-from columbina.agent import Agent, Agents, AgentSpec
-from columbina.kernel import Context
-from columbina.llm import AssistantMessage, CallConfig, SystemMessage, TextBlock, UserMessage
-from columbina.llm.adapters.scripted import Scripted, Step
-from columbina.session import Session, Sessions, UserMessageEvent
-from columbina.tools import Tools
+from clavilux.agent import Agent, Agents, AgentSpec
+from clavilux.kernel import Context
+from clavilux.llm import AssistantMessage, CallConfig, SystemMessage, TextBlock, UserMessage
+from clavilux.llm.adapters.scripted import Scripted, Step
+from clavilux.session import Session, Sessions, UserMessageEvent
+from clavilux.tools import Tools
 
 MODEL = CallConfig(provider="scripted", model="script")
 SYSTEM = SystemMessage(content=(TextBlock(text="You are helpful."),))

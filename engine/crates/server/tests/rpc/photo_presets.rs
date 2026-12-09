@@ -14,7 +14,7 @@ async fn engine_with(dir: &Path, presets: &Path) -> Engine {
         dir,
         &["--headless"],
         Stderr::Read,
-        &[("COLUMBINA_PHOTO_PRESETS", presets.as_os_str())],
+        &[("CLAVILUX_PHOTO_PRESETS", presets.as_os_str())],
     )
     .await
     {

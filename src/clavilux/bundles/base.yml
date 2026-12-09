@@ -1,0 +1,184 @@
+# What every frontend builds on: the minimal program, the tools that change
+# files and run commands, what keeps those tools in check, and what a model is
+# told before it begins.
+extends: minimal
+patch:
+  - insert:
+      # Workflow requests share a service limit and a pause after rate limiting.
+      # Conversation requests pass without waiting.
+      - id: llm-throttle
+        plugin: clavilux.llm.throttle
+      # Models of other services for the agents of workflows: the adapter of a service whose key
+      # is stored is made the first time that a workflow names one of its models. A workflow's
+      # prompts go to another service only where the user allowed it in the config of workflows.
+      - id: llm-others
+        plugin: clavilux.llm.others
+        config:
+          keys: ${CLAVILUX_HOME}/credentials.json
+      # What a call may do, and who is asked about it.
+      # CLAVILUX_SANDBOX=docker runs the commands in a container.
+      - id: sandbox
+        plugin: clavilux.sandbox
+        config:
+          provider: ${CLAVILUX_SANDBOX:-none}
+      - id: approval
+        plugin: clavilux.approval
+      - id: permissions
+        plugin: clavilux.permissions
+        config:
+          preset: workspace-write
+          user_file: ${CLAVILUX_HOME}/permissions.yml
+      # The tools beside the one that reads.
+      - id: tool-write
+        plugin: clavilux.builtin_tools.write
+      - id: tool-edit
+        plugin: clavilux.builtin_tools.edit
+      - id: tool-glob
+        plugin: clavilux.builtin_tools.glob
+      - id: tool-grep
+        plugin: clavilux.builtin_tools.grep
+      - id: tool-shell
+        plugin: clavilux.builtin_tools.shell
+      # Pages of the web and searches of it. A key of Tavily or Brave, kept with
+      # `clavilux search-key`, has the searches go there; without one DuckDuckGo is asked.
+      - id: web
+        plugin: clavilux.web
+        config:
+          home: ${CLAVILUX_HOME}
+      # Language servers: what they say is wrong after a change of a file, and the tool lsp
+      # that asks where a name is defined or used. A server that is not installed is not used.
+      - id: lsp
+        plugin: clavilux.lsp
+      # The tools of GitHub, in the name of whoever signed in with `clavilux login github`.
+      - id: github
+        plugin: clavilux.github.tools
+        config:
+          home: ${CLAVILUX_HOME}
+      # What the model is told when a conversation and a turn begin.
+      - id: system-prompt
+        plugin: clavilux.system_prompt
+      # How an agent goes about its work, whoever it is. A config names the
+      # sections to leave out: work, changes, care, tools, program, words.
+      - id: system-prompt-conduct
+        plugin: clavilux.system_prompt.conduct
+      - id: context-instructions
+        plugin: clavilux.context.instructions
+        config:
+          user_file: ${CLAVILUX_HOME}/AGENTS.md
+      # The language that the model reasons in, as `clavilux reasoning-language` chose it.
+      - id: context-reasoning-language
+        plugin: clavilux.context.reasoning_language
+        config:
+          file: ${CLAVILUX_HOME}/reasoning-language
+      - id: context-runtime
+        plugin: clavilux.context.runtime
+      # A request that fails for a passing reason is made again.
+      - id: retry
+        plugin: clavilux.retry
+      # What keeps a conversation within what its model takes: an estimate of
+      # its size, a place for what is too large to be shown whole, a limit on
+      # what one tool may give back, and a summary of the oldest part when the
+      # conversation comes near the limit of the model.
+      - id: token-meter
+        plugin: clavilux.token_meter
+      - id: spill
+        plugin: clavilux.spill.local
+        config:
+          root: ${CLAVILUX_HOME}/spill
+      - id: spill-policy
+        plugin: clavilux.spill.policy
+      - id: compaction
+        plugin: clavilux.compaction.basic
+      # What the requests cost, by the price lists of the services and the user's prices.yml.
+      - id: prices
+        plugin: clavilux.prices
+        config:
+          home: ${CLAVILUX_HOME}
+      # Whether a turn did what was asked, as the user says with /verdict.
+      - id: verdicts
+        plugin: clavilux.verdicts
+      # The files of the working directory as they stood before each turn, kept with
+      # git in a repository of its own, for /rewind to go back to.
+      - id: checkpoints
+        plugin: clavilux.checkpoints
+        config:
+          home: ${CLAVILUX_HOME}/checkpoints
+      # Plan mode, which /plan goes into: nothing is written or run until the user says so.
+      # CLAVILUX_PLAN_MODEL names another model of the service for the plan.
+      - id: plan
+        plugin: clavilux.plan
+        config:
+          model: ${CLAVILUX_PLAN_MODEL:-}
+      # The list of things to do that a model keeps for itself.
+      - id: todo
+        plugin: clavilux.todo
+      # What one turn may take at most. Without a config nothing is limited but
+      # the steps of an agent whose spec says how many it has.
+      - id: turn-budget
+        plugin: clavilux.guard.budget
+      # A call that is made again with nothing changed since: the model is told
+      # the third time, and the fifth time it does not run.
+      - id: repeats
+        plugin: clavilux.guard.repeats
+      # What a user adds to the program without changing it: skills that a
+      # model loads when a task calls for one, commands that run at fixed
+      # moments of a turn, tasks that are handed to an agent of their own, and
+      # the tools of servers that speak the Model Context Protocol.
+      - id: skills
+        plugin: clavilux.skills
+        config:
+          home: ${CLAVILUX_HOME}/skills
+          user: ${CLAVILUX_AGENTS_HOME}/skills
+      - id: hooks
+        plugin: clavilux.hooks
+        config:
+          user_file: ${CLAVILUX_HOME}/hooks.json
+          trust_file: ${CLAVILUX_HOME}/trusted-hooks.json
+      - id: subagents
+        plugin: clavilux.subagents
+        config:
+          home: ${CLAVILUX_HOME}/agents
+      - id: subagent-spawn
+        plugin: clavilux.subagents.spawn
+      - id: tool-subagent
+        plugin: clavilux.builtin_tools.subagent
+      # Workflows: scripts that hand the parts of a task to many agents and put together what they
+      # give back, and the mode ultracode, in which the agent runs one for every task. The runs are
+      # kept in CLAVILUX_HOME/runs.
+      - id: workflows
+        plugin: clavilux.workflows
+        config:
+          home: ${CLAVILUX_HOME}/runs
+          saved: ${CLAVILUX_HOME}/workflows
+          settings: ${CLAVILUX_HOME}/workflows.yml
+      # A server is an entry of its own that loads clavilux.mcp.server, and the
+      # user adds it. What a server writes to its standard error goes to a file
+      # in this directory.
+      - id: mcp
+        plugin: clavilux.mcp
+        config:
+          log_dir: ${CLAVILUX_HOME}/logs
+      # What a conversation is doing, written to a file for a desktop pet, the one of the desktop
+      # application or a program of somebody else. CLAVILUX_PET_STATE names the file, and
+      # without it nothing is written.
+      - id: pets
+        plugin: clavilux.pets
+        config:
+          file: ${CLAVILUX_PET_STATE:-}
+      # Tools that edit video by what is said in it, with the ffmpeg of the system: given where
+      # CLAVILUX_VIDEO is 1. CLAVILUX_WHISPER_MODEL names a directory with a model of
+      # faster-whisper to transcribe with. On Windows and macOS: elsewhere the tools are not
+      # offered, and the model is told why.
+      - id: video
+        plugin: clavilux.video
+        config:
+          enabled: ${CLAVILUX_VIDEO:-0}
+          whisper_model: ${CLAVILUX_WHISPER_MODEL:-}
+          engine: ${CLAVILUX_ENGINE:-}
+      # The tool computer, with which the model sees the screen of this machine and uses
+      # its pointer and its keyboard: given where CLAVILUX_COMPUTER is 1, and where the
+      # desktop can be reached. Elsewhere the model is told why not.
+      - id: computer
+        plugin: clavilux.computer
+        config:
+          enabled: ${CLAVILUX_COMPUTER:-0}

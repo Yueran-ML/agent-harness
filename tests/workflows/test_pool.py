@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.llm import Usage
-from columbina.workflows.pool import AgentPool
-from columbina.workflows.script import NOWHERE, ScriptLimit
-from columbina.workflows.script.values import Limits
-from columbina.workflows.types import (
+from clavilux.kernel import Context
+from clavilux.llm import Usage
+from clavilux.workflows.pool import AgentPool
+from clavilux.workflows.script import NOWHERE, ScriptLimit
+from clavilux.workflows.script.values import Limits
+from clavilux.workflows.types import (
     AgentOrder,
     AgentResult,
     RunContext,

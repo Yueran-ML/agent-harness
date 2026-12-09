@@ -18,13 +18,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::fmt;
 
-use columbina_model::edit::Created;
-use columbina_model::history::ChangeMapper;
-use columbina_model::{
+use clavilux_model::edit::Created;
+use clavilux_model::history::ChangeMapper;
+use clavilux_model::{
     Change, Edit, Expansion, Grade, Id, InsertsOf, LanesOf, Link, Material, Op, OpError, Source,
     Target, Track, TrackKind,
 };
-use columbina_model::{Effect, Insert, SourceRef, Strip};
+use clavilux_model::{Effect, Insert, SourceRef, Strip};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -315,7 +315,7 @@ pub fn prepare(ops: &mut [Input]) -> Result<Names, NameError> {
 impl ChangeMapper for Names {
     /// Make an operation name the ids that the names it names were given, from the operations
     /// before it as they were done. It is the `map` of
-    /// [`History::change`](columbina_model::History::change).
+    /// [`History::change`](clavilux_model::History::change).
     fn map(&mut self, mut op: Change, _done: &[Op]) -> Change {
         let ids = &self.ids;
         let _ = visit_change(&mut op, &mut |id, role| {
@@ -851,7 +851,7 @@ fn visit_grade<E>(
 /// Call `f` on the media that a photo is of, its live video, and the media of its versions,
 /// each of which names media that is there or that an operation before it adds.
 fn visit_photo_media<E>(
-    photo: &mut columbina_model::Photo,
+    photo: &mut clavilux_model::Photo,
     f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
 ) -> Result<(), E> {
     f(&mut photo.media, Role::Names)?;
@@ -867,7 +867,7 @@ fn visit_photo_media<E>(
 /// Call `f` on the still that a version of a photo starts from and the live video that it
 /// plays, where it has them.
 fn visit_look_media<E>(
-    look: &mut columbina_model::Look,
+    look: &mut clavilux_model::Look,
     f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
 ) -> Result<(), E> {
     for id in [&mut look.media, &mut look.live_video]
@@ -1647,7 +1647,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::{History, Project, TransactionError};
+    use clavilux_model::{History, Project, TransactionError};
     use serde_json::json;
 
     use super::*;
@@ -2085,10 +2085,10 @@ mod tests {
     #[test]
     fn nodes_and_groups_of_grades_have_transaction_names() {
         let mut history = History::new(Project::sample());
-        let corrector = serde_json::to_value(columbina_model::Node::corrector("$n")).unwrap();
-        let mut mixer = serde_json::to_value(columbina_model::Node::new(
+        let corrector = serde_json::to_value(clavilux_model::Node::corrector("$n")).unwrap();
+        let mut mixer = serde_json::to_value(clavilux_model::Node::new(
             "$mix",
-            columbina_model::Kind::ParallelMixer,
+            clavilux_model::Kind::ParallelMixer,
         ))
         .unwrap();
         mixer["label"] = "$literal".into();
@@ -2104,9 +2104,9 @@ mod tests {
             {"op": "set_node", "grade": c1, "id": "$n", "label": "Skin"},
             {"op": "connect", "grade": c1, "link": {"from": "source", "to": "$mix", "kind": "rgb", "input": 0}},
             {"op": "add_group", "group": {"id": "$k", "name": "$literal",
-                "pre": columbina_model::Grade::default(), "post": columbina_model::Grade::default()}},
+                "pre": clavilux_model::Grade::default(), "post": clavilux_model::Grade::default()}},
             {"op": "set_clip_group", "timeline": "t1", "clip": "c1", "group": "$k"},
-            {"op": "add_node", "grade": {"level": "post_clip", "group": "$k"}, "node": serde_json::to_value(columbina_model::Node::corrector("")).unwrap()},
+            {"op": "add_node", "grade": {"level": "post_clip", "group": "$k"}, "node": serde_json::to_value(clavilux_model::Node::corrector("")).unwrap()},
         ]))).unwrap();
         let project = history.project();
         let clip = &project.timelines[0].tracks[0].clips[0];
@@ -2117,14 +2117,14 @@ mod tests {
         assert_eq!(clip.grade.nodes[1].label, "$literal");
         assert_eq!(
             clip.grade
-                .link_into(mix, columbina_model::Port::Rgb, 1)
+                .link_into(mix, clavilux_model::Port::Rgb, 1)
                 .unwrap()
                 .from,
             *n
         );
         assert_eq!(
             clip.grade
-                .link_into(mix, columbina_model::Port::Rgb, 0)
+                .link_into(mix, clavilux_model::Port::Rgb, 0)
                 .unwrap()
                 .from,
             "source"
@@ -2250,10 +2250,10 @@ mod tests {
     fn basic_and_nested_schema_two_outputs_keep_names_after_sorting() {
         let mut history = History::new(Project::new());
         let c = |id, at| {
-            serde_json::to_value(columbina_model::Clip::new(
+            serde_json::to_value(clavilux_model::Clip::new(
                 id,
                 Source::Color {
-                    color: columbina_model::Rgba([0, 0, 0, 255]),
+                    color: clavilux_model::Rgba([0, 0, 0, 255]),
                 },
                 at,
                 20,
@@ -2296,7 +2296,7 @@ mod tests {
 
     #[test]
     fn a_tracker_named_in_a_transaction_is_followed_by_its_name() {
-        use columbina_model::fusion::{Composition, Kind, Node};
+        use clavilux_model::fusion::{Composition, Kind, Node};
         let mut history = History::new(Project::sample());
         // A node as it is at first, named `id`.
         let node = |id: &str, kind: Kind| {
@@ -2348,7 +2348,7 @@ mod tests {
 
     #[test]
     fn the_controls_of_the_stabilizer_of_a_clip_named_in_a_transaction_are_set_by_its_name() {
-        use columbina_model::Stabilize;
+        use clavilux_model::Stabilize;
         let mut history = History::new(Project::sample());
         let (_, ids) = apply(&mut history, ops(json!([
             {"edit": "append", "timeline": "t1", "source": {"kind": "color", "color": "#000000ff", "length": 30}, "name": "$steady"},
@@ -2371,14 +2371,14 @@ mod tests {
     /// The sample with a still `m2` and a photo `p1` of it.
     fn with_photo() -> Project {
         let mut project = Project::sample();
-        let mut still = columbina_model::Media::clone(&project.media[0]);
+        let mut still = clavilux_model::Media::clone(&project.media[0]);
         still.id = "m2".into();
         still.name = "still.png".into();
         still.facts.video.as_mut().unwrap().still = true;
         project.media.push(still.into());
         project
             .photos
-            .push(columbina_model::Photo::new("p1", "m2").into());
+            .push(clavilux_model::Photo::new("p1", "m2").into());
         project
     }
 
@@ -2386,7 +2386,7 @@ mod tests {
     fn a_layer_named_in_a_transaction_is_set_and_graded_by_its_name() {
         let mut history = History::new(with_photo());
         let adjust = json!({"kind": "adjust", "grade": Grade::default()});
-        let corrector = serde_json::to_value(columbina_model::Node::corrector("$n")).unwrap();
+        let corrector = serde_json::to_value(clavilux_model::Node::corrector("$n")).unwrap();
         let graded = json!({"level": "layer", "photo": "p1", "layer": "$warm"});
         let (done, ids) = apply(
             &mut history,
@@ -2410,11 +2410,11 @@ mod tests {
         let look = history.project().photos[0].current().unwrap();
         let found = look.layers.iter().find(|found| found.id == *warm).unwrap();
         assert_eq!(found.name, "Warm");
-        let columbina_model::layers::LayerContent::Adjust { grade } = &found.content else {
+        let clavilux_model::layers::LayerContent::Adjust { grade } = &found.content else {
             panic!("{found:?}")
         };
         // The sliders of the Photo tab set the node of the layer's grade, made first.
-        let columbina_model::grade::NodeKind::Photo(basic) =
+        let clavilux_model::grade::NodeKind::Photo(basic) =
             &grade.photo_node().expect("a node of the Photo tab").kind
         else {
             panic!("{grade:?}")
@@ -2510,7 +2510,7 @@ mod tests {
             .and_then(|found| found.category.as_ref());
         assert_eq!(
             category,
-            Some(&columbina_model::audio::sound_ai::TrackCategory::Dialogue)
+            Some(&clavilux_model::audio::sound_ai::TrackCategory::Dialogue)
         );
     }
 

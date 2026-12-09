@@ -18,7 +18,7 @@ import random
 import httpx
 import pytest
 
-from columbina.token_meter import estimate
+from clavilux.token_meter import estimate
 
 pytestmark = [
     pytest.mark.live,
@@ -106,7 +106,7 @@ TEXTS = {
 def counted() -> dict[str, int]:
     """What the service counts for each text, without what an empty message costs."""
     url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
-    model = os.environ.get("COLUMBINA_MODEL", "deepseek-flash")
+    model = os.environ.get("CLAVILUX_MODEL", "deepseek-flash")
     headers = {"Authorization": f"Bearer {os.environ['DEEPSEEK_API_KEY']}"}
 
     def prompt_tokens(client: httpx.Client, text: str) -> int:

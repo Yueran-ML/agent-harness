@@ -2,7 +2,7 @@
 
 mod support;
 
-use columbina_track::{
+use clavilux_track::{
     Components, Direction, Mat3, Motion, PointOptions, PointTracker, Region, TrackData, TrackError,
     Tracker,
 };

@@ -3,7 +3,7 @@
 //! nothing or does nothing, with the same shader; a grade without them draws as it always did.
 //! The codes here are the tests' own, which read planes as those of the later waves will (the
 //! codes of this wave are stubs that read none). Without an adapter the tests are skipped,
-//! unless `COLUMBINA_REQUIRE_GPU` is 1.
+//! unless `CLAVILUX_REQUIRE_GPU` is 1.
 //!
 //! Bounds (guesses until run):
 //!
@@ -13,15 +13,15 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::effects::{Codes, EffectCode, PlaneKind};
-use columbina_compose::grade::{evaluate, GradeOptions, NoLuts, Prepared};
-use columbina_compose::plane::{Plane, PlaneFormat};
-use columbina_compose::{
+use clavilux_compose::grade::effects::{Codes, EffectCode, PlaneKind};
+use clavilux_compose::grade::{evaluate, GradeOptions, NoLuts, Prepared};
+use clavilux_compose::plane::{Plane, PlaneFormat};
+use clavilux_compose::{
     card_for_tests, gpu_for_tests, Compositor, Gpu, LayerColor, Preference, Scene, SceneLayer,
     Source, Stage, Target, Transform,
 };
-use columbina_model::grade::ai::{DepthMap, MagicMask, MaskClick, MaskObject, NodeEffect};
-use columbina_model::grade::{Corrector, Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+use clavilux_model::grade::ai::{DepthMap, MagicMask, MaskClick, MaskObject, NodeEffect};
+use clavilux_model::grade::{Corrector, Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
 
 /// How far a channel drawn may be from what is wanted (see the table at the top).
 const CLOSE: f32 = 2e-3;
@@ -85,7 +85,7 @@ fn mask_of_five_code(_: &MagicMask, _: f64) -> EffectCode {
 fn map_code(
     _: &NodeEffect,
     _: f64,
-    _: Option<&columbina_model::grade::window::WindowTracking>,
+    _: Option<&clavilux_model::grade::window::WindowTracking>,
 ) -> EffectCode {
     EffectCode {
         body: "let map_value = textureSampleLevel($U0, $S, pos, 0.0).r;\n\
@@ -182,8 +182,8 @@ fn drawn(gpu: &Arc<Gpu>, compositor: &mut Compositor, stage: Stage) -> Vec<f32> 
                 grade: stage,
                 ..LayerColor::default()
             },
-            crop: columbina_compose::Crop::NONE,
-            composite: columbina_compose::Composite::Normal,
+            crop: clavilux_compose::Crop::NONE,
+            composite: clavilux_compose::Composite::Normal,
         }],
         ..Scene::default()
     };
@@ -349,8 +349,8 @@ fn grades_without_magic_masks_or_effects_draw_as_they_did_to_the_bit() {
                     grade: stage,
                     ..LayerColor::default()
                 },
-                crop: columbina_compose::Crop::NONE,
-                composite: columbina_compose::Composite::Normal,
+                crop: clavilux_compose::Crop::NONE,
+                composite: clavilux_compose::Composite::Normal,
             }],
             ..Scene::default()
         };

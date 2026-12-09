@@ -1,8 +1,8 @@
-//! A timeline that is a multicam clip (`columbina_model::multicam`): how it is written and
+//! A timeline that is a multicam clip (`clavilux_model::multicam`): how it is written and
 //! read, what its table of angles may name, and what is refused of it.
 
-use columbina_model::shared::shared;
-use columbina_model::{
+use clavilux_model::shared::shared;
+use clavilux_model::{
     apply, expand, Angle, Bin, Clip, Edit, EditError, Expansion, Invalid, Material, Multicam, Op,
     OpError, Project, Rate, Source, SyncBy, Time, Timeline, Track, TrackKind, Which,
 };

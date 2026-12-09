@@ -47,8 +47,8 @@
 //! export write (numbered from 1, times rounded down to the millisecond, an empty line of a text
 //! written as a space, a tag of a text kept from being read as one) is read back as it was.
 
-use columbina_model::captions::{CueWord, SubtitleSettings};
-use columbina_model::time::Rate;
+use clavilux_model::captions::{CueWord, SubtitleSettings};
+use clavilux_model::time::Rate;
 
 use crate::speech::textcut::TimedWord;
 

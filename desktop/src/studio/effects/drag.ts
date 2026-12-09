@@ -10,7 +10,7 @@ export const isTransition = (effect: Effect): effect is TransitionKind => effect
  * its own, because a page may read only the types while it is dragged over: where it may be dropped
  * depends on whether it is a transition.
  */
-export const EFFECT_DRAG = 'application/x-columbina-effect';
+export const EFFECT_DRAG = 'application/x-clavilux-effect';
 const typeOf = (effect: Effect) => `${EFFECT_DRAG}-${effect.replace('_', '-')}`;
 
 export function startEffectDrag(data: Pick<DataTransfer, 'setData' | 'effectAllowed'>, session: number, effect: Effect): void {

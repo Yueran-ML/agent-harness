@@ -11,8 +11,8 @@ from typing import Any, cast
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.video import edits, overview
+from clavilux.kernel import Context
+from clavilux.video import edits, overview
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio import clip_of, timeline_of, track_of
@@ -32,7 +32,7 @@ have: the digits of its counts, and of the clips and the last frame of each trac
 @pytest.fixture
 async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake]]:
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         yield desk, fake
 
 

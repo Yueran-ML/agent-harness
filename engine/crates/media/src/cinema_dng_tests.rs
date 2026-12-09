@@ -1,5 +1,5 @@
 //! The tests of `CinemaDNG` and of the raw files of photographs, of DNGs that the tests write
-//! (`columbina_libraw::synthetic`): a sequence found from a frame or its folder, its gaps, its
+//! (`clavilux_libraw::synthetic`): a sequence found from a frame or its folder, its gaps, its
 //! rate (said, given, or asked for), its timecode, its reel and its identity; its frames
 //! decoded and given as mosaics; and a raw still probed and developed as a photograph. What
 //! needs the files of cameras is ignored, and says what it would check.
@@ -8,8 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
-use columbina_libraw::synthetic::Dng;
-use columbina_model::{Rate, Timecode};
+use clavilux_libraw::synthetic::Dng;
+use clavilux_model::{Rate, Timecode};
 
 use super::*;
 use crate::raw::{RawPixels, RawRequest, RawSettings, Registry, Route, Tier};
@@ -385,8 +385,8 @@ fn a_dng_is_routed_to_cinemadng_and_a_still_taken_in_by_its_codec() {
         panic!("not routed to a source");
     };
     assert_eq!(source.id(), crate::raw_still::ID);
-    assert!(columbina_model::raw::valid_id(ID));
-    assert!(columbina_model::raw::valid_id(crate::raw_still::ID));
+    assert!(clavilux_model::raw::valid_id(ID));
+    assert!(clavilux_model::raw::valid_id(crate::raw_still::ID));
 }
 
 #[test]
@@ -489,9 +489,9 @@ fn a_raw_still_is_probed_as_a_still_and_developed_as_a_photograph() {
 
 #[test]
 #[ignore = "needs a folder of CinemaDNG of a camera (Blackmagic, DJI, Sigma fp), named by \
-            COLUMBINA_CINEMADNG"]
+            CLAVILUX_CINEMADNG"]
 fn a_folder_of_cinemadng_of_a_camera_is_probed_and_its_frames_developed() {
-    let folder = PathBuf::from(std::env::var_os("COLUMBINA_CINEMADNG").expect("the folder"));
+    let folder = PathBuf::from(std::env::var_os("CLAVILUX_CINEMADNG").expect("the folder"));
     let raw = probe(&folder, Some(Rate { num: 24, den: 1 })).unwrap();
     assert!(raw.frames > 1);
     let clip = CinemaDng.open(&Sequence::of_path(&folder).unwrap().unwrap().first_path());

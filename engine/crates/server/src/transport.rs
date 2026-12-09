@@ -5,14 +5,14 @@
 //!
 //! # Threads
 //!
-//! - **The transport's own** (`columbina-transport`) owns the [`VideoDecoder`] of the media, the
+//! - **The transport's own** (`clavilux-transport`) owns the [`VideoDecoder`] of the media, the
 //!   clock and what is shown. It takes the commands of the clients from a channel, a batch at a
 //!   time (so that seeks that came while it decoded are taken together, and only the last is
 //!   decoded), decodes, and hands the pictures to the view, which returns at once. The state of
 //!   the engine is never locked while it decodes or waits: it is locked only to tell the
 //!   clients, a moment at a time. If it panics, a guard tells everyone that nothing is loaded,
 //!   and the methods of the transport are refused from then on.
-//! - **The converter** (`columbina-convert`) makes the frames that the decoder gives
+//! - **The converter** (`clavilux-convert`) makes the frames that the decoder gives
 //!   ([`Decoded`], on the graphics card or in memory) into [`NativePicture`]s, while the
 //!   decoder decodes the next: copying a frame of 4K from the card takes 5–12 ms, decoding it
 //!   7–11 ms. A picture keeps the sampling of chroma of its file (4:2:2 and 4:4:4 in 16 bits),
@@ -80,7 +80,7 @@
 //! itself. Where the media has a proxy ([`crate::proxy`]) and proxies are used
 //! (`transport.proxies`, on at first), the decoder is of the proxy: its frames are those of the
 //! media, numbered alike, at the same rate, and the sound is laid by the start of the picture
-//! of the media ([`columbina_media::video_start`]). A proxy that cannot be opened, or is not at
+//! of the media ([`clavilux_media::video_start`]). A proxy that cannot be opened, or is not at
 //! the rate of the media, is let go for the media itself, and made again. A proxy that is made
 //! while its media is loaded, and proxies turned on or off, take the place of the picture at
 //! once while it does not play, else as soon as it stops or is sought ([`Worker::settle`]):
@@ -101,11 +101,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_media::{
+use clavilux_media::{
     AudioDecoder, Converter, Decoded, Facts, Hardware, MediaError, NativePicture, Rate, Time,
     VideoDecoder, VideoFacts,
 };
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::value::RawValue;
@@ -232,7 +232,7 @@ struct Shared {
     failed: HashSet<PathBuf>,
     /// The media of the load sent last, and the settings of camera raw in force of it that were
     /// sent with it, or since; none of media that is no camera raw.
-    raw_sent: Option<(String, Option<columbina_model::raw::CameraRaw>)>,
+    raw_sent: Option<(String, Option<clavilux_model::raw::CameraRaw>)>,
 }
 
 /// What the clients are told of the transport, in `transport.state`.
@@ -333,7 +333,7 @@ enum Inbox {
 enum Command {
     Load {
         media: String,
-        sound_media: Option<Arc<columbina_model::Media>>,
+        sound_media: Option<Arc<clavilux_model::Media>>,
         path: PathBuf,
         /// Its proxy, if it has one that may be used.
         proxy: Option<PathBuf>,
@@ -351,7 +351,7 @@ enum Command {
         media: String,
     },
     AudioConfig {
-        media: Arc<columbina_model::Media>,
+        media: Arc<clavilux_model::Media>,
     },
     Play {
         speed: i32,
@@ -387,7 +387,7 @@ enum Command {
     },
     /// The settings of camera raw in force of media are now those of this copy of it.
     Raw {
-        media: Arc<columbina_model::Media>,
+        media: Arc<clavilux_model::Media>,
     },
 }
 
@@ -532,7 +532,7 @@ impl Transport {
         let generation = Arc::new(AtomicU64::new(0));
         let pool = Arc::new(AtomicUsize::new(Limits::of(0).pool));
         let started = std::thread::Builder::new()
-            .name("columbina-convert".into())
+            .name("clavilux-convert".into())
             .spawn({
                 let inbox = inbox.clone();
                 let generation = Arc::clone(&generation);
@@ -545,7 +545,7 @@ impl Transport {
             .and_then(|_| {
                 let shared = Arc::clone(&shared);
                 std::thread::Builder::new()
-                    .name("columbina-transport".into())
+                    .name("clavilux-transport".into())
                     .spawn(move || {
                         let _guard = Guard {
                             shared: Arc::clone(&shared),
@@ -679,7 +679,7 @@ impl Transport {
     /// The transport has stopped.
     pub fn begin_load(
         &self,
-        media: &columbina_model::Media,
+        media: &clavilux_model::Media,
         proxy: Option<PathBuf>,
         grid: Option<Rate>,
         raw: RawLoad,
@@ -837,7 +837,7 @@ impl Transport {
                 .iter()
                 .chain(&shared.loading)
                 .filter_map(|id| project.media.iter().find(|media| media.id == *id))
-                .map(|media| Arc::clone(columbina_model::Shared::arc(media)))
+                .map(|media| Arc::clone(clavilux_model::Shared::arc(media)))
                 .collect()
         };
         for media in audio {
@@ -1331,7 +1331,7 @@ impl Video {
 /// The media loaded, and what the transport does with it.
 struct Loaded {
     media: String,
-    sound_media: Option<Arc<columbina_model::Media>>,
+    sound_media: Option<Arc<clavilux_model::Media>>,
     /// The file whose sound is played: the media itself.
     sound_path: PathBuf,
     /// The proxy of the media, if it has one that may be used.
@@ -1765,7 +1765,7 @@ impl Worker {
     /// and the frame at the playhead is developed anew; playing, it plays on from where it is.
     /// Where its proxy is read, it is read on until the proxy is let go for one that is no
     /// longer current ([`Transport::project_changed`]).
-    fn raw_settings(&mut self, media: Arc<columbina_model::Media>) {
+    fn raw_settings(&mut self, media: Arc<clavilux_model::Media>) {
         let speed = {
             let Some(loaded) = self
                 .loaded
@@ -1815,7 +1815,7 @@ impl Worker {
     }
 
     /// Apply pool audio settings to the loaded source, keeping ordinary metadata changes silent.
-    fn audio_config(&mut self, media: Arc<columbina_model::Media>) {
+    fn audio_config(&mut self, media: Arc<clavilux_model::Media>) {
         let Some(loaded) = &self.loaded else {
             return;
         };
@@ -2643,7 +2643,7 @@ fn open_picture(
             Ok(decoder) => {
                 // The sound is laid by the picture of the media; where the media cannot be read
                 // (a drive that is not there), by that of the proxy, which plays all the same.
-                let start = columbina_media::video_start(original).unwrap_or_else(|error| {
+                let start = clavilux_media::video_start(original).unwrap_or_else(|error| {
                     log(
                         "transport_error",
                         &json!({ "media": media, "reason": error.reason(), "message": error.to_string() }),
@@ -2702,7 +2702,7 @@ fn open_picture(
 /// opened anew if it failed or the default device changed. Whether it plays.
 fn start_sound(
     slot: &mut SoundSlot,
-    media_layout: Option<&columbina_model::Media>,
+    media_layout: Option<&clavilux_model::Media>,
     path: &std::path::Path,
     start: Time,
     place: i128,
@@ -3283,7 +3283,7 @@ mod tests {
         let mut limits = Limits::of(bytes);
         assert_eq!(limits.pool, 12);
         let picture =
-            |format: columbina_media::PictureFormat, luma: usize, chroma: usize| NativePicture {
+            |format: clavilux_media::PictureFormat, luma: usize, chroma: usize| NativePicture {
                 width: 3840,
                 height: 2160,
                 format,
@@ -3293,21 +3293,21 @@ mod tests {
             };
         // 4:2:0 of 10 bits, as the limits were made for: nothing changes.
         let p010 = picture(
-            columbina_media::PictureFormat::P010,
+            clavilux_media::PictureFormat::P010,
             7680 * 2160,
             7680 * 1080,
         );
         assert_eq!(limits.fit(&mut bytes, &p010), None);
         // 4:2:2 of 10 bits: 33 MB a picture, still 12.
         let p216 = picture(
-            columbina_media::PictureFormat::P216,
+            clavilux_media::PictureFormat::P216,
             7680 * 2160,
             7680 * 2160,
         );
         assert_eq!(limits.fit(&mut bytes, &p216), Some(12));
         // 4:4:4: 50 MB a picture, 8 of them within 384 MiB; and not again for the same size.
         let p416 = picture(
-            columbina_media::PictureFormat::P416,
+            clavilux_media::PictureFormat::P416,
             7680 * 2160,
             15360 * 2160,
         );

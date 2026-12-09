@@ -29,10 +29,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-use columbina_cache::{gate, Index, Key, Kind, Reader};
-use columbina_compose::{Read as Given, ReadBack};
-use columbina_model::project::TrackKind;
-use columbina_model::Project;
+use clavilux_cache::{gate, Index, Key, Kind, Reader};
+use clavilux_compose::{Read as Given, ReadBack};
+use clavilux_model::project::TrackKind;
+use clavilux_model::Project;
 
 use super::bands::Band;
 use super::job::Ask;
@@ -446,7 +446,7 @@ impl Maker {
 mod tests {
     //! What the renderer plans and writes of spans, the band of spans, and the keys of spans
     //! that the timelines ask for (none of these needs a card); and, where there is an adapter,
-    //! what it makes and writes (else those tests are skipped, unless `COLUMBINA_REQUIRE_GPU`
+    //! what it makes and writes (else those tests are skipped, unless `CLAVILUX_REQUIRE_GPU`
     //! is 1).
     //!
     //! Bounds that are guesses until run: how long the renderer is waited for ([`WAITED`]) and
@@ -456,15 +456,15 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use columbina_cache::key::Memo;
-    use columbina_cache::{Budget, Engine as Card, Entry, Format, Store, Volume};
-    use columbina_lut::Roots;
-    use columbina_model::fusion::{
+    use clavilux_cache::key::Memo;
+    use clavilux_cache::{Budget, Engine as Card, Entry, Format, Store, Volume};
+    use clavilux_lut::Roots;
+    use clavilux_model::fusion::{
         Composition, Input, Kind as NodeKind, Link, Node, NodeKind as Params,
     };
-    use columbina_model::project::{Clip, Source as ClipSource, Track, TrackKind};
-    use columbina_model::render_cache::{CacheMode, Mark as Marked};
-    use columbina_model::{Rgba, Time};
+    use clavilux_model::project::{Clip, Source as ClipSource, Track, TrackKind};
+    use clavilux_model::render_cache::{CacheMode, Mark as Marked};
+    use clavilux_model::{Rgba, Time};
     use serde_json::Value;
 
     use super::*;
@@ -543,7 +543,7 @@ mod tests {
         c3.fusion = Some(over_blue());
         c3.transform.scale = 0.5.into();
         c3.cache.fusion_output = Marked::On;
-        timeline.tracks = columbina_model::shared::shared(vec![
+        timeline.tracks = clavilux_model::shared::shared(vec![
             Track::new("V1", TrackKind::Video)
                 .with_clips(vec![coloured("c1", [200, 110, 40, 255], 0), c2]),
             Track::new("V2", TrackKind::Video).with_clips(vec![c3]),
@@ -840,7 +840,7 @@ mod tests {
 
     #[test]
     fn a_span_is_made_as_the_canvas_of_its_frame_and_dropped_where_it_must_stop() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -870,7 +870,7 @@ mod tests {
 
     #[test]
     fn the_renderer_writes_spans_only_of_the_frames_of_clips_marked_in_user_mode() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -1006,7 +1006,7 @@ mod tests {
 
     #[test]
     fn a_job_asked_for_spans_writes_them_lossless_as_the_users_while_the_user_works() {
-        if columbina_compose::gpu_for_tests().is_none() {
+        if clavilux_compose::gpu_for_tests().is_none() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();

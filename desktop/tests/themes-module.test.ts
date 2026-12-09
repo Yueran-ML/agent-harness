@@ -9,7 +9,7 @@ import { themeTokens } from '../src/themes';
 const folders: string[] = [];
 afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
 const scratch = () => {
-  const folder = mkdtempSync(path.join(tmpdir(), 'columbina-themes-'));
+  const folder = mkdtempSync(path.join(tmpdir(), 'clavilux-themes-'));
   folders.push(folder);
   return folder;
 };
@@ -17,7 +17,7 @@ const scratch = () => {
 const themeOf = (text: string): any => themes.themeOf(text);
 /** The text of a file of a theme, with whatever is given over what makes it one. */
 const fileText = (given: Record<string, unknown> = {}) => JSON.stringify({
-  'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, ...given,
+  'clavilux-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, ...given,
 });
 
 describe('a file of a theme', () => {
@@ -27,7 +27,7 @@ describe('a file of a theme', () => {
 
   it('is read as its name, its base and its colours, each in six or eight small digits', () => {
     const text = JSON.stringify({
-      'columbina-theme': 1, name: '  樱花 night  ', base: 'moonveil',
+      'clavilux-theme': 1, name: '  樱花 night  ', base: 'moonveil',
       colors: { 'ink-0': '#ABC', accent: '#D0567F', 'accent-wash': '#d0567f33' },
       more: 'what a later version may say',
     });
@@ -52,7 +52,7 @@ describe('a file of a theme', () => {
   });
 
   it('leaves out a name that a theme does not have, and one that every object has, and says which it was', () => {
-    const text = '{"columbina-theme": 1, "name": "x", "base": "moonveil", "colors": {"__proto__": "#000000", "constructor": "#000000", "glow": "#ffffff", "--accent": "#ffffff", "Accent": "#ffffff", "accent": "#123456"}}';
+    const text = '{"clavilux-theme": 1, "name": "x", "base": "moonveil", "colors": {"__proto__": "#000000", "constructor": "#000000", "glow": "#ffffff", "--accent": "#ffffff", "Accent": "#ffffff", "accent": "#123456"}}';
     const read = themeOf(text);
     expect(read.colors).toEqual({ accent: '#123456' });
     expect(Object.getPrototypeOf(read.colors)).toBe(Object.prototype);
@@ -66,12 +66,12 @@ describe('a file of a theme', () => {
   });
 
   it.each([
-    ['is no JSON', '{"columbina-theme": 1, "name": "x"', 'json'],
+    ['is no JSON', '{"clavilux-theme": 1, "name": "x"', 'json'],
     ['is JSON of no object', '["moonwhite"]', 'json'],
     ['is null', 'null', 'json'],
     ['has no version', JSON.stringify({ name: 'x', base: 'moonveil' }), 'version'],
-    ['is of another version', fileText({ 'columbina-theme': 2 }), 'version'],
-    ['has its version as text', fileText({ 'columbina-theme': '1' }), 'version'],
+    ['is of another version', fileText({ 'clavilux-theme': 2 }), 'version'],
+    ['has its version as text', fileText({ 'clavilux-theme': '1' }), 'version'],
     ['has no base', fileText({ base: undefined }), 'base'],
     ['has a base that is no theme', fileText({ base: 'frostlight' }), 'base'],
     ['has a base that every object has', fileText({ base: 'constructor' }), 'base'],
@@ -85,6 +85,17 @@ describe('a file of a theme', () => {
     expect(themeOf(text)).toEqual({ usable: false, why });
   });
 
+  it('is read where Columbina wrote it, its version under the old name, and is written again with the new', () => {
+    const old = JSON.stringify({ 'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' } });
+    const read = themeOf(old);
+    expect(read).toEqual({ usable: true, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, problems: [] });
+    expect(themeOf(JSON.stringify({ 'columbina-theme': 2, name: 'Sakura', base: 'moonwhite' }))).toEqual({ usable: false, why: 'version' });
+    // Under both names the new one counts.
+    expect(themeOf(fileText({ 'columbina-theme': 1, 'clavilux-theme': 2 }))).toEqual({ usable: false, why: 'version' });
+    expect(JSON.parse(themes.textOf(read))).toHaveProperty('clavilux-theme', 1);
+    expect(themes.textOf(read)).not.toContain('columbina');
+  });
+
   it('may have a name of 60 characters, counted as they are seen', () => {
     expect(themeOf(fileText({ name: '月'.repeat(60) })).usable).toBe(true);
     expect(themeOf(fileText({ name: '🌙'.repeat(60) })).usable).toBe(true);
@@ -93,7 +104,7 @@ describe('a file of a theme', () => {
 
   it('is written the same way for the same theme, with nothing but what makes it one', () => {
     const written = themes.textOf({ name: 'Sakura', base: 'moonwhite', colors: { ok: '#00aa00', 'ink-0': '#fbf5f6' } });
-    expect(written).toBe(`${JSON.stringify({ 'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', ok: '#00aa00' } }, null, 2)}\n`);
+    expect(written).toBe(`${JSON.stringify({ 'clavilux-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', ok: '#00aa00' } }, null, 2)}\n`);
     expect(themeOf(written)).toEqual({ usable: true, name: 'Sakura', base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', ok: '#00aa00' }, problems: [] });
   });
 });
@@ -121,7 +132,7 @@ describe('the folder of the themes', () => {
     const folder = scratch();
     writeFileSync(path.join(folder, 'sakura.json'), fileText());
     writeFileSync(path.join(folder, 'broken.json'), '{');
-    writeFileSync(path.join(folder, 'old-2.json'), fileText({ 'columbina-theme': 0 }));
+    writeFileSync(path.join(folder, 'old-2.json'), fileText({ 'clavilux-theme': 0 }));
     writeFileSync(path.join(folder, 'large.json'), fileText({ padding: 'x'.repeat(70 * 1024) }));
     // Names that a theme cannot have, and files of another kind.
     for (const file of ['Sakura2.json', 'with space.json', 'notes.txt', 'a.json.tmp', '.json', `${'a'.repeat(65)}.json`]) {
@@ -197,7 +208,7 @@ describe('the folder of the themes', () => {
 
   it('says the base that a file names where it cannot be used otherwise', () => {
     const folder = scratch();
-    writeFileSync(path.join(folder, 'old.json'), fileText({ 'columbina-theme': 0 }));
+    writeFileSync(path.join(folder, 'old.json'), fileText({ 'clavilux-theme': 0 }));
     writeFileSync(path.join(folder, 'broken.json'), '{');
     expect(themes.baseOf(folder, 'old')).toBe('moonwhite');
     expect(themes.baseOf(folder, 'broken')).toBeNull();

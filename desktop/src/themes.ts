@@ -12,10 +12,10 @@ export type ThemeId = typeof themes[number];
 export type ThemeChoice = ThemeId | `custom:${string}`;
 
 // A new key for every set of themes, so that a name that is gone is not looked up.
-export const themeStorageKey = 'columbina-theme-v3';
+export const themeStorageKey = 'clavilux-theme-v3';
 // The colours of the theme of the user's own that was chosen last, so that the page is drawn in
 // it before the shell has said what the file holds.
-export const themeLookStorageKey = 'columbina-theme-look';
+export const themeLookStorageKey = 'clavilux-theme-look';
 
 /** The colours that a theme has, by the names of their variables without `--`. Both themes of the stylesheet give all of them. */
 export const themeTokens = [

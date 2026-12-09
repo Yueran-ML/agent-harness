@@ -13,10 +13,10 @@
 //! - `scopes.statistics` of a photo: its figures, drawn apart, at a node of its grade too
 //!   ([`statistics`]).
 
-use columbina_compose::grade::{Look as NodeLook, Show};
-use columbina_compose::sample::{self, Region};
-use columbina_model::grade::Target as GradeTarget;
-use columbina_model::Project;
+use clavilux_compose::grade::{Look as NodeLook, Show};
+use clavilux_compose::sample::{self, Region};
+use clavilux_model::grade::Target as GradeTarget;
+use clavilux_model::Project;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -96,7 +96,7 @@ pub fn read_viewer_photo(
         .with_data(json!({"reason": "monitor"})));
     }
     if let Some(preset) = &asked.preset {
-        if columbina_model::photo_preset::check_amount(preset.amount).is_err() {
+        if clavilux_model::photo_preset::check_amount(preset.amount).is_err() {
             return Err(
                 Fault::params("an amount is from 0 to 100").with_data(json!({"reason": "amount"}))
             );
@@ -235,7 +235,7 @@ pub struct PresetThumbnails {
 }
 
 fn full() -> f64 {
-    columbina_model::photo_preset::FULL
+    clavilux_model::photo_preset::FULL
 }
 
 impl PresetThumbnails {
@@ -263,7 +263,7 @@ impl PresetThumbnails {
                 ),
             ));
         }
-        if columbina_model::photo_preset::check_amount(asked.amount).is_err() {
+        if clavilux_model::photo_preset::check_amount(asked.amount).is_err() {
             return Err(refused("amount", "an amount is from 0 to 100".to_owned()));
         }
         // The size is that of `photo.thumbnail`.
@@ -299,7 +299,7 @@ pub fn previewed(
     let ids: Vec<String> = (1..=preset.look.node_ids().len())
         .map(|k| format!("$preset{k}"))
         .collect();
-    let (grade, _) = columbina_model::photo_preset::applied(
+    let (grade, _) = clavilux_model::photo_preset::applied(
         &look.grade,
         look.preset.as_ref(),
         (&preset.id, &preset.name, &preset.look.with_node_ids(&ids)),
@@ -714,7 +714,7 @@ mod tests {
 
     #[test]
     fn a_photo_previewed_with_a_preset_is_as_applying_it_makes_it_and_the_project_is_not_changed() {
-        use columbina_model::photo_preset::builtin;
+        use clavilux_model::photo_preset::builtin;
         let project = super::super::tests::project(
             std::path::Path::new("C:/photos/none.png"),
             (60, 40),
@@ -736,7 +736,7 @@ mod tests {
         // Nothing of the project changes, and at 0 the photo is as it is.
         assert_eq!(
             project.photos[0].versions[0].grade,
-            columbina_model::Grade::default()
+            clavilux_model::Grade::default()
         );
         let none = previewed(&project, "p1", &preset, 0.0).unwrap();
         assert_eq!(none, project);

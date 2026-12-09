@@ -19,8 +19,8 @@
 
 use std::collections::BTreeMap;
 
-use columbina_model::audio::automatable;
-use columbina_model::{AudioParam, Strip, Timeline, TrackKind};
+use clavilux_model::audio::automatable;
+use clavilux_model::{AudioParam, Strip, Timeline, TrackKind};
 use serde_json::Value;
 
 use super::{audible, Control, Controls, Owner};
@@ -171,7 +171,7 @@ pub fn without_clip_levels(was: &Timeline, now: &Timeline) -> Timeline {
 }
 
 /// The tracks of sound of `timeline`.
-fn sound(timeline: &Timeline) -> Vec<&columbina_model::Track> {
+fn sound(timeline: &Timeline) -> Vec<&clavilux_model::Track> {
     timeline
         .tracks
         .iter()
@@ -205,7 +205,7 @@ pub fn retune(was: &Timeline, now: &Timeline, controls: &Controls) -> Option<Vec
         }
         let owner = Owner::Track(a.id.clone());
         let (x, y) = (&a.audio, &b.audio);
-        let rest = |audio: &columbina_model::TrackAudio| {
+        let rest = |audio: &clavilux_model::TrackAudio| {
             (
                 audio.format,
                 audio.channels,

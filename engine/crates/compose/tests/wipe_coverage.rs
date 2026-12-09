@@ -1,4 +1,4 @@
-use columbina_compose::wipe::{reference, Style, Wipe};
+use clavilux_compose::wipe::{reference, Style, Wipe};
 
 #[test]
 fn current_coverage_follows_every_actual_wipe_pixel_including_softness_and_endpoints() {

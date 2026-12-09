@@ -15,7 +15,7 @@
 //! `(column + offset, row + offset) / 16` of the search and of its size, both mapped back into
 //! the picture, then held within it, at least 10 pixels of it a side.
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::{floats_named, pixels, planar, shares, BGR};
 use crate::error::InferError;

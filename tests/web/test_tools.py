@@ -5,9 +5,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from columbina.kernel import Context
-from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
-from columbina.web import Config, FetchArgs, SearchArgs, apply, keys, web_tools
+from clavilux.kernel import Context
+from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun
+from clavilux.web import Config, FetchArgs, SearchArgs, apply, keys, web_tools
 from support.web import DUCKDUCKGO_PAGE, responding
 
 MATERIAL = (
@@ -136,11 +136,11 @@ def test_the_tools_only_read_and_may_run_side_by_side(tmp_path: Path) -> None:
 
 
 async def test_the_plugin_registers_both(ctx: Context, tmp_path: Path) -> None:
-    import columbina.tools
-    import columbina.web
+    import clavilux.tools
+    import clavilux.web
 
-    await ctx.plugin(columbina.tools)
-    await ctx.plugin(columbina.web, {"home": str(tmp_path)})
+    await ctx.plugin(clavilux.tools)
+    await ctx.plugin(clavilux.web, {"home": str(tmp_path)})
 
     assert [schema.name for schema in ctx.use(TOOLS).schemas()] == ["web_fetch", "web_search"]
-    assert apply is columbina.web.apply
+    assert apply is clavilux.web.apply

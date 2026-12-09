@@ -93,7 +93,7 @@ export function workspaceWith(given: Partial<Workspace> = {}): Workspace {
   const events = given.events ?? [];
   const closed = given.closed ?? null;
   const whole = {
-    hello: { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands: [] },
+    hello: { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands: [] },
     sessionId: 's-1',
     sessions: [],
     events,
@@ -174,7 +174,7 @@ export function workspaceWith(given: Partial<Workspace> = {}): Workspace {
   return { ...whole, ...given } as unknown as Workspace;
 }
 
-/** A service as `columbina setup --list` tells of it. */
+/** A service as `clavilux setup --list` tells of it. */
 export const service = (
   name: string,
   title: string,
@@ -201,7 +201,7 @@ export function modelsWith(known: Record<string, Models> = {}): ServiceModels {
 }
 
 /** Where the repositories that the GitHub App of the tests may reach are chosen. */
-export const INSTALL_URL = 'https://github.com/apps/columbina/installations/new';
+export const INSTALL_URL = 'https://github.com/apps/clavilux/installations/new';
 
 /**
  * What the page knows of GitHub, as it holds it: nobody is signed in, and no sign-in runs,

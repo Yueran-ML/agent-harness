@@ -6,9 +6,9 @@
 //! to every client (`ai.changed`), which asks `ai.models` again.
 //!
 //! The engine has no client of the web. The desktop's main process downloads the files of the
-//! registry into the folder of AI (`%LOCALAPPDATA%\Columbina` on Windows, `COLUMBINA_AI_HOME` in
+//! registry into the folder of AI (`%LOCALAPPDATA%\Clavilux` on Windows, `CLAVILUX_AI_HOME` in
 //! the tests) at the paths that `ai.models` names, each through its part, and then asks
-//! `ai.verify`. Where each file is kept and how it is checked is `columbina_infer`'s (its paths,
+//! `ai.verify`. Where each file is kept and how it is checked is `clavilux_infer`'s (its paths,
 //! its registry, its runtime); this module reads what is asked, answers it and tells it.
 //!
 //! A file is checked by its SHA-256, once for each size and time of change, which for a model of
@@ -26,8 +26,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use columbina_infer::registry::{self, Entry, File};
-use columbina_infer::{Device, EntryStatus, InferError, Memory, Runtime, RuntimeState};
+use clavilux_infer::registry::{self, Entry, File};
+use clavilux_infer::{Device, EntryStatus, InferError, Memory, Runtime, RuntimeState};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -359,7 +359,7 @@ fn not_its_file(error: &InferError, model: &str, path: &Path) -> Fault {
     }))
 }
 
-/// What a change of the files of `model` that `columbina_infer` refused is answered with.
+/// What a change of the files of `model` that `clavilux_infer` refused is answered with.
 fn refused_by(error: &InferError, model: &str) -> Fault {
     let message = error.to_string();
     let (code, mut data) = match error {
@@ -429,15 +429,15 @@ fn answer(connection: &Connection, id: &RawValue, result: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     //! The answers of the methods of inference over a runtime of a registry of the tests, whose
-    //! folder of AI is a folder of the test (`COLUMBINA_AI_HOME`, as the environment would name
+    //! folder of AI is a folder of the test (`CLAVILUX_AI_HOME`, as the environment would name
     //! it). None needs a library of ONNX Runtime, and none loads one. They were written without a
     //! build (2026-11-28) and have not run yet; they hold no numeric bound.
 
     use std::ffi::OsString;
     use std::fmt::Write as _;
 
-    use columbina_infer::paths::AI_HOME_VARIABLE;
-    use columbina_infer::{Paths, Registry};
+    use clavilux_infer::paths::AI_HOME_VARIABLE;
+    use clavilux_infer::{Paths, Registry};
     use sha2::{Digest as _, Sha256};
 
     use super::*;
@@ -547,7 +547,7 @@ mod tests {
     }
 
     /// The runtime of the registry of the tests whose folder of AI is `ai` in `dir`, as
-    /// `COLUMBINA_AI_HOME` names it: no library of ONNX Runtime is named, and none is loaded.
+    /// `CLAVILUX_AI_HOME` names it: no library of ONNX Runtime is named, and none is loaded.
     fn runtime_in(dir: &Path) -> Runtime {
         let home: OsString = dir.join("ai").into_os_string();
         let lookup = move |name: &str| (name == AI_HOME_VARIABLE).then(|| home.clone());

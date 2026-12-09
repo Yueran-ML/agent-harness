@@ -257,7 +257,7 @@ describe('the Layers panel', () => {
   it('tells a screen reader how to move a layer by the keys, as the system names them: ⌥ on macOS, Alt elsewhere', async () => {
     for (const [platform, held] of [['darwin', '⌥'], ['win32', 'Alt']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       mountPanel(P1);
       await settle();
       const hint = document.getElementById(one('layers-list').getAttribute('aria-describedby')!);
@@ -268,7 +268,7 @@ describe('the Layers panel', () => {
   it('writes the key that deletes the layer chosen as the system does: ⌫ on macOS, where Backspace deletes it too, and Delete elsewhere', async () => {
     for (const [platform, written, pressed] of [['darwin', '⌫', 'Backspace'], ['win32', 'Delete', 'Delete'], ['linux', 'Delete', 'Delete']]) {
       cleanup();
-      vi.stubGlobal('columbina', { platform });
+      vi.stubGlobal('clavilux', { platform });
       const panel = mountPanel(P1, { selected: 'y6' });
       await settle();
       expect(one('layers-delete').title, platform).toBe(`Delete layer (${written})`);

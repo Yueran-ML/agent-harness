@@ -22,35 +22,35 @@
 //! | the frames that a word of a subtitle is said for | 0 or more | `captions::check_words` |
 //! | the language of the subtitle settings | empty, or 2 or 3 letters, then subtags of 1 to 8 letters or digits, each after a `-`, in at most 35 characters | `SubtitleSettings::check` |
 
-use columbina_model::ai::{
+use clavilux_model::ai::{
     check_clip, check_media, check_project, person_in_use, ClipAi, MediaAi, ProjectAi, LONGEST_ID,
 };
-use columbina_model::audio::sound_ai::{
+use clavilux_model::audio::sound_ai::{
     DialogueLeveler, DialogueSeparator, MusicRemixer, SoundAi, StemLevel, VoiceIsolation,
 };
-use columbina_model::beats::{Beats, BeatsRef, BEATS_VERSION};
-use columbina_model::captions::{
+use clavilux_model::beats::{Beats, BeatsRef, BEATS_VERSION};
+use clavilux_model::captions::{
     check_words, CaptionAnimation, CaptionBox, CaptionOutline, CaptionStyle, CueWord,
     SubtitleSettings, LONGEST_FONT,
 };
-use columbina_model::motion::{
+use clavilux_model::motion::{
     self, FrameInterpolation, Motion, MotionEstimation, MotionRange, SmoothCut, SmoothMode,
 };
-use columbina_model::people::{
+use clavilux_model::people::{
     FaceCluster, FaceSample, FaceTrack, Faces, MediaFaces, Person, FACES_MODEL, FACES_VERSION,
 };
-use columbina_model::raw::CameraRaw;
-use columbina_model::retime::RetimeProcess;
-use columbina_model::smart_bin::{AutoBins, Rule, RuleField, RuleTest, SmartBin, MOST_RULES};
-use columbina_model::sound_class::{
+use clavilux_model::raw::CameraRaw;
+use clavilux_model::retime::RetimeProcess;
+use clavilux_model::smart_bin::{AutoBins, Rule, RuleField, RuleTest, SmartBin, MOST_RULES};
+use clavilux_model::sound_class::{
     SoundCategory, SoundClass, LONGEST_LABEL, LONGEST_MODEL, MANUAL, MOST_LABELS,
 };
-use columbina_model::super_scale::{scalable, OutputScale, OutputSuperScale, Scaled, SuperScale};
-use columbina_model::transcript::{
+use clavilux_model::super_scale::{scalable, OutputScale, OutputSuperScale, Scaled, SuperScale};
+use clavilux_model::transcript::{
     Speaker, Transcript, TranscriptChange, TranscriptRef, Voice, VoicePrints, Word,
     TRANSCRIPT_VERSION, VOICES_MODEL, VOICES_VERSION,
 };
-use columbina_model::{Clip, Media, OpError, Project, Rate, Rgba, TextAlign};
+use clavilux_model::{Clip, Media, OpError, Project, Rate, Rgba, TextAlign};
 use serde_json::{json, Value};
 
 /// `digits` lowercase hexadecimal digits, as a digest is written.

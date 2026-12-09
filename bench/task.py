@@ -22,7 +22,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from columbina import plain_yaml
+from clavilux import plain_yaml
 
 __all__ = ["Category", "Loaded", "Task", "TaskError", "load", "tasks"]
 

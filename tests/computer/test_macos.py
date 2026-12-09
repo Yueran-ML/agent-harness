@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from columbina.computer import macos
-from columbina.computer.desktop import DesktopError
-from columbina.computer.macos import MacOS
+from clavilux.computer import macos
+from clavilux.computer.desktop import DesktopError
+from clavilux.computer.macos import MacOS
 
 OPTIONS = 0x5EED
 """What the options that prompt are made as, in place of a dictionary of Core Foundation."""

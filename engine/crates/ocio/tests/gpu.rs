@@ -7,7 +7,7 @@
 //! Held to 1e-3 where the output is of SDR (an encoding of 0 to 1), and to 1e-3 of the colour's
 //! largest channel where it is linear light, log or HDR (absolutely where that is below 1), for
 //! all but one channel in a thousand; the rest to 1e-2 (see [`OUTLIERS`]). The tables are half
-//! floats as the compositor binds them, each split in two (see `columbina_ocio::gpu`); with
+//! floats as the compositor binds them, each split in two (see `clavilux_ocio::gpu`); with
 //! `Rgba32Float`, where the card can filter it, whole.
 //!
 //! With no card there is nothing to run, and the test says so. Run it alone on the card (the
@@ -19,9 +19,9 @@ use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use columbina_lut::gpu::{Dimension, TexelFormat, TextureData};
-use columbina_ocio::gpu::{Bake, GpuOp, Shaper};
-use columbina_ocio::{Config, Direction};
+use clavilux_lut::gpu::{Dimension, TexelFormat, TextureData};
+use clavilux_ocio::gpu::{Bake, GpuOp, Shaper};
+use clavilux_ocio::{Config, Direction};
 
 struct Card {
     device: wgpu::Device,
@@ -38,12 +38,12 @@ fn card() -> Option<Card> {
         backends: wgpu::Backends::PRIMARY,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     };
-    // As the engine's instance (columbina_compose::gpu::dx12_compiler, which this crate cannot
-    // depend on): FXC, which Windows has; COLUMBINA_DX12_COMPILER=auto for wgpu's Auto, which
+    // As the engine's instance (clavilux_compose::gpu::dx12_compiler, which this crate cannot
+    // depend on): FXC, which Windows has; CLAVILUX_DX12_COMPILER=auto for wgpu's Auto, which
     // takes any dxcompiler.dll on PATH (one that an Electron app put there, a "Google Dawn
     // Custom Build" of DXC 1.8.2505, crashes on the ACES 2.0 shaders); or the path of a
     // dxcompiler.dll.
-    descriptor.backend_options.dx12.shader_compiler = match std::env::var("COLUMBINA_DX12_COMPILER")
+    descriptor.backend_options.dx12.shader_compiler = match std::env::var("CLAVILUX_DX12_COMPILER")
     {
         Ok(value) if value.eq_ignore_ascii_case("auto") => wgpu::Dx12Compiler::Auto,
         Ok(path) if path.to_ascii_lowercase().ends_with("dxcompiler.dll") => {
@@ -55,7 +55,7 @@ fn card() -> Option<Card> {
         descriptor.backend_options.dx12.shader_compiler,
         wgpu::Dx12Compiler::DynamicDxc { .. }
     ) {
-        // Shaders of model 6.0, as the engine's (columbina_compose::gpu): every dxil.dll that
+        // Shaders of model 6.0, as the engine's (clavilux_compose::gpu): every dxil.dll that
         // Windows may find first signs them.
         descriptor.backend_options.dx12.force_shader_model = dxc_shader_model();
     }
@@ -76,7 +76,7 @@ fn card() -> Option<Card> {
         .features()
         .contains(wgpu::Features::FLOAT32_FILTERABLE);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("columbina-ocio test"),
+        label: Some("clavilux-ocio test"),
         required_features: if float32_filterable {
             wgpu::Features::FLOAT32_FILTERABLE
         } else {
@@ -115,8 +115,8 @@ fn require_card() -> Option<Card> {
     let found = card();
     if found.is_none() {
         assert!(
-            std::env::var_os("COLUMBINA_REQUIRE_GPU").is_none(),
-            "no card, and COLUMBINA_REQUIRE_GPU is set"
+            std::env::var_os("CLAVILUX_REQUIRE_GPU").is_none(),
+            "no card, and CLAVILUX_REQUIRE_GPU is set"
         );
         eprintln!("no card: nothing to run");
     }
@@ -427,7 +427,7 @@ const OUTLIERS: f64 = 1e-2;
 #[test]
 fn translated_shaders_are_ocio_on_the_card() {
     let Some(card) = require_card() else { return };
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     let cases = common::cases(&config);
     let mut report = String::new();
     let mut failed = Vec::new();
@@ -440,7 +440,7 @@ fn translated_shaders_are_ocio_on_the_card() {
         let mut cpu = inputs.clone();
         case.processor.apply(&mut cpu).unwrap();
         for &format in &formats {
-            if std::env::var_os("COLUMBINA_OCIO_TRACE").is_some() {
+            if std::env::var_os("CLAVILUX_OCIO_TRACE").is_some() {
                 eprintln!("{} ({format:?})", case.name);
             }
             let op = case.processor.translated(format).unwrap().unwrap();
@@ -470,7 +470,7 @@ fn translated_shaders_are_ocio_on_the_card() {
 #[test]
 fn baked_processors_are_ocio_to_the_precision_of_their_cube() {
     let Some(card) = require_card() else { return };
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     // A log input in its cube, and a linear one through the log shaper.
     // (Not into a gamma of video: a colour out of its gamut, below 0 there, is where the power
     // of 1/2.4 is steepest, which no cube follows.)
@@ -531,7 +531,7 @@ fn baked_processors_are_ocio_to_the_precision_of_their_cube() {
 #[ignore = "a measure, not a test"]
 fn how_long_output_transforms_take_on_a_frame_of_4k() {
     let Some(card) = require_card() else { return };
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     let pixels = 3840 * 2160 / 2;
     let inputs = common::inputs(true, pixels, 5);
     for (name, processor) in [
@@ -580,12 +580,12 @@ fn how_long_output_transforms_take_on_a_frame_of_4k() {
 }
 
 /// How long the pipeline of an output transform of ACES 2.0 takes to make (its shader compiled,
-/// by FXC unless `COLUMBINA_DX12_COMPILER` says otherwise), each on a card of its own, as a
+/// by FXC unless `CLAVILUX_DX12_COMPILER` says otherwise), each on a card of its own, as a
 /// card keeps what it compiled: `cargo test --test gpu -- --ignored how_long`.
 #[test]
 #[ignore = "a measure, not a test"]
 fn how_long_output_transforms_take_to_compile() {
-    let config = Config::columbina().unwrap();
+    let config = Config::clavilux().unwrap();
     for (name, display, view) in [
         (
             "ACES 2.0 SDR (Rec.709)",

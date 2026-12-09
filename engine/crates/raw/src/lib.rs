@@ -1,7 +1,7 @@
 //! The developing of camera raw that the engine does itself: from the mosaic of a sensor (one
 //! sample a site, behind a pattern of red, green and blue filters) to a picture of linear light
 //! in the primaries of BT.2020, which is the space that photographs come into the engine in
-//! (`columbina_media::photo::colour::WORKING`, here [`WORKING`]).
+//! (`clavilux_media::photo::colour::WORKING`, here [`WORKING`]).
 //!
 //! Nothing here reads a file. A reader (of `ProRes` RAW through libav, of `CinemaDNG` and of
 //! the raw files of photographs through `LibRaw`) gives a [`Mosaic`] and what its file says of
@@ -40,7 +40,7 @@
 //! exception, as in the reference implementation that its numbers are to be compared with: see
 //! [`demosaic::menon`]. The superpixels read nothing about them.
 //!
-//! # The three ways of [`Demosaic`], and the tiers of `columbina_media::raw::Tier`
+//! # The three ways of [`Demosaic`], and the tiers of `clavilux_media::raw::Tier`
 //!
 //! The codes of these two formats cannot be decoded at less than their size, so that a tier
 //! of a clip is a way of developing it: `Half` is [`Demosaic::Superpixel`], `Quarter` and

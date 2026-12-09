@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use columbina_model::audio::fx::{Dynamics, Effect, Equalizer, Sidechain};
+use clavilux_model::audio::fx::{Dynamics, Effect, Equalizer, Sidechain};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ use crate::session::{self, Connection, Engine, Reply};
 /// The format of `presets.json`.
 pub const FORMAT: u32 = 1;
 /// The variable that names the folder of the audio presets.
-pub const VARIABLE: &str = "COLUMBINA_AUDIO_PRESETS";
+pub const VARIABLE: &str = "CLAVILUX_AUDIO_PRESETS";
 /// The longest name of a preset, in characters.
 const LONGEST_NAME: usize = 100;
 /// How long a lock that is not let go is waited for before it is taken as left behind.
@@ -84,7 +84,7 @@ pub fn folder() -> Option<PathBuf> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| crate::gallery::columbina_home().map(|home| home.join("audio_presets")))
+        .or_else(|| crate::gallery::clavilux_home().map(|home| home.join("audio_presets")))
 }
 
 /// A fault of the folder of the library (`-32002`, `reason` `audio_presets`).
@@ -450,13 +450,13 @@ fn answer(connection: &Connection, id: &RawValue, result: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_model::audio::fx::{GainFx, LimiterFx};
+    use clavilux_model::audio::fx::{GainFx, LimiterFx};
     #[test]
     fn persistent_library_validates_kinds_and_excludes_project_sources() {
         let root = tempfile::tempdir().unwrap();
         let mut dynamics = Dynamics::default();
         dynamics.compressor.sidechain.source =
-            Some(columbina_model::audio::SourceRef::Track("a1".into()));
+            Some(clavilux_model::audio::SourceRef::Track("a1".into()));
         dynamics.compressor.sidechain.on = true;
         let saved = save_new(root.path(), "Speech", Payload::Dynamics(dynamics)).unwrap();
         let Payload::Dynamics(read) = get(root.path(), &saved.id).unwrap().payload else {

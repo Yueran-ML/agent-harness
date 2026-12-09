@@ -9,7 +9,7 @@
 #     LibRaw (libraw.sh) into DEPS/libraw, each where it is not there yet: remove its folder to
 #     have it built or fetched again;
 #   - the variables that the job sets, and CI=true, as the runner has it: there the tests that
-#     measure the time of playback measure and do not judge. Those of Columbina that the job does
+#     measure the time of playback measure and do not judge. Those of Clavilux that the job does
 #     not set, FFMPEG_DIR, and MACOSX_DEPLOYMENT_TARGET, which the job sets for its build for
 #     release alone, are taken out of the environment;
 #   - the media of the tests (target/test-media) made again where another ffmpeg made them, as the
@@ -107,10 +107,10 @@ else
   RUNNER_OS=macOS RUNNER_TEMP="$deps" GITHUB_ENV=/dev/null bash "$scripts/libraw.sh"
 fi
 
-# The variables of the job, and CI, which the runner sets; none other of Columbina.
+# The variables of the job, and CI, which the runner sets; none other of Clavilux.
 while IFS= read -r name; do
   unset "$name"
-done < <(env | sed -n 's/^\(COLUMBINA_[A-Z0-9_]*\)=.*/\1/p')
+done < <(env | sed -n 's/^\(CLAVILUX_[A-Z0-9_]*\)=.*/\1/p')
 unset FFMPEG_DIR
 export CARGO_TERM_COLOR=always
 # As Swatinem/rust-cache sets it on the runner.
@@ -119,14 +119,14 @@ export RUST_BACKTRACE=1
 export CARGO_PROFILE_DEV_DEBUG=line-tables-only
 export LCMS2_STATIC=1
 export PKG_CONFIG_PATH="$libav/lgpl/lib/pkgconfig"
-export COLUMBINA_PROXY_FFMPEG="$libav/lgpl/bin/ffmpeg"
-export COLUMBINA_FFMPEG="$libav/gpl/bin/ffmpeg"
+export CLAVILUX_PROXY_FFMPEG="$libav/lgpl/bin/ffmpeg"
+export CLAVILUX_FFMPEG="$libav/gpl/bin/ffmpeg"
 export PATH="$libav/gpl/bin:$PATH"
 export OCIO_DIR="$ocio"
 export LIBRAW_DIR="$libraw"
 export CI=true
-"$COLUMBINA_PROXY_FFMPEG" -hide_banner -version | sed -n 1p
-"$COLUMBINA_FFMPEG" -hide_banner -version | sed -n 1p
+"$CLAVILUX_PROXY_FFMPEG" -hide_banner -version | sed -n 1p
+"$CLAVILUX_FFMPEG" -hide_banner -version | sed -n 1p
 
 # The media of the tests, made again where another ffmpeg made them.
 cd "$root/engine"
@@ -163,8 +163,8 @@ rustc --version
 cargo clippy --version
 step cargo fmt --all --check
 step cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-step env COLUMBINA_REQUIRE_FFMPEG=1 COLUMBINA_REQUIRE_WINDOW_SERVER=1 \
+step env CLAVILUX_REQUIRE_FFMPEG=1 CLAVILUX_REQUIRE_WINDOW_SERVER=1 \
   cargo test --workspace --locked --no-fail-fast -- --test-threads=1
 step env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 step env MACOSX_DEPLOYMENT_TARGET=12.0 \
-  cargo build --release --locked --package columbina-server --bin columbina-engine
+  cargo build --release --locked --package clavilux-server --bin clavilux-engine

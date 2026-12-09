@@ -41,7 +41,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbina?: unknown }).columbina; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { clavilux?: unknown }).clavilux; localStorage.clear(); });
 
 const still = (id: string, album: string, name: string, label = ''): Still => ({
   id, album, name, label, created: '2026-10-31T12:00:00Z', image: { file: `${id}.png`, format: 'png', width: 1920, height: 1080 }, level: 'clip',
@@ -428,7 +428,7 @@ describe('the Gallery', () => {
   });
 
   it('names the keys of the Gallery as a Mac writes them, on a Mac', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mountGallery();
     fireEvent.click(stillTile('s1'));
     fireEvent.contextMenu(stillTile('s1'));
@@ -440,7 +440,7 @@ describe('the Gallery', () => {
   });
 
   it('names the keys of the Gallery as Windows writes them, on Windows', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     await mountGallery();
     fireEvent.click(stillTile('s1'));
     fireEvent.contextMenu(stillTile('s1'));
@@ -755,11 +755,11 @@ describe('the Gallery', () => {
     await act(() => { fireEvent.keyDown(gallery(), { key: 'z', code: 'KeyZ', ctrlKey: true }); });
     await settle();
     expect(stillIds()).toEqual(['s1', 's2', 's3']);
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     await act(() => { fireEvent.keyDown(gallery(), { key: 'y', code: 'KeyY', ctrlKey: true }); });
     await settle();
     expect(calls(bridge, 'still.delete')).toEqual([{ stills: ['s1'] }]);
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     await act(() => { fireEvent.keyDown(gallery(), { key: 'y', code: 'KeyY', ctrlKey: true }); });
     await settle();
     expect(calls(bridge, 'still.delete')).toEqual([{ stills: ['s1'] }, { stills: ['s1'] }]);
@@ -900,7 +900,7 @@ describe('the wipe of the viewer', () => {
   });
 
   it('wipes with Control+W on a Mac and leaves ⌘W to the window, whose menu closes it there, taking ⌘ for Ctrl with the other keys', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     const { bridge, tell } = await mountGallery();
     fireEvent.change(screen.getByRole('combobox', { name: 'On-screen controls' }), { target: { value: 'image_wipe' } });
     fireEvent.click(stillTile('s1'));
@@ -928,7 +928,7 @@ describe('the wipe of the viewer', () => {
   });
 
   it('wipes with Ctrl+W on Windows, and takes no key of the comparisons with the Windows key held, with Ctrl or without', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     const { bridge, tell } = await mountGallery();
     fireEvent.change(screen.getByRole('combobox', { name: 'On-screen controls' }), { target: { value: 'image_wipe' } });
     fireEvent.click(stillTile('s1'));
@@ -1116,7 +1116,7 @@ describe('the wipe of the viewer', () => {
 
 describe('the Gallery and comparisons on other systems', () => {
   it('are on the Color page, which is the studio\'s on Windows and macOS only', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'linux' };
     expect(studioPages()).not.toContain('color');
     const engine = fakeEngine(projectWith());
     render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
@@ -1124,7 +1124,7 @@ describe('the Gallery and comparisons on other systems', () => {
     expect(document.querySelector('[data-test="gallery"]')).toBeNull();
     expect(calls(engine.bridge, 'gallery.list')).toEqual([]);
     for (const platform of ['win32', 'darwin']) {
-      (window as { columbina?: unknown }).columbina = { platform };
+      (window as { clavilux?: unknown }).clavilux = { platform };
       expect(studioPages()).toContain('color');
     }
   });
@@ -1170,11 +1170,11 @@ describe('the rules of the Gallery', () => {
   });
 
   it('read the settings and memories that are kept, and nothing that is not theirs', () => {
-    localStorage.setItem('columbina.studio.gallery.apply', JSON.stringify({ keyframes: 'sideways', preserve: 11 }));
+    localStorage.setItem('clavilux.studio.gallery.apply', JSON.stringify({ keyframes: 'sideways', preserve: 11 }));
     expect(readApplySettings()).toEqual({ keyframes: 'none', preserve: 0 });
-    localStorage.setItem('columbina.studio.memories:F:/film', JSON.stringify({ album: 3, slots: ['s1', 7, '', 's4'] }));
+    localStorage.setItem('clavilux.studio.memories:F:/film', JSON.stringify({ album: 3, slots: ['s1', 7, '', 's4'] }));
     expect(readMemories('F:/film')).toEqual({ album: null, slots: ['s1', null, null, 's4', null, null, null, null] });
-    localStorage.setItem('columbina.studio.memories:F:/film', '{');
+    localStorage.setItem('clavilux.studio.memories:F:/film', '{');
     expect(readMemories('F:/film').slots).toHaveLength(8);
   });
 });

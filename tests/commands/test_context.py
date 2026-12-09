@@ -2,18 +2,18 @@
 
 from pydantic import BaseModel
 
-import columbina.commands
-import columbina.compaction.basic
-import columbina.token_meter
-from columbina.agent import Agent
-from columbina.commands import COMMANDS, Commands
-from columbina.commands import context as context_command
-from columbina.compaction import SUMMARY_SOURCE
-from columbina.llm import CallConfig, TextBlock, UserMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import UserMessageEvent
-from columbina.token_meter import TOKEN_METER
-from columbina.tools import Tool, ToolRun
+import clavilux.commands
+import clavilux.compaction.basic
+import clavilux.token_meter
+from clavilux.agent import Agent
+from clavilux.commands import COMMANDS, Commands
+from clavilux.commands import context as context_command
+from clavilux.compaction import SUMMARY_SOURCE
+from clavilux.llm import CallConfig, TextBlock, UserMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.session import UserMessageEvent
+from clavilux.token_meter import TOKEN_METER
+from clavilux.tools import Tool, ToolRun
 from support.loop import Harness, idle
 
 MODEL = CallConfig(provider="scripted", model="script", context_window=20_000)
@@ -33,8 +33,8 @@ async def loaded(harness: Harness) -> Commands:
         Tool(name="look", description="Look.", parameters=Args, execute=said),
         Tool(name="peek", description="Peek.", parameters=Args, execute=said),
     )
-    await harness.ctx.plugin(columbina.token_meter)
-    await harness.ctx.plugin(columbina.commands)
+    await harness.ctx.plugin(clavilux.token_meter)
+    await harness.ctx.plugin(clavilux.commands)
     await harness.ctx.plugin(context_command)
     return harness.ctx.use(COMMANDS)
 
@@ -130,4 +130,4 @@ async def test_the_command_is_listed(harness: Harness) -> None:
     listed = await commands.run(agent, "/help")
 
     assert "/context  Say what the conversation is made of, and how much room is left." in listed
-    assert columbina.compaction.basic is not None
+    assert clavilux.compaction.basic is not None

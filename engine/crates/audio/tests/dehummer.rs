@@ -14,11 +14,11 @@
 
 mod common;
 
-use columbina_audio::fx::dehummer::{depths, notches, settle_for, DeHummer, Param, Settings};
-use columbina_audio::testing::{
+use clavilux_audio::fx::dehummer::{depths, notches, settle_for, DeHummer, Param, Settings};
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, noise, render, CountingAllocator, Run,
 };
-use columbina_audio::{Layout, Node, Spec};
+use clavilux_audio::{Layout, Node, Spec};
 use common::{amplitude_at, db, no_zipper, process, realtime_work, sine_at, RATE};
 
 #[global_allocator]

@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.permissions.commands import split_bash, split_powershell
+from clavilux.permissions.commands import split_bash, split_powershell
 
 Splitter = Callable[[str], tuple[str, ...] | None]
 

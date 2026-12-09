@@ -360,7 +360,7 @@ pub struct Identity {
     pub modified_us: i64,
     /// The SHA-256, in lowercase hexadecimal, of its size written in decimal, its first 64 KiB,
     /// and its last 64 KiB where it is longer than that (from no earlier than byte 65536), as
-    /// `columbina.video.project.identity_of` makes it, so that a project of the earlier editing
+    /// `clavilux.video.project.identity_of` makes it, so that a project of the earlier editing
     /// keeps the identities of its sources.
     pub digest: String,
 }

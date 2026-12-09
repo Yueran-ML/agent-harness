@@ -7,7 +7,7 @@
 //! - [`Config`]: a config opened by name (`ocio://studio-config-latest`, the built-in ACES Studio
 //!   config; `ocio://cg-config-latest`), from a file, or from text; its colour spaces
 //!   ([`ColorSpace`]: name, family, encoding, aliases, scene- or display-referred), its displays
-//!   and views. [`Config::columbina`] is the studio config with the colour spaces of
+//!   and views. [`Config::clavilux`] is the studio config with the colour spaces of
 //!   [`catalogue`] that it lacks added from our own fragment ([`catalogue::fragment`]).
 //! - [`Processor`]: a transform between two colour spaces, to a display through a view (an ACES
 //!   2.0 output transform), or one of OCIO's built-in transforms; applied to pixels on the
@@ -21,7 +21,7 @@
 //!
 //! Like the crate of LUTs, it gives the compositor plain data and depends on no card: a
 //! [`gpu::GpuOp`] is the WGSL of an operation (its body and library), its parameters and the
-//! bytes of its textures, which `columbina-compose` uploads and wraps in its own `ColorOp`. So
+//! bytes of its textures, which `clavilux-compose` uploads and wraps in its own `ColorOp`. So
 //! compose depends on this crate and not the other way.
 //!
 //! # Building OCIO
@@ -163,7 +163,7 @@ impl Config {
     ///
     /// # Errors
     /// OCIO's.
-    pub fn columbina() -> Result<Config, Error> {
+    pub fn clavilux() -> Result<Config, Error> {
         let fragment = Config::from_text(&catalogue::fragment(), "")?;
         Config::studio()?.extend(&fragment)
     }

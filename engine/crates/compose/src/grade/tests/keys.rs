@@ -2,7 +2,7 @@
 //! the Key Mixer, the Outside node, and what the Highlight modes show (pp. 3170–3171): on the
 //! processor, and the card held to it.
 
-use columbina_model::grade::{Morph, Qualifier, QualifierMode};
+use clavilux_model::grade::{Morph, Qualifier, QualifierMode};
 
 use super::*;
 

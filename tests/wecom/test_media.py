@@ -1,4 +1,4 @@
-"""The files that are sent to the bot: ``columbina.wecom.media``."""
+"""The files that are sent to the bot: ``clavilux.wecom.media``."""
 
 import base64
 from collections.abc import Callable
@@ -6,8 +6,8 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from columbina.wecom.app import WecomError
-from columbina.wecom.media import Fetched, decrypted, fetched, named
+from clavilux.wecom.app import WecomError
+from clavilux.wecom.media import Fetched, decrypted, fetched, named
 from support.fake_wecom import KEY, encrypted
 
 URL = "https://wework.qpic.cn/file/1"

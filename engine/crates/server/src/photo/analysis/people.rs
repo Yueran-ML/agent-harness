@@ -5,10 +5,10 @@
 //! it is stored, `super::cache`); the people named `b1`, `b2`, … by the area of their
 //! rectangles, the largest first.
 
-use columbina_infer::models::{pose, Pose};
-use columbina_model::layers::Affine;
-use columbina_model::photo_analysis::Person;
-use columbina_pixels::Plane;
+use clavilux_infer::models::{pose, Pose};
+use clavilux_model::layers::Affine;
+use clavilux_model::photo_analysis::Person;
+use clavilux_pixels::Plane;
 
 use super::detect::{self, Seen};
 use super::{Failed, Runs, POSE_DETECTOR};

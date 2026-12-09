@@ -31,7 +31,7 @@ beforeEach(() => {
   const context = { createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }), putImageData: () => {} };
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => context) as never);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { columbinaScopes?: unknown }).columbinaScopes; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (window as { claviluxScopes?: unknown }).claviluxScopes; localStorage.clear(); });
 
 const ctrlShiftW = () => fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', ctrlKey: true, shiftKey: true });
 
@@ -73,7 +73,7 @@ function Page({ bridge, loaded = true, native = true, language = 'ja' }: { bridg
 describe('the floating scopes of the Color page in the desktop app', () => {
   it('are a window of the shell: opened with what it measures, told as that changes, docked again as it closes by itself', async () => {
     const { bridge, tell } = mainBridge();
-    localStorage.setItem('columbina-scopes-window', JSON.stringify({ x: 40, y: 50, width: 700, height: 420 }));
+    localStorage.setItem('clavilux-scopes-window', JSON.stringify({ x: 40, y: 50, width: 700, height: 420 }));
     const view = render(<Page bridge={bridge} />);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Open in a floating window' }));
@@ -125,7 +125,7 @@ describe('the floating scopes of the Color page in the desktop app', () => {
     const changed = loadScopes();
     changed.docked = { ...changed.docked, kind: 'vectorscope' };
     storeScopes(changed);
-    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'columbina-scopes' })); });
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'clavilux-scopes' })); });
     await settle();
     expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).value).toBe('vectorscope');
   });
@@ -146,7 +146,7 @@ function windowBridge(context: ScopesWindowContext, platform?: string) {
     close: vi.fn(async () => {}),
     ...(platform === undefined ? {} : { platform }),
   };
-  window.columbinaScopes = shell as unknown as ScopesBridge;
+  window.claviluxScopes = shell as unknown as ScopesBridge;
   return {
     shell,
     told: (next: ScopesWindowContext) => act(() => { contexts.forEach(listener => listener(next)); }),

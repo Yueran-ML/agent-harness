@@ -1,4 +1,4 @@
-"""``columbina acp``: conversations that an editor holds over the Agent Client Protocol."""
+"""``clavilux acp``: conversations that an editor holds over the Agent Client Protocol."""
 
 import asyncio
 import contextlib
@@ -14,33 +14,33 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
-import columbina.approval
-import columbina.apps.acp
-import columbina.fs
-import columbina.permissions
-import columbina.sandbox
-from columbina.agent import PRE_STEP, STREAM, Agent, Reject, StepDecision, StepInfo, StreamFrame
-from columbina.approval import APPROVAL, ApprovalRequest, Outcome
-from columbina.apps import FRONTEND
-from columbina.apps.acp import plan_of, said_in, stop_of, title_of
-from columbina.apps.launcher import main
-from columbina.apps.serve import wire as wire_module
-from columbina.apps.serve.rpc import INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, RpcError
-from columbina.apps.serve.wire import WIRE
-from columbina.kernel import Next
-from columbina.llm import LlmFailure, TextBlock, TextDelta, Usage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.permissions import PERMISSIONS
-from columbina.session import SESSION_EVENT, Committed, TurnEndEvent
-from columbina.tools import Tool, ToolRun
-from columbina.workflows.config import Config as WorkflowsConfig
-from columbina.workflows.events import WORKFLOW_EVENTS, WORKFLOW_UPDATE, RunUpdate
-from columbina.workflows.mode import Mode
-from columbina.workflows.records import RunRecord, RunStore
-from columbina.workflows.service import WORKFLOWS, Workflows
-from columbina.workflows.tool import WorkflowTool
-from columbina.workflows.types import AgentOrder, AgentState, RunStatus
-from columbina.workflows.views import (
+import clavilux.approval
+import clavilux.apps.acp
+import clavilux.fs
+import clavilux.permissions
+import clavilux.sandbox
+from clavilux.agent import PRE_STEP, STREAM, Agent, Reject, StepDecision, StepInfo, StreamFrame
+from clavilux.approval import APPROVAL, ApprovalRequest, Outcome
+from clavilux.apps import FRONTEND
+from clavilux.apps.acp import plan_of, said_in, stop_of, title_of
+from clavilux.apps.launcher import main
+from clavilux.apps.serve import wire as wire_module
+from clavilux.apps.serve.rpc import INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, RpcError
+from clavilux.apps.serve.wire import WIRE
+from clavilux.kernel import Next
+from clavilux.llm import LlmFailure, TextBlock, TextDelta, Usage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.permissions import PERMISSIONS
+from clavilux.session import SESSION_EVENT, Committed, TurnEndEvent
+from clavilux.tools import Tool, ToolRun
+from clavilux.workflows.config import Config as WorkflowsConfig
+from clavilux.workflows.events import WORKFLOW_EVENTS, WORKFLOW_UPDATE, RunUpdate
+from clavilux.workflows.mode import Mode
+from clavilux.workflows.records import RunRecord, RunStore
+from clavilux.workflows.service import WORKFLOWS, Workflows
+from clavilux.workflows.tool import WorkflowTool
+from clavilux.workflows.types import AgentOrder, AgentState, RunStatus
+from clavilux.workflows.views import (
     AgentRow,
     BudgetView,
     Counts,
@@ -55,7 +55,7 @@ from support.spellings import needs_case_ignored
 from support.wires import Far
 from workflows.test_service import Runner
 
-LOGGER = "columbina.apps.acp"
+LOGGER = "clavilux.apps.acp"
 
 # Guessed bounds, never run yet: a guard against a test that hangs, not a limit of the product.
 GUARD_SECONDS = 10
@@ -109,7 +109,7 @@ class Editor:
 async def editing(harness: Harness, far: Far | None = None) -> AsyncGenerator[Editor]:
     far = Far() if far is None else far
     harness.ctx.provide(WIRE, far)
-    await harness.ctx.plugin(columbina.apps.acp, {"model": MODEL.model_dump(), "cwd": harness.cwd})
+    await harness.ctx.plugin(clavilux.apps.acp, {"model": MODEL.model_dump(), "cwd": harness.cwd})
     running = asyncio.ensure_future(harness.ctx.use(FRONTEND).run())
     yield Editor(harness, far, running)
     if not running.done():
@@ -148,7 +148,7 @@ async def test_the_editor_is_told_what_this_side_can_do(editor: Editor) -> None:
         "embeddedContext": True,
     }
     assert greeted["authMethods"] == []
-    assert greeted["agentInfo"]["name"] == "columbina"
+    assert greeted["agentInfo"]["name"] == "clavilux"
 
 
 async def test_a_session_is_begun_in_the_directory_that_the_editor_names(
@@ -230,7 +230,7 @@ async def test_a_session_is_not_begun_where_there_is_no_directory(editor: Editor
 async def test_a_session_that_cannot_be_begun_is_said(
     editor: Editor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from columbina.agent import AgentError, Agents
+    from clavilux.agent import AgentError, Agents
 
     async def refused(*args: object, **more: object) -> object:
         raise AgentError("no room")
@@ -346,7 +346,7 @@ async def test_what_happens_elsewhere_is_not_told_of_a_session(
 async def test_a_prompt_that_does_not_end_when_the_editor_leaves_is_broken_off(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(columbina.apps.acp, "_LAST_WORK_SECONDS", 0.01)
+    monkeypatch.setattr(clavilux.apps.acp, "_LAST_WORK_SECONDS", 0.01)
     async with editing(harness) as editor:
         session = await editor.session()
 
@@ -511,7 +511,7 @@ async def test_a_request_that_fails_inside_is_answered_all_the_same(
     def broken(*args: object) -> str:
         raise RuntimeError("inside")
 
-    monkeypatch.setattr(columbina.apps.acp, "text", broken)
+    monkeypatch.setattr(clavilux.apps.acp, "text", broken)
 
     with caplog.at_level(logging.ERROR, LOGGER):
         code, said = await editor.far.refusal("initialize", {"protocolVersion": 1})
@@ -579,11 +579,11 @@ def question(agent: Agent, **other: Any) -> ApprovalRequest:
 async def asking(editor: Editor, *, permissions: bool = False) -> None:
     harness = editor.harness
     if permissions:
-        for plugin in (columbina.fs, columbina.sandbox):
+        for plugin in (clavilux.fs, clavilux.sandbox):
             await harness.ctx.plugin(plugin)
-    await harness.ctx.plugin(columbina.approval)
+    await harness.ctx.plugin(clavilux.approval)
     if permissions:
-        await harness.ctx.plugin(columbina.permissions, {"preset": "workspace-write"})
+        await harness.ctx.plugin(clavilux.permissions, {"preset": "workspace-write"})
     peek_tool(harness)
     await editor.session()
 
@@ -738,7 +738,7 @@ def test_the_program_for_an_editor_can_be_printed_instead_of_run(
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert code == 0
-    assert entries["frontend"]["plugin"] == "columbina.apps.acp"
+    assert entries["frontend"]["plugin"] == "clavilux.apps.acp"
     assert entries["frontend"]["config"]["cwd"] == str(work)
 
 
@@ -778,7 +778,7 @@ def test_the_program_for_an_editor_needs_a_wire(
     monkeypatch.setattr(wire_module, "taken", none)
 
     assert main(["acp", "--cwd", str(work)]) == 2
-    assert "'columbina acp' talks over its standard input and output" in capsys.readouterr().err
+    assert "'clavilux acp' talks over its standard input and output" in capsys.readouterr().err
 
 
 # Workflows
@@ -804,7 +804,7 @@ async def composed(harness: Harness, *, concurrent: int | None = None) -> AsyncG
 
     A test whose agents must run side by side says how many may, whatever the machine.
     """
-    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval, clavilux.permissions):
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     home = harness.cwd / "runs"
@@ -912,7 +912,7 @@ async def test_the_editor_is_told_on_its_call_how_a_workflow_is_getting_on(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The clock stands still: the editor is told once and no more.
-    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: 100.0)
+    monkeypatch.setattr(clavilux.apps.acp, "_now", lambda: 100.0)
     async with composed(harness) as shop, editing(harness) as editor:
         harness.model.add(Reply(calls=(started("return await agent('look')"),)), Reply(text="Ok."))
         session = await editor.session()
@@ -979,7 +979,7 @@ async def test_progress_is_told_on_an_open_call_at_most_every_three_seconds_for_
     editor: Editor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = [100.0]
-    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: clock[0])
+    monkeypatch.setattr(clavilux.apps.acp, "_now", lambda: clock[0])
     over = asyncio.Event()
 
     async def waits(args: Nothing, run: ToolRun) -> str:
@@ -1190,7 +1190,7 @@ async def test_the_plan_of_a_run_is_told_whole_on_its_call_and_only_when_it_chan
     # The clock stands still while the call is open: how the run is getting on is told once,
     # with its first plan.
     clock = [100.0]
-    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: clock[0])
+    monkeypatch.setattr(clavilux.apps.acp, "_now", lambda: clock[0])
     session, asked, over = await a_waiting_call(editor)
 
     def tell(
@@ -1272,7 +1272,7 @@ async def test_the_plan_of_a_workflow_follows_its_phases_until_all_are_completed
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The clock stands still: how the run is getting on is told once, at its beginning.
-    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: 100.0)
+    monkeypatch.setattr(clavilux.apps.acp, "_now", lambda: 100.0)
     body = "found = await agent('find', phase='Find')\nreturn await agent('verify', phase='Verify')"
     async with composed(harness) as shop, editing(harness) as editor:
         harness.model.add(
@@ -1319,7 +1319,7 @@ async def test_the_plan_of_a_workflow_follows_its_phases_until_all_are_completed
 async def test_the_agents_of_a_run_are_told_as_sessions_each_time_that_what_is_told_changes(
     editor: Editor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: 100.0)
+    monkeypatch.setattr(clavilux.apps.acp, "_now", lambda: 100.0)
     session, asked, over = await a_waiting_call(editor, {"subagents": {}})
     rows = (
         row("a", "queued", None),
@@ -1477,7 +1477,7 @@ class Recorded(Far):
 def as_always(session: str, cwd: Path) -> list[str]:
     """Return the lines of a greeting, a session and a prompt of one call, as they always were."""
     place = json.dumps(str(cwd / "a.txt"), ensure_ascii=False)
-    version = json.dumps(columbina.__version__, ensure_ascii=False)
+    version = json.dumps(clavilux.__version__, ensure_ascii=False)
     update = (
         '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'
         + session
@@ -1487,7 +1487,7 @@ def as_always(session: str, cwd: Path) -> list[str]:
         '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":'
         '{"loadSession":false,"promptCapabilities":{"image":false,"audio":false,'
         '"embeddedContext":true},"mcpCapabilities":{"http":false,"sse":false}},'
-        '"authMethods":[],"agentInfo":{"name":"columbina","title":"Columbina","version":'
+        '"authMethods":[],"agentInfo":{"name":"clavilux","title":"Clavilux","version":'
         + version
         + "}}}",
         '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"' + session + '"}}',

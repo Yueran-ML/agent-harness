@@ -1,7 +1,7 @@
 //! What a file says of the colours of its picture, from the parameters of its stream and the
 //! side data of its first frame; and how the Y'CbCr of its pictures is made R'G'B'.
 
-use columbina_model::{
+use clavilux_model::{
     ColorFacts, ColorRange, DisplayPrimaries, LightLevel, Luminance, MasteringDisplay,
 };
 use ff::format::Pixel;
@@ -12,7 +12,7 @@ use crate::ffi::{self, ColorCodes};
 /// A number of H.273 as a byte; a number beyond one (an extension of libav's, from 256 on) is
 /// taken as unspecified.
 fn code(number: i32) -> u8 {
-    u8::try_from(number).unwrap_or(columbina_model::color::UNSPECIFIED)
+    u8::try_from(number).unwrap_or(clavilux_model::color::UNSPECIFIED)
 }
 
 /// The range of `AVColorRange`: 1 is limited (MPEG), 2 full (JPEG). The formats of JPEG of
@@ -84,7 +84,7 @@ pub(crate) fn wants_frame(color: &ColorFacts) -> bool {
 /// unspecified and the frame says, and the side data that the frame has and the stream lacks.
 pub(crate) fn merged(stream: &ColorFacts, frame: &ColorFacts) -> ColorFacts {
     let said = |of_stream: u8, of_frame: u8| {
-        if of_stream == columbina_model::color::UNSPECIFIED {
+        if of_stream == clavilux_model::color::UNSPECIFIED {
             of_frame
         } else {
             of_stream

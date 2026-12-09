@@ -32,16 +32,16 @@
 //!
 //! Of the marks of a clip and the settings of the render cache, which are taken out, one bit
 //! decides pixels and is in the digest of each clip: whether the clip is drawn through an
-//! intermediate picture of its source ([`columbina_model::render_cache::held`], RC16). So a
+//! intermediate picture of its source ([`clavilux_model::render_cache::held`], RC16). So a
 //! change of the mode or of a mark that turns that route on or off changes the keys of the
 //! clip, and an entry of one route is never taken for the other.
 //!
 //! Two things that the models of the Neural Engine do to the source of a clip are in the
 //! digest of its source side beside that bit, since nothing written of the source side holds
 //! them: `UltraNR`, which is set on its grade (taken out of that digest) and done to the source
-//! before it ([`columbina_model::grade::ai::source_nr`]); and the Super Scale in force for its
+//! before it ([`clavilux_model::grade::ai::source_nr`]); and the Super Scale in force for its
 //! media, whose factor in Auto mode follows the other timelines of the project
-//! ([`columbina_model::super_scale::in_force_all`], made once for the keys of a timeline). What
+//! ([`clavilux_model::super_scale::in_force_all`], made once for the keys of a timeline). What
 //! the models made is not in the project, and a frame drawn without it is never cached, so no
 //! key has it.
 //!
@@ -52,14 +52,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
-use columbina_model::ai::ProjectAi;
-use columbina_model::grade::Group;
-use columbina_model::project::{
+use clavilux_model::ai::ProjectAi;
+use clavilux_model::grade::Group;
+use clavilux_model::project::{
     Clip, Id, Media, Project, Source, Timeline, Track, TrackKind, Transition,
 };
-use columbina_model::render_cache::{self, CacheSettings};
-use columbina_model::super_scale::SuperScale;
-use columbina_model::Shared;
+use clavilux_model::render_cache::{self, CacheSettings};
+use clavilux_model::super_scale::SuperScale;
+use clavilux_model::Shared;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
@@ -480,7 +480,7 @@ impl ClipDigest {
     /// ([`Keys::frames_of_clip`] tells where its first frame is).
     #[must_use]
     pub fn frame(self, k: i64) -> Key {
-        let mut hashed = Hashed::new("columbina.cache.clip-frame");
+        let mut hashed = Hashed::new("clavilux.cache.clip-frame");
         hashed.key(self.source);
         hashed.signed(k);
         hashed.finish()
@@ -585,7 +585,7 @@ impl Keys {
             groups: groups.iter().map(|g| (g.id.as_str(), g)).collect(),
             timelines,
             outside,
-            scales: columbina_model::super_scale::in_force_all(project),
+            scales: clavilux_model::super_scale::in_force_all(project),
         };
         let mut inside = Inside::new();
         let mut rows = vec![];
@@ -719,7 +719,7 @@ impl Keys {
     /// whatever tracks they are.
     #[must_use]
     pub fn span_frame(&self, frame: i64) -> Key {
-        let mut hashed = Hashed::new("columbina.cache.span-frame");
+        let mut hashed = Hashed::new("clavilux.cache.span-frame");
         hashed.key(self.settings);
         for row in &self.rows {
             let after = row.clips.partition_point(|placed| placed.start <= frame);
@@ -766,7 +766,7 @@ pub struct Memo {
 
 /// A digest of a clip, and what it was made of. The clip and its media are held as the project
 /// shares them, so that a clip that no edit touched is found as it was by its pointer, without
-/// comparing the whole of it (see [`columbina_model::shared`]). Whether it was drawn through an
+/// comparing the whole of it (see [`clavilux_model::shared`]). Whether it was drawn through an
 /// intermediate picture is held too: that changes with the mode of the cache of the project,
 /// which neither the clip nor its media holds. So is the Super Scale in force for its media,
 /// which the other timelines change in Auto mode.
@@ -883,7 +883,7 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
         markers: _,
         multicam: _,
     } = timeline;
-    let mut hashed = Hashed::new("columbina.cache.settings");
+    let mut hashed = Hashed::new("clavilux.cache.settings");
     hashed.whole(u64::from(engine.version));
     hashed.byte(u8::from(engine.software));
     hashed.whole(u64::from(*width));
@@ -943,9 +943,9 @@ impl With<'_> {
 
 /// How many timelines deep a clip that is cut from a track of another timeline is followed
 /// into what that track shows: as deep as whoever shows such a clip follows it, and no less
-/// ([`columbina_model::footage::DEEPEST`]). Below it nothing is in a key, as nothing is drawn
+/// ([`clavilux_model::footage::DEEPEST`]). Below it nothing is in a key, as nothing is drawn
 /// from below it.
-const DEEPEST: u8 = columbina_model::footage::DEEPEST;
+const DEEPEST: u8 = clavilux_model::footage::DEEPEST;
 
 /// The digests of the tracks of other timelines that clips are cut from, each made once for
 /// the keys of a timeline: by the id of the timeline, the id of the track, and how deep it was
@@ -975,7 +975,7 @@ impl<'a> Inside<'a> {
     /// What is beside a clip of that track ([`Outside::beside`]) is asked by its own id, as
     /// for a clip of the timeline whose keys are made.
     fn track(&mut self, with: &With<'a>, timeline: &str, track: &str, depth: u8) -> Key {
-        let mut hashed = Hashed::new("columbina.cache.track-inside");
+        let mut hashed = Hashed::new("clavilux.cache.track-inside");
         let Some(other) = with.timelines.iter().find(|t| t.id == timeline) else {
             hashed.byte(b'0');
             return hashed.finish();
@@ -1054,7 +1054,7 @@ fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u
         }
     }
 
-    let mut hashed = Hashed::new("columbina.cache.clip-source");
+    let mut hashed = Hashed::new("clavilux.cache.clip-source");
     hashed.key(*settings);
     hashed.value(&source);
     // What the clip shows, beyond what is written of it. A kind of source that is added does
@@ -1093,7 +1093,7 @@ fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u
     hashed.byte(if held { b'h' } else { b'0' });
     // UltraNR, as it is written: it is set on the grade, which is not in this digest, and done
     // to the source before everything else of the clip.
-    if let Some(nr) = columbina_model::grade::ai::source_nr(clip) {
+    if let Some(nr) = clavilux_model::grade::ai::source_nr(clip) {
         hashed.byte(b'n');
         hashed.value(&written(nr));
     } else {
@@ -1121,7 +1121,7 @@ fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u
     }
     let source = hashed.finish();
 
-    let mut hashed = Hashed::new("columbina.cache.clip-whole");
+    let mut hashed = Hashed::new("clavilux.cache.clip-whole");
     hashed.key(source);
     hashed.value(&Value::Object(after));
     // The two grades of its group, which are drawn with its own.
@@ -1149,7 +1149,7 @@ fn meeting_of(
         cut,
         length: transition.length,
         written: key_of_value(
-            "columbina.cache.transition",
+            "clavilux.cache.transition",
             &without(written(transition), TRANSITION_NEVER),
         ),
         sides: [(left.whole, left_on), (right.whole, right_on)],

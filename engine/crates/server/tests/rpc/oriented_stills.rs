@@ -150,7 +150,7 @@ async fn shown(client: &mut Client, dir: &std::path::Path, name: &str, bytes: &[
 
 #[tokio::test]
 async fn a_jpeg_that_its_exif_turns_comes_in_upright_and_one_that_it_mirrors_comes_in_mirrored() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -223,7 +223,7 @@ async fn a_jpeg_that_its_exif_turns_comes_in_upright_and_one_that_it_mirrors_com
 
 #[tokio::test]
 async fn a_still_whose_facts_were_read_before_stills_were_turned_is_shown_as_it_was() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

@@ -1,7 +1,7 @@
 //! The processing of one sound into the stems of the sound by models (video spec §15.2): the
 //! voice of Voice Isolation, the dialogue of the Dialogue Separator and its dry version, and the
 //! vocals, drums and bass of the Music Remixer, which the `stems` job (`stems.rs`) keeps as the
-//! blocks of its series and the mixer mixes (`columbina_ai::sound::mix`). Every sound given and
+//! blocks of its series and the mixer mixes (`clavilux_ai::sound::mix`). Every sound given and
 //! every stem made is at 48 kHz, each stem as long as the sound.
 //!
 //! - [`voice`]: `DeepFilterNet3` (`deepfilternet3`, 48 kHz, one channel) with no limit on what it
@@ -10,7 +10,7 @@
 //!   the channel made 44.1 kHz and given as both of the model's channels, the mean of the two
 //!   vocals made 48 kHz again.
 //! - [`separate`]: the dialogue (`DeepFilterNet3`, as [`voice`]) and the dialogue made dry: its
-//!   late reverberation found by WPE (`columbina_ai::sound::wpe`, taps 10, delay 3, three
+//!   late reverberation found by WPE (`clavilux_ai::sound::wpe`, taps 10, delay 3, three
 //!   iterations, frames of 512 samples every 128: `nara_wpe`'s defaults) at 16 kHz, the rate those
 //!   defaults are made for, made 48 kHz again and taken away from the dialogue, so that what lies
 //!   above 8 kHz keeps its reverberation.
@@ -33,10 +33,10 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use columbina_ai::sound::wpe;
-use columbina_infer::models::sound::{dfn3, mdx, spleeter};
-use columbina_infer::models::Run;
-use columbina_infer::{Cancel, InferError, Input, Runtime};
+use clavilux_ai::sound::wpe;
+use clavilux_infer::models::sound::{dfn3, mdx, spleeter};
+use clavilux_infer::models::Run;
+use clavilux_infer::{Cancel, InferError, Input, Runtime};
 use serde_json::json;
 
 use crate::photo::jobs::JobFailure;
@@ -642,7 +642,7 @@ mod tests {
 
     use std::cell::RefCell;
 
-    use columbina_infer::{Cancel, InferError, Paths, Runtime};
+    use clavilux_infer::{Cancel, InferError, Paths, Runtime};
     use serde_json::json;
 
     use super::{

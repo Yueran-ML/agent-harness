@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from columbina.session.lock import acquire
+from clavilux.session.lock import acquire
 
 
 def test_a_free_lock_can_be_taken(tmp_path: Path) -> None:

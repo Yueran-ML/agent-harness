@@ -6,7 +6,7 @@
 //! at once with its name, tells how far it is (`audio.analysis`, `running`) and how it ended
 //! (`done` with what it found, `failed`, `cancelled`); `audio.cancel` stops one.
 //!
-//! What is measured (`columbina_audio::analysis`): a track or a bus after its fader, over a range
+//! What is measured (`clavilux_audio::analysis`): a track or a bus after its fader, over a range
 //! of the timeline or the whole of it; a clip as its track takes it, after its Volume and before
 //! its pan (through its equalizer and its effects), so that the gain found is what its Volume is
 //! moved by, and a clip normalized again is moved by nothing. Normalize
@@ -23,15 +23,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_audio::analysis::{
+use clavilux_audio::analysis::{
     alone, level_match_level, level_match_to, normalize_clips, run_strips, Analysis, Analyzer,
     Level, SetLevel, Volume,
 };
-use columbina_audio::constants::{CLIP_VOLUME_RANGE, NORMALIZE_PEAK_DEFAULT, NORMALIZE_RANGE};
-use columbina_audio::graph::{Graph, Options, Owner, Point, Purpose};
-use columbina_audio::node::Layout;
-use columbina_audio::standards::{self, Measure, Standard, Verdict};
-use columbina_model::{Clip, Project, Timeline, TrackFormat, TrackKind};
+use clavilux_audio::constants::{CLIP_VOLUME_RANGE, NORMALIZE_PEAK_DEFAULT, NORMALIZE_RANGE};
+use clavilux_audio::graph::{Graph, Options, Owner, Point, Purpose};
+use clavilux_audio::node::Layout;
+use clavilux_audio::standards::{self, Measure, Standard, Verdict};
+use clavilux_model::{Clip, Project, Timeline, TrackFormat, TrackKind};
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 use tokio::sync::Mutex;
@@ -429,7 +429,7 @@ fn standards_table() -> Value {
 }
 
 /// The settings of the sound of timeline `id`.
-async fn settings(engine: &Engine, id: &str) -> Result<columbina_model::TimelineAudio, Fault> {
+async fn settings(engine: &Engine, id: &str) -> Result<clavilux_model::TimelineAudio, Fault> {
     let state = engine.state.lock().await;
     let (_, timeline) = timeline_of(state.history.project(), id)?;
     Ok(timeline.audio.clone())
@@ -576,7 +576,7 @@ fn prepare_snapshot(
             json!({"index":error.index,"name":error.name,"reason":error.reason}),
         )
     })?;
-    let mut trial = columbina_model::History::new(project.clone());
+    let mut trial = clavilux_model::History::new(project.clone());
     trial
         .change_with(
             inputs.into_iter().map(|input| input.change).collect(),
@@ -845,7 +845,7 @@ fn start(
         job: job.clone(),
     };
     let started = std::thread::Builder::new()
-        .name("columbina-analysis".into())
+        .name("clavilux-analysis".into())
         .spawn({
             let job = job.clone();
             move || {
@@ -986,7 +986,7 @@ fn sum_snapshot(project: &Project, timeline: usize, tracks: &[String]) -> (Proje
     t.buses.push(bus);
     for track in &mut t.tracks {
         if tracks.contains(&track.id) {
-            track.audio.strip.outputs.push(columbina_model::Output {
+            track.audio.strip.outputs.push(clavilux_model::Output {
                 bus: id.clone(),
                 on: true,
             });
@@ -1778,7 +1778,7 @@ mod tests {
         let mut project = Project::sample();
         project.timelines[0]
             .tracks
-            .push(columbina_model::Track::new("A2", TrackKind::Audio).into());
+            .push(clavilux_model::Track::new("A2", TrackKind::Audio).into());
         for (ids, reason) in [
             (json!([]), "out_of_range"),
             (json!(["A1", "A1"]), "twice"),
@@ -1815,11 +1815,11 @@ mod tests {
 
     #[test]
     fn sum_private_sink_preserves_full_routes_sidechains_and_all_original_solo_states() {
-        use columbina_audio::graph::audible;
+        use clavilux_audio::graph::audible;
         let mut project = Project::sample();
         let t = &mut *project.timelines[0];
         t.tracks
-            .push(columbina_model::Track::new("A2", TrackKind::Audio).into());
+            .push(clavilux_model::Track::new("A2", TrackKind::Audio).into());
         // A full valid public routing configuration. The private meter is allowed to exceed
         // these UI/model limits, without asking the user to remove their normal buses/routes.
         while t.buses.len() < 64 {
@@ -1838,7 +1838,7 @@ mod tests {
         {
             track.audio.strip.outputs = t.buses[..10]
                 .iter()
-                .map(|bus| columbina_model::Output {
+                .map(|bus| clavilux_model::Output {
                     bus: bus.id.clone(),
                     on: true,
                 })
@@ -1894,7 +1894,7 @@ mod tests {
 
     #[test]
     fn candidate_analysis_changes_only_its_snapshot_and_requires_the_current_revision() {
-        let mut history = columbina_model::History::new(Project::sample());
+        let mut history = clavilux_model::History::new(Project::sample());
         let before = history.project().clone();
         let request = json!({"timeline":"t1", "targets":[{"clip":"c2"}], "revision":0,
             "candidate":[{"edit":"nudge_clip_gain", "timeline":"t1", "clips":["c2"], "delta_db":3.0, "linked":false}]});
@@ -2003,7 +2003,7 @@ mod tests {
 
     #[test]
     fn normalize_snapshot_refuses_stale_revision_without_jobs_or_history_changes() {
-        let mut history = columbina_model::History::new(Project::sample());
+        let mut history = clavilux_model::History::new(Project::sample());
         let before = history.project().clone();
         let running = jobs().running().len();
         let raw = RawValue::from_string(
@@ -2046,7 +2046,7 @@ mod tests {
             }))
             .unwrap();
             let before = project.clone();
-            let mut history = columbina_model::History::new(project);
+            let mut history = clavilux_model::History::new(project);
             let changes = nudges("t1", &[("c2".into(), Some(gain)), ("silent".into(), None)]);
             assert_eq!(changes.len(), 1);
             history

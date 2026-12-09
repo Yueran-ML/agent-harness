@@ -502,7 +502,7 @@ describe('Smart Reframe in the Inspector', () => {
     expect(one('smart-reframe-whole')).toBeTruthy();
     expect(one<HTMLButtonElement>('smart-reframe-run').disabled).toBe(true);
     view.rerender(section(ctx, poster, upright()));
-    expect(one('smart-reframe-unusable').textContent).toBe('Smart Reframe works on clips of moving pictures.');
+    expect(one('smart-reframe-unusable').textContent).toBe('Smart Reframe works on video clips.');
     view.rerender(section(ctx, interview, upright()));
     fireEvent.click(one('smart-reframe-run'));
     await settle();

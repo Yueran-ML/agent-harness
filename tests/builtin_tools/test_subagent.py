@@ -6,18 +6,18 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, JsonValue, ValidationError
 
-import columbina.subagents
-import columbina.subagents.spawn
-from columbina.agent import Agent
-from columbina.builtin_tools import subagent
-from columbina.builtin_tools.subagent import MAX_DESCRIPTION, catalog
-from columbina.llm import LlmRequest, ToolCallBlock, ToolMessage, UserMessage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.places import Root
-from columbina.session import ToolResultEvent, TurnEndEvent
-from columbina.subagents import TOOL, SubagentStartedEvent
-from columbina.subagents.types import SubagentType
-from columbina.tools import Tool, ToolRun
+import clavilux.subagents
+import clavilux.subagents.spawn
+from clavilux.agent import Agent
+from clavilux.builtin_tools import subagent
+from clavilux.builtin_tools.subagent import MAX_DESCRIPTION, catalog
+from clavilux.llm import LlmRequest, ToolCallBlock, ToolMessage, UserMessage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.places import Root
+from clavilux.session import ToolResultEvent, TurnEndEvent
+from clavilux.subagents import TOOL, SubagentStartedEvent
+from clavilux.subagents.types import SubagentType
+from clavilux.tools import Tool, ToolRun
 from support.loop import SYSTEM, Harness, context, idle, user
 
 KINDS = (
@@ -38,8 +38,8 @@ class Args(BaseModel):
 
 
 async def loaded(harness: Harness, **config: object) -> None:
-    await harness.ctx.plugin(columbina.subagents)
-    await harness.ctx.plugin(columbina.subagents.spawn)
+    await harness.ctx.plugin(clavilux.subagents)
+    await harness.ctx.plugin(clavilux.subagents.spawn)
     await harness.ctx.plugin(subagent, config)
 
 
@@ -73,7 +73,7 @@ def task_of(request: LlmRequest) -> str:
 
 
 def a_kind(harness: Harness, name: str, description: str, *lines: str) -> None:
-    root = harness.cwd / ".columbina" / "agents"
+    root = harness.cwd / ".clavilux" / "agents"
     root.mkdir(parents=True, exist_ok=True)
     head = "\n".join(["---", f"name: {name}", f"description: {description}", *lines, "---"])
     (root / f"{name}.md").write_text(head + "\n", encoding="utf-8")
@@ -323,7 +323,7 @@ async def test_an_agent_is_told_when_the_kinds_are_gone(harness: Harness) -> Non
     parent = await harness.agent(Reply(text="Hello."), Reply(text="Hello again."))
     await turn(parent, "Hello.")
 
-    (harness.cwd / ".columbina" / "agents" / "reviewer.md").unlink()
+    (harness.cwd / ".clavilux" / "agents" / "reviewer.md").unlink()
     await turn(parent, "Hello again.")
 
     gone = context(
@@ -467,7 +467,7 @@ def test_no_kinds_make_no_list() -> None:
 
 async def test_a_framer_replaces_the_builtin_delegated_message(harness: Harness) -> None:
     await loaded(harness)
-    subagents = harness.ctx.use(columbina.subagents.SUBAGENTS)
+    subagents = harness.ctx.use(clavilux.subagents.SUBAGENTS)
     seen: list[int] = []
 
     def frames(agent: Agent) -> bool:

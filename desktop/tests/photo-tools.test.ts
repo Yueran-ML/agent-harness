@@ -176,7 +176,7 @@ describe('what the tools work out', () => {
   });
 
   it('take ⌘ for Ctrl on a Mac, as Photoshop there holds it, and leave the keys of the system to the window', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const none = { bound: null, clipboard: false };
     const marquee = { bound: 'marquee' as const, clipboard: true };
     expect(toolKey(letter('t', { meta: true }), none)).toEqual({ kind: 'tool', tool: 'transform' });
@@ -196,7 +196,7 @@ describe('what the tools work out', () => {
   });
 
   it('take no key with the Windows key held on Windows, with Ctrl, with Shift or alone, and the page takes none either', () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const none = { bound: null, clipboard: false };
     const marquee = { bound: 'marquee' as const, clipboard: true };
     for (const fields of [{ meta: true }, { meta: true, ctrl: true }, { meta: true, shift: true }, { meta: true, ctrl: true, shift: true }]) {

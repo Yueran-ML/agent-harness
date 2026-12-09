@@ -28,13 +28,13 @@
 //! in the colour of its fill as far across it as the fill reaches, the letter at that edge in both
 //! colours, each on its side. A title has no words, and is drawn as it was.
 //!
-//! [`TitleStyle`]: columbina_model::project::TitleStyle
+//! [`TitleStyle`]: clavilux_model::project::TitleStyle
 
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::PoisonError;
 
-use columbina_model::project::Styled;
+use clavilux_model::project::Styled;
 use cosmic_text::{
     Attrs, CacheKey, Color, Family, FontSystem, LayoutGlyph, LayoutRun, Metrics, PhysicalGlyph,
     Style, SwashCache, Weight,
@@ -941,7 +941,7 @@ fn shade(laid: &Laid, ink: &mut Ink<'_>, shadow: &Shadow, region: [i64; 4], out:
 mod tests {
     use super::super::{draw as draw_text, lay_out, line_height, Spec, Text};
     use super::*;
-    use columbina_model::project::{
+    use clavilux_model::project::{
         Rgba, TextAlign, TitleBackground, TitleShadow, TitleSpan, TitleStroke,
     };
 
@@ -1014,7 +1014,7 @@ mod tests {
     #[test]
     fn a_title_with_a_stroke_of_no_width_is_drawn_as_one_with_nothing_about_its_letters() {
         for color in [Rgba([255, 255, 255, 255]), Rgba([200, 40, 90, 128])] {
-            let mut bare = plain("Columbina 标题 Ag", 48.0);
+            let mut bare = plain("Clavilux 标题 Ag", 48.0);
             bare.style.color = color;
             let mut dressed = bare.clone();
             dressed.style.stroke = Some(TitleStroke {

@@ -1,6 +1,6 @@
 """The base program: what a run does once every plugin of the bundle is loaded.
 
-Each test here runs ``columbina run`` on the bundle as it is shipped. Only the
+Each test here runs ``clavilux run`` on the bundle as it is shipped. Only the
 model is another one: what it says is written down in the profile.
 """
 
@@ -12,19 +12,19 @@ from typing import Any
 
 import pytest
 
-from columbina.approval import ApprovalAskedEvent, ApprovalDecidedEvent, ApprovalPolicyEvent
-from columbina.apps.headless import DEFAULT_PROMPT
-from columbina.apps.launcher import main
-from columbina.builtin_tools import shell
-from columbina.retry import RetryEvent
-from columbina.sandbox import SandboxModeEvent
-from columbina.session import (
+from clavilux.approval import ApprovalAskedEvent, ApprovalDecidedEvent, ApprovalPolicyEvent
+from clavilux.apps.headless import DEFAULT_PROMPT
+from clavilux.apps.launcher import main
+from clavilux.builtin_tools import shell
+from clavilux.retry import RetryEvent
+from clavilux.sandbox import SandboxModeEvent
+from clavilux.session import (
     RequestHeaderEvent,
     StoredSession,
     SystemMessageEvent,
     UserMessageEvent,
 )
-from columbina.system_prompt.conduct import SECTIONS
+from clavilux.system_prompt.conduct import SECTIONS
 from support.hooks import needs_shell, python_hook
 from support.launch import lines, profile, stored
 
@@ -61,7 +61,7 @@ class Ran:
 
 @dataclass(frozen=True)
 class Program:
-    """``columbina run`` in a working directory, with a home that is thrown away."""
+    """``clavilux run`` in a working directory, with a home that is thrown away."""
 
     home: Path
     work: Path
@@ -313,8 +313,8 @@ def test_the_rules_of_the_user_are_read_from_the_home_of_the_program(program: Pr
 
 
 def test_the_rules_of_a_project_refuse_and_never_allow(program: Program) -> None:
-    (program.work / ".columbina").mkdir()
-    (program.work / ".columbina" / "permissions.yml").write_text(
+    (program.work / ".clavilux").mkdir()
+    (program.work / ".clavilux" / "permissions.yml").write_text(
         "deny:\n  - read(notes.txt)\nallow:\n  - run\n", encoding="utf-8"
     )
 
@@ -322,18 +322,17 @@ def test_the_rules_of_a_project_refuse_and_never_allow(program: Program) -> None
 
     assert [error for _, error in ran.results] == ["DENIED", "APPROVAL_UNAVAILABLE"]
     assert ran.errors == (
-        "columbina: the rules of the project in .columbina/permissions.yml hold rules under "
+        "clavilux: the rules of the project in .clavilux/permissions.yml hold rules under "
         "allow, which a project cannot give, so they were passed over\n"
     )
 
 
 WAITING_FOR_PERMISSIONS = (
-    "columbina: tool-shell (columbina.builtin_tools.shell) is waiting for the service "
-    "'permissions'\n"
+    "clavilux: tool-shell (clavilux.builtin_tools.shell) is waiting for the service 'permissions'\n"
 )
 WAITING_FOR_A_SANDBOX = (
-    "columbina: permissions (columbina.permissions) is waiting for the service 'sandbox'\n"
-    "columbina: tool-shell (columbina.builtin_tools.shell) is waiting for the services "
+    "clavilux: permissions (clavilux.permissions) is waiting for the service 'sandbox'\n"
+    "clavilux: tool-shell (clavilux.builtin_tools.shell) is waiting for the services "
     "'sandbox', 'permissions'\n"
 )
 
@@ -444,7 +443,7 @@ def test_the_model_is_told_where_it_runs_and_what_it_may_do(program: Program) ->
         "do.\n"
         f"commands are run by: {RUN_BY}\n"
         "sandbox mode: workspace-write. Files in the working directory can be written, except "
-        "in .git and .columbina. Studio video tools may manage .columbina/studio, and edit/write "
+        "in .git and .clavilux. Studio video tools may manage .clavilux/studio, and edit/write "
         "may change its story/t<N>.md files. Outside the working directory no file can be read or "
         "written.\n"
         f"working directory: {program.work}"
@@ -480,7 +479,7 @@ def test_the_command_line_names_a_container_as_the_place_of_the_commands(
 def test_the_environment_names_what_runs_the_commands(
     program: Program, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_SANDBOX", "docker")
+    monkeypatch.setenv("CLAVILUX_SANDBOX", "docker")
 
     program.run()
 
@@ -490,7 +489,7 @@ def test_the_environment_names_what_runs_the_commands(
 def test_the_command_line_counts_for_more_than_the_environment(
     program: Program, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("COLUMBINA_SANDBOX", "docker")
+    monkeypatch.setenv("CLAVILUX_SANDBOX", "docker")
 
     program.run(flags=("--sandbox", "none"))
 
@@ -550,7 +549,7 @@ def test_a_plugin_adds_to_the_system_prompt(
     program: Program, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (program.tmp_path / "house_rules_plugin.py").write_text(
-        "from columbina.system_prompt import SYSTEM_PROMPT, Section\n\n"
+        "from clavilux.system_prompt import SYSTEM_PROMPT, Section\n\n"
         "name = 'house-rules'\n"
         "inject = (SYSTEM_PROMPT,)\n\n\n"
         "def apply(ctx, config):\n"
@@ -668,7 +667,7 @@ def test_the_hooks_of_a_project_are_run_once_the_user_has_trusted_them(
 ) -> None:
     said = python_hook(program.tmp_path, "print('Run the checks with make.')")
     hooks = {"SessionStart": [{"hooks": [{"type": "command", "command": said}]}]}
-    theirs = program.work / ".columbina" / "hooks.json"
+    theirs = program.work / ".clavilux" / "hooks.json"
     theirs.parent.mkdir()
     theirs.write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
 
@@ -685,7 +684,7 @@ def test_the_hooks_of_a_project_that_nobody_trusted_are_not_run_and_that_is_said
     program: Program,
 ) -> None:
     hooks = {"SessionStart": [{"hooks": [{"type": "command", "command": "exit 2"}]}]}
-    theirs = program.work / ".columbina" / "hooks.json"
+    theirs = program.work / ".clavilux" / "hooks.json"
     theirs.parent.mkdir()
     theirs.write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
 
@@ -694,7 +693,7 @@ def test_the_hooks_of_a_project_that_nobody_trusted_are_not_run_and_that_is_said
     assert ran.code == 0
     assert program.told("context/hooks") == []
     assert "the hooks of this project are not run" in ran.errors
-    assert "'columbina hooks trust' trusts it" in ran.errors
+    assert "'clavilux hooks trust' trusts it" in ran.errors
 
 
 # What goes wrong on the way

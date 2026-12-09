@@ -1,20 +1,20 @@
-//! The Text+ of a composition drawn on the card (`columbina_compose::fusion`, Text+): its picture
+//! The Text+ of a composition drawn on the card (`clavilux_compose::fusion`, Text+): its picture
 //! is what the processor draws, over nothing; its effect mask limits it to nothing where the
 //! mask is 0; one that does not change is drawn on the processor once; and one that writes
 //! nothing is no picture and no pass. Without an adapter the tests are skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is 1.
+//! `CLAVILUX_REQUIRE_GPU` is 1.
 
 use std::sync::Arc;
 
-use columbina_compose::{
+use clavilux_compose::{
     card_for_tests, ColorRange, Composite, Compositor, Crop, Fusion, Gpu, LayerColor, Scene,
     SceneLayer, Source, Target, Transform, YuvCoding, YuvMatrix,
 };
-use columbina_model::fusion::{
+use clavilux_model::fusion::{
     Color, Fused, FusedKind, FusedNode, Masked, PaintMode, RectangleShape, TextBorder, TextPlus,
     TextPlused,
 };
-use columbina_model::grade::Param;
+use clavilux_model::grade::Param;
 
 /// The size of the picture of the tests: letters of a quarter of its height are 8 pixels high.
 const WIDTH: u32 = 64;

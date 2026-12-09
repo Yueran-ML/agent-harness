@@ -2,8 +2,8 @@
 //!
 //! The device is the default output of the system, opened in its own format (its mix format on
 //! Windows, mostly 48 kHz in floats). Each start plays a **session**: a ring of the device's
-//! frames (`columbina_audio::rt` rings, plan T5) that the device's own thread takes from as it
-//! plays ([`columbina_audio::play::device::Player`]). A file is read into it by a **feeder**
+//! frames (`clavilux_audio::rt` rings, plan T5) that the device's own thread takes from as it
+//! plays ([`clavilux_audio::play::device::Player`]). A file is read into it by a **feeder**
 //! thread, up to [`AHEAD_SECONDS`] ahead ([`Output::start`], the source monitor); the timeline is
 //! mixed into it by the thread of the mix of `play/sound.rs` ([`Output::begin`]). The callback of
 //! the device neither locks, takes memory nor waits: the sessions reach it through a ring, and
@@ -42,11 +42,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use columbina_audio::play::device::{self, Feeding, Mark, Order, Player};
-use columbina_audio::rt::{
+use clavilux_audio::play::device::{self, Feeding, Mark, Order, Player};
+use clavilux_audio::rt::{
     messages, samples as ring, MessageConsumer, SampleConsumer, SampleProducer,
 };
-use columbina_media::{AudioDecoder, AudioFormat};
+use clavilux_media::{AudioDecoder, AudioFormat};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, OutputCallbackInfo, SampleFormat, SizedSample, StreamConfig};
 use serde_json::json;
@@ -419,7 +419,7 @@ impl Output {
             let playing = Arc::clone(&playing);
             let quit = Arc::clone(&quit);
             std::thread::Builder::new()
-                .name("columbina-sound-null".into())
+                .name("clavilux-sound-null".into())
                 .spawn(move || fake(player, &shared, (&playing, &quit), fail_after, epoch))
                 .ok()
         };
@@ -507,7 +507,7 @@ impl Output {
         let producer = self.begin()?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread = std::thread::Builder::new()
-            .name("columbina-sound".into())
+            .name("clavilux-sound".into())
             .spawn({
                 let stop = Arc::clone(&stop);
                 let format = self.format;
@@ -725,7 +725,7 @@ impl Monitor {
             (true, _) | (_, None) => 0.0,
             (false, Some(level)) => {
                 let dim = if self.dim {
-                    f64::from(columbina_audio::constants::DIM_DB)
+                    f64::from(clavilux_audio::constants::DIM_DB)
                 } else {
                     0.0
                 };
@@ -856,7 +856,7 @@ impl Capture {
         let path = path.to_owned();
         let quit = Arc::new(AtomicBool::new(false));
         let thread = std::thread::Builder::new()
-            .name("columbina-sound-capture".into())
+            .name("clavilux-sound-capture".into())
             .spawn({
                 let quit = Arc::clone(&quit);
                 move || {
@@ -1032,7 +1032,7 @@ mod tests {
         let wanted = (elapsed.as_secs_f64() * 48000.0) as i64 - 960;
         // Not held on a Mac that is a virtual machine (the runners of GitHub's macOS), whose
         // processors the host takes for longer than that: the thread of the output wakes late.
-        if !columbina_media::virtual_machine() {
+        if !clavilux_media::virtual_machine() {
             assert!(
                 (played - wanted).abs() < 1500,
                 "{played} played, {wanted} wanted"

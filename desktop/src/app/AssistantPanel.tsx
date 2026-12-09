@@ -264,7 +264,7 @@ function AppPart({ kind, app, assistant, onOpen, onUnsaved }: {
       </button>
     </div>
     {/* On a Mac what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */}
-    {(!app.running || app.own) && <p className="caption">{onMac() ? hints.withColumbinaMac : hints.withColumbina}</p>}
+    {(!app.running || app.own) && <p className="caption">{onMac() ? hints.withClaviluxMac : hints.withClavilux}</p>}
     {/* It reads the service when it starts, and does not follow another that is chosen while it runs. */}
     {app.running && <p className="caption" data-test={`${kind}-service`}>{hints.service}</p>}
   </>;

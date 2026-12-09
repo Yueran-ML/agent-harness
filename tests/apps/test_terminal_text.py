@@ -6,8 +6,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from columbina.apps import terminal_text
-from columbina.apps.terminal_text import escaped, harmless, spelled_out
+from clavilux.apps import terminal_text
+from clavilux.apps.terminal_text import escaped, harmless, spelled_out
 
 ESC = chr(0x1B)
 STAND_IN = chr(0xFFFD)
@@ -116,7 +116,7 @@ def test_spaces_tabs_and_line_feeds_are_not_named() -> None:
 
 def test_whatever_a_command_is_refused_a_rule_for_is_named_in_the_question() -> None:
     """Where the splitter refuses a command for what cannot be seen in it, the question shows it."""
-    from columbina.permissions.commands import split_bash, split_powershell
+    from clavilux.permissions.commands import split_bash, split_powershell
 
     for code in (
         0x00,

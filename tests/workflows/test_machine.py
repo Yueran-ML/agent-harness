@@ -28,27 +28,27 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ValidationError
 
-import columbina.fs
-import columbina.sandbox
-import columbina.session
-import columbina.workflows
-from columbina.agent import Agent
-from columbina.builtin_tools.shell import (
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.session
+import clavilux.workflows
+from clavilux.agent import Agent
+from clavilux.builtin_tools.shell import (
     DEFAULT_SECONDS,
     GRACE_SECONDS,
     MAX_SECONDS,
     ShellArgs,
 )
-from columbina.fs import FS, Access, locate
-from columbina.kernel import Context
-from columbina.llm import ToolCallBlock
-from columbina.permissions import PERMISSIONS
-from columbina.permissions.commands import split_bash
-from columbina.session import SESSIONS, Session
-from columbina.tools import Tool, ToolFailure, ToolOutcome, ToolRun
-from columbina.workflows import run as run_module
-from columbina.workflows.agents import BUSY, HEAVY_BUSY, HEAVY_WAIT, heavy_lock, is_heavy
-from columbina.workflows.config import (
+from clavilux.fs import FS, Access, locate
+from clavilux.kernel import Context
+from clavilux.llm import ToolCallBlock
+from clavilux.permissions import PERMISSIONS
+from clavilux.permissions.commands import split_bash
+from clavilux.session import SESSIONS, Session
+from clavilux.tools import Tool, ToolFailure, ToolOutcome, ToolRun
+from clavilux.workflows import run as run_module
+from clavilux.workflows.agents import BUSY, HEAVY_BUSY, HEAVY_WAIT, heavy_lock, is_heavy
+from clavilux.workflows.config import (
     MAX_HEAVY,
     MAX_SETTINGS_BYTES,
     SETTINGS_KEYS,
@@ -56,10 +56,10 @@ from columbina.workflows.config import (
     quiet_minutes,
     settled,
 )
-from columbina.workflows.events import WorkflowAgentEvent
-from columbina.workflows.pool import LOOK_AGAIN_SECONDS, QUIET_WAIT, AgentPool, QuietHours
-from columbina.workflows.tool import WorkflowArgs
-from columbina.workflows.types import AgentResult, Held
+from clavilux.workflows.events import WorkflowAgentEvent
+from clavilux.workflows.pool import LOOK_AGAIN_SECONDS, QUIET_WAIT, AgentPool, QuietHours
+from clavilux.workflows.tool import WorkflowArgs
+from clavilux.workflows.types import AgentResult, Held
 from support.loop import Harness
 from support.workflows import FakeRunner
 from workflows.test_agents import Bench, bench
@@ -387,7 +387,7 @@ def test_the_plugin_does_not_load_over_a_settings_file_it_refuses(
 ) -> None:
     config = written(tmp_path, "caps: {USD: 1000}\nguideline: 0\n")
     with pytest.raises(ValueError, match="guideline"):
-        columbina.workflows.apply(ctx, config)
+        clavilux.workflows.apply(ctx, config)
 
 
 # What the model cannot change
@@ -403,15 +403,15 @@ def test_a_call_of_the_workflow_tool_cannot_name_a_setting_of_the_user() -> None
 async def test_the_file_tools_of_an_agent_do_not_write_the_settings_file(
     ctx: Context, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.sandbox, {"mode": "workspace-write"})
+    await ctx.plugin(clavilux.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.sandbox, {"mode": "workspace-write"})
     fs = ctx.use(FS)
-    # The home of the program in the working directory, as ~/.columbina is for a session in ~.
+    # The home of the program in the working directory, as ~/.clavilux is for a session in ~.
     cwd = tmp_path / "user"
-    (cwd / ".columbina").mkdir(parents=True)
+    (cwd / ".clavilux").mkdir(parents=True)
     session = ctx.use(SESSIONS).create(ctx, cwd)
-    inside = Access(session, cwd, locate(cwd, ".columbina/workflows.yml"), "write", "write")
+    inside = Access(session, cwd, locate(cwd, ".clavilux/workflows.yml"), "write", "write")
     refusal = fs.judge(inside)
     assert refusal is not None
     assert refusal.code == "PROTECTED"

@@ -7,13 +7,13 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from mcp.types import Tool as Listed
 from pydantic import ValidationError
 
-from columbina.mcp.server import Config
-from columbina.mcp.server.connection import CallError
-from columbina.mcp.server.offer import offer
-from columbina.mcp.server.reach import kept_out
-from columbina.mcp.server.schema import MAX_SCHEMA_BYTES
-from columbina.mcp.server.served import said
-from columbina.tools import JsonArguments, ToolFailure, ToolRun
+from clavilux.mcp.server import Config
+from clavilux.mcp.server.connection import CallError
+from clavilux.mcp.server.offer import offer
+from clavilux.mcp.server.reach import kept_out
+from clavilux.mcp.server.schema import MAX_SCHEMA_BYTES
+from clavilux.mcp.server.served import said
+from clavilux.tools import JsonArguments, ToolFailure, ToolRun
 
 NO_RUN = cast("ToolRun", None)
 

@@ -177,7 +177,7 @@ describe('the scopes of the Color page', () => {
   });
 
   it('opens and closes the floating window by ⇧⌘W on a Mac, which holds ⌘ in the place of Ctrl', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const engine = fakeEngine();
     render(<Page bridge={engine.bridge} />);
     await settle();
@@ -190,7 +190,7 @@ describe('the scopes of the Color page', () => {
   });
 
   it('opens no floating window by Shift+W with the Windows key held on Windows, with Ctrl or without', async () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const engine = fakeEngine();
     render(<Page bridge={engine.bridge} />);
     await settle();

@@ -1,4 +1,4 @@
-//! The sound of the timeline as it plays (plan T5): the graph of `columbina-audio` built, started
+//! The sound of the timeline as it plays (plan T5): the graph of `clavilux-audio` built, started
 //! and read ahead off the threads of the sound, mixed on a thread of its own, and changed as the
 //! project changes, without the sound starting again.
 //!
@@ -8,9 +8,9 @@
 //!   `RNNoise` plans its transforms once on each thread that uses it): builds a graph of the
 //!   project, starts it (its preroll processed, `Graph::start`), reads the first of its clips
 //!   ahead, and hands it to the thread of the mix; it drops what that thread lets go of.
-//! - **The thread of the mix** (`columbina_audio::play::thread`, one for each timeline monitor,
+//! - **The thread of the mix** (`clavilux_audio::play::thread`, one for each timeline monitor,
 //!   for as long as it lives, `RNNoise` warmed on it): mixes ahead of the device.
-//! - **The readers ahead** (one for each graph that plays, `columbina_audio::play::fetcher`).
+//! - **The readers ahead** (one for each graph that plays, `clavilux_audio::play::fetcher`).
 //! - **The device's thread** (`crate::audio`).
 //!
 //! # What a change of the project does ([`Playback::changed`])
@@ -23,7 +23,7 @@
 //! - Any other change of what is heard (an effect added or turned on, the routing, a lane, a clip
 //!   added, moved or trimmed, its gain or its fades): another graph is built in the background
 //!   from the project as it is then and swapped in at a sample ahead of what is mixed, crossfaded
-//!   over 10 ms (`columbina_audio::play::engine`). Changes that come while it is built are sent
+//!   over 10 ms (`clavilux_audio::play::engine`). Changes that come while it is built are sent
 //!   to the graph that plays where they are settings, and another graph follows once the first
 //!   is swapped in.
 //! - A change of the rates of the timeline: the sound starts again (the clock of the picture is
@@ -51,22 +51,22 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use columbina_audio::constants::{
+use clavilux_audio::constants::{
     samples, GRAPH_SWAP_CROSSFADE, MIX_BLOCK, SCRUB_FADE, SCRUB_GRAIN,
 };
-use columbina_audio::feed::{ClipFeed, ClipSource};
-use columbina_audio::graph::{
+use clavilux_audio::feed::{ClipFeed, ClipSource};
+use clavilux_audio::graph::{
     retune, without_clip_levels, Controls, Graph, Live, Options, Owner, Purpose, Warp,
 };
-use columbina_audio::play::device;
-use columbina_audio::play::engine::{Command, Engine, Grain, Retired, Run, Session, MOST_BLOCK};
-use columbina_audio::play::fetcher::{ring_feed, Fetcher};
-use columbina_audio::play::thread::MixThread;
-use columbina_audio::play::Counters;
-use columbina_audio::rt::{messages, MessageConsumer, MessageProducer, SampleProducer};
-use columbina_audio::stream::Resampler;
-use columbina_media::AudioFormat;
-use columbina_model::Project;
+use clavilux_audio::play::device;
+use clavilux_audio::play::engine::{Command, Engine, Grain, Retired, Run, Session, MOST_BLOCK};
+use clavilux_audio::play::fetcher::{ring_feed, Fetcher};
+use clavilux_audio::play::thread::MixThread;
+use clavilux_audio::play::Counters;
+use clavilux_audio::rt::{messages, MessageConsumer, MessageProducer, SampleProducer};
+use clavilux_audio::stream::Resampler;
+use clavilux_media::AudioFormat;
+use clavilux_model::Project;
 use serde_json::json;
 
 use super::mix::{end_of, Feed, Readers};
@@ -242,7 +242,7 @@ impl Threads {
         let commands = Arc::new(Mutex::new(commands));
         let (jobs, inbox) = mpsc::channel();
         std::thread::Builder::new()
-            .name("columbina-sound-build".into())
+            .name("clavilux-sound-build".into())
             .spawn({
                 let builder = Builder {
                     commands: Arc::clone(&commands),
@@ -1146,7 +1146,7 @@ impl Playback {
                 .as_ref()
                 .and_then(|controls| retune(was, now, controls))
         });
-        let send = |sets: &[(columbina_audio::graph::Control, f32)]| {
+        let send = |sets: &[(clavilux_audio::graph::Control, f32)]| {
             sets.iter()
                 .all(|&(control, value)| threads.send(Command::Set(control, value)))
         };
@@ -1322,9 +1322,9 @@ impl Playback {
 
     /// The graphs that came too late to be swapped in, so far; and the priority of the thread of
     /// the mix.
-    pub(crate) fn mix_thread(&self) -> (u64, columbina_audio::play::thread::Priority) {
+    pub(crate) fn mix_thread(&self) -> (u64, clavilux_audio::play::thread::Priority) {
         self.threads.as_ref().map_or(
-            (0, columbina_audio::play::thread::Priority::Normal),
+            (0, clavilux_audio::play::thread::Priority::Normal),
             |threads| (threads.counters.late(), threads.mix.priority()),
         )
     }
@@ -1378,17 +1378,17 @@ mod tests {
     fn sixteen_tracks_of_media() -> Option<Project> {
         let made = crate::test_media::media(crate::test_media::Sample::Wav)?;
         let mut project = Project::sample();
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         project.media[0].path = made.path.to_string_lossy().into_owned();
         project.media[0].facts = facts.clone();
         let timeline = &mut project.timelines[0];
         timeline
             .tracks
-            .retain(|track| track.kind == columbina_model::TrackKind::Audio);
+            .retain(|track| track.kind == clavilux_model::TrackKind::Audio);
         let mut first = timeline.tracks[0].clone();
-        first.clips[0].source = columbina_model::Source::Media {
+        first.clips[0].source = clavilux_model::Source::Media {
             media: "m1".into(),
-            source_in: columbina_model::Time {
+            source_in: clavilux_model::Time {
                 ticks: 0,
                 scale: facts.duration.scale,
             },
@@ -1585,13 +1585,13 @@ mod tests {
         wait("the first graph", || ready(&mut playback));
         // B2 and B1 into each other: a loop, which no graph is built of.
         let mut looped = project.clone();
-        let mut b2 = columbina_model::Bus::first();
+        let mut b2 = clavilux_model::Bus::first();
         b2.id = "B2".into();
-        b2.strip.outputs = vec![columbina_model::Output {
+        b2.strip.outputs = vec![clavilux_model::Output {
             bus: "B1".into(),
             on: true,
         }];
-        looped.timelines[0].buses[0].strip.outputs = vec![columbina_model::Output {
+        looped.timelines[0].buses[0].strip.outputs = vec![clavilux_model::Output {
             bus: "B2".into(),
             on: true,
         }];
@@ -1652,17 +1652,17 @@ mod tests {
     fn a_tone_of_two_seconds() -> Option<Project> {
         let made = crate::test_media::media(crate::test_media::Sample::Wav)?;
         let mut project = Project::sample();
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         project.media[0].path = made.path.to_string_lossy().into_owned();
         project.media[0].facts = facts.clone();
         let timeline = &mut project.timelines[0];
         timeline
             .tracks
-            .retain(|track| track.kind == columbina_model::TrackKind::Audio);
+            .retain(|track| track.kind == clavilux_model::TrackKind::Audio);
         let clip = &mut timeline.tracks[0].clips[0];
-        clip.source = columbina_model::Source::Media {
+        clip.source = clavilux_model::Source::Media {
             media: "m1".into(),
-            source_in: columbina_model::Time {
+            source_in: clavilux_model::Time {
                 ticks: 0,
                 scale: facts.duration.scale,
             },
@@ -1748,7 +1748,7 @@ mod tests {
     fn a_change_of_speed_while_it_plays_is_heard_in_the_same_session_and_told_where() {
         // Played in real time, which a Mac that is a virtual machine (the runners of GitHub's
         // macOS) does not do: the host takes its processors for longer than the sound is ahead.
-        if columbina_media::virtual_machine() {
+        if clavilux_media::virtual_machine() {
             eprintln!("not tried on a Mac that is a virtual machine, which plays late");
             return;
         }
@@ -1918,13 +1918,13 @@ mod tests {
     fn clicks() -> Option<Project> {
         let made = crate::test_media::media(crate::test_media::Sample::Clicks)?;
         let mut project = a_tone_of_two_seconds()?;
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         project.media[0].path = made.path.to_string_lossy().into_owned();
         project.media[0].facts = facts.clone();
         let clip = &mut project.timelines[0].tracks[0].clips[0];
-        clip.source = columbina_model::Source::Media {
+        clip.source = clavilux_model::Source::Media {
             media: "m1".into(),
-            source_in: columbina_model::Time {
+            source_in: clavilux_model::Time {
                 ticks: 0,
                 scale: facts.duration.scale,
             },
@@ -2012,13 +2012,13 @@ mod tests {
     fn a_tone_on_a_lane() -> Option<Project> {
         let made = crate::test_media::media(crate::test_media::Sample::Wav)?;
         let mut project = Project::sample();
-        let facts = columbina_media::probe(&made.path).unwrap();
+        let facts = clavilux_media::probe(&made.path).unwrap();
         project.media[0].path = made.path.to_string_lossy().into_owned();
         project.media[0].facts = facts.clone();
         let track = &mut project.timelines[0].tracks[1];
-        track.clips[0].source = columbina_model::Source::Media {
+        track.clips[0].source = clavilux_model::Source::Media {
             media: "m1".into(),
-            source_in: columbina_model::Time {
+            source_in: clavilux_model::Time {
                 ticks: 0,
                 scale: facts.duration.scale,
             },
@@ -2026,15 +2026,15 @@ mod tests {
         track.clips[0].length = 50;
         track.audio.lanes.insert(
             "fader_db".into(),
-            columbina_model::Lane {
-                points: vec![columbina_model::LanePoint {
-                    at: columbina_model::Time {
+            clavilux_model::Lane {
+                points: vec![clavilux_model::LanePoint {
+                    at: clavilux_model::Time {
                         ticks: 0,
                         scale: 48_000,
                     },
                     value: 0.0,
                 }],
-                kind: columbina_model::LaneKind::Continuous,
+                kind: clavilux_model::LaneKind::Continuous,
                 scale: None,
             },
         );

@@ -87,7 +87,7 @@ impl Watcher {
         let done = Arc::new(AtomicBool::new(false));
         let seen = Arc::clone(&done);
         let thread = std::thread::Builder::new()
-            .name("columbina-infer-cancel".to_owned())
+            .name("clavilux-infer-cancel".to_owned())
             .spawn(move || watch(&cancel, &seen, terminate))
             .ok();
         Watcher { done, thread }
@@ -272,9 +272,28 @@ pub(crate) struct Checks {
 impl Checks {
     /// The checks that the memo at `memo` remembers (none where it is not there or cannot be
     /// read), remembered there from now on.
+    #[cfg(test)]
     pub(crate) fn with_memo(memo: PathBuf) -> Checks {
+        Checks::with_memo_moved(memo, None)
+    }
+
+    /// The checks of a memo (as `with_memo`), in a folder that was `former` and is now `current`
+    /// (`moved`): what it remembers of a file in `former` is of the same file in `current`, as
+    /// the data root that an older version named otherwise is renamed (`Paths::former_root`).
+    /// The size and the time of change of each are still checked.
+    pub(crate) fn with_memo_moved(memo: PathBuf, moved: Option<(&Path, &Path)>) -> Checks {
+        let mut known = read_memo(&memo);
+        if let Some((former, current)) = moved {
+            known = known
+                .into_iter()
+                .map(|(path, known)| match path.strip_prefix(former) {
+                    Ok(rest) => (current.join(rest), known),
+                    Err(_) => (path, known),
+                })
+                .collect();
+        }
         Checks {
-            known: Mutex::new(read_memo(&memo)),
+            known: Mutex::new(known),
             memo: Some(memo),
         }
     }

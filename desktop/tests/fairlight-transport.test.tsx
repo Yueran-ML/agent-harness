@@ -53,7 +53,7 @@ it('plays fast at once for Shift+L and Shift+J', () => {
 });
 
 it('names the keys of its buttons as a Mac writes them, the speed of Shift+J and Shift+L after the key', () => {
-  vi.stubGlobal('columbina', { platform: 'darwin' });
+  vi.stubGlobal('clavilux', { platform: 'darwin' });
   render(<FairlightTransport bridge={engine()} session={1} monitor={controls()} marks={{ in: 10, out: 20 }} onMark={() => {}} onFailure={() => {}} />);
   const title = (name: string) => screen.getByRole('button', { name }).title;
   expect(['Fast Reverse', 'Fast Forward', 'Loop', 'Play In to Out'].map(title))
@@ -61,7 +61,7 @@ it('names the keys of its buttons as a Mac writes them, the speed of Shift+J and
 });
 
 it('names the keys of its buttons as Windows writes them, on Windows', () => {
-  vi.stubGlobal('columbina', { platform: 'win32' });
+  vi.stubGlobal('clavilux', { platform: 'win32' });
   render(<FairlightTransport bridge={engine()} session={1} monitor={controls()} marks={{ in: 10, out: 20 }} onMark={() => {}} onFailure={() => {}} />);
   const title = (name: string) => screen.getByRole('button', { name }).title;
   expect(['Fast Reverse', 'Fast Forward', 'Loop', 'Play In to Out'].map(title))

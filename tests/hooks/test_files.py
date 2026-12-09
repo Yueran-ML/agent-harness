@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from columbina.fs import bound
-from columbina.hooks.config import MAX_FILE_BYTES
-from columbina.hooks.files import (
+from clavilux.fs import bound
+from clavilux.hooks.config import MAX_FILE_BYTES
+from clavilux.hooks.files import (
     PROJECT_FILE,
     Found,
     file_in,
@@ -49,8 +49,8 @@ def test_the_hook_file_of_a_project_lies_at_its_root_however_deep_the_work_is(
 
     assert project_of(deep) == project
     assert project_of(project) == project
-    assert file_in(project) == project / ".columbina" / "hooks.json"
-    assert PROJECT_FILE == ".columbina/hooks.json"
+    assert file_in(project) == project / ".clavilux" / "hooks.json"
+    assert PROJECT_FILE == ".clavilux/hooks.json"
 
 
 def test_a_directory_in_no_repository_is_a_project_of_its_own(tmp_path: Path) -> None:
@@ -90,7 +90,7 @@ def test_a_hook_file_that_is_not_there_is_nothing_to_speak_of(project: Path, min
     assert of_the_project(project) == Found(file_in(project))
 
     # Neither is it when a file lies where its directory would be.
-    (project / ".columbina").write_text("no directory", encoding="utf-8")
+    (project / ".clavilux").write_text("no directory", encoding="utf-8")
 
     assert of_the_project(project) == Found(file_in(project))
 
@@ -141,7 +141,7 @@ def test_a_link_in_the_place_of_the_directory_of_the_project_is_not_followed(
     elsewhere = Path(os.path.realpath(tmp_path)) / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "hooks.json").write_bytes(CONTENT)
-    link_directory(project / ".columbina", elsewhere)
+    link_directory(project / ".clavilux", elsewhere)
 
     gone_to: list[Path] = []
     opening = bound.open_for_reading
@@ -169,7 +169,7 @@ def test_a_link_that_takes_the_place_of_the_directory_after_it_was_looked_at_is_
     elsewhere = Path(os.path.realpath(tmp_path)) / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "hooks.json").write_bytes(CONTENT)
-    link_directory(project / ".columbina", elsewhere)
+    link_directory(project / ".clavilux", elsewhere)
 
     def nothing(path: Path) -> Path | None:
         # No link was on the way when it was looked at. One is there when the file is opened.

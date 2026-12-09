@@ -17,8 +17,8 @@
               small"
 )]
 
-use columbina_infer::models::{blazeface, face_mesh, FaceBox, Mesh};
-use columbina_model::photo_analysis::{mesh, Face};
+use clavilux_infer::models::{blazeface, face_mesh, FaceBox, Mesh};
+use clavilux_model::photo_analysis::{mesh, Face};
 
 use super::detect::{self, Pictures, Seen};
 use super::{Failed, Runs, Steps, FACES, FACE_DETECTOR, FACE_MESH};

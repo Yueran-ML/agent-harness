@@ -9,13 +9,13 @@ from typing import Any, TypeVar, cast
 import pytest
 from pydantic import BaseModel, ValidationError
 
-import columbina.session
-import columbina.subagents
-from columbina.agent import Agent, AgentSpec
-from columbina.fs import bound
-from columbina.kernel import Context
-from columbina.llm import CallConfig, Usage
-from columbina.session import (
+import clavilux.session
+import clavilux.subagents
+from clavilux.agent import Agent, AgentSpec
+from clavilux.fs import bound
+from clavilux.kernel import Context
+from clavilux.llm import CallConfig, Usage
+from clavilux.session import (
     SESSIONS,
     AsideEvent,
     EventData,
@@ -24,7 +24,7 @@ from columbina.session import (
     TurnEndReason,
     decode_event,
 )
-from columbina.subagents import (
+from clavilux.subagents import (
     SUBAGENTS,
     TOOL,
     Order,
@@ -35,7 +35,7 @@ from columbina.subagents import (
     SubagentStartedEvent,
     Task,
 )
-from columbina.tools import Tool, ToolRun
+from clavilux.tools import Tool, ToolRun
 from support.loop import Harness
 
 DONE = Outcome(reason="completed", detail=None, text="Three files.", steps=2, usage=Usage())
@@ -110,7 +110,7 @@ def tools(harness: Harness, *names: str) -> None:
 
 
 async def loaded(harness: Harness, provider: Provider | None, **config: object) -> Subagents:
-    await harness.ctx.plugin(columbina.subagents, config)
+    await harness.ctx.plugin(clavilux.subagents, config)
     subagents = harness.ctx.use(SUBAGENTS)
     if provider is not None:
         subagents.providers.add(harness.ctx, "spawn", provider)
@@ -133,7 +133,7 @@ def a_kind(root: Path, name: str, *lines: str, prompt: str = "") -> None:
 
 
 def of_the_project(harness: Harness) -> Path:
-    return harness.cwd / ".columbina" / "agents"
+    return harness.cwd / ".clavilux" / "agents"
 
 
 async def settled() -> None:
@@ -711,7 +711,7 @@ async def test_a_parent_whose_session_is_closed_is_told_nothing_and_nothing_brea
 )
 def test_a_config_that_makes_no_sense_is_refused(config: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
-        columbina.subagents.Config.model_validate(config)
+        clavilux.subagents.Config.model_validate(config)
 
 
 # What else there is to hold on to
@@ -768,7 +768,7 @@ async def test_what_is_wrong_with_the_kinds_is_written_to_the_log_once(
     a_kind(home, "reviewer")
     a_kind(home, "builder")
 
-    with caplog.at_level(logging.INFO, logger="columbina.subagents"):
+    with caplog.at_level(logging.INFO, logger="clavilux.subagents"):
         first = await subagents.found(harness.cwd)
         second = await subagents.found(harness.cwd)
 
@@ -846,7 +846,7 @@ async def test_a_program_without_subagents_can_read_the_log_of_a_parent(
 
     other = Context()
     try:
-        await other.plugin(columbina.session, {"root": tmp_path / "sessions"})
+        await other.plugin(clavilux.session, {"root": tmp_path / "sessions"})
         stored = other.use(SESSIONS).read(harness.cwd, parent.id)
     finally:
         await asyncio.wait_for(other.fiber.dispose(), timeout=5)
@@ -963,7 +963,7 @@ async def test_a_call_that_is_cancelled_twice_still_writes_down_what_its_subagen
 async def test_a_subagent_that_does_not_end_when_it_is_told_to_stop_is_given_up(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(columbina.subagents, "STOP_SECONDS", 0.05)
+    monkeypatch.setattr(clavilux.subagents, "STOP_SECONDS", 0.05)
     gate, never = asyncio.Event(), asyncio.Event()
     provider = Provider(gate=gate, outcome=replace(DONE, usage=Usage(output_tokens=5)))
     subagents = await loaded(harness, provider)
@@ -995,7 +995,7 @@ async def test_a_subagent_that_does_not_end_when_it_is_told_to_stop_is_given_up(
 
 
 def test_a_subagent_that_was_told_to_stop_is_waited_for_ten_seconds() -> None:
-    assert columbina.subagents.STOP_SECONDS == 10.0
+    assert clavilux.subagents.STOP_SECONDS == 10.0
 
 
 async def test_what_is_known_of_the_window_of_one_model_is_not_said_of_another(
@@ -1041,7 +1041,7 @@ def test_public_derived_spec_preserves_explicit_empty_tools_and_schemas(tmp_path
         tool_schemas={"read": {"type": "object"}},
         strangers=True,
     )
-    child = columbina.subagents.derived_spec(
+    child = clavilux.subagents.derived_spec(
         parent,
         None,
         every={"read"},
@@ -1053,9 +1053,9 @@ def test_public_derived_spec_preserves_explicit_empty_tools_and_schemas(tmp_path
     assert child.max_steps == 3
     assert child.tool_schemas == parent.tool_schemas
     assert child.strangers is True
-    assert {"NOT_HANDED_ON", "derived_spec", "how_it_ended"} <= set(columbina.subagents.__all__)
-    assert "_how" not in columbina.subagents.__dict__
+    assert {"NOT_HANDED_ON", "derived_spec", "how_it_ended"} <= set(clavilux.subagents.__all__)
+    assert "_how" not in clavilux.subagents.__dict__
     assert (
-        columbina.subagents.how_it_ended(replace(DONE, reason="aborted", detail="parent"))
+        clavilux.subagents.how_it_ended(replace(DONE, reason="aborted", detail="parent"))
         == "its turn was stopped (parent)"
     )

@@ -8,8 +8,8 @@
     reason = "edits are given as a client gives them"
 )]
 
-use columbina_model::edit::{arm_of, copy_lanes};
-use columbina_model::{
+use clavilux_model::edit::{arm_of, copy_lanes};
+use clavilux_model::{
     apply, AutomationArm, Edit, Lane, LanesOf, Project, Time, Track, TrackGroup, TrackKind,
 };
 use serde_json::{json, Value};
@@ -76,7 +76,7 @@ fn edit(project: &mut Project, edit: Value) {
     let before = project.clone();
     let edit: Edit = serde_json::from_value(edit).unwrap();
     let expansion =
-        columbina_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
+        clavilux_model::expand(project, edit.clone()).unwrap_or_else(|e| panic!("{edit:?}: {e}"));
     project.validate().unwrap();
     let mut undone = project.clone();
     for inverse in expansion.inverse.iter().rev() {
@@ -89,7 +89,7 @@ fn edit(project: &mut Project, edit: Value) {
 fn refused(project: &mut Project, edit: Value) -> Value {
     let before = project.clone();
     let edit: Edit = serde_json::from_value(edit).unwrap();
-    let error = columbina_model::expand(project, edit).unwrap_err();
+    let error = clavilux_model::expand(project, edit).unwrap_err();
     assert_eq!(*project, before);
     serde_json::to_value(&error).unwrap()["reason"].clone()
 }
@@ -373,7 +373,7 @@ fn copy_takes_the_points_of_a_range_from_its_start_with_its_values_at_both_ends(
     let some = copy_lanes(&faders_off.timelines[0], &of, None, Some(time(1500))).unwrap();
     assert!(some.iter().all(|c| c.path != "fader_db"));
     assert!(some.iter().any(|c| c.path == "mute"));
-    let reason = |e: columbina_model::OpError| serde_json::to_value(e).unwrap()["what"].clone();
+    let reason = |e: clavilux_model::OpError| serde_json::to_value(e).unwrap()["what"].clone();
     assert_eq!(reason(copy_lanes(t, &of, None, None).unwrap_err()), "at");
     let range = Some((time(1000), time(2000)));
     assert_eq!(
@@ -481,7 +481,7 @@ fn paste_puts_the_range_copied_on_another_track_filling_the_range_with_its_last_
     );
     // With no range, a snapshot is refused rather than reshaping the lane around a point.
     let refusal = serde_json::to_value(
-        columbina_model::expand(
+        clavilux_model::expand(
             &mut project.clone(),
             serde_json::from_value(paste(snapshot, 3000, None)).unwrap(),
         )
@@ -808,8 +808,8 @@ fn erase_takes_the_points_of_a_range_away_keeping_the_values_at_its_ends() {
 
 #[test]
 fn the_control_of_a_group_that_links_a_setting_is_that_of_its_path() {
-    use columbina_model::edit::group_control;
-    use columbina_model::GroupControl;
+    use clavilux_model::edit::group_control;
+    use clavilux_model::GroupControl;
     for (path, control) in [
         ("fader_db", Some(GroupControl::Fader)),
         ("mute", Some(GroupControl::Mute)),

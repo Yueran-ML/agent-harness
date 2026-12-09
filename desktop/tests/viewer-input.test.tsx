@@ -335,7 +335,7 @@ describe('the sole viewer input owner', () => {
   });
 
   it('zooms with ⌘ for Ctrl on a Mac, which holds it in its place, and leaves ⇧⌘Z to redo', async () => {
-    vi.stubGlobal('columbina', { platform: 'darwin' });
+    vi.stubGlobal('clavilux', { platform: 'darwin' });
     const h = mount(); await settle();
     for (const keys of [{ key: '=', metaKey: true }, { key: '-', metaKey: true }, { key: 'z', code: 'KeyZ', shiftKey: true, metaKey: true }]) {
       fireEvent.keyDown(h.element, keys); await settle();
@@ -346,7 +346,7 @@ describe('the sole viewer input owner', () => {
   });
 
   it('takes no key with the Windows key held on Windows: neither a zoom, with Ctrl or without, nor a fit', async () => {
-    vi.stubGlobal('columbina', { platform: 'win32' });
+    vi.stubGlobal('clavilux', { platform: 'win32' });
     const h = mount(); await settle();
     for (const keys of [{ key: '=', metaKey: true }, { key: '-', ctrlKey: true, metaKey: true }, { key: 'Z', code: 'KeyZ', shiftKey: true, metaKey: true },
       { key: 'Z', code: 'KeyZ', shiftKey: true, altKey: true, metaKey: true }, { key: '=', ctrlKey: true }]) {

@@ -6,7 +6,7 @@
 //! shape kept, centred), into its *frame*; its transform then moves the frame by shares of the
 //! canvas, makes it larger about its middle, and turns it clockwise about its middle.
 
-use columbina_model::project::TextAlign;
+use clavilux_model::project::TextAlign;
 
 /// Where a layer is put, once it is fitted to the canvas: the transform of a clip, without its
 /// opacity (which the layer has already, times its fades and transitions).
@@ -38,10 +38,10 @@ impl Default for Transform {
     }
 }
 
-impl From<columbina_model::project::Placed> for Transform {
+impl From<clavilux_model::project::Placed> for Transform {
     /// The transform of a clip as it is at a frame, whose opacity is left out:
-    /// [`columbina_model::resolve::Layer`] has it already, in its own.
-    fn from(transform: columbina_model::project::Placed) -> Self {
+    /// [`clavilux_model::resolve::Layer`] has it already, in its own.
+    fn from(transform: clavilux_model::project::Placed) -> Self {
         Transform {
             x: transform.x,
             y: transform.y,
@@ -150,9 +150,9 @@ impl Default for Crop {
     }
 }
 
-impl From<columbina_model::project::Cropped> for Crop {
+impl From<clavilux_model::project::Cropped> for Crop {
     /// The crop of a clip as it is at a frame.
-    fn from(crop: columbina_model::project::Cropped) -> Self {
+    fn from(crop: clavilux_model::project::Cropped) -> Self {
         Crop {
             left: crop.left,
             right: crop.right,
@@ -436,7 +436,7 @@ pub fn subtitle_origin(canvas: (u32, u32), block: (f64, f64)) -> (f64, f64) {
 }
 
 /// The bytes from a row of a plane of a picture of `width` pixels in `bits` to the next, as
-/// [`columbina_media::Picture`] lays them out: a row of chroma (Cb and Cr of half the pixels,
+/// [`clavilux_media::Picture`] lays them out: a row of chroma (Cb and Cr of half the pixels,
 /// rounded up), which is at least a row of luma, rounded up to 64 bytes.
 #[must_use]
 pub fn picture_stride(width: u32, bits: u8) -> usize {
@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_transform_is_that_of_a_clip_without_its_opacity() {
-        let clip = columbina_model::project::Placed {
+        let clip = clavilux_model::project::Placed {
             x: 0.1,
             y: 0.2,
             scale: 1.5,
@@ -836,7 +836,7 @@ mod tests {
         assert_eq!(wild.kept(frame), Some([-UNCUT, 9.0, UNCUT, UNCUT]));
         assert_eq!(wild.fade(frame.1), 36.0);
         // As the model has it at a frame.
-        let model = columbina_model::project::Cropped {
+        let model = clavilux_model::project::Cropped {
             left: 0.1,
             right: 0.2,
             top: 0.3,
@@ -854,7 +854,7 @@ mod tests {
             }
         );
         assert_eq!(
-            Crop::from(columbina_model::project::Cropped::NONE),
+            Crop::from(clavilux_model::project::Cropped::NONE),
             Crop::NONE
         );
         assert_eq!(Crop::default(), Crop::NONE);

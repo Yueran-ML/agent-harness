@@ -7,8 +7,8 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use columbina_media::{Converter, Hardware, PictureFormat, VideoDecoder};
-use columbina_model::{Interp, Key, Node, NodeKind, Param};
+use clavilux_media::{Converter, Hardware, PictureFormat, VideoDecoder};
+use clavilux_model::{Interp, Key, Node, NodeKind, Param};
 use serde_json::{json, Value};
 
 use super::{clip, project, project_dir, start_in, support, Client, Engine, Started, Stderr};
@@ -19,7 +19,7 @@ async fn engine_with(dir: &Path, power: &Path, args: &[&str]) -> Engine {
         dir,
         args,
         Stderr::Read,
-        &[("COLUMBINA_POWERGRADES", power.as_os_str())],
+        &[("CLAVILUX_POWERGRADES", power.as_os_str())],
     )
     .await
     {
@@ -71,7 +71,7 @@ struct Setup {
 }
 
 async fn setup() -> Option<Setup> {
-    columbina_compose::gpu_for_tests()?;
+    clavilux_compose::gpu_for_tests()?;
     let path = support::media(support::Sample::Fhd)?
         .path
         .to_str()
@@ -1059,7 +1059,7 @@ async fn a_still_deleted_is_restored_where_it_was_and_memories_are_an_album_of_t
 #[tokio::test]
 #[ignore = "measures how long a still of 4K takes: run alone, with --release"]
 async fn a_still_of_4k_is_grabbed_in_a_time_measured() {
-    columbina_compose::gpu_for_tests().expect("a card");
+    clavilux_compose::gpu_for_tests().expect("a card");
     let path = support::media(support::Sample::Fhd)
         .expect("the media")
         .path

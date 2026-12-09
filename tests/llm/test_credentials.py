@@ -17,8 +17,8 @@ import pytest
 from keyring.backends import fail, null
 from keyring.errors import PasswordDeleteError, PasswordSetError
 
-from columbina.llm import credentials
-from columbina.llm.credentials import (
+from clavilux.llm import credentials
+from clavilux.llm.credentials import (
     CredentialsError,
     Forgotten,
     Kept,
@@ -112,8 +112,8 @@ OTHER = "sk-other-9876543210"
 DEEPSEEK = "https://api.deepseek.com"
 OPENAI = "https://api.openai.com"
 NOT_WRITTEN_BY_SETUP = (
-    "is not what 'columbina setup' writes, so it is not used. Delete it, and enter the keys "
-    "again with 'columbina setup'"
+    "is not what 'clavilux setup' writes, so it is not used. Delete it, and enter the keys "
+    "again with 'clavilux setup'"
 )
 
 
@@ -191,7 +191,7 @@ def test_a_key_is_not_handed_out_for_another_place_than_the_one_that_it_was_kept
         assert str(refused.value) == (
             "the key that is stored for deepseek was stored for https://api.deepseek.com, and "
             f"the requests for deepseek now go to {elsewhere}. It is not sent there. Enter a "
-            "key for this address with 'columbina setup', or put it into the variable of the "
+            "key for this address with 'clavilux setup', or put it into the variable of the "
             "service"
         )
         assert KEY not in str(refused.value)
@@ -745,7 +745,7 @@ ODD = 'sk-"odd"\\key'
 KEEPS_NOTHING = "the keyring that is set up here keeps nothing"
 NOT_THERE = (
     "the key of deepseek is said to be in the keyring of this system, and it is not there. "
-    "Enter it again with 'columbina setup'"
+    "Enter it again with 'clavilux setup'"
 )
 
 
@@ -756,7 +756,7 @@ def payload(key: str, place: str) -> str:
 
 def filed(path: Path) -> str:
     """The name under which the keys of a file are filed in a keyring."""
-    return f"columbina {path.resolve()}"
+    return f"clavilux {path.resolve()}"
 
 
 def not_asked(said: str) -> str:
@@ -764,7 +764,7 @@ def not_asked(said: str) -> str:
     return (
         "the key of deepseek is kept in the keyring of this system, and the keyring could not "
         f"be asked for it: {said}. Put the key into the variable of the service, or enter it "
-        "again with 'columbina setup'"
+        "again with 'clavilux setup'"
     )
 
 
@@ -853,7 +853,7 @@ def test_in_a_keyring_the_keys_are_filed_under_the_file_that_the_name_leads_to(
 
     keep(file, "deepseek", KEY, DEEPSEEK)
 
-    assert list(vault.held) == [(f"columbina {elsewhere}", "deepseek")]
+    assert list(vault.held) == [(f"clavilux {elsewhere}", "deepseek")]
 
 
 def test_the_keys_of_a_link_are_those_of_the_file_that_it_leads_to(file: Path) -> None:
@@ -902,7 +902,7 @@ def test_where_a_key_in_the_keyring_goes_is_said_by_the_keyring_and_not_by_the_f
     assert str(refused.value) == (
         "the key that is stored for deepseek was stored for https://api.deepseek.com, and "
         "the requests for deepseek now go to http://other-host. It is not sent there. Enter a "
-        "key for this address with 'columbina setup', or put it into the variable of the "
+        "key for this address with 'clavilux setup', or put it into the variable of the "
         "service"
     )
     assert key_for(file, "deepseek", DEEPSEEK) == KEY
@@ -930,7 +930,7 @@ def test_what_reaches_a_keyring_is_not_loaded_before_a_keyring_is_asked(tmp_path
     # A start of the program that finds its key in a variable, or in the file, asks none.
     written(tmp_path / "keys.json", holding(deepseek=KEY))
     program = (
-        "import sys; from pathlib import Path; from columbina.llm import credentials; "
+        "import sys; from pathlib import Path; from clavilux.llm import credentials; "
         "file = Path('keys.json'); print(sorted(credentials.stored(file))); "
         "print(len(credentials.key_for(file, 'deepseek', 'https://api.deepseek.com') or '')); "
         "print('keyring' in sys.modules)"
@@ -1649,3 +1649,67 @@ def test_a_keyring_that_does_not_answer_when_a_key_is_taken_back_fails_nobody(
     assert str(refused.value) == (
         f"the file of stored keys, {file}, cannot be written: Permission denied"
     )
+
+
+# What Columbina, as the program was called before, gave a keyring
+
+
+def recorded_in_the_keyring(path: Path, keyring_name: str) -> None:
+    """Put a file there that says that the key of DeepSeek is in a keyring of that name."""
+    written(
+        path,
+        {
+            "version": 1,
+            "keys": {"deepseek": {"sent_to": DEEPSEEK, "keyring": keyring_name}},
+        },
+    )
+
+
+def test_a_key_that_columbina_gave_the_keyring_is_found_and_kept_under_the_new_name(
+    file: Path,
+) -> None:
+    vault = Memory().install()
+    recorded_in_the_keyring(file, "vault Memory")
+    old = f"columbina {file.resolve()}"
+    vault.held[old, "deepseek"] = payload(KEY, DEEPSEEK)
+
+    assert key_for(file, "deepseek", DEEPSEEK) == KEY
+    settled()
+    # It is under the new name from now on, and still under the old one.
+    assert vault.held == {
+        (old, "deepseek"): payload(KEY, DEEPSEEK),
+        (filed(file), "deepseek"): payload(KEY, DEEPSEEK),
+    }
+
+
+def test_a_key_that_columbina_kept_for_its_own_home_is_found_once_the_home_is_renamed(
+    tmp_path: Path,
+) -> None:
+    vault = Memory().install()
+    file = tmp_path / ".clavilux" / "credentials.json"
+    recorded_in_the_keyring(file, "vault Memory")
+    before = tmp_path.resolve() / ".columbina" / "credentials.json"
+    vault.held[f"columbina {before}", "deepseek"] = payload(KEY, DEEPSEEK)
+
+    assert key_for(file, "deepseek", DEEPSEEK) == KEY
+    settled()
+    assert vault.held[filed(file), "deepseek"] == payload(KEY, DEEPSEEK)
+
+
+def test_the_key_under_the_new_name_counts_before_one_that_columbina_left(file: Path) -> None:
+    vault = Memory().install()
+    recorded_in_the_keyring(file, "vault Memory")
+    vault.held[f"columbina {file.resolve()}", "deepseek"] = payload("sk-old-0123456789", DEEPSEEK)
+    vault.held[filed(file), "deepseek"] = payload(KEY, DEEPSEEK)
+
+    assert key_for(file, "deepseek", DEEPSEEK) == KEY
+
+
+def test_a_key_that_neither_name_holds_is_not_there(file: Path) -> None:
+    Memory().install()
+    recorded_in_the_keyring(file, "vault Memory")
+
+    with pytest.raises(CredentialsError) as refused:
+        key_for(file, "deepseek", DEEPSEEK)
+
+    assert str(refused.value) == NOT_THERE

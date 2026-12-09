@@ -11,7 +11,7 @@
 
 use std::borrow::Cow;
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::letterbox::resized;
 use super::{at, floats, nchw, pixel_at, Run};
@@ -36,7 +36,7 @@ pub const BAND_PERCENT: u32 = 15;
 pub const NEAR: f32 = 0.08;
 
 /// The radius that the sky's mask is feathered by, in pixels (a Gaussian of half of it, as
-/// `columbina_pixels::raster::feather` feathers).
+/// `clavilux_pixels::raster::feather` feathers).
 pub const FEATHER: f32 = 2.0;
 
 /// The shape of the embeddings of the encoder.

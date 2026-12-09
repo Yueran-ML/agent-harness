@@ -5,8 +5,8 @@ import { runInNewContext } from 'node:vm';
 import { vi } from 'vitest';
 
 /** Where engines listen in the tests: pipes of Windows of the engine's name. */
-export const PIPE_A = '\\\\.\\pipe\\columbina-engine-0123456789abcdef';
-export const PIPE_B = '\\\\.\\pipe\\columbina-engine-fedcba9876543210';
+export const PIPE_A = '\\\\.\\pipe\\clavilux-engine-0123456789abcdef';
+export const PIPE_B = '\\\\.\\pipe\\clavilux-engine-fedcba9876543210';
 
 const enginePath = fileURLToPath(new URL('../electron/engine.cjs', import.meta.url));
 const engineSource = readFileSync(enginePath, 'utf8');
@@ -77,6 +77,9 @@ export class FakeServer {
   held: { socket: FakeSocket; message: Said }[] = [];
   /** Whether it was started without a window, as an agent's is. */
   headless = false;
+  /** Its version, and what it tells of `features` in hello; undefined leaves that out, as an engine before 0.2.0 did. */
+  version = '0.2.0';
+  features: unknown = 1;
   constructor(public address: string, public project: string, public pid = 4321) {}
   accept(socket: FakeSocket) {
     socket.server = this;
@@ -86,7 +89,7 @@ export class FakeServer {
     let answer: Answer;
     if (message.method === 'hello') {
       this.clients.add(socket);
-      answer = { result: { engine: '0.1.0', protocol: 2, revision: this.revision, project: this.project, pid: this.pid, headless: this.headless } };
+      answer = { result: { engine: this.version, protocol: 2, features: this.features, revision: this.revision, project: this.project, pid: this.pid, headless: this.headless } };
     } else {
       answer = this.answers.get(message.method!)?.(message.params, socket) ?? { result: {} };
     }
@@ -145,6 +148,9 @@ export interface FakeChild extends EventEmitter {
  */
 export class EngineWorld {
   servers = new Map<string, FakeServer>();
+  /** The version of each engine that is served from now on, and what it tells of `features` in hello (see FakeServer). */
+  version = '0.2.0';
+  features: unknown = 1;
   sockets: FakeSocket[] = [];
   children: FakeChild[] = [];
   starts: EngineStart[] = [];
@@ -173,6 +179,8 @@ export class EngineWorld {
   /** An engine that listens at an address with a project open, as another program started it. */
   serve(address: string, project: string, pid = 4321) {
     const server = new FakeServer(address, project, pid);
+    server.version = this.version;
+    server.features = this.features;
     this.servers.set(address, server);
     return server;
   }
@@ -241,11 +249,12 @@ export class EngineWorld {
     running.add(pid);
     server.answers.set('engine.yield', () => {
       server.notify('engine.yielding', { to: 'desktop' });
-      queueMicrotask(() => {
+      // After the answer, which is told a microtask from now: one that closed first would never answer.
+      queueMicrotask(() => queueMicrotask(() => {
         this.servers.delete(address);
         server.close();
         running.delete(pid);
-      });
+      }));
       return { result: {} };
     });
     return server;

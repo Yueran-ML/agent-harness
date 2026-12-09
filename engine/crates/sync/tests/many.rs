@@ -15,8 +15,8 @@
 
 mod common;
 
-use columbina_model::Rate;
-use columbina_sync::{
+use clavilux_model::Rate;
+use clavilux_sync::{
     by_sound, coarse, features, fine, flicks_of, framed, in_scale, judged, place, CoarseOptions,
     Feature, Features, FineOptions, Method, Outcome, Pair, PlaceOptions, Placement, Reason, FLICKS,
 };

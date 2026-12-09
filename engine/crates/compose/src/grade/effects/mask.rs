@@ -8,7 +8,7 @@
 //! Where its plane is not there at a frame the grade does not do the code (the header of its
 //! block says so) and `magic_key` stays 0: the node then corrects nowhere, inverted or not.
 
-use columbina_model::grade::ai::MagicMask;
+use clavilux_model::grade::ai::MagicMask;
 
 use super::{EffectCode, PlaneKind};
 
@@ -45,8 +45,8 @@ mod tests {
 
     use std::sync::Arc;
 
-    use columbina_model::grade::ai::{MaskClick, MaskObject};
-    use columbina_model::grade::{Corrector, Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
+    use clavilux_model::grade::ai::{MaskClick, MaskObject};
+    use clavilux_model::grade::{Corrector, Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
 
     use super::*;
     use crate::color::Filter;

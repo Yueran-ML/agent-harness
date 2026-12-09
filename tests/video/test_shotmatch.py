@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from columbina.video import shotmatch
-from columbina.video.shotmatch import BOUNDS, Figures, ShotMatch
+from clavilux.video import shotmatch
+from clavilux.video.shotmatch import BOUNDS, Figures, ShotMatch
 from support.scenes import SCENE, figures_of, png_of, through
 
 

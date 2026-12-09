@@ -90,7 +90,7 @@ it('keeps the VCA menu by its button as a parent scrolls and the window is resiz
 
 it('gives the click of Enter the keys held, and ⌘ on a Mac, where it is held in the place of Ctrl, but not the Windows key elsewhere', () => {
   for (const platform of ['darwin', 'win32', 'linux']) {
-    vi.stubGlobal('columbina', { platform });
+    vi.stubGlobal('clavilux', { platform });
     const clicked = vi.fn();
     render(<PortalMenu anchor={{ x: 10, y: 10 }} label="Menu" onClose={() => {}}>
       <button type="button" role="menuitem" onClick={event => clicked({ ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey })}>Item</button>

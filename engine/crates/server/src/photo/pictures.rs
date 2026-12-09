@@ -15,8 +15,8 @@
     )
 )]
 
-use columbina_model::layers::Affine;
-use columbina_pixels::{Plane, Rect};
+use clavilux_model::layers::Affine;
+use clavilux_pixels::{Plane, Rect};
 
 use super::geometry::{self, Dihedral};
 use super::stack::{self, StackParts};

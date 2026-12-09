@@ -1,8 +1,8 @@
 //! Photos drawn (plan P3): a photo of the project at its own size, not as a clip of a timeline,
 //! graded by the grade of its current version through the pipeline of the Color page and framed
-//! by its frame (`columbina_model::photo`).
+//! by its frame (`clavilux_model::photo`).
 //!
-//! - [`still`]: the pictures of photos, decoded once (`columbina_media::photo`) into the working
+//! - [`still`]: the pictures of photos, decoded once (`clavilux_media::photo`) into the working
 //!   space of photos, linear BT.2020 in half floats, and kept with a pyramid of each, by their
 //!   media and the stamp of their file, to a budget of bytes; of camera raw, developed with the
 //!   settings of the version drawn (its Raw tab), as large as it is drawn.
@@ -94,7 +94,7 @@ use crate::rpc::Fault;
 )]
 pub struct Hooks {
     pub jobs: Arc<jobs::Jobs>,
-    pub pixels: Arc<columbina_pixels::Store>,
+    pub pixels: Arc<clavilux_pixels::Store>,
 }
 
 /// What draws photos apart from the monitors: thumbnails, and the pictures that `view.sample`,
@@ -152,7 +152,7 @@ impl Prober {
     ///
     /// # Errors
     /// There is no such photo (`-32602`), or its picture cannot be read (`-32002`).
-    pub fn read(&self, project: &columbina_model::Project, photo: &str) -> Result<(), Fault> {
+    pub fn read(&self, project: &clavilux_model::Project, photo: &str) -> Result<(), Fault> {
         let (found, media) = draw::photo_of(project, photo)?;
         let raw = found.current().and_then(|look| look.raw.as_ref());
         self.library

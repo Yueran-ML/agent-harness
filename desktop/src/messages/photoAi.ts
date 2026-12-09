@@ -16,7 +16,7 @@ const entries = {
   'Download': ['下载', 'ダウンロード'],
   'Import': ['导入', 'インポート'],
   'Remove model': ['移除模型', 'モデルを削除'],
-  'Licence': ['许可证', 'ライセンス'],
+  'License': ['许可证', 'ライセンス'],
   'This model is not installed: download it, or import its files.': [
     '该模型尚未安装，请直接下载或手动导入模型文件。',
     'このモデルはインストールされていません。ダウンロードするか、ファイルをインポートしてください。',
@@ -71,7 +71,7 @@ const entries = {
     '尚未安装 GPU 运行库，下载安装后方可使用显卡推理。',
     'グラフィックカード用ランタイムはインストールされていません。グラフィックカードでモデルを実行するには、ダウンロードしてください。',
   ],
-  'Its licence files are not with it: download them, or import them.': [
+  'Its license files are not with it: download them, or import them.': [
     '缺少配套许可证文件，请下载或手动导入。',
     'ライセンスファイルがありません。ダウンロードするか、インポートしてください。',
   ],
@@ -79,11 +79,11 @@ const entries = {
     '该模型文件暂未公开发布，无法在线下载，请手动导入本地文件。',
     'ファイルがまだ公開されていないため、ダウンロードできません。代わりにファイルをインポートしてください。',
   ],
-  'The licence could not be opened.': ['无法打开许可证。', 'ライセンスを開けませんでした。'],
+  'The license could not be opened.': ['无法打开许可证。', 'ライセンスを開けませんでした。'],
   // Why models do not run as wanted: one sentence for each problem that the engine tells of its runtime.
-  'The runtime for the processor is not in this installation of Columbina.': [
-    '当前安装的 Columbina 缺少 CPU 推理运行库。',
-    'この Columbina のインストールには、プロセッサー用ランタイムがありません。',
+  'The runtime for the processor is not in this installation of Clavilux.': [
+    '当前安装的 Clavilux 缺少 CPU 推理运行库。',
+    'この Clavilux のインストールには、プロセッサー用ランタイムがありません。',
   ],
   'The runtime for the processor is older than the engine takes.': [
     'CPU 运行库版本过旧，不满足引擎要求。',

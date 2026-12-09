@@ -16,7 +16,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from columbina.kernel import (
+from clavilux.kernel import (
     Context,
     Disposer,
     EffectHandle,

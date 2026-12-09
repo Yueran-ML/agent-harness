@@ -96,7 +96,7 @@ export function importsOf(bridge: ImportBridge): PhotoImports {
 }
 
 /**
- * The import of photos into the project from an Apple Photos library or a folder (`columbina video import-photos`, which the
+ * The import of photos into the project from an Apple Photos library or a folder (`clavilux video import-photos`, which the
  * shell runs beside the studio): the commands, each asked about first with its options in a sheet, a line that says how far it
  * has come with a button that stops it, and, once it ends, what it did: how many photos, videos and albums it added, and what it
  * left out grouped by why, each kind said so that the user knows what to do. The commands are not there where the shell cannot

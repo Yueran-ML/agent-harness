@@ -1,5 +1,5 @@
 //! The tests of the sound of `CinemaDNG` and of its gaps, of DNGs and WAVs that the tests write
-//! (`columbina_libraw::synthetic`, and a WAV of 16-bit PCM written here byte by byte): which WAV
+//! (`clavilux_libraw::synthetic`, and a WAV of 16-bit PCM written here byte by byte): which WAV
 //! is the sound of a sequence, where it starts, how long it lasts, its first samples as the
 //! clip and as every reader of sound give them, and what is told of the frames that are missing.
 //!
@@ -11,8 +11,8 @@
 
 use std::path::{Path, PathBuf};
 
-use columbina_libraw::synthetic::Dng;
-use columbina_model::{Rate, Time, Timecode};
+use clavilux_libraw::synthetic::Dng;
+use clavilux_model::{Rate, Time, Timecode};
 
 use super::super::{probe, told_gaps, CinemaDng, Sequence};
 use super::*;

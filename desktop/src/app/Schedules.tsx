@@ -33,7 +33,7 @@ export function Schedules({ workspace, language, onOpenRun }: {
   const words = useWords();
   const said = words.label.work.schedules;
   const told = words.hint.work.schedules;
-  const bridge = window.columbina?.schedules ? window.columbina : undefined;
+  const bridge = window.clavilux?.schedules ? window.clavilux : undefined;
   const [tasks, setTasks] = useState<Schedule[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -20,8 +20,8 @@ mod support;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use columbina_media::photo::{self, Channels, Format, Orientation, Pixels, Samples, Still};
-use columbina_media::{Hardware, MediaError, VideoDecoder};
+use clavilux_media::photo::{self, Channels, Format, Orientation, Pixels, Samples, Still};
+use clavilux_media::{Hardware, MediaError, VideoDecoder};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::webp::WebPEncoder;
@@ -672,7 +672,7 @@ fn what_exif_says_is_read_with_the_place_apart_and_its_thumbnail() {
     )));
     let exif = exif_of(
         vec![
-            ascii(0x010f, "Columbina Optics"),
+            ascii(0x010f, "Clavilux Optics"),
             ascii(0x0110, "Model One"),
             short(0x0112, 6),
         ],
@@ -703,7 +703,7 @@ fn what_exif_says_is_read_with_the_place_apart_and_its_thumbnail() {
     .unwrap();
     let read = photo::metadata(still.exif.as_deref().unwrap()).unwrap();
     assert_eq!(read.orientation, Orientation::from_exif(6));
-    assert_eq!(read.make.as_deref(), Some("Columbina Optics"));
+    assert_eq!(read.make.as_deref(), Some("Clavilux Optics"));
     assert_eq!(read.model.as_deref(), Some("Model One"));
     assert_eq!(read.lens.as_deref(), Some("35mm F1.4"));
     assert_eq!(read.iso, Some(400));
@@ -773,7 +773,7 @@ fn what_exif_says_is_read_with_the_place_apart_and_its_thumbnail() {
 fn what_exif_says_is_read_from_a_file_without_its_picture() {
     let dir = tempfile::tempdir().unwrap();
     let exif = exif_of(
-        vec![ascii(0x010f, "Columbina Optics"), short(0x0112, 8)],
+        vec![ascii(0x010f, "Clavilux Optics"), short(0x0112, 8)],
         vec![
             ascii(0x9003, "2026:11:18 21:30:05"),
             ascii(0x9011, "-05:30"),
@@ -806,7 +806,7 @@ fn what_exif_says_is_read_from_a_file_without_its_picture() {
             photo::metadata(whole.exif.as_deref().unwrap()).unwrap(),
             "{name}"
         );
-        assert_eq!(read.make.as_deref(), Some("Columbina Optics"), "{name}");
+        assert_eq!(read.make.as_deref(), Some("Clavilux Optics"), "{name}");
         assert_eq!(read.orientation, Orientation::from_exif(8), "{name}");
         assert_eq!(read.iso, Some(100), "{name}");
         assert_eq!(
@@ -1602,7 +1602,7 @@ fn a_heic_says_its_turn_its_mirror_its_icc_profile_and_its_exif() {
     let Some(tiles) = tiles else { return };
     let icc = lcms2::Profile::new_srgb().icc().unwrap();
     let exif = exif_of(
-        vec![ascii(0x010f, "Columbina Optics"), short(0x0112, 1)],
+        vec![ascii(0x010f, "Clavilux Optics"), short(0x0112, 1)],
         Vec::new(),
         Vec::new(),
         None,
@@ -1622,7 +1622,7 @@ fn a_heic_says_its_turn_its_mirror_its_icc_profile_and_its_exif() {
     assert_eq!(still.shown_size(), (96, 128));
     assert_eq!(still.icc.as_deref(), Some(icc.as_slice()));
     let read_exif = photo::metadata(still.exif.as_deref().unwrap()).unwrap();
-    assert_eq!(read_exif.make.as_deref(), Some("Columbina Optics"));
+    assert_eq!(read_exif.make.as_deref(), Some("Clavilux Optics"));
     // Mirrored by `imir`: about the vertical axis (1), left to right; about the horizontal one
     // (0), upside down, as libav reads them.
     for (axis, value) in [(1, 2), (0, 4)] {
@@ -1772,7 +1772,7 @@ fn numbered_stills_and_literal_patterns_decode_only_the_named_file() {
             "disguised.bin".to_owned(),
         ] {
             let path = write(dir.path(), &name, &bytes);
-            let facts = columbina_media::probe(&path).unwrap();
+            let facts = clavilux_media::probe(&path).unwrap();
             let video = facts.video.unwrap();
             assert!(video.still, "{extension}: {name}");
             assert_eq!((video.width, video.height), (64, 32));
@@ -1781,7 +1781,7 @@ fn numbered_stills_and_literal_patterns_decode_only_the_named_file() {
             assert!(decoder.next_decoded().unwrap().is_none(), "{name}");
         }
         let pattern = dir.path().join(format!("%02d.{extension}"));
-        assert!(columbina_media::probe(&pattern).is_err());
+        assert!(clavilux_media::probe(&pattern).is_err());
         assert!(VideoDecoder::open(&pattern, Hardware::Off).is_err());
     }
 }
@@ -1804,7 +1804,7 @@ fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures
             &format!("{value}.jpg"),
             &jpeg_with(&jpeg(&quadrants()), Some(&oriented(value)), None),
         );
-        let facts = columbina_media::probe(&path).unwrap();
+        let facts = clavilux_media::probe(&path).unwrap();
         let video = facts.video.unwrap();
         assert!(video.still);
         assert_eq!((video.width, video.height), (64, 32), "as it is stored");
@@ -1817,7 +1817,7 @@ fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures
         // decoder that is told nothing (as of facts read before stills were mirrored, which say
         // no mirror) marks none, whatever the EXIF of the file says.
         let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
-        let mut converter = columbina_media::Converter::new();
+        let mut converter = clavilux_media::Converter::new();
         let untold = converter.native(&decoder.decoded_at(0).unwrap()).unwrap();
         assert!(!untold.mirrored, "{value}");
         decoder.set_mirrored(video.mirror);
@@ -1835,7 +1835,7 @@ fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures
         "7.png",
         &png_with_exif(&png(&numbered()), &oriented(7)),
     );
-    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    let video = clavilux_media::probe(&path).unwrap().video.unwrap();
     assert_eq!((video.rotation, video.mirror), (90, true));
     let rgb = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(5, 3, image::Rgb([1, 2, 3])));
     let path = write(
@@ -1843,7 +1843,7 @@ fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures
         "6.webp",
         &webp_with(&webp(&rgb), (5, 3), Some(&oriented(6)), None),
     );
-    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    let video = clavilux_media::probe(&path).unwrap().video.unwrap();
     assert_eq!((video.rotation, video.mirror), (90, false));
     // A TIFF, whose directory comes after its pixels, by its own tag.
     let path = write(
@@ -1851,7 +1851,7 @@ fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures
         "8.tiff",
         &tiff_with(5, 3, &[1000; 45], Some(8), None),
     );
-    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    let video = clavilux_media::probe(&path).unwrap().video.unwrap();
     assert!(video.still);
     assert_eq!((video.rotation, video.mirror), (270, false));
 }
@@ -1879,7 +1879,7 @@ fn an_image_of_heif_is_a_still_of_all_of_its_grid_as_the_timeline_reads_it() {
     );
     // Its facts: a still of the size of all of the grid, as it is stored, turned and mirrored
     // as its display matrix says.
-    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    let video = clavilux_media::probe(&path).unwrap().video.unwrap();
     assert!(video.still);
     assert_eq!((video.width, video.height), (120, 100));
     let read = photo::decode(&path).unwrap();
@@ -1893,12 +1893,12 @@ fn an_image_of_heif_is_a_still_of_all_of_its_grid_as_the_timeline_reads_it() {
     let mut decoder = VideoDecoder::open(&path, Hardware::Auto).unwrap();
     assert_eq!(decoder.shape().0, 120);
     decoder.set_mirrored(video.mirror);
-    let picture = columbina_media::Converter::new()
+    let picture = clavilux_media::Converter::new()
         .native(&decoder.decoded_at(0).unwrap())
         .unwrap();
     assert_eq!(
         (picture.width, picture.height, picture.format),
-        (120, 100, columbina_media::PictureFormat::Rgba64)
+        (120, 100, clavilux_media::PictureFormat::Rgba64)
     );
     assert!(picture.mirrored);
     for ((x, y), index) in [((10, 10), 0), ((100, 10), 1), ((10, 90), 2), ((100, 90), 3)] {
@@ -1912,7 +1912,7 @@ fn an_image_of_heif_is_a_still_of_all_of_its_grid_as_the_timeline_reads_it() {
         );
     }
     // Asked again, the same; a later frame is none.
-    let again = columbina_media::Converter::new()
+    let again = clavilux_media::Converter::new()
         .native(&decoder.decoded_at(0).unwrap())
         .unwrap();
     assert_eq!(again.luma, picture.luma);
@@ -1924,7 +1924,7 @@ fn an_image_of_heif_is_a_still_of_all_of_its_grid_as_the_timeline_reads_it() {
     let Some(quadrants) = media(Sample::AvifQuadrants) else {
         return;
     };
-    let video = columbina_media::probe(&quadrants.path)
+    let video = clavilux_media::probe(&quadrants.path)
         .unwrap()
         .video
         .unwrap();
@@ -1937,13 +1937,13 @@ fn a_video_keeps_its_turn_alone_and_its_pictures_are_not_mirrored() {
     let Some(made) = media(Sample::Portrait) else {
         return;
     };
-    let video = columbina_media::probe(&made.path).unwrap().video.unwrap();
+    let video = clavilux_media::probe(&made.path).unwrap().video.unwrap();
     assert_eq!(
         (video.still, video.rotation, video.mirror),
         (false, 270, false)
     );
     let mut decoder = VideoDecoder::open(&made.path, Hardware::Off).unwrap();
-    let picture = columbina_media::Converter::new()
+    let picture = clavilux_media::Converter::new()
         .native(&decoder.decoded_at(0).unwrap())
         .unwrap();
     assert!(!picture.mirrored);

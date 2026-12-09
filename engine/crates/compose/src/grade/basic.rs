@@ -1,4 +1,4 @@
-//! The node of the Photo tab of a photo (`columbina_model::grade::basic`): the basic sliders of
+//! The node of the Photo tab of a photo (`clavilux_model::grade::basic`): the basic sliders of
 //! Lightroom's Basic panel, on the processor and, in `basic.wgsl`, on the card, line for line;
 //! the filters of the neighbourhoods that they read; and where their settings go in the
 //! parameters of the grade.
@@ -75,7 +75,7 @@
               and the short names of the formulas"
 )]
 
-use columbina_model::grade::{bounds, Basic};
+use clavilux_model::grade::{bounds, Basic};
 
 use super::layout;
 use super::maths::{luma, s_contrast, sat, Constants, Params, Rgb};

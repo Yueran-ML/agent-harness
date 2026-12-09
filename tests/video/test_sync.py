@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from columbina.kernel import Context
-from columbina.tools import ToolRun
-from columbina.video import VIDEO_PROGRESS, VIDEOS, RenderProgress, syncing
+from clavilux.kernel import Context
+from clavilux.tools import ToolRun
+from clavilux.video import VIDEO_PROGRESS, VIDEOS, RenderProgress, syncing
 from support.desk import Desk
 from support.fake_engine import Fake, served
 from support.studio import clip_of, timeline_of, track_of
@@ -26,7 +26,7 @@ async def studio(ctx: Context, tmp_path: Path) -> AsyncIterator[tuple[Desk, Fake
     """A project of two cameras (``m1``, ``m2``) and a recorder (``m3``), with a clip of each
     camera on a track of its own of ``t2``."""
     desk = await desk_of(ctx, tmp_path)
-    async with served(desk.work / ".columbina" / "studio") as fake:
+    async with served(desk.work / ".clavilux" / "studio") as fake:
         fake.project["media"] = [
             {"id": "m1", "name": "A001.mov", "path": "/shoot/A001.mov", "facts": {}},
             {"id": "m2", "name": "B001.mov", "path": "/shoot/B001.mov", "facts": {}},

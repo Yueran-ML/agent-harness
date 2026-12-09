@@ -1,7 +1,7 @@
 //! The HDR of an export (plan T5): the light of the content of a film of PQ (`MaxCLL` and
 //! `MaxFALL` of CTA-861.3), measured of every frame as it is given to the encoder
-//! ([`columbina_media::light`]), and the dynamic metadata of HDR Vivid (T/UWA 005.1,
-//! [`columbina_media::vivid`]) made of the same count of each frame, written into the stream
+//! ([`clavilux_media::light`]), and the dynamic metadata of HDR Vivid (T/UWA 005.1,
+//! [`clavilux_media::vivid`]) made of the same count of each frame, written into the stream
 //! of HEVC as an SEI of each frame and said by a `cuvv` box of the file.
 //!
 //! # The light of the content
@@ -26,21 +26,21 @@
 //! outright as the base curve that a display of each of `targets` would make of the statistics
 //! itself (`"base"`), or given as the sets of parameters of the syntax (`"given"`). Once the
 //! file is whole it is given its `cuvv` box and read back
-//! ([`columbina_media::vivid_check`]): an export whose file does not say what was written of
+//! ([`clavilux_media::vivid_check`]): an export whose file does not say what was written of
 //! every frame fails.
 //!
 //! The curve that Appendix A of the standard would choose for a scene is not made: the text
-//! that is published does not fix it (see [`columbina_media::vivid`]).
+//! that is published does not fix it (see [`clavilux_media::vivid`]).
 
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_media::light::{ContentMeter, Histogram};
-use columbina_media::vivid::{self, BaseCurve, Metadata, Spline, Statistics, ToneMapping};
-use columbina_media::{
+use clavilux_media::light::{ContentMeter, Histogram};
+use clavilux_media::vivid::{self, BaseCurve, Metadata, Spline, Statistics, ToneMapping};
+use clavilux_media::{
     cuvv, vivid_check, Codec, ContentLight, Hardware, VideoSettings, Writer, YuvMatrix,
 };
-use columbina_model::{Project, Timeline, TrackKind};
+use clavilux_model::{Project, Timeline, TrackKind};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -698,7 +698,7 @@ impl Worker {
         let mut shot = Shot::default();
         let mut found = Found::default();
         // The index of the timeline, made once for all the frames of the pass.
-        let indexed = columbina_model::resolve::Indexed::of(timeline);
+        let indexed = clavilux_model::resolve::Indexed::of(timeline);
         // The count of the scene that is being drawn, and which scene it is.
         let mut scene_count = (Histogram::empty(), 0usize);
         let passed = 'pass: {
@@ -747,8 +747,8 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::managed::Hdr;
-    use columbina_media::Quality;
-    use columbina_model::Rate;
+    use clavilux_media::Quality;
+    use clavilux_model::Rate;
 
     fn pq() -> Output {
         Output {

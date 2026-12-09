@@ -3,10 +3,10 @@
 //! that shows it; and `in_force_all`, which gives the same of every media in one pass.
 use std::collections::BTreeMap;
 
-use columbina_model::super_scale::{
+use clavilux_model::super_scale::{
     in_force, in_force_all, OutputScale, OutputSuperScale, SuperScale,
 };
-use columbina_model::{Clip, Media, Project, Rate, Shared, Time, Timeline, Track, TrackKind};
+use clavilux_model::{Clip, Media, Project, Rate, Shared, Time, Timeline, Track, TrackKind};
 
 /// The project's Output Scaling of `mode`, with settings that no new one has.
 fn output(mode: OutputScale) -> OutputSuperScale {
@@ -76,7 +76,7 @@ fn timeline(
     let mut timeline = Timeline::new(id, id, Rate { num: 25, den: 1 });
     timeline.width = width;
     timeline.height = height;
-    timeline.tracks = columbina_model::shared::shared([
+    timeline.tracks = clavilux_model::shared::shared([
         Track::new("V1", TrackKind::Video).with_clips(clips(video)),
         Track::new("A1", TrackKind::Audio).with_clips(clips(audio)),
     ]);

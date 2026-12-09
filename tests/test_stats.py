@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from columbina.llm import AssistantMessage, CallConfig, ToolMessage, Usage
-from columbina.prices import Money, Prices, SpentElsewhereEvent
-from columbina.session import (
+from clavilux.llm import AssistantMessage, CallConfig, ToolMessage, Usage
+from clavilux.prices import Money, Prices, SpentElsewhereEvent
+from clavilux.session import (
     AsideEvent,
     AssistantMessageEvent,
     EventData,
@@ -18,8 +18,8 @@ from columbina.session import (
     TurnEndEvent,
     TurnStartEvent,
 )
-from columbina.stats import Tally, counted, told
-from columbina.verdicts import VerdictEvent
+from clavilux.stats import Tally, counted, told
+from clavilux.verdicts import VerdictEvent
 
 DAY = 24 * 60 * 60 * 1000
 NOW = 1_800_000_000_000

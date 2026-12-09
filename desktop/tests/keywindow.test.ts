@@ -49,7 +49,7 @@ describe('the window for the key', () => {
   it('never reaches for the bridge of the main window', () => {
     for (const file of files) {
       const source = read(`src/key/${file}`);
-      expect(source.replaceAll('window.columbinaKey', ''), file).not.toMatch(/window\.columbina\b/);
+      expect(source.replaceAll('window.claviluxKey', ''), file).not.toMatch(/window\.clavilux\b/);
     }
   });
 
@@ -70,10 +70,10 @@ describe('the window for the key', () => {
     const preload = read('electron/key-preload.cjs');
     expect([...preload.matchAll(/ipcRenderer\.(?:invoke|send|on)\('([^']+)'/g)].map(found => found[1]).sort())
       .toEqual([
-        'columbina-key:check', 'columbina-key:close', 'columbina-key:context', 'columbina-key:forget',
-        'columbina-key:open-page', 'columbina-key:store',
+        'clavilux-key:check', 'clavilux-key:close', 'clavilux-key:context', 'clavilux-key:forget',
+        'clavilux-key:open-page', 'clavilux-key:store',
       ]);
-    expect(preload).toContain("exposeInMainWorld('columbinaKey'");
+    expect(preload).toContain("exposeInMainWorld('claviluxKey'");
   });
 
   it('keeps what is typed for a key out of sight and out of what a browser remembers', () => {
@@ -112,7 +112,7 @@ describe('the window for the app of Feishu', () => {
   it('never reaches for the bridge of the main window or of the window for the key', () => {
     for (const file of files) {
       const source = read(`src/feishu/${file}`);
-      expect(source.replaceAll('window.columbinaFeishu', ''), file).not.toMatch(/window\.columbina(Key)?\b/);
+      expect(source.replaceAll('window.claviluxFeishu', ''), file).not.toMatch(/window\.clavilux(Key)?\b/);
     }
   });
 
@@ -128,8 +128,8 @@ describe('the window for the app of Feishu', () => {
   it('has a bridge that offers four things and nothing of the other windows', () => {
     const preload = read('electron/feishu-preload.cjs');
     expect([...preload.matchAll(/ipcRenderer\.(?:invoke|send|on)\('([^']+)'/g)].map(found => found[1]).sort())
-      .toEqual(['columbina-feishu:close', 'columbina-feishu:context', 'columbina-feishu:open-page', 'columbina-feishu:store']);
-    expect(preload).toContain("exposeInMainWorld('columbinaFeishu'");
+      .toEqual(['clavilux-feishu:close', 'clavilux-feishu:context', 'clavilux-feishu:open-page', 'clavilux-feishu:store']);
+    expect(preload).toContain("exposeInMainWorld('claviluxFeishu'");
   });
 
   it('keeps what is typed for the App Secret out of sight and out of what a browser remembers', () => {
@@ -167,7 +167,7 @@ describe('the window for the bot of WeCom', () => {
   it('never reaches for the bridge of another window', () => {
     for (const file of files) {
       const source = read(`src/wecom/${file}`);
-      expect(source.replaceAll('window.columbinaWecom', ''), file).not.toMatch(/window\.columbina(Key|Feishu)?\b/);
+      expect(source.replaceAll('window.claviluxWecom', ''), file).not.toMatch(/window\.clavilux(Key|Feishu)?\b/);
     }
   });
 
@@ -181,8 +181,8 @@ describe('the window for the bot of WeCom', () => {
   it('has a bridge that offers four things and nothing of the other windows', () => {
     const preload = read('electron/wecom-preload.cjs');
     expect([...preload.matchAll(/ipcRenderer\.(?:invoke|send|on)\('([^']+)'/g)].map(found => found[1]).sort())
-      .toEqual(['columbina-wecom:close', 'columbina-wecom:context', 'columbina-wecom:open-page', 'columbina-wecom:store']);
-    expect(preload).toContain("exposeInMainWorld('columbinaWecom'");
+      .toEqual(['clavilux-wecom:close', 'clavilux-wecom:context', 'clavilux-wecom:open-page', 'clavilux-wecom:store']);
+    expect(preload).toContain("exposeInMainWorld('claviluxWecom'");
   });
 
   it('keeps what is typed for the Secret out of sight and out of what a browser remembers', () => {
@@ -220,7 +220,7 @@ describe('the window for the bot of QQ', () => {
   it('never reaches for the bridge of another window', () => {
     for (const file of files) {
       const source = read(`src/qq/${file}`);
-      expect(source.replaceAll('window.columbinaQq', ''), file).not.toMatch(/window\.columbina(Key|Feishu|Wecom)?\b/);
+      expect(source.replaceAll('window.claviluxQq', ''), file).not.toMatch(/window\.clavilux(Key|Feishu|Wecom)?\b/);
     }
   });
 
@@ -234,8 +234,8 @@ describe('the window for the bot of QQ', () => {
   it('has a bridge that offers four things and nothing of the other windows', () => {
     const preload = read('electron/qq-preload.cjs');
     expect([...preload.matchAll(/ipcRenderer\.(?:invoke|send|on)\('([^']+)'/g)].map(found => found[1]).sort())
-      .toEqual(['columbina-qq:close', 'columbina-qq:context', 'columbina-qq:open-page', 'columbina-qq:store']);
-    expect(preload).toContain("exposeInMainWorld('columbinaQq'");
+      .toEqual(['clavilux-qq:close', 'clavilux-qq:context', 'clavilux-qq:open-page', 'clavilux-qq:store']);
+    expect(preload).toContain("exposeInMainWorld('claviluxQq'");
   });
 
   it('keeps what is typed for the AppSecret out of sight and out of what a browser remembers', () => {
@@ -251,10 +251,10 @@ describe('the window for the bot of QQ', () => {
 
 describe('the main window and the key', () => {
   it('has no way to the calls of the window for the key, nor of the windows for the assistants', () => {
-    expect(read('electron/preload.cjs')).not.toContain('columbina-key:');
-    expect(read('electron/preload.cjs')).not.toContain('columbina-feishu:');
-    expect(read('electron/preload.cjs')).not.toContain('columbina-wecom:');
-    expect(read('electron/preload.cjs')).not.toContain('columbina-qq:');
+    expect(read('electron/preload.cjs')).not.toContain('clavilux-key:');
+    expect(read('electron/preload.cjs')).not.toContain('clavilux-feishu:');
+    expect(read('electron/preload.cjs')).not.toContain('clavilux-wecom:');
+    expect(read('electron/preload.cjs')).not.toContain('clavilux-qq:');
   });
 
   it('is handed the services without a key, and only whether something was stored or deleted', () => {
@@ -292,7 +292,9 @@ describe('what the packed application holds of the shell', () => {
     expect(shell).toContain("require('./pets.cjs')");
     expect(shell).toContain("require('./themes.cjs')");
     expect(shell).toContain("require('./models.cjs')");
-    for (const file of ['main.cjs', 'pets.cjs', 'themes.cjs', 'models.cjs', ...named]) expect(packer, file).toContain(`'/electron/${file}'`);
+    // And so is what moves what Columbina left behind.
+    expect(shell).toContain("require('./oldnames.cjs')");
+    for (const file of ['main.cjs', 'pets.cjs', 'themes.cjs', 'models.cjs', 'oldnames.cjs', ...named]) expect(packer, file).toContain(`'/electron/${file}'`);
   });
 
   it('is the seven pages of the build', () => {

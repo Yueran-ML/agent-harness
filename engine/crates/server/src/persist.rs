@@ -60,7 +60,7 @@ mod tests {
 
     fn written(folder: &Path, text: &str) -> TempPath {
         let mut file = tempfile::Builder::new()
-            .prefix(".columbina-")
+            .prefix(".clavilux-")
             .suffix(".part")
             .tempfile_in(folder)
             .unwrap();
@@ -132,14 +132,7 @@ mod tests {
         fs::create_dir(&mount).unwrap();
         let made = Command::new("/usr/bin/hdiutil")
             .args([
-                "create",
-                "-quiet",
-                "-size",
-                "40m",
-                "-fs",
-                "ExFAT",
-                "-volname",
-                "COLUMBINA",
+                "create", "-quiet", "-size", "40m", "-fs", "ExFAT", "-volname", "CLAVILUX",
             ])
             .arg(&image)
             .status();

@@ -7,18 +7,18 @@ from typing import TypeVar
 import pytest
 from pydantic import BaseModel
 
-import columbina.approval
-import columbina.fs
-import columbina.sandbox
-import columbina.subagents
-import columbina.subagents.spawn
-from columbina.agent import Agent, AgentError, Agents
-from columbina.approval import APPROVAL, Approval, ApprovalPolicyEvent
-from columbina.guard import budget
-from columbina.llm import AssistantMessage, LlmFailure, TextBlock, ToolMessage, Usage
-from columbina.llm.adapters.scripted import Call, Reply
-from columbina.sandbox import SANDBOX, SandboxModeEvent
-from columbina.session import (
+import clavilux.approval
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.subagents
+import clavilux.subagents.spawn
+from clavilux.agent import Agent, AgentError, Agents
+from clavilux.approval import APPROVAL, Approval, ApprovalPolicyEvent
+from clavilux.guard import budget
+from clavilux.llm import AssistantMessage, LlmFailure, TextBlock, ToolMessage, Usage
+from clavilux.llm.adapters.scripted import Call, Reply
+from clavilux.sandbox import SANDBOX, SandboxModeEvent
+from clavilux.session import (
     SESSION_EVENT,
     USAGE,
     AsideEvent,
@@ -34,7 +34,7 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
 )
-from columbina.subagents import (
+from clavilux.subagents import (
     SUBAGENTS,
     TOOL,
     SubagentEndedEvent,
@@ -43,8 +43,8 @@ from columbina.subagents import (
     SubagentStartedEvent,
     Task,
 )
-from columbina.subagents.spawn import outcome_of
-from columbina.tools import Tool, ToolRun
+from clavilux.subagents.spawn import outcome_of
+from clavilux.tools import Tool, ToolRun
 from support.loop import SYSTEM, Harness, idle, user
 
 EventT = TypeVar("EventT", bound=EventData)
@@ -67,8 +67,8 @@ def tools(harness: Harness, *names: str) -> None:
 
 
 async def loaded(harness: Harness, **config: object) -> Subagents:
-    await harness.ctx.plugin(columbina.subagents, config)
-    await harness.ctx.plugin(columbina.subagents.spawn)
+    await harness.ctx.plugin(clavilux.subagents, config)
+    await harness.ctx.plugin(clavilux.subagents.spawn)
     return harness.ctx.use(SUBAGENTS)
 
 
@@ -202,9 +202,9 @@ async def test_a_subagent_that_takes_more_steps_than_it_has_is_a_failure(
 async def test_what_a_subagent_may_do_is_written_into_its_log_before_anything_else(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.fs)
-    await harness.ctx.plugin(columbina.sandbox)
-    await harness.ctx.plugin(columbina.approval, {"policy": "ask"})
+    await harness.ctx.plugin(clavilux.fs)
+    await harness.ctx.plugin(clavilux.sandbox)
+    await harness.ctx.plugin(clavilux.approval, {"policy": "ask"})
     subagents = await loaded(harness)
     parent = await harness.agent()
     harness.ctx.use(SANDBOX).set_mode(parent.session, "read-only")
@@ -225,8 +225,8 @@ async def test_what_a_subagent_may_do_is_written_into_its_log_before_anything_el
 async def test_a_subagent_has_the_mode_that_its_parent_has_at_that_moment(
     harness: Harness,
 ) -> None:
-    await harness.ctx.plugin(columbina.fs)
-    await harness.ctx.plugin(columbina.sandbox, {"mode": "workspace-write"})
+    await harness.ctx.plugin(clavilux.fs)
+    await harness.ctx.plugin(clavilux.sandbox, {"mode": "workspace-write"})
     subagents = await loaded(harness)
     parent = await harness.agent()
     harness.model.add(Reply(text="One."), Reply(text="Two."))
@@ -262,7 +262,7 @@ async def test_a_program_without_a_sandbox_and_without_approval_runs_subagents_t
 async def test_a_subagent_that_cannot_be_given_its_limits_is_not_left_running(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await harness.ctx.plugin(columbina.approval)
+    await harness.ctx.plugin(clavilux.approval)
     subagents = await loaded(harness)
     parent = await harness.agent()
 

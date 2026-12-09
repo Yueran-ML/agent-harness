@@ -16,8 +16,8 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use columbina_model::layers::Affine;
-use columbina_pixels::{
+use clavilux_model::layers::Affine;
+use clavilux_pixels::{
     read_r8, read_rgba, write_r8, write_rgba, Digest, Format, PixelsError, Placed, Plane, Rect,
     Store, TileSet, TILE,
 };

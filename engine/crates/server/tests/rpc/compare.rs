@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use columbina_model::{Node, NodeKind, Param};
+use clavilux_model::{Node, NodeKind, Param};
 use serde_json::{json, Value};
 use tokio::io::AsyncBufReadExt;
 
@@ -91,7 +91,7 @@ fn grey(pixel: &Value) -> bool {
     reason = "one wipe against a still, from on to off, and a split screen"
 )]
 async fn a_wipe_against_a_still_is_shown_and_measured_and_off_gives_the_frame_back() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -188,8 +188,8 @@ async fn a_wipe_against_a_still_is_shown_and_measured_and_off_gives_the_frame_ba
         }
     }
     let mut decoder =
-        columbina_media::VideoDecoder::open(&film, columbina_media::Hardware::Off).unwrap();
-    let rgba = columbina_media::Converter::new()
+        clavilux_media::VideoDecoder::open(&film, clavilux_media::Hardware::Off).unwrap();
+    let rgba = clavilux_media::Converter::new()
         .rgba_scaled(&decoder.decoded_at(0).unwrap(), 64, 36)
         .unwrap();
     let middle = rgba.data.as_chunks::<4>().0[64 * 18 + 32];
@@ -260,7 +260,7 @@ async fn a_wipe_against_a_still_is_shown_and_measured_and_off_gives_the_frame_ba
 
 #[tokio::test]
 async fn a_timeline_wipe_against_the_clip_before_shows_it_graded_at_the_same_offset() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();
@@ -379,7 +379,7 @@ async fn shown_at(client: &mut Client, frame: i64) -> Value {
 
 #[tokio::test]
 async fn neighbours_two_away_and_black_cells_are_compared_and_the_state_tells_where_they_are() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let dir = project_dir();

@@ -4,12 +4,12 @@
 
 #![allow(clippy::float_cmp, reason = "the outputs are exact")]
 
-use columbina_audio::node::Role;
-use columbina_audio::testing::{
+use clavilux_audio::node::Role;
+use clavilux_audio::testing::{
     assert_latency, assert_settle, chunk_invariance, impulse, measured_latency, noise, render,
     sine, Delay, Reference, Run,
 };
-use columbina_audio::{
+use clavilux_audio::{
     Automated, Automation, Block, Layout, Node, ParamId, Planar, Spec, Unsupported,
 };
 use proptest::prelude::*;
@@ -274,7 +274,7 @@ fn a_tail_into_silence_ends_in_zeros_not_denormals() {
 
 #[test]
 fn a_state_below_1e_30_is_flushed_to_zero() {
-    use columbina_audio::rt::{flush, flush32};
+    use clavilux_audio::rt::{flush, flush32};
     assert_eq!(flush(1e-31).to_bits(), 0);
     assert_eq!(flush(-1e-31).to_bits(), 0);
     assert_eq!(flush(f64::MIN_POSITIVE / 4.0).to_bits(), 0);

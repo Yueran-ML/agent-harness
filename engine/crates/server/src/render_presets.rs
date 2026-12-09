@@ -30,15 +30,15 @@
 //! # The library
 //!
 //! The user's presets are this user's, shared by every project (Q16), as the presets of the
-//! Photo page are: `%COLUMBINA_HOME%\render-presets`, else `%USERPROFILE%\.columbina\render-presets`,
-//! or the folder that `COLUMBINA_RENDER_PRESETS` names. Each is a file of JSON of its own,
-//! `<id>.json`, which says what it is (`"format": "columbina.render_preset"`); its id is the name
+//! Photo page are: `%CLAVILUX_HOME%\render-presets`, else `%USERPROFILE%\.clavilux\render-presets`,
+//! or the folder that `CLAVILUX_RENDER_PRESETS` names. Each is a file of JSON of its own,
+//! `<id>.json`, which says what it is (`"format": "clavilux.render_preset"`); its id is the name
 //! of its file, made of the name it was first saved under, and stays when it is renamed. A file
 //! is written whole (beside itself, then put in its place). A file of the folder that is no
 //! preset is listed as unusable, with why, and the others are listed all the same; a file whose
 //! name begins with `._` is not listed at all, since it is the `AppleDouble` file that macOS
 //! writes beside a preset on a volume that keeps no extended attributes
-//! ([`columbina_media::is_apple_double`]), and no id is made to begin so. No project names a
+//! ([`clavilux_media::is_apple_double`]), and no id is made to begin so. No project names a
 //! preset: a job keeps the settings that a preset gave it, and its name to read.
 
 pub mod builtin;
@@ -49,11 +49,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use columbina_model::Project;
+use clavilux_model::Project;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
 
+use crate::legacy;
 use crate::render_queue::names::safe;
 use crate::render_queue::{blocking, params_or_default};
 use crate::rpc::{self, Fault};
@@ -61,11 +62,11 @@ use crate::session::{self, Connection, Engine, Reply};
 use builtin::PREFIX;
 
 /// The variable that names the folder of the user's render presets.
-pub const VARIABLE: &str = "COLUMBINA_RENDER_PRESETS";
+pub const VARIABLE: &str = "CLAVILUX_RENDER_PRESETS";
 /// What a file of the library says it is.
-pub const PRESET_FORMAT: &str = "columbina.render_preset";
+pub const PRESET_FORMAT: &str = "clavilux.render_preset";
 /// What a file of presets, exported, says it is.
-pub const FILE_FORMAT: &str = "columbina.render_presets";
+pub const FILE_FORMAT: &str = "clavilux.render_presets";
 /// The version of both that this engine writes and reads.
 pub const VERSION: u32 = 1;
 /// The longest name of a preset, and the longest note, in characters.
@@ -183,7 +184,7 @@ pub fn folder() -> Option<PathBuf> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| crate::gallery::columbina_home().map(|home| home.join("render-presets")))
+        .or_else(|| crate::gallery::clavilux_home().map(|home| home.join("render-presets")))
 }
 
 /// The folder of the library.
@@ -194,7 +195,7 @@ pub fn root() -> Result<PathBuf, Fault> {
     folder().ok_or_else(|| {
         Fault::new(
             rpc::CANNOT_READ,
-            "there is no folder for render presets: set COLUMBINA_HOME or COLUMBINA_RENDER_PRESETS",
+            "there is no folder for render presets: set CLAVILUX_HOME or CLAVILUX_RENDER_PRESETS",
         )
         .with_data(json!({"reason": "render_presets"}))
     })
@@ -448,7 +449,9 @@ fn read_file(path: &Path) -> Result<Preset, String> {
     let Some(members) = value.as_object_mut() else {
         return Err("it is not an object".to_owned());
     };
-    if members.remove("format") != Some(json!(PRESET_FORMAT)) {
+    // An older version wrote its own name (`legacy`).
+    let format = members.remove("format");
+    if format != Some(json!(PRESET_FORMAT)) && format != Some(json!(legacy::RENDER_PRESET_FORMAT)) {
         return Err(format!("it does not say that it is {PRESET_FORMAT}"));
     }
     let version = members.remove("version");
@@ -486,7 +489,7 @@ fn read_all(root: &Path) -> Result<(Vec<Listed>, Vec<Value>), Fault> {
         let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
             continue;
         };
-        if !json || columbina_media::is_apple_double(id) {
+        if !json || clavilux_media::is_apple_double(id) {
             continue;
         }
         match read_file(&path) {
@@ -571,7 +574,7 @@ fn taken(name: &str, mine: &[Listed], but: Option<&str>) -> bool {
 fn free_id(root: &Path, name: &str) -> String {
     let stem = match safe(name) {
         stem if stem.is_empty() => "preset".to_owned(),
-        stem if columbina_media::is_apple_double(&stem) => format!("_{}", &stem[1..]),
+        stem if clavilux_media::is_apple_double(&stem) => format!("_{}", &stem[1..]),
         stem => stem,
     };
     let there = |id: &str| fs::symlink_metadata(root.join(format!("{id}.json"))).is_ok();
@@ -772,7 +775,8 @@ pub fn import(root: &Path, path: &Path) -> Result<Vec<Listed>, Fault> {
     let bytes = fs::read(path).map_err(|error| not_a_file(&error.to_string()))?;
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|error| not_a_file(&error.to_string()))?;
-    if value["format"] != FILE_FORMAT {
+    // An older version wrote its own name (`legacy`).
+    if value["format"] != FILE_FORMAT && value["format"] != legacy::RENDER_PRESETS_FORMAT {
         return Err(not_a_file(&format!(
             "it does not say that it is {FILE_FORMAT}"
         )));

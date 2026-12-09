@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Key } from '../src/app/keys';
 import {
-  keptFor, openingFor, openingKey, openingStorageKey, storedOpening, storeOpening,
+  keptFor, oldOpeningStorageKey, openingFor, openingKey, openingStorageKey, storedOpening, storeOpening,
 } from '../src/app/opening';
 
 const key = (name: string, more: Partial<Key> = {}): Key => ({
@@ -52,7 +52,7 @@ describe('when the opening plays', () => {
 
   it('is kept under a name that the older version did not use', () => {
     // What stood under the old name was the state of a switch that began as on. Nobody chose it.
-    expect(openingStorageKey).toBe('columbina-opening');
+    expect(openingStorageKey).toBe('clavilux-opening');
     expect(openingStorageKey).not.toBe('columbina-play-intro');
   });
 });
@@ -76,6 +76,20 @@ describe('what is kept of the opening', () => {
     expect(storedOpening()).toEqual({ show: true, always: true });
     storeOpening(false);
     expect(storedOpening()).toEqual({ show: false, always: false });
+  });
+
+  it('is what Columbina kept, until Clavilux keeps its own', () => {
+    expect(oldOpeningStorageKey).toBe('columbina-opening');
+    const kept = storage({ [oldOpeningStorageKey]: 'seen' });
+    vi.stubGlobal('localStorage', kept);
+    expect(storedOpening()).toEqual({ show: false, always: false });
+    kept.kept[oldOpeningStorageKey] = 'always';
+    expect(storedOpening()).toEqual({ show: true, always: true });
+    // Once the new name holds something, it is that which counts, and the old one is left alone.
+    storeOpening(false);
+    expect(kept.kept[openingStorageKey]).toBe('seen');
+    expect(storedOpening()).toEqual({ show: false, always: false });
+    expect(kept.kept[oldOpeningStorageKey]).toBe('always');
   });
 
   it('does without a place to keep it: then every start is a first one', () => {

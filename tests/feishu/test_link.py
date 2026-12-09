@@ -1,4 +1,4 @@
-"""The long connection to Feishu: ``columbina.feishu.link``."""
+"""The long connection to Feishu: ``clavilux.feishu.link``."""
 
 import asyncio
 import json
@@ -11,11 +11,11 @@ from typing import Any, Literal
 import httpx
 import pytest
 
-from columbina.feishu import link as link_module
-from columbina.feishu.app import FeishuError, Host
-from columbina.feishu.frames import CONTROL, DATA, Frame, decoded, encoded
-from columbina.feishu.link import ENDPOINT, Link, Rhythm, Socket, platform_checked
-from columbina.net import proxy_for
+from clavilux.feishu import link as link_module
+from clavilux.feishu.app import FeishuError, Host
+from clavilux.feishu.frames import CONTROL, DATA, Frame, decoded, encoded
+from clavilux.feishu.link import ENDPOINT, Link, Rhythm, Socket, platform_checked
+from clavilux.net import proxy_for
 
 HOST = Host("feishu", "https://open.feishu.cn")
 LARK = Host("lark", "https://open.larksuite.com")
@@ -201,7 +201,7 @@ async def connected(socket: FakeSocket, *, feishu: Feishu | None = None, **given
 async def test_the_address_is_asked_for_with_the_app_and_then_opened(
     socket: FakeSocket, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="columbina.feishu.link")
+    caplog.set_level(logging.INFO, logger="clavilux.feishu.link")
     feishu = Feishu()
     opened = Opened(socket)
     run = Run(feishu, opened)

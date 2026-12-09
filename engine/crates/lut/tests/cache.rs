@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_lut::{ErrorKind, LoadError, LutCache, Roots};
+use clavilux_lut::{ErrorKind, LoadError, LutCache, Roots};
 
 const IDENTITY_2: &str = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
 const INVERT_2: &str = "LUT_3D_SIZE 2\n1 1 1\n0 1 1\n1 0 1\n0 0 1\n1 1 0\n0 1 0\n1 0 0\n0 0 0\n";

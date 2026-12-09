@@ -4,8 +4,8 @@ use crate::play::mix::{
     Mixer,
 };
 use crate::test_media::{media as fixture, Sample};
-use columbina_audio::graph::Purpose;
-use columbina_media::AudioFormat;
+use clavilux_audio::graph::Purpose;
+use clavilux_media::AudioFormat;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -13,9 +13,9 @@ const RATE: Rate = Rate { num: 25, den: 1 };
 
 fn media(sample: Sample) -> Media {
     let file = fixture(sample).expect("the local PCM fixture");
-    let mut media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+    let mut media = clavilux_model::Shared::into_inner(Project::sample().media.remove(0));
     media.path = file.path.to_string_lossy().into_owned();
-    media.facts = columbina_media::probe(&file.path).unwrap();
+    media.facts = clavilux_media::probe(&file.path).unwrap();
     media
 }
 
@@ -134,7 +134,7 @@ fn solo_addresses_original_positions_and_respects_inactive_and_muted_channels() 
     assert!(project(&media, RATE, 50, &[], Some(0)).is_err());
     assert_eq!(
         project(&media, RATE, 50, &[], None).unwrap().timelines[0].tracks,
-        [] as [columbina_model::Shared<Track>; 0]
+        [] as [clavilux_model::Shared<Track>; 0]
     );
 }
 

@@ -4,7 +4,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use columbina_model::ColorRange;
+use clavilux_model::ColorRange;
 use ff::format::Pixel;
 use ffmpeg_next as ff;
 
@@ -47,7 +47,7 @@ pub enum PictureFormat {
     /// (`ProRes` RAW, [`crate::prores_raw`]). It has no planes: its samples, what its file says of
     /// its sensor and how it is to be developed are its [`NativePicture::mosaic`], and its width
     /// and height are those of the picture that it develops into, R, G, B and A of half floats of
-    /// linear light in the primaries of BT.2020 ([`columbina_raw::WORKING`]), as
+    /// linear light in the primaries of BT.2020 ([`clavilux_raw::WORKING`]), as
     /// [`PictureFormat::RgbaF16`] holds them ([`PictureFormat::drawn`]). The graphics card
     /// develops it as it is uploaded; on the processor it is developed by
     /// [`NativePicture::developed`].
@@ -207,17 +207,17 @@ pub struct NativePicture {
 
 /// The mosaic of a picture of camera raw that the engine develops itself, what its file says of
 /// its sensor, and how it is to be developed: the settings of a clip in force, made gains, a
-/// matrix and a way of demosaicing ([`columbina_raw::Develop`]). The samples and the sensor are
+/// matrix and a way of demosaicing ([`clavilux_raw::Develop`]). The samples and the sensor are
 /// shared: a frame that is decoded once is developed with the settings of each clip that shows
 /// it, a picture for each, and only the developing differs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RawMosaic {
     /// The samples of the sensor.
-    pub mosaic: Arc<columbina_raw::Mosaic>,
+    pub mosaic: Arc<clavilux_raw::Mosaic>,
     /// What the file says of the sensor.
-    pub sensor: Arc<columbina_raw::Sensor>,
+    pub sensor: Arc<clavilux_raw::Sensor>,
     /// How it is developed.
-    pub develop: columbina_raw::Develop,
+    pub develop: clavilux_raw::Develop,
 }
 
 // Its floats are those of a file and of settings, made where they are checked to be numbers, so
@@ -226,13 +226,13 @@ impl Eq for RawMosaic {}
 
 impl RawMosaic {
     /// The width and the height of the picture that it develops into: of the area of its mosaic
-    /// that holds the picture, or half of it of [`columbina_raw::Demosaic::Superpixel`] (a third
-    /// of it behind X-Trans, [`columbina_raw::Demosaic::size_behind`]).
+    /// that holds the picture, or half of it of [`clavilux_raw::Demosaic::Superpixel`] (a third
+    /// of it behind X-Trans, [`clavilux_raw::Demosaic::size_behind`]).
     ///
     /// # Errors
-    /// The mosaic, or its area, cannot be developed ([`columbina_raw::develop::area_of`]).
+    /// The mosaic, or its area, cannot be developed ([`clavilux_raw::develop::area_of`]).
     pub fn developed_size(&self) -> Result<(u32, u32), MediaError> {
-        let area = columbina_raw::develop::area_of(&self.mosaic, &self.sensor)
+        let area = clavilux_raw::develop::area_of(&self.mosaic, &self.sensor)
             .map_err(|error| MediaError::Decode(error.to_string()))?;
         let (width, height) = self.develop.demosaic.size_behind(
             self.mosaic.cfa,
@@ -245,13 +245,13 @@ impl RawMosaic {
         Ok((side(width)?, side(height)?))
     }
 
-    /// It developed on the processor: the picture of linear light in [`columbina_raw::WORKING`],
+    /// It developed on the processor: the picture of linear light in [`clavilux_raw::WORKING`],
     /// as floats.
     ///
     /// # Errors
-    /// As [`columbina_raw::develop()`].
-    pub fn developed(&self) -> Result<columbina_raw::Developed, columbina_raw::RawError> {
-        columbina_raw::develop(&self.mosaic, &self.sensor, &self.develop)
+    /// As [`clavilux_raw::develop()`].
+    pub fn developed(&self) -> Result<clavilux_raw::Developed, clavilux_raw::RawError> {
+        clavilux_raw::develop(&self.mosaic, &self.sensor, &self.develop)
     }
 }
 
@@ -262,7 +262,7 @@ impl RawMosaic {
 /// It is larger than a picture may be.
 pub(crate) fn picture_of_developed(
     frame: i64,
-    developed: &columbina_raw::Developed,
+    developed: &clavilux_raw::Developed,
 ) -> Result<NativePicture, MediaError> {
     let side = |size: usize| {
         u32::try_from(size).map_err(|_| MediaError::Decode("a picture too large".into()))
@@ -451,7 +451,7 @@ impl NativePicture {
         })
     }
 
-    /// A picture of a mosaic developed on the processor ([`columbina_raw::develop()`]), as it
+    /// A picture of a mosaic developed on the processor ([`clavilux_raw::develop()`]), as it
     /// is developed on the graphics card: R, G, B and A of half floats of linear light in the
     /// primaries of BT.2020 ([`PictureFormat::RgbaF16`]), alpha 1, of its number and its mark of
     /// a mirror. None of a picture of any other format, which is what it is already. This is for

@@ -11,19 +11,19 @@ from pathlib import Path
 
 import pytest
 
-import columbina.fs
-import columbina.session
-import columbina.spill.local
-import columbina.tools
-from columbina.builtin_tools import read
-from columbina.fs import FS, Access, locate
-from columbina.kernel import Context
-from columbina.llm import ToolCallBlock
-from columbina.session import SESSIONS, Session
-from columbina.session.store import workspace_key
-from columbina.spill import SPILL, Saved, SpillStore
-from columbina.spill.local import FOLD_AT, Fold, Local, sweep
-from columbina.tools import TOOLS, ToolRun
+import clavilux.fs
+import clavilux.session
+import clavilux.spill.local
+import clavilux.tools
+from clavilux.builtin_tools import read
+from clavilux.fs import FS, Access, locate
+from clavilux.kernel import Context
+from clavilux.llm import ToolCallBlock
+from clavilux.session import SESSIONS, Session
+from clavilux.session.store import workspace_key
+from clavilux.spill import SPILL, Saved, SpillStore
+from clavilux.spill.local import FOLD_AT, Fold, Local, sweep
+from clavilux.tools import TOOLS, ToolRun
 from support.spellings import needs_case_ignored
 
 DAY = 24 * 60 * 60
@@ -38,7 +38,7 @@ def work(tmp_path: Path) -> Path:
 
 @pytest.fixture
 async def session(ctx: Context, work: Path) -> Session:
-    await ctx.plugin(columbina.session)
+    await ctx.plugin(clavilux.session)
     return ctx.use(SESSIONS).create(ctx, work, session_id="s-1")
 
 
@@ -93,7 +93,7 @@ def test_a_file_that_is_there_is_never_written_over(
 ) -> None:
     # The names are drawn at random. Should one come up twice, another one is drawn.
     drawn = iter(["aaaaaaaa", "aaaaaaaa", "bbbbbbbb"])
-    monkeypatch.setattr("columbina.spill.local._drawn", lambda: next(drawn))
+    monkeypatch.setattr("clavilux.spill.local._drawn", lambda: next(drawn))
 
     first = store.save_text(session, work, "out.txt", "first")
     second = store.save_text(session, work, "out.txt", "second")
@@ -106,7 +106,7 @@ def test_a_file_that_is_there_is_never_written_over(
 def test_names_that_never_stop_coming_up_twice_are_an_error(
     store: Local, session: Session, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("columbina.spill.local._drawn", lambda: "aaaaaaaa")
+    monkeypatch.setattr("clavilux.spill.local._drawn", lambda: "aaaaaaaa")
     store.save_text(session, work, "out.txt", "first")
 
     with pytest.raises(OSError, match="no free name"):
@@ -197,7 +197,7 @@ def test_a_text_that_cannot_be_written_whole_leaves_no_file(
     def full(descriptor: int, data: memoryview) -> int:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("columbina.spill.local._put", full)
+    monkeypatch.setattr("clavilux.spill.local._put", full)
 
     with pytest.raises(OSError, match="No space left"):
         store.save_text(session, work, "out.txt", "text")
@@ -212,7 +212,7 @@ def test_a_disk_that_takes_a_piece_in_parts_is_given_all_of_it(
     def a_little(descriptor: int, data: memoryview) -> int:
         return os.write(descriptor, data[:3])
 
-    monkeypatch.setattr("columbina.spill.local._put", a_little)
+    monkeypatch.setattr("clavilux.spill.local._put", a_little)
 
     saved = store.save_text(session, work, "out.txt", "0123456789")
 
@@ -294,7 +294,7 @@ def broken_one_by_one(text: str, at: int) -> str:
 
 def test_the_same_breaks_are_made_however_a_text_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
     # With lines of three characters, every text of up to eight is tried, cut in every place.
-    monkeypatch.setattr("columbina.spill.local.FOLD_AT", 3)
+    monkeypatch.setattr("clavilux.spill.local.FOLD_AT", 3)
     for size in range(9):
         for characters in itertools.product("a\r\n", repeat=size):
             text = "".join(characters)
@@ -327,7 +327,7 @@ def test_a_line_of_many_million_characters_is_broken_in_the_time_it_takes_to_rea
 def test_a_text_that_comes_a_character_at_a_time_is_broken_in_the_same_places(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("columbina.spill.local.FOLD_AT", 3)
+    monkeypatch.setattr("clavilux.spill.local.FOLD_AT", 3)
     for characters in itertools.product("a\r\n", repeat=7):
         text = "".join(characters)
         fold = Fold()
@@ -438,7 +438,7 @@ def test_a_file_whose_end_cannot_be_written_is_closed_all_the_same(
 
     file = store.open(session, work, "out.txt")
     file.write(b"one\xe6")
-    monkeypatch.setattr("columbina.spill.local._put", full)
+    monkeypatch.setattr("clavilux.spill.local._put", full)
     monkeypatch.setattr(os, "close", closing)
 
     with pytest.raises(OSError, match="No space left"):
@@ -480,8 +480,8 @@ def test_a_text_whose_file_cannot_be_closed_leaves_no_file(
 
 
 async def seam_with(ctx: Context, root: Path) -> SpillStore:
-    await ctx.plugin(columbina.fs)
-    await ctx.plugin(columbina.spill.local, {"root": root})
+    await ctx.plugin(clavilux.fs)
+    await ctx.plugin(clavilux.spill.local, {"root": root})
     return ctx.use(SPILL)
 
 
@@ -522,7 +522,7 @@ async def test_the_read_tool_shows_every_character_of_what_was_saved(
 ) -> None:
     # This is what the breaks are for. The lines end the way Windows ends them.
     store = await seam_with(ctx, tmp_path / "home" / "spill")
-    await ctx.plugin(columbina.tools)
+    await ctx.plugin(clavilux.tools)
     await ctx.plugin(read)
     full, long = "x" * FOLD_AT, "y" * (2 * FOLD_AT + 500)
     file = store.open(session, work, "powershell-output.txt")
@@ -560,7 +560,7 @@ async def test_what_was_saved_for_another_working_directory_is_out_of_reach(
 async def test_without_a_seam_of_the_file_system_text_is_saved_all_the_same(
     ctx: Context, session: Session, work: Path, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.spill.local, {"root": tmp_path / "home" / "spill"})
+    await ctx.plugin(clavilux.spill.local, {"root": tmp_path / "home" / "spill"})
 
     saved = ctx.use(SPILL).save_text(session, work, "out.txt", "text")
 
@@ -639,7 +639,7 @@ async def test_old_files_are_removed_when_the_program_starts(ctx: Context, tmp_p
     old = aged(root / "ws" / "s-1" / "aaaa-out.txt", 31)
     fresh = aged(root / "ws" / "s-1" / "bbbb-out.txt", 1)
 
-    await ctx.plugin(columbina.spill.local, {"root": root, "keep_days": 30})
+    await ctx.plugin(clavilux.spill.local, {"root": root, "keep_days": 30})
     async with asyncio.timeout(5):
         while old.exists():  # noqa: ASYNC110 - the removal is done in a thread, which sets no event
             await asyncio.sleep(0.01)
@@ -658,10 +658,10 @@ async def test_old_files_that_cannot_be_looked_through_do_not_keep_the_program_f
     def broken(root: Path, *, keep_days: float) -> int:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr("columbina.spill.local.sweep", broken)
+    monkeypatch.setattr("clavilux.spill.local.sweep", broken)
     root = tmp_path / "home" / "spill"
 
-    await ctx.plugin(columbina.spill.local, {"root": root})
+    await ctx.plugin(clavilux.spill.local, {"root": root})
     async with asyncio.timeout(5):
         while "could not be looked through" not in caplog.text:  # noqa: ASYNC110 - as above
             await asyncio.sleep(0.01)
@@ -672,7 +672,7 @@ async def test_old_files_that_cannot_be_looked_through_do_not_keep_the_program_f
 async def test_a_program_that_ends_at_once_does_not_wait_for_the_old_files(
     ctx: Context, tmp_path: Path
 ) -> None:
-    await ctx.plugin(columbina.spill.local, {"root": tmp_path / "home" / "spill"})
+    await ctx.plugin(clavilux.spill.local, {"root": tmp_path / "home" / "spill"})
 
     await ctx.fiber.dispose()
 
@@ -680,4 +680,4 @@ async def test_a_program_that_ends_at_once_does_not_wait_for_the_old_files(
 async def test_files_are_kept_for_thirty_days_unless_the_config_says_otherwise(
     ctx: Context, tmp_path: Path
 ) -> None:
-    assert columbina.spill.local.Config(root=tmp_path).keep_days == 30
+    assert clavilux.spill.local.Config(root=tmp_path).keep_days == 30

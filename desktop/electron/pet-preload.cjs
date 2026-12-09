@@ -5,13 +5,13 @@ const subscribe = (channel, callback) => {
   ipcRenderer.on(channel, listener);
   return () => ipcRenderer.removeListener(channel, listener);
 };
-contextBridge.exposeInMainWorld('columbinaPet', {
+contextBridge.exposeInMainWorld('claviluxPet', {
   // A press of the left button with Control is the right click on a Mac, and the page goes by the system.
   platform: process.platform,
-  ready: () => ipcRenderer.invoke('columbina-pet:ready'),
-  onShown: (callback) => subscribe('columbina-pet:shown', callback),
-  onSheet: (callback) => subscribe('columbina-pet:sheet', callback),
-  click: () => ipcRenderer.invoke('columbina-pet:click'),
-  drag: (phase) => ipcRenderer.invoke('columbina-pet:drag', phase),
-  menu: () => ipcRenderer.invoke('columbina-pet:menu'),
+  ready: () => ipcRenderer.invoke('clavilux-pet:ready'),
+  onShown: (callback) => subscribe('clavilux-pet:shown', callback),
+  onSheet: (callback) => subscribe('clavilux-pet:sheet', callback),
+  click: () => ipcRenderer.invoke('clavilux-pet:click'),
+  drag: (phase) => ipcRenderer.invoke('clavilux-pet:drag', phase),
+  menu: () => ipcRenderer.invoke('clavilux-pet:menu'),
 });

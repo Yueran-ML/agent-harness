@@ -15,7 +15,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_model::{Clip, Time, Timeline, Track, TrackAudio, TrackKind};
+use clavilux_model::{Clip, Time, Timeline, Track, TrackAudio, TrackKind};
 use serde_json::{json, Value};
 
 use super::{project_dir, start_in, Client, Engine, Started, Stderr};
@@ -33,7 +33,7 @@ async fn engine_with(dir: &Path, plugins: &Path, args: &[&str]) -> Engine {
         dir,
         args,
         Stderr::Read,
-        &[("COLUMBINA_PLUGINS", plugins.as_os_str())],
+        &[("CLAVILUX_PLUGINS", plugins.as_os_str())],
     )
     .await
     {
@@ -47,13 +47,13 @@ fn install(plugins: &Path, args: &[&str]) {
     let dir = plugins.join("fake-raw");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
-        env!("CARGO_BIN_EXE_columbina-fake-plugin"),
+        env!("CARGO_BIN_EXE_clavilux-fake-plugin"),
         dir.join("fake-raw.exe"),
     )
     .unwrap();
     let manifest = json!({
         "manifest": 1, "id": "fake-raw", "name": "Fake RAW", "version": "0.1.0",
-        "executable": "fake-raw.exe", "args": args, "protocol": 1, "vendor": "Columbina",
+        "executable": "fake-raw.exe", "args": args, "protocol": 1, "vendor": "Clavilux",
         "formats": [{"id": "fraw", "name": "Fake RAW", "extensions": ["fraw"]}],
     });
     std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
@@ -119,7 +119,7 @@ fn track(id: &str, clips: Vec<Clip>) -> Track {
         name: id.into(),
         enabled: true,
         locked: false,
-        clips: columbina_model::shared::shared(clips),
+        clips: clavilux_model::shared::shared(clips),
         transitions: vec![],
         language: String::new(),
         cues: vec![],
@@ -134,17 +134,17 @@ fn timeline(id: &str, tracks: Vec<Track>) -> Timeline {
     Timeline {
         id: id.into(),
         name: id.into(),
-        rate: columbina_model::Rate { num: 25, den: 1 },
+        rate: clavilux_model::Rate { num: 25, den: 1 },
         width: 64,
         height: 36,
         sample_rate: RATE,
-        tracks: columbina_model::shared::shared(tracks),
-        grade: columbina_model::Grade::default(),
-        buses: vec![columbina_model::Bus::first()],
+        tracks: clavilux_model::shared::shared(tracks),
+        grade: clavilux_model::Grade::default(),
+        buses: vec![clavilux_model::Bus::first()],
         vcas: vec![],
         track_groups: vec![],
-        audio: columbina_model::TimelineAudio::default(),
-        start_timecode: columbina_model::Timecode::ZERO,
+        audio: clavilux_model::TimelineAudio::default(),
+        start_timecode: clavilux_model::Timecode::ZERO,
         markers: vec![],
         multicam: None,
     }
@@ -246,7 +246,7 @@ async fn the_sound_of_camera_raw_is_taken_in_drawn_and_exported_as_its_plugin_re
     let file = dir.path().join("sound-out.wav");
     let rendered = exported(&mut client, &file).await;
     assert_eq!(rendered["state"], "done", "{rendered}");
-    let mut decoder = columbina_media::AudioDecoder::open(&file, None).unwrap();
+    let mut decoder = clavilux_media::AudioDecoder::open(&file, None).unwrap();
     let mut written = Vec::new();
     while let Some(run) = decoder.next().unwrap() {
         written.extend(run.data);
@@ -273,11 +273,11 @@ async fn the_sound_of_camera_raw_is_heard_in_the_mix_of_its_timeline_as_it_plays
     ) {
         return;
     }
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         assert_ne!(
-            std::env::var("COLUMBINA_REQUIRE_GPU").as_deref(),
+            std::env::var("CLAVILUX_REQUIRE_GPU").as_deref(),
             Ok("1"),
-            "COLUMBINA_REQUIRE_GPU=1 and no graphics card"
+            "CLAVILUX_REQUIRE_GPU=1 and no graphics card"
         );
         return;
     }
@@ -443,11 +443,11 @@ async fn a_plugin_that_dies_as_its_sound_is_read_is_told_of_and_the_engine_goes_
 #[tokio::test]
 async fn a_plugin_that_dies_as_its_sound_plays_leaves_it_silent_and_told_of_and_the_timeline_plays_on(
 ) {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         assert_ne!(
-            std::env::var("COLUMBINA_REQUIRE_GPU").as_deref(),
+            std::env::var("CLAVILUX_REQUIRE_GPU").as_deref(),
             Ok("1"),
-            "COLUMBINA_REQUIRE_GPU=1 and no graphics card"
+            "CLAVILUX_REQUIRE_GPU=1 and no graphics card"
         );
         return;
     }

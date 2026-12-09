@@ -89,8 +89,8 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use columbina_media::{ColorFacts, NativePicture};
-pub use columbina_media::{ColorRange, YuvMatrix};
+use clavilux_media::{ColorFacts, NativePicture};
+pub use clavilux_media::{ColorRange, YuvMatrix};
 
 use crate::plane::Plane;
 
@@ -108,12 +108,12 @@ pub struct YuvCoding {
 
 impl YuvCoding {
     /// The coding of the pictures of a file of `width` × `height` whose colours are `color`,
-    /// as the file says or players take it ([`YuvMatrix::of`], [`columbina_media::levels`]).
+    /// as the file says or players take it ([`YuvMatrix::of`], [`clavilux_media::levels`]).
     #[must_use]
     pub fn of_facts(color: &ColorFacts, width: u32, height: u32) -> YuvCoding {
         YuvCoding {
             matrix: YuvMatrix::of(color, width, height),
-            range: columbina_media::levels(color),
+            range: clavilux_media::levels(color),
         }
     }
 
@@ -486,7 +486,7 @@ pub(crate) fn program_layout(
     }
     if left_out > 0 && !LEFT_OUT.swap(true, Ordering::Relaxed) {
         eprintln!(
-            "columbina: {left_out} planes of grades are not bound: a stage of this card samples \
+            "clavilux: {left_out} planes of grades are not bound: a stage of this card samples \
              {room} textures for its colour at most, and the nodes that read them are drawn \
              without them"
         );
@@ -850,7 +850,7 @@ mod tests {
     #[test]
     fn window_tail_growth_keeps_later_grade_and_stage_parameter_addresses_in_data() {
         use crate::grade::{stage_of, stage_of_grades, GradeOptions, NoLuts};
-        use columbina_model::grade::{
+        use clavilux_model::grade::{
             Grade, Link, Node, NodeKind, Port, Window, WindowShape, OUTPUT, SOURCE,
         };
         let grade = |id: &str, window: bool| {

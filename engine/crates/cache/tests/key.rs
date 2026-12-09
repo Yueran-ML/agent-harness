@@ -4,16 +4,16 @@
 //! Selecting is not here: what is selected is not in the project at all, so it cannot be in a
 //! key that is made of the project.
 
-use columbina_cache::key::Memo;
-use columbina_cache::{
+use clavilux_cache::key::Memo;
+use clavilux_cache::{
     key_of_value, Beside, Engine, Key, Keys, Outside, CACHE_VERSION, CLIP_AFTER_SOURCE, CLIP_NEVER,
     GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,
 };
-use columbina_model::grade::Group;
-use columbina_model::project::{Clip, Project, Timeline, Track, TrackKind, Transition};
-use columbina_model::shared::shared;
-use columbina_model::super_scale::in_force_all;
-use columbina_model::{Rate, Science, Shared, Time};
+use clavilux_model::grade::Group;
+use clavilux_model::project::{Clip, Project, Timeline, Track, TrackKind, Transition};
+use clavilux_model::shared::shared;
+use clavilux_model::super_scale::in_force_all;
+use clavilux_model::{Rate, Science, Shared, Time};
 use serde_json::{json, Map, Value};
 
 /// A frame of the sample's clip `c1`, which lies over the frames 0 to 99 of its timeline.
@@ -59,9 +59,9 @@ fn the_key_of_a_value_is_the_one_that_was_worked_out_by_hand() {
     // tells of): were it to change, every cache that there is would be lost without a word.
     let value = json!({ "b": [1, 2.5, "x", null, true], "a": -3 });
 
-    let key = key_of_value("columbina.cache.test", &value);
+    let key = key_of_value("clavilux.cache.test", &value);
 
-    assert_eq!(key.hex(), "c3770c957d32178e46351397c4525ea2");
+    assert_eq!(key.hex(), "3b1ff53010d73f61dbdf83742fca5a01");
 }
 
 #[test]
@@ -220,8 +220,8 @@ fn what_decides_no_pixel_of_a_clip_leaves_its_keys_as_they_were() {
     // What a clip is known by is not in the key of the span either.
     // Nor are the settings of the cache of the project, where they draw no clip otherwise.
     let mut set_up = Project::sample();
-    set_up.cache.mode = columbina_model::CacheMode::User;
-    set_up.cache.format = columbina_model::CacheFormat::Lossy;
+    set_up.cache.mode = clavilux_model::CacheMode::User;
+    set_up.cache.format = clavilux_model::CacheFormat::Lossy;
     assert_eq!(pair(&set_up), before);
 
     let mut renamed = Project::sample();
@@ -933,7 +933,7 @@ fn a_smooth_cut_and_its_settings_change_the_span_about_its_cut_as_a_transition_o
 /// The grade of a clip whose one corrector, `n1`, is fed by the source and gives the output, as
 /// it is written: with `UltraNR` of the thresholds `luma` and `chroma` in it where they are some.
 fn graded(nr: Option<(f64, f64)>) -> Value {
-    let mut node = serde_json::to_value(columbina_model::Node::corrector("n1")).unwrap();
+    let mut node = serde_json::to_value(clavilux_model::Node::corrector("n1")).unwrap();
     if let Some((luma, chroma)) = nr {
         node["params"]["motion"] = json!({
             "spatial": { "mode": "ultra", "luma": luma, "chroma": chroma },

@@ -3,7 +3,7 @@
  * operations that change it, what the engine tells, and the page's own copy of the project,
  * kept as the engine tells of every change. See engine/PROTOCOL.md.
  *
- * The page reaches the engine only through the shell (`window.columbina.engine`): it names no
+ * The page reaches the engine only through the shell (`window.clavilux.engine`): it names no
  * path to it, and holds no handle of the window.
  */
 import type { EngineBridge, EngineCallContext } from '../bridge';
@@ -3030,7 +3030,7 @@ export interface PhotoImportProgress {
 export type PhotoOmission = 'icloud' | 'referenced' | 'missing' | 'unreadable' | 'not_still' | 'refused' | 'apple';
 
 /**
- * What an import of photos did (`columbina video import-photos`): the photos that it added, those
+ * What an import of photos did (`clavilux video import-photos`): the photos that it added, those
  * that the project had already, the videos added as media, the albums made, its steps to undo (a
  * batch each), and what it left out and noted, the first thousand of each with their counts.
  * `cancelled` where the page stopped it: what it did up to then stays, and a run again goes on.

@@ -12,7 +12,7 @@
 //!   `video.job.finished` tells, as it changes no clip and no id. Of beats that tell no downbeats,
 //!   one is taken every bar of the meter. A clip of fewer than two beats fails as `no_beats`.
 //! - **Plans.** The stretch's sound at 22 050 Hz, mono, read a block at a time into the features of
-//!   `columbina_ai::sound::music`, whose jumps and plans are asked for `length` in seconds.
+//!   `clavilux_ai::sound::music`, whose jumps and plans are asked for `length` in seconds.
 //! - **Laid on the timeline** ([`laid`], [`changes_of`]): the pieces one after another from the
 //!   clip's start, each starting where the music has played to by then, to the nearest frame;
 //!   each but the last from its beat in the media (the first from the clip's own start), and the
@@ -38,9 +38,9 @@
               one"
 )]
 
-use columbina_ai::sound::music::{self, Features, Music, Plan};
-use columbina_model::beats::{Beats, BeatsRef, BEATS_VERSION};
-use columbina_model::{Clip, Media, Project, Rate, Source, Time, Timeline, Track, TrackKind};
+use clavilux_ai::sound::music::{self, Features, Music, Plan};
+use clavilux_model::beats::{Beats, BeatsRef, BEATS_VERSION};
+use clavilux_model::{Clip, Media, Project, Rate, Source, Time, Timeline, Track, TrackKind};
 use serde::Deserialize;
 use serde_json::{json, Value};
 

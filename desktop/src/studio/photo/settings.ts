@@ -163,7 +163,7 @@ export function settingsGiven(settings: PastedSettings): boolean {
 }
 
 /** Where the parts that each dialog chose last are kept, in this window: Lightroom's dialogs keep them. */
-export const PARTS_KEPT = { copy: 'columbina.photo.copyParts', sync: 'columbina.photo.syncParts', reset: 'columbina.photo.resetParts' } as const;
+export const PARTS_KEPT = { copy: 'clavilux.photo.copyParts', sync: 'clavilux.photo.syncParts', reset: 'clavilux.photo.resetParts' } as const;
 export type PartsDialog = keyof typeof PARTS_KEPT;
 
 /** The parts that a dialog chose last, as they were kept; what it chooses at first where none were, or they cannot be read. */

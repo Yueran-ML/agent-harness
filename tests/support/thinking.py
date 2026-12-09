@@ -2,8 +2,8 @@
 
 from collections.abc import AsyncIterator
 
-from columbina.llm import Chunk, LlmRequest, SystemMessage, UserMessage
-from columbina.llm.adapters.scripted import Scripted
+from clavilux.llm import Chunk, LlmRequest, SystemMessage, UserMessage
+from clavilux.llm.adapters.scripted import Scripted
 
 __all__ = ["Thinking", "instructions_now", "system_text", "told_of_the_effort"]
 

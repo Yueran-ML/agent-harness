@@ -1,7 +1,7 @@
 //! The keys of nodes drawn for Object Removal: the size of the analysis, a picture drawn
 //! stabilized put back where it lies in the source, and the key of a window drawn over the
 //! upright picture of the source whatever the clip's transform. Without ffmpeg or a card the test
-//! that draws is skipped, unless `COLUMBINA_REQUIRE_FFMPEG` and `COLUMBINA_REQUIRE_GPU` are 1.
+//! that draws is skipped, unless `CLAVILUX_REQUIRE_FFMPEG` and `CLAVILUX_REQUIRE_GPU` are 1.
 //!
 //! None of these has run yet: they were written without a build (2026-11-28).
 //!
@@ -14,8 +14,8 @@
 
 use std::sync::Arc;
 
-use columbina_compose::grade::{evaluate_picture_showing, GradeOptions, Look, NoLuts, Show};
-use columbina_model::grade::{
+use clavilux_compose::grade::{evaluate_picture_showing, GradeOptions, Look, NoLuts, Show};
+use clavilux_model::grade::{
     Grade, Link, Node, NodeKind, Port, Window, WindowShape, OUTPUT, SOURCE,
 };
 
@@ -88,7 +88,7 @@ fn the_analysis_is_of_the_upright_source_made_at_most_1280_long() {
         still: false,
         width,
         height,
-        rate: columbina_model::Rate { num: 25, den: 1 },
+        rate: clavilux_model::Rate { num: 25, den: 1 },
         codec: "h264".into(),
         bits: 8,
         rotation,
@@ -139,7 +139,7 @@ fn what_a_stabilizer_moved_is_put_back_where_it_lies_in_the_source() {
 #[test]
 #[allow(clippy::cast_precision_loss, reason = "counts of pixels made a mean")]
 fn the_key_of_a_window_is_drawn_over_the_upright_source_whatever_the_clip_s_transform() {
-    if columbina_compose::gpu_for_tests().is_none() {
+    if clavilux_compose::gpu_for_tests().is_none() {
         return;
     }
     let Some(made) = test_media::media(Sample::Portrait) else {
@@ -150,7 +150,7 @@ fn the_key_of_a_window_is_drawn_over_the_upright_source_whatever_the_clip_s_tran
     {
         let media = &mut *project.media[0];
         media.path = made.path.to_string_lossy().into_owned();
-        media.facts = columbina_media::probe(&made.path).unwrap();
+        media.facts = clavilux_media::probe(&made.path).unwrap();
     }
     let grade = windowed();
     {

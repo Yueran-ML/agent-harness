@@ -3,8 +3,8 @@
 //! their ranges and out of them, and now and then what is not settings at all; and colours of
 //! media set by hand, of media that is there and of media that is not.
 
-use columbina_model::color_management::spaces;
-use columbina_model::{Levels, Op, Project};
+use clavilux_model::color_management::spaces;
+use clavilux_model::{Levels, Op, Project};
 use serde_json::{json, Value};
 
 /// The settings that a patch sets, each with values that it may take, and some that it may not.
@@ -170,12 +170,12 @@ pub fn color_op_of(project: &Project, n: [usize; 4]) -> Op {
     // refused.
     let lut = match n[2] / 4 % 5 {
         0 | 1 => None,
-        2 => Some(columbina_model::color_management::LutPair::default()),
-        3 => Some(columbina_model::color_management::LutPair {
+        2 => Some(clavilux_model::color_management::LutPair::default()),
+        3 => Some(clavilux_model::color_management::LutPair {
             one: None,
             three: Some("Film/Look.cube".to_owned()),
         }),
-        _ => Some(columbina_model::color_management::LutPair {
+        _ => Some(clavilux_model::color_management::LutPair {
             one: Some("../up.cube".to_owned()),
             three: None,
         }),

@@ -1,6 +1,6 @@
 // The engine of the studio, as the main process starts it and talks to it. See engine/PROTOCOL.md.
 //
-// The main process starts `columbina-engine --project <dir>` without `--headless`: the engine is
+// The main process starts `clavilux-engine --project <dir>` without `--headless`: the engine is
 // its own, keeps its stdin open while it lives, and ends when that is closed. Where another engine
 // has the project open already (an agent's, without a window), it is reached there instead. Each
 // engine is reached on two connections: one for everything, and one of its own for the view, whose
@@ -12,6 +12,11 @@ const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 
 const PROTOCOL = 2;
+/**
+ * The least `features` that an engine must tell in `hello` for this application to use it (PROTOCOL.md, `hello`).
+ * An engine that tells none, one built before 0.2.0, is of features 0.
+ */
+const FEATURES = 1;
 /**
  * How long an engine is given to say where it listens, in milliseconds; and again after each step that it says it
  * has made in reading the project (`project_recovery` with a `progress` that grew), up to `RECOVERY_MOST_MS` in all.
@@ -51,8 +56,11 @@ const LIBRARIES_MISSING = 0xC0000135;
  */
 const NOT_LOADED = /\bLibrary not loaded: (.+)/;
 
-/** The addresses at which an engine listens: a pipe of this machine, or a socket of this user. */
-const PIPE = /^\\\\\.\\pipe\\columbina-engine-[0-9a-f]{16}$/;
+/**
+ * The addresses at which an engine listens: a pipe of this machine, or a socket of this user. An engine of Columbina, which
+ * may still hold a project that Clavilux opens, named its pipe and the directory of its sockets by the old name.
+ */
+const PIPE = /^\\\\\.\\pipe\\(?:clavilux|columbina)-engine-[0-9a-f]{16}$/;
 const SOCKET = /^[0-9a-f]{16}\.sock$/;
 
 /** An error of the engine, with its code and data where the engine gave them. */
@@ -65,7 +73,7 @@ function failure(message, code = null, data = undefined) {
  * `engine.lock`, may come from anywhere. On Windows a pipe of this machine of the engine's name,
  * never a pipe of another machine, to which Windows would sign in. Elsewhere a socket of that name
  * in a directory that an engine makes its sockets in, of the name that it gives one
- * (`columbina-<uid>` of this user, or `columbina`), which is this user's, is no link, and no other
+ * (`clavilux-<uid>` of this user, or `clavilux`, or those of Columbina), which is this user's, is no link, and no other
  * user may open, as the engine takes it. Where that directory is follows the environment that the
  * engine was started with (`TMPDIR`, `XDG_RUNTIME_DIR`), which need not be this one's: an engine
  * that cron or `env -i` started makes its sockets in `/tmp`, and the desktop's in the `TMPDIR` of
@@ -76,11 +84,11 @@ function engineAt(address, rules) {
   if (typeof address !== 'string') return false;
   if (rules.platform === 'win32') return PIPE.test(address);
   // The entries are looked at by paths without the slashes that may end them, as a path that ends with one names what a link
-  // there leads to: the directory of `/tmp/columbina-501//<hash>.sock` is `/tmp/columbina-501/` to `dirname`.
+  // there leads to: the directory of `/tmp/clavilux-501//<hash>.sock` is `/tmp/clavilux-501/` to `dirname`.
   const socket = address.replace(/\/+$/, '');
   if (!path.posix.isAbsolute(socket) || !SOCKET.test(path.posix.basename(socket))) return false;
   const directory = path.posix.dirname(socket).replace(/\/+$/, '');
-  if (!['columbina', `columbina-${rules.uid}`].includes(path.posix.basename(directory))) return false;
+  if (!['clavilux', `clavilux-${rules.uid}`, 'columbina', `columbina-${rules.uid}`].includes(path.posix.basename(directory))) return false;
   try {
     // A directory, not a link to one, of this user, that the group and others cannot open.
     const made = lstatSync(directory);
@@ -236,6 +244,22 @@ function wireOf(socket, { notified, gone }) {
       socket.destroy();
     },
   };
+}
+
+/**
+ * Refuse an engine older than this application needs, saying both versions; `version` is this application's. Such an
+ * engine is not tried again: an older program does not become newer while it is waited for.
+ */
+function checkFeatures(hello, version) {
+  const features = hello?.features === undefined ? 0 : hello.features;
+  if (Number.isSafeInteger(features) && features >= FEATURES) return;
+  const engine = typeof hello?.engine === 'string' && hello.engine ? hello.engine : 'of an unknown version';
+  const told = Number.isSafeInteger(features) ? `features ${features}` : `features ${JSON.stringify(features)}`;
+  const error = failure(
+    `The engine ${engine} is older than this application ${version ?? 'of an unknown version'} (it tells ${told}, and the application needs ${FEATURES}). `
+    + 'Update the engine with the application, or build engine/ of the repository again.',
+  );
+  throw Object.assign(error, { older: true });
 }
 
 /** Say hello as the desktop, and check that the engine there has this project open. */
@@ -483,6 +507,8 @@ async function sessionAt(socket, address, started, options, rules, takeOver = fa
         return null;
       }
     }
+    // After the yield: a headless engine that is older is asked to yield all the same, and one of this application started.
+    checkFeatures(hello, options.version);
     const other = await connectTo(address);
     if (!other) throw failure(`The engine did not answer a second connection at ${address}.`);
     // Every connection that said hello is told of every change: the main one hands them on.
@@ -570,6 +596,7 @@ async function openEngine(options) {
         until = Date.now() + OPEN_MS;
         continue;
       } catch (error) {
+        if (error.older) throw error;
         why = error.message;
         await moment();
         continue;
@@ -581,4 +608,4 @@ async function openEngine(options) {
   throw failure(`No engine for the project ${options.project} could be reached: ${why}.`);
 }
 
-module.exports = { openEngine, engineAt, PROTOCOL };
+module.exports = { openEngine, engineAt, PROTOCOL, FEATURES };

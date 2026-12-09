@@ -35,7 +35,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  delete (window as { columbina?: unknown }).columbina;
+  delete (window as { clavilux?: unknown }).clavilux;
 });
 
 const SESSION = 4;
@@ -217,7 +217,7 @@ describe('the pointer over the viewer on macOS', () => {
   });
 
   it('tells a click with Control on a Mac as one of the right button, with Control held as no key, and keeps its menu from the page', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     const { bridge, heard, viewer } = mount();
     bridge.taken(true);
     // As Chromium tells a click with Control on a Mac: the left button pressed, a menu at once, the button released, and no click.
@@ -245,7 +245,7 @@ describe('the pointer over the viewer on macOS', () => {
   });
 
   it('tells a click with Control as one of the left button with Ctrl held where the system is not macOS', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     const { bridge, viewer } = mount();
     bridge.taken(true);
     press(viewer, 0, 1, OVER, { ctrlKey: true });
@@ -437,7 +437,7 @@ describe('the pointer over the viewer on macOS', () => {
     const bridge = shell();
     followViewerPointer(bridge);
     const shownOn = (platform: string, notice: Parameters<typeof StudioViewer>[0]['notice']) => {
-      (window as { columbina?: unknown }).columbina = { platform };
+      (window as { clavilux?: unknown }).clavilux = { platform };
       const shown = render(<StudioViewer bridge={bridge} native active monitor="timeline" notice={notice} onRetry={() => {}} />);
       drawFrame();
       const box = shown.container.querySelector<HTMLElement>('[data-test="viewer-box"]')!;

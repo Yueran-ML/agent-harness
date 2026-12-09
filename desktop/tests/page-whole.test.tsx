@@ -117,7 +117,7 @@ const tasks = [
   { id: 's-2', modified_ms: Date.now() - 3 * 3_600_000, first_input: 'Write the notes.' },
 ];
 const able = {
-  protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work',
+  protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work',
   commands: [{ name: 'compact', summary: '' }, { name: 'model', summary: '' }, { name: 'permissions', summary: '' }],
 };
 /** What was said in the first task, and the same with a second turn under way. */
@@ -229,7 +229,7 @@ describe('leaving a task', () => {
         { id: 't2', name: 'There', cwd: 'G:\\other', every: 'day', at: '09:00', last: 5, last_end: 'completed', last_session: 's-far' },
       ],
     };
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), schedules: vi.fn(async () => listed) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), schedules: vi.fn(async () => listed) });
     const task = first();
     page(task);
     const openRun = async (at: number) => {
@@ -262,7 +262,7 @@ describe('leaving a task', () => {
     // The turn would be stopped. A sheet asks, and begins at the answer that changes nothing.
     expect(task.openSession).not.toHaveBeenCalled();
     expect(sheet()?.getAttribute('aria-label')).toBe('Stop the turn that is under way?');
-    expect(sheet()?.querySelector('.sheet-body')?.textContent).toBe('Columbina is still at work on this task. Leaving it stops the turn.');
+    expect(sheet()?.querySelector('.sheet-body')?.textContent).toBe('Clavilux is still at work on this task. Leaving it stops the turn.');
     expect(document.activeElement?.textContent).toBe('Stay here');
     fireEvent.click(button('Stay here'));
     expect(sheet()).toBeNull();
@@ -300,7 +300,7 @@ describe('leaving a task', () => {
   });
 
   it('asks the same before a new task and before another project', async () => {
-    localStorage.setItem('columbina-language', 'ja');
+    localStorage.setItem('clavilux-language', 'ja');
     const task = firstAtWork();
     task.pickFolder = vi.fn(async () => 'D:\\notes');
     page(task);
@@ -373,7 +373,7 @@ describe('a change of what a task may do', () => {
     expect(task.send).not.toHaveBeenCalled();
     expect(sheet()?.getAttribute('aria-label')).toBe('Allow full access?');
     expect(sheet()?.querySelector('.sheet-body')?.textContent)
-      .toBe('Columbina will run commands without asking, and nothing will hold them back.F:\\work');
+      .toBe('Clavilux will run commands without asking, and nothing will hold them back.F:\\work');
     expect(document.activeElement?.textContent).toBe('Cancel');
     expect(one('confirm-permission').textContent).toBe('Allow full access');
     expect(one('confirm-permission').className).toBe('btn btn-bad');
@@ -403,11 +403,11 @@ describe('a change of what a task may do', () => {
     page(task);
     write('/permissions workspace-write');
     await enter();
-    expect(sheet()?.getAttribute('aria-label')).toBe('Let Columbina change files?');
+    expect(sheet()?.getAttribute('aria-label')).toBe('Let Clavilux change files?');
     expect(one('confirm-permission').textContent).toBe('Allow changes');
     expect(one('confirm-permission').className).toBe('btn btn-main');
     expect(sheet()?.querySelector('.sheet-body p')?.textContent)
-      .toBe('Columbina will be able to change the files of this project. It still asks before it runs a command.');
+      .toBe('Clavilux will be able to change the files of this project. It still asks before it runs a command.');
   });
 
   it('is sent quietly from the settings, after the same question', async () => {
@@ -453,7 +453,7 @@ describe('a change of what a task may do', () => {
 describe('the language of the page, as the shell is told of it', () => {
   it('is told when the page is drawn and whenever it changes', async () => {
     const setLanguage = vi.fn(async (_language: string) => {});
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), setLanguage });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), setLanguage });
     page(first());
     await act(async () => {});
     expect(setLanguage.mock.calls).toEqual([['en']]);
@@ -465,12 +465,12 @@ describe('the language of the page, as the shell is told of it', () => {
   });
 
   it('is nothing to the page where the shell does not take it, or has no such call', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), setLanguage: vi.fn(async () => { throw new Error('no'); }) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), setLanguage: vi.fn(async () => { throw new Error('no'); }) });
     page(first());
     await act(async () => {});
     expect(marked('composer')).toHaveLength(1);
     cleanup();
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}) });
     const task = first();
     page(task);
     await act(async () => {});
@@ -483,7 +483,7 @@ describe('the language that the model reasons in, as the program is told of it',
 
   it('is told where the program was told another, and whenever the choice leads to another', async () => {
     const setReasoningLanguage = vi.fn(async (_language: string): Promise<unknown> => ({}));
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), setReasoningLanguage });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), setReasoningLanguage });
     const task = first();
     page(task);
     await act(async () => {});
@@ -491,7 +491,7 @@ describe('the language that the model reasons in, as the program is told of it',
     expect(setReasoningLanguage.mock.calls).toEqual([['none']]);
     chord(',');
     expect([...reasoningIn().options].map(option => option.textContent))
-      .toEqual(['As the interface', 'Chinese', 'English', 'Not set']);
+      .toEqual(['Match interface', 'Chinese', 'English', 'Not set']);
     await act(async () => { fireEvent.change(reasoningIn(), { target: { value: 'interface' } }); });
     expect(setReasoningLanguage).toHaveBeenLastCalledWith('en');
     // The interface speaks another language, and the model reasons in it.
@@ -513,7 +513,7 @@ describe('the language that the model reasons in, as the program is told of it',
     const setReasoningLanguage = vi.fn(async (_language: string): Promise<unknown> => {
       throw new Error('The language of reasoning cannot be kept.');
     });
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), setReasoningLanguage });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), setReasoningLanguage });
     const task = first();
     page(task);
     await act(async () => {});
@@ -526,7 +526,7 @@ describe('the language that the model reasons in, as the program is told of it',
 
   it('is skipped without a word where the shell has no program, and told at a later start', async () => {
     const setReasoningLanguage = vi.fn(async (_language: string): Promise<unknown> => ({ skipped: true }));
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), setReasoningLanguage });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), setReasoningLanguage });
     const task = first();
     page(task);
     await act(async () => {});
@@ -545,7 +545,7 @@ describe('the language that the model reasons in, as the program is told of it',
   });
 
   it('is nothing to a page without a program to tell', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}) });
     const task = first();
     page(task);
     await act(async () => {});
@@ -561,7 +561,7 @@ describe('choosing another model', () => {
       models: service === 'ollama' ? ['qwen3:8b', 'llama3.2:3b']
         : service === 'anthropic' ? ['claude-opus-5-5', 'claude-haiku-5-5'] : ['deepseek-flash', 'deepseek-pro'],
     }));
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), listModels, chooseModel });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), listModels, chooseModel });
     return { listModels, chooseModel };
   };
   /** Open the list of models at the foot of the field, and choose the second one. */
@@ -730,7 +730,7 @@ describe('choosing another model', () => {
 });
 
 describe('files that go with a message', () => {
-  const kept = (...names: string[]) => names.map(name => `.columbina/attachments/20261016-153012/${name}`);
+  const kept = (...names: string[]) => names.map(name => `.clavilux/attachments/20261016-153012/${name}`);
   const notes = { id: 'attachment-1', name: 'notes.md', size: 1200 };
   const shot = { id: 'attachment-2', name: 'shot.png', size: 3_500_000 };
   /** A shell that holds what the dialog gives, and copies what it holds into the project. */
@@ -744,7 +744,7 @@ describe('files that go with a message', () => {
         kept: kept(...ids.map(id => (id === shot.id ? shot.name : notes.name))),
       })),
     };
-    vi.stubGlobal('columbina', bridge);
+    vi.stubGlobal('clavilux', bridge);
     return bridge;
   };
   const attach = async () => { await act(async () => { fireEvent.click(one('attach')); }); };
@@ -768,8 +768,8 @@ describe('files that go with a message', () => {
     await enter();
     expect(bridge.keepAttachments.mock.calls).toEqual([[['attachment-1', 'attachment-2']]]);
     expect(called(task.send)).toEqual([[
-      'Sum these up.\n\nAttached files:\n- .columbina/attachments/20261016-153012/notes.md\n'
-        + '- .columbina/attachments/20261016-153012/shot.png',
+      'Sum these up.\n\nAttached files:\n- .clavilux/attachments/20261016-153012/notes.md\n'
+        + '- .clavilux/attachments/20261016-153012/shot.png',
       false,
     ]]);
     expect(bridge.forgetAttachments.mock.calls).toEqual([[['attachment-1', 'attachment-2']]]);
@@ -793,7 +793,7 @@ describe('files that go with a message', () => {
     expect(files()).toEqual(['notes.md1 KB']);
     write('');
     await act(async () => { fireEvent.click(one('send')); });
-    expect(called(task.send).at(-1)).toEqual(['Attached files:\n- .columbina/attachments/20261016-153012/notes.md', false]);
+    expect(called(task.send).at(-1)).toEqual(['Attached files:\n- .clavilux/attachments/20261016-153012/notes.md', false]);
     expect(files()).toEqual([]);
   });
 
@@ -908,7 +908,7 @@ describe('files that go with a message', () => {
 
   it('are pasted as pictures, which the shell writes into files, and text is pasted as text', async () => {
     const bridge = { ...shell(), attachPasted: vi.fn(async (_pictures: unknown): Promise<unknown> => ({ attached: [shot], refused: [] })) };
-    vi.stubGlobal('columbina', bridge);
+    vi.stubGlobal('clavilux', bridge);
     page(first());
     const picture = new File([new Uint8Array([1, 2, 3])], 'image.png', { type: 'image/png' });
     const pasted = (files: File[], text = '') => ({ clipboardData: { files, getData: (kind: string) => (kind === 'text/plain' ? text : '') } });
@@ -979,12 +979,12 @@ describe('files that go with a message', () => {
       attachmentPicture: vi.fn(async (id: string) => (id === shot.id ? 'data:image/png;base64,AQID' : null)),
       keptPicture: vi.fn(async (where: string) => (where.endsWith('shot.png') ? 'data:image/png;base64,BAUG' : 'file:///C:/x.png')),
     };
-    vi.stubGlobal('columbina', bridge);
+    vi.stubGlobal('clavilux', bridge);
     const sent = log(begin(1), user(`Sum these up.\n\nAttached files:\n${kept('notes.md', 'shot.png', 'other.png').map(where => `- ${where}`).join('\n')}`), reply('Done.'), end(1));
     page(first({ events: sent }));
     await act(async () => {});
     // What the model was given stays as it was; only the pictures are shown beside it.
-    expect(one('said').textContent).toContain('- .columbina/attachments/20261016-153012/shot.png');
+    expect(one('said').textContent).toContain('- .clavilux/attachments/20261016-153012/shot.png');
     expect(bridge.keptPicture.mock.calls.map(([where]) => where)).toEqual(kept('shot.png', 'other.png'));
     // An address of anything but a picture's own data is not shown.
     expect([...one('said-pictures').querySelectorAll('img')].map(picture => [picture.getAttribute('src'), picture.alt]))
@@ -1034,7 +1034,7 @@ describe('a link in the conversation', () => {
     const open = vi.fn();
     const openExternal = vi.fn(async (_address: string) => {});
     vi.stubGlobal('open', open);
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), openExternal });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), openExternal });
     page(first({ events: linked }));
     fireEvent.click(links()[0]);
     fireEvent.click(button('Open it'));
@@ -1099,7 +1099,7 @@ describe('the keys of the page', () => {
   });
 
   it('leave a key pressed with Control alone to the field on macOS, where Control edits the text, and are taken with ⌘ there', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    vi.stubGlobal('clavilux', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
     const task = first({ hello: { ...able, features: ['workflows'] } });
     page(task);
     expect(document.activeElement).toBe(box());
@@ -1131,7 +1131,7 @@ describe('the keys of the page', () => {
   it('are taken with Ctrl in the field too on Windows and Linux, and without the application', () => {
     for (const platform of ['win32', 'linux', undefined]) {
       cleanup();
-      vi.stubGlobal('columbina', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
+      vi.stubGlobal('clavilux', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
       const task = first();
       page(task);
       expect(document.activeElement, platform).toBe(box());
@@ -1184,7 +1184,7 @@ describe('the keys of the page', () => {
   const all = (each: object, outcome: string) => Object.fromEntries(Object.keys(each).map(name => [name, outcome]));
 
   it('leave a key pressed with Control alone on macOS where the keyboard types text, in the search of the tasks too, and are taken with ⌘ there', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    vi.stubGlobal('clavilux', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
     const task = first({ hello: { ...able, features: ['workflows'] } });
     page(task);
     const { typing } = controls();
@@ -1208,7 +1208,7 @@ describe('the keys of the page', () => {
   });
 
   it('are taken with Control on macOS where the keyboard types no text, as in a list or a field that is read only, as they are with Ctrl on Windows', () => {
-    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    vi.stubGlobal('clavilux', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
     const task = first({ hello: { ...able, features: ['workflows'] } });
     page(task);
     const { notTyping } = controls();
@@ -1232,7 +1232,7 @@ describe('the keys of the page', () => {
     const every = { ...typing, ...notTyping };
     for (const platform of ['win32', 'linux', undefined]) {
       cleanup();
-      vi.stubGlobal('columbina', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
+      vi.stubGlobal('clavilux', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
       const task = first();
       page(task);
       expect(fireEvent.keyDown(search(), { key: 'n', ctrlKey: true }), platform).toBe(false);
@@ -1292,7 +1292,7 @@ describe('a question of the agent, on the page', () => {
     fireEvent.click(one('consent-reject'));
     expect(called(task.answer)).toEqual([[7, 'rejected', false]]);
     now({ ...task, approval: null });
-    expect(hint()).toBe('It was not done. You can tell Columbina how to go about it instead.');
+    expect(hint()).toBe('It was not done. You can tell Clavilux how to go about it instead.');
     // Once something is written, the field says what its keys do again.
     write('Use the other script.');
     expect(hint()).toBe('What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.');
@@ -1406,7 +1406,7 @@ describe('a service process that cannot be used', () => {
   });
 
   it('shows its log where the shell can show it', () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), notify: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), notify: vi.fn(async () => {}) });
     const task = first({ connected: false, closed: 'It ended with the code 3.' });
     page(task);
     fireEvent.click(one('show-log'));
@@ -1417,7 +1417,7 @@ describe('a service process that cannot be used', () => {
     const task = first({ status: statusOf({ status: 'stopped', detail: 'The log could not be written.' }) });
     const { now } = page(task);
     expect(one('banner-stopped').querySelector('p')?.textContent)
-      .toBe('This task has stopped and takes nothing more. Start Columbina again to go on with it.');
+      .toBe('This task has stopped and takes nothing more. Start Clavilux again to go on with it.');
     expect(one('banner-stopped').querySelector('details p')?.textContent).toBe('The log could not be written.');
     expect(document.activeElement).toBe(one('restart'));
     fireEvent.click(one('restart'));
@@ -1450,7 +1450,7 @@ describe('a service process that cannot be used', () => {
     vi.useFakeTimers();
     const task = workspaceWith({ hello: null, sessionId: null, status: null, loading: true, folder: 'F:\\work' });
     page(task);
-    expect(one('starting').querySelector('[role="status"]')?.textContent).toBe('Starting Columbina in F:\\work.');
+    expect(one('starting').querySelector('[role="status"]')?.textContent).toBe('Starting Clavilux in F:\\work.');
     expect(marked('cancel-start')).toEqual([]);
     act(() => { vi.advanceTimersByTime(2999); });
     expect(marked('still-starting')).toEqual([]);
@@ -1481,7 +1481,7 @@ describe('telling of what waits while the window is in the background', () => {
   const broken = log(...working.map(event => [event.type, event.data] as [string, Record<string, unknown>]), end(2, 'cancelled'));
   const bridge = () => {
     const notify = vi.fn(async (_notice: { title: string; body: string }) => {});
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), notify });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), notify });
     return notify;
   };
 
@@ -1493,14 +1493,14 @@ describe('telling of what waits while the window is in the background', () => {
     expect(notify).not.toHaveBeenCalled();
     const asking = { ...task, approval: asked() };
     now(asking);
-    expect(notify.mock.calls).toEqual([[{ title: 'Columbina needs your consent', body: 'npm test' }]]);
+    expect(notify.mock.calls).toEqual([[{ title: 'Clavilux needs your consent', body: 'npm test' }]]);
     now({ ...asking });
     expect(notify).toHaveBeenCalledTimes(1);
     // A call that is about no one thing is told of as the service sums it up.
     now({ ...task, approval: asked({ requestId: 8, target: null }) });
-    expect(notify.mock.calls[1]).toEqual([{ title: 'Columbina needs your consent', body: 'Run a command.' }]);
+    expect(notify.mock.calls[1]).toEqual([{ title: 'Clavilux needs your consent', body: 'Run a command.' }]);
     now({ ...task, status: statusOf(), events: finished, projection: projectEvents(finished, false) });
-    expect(notify.mock.calls.slice(2)).toEqual([[{ title: 'Columbina has finished', body: 'Fix the parser.' }]]);
+    expect(notify.mock.calls.slice(2)).toEqual([[{ title: 'Clavilux has finished', body: 'Fix the parser.' }]]);
   });
 
   it('says that the agent has stopped where the turn did not end well, and where the service process ended', () => {
@@ -1509,9 +1509,9 @@ describe('telling of what waits while the window is in the background', () => {
     const task = firstAtWork();
     const { now } = page(task);
     now({ ...task, status: statusOf(), events: broken, projection: projectEvents(broken, false) });
-    expect(notify.mock.calls).toEqual([[{ title: 'Columbina has stopped', body: 'Fix the parser.' }]]);
+    expect(notify.mock.calls).toEqual([[{ title: 'Clavilux has stopped', body: 'Fix the parser.' }]]);
     now({ ...task, status: statusOf(), events: broken, projection: projectEvents(broken, false), connected: false, closed: 'It ended with the code 3.' });
-    expect(notify.mock.calls.slice(1)).toEqual([[{ title: 'Columbina has stopped', body: 'The service process has ended.' }]]);
+    expect(notify.mock.calls.slice(1)).toEqual([[{ title: 'Clavilux has stopped', body: 'The service process has ended.' }]]);
   });
 
   it('says of a service process that never answered that it could not be started', () => {
@@ -1520,7 +1520,7 @@ describe('telling of what waits while the window is in the background', () => {
     const starting = workspaceWith({ hello: null, sessionId: null, status: null, loading: true });
     const { now } = page(starting);
     now({ ...starting, loading: false, connected: false, closed: '' });
-    expect(notify.mock.calls).toEqual([[{ title: 'Columbina has stopped', body: 'The service process could not be started.' }]]);
+    expect(notify.mock.calls).toEqual([[{ title: 'Clavilux has stopped', body: 'The service process could not be started.' }]]);
   });
 
   it('tells of nothing while the window has the keyboard', () => {
@@ -1537,7 +1537,7 @@ describe('telling of what waits while the window is in the background', () => {
   it('tells of nothing where the user chose not to be told', () => {
     const notify = bridge();
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    localStorage.setItem('columbina-tell-me', 'false');
+    localStorage.setItem('clavilux-tell-me', 'false');
     const task = firstAtWork();
     const { now } = page(task);
     now({ ...task, approval: asked() });
@@ -1549,7 +1549,7 @@ describe('telling of what waits while the window is in the background', () => {
     const tell = one('tell-me') as HTMLInputElement;
     expect(tell.checked).toBe(false);
     fireEvent.click(tell);
-    expect(localStorage.getItem('columbina-tell-me')).toBe('true');
+    expect(localStorage.getItem('clavilux-tell-me')).toBe('true');
   });
 
   it('tells of a task that ran at a set time, once', () => {
@@ -1565,7 +1565,7 @@ describe('telling of what waits while the window is in the background', () => {
 
 describe('what the user said, said anew', () => {
   it('is put into the field before what is written there, with a line that says what sending it does', () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}) });
     const task = first();
     const { now } = page(task);
     write('Mind the build.');
@@ -1586,7 +1586,7 @@ describe('what the user said, said anew', () => {
 
 describe('the tools of a task in the bar above it', () => {
   it('have the agent plan, and leave that again, without a line in the conversation', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}) });
     const task = first();
     const { now } = page(task);
     expect(one('plan').getAttribute('aria-pressed')).toBe('false');
@@ -1601,7 +1601,7 @@ describe('the tools of a task in the bar above it', () => {
   });
 
   it('write the conversation into a page, and wait while the agent is at work', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}) });
     const task = first();
     const { now } = page(task);
     await act(async () => { fireEvent.click(one('export')); });
@@ -1612,14 +1612,14 @@ describe('the tools of a task in the bar above it', () => {
   });
 
   it('offer no plan in a conversation of no project', () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}) });
     page(first({ chat: true }));
     expect(marked('plan')).toEqual([]);
     expect(marked('export')).toHaveLength(1);
   });
 
   it('ask for a plan before the first message, though not in a conversation of no project', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}) });
     const task = inTask(first(), 's-3');
     const { now } = page(task);
     expect(one('plan').getAttribute('aria-pressed')).toBe('false');
@@ -1635,7 +1635,7 @@ describe('the tools of a task in the bar above it', () => {
 describe('what the page is called and what stands at its top', () => {
   it('names the window after the folder and the page after what the task began with', () => {
     page(first());
-    expect(document.title).toBe('work · Columbina');
+    expect(document.title).toBe('work · Clavilux');
     expect(document.querySelector('.titlebar-project')?.textContent).toBe('work');
     expect(document.querySelector('.titlebar-project')?.getAttribute('title')).toBe('F:\\work');
     expect(one('title').textContent).toBe('Fix the parser.');
@@ -1643,15 +1643,15 @@ describe('what the page is called and what stands at its top', () => {
   });
 
   it('calls a chat a chat, in the bar of the window and in its name', () => {
-    page(workspaceWith({ chat: true, hello: { ...workspaceWith().hello!, cwd: 'C:\\Users\\me\\Columbina\\chat' } }));
-    expect(document.title).toBe('Chat · Columbina');
+    page(workspaceWith({ chat: true, hello: { ...workspaceWith().hello!, cwd: 'C:\\Users\\me\\Clavilux\\chat' } }));
+    expect(document.title).toBe('Chat · Clavilux');
     expect(document.querySelector('.titlebar-project')?.textContent).toBe('Chat');
-    expect(document.querySelector('.titlebar-project')?.getAttribute('title')).toBe('C:\\Users\\me\\Columbina\\chat');
+    expect(document.querySelector('.titlebar-project')?.getAttribute('title')).toBe('C:\\Users\\me\\Clavilux\\chat');
   });
 
   it('names the window by itself before there is a folder', () => {
     page(workspaceWith({ hasProject: false, hello: null, sessionId: null, status: null, folder: null }));
-    expect(document.title).toBe('Columbina');
+    expect(document.title).toBe('Clavilux');
     expect(one('title').textContent).toBe('');
     // Without a project there is no list of tasks and no field, and the settings have a button of their own.
     expect(marked('sidebar')).toEqual([]);
@@ -1865,7 +1865,7 @@ describe('what the window looks like', () => {
 
   it('tells the shell of the theme, so that the frame of the window goes with it', () => {
     const setTheme = vi.fn(async (_theme: string) => {});
-    vi.stubGlobal('columbina', { setTheme });
+    vi.stubGlobal('clavilux', { setTheme });
     page(first());
     expect(setTheme.mock.calls).toEqual([['moonveil']]);
     expect(document.querySelector('.window')?.hasAttribute('data-native')).toBe(true);
@@ -1878,7 +1878,7 @@ describe('what the window looks like', () => {
     let tell = (_full: boolean) => {};
     const stop = vi.fn();
     const onFullScreen = vi.fn((listener: (full: boolean) => void) => { tell = listener; return stop; });
-    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen });
+    vi.stubGlobal('clavilux', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen });
     const { unmount } = page(first());
     const frame = document.querySelector('.window')!;
     expect(frame.getAttribute('data-native')).toBe('darwin');
@@ -1894,7 +1894,7 @@ describe('what the window looks like', () => {
 
   it('names the system of the window, and hears of full screen on macOS only', () => {
     const onFullScreen = vi.fn(() => () => {});
-    vi.stubGlobal('columbina', { platform: 'win32', setTheme: vi.fn(async () => {}), onFullScreen });
+    vi.stubGlobal('clavilux', { platform: 'win32', setTheme: vi.fn(async () => {}), onFullScreen });
     page(first());
     expect(document.querySelector('.window')?.getAttribute('data-native')).toBe('win32');
     expect(onFullScreen).not.toHaveBeenCalled();
@@ -1905,7 +1905,7 @@ describe('what the window looks like', () => {
     for (const [platform, written] of [['darwin', '⌘B'], ['win32', 'Ctrl+B'], [undefined, 'Ctrl+B']]) {
       cleanup();
       // Without a platform, the page is shown without the application, as in a browser.
-      vi.stubGlobal('columbina', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
+      vi.stubGlobal('clavilux', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
       page(first());
       expect(titled('Hide the list of tasks'), platform).toBe(`Hide the list of tasks (${written})`);
       chord('b');
@@ -1917,7 +1917,7 @@ describe('what the window looks like', () => {
   });
 
   it('counts as the language counts, and asks for the window of the key in the language of its words', async () => {
-    localStorage.setItem('columbina-language', 'zh');
+    localStorage.setItem('clavilux-language', 'zh');
     const task = first({
       projection: { ...projectEvents(said, false), lastInputTokens: 12_000 },
       services: { use: 'deepseek', services: [service('deepseek', 'DeepSeek')] },
@@ -1937,12 +1937,12 @@ describe('what the window looks like', () => {
     fireEvent.change(one('language'), { target: { value: 'ja' } });
     expect(document.documentElement.lang).toBe('ja');
     expect(sheet()?.getAttribute('aria-label')).toBe('設定');
-    expect(localStorage.getItem('columbina-language')).toBe('ja');
+    expect(localStorage.getItem('clavilux-language')).toBe('ja');
     fireEvent.change(one('language'), { target: { value: 'zh' } });
     expect(document.documentElement.lang).toBe('zh-CN');
     // Going by the system again, nothing is kept: the next start asks the system anew.
     fireEvent.change(one('language'), { target: { value: 'system' } });
-    expect(localStorage.getItem('columbina-language')).toBeNull();
+    expect(localStorage.getItem('clavilux-language')).toBeNull();
     expect(document.documentElement.lang).toBe('en');
   });
 });
@@ -1960,17 +1960,17 @@ describe('the assistants in the settings', () => {
 
 describe('newer versions of the application', () => {
   const releaseOf = (version: string) => `https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v${version}`;
-  const packaged = { version: '0.1.2', checks: true };
+  const packaged = { version: '0.1.2', checks: true, licences: null, bundled: null };
   const newer = (version = '0.1.3') => ({ newer: { version, page: releaseOf(version) }, failure: null });
   /** A shell that opens pages, as the page asks it to. */
   const opening = () => {
     const openExternal = vi.fn(async (_address: string) => {});
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), openExternal });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), openExternal });
     return openExternal;
   };
   /** What the settings say of the last question. */
   const state = () => one('update-state').textContent;
-  const told = 'Columbina 0.1.3 is out. Open the page to download it';
+  const told = 'Clavilux 0.1.3 is out. Open the page to download it';
 
   it('are pointed to at the end of the bar of the window, and the button opens the page of the release', async () => {
     const openExternal = opening();
@@ -1995,7 +1995,7 @@ describe('newer versions of the application', () => {
     now(first());
     expect(one('update-told').textContent).toBe('Update 0.1.4');
     cleanup();
-    localStorage.setItem('columbina-update-skipped', '0.1.4');
+    localStorage.setItem('clavilux-update-skipped', '0.1.4');
     const again = page(first());
     expect(marked('update-told')).toEqual([]);
     held.updates = updatesWith({ about: packaged, found: newer('0.1.5') });
@@ -2022,7 +2022,7 @@ describe('newer versions of the application', () => {
     expect(checking.checked).toBe(true);
     fireEvent.click(checking);
     expect([held.checking, checking.checked]).toEqual([false, false]);
-    expect(localStorage.getItem('columbina-check-updates')).toBe('false');
+    expect(localStorage.getItem('clavilux-check-updates')).toBe('false');
     // The next start goes by what was chosen.
     cleanup();
     page(first());
@@ -2030,11 +2030,11 @@ describe('newer versions of the application', () => {
     chord(',');
     fireEvent.click(one('check-updates'));
     expect(held.checking).toBe(true);
-    expect(localStorage.getItem('columbina-check-updates')).toBe('true');
+    expect(localStorage.getItem('clavilux-check-updates')).toBe('true');
   });
 
   it('show in the settings the version that runs, and that one from source looks for none', () => {
-    held.updates = updatesWith({ about: { version: '0.1.2', checks: false } });
+    held.updates = updatesWith({ about: { version: '0.1.2', checks: false, licences: null, bundled: null } });
     page(first());
     chord(',');
     expect(one('desktop-version').textContent).toBe('Desktop application 0.1.2.');
@@ -2070,7 +2070,7 @@ describe('newer versions of the application', () => {
     expect(shown({ found: { newer: null, failure: 'unreadable' } })).toBe('No list of releases came from GitHub.');
     // A failure with no version that was found is said once, in the line itself.
     expect([marked('update-open'), marked('update-skip'), marked('update-failed')]).toEqual([[], [], []]);
-    expect(shown({ found: newer() })).toBe('Columbina 0.1.3 is out.');
+    expect(shown({ found: newer() })).toBe('Clavilux 0.1.3 is out.');
     expect(marked('update-failed')).toEqual([]);
     expect((one('check-now') as HTMLButtonElement).disabled).toBe(false);
     await act(async () => { fireEvent.click(one('update-open')); });
@@ -2079,7 +2079,7 @@ describe('newer versions of the application', () => {
     fireEvent.click(one('check-now'));
     expect(shownUpdates.checkNow).toHaveBeenCalledTimes(1);
     expect(asking.checkNow).not.toHaveBeenCalled();
-    expect(one('updates').textContent).toContain('The check asks GitHub for the list of releases of Columbina, and sends nothing else.');
+    expect(one('updates').textContent).toContain('The check asks GitHub for the list of releases of Clavilux, and sends nothing else.');
     expect(one('desktop-version').textContent).toBe('Desktop application 0.1.2.');
     expect(one('updates').textContent).not.toContain('Run from source');
   });
@@ -2090,7 +2090,7 @@ describe('newer versions of the application', () => {
     const { now } = page(first());
     expect(one('update-told').textContent).toBe('Update 0.1.3');
     chord(',');
-    expect(state()).toBe('Columbina 0.1.3 is out.');
+    expect(state()).toBe('Clavilux 0.1.3 is out.');
     expect(one('update-failed').textContent).toBe('GitHub turned the question away for now. Try again in a while.');
     expect([marked('update-open'), marked('update-skip')].map(found => found.length)).toEqual([1, 1]);
     // While it asks again, what the last look said is put away.
@@ -2104,11 +2104,11 @@ describe('newer versions of the application', () => {
     const { now } = page(first());
     chord(',');
     fireEvent.click(one('update-skip'));
-    expect(localStorage.getItem('columbina-update-skipped')).toBe('0.1.3');
+    expect(localStorage.getItem('clavilux-update-skipped')).toBe('0.1.3');
     expect([marked('update-told'), marked('update-skip')]).toEqual([[], []]);
     // The page of the release is still offered in the settings.
     expect(marked('update-open')).toHaveLength(1);
-    expect(state()).toBe('Columbina 0.1.3 is out.');
+    expect(state()).toBe('Clavilux 0.1.3 is out.');
     // A version after the one that was skipped is pointed to again.
     held.updates = updatesWith({ about: packaged, found: newer('0.1.4') });
     now(first());
@@ -2127,7 +2127,7 @@ describe('how hard the model thinks', () => {
   const task = (given: Partial<Workspace> = {}) => first({ hello: knowing, status: thinking(), ...given });
   /** A shell that keeps the level that it is given, unless a test says otherwise. */
   const shell = (chooseEffort = vi.fn(async (_asked: unknown): Promise<unknown> => ({ effort: { name: 'deepseek', effort: 'max' } }))) => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), chooseEffort });
+    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), chooseEffort });
     return chooseEffort;
   };
   const options = () => marked('effort-option');
@@ -2162,7 +2162,7 @@ describe('how hard the model thinks', () => {
       ['Low', 'A little thinking.'],
       ['High', 'Thinks the task through.'],
       ['Max', 'The most thinking that the model does.'],
-      ['Ultra', 'The most thinking, and subagents that share the work and review it. The slowest and the dearest, and only for this run.'],
+      ['Ultra', 'The most thinking, and subagents that share the work and review it. The slowest and most expensive, and only for this run.'],
     ]);
     // The level in use is marked, and the keyboard is in the list, on it.
     expect(options().filter(option => option.getAttribute('aria-current') === 'true').map(option => option.dataset.level)).toEqual(['high']);
@@ -2280,12 +2280,12 @@ describe('how hard the model thinks', () => {
     expect(seen.at(-1)).toEqual(['max', `${LEAST_ROOM}px`]);
   });
 
-  it('can be looked at and not chosen while Columbina is at work', async () => {
+  it('can be looked at and not chosen while Clavilux is at work', async () => {
     shell();
     const busy = task({ status: thinking('high', levels, { status: 'running' }), events: working });
     page(busy);
     await open();
-    expect(one('effort-panel').textContent).toContain('How hard the model thinks can be changed when Columbina is at rest.');
+    expect(one('effort-panel').textContent).toContain('How hard the model thinks can be changed when Clavilux is at rest.');
     expect(options().every(option => option.getAttribute('aria-disabled') === 'true')).toBe(true);
     await pick('max');
     expect(called(busy.send)).toEqual([]);
@@ -2296,7 +2296,7 @@ describe('how hard the model thinks', () => {
 
   it('can be used as the field can, at the foot of the field and in the settings', async () => {
     shell();
-    const whenIdle = 'How hard the model thinks can be changed when Columbina is at rest.';
+    const whenIdle = 'How hard the model thinks can be changed when Clavilux is at rest.';
     const choice = async (within: ParentNode) => {
       const opener = within.querySelector<HTMLButtonElement>('[data-test="effort-button"]')!;
       if (opener.disabled) return 'off';

@@ -1,5 +1,5 @@
-use columbina_model::color_management::{Preset as ColorPreset, Science};
-use columbina_model::{ColorSettings, Rate};
+use clavilux_model::color_management::{Preset as ColorPreset, Science};
+use clavilux_model::{ColorSettings, Rate};
 
 use super::*;
 
@@ -44,7 +44,7 @@ fn the_presets_of_the_studio_are_the_table_that_the_clients_are_tested_against()
         .map(|preset| Listed::of_studio(preset).json())
         .collect();
     let table = json!({"presets": presets});
-    if std::env::var("COLUMBINA_WRITE_EXAMPLES").as_deref() == Ok("1") {
+    if std::env::var("CLAVILUX_WRITE_EXAMPLES").as_deref() == Ok("1") {
         let mut text = serde_json::to_string_pretty(&table).unwrap();
         text.push('\n');
         std::fs::write(FILE, text).unwrap();
@@ -56,7 +56,7 @@ fn the_presets_of_the_studio_are_the_table_that_the_clients_are_tested_against()
     assert!(
         kept.as_ref() == Some(&table),
         "{FILE} is not the table of the presets of the studio as it is now: run the tests of \
-         columbina-server with COLUMBINA_WRITE_EXAMPLES=1 to write it anew"
+         clavilux-server with CLAVILUX_WRITE_EXAMPLES=1 to write it anew"
     );
 }
 
@@ -295,6 +295,30 @@ fn the_user_s_presets_are_kept_one_file_each_and_updated_renamed_and_removed() {
         .collect();
     names.sort();
     assert_eq!(names, ["a_b (2).json", "a_b.json"]);
+}
+
+#[test]
+fn presets_that_an_older_version_wrote_under_its_former_name_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("render-presets");
+    save(&root, mine("Mine"), None).unwrap();
+    // A preset of the library.
+    let mut file: Value =
+        serde_json::from_slice(&fs::read(root.join("Mine.json")).unwrap()).unwrap();
+    file["format"] = json!(legacy::RENDER_PRESET_FORMAT);
+    file["name"] = json!("Older");
+    fs::write(root.join("Older.json"), file.to_string()).unwrap();
+    let (listed, unusable) = list(&root).unwrap();
+    assert_eq!(unusable, [] as [serde_json::Value; 0]);
+    assert!(listed.iter().any(|preset| preset.id == "Older"));
+    // A file of presets, exported.
+    let path = dir.path().join("presets.json");
+    export(&root, &["Mine".to_owned()], &path, false).unwrap();
+    let mut exported: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    exported["format"] = json!(legacy::RENDER_PRESETS_FORMAT);
+    fs::write(&path, exported.to_string()).unwrap();
+    let kept = import(&dir.path().join("other-library"), &path).unwrap();
+    assert_eq!(kept.len(), 1);
 }
 
 #[test]
@@ -634,7 +658,7 @@ fn presets_are_exported_to_a_file_and_imported_from_one() {
     for (text, _why) in [
         ("not json".to_owned(), "no JSON"),
         (
-            json!({"format": "columbina.photo_presets", "version": 1, "presets": []}).to_string(),
+            json!({"format": "clavilux.photo_presets", "version": 1, "presets": []}).to_string(),
             "another format",
         ),
         (

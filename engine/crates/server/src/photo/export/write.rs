@@ -22,7 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use columbina_media::photo::{code16, code8, Converter};
+use clavilux_media::photo::{code16, code8, Converter};
 use jpeg_encoder::{rgb_to_ycbcr, Encoder, ImageBuffer, JpegColorType};
 use serde::Deserialize;
 use serde_json::json;

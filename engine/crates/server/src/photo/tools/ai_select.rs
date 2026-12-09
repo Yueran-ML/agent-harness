@@ -10,7 +10,7 @@
 //! The tool runs no model itself (the job does, on a blocking thread), so that it never holds up
 //! the photo monitor's thread.
 
-use columbina_view::{Button, Cursor, PointerKind};
+use clavilux_view::{Button, Cursor, PointerKind};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -369,7 +369,7 @@ impl Tool for Select {
     reason = "the points of the box are corners given, compared to the bit"
 )]
 mod tests {
-    use columbina_view::{Button, PointerKind};
+    use clavilux_view::{Button, PointerKind};
     use serde_json::{json, Value};
 
     use super::{Select, SIDE_POINTS};

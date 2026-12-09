@@ -22,7 +22,7 @@ const entries = {
   'One-click beauty': ['一键美颜', 'ワンクリック美顔'],
   'Skin smoothing': ['磨皮', '肌のスムージング'],
   'Find blemishes': ['查找瑕疵', 'シミやニキビを検出'],
-  'Upright': ['Upright', 'Upright 補正'],
+  'Upright': ['Upright', 'Upright'],
   // The stages that the progress of a job tells.
   'Queued': ['排队中', '待機中'],
   'Reading the picture': ['正在读取画面', '画像を読み込み中'],
@@ -62,7 +62,7 @@ const entries = {
   'The tool was let go: another photo is shown.': [
     '已退出当前工具，当前已切换到其他照片。', 'ツールを解除しました。別の写真が表示されています。',
   ],
-  'The licence of this model is not with it.': ['缺少该模型的许可证文件。', 'このモデルにはライセンスが付属していません。'],
+  'The license of this model is not with it.': ['缺少该模型的许可证文件。', 'このモデルにはライセンスが付属していません。'],
   'It failed.': ['操作失败了。', '失敗しました。'],
 } as const;
 

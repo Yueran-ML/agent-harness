@@ -9,7 +9,7 @@ import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 
-// What `columbina setup --list` wrote in a real run, shortened to three services, and one of the user's own.
+// What `clavilux setup --list` wrote in a real run, shortened to three services, and one of the user's own.
 // Of that one the program knows only where it is, and gives the address as its title.
 const told = {
   use: 'openai',
@@ -17,7 +17,7 @@ const told = {
     { name: 'deepseek', title: 'DeepSeek', base_url: 'https://api.deepseek.com', own: false, model: 'deepseek-flash', context_window: 1048576, key_env: 'DEEPSEEK_API_KEY', key: 'none', key_page: 'https://platform.deepseek.com/api_keys' },
     { name: 'openai', title: 'OpenAI', base_url: 'https://api.openai.com/v1', own: false, model: 'gpt-test', context_window: 400000, key_env: 'OPENAI_API_KEY', key: 'stored', key_page: 'https://platform.openai.com/api-keys' },
     { name: 'ollama', title: 'Ollama on the same machine', base_url: 'http://localhost:11434/v1', own: false, model: null, context_window: null, key_env: null, key: 'none', key_page: null },
-    { name: 'my-server', title: 'http://10.0.0.5:8000/v1', base_url: 'http://10.0.0.5:8000/v1', own: true, model: 'tiny', context_window: 32768, key_env: 'COLUMBINA_API_KEY', key: 'stored-for-another-address', key_page: null },
+    { name: 'my-server', title: 'http://10.0.0.5:8000/v1', base_url: 'http://10.0.0.5:8000/v1', own: true, model: 'tiny', context_window: 32768, key_env: 'CLAVILUX_API_KEY', key: 'stored-for-another-address', key_page: null },
   ],
 };
 const listed = listedOf(told) as Listed;
@@ -450,19 +450,19 @@ describe('what a check answered', () => {
     }
   });
 
-  it('is said of a service or a proxy on the local network with where macOS lets Columbina use it, in every language', () => {
+  it('is said of a service or a proxy on the local network with where macOS lets Clavilux use it, in every language', () => {
     const checked = checkedOf({ error: 'no route to host', kind: 'local_network' });
     expect(checked).toEqual({ kind: 'failed', failure: 'local_network', said: 'no route to host' });
     if (checked.kind !== 'failed') return;
     // The window for the key says it as it says every failure that has words of its own: from the words of the check.
     expect(en.hint.key.failed[checked.failure]).toBe('The service or the proxy on the local network did not answer. The computer '
-      + 'that it runs on may be off, or macOS may not let Columbina use the local network: turn Columbina on in System Settings, '
+      + 'that it runs on may be off, or macOS may not let Clavilux use the local network: turn Clavilux on in System Settings, '
       + 'under Privacy & Security, Local Network.');
     expect(zhCN.hint.key.failed[checked.failure]).toBe('局域网里的服务或代理没有回答。它所在的电脑可能没有开机，也可能是 macOS 不允许 '
-      + 'Columbina 使用本地网络：请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Columbina。');
+      + 'Clavilux 使用本地网络：请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Clavilux。');
     expect(ja.hint.key.failed[checked.failure]).toBe('ローカルネットワーク上のサービスまたはプロキシが応答しません。それが動いているコンピューターの'
-      + '電源が入っていないか、macOS が Columbina にローカルネットワークの使用を許可していない可能性があります。「システム設定」の'
-      + '「プライバシーとセキュリティ」にある「ローカルネットワーク」で Columbina を許可してください。');
+      + '電源が入っていないか、macOS が Clavilux にローカルネットワークの使用を許可していない可能性があります。「システム設定」の'
+      + '「プライバシーとセキュリティ」にある「ローカルネットワーク」で Clavilux を許可してください。');
     // The page that lists the models of a service says the same.
     for (const words of [en, zhCN, ja]) expect(words.hint.models.failed[checked.failure]).toBe(words.hint.key.failed[checked.failure]);
   });

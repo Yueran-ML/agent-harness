@@ -21,7 +21,7 @@ export function menuKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 
 /** Hand the shell the keys of the menu that the page did not take. */
 export function useLeftKeys(): void {
   useEffect(() => {
-    const bridge = window.columbina;
+    const bridge = window.clavilux;
     if (!bridge?.leftKey || onMac()) return undefined;
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const down = (event: KeyboardEvent) => {

@@ -22,12 +22,12 @@
 //! So the track moves the window as it is placed by hand, on every frame: a change made to the
 //! Transform in Clip mode moves the window along its whole path (p. 3236), and a change made in
 //! Frame mode is a keyframe of `K` (pp. 3236, 3251). This order (own transform first, then the
-//! track, then Frame mode) is that of `columbina_track` and of the manual's account; Resolve
+//! track, then Frame mode) is that of `clavilux_track` and of the manual's account; Resolve
 //! does not publish its formula.
 
 use serde::{Deserialize, Serialize};
 
-pub use columbina_track::{Component, Mode, Motion, TrackData};
+pub use clavilux_track::{Component, Mode, Motion, TrackData};
 
 use super::bounds;
 use crate::ops::LARGEST;
@@ -100,12 +100,12 @@ impl WindowTracking {
         let at = whole(frame);
         #[allow(clippy::cast_precision_loss, reason = "a side of a frame")]
         let (w, h) = (w as f64, h as f64);
-        let s = columbina_track::Mat3([
+        let s = clavilux_track::Mat3([
             [1.0 / w, 0.0, 0.5 / w],
             [0.0, 1.0 / h, 0.5 / h],
             [0.0, 0.0, 1.0],
         ]);
-        let s_inv = columbina_track::Mat3([[w, 0.0, -0.5], [0.0, h, -0.5], [0.0, 0.0, 1.0]]);
+        let s_inv = clavilux_track::Mat3([[w, 0.0, -0.5], [0.0, h, -0.5], [0.0, 0.0, 1.0]]);
         let m = s.mul(&self.data.window_matrix(at)).mul(&s_inv).normalized();
         m.0.iter().flatten().all(|v| v.is_finite()).then_some(m.0)
     }
@@ -116,7 +116,7 @@ impl WindowTracking {
     /// vanishing line of a Perspective 3D track, and none of the window is there.
     #[must_use]
     pub fn picture_inverse(&self, frame: f64) -> Option<[[f64; 3]; 3]> {
-        let m = columbina_track::Mat3(self.picture_matrix(frame)?);
+        let m = clavilux_track::Mat3(self.picture_matrix(frame)?);
         let mut inv = m.inverse()?;
         let [w, h] = self.data.frame_size;
         #[allow(clippy::cast_precision_loss, reason = "a side of a frame")]

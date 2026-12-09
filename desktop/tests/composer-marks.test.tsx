@@ -147,7 +147,7 @@ describe('the keyword and the directives, as the service reads them', () => {
   });
 });
 
-const offering: Hello = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands: [], features: ['workflows'] };
+const offering: Hello = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands: [], features: ['workflows'] };
 const atWork = statusOf({ status: 'running' });
 const marked = (name: string) => [...document.querySelectorAll<HTMLElement>(`[data-test="${name}"]`)];
 const one = (name: string) => {

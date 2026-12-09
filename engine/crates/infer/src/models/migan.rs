@@ -10,7 +10,7 @@
 //! is laid into the part alone, every other pixel left as it was. The seams are the server's
 //! (the Laplace correction of §9.2).
 
-use columbina_pixels::Plane;
+use clavilux_pixels::Plane;
 
 use super::letterbox::cut;
 use super::{at, broken, bytes, pixel_at, Run};

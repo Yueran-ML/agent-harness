@@ -67,11 +67,13 @@ const OF_THE_MAIN_PROCESS = [
   // What the screen of the window says of its extended dynamic range on macOS, which the main process reads with AppKit: the
   // engine runs none, and the page never sees the screen.
   'view.screen',
+  // The sound that a voiceover made is read by the main process before it places it (electron/voice.cjs): the page never
+  // sees the file.
+  'media.inspect',
 ];
 
 /** Methods that the desktop does not call, and why. */
 const NOT_CALLED: Record<string, string> = {
-  'media.inspect': 'the migration of older projects by the agent (Python) reads media so',
   // A project in short and by pages, for a client that does not keep it whole: the page keeps the project (`project.get`).
   'project.summary': 'the overview of a large project that the agent (Python) tells',
   'timeline.clips': 'the pages of clips that the agent (Python) tells of a large project',

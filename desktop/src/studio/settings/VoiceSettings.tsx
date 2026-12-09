@@ -381,7 +381,7 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
         <div className="project-setting-value">
           <input id={`${id}-idle`} className="field" type="number" min={1} max={60} step={1} value={idle} disabled={busy} data-test="voice-idle"
             onChange={(event) => setIdle(event.target.value)} onBlur={keepIdle}
-            onKeyDown={(event) => { if (event.key === 'Enter') keepIdle(); }} />
+            onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) keepIdle(); }} />
         </div>
         <p className="caption project-setting-hint">{said['The server stops by itself after this many minutes without a request, to free the memory of the graphics card.']}</p>
       </div>

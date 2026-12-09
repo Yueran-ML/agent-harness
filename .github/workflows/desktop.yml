@@ -298,12 +298,8 @@ jobs:
           # A zip is compressed already.
           compression-level: 0
 
-  # ##########################################################################################
-  # DO NOT TAG desktop-v* FOR PUBLIC RELEASE until FFmpeg is built from pinned sources with
-  # complete notices (see plans). The package of Windows brings BtbN's build of 2026-10-31, whose
-  # SHA-256 is pinned but whose sources are not, and the libraries that it links into the DLLs of
-  # FFmpeg have no notices of their own in it yet.
-  # ##########################################################################################
+  # The packages bring FFmpeg built from pinned sources (the release ffmpeg-build-1), whose complete
+  # source is published with every release below.
   release:
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/desktop-v')

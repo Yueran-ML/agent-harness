@@ -45,7 +45,7 @@ else:  # pragma: posix only
     _HIDDEN = {}
 
 
-_DETACHED: list["subprocess.Popen[bytes]"] = []
+_DETACHED: list["subprocess.Popen[Any]"] = []
 """The detached commands that were started, while they run."""
 
 

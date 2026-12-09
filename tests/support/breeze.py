@@ -8,11 +8,11 @@ import contextlib
 import email.parser
 import email.policy
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeAlias
 
 from clavilux.voice.host import Lines, Ran
 
@@ -34,19 +34,18 @@ class Call:
         return " ".join(self.argv)
 
 
-Answer = Callable[[Call], Ran | OSError]
+Answer: TypeAlias = Ran | OSError | Callable[[Call], "Ran | OSError"]
+"""What a command is answered: its output, an error, or what a function makes of the call."""
 
 
 @dataclass
 class FakeRunner:
     """Answers each command by the first rule whose text is in its script."""
 
-    rules: list[tuple[str, Ran | OSError | Callable[[Call], Ran | OSError]]] = field(
-        default_factory=list
-    )
-    calls: list[Call] = field(default_factory=list)
+    rules: list[tuple[str, Answer]] = field(default_factory=list[tuple[str, Answer]])
+    calls: list[Call] = field(default_factory=list[Call])
 
-    def on(self, text: str, answer: Ran | OSError | Callable[[Call], Ran | OSError]) -> None:
+    def on(self, text: str, answer: Answer) -> None:
         self.rules.insert(0, (text, answer))
 
     def _answer(self, call: Call) -> Ran:
@@ -113,11 +112,13 @@ class Breeze:
     """
 
     url: str
-    asked: list[Asked] = field(default_factory=list)
+    asked: list[Asked] = field(default_factory=list[Asked])
     seconds: float = 0.5
     status: int = 200
     detail: bytes = b'{"detail": "no"}'
     odd: bool = False
+    docs: int = 200
+    """What ``/docs`` answers: 200 once the server is ready."""
 
 
 def _form(content_type: str, body: bytes) -> dict[str, bytes]:
@@ -135,7 +136,7 @@ def _form(content_type: str, body: bytes) -> dict[str, bytes]:
 
 
 @contextlib.contextmanager
-def served() -> Iterator[Breeze]:
+def served() -> Generator[Breeze]:
     holder: list[Breeze] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -143,7 +144,7 @@ def served() -> Iterator[Breeze]:
             pass
 
         def do_GET(self) -> None:
-            self.send_response(200 if self.path == "/docs" else 404)
+            self.send_response(holder[0].docs if self.path == "/docs" else 404)
             self.send_header("Content-Length", "0")
             self.end_headers()
 

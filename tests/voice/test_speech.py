@@ -102,7 +102,11 @@ async def test_a_designed_voice_holds_by_taking_its_first_sentence_as_reference(
 
     async with httpx.AsyncClient() as client:
         made = await generated(
-            client, breeze.url, "First one. Second one. Third.", voicing, lambda *t: told.append(t)
+            client,
+            breeze.url,
+            "First one. Second one. Third.",
+            voicing,
+            lambda one, of, seconds: told.append((one, of, seconds)),
         )
 
     first, second, third = breeze.asked
@@ -131,7 +135,7 @@ async def test_a_cloned_voice_takes_its_recording_as_reference_for_every_sentenc
     voicing = Voicing(reference=recording, reference_text="My own words.")
 
     async with httpx.AsyncClient() as client:
-        await generated(client, breeze.url, "One. Two.", voicing, lambda *t: None)
+        await generated(client, breeze.url, "One. Two.", voicing, quiet)
 
     for asked in breeze.asked:
         assert asked.fields["ref_audio"] == recording
@@ -171,4 +175,8 @@ async def test_a_server_that_is_not_there_is_said_to_be_unreachable() -> None:
 async def test_nothing_to_say_is_refused(breeze: Breeze) -> None:
     async with httpx.AsyncClient() as client:
         with pytest.raises(VoiceError, match="no text"):
-            await generated(client, breeze.url, " \n ", Voicing(), lambda *t: None)
+            await generated(client, breeze.url, " \n ", Voicing(), quiet)
+
+
+def quiet(sentence: int, sentences: int, seconds: float) -> None:
+    """Tells nothing of how far a generation has come."""

@@ -9,8 +9,7 @@ shipped: the terminal interface, the question before the command, and the tools,
 for real in a copy of the working directory of that run. A script typed the task of the run
 and answered the question.
 
-The demo was recorded when the project was still called Columbina, so that name and the
-version 0.1.0 stand in its title bar and its first line.
+The demo was recorded with version 0.3.0, which stands in its first line.
 
 The frames were drawn from what the terminal was sent, at 110 columns and 30 rows, by a
 program that is not in this repository. The demo is one of the documents of the project,

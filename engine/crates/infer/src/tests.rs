@@ -615,7 +615,7 @@ fn the_folders_that_an_older_version_named_otherwise_are_used_until_they_are_ren
         (home, user.to_str().unwrap()),
         ("CLAVILUX_HOME", named.to_str().unwrap()),
     ];
-    assert_eq!(crate::paths::user_folder(&variables(&pairs)), Some(named));
+    assert_eq!(crate::paths::user_folder(&variables(&pairs)), Some(named.clone()));
 }
 
 #[test]

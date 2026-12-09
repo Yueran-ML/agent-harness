@@ -222,13 +222,16 @@ def test_the_command_is_given_by_the_program_and_answers_lines_of_json(
     home = tmp_path / "home"
     monkeypatch.setenv("CLAVILUX_HOME", str(home))
     settings.write(home, Settings(url=breeze.url))
-    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"name": "Calm", "instruction": "x"})))
+    # As a pipe on Windows is: bytes of UTF-8 under a text wrapper of the code page of the system.
+    document = json.dumps({"name": "Calm", "instruction": "温和"}, ensure_ascii=False)
+    pipe = io.TextIOWrapper(io.BytesIO(document.encode("utf-8")), encoding="cp1252")
+    monkeypatch.setattr("sys.stdin", pipe)
 
     assert main(["voice", "voices", "--save", "--json"]) == 0
     assert main(["voice", "status", "--json"]) == 0
 
     lines = capsys.readouterr().out.splitlines()
     documents = [json.loads(line) for line in lines]
-    assert documents[0] == {"voices": [{"name": "Calm", "kind": "design", "instruction": "x"}]}
+    assert documents[0] == {"voices": [{"name": "Calm", "kind": "design", "instruction": "温和"}]}
     assert documents[1]["external"] is True
     assert documents[1]["running"] is True

@@ -129,6 +129,8 @@ convention = "google"
 "tests/wecom/**" = ["D", "ASYNC240", "RUF001"]
 "src/clavilux/qq/words.py" = ["RUF001"]
 "tests/qq/**" = ["D", "ASYNC240", "RUF001"]
+"src/clavilux/voice/speech.py" = ["RUF001"]  # sentences end at Chinese stops too
+"tests/voice/**" = ["D", "ASYNC240", "RUF001"]
 
 [tool.pyright]
 include = ["src", "tests", "examples", "bench"]

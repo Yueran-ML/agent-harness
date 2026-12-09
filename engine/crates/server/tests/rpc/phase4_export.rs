@@ -395,8 +395,8 @@ fn style() -> Value {
         "shadow": {"color": "#000000b0", "x": 2.0, "y": 2.0, "blur": 1.5},
         "background": {"color": "#203a8cd0", "padding": 5.0, "radius": 4.0},
         "spans": [
-            {"from": 0, "to": 9, "color": "#ffd23cff", "bold": true},
-            {"from": 10, "to": 15, "scale": 1.25, "italic": true},
+            {"from": 0, "to": 8, "color": "#ffd23cff", "bold": true},
+            {"from": 9, "to": 14, "scale": 1.25, "italic": true},
         ],
     })
 }

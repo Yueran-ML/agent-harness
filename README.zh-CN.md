@@ -153,6 +153,14 @@ pip install clavilux
 
 桌面应用里有一个仿照 DaVinci Resolve 的剪辑工作室：媒体池、快编页、带源检视器和时间线检视器的剪辑页，以及调色页；有视频、音频和字幕轨的时间线，检查器、转场、标题和变速，快捷键和鼠标操作都与达芬奇一致。时间线在显卡上实时播放，可以导出 H.264、HEVC 或 ProRes，字幕另存为影片旁的 SRT。Agent 用视频工具剪辑和调色同一条时间线，人和 Agent 共用一条撤销历史。以前由 Agent 剪过的片子，在打开工作室时会转成时间线。工作室有媒体、快编、剪辑、Fusion、调色、照片、Fairlight 和交付八个页面。
 
+<p align="center">
+  <img src="docs/assets/studio-tour.gif" width="100%"
+       alt="Clavilux 的剪辑工作室：媒体页；剪辑页播放四个片段的时间线；调色页拖动 Offset 和 Gain 色轮让画面变暖；Fairlight 页的电平表在跳动；最后是交付页。">
+</p>
+<p align="center">
+  <sub>工作室的各个页面，从屏幕录制。<a href="docs/assets/README.md#the-studio">制作方法</a></sub>
+</p>
+
 几台摄影机拍的片段可以在媒体池里做成多机位片段，各机位按时间码、入点或出点，或者按声音对齐。在剪辑页和快编页上，源检视器会把播放头下多机位片段的各个机位排成宫格，最多 3 × 3（设置允许时可到 4 × 4），点一个机位就把它用到这个片段上，可以同时切换画面和声音，也可以只切画面或只切声音。
 
 Fusion 页和达芬奇的 Fusion 页一样，用节点图搭建一个片段的合成：MediaIn 和 MediaOut、Merge、Transform、Background、矩形、椭圆和多边形遮罩、Blur、Mosaic、Delta Keyer、Text+、Tracker 和 Planar Tracker。节点编辑器在检视器下方，检查器在右边，样条编辑器在节点编辑器下面。选中的节点在画面上有自己的控制手柄，跟踪器从播放头开始跟踪它的特征点。

@@ -238,6 +238,14 @@ same timeline with its video tools, and the person and the agent undo each other
 history. Films that the agent cut before are made timelines when the studio opens. Its pages
 are Media, Cut, Edit, Fusion, Color, Photo, Fairlight and Deliver.
 
+<p align="center">
+  <img src="docs/assets/studio-tour.gif" width="100%"
+       alt="The studio of Clavilux: the Media page, the Edit page playing a timeline of four clips, the Color page where the Offset and Gain wheels warm the picture, the Fairlight page with its meters moving, and the Deliver page.">
+</p>
+<p align="center">
+  <sub>The pages of the studio, recorded from the screen. <a href="docs/assets/README.md#the-studio">How it was made</a></sub>
+</p>
+
 Clips of several cameras become a multicam clip in the media pool, their angles laid against each
 other by timecode, by their In or Out points, or by their sound. On the Edit and Cut pages the
 source viewer then shows the angles of the multicam clip under the playhead in a grid of up to

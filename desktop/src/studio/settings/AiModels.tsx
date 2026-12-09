@@ -8,8 +8,9 @@ import type { PhotoAiLabel, PhotoAiSentence } from '../../messages/photoAi';
 import { callEngine, EngineError } from '../engine';
 import { refusalOf } from '../inspector/refusal';
 import type { AiDevice, AiFile, AiModelEntry, AiModels as AiListed, AiModelState, AiRuntimeEntry, AiRuntimeState } from '../photoEngine';
+import { VoiceSettings } from './VoiceSettings';
 
-type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence'>;
+type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence' | 'voice'>;
 
 /** A download as the panel follows it: what the shell said of it last, or what the panel asked. */
 export type ModelDownload = Omit<ModelDownloadEvent, 'kind' | 'session'>;
@@ -208,7 +209,8 @@ interface Actions {
  * installed is asked again where the engine says that it changed (`ai.changed`).
  *
  * Unlike the colour settings it does not wait for Save: every button acts at once, and what it sets is this computer's. Opened for
- * a model (`shown`: a job failed without it), the panel is scrolled to that model once the list is there.
+ * a model (`shown`: a job failed without it), the panel is scrolled to that model once the list is there; opened for `voice`, to the
+ * Voice section (`VoiceSettings`), which the shell's voice of Breeze TTS 2 has below the models.
  */
 export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) {
   const words = useWords();
@@ -238,7 +240,8 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
   useEffect(() => {
     if (shown === undefined || listed === null || brought.current) return;
     const entry = [...(box.current?.querySelectorAll<HTMLElement>('section[data-test]') ?? [])]
-      .find(each => each.dataset.test === `ai-model-${shown}` || each.dataset.test === `ai-runtime-${shown}`);
+      .find(each => each.dataset.test === `ai-model-${shown}` || each.dataset.test === `ai-runtime-${shown}`
+        || (shown === 'voice' && each.dataset.test === 'ai-voice'));
     if (entry === undefined) return;
     brought.current = true;
     entry.scrollIntoView?.({ block: 'center' });
@@ -332,6 +335,7 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
       <button type="button" className="btn" onClick={refresh} disabled={asking} data-test="ai-refresh">
         <RotateCw size={13} aria-hidden="true" />{labels.Refresh}</button>
     </div>
+    <VoiceSettings voice={bridge.voice} />
   </section>;
 }
 

@@ -71,7 +71,7 @@ _UNSUPPORTED = (
     "Breeze needs Linux and an NVIDIA graphics card with CUDA: it does not run on this system. "
     "A server of Breeze that runs elsewhere can be set as the address of the voice"
 )
-_NOT_INSTALLED = "Breeze is not installed: install it in Settings, AI models, Voice"
+_NOT_INSTALLED = "Breeze TTS 2 is not installed: install it in Settings → AI models → Voice"
 _NO_WSL = (
     "WSL is not installed: run 'wsl --install' in a terminal as administrator, restart Windows, "
     "and set up Ubuntu"

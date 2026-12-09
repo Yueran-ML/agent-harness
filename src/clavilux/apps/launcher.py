@@ -77,7 +77,14 @@ from pydantic import ValidationError
 
 import clavilux
 from clavilux import files, former
-from clavilux.apps import FRONTEND, schedules_command, search_key, video_command, worktrees_command
+from clavilux.apps import (
+    FRONTEND,
+    schedules_command,
+    search_key,
+    video_command,
+    voice_command,
+    worktrees_command,
+)
 from clavilux.apps import doctor as health
 from clavilux.apps import hooks as written_hooks
 from clavilux.apps import sessions as stored_sessions
@@ -2207,6 +2214,11 @@ def _parser() -> argparse.ArgumentParser:
         help="edit a film by what is said in it (Windows and macOS)",
     )
     video_command.arguments(video)
+    voice = commands.add_parser(
+        voice_command.VOICE,
+        help="speech made by Breeze on this machine: install it, start it, say something",
+    )
+    voice_command.arguments(voice)
     apart = commands.add_parser(
         worktrees_command.WORKTREES,
         help="list, make, merge or remove the worktrees of git that tasks run in",
@@ -2344,6 +2356,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _worktrees(args)
         if args.command == video_command.VIDEO:
             return video_command.run(args, lambda line: print(harmless(line)))
+        if args.command == voice_command.VOICE:
+            return voice_command.run(
+                args,
+                home=home,
+                env=env,
+                answer=_answer,
+                say=lambda line: print(harmless(line)),
+                read_input=sys.stdin.read,
+            )
         if args.command == _FEISHU:
             return _feishu(args, home, env)
         if args.command == _WECOM:

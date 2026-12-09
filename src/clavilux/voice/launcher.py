@@ -181,6 +181,8 @@ def watched(
 
 
 def _alive(pid: int) -> bool:
+    if sys.platform == "win32":  # pragma: windows only
+        return _alive_on_windows(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -188,6 +190,26 @@ def _alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+if sys.platform == "win32":  # pragma: windows only
+
+    def _alive_on_windows(pid: int) -> bool:
+        # Not os.kill(pid, 0): on Windows a signal of 0 is CTRL_C_EVENT, which is sent to every
+        # process of the console.
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        query_limited_information, still_active, access_denied = 0x1000, 259, 5
+        handle = kernel32.OpenProcess(query_limited_information, False, pid)
+        if not handle:
+            return ctypes.get_last_error() == access_denied
+        try:
+            code = ctypes.c_ulong()
+            read = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(read) and code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
 
 
 def running_elsewhere(pid_file: Path, alive: Callable[[int], bool] = _alive) -> bool:

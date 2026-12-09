@@ -6,6 +6,7 @@ Its decisions are tried with a fake server and a fake clock: no process is start
 import io
 import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -202,6 +203,13 @@ def test_another_launcher_that_runs_is_found_by_its_file(tmp_path: Path) -> None
 
 def test_this_process_is_alive_to_the_launcher() -> None:
     assert launcher._alive(os.getpid())  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_process_that_has_ended_is_not_alive_to_the_launcher() -> None:
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+
+    assert not launcher._alive(child.pid)  # pyright: ignore[reportPrivateUsage]
 
 
 def test_the_launcher_comes_with_the_package_needing_only_the_standard_library() -> None:

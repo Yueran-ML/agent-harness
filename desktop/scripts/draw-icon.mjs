@@ -1,4 +1,4 @@
-// Draw the icon of Clavilux: a prism of clear glass on a rounded square of deep indigo, a thin white
+// Draw the icon of Clavilux: a prism of clear glass on a rounded square of black, a thin white
 // beam that enters it, and a fan of soft spectral light that leaves it. A clavilux was Thomas
 // Wilfred's light organ, which played coloured light; the icon is drawn here from shapes, so that the
 // repository keeps no picture of it: the preparation of the assets draws it into `public/` for every
@@ -41,9 +41,9 @@ const FAN = [(12 * Math.PI) / 180, (40 * Math.PI) / 180];
 
 // The colours, as sRGB.
 const hex = (text) => [1, 3, 5].map((at) => Number.parseInt(text.slice(at, at + 2), 16) / 255);
-const INDIGO_TOP = hex('#2c2a78');
-const INDIGO_MID = hex('#1a1752');
-const INDIGO_DEEP = hex('#0b0a2b');
+const GROUND_TOP = hex('#141414');
+const GROUND_MID = hex('#0a0a0a');
+const GROUND_DEEP = hex('#000000');
 const SILVER = hex('#e4e8ff');
 const WHITE = hex('#f7f8ff');
 /** The spectrum, from red, which the glass turns least, to violet, which it turns most. */
@@ -62,7 +62,7 @@ function toSrgb(c) {
 }
 const lin = (rgb) => rgb.map(toLinear);
 const LIN = {
-  top: lin(INDIGO_TOP), mid: lin(INDIGO_MID), deep: lin(INDIGO_DEEP), silver: lin(SILVER), white: lin(WHITE),
+  top: lin(GROUND_TOP), mid: lin(GROUND_MID), deep: lin(GROUND_DEEP), silver: lin(SILVER), white: lin(WHITE),
 };
 
 /** The length of a vector: Math.hypot, which is slow, called millions of times. */
@@ -151,7 +151,7 @@ function shade(px, py, look) {
   const x = MID + (zx - MID) * cos - (zy - MID) * sin + SHIFT[0];
   const y = D - (MID + (zx - MID) * sin + (zy - MID) * cos) + SHIFT[1];
 
-  // The ground: deep indigo, lighter where the light is and toward the top of the square.
+  // The ground: black, lighter where the light is and toward the top of the square.
   const down = clamp01((py - look.margin) / (D - 2 * look.margin));
   let colour = down < 0.5 ? mix(LIN.top, LIN.mid, down * 2) : mix(LIN.mid, LIN.deep, (down - 0.5) * 2);
   const nearLight = norm(x - Q[0], y - Q[1] - 30) / 520;
@@ -326,10 +326,10 @@ export function svgIcon() {
   <defs>
     <clipPath id="square"><rect x="64" y="64" width="896" height="896" rx="196"/></clipPath>
     <linearGradient id="ground" x1="0" y1="64" x2="0" y2="960" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2c2a78"/><stop offset="0.5" stop-color="#1a1752"/><stop offset="1" stop-color="#0b0a2b"/>
+      <stop offset="0" stop-color="#141414"/><stop offset="0.5" stop-color="#0a0a0a"/><stop offset="1" stop-color="#000000"/>
     </linearGradient>
     <radialGradient id="lift" cx="${q[0].toFixed(1)}" cy="${(q[1] - 30).toFixed(1)}" r="520" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2c2a78" stop-opacity="0.75"/><stop offset="1" stop-color="#2c2a78" stop-opacity="0"/>
+      <stop offset="0" stop-color="#141414" stop-opacity="0.75"/><stop offset="1" stop-color="#141414" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="spectrum" ${attrs('x1', 'y1', red)} ${attrs('x2', 'y2', violet)} gradientUnits="userSpaceOnUse">${stops}</linearGradient>
     <linearGradient id="reach" ${attrs('x1', 'y1', q)} ${attrs('x2', 'y2', reach)} gradientUnits="userSpaceOnUse">

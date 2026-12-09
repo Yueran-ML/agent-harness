@@ -18,16 +18,16 @@ const chroma = ([r, g, b]: number[]) => Math.max(r, g, b) - Math.min(r, g, b);
 describe('the icon at the small sizes', () => {
   const drawn = drawIconSizes([16, 32]) as Map<number, Picture>;
 
-  it.each([16, 32])('is a rounded square of deep indigo at %i pixels, clear at its corners', (size) => {
+  it.each([16, 32])('is a rounded square of black at %i pixels, clear at its corners', (size) => {
     const picture = drawn.get(size)!;
     expect([picture.width, picture.height]).toEqual([size, size]);
     expect(pixel(picture, 0, 0)[3]).toBe(0);
     expect(pixel(picture, size - 1, size - 1)[3]).toBe(0);
-    // Below the glass, on the left: indigo, blue above red and green, and nothing shows through.
+    // Below the glass, on the left: black, without a hue, and nothing shows through.
     const ground = pixel(picture, Math.round(size * 0.2), Math.round(size * 0.85));
     expect(ground[3]).toBe(255);
-    expect(ground[2]).toBeGreaterThan(ground[0] + 15);
-    expect(ground[2]).toBeGreaterThan(ground[1] + 15);
+    expect(Math.max(ground[0], ground[1], ground[2])).toBeLessThan(40);
+    expect(chroma(ground.slice(0, 3))).toBeLessThan(8);
   });
 
   it.each([16, 32])('shows the light at %i pixels: the beam and the glass light, the fan in colour', (size) => {
@@ -65,7 +65,7 @@ describe('the SVG of the icon', () => {
     const svg = svgIcon();
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 1024 1024"/);
     expect(svg).toContain('<rect x="64" y="64" width="896" height="896" rx="196"/>');
-    for (const colour of ['#ff4f6d', '#ffd65a', '#45b8ff', '#b36cff', '#2c2a78']) expect(svg).toContain(colour);
+    for (const colour of ['#ff4f6d', '#ffd65a', '#45b8ff', '#b36cff', '#141414']) expect(svg).toContain(colour);
     expect(svg.match(/<polygon /g)).toHaveLength(5);
     expect(svg).not.toMatch(/NaN|undefined|Infinity/);
   });

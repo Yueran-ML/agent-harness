@@ -1,5 +1,5 @@
 /**
- * The opening, drawn as it plays: on deep indigo, a thin beam of white light sweeps in from the
+ * The opening, drawn as it plays: on black, a thin beam of white light sweeps in from the
  * left, comes to rest on a prism of glass, and leaves it as a fan of soft spectral light. The prism
  * is the one of the icon (scripts/draw-icon.mjs), stood on its apex and turned a little.
  *
@@ -97,7 +97,7 @@ export function layoutFor(width: number, height: number): Layout {
 
 /** How the scene stands at a time: each a share from 0 to 1, but for the angle of the beam. */
 export interface SceneState {
-  /** How far the indigo has come up out of black. */
+  /** How far the ground has come up out of black. */
   ground: number;
   /** How much of the beam there is, from its source to its head, and how bright it is. */
   beamLength: number;
@@ -274,19 +274,19 @@ export function drawOpening(context: CanvasRenderingContext2D, width: number, he
   context.setTransform(scale, 0, 0, scale, 0, 0);
   context.globalCompositeOperation = 'source-over';
   context.globalAlpha = 1;
-  // The ground: black, coming up into deep indigo, lighter about the glass.
-  context.fillStyle = '#05040f';
+  // The ground: black, coming up into the near black of the icon, lighter about the glass.
+  context.fillStyle = '#000000';
   context.fillRect(0, 0, width, height);
   context.globalAlpha = state.ground;
   const ground = context.createLinearGradient(0, 0, 0, height);
-  ground.addColorStop(0, '#1b1852');
-  ground.addColorStop(0.6, '#100e36');
-  ground.addColorStop(1, '#07061c');
+  ground.addColorStop(0, '#141414');
+  ground.addColorStop(0.6, '#0a0a0a');
+  ground.addColorStop(1, '#000000');
   context.fillStyle = ground;
   context.fillRect(0, 0, width, height);
   const lift = context.createRadialGradient(exit[0], exit[1], 0, exit[0], exit[1], Math.max(width, height) * 0.6);
-  lift.addColorStop(0, 'rgba(58, 52, 150, 0.5)');
-  lift.addColorStop(1, 'rgba(58, 52, 150, 0)');
+  lift.addColorStop(0, 'rgba(40, 40, 44, 0.5)');
+  lift.addColorStop(1, 'rgba(40, 40, 44, 0)');
   context.fillStyle = lift;
   context.fillRect(0, 0, width, height);
   context.globalAlpha = 1;

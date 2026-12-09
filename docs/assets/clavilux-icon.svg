@@ -3,10 +3,10 @@
   <defs>
     <clipPath id="square"><rect x="64" y="64" width="896" height="896" rx="196"/></clipPath>
     <linearGradient id="ground" x1="0" y1="64" x2="0" y2="960" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2c2a78"/><stop offset="0.5" stop-color="#1a1752"/><stop offset="1" stop-color="#0b0a2b"/>
+      <stop offset="0" stop-color="#141414"/><stop offset="0.5" stop-color="#0a0a0a"/><stop offset="1" stop-color="#000000"/>
     </linearGradient>
     <radialGradient id="lift" cx="554.3" cy="534.2" r="520" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2c2a78" stop-opacity="0.75"/><stop offset="1" stop-color="#2c2a78" stop-opacity="0"/>
+      <stop offset="0" stop-color="#141414" stop-opacity="0.75"/><stop offset="1" stop-color="#141414" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="spectrum" x1="909" y1="428" x2="803.6" y2="277.4" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff4f6d"/><stop offset="0.17" stop-color="#ff8c42"/><stop offset="0.33" stop-color="#ffd65a"/><stop offset="0.5" stop-color="#7ae6a4"/><stop offset="0.68" stop-color="#45b8ff"/><stop offset="0.85" stop-color="#6f6cff"/><stop offset="1" stop-color="#b36cff"/></linearGradient>
     <linearGradient id="reach" x1="554.3" y1="564.2" x2="980.2" y2="265.9" gradientUnits="userSpaceOnUse">

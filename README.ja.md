@@ -1,6 +1,6 @@
 <p align="center">
   <img src="docs/assets/clavilux-icon.svg" width="128" height="128"
-       alt="Clavilux のアイコン：藍色の地に置かれたガラスのプリズム。白い光が入り、扇形の色の光が出ていきます。">
+       alt="Clavilux のアイコン：黒い地に置かれたガラスのプリズム。白い光が入り、扇形の色の光が出ていきます。">
 </p>
 
 <h1 align="center">Clavilux</h1>

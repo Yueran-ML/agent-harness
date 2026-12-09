@@ -5,7 +5,7 @@
 The icon of Clavilux and its opening are drawn by Clavilux's own code, and are under the MIT
 license of the repository like the rest of it. A clavilux was Thomas Wilfred's light organ of the
 1920s, which played colored light; both show a beam of white light that a prism of glass opens
-into a fan of the spectrum, on deep indigo.
+into a fan of the spectrum, on black.
 
 - The icon is drawn by `scripts/draw-icon.mjs`, with nothing but Node: every build draws it into
   the ignored `public/` (`npm run dev` and `npm run build` run `scripts/prepare-assets.mjs`),

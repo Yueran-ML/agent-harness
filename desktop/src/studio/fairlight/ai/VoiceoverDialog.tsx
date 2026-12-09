@@ -57,7 +57,7 @@ export function rangeOf(from: string, to: string, media: Pick<Media, 'facts'> | 
 }
 
 /** A take as the dialog holds it: what the shell answered, and the address of its sound to play, once it is read. */
-interface Made { take: VoiceTake; mode: VoiceMode; instruction?: string; seed?: number; reference?: VoiceReference; url: string | null }
+interface Made { take: VoiceTake; mode: VoiceMode; instruction?: string; seed: number; reference?: VoiceReference; url: string | null }
 
 /**
  * The Voiceover dialog of the Fairlight page (AI Tools > Voiceover…), in the windows of the AI tools by the name `voiceover`: a text
@@ -65,7 +65,8 @@ interface Made { take: VoiceTake; mode: VoiceMode; instruction?: string; seed?: 
  * sounds ([笑], (laugh)). Its voice is a saved one, one described in words, or one cloned from a part of a clip of the pool (at most
  * 15 seconds, its words filled in from the clip's transcription where there is one); a clone asks, at each take, that the user tick
  * that it is their own voice or one that they have the speaker's permission for, and the tick is cleared after each. A seed makes a
- * take again as it was. Generate shows the sentences and seconds made, with Cancel; the take is played in the dialog, saved as a
+ * take again as it was; left empty, the page picks one at each take and shows it beside the take, so that a voice described is
+ * saved with the seed it was heard with. Generate shows the sentences and seconds made, with Cancel; the take is played in the dialog, saved as a
  * voice, and placed at the playhead of the timeline on the track of sound chosen or a new one, as one step (the shell takes its WAV,
  * which it wrote in the folder `Voiceover` beside the project, into the pool). Where Breeze is not installed, or cannot run on this
  * system, it says so, with a button to the Voice section of the settings; under it a line says that the speech is for
@@ -200,12 +201,14 @@ function VoiceoverForm({ ctx, onClose, timeline, track, voice, settingsButton, f
 
   const generate = () => {
     if (!canGenerate) return;
+    // An empty seed is a random one, which the page picks so that the take can be made again and its voice saved as it sounds.
+    const used = seedValue ?? Math.floor(Math.random() * (SEED_MOST + 1));
     const asked: VoiceSayAsked = {
       text: text.trim(),
       ...(mode === 'saved' && saved !== undefined ? { voice: saved.name } : {}),
       ...(mode === 'design' ? { instruction: instruction.trim() } : {}),
       ...(reference === undefined ? {} : { reference }),
-      ...(seedValue === undefined ? {} : { seed: seedValue }),
+      seed: used,
       ...(cloning && confirmed ? { confirmed_clone: true } : {}),
     };
     // The tick is for this take alone.
@@ -232,9 +235,8 @@ function VoiceoverForm({ ctx, onClose, timeline, track, voice, settingsButton, f
       }
       setRunning(false);
       setMade({
-        take, mode, url: address,
+        take, mode, url: address, seed: used,
         ...(mode === 'design' ? { instruction: instruction.trim() } : {}),
-        ...(seedValue === undefined ? {} : { seed: seedValue }),
         ...(reference === undefined ? {} : { reference }),
       });
       if (address === null) setNote(said['The take could not be played.']);
@@ -252,7 +254,7 @@ function VoiceoverForm({ ctx, onClose, timeline, track, voice, settingsButton, f
     if (made === null || !canSave) return;
     const name = saveName.trim();
     const asked = made.mode === 'design'
-      ? { name, instruction: made.instruction ?? '', ...(made.seed === undefined ? {} : { seed: made.seed }) }
+      ? { name, instruction: made.instruction ?? '', seed: made.seed }
       : { name, ...(made.reference === undefined ? {} : { reference: made.reference }), confirmed_clone: true };
     setConfirmed(false);
     setProblem(null);
@@ -415,6 +417,7 @@ function VoiceoverForm({ ctx, onClose, timeline, track, voice, settingsButton, f
         <span className="setting-name" lang="en">{made.take.name}</span>
         {made.url !== null && <audio controls src={made.url} data-test="voiceover-preview" onError={() => setNote(said['The take could not be played.'])} />}
         {made.take.seconds !== null && <span className="caption">{filled(labels['{s} s of speech'], { s: made.take.seconds.toFixed(1) })}</span>}
+        <span className="caption" data-test="voiceover-take-seed">{`${labels.Seed} ${made.seed}`}</span>
       </div>}
       {made !== null && made.mode !== 'saved' && <div className="project-setting" data-test="voiceover-save-row">
         <label className="setting-name" htmlFor={`${id}-save`}>{labels['Voice name']}</label>

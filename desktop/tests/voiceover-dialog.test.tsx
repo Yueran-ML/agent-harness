@@ -125,7 +125,7 @@ describe('the Voiceover dialog', () => {
     expect(button('voiceover-generate').disabled).toBe(false);
     fireEvent.click(screen.getByTestId('voiceover-generate'));
     expect(voice.say).toHaveBeenCalledWith({
-      text: '大家好 [笑]', reference: { media: 'm1', start: 2, end: 8, transcript: '你好， world.' }, confirmed_clone: true,
+      text: '大家好 [笑]', reference: { media: 'm1', start: 2, end: 8, transcript: '你好， world.' }, seed: expect.any(Number), confirmed_clone: true,
     });
     expect(input('voiceover-confirm').checked).toBe(false);
     await end({ ok: true, result: TAKE });
@@ -180,9 +180,14 @@ describe('the Voiceover dialog', () => {
     type('voiceover-instruction', 'A bright young voice.');
     type('voiceover-seed', '-1');
     expect(button('voiceover-generate').disabled).toBe(true);
+    // An empty seed is a random one, which the page picks at each take and shows beside the take.
+    vi.spyOn(Math, 'random').mockReturnValue(0.25);
     type('voiceover-seed', '');
     fireEvent.click(screen.getByTestId('voiceover-generate'));
-    expect(voice.say).toHaveBeenLastCalledWith({ text: 'Hello', instruction: 'A bright young voice.' });
+    expect(voice.say).toHaveBeenLastCalledWith({ text: 'Hello', instruction: 'A bright young voice.', seed: 2 ** 30 });
+    expect(input('voiceover-seed').value).toBe('');
+    await end({ ok: true, result: TAKE });
+    expect(screen.getByTestId('voiceover-take-seed').textContent).toBe(`Seed ${2 ** 30}`);
   });
 
   it('shows the sentences and seconds made with Cancel, and says that a take was cancelled', async () => {

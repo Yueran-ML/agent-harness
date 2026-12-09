@@ -42,7 +42,7 @@ PROXIES = ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy",
 if sys.platform == "win32":  # pragma: windows only
     _HIDDEN: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW}
 else:  # pragma: posix only
-    _HIDDEN = {}
+    _HIDDEN: dict[str, Any] = {}
 
 
 _DETACHED: list["subprocess.Popen[Any]"] = []

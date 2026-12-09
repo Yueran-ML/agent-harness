@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 import clavilux
+from clavilux.apps import launcher
 from clavilux.apps.launcher import main
 from clavilux.apps.serve import wire as wire_module
 from clavilux.session import TurnEndEvent, UserMessageEvent
@@ -1552,3 +1553,14 @@ def test_the_lines_of_json_of_a_run_cannot_steer_a_terminal(
     assert OVERRIDE not in out
     assert "work\\u202etxt" in out.splitlines()[0]
     assert lines(out)[0]["cwd"] == str(work)
+
+
+def test_the_voice_command_reads_its_document_as_utf8_whatever_the_code_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = '{"text": "欢迎回来。[笑]"}'.encode()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(document), encoding="cp936"))
+
+    read = launcher._utf8_input(1000)  # pyright: ignore[reportPrivateUsage]
+
+    assert read == '{"text": "欢迎回来。[笑]"}'

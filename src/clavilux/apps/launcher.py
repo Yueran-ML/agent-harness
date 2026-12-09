@@ -2303,6 +2303,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_input(most: int) -> str:
+    """Read at most so many characters of the standard input, as UTF-8.
+
+    The desktop writes its documents in UTF-8, and Python on Windows would read a pipe in the code
+    page of the system instead, which turns the text of a voiceover in Chinese into nonsense.
+    """
+    return sys.stdin.buffer.read(most * 4).decode("utf-8", errors="replace")[:most]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return the exit code of the program."""
     given = list(sys.argv[1:] if argv is None else argv)
@@ -2363,7 +2372,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 env=env,
                 answer=_answer,
                 say=lambda line: print(harmless(line)),
-                read_input=sys.stdin.read,
+                read_input=_utf8_input,
             )
         if args.command == _FEISHU:
             return _feishu(args, home, env)

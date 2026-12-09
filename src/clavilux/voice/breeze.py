@@ -27,7 +27,7 @@ CODE_COMMIT = "a43d19e718b322e1cb3b2aa66f6d37d7945f4b21"
 CODE_ARCHIVE = f"https://codeload.github.com/breezeblue-ai/breeze-tts/tar.gz/{CODE_COMMIT}"
 WEIGHTS_REPOSITORY = "BreezeBlue/Breeze-TTS-2"
 WEIGHTS_REVISION = "3e28c5151381a722f1d8661b4118c298caa77aa4"
-WEIGHTS_BYTES = 7_200_000_000
+WEIGHTS_BYTES = 7_690_000_000
 """About how many bytes the weights are: what the progress of their download is told against."""
 LICENCE_URL = "https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE"
 UV_VERSION = "0.13.13"

@@ -258,14 +258,15 @@ def distros_of(listed: str) -> list[Distro]:
 
     Its first line names the columns, in the language of the system. Each other line is a name,
     a state and a version, the default one marked with ``*``. A line that is not that, such as
-    what is said where there are none, is no distribution.
+    what is said where there are none, is no distribution. Docker Desktop's own distributions
+    (``docker-desktop``, ``docker-desktop-data``) hold no userland to install into: left out.
     """
     found: list[Distro] = []
     for line in listed.splitlines()[1:]:
         stripped = line.strip()
         default = stripped.startswith("*")
         parts = stripped.removeprefix("*").split()
-        if len(parts) >= 3 and parts[-1].isdigit():
+        if len(parts) >= 3 and parts[-1].isdigit() and not parts[0].startswith("docker-desktop"):
             found.append(Distro(parts[0], default, int(parts[-1])))
     return found
 

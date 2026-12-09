@@ -76,7 +76,7 @@ export interface VoicePlaceAsked { take: string; timeline: string; track: string
 /** The address of the licence of the weights, as the Settings show it (the shell opens it itself). */
 export const VOICE_LICENCE_URL = 'https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE';
 /** The bytes of the weights that an install downloads, as the program counts them. */
-export const VOICE_WEIGHT_BYTES = 7.2e9;
+export const VOICE_WEIGHT_BYTES = 7.69e9;
 /** The longest part of a recording that a voice is cloned from, in seconds. */
 export const REFERENCE_SECONDS_MOST = 15;
 

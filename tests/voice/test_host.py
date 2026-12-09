@@ -19,12 +19,22 @@ def test_breeze_runs_in_wsl_on_windows_on_linux_itself_and_not_on_macos() -> Non
 
 
 def test_the_list_of_wsl_is_read_as_utf16_with_its_default_marked() -> None:
-    raw = listed("* Ubuntu          Running         2", "  docker-desktop  Stopped         2")
+    raw = listed("* Ubuntu          Running         2", "  Debian          Stopped         2")
 
     assert distros_of(decoded(raw)) == [
         Distro("Ubuntu", default=True, version=2),
-        Distro("docker-desktop", default=False, version=2),
+        Distro("Debian", default=False, version=2),
     ]
+
+
+def test_the_distributions_of_docker_desktop_are_not_offered() -> None:
+    raw = listed(
+        "* Ubuntu                 Running   2",
+        "  docker-desktop         Stopped   2",
+        "  docker-desktop-data    Stopped   2",
+    )
+
+    assert distros_of(decoded(raw)) == [Distro("Ubuntu", default=True, version=2)]
 
 
 def test_utf16_with_a_mark_of_its_order_is_read_too() -> None:

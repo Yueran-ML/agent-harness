@@ -241,7 +241,7 @@ def _step(host: Host, step: str, script: str, told: Told, *, input: bytes | None
                     {
                         "step": step,
                         "message": "Downloading the weights",
-                        "done": int(amount),
+                        "done": min(int(amount), WEIGHTS_BYTES),
                         "total": WEIGHTS_BYTES,
                     }
                 )

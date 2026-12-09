@@ -59,7 +59,7 @@ def steps_run(runner: FakeRunner) -> list[str]:
 def test_a_fresh_install_runs_every_step_and_records_what_it_installed(
     tmp_path: Path, runner: FakeRunner
 ) -> None:
-    runner.on(STEPS["weights"], Ran(0, b"Downloading\n@@bytes 1000\n@@bytes 7200000000\n"))
+    runner.on(STEPS["weights"], Ran(0, b"Downloading\n@@bytes 1000\n@@bytes 7800000000\n"))
     told: list[dict[str, Any]] = []
 
     installer(tmp_path, runner, ROOMY).install(told.append, now=lambda: NOW)
@@ -73,6 +73,12 @@ def test_a_fresh_install_runs_every_step_and_records_what_it_installed(
         "done": 1000,
         "total": WEIGHTS_BYTES,
     } in told
+    assert {
+        "step": "weights",
+        "message": "Downloading the weights",
+        "done": WEIGHTS_BYTES,
+        "total": WEIGHTS_BYTES,
+    } in told, "more on the disk than the estimate is told as whole, not past it"
     assert {"step": "weights", "message": "Downloading"} in told
     scripts = runner.scripts()
     uv = next(one for one in scripts if STEPS["uv"] in one)

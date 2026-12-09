@@ -37,6 +37,8 @@ export interface ClaviluxBridge {
   stop(): Promise<void>;
   /** Cancel the pending native close and restore the window so the workflow sheet is visible. */
   keepOpen(): Promise<void>;
+  /** How much room the studio has in the page, in pixels of the page, or null where none is shown. */
+  studioRoom?(room: { width: number; height: number; studioWidth: number; studioHeight: number } | null): void;
   /** Retry native shutdown after the page has confirmed and awaited workflow cleanup. */
   closeAfterRuns(): Promise<void>;
   /** Put the window away in the tray while workflows go on, calling off a close that waits. */

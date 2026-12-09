@@ -108,7 +108,7 @@ describe('the bridge of the main window', () => {
     expect([...asked].sort()).toEqual(answered.filter(channel => channel.startsWith('clavilux:')).sort());
     // A line for the service is said and not asked: the shell gives no answer to it.
     expect(said).toEqual(taken);
-    expect(taken).toEqual(['clavilux:send']);
+    expect(taken).toEqual(['clavilux:send', 'clavilux:studio-room']);
     // And it listens to everything that the shell tells of.
     expect([...heard].sort()).toEqual([...told].sort());
     // Among them, that the folder of the themes changed.

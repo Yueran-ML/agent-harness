@@ -180,13 +180,16 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       session: { webRequest: { onBeforeRequest: vi.fn(), onHeadersReceived: vi.fn() } },
       setWindowOpenHandler: vi.fn(),
       setAudioMuted: vi.fn(),
-      zoom: 0,
-      setZoomLevel: vi.fn((level: number) => { this.webContents.zoom = level; }),
-      getZoomLevel: () => this.webContents.zoom,
+      zoom: 1,
+      setZoomFactor: vi.fn((factor: number) => { this.webContents.zoom = factor; }),
+      getZoomFactor: () => this.webContents.zoom,
       reload: vi.fn(),
       toggleDevTools: vi.fn(),
     });
     options: any;
+    // The client area of the window, in pixels of the screen.
+    contentBounds = { x: 0, y: 0, width: 1380, height: 920 };
+    getContentBounds() { return this.contentBounds; }
     constructor(options: unknown) { super(); this.options = options; windows.push(this); window ??= this; }
     loadFile = vi.fn((file: string) => { this.webContents.mainFrame.url = pathToFileURL(path.resolve(file)).href; });
     close = vi.fn(() => { this.emit('closed'); });
@@ -1447,18 +1450,18 @@ describe('the window on each system', () => {
     // As on Windows, where the keys came to the main window alone, another window in front zooms nothing.
     clickIn(undefined, 'CommandOrControl+Plus');
     clickIn({ id: 2 }, 'CommandOrControl+Plus');
-    expect(page.setZoomLevel).not.toHaveBeenCalled();
+    expect(page.setZoomFactor).not.toHaveBeenCalled();
     click('CommandOrControl+Plus');
     // ⌘= zooms in as well, as Ctrl with = does on Windows, and is not shown beside ⌘+.
     expect(view(shell)[2]).toMatchObject({ visible: false, acceleratorWorksWhenHidden: true });
     click('CommandOrControl+=');
-    expect(page.setZoomLevel.mock.calls).toEqual([[0.5], [1]]);
+    expect(page.setZoomFactor.mock.calls).toEqual([[1.1], [1.25]]);
     // The page measures the viewer again: the pixels of the screen that it covers changed.
     const measured = () => shell.sent.filter(([channel]) => channel === 'clavilux:engine-event').map(([, value]) => value);
     expect(measured()).toEqual([{ kind: 'measure', session: null }, { kind: 'measure', session: null }]);
     click('CommandOrControl+-');
     click('CommandOrControl+0');
-    expect(page.setZoomLevel.mock.calls.slice(2)).toEqual([[0.5], [0]]);
+    expect(page.setZoomFactor.mock.calls.slice(2)).toEqual([[1.1], [1]]);
     expect(measured()).toHaveLength(4);
     click('Alt+CommandOrControl+I');
     expect(page.toggleDevTools).toHaveBeenCalledOnce();
@@ -1506,7 +1509,7 @@ describe('the window on each system', () => {
     // The menu View made again zooms the window in front as the first did.
     const zoomIn = applicationMenuOf(kept)[3].submenu.find((item: any) => item.accelerator === 'CommandOrControl+Plus');
     zoomIn.click(zoomIn, kept.window);
-    expect(kept.window.webContents.setZoomLevel).toHaveBeenCalledWith(0.5);
+    expect(kept.window.webContents.setZoomFactor).toHaveBeenCalledWith(1.1);
     // A language that the shell does not speak changes nothing.
     await expect((async () => kept.invoke('set-language', 'fr'))()).rejects.toThrow('Unknown language of the page');
     expect(kept.menu.setApplicationMenu).toHaveBeenCalledTimes(3);
@@ -1987,7 +1990,7 @@ describe('what the shell keeps from one start to the next', () => {
     expect(shell.preferences()).toEqual({
       theme: 'moonwhite', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
       wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-      petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, version: '0.1.2',
+      petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, zoom: 1, version: '0.1.2',
     });
     expect(() => shell.invoke('set-theme', 'frostlight')).toThrow('Unknown application theme.');
     expect(shell.preferences().theme).toBe('moonwhite');
@@ -8115,18 +8118,18 @@ describe('the engine of the studio', () => {
       { control: true, code: 'Numpad0', key: 'Insert' }, { key: 'F11' }, { key: 'F12' }]) {
       expect(press(shell, input)).toBe(false);
     }
-    expect(page.setZoomLevel).not.toHaveBeenCalled();
+    expect(page.setZoomFactor).not.toHaveBeenCalled();
     expect(shell.window.setFullScreen).not.toHaveBeenCalled();
     expect(page.toggleDevTools).not.toHaveBeenCalled();
     // Where the page left them, the shell does what the menu did.
     expect(left(shell, { control: true, key: '=' })).toBe(true);
     expect(left(shell, { control: true, shift: true, key: '+' })).toBe(true);
-    expect(page.setZoomLevel.mock.calls).toEqual([[0.5], [1]]);
+    expect(page.setZoomFactor.mock.calls).toEqual([[1.1], [1.25]]);
     // The page measures the viewer again: the pixels of the screen that it covers changed.
     expect(told(shell).at(-1)).toEqual({ kind: 'measure', session: null });
     expect(left(shell, { control: true, key: '-' })).toBe(true);
     expect(left(shell, { control: true, code: 'Numpad0', key: 'Insert' })).toBe(true);
-    expect(page.setZoomLevel.mock.calls.slice(2)).toEqual([[0.5], [0]]);
+    expect(page.setZoomFactor.mock.calls.slice(2)).toEqual([[1.1], [1]]);
     expect(left(shell, { key: 'F11' })).toBe(true);
     expect(shell.window.setFullScreen).toHaveBeenCalledWith(true);
     expect(left(shell, { key: 'F12' })).toBe(true);
@@ -8158,6 +8161,41 @@ describe('the engine of the studio', () => {
     const mac = await shellHarness(undefined, {}, { platform: 'darwin' });
     expect(mac.window.webContents.listenerCount('before-input-event')).toBe(0);
     expect(left(mac, { key: 'F11' })).toBe(false);
+  });
+
+  it('zooms the window out where the studio has less room than its pages are laid out for, and back to the step chosen', async () => {
+    const shell = await shellHarness();
+    const page = shell.window.webContents;
+    // A window of 2560 by 1440 pixels of the screen, whose studio leaves 414 by 82 pixels of the page to the rest: there is room
+    // enough at 100 % and at 150 %.
+    shell.window.contentBounds = { x: 0, y: 0, width: 2560, height: 1440 };
+    shell.say('clavilux:studio-room', { width: 2560, height: 1440, studioWidth: 2146, studioHeight: 1358 });
+    expect(page.setZoomFactor).not.toHaveBeenCalled();
+    const zoomIn = () => shell.invoke('left-key', { key: '+', code: '', control: true, shift: true, alt: false, meta: false });
+    zoomIn(); zoomIn(); zoomIn();
+    expect(page.getZoomFactor()).toBe(1.5);
+    // The window is made smaller, to 1380 by 922: the zoom goes to the one at which the studio has 960 pixels of the page beside
+    // the 414 of the rest, whatever zoom the page measured at.
+    shell.window.contentBounds = { x: 0, y: 0, width: 1380, height: 922 };
+    shell.say('clavilux:studio-room', { width: 920, height: 615, studioWidth: 506, studioHeight: 533 });
+    expect(page.getZoomFactor()).toBeCloseTo(1380 / (960 + 414), 3);
+    // Measured again at the zoom that it was given, the same room changes nothing.
+    page.setZoomFactor.mockClear();
+    shell.say('clavilux:studio-room', { width: 1374, height: 918, studioWidth: 960, studioHeight: 836 });
+    expect(page.setZoomFactor).not.toHaveBeenCalled();
+    // A step further in does nothing while the window is so small.
+    zoomIn();
+    expect(page.getZoomFactor()).toBeCloseTo(1380 / (960 + 414), 3);
+    // The step chosen is kept: once the studio is closed, the window has it again.
+    expect(shell.preferences().zoom).toBe(1.75);
+    shell.say('clavilux:studio-room', null);
+    expect(page.getZoomFactor()).toBe(1.75);
+    // Never below half, whatever room is asked for; and what is no size is not followed.
+    shell.window.contentBounds = { x: 0, y: 0, width: 200, height: 150 };
+    shell.say('clavilux:studio-room', { width: 200, height: 150, studioWidth: 10, studioHeight: 10 });
+    expect(page.getZoomFactor()).toBe(0.5);
+    shell.say('clavilux:studio-room', { width: 'wide', height: 300, studioWidth: 10, studioHeight: 10 });
+    expect(page.getZoomFactor()).toBe(0.5);
   });
 
   it('answers only its own window', async () => {

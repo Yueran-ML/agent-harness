@@ -591,7 +591,7 @@ let lastWords = { lines: [], rest: '' };
 let preferences = {
   theme: 'moonveil', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
   wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-  petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, version: null,
+  petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, zoom: 1, version: null,
 };
 // What the windows wear, as the theme that was chosen looks: its base and the colours of a theme
 // of the user's own. And the watch over the folder of the themes, once the page has listed them.
@@ -797,6 +797,8 @@ function readPreferences() {
     // Whether the user accepted the terms of the DirectX Shader Compiler that the engine brings, or declined them; null where
     // they were not asked yet (see `dxcEnvironment`).
     dxc: given.dxc === 'accepted' || given.dxc === 'declined' ? given.dxc : null,
+    // The step of zoom that the user chose last, one of ZOOM_STEPS (100 % where none or another was kept).
+    zoom: ZOOM_STEPS.includes(given.zoom) ? given.zoom : 1,
     // The version of the application that writes the file: one of 0.1.10 or before wrote none (see `backUpOlderPreferences`).
     version: app.getVersion(),
   };
@@ -4880,6 +4882,21 @@ function installHandlers() {
     if (failed) throw new Error(failed);
     return true;
   });
+  // The page says how much room the studio has, or that none is shown: the window is zoomed out where it has too little.
+  ipcMain.on('clavilux:studio-room', (event, asked) => {
+    checkSender(event);
+    const size = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 100000;
+    const measured = asked === null ? null
+      : size(asked?.width) && size(asked?.height) && size(asked?.studioWidth) && size(asked?.studioHeight)
+        ? { width: asked.width, height: asked.height, studioWidth: asked.studioWidth, studioHeight: asked.studioHeight } : undefined;
+    if (measured === undefined) return;
+    const fit = fitOf(measured);
+    // A change of less than a percent is the page measured again at the zoom that it was given: it is not followed, so that
+    // the zoom does not go to and fro.
+    if (fit !== null && zoomFit !== null && Math.abs(fit - zoomFit) < 0.01) return;
+    zoomFit = fit;
+    applyZoom();
+  });
   ipcMain.handle('clavilux:left-key', (event, asked) => {
     checkSender(event);
     // macOS keeps its menu, to which a key that the page did not take goes on by itself (`viewMenu`): none is handed back.
@@ -5568,8 +5585,55 @@ function quitFromTray() {
   quitting = true;
   window.close();
 }
-/** How far one step of zoom goes, as the menu of Electron zooms. */
-const ZOOM_STEP = 0.5;
+/**
+ * The steps of zoom of the window, as a browser has them: Ctrl with plus or minus goes to the next one, Ctrl with 0 back to
+ * 100 %. Each is a whole number of percent, where the levels of Electron, 1.2 to the power of the level, gave 109.5 %, 120 %,
+ * 131.4 % and so on.
+ */
+const ZOOM_STEPS = [0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+/** The least that the window is zoomed to, whatever room the studio asks for. */
+const LEAST_ZOOM = 0.5;
+/**
+ * The least room in which the studio is laid out, in pixels of the page. Where the window gives it less at the step that the
+ * user chose, the whole window is zoomed out until it has this, as a smaller window of a fixed layout would look: the panels
+ * of a page are not pressed into each other, and the pointer and the viewer of the engine stay where the page has them, since
+ * the zoom of the window is the one that the page and the engine already measure by.
+ */
+const STUDIO_LEAST = { width: 960, height: 600 };
+// The zoom at which the studio has its least room, as last measured by the page, or null where no studio is shown.
+let zoomFit = null;
+/** The zoom that the window has: the step that the user chose, or less where the studio would have too little room. */
+function zoomWanted() {
+  return Math.max(LEAST_ZOOM, Math.min(preferences.zoom, zoomFit ?? Infinity));
+}
+/** Zoom the window as is wanted, and have the page measure its viewer again where that changed. */
+function applyZoom() {
+  if (!window || window.isDestroyed()) return;
+  const page = window.webContents;
+  const factor = zoomWanted();
+  if (Math.abs(page.getZoomFactor() - factor) < 0.005) return;
+  page.setZoomFactor(factor);
+  // The pixels of the screen that the viewer covers change with the zoom: the page measures it again.
+  tell('clavilux:engine-event', { kind: 'measure', session: studio?.number ?? null });
+}
+/** Go one step of zoom in (1) or out (-1), or back to 100 % (0), and keep it for the next start. */
+function stepZoom(direction) {
+  const at = ZOOM_STEPS.indexOf(preferences.zoom);
+  preferences.zoom = direction === 0 ? 1 : ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, at + direction))];
+  keepPreferences();
+  applyZoom();
+}
+/**
+ * The zoom at which the studio has its least room. What is not the studio (the tasks, the conversation, the head of the
+ * window) keeps its size in pixels of the page at any zoom, as the page measured it; the window has so many pixels of the screen
+ * whatever its zoom, as the shell reads them. Measured from the size of the window and not from the zoom that the page had when
+ * it measured, which may have changed since. Null where nothing was measured: no studio is shown.
+ */
+function fitOf(measured) {
+  if (measured === null) return null;
+  const { width, height } = window.getContentBounds();
+  return Math.min(width / (STUDIO_LEAST.width + measured.width - measured.studioWidth), height / (STUDIO_LEAST.height + measured.height - measured.studioHeight));
+}
 /**
  * What a key did through the menu that the window no longer has, where it is such a key: Ctrl with
  * plus, minus or 0 zooms the page, F11 puts the window in full screen and out of it; and from source,
@@ -5603,14 +5667,9 @@ const pageFirst = (action, input) => PAGE_FIRST.has(action) || (action === 'tool
 /** Do what the menu did for a key. */
 function doMenuAction(action) {
   const page = window.webContents;
-  const zoom = (level) => {
-    page.setZoomLevel(level);
-    // The pixels of the screen that the viewer covers change with the zoom: the page measures it again.
-    tell('clavilux:engine-event', { kind: 'measure', session: studio?.number ?? null });
-  };
-  if (action === 'zoom-reset') zoom(0);
-  else if (action === 'zoom-in') zoom(page.getZoomLevel() + ZOOM_STEP);
-  else if (action === 'zoom-out') zoom(page.getZoomLevel() - ZOOM_STEP);
+  if (action === 'zoom-reset') stepZoom(0);
+  else if (action === 'zoom-in') stepZoom(1);
+  else if (action === 'zoom-out') stepZoom(-1);
   else if (action === 'full-screen') window.setFullScreen(!window.isFullScreen());
   else if (action === 'reload') page.reload();
   else if (action === 'tools') page.toggleDevTools();
@@ -5844,6 +5903,8 @@ app.whenReady().then(() => {
   // `location.reload()` among them, is stopped and leaves the page as it was, its viewer told, which
   // would not tell it again. Hidden at the start of one such, the view stayed black on the real machine.
   window.webContents.on('did-navigate', () => { blankView(); dropScopes(); endPreview(); endFusion(); closeScopesWindow(); });
+  // The step of zoom that the user chose last; the page says afterwards whether its studio needs less.
+  window.webContents.on('did-finish-load', applyZoom);
   void window.loadFile(indexPath);
   // An assistant runs again where it ran when the application was left.
   for (const one of Object.values(assistants)) {

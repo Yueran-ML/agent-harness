@@ -84,6 +84,10 @@ contextBridge.exposeInMainWorld('clavilux', {
   leftKey: (key) => ipcRenderer.invoke('clavilux:left-key', {
     key: key?.key, code: key?.code, control: key?.control === true, shift: key?.shift === true, alt: key?.alt === true, meta: key?.meta === true,
   }),
+  // How much room the studio has in the page, or null where none is shown: the shell zooms the window out where it is too little.
+  studioRoom: (room) => ipcRenderer.send('clavilux:studio-room', room === null ? null : {
+    width: Number(room?.width), height: Number(room?.height), studioWidth: Number(room?.studioWidth), studioHeight: Number(room?.studioHeight),
+  }),
   stop: () => ipcRenderer.invoke('clavilux:stop'),
   keepOpen: () => ipcRenderer.invoke('clavilux:keep-open'),
   closeAfterRuns: () => ipcRenderer.invoke('clavilux:close-after-runs'),

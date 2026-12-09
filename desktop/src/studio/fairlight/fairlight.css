@@ -8,7 +8,7 @@
 .fairlight-toolbar, .fairlight-footer, .fairlight-timeline-options { display: flex; align-items: center; gap: 6px; padding: 6px; flex-wrap: wrap; }
 .fairlight-toolbar { border-bottom: 1px solid var(--line); }
 .fairlight-toolbar select { margin-left: auto; }
-.fairlight-monitoring-wrap { flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; }
+.fairlight-monitoring-wrap { flex: 0 1 auto; min-height: 72px; overflow: auto; display: flex; flex-direction: column; }
 .fairlight-monitoring { display: flex; flex: 1; min-height: 0; gap: 8px; overflow: auto; position: relative; padding: 5px; }
 .fairlight-meter-options { display: flex; flex-direction: column; gap: 4px; width: 65px; flex-shrink: 0; }
 .fairlight-strip-meters { display: flex; gap: 4px; min-width: 25px; overflow: auto; }
@@ -40,10 +40,12 @@
 .fairlight-loudness-ruler { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; margin: 2px 5px; }
 .fairlight-small-viewer .monitor { height: 100%; min-height: 0; }
 .fairlight-small-viewer .viewer { flex: 1; min-height: 40px; }
-.fairlight-workspace { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+/* The heights that the separators set are kept while there is room; where the window is too low for them, the monitoring and
+   the mixer give way first, so that the timeline keeps its options and some of its tracks instead of spilling over the mixer. */
+.fairlight-workspace { display: flex; flex: 1; min-height: 320px; min-width: 0; overflow: hidden; }
 .fairlight-left { width: var(--fairlight-left); flex-shrink: 0; overflow: auto; }
 .fairlight-center { flex: 1; display: flex; flex-direction: column; min-width: 180px; min-height: 0; }
-.fairlight-timeline { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.fairlight-timeline { flex: 1; display: flex; flex-direction: column; min-height: 170px; overflow: hidden; }
 .fairlight-timeline .timeline { flex: 1; min-height: 0; }
 .fairlight-timeline-options { font-size: 11px; }
 .fairlight-channel-lanes { display: grid; position: absolute; left: 0; right: 0; top: 18px; bottom: 0; pointer-events: none; }
@@ -57,7 +59,7 @@
 .fairlight-separator { height: 5px; flex: 0 0 5px; background: var(--ink-0); cursor: row-resize; }
 .fairlight-separator[aria-orientation=vertical] { width: 5px; height: auto; cursor: col-resize; }
 .fairlight-separator:focus { outline: 1px solid var(--focus); }
-.fairlight-mixer-slot { overflow: auto; flex-shrink: 0; border-top: 1px solid var(--line-strong); }
+.fairlight-mixer-slot { overflow: auto; flex-shrink: 1; min-height: 64px; border-top: 1px solid var(--line-strong); }
 .fairlight-mixer-slot p, .fairlight-left p { padding: 6px; font-size: 12px; opacity: .7; }
 .fairlight-index { overflow: auto; font-size: 11px; }
 .fairlight-index th { font-weight: 500; }

@@ -14,6 +14,7 @@ import { TranscriptWindow, type TranscriptSubject } from '../transcript/Transcri
 import { SmartSwitchDialog } from '../multicam/SmartSwitchDialog';
 import { AudioAssistantDialog } from '../fairlight/ai/AudioAssistantDialog';
 import { DialogueMatcherDialog } from '../fairlight/ai/DialogueMatcherDialog';
+import { VoiceoverDialog } from '../fairlight/ai/VoiceoverDialog';
 import { CheckerboardDialog } from './CheckerboardDialog';
 import { IntelliScriptDialog } from './IntelliScriptDialog';
 import { RemoveSilenceDialog } from './RemoveSilenceDialog';
@@ -109,6 +110,8 @@ function windowOf(ctx: AiContext, shown: OpenAiWindow, onClose: () => void): Rea
       return timeline === undefined ? null : <AudioAssistantDialog ctx={ctx} onClose={onClose} timeline={timeline} clips={clips} />;
     case 'dialogue_matcher':
       return timeline === undefined ? null : <DialogueMatcherDialog ctx={ctx} onClose={onClose} timeline={timeline} clips={clips} />;
+    case 'voiceover':
+      return timeline === undefined ? null : <VoiceoverDialog ctx={ctx} onClose={onClose} timeline={timeline} track={track} />;
     default:
       return null;
   }

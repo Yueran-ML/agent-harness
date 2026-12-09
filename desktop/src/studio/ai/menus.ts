@@ -15,7 +15,7 @@ import type { VideoAiLabels } from './reasons';
 import { detectBeats, smartSwitch } from './actions/editTools';
 import { analyzePeople, classifySound, clearClassification, openPeople } from './actions/people';
 import { detectSceneCuts, openSceneDetector } from './actions/scenes';
-import { audioAssistant, dialogueMatcher, setTrackCategory } from './actions/sound';
+import { audioAssistant, dialogueMatcher, setTrackCategory, voiceover } from './actions/sound';
 import {
   checkerboard, clearTranscription, createSubtitles, detectSpeakers, importSubtitles, intelliScript, openTranscript, removeSilence, transcribe,
   transcribeMissing,
@@ -135,16 +135,20 @@ export function timelineAiItems(
 /**
  * The items of the Fairlight page's IntelliCut and AI tools, on a timeline and the clips chosen on it (Reference Manual 20, pp.
  * 3791–3793): IntelliCut (Remove Silence, AI Checkerboard to New Tracks) of the clips of sound chosen, the AI Audio Assistant of the
- * timeline, the Dialogue Matcher of the clips of sound chosen, and Detect Music Beats of their media. None where the project has no
- * such timeline. The page's In and Out points (`marks`), where it gives them, are what the Checkerboard works on from In to Out.
+ * timeline, the Dialogue Matcher of the clips of sound chosen, Detect Music Beats of their media, and Voiceover, which speaks a text
+ * with Breeze TTS 2 and places it on the track of sound chosen (`track`, else that of the first clip of sound chosen) or a new one.
+ * None where the project has no such timeline. The page's In and Out points (`marks`), where it gives them, are what the Checkerboard
+ * works on from In to Out.
  */
 export function fairlightAiItems(
   ctx: AiContext, timeline: string, selection: readonly string[], labels: VideoAiLabels = videoAiLabelsEn, marks: Marks | null = null,
+  track: string | null = null,
 ): MenuItem[] {
   const shown = timelineOf(ctx.project, timeline);
   if (shown === undefined) return [];
   const soundClips = soundClipsOf(shown, selection);
   const sound = idsOf(mediaOfClips(ctx.project, shown, soundClips).filter(hasSound));
+  const onTrack = track ?? (soundClips.length > 0 ? clipLocations(shown).get(soundClips[0])?.track.id ?? null : null);
   return [
     { id: 'ai-intellicut', label: labels.IntelliCut, items: [
       { id: 'ai-remove-silence', label: labels['Remove Silence'], disabled: soundClips.length === 0, run: () => removeSilence(ctx, timeline, soundClips) },
@@ -153,6 +157,7 @@ export function fairlightAiItems(
     { id: 'ai-audio-assistant', label: labels['AI Audio Assistant'], run: () => audioAssistant(ctx, timeline) },
     { id: 'ai-dialogue-matcher', label: labels['Dialogue Matcher'], run: () => dialogueMatcher(ctx, timeline, soundClips) },
     { id: 'ai-beats', label: labels['Detect Music Beats'], disabled: sound.length === 0, run: () => detectBeats(ctx, sound) },
+    { id: 'ai-voiceover', label: labels['Voiceover…'], run: () => voiceover(ctx, timeline, onTrack) },
   ];
 }
 

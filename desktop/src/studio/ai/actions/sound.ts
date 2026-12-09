@@ -1,7 +1,7 @@
 /**
  * The actions of sound of the AI tools (spec of the video AI round, §15.5, §15.6, §17.1, §17.5, §17.6): the AI Audio Assistant
- * (Timeline > AI Tools, Reference Manual 20, p. 3889) and the Dialogue Matcher (pp. 982–983, 3806), each of which opens its dialog
- * through the context (`ctx.openWindow`, the dialogs of wave 4), and the Track Category of a track of sound (p. 3890), which the items
+ * (Timeline > AI Tools, Reference Manual 20, p. 3889), the Dialogue Matcher (pp. 982–983, 3806) and the Voiceover of Breeze TTS 2,
+ * each of which opens its dialog through the context (`ctx.openWindow`), and the Track Category of a track of sound (p. 3890), which the items
  * of its header's menu set as one step (`set_track_ai {category}`, `null` taking it away). What an action cannot work on it says
  * through `ctx.onProblem`, in the words of `messages/soundAi.ts`; the menus that call them are `ai/menus.ts`.
  */
@@ -58,6 +58,14 @@ export function dialogueMatcher(ctx: AiContext, timeline: string, clips: string[
   const locations = clipLocations(shown);
   const chosen = [...new Set(clips)].filter(id => locations.get(id)?.track.kind === 'audio');
   ctx.openWindow('dialogue_matcher', { timeline, clips: chosen });
+}
+
+/**
+ * Voiceover (AI Tools > Voiceover… of the Fairlight page): its dialog, on a timeline and the track of sound that a take is placed on
+ * by default (none: a new track), where a text is spoken by Breeze TTS 2. A timeline without sound has a place for it all the same.
+ */
+export function voiceover(ctx: AiContext, timeline: string, track: string | null = null): void {
+  ctx.openWindow('voiceover', { timeline, ...(track === null ? {} : { track }) });
 }
 
 /**

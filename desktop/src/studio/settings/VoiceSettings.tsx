@@ -79,8 +79,8 @@ export function progressText(progress: VoiceProgress, labels: VoiceLabels): stri
   return parts.join(' · ');
 }
 
-/** How far a job has come, with a bar where it says how much of how much is done. */
-export function VoiceProgressLine({ progress, test }: { progress: VoiceProgress | null; test: string }) {
+/** How far a job has come, with a bar where it says how much of how much is done; before it says anything, the step it begins with. */
+export function VoiceProgressLine({ progress, test, first = 'check' }: { progress: VoiceProgress | null; test: string; first?: VoiceStep }) {
   const words = useWords();
   const labels = words.label.studio.voice;
   const bar = progress !== null && progress.step === 'say' && progress.sentence !== undefined && progress.sentences !== undefined && progress.sentences > 0
@@ -88,8 +88,9 @@ export function VoiceProgressLine({ progress, test }: { progress: VoiceProgress 
     : progress?.done !== undefined && progress.total !== undefined && progress.total > 0
       ? { value: Math.min(progress.done, progress.total), max: progress.total } : null;
   return <div className="project-setting" role="status" data-test={test} data-step={progress?.step}>
-    {bar === null ? <progress aria-label={labels.Installing} /> : <progress max={bar.max} value={bar.value} aria-label={labels.Installing} />}
-    <span className="caption" data-test={`${test}-text`}>{progress === null ? labels[STEP_LABELS.check] : progressText(progress, labels)}</span>
+    {bar === null ? <progress aria-label={labels[STEP_LABELS[progress?.step ?? first]]} />
+      : <progress max={bar.max} value={bar.value} aria-label={labels[STEP_LABELS[progress?.step ?? first]]} />}
+    <span className="caption" data-test={`${test}-text`}>{progress === null ? labels[STEP_LABELS[first]] : progressText(progress, labels)}</span>
     {progress?.message !== undefined && progress.message !== '' && <span className="caption" lang="en" data-test={`${test}-message`}>{progress.message}</span>}
   </div>;
 }

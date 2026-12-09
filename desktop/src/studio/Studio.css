@@ -57,6 +57,9 @@
 }
 
 .studio {
+  /* The gear of the Project Settings is placed at the lower right of the studio, not of the window, where the status line of the
+     conversation is. */
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;

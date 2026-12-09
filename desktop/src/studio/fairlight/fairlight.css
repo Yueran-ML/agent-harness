@@ -48,7 +48,7 @@
 .fairlight-timeline { flex: 1; display: flex; flex-direction: column; min-height: 170px; overflow: hidden; }
 .fairlight-timeline .timeline { flex: 1; min-height: 0; }
 .fairlight-timeline-options { font-size: 11px; }
-.fairlight-channel-lanes { display: grid; position: absolute; left: 0; right: 0; top: 18px; bottom: 0; pointer-events: none; }
+.fairlight-channel-lanes { display: grid; position: absolute; left: 0; right: 0; top: 22px; bottom: 0; pointer-events: none; }
 .fairlight-channel-lane { position: relative; overflow: hidden; border-bottom: 1px solid var(--line-strong); }
 .fairlight-channel-lane small { position: absolute; z-index: 1; left: 2px; font-size: 9px; opacity: .8; }
 .fairlight-channel-lane .timeline-waveform { top: 0; height: 100%; }

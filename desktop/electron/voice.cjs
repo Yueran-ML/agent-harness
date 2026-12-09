@@ -181,6 +181,9 @@ function withFile(asked, file) {
 /**
  * The file that a take is written to: `Voiceover/voiceover-YYYYMMDD-HHMMSS.wav` in the folder of the project, by the clock of this
  * computer, with `-2`, `-3` and so on where a take of that second is there already (`taken`).
+ * @param {string} folder
+ * @param {Date} now
+ * @param {(file: string) => boolean} [taken]
  */
 function takePath(folder, now, taken = () => false) {
   const two = (value) => String(value).padStart(2, '0');
@@ -241,6 +244,10 @@ function voiceJobs({ spawn, kill, tell }) {
    * Run a job until its command ends, is cancelled, or runs out of time (`timeout` in milliseconds, none for as long as it takes),
    * in the folder `cwd`. Answers `{ok: true, result}` or `{ok: false, error: {code, message}}`; `cancelled` where it was cancelled,
    * `timeout` where it ran out of time, `running` where one of its kind runs already.
+   * @param {string} job
+   * @param {{ executable: string, args: string[], env?: Record<string, string | undefined> }} command
+   * @param {string} input
+   * @param {{ cwd?: string, timeout?: number | null, env?: Record<string, string> }} [options]
    */
   function run(job, command, input, { cwd, timeout = null, env = {} } = {}) {
     if (running.has(job)) return Promise.resolve(refusal('running', 'This runs already.'));

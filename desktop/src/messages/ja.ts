@@ -44,6 +44,7 @@ import { colorAiHintsJa, colorAiLabelsJa } from './colorAi';
 import { soundAiHintsJa, soundAiLabelsJa } from './soundAi';
 import { fusionAiHintsJa, fusionAiLabelsJa } from './fusionAi';
 import { panAiHintsJa, panAiLabelsJa } from './panAi';
+import { voiceHintsJa, voiceLabelsJa } from './voice';
 import { creditsHintsJa, creditsLabelsJa } from './credits';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
@@ -862,6 +863,8 @@ export const ja: Messages = {
       soundAi: soundAiLabelsJa,
       fusionAi: fusionAiLabelsJa,
       panAi: panAiLabelsJa,
+      // The voice of Breeze TTS 2: its section of the AI models panel and the Voiceover dialog of the Fairlight page.
+      voice: voiceLabelsJa,
       exchange: exchangeJa,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolJa,
@@ -1937,6 +1940,7 @@ export const ja: Messages = {
       soundAi: soundAiHintsJa,
       fusionAi: fusionAiHintsJa,
       panAi: panAiHintsJa,
+      voice: voiceHintsJa,
       // カメラ RAW パレットとパネル。
       cameraRaw: {
         noClip: '再生ヘッドの位置にクリップがありません。',

@@ -43,6 +43,7 @@ import { colorAiHintsZh, colorAiLabelsZh } from './colorAi';
 import { soundAiHintsZh, soundAiLabelsZh } from './soundAi';
 import { fusionAiHintsZh, fusionAiLabelsZh } from './fusionAi';
 import { panAiHintsZh, panAiLabelsZh } from './panAi';
+import { voiceHintsZh, voiceLabelsZh } from './voice';
 import { creditsHintsZh, creditsLabelsZh } from './credits';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
@@ -817,6 +818,8 @@ export const zhCN: Messages = {
       soundAi: soundAiLabelsZh,
       fusionAi: fusionAiLabelsZh,
       panAi: panAiLabelsZh,
+      // The voice of Breeze TTS 2: its section of the AI models panel and the Voiceover dialog of the Fairlight page.
+      voice: voiceLabelsZh,
       exchange: exchangeZh,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolZh,
@@ -1854,6 +1857,7 @@ export const zhCN: Messages = {
       soundAi: soundAiHintsZh,
       fusionAi: fusionAiHintsZh,
       panAi: panAiHintsZh,
+      voice: voiceHintsZh,
       // 相机 RAW 调板与面板。
       cameraRaw: {
         noClip: '播放头处没有片段。',

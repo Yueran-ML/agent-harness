@@ -5,7 +5,7 @@ const {
   appendFileSync, constants, copyFileSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync,
   statSync, writeFileSync,
 } = require('node:fs');
-const { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
+const { copyFile, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
 // The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
 // found there.
 const { realpathSync: realpathOnDisk, statSync: statOnDisk } = require('original-fs');
@@ -17,6 +17,7 @@ const engine = require('./engine.cjs');
 const themeFiles = require('./themes.cjs');
 const aiModels = require('./models.cjs');
 const oldNames = require('./oldnames.cjs');
+const voice = require('./voice.cjs');
 
 // What the user set for Columbina holds for Clavilux: every `COLUMBINA_X` of the environment is copied to `CLAVILUX_X` where
 // that is not set, before anything reads it, so that the service and the engine inherit it as well.
@@ -5012,7 +5013,191 @@ function installHandlers() {
     if (failed) throw new Error(failed);
     return true;
   });
+  installVoice();
   for (const one of Object.values(assistants)) installAssistant(one);
+}
+// --- The voice of Breeze TTS 2 (`voice.cjs`): the commands `clavilux voice …` of the program, which owns Breeze. ---
+/** The jobs of the voice that run: an install, a start, a take. How each goes is told to the main window. */
+const voiceJobs = voice.voiceJobs({ spawn, kill: killTree, tell: (what) => tell('clavilux:voice-event', what) });
+/** The takes that `say` wrote, by the word that names each to the page: its file, and the folder of the project that it is of. */
+const voiceTakes = new Map();
+let voiceTakesMade = 0;
+const voiceRefused = (code, message) => ({ ok: false, error: { code, message } });
+/** Run a short command of the voice as `setup` is run, and answer as the program did: with its result, or with its error. */
+async function runVoice(words, input = '', timeout = voice.TIMEOUTS.status) {
+  try {
+    return voice.answerOf(await runProgram(['voice', ...words, '--json'], input, SETUP_OUTPUT_MOST, { timeout }));
+  } catch (error) {
+    return voiceRefused('program', error?.message ?? String(error));
+  }
+}
+/** Run a job of the voice (`install`, `start`, `say`), in the home folder unless another is named, for as long as it may take. */
+async function runVoiceJob(job, input = '', cwd = null) {
+  if (askingLoginShell) await askingLoginShell;
+  const command = programCommand(['voice', job, '--json']);
+  if (!command) return voiceRefused('program', NO_SETUP);
+  return voiceJobs.run(job, command, input, { cwd: cwd ?? app.getPath('home'), timeout: voice.TIMEOUTS[job] });
+}
+/** The file of media of the project of a studio, by its id, as the engine has it; null where it has no such media. */
+async function voiceMediaFile(open, media) {
+  try {
+    const got = await open.session.call('project.get');
+    const found = Array.isArray(got?.project?.media) ? got.project.media.find((each) => each?.id === media) : undefined;
+    return typeof found?.path === 'string' && path.isAbsolute(found.path) ? found.path : null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * The document that a command reads of what the page asked (`sayAskedOf`, `saveAskedOf`): with the file of the media of its
+ * recording, where it names one, or the refusal to answer where the project has no such media.
+ */
+async function voiceInputOf(asked) {
+  if (asked.reference === undefined) return { input: { ...asked } };
+  const open = studio;
+  if (!open) return { refused: voiceRefused('project', 'No project is open in the studio.') };
+  const file = await voiceMediaFile(open, asked.reference.media);
+  if (file === null) return { refused: voiceRefused('media', 'The clip is no longer in the project.') };
+  return { input: voice.withFile(asked, file) };
+}
+/**
+ * Answer the main window about the voice: its status and settings, its install (with the licence that the user accepts first),
+ * start, stop and removal, the saved voices, and takes. A take is written into the folder `Voiceover` beside the project of the
+ * studio, named to the page by a word, played to it by its bytes, and placed at a frame of a timeline as one step: its file taken
+ * in as media of the project (`media.inspect`, `add_media`) and laid over a track of sound, or a new one, in one transaction.
+ */
+function installVoice() {
+  ipcMain.handle('clavilux:voice-status', (event) => {
+    checkSender(event);
+    return runVoice(['status']);
+  });
+  // A change of the settings is written in turn with the others that the program writes.
+  ipcMain.handle('clavilux:voice-settings', (event, asked) => {
+    checkSender(event);
+    const settings = voice.settingsOf(asked);
+    return inTurn(() => runVoice(['settings'], JSON.stringify(settings), voice.TIMEOUTS.settings));
+  });
+  ipcMain.handle('clavilux:voice-install', (event) => {
+    checkSender(event);
+    return runVoiceJob('install');
+  });
+  ipcMain.handle('clavilux:voice-start', (event) => {
+    checkSender(event);
+    return runVoiceJob('start');
+  });
+  ipcMain.handle('clavilux:voice-stop', (event) => {
+    checkSender(event);
+    return runVoice(['stop'], '', voice.TIMEOUTS.stop);
+  });
+  // Not while an install, a start or a take runs, which would write into what is being removed.
+  ipcMain.handle('clavilux:voice-uninstall', (event) => {
+    checkSender(event);
+    if (voiceJobs.jobs().length > 0) return voiceRefused('running', 'Wait until what runs of the voice ends, or cancel it.');
+    return inTurn(() => runVoice(['uninstall'], '', voice.TIMEOUTS.uninstall));
+  });
+  ipcMain.handle('clavilux:voice-voices', (event) => {
+    checkSender(event);
+    return runVoice(['voices'], '', voice.TIMEOUTS.voices);
+  });
+  ipcMain.handle('clavilux:voice-save', async (event, asked) => {
+    checkSender(event);
+    const { input, refused } = await voiceInputOf(voice.saveAskedOf(asked));
+    if (refused) return refused;
+    return inTurn(() => runVoice(['voices', '--save'], JSON.stringify(input), voice.TIMEOUTS.save));
+  });
+  ipcMain.handle('clavilux:voice-delete', (event, asked) => {
+    checkSender(event);
+    const name = voice.voiceNameOf(asked?.name);
+    return inTurn(() => runVoice(['voices', '--delete', name], '', voice.TIMEOUTS.delete));
+  });
+  // A take of the project of the studio, into its folder `Voiceover`.
+  ipcMain.handle('clavilux:voice-say', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const said = voice.sayAskedOf(asked);
+    const open = studio;
+    if (!open) return voiceRefused('project', 'No project is open in the studio.');
+    const { input, refused } = await voiceInputOf(said);
+    if (refused) return refused;
+    const out = voice.takePath(open.workspace, new Date(), existsSync);
+    try {
+      await mkdir(path.dirname(out), { recursive: true });
+    } catch (error) {
+      return voiceRefused('folder', `The folder of the voiceovers could not be made: ${error.message}`);
+    }
+    const answer = await runVoiceJob('say', JSON.stringify({ ...input, out }), open.workspace);
+    if (!answer.ok) return answer;
+    const seconds = answer.result?.seconds;
+    voiceTakesMade += 1;
+    const take = `take-${voiceTakesMade}`;
+    voiceTakes.set(take, { file: out, workspace: open.workspace });
+    return {
+      ok: true,
+      result: { take, name: path.basename(out), seconds: typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : null },
+    };
+  });
+  ipcMain.handle('clavilux:voice-cancel', (event, asked) => {
+    checkSender(event);
+    if (!voice.JOBS.includes(asked?.job)) throw new Error('A job of the voice is an install, a start or a take.');
+    return voiceJobs.cancel(asked.job);
+  });
+  ipcMain.handle('clavilux:voice-jobs', (event) => {
+    checkSender(event);
+    return voiceJobs.jobs();
+  });
+  // The bytes of a take, to be listened to in the page; null where it is gone or too large.
+  ipcMain.handle('clavilux:voice-take', async (event, asked) => {
+    checkSender(event);
+    const kept = typeof asked?.take === 'string' ? voiceTakes.get(asked.take) : undefined;
+    if (kept === undefined) return null;
+    try {
+      const found = await stat(kept.file);
+      if (!found.isFile() || found.size > voice.TAKE_MOST) return null;
+      return new Uint8Array(await readFile(kept.file));
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('clavilux:voice-place', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const kept = typeof asked?.take === 'string' ? voiceTakes.get(asked.take) : undefined;
+    if (kept === undefined) throw new Error('That take is none that was made here.');
+    const { timeline, track = null, at, revision, name = 'Voiceover' } = asked;
+    const id = (value) => typeof value === 'string' && value !== '' && value.length <= 64;
+    if (!id(timeline)) throw new Error('A timeline is named by its id.');
+    if (track !== null && !id(track)) throw new Error('A track is named by its id, or null for a new one.');
+    if (!Number.isSafeInteger(at) || at < 0) throw new Error('A take is placed at a frame of the timeline.');
+    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) throw new Error('A revision is a whole number.');
+    if (typeof name !== 'string' || name.trim() === '' || name.length > 64) throw new Error('A new track is named by 1 to 64 characters.');
+    const open = studio;
+    const closed = { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    if (!open) return closed;
+    if (directoryKey(kept.workspace) !== directoryKey(open.workspace)) {
+      return { ok: false, error: { code: null, message: 'The take was made for another project.', data: null } };
+    }
+    const inspected = await answered(open.session.call('media.inspect', { paths: [kept.file] }));
+    if (!inspected.ok) return inspected;
+    const media = Array.isArray(inspected.result?.media) ? inspected.result.media[0] : undefined;
+    if (media === null || typeof media !== 'object' || Array.isArray(media)) {
+      return { ok: false, error: { code: null, message: 'The engine did not read the take.', data: null } };
+    }
+    if (studio !== open) return closed;
+    // The media, the new track where none is named, and the take laid over the track from the frame: one step to undo.
+    const ops = [
+      { op: 'add_media', media: { ...media, id: '$voiceover' } },
+      ...(track === null ? [{
+        op: 'add_track', timeline, track: { id: '$track', kind: 'audio', name, enabled: true, locked: false, clips: [], transitions: [] },
+      }] : []),
+      { edit: 'overwrite', timeline, source: { kind: 'media', media: '$voiceover' }, at, video_track: null, audio_track: track ?? '$track' },
+    ];
+    return answered(open.session.call('transaction.apply', { ops, ...(revision === undefined ? {} : { revision }) }));
+  });
+  // The licence of the weights, at the one address that the shell knows.
+  ipcMain.handle('clavilux:voice-licence', async (event) => {
+    checkSender(event);
+    await shell.openExternal(voice.LICENCE_URL);
+  });
 }
 /** Answer the main window about an assistant, and the window in which it is set up. */
 function installAssistant(one) {
@@ -5669,6 +5854,6 @@ app.on('before-quit', (event) => { if ((service || anyAssistant() || pendingServ
 app.on('window-all-closed', endAll);
 // However the application ends, the stdin of its engine is closed, so that the engine saves the
 // project and ends rather than be left behind.
-app.on('will-quit', () => { stopMigration(studio); stopPhotoImport(studio); studio?.session.abandon(); });
+app.on('will-quit', () => { stopMigration(studio); stopPhotoImport(studio); voiceJobs.stopAll(); studio?.session.abandon(); });
 // On macOS a click on the icon in the Dock shows the window that was put away.
 app.on('activate', showWindow);

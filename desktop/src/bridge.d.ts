@@ -6,6 +6,9 @@ import type { AiModelStood } from './studio/photoEngine';
 import type { DeliverFolder, QueueAdded, QueueJobAsked, QueueNameAsked, QueueNamed, RenderJob, RenderPreset } from './studio/render/queue';
 import type { TimelineChosen, TimelineExportAsked, TimelineExported, TimelineImportAsked, TimelineImported } from './studio/exchange/exchange';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
+import type {
+  VoiceAnswer, VoiceEvent, VoiceJob, VoiceJobRunning, VoicePlaceAsked, VoiceSaveAsked, VoiceSayAsked, VoiceSettingsChange, VoiceTake,
+} from './studio/voiceModel';
 
 export interface ClaviluxBridge {
   /** The system that the application runs on, as Node names it: `win32`, `darwin` or `linux`. */
@@ -536,6 +539,8 @@ export interface EngineBridge {
   importModel?(model: string): Promise<EngineAnswer<AiModelStood | null>>;
   /** Open the licence that came with a model or a runtime with the viewer of the system. False where it is not there. */
   openModelLicence?(model: string): Promise<boolean>;
+  /** The voice of Breeze TTS 2, which the program installs into WSL and runs (`VoiceBridge`). */
+  voice?: VoiceBridge;
   /**
    * Say where the viewer lies, in device pixels from the corner of the client area. The view is
    * made there once an engine is open, and moved there as it changes.
@@ -555,6 +560,40 @@ export interface EngineBridge {
   close(): Promise<void>;
   /** Hear what the engine tells, and how it stands, in order. */
   onEvent(listener: (event: EngineEvent) => void): () => void;
+}
+
+/**
+ * The voice of Breeze TTS 2, through `clavilux voice …` of the program, which owns Breeze: its status and settings (the answers of
+ * `status` and `settings`, and of `voices`, are read by the page field by field: `voiceStatusOf`, `savedVoicesOf`), its install
+ * (once the licence is accepted, `settings({licence_accepted: true})`; a run again goes on where the last stopped), its server, the
+ * saved voices, and takes. A take is written by the shell into the folder `Voiceover` beside the project of the studio and named to
+ * the page by a word (`take`); the page names a clip of a recording by its media, never a file. How an install, a start and a take
+ * go is told as `VoiceEvent`s; a job is cancelled by its name, and one of a kind runs at a time (`running`).
+ */
+export interface VoiceBridge {
+  status(): Promise<VoiceAnswer>;
+  settings(changes: VoiceSettingsChange): Promise<VoiceAnswer>;
+  install(): Promise<VoiceAnswer>;
+  start(): Promise<VoiceAnswer>;
+  stop(): Promise<VoiceAnswer>;
+  /** Stop the server and delete the install (some 7 GB). Refused (`running`) while a job runs. */
+  uninstall(): Promise<VoiceAnswer>;
+  voices(): Promise<VoiceAnswer>;
+  saveVoice(asked: VoiceSaveAsked): Promise<VoiceAnswer>;
+  deleteVoice(name: string): Promise<VoiceAnswer>;
+  /** Make a take of the text: refused as `clone_unconfirmed` where it clones a recording and `confirmed_clone` is not true. */
+  say(asked: VoiceSayAsked): Promise<VoiceAnswer<VoiceTake>>;
+  /** Cancel a job that runs: whether one did. */
+  cancel(job: VoiceJob): Promise<boolean>;
+  /** The jobs that run, each with how far it has come. */
+  jobs(): Promise<VoiceJobRunning[]>;
+  /** The bytes of a take, a WAV, to listen to; null where it is gone. */
+  take(take: string): Promise<Uint8Array | null>;
+  /** Place a take at a frame of a timeline, on a track of sound or a new one: its file taken in as media and laid there, one step. */
+  place(asked: VoicePlaceAsked): Promise<EngineAnswer>;
+  /** Open the licence of the weights of Breeze TTS 2 in the browser of the system. */
+  openLicence(): Promise<void>;
+  onEvent(listener: (event: VoiceEvent) => void): () => void;
 }
 
 /**

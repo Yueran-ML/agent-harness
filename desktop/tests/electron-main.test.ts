@@ -13,6 +13,8 @@ import { themes } from '../src/themes';
 import { blockOf, themeColour } from './stylesheet';
 // The parts of the pets that only look at what they are given are the shell's own here.
 import realPets from '../electron/pets.cjs';
+// The voice is the shell's own part too: it is handed the spawn of the tests, and reads nothing itself.
+import realVoice from '../electron/voice.cjs';
 import { EngineWorld, loadEngine } from './engineFakes';
 
 const mainPath = fileURLToPath(new URL('../electron/main.cjs', import.meta.url));
@@ -530,6 +532,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     'node:url': { pathToFileURL, fileURLToPath },
     'node:string_decoder': { StringDecoder },
     './pets.cjs': pets,
+    './voice.cjs': realVoice,
     ...system.modules,
   };
   const shellProcess = { platform, env, execPath: 'Clavilux.exe', resourcesPath: resources, argv: ['Clavilux.exe', ...(system.argv ?? [])], pid: 4242, kill };

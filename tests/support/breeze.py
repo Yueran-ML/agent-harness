@@ -7,6 +7,7 @@ Breeze.
 import contextlib
 import email.parser
 import email.policy
+import socketserver
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -135,6 +136,15 @@ def _form(content_type: str, body: bytes) -> dict[str, bytes]:
     return fields
 
 
+class _Loopback(ThreadingHTTPServer):
+    """A server of this machine, not named by DNS: on macOS that can take half a minute."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
+
+
 @contextlib.contextmanager
 def served() -> Generator[Breeze]:
     holder: list[Breeze] = []
@@ -171,7 +181,7 @@ def served() -> Generator[Breeze]:
                 self.wfile.write(pcm[at : at + 4800])
                 self.wfile.flush()
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd = _Loopback(("127.0.0.1", 0), Handler)
     holder.append(Breeze(f"http://127.0.0.1:{httpd.server_address[1]}"))
     serving = threading.Thread(target=httpd.serve_forever, daemon=True)
     serving.start()

@@ -169,7 +169,8 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
   }, [voice, took, failed, thrown]);
   useEffect(refresh, [refresh]);
 
-  // An install that runs already, which the section was closed over or another asked for, and how each goes and ends.
+  // An install that runs already, which the section was closed over or another asked for, and how each goes and ends: once one has
+  // ended, what is installed is asked again.
   useEffect(() => {
     let current = true;
     voice.jobs().then((jobs) => {
@@ -183,12 +184,13 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
       else if (event.state === 'done') setInstall({ state: 'done' });
       else if (event.state === 'cancelled') setInstall({ state: 'cancelled' });
       else if (event.state === 'failed') setInstall({ state: 'failed', error: event.error });
+      if (event.state !== 'running') refresh();
     });
     return () => {
       current = false;
       stop();
     };
-  }, [voice]);
+  }, [voice, refresh]);
 
   const change = (changes: VoiceSettingsChange) => {
     setProblem(null);

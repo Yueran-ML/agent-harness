@@ -275,6 +275,7 @@ def _in_studio(access: Access, studio: Path) -> bool:
         "video_captions",
         "video_intellitrack",
         "video_audio_pan",
+        "video_voiceover",
         "video_fusion_info",
         "video_fusion_node",
         "video_fusion_keys",

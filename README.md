@@ -177,7 +177,9 @@ pip install clavilux
 With uv, `uv tool uninstall columbina` and then `uv tool install clavilux`. The first start of
 Clavilux, at the command line or in the desktop application, moves `~/.columbina` to
 `~/.clavilux`, and a project's `.columbina` folder becomes `.clavilux` when the project is opened.
-The desktop application moves its own data in the same way. A variable named `COLUMBINA_…` still
+The desktop application moves its own data in the same way, with the folder of the assistant's
+chats (`~/Columbina` to `~/Clavilux`) and, on Windows, the folder of the AI models
+(`%LOCALAPPDATA%\Columbina` to `%LOCALAPPDATA%\Clavilux`). A variable named `COLUMBINA_…` still
 works where the `CLAVILUX_…` one is not set.
 
 ### More that the agent does

@@ -80,6 +80,7 @@ it('publishes only a release that the author allows, with the source of its FFmp
   expect(publish).toContain(FFMPEG_SOURCE);
   expect(publish).toContain('LGPL-2.1-or-later');
   expect(publish).not.toMatch(/\b(licensed|authori[sz]ed|patent-free|compliant)\b/i);
-  // The warning before the job stays until the release is made ready.
-  expect(workflow).toContain('DO NOT TAG desktop-v* FOR PUBLIC RELEASE');
+  // The release is ready: FFmpeg is built from pinned sources, and the warning against tagging is gone.
+  expect(workflow).not.toContain('DO NOT TAG');
+  expect(workflow).toContain('The packages bring FFmpeg built from pinned sources (the release ffmpeg-build-1)');
 });

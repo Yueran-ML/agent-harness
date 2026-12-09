@@ -127,7 +127,7 @@ pip uninstall columbina
 pip install clavilux
 ```
 
-用 uv 的话，先 `uv tool uninstall columbina`，再 `uv tool install clavilux`。Clavilux 第一次启动时（命令行或桌面应用都一样）会把 `~/.columbina` 移到 `~/.clavilux`；打开项目时，项目里的 `.columbina` 文件夹会改名为 `.clavilux`。桌面应用自己的数据也会这样移过去。没有设置 `CLAVILUX_…` 变量时，对应的 `COLUMBINA_…` 变量照样有效。
+用 uv 的话，先 `uv tool uninstall columbina`，再 `uv tool install clavilux`。Clavilux 第一次启动时（命令行或桌面应用都一样）会把 `~/.columbina` 移到 `~/.clavilux`；打开项目时，项目里的 `.columbina` 文件夹会改名为 `.clavilux`。桌面应用自己的数据也会这样移过去，包括助手的聊天文件夹（`~/Columbina` 移到 `~/Clavilux`），以及 Windows 上的 AI 模型文件夹（`%LOCALAPPDATA%\Columbina` 移到 `%LOCALAPPDATA%\Clavilux`）。没有设置 `CLAVILUX_…` 变量时，对应的 `COLUMBINA_…` 变量照样有效。
 
 ### Agent 还能做的事
 

@@ -1166,7 +1166,7 @@ mod tests {
             let deadline = Instant::now() + Duration::from_secs(30);
             let wanted = u64::try_from(frames.len() * 4).unwrap();
             let file = capture_file(&path, session);
-            while std::fs::metadata(&file).map_or(0, std::fs::Metadata::len) < wanted
+            while std::fs::metadata(&file).map_or(0, |meta| meta.len()) < wanted
                 && Instant::now() < deadline
             {
                 std::thread::sleep(Duration::from_millis(20));

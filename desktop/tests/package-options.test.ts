@@ -2,6 +2,7 @@
  * What electron/package.mjs asks the packager for, and what it writes into the package beside it, on each system that packages
  * are made on. The packager, the programs that it runs and the disk are made up, so nothing is packaged.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,5 +125,20 @@ describe('the package of Windows', () => {
     // Its licences are gathered into the resources of the package, after the packager.
     const resources = path.join(desktop, 'release', 'Clavilux-win32-x64', 'resources');
     expect(made.steps.indexOf(`licences ${resources}`)).toBeGreaterThan(made.steps.indexOf('packager'));
+  });
+});
+
+describe('the files of the shell', () => {
+  it('are all in the package, so that main.cjs finds every file that it loads', async () => {
+    const ignore = (await packagedOn('win32')).ignore as (entry: string) => boolean;
+    const shell = path.join(desktop, 'electron');
+    const main = readFileSync(path.join(shell, 'main.cjs'), 'utf8');
+    const loaded = new Set([
+      ...[...main.matchAll(/require\('\.\/([^']+)'\)/g)].map((found) => found[1]),
+      ...[...main.matchAll(/path\.join\(__dirname, '([^']+)'\)/g)].map((found) => found[1]),
+      ...readdirSync(shell).filter((name) => name.endsWith('.cjs')),
+    ]);
+    expect(loaded.has('voice.cjs')).toBe(true);
+    for (const name of loaded) expect(ignore(`/electron/${name}`), name).toBe(false);
   });
 });

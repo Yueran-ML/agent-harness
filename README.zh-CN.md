@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/assets/clavilux-icon.svg" width="128" height="128"
-       alt="Clavilux 的图标：黑底上的一块玻璃棱镜，一束白光射入，一扇彩色的光射出。">
+  <img src="docs/assets/clavilux-icon.svg" width="112" height="112"
+       alt="Clavilux 图标：黑底上的玻璃棱镜，将一束白光折射为彩色光扇。">
 </p>
 
 <h1 align="center">Clavilux</h1>
 
 <p align="center">
-  <strong>用 Python 从零写起的插件化 Agent harness</strong>
+  <strong>用 Python 从零构建的插件化 AI Agent Harness 与多模态桌面工作台</strong>
 </p>
 
 <p align="center">
@@ -23,180 +23,169 @@
 </p>
 
 <p align="center">
-  <a href="#名字">名字</a> ·
-  <a href="#这是什么">这是什么</a> ·
-  <a href="#下载与部署">下载与部署</a> ·
-  <a href="#文档">文档</a>
+  <a href="#核心亮点">核心亮点</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#agent-能力一览">能力一览</a> ·
+  <a href="#多-agent-工作流">工作流</a> ·
+  <a href="#剪辑工作室">剪辑工作室</a> ·
+  <a href="#聊天平台助手">聊天助手</a>
 </p>
 
-## 名字
+> 得名于 Thomas Wilfred 在 1920 年代发明的光影演奏乐器。本项目曾用名 **Columbina**，旧版本迁移说明见[从 Columbina 升级](#从-columbina-升级)。
 
-Clavilux 是一种演奏彩色光的乐器，第一台由 Thomas Wilfred 在 1920 年代造出，他用它演奏光的作品。本项目原来叫 Columbina，升级时要注意的事见[从 Columbina 升级](#从-columbina-升级)。
+## 核心亮点
 
-## 这是什么
-
-Clavilux 让一个 Agent 接上语言模型，在你指定的目录里工作。Agent 读文件、搜索、改文件、执行命令，每次调用能做什么在执行之前判定。Clavilux 的各个组成部分都是一个小型 asyncio 内核上的插件，包括模型适配器、工具注册表、会话日志，以及 Agent 循环本身。
+Clavilux 将语言模型接入你的本地目录，让 Agent 能够阅读、搜索、修改文件并执行命令，所有调用在执行前都会经过权限判定。模型适配器、工具注册表、会话日志与 Agent 循环均作为插件运行在一个轻量 `asyncio` 内核之上，同时提供终端 CLI 与跨平台桌面应用。
 
 <p align="center">
   <img src="docs/assets/demo.gif" width="100%"
-       alt="Clavilux 在终端里：Agent 读了 check.py 和 calc.py，修好 calc.py，运行 python check.py 之前先征得同意，最后说明错在哪里。">
+       alt="Clavilux 终端演示：Agent 读取 check.py 与 calc.py，修复 calc.py，在运行 python check.py 前请求确认，最后解释问题原因。">
 </p>
 <p align="center">
-  <sub>在终端里回放的一次 DeepSeek 运行：模型的回复来自一次录制下来的真实运行，工具是真实执行的。<a href="docs/assets/README.md#the-demo">制作方法</a></sub>
+  <sub>终端回放的真实 DeepSeek 运行记录，所有工具调用均在本地真实执行。<a href="docs/assets/README.md#the-demo">制作方法</a></sub>
 </p>
 
-**状态**：处于持续开发阶段。Clavilux 已发布至 PyPI，包含后台服务以及集成多 Agent 工作流与剪辑工作室的跨平台桌面应用。`clavilux` 在终端里和 Agent 对话，`clavilux run` 把一个任务交给它并打印回答。Agent 通过 OpenAI Chat Completions 协议与模型通信，默认接 DeepSeek；和 Claude 则通过 Anthropic 的 Messages API 通信。对话超过模型的上限时会自动压缩，进程被杀之后可以接着原来的会话继续。技能、钩子、子代理和 MCP 服务器的工具可以在不改程序的情况下扩展 Agent。有 Docker 时，Agent 的命令可以在容器里执行，容器里只有工作目录，没有网络。
+| 核心模块 | 功能概览 |
+| --- | --- |
+| **插件化 Agent 内核** | 支持 OpenAI Chat Completions（默认 DeepSeek）与 Anthropic Messages API（支持提示词缓存与思考展示），内置自动压缩、断点恢复、Docker 沙箱、技能、钩子与 MCP 服务接入。 |
+| **多 Agent 工作流** | 将复杂任务拆分给多个子 Agent 并行执行，实时查看 Agent 树与花费，支持运行中插话、修改提示词并保存为可复用的 Markdown 工作流。 |
+| **剪辑工作室** | Windows 与 macOS 原生 GPU 加速的视频、音频、调色、合成与照片工作室，人与 Agent 共用同一条时间线和撤销历史。 |
+| **聊天平台助手** | 接入自建飞书/Lark、企业微信或 QQ 机器人，支持单聊与目录隔离的群聊，并可为每个助手单独指定模型和思考强度。 |
 
-## 下载与部署
+## 快速开始
 
 ### 桌面应用
 
-桌面应用在一个窗口里和 Clavilux 对话。它自带 Python 和服务，不用再装别的东西，从本仓库的 [Releases](https://github.com/Yueran-ML/agent-harness/releases) 下载：
+直接从 [Releases](https://github.com/Yueran-ML/agent-harness/releases) 下载独立安装包（已内置 Python 与后台服务，开箱即用）。完整界面操作说明见 [desktop/README.md](desktop/README.md)。
 
-- Windows 10 或 11（x64）：解压 `Clavilux-…-windows-x64.zip`，打开 `Clavilux.exe`。应用没有签名，SmartScreen 会拦一次：点“更多信息”，再点“仍要运行”。
-- macOS 12 或更新的版本（Apple 芯片）：解压 `Clavilux-…-macos-arm64.zip`，把 `Clavilux.app` 移到“应用程序”文件夹。它没有用 Apple 的证书签名，在终端里运行一次下面这条命令之后，macOS 才会打开它：
+- **Windows 10/11（x64）：** 解压 `Clavilux-…-windows-x64.zip` 并运行 `Clavilux.exe`。因安装包未签名，首次触发 SmartScreen 拦截时点击“更多信息”→“仍要运行”。
+- **macOS 12+（Apple 芯片）：** 解压 `Clavilux-…-macos-arm64.zip`，将 `Clavilux.app` 拖入“应用程序”文件夹后，在终端执行一次以下命令解除隔离：
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Clavilux.app
 ```
 
-首页会带你连上模型服务、填好密钥，愿意的话登录 GitHub，再选一个项目文件夹。不想选项目的话，点“只聊天”就能直接聊，这样的对话不属于任何项目，Clavilux 在里面不改动文件，也不运行命令。窗口能做什么，见 [desktop/README.md](desktop/README.md)。
+首次启动会依次引导你配置模型服务、API 密钥、可选的 GitHub 登录以及项目文件夹；也可以点击“只聊天”开启不关联任何项目的只读对话。
 
 ### 命令行
 
-Clavilux 需要 Python 3.11 或更新的版本，从 [PyPI](https://pypi.org/project/clavilux/) 安装：
+需要 Python 3.11+，通过 [PyPI](https://pypi.org/project/clavilux/) 安装（也支持使用 [uv](https://docs.astral.sh/uv/) 独立安装与升级）。
 
 ```bash
-pip install clavilux
-```
-
-用 [uv](https://docs.astral.sh/uv/) 的话，`uv tool install clavilux` 把命令和别的项目分开安装，以后用 `uv tool upgrade clavilux` 更新到最新。Model Context Protocol 服务器的工具还需要几个额外的包，`pip install "clavilux[mcp]"` 会一并装上。
-
-模型来自某个服务，而服务需要 API 密钥。这两样 Clavilux 都会问：
-
-```bash
-clavilux setup
-```
-
-它会问模型来自哪个服务、用哪个模型，以及密钥是什么。DeepSeek、OpenAI、Anthropic（Claude）、Google（Gemini）、OpenRouter、Moonshot、智谱和硅基流动可以直接按名字选，本机上的 Ollama 和 LM Studio 也一样。Claude 走 Anthropic 自己的协议，对话开头会进缓存，也能看到模型的思考。其他支持 OpenAI Chat Completions 协议的服务可以按地址添加。输入密钥时屏幕上不显示。密钥保存在系统密钥环里，例如 Windows 的凭据管理器或 macOS 的钥匙串；系统没有密钥环时，保存在 `~/.clavilux` 里的一个文件中。
-
-密钥也可以放在环境变量里，环境变量优先于保存下来的密钥。什么都没选的时候，Clavilux 接 DeepSeek，读取 `DEEPSEEK_API_KEY`。在 Windows 的 PowerShell 里这样写：
-
-```powershell
-$env:DEEPSEEK_API_KEY = "your-key"
-```
-
-在 Linux 或 macOS 的 shell 里这样写：
-
-```bash
-export DEEPSEEK_API_KEY="your-key"
-```
-
-这样设置的变量只在这个窗口里有效，窗口关掉就没有了。密钥在发请求时才读取。它从不写进清单（profile）或保存下来的会话，每条报错信息在显示或保存之前也会先剔除密钥。
-
-`clavilux doctor` 检查这些是否都已就绪。它带上密钥向服务索取模型列表，查看 shell 和沙箱，并逐行说明哪一项会挡住会话。
-
-`clavilux balance` 查询密钥所在账户的余额，目前只有 DeepSeek 对程序公开余额。`clavilux reasoning-language zh` 让模型从下一轮起在所有对话里用中文推理；也可以选 `en` 或 `ja`，`none` 表示不指定。
-
-执行下面的命令就开始在终端里对话，Agent 在执行命令的那个目录里工作：
-
-```bash
-clavilux
-```
-
-也可以在命令行上直接给出一个任务，程序会打印回答：
-
-```bash
+pip install clavilux          # or: uv tool install clavilux
+clavilux setup                # choose provider, model, and API key
+clavilux                      # interactive session in current directory
 clavilux run "What does this project do? Answer in three sentences."
 ```
 
-`--cwd DIR` 可以让 Agent 在别的目录里工作。
+| 常用命令 | 用途 |
+| --- | --- |
+| `clavilux doctor` | 逐项检查模型服务连通性、Shell 环境与沙箱配置。 |
+| `clavilux balance` | 查询当前密钥账户余额（目前仅 DeepSeek 支持接口查询）。 |
+| `clavilux login github` | 登录 GitHub 以读写 Issue、PR 与检查状态，支持克隆、推送、建 PR 和评论（写操作前均需确认）。 |
+| `clavilux reasoning-language zh` | 设置下一轮起模型全局推理语言（支持 `zh`、`en`、`ja` 或 `none`）。 |
+| `clavilux --cwd DIR` | 指定 Agent 的工作目录。 |
+| `pip install "clavilux[mcp]"` | 安装 Model Context Protocol（MCP）服务器所需的扩展依赖。 |
 
-登录 GitHub 之后，Agent 还能处理你在 GitHub 上选给它的仓库：读 issue、PR 和它们的检查结果，克隆仓库、推送分支、开 PR、发评论。每次推送、开 PR 和发评论之前，它都会先问你。
+<details>
+<summary><strong>支持的模型服务、密钥存储与环境变量</strong></summary>
 
-```bash
-clavilux login github
+内置 **DeepSeek**、**OpenAI**、**Anthropic（Claude）**、**Google（Gemini）**、**OpenRouter**、**Moonshot**、**智谱**、**硅基流动**，以及本机 **Ollama** 与 **LM Studio**；其他兼容 OpenAI Chat Completions 协议的服务可按地址添加。API 密钥默认保存在系统密钥环中（Windows 凭据管理器 / macOS 钥匙串，无密钥环时存至 `~/.clavilux`），绝不写入配置文件或会话日志，所有报错输出前均会自动剔除密钥。
+
+环境变量在当前终端窗口内优先于已保存的密钥；未做配置时默认连接 DeepSeek 并读取 `DEEPSEEK_API_KEY`：
+
+```powershell
+# PowerShell (Windows)
+$env:DEEPSEEK_API_KEY = "your-key"
 ```
 
-### 从 Columbina 升级
+```bash
+# Bash / Zsh (Linux & macOS)
+export DEEPSEEK_API_KEY="your-key"
+```
 
-包名和命令现在都是 `clavilux`，旧包这样换掉：
+</details>
+
+## Agent 能力一览
+
+| 能力 | 命令 / 工具 | 说明 |
+| --- | --- | --- |
+| **联网检索** | `web_fetch`、`web_search` | 将公开网页读取为文本，免密钥搜索 DuckDuckGo（也可用 `clavilux search-key` 切换至 Tavily 或 Brave），默认拦截本机与内网地址。 |
+| **图像理解** | `read` / 粘贴截图 | 将本地图片交给支持视觉的模型分析，桌面端输入框可直接粘贴截图随消息发送。 |
+| **语言服务器** | `lsp` | 改完文件后自动附带 LSP 诊断信息，并支持查定义、查引用和符号检索。 |
+| **文件回退** | `/rewind`、`/rewind N` | 每轮前在 git 仓库外独立留存文件快照，随时回退到任意一轮之前的状态。 |
+| **计划模式** | `/plan` | 只读分析与方案规划，不修改文件、不执行变更。 |
+| **上下文与统计** | `/context`、`/compact`、`/verdict` | 查看上下文构成、按保留要求压缩对话、估算任务花费，并通过 `clavilux sessions stats` 汇总评价。 |
+| **会话导出** | `/export`、`/export md` | 将完整对话导出为独立 HTML 页面或 Markdown 文档。 |
+| **结构化输出** | `clavilux run --output-schema FILE` | 约束命令行回答严格符合指定的 JSON Schema 并直接输出 JSON。 |
+| **Docker 沙箱** | Docker 配置 | 在仅挂载工作目录的容器内运行命令，默认断网，可按配置仅放行指定域名。 |
+| **定时任务** | `clavilux schedules add` | 在桌面应用开启期间，按分钟、小时、天或周定时自动执行任务。 |
+| **独立工作树** | `clavilux worktrees add NAME` | 为单个任务创建独立分支的 Git Worktree 副本，完成后合并回主分支或丢弃。 |
+| **编辑器接入** | `clavilux acp` | 实现 Agent Client Protocol（ACP），直接对接 Zed 等支持协议的编辑器。 |
+| **视频剪辑工具** | `CLAVILUX_VIDEO=1` | 让 Agent 按语音转录剪片、生成字幕、调节调色节点、匹配镜头并导出，与工作室共用时间线（桌面端可在设置中开启“视频工具”）。 |
+
+## 多 Agent 工作流
+
+工作流通过脚本将复杂任务拆解给多个 Agent 分头处理，并由 `workflow` 工具统一调度与汇总结果。
+
+- **内置与自定义工作流：** 开箱附带 `review`、`research`、`judge` 与 `migrate`，同时自动读取项目 `.clavilux/workflows` 及全局目录中的 Markdown 工作流。
+- **桌面端实时监控：** 打开“工作流”视图（`Ctrl+Shift+J`，macOS 为 `⇧⌘J`），按任务查看每次运行的进度、花费、脚本源码、完整日志与 Agent 树。
+- **运行中实时干预：** 可向执行中的 Agent 发送补充指令、修改排队中 Agent 的提示词、跳过指定步骤，或把本次运行另存为工作流。
+
+## 剪辑工作室
+
+桌面应用内置仿照 DaVinci Resolve 布局与快捷键的原生剪辑工作室（支持 Windows 与 macOS），基于显卡实时播放。人与 Agent 在同一条时间线上协同剪辑和调色，共用同一套撤销历史，Agent 此前剪辑的影片打开工作室时会自动转为时间线。
+
+<p align="center">
+  <img src="docs/assets/studio-tour.gif" width="100%"
+       alt="Clavilux 剪辑工作室演示：媒体页、播放四个片段时间线的剪辑页、通过 Offset 与 Gain 色轮调暖画面的调色页、实时电平表跳动的 Fairlight 页，以及交付页。">
+</p>
+<p align="center">
+  <sub>工作室各核心页面的真实录屏演示。<a href="docs/assets/README.md#the-studio">制作方法</a></sub>
+</p>
+
+| 页面 | 核心功能 |
+| --- | --- |
+| **媒体（Media）** | 媒体池管理、多机位同步（按时间码、入出点或声音对齐），以及单片段输入色彩空间、LUT 与反向 DRT 设置。 |
+| **快编与剪辑（Cut & Edit）** | 源/时间线双检视器、音视频与字幕多轨剪辑、多机位宫格切换（最高 3 × 3 / 4 × 4）、转场、标题、变速与达芬奇习惯键位。 |
+| **合成（Fusion）** | 单片段节点式合成（`MediaIn`/`MediaOut`、Merge、Transform、Background、几何遮罩、Blur、Mosaic、Delta Keyer、Text+、Tracker、Planar Tracker），配备检查器与样条编辑器。 |
+| **调色（Color）** | 串行/并行/图层节点树、片段/群组/时间线分级调色、一级校色与 Log、自定义与 6 条 HSL 曲线、HSL/RGB/LUM 限定器、可跟踪 Power Windows、带实时预览的 LUT 浏览器与生成 LUT、画廊 PowerGrade、5 种示波器、镜头匹配与自动调色。 |
+| **色彩管理与 HDR** | 基于 OpenColorIO 支持 DaVinci YRGB、Color Managed、ACEScct 与 ACEScc；支持 Windows HDR 与 macOS EDR 监看，以及 10 bit HLG/PQ HDR 导出。 |
+| **照片（Photo）** | 仿照 Resolve 21 照片页布局（相册、检视器/灯箱、RAW/照片/美颜/效果/文件检查器与胶片条），支持 Lightroom 风格星级/旗标/颜色标签键位、裁切拉直、版本对比、参数同步与批量导出。 |
+| **音频（Fairlight）** | 共用剪辑页音轨与音量/声像关键帧，提供轨道与总线调音台、发送、环绕声像、EQ、Dynamics、插入效果、自动化曲线、实时电平表、响度分析（`video_loudness`、`video_duck`）及 YouTube/Spotify 参考响度目标。 |
+| **交付（Deliver）** | 渲染队列与可复用预设；支持 H.264、HEVC、AV1、ProRes、DNxHR（MP4/MOV/MXF）与 WAV/M4A/FLAC/MP3/Opus，可配置帧率、响度标准、外挂/内嵌/烧录字幕、水印与数据烧录。 |
+
+Windows（`resources/engine`）与 macOS（`Clavilux.app/Contents/Resources/engine`）安装包均自带渲染引擎；开发模式下自动读取仓库 `engine/` 构建产物或 `CLAVILUX_ENGINE` 指定路径。Linux 端工作室入口呈置灰状态，其余功能均可正常使用。
+
+## 聊天平台助手
+
+使用你自己的机器人凭证，将 Clavilux 接入常用即时通讯工具。
+
+| 平台 | 安装与命令行配置 | 单聊能力 | 群聊能力 | 专属目录 |
+| --- | --- | --- | --- | --- |
+| **[飞书](https://www.feishu.cn) / Lark** | `pip install "clavilux[feishu]"` · `clavilux feishu --setup` | 自建企业应用（仅限本人）；读取共享文档与文本文件，发送 `SKILL.md` 即可装技能，不运行命令。 | — | `~/Clavilux/feishu`（可按需开放写权限） |
+| **[企业微信](https://work.weixin.qq.com)** | `pip install "clavilux[wecom]"` · `clavilux wecom --setup` | 智能机器人（API 长连接模式）；支持读取文字、语音转写内容与文本文件。 | 群内 `@` 提及触发回复，按群独立会话，仅只读各自 `groups/` 目录。 | `~/Clavilux/wecom` |
+| **[QQ](https://q.qq.com)** | `pip install "clavilux[qq]"` · `clavilux qq --setup` | WebSocket 机器人，使用快速模型响应；不改动文件、不执行命令，不读取私人指令。 | 群内 `@` 提及触发回复，内置 `remember` 工具维护 4000 字符群记忆。 | `~/Clavilux/qq/groups` |
+
+三个助手均可在桌面端“设置”中直接配置，支持最小化至系统托盘（macOS 菜单栏）驻留及开机自启，并可分别覆盖全局 `--model` 与 `--effort` 参数。
+
+## 从 Columbina 升级
+
+PyPI 包名与命令行均已更名为 `clavilux`（使用 uv 时依次执行 `uv tool uninstall columbina` 与 `uv tool install clavilux`）：
 
 ```bash
 pip uninstall columbina
 pip install clavilux
 ```
 
-用 uv 的话，先 `uv tool uninstall columbina`，再 `uv tool install clavilux`。Clavilux 第一次启动时（命令行或桌面应用都一样）会把 `~/.columbina` 移到 `~/.clavilux`；打开项目时，项目里的 `.columbina` 文件夹会改名为 `.clavilux`。桌面应用自己的数据也会这样移过去，包括助手的聊天文件夹（`~/Columbina` 移到 `~/Clavilux`），以及 Windows 上的 AI 模型文件夹（`%LOCALAPPDATA%\Columbina` 移到 `%LOCALAPPDATA%\Clavilux`）。没有设置 `CLAVILUX_…` 变量时，对应的 `COLUMBINA_…` 变量照样有效。
-
-### Agent 还能做的事
-
-- **上网。** `web_fetch` 把网页读成文字，`web_search` 免密钥搜 DuckDuckGo；`clavilux search-key` 可以改用 Tavily 或 Brave 的密钥。本机和内网的地址一律不抓。
-- **看图。** `read` 把图片交给支持图片的模型；在桌面端输入框里粘贴截图，会随消息一起发出。
-- **语言服务器。** 改完文件后，语言服务器发现的问题会附在结果后面；`lsp` 工具可以查定义、引用和符号。
-- **回退。** 每轮开始前都会把文件存一份（不碰项目自己的 git 仓库）：`/rewind` 列出各轮，`/rewind N` 把文件恢复到第 N 轮之前。
-- **先计划。** 计划模式（`/plan`）下，Agent 只阅读和思考，不改任何东西。
-- **对话由什么组成。** `/context` 会说明；`/compact 要保留的内容` 按你的要求压缩。状态栏显示任务大约花了多少钱；`clavilux sessions stats` 汇总各次会话，连同你用 `/verdict` 对各轮的评价。
-- **导出对话。** `/export` 把对话写成 HTML 页面，`/export md` 写成 Markdown。
-- **按 Schema 回答。** `clavilux run --output-schema FILE` 让答案符合一个 JSON Schema，并以 JSON 输出。
-- **只放行几个网站。** 用 Docker 时，命令只能访问配置里允许的网站。
-- **定时任务。** `clavilux schedules add` 让任务在桌面端打开期间每隔几分钟、每小时、每天或每周运行。
-- **每个任务一个工作树。** `clavilux worktrees add 名称` 给任务一份在独立分支上的项目副本，做完后合并进项目或丢弃。
-- **由编辑器来对话。** `clavilux acp` 支持 Agent Client Protocol，可以接 Zed 这类编辑器。
-- **剪视频。** 设 `CLAVILUX_VIDEO=1` 后，Agent 可以按视频里说的话剪片子、根据语音加字幕、在调色页的节点上调色、做镜头匹配并导出，用的是下面剪辑工作室里的同一条时间线。在桌面应用里，设置中的“视频工具”开关，或工作室旁边对话顶栏上的对应按钮，可以把这些工具交给项目里的 Agent；聊天里始终没有这些工具。
-
-### 工作流
-
-工作流是一段脚本，它把一个任务拆给许多 Agent 分头去做，再汇总它们的结果。Agent 可以自己写一段，用 `workflow` 工具运行，也可以运行已保存的工作流：项目 `.clavilux/workflows` 里的 Markdown 文件、为所有项目保存的工作流，或 Clavilux 自带的 `review`、`research`、`judge` 和 `migrate`。在桌面应用里，点窗口标题栏上的“工作流”或按 Ctrl+Shift+J（macOS 上为 ⇧⌘J），会按任务列出这个项目的各次运行，显示每次运行的进度和花费。打开一次运行可以看到它的脚本、日志和 Agent 树：可以对正在运行的 Agent 说句话，给还在排队的 Agent 换一个提示词，跳过某个 Agent，也可以把这次运行另存为工作流。已保存的工作流也列在这里，点一下就能运行。
-
-### 剪辑工作室
-
-桌面应用里有一个仿照 DaVinci Resolve 的剪辑工作室：媒体池、快编页、带源检视器和时间线检视器的剪辑页，以及调色页；有视频、音频和字幕轨的时间线，检查器、转场、标题和变速，快捷键和鼠标操作都与达芬奇一致。时间线在显卡上实时播放，可以导出 H.264、HEVC 或 ProRes，字幕另存为影片旁的 SRT。Agent 用视频工具剪辑和调色同一条时间线，人和 Agent 共用一条撤销历史。以前由 Agent 剪过的片子，在打开工作室时会转成时间线。工作室有媒体、快编、剪辑、Fusion、调色、照片、Fairlight 和交付八个页面。
-
-<p align="center">
-  <img src="docs/assets/studio-tour.gif" width="100%"
-       alt="Clavilux 的剪辑工作室：媒体页；剪辑页播放四个片段的时间线；调色页拖动 Offset 和 Gain 色轮让画面变暖；Fairlight 页的电平表在跳动；最后是交付页。">
-</p>
-<p align="center">
-  <sub>工作室的各个页面，从屏幕录制。<a href="docs/assets/README.md#the-studio">制作方法</a></sub>
-</p>
-
-几台摄影机拍的片段可以在媒体池里做成多机位片段，各机位按时间码、入点或出点，或者按声音对齐。在剪辑页和快编页上，源检视器会把播放头下多机位片段的各个机位排成宫格，最多 3 × 3（设置允许时可到 4 × 4），点一个机位就把它用到这个片段上，可以同时切换画面和声音，也可以只切画面或只切声音。
-
-Fusion 页和达芬奇的 Fusion 页一样，用节点图搭建一个片段的合成：MediaIn 和 MediaOut、Merge、Transform、Background、矩形、椭圆和多边形遮罩、Blur、Mosaic、Delta Keyer、Text+、Tracker 和 Planar Tracker。节点编辑器在检视器下方，检查器在右边，样条编辑器在节点编辑器下面。选中的节点在画面上有自己的控制手柄，跟踪器从播放头开始跟踪它的特征点。
-
-Fairlight 页与剪辑页共用音轨和音频控件：片段音量与声像关键帧、淡变把手、交叉淡化、声道映射和音量归一化。调音台提供轨道与总线推子、发送、环绕声像、EQ、Dynamics、插入效果、用户预设和实时电平表；自动化既能画线，也能录制，并随时间线编辑移动。响度分析以及 `video_loudness`、`video_duck` 工具使用引擎里的同一份混音，共用撤销历史。YouTube、Spotify 等平台响度预设是工作参考目标，并非官方交付规范。Fairlight 与剪辑工作室的其他部分一样，支持 Windows 和 macOS。
-
-调色页的调色方式与达芬奇相同。每个片段一棵节点树，有串行、并行、图层节点，外部节点和键混合器；片段组和整条时间线也各有自己的调色。调板有一级校色（校色轮、校色条和 Log 色轮）、曲线（自定义曲线和六种 HSL 曲线，带柔化裁切）、限定器（HSL、RGB、LUM 三种，带遮罩优化）、窗口、跟踪器、模糊（模糊、锐化、薄雾）和键。窗口有线性、圆形、多边形、曲线和渐变五种，在检视器上画和移动，曲线的多个点可以一起改，窗口可以反转、可以从别的窗口中减去，也可以存成所有项目共用的预设，还可以用跟踪器让它跟着画面走（云跟踪或自选的点）；一个快捷键就能添加一个已经带窗口的节点。LUT 从 LUT 浏览器拖到节点上，浏览器里每个 LUT 都有套在测试图上的缩略图，打开实时预览后套用前就能在检视器上看到效果；“生成 LUT”把一张调色导出成 LUT。画廊保存静帧和 PowerGrade，可以和当前画面划像对比，也可以排进分屏。示波器有波形图、分量图、矢量图、直方图和 CIE 色度图，可以停靠，也可以放在独立窗口里。“镜头匹配到此片段”用一个调板上看不到的调整让片段彼此一致，和达芬奇一样；“自动调色”把片段的黑白平衡写进 Lift 和 Gain。
-
-色彩管理与达芬奇的项目设置一致。新项目默认用 DaVinci YRGB、不做色彩管理，和达芬奇一样；在项目设置里可以改用 DaVinci YRGB Color Managed、ACEScct 或 ACEScc，转换来自 OpenColorIO 及其 ACES 配置；每个片段的输入色彩空间、LUT 和反向 DRT 在媒体池里设置。显示器在 Windows 里打开了 HDR 时，检视器显示 HDR；在 Mac 上，显示器支持 EDR（扩展动态范围）时，检视器把 HDR 画面显示为 HDR；输出色彩空间是 HDR（HLG 或 PQ）时，导出按 10 bit 编码并带 HDR 标记。
-
-照片页的布局与达芬奇 Resolve 21 的照片页一致：左边是项目里的相册和静帧，中间是检视器或灯箱，右边是带 RAW 设置、照片、美颜、效果、文件五个标签的检查器，底部是相册的胶片条。快捷键与 Lightroom 图库模块相同，用来打星级、加旗标和颜色标签。照片可以在检视器上裁切和拉直，也可以和原文件或另一个版本对比；一张照片的设置可以复制、粘贴或同步到其他照片上，选中的照片可以导出到一个文件夹。照片页的改动和其他页面共用一条撤销历史。
-
-交付页和达芬奇的交付页一样用来渲染时间线：左边是渲染设置，中间是检视器，右边是渲染队列，队列跟项目保存在一起。影片可以是 MP4、MOV 或 MXF 里的 H.264、HEVC、AV1、ProRes 或 DNxHR，只导出声音时可以是 WAV、M4A、FLAC、MP3 或 Opus。渲染设置可以改帧率，选混音的总线和响度标准，把字幕放在影片旁边、封进文件或烧录进画面，加水印和一行数据，并限定从入点到出点的范围。预设保存与具体时间线无关的设置。
-
-剪辑工作室支持 Windows 和 macOS。在 Linux 上工作室入口是灰的，并说明原因，Clavilux 的其他功能照常可用。Agent 的视频工具和 `clavilux video` 与工作室使用同一个引擎：安装包自带引擎（Windows 在 `resources/engine`，macOS 在 `Clavilux.app/Contents/Resources/engine`）；开发时桌面应用会找到从仓库 `engine/` 构建的引擎，也可以用 `CLAVILUX_ENGINE` 指定。
-
-### 飞书助手
-
-Clavilux 也可以在[飞书](https://www.feishu.cn)或 Lark 里回复你：用你自己创建的企业自建应用，只有你能和它聊天。它能读分享给应用的文档和你发给它的文本文件，发给它一个 `SKILL.md` 就装上一个技能；它不运行命令，也不改动你的文件，你发给它的东西存在它自己的文件夹 `~/Clavilux/feishu` 里；你也可以允许它修改这个文件夹里的文件。桌面应用里在“设置”的“飞书助手”一节设置，那里也列出了在飞书开发者后台要做的步骤；助手运行时关掉窗口，应用会留在托盘里（macOS 上是菜单栏），在 Windows 和 macOS 上还可以设成登录时启动到这里；macOS 可能要你先在“系统设置”的“通用”里点“登录项”，允许 Clavilux。命令行里用 `clavilux feishu --setup` 填入应用，用 `clavilux feishu` 运行助手，长连接需要的包用 `pip install "clavilux[feishu]"` 安装。
-
-### 企业微信助手
-
-Clavilux 也可以在[企业微信](https://work.weixin.qq.com)里回复你：用你自己创建的智能机器人，开启“API 模式”并选择“长连接”。助手只在你和机器人的单聊里回复你一个人，能读你写的消息、语音转成的文字和你发给它的文本文件。它在自己的文件夹 `~/Clavilux/wecom` 里工作。桌面应用里在“设置”的“企业微信助手”一节设置，填入机器人配置页上的 Bot ID 和 Secret。命令行里用 `clavilux wecom --setup` 填入机器人，用 `clavilux wecom` 运行助手，需要的包用 `pip install "clavilux[wecom]"` 安装。
-
-把机器人拉进群后，群里谁 @ 它都会回复，每个群单独一个对话。在群里它只读，而且只读这个群在 `groups` 下的文件夹，看不到你的文件、技能和私人说明。
-
-### QQ 助手
-
-Clavilux 也可以在 [QQ](https://q.qq.com) 里聊天：用你自己创建的机器人，事件接收方式选 WebSocket。私聊里只回复你一个人；把机器人拉进群后，群里谁 @ 它都会回复，每个群单独一个对话。它用不深想的快模型回答，不改你的文件也不运行命令，也读不到你的私人说明。在群里它只有一个工具 `remember`：群里的人可以让它记住一件事，它就写进这个群的记忆，也就是 `~/Clavilux/qq/groups` 下这个群的文件夹里的一个文件。记忆最多 4000 个字符，每轮开始时都会告诉它。桌面应用里在“设置”的“QQ 助手”一节设置，填入机器人的 AppID 和 AppSecret；在那里还可以给每个群起名字，查看或清除它的记忆。命令行里用 `clavilux qq --setup` 填入机器人，用 `clavilux qq` 运行助手，需要的包用 `pip install "clavilux[qq]"` 安装。
-
-每个助手都可以单独选模型和思考强度：在“设置”里各自那一节选，或者用 `--model` 和 `--effort`。留空的一项跟随全局设置。
+首次启动时，Clavilux 会自动迁移 `~/.columbina` → `~/.clavilux`、项目目录 `.columbina` → `.clavilux`、助手目录 `~/Columbina` → `~/Clavilux` 以及 Windows 上的 AI 模型目录 `%LOCALAPPDATA%\Columbina` → `%LOCALAPPDATA%\Clavilux`。未设置对应的 `CLAVILUX_…` 环境变量时，旧的 `COLUMBINA_…` 变量仍会继续生效。
 
 ## 文档
 
-- [基准的表](docs/bench/README.md)给出 DeepSeek 两个模型上的结果、各部件的对比和花费。
+- [桌面应用说明](desktop/README.md) — 界面快捷键、Trace 执行轨迹视图、工作流面板与工作室架构说明。
+- [基准评测表](docs/bench/README.md) — 两款 DeepSeek 模型的评测结果、各部件对比与费用统计。
+- [视觉素材与录屏说明](docs/assets/README.md) — 图标绘制方式、终端演示与工作室录屏的制作说明。
 
 ## 许可证
 
-代码和文档采用 MIT 许可证，见 [LICENSE](LICENSE)。
+代码与文档采用 MIT 许可证，详见 [LICENSE](LICENSE)。

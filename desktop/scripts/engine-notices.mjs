@@ -67,6 +67,22 @@ const OVERRIDES = new Map([
     source: 'the LICENSE of its repository, https://github.com/harfbuzz/harfrust, at the commit that 0.5.2 was published from (efdae3142ab76a2f1524d72cff9e3dfdc5afd7ca)',
   }],
   ['self_cell', { only: ['LICENSE-APACHE'], under: 'Apache-2.0' }],
+  ['block2', {
+    files: ['LICENSE.md', 'LICENSE-MIT.txt'],
+    source: 'LICENSE.md of its repository, https://github.com/madsmtm/objc2, at the commit that it was published from (b4167b582b2f75f9a1be75495c41b765344fd03c), which puts it under the MIT license and holds no text of it; and the text of the MIT license, with no line of copyright, since the repository names no holder',
+  }],
+  ['objc2', {
+    files: ['LICENSE.md', 'LICENSE-MIT.txt'],
+    source: 'LICENSE.md of its repository, https://github.com/madsmtm/objc2, at the commit that it was published from (d7d2fa23ceaa5e6096c923b081040e5d81b3b9df), which puts it under the MIT license and holds no text of it; and the text of the MIT license, with no line of copyright, since the repository names no holder',
+  }],
+  ['objc2-encode', {
+    files: ['LICENSE.md', 'LICENSE-MIT.txt'],
+    source: 'LICENSE.md of its repository, https://github.com/madsmtm/objc2, at the commit that it was published from (8d214f5477365ffcbcbb7de058c86ed9a518efb7), which puts it under the MIT license and holds no text of it; and the text of the MIT license, with no line of copyright, since the repository names no holder',
+  }],
+  ['objc2-foundation', {
+    files: ['LICENSE.md', 'LICENSE-MIT.txt'],
+    source: 'LICENSE.md of its repository, https://github.com/madsmtm/objc2, at the commit that it was published from (7b1abfd750a2cacaea71d6a56ecfb83cb7de560b), which puts it under the MIT license and holds no text of it; and the text of the MIT license, with no line of copyright, since the repository names no holder',
+  }],
 ]);
 
 /**

@@ -46,6 +46,7 @@ import { colorAiHintsEn, colorAiLabelsEn } from './colorAi';
 import { soundAiHintsEn, soundAiLabelsEn } from './soundAi';
 import { fusionAiHintsEn, fusionAiLabelsEn } from './fusionAi';
 import { panAiHintsEn, panAiLabelsEn } from './panAi';
+import { voiceHintsEn, voiceLabelsEn } from './voice';
 import { creditsHintsEn, creditsLabelsEn } from './credits';
 import { splitDuration } from './duration';
 
@@ -933,6 +934,8 @@ export const en = {
       soundAi: soundAiLabelsEn,
       fusionAi: fusionAiLabelsEn,
       panAi: panAiLabelsEn,
+      // The voice of Breeze TTS 2: its section of the AI models panel and the Voiceover dialog of the Fairlight page.
+      voice: voiceLabelsEn,
       // The exchange of a timeline with other editors: its dialogs, and the kinds of what is not carried.
       exchange: exchangeEn,
       // The search, the filters and the columns of the media pool.
@@ -2187,6 +2190,7 @@ export const en = {
       soundAi: soundAiHintsEn,
       fusionAi: fusionAiHintsEn,
       panAi: panAiHintsEn,
+      voice: voiceHintsEn,
       // The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings.
       cameraRaw: {
         noClip: 'There is no clip at the playhead.',

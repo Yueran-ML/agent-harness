@@ -104,6 +104,8 @@ const entries = {
   'Create New Timeline Using IntelliScript': ['使用 IntelliScript 创建新时间线', 'IntelliScript で新規タイムラインを作成'],
   'IntelliCut': ['IntelliCut', 'IntelliCut'],
   'Dialogue Matcher': ['对白匹配器', 'ダイアログマッチャー'],
+  // The Voiceover dialog of the Fairlight page, which speaks a text with Breeze TTS 2.
+  'Voiceover…': ['配音…', 'ボイスオーバー…'],
   'Track Category': ['轨道类别', 'トラックカテゴリー'],
   'Dialogue': ['对白', 'ダイアログ'],
   'Music': ['音乐', '音楽'],

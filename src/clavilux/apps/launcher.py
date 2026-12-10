@@ -77,7 +77,14 @@ from pydantic import ValidationError
 
 import clavilux
 from clavilux import files, former
-from clavilux.apps import FRONTEND, schedules_command, search_key, video_command, worktrees_command
+from clavilux.apps import (
+    FRONTEND,
+    schedules_command,
+    search_key,
+    video_command,
+    voice_command,
+    worktrees_command,
+)
 from clavilux.apps import doctor as health
 from clavilux.apps import hooks as written_hooks
 from clavilux.apps import sessions as stored_sessions
@@ -2207,6 +2214,11 @@ def _parser() -> argparse.ArgumentParser:
         help="edit a film by what is said in it (Windows and macOS)",
     )
     video_command.arguments(video)
+    voice = commands.add_parser(
+        voice_command.VOICE,
+        help="speech made by Breeze on this machine: install it, start it, say something",
+    )
+    voice_command.arguments(voice)
     apart = commands.add_parser(
         worktrees_command.WORKTREES,
         help="list, make, merge or remove the worktrees of git that tasks run in",
@@ -2291,6 +2303,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_input(most: int) -> str:
+    """Read at most so many characters of the standard input, as UTF-8.
+
+    The desktop writes its documents in UTF-8, and Python on Windows would read a pipe in the code
+    page of the system instead, which turns the text of a voiceover in Chinese into nonsense.
+    """
+    return sys.stdin.buffer.read(most * 4).decode("utf-8", errors="replace")[:most]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return the exit code of the program."""
     given = list(sys.argv[1:] if argv is None else argv)
@@ -2344,6 +2365,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _worktrees(args)
         if args.command == video_command.VIDEO:
             return video_command.run(args, lambda line: print(harmless(line)))
+        if args.command == voice_command.VOICE:
+            return voice_command.run(
+                args,
+                home=home,
+                env=env,
+                answer=_answer,
+                say=lambda line: print(harmless(line)),
+                read_input=_utf8_input,
+            )
         if args.command == _FEISHU:
             return _feishu(args, home, env)
         if args.command == _WECOM:

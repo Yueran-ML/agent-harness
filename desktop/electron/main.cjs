@@ -5,7 +5,7 @@ const {
   appendFileSync, constants, copyFileSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync,
   statSync, writeFileSync,
 } = require('node:fs');
-const { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
+const { copyFile, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
 // The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
 // found there.
 const { realpathSync: realpathOnDisk, statSync: statOnDisk } = require('original-fs');
@@ -17,6 +17,7 @@ const engine = require('./engine.cjs');
 const themeFiles = require('./themes.cjs');
 const aiModels = require('./models.cjs');
 const oldNames = require('./oldnames.cjs');
+const voice = require('./voice.cjs');
 
 // What the user set for Columbina holds for Clavilux: every `COLUMBINA_X` of the environment is copied to `CLAVILUX_X` where
 // that is not set, before anything reads it, so that the service and the engine inherit it as well.
@@ -590,7 +591,7 @@ let lastWords = { lines: [], rest: '' };
 let preferences = {
   theme: 'moonveil', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
   wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-  petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, version: null,
+  petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, zoom: 1, version: null,
 };
 // What the windows wear, as the theme that was chosen looks: its base and the colours of a theme
 // of the user's own. And the watch over the folder of the themes, once the page has listed them.
@@ -796,6 +797,8 @@ function readPreferences() {
     // Whether the user accepted the terms of the DirectX Shader Compiler that the engine brings, or declined them; null where
     // they were not asked yet (see `dxcEnvironment`).
     dxc: given.dxc === 'accepted' || given.dxc === 'declined' ? given.dxc : null,
+    // The step of zoom that the user chose last, one of ZOOM_STEPS (100 % where none or another was kept).
+    zoom: ZOOM_STEPS.includes(given.zoom) ? given.zoom : 1,
     // The version of the application that writes the file: one of 0.1.10 or before wrote none (see `backUpOlderPreferences`).
     version: app.getVersion(),
   };
@@ -4879,6 +4882,21 @@ function installHandlers() {
     if (failed) throw new Error(failed);
     return true;
   });
+  // The page says how much room the studio has, or that none is shown: the window is zoomed out where it has too little.
+  ipcMain.on('clavilux:studio-room', (event, asked) => {
+    checkSender(event);
+    const size = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0 && value < 100000;
+    const measured = asked === null ? null
+      : size(asked?.width) && size(asked?.height) && size(asked?.studioWidth) && size(asked?.studioHeight)
+        ? { width: asked.width, height: asked.height, studioWidth: asked.studioWidth, studioHeight: asked.studioHeight } : undefined;
+    if (measured === undefined) return;
+    const fit = fitOf(measured);
+    // A change of less than a percent is the page measured again at the zoom that it was given: it is not followed, so that
+    // the zoom does not go to and fro.
+    if (fit !== null && zoomFit !== null && Math.abs(fit - zoomFit) < 0.01) return;
+    zoomFit = fit;
+    applyZoom();
+  });
   ipcMain.handle('clavilux:left-key', (event, asked) => {
     checkSender(event);
     // macOS keeps its menu, to which a key that the page did not take goes on by itself (`viewMenu`): none is handed back.
@@ -5012,7 +5030,191 @@ function installHandlers() {
     if (failed) throw new Error(failed);
     return true;
   });
+  installVoice();
   for (const one of Object.values(assistants)) installAssistant(one);
+}
+// --- The voice of Breeze TTS 2 (`voice.cjs`): the commands `clavilux voice …` of the program, which owns Breeze. ---
+/** The jobs of the voice that run: an install, a start, a take. How each goes is told to the main window. */
+const voiceJobs = voice.voiceJobs({ spawn, kill: killTree, tell: (what) => tell('clavilux:voice-event', what) });
+/** The takes that `say` wrote, by the word that names each to the page: its file, and the folder of the project that it is of. */
+const voiceTakes = new Map();
+let voiceTakesMade = 0;
+const voiceRefused = (code, message) => ({ ok: false, error: { code, message } });
+/** Run a short command of the voice as `setup` is run, and answer as the program did: with its result, or with its error. */
+async function runVoice(words, input = '', timeout = voice.TIMEOUTS.status) {
+  try {
+    return voice.answerOf(await runProgram(['voice', ...words, '--json'], input, SETUP_OUTPUT_MOST, { timeout }));
+  } catch (error) {
+    return voiceRefused('program', error?.message ?? String(error));
+  }
+}
+/** Run a job of the voice (`install`, `start`, `say`), in the home folder unless another is named, for as long as it may take. */
+async function runVoiceJob(job, input = '', cwd = null) {
+  if (askingLoginShell) await askingLoginShell;
+  const command = programCommand(['voice', job, '--json']);
+  if (!command) return voiceRefused('program', NO_SETUP);
+  return voiceJobs.run(job, command, input, { cwd: cwd ?? app.getPath('home'), timeout: voice.TIMEOUTS[job] });
+}
+/** The file of media of the project of a studio, by its id, as the engine has it; null where it has no such media. */
+async function voiceMediaFile(open, media) {
+  try {
+    const got = await open.session.call('project.get');
+    const found = Array.isArray(got?.project?.media) ? got.project.media.find((each) => each?.id === media) : undefined;
+    return typeof found?.path === 'string' && path.isAbsolute(found.path) ? found.path : null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * The document that a command reads of what the page asked (`sayAskedOf`, `saveAskedOf`): with the file of the media of its
+ * recording, where it names one, or the refusal to answer where the project has no such media.
+ */
+async function voiceInputOf(asked) {
+  if (asked.reference === undefined) return { input: { ...asked } };
+  const open = studio;
+  if (!open) return { refused: voiceRefused('project', 'No project is open in the studio.') };
+  const file = await voiceMediaFile(open, asked.reference.media);
+  if (file === null) return { refused: voiceRefused('media', 'The clip is no longer in the project.') };
+  return { input: voice.withFile(asked, file) };
+}
+/**
+ * Answer the main window about the voice: its status and settings, its install (with the licence that the user accepts first),
+ * start, stop and removal, the saved voices, and takes. A take is written into the folder `Voiceover` beside the project of the
+ * studio, named to the page by a word, played to it by its bytes, and placed at a frame of a timeline as one step: its file taken
+ * in as media of the project (`media.inspect`, `add_media`) and laid over a track of sound, or a new one, in one transaction.
+ */
+function installVoice() {
+  ipcMain.handle('clavilux:voice-status', (event) => {
+    checkSender(event);
+    return runVoice(['status']);
+  });
+  // A change of the settings is written in turn with the others that the program writes.
+  ipcMain.handle('clavilux:voice-settings', (event, asked) => {
+    checkSender(event);
+    const settings = voice.settingsOf(asked);
+    return inTurn(() => runVoice(['settings'], JSON.stringify(settings), voice.TIMEOUTS.settings));
+  });
+  ipcMain.handle('clavilux:voice-install', (event) => {
+    checkSender(event);
+    return runVoiceJob('install');
+  });
+  ipcMain.handle('clavilux:voice-start', (event) => {
+    checkSender(event);
+    return runVoiceJob('start');
+  });
+  ipcMain.handle('clavilux:voice-stop', (event) => {
+    checkSender(event);
+    return runVoice(['stop'], '', voice.TIMEOUTS.stop);
+  });
+  // Not while an install, a start or a take runs, which would write into what is being removed.
+  ipcMain.handle('clavilux:voice-uninstall', (event) => {
+    checkSender(event);
+    if (voiceJobs.jobs().length > 0) return voiceRefused('running', 'Wait until what runs of the voice ends, or cancel it.');
+    return inTurn(() => runVoice(['uninstall'], '', voice.TIMEOUTS.uninstall));
+  });
+  ipcMain.handle('clavilux:voice-voices', (event) => {
+    checkSender(event);
+    return runVoice(['voices'], '', voice.TIMEOUTS.voices);
+  });
+  ipcMain.handle('clavilux:voice-save', async (event, asked) => {
+    checkSender(event);
+    const { input, refused } = await voiceInputOf(voice.saveAskedOf(asked));
+    if (refused) return refused;
+    return inTurn(() => runVoice(['voices', '--save'], JSON.stringify(input), voice.TIMEOUTS.save));
+  });
+  ipcMain.handle('clavilux:voice-delete', (event, asked) => {
+    checkSender(event);
+    const name = voice.voiceNameOf(asked?.name);
+    return inTurn(() => runVoice(['voices', '--delete', name], '', voice.TIMEOUTS.delete));
+  });
+  // A take of the project of the studio, into its folder `Voiceover`.
+  ipcMain.handle('clavilux:voice-say', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const said = voice.sayAskedOf(asked);
+    const open = studio;
+    if (!open) return voiceRefused('project', 'No project is open in the studio.');
+    const { input, refused } = await voiceInputOf(said);
+    if (refused) return refused;
+    const out = voice.takePath(open.workspace, new Date(), existsSync);
+    try {
+      await mkdir(path.dirname(out), { recursive: true });
+    } catch (error) {
+      return voiceRefused('folder', `The folder of the voiceovers could not be made: ${error.message}`);
+    }
+    const answer = await runVoiceJob('say', JSON.stringify({ ...input, out }), open.workspace);
+    if (!answer.ok) return answer;
+    const seconds = answer.result?.seconds;
+    voiceTakesMade += 1;
+    const take = `take-${voiceTakesMade}`;
+    voiceTakes.set(take, { file: out, workspace: open.workspace });
+    return {
+      ok: true,
+      result: { take, name: path.basename(out), seconds: typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : null },
+    };
+  });
+  ipcMain.handle('clavilux:voice-cancel', (event, asked) => {
+    checkSender(event);
+    if (!voice.JOBS.includes(asked?.job)) throw new Error('A job of the voice is an install, a start or a take.');
+    return voiceJobs.cancel(asked.job);
+  });
+  ipcMain.handle('clavilux:voice-jobs', (event) => {
+    checkSender(event);
+    return voiceJobs.jobs();
+  });
+  // The bytes of a take, to be listened to in the page; null where it is gone or too large.
+  ipcMain.handle('clavilux:voice-take', async (event, asked) => {
+    checkSender(event);
+    const kept = typeof asked?.take === 'string' ? voiceTakes.get(asked.take) : undefined;
+    if (kept === undefined) return null;
+    try {
+      const found = await stat(kept.file);
+      if (!found.isFile() || found.size > voice.TAKE_MOST) return null;
+      return new Uint8Array(await readFile(kept.file));
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('clavilux:voice-place', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const kept = typeof asked?.take === 'string' ? voiceTakes.get(asked.take) : undefined;
+    if (kept === undefined) throw new Error('That take is none that was made here.');
+    const { timeline, track = null, at, revision, name = 'Voiceover' } = asked;
+    const id = (value) => typeof value === 'string' && value !== '' && value.length <= 64;
+    if (!id(timeline)) throw new Error('A timeline is named by its id.');
+    if (track !== null && !id(track)) throw new Error('A track is named by its id, or null for a new one.');
+    if (!Number.isSafeInteger(at) || at < 0) throw new Error('A take is placed at a frame of the timeline.');
+    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) throw new Error('A revision is a whole number.');
+    if (typeof name !== 'string' || name.trim() === '' || name.length > 64) throw new Error('A new track is named by 1 to 64 characters.');
+    const open = studio;
+    const closed = { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    if (!open) return closed;
+    if (directoryKey(kept.workspace) !== directoryKey(open.workspace)) {
+      return { ok: false, error: { code: null, message: 'The take was made for another project.', data: null } };
+    }
+    const inspected = await answered(open.session.call('media.inspect', { paths: [kept.file] }));
+    if (!inspected.ok) return inspected;
+    const media = Array.isArray(inspected.result?.media) ? inspected.result.media[0] : undefined;
+    if (media === null || typeof media !== 'object' || Array.isArray(media)) {
+      return { ok: false, error: { code: null, message: 'The engine did not read the take.', data: null } };
+    }
+    if (studio !== open) return closed;
+    // The media, the new track where none is named, and the take laid over the track from the frame: one step to undo.
+    const ops = [
+      { op: 'add_media', media: { ...media, id: '$voiceover' } },
+      ...(track === null ? [{
+        op: 'add_track', timeline, track: { id: '$track', kind: 'audio', name, enabled: true, locked: false, clips: [], transitions: [] },
+      }] : []),
+      { edit: 'overwrite', timeline, source: { kind: 'media', media: '$voiceover' }, at, video_track: null, audio_track: track ?? '$track' },
+    ];
+    return answered(open.session.call('transaction.apply', { ops, ...(revision === undefined ? {} : { revision }) }));
+  });
+  // The licence of the weights, at the one address that the shell knows.
+  ipcMain.handle('clavilux:voice-licence', async (event) => {
+    checkSender(event);
+    await shell.openExternal(voice.LICENCE_URL);
+  });
 }
 /** Answer the main window about an assistant, and the window in which it is set up. */
 function installAssistant(one) {
@@ -5383,8 +5585,55 @@ function quitFromTray() {
   quitting = true;
   window.close();
 }
-/** How far one step of zoom goes, as the menu of Electron zooms. */
-const ZOOM_STEP = 0.5;
+/**
+ * The steps of zoom of the window, as a browser has them: Ctrl with plus or minus goes to the next one, Ctrl with 0 back to
+ * 100 %. Each is a whole number of percent, where the levels of Electron, 1.2 to the power of the level, gave 109.5 %, 120 %,
+ * 131.4 % and so on.
+ */
+const ZOOM_STEPS = [0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+/** The least that the window is zoomed to, whatever room the studio asks for. */
+const LEAST_ZOOM = 0.5;
+/**
+ * The least room in which the studio is laid out, in pixels of the page. Where the window gives it less at the step that the
+ * user chose, the whole window is zoomed out until it has this, as a smaller window of a fixed layout would look: the panels
+ * of a page are not pressed into each other, and the pointer and the viewer of the engine stay where the page has them, since
+ * the zoom of the window is the one that the page and the engine already measure by.
+ */
+const STUDIO_LEAST = { width: 960, height: 600 };
+// The zoom at which the studio has its least room, as last measured by the page, or null where no studio is shown.
+let zoomFit = null;
+/** The zoom that the window has: the step that the user chose, or less where the studio would have too little room. */
+function zoomWanted() {
+  return Math.max(LEAST_ZOOM, Math.min(preferences.zoom, zoomFit ?? Infinity));
+}
+/** Zoom the window as is wanted, and have the page measure its viewer again where that changed. */
+function applyZoom() {
+  if (!window || window.isDestroyed()) return;
+  const page = window.webContents;
+  const factor = zoomWanted();
+  if (Math.abs(page.getZoomFactor() - factor) < 0.005) return;
+  page.setZoomFactor(factor);
+  // The pixels of the screen that the viewer covers change with the zoom: the page measures it again.
+  tell('clavilux:engine-event', { kind: 'measure', session: studio?.number ?? null });
+}
+/** Go one step of zoom in (1) or out (-1), or back to 100 % (0), and keep it for the next start. */
+function stepZoom(direction) {
+  const at = ZOOM_STEPS.indexOf(preferences.zoom);
+  preferences.zoom = direction === 0 ? 1 : ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, at + direction))];
+  keepPreferences();
+  applyZoom();
+}
+/**
+ * The zoom at which the studio has its least room. What is not the studio (the tasks, the conversation, the head of the
+ * window) keeps its size in pixels of the page at any zoom, as the page measured it; the window has so many pixels of the screen
+ * whatever its zoom, as the shell reads them. Measured from the size of the window and not from the zoom that the page had when
+ * it measured, which may have changed since. Null where nothing was measured: no studio is shown.
+ */
+function fitOf(measured) {
+  if (measured === null) return null;
+  const { width, height } = window.getContentBounds();
+  return Math.min(width / (STUDIO_LEAST.width + measured.width - measured.studioWidth), height / (STUDIO_LEAST.height + measured.height - measured.studioHeight));
+}
 /**
  * What a key did through the menu that the window no longer has, where it is such a key: Ctrl with
  * plus, minus or 0 zooms the page, F11 puts the window in full screen and out of it; and from source,
@@ -5418,14 +5667,9 @@ const pageFirst = (action, input) => PAGE_FIRST.has(action) || (action === 'tool
 /** Do what the menu did for a key. */
 function doMenuAction(action) {
   const page = window.webContents;
-  const zoom = (level) => {
-    page.setZoomLevel(level);
-    // The pixels of the screen that the viewer covers change with the zoom: the page measures it again.
-    tell('clavilux:engine-event', { kind: 'measure', session: studio?.number ?? null });
-  };
-  if (action === 'zoom-reset') zoom(0);
-  else if (action === 'zoom-in') zoom(page.getZoomLevel() + ZOOM_STEP);
-  else if (action === 'zoom-out') zoom(page.getZoomLevel() - ZOOM_STEP);
+  if (action === 'zoom-reset') stepZoom(0);
+  else if (action === 'zoom-in') stepZoom(1);
+  else if (action === 'zoom-out') stepZoom(-1);
   else if (action === 'full-screen') window.setFullScreen(!window.isFullScreen());
   else if (action === 'reload') page.reload();
   else if (action === 'tools') page.toggleDevTools();
@@ -5659,6 +5903,8 @@ app.whenReady().then(() => {
   // `location.reload()` among them, is stopped and leaves the page as it was, its viewer told, which
   // would not tell it again. Hidden at the start of one such, the view stayed black on the real machine.
   window.webContents.on('did-navigate', () => { blankView(); dropScopes(); endPreview(); endFusion(); closeScopesWindow(); });
+  // The step of zoom that the user chose last; the page says afterwards whether its studio needs less.
+  window.webContents.on('did-finish-load', applyZoom);
   void window.loadFile(indexPath);
   // An assistant runs again where it ran when the application was left.
   for (const one of Object.values(assistants)) {
@@ -5669,6 +5915,6 @@ app.on('before-quit', (event) => { if ((service || anyAssistant() || pendingServ
 app.on('window-all-closed', endAll);
 // However the application ends, the stdin of its engine is closed, so that the engine saves the
 // project and ends rather than be left behind.
-app.on('will-quit', () => { stopMigration(studio); stopPhotoImport(studio); studio?.session.abandon(); });
+app.on('will-quit', () => { stopMigration(studio); stopPhotoImport(studio); voiceJobs.stopAll(); studio?.session.abandon(); });
 // On macOS a click on the icon in the Dock shows the window that was put away.
 app.on('activate', showWindow);

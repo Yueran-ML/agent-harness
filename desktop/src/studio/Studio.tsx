@@ -170,6 +170,21 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
 
   // The keyboard comes to the studio as it opens, for its keys.
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
+  // The shell is told how much room the studio has, as it changes and once it closes: where the window gives it less than
+  // the room that its pages are laid out for, the shell zooms the whole window out, rather than press the panels into each other.
+  useEffect(() => {
+    const shell = window.clavilux;
+    const section = root.current;
+    if (!shell?.studioRoom || !section || typeof ResizeObserver === 'undefined') return undefined;
+    const tell = () => {
+      const box = section.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) shell.studioRoom!({ width: window.innerWidth, height: window.innerHeight, studioWidth: box.width, studioHeight: box.height });
+    };
+    const watch = new ResizeObserver(tell);
+    watch.observe(section);
+    window.addEventListener('resize', tell);
+    return () => { watch.disconnect(); window.removeEventListener('resize', tell); shell.studioRoom!(null); };
+  }, []);
   // Ctrl+M shows the Deliver page, from every page of the studio (the author's choice of key, Q24 of phase 5), where the
   // studio has it and nothing lies over the page. Elsewhere it is taken with Ctrl or ⌘; on a Mac it is pressed with the Control
   // key itself, since ⌘M is the system's there, whose menu minimizes the window with it.

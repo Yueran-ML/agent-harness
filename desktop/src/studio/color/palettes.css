@@ -204,8 +204,12 @@
   touch-action: none;
 }
 
+/* The four numbers of a wheel go onto two lines where its column is narrower than they are, rather than into the next wheel. */
 .color-wheel-numbers {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
   gap: 2px;
 }
 

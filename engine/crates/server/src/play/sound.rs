@@ -1529,6 +1529,14 @@ mod tests {
     /// How long each feed that [`slow_to_open`] opens waits first.
     static SLOW_TO_OPEN: AtomicU64 = AtomicU64::new(0);
 
+    /// Held by each test that sets [`SLOW_TO_OPEN`] for as long as it runs: the tests run side by
+    /// side, and one that set it back to nothing while another waited for a graph built slowly
+    /// had that graph built in time, which then never came late.
+    fn slow_to_open_alone() -> MutexGuard<'static, ()> {
+        static ALONE: Mutex<()> = Mutex::new(());
+        lock(&ALONE)
+    }
+
     fn slow_to_open(
         project: &Arc<Project>,
         timeline: usize,
@@ -1612,6 +1620,7 @@ mod tests {
 
     #[test]
     fn a_graph_that_came_too_late_is_built_again_with_the_settings_changed_meanwhile() {
+        let _alone = slow_to_open_alone();
         let mut output = Output::open(&Kind::Null).unwrap();
         let mut playback = Playback::with_opener(slow_to_open);
         SLOW_TO_OPEN.store(0, Ordering::Release);
@@ -1854,6 +1863,7 @@ mod tests {
     fn a_graph_late_after_a_change_of_speed_plays_on_at_that_speed_from_where_it_is() {
         // T18's review: an ordinary graph that came too late after a change of speed put the
         // warp back to the one before the change, and the sound jumped.
+        let _alone = slow_to_open_alone();
         let mut output = Output::open(&Kind::Null).unwrap();
         let mut playback = Playback::with_opener(slow_to_open);
         SLOW_TO_OPEN.store(0, Ordering::Release);
@@ -1935,6 +1945,7 @@ mod tests {
 
     #[test]
     fn a_grain_built_slowly_still_starts_at_the_frame_dragged_to() {
+        let _alone = slow_to_open_alone();
         let Some(project) = clicks() else {
             return;
         };

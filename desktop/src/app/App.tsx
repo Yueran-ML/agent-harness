@@ -902,6 +902,7 @@ export default function App() {
               onClick={() => setSidebarHidden(false)}
               aria-label={words.label.showTasks}
               title={`${words.label.showTasks} (${shortcut('B')})`}
+              data-test="show-tasks"
             >
               <PanelLeft size={16} />
             </button>}

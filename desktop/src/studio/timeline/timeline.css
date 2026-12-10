@@ -23,8 +23,10 @@
 .timeline-ruler-minor { position: absolute; bottom: 0; height: 5px; pointer-events: none; background-image: linear-gradient(to right, var(--moon-3) 1px, transparent 1px); background-repeat: repeat-x; }
 .timeline-tick[data-label]::after { content: attr(data-label); position: absolute; bottom: 10px; left: 4px; white-space: nowrap; font-size: 10px; color: var(--moon-2); font-family: var(--font-mono, monospace); }
 .timeline-track { display: flex; position: relative; border-bottom: 1px solid var(--line); box-sizing: border-box; }
-.timeline-track-header { position: sticky; left: 0; width: 156px; flex: none; z-index: 3; background: var(--ink-2); border-right: 1px solid var(--line); padding: 5px 8px; box-sizing: border-box; }
-.timeline-track-name { display: block; width: 100%; text-align: left; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name and the switches of a track share a row where the header is wide enough, as it is, and what a low track has no room
+   for is cut at its edge: nothing of one track lies over the next. */
+.timeline-track-header { position: sticky; left: 0; width: 156px; flex: none; z-index: 3; background: var(--ink-2); border-right: 1px solid var(--line); padding: 2px 8px; box-sizing: border-box; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; column-gap: 4px; }
+.timeline-track-name { display: block; flex: 1 1 44px; min-width: 0; min-height: 24px; text-align: left; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-track-switches { display: flex; gap: 2px; }
 .timeline-track-switches .icon-btn { width: 24px; min-height: 24px; }
 .timeline-track-switches [aria-pressed='true'] { color: var(--moon-0); }
@@ -55,6 +57,8 @@
 .timeline-track[data-locked='true'] .timeline-lane { background-image: repeating-linear-gradient(135deg, transparent, transparent 9px, #ffffff05 9px, #ffffff05 11px); }
 .timeline-clip-name { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 5px; font-size: 11px; z-index: 1; }
 .timeline-clip-speed { position: absolute; right: 4px; bottom: 3px; z-index: 1; font-size: 10px; background: #0007; padding: 0 2px; }
+/* A low clip has its speed on the line of its name: the name ends before it. */
+.timeline-clip:has(> .timeline-clip-speed) > .timeline-clip-name { margin-right: 60px; }
 .timeline-transition { position: absolute; top: 26px; height: 22px; border: 1px solid #ccc9; background: linear-gradient(135deg, #ccc5 49%, #eee 50%, #0005 51%); z-index: 2; overflow: hidden; box-sizing: border-box; }
 .timeline-transition span { font-size: 9px; white-space: nowrap; padding: 2px; }
 .timeline-wave-tiles { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }

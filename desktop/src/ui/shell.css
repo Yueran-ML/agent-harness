@@ -374,6 +374,10 @@ button.task:hover:not(:disabled) {
   flex-direction: column;
   gap: var(--s1);
   padding-bottom: var(--s2);
+  /* In a low window the list of tasks gives way, and a long list of worktrees scrolls: neither runs over the foot. */
+  flex-shrink: 0;
+  max-height: 40%;
+  overflow-y: auto;
 }
 
 .worktrees > summary {
@@ -419,6 +423,7 @@ button.task:hover:not(:disabled) {
 }
 
 .sidebar-foot {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;

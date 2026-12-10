@@ -18,7 +18,8 @@
     "desktop": "npm run build && electron .",
     "python:prepare": "node scripts/prepare-python.mjs",
     "package": "npm run build && npm run python:prepare && node electron/package.mjs",
-    "package:try": "node scripts/try-package.mjs"
+    "package:try": "node scripts/try-package.mjs",
+    "check:overlaps": "node scripts/check-overlaps.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.0",

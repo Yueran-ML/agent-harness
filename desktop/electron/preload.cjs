@@ -57,6 +57,12 @@ const queueJobOf = (job) => (job === null || typeof job !== 'object' || Array.is
   ...(job.name === undefined ? {} : { name: job.name }),
   ...(job.preset === undefined ? {} : { preset: job.preset }),
 });
+/** What the page asks of the voice, its fields one by one, and of a recording its media, its range and its transcript alone. */
+const voiceAskedOf = (asked, fields) => {
+  const given = fieldsOf(asked, fields);
+  if (given === null || typeof given !== 'object' || Array.isArray(given) || given.reference === undefined) return given;
+  return { ...given, reference: fieldsOf(given.reference, ['media', 'start', 'end', 'transcript']) };
+};
 const subscribe = (channel, callback) => {
   const listener = (_event, value) => callback(value);
   ipcRenderer.on(channel, listener);
@@ -77,6 +83,10 @@ contextBridge.exposeInMainWorld('clavilux', {
   // A key that the page left, of those that the menu had: the shell does what the menu did.
   leftKey: (key) => ipcRenderer.invoke('clavilux:left-key', {
     key: key?.key, code: key?.code, control: key?.control === true, shift: key?.shift === true, alt: key?.alt === true, meta: key?.meta === true,
+  }),
+  // How much room the studio has in the page, or null where none is shown: the shell zooms the window out where it is too little.
+  studioRoom: (room) => ipcRenderer.send('clavilux:studio-room', room === null ? null : {
+    width: Number(room?.width), height: Number(room?.height), studioWidth: Number(room?.studioWidth), studioHeight: Number(room?.studioHeight),
   }),
   stop: () => ipcRenderer.invoke('clavilux:stop'),
   keepOpen: () => ipcRenderer.invoke('clavilux:keep-open'),
@@ -295,6 +305,26 @@ contextBridge.exposeInMainWorld('clavilux', {
     cancelModelDownload: (model) => ipcRenderer.invoke('clavilux:models-cancel', { model }),
     importModel: (model) => ipcRenderer.invoke('clavilux:models-import', { model }),
     openModelLicence: (model) => ipcRenderer.invoke('clavilux:models-licence', { model }),
+    // The voice of Breeze TTS 2: what is said and with which voice, in the page's words; a clip by its media and a take by the word
+    // that the shell named it with, never a path. How an install, a start and a take go is told on a channel of its own.
+    voice: {
+      status: () => ipcRenderer.invoke('clavilux:voice-status'),
+      settings: (changes) => ipcRenderer.invoke('clavilux:voice-settings', fieldsOf(changes, ['distro', 'url', 'port', 'idle_minutes', 'licence_accepted'])),
+      install: () => ipcRenderer.invoke('clavilux:voice-install'),
+      start: () => ipcRenderer.invoke('clavilux:voice-start'),
+      stop: () => ipcRenderer.invoke('clavilux:voice-stop'),
+      uninstall: () => ipcRenderer.invoke('clavilux:voice-uninstall'),
+      voices: () => ipcRenderer.invoke('clavilux:voice-voices'),
+      saveVoice: (asked) => ipcRenderer.invoke('clavilux:voice-save', voiceAskedOf(asked, ['name', 'instruction', 'seed', 'reference', 'confirmed_clone'])),
+      deleteVoice: (name) => ipcRenderer.invoke('clavilux:voice-delete', { name }),
+      say: (asked) => ipcRenderer.invoke('clavilux:voice-say', voiceAskedOf(asked, ['text', 'voice', 'instruction', 'reference', 'seed', 'confirmed_clone'])),
+      cancel: (job) => ipcRenderer.invoke('clavilux:voice-cancel', { job }),
+      jobs: () => ipcRenderer.invoke('clavilux:voice-jobs'),
+      take: (take) => ipcRenderer.invoke('clavilux:voice-take', { take }),
+      place: (asked) => ipcRenderer.invoke('clavilux:voice-place', fieldsOf(asked, ['take', 'timeline', 'track', 'at', 'revision', 'name'])),
+      openLicence: () => ipcRenderer.invoke('clavilux:voice-licence'),
+      onEvent: (callback) => subscribe('clavilux:voice-event', callback),
+    },
     viewRect: (rect, monitor) => ipcRenderer.invoke('clavilux:engine-view-rect', {
       monitor, x: rect?.x, y: rect?.y, width: rect?.width, height: rect?.height,
     }),

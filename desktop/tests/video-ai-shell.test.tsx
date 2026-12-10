@@ -29,6 +29,7 @@ import * as IntelliScript from '../src/studio/ai/IntelliScriptDialog';
 import * as RemoveSilence from '../src/studio/ai/RemoveSilenceDialog';
 import * as AudioAssistant from '../src/studio/fairlight/ai/AudioAssistantDialog';
 import * as DialogueMatcher from '../src/studio/fairlight/ai/DialogueMatcherDialog';
+import * as Voiceover from '../src/studio/fairlight/ai/VoiceoverDialog';
 import * as SmartSwitch from '../src/studio/multicam/SmartSwitchDialog';
 import * as People from '../src/studio/people/PeopleWindow';
 import * as DetectCuts from '../src/studio/scenes/DetectCutsDialog';
@@ -461,15 +462,20 @@ describe('the menus of AI Tools', () => {
     const { ctx, asked } = contextOf();
     expect(fairlightAiItems(ctx, 't9', [])).toEqual([]);
     const items = fairlightAiItems(ctx, 't1', ['a1', 'a3', 'c1']);
-    expect(labelsOf(items)).toEqual(['IntelliCut', 'AI Audio Assistant', 'Dialogue Matcher', 'Detect Music Beats']);
+    expect(labelsOf(items)).toEqual(['IntelliCut', 'AI Audio Assistant', 'Dialogue Matcher', 'Detect Music Beats', 'Voiceover…']);
     expect(labelsOf(itemOf(items, 'ai-intellicut').items!)).toEqual(['Remove Silence', 'AI Checkerboard to New Tracks']);
     itemOf(items, 'ai-remove-silence').run!();
     itemOf(items, 'ai-audio-assistant').run!();
     itemOf(items, 'ai-dialogue-matcher').run!();
     itemOf(items, 'ai-beats').run!();
+    // Voiceover is placed on the track chosen, else on that of the first clip of sound chosen, else on a new one.
+    itemOf(items, 'ai-voiceover').run!();
+    itemOf(fairlightAiItems(ctx, 't1', ['a1'], undefined, null, 'A2'), 'ai-voiceover').run!();
+    itemOf(fairlightAiItems(ctx, 't1', []), 'ai-voiceover').run!();
     await settle();
     expect(vi.mocked(ctx.openWindow).mock.calls).toEqual([
       ['remove_silence', { timeline: 't1', clips: ['a1', 'a3'] }], ['audio_assistant', { timeline: 't1' }], ['dialogue_matcher', { timeline: 't1', clips: ['a1', 'a3'] }],
+      ['voiceover', { timeline: 't1', track: 'A1' }], ['voiceover', { timeline: 't1', track: 'A2' }], ['voiceover', { timeline: 't1' }],
     ]);
     expect(asked).toEqual([{ job: { kind: 'beats', media: 'm1' } }, { job: { kind: 'beats', media: 'm3' } }]);
     expect(itemOf(fairlightAiItems(ctx, 't1', []), 'ai-remove-silence').disabled).toBe(true);
@@ -520,6 +526,7 @@ describe('the windows of the AI tools', () => {
       smart_switch: vi.spyOn(SmartSwitch, 'SmartSwitchDialog'),
       audio_assistant: vi.spyOn(AudioAssistant, 'AudioAssistantDialog'),
       dialogue_matcher: vi.spyOn(DialogueMatcher, 'DialogueMatcherDialog'),
+      voiceover: vi.spyOn(Voiceover, 'VoiceoverDialog'),
     };
     const held: { now: AiWindowsHandle | null } = { now: null };
     const view = render(<Host ctx={ctx} session={1} held={held} />);
@@ -536,6 +543,7 @@ describe('the windows of the AI tools', () => {
       ['smart_switch', { timeline: 't1', clip: 'mc1' }, 'smart-switch-dialog'],
       ['audio_assistant', { timeline: 't1' }, 'audio-assistant-dialog'],
       ['dialogue_matcher', { timeline: 't1', clips: ['a1', 'a3'] }, 'dialogue-matcher-dialog'],
+      ['voiceover', { timeline: 't1', track: 'A1' }, 'voiceover-dialog'],
     ];
     expect(opened.map(([name]) => name).sort()).toEqual([...AI_WINDOWS].sort());
     for (const [name, params, test] of opened) {

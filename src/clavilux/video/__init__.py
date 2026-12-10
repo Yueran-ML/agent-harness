@@ -42,6 +42,7 @@ from clavilux.video import (
     stabilize,
     syncing,
     titles,
+    voice_tools,
 )
 from clavilux.video.editing import Editor, chosen_subtitles, receipt, safe_name, sidecars
 from clavilux.video.edits import FusionKind, Rate
@@ -66,6 +67,8 @@ from clavilux.video.transcribe import (
     engine_transcribes,
 )
 from clavilux.video.words import WordsError, engine_corrected, engine_heard
+from clavilux.voice.reference import Cutter
+from clavilux.voice.service import Voice
 
 __all__ = [
     "VIDEOS",
@@ -151,6 +154,10 @@ class Videos:
         self._tools: Tools | None = None
         self.progress: Callable[[RenderProgress], object] | None = None
         self.transcriber: Transcriber | None = None
+        # The voice of the voiceover and what cuts its references: the user's, where unset
+        # (:mod:`clavilux.video.voice_tools`).
+        self.voice_of: Callable[[], Voice] | None = None
+        self.voice_cut: Cutter | None = None
         if config.whisper_model is not None:
             self.transcriber = Whisper(
                 config.whisper_model, config.whisper_python or sys.executable, config.device
@@ -2514,4 +2521,6 @@ def apply(ctx: Context, config: Config) -> None:
         *photo_tools.tools_of(videos),
         *ai_tools.tools_of(videos),
         *ai_tools_region.tools_of(videos),
+        *voice_tools.tools_of(videos),
     )
+    ctx.use(TOOLS).guards.add(ctx, "voice-clone", voice_tools.guard_of(videos))

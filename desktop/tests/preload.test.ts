@@ -108,12 +108,12 @@ describe('the bridge of the main window', () => {
     expect([...asked].sort()).toEqual(answered.filter(channel => channel.startsWith('clavilux:')).sort());
     // A line for the service is said and not asked: the shell gives no answer to it.
     expect(said).toEqual(taken);
-    expect(taken).toEqual(['clavilux:send']);
+    expect(taken).toEqual(['clavilux:send', 'clavilux:studio-room']);
     // And it listens to everything that the shell tells of.
     expect([...heard].sort()).toEqual([...told].sort());
     // Among them, that the folder of the themes changed.
     expect(told).toContain('clavilux:themes');
-    expect(told.length).toBe(11);
+    expect(told.length).toBe(12);
   });
 
   it('hands on what a call names, and nothing else that came with it', () => {
@@ -217,7 +217,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.clavilux.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(38);
+    expect(Object.keys(engine)).toHaveLength(39);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -432,6 +432,38 @@ describe('the bridge of the main window', () => {
     expect(heard).toEqual([{ kind: 'exited', session: 1 }]);
     stop();
     expect(listening.get('clavilux:engine-event')!.size).toBe(0);
+  });
+
+  it('hands the shell what the voice is asked, a clip by its media and a take by its word, and never a path', () => {
+    const { exposed, invoked, listening } = bridgeOf('electron/preload.cjs');
+    const voice = (exposed.clavilux.engine as unknown as Record<string, Record<string, Call>>).voice;
+    const handed = (call: string, ...given: unknown[]) => {
+      voice[call](...given);
+      return invoked.at(-1);
+    };
+    expect(handed('status', { url: 'http://elsewhere.example' })).toEqual(['clavilux:voice-status']);
+    expect(handed('settings', { idle_minutes: 9, url: 'http://127.0.0.1:9000', path: 'C:/secret', out: 'C:/x.wav' }))
+      .toEqual(['clavilux:voice-settings', { idle_minutes: 9, url: 'http://127.0.0.1:9000' }]);
+    expect(handed('install', { url: 'https://elsewhere.example' })).toEqual(['clavilux:voice-install']);
+    expect(handed('say', {
+      text: '你好[笑]', reference: { media: 'm1', start: 1, end: 4, transcript: '喂', path: 'C:/secret.wav' }, seed: 3, confirmed_clone: true,
+      out: 'C:/elsewhere.wav',
+    })).toEqual(['clavilux:voice-say', { text: '你好[笑]', reference: { media: 'm1', start: 1, end: 4, transcript: '喂' }, seed: 3, confirmed_clone: true }]);
+    expect(handed('say', { text: 'Hello', instruction: 'A calm narrator' })).toEqual(['clavilux:voice-say', { text: 'Hello', instruction: 'A calm narrator' }]);
+    expect(handed('saveVoice', { name: 'Narrator', instruction: 'A calm narrator', seed: 7, path: 'C:/secret.wav' }))
+      .toEqual(['clavilux:voice-save', { name: 'Narrator', instruction: 'A calm narrator', seed: 7 }]);
+    expect(handed('place', { take: 'take-1', timeline: 't1', track: null, at: 250, revision: 7, name: 'Voiceover', path: 'C:/secret.wav' }))
+      .toEqual(['clavilux:voice-place', { take: 'take-1', timeline: 't1', track: null, at: 250, revision: 7, name: 'Voiceover' }]);
+    expect(handed('cancel', 'install', { job: 'say' })).toEqual(['clavilux:voice-cancel', { job: 'install' }]);
+    expect(handed('take', 'take-1', { path: 'C:/secret.wav' })).toEqual(['clavilux:voice-take', { take: 'take-1' }]);
+    expect(handed('deleteVoice', 'Narrator')).toEqual(['clavilux:voice-delete', { name: 'Narrator' }]);
+    expect(handed('openLicence', 'https://elsewhere.example')).toEqual(['clavilux:voice-licence']);
+    const heard: unknown[] = [];
+    const stop = voice.onEvent((event: unknown) => heard.push(event));
+    for (const listener of listening.get('clavilux:voice-event')!) listener({ sender: 'the shell' }, { job: 'say', state: 'done' });
+    expect(heard).toEqual([{ job: 'say', state: 'done' }]);
+    stop();
+    expect(listening.get('clavilux:voice-event')!.size).toBe(0);
   });
 
   it('names a file that was dropped by where Electron says it lies, and nothing that the page wrote', () => {

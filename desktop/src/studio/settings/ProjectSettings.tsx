@@ -38,7 +38,7 @@ export function isSettingsPanel(name: string): name is Panel {
 }
 type Patch = Record<string, unknown>;
 type Bridge = Pick<EngineBridge, 'call' | 'onEvent'>
-  & Partial<Pick<EngineBridge, 'openLutFolder' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence' | 'chooseTextFile' | 'saveTextFile'>>;
+  & Partial<Pick<EngineBridge, 'openLutFolder' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence' | 'chooseTextFile' | 'saveTextFile' | 'voice'>>;
 
 /**
  * What the window has changed and not saved: edits of the project's `color`, Display HDR On Viewers If Available (null: not

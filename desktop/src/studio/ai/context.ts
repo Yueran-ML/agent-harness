@@ -12,13 +12,13 @@ import type { NodeEdit } from '../color/useNodeEdit';
 import { callEngine, type Clip, type Media, type Op, type Project, type Rate, type Timeline } from '../engine';
 import type { VideoJobsHandle } from './useVideoJobs';
 
-/** What the AI parts reach the engine by, and the text files and the downloads of the shell where it has them. */
-export type AiBridge = Pick<EngineBridge, 'call' | 'onEvent'> & Partial<Pick<EngineBridge, 'chooseTextFile' | 'saveTextFile' | 'downloadModel'>>;
+/** What the AI parts reach the engine by, and the text files, the downloads and the voice of Breeze TTS 2 of the shell where it has them. */
+export type AiBridge = Pick<EngineBridge, 'call' | 'onEvent'> & Partial<Pick<EngineBridge, 'chooseTextFile' | 'saveTextFile' | 'downloadModel' | 'voice'>>;
 
 /** The windows and dialogs of the AI tools, by the names that `windows.tsx` hosts them by (spec §17.1). */
 export const AI_WINDOWS = [
   'transcript', 'subtitles', 'import_subtitles', 'intelliscript', 'remove_silence', 'checkerboard', 'scene_detect', 'detect_cuts',
-  'people', 'smart_switch', 'audio_assistant', 'dialogue_matcher',
+  'people', 'smart_switch', 'audio_assistant', 'dialogue_matcher', 'voiceover',
 ] as const;
 /** A window or dialog of the AI tools. */
 export type AiWindow = typeof AI_WINDOWS[number];

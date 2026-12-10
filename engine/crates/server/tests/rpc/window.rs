@@ -279,6 +279,12 @@ async fn native_transform_controls_preserve_left_keys_and_restore_the_whole_list
 
 #[tokio::test]
 async fn native_drag_freezes_clicked_playback_frame_survives_hold_and_has_one_undo() {
+    // The playback must be three frames on 200 ms after the click.
+    if !crate::plays_in_real_time(
+        "native_drag_freezes_clicked_playback_frame_survives_hold_and_has_one_undo",
+    ) {
+        return;
+    }
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
     let parent = Host::open();

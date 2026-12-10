@@ -238,7 +238,7 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
     ]), ...channelSources.items(context), ...(context.sourcesOnly ? [] : [{ id: 'close', label: t('Close') }]),
     ] }} />}
     {aiMenu !== null && ai !== null && selected && <CoveringMenu onClose={() => setAiMenu(null)} menu={{ ...aiMenu, label: aiLabels['AI Tools'],
-      items: fairlightAiItems(ai, selected.id, soundClips, aiLabels, marks) }} />}
+      items: fairlightAiItems(ai, selected.id, soundClips, aiLabels, marks, track) }} />}
     {viewerMenu !== null && <CoveringMenu onClose={() => setViewerMenu(null)} menu={{ ...viewerMenu, label: viewerOptions, items: [
       { id: 'show-tracker-controls', label: shellWords.labels['Show Tracker Controls'], checked: trackerShown, run: () => setTrackerShown(on => !on) },
     ] }} />}

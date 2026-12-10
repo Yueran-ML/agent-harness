@@ -456,7 +456,7 @@ export async function relink(folder, names) {
     const args = relinking(machO(await readFile(file), file), name, beside);
     if (args.length === 0) continue;
     tool('install_name_tool', [...args, file]);
-    tool('codesign', ['--force', '--sign', '-', file]);
+    tool('codesign', ['--force', '--timestamp=none', '--sign', '-', file]);
   }
 }
 
@@ -896,7 +896,9 @@ export async function placeMacOrt(file) {
   await chmod(file, 0o755);
   const args = relinking(machO(await readFile(file), file), ORT_MAC_LIBRARY, new Set([ORT_MAC_LIBRARY]));
   if (args.length > 0) tool('install_name_tool', [...args, file]);
-  tool('codesign', ['--force', '--sign', '-', file]);
+  // Microsoft's signature had a timestamp; codesign then asked Apple's server for one again, and
+  // refused where the clock of the runner was minutes off. An ad hoc signature needs none.
+  tool('codesign', ['--force', '--timestamp=none', '--sign', '-', file]);
   const said = machO(await readFile(file), file);
   const problems = strangers(tool('otool', ['-L', file]), new Set([ORT_MAC_LIBRARY]));
   if (said.cpu !== ARM64) problems.push(`it is made for the processor 0x${said.cpu.toString(16)}`);

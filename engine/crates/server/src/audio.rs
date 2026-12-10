@@ -1157,19 +1157,25 @@ mod tests {
                 })
                 .collect()
         };
-        let play = |output: &mut Output, frames: &[f32]| {
+        // Until the file of the session holds the frames: what is played, as `played` tells it,
+        // runs on with the clock ahead of the runs that the device has taken, which a busy
+        // machine gives it late.
+        let play = |output: &mut Output, frames: &[f32], session: u64| {
             let mut ring = output.begin().unwrap();
             assert_eq!(ring.push(frames), frames.len() / 2);
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let wanted = i64::try_from(frames.len() / 2).unwrap();
-            while output.played(Instant::now()).unwrap_or(0) < wanted && Instant::now() < deadline {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let wanted = u64::try_from(frames.len() * 4).unwrap();
+            let file = capture_file(&path, session);
+            while std::fs::metadata(&file).map_or(0, |meta| meta.len()) < wanted
+                && Instant::now() < deadline
+            {
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
         let (first, second) = (frames(9600, 1.0), frames(4800, 0.5));
-        play(&mut output, &first);
+        play(&mut output, &first, 1);
         // A session started anew (a seek): its frames go into a file of its own.
-        play(&mut output, &second);
+        play(&mut output, &second, 2);
         assert_eq!(output.capture_dropped(), 0);
         drop(output);
         let read = |session: u64| -> Vec<f32> {

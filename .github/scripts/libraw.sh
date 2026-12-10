@@ -26,11 +26,13 @@ native() {
 
 # The SHA-256 of a file, in lowercase hexadecimal: sha256sum where there is one (Linux, Git Bash),
 # else shasum of Perl (macOS).
+# The file is read from standard input: given a path with a backslash, as D:\a\_temp is, sha256sum
+# puts a backslash before the digest.
 digest() {
   if command -v sha256sum > /dev/null; then
-    sha256sum "$1" | awk '{ print $1 }'
+    sha256sum < "$1" | awk '{ print $1 }'
   else
-    shasum -a 256 "$1" | awk '{ print $1 }'
+    shasum -a 256 < "$1" | awk '{ print $1 }'
   fi
 }
 

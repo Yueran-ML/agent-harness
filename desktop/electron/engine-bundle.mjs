@@ -894,10 +894,11 @@ export function locateMacOrt({ args = process.argv.slice(2), env = process.env }
  */
 export async function placeMacOrt(file) {
   await chmod(file, 0o755);
+  // Microsoft's signature is taken off first: codesign refuses to replace it, since its time of
+  // signing and its timestamp are minutes apart ("timestamps differ by 181 seconds").
+  tool('codesign', ['--remove-signature', file]);
   const args = relinking(machO(await readFile(file), file), ORT_MAC_LIBRARY, new Set([ORT_MAC_LIBRARY]));
   if (args.length > 0) tool('install_name_tool', [...args, file]);
-  // Microsoft's signature had a timestamp; codesign then asked Apple's server for one again, and
-  // refused where the clock of the runner was minutes off. An ad hoc signature needs none.
   tool('codesign', ['--force', '--timestamp=none', '--sign', '-', file]);
   const said = machO(await readFile(file), file);
   const problems = strangers(tool('otool', ['-L', file]), new Set([ORT_MAC_LIBRARY]));

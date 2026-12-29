@@ -3592,8 +3592,8 @@ _BENCH_RUN = (
     mutant(
         "a server that does not answer is left running",
         BENCH_OLLAMA,
-        "        await self.__aexit__(None, None, None)\n        raise RuntimeError(\n",
-        "        raise RuntimeError(\n",
+        "        await self.__aexit__(None, None, None)\n",
+        "",
     ),
     on_posix(
         mutant(

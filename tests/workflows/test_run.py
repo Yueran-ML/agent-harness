@@ -1354,8 +1354,11 @@ async def test_a_usable_agent_type_is_passed_on_to_the_agent(factory: Factory) -
     assert [order.agent_type for order in runner.orders] == ["reviewer"]
 
 
+@pytest.mark.parametrize(
+    "resume_after_release", [False, True], ids=["during claim", "after release"]
+)
 async def test_output_delivered_while_a_call_waits_out_a_pause_counts_before_it_is_issued(
-    factory: Factory, monkeypatch: pytest.MonkeyPatch
+    factory: Factory, monkeypatch: pytest.MonkeyPatch, resume_after_release: bool
 ) -> None:
     runner = Answers()
     run = factory.make("return await agent('late')", runner=runner, budget=10)
@@ -1378,19 +1381,24 @@ async def test_output_delivered_while_a_call_waits_out_a_pause_counts_before_it_
             # other work spends the rest of the budget in the meantime.
             run.pause()
             factory.output = 10
+            if not resume_after_release:
+                run.proceed()
 
         async def release() -> None:
-            released.append(taken)
             await permit.release()
+            released.append(taken)
 
         return SpendPermit(release)
 
     monkeypatch.setattr(factory.spending, "claim", claim)
     run.begin()
-    await until(lambda: claims == 1 and run.status == "paused")
-    await asyncio.sleep(0)
-    assert runner.orders == []
-    run.proceed()
+    if resume_after_release:
+        # The first permit has been given back, so admission would retry the claim.
+        await until(lambda: released == [1])
+        assert claims == 1
+        assert run.status == "paused"
+        assert runner.orders == []
+        run.proceed()
     end = await factory.finish(run)
     assert end.status == "failed"
     assert "output budget is spent" in (end.detail or "")

@@ -44,6 +44,7 @@ const entries = {
   'Timeline name': ['时间线名称', 'タイムライン名'],
   'Clips': ['片段', 'クリップ'],
   // Remove Silence of IntelliCut (pp. 3791–3792).
+  'Reset to defaults': ['恢复默认设置', 'デフォルトに戻す'],
   'Find silence by': ['静音判断依据', '無音の判定'],
   'Sound level': ['音量电平', '音量レベル'],
   'Speech': ['语音', '発話'],
@@ -55,13 +56,14 @@ const entries = {
   'Ripple': ['波纹删除', 'リップル'],
   'Remove': ['移除', '削除'],
   // AI Checkerboard to New Tracks (pp. 3792–3793), whose progress is shown under the title of Resolve's dialog.
-  'The clips chosen': ['所选片段', '選択したクリップ'],
+  'The selected clips': ['所选片段', '選択したクリップ'],
   'The In to Out range of the track': ['该轨道上入点到出点的范围', 'トラックのイン点からアウト点までの範囲'],
   'Start': ['开始', '開始'],
   'Transcribing Audio': ['正在转录音频', 'オーディオを文字起こし中'],
   // The models that a dialog needs, one choice or another.
   'or': ['或', 'または'],
   // What the dialogs and the panel say of what they do.
+  'This replaces existing subtitles in the selected range.': ['此操作将替换所选范围内的现有字幕。', '選択範囲の既存の字幕を置き換えます。'],
   'Subtitles are made of what is said on the audio tracks that are turned on, and go into the highest subtitle track, or a new one.': [
     '字幕根据已打开的音频轨道上的语音生成，写入最上面的字幕轨道；没有字幕轨道时新建一条。',
     '字幕は有効なオーディオトラックの発話から作成され、いちばん上の字幕トラックに書き込まれます。字幕トラックがない場合は新しく作成します。',
@@ -75,6 +77,8 @@ const entries = {
   ],
   'This timeline is not in the project.': ['项目里没有这条时间线。', 'このタイムラインはプロジェクトにありません。'],
   'Files can be chosen only in the desktop app.': ['只有在桌面应用里才能选择文件。', 'ファイルはデスクトップアプリでのみ選択できます。'],
+  'Save the file as UTF-8 or UTF-16 and try again.': ['请将文件另存为 UTF-8 或 UTF-16 编码后重试。', 'ファイルを UTF-8 または UTF-16 で保存してから再試行してください。'],
+  'Choose a text file of at most 16 MiB.': ['请选择不超过 16 MiB 的文本文件。', '16 MiB 以下のテキストファイルを選択してください。'],
   'The file could not be read.': ['无法读取这个文件。', 'ファイルを読み込めませんでした。'],
   'Choose an SRT or WebVTT file of subtitles.': ['请选择 SRT 或 WebVTT 字幕文件。', 'SRT または WebVTT の字幕ファイルを選択してください。'],
   'The language of a new track is taken from the name of the file, as in talk.zh.srt.': [
@@ -85,11 +89,11 @@ const entries = {
     '台詞だけを書いたプレーンテキストのファイルを選択してください。各文の終わりには句点が必要です。',
   ],
   'The best take of each sentence goes on the first track, and the other takes go on tracks that are turned off.': [
-    '每句台词的最佳镜次放在第一条轨道上，其余备选镜次放在已关闭的轨道上。',
+    '每句台词的最佳一条放在第一条轨道上，其余各条放在已关闭的轨道上。',
     '各文で最も良いテイクを最初のトラックに置き、ほかのテイクは無効のトラックに置きます。',
   ],
   'Choose media with sound in the media pool.': ['请在媒体池中选择带音频的素材。', 'メディアプールで音声のあるメディアを選択してください。'],
-  'The silences are cut out of the clips chosen and leave gaps, which Ripple closes. Every piece can be trimmed back.': [
+  'The silences are cut out of the selected clips and leave gaps, which Ripple closes. Every piece can be trimmed back.': [
     '静音部分会从所选片段中切掉并留下空隙，勾选波纹删除时会合拢空隙。每一段都可以再修剪回来。',
     '選択したクリップから無音部分を切り取り、すき間を残します。リップルをオンにするとすき間を詰めます。どの部分も後からトリムで戻せます。',
   ],
@@ -98,7 +102,7 @@ const entries = {
     '発話で判定する場合は、誰も話していない部分を無音とみなし、しきい値は使いません。',
   ],
   'Choose one or more clips of sound on the timeline.': [
-    '请在时间线上选择一个或多个音频片段。', 'タイムラインで音声クリップを 1 つ以上選択してください。',
+    '请在时间线上选择一个或多个音频片段。', 'タイムラインでオーディオクリップを 1 つ以上選択してください。',
   ],
   'Each speaker heard gets a new audio track with copies of their parts. The clips are muted and left as they are.': [
     '系统会为识别到的每位说话人新建一条音频轨道并放入其发言片段副本；原片段保持不变并设为静音。',
@@ -113,8 +117,8 @@ const entries = {
   'Auto lets the engine find the language that is spoken.': ['选择“自动”时，由引擎自动识别语种。', '「自動」では、話されている言語をエンジンが判別します。'],
   // What the speech actions of the menus say where they have nothing to work on.
   'Every clip of this timeline is transcribed already.': ['当前时间线上的所有片段均已完成转录。', 'このタイムラインのクリップはすべて文字起こし済みです。'],
-  'None of the media chosen has sound to transcribe.': ['所选素材均不含可转录的音频。', '選択したメディアには、文字起こしできる音声がありません。'],
-  'None of the media chosen has a transcription.': ['所选素材均无转录文本。', '選択したメディアには文字起こしがありません。'],
+  'None of the selected media has sound to transcribe.': ['所选素材均不含可转录的音频。', '選択したメディアには、文字起こしできる音声がありません。'],
+  'None of the selected media has a transcription.': ['所选素材均无转录文本。', '選択したメディアには文字起こしがありません。'],
   'Transcribe the media first: speakers are found in its transcription.': [
     '请先转录所选素材，说话人检测基于转录文本进行识别。', '先にメディアを文字起こししてください。話者は文字起こしから検出します。',
   ],
@@ -156,9 +160,9 @@ const entries = {
     '只有“从音频创建字幕”生成的字幕会随着说话逐词变化。手动改过文字或时间的字幕会整条显示。',
     '単語が話すのに合わせて動くのは、「オーディオから字幕を作成」で作った字幕だけです。テキストやタイミングを手動で変えた字幕は、全体がそのまま表示されます。',
   ],
-  'The style is drawn in the viewer and burned into an export. Subtitle files written beside it carry the text alone.': [
-    '字幕样式会在检视器中实时显示并烧录至导出视频，同时导出的外挂字幕文件仅包含纯文本。',
-    'スタイルはビューアに表示され、書き出す動画に焼き込まれます。横に保存する字幕ファイルには、テキストだけが入ります。',
+  'To export the style shown in the viewer, select one track and turn on Burn into video. SRT files contain text only.': [
+    '要导出检视器中的样式，请选择一条字幕轨并勾选“烧录至视频”。SRT 文件只包含文字。',
+    'ビューアのスタイルを書き出すには、字幕トラックを 1 つ選び「動画に焼き込む」をオンにします。SRT にはテキストだけが入ります。',
   ],
 } as const;
 

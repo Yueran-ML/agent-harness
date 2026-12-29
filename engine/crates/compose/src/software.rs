@@ -7,10 +7,10 @@
 //! of the frame is not drawn, with an error that says why ([`Refusal`]), and the card tells it to
 //! those who listen ([`Gpu::when_refused`](crate::Gpu::when_refused)). A card draws every grade.
 //!
-//! The length of a program is measured in its correctors, as WARP compiles them: each corrector
-//! once in a title, a colour or the timeline grade, twice in a picture of media (its shader does
-//! the colour at two places), a qualifier and a Magic Mask or an effect lengthening it. In tenths
-//! of a plain corrector:
+//! The length of a program is estimated from the correctors and their effects. The measured
+//! picture shader had two grade call sites. Keep that weight for pictures, including the current
+//! shader with a shared grade, until the compiler limits are measured again. In tenths of a
+//! plain corrector:
 //!
 //! | compiler | plain | with a qualifier | with a Magic Mask or effect | most |
 //! |---|---|---|---|---|
@@ -41,14 +41,12 @@
 
 use crate::{CompilerKind, Correctors, ShaderCompiler};
 
-/// What draws a program of colour: the shaders differ in how often they do its function of
-/// colour, which WARP compiles each time.
+/// Which shader draws a program of colour, for estimating WARP's compilation budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drawn {
     /// A title or a colour (`layer.wgsl`).
     Layer,
-    /// A picture of media, or two of them mixed (`yuv.wgsl`, `between.wgsl`), which does it at
-    /// two places.
+    /// A picture of media, or two of them mixed (`yuv.wgsl`, `between.wgsl`).
     Picture,
     /// The timeline grade, or the output transform, over the canvas (`stage.wgsl`).
     Timeline,
@@ -65,7 +63,7 @@ impl Drawn {
         }
     }
 
-    /// How many times its shader does the function of colour.
+    /// The measured weight of a grade in this kind of shader.
     fn places(self) -> usize {
         match self {
             Drawn::Layer | Drawn::Timeline => 1,

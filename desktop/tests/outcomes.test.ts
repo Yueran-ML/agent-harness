@@ -364,7 +364,7 @@ describe('why a request to the model failed', () => {
     RATE_LIMIT: ['rateLimit', 'retry'],
     CONTEXT_WINDOW_EXCEEDED: ['contextTooLong', 'compact'],
     CONTENT_FILTER: ['contentFilter', 'none'],
-    INVALID_REQUEST: ['invalidRequest', 'openModelSettings'],
+    INVALID_REQUEST: ['requestRefused', 'none'],
     // Asking again or choosing another model changes nothing: a new conversation does.
     THINKING_REFUSED: ['thinkingRefused', 'none'],
     SERVER: ['server', 'retry'],
@@ -425,7 +425,7 @@ describe('how a turn ended', () => {
   it('says which limit a turn reached', () => {
     // These are the sentences of the budget of a turn, word for word.
     expect(classifyTurnEnd('blocked', 'the turn has taken its 30 steps')).toMatchObject({
-      kind: 'limit', of: 'steps', limit: 30, next: 'none',
+      kind: 'limit', of: 'steps', limit: 30, next: 'retry',
     });
     expect(classifyTurnEnd('blocked', 'the turn has taken its 1 step')).toMatchObject({ of: 'steps', limit: 1 });
     expect(classifyTurnEnd('blocked', 'the turn has used 200341 tokens, and it has 200000')).toMatchObject({
@@ -496,7 +496,7 @@ describe('how a turn ended', () => {
       };
       // The sentence is not needed for it, and may be worded anew one day.
       expect(classifyTurnEnd('blocked', null, null, code)).toEqual({
-        ...expected[code], next: 'none', reason: 'blocked', detail: null,
+        ...expected[code], next: expected[code].kind === 'limit' ? 'retry' : 'none', reason: 'blocked', detail: null,
       });
     });
 

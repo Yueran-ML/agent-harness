@@ -6,7 +6,7 @@ terminal. The question shows the tool, the whole of what the call acts on,
 and why it is asked: nobody can say yes to a command of which only the
 beginning is seen. Below that stand the keys and what each of them means.
 
-One key answers. A yes is for this one call. Where the question says that a
+One letter followed by Enter answers. A yes is for this one call. Where the question says that a
 longer yes can be given, a third key gives it: the call, as it stands, is
 then written down as allowed for the rest of the session, where the rules
 are kept, and the answer to the question is still a yes for this one call.
@@ -63,13 +63,14 @@ class Responder:
         """Put one question to the person and return the answer."""
         asked = Text()
         asked.append(harmless(request.tool), style=_NAME)
-        if request.target is None:
+        detail = request.details(include_reason=False)
+        if not detail:
             asked.append(" asks for a yes.")
             about: list[Text] = []
         else:
             asked.append(" asks for a yes:")
             # Only a line feed breaks a line here. Whatever else would is named instead.
-            lines = request.target.split("\n")
+            lines = detail.split("\n")
             about = [Text(f"    {spelled_out(line)}") for line in lines]
         longer = None if self._granting is None else request.standing
         keys = [Text("  y  yes, this once")]
@@ -119,11 +120,8 @@ class RunResponder:
         head = fit(
             f"[{question.run_name} · {question.label}] {request.tool} asks for a yes:", _NAME
         )
-        about = (
-            []
-            if request.target is None
-            else [Text(f"    {spelled_out(line)}") for line in request.target.split("\n")]
-        )
+        detail = request.details(include_reason=False)
+        about = [Text(f"    {spelled_out(line)}") for line in detail.split("\n")] if detail else []
         keys = [Text("  y  yes, this once")]
         if question.run_standing is not None:
             keys.append(fit("  r  yes, and for every agent of this run: " + question.run_standing))

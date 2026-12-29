@@ -18,7 +18,7 @@ const entries = {
   'Smart Reframe works on video clips.': ['智能重构图仅适用于视频片段。', 'スマートリフレームは動画のクリップにのみ使えます。'],
   'The picture of this clip has the shape of the timeline: give the timeline another size to reframe it.': [
     '该片段画幅比例与时间线一致，请先修改时间线分辨率后再进行重构图。',
-    'このクリップの画像はタイムラインと同じ縦横比です。リフレームするには、タイムラインのサイズを変えてください。',
+    'このクリップの映像はタイムラインと同じ縦横比です。リフレームするには、タイムラインのサイズを変えてください。',
   ],
   'None of the models that find the subject is installed.': ['尚未安装识别主体所需的模型。', '被写体を見つけるモデルがどれもインストールされていません。'],
   'Reference Point needs the viewer of the Edit page.': ['需在剪辑页检视器中才能设置参考点。', 'リファレンスポイントにはエディットページのビューアが必要です。'],

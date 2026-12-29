@@ -109,7 +109,8 @@ describe('the Voice section of the AI models', () => {
     await settle();
     expect(voice.settings).toHaveBeenCalledWith({ licence_accepted: true });
     expect(section.dataset.state).toBe('not-installed');
-    expect(screen.getByTestId('voice-licence-accepted').textContent).toBe('Accepted on 2026-12-09');
+    const date = new Intl.DateTimeFormat(document.documentElement.lang || navigator.language, { dateStyle: 'medium' }).format(new Date('2026-12-09T07:00:00Z'));
+    expect(screen.getByTestId('voice-licence-accepted').textContent).toBe('Accepted on ' + date);
     expect(screen.queryByTestId('voice-accept')).toBeNull();
     expect((screen.getByTestId('voice-install') as HTMLButtonElement).disabled).toBe(false);
   });
@@ -137,7 +138,7 @@ describe('the Voice section of the AI models', () => {
     expect(voice.cancel).toHaveBeenCalledWith('install');
     await end({ ok: false, error: { code: 'cancelled', message: 'It was cancelled.' } });
     expect(section.dataset.state).toBe('not-installed');
-    expect(screen.getByTestId('voice-install-cancelled').textContent).toBe('Installing was cancelled. Install again to continue where it left off.');
+    expect(screen.getByTestId('voice-install-cancelled').textContent).toBe('Installing was canceled. Install again to continue where it left off.');
     expect(screen.getByTestId('voice-install')).toBeTruthy();
   });
 
@@ -278,21 +279,26 @@ describe('the Voice section of the AI models', () => {
     expect(screen.queryByTestId('voice-install')).toBeNull();
   });
 
-  it('says in one line that voice is not available where the program says so, and on macOS without asking', async () => {
-    const { voice } = voiceOf(statusOf({ platform: 'unsupported', reason: 'macOS has no CUDA.', problems: [{ code: 'unsupported', message: '' }] }));
-    const section = await shown(voice);
-    expect(section.dataset.state).toBe('unsupported');
-    expect(screen.getByTestId('voice-unsupported').textContent).toBe('Voice generation is not available on this system.');
-    expect(screen.queryByTestId('voice-install')).toBeNull();
-    cleanup();
-
+  it('offers an external server on systems without local voice support, including macOS', async () => {
     vi.stubGlobal('clavilux', { platform: 'darwin' });
-    const mac = voiceOf(statusOf());
-    const onMac = await shown(mac.voice);
-    expect(onMac.dataset.state).toBe('unsupported');
-    expect(onMac.textContent).toContain('Voice generation is not available on this system.');
-    expect(mac.voice.status).not.toHaveBeenCalled();
-    expect(within(onMac).queryAllByRole('button')).toEqual([]);
+    const { voice } = voiceOf(statusOf({ platform: 'unsupported', gpu: undefined, problems: [{ code: 'unsupported', message: '' }] }));
+    const section = await shown(voice);
+    expect(voice.status).toHaveBeenCalled();
+    expect(section.dataset.state).toBe('unsupported');
+    expect(screen.getByTestId('voice-unsupported').textContent).toBe('To generate speech on this system, connect to your own server.');
+    for (const local of ['voice-install', 'voice-licence', 'voice-idle', 'voice-stop', 'voice-uninstall']) {
+      expect(screen.queryByTestId(local)).toBeNull();
+    }
+    fireEvent.click(screen.getByTestId('voice-own'));
+    fireEvent.change(screen.getByTestId('voice-url'), { target: { value: 'https://tts.example.lan' } });
+    fireEvent.click(screen.getByTestId('voice-url-save'));
+    await settle();
+    expect(voice.settings).toHaveBeenCalledWith({ url: 'https://tts.example.lan' });
+    expect(section.dataset.state).toBe('external');
+    expect(screen.queryByTestId('voice-unsupported')).toBeNull();
+    expect(screen.getByTestId('voice-server').textContent).toContain('https://tts.example.lan');
+    expect(voice.install).not.toHaveBeenCalled();
+    expect(voice.start).not.toHaveBeenCalled();
   });
 
   it('is not there without the voice of the shell, and the AI models panel opened for voice brings it into view', async () => {

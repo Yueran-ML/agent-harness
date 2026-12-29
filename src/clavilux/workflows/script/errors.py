@@ -122,4 +122,6 @@ class ScriptLimit(BaseException):
     def __init__(self, kind: LimitKind, message: str, where: Where) -> None:
         self.kind = kind
         self.where = where
-        super().__init__(f"{where}: the script went over a limit of the interpreter: {message}")
+        super().__init__(
+            f"{where}: the script went over a limit of the interpreter ({kind}): {message}"
+        )

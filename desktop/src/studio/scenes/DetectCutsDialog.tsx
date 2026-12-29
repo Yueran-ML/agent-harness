@@ -8,6 +8,7 @@ import {
 } from './model';
 import { JobEnded, JobProgress, ModelNote } from './SceneParts';
 import { SCENE_MODEL, useAskedJob, useModelInstalled } from './useScene';
+import { useWords } from '../../app/locale';
 import { counted, useSceneWords } from './words';
 import './scenes.css';
 
@@ -30,6 +31,7 @@ const METHODS: readonly SceneMethod[] = ['model', 'classic'];
  */
 export function DetectCutsDialog({ ctx, onClose, timeline, from, to }: DetectCutsDialogProps) {
   const words = useSceneWords();
+  const badThreshold = useWords().label.studio.sceneThresholdRange;
   const { labels, hints, jobLabels } = words;
   const shown = timeline === undefined ? null : ctx.project.timelines.find(each => each.id === timeline) ?? null;
   const tracks = useMemo(() => (shown === null ? [] : pictureTracks(ctx.project, shown)), [ctx.project, shown]);
@@ -43,7 +45,7 @@ export function DetectCutsDialog({ ctx, onClose, timeline, from, to }: DetectCut
   const value = typedThreshold(threshold);
   const cuttable = clipsToCut(tracks, chosen);
   const anyToCut = tracks.some(track => !track.locked && track.clips > 0);
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = () => ctx.openSettings('ai', 'transnetv2');
   const ended = !job.running && job.job !== null && job.job.outcome !== null ? job.job : null;
   const made = ended !== null && ended.outcome === 'done' ? detectedOf(ended.result) : null;
 
@@ -85,14 +87,16 @@ export function DetectCutsDialog({ ctx, onClose, timeline, from, to }: DetectCut
           {!anyToCut && <p className="scene-note scene-note-problem" role="alert" data-test="detect-cuts-nothing">
             {hints['This timeline has no video clips to cut.']}</p>}
           {method === 'model' && <ModelNote installed={installed} words={words} onDownload={openModels} test="detect-cuts" />}
-          <p className="caption">{hints['Each clip of the tracks chosen is cut where a new shot begins, at the frames whose probability of a cut is the threshold or more.']}</p>
+          <p className="caption">{hints['Each clip of the selected tracks is cut where a new shot begins, at the frames whose probability of a cut is the threshold or more.']}</p>
           <div className="detect-cuts-row">
             <label className="setting-name" htmlFor="detect-cuts-threshold">{labels.Threshold}</label>
             <div className="detect-cuts-threshold">
               <input type="range" min={0} max={1} step={0.01} value={value ?? DEFAULT_THRESHOLD} aria-label={labels.Threshold}
                 onChange={event => setThreshold(event.target.value)} data-test="detect-cuts-threshold-slider" />
               <input id="detect-cuts-threshold" className="field" type="number" min={0} max={1} step={0.01} value={threshold}
-                aria-invalid={value === null} onChange={event => setThreshold(event.target.value)} data-test="detect-cuts-threshold" />
+                aria-invalid={value === null} aria-describedby={value === null ? 'threshold-invalid' : undefined}
+                style={value === null ? { borderColor: 'var(--bad)' } : undefined} onChange={event => setThreshold(event.target.value)} data-test="detect-cuts-threshold" />
+              {value === null && <span className="caption" role="alert" id="threshold-invalid">{badThreshold}</span>}
             </div>
           </div>
           <div className="detect-cuts-row">
@@ -116,7 +120,7 @@ export function DetectCutsDialog({ ctx, onClose, timeline, from, to }: DetectCut
             </ul>
           </div>
           {anyToCut && cuttable === 0 && <p className="scene-note scene-note-problem" role="alert" data-test="detect-cuts-no-track">
-            {hints['Choose at least one track of picture.']}</p>}
+            {hints['Choose at least one video track.']}</p>}
           {tracks.some(track => track.locked) && <p className="caption" data-test="detect-cuts-locked-note">{hints['Clips on locked tracks are left as they are.']}</p>}
           <label className="detect-cuts-track" data-test="detect-cuts-row-in-out">
             <input type="checkbox" checked={inOut && range !== null} disabled={range === null} onChange={event => setInOut(event.target.checked)}

@@ -123,6 +123,7 @@ struct Read {
     raw: Option<CameraRaw>,
     lens: Option<Lens>,
     turns: u8,
+    angle: f64,
     flips: [bool; 2],
 }
 
@@ -139,6 +140,7 @@ impl Read {
             raw: look.raw.clone(),
             lens: look.lens.clone(),
             turns: look.frame.turns,
+            angle: look.frame.angle,
             flips: [look.frame.flip_horizontal, look.frame.flip_vertical],
         })
     }
@@ -250,21 +252,42 @@ fn outcome(
     lines: &[Line],
     mode: Upright,
 ) -> Result<(Vec<Value>, Value), JobFailure> {
+    if lines.is_empty() {
+        return Err(JobFailure::new(
+            "no_lines",
+            "no lines found for Upright".to_owned(),
+        ));
+    }
     let transform = upright::solve(lines, mode, &base.transform);
     let lens = Lens {
         transform,
         ..base.clone()
     };
     let result = json!({ "transform": transform });
+    // The solver saw the picture before the manual straightening rotation.
+    // Replace that rotation in this same undo step instead of applying it twice.
+    let mut changes = Vec::new();
+    if look.frame.angle != 0.0 {
+        let mut frame = look.frame.clone();
+        frame.angle = 0.0;
+        changes.push(
+            serde_json::to_value(Op::SetPhotoFrame {
+                photo: photo.to_owned(),
+                frame,
+            })
+            .map_err(|error| JobFailure::new("write", error.to_string()))?,
+        );
+    }
     if look.lens.as_ref() == Some(&lens) {
-        return Ok((Vec::new(), result));
+        return Ok((changes, result));
     }
     let change = serde_json::to_value(Op::SetPhotoLens {
         photo: photo.to_owned(),
         lens: Some(lens),
     })
     .map_err(|error| JobFailure::new("write", error.to_string()))?;
-    Ok((vec![change], result))
+    changes.push(change);
+    Ok((changes, result))
 }
 
 /// The failure of a job whose photo, or whose photo's current version, is not there any more.

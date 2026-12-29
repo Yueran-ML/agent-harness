@@ -24,7 +24,7 @@ import { floatingCovers, subscribeFloating } from './floating';
 export type ViewBridge = Pick<EngineBridge, 'viewRect' | 'viewShow' | 'onEvent'>;
 
 const same = (one: ViewRect, other: ViewRect) =>
-  one.x === other.x && one.y === other.y && one.width === other.width && one.height === other.height;
+  one.x === other.x && one.y === other.y && one.width === other.width && one.height === other.height && one.scale === other.scale;
 
 /** Ask the shell something whose answer is nothing to the page: the view is the shell's to keep. */
 function quietly(ask: () => Promise<void> | undefined): void {
@@ -98,7 +98,8 @@ export function useViewerRect(viewer: RefObject<HTMLElement | null>, bridge: Vie
     const measure = () => {
       frame = null;
       if (ended) return;
-      const rect = deviceRect(element.getBoundingClientRect(), ratio());
+      const scale = ratio();
+    const rect = { ...deviceRect(element.getBoundingClientRect(), scale), ...(scale !== 1 ? { scale } : {}) };
       const asked = again;
       again = false;
       // Watched again from where it lies now, whether or not that is another pixel.

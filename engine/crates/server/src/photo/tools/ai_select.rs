@@ -151,7 +151,7 @@ impl Select {
             PointerKind::Move => self.moved(event, device_per_picture),
             // A press that the window lost ends where it was, as if it were let go.
             PointerKind::Up | PointerKind::Cancel => self.up(event, device_per_picture, output),
-            PointerKind::Wheel => Changed::Nothing,
+            PointerKind::Wheel | PointerKind::Leave | PointerKind::Discard => Changed::Nothing,
         }
     }
 
@@ -189,7 +189,13 @@ impl Select {
         press.to = event.output;
         press.dragged |= far(press.at, event.at, device_per_picture);
         let mode = press.mode.name();
-        if press.dragged {
+        let width = (press.at[0] - event.at[0]).abs() * device_per_picture;
+        let height = (press.at[1] - event.at[1]).abs() * device_per_picture;
+        if press.dragged
+            && width >= 8.0
+            && height >= 8.0
+            && boxed(press.from, press.to, output).is_some()
+        {
             // A box of nothing of the photo asks for nothing, and takes its lines away.
             return boxed(press.from, press.to, output).map_or(Changed::Marks, |rect| {
                 job(
@@ -387,6 +393,7 @@ mod tests {
             on_layer: at,
             pressure: 1.0,
             tilt: [0.0, 0.0],
+            eraser: false,
             button: Some(Button::Left),
             shift,
             ctrl: false,

@@ -306,7 +306,7 @@
       "id": "silero_vad",
       "version": "1",
       "title": "Silero VAD v5",
-      "purpose": ["video:transcribe", "video:speakers", "video:subtitles", "video:remove_silence", "video:checkerboard", "video:smart_switch", "video:leveler"],
+      "purpose": ["video:transcribe", "video:speakers", "video:subtitles", "video:remove_silence", "video:checkerboard", "video:smart_switch", "video:leveler", "video:audio_assistant"],
       "licence": "MIT",
       "notice": "Silero VAD v5.1.2 by the Silero Team.",
       "source": "https://github.com/snakers4/silero-vad",

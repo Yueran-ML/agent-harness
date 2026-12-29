@@ -18,7 +18,7 @@ import {
  * as the folders of Apple Photos hold albums, in the order that the model keeps them. An album is made at the top level or inside
  * the one chosen, renamed (F2, or a double-click on its name), deleted once that is confirmed (Delete), and moved among those
  * beside it, out of the album that it is in, or into the album above it (Alt with the arrows, or the buttons); or dragged onto
- * another album, or onto All Photos to the top level. Stills of the list beneath and photos of the filmstrip dropped on an album
+ * another album, or onto All Photos to the top level. Stills of the list beneath and photos of the videostrip dropped on an album
  * go into it. Each change is one operation of the engine, which one undo takes back.
  */
 export function AlbumTree({ albums, selected, session, onSelect, onEdit, onDropStills, onDropPhotos }: {
@@ -35,6 +35,7 @@ export function AlbumTree({ albums, selected, session, onSelect, onEdit, onDropS
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
   const tree = useRef<HTMLDivElement>(null);
+  const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // A name being written: of a new album (`id` null) inside `parent`, or of the album `id`.
   const [editing, setEditing] = useState<{ id: string | null; parent: string | null } | null>(null);
@@ -127,10 +128,12 @@ export function AlbumTree({ albums, selected, session, onSelect, onEdit, onDropS
     const types = event.dataTransfer.types;
     if (types.includes(ALBUM_DRAG) || types.includes(MEDIA_DRAG) || (target !== null && types.includes(PHOTO_DRAG))) {
       event.preventDefault();
+      setDropTarget(target);
       event.dataTransfer.dropEffect = types.includes(ALBUM_DRAG) ? 'move' : 'copy';
     }
   };
   const drop = (target: string | null) => (event: DragEvent) => {
+    setDropTarget(undefined);
     const types = event.dataTransfer.types;
     if (types.includes(ALBUM_DRAG)) {
       event.preventDefault();
@@ -181,7 +184,7 @@ export function AlbumTree({ albums, selected, session, onSelect, onEdit, onDropS
     </header>
     <div ref={tree} className="photo-album-tree" role="tree" aria-label={labels.albums} onKeyDown={keys} data-test="album-tree">
       <div className="photo-album" role="treeitem" aria-level={1} aria-selected={selected === null} tabIndex={selected === null ? 0 : -1}
-        data-album="" onClick={() => onSelect(null)} onDragOver={dragOver(null)} onDrop={drop(null)} data-test="album-all">
+        data-album="" onClick={() => onSelect(null)} data-drop-target={dropTarget === null || undefined} onDragLeave={() => setDropTarget(undefined)} onDragOver={dragOver(null)} onDrop={drop(null)} data-test="album-all">
         <span className="photo-album-expand" aria-hidden="true" />
         <Images size={14} aria-hidden="true" />
         <span className="photo-album-name">{labels.allPhotos}</span>
@@ -197,7 +200,7 @@ export function AlbumTree({ albums, selected, session, onSelect, onEdit, onDropS
             event.dataTransfer.setData(ALBUM_DRAG, JSON.stringify({ session, album: album.id }));
             event.dataTransfer.effectAllowed = 'move';
           }}
-          onDragOver={dragOver(album.id)} onDrop={drop(album.id)}>
+          data-drop-target={dropTarget === album.id || undefined} onDragLeave={() => setDropTarget(undefined)} onDragOver={dragOver(album.id)} onDrop={drop(album.id)}>
           <span className="photo-album-expand" aria-hidden="true" onClick={(event) => { if (children > 0) { event.stopPropagation(); toggle(album.id); } }}>
             {children > 0 ? (collapsed.has(album.id) ? <ChevronRight size={12} /> : <ChevronDown size={12} />) : null}
           </span>

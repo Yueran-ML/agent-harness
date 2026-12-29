@@ -124,7 +124,8 @@ describe('the settings of the panel', () => {
     expect(shown.limit_gamut).toBeNull();
     expect(now.output_sat_rolloff).toEqual({ start: 150, limit: 1000 });
     // Only what differs: the 1D LUT is the project's already.
-    expect(draftChanges(now, draft)).toEqual({ output_sat_rolloff: { limit: 2000 }, viewer_lut: { '3d': 'a.cube' }, limit_gamut: null, science: 'acescct' });
+    // RCM-only settings are omitted when changing to ACES.
+    expect(draftChanges(now, draft)).toEqual({ viewer_lut: { '3d': 'a.cube' }, science: 'acescct' });
     expect(draftChanges(shown, draft)).toBeNull();
     expect(draftChanges(now, {})).toBeNull();
   });
@@ -277,11 +278,11 @@ describe('the Color Management panel', () => {
     fireEvent.change(field('graphics_white')!, { target: { value: '200' } });
     fireEvent.blur(field('graphics_white')!);
     await choose('lut_interpolation', 'tetrahedral');
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(within(dialog()!).queryByRole('status')).toBeNull();
     // An agent (or an undo) changes the project meanwhile.
     await outside([{ op: 'set_color_settings', settings: { graphics_white: 150, lut_interpolation: 'tetrahedral', output_lut: { '3d': 'Looks/Teal.cube' }, automatic: false } }]);
     await settle();
-    expect(screen.getByRole('status').textContent).toBe('The settings of the project were changed elsewhere. What you have not changed here shows the new values.');
+    expect(within(dialog()!).getByRole('status').textContent).toBe('The settings of the project were changed elsewhere. What you have not changed here shows the new values.');
     // What was not changed here shows the new values; what was, the draft's.
     expect(field('output_lut-3d')!.value).toBe('Looks/Teal.cube');
     expect(field('graphics_white')!.value).toBe('200');
@@ -305,7 +306,7 @@ describe('the Color Management panel', () => {
     expect(project().color?.odt).toBe('Rec.709');
     refuse({ reason: 'out_of_range', setting: 'graphics_white' });
     await save();
-    expect(screen.getByRole('alert').textContent).toBe('A setting is outside its allowed range.');
+    expect(screen.getByRole('alert').textContent).toBe('A setting is outside its allowed range. refused');
     // Accepted, the same draft goes as it was, and the window closes.
     refuse(null);
     await save();
@@ -515,7 +516,7 @@ describe('Display HDR On Viewers If Available', () => {
     expect(calls(bridge, 'view.display')).toEqual([{ hdr: true }]);
     fireEvent.click(screen.getByRole('button', { name: 'Viewer options' }));
     const menu = screen.getByRole('menu', { name: 'Viewer options' });
-    const hdr = within(menu).getByRole('menuitem', { name: 'Display HDR On Viewers If Available' });
+    const hdr = within(menu).getByRole('menuitemcheckbox', { name: 'Display HDR On Viewers If Available' });
     expect(hdr.dataset.checked).toBe('true');
     fireEvent.click(hdr);
     await settle();
@@ -527,13 +528,13 @@ describe('Display HDR On Viewers If Available', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Viewer LUT' }));
     fireEvent.click(within(screen.getByRole('menu', { name: 'Viewer LUT' })).getByRole('menuitem', { name: 'Film' }));
     bridge.call.mockClear();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Kodak 2383' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Kodak 2383' }));
     await settle();
     expect(sent(bridge)).toEqual([[{ op: 'set_color_settings', settings: { viewer_lut: { '3d': 'Film/Kodak 2383.cube' } } }]]);
     expect(project().color?.viewer_lut).toEqual({ '1d': null, '3d': 'Film/Kodak 2383.cube' });
     expect(document.body.dataset.overlay).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Viewer options' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Viewer LUT' }));
-    expect(within(screen.getByRole('menu', { name: 'Viewer LUT' })).getByRole('menuitem', { name: 'None' }).dataset.checked).toBeUndefined();
+    expect(within(screen.getByRole('menu', { name: 'Viewer LUT' })).getByRole('menuitemcheckbox', { name: 'None' }).dataset.checked).toBeUndefined();
   });
 });

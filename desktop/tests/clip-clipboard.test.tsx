@@ -32,7 +32,7 @@ function setup() {
   const call = vi.fn<EngineBridge['call']>(async () => ({ ok: true, result: { revision: 17, clipboard: snapshot() } }));
   const props = {
     bridge: { call }, session: 1, revision: 17, timeline: timeline([clip('source', 10, 40)]), frame: 25,
-    selected: ['source'], linked: true, marks: { in: null as number | null, out: null as number | null },
+    selected: ['source'], fairlight: false, nonClip: false, empty: vi.fn(), linked: true, marks: { in: null as number | null, out: null as number | null },
     targets: { video_track: 'v1' }, pending: false, apply: vi.fn(async () => true), problem: vi.fn(), copied: vi.fn(() => true)
   };
   const hook = renderHook(() => useClipClipboard(props));
@@ -46,8 +46,33 @@ function setup() {
     ...hook, props, call, press
   };
 }
-it('keeps the copy-time playhead anchor and clipboard settings after the source is deleted', async () => {
+it('anchors a selected clip at its start even with an unrelated range, and clears the old copy on an empty command', async () => {
   const app = setup();
+  app.props.marks = { in: 70, out: 90 };
+  app.call.mockResolvedValueOnce({ ok: true, result: { revision: 17, clipboard: { ...snapshot(), at: 10 } } });
+  await app.press('c');
+  expect(app.call).toHaveBeenCalledWith('clips.copy', {
+    timeline: 't1', revision: 17, clips: ['source'], at: 10, linked: true, grouped: true,
+  }, { expectedSession: 1 });
+  app.props.frame = 125;
+  app.rerender();
+  expect(app.result.current.ghosts[0].clip.start).toBe(125);
+  app.props.selected = [];
+  app.props.nonClip = true;
+  app.props.marks = { in: 15, out: 30 };
+  app.rerender();
+  await app.press('x');
+  expect(app.props.empty).toHaveBeenCalledTimes(1);
+  expect(app.call).toHaveBeenCalledTimes(1);
+  expect(app.result.current.ghosts).toHaveLength(0);
+  app.props.nonClip = false;
+  app.rerender();
+  await app.press('v');
+  expect(app.props.apply).not.toHaveBeenCalled();
+});
+it('keeps the Fairlight copy-time playhead anchor and clipboard settings after the source is deleted', async () => {
+  const app = setup();
+  app.props.fairlight = true;
   await app.press('c');
   expect(app.call).toHaveBeenCalledWith('clips.copy', expect.objectContaining({ at: 25, clips: ['source'], grouped: true }), { expectedSession: 1 });
   app.props.frame = 125;
@@ -69,6 +94,7 @@ it('cuts only after capture, keeps the old clipboard on refusal and forwards mar
   const app = setup();
   await app.press('c');
   app.props.marks = { in: 15, out: 30 };
+  app.props.selected = [];
   app.props.apply.mockResolvedValue(false);
   app.rerender();
   await app.press('x');

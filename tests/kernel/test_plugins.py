@@ -107,12 +107,14 @@ async def test_an_invalid_config_fails_without_running_apply(
     def apply(inner: Context, config: Greeting) -> None:
         calls.append("applied")
 
-    with caplog.at_level(logging.ERROR, logger="clavilux.kernel"):
+    with caplog.at_level(logging.DEBUG, logger="clavilux.kernel"):
         fiber = ctx.plugin(Plugin("demo", apply, config=Greeting), {"name": ["not", "text"]})
 
     assert fiber.state is FiberState.FAILED
     assert isinstance(fiber.error, ValidationError)
-    assert "demo" in caplog.text
+    assert "plugin 'demo' has invalid settings" in caplog.text
+    assert "text" not in caplog.text
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
     with pytest.raises(ValidationError):
         await fiber
     assert calls == []

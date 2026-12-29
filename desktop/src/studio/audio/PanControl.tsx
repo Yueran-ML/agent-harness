@@ -1,3 +1,4 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useEffect, useRef, useState } from 'react';
 import { Sheet } from '../../app/Sheet';
 import type { BusFormat, Pan } from '../engine';
@@ -22,13 +23,20 @@ function PanSurface({ control, prefix, rear, lfe, thumbnail = false, onOpen }: {
   const drag = useRef<{ x: number; y: number; fields: string[]; started: boolean; width: number; height: number } | null>(null);
   const click = useRef<ReturnType<typeof setTimeout> | null>(null);
   const now = useRef(control); now.current = control;
+  const arrow = useRef<{ name: string; value: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const releaseArrow = (cancel = false) => {
+    const held = arrow.current;
+    if (!held) return;
+    clearTimeout(held.timer); arrow.current = null;
+    if (cancel) now.current.cancel([held.name], owner.current); else now.current.end([held.name], owner.current);
+  };
   const stopClick = () => { if (click.current) clearTimeout(click.current); click.current = null; };
-  useEffect(() => () => { stopClick(); if (drag.current?.started) now.current.cancel(drag.current.fields, owner.current); }, []);
+  useEffect(() => () => { releaseArrow(true); stopClick(); if (drag.current?.started) now.current.cancel(drag.current.fields, owner.current); }, []);
   const field = (name: string) => prefix + name;
   const x = control.reading(field('x')), y = rear ? control.reading(field('y')) : 0;
   const spread = control.reading(field('spread')) / 99 * 30;
   const enabled = control.reading(field('on')) >= .5;
-  return <svg ref={svg} viewBox="0 0 200 200" className={thumbnail ? 'pan-surface pan-thumbnail' : 'pan-surface'} role="slider" tabIndex={0}
+  return <svg onKeyUp={event => { if (event.key.startsWith('Arrow')) releaseArrow(); }} onBlur={() => releaseArrow()} ref={svg} viewBox="0 0 200 200" className={thumbnail ? 'pan-surface pan-thumbnail' : 'pan-surface'} role="slider" tabIndex={0}
     aria-label={`${t('Pan')} ${control.strip.name}`} aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(x * 100)} aria-valuetext={`${Math.round(x * 100)}, ${Math.round(y * 100)}`} data-off={!enabled || undefined}
     onContextMenu={event => { event.preventDefault(); control.show(field('x')); }}
     onPointerDown={event => {
@@ -58,13 +66,19 @@ function PanSurface({ control, prefix, rear, lfe, thumbnail = false, onOpen }: {
     onDoubleClick={event => { event.preventDefault(); stopClick(); if (!event.altKey) onOpen?.(); }}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
-      if (event.key === 'Escape') { stopClick(); if (drag.current?.started) { event.preventDefault(); event.stopPropagation(); control.cancel(drag.current.fields, owner.current); drag.current = null; } }
+      if (event.key === 'Escape') { if (arrow.current) { releaseArrow(true); event.stopPropagation(); } stopClick(); if (drag.current?.started) { event.preventDefault(); event.stopPropagation(); control.cancel(drag.current.fields, owner.current); drag.current = null; } }
       if (event.key === 'Enter') { event.preventDefault(); onOpen?.(); }
       if (event.key === ' ') { event.preventDefault(); control.commit({ [field('on')]: enabled ? 0 : 1 }); }
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
         event.preventDefault(); const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown'; if (vertical && !rear) return;
         const name = field(vertical ? 'y' : 'x'), sign = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : -1;
-        control.commit({ [name]: Math.max(-1, Math.min(1, control.reading(name) + sign * (event.shiftKey ? .001 : .01))) });
+        event.stopPropagation();
+        if (arrow.current && arrow.current.name !== name) releaseArrow();
+        if (!arrow.current && !control.start([name], owner.current)) return;
+        if (arrow.current) clearTimeout(arrow.current.timer);
+        const value = Math.max(-1, Math.min(1, (arrow.current?.value ?? control.reading(name)) + sign * (event.shiftKey ? .001 : .01)));
+        arrow.current = { name, value, timer: setTimeout(() => releaseArrow(), 500) };
+        control.change({ [name]: value }, owner.current);
       }
     }}>
     <rect x="1" y="1" width="198" height="198" rx="8" /><path d="M100 10V190M10 100H190" className="pan-guide" />
@@ -110,6 +124,6 @@ export function PanControl({ context, stripKey }: { context: ProcessorProps; str
   if (!formats.length && control.strip.kind === 'bus') formats.push(context.timeline.buses!.find(bus => bus.id === control.strip.id)!.format);
   const capabilities = panCapabilities(formats);
   return <><PanSurface control={control} prefix="" {...capabilities} thumbnail onOpen={() => setOpen(true)} />
-    {open && <Sheet title={`${t('Pan')} · ${control.strip.name}`} onClose={() => { control.cancel(); setOpen(false); }}><PanFields control={control} formats={formats} />{control.problem && <p role="alert">{control.problem}</p>}</Sheet>}
-    {!open && control.problem && <span role="alert">{control.problem}</span>}</>;
+    {open && <Sheet title={`${t('Pan')} · ${control.strip.name}`} onClose={() => { control.cancel(); setOpen(false); }}><PanFields control={control} formats={formats} />{control.problem && <AudioProblem message={control.problem} />}</Sheet>}
+    {!open && control.problem && <AudioProblem message={control.problem} />}</>;
 }

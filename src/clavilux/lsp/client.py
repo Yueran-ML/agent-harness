@@ -17,12 +17,14 @@ import json
 import logging
 import os
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import unquote, urlsplit
 
+from clavilux import process
 from clavilux.spelling import spelled
 
 __all__ = ["Diagnostic", "LspError", "Server", "path_of", "uri_of"]
@@ -34,6 +36,8 @@ _HEADER_MOST = 4096
 
 _BODY_MOST = 64 * 1024 * 1024
 """How long a message may be."""
+
+_RUST_OPTIONS = {"cargo": {"buildScripts": {"enable": False}}, "procMacro": {"enable": False}}
 
 _DRIVE = re.compile(r"^/[A-Za-z]:")
 """The beginning of the path of an address of a file on Windows, which has a slash before it."""
@@ -152,6 +156,8 @@ class Server:
         self._waiting: dict[int, asyncio.Future[Any]] = {}
         self._said: dict[str, _Said] = {}
         self._versions: dict[str, int] = {}
+        self._opened: dict[Path, str] = {}
+        self._sync = asyncio.Lock()
         self._ended: str | None = None
 
     @property
@@ -165,10 +171,14 @@ class Server:
         Raises:
             LspError: It could not be started, or did not answer in time.
         """
+        env = process.cleaned(os.environ)
+        if sys.platform == "win32":
+            env["NoDefaultCurrentDirectoryInExePath"] = "1"
         try:
             self._process = await asyncio.create_subprocess_exec(
                 *self.argv,
                 cwd=self.root,
+                env=env,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -182,6 +192,7 @@ class Server:
             "initialize",
             {
                 "processId": None,
+                **({"initializationOptions": _RUST_OPTIONS} if self.language == "rust" else {}),
                 "rootUri": root,
                 "workspaceFolders": [{"uri": root, "name": self.root.name}],
                 "capabilities": {
@@ -235,16 +246,40 @@ class Server:
 
     async def show(self, path: Path, text: str) -> None:
         """Tell the server what a file holds now, opening it the first time."""
+        async with self._sync:
+            for previous, known in tuple(self._opened.items()):
+                if previous == path:
+                    continue
+                try:
+                    if previous.is_symlink() or not previous.resolve().is_relative_to(self.root):
+                        raise FileNotFoundError
+                    latest = await asyncio.to_thread(
+                        previous.read_text, encoding="utf-8", errors="replace"
+                    )
+                except OSError:
+                    uri = uri_of(previous)
+                    await self.notify("textDocument/didClose", {"textDocument": {"uri": uri}})
+                    self._opened.pop(previous)
+                    self._versions.pop(_same(uri), None)
+                else:
+                    if known != latest:
+                        await self._show(previous, latest)
+            await self._show(path, text)
+
+    async def _show(self, path: Path, text: str) -> None:
         uri = uri_of(path)
-        version = self._versions.get(uri, 0) + 1
-        self._versions[uri] = version
+        version = self._versions.get(_same(uri), 0) + 1
+        self._versions[_same(uri)] = version
+        self._opened[path] = text
         if version == 1:
             await self.notify(
                 "textDocument/didOpen",
                 {
                     "textDocument": {
                         "uri": uri,
-                        "languageId": self.language,
+                        "languageId": {".tsx": "typescriptreact", ".jsx": "javascriptreact"}.get(
+                            path.suffix.lower(), self.language
+                        ),
                         "version": version,
                         "text": text,
                     }
@@ -333,15 +368,23 @@ class Server:
             params = said.get("params", {})
             uri = params.get("uri")
             if isinstance(uri, str):
+                version = params.get("version")
+                if version is not None and version != self._versions.get(_same(uri)):
+                    return
                 kept = self._said.setdefault(_same(uri), _Said())
                 kept.diagnostics = tuple(_diagnostic(raw) for raw in params.get("diagnostics", []))
                 kept.times += 1
                 kept.heard.set()
             return
         if "id" in said and isinstance(method, str):
-            # A request of the server, such as one for its configuration. Nothing is set here.
+            # Keep the startup policy in force when the server refreshes its configuration.
             answer: object = (
-                [None] * len(said.get("params", {}).get("items", []))
+                [
+                    _RUST_OPTIONS
+                    if self.language == "rust" and item.get("section") in (None, "rust-analyzer")
+                    else None
+                    for item in said.get("params", {}).get("items", [])
+                ]
                 if (method == "workspace/configuration")
                 else None
             )

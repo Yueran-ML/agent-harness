@@ -69,6 +69,11 @@ pub fn queue(limits: Limits) -> (Sender, Receiver) {
 }
 
 impl Sender {
+    /// Whether the writer has gone away while a worker still holds a sender.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.queue.is_closed()
+    }
+
     /// Queue a message, without waiting.
     pub fn push(&self, line: Line) -> Result<(), Refused> {
         let length = line.len();

@@ -315,6 +315,38 @@ fn pictures_with_alpha_are_mixed_premultiplied() {
 }
 
 #[test]
+fn zero_alpha_keeps_only_the_light_of_premultiplied_pictures() {
+    let Some(gpu) = gpu_for_tests() else { return };
+    let mut compositor = Compositor::new(Arc::clone(&gpu));
+    let format = PictureFormat::Rgba64;
+    let below = [0.125, 0.25, 0.375];
+    let light = [0.5, 0.25, 0.25];
+    let base = Arc::new(flat(format, 16, WIDTH, codes(format, 16, below), u16::MAX));
+    for (alpha, wanted) in [
+        (Alpha::Straight, below),
+        (Alpha::Premultiplied, [0.375, 0.375, 0.5]),
+    ] {
+        let mut picture = flat(format, 16, WIDTH, codes(format, 16, light), 0);
+        picture.alpha = alpha;
+        let picture = Arc::new(picture);
+        for source in [
+            Source::Picture(Arc::clone(&picture), 0),
+            between(&picture, &picture, 0.5),
+        ] {
+            let mut over = layer(source, format);
+            over.opacity = 0.5;
+            let scene = scene(vec![
+                layer(Source::Picture(Arc::clone(&base), 0), format),
+                over,
+            ]);
+            let (shown, _) = preview(&gpu, &mut compositor, &scene);
+            assert_all_near(&shown, wanted, &format!("zero alpha {alpha:?}"));
+        }
+    }
+    assert_no_errors(&gpu);
+}
+
+#[test]
 fn what_is_done_to_a_layer_is_done_to_the_mixed_picture_as_to_one() {
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));

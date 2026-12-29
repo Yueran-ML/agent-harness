@@ -39,7 +39,7 @@
   list-style: none;
 }
 
-.effects-item {
+.color-effects-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -53,15 +53,15 @@
   text-align: left;
 }
 
-.effects-item:hover:not(:disabled) {
+.color-effects-item:hover:not(:disabled) {
   background: var(--ink-2);
 }
 
-.effects-item[aria-pressed='true'] {
+.color-effects-item[aria-pressed='true'] {
   border-color: var(--accent);
 }
 
-.effects-item:disabled {
+.color-effects-item:disabled {
   opacity: 0.5;
 }
 

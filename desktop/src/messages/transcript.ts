@@ -28,6 +28,9 @@ const entries = {
   'Full Word': ['完整单词', '単語単位'],
   'Search for': ['查找内容', '検索する語句'],
   'Replace with': ['替换为', '置換後の語句'],
+  'Replace all': ['全部替换', 'すべて置換'],
+  'Replace all matches in the complete transcripts of these clips.': ['将替换这些片段整份转录中的所有匹配项。', '以下のクリップの文字起こし全体で一致する箇所をすべて置き換えます。'],
+  'No speech was detected.': ['未检测到语音。', '発話が検出されませんでした。'],
   'Replace': ['替换', '置換'],
   'Previous match': ['上一处', '前の一致'],
   'Next match': ['下一处', '次の一致'],
@@ -88,6 +91,9 @@ const entries = {
   'The transcript could not be read.': ['无法读取这份转录。', '文字起こしを読み込めませんでした。'],
   'The file could not be read as subtitles.': ['无法将此文件作为字幕读取。', 'このファイルを字幕として読み込めませんでした。'],
   'The subtitles run past the end of the clip.': ['字幕超出了片段的结尾。', '字幕がクリップの終わりを超えています。'],
+  'Untranscribed clips': ['尚未转录的片段', '文字起こし未完了のクリップ'],
+  'Outdated transcripts': ['转录内容已过期的素材', '文字起こしが古い素材'],
+  'Export incomplete text anyway?': ['仍要导出不完整的文字吗？', '不完全なテキストをそのまま書き出しますか？'],
   'The words could not be saved to a file.': ['无法把文字保存到文件。', '文字をファイルに保存できませんでした。'],
   'Media has no markers of its own, so mark the clips on the timeline instead.': [
     '源素材本身不支持添加标记，请改为在时间线片段上打标记。', 'メディア自体にはマーカーがないため、タイムライン上のクリップにマーカーを付けてください。',
@@ -99,8 +105,8 @@ const entries = {
   'Nothing was found.': ['没有找到。', '見つかりませんでした。'],
   'Each word is changed on its own, as it is shown.': ['每个输入框对应一个词语，可逐词独立修改。', '各単語は表示どおりに個別に変更されます。'],
   'The subtitles are made of the words that are not deleted.': ['字幕由未删除的词语生成。', '字幕は削除されていない単語から作られます。'],
-  'Every speaker of the project will be taken away from every transcript.': [
-    '项目中的所有说话人标记将从全部转录文本中清除。', 'プロジェクトのすべての話者が、すべての文字起こしから外されます。',
+  'This removes all speaker names, detected voices and speaker assignments from the project. Transcript words stay. Undo restores the speaker data.': [
+    '此操作会清除项目中所有说话人名称、检测到的声纹和转录中的说话人标记。转录文字会保留。撤销可恢复说话人数据。', 'プロジェクトの話者名、検出した声紋、話者の割り当てをすべて削除します。文字起こしの本文は残ります。取り消すと話者データを復元できます。',
   ],
   'Only video media can be made into a subclip.': [
     '仅视频素材支持创建子片段。', 'サブクリップを作成できるのは、動画のあるメディアだけです。',

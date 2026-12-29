@@ -52,7 +52,7 @@ pub enum Low {
 }
 
 impl Bands {
-    /// The bands of a smoothing layer (§6.4 item 3): σ1 = max(1, σ2/5), B2 the Gaussian of σ2,
+    /// The bands of a smoothing layer (§6.4 item 3): σ1 = min(σ2, max(1, σ2/5)), B2 the Gaussian of σ2,
     /// and a and b taken towards their Gaussian of σ2; σ2 in the pixels of the level drawn (the
     /// layer's radius times 2^−level).
     #[must_use]
@@ -60,7 +60,7 @@ impl Bands {
         Bands {
             strength,
             texture,
-            fine: (sigma2 / 5.0).max(1.0),
+            fine: (sigma2 / 5.0).max(1.0).min(sigma2.max(0.0)),
             low: Low::Gaussian(sigma2),
             colour: sigma2,
         }
@@ -124,18 +124,43 @@ pub fn reach(sigma2: f32) -> u32 {
 /// `lab` smoothed by `bands` where `mask` (0..=1, of the size of `lab`) lets it. Nothing is done
 /// where the two are not of one size, or where s is 0 and kH is 1.
 pub fn separate(lab: &mut Plane<[f32; 3]>, mask: &Plane<f32>, bands: Bands) {
+    filtered(lab, mask, bands, None);
+}
+
+fn filtered(
+    lab: &mut Plane<[f32; 3]>,
+    mask: &Plane<f32>,
+    bands: Bands,
+    alpha: Option<&Plane<f32>>,
+) {
     let strength = bands.strength.clamp(0.0, 1.0);
     let texture = bands.texture;
     if !same_size(lab, mask) || (strength == 0.0 && texture - 1.0 == 0.0) {
         return;
     }
-    let lightness = channel(lab, 0);
-    let fine = filter::gaussian(&lightness, bands.fine);
-    let low = low_band(&lightness, bands.low);
+    let blur = |index: usize, band: Low| {
+        let mut values = channel(lab, index);
+        let Some(alpha) = alpha else {
+            return low_band(&values, band);
+        };
+        for (v, weight) in values.data.iter_mut().zip(&alpha.data) {
+            *v *= weight;
+        }
+        let mut mean = low_band(&values, band);
+        let weights = low_band(alpha, band);
+        for (v, weight) in mean.data.iter_mut().zip(weights.data) {
+            if weight > 0.0 {
+                *v /= weight;
+            }
+        }
+        mean
+    };
+    let fine = blur(0, Low::Gaussian(bands.fine));
+    let low = blur(0, bands.low);
     let colour = (strength > 0.0).then(|| {
         (
-            filter::gaussian(&channel(lab, 1), bands.colour),
-            filter::gaussian(&channel(lab, 2), bands.colour),
+            blur(1, Low::Gaussian(bands.colour)),
+            blur(2, Low::Gaussian(bands.colour)),
         )
     });
     for (i, pixel) in lab.data.iter_mut().enumerate() {
@@ -175,7 +200,12 @@ pub fn frequency_separation(
     }
     let before = oklab::of_premultiplied(rgba);
     let mut after = before.clone();
-    separate(&mut after, mask, bands);
+    let alpha = rgba.data.iter().any(|p| p[3] < 1.0).then(|| Plane {
+        width: rgba.width,
+        height: rgba.height,
+        data: rgba.data.iter().map(|p| p[3].clamp(0.0, 1.0)).collect(),
+    });
+    filtered(&mut after, mask, bands, alpha.as_ref());
     let mut out = rgba.clone();
     oklab::put_into(&mut out, &before, &after);
     out

@@ -100,7 +100,7 @@ export function linkedAngles(timeline: Timeline, clip: string, names: TimelineNa
 /**
  * The clip at `frame` that a key acts on, as DaVinci Resolve finds it (Reference Manual 20, p. 885):
  * a clip chosen that the playhead is on, one of picture first; else the clip of the highest track
- * of picture there, else of the first track of sound. Only clips that `accept` takes, and none on a
+ * of picture there, else of the first audio track. Only clips that `accept` takes, and none on a
  * locked track where `unlocked` is asked.
  */
 export function clipAtPlayhead(timeline: Timeline, frame: number, selected: readonly string[], accept: (clip: Clip) => boolean, unlocked = false): { clip: Clip; track: ClipTrack } | null {
@@ -140,11 +140,20 @@ export function multicamKey(key: Key): MulticamKey | null {
  * key acts on (`clipAtPlayhead`), to an angle that it has. Null where there is none, or where the
  * multicam clip has fewer angles.
  */
+function canChangeAngle(timeline: Timeline, clip: string, names: TimelineNames, index: number, which: AngleWhich): boolean {
+  const source = clipLocations(timeline).get(clip)?.clip.source;
+  if (source?.kind !== 'nested') return false;
+  const angle = names.get(source.timeline)?.angles?.[index];
+  if (!angle) return false;
+  const shown = linkedAngles(timeline, clip, names);
+  return (['video', 'audio'] as const).some(kind => (which === 'both' || which === kind)
+    && shown[kind] !== null && shown[kind] !== index && angle[kind] != null);
+}
+
 export function multicamKeyEdit(action: { kind: 'cut' | 'switch'; angle: number }, timeline: Timeline, frame: number, selected: readonly string[], names: TimelineNames, which: AngleWhich): Edit | null {
   const found = clipAtPlayhead(timeline, frame, selected, clip => isMulticam(clip, names), true);
   if (!found || found.clip.source.kind !== 'nested') return null;
-  const count = names.get(found.clip.source.timeline)?.angles?.length ?? 0;
-  if (action.angle >= count) return null;
+  if (!canChangeAngle(timeline, found.clip.id, names, action.angle, which)) return null;
   return action.kind === 'cut' ? cutAngle(timeline.id, [found.clip.id], frame, action.angle, which) : switchAngle(timeline.id, [found.clip.id], action.angle, which);
 }
 
@@ -170,7 +179,13 @@ export function multicamKeyDown(key: Key, context: MulticamKeyContext): boolean 
     return found !== null && actions.matchFrame(timeline, found.clip, context.frame);
   }
   const edit = multicamKeyEdit(action, timeline, context.frame, context.selected, context.names, actions.which ?? 'both');
-  if (!edit) return false;
+  if (!edit) {
+    const found = clipAtPlayhead(timeline, context.frame, context.selected, clip => isMulticam(clip, context.names), true);
+    if (!found) return false;
+    const shown = linkedAngles(timeline, found.clip.id, context.names);
+    const which = actions.which ?? 'both';
+    return (['video', 'audio'] as const).some(kind => (which === 'both' || kind === which) && shown[kind] === action.angle);
+  }
   context.send(edit);
   return true;
 }
@@ -211,7 +226,9 @@ export function multicamMenu(context: MulticamMenuContext): MenuItem[] {
   const items: MenuItem[] = [
     { id: 'switch-multicam-angle', label: text('Switch Multicam Clip Angle'), disabled: off, items: MODES.map(([which, label]) => ({
       id: `switch-multicam-${which}`, label: text(label), items: angles.map((angle, index) => ({
-        id: `switch-multicam-${which}-${index}`, label: angle.name, checked: checked(which, index), run: () => send(switchAngle(timeline.id, clips, index, which)),
+        id: `switch-multicam-${which}-${index}`, label: angle.name, checked: checked(which, index),
+      disabled: !clips.some(clip => canChangeAngle(timeline, clip, names, index, which)),
+      run: () => send(switchAngle(timeline.id, clips, index, which)),
       })),
     })) },
     { id: 'flatten-multicam', label: text('Flatten Multicam Clip'), disabled: off, run: () => send(flattenMulticam(timeline.id, clips)) },

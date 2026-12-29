@@ -86,7 +86,7 @@ async def test_in_plan_mode_nothing_is_written_or_run_and_the_model_is_told(
     )
     await turn(agent, "Plan it.")
     assert await commands.run(agent, "/plan") == (
-        "Plan mode is over: the model carries out the plan from the next turn."
+        "Plan mode is off. Tell the model what to do next."
     )
     await turn(agent, "Do it.")
 

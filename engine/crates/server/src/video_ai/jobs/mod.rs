@@ -100,6 +100,31 @@ pub struct VideoJobContext<'a> {
 }
 
 impl VideoJobContext<'_> {
+    /// Fold a dependency's local progress into one interval of this job.
+    pub(crate) fn portion<T>(
+        &mut self,
+        start: f64,
+        end: f64,
+        work: impl FnOnce(&mut VideoJobContext<'_>) -> T,
+    ) -> T {
+        let mut high = start;
+        let mut report = |mut progress: Progress| {
+            high = high.max(start + (end - start) * progress.share.clamp(0.0, 1.0));
+            progress.share = high;
+            progress.eta = None;
+            (self.progress)(progress);
+        };
+        work(&mut VideoJobContext {
+            job: self.job,
+            kind: self.kind,
+            parts: Arc::clone(&self.parts),
+            asker: self.asker,
+            cancel: self.cancel.clone(),
+            progress: &mut report,
+            should_yield: self.should_yield,
+        })
+    }
+
     /// Whether the job was cancelled.
     #[must_use]
     pub fn cancelled(&self) -> bool {

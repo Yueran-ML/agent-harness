@@ -11,7 +11,7 @@
 //! is not unpacked: its media is told as offline, with a note that says where it is, so that
 //! the one who imports it may unpack the archive and find it.
 
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 
 use super::{import, OtioError};
 use crate::ir::{Note, NoteKind, Place, Timeline};
@@ -54,11 +54,25 @@ fn place(bytes: &[u8], at: usize) -> Option<usize> {
     usize::try_from(long(bytes, at)?).ok()
 }
 
-/// The files of the archive `bytes`, as its central directory names them.
+#[cfg(test)]
 fn entries(bytes: &[u8]) -> Result<Vec<Entry>, String> {
+    directory(&mut std::io::Cursor::new(bytes))
+}
+
+fn directory(file: &mut (impl Read + Seek)) -> Result<Vec<Entry>, String> {
     let no_zip = || "it is no zip archive".to_owned();
-    // The record of the end of the central directory is the last thing of the archive, but
-    // for a comment of at most 65535 bytes after its 22.
+    let length = file
+        .seek(SeekFrom::End(0))
+        .map_err(|error| error.to_string())?;
+    if length >= 1 << 32 {
+        return Err("it is a zip64 archive, which is not read".to_owned());
+    }
+    let first_byte = length.saturating_sub(65557);
+    file.seek(SeekFrom::Start(first_byte))
+        .map_err(|error| error.to_string())?;
+    let mut tail = vec![0; usize::try_from(length - first_byte).map_err(|_| no_zip())?];
+    file.read_exact(&mut tail).map_err(|_| no_zip())?;
+    let bytes = tail.as_slice();
     let last = bytes.len().checked_sub(22).ok_or_else(no_zip)?;
     let first = last.saturating_sub(65535);
     let end = (first..=last)
@@ -70,21 +84,30 @@ fn entries(bytes: &[u8]) -> Result<Vec<Entry>, String> {
     if count == u16::MAX || directory == u32::MAX {
         return Err("it is a zip64 archive, which is not read".to_owned());
     }
-    let mut at = usize::try_from(directory).map_err(|_| no_zip())?;
+    file.seek(SeekFrom::Start(u64::from(directory)))
+        .map_err(|_| no_zip())?;
     let mut entries = Vec::with_capacity(usize::from(count));
+    let mut name_bytes = 0u64;
     for _ in 0..count {
         let broken = || "its central directory is cut short".to_owned();
+        let mut header = [0u8; 46];
+        file.read_exact(&mut header).map_err(|_| broken())?;
+        let bytes = header.as_slice();
+        let at = 0;
         if long(bytes, at) != Some(0x0201_4b50) {
             return Err(broken());
         }
         let flags = short(bytes, at + 8).ok_or_else(broken)?;
         let name_length = usize::from(short(bytes, at + 28).ok_or_else(broken)?);
-        let extra = usize::from(short(bytes, at + 30).ok_or_else(broken)?);
-        let comment = usize::from(short(bytes, at + 32).ok_or_else(broken)?);
-        let name = bytes
-            .get(at + 46..at + 46 + name_length)
-            .ok_or_else(broken)?;
-        let name = String::from_utf8_lossy(name).into_owned();
+        let extra = i64::from(short(bytes, at + 30).ok_or_else(broken)?);
+        let comment = i64::from(short(bytes, at + 32).ok_or_else(broken)?);
+        name_bytes += name_length as u64;
+        if name_bytes > MOST {
+            return Err("the archive directory is too large".into());
+        }
+        let mut name = vec![0u8; name_length];
+        file.read_exact(&mut name).map_err(|_| broken())?;
+        let name = String::from_utf8_lossy(&name).into_owned();
         if flags & 1 != 0 {
             return Err(format!("{name} is encrypted"));
         }
@@ -95,28 +118,40 @@ fn entries(bytes: &[u8]) -> Result<Vec<Entry>, String> {
             packed: place(bytes, at + 20).ok_or_else(broken)?,
             at: place(bytes, at + 42).ok_or_else(broken)?,
         });
-        at += 46 + name_length + extra + comment;
+        file.seek(SeekFrom::Current(extra + comment))
+            .map_err(|_| broken())?;
     }
     Ok(entries)
 }
 
-/// What the file `entry` of the archive `bytes` is, unpacked.
-fn unpacked(bytes: &[u8], entry: &Entry) -> Result<Vec<u8>, String> {
+/// Read only content.otio. Media entries are never unpacked.
+fn unpacked(file: &mut (impl Read + Seek), entry: &Entry) -> Result<Vec<u8>, String> {
     let broken = || format!("{} is cut short", entry.name);
-    if long(bytes, entry.at) != Some(0x0403_4b50) {
+    file.seek(SeekFrom::Start(entry.at as u64))
+        .map_err(|_| broken())?;
+    let mut header = [0u8; 30];
+    file.read_exact(&mut header).map_err(|_| broken())?;
+    if long(&header, 0) != Some(0x0403_4b50) {
         return Err(broken());
     }
-    // Its header has a name and an extra field of its own, which may be other than those of
-    // the central directory.
-    let name = usize::from(short(bytes, entry.at + 26).ok_or_else(broken)?);
-    let extra = usize::from(short(bytes, entry.at + 28).ok_or_else(broken)?);
-    let from = entry.at + 30 + name + extra;
-    let packed = from
-        .checked_add(entry.packed)
-        .and_then(|to| bytes.get(from..to))
-        .ok_or_else(broken)?;
+    let name = short(&header, 26).ok_or_else(broken)?;
+    let extra = short(&header, 28).ok_or_else(broken)?;
+    file.seek(SeekFrom::Current(i64::from(name) + i64::from(extra)))
+        .map_err(|_| broken())?;
+    let packed = file.take(entry.packed as u64);
     let data = match entry.method {
-        0 => packed.to_vec(),
+        0 => {
+            let mut data = vec![];
+            packed
+                .take(MOST + 1)
+                .read_to_end(&mut data)
+                .map_err(|_| broken())?;
+            if data.len() != entry.packed {
+                return Err(broken());
+            }
+            data
+        }
+
         8 => {
             let mut data = vec![];
             let mut inflated = flate2::read::DeflateDecoder::new(packed).take(MOST + 1);
@@ -154,12 +189,20 @@ fn unpacked(bytes: &[u8], entry: &Entry) -> Result<Vec<u8>, String> {
 /// The bytes are no zip archive that is read here, it has no `content.otio`, or that is no
 /// timeline.
 pub fn import_archive(bytes: &[u8]) -> Result<Timeline, OtioError> {
-    let files = entries(bytes).map_err(OtioError::Archive)?;
+    import_archive_reader(std::io::Cursor::new(bytes))
+}
+
+/// Read an OTIO archive without loading the media payloads.
+///
+/// # Errors
+/// Refuses unsupported ZIP features, invalid central directories or a corrupt timeline.
+pub fn import_archive_reader(mut file: impl Read + Seek) -> Result<Timeline, OtioError> {
+    let files = directory(&mut file).map_err(OtioError::Archive)?;
     let content = files
         .iter()
         .find(|entry| entry.name == CONTENT)
         .ok_or_else(|| OtioError::Archive(format!("it has no {CONTENT}")))?;
-    let text = unpacked(bytes, content).map_err(OtioError::Archive)?;
+    let text = unpacked(&mut file, content).map_err(OtioError::Archive)?;
     let text = String::from_utf8(text)
         .map_err(|_| OtioError::Archive(format!("its {CONTENT} is not text")))?;
     let mut timeline = import(&text)?;
@@ -175,7 +218,7 @@ pub fn import_archive(bytes: &[u8]) -> Result<Timeline, OtioError> {
             place: Place::Media(media.id.clone()),
             reason: format!(
                 "the file of {} is {named} inside the archive, which is not unpacked: unpack \
-                 the archive and name the file to bring it in",
+                 the archive, add this file to the media pool and re-import the timeline",
                 media.name
             ),
         });

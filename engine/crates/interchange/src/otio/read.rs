@@ -160,6 +160,16 @@ pub fn import(text: &str) -> Result<Timeline, OtioError> {
         "" => "Timeline",
         name => name,
     };
+    if whole("width", 0) == 0 || whole("height", 0) == 0 {
+        reader.notes.push(Note {
+            kind: NoteKind::Rate,
+            place: Place::Timeline,
+            reason: super::INFERRED_FORMAT.to_owned(),
+        });
+    } else if whole("sample_rate", 0) == 0 {
+        reader.notes.push(Note { kind: NoteKind::Rate, place: Place::Timeline,
+            reason: "The audio sample rate was inferred as 48 kHz. It can be changed in timeline settings.".into() });
+    }
     Ok(Timeline {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -193,6 +203,35 @@ fn own_of(value: &Value) -> Option<&Map<String, Value>> {
         .get(OWN)
         .or_else(|| metadata.get(FORMER_OWN))?
         .as_object()
+}
+
+/// The duration occupied in a parent, including siblings not selected when
+/// a nested stack is flattened to a single media kind.
+fn occupied(value: &Value, rate: Rate) -> i64 {
+    if let Some((_, duration)) = time_range(&value["source_range"]) {
+        return frames_at(duration, rate).max(0);
+    }
+    match schema(value) {
+        Some(("Stack", _)) => children(value)
+            .iter()
+            .map(|v| occupied(v, rate))
+            .max()
+            .unwrap_or(0),
+        Some(("Track", _)) => children(value)
+            .iter()
+            .map(|v| occupied(v, rate))
+            .fold(0_i64, i64::saturating_add),
+        Some(("Clip", _)) => {
+            let key = text_of(value, "active_media_reference_key");
+            let reference = value
+                .get("media_references")
+                .and_then(|refs| refs.get(key))
+                .or_else(|| value.get("media_reference"))
+                .unwrap_or(&NULL);
+            time_range(&reference["available_range"]).map_or(0, |(_, d)| frames_at(d, rate).max(0))
+        }
+        _ => 0,
+    }
 }
 
 /// The children of a stack or a track.
@@ -383,6 +422,7 @@ fn media_of(own: &Map<String, Value>) -> Vec<Media> {
             video: picture,
             audio: sound,
             start: kept.get("start").and_then(Value::as_i64),
+            drop_frame: kept.get("drop_frame") == Some(&Value::Bool(true)),
             reel: kept.get("reel").and_then(Value::as_str).map(str::to_owned),
             offline: kept.get("offline") == Some(&Value::Bool(true)),
             native: kept.get("native").cloned(),
@@ -502,7 +542,12 @@ impl Reader {
                 length: whole("length", placed.1),
                 color: said("color").unwrap_or_else(|| text_of(marker, "color").to_owned()),
                 name: text_of(marker, "name").to_owned(),
-                note: said("note").unwrap_or_else(|| text_of(marker, "comment").to_owned()),
+                note: marker
+                    .get("comment")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| said("note"))
+                    .unwrap_or_default(),
             });
         }
     }
@@ -572,19 +617,52 @@ impl Reader {
                 }
                 Some((nested @ ("Track" | "Stack"), _)) => {
                     let name = text_of(child, "name");
-                    // A stack is read by its first track alone.
                     let (inner, more) = if nested == "Stack" {
                         let tracks = children(child);
-                        (tracks.first(), tracks.len().saturating_sub(1))
+                        let matches = |item: &&Value| match schema(item) {
+                            Some(("Clip", _)) => true,
+                            Some(("Track", _)) => {
+                                (text_of(item, "kind") == "Audio") == (kind == TrackKind::Audio)
+                            }
+                            _ => false,
+                        };
+                        (tracks.iter().find(matches), tracks.len().saturating_sub(1))
                     } else {
                         (Some(child), 0)
                     };
-                    let mut items =
-                        inner.map_or_else(Vec::new, |inner| self.items(inner, id, kind));
+                    let mut items = inner.map_or_else(Vec::new, |inner| {
+                        if matches!(schema(inner), Some(("Clip", _))) {
+                            self.clip(inner, id, kind).into_iter().collect()
+                        } else {
+                            let track = self.items(inner, id, kind);
+                            if nested == "Stack" {
+                                if let Some((start, duration)) = time_range(&inner["source_range"])
+                                {
+                                    return shown_part(
+                                        track,
+                                        frames_at(start, self.rate),
+                                        frames_at(duration, self.rate),
+                                        self.rate,
+                                    );
+                                }
+                            }
+                            track
+                        }
+                    });
                     if let Some((start, duration)) = time_range(&child["source_range"]) {
                         let (from, length) =
                             (frames_at(start, self.rate), frames_at(duration, self.rate));
                         items = shown_part(items, from, length, self.rate);
+                    }
+                    let length = occupied(child, self.rate);
+                    let taken = items
+                        .iter()
+                        .map(Item::length)
+                        .fold(0_i64, i64::saturating_add);
+                    if length > taken {
+                        items.push(Item::Gap(Gap {
+                            length: length - taken,
+                        }));
                     }
                     let reason = if more > 0 {
                         format!(
@@ -616,9 +694,44 @@ impl Reader {
 
     /// A transition of a track.
     fn transition(&mut self, value: &Value, track: &str, kind: TrackKind) -> Transition {
-        let own = own_of(value);
+        let mut own = own_of(value);
+        if own
+            .and_then(|meta| meta.get("standard")?.as_object())
+            .is_some_and(|saved| {
+                saved
+                    .iter()
+                    .any(|(key, field)| value.get(key) != Some(field))
+            })
+        {
+            self.note(
+                NoteKind::Transition,
+                Place::Track(track.to_owned()),
+                "The transition was edited after export. Current OTIO settings take precedence."
+                    .into(),
+            );
+            own = None;
+        }
         let offset = |key: &str| rational(&value[key]).map_or(0, |time| frames_at(time, self.rate));
         let (before, after) = (offset("in_offset"), offset("out_offset"));
+        if let Some(native) = own
+            .filter(|meta| !meta.contains_key("standard"))
+            .and_then(|meta| meta.get("native"))
+        {
+            let length = before.saturating_add(after);
+            let expected = match text_of(native, "align") {
+                "start" => 0,
+                "end" => length,
+                _ => length / 2,
+            };
+            if native["length"].as_i64().is_some_and(|n| n != length) || before != expected {
+                own = None;
+                self.note(
+                    NoteKind::Transition,
+                    Place::Track(track.into()),
+                    "The OTIO offsets supersede an older native transition".into(),
+                );
+            }
+        }
         let id = match own.map(|own| text_in(own, "id")) {
             Some(id) if !id.is_empty() => id.to_owned(),
             _ => self.fresh('x'),
@@ -667,11 +780,19 @@ impl Reader {
         kind: TrackKind,
     ) -> Option<String> {
         if let Some(id) = own_of(reference).map(|own| text_in(own, "id")) {
-            if self.media.iter().any(|media| media.id == id) {
-                return Some(id.to_owned());
+            if let Some(media) = self.media.iter().find(|media| media.id == id) {
+                if reference
+                    .get("target_url")
+                    .and_then(Value::as_str)
+                    .is_none_or(|url| {
+                        path_of_url(url).replace('\\', "/") == media.path.replace('\\', "/")
+                    })
+                {
+                    return Some(id.to_owned());
+                }
             }
         }
-        if self.ours {
+        if self.ours && reference.get("target_url").is_none() {
             return None;
         }
         let path = match schema(reference) {
@@ -724,7 +845,7 @@ impl Reader {
         reason = "the fields of a clip, one after another"
     )]
     fn clip(&mut self, value: &Value, track: &str, kind: TrackKind) -> Option<Item> {
-        let own = own_of(value);
+        let mut own = own_of(value);
         let id = match own.map(|own| text_in(own, "id")) {
             Some(id) if !id.is_empty() => id.to_owned(),
             _ => self.fresh('c'),
@@ -741,6 +862,19 @@ impl Reader {
             .and_then(|references| references.get(key))
             .or_else(|| value.get("media_reference"))
             .unwrap_or(&NULL);
+        if let Some(saved) = own.and_then(|meta| meta.get("standard")?.as_object()) {
+            if saved.iter().any(|(key, field)| {
+                let current = if key == "target_url" {
+                    reference.get(key)
+                } else {
+                    value.get(key)
+                };
+                current.unwrap_or(&NULL) != field
+            }) {
+                self.note(NoteKind::Effect, place(), "The clip was edited after export. Current OTIO settings take precedence over its stored native data.".into());
+                own = None;
+            }
+        }
         let available = time_range(&reference["available_range"]);
         // What it shows of its source, and for how long: its range, or all of its media.
         let Some((start, duration)) = time_range(&value["source_range"]).or(available) else {
@@ -755,6 +889,66 @@ impl Reader {
             return None;
         }
         let source_rate = rate_of(start.rate);
+        // Missing references have no available_range. Their source timecode is
+        // still on the media entry, in the same units the exporter used.
+        let offset = available.map_or_else(
+            || {
+                own_of(reference)
+                    .and_then(|meta| {
+                        self.media
+                            .iter()
+                            .find(|media| media.id == text_in(meta, "id"))
+                    })
+                    .and_then(|media| media.start)
+                    .map_or(0.0, super::frames)
+            },
+            |(origin, _)| origin.value / origin.rate * start.rate,
+        );
+        if let Some(meta) = own.filter(|meta| !meta.contains_key("standard")) {
+            let saved = meta.get("native").unwrap_or(&NULL);
+            let stale_range = meta
+                .get("range")
+                .and_then(|range| ticks_in(&range["start"]))
+                .is_some_and(|from| {
+                    #[allow(
+                        clippy::cast_precision_loss,
+                        reason = "convert the source position to OTIO's floating-point frame units"
+                    )]
+                    let exact = from.ticks as f64 * start.rate / f64::from(from.scale.max(1));
+                    (start.value - offset - exact).abs() > 0.99999
+                });
+            let scalar = value["effects"]
+                .as_array()
+                .and_then(|effects| {
+                    effects
+                        .iter()
+                        .find_map(|effect| effect["time_scalar"].as_f64())
+                })
+                .unwrap_or(1.0);
+            let old = meta
+                .get("speed")
+                .and_then(|speed| Some(speed["num"].as_f64()? / speed["den"].as_f64()?));
+            let stale_speed = !meta.contains_key("speed_points")
+                && (old.unwrap_or(1.0) - scalar).abs() > 1e-7
+                && scalar != 0.0;
+            if stale_range
+                || stale_speed
+                || saved["length"].as_i64().is_some_and(|n| n != length)
+                || saved["enabled"]
+                    .as_bool()
+                    .is_some_and(|enabled| enabled != value["enabled"].as_bool().unwrap_or(true))
+                || saved["name"]
+                    .as_str()
+                    .is_some_and(|previous| previous != name)
+            {
+                self.note(
+                    NoteKind::Effect,
+                    place(),
+                    "Current OTIO clip fields supersede older native data.".into(),
+                );
+                own = None;
+            }
+        }
         // How it plays: what the studio wrote exactly, else its effects of speed.
         let mut timing = Timing::AS_SOURCE;
         let effects = value.get("effects").and_then(Value::as_array);
@@ -825,10 +1019,8 @@ impl Reader {
                 })
             });
             let range = written.unwrap_or_else(|| {
-                let first =
-                    available.map_or(0.0, |(first, _)| first.value / first.rate * start.rate);
                 let from = ticks_of(Rational {
-                    value: start.value - first,
+                    value: start.value - offset,
                     rate: start.rate,
                 });
                 let shown = match &timing {
@@ -953,11 +1145,20 @@ fn rgba_of(text: &str) -> Option<[u8; 4]> {
 /// for what lies before its first frame.
 fn shown_part(items: Vec<Item>, from: i64, length: i64, rate: Rate) -> Vec<Item> {
     let mut kept = vec![];
-    let before = (-from).clamp(0, length.max(0));
+    let before = from.saturating_neg().clamp(0, length.max(0));
     if before > 0 {
         kept.push(Item::Gap(Gap { length: before }));
     }
     kept.extend(cut_to(items, from.max(0), length - before, rate));
+    let taken = kept
+        .iter()
+        .map(Item::length)
+        .fold(0_i64, i64::saturating_add);
+    if length > taken {
+        kept.push(Item::Gap(Gap {
+            length: length - taken,
+        }));
+    }
     kept
 }
 
@@ -1479,6 +1680,7 @@ mod tests {
                 ("unknown", place("V1")),
                 ("generator", place("V1/c4")),
                 ("track", place("timeline")),
+                ("rate", place("timeline")),
             ]
         );
         assert!(timeline.notes[0].reason.contains("Reel 1"));
@@ -1533,6 +1735,7 @@ mod tests {
                 "clip c3 12",
                 "clip c4 2",
                 "clip c5 8",
+                "gap 57",
             ]
         );
         assert_eq!(shown(&timeline, "c2"), ("m1".to_owned(), 16, 6));
@@ -1540,7 +1743,11 @@ mod tests {
         assert_eq!(shown(&timeline, "c4"), ("m1".to_owned(), 200, 2));
         assert_eq!(
             noted(&timeline),
-            [("nested", "V1".to_owned()), ("nested", "V1".to_owned())]
+            [
+                ("nested", "V1".to_owned()),
+                ("nested", "V1".to_owned()),
+                ("rate", "timeline".to_owned()),
+            ]
         );
         assert!(timeline.notes[0]
             .reason
@@ -1564,7 +1771,9 @@ mod tests {
             (empty.name.as_str(), empty.rate),
             ("Timeline", Rate { num: 24, den: 1 })
         );
-        assert!(empty.tracks.is_empty() && empty.notes.is_empty());
+        assert_eq!(empty.tracks, [] as [crate::ir::Track; 0]);
+        assert_eq!(noted(&empty), [("rate", "timeline".to_owned())]);
+        assert_eq!(empty.notes[0].reason, crate::otio::INFERRED_FORMAT);
         // The rates of the NTSC family as they are written.
         for (written, num, den) in [
             (23.976, 24000, 1001),

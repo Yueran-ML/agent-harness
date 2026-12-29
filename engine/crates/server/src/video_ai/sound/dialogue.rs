@@ -195,7 +195,14 @@ fn micros(ticks: i64, scale: u32) -> i64 {
 
 /// The failure of a job whose derived cache could not be read or written.
 fn stored(error: &StoreError) -> JobFailure {
-    JobFailure::new("failed", error.to_string())
+    JobFailure::new(
+        if matches!(error, StoreError::Full) {
+            "disk_space"
+        } else {
+            "failed"
+        },
+        error.to_string(),
+    )
 }
 
 /// What a job gives once its series holds every block: no change, and the blocks held.
@@ -390,9 +397,31 @@ impl Watched for Watching<'_, '_> {
     }
 }
 
-/// What a method measures with: it is never asked to stop, and tells nothing.
+/// Dropped when the connection aborts or cancels its measurement future.
+struct StopMeasure(Cancel);
+
+impl Drop for StopMeasure {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+struct Measuring<'a>(&'a Cancel);
+
+impl Watched for Measuring<'_> {
+    fn stopped(&mut self) -> Option<JobFailure> {
+        self.0
+            .is_cancelled()
+            .then(|| JobFailure::new("cancelled", "measurement cancelled"))
+    }
+
+    fn tell(&mut self, _stage: &'static str, _share: f64, _done: Option<&Ranges>) {}
+}
+
+#[cfg(test)]
 struct Quiet;
 
+#[cfg(test)]
 impl Watched for Quiet {
     fn stopped(&mut self) -> Option<JobFailure> {
         None
@@ -647,6 +676,7 @@ struct Target {
     own: Option<SoundAi>,
     /// The Dialogue Separator in force on it.
     separator: Option<DialogueSeparator>,
+    isolation: Option<f64>,
 }
 
 /// A refusal of params, of `reason`, saying `message`, naming `what` (`"clip"`, `"timeline"`) as
@@ -755,6 +785,7 @@ fn target_of(project: &Project, timeline: &str, clip: &str) -> Result<Target, Fa
         leveler: forced.dialogue_leveler.unwrap_or_default(),
         own: found.ai.sound.clone(),
         separator: forced.dialogue_separator,
+        isolation: forced.voice_isolation.map(|v| v.amount),
     })
 }
 
@@ -786,7 +817,12 @@ fn no_speech(clip: &str) -> Fault {
 /// # Errors
 /// The cache cannot be read (`-32002`); the job failed (`-32001`, its reason: `model` where Silero
 /// is not installed); the blocks are not there after it.
-fn speech_series(parts: &VideoParts, asker: Kind, target: &Target) -> Result<Series, Fault> {
+fn speech_series(
+    parts: &VideoParts,
+    asker: Kind,
+    target: &Target,
+    cancel: &Cancel,
+) -> Result<Series, Fault> {
     let media = &target.media;
     let series = Series::open(&parts.stores, &vad_id(media), VAD_CHUNK, Encoding::Packed)
         .map_err(|error| store_fault(&error))?;
@@ -796,7 +832,7 @@ fn speech_series(parts: &VideoParts, asker: Kind, target: &Target) -> Result<Ser
     let job = plan::leveler_job(&media.id, &target.leveler);
     parts
         .jobs
-        .ask_and_wait(asker, job, &Cancel::new())
+        .ask_and_wait(asker, job, cancel)
         .map_err(|failure| job_fault(&failure))?;
     if vad_lacking(&series, media, target.from_us, target.to_us).is_empty() {
         Ok(series)
@@ -837,8 +873,16 @@ fn volume_of(volume: &AudioParam, from_us: i64, blocks: usize) -> Vec<f64> {
 ///
 /// # Errors
 /// As [`speech_series`]; the sound of its media cannot be read (`-32002`).
-fn measure(parts: &VideoParts, asker: Kind, target: &Target) -> Result<Measured, Fault> {
-    let vad = speech_series(parts, asker, target)?;
+fn measure(
+    parts: &VideoParts,
+    asker: Kind,
+    target: &Target,
+    cancel: &Cancel,
+) -> Result<Measured, Fault> {
+    if cancel.is_cancelled() {
+        return Err(Fault::params("measurement cancelled").with_data(json!({"reason":"cancelled"})));
+    }
+    let vad = speech_series(parts, asker, target, cancel)?;
     let segments =
         speech_in(&vad, target.from_us, target.to_us).map_err(|error| store_fault(&error))?;
     let length_us = target.to_us - target.from_us;
@@ -856,7 +900,7 @@ fn measure(parts: &VideoParts, asker: Kind, target: &Target) -> Result<Measured,
         length_us,
         (target.layout, RATE),
         Some(&mut spectrum),
-        &mut Quiet,
+        &mut Measuring(cancel),
     )
     .map_err(|failure| Fault::new(rpc::CANNOT_READ, failure.message))?;
     let volume = volume_of(&target.volume, target.from_us, blocks);
@@ -889,8 +933,13 @@ fn eq_db_of(eq: &Equalizer) -> [f64; BANDS] {
 ///
 /// # Errors
 /// As [`measure`]; no speech is heard in it (`-32001`, `no_speech`).
-fn profile_of(parts: &VideoParts, asker: Kind, target: &Target) -> Result<Profile, Fault> {
-    let measured = measure(parts, asker, target)?;
+fn profile_of(
+    parts: &VideoParts,
+    asker: Kind,
+    target: &Target,
+    cancel: &Cancel,
+) -> Result<Profile, Fault> {
+    let measured = measure(parts, asker, target, cancel)?;
     matcher::profile(&measured, &eq_db_of(&target.eq), &k_weights())
         .ok_or_else(|| no_speech(&target.clip))
 }
@@ -923,7 +972,12 @@ fn changes_of(timeline: &str, matched: &[(&Target, Matched)]) -> Vec<Value> {
             let separator = DialogueSeparator {
                 on: true,
                 ambience_db,
-                ..target.separator.unwrap_or_default()
+                ..target.separator.unwrap_or_else(|| DialogueSeparator {
+                    // Enabling the separator supersedes Voice Isolation.
+                    // Carry over its attenuation of the background stem.
+                    background_db: -0.6 * target.isolation.unwrap_or(0.0),
+                    ..DialogueSeparator::default()
+                })
             };
             let sound = SoundAi {
                 dialogue_separator: Some(separator),
@@ -951,16 +1005,20 @@ fn worked_out(
     timeline: &str,
     profile: &Profile,
     targets: &[Target],
-) -> Result<Vec<Value>, Fault> {
+    cancel: &Cancel,
+) -> Result<(Vec<Value>, Vec<Id>), Fault> {
+    let mut skipped = Vec::new();
     let weights = k_weights();
     let mut matched = Vec::with_capacity(targets.len());
     for target in targets {
-        let measured = measure(parts, asker, target)?;
+        let measured = measure(parts, asker, target, cancel)?;
         let ambience = target
             .separator
             .map_or(0.0, |separator| separator.ambience_db);
         if let Some(made) = matcher::matched(profile, &measured, &weights, ambience) {
             matched.push((target, made));
+        } else {
+            skipped.push(target.clip.clone());
         }
     }
     if matched.is_empty() {
@@ -969,7 +1027,7 @@ fn worked_out(
                 .with_data(json!({"reason": "no_speech"})),
         );
     }
-    Ok(changes_of(timeline, &matched))
+    Ok((changes_of(timeline, &matched), skipped))
 }
 
 /// Refuse clips that are none, more than [`MOST_CLIPS`], or one named twice (`-32602`, `clips`).
@@ -1005,7 +1063,9 @@ async fn captured(engine: &Engine, asker: Kind, params: ProfileAsked) -> Result<
     let project = crate::session::snapshot(engine).await;
     let target = target_of(&project, &params.timeline, &params.clip)?;
     let parts = engine.video_parts();
-    tokio::task::spawn_blocking(move || profile_of(&parts, asker, &target))
+    let stop = StopMeasure(Cancel::new());
+    let cancel = stop.0.clone();
+    tokio::task::spawn_blocking(move || profile_of(&parts, asker, &target, &cancel))
         .await
         .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?
 }
@@ -1049,14 +1109,22 @@ async fn apply_match(
         .collect::<Result<Vec<Target>, Fault>>()?;
     let parts = engine.video_parts();
     let (timeline, profile) = (params.timeline, params.profile);
-    let changes = tokio::task::spawn_blocking(move || {
-        worked_out(&parts, asker, &timeline, &profile, &targets)
+    let stop = StopMeasure(Cancel::new());
+    let cancel = stop.0.clone();
+    let (changes, skipped) = tokio::task::spawn_blocking(move || {
+        worked_out(&parts, asker, &timeline, &profile, &targets, &cancel)
     })
     .await
     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
-    crate::session::apply_worked_out(engine, connection, asker, id, Some(revision), move |_| {
-        Ok(changes)
-    })
+    crate::session::apply_with_skipped(
+        engine,
+        connection,
+        asker,
+        id,
+        Some(revision),
+        skipped,
+        move |_| Ok(changes),
+    )
     .await
 }
 

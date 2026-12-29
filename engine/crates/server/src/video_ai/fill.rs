@@ -15,6 +15,7 @@
 //! playing (`queue.rs`); the pause of the background work pauses them as it pauses the render
 //! cache.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -79,6 +80,7 @@ fn of_kind(into: &mut Vec<Value>, kind: &str, jobs: Vec<Value>) {
 #[derive(Default)]
 pub(crate) struct Slot {
     latest: Mutex<Latest>,
+    models_changed: std::sync::atomic::AtomicBool,
     /// Told when a project is handed, and as the engine ends.
     wake: Condvar,
 }
@@ -98,6 +100,12 @@ impl Slot {
     pub(crate) fn hand(&self, project: &Arc<Project>) {
         self.lock().project = Some(Arc::clone(project));
         self.wake.notify_all();
+    }
+
+    pub(crate) fn models_changed(&self, project: &Arc<Project>) {
+        self.models_changed
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.hand(project);
     }
 
     /// The fill ends: as the engine ends.
@@ -142,16 +150,85 @@ impl Slot {
     }
 }
 
+/// A media ID can be relinked and a node can change without a change to
+/// its job's fields. Compare the source and effective settings alongside those
+/// fields, leaving out unrelated edits and generated proxy records.
+fn inputs(project: &Project, fields: &Value) -> String {
+    let target = fields.get("target").unwrap_or(fields);
+    let target = target
+        .get("grade")
+        .or_else(|| target.get("fusion"))
+        .unwrap_or(target);
+    let tl = target["timeline"]
+        .as_str()
+        .and_then(|id| project.timelines.iter().find(|t| t.id == id));
+    let clip = target["clip"].as_str().and_then(|id| {
+        tl?.tracks
+            .iter()
+            .flat_map(|track| &track.clips)
+            .find(|c| c.id == id)
+    });
+    let transition = fields["transition"].as_str().and_then(|id| {
+        tl?.tracks
+            .iter()
+            .find(|t| t.transitions.iter().any(|item| item.id == id))
+    });
+    let media = fields["media"]
+        .as_str()
+        .or_else(|| clip?.media().map(String::as_str))
+        .and_then(|id| project.media.iter().find(|m| m.id == id));
+    let source = media.map(|m| (&m.identity, &m.raw, &m.ai.super_scale));
+    let picture = clip.map(|c| {
+        (
+            &c.source,
+            c.length,
+            c.speed,
+            c.reverse,
+            &c.retime,
+            &c.retime_process,
+            &c.grade,
+            &c.fusion,
+            &c.raw,
+        )
+    });
+    let output = (fields["kind"] == "super_scale").then_some(&project.ai.output_super_scale);
+    serde_json::json!([
+        fields,
+        source,
+        picture,
+        transition,
+        output,
+        tl.map(|t| t.rate)
+    ])
+    .to_string()
+}
+
 /// The thread of the fill: each project handed, the latest, looked at with `wants` and the jobs
 /// that it wants asked of `jobs` as the engine's own, at most every [`EVERY`], while the engine is
 /// there.
 pub(crate) fn serve(jobs: &VideoJobs, parts: &Weak<VideoParts>, wants: &Wants) {
     let slot = jobs.filling();
+    let mut previous = BTreeSet::new();
     while let Some(project) = slot.next(parts) {
         let began = Instant::now();
-        for params in wants(&project) {
-            jobs.ask_own(params);
+        if slot
+            .models_changed
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            previous.clear();
         }
+        let mut requested = BTreeSet::new();
+        for params in wants(&project) {
+            let input = inputs(&project, &params);
+            // Removing then re-enabling an effect, a model change or an
+            // explicit client request can retry a cancelled or failed job.
+            if !previous.contains(&input) && !requested.contains(&input) {
+                jobs.changed_inputs(&params);
+                jobs.ask_own(params);
+            }
+            requested.insert(input);
+        }
+        previous = requested;
         drop(project);
         slot.rest(EVERY.saturating_sub(began.elapsed()));
     }

@@ -533,7 +533,9 @@ async def test_abandoned_start_and_unawaited_pending_are_reported(factory: Facto
 
 async def test_run_clock_excludes_paused_and_held_wall_time(factory: Factory) -> None:
     run, runner, key = await with_events(factory)
-    factory.clock.advance(20_000)
+    for _ in range(2):
+        factory.clock.advance(10_000)
+        run.phase("working")
     run.pause()
     factory.clock.advance(500_000)
     run.proceed()
@@ -542,7 +544,9 @@ async def test_run_clock_excludes_paused_and_held_wall_time(factory: Factory) ->
     factory.clock.advance(500_000)
     run.proceed()
     await hold
-    factory.clock.advance(99_000)
+    for _ in range(11):
+        factory.clock.advance(9000)
+        run.phase("working")
     run.phase("still in time")
     await asyncio.sleep(0)
     assert run.status == "running"
@@ -843,19 +847,21 @@ async def test_event_arriving_during_snapshot_is_not_left_in_charge_queue(
     factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, runner, key = await with_events(factory)
-    original = factory.spending.snapshot
+    original = factory.spending.allowance
     entered, release = asyncio.Event(), asyncio.Event()
     paused = False
 
-    async def snapshot(scope: SpendScope) -> tuple[SpendSnapshot, SpendSnapshot]:
+    async def snapshot(
+        scope: SpendScope, caps: Mapping[str, float], task_caps: Mapping[str, float]
+    ) -> tuple[SpendSnapshot, SpendSnapshot, tuple[int, int]]:
         nonlocal paused
         if not paused:
             paused = True
             entered.set()
             await release.wait()
-        return await original(scope)
+        return await original(scope, caps, task_caps)
 
-    monkeypatch.setattr(factory.spending, "snapshot", snapshot)
+    monkeypatch.setattr(factory.spending, "allowance", snapshot)
     runner.emit(run, header())
     runner.emit(run, reply(1_000_000))
     await entered.wait()
@@ -883,6 +889,50 @@ async def test_raise_caps_is_user_only_above_both_cumulative_totals(factory: Fac
     assert run.record.caps == run.record.task_caps == {"USD": 25}
     permit = await asyncio.wait_for(request, GUARD_SECONDS)
     await permit.release()
+    runner.release_child.set()
+    await factory.finish(run)
+
+
+async def test_empty_rate_limit_rejection_does_not_poison_later_requests(factory: Factory) -> None:
+    run, runner, key = await with_events(factory)
+    runner.emit(
+        run,
+        AssistantAttemptEvent(
+            message=AssistantMessage(content=()),
+            usage=Usage(),
+            failure=LlmFailure(code="RATE_LIMIT", status=429, message="retry later"),
+        ),
+    )
+    await asyncio.wait_for(settle_usage(run, key), GUARD_SECONDS)
+    assert not run.record.fallback.unknown
+    runner.release_child.set()
+    await factory.finish(run)
+
+
+async def test_unknown_confirmation_exposes_actual_token_ceiling(factory: Factory) -> None:
+    factory.config = factory.config.model_copy(update={"fallback_tokens": 10})
+    run, runner, key = await with_events(factory)
+    runner.emit(run, header("unlisted"))
+    runner.emit(run, reply(10))
+    runner.emit(run, reply(0))
+    await until(lambda: run.record.fallback.unknown)
+    request = asyncio.create_task(run.request_permit(key))
+    await until(lambda: run.status == "held")
+    held = run.record.held
+    assert held is not None
+    assert held.code == "SPEND_UNKNOWN"
+    await run.acknowledge_unknown()
+    with pytest.raises(RunError, match="fallback"):
+        run.proceed()
+    after = run.record.held
+    assert after is not None
+    assert after.code == "SPEND_TOKENS"
+    assert not request.done()
+    run.proceed(fallback_tokens=11)
+    permit = await asyncio.wait_for(request, GUARD_SECONDS)
+    await permit.release()
+    assert run.record.fallback_tokens == 11
+    assert run.record.fallback.chain_used == 10
     runner.release_child.set()
     await factory.finish(run)
 
@@ -1749,7 +1799,7 @@ async def test_a_permit_whose_allowance_cannot_be_read_is_given_back(
     factory: Factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, runner, key = await with_events(factory)
-    claim, snapshot = factory.spending.claim, factory.spending.snapshot
+    claim, snapshot = factory.spending.claim, factory.spending.allowance
     given_back: list[str] = []
     claimed = False
     broken = True
@@ -1770,14 +1820,16 @@ async def test_a_permit_whose_allowance_cannot_be_read_is_given_back(
 
         return SpendPermit(release)
 
-    async def unreadable(scope: SpendScope) -> tuple[SpendSnapshot, SpendSnapshot]:
+    async def unreadable(
+        scope: SpendScope, caps: Mapping[str, float], task_caps: Mapping[str, float]
+    ) -> tuple[SpendSnapshot, SpendSnapshot, tuple[int, int]]:
         # The allowance can be read until a permit has been claimed.
         if broken and claimed:
             raise OSError("the allowance could not be read")
-        return await snapshot(scope)
+        return await snapshot(scope, caps, task_caps)
 
     monkeypatch.setattr(factory.spending, "claim", claiming)
-    monkeypatch.setattr(factory.spending, "snapshot", unreadable)
+    monkeypatch.setattr(factory.spending, "allowance", unreadable)
     with pytest.raises(OSError, match="could not be read"):
         await run.request_permit(key)
     assert given_back == ["permit"]

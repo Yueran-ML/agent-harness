@@ -1,5 +1,5 @@
+import { ModelSetup } from '../../ai/ModelSetup';
 import { useId, useState } from 'react';
-import { Download } from 'lucide-react';
 import { useWords } from '../../../app/locale';
 import { joinSentences } from '../../../messages/spacing';
 import { Sheet } from '../../../app/Sheet';
@@ -189,16 +189,17 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => firstTicked(chosen, timeline, store.captured, firstReference(chosen, timeline, store.captured)));
   const [busy, setBusy] = useState<Busy | null>(null);
   const [said, setSaid] = useState<SoundAiSentence | null>(null);
+  const [skippedCount, setSkippedCount] = useState(0);
   const [problem, setProblem] = useState<{ text: string; model: boolean } | null>(null);
   const targets = targetsOf(chosen, ticked);
   const removable = removeOps(timeline, targets, clip => store.before.get(beforeKey(timeline, clip)));
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = (id?: string) => ctx.openSettings('ai', id);
   // Both methods find the speech of a clip as the job `leveler` does, by Silero where its media's series of speech is not whole.
   const listed = useModelsListed(ctx.bridge, ctx.session, true);
   const missing = missingFor(listed, 'leveler');
 
   /** Begin a call of the engine: what was said before is let go. */
-  const begin = (what: Busy) => { setBusy(what); setSaid(null); setProblem(null); };
+  const begin = (what: Busy) => { setBusy(what); setSkippedCount(0); setSaid(null); setProblem(null); };
   const refused = (failure: unknown) => {
     setProblem({ text: refusalText(failure, words.hint.studio.videoAi), model: reasonOf(failure) === 'model' });
   };
@@ -211,7 +212,7 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
       const answer = await callEngine(ctx.bridge, 'sound.dialogue_profile', { timeline, clip: picked.clip.id }, { expectedSession: ctx.session });
       const profile: unknown = answer?.profile;
       if (!isProfile(profile)) {
-        setProblem({ text: words.hint.studio.videoAi['It failed.'], model: false });
+        setProblem({ text: words.hint.studio.videoAi['Try again. If the problem persists, check the log for details.'], model: false });
         return;
       }
       const kept: CapturedProfile = { timeline, clip: picked.clip.id, label: profileLabel(shown, picked.clip, ctx.project.media), profile };
@@ -231,12 +232,14 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
     const before = targets.map(each => [each.clip.id, beforeOf(each.clip)] as const);
     begin('apply');
     try {
-      await callEngine(ctx.bridge, 'sound.match_dialogue', {
+      const result = await callEngine(ctx.bridge, 'sound.match_dialogue', {
         timeline, clips: targets.map(each => each.clip.id), profile: captured.profile, revision: ctx.revision,
       }, { expectedSession: ctx.session });
       const kept = matcherStore(ctx.bridge, ctx.session);
       // A clip matched again keeps what it had before the first profile, which Remove puts back.
-      for (const [clip, was] of before) if (!kept.before.has(beforeKey(timeline, clip))) kept.before.set(beforeKey(timeline, clip), was);
+      const skipped = new Set(result.skipped ?? []);
+      setSkippedCount(skipped.size);
+      for (const [clip, was] of before) if (!skipped.has(clip) && !kept.before.has(beforeKey(timeline, clip))) kept.before.set(beforeKey(timeline, clip), was);
       setSaid('The profile is applied.');
     } catch (failure) {
       refused(failure);
@@ -266,16 +269,21 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
     return next;
   });
 
+  const close = () => {
+    if (busy === null) { onClose(); return; }
+    if (busy !== 'remove') void callEngine(ctx.bridge, 'sound.measure.cancel', {}, { expectedSession: ctx.session })
+      .catch(error => setProblem({ text: String(error), model: false }));
+  };
   const foot = <>
-    <button type="button" className="btn" onClick={onClose} data-first data-test="dialogue-matcher-close">{words.label.close}</button>
+    <button type="button" className="btn" onClick={close} disabled={busy === 'remove'} data-first data-test="dialogue-matcher-close">{busy ? words.label.cancel : words.label.close}</button>
     <button type="button" className="btn" disabled={busy !== null || removable.length === 0} onClick={() => { void remove(); }}
-      title={removable.length === 0 ? hints['There is nothing to remove from the clips chosen.'] : undefined}
+      title={removable.length === 0 ? hints['There is nothing to remove from the selected clips.'] : undefined}
       data-test="dialogue-matcher-remove">{labels['Remove Applied Profile']}</button>
-    <button type="button" className="btn btn-main" disabled={busy !== null || captured === null || targets.length === 0}
+    <button type="button" className="btn btn-main" title={captured === null ? words.label.studio.studioCaptureVoice : targets.length === 0 ? words.label.studio.studioNeedAudioTarget : undefined} disabled={busy !== null || captured === null || targets.length === 0}
       onClick={() => { void apply(); }} data-test="dialogue-matcher-apply">{labels['Apply Dialogue Profile']}</button>
   </>;
 
-  return <Sheet title={words.label.studio.videoAi['Dialogue Matcher']} onClose={onClose} foot={foot}>
+  return <Sheet title={words.label.studio.videoAi['Dialogue Matcher']} onClose={close} foot={foot}>
     <div className="project-settings-panel" data-test="dialogue-matcher-dialog" data-timeline={timeline}
       data-clips={chosen.map(each => each.clip.id).join(' ')}>
       <MissingModels missing={missing} test="dialogue-matcher-models" onDownload={openModels} />
@@ -324,12 +332,11 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
         </div>
       </>}
       {busy !== null && <p className="caption" role="status" data-test="dialogue-matcher-busy">{labels[BUSY[busy]]}</p>}
+      {skippedCount > 0 && <p role="status">{labels['Clips skipped because no speech was detected:']} {skippedCount}</p>}
       {said !== null && busy === null && <p className="project-setting-hint" role="status" data-test="dialogue-matcher-said">{hints[said]}</p>}
       {problem !== null && <div className="inspector-problem" role="alert" data-test="dialogue-matcher-problem">
         <p>{problem.text}</p>
-        {problem.model && <button type="button" className="btn" onClick={openModels} data-test="dialogue-matcher-download">
-          <Download size={13} aria-hidden="true" />{labels.Download}
-        </button>}
+        {problem.model && <ModelSetup ids={missing.length ? missing.map(model => model.id) : ['silero_vad']} open={openModels} test="dialogue-matcher-download" />}
       </div>}
     </div>
   </Sheet>;

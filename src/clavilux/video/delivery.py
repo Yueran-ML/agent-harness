@@ -56,7 +56,17 @@ _NAME = "{timeline}_{preset}"
 _SOUND_FILES = {"aac": "m4a", "flac": "flac", "mp3": "mp3", "opus": "opus"}
 """The file that the sound alone is written into, by its codec; PCM is written into a WAV."""
 
-_RESULT = ("encoder", "fallback", "bytes", "frames", "message", "normalization", "light", "vivid")
+_RESULT = (
+    "encoder",
+    "fallback",
+    "bytes",
+    "frames",
+    "message",
+    "normalization",
+    "light",
+    "vivid",
+    "missing_luts",
+)
 """What is told of the result of a job, of what its export told last."""
 
 
@@ -98,6 +108,7 @@ def preset_told(preset: RenderPreset) -> dict[str, Any]:
     if isinstance(audio, Mapping) and audio:
         sound = cast("Mapping[str, Any]", audio)
         said["audio"] = {key: sound[key] for key in ("codec", "bitrate", "rate") if key in sound}
+    said["subtitle_formats"] = settings.get("subtitle_formats", ["srt"])
     if preset.official is False:
         said["official"] = False
     if preset.quick_export:
@@ -197,6 +208,9 @@ def _progress_told(progress: Progress) -> dict[str, Any]:
         "frames": progress.frames,
         "fps": round(progress.fps, 1),
     }
+    for key in ("stage", "measuring", "light_pass", "clips", "missing_luts"):
+        if value := getattr(progress, key, None):
+            said[key] = value
     if progress.frames > 0:
         said["percent"] = round(100 * progress.frame / progress.frames)
     return said
@@ -286,6 +300,7 @@ class Asked:
     frames: tuple[int, int] | None = None
     subtitles: Subtitles = "visible"
     replace: bool = False
+    burn_subtitles: bool = False
 
 
 class Deliverer:
@@ -296,9 +311,23 @@ class Deliverer:
         check: What decides whether the session may read or write a file.
     """
 
-    def __init__(self, engine: Engine, check: Check) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        check: Check,
+        *,
+        media: Callable[[Sequence[str]], Awaitable[None]] | None = None,
+    ) -> None:
         self.engine = engine
         self.check = check
+        self._media = media
+
+    async def _checked_media(self, files: Sequence[str]) -> None:
+        if self._media is not None:
+            await self._media(files)
+        else:
+            for path in files:
+                self.check(path, "read")
 
     async def planned(
         self,
@@ -375,29 +404,45 @@ class Deliverer:
         presets, _ = await self.engine.render_presets()
         _, project = await self.engine.project()
         jobs: list[dict[str, Any]] = []
+        inputs: list[str] = []
         warnings: list[dict[str, Any]] = []
         for index, one in enumerate(asked):
-            target = await timeline(one.timeline)
+            target = (
+                _timeline(project, one.timeline)
+                if self._media is not None
+                else await timeline(one.timeline)
+            )
             applied = await self.planned(
                 one.preset, target, frames=one.frames, subtitles=one.subtitles, presets=presets
             )
+            if one.burn_subtitles:
+                settings = applied.settings
+                if settings.get("video", True) is None or settings.get("alpha"):
+                    raise DeliveryError("Burning subtitles requires video without alpha.")
+                if len(settings.get("subtitle_tracks", [])) != 1:
+                    raise DeliveryError("Select one subtitle track to burn into the video.")
+                formats = list(settings.get("subtitle_formats", ["srt"]))
+                if "burned" not in formats:
+                    settings["subtitle_formats"] = [*formats, "burned"]
             path = folder / _file_name(one.name, applied.extension)
             job = applied.job(path, replace=one.replace)
             found = await self.engine.render_job_name(job["settings"], preset=applied.preset)
             listed: object = found.get("files")
             for file in cast("list[object]", listed) if isinstance(listed, list) else [path]:
                 self.check(str(file), "write")
-            for media in media_of(project, target):
-                self.check(media, "read")
+            inputs.extend(media_of(project, target))
             jobs.append(job)
             warnings.extend({"job": index, **warning} for warning in applied.warnings)
+        await self._checked_media(inputs)
         added = await self.engine.queue_renders(jobs)
         said: dict[str, Any] = {"added": [job_told(job) for job in added]}
         if warnings:
             said["warnings"] = warnings
         return said
 
-    async def startable(self, job: RenderJob, project: Mapping[str, Any]) -> None:
+    async def startable(
+        self, job: RenderJob, project: Mapping[str, Any], *, inputs: list[str] | None = None
+    ) -> None:
         """Check what a job that waits would write and read if it started now, whoever added it.
 
         The engine renders a job by its settings, and so it is checked by them, and by the
@@ -446,8 +491,11 @@ class Deliverer:
                 # The hardware fallback can publish a MOV in the place of the MP4.
                 self.check(str(file.with_suffix(".mov")), "write")
         timeline = _timeline(project, str(job.settings.get("timeline")))
-        for media in media_of(project, timeline):
-            self.check(media, "read")
+        paths = media_of(project, timeline)
+        if inputs is None:
+            await self._checked_media(paths)
+        else:
+            inputs.extend(paths)
 
     async def started(self, ids: Sequence[str]) -> QueueRun:
         """Start a run of the jobs ``ids`` of the queue, or of every job that waits.
@@ -464,19 +512,27 @@ class Deliverer:
             ToolFailure: The session may not write a file of a job, or read what it reads.
         """
         starting = _to_start(await self.engine.render_queue(), ids)
-        _, project = await self.engine.project()
+        revision, project = await self.engine.project()
+        session = self.engine.session if self._media is not None else None
+        inputs: list[str] = []
         for job in starting:
             # A refusal names the file or the setting that is wrong, and not the job.
             try:
-                await self.startable(job, project)
+                await self.startable(job, project, inputs=inputs if self._media else None)
             except EngineError as error:
                 message = f"job {job.id}: {error}"
                 raise EngineError(message, code=error.code, data=error.data) from None
             except ToolFailure as error:
                 raise ToolFailure(f"job {job.id}: {error}", code=error.code) from None
+        if self._media is not None:
+            await self._checked_media(inputs)
         checked = [job.id for job in starting]
         while True:
             try:
+                if self._media is not None:
+                    return await self.engine.start_render_queue(
+                        checked, revision=revision, session=session
+                    )
                 return await self.engine.start_render_queue(checked)
             except EngineError as error:
                 if ids or (error.data or {}).get("reason") not in ("missing", "not_queued"):

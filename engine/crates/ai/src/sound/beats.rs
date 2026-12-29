@@ -253,9 +253,15 @@ pub fn dsp(samples: &[f32]) -> Vec<f64> {
 /// in order; none where it has none (silence, or sound of no pulse).
 #[must_use]
 pub fn track(flux: &[f32]) -> Vec<f64> {
+    with_confidence(flux).0
+}
+
+/// Beat grid and the normalized periodic peak, not a calibrated probability.
+#[must_use]
+pub fn with_confidence(flux: &[f32]) -> (Vec<f64>, f64) {
     let onsets = onsets(flux);
-    let Some(period) = period(&onsets) else {
-        return Vec::new();
+    let Some((period, confidence)) = period(&onsets) else {
+        return (Vec::new(), 0.0);
     };
     let beats = trimmed(&onsets, &programme(&onsets, period));
     let mut seconds: Vec<f64> = beats
@@ -263,7 +269,7 @@ pub fn track(flux: &[f32]) -> Vec<f64> {
         .map(|beat| time_of(middle_of(&onsets, beat)))
         .collect();
     seconds.dedup_by(|later, earlier| *later <= *earlier);
-    seconds
+    (seconds, confidence)
 }
 
 /// The onset strength of each frame: the flux high-passed, smoothed and divided by its deviation;
@@ -322,7 +328,7 @@ fn smoothed(values: &[f64]) -> Vec<f64> {
 /// The period of the beats of `onsets`, in frames: the lag of the greatest autocorrelation
 /// weighted by the prior, between its neighbours by the parabola through them; none where no lag
 /// correlates.
-fn period(onsets: &[f64]) -> Option<f64> {
+fn period(onsets: &[f64]) -> Option<(f64, f64)> {
     let shortest = (FRAMES_A_SECOND * 60.0 / FASTEST_BPM).floor() as usize;
     let longest =
         ((FRAMES_A_SECOND * 60.0 / SLOWEST_BPM).ceil() as usize).min(onsets.len().checked_sub(1)?);
@@ -354,7 +360,11 @@ fn period(onsets: &[f64]) -> Option<f64> {
         (Some(&before), Some(&after)) => vertex(before, top, after),
         _ => 0.0,
     };
-    Some((shortest + best) as f64 + shift)
+    let energy: f64 = onsets.iter().map(|v| v * v).sum();
+    Some((
+        (shortest + best) as f64 + shift,
+        (top / energy).clamp(0.0, 1.0),
+    ))
 }
 
 /// Where the parabola through three values a step apart peaks, in steps from the middle one:

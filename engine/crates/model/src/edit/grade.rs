@@ -64,6 +64,44 @@ pub(super) enum Beside {
     Layer,
 }
 
+/// Keep spatial NR on the first corrector after a change to the source connection.
+fn follow_motion(
+    steps: &mut Steps,
+    project: &mut Project,
+    grade: &Target,
+    before: &Grade,
+) -> Result<(), EditError> {
+    let Some(old) = crate::grade::ai::source_node(before) else {
+        return Ok(());
+    };
+    let Some(motion) = old.as_corrector().and_then(|p| p.motion.as_ref()) else {
+        return Ok(());
+    };
+    if motion.spatial.is_none() {
+        return Ok(());
+    }
+    let Some(new) = crate::grade::ai::source_node(grade_at(project, grade)?) else {
+        return Ok(());
+    };
+    if old.id == new.id
+        || new
+            .as_corrector()
+            .is_some_and(|p| p.motion.as_ref().is_some_and(|m| m.spatial.is_some()))
+    {
+        return Ok(());
+    }
+    let into = new.id.clone();
+    steps.apply(
+        project,
+        set_params(grade, &old.id, serde_json::json!({"motion":null})),
+    )?;
+    steps.apply(
+        project,
+        set_params(grade, &into, serde_json::json!({"motion":motion})),
+    )?;
+    Ok(())
+}
+
 /// Add a corrector beside `node` of `grade`.
 pub(super) fn add(
     project: &mut Project,
@@ -88,6 +126,7 @@ pub(super) fn add(
                 params.windows = windows;
             }
             steps.apply(project, add_node(grade, corrector, links))?;
+            follow_motion(&mut steps, project, grade, &g)?;
         }
         Beside::Before => {
             serial_input(&g, node)?;
@@ -282,7 +321,11 @@ pub(super) fn reset(
         }
         NodeKind::Photo(_) => NodeKind::new(Kind::Photo).params(),
     };
+    let clear = matches!(n.kind, NodeKind::Corrector(_));
     let mut steps = Steps::default();
+    if clear {
+        clear_optional(project, &mut steps, grade, node)?;
+    }
     steps.apply(project, set_params(grade, node, params))?;
     Ok(steps.finish())
 }
@@ -384,6 +427,13 @@ pub(super) fn copy_given(
             preserved(project, &copied, kept)?
         };
         if let Some(Some(node)) = tab {
+            if value.nodes.iter().any(|other| other.id == node.id) {
+                let fresh = reserve_node_ids(project, &ids_of(&value), 1)?;
+                value = renamed(
+                    &value,
+                    &HashMap::from([(node.id.clone(), fresh[0].clone())]),
+                );
+            }
             value = value.with_photo_node(node);
         }
         let set = Op::SetGrade {
@@ -680,6 +730,14 @@ fn paste_onto(
     }
     if let Some(basic) = &settings.basic {
         grade = photo_preset::with_sliders(&grade, basic, NEW_PHOTO_NODE);
+    }
+    if settings.preset.is_none()
+        && settings.grade.is_some()
+        && kept
+            .as_ref()
+            .is_some_and(|preset| !photo_preset::is_live(&grade, preset))
+    {
+        kept = None;
     }
     if let Some(Some(given)) = &settings.preset {
         let mut given = given.clone();
@@ -1220,7 +1278,7 @@ pub(super) fn collapse_group_grades(
         let post = grade_at(project, &Target::PostClip { group })?.clone();
         if !pre.nodes.is_empty() || !post.nodes.is_empty() {
             let mut held = ids_of(&own);
-            let mut value = own;
+            let mut value = own.clone();
             if !pre.nodes.is_empty() {
                 let pre = anew(project, &pre, &held)?;
                 held.extend(ids_of(&pre));
@@ -1231,10 +1289,11 @@ pub(super) fn collapse_group_grades(
                 value = value.chained(&post);
             }
             let set = Op::SetGrade {
-                grade: target,
+                grade: target.clone(),
                 value,
             };
             steps.apply(project, set)?;
+            follow_motion(&mut steps, project, &target, &own)?;
         }
         let leave = Op::SetClipGroup {
             timeline: timeline.into(),
@@ -1290,9 +1349,26 @@ pub(super) fn paste_node(
         .into());
     }
     let params = source.kind.params();
+    let clear = matches!(target.kind, NodeKind::Corrector(_));
     let mut steps = Steps::default();
+    if clear {
+        clear_optional(project, &mut steps, to, to_node)?;
+    }
     steps.apply(project, set_params(to, to_node, params))?;
     Ok(steps.finish())
+}
+
+// SetNode merges settings. A replacement must also remove omitted fields
+// and nested state from the old effect before copying the new settings.
+fn clear_optional(
+    project: &mut Project,
+    steps: &mut Steps,
+    grade: &Target,
+    node: &str,
+) -> Result<(), EditError> {
+    let empty = serde_json::json!({"motion":null, "magic_mask":null, "effect":null});
+    steps.apply(project, set_params(grade, node, empty))?;
+    Ok(())
 }
 
 fn add_node(grade: &Target, node: Node, links: Vec<Link>) -> Op {

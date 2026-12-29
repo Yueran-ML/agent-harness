@@ -39,7 +39,7 @@ interface ExchangeState {
   onSelect: (timeline: string) => void;
 }
 
-type ExchangeBridge = Required<Pick<EngineBridge, 'chooseTimeline' | 'importTimeline' | 'exportTimeline'>>;
+type ExchangeBridge = Required<Pick<EngineBridge, 'chooseTimeline' | 'importTimeline' | 'exportTimeline'>> & Partial<Pick<EngineBridge, 'call' | 'onEvent'>>;
 
 const Actions = createContext<ExchangeActions | null>(null);
 const State = createContext<ExchangeState | null>(null);
@@ -132,7 +132,7 @@ export function ExchangeDialogs() {
   if (state === null) return null;
   const { session, timelines, selected, media, language, bridge, chosen, exporting, markers } = state;
   return <>
-    {chosen !== null && chosen.session === session && <ImportTimeline key={chosen.file.file} chosen={chosen.file} timelines={timelines}
+    {chosen !== null && chosen.session === session && <ImportTimeline key={chosen.file.file} chosen={chosen.file} timelines={timelines} bridge={bridge} session={session}
       onImport={asked => bridge.importTimeline(asked)}
       onImported={(imported) => { if (imported.timeline !== null) state.onSelect(imported.timeline); }}
       onClose={() => state.setChosen(null)} />}

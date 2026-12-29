@@ -8,11 +8,12 @@
  *
  * The Collections also hold the question of Clear Classification (`people/asks.tsx`), which the pool's AI Tools ask.
  */
+import { useRevisionQuery } from '../useRevisionQuery';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react';
 import { AudioLines, Filter, Plus, Tags, UserRound, type LucideIcon } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { deletingKey } from '../../app/system';
-import { PEOPLE_SOUND_CATEGORIES } from '../../messages/people';
+import { PEOPLE_SOUND_CATEGORIES, soundLabel } from '../../messages/people';
 import { applyWith, type AiBridge } from '../ai/context';
 import type { Menu } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
@@ -53,19 +54,13 @@ const kept = (event: SyntheticEvent) => event.stopPropagation();
 function useMembers(bridge: AiBridge, session: number, revision: number, asks: boolean): { told: SmartBinsMembers | null; failed: boolean } {
   const [told, setTold] = useState<{ session: number; members: SmartBinsMembers } | null>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!asks || session <= 0) {
-      setFailed(false);
-      return undefined;
-    }
-    let gone = false;
-    callEngine(bridge, 'smart_bins.members', {}, { expectedSession: session }).then((members) => {
-      if (gone) return;
-      setTold({ session, members });
-      setFailed(false);
-    }, () => { if (!gone) setFailed(true); });
-    return () => { gone = true; };
-  }, [bridge, session, revision, asks]);
+  useEffect(() => { if (!asks || session <= 0) setFailed(false); }, [asks, session]);
+  useRevisionQuery(bridge, session, asks && session > 0 ? 'members' : null, revision, async current => {
+    try {
+      const members = await callEngine(bridge, 'smart_bins.members', {}, { expectedSession: session });
+      if (current()) { setTold({ session, members }); setFailed(false); }
+    } catch { if (current()) setFailed(true); }
+  });
   return { told: asks && told !== null && told.session === session ? told.members : null, failed: asks && failed };
 }
 
@@ -176,7 +171,7 @@ export function Collections({ bridge, session, revision, project, chosen, onChoo
   const group = (kind: AutoKind, heading: string) => (auto[kind].length === 0 ? null
     : <div role="group" aria-label={heading} className="pool-collection-group" data-group={kind} data-test="collection-group">
       <span className="caption pool-collection-heading">{heading}</span>
-      {auto[kind].map(each => option(each.id, autoName(each), AUTO_ICONS[kind], null))}
+      {auto[kind].map(each => option(each.id, kind === 'sound_label' ? soundLabel(each.name, labels) : autoName(each), AUTO_ICONS[kind], null))}
     </div>);
   const empty = bins.length === 0 && auto.people.length + auto.sound.length + auto.sound_label.length === 0;
   return <section className="pool-collections" aria-label={labels.Collections} data-chosen={chosen ?? undefined} data-test="collections">

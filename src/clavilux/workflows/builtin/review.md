@@ -110,7 +110,7 @@ for dimension, result in zip(dimensions, found):
         log(f"the finder of {dimension} gave no answer, so that dimension is not reviewed")
 fresh = unique(
     [finding for result in found for finding in (result or {}).get("findings", [])],
-    key=lambda finding: f"{finding['file']}:{finding['line']}",
+    key=lambda finding: (finding["file"], finding["line"], finding["claim"]),
 )
 log(f"{len(fresh)} findings to verify")
 if len(fresh) > MOST_FINDINGS:

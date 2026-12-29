@@ -266,7 +266,7 @@ def claim_task(session: Session) -> tuple[InboxItem, ...]:
 
 
 def clear_inbox(session: Session) -> None:
-    """Drop everything that waits at this moment.
+    """Drop pending human input while preserving background notices as context.
 
     Dropping from the first queue writes an event, and a listener of that
     event may take tasks away or give new ones. Of the tasks, only those are
@@ -274,11 +274,17 @@ def clear_inbox(session: Session) -> None:
     cancellation has begun is not lost to it.
     """
     waiting = INBOX.of(session)
-    if waiting.next_step:
-        session.append(InboxSplicedEvent(queue="next-step", removed=len(waiting.next_step)))
+    context = tuple(item for item in waiting.next_step if item.source == "workflow")
+    if context != waiting.next_step:
+        session.append(
+            InboxSplicedEvent(queue="next-step", removed=len(waiting.next_step), added=context)
+        )
     tasks = _still_first(INBOX.of(session).next_turn, waiting.next_turn)
     if tasks:
+        notices = tuple(item for item in waiting.next_turn[:tasks] if item.source == "workflow")
         session.append(InboxSplicedEvent(queue="next-turn", removed=tasks))
+        if notices:
+            session.append(InboxSplicedEvent(queue="next-step", removed=0, added=notices))
 
 
 def _still_first(now: tuple[InboxItem, ...], before: tuple[InboxItem, ...]) -> int:

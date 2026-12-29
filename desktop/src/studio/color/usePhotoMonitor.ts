@@ -20,6 +20,7 @@ export type PhotoMonitorState =
   | { state: 'failed'; photo: string; message: string };
 
 export interface PhotoMonitor {
+  retry: () => void;
   shown: PhotoMonitorState;
   /** Whether the view is to be shown: once the engine has drawn a photo for it, and while the next is drawn. */
   active: boolean;
@@ -42,6 +43,7 @@ export function usePhotoMonitor({ bridge, session, native, photo, revision }: {
   const [status, setStatus] = useState<{ photo: string; draft: boolean; missing: MissingLut[] } | null>(null);
   const asking = useRef(0);
   // Whether the monitor was asked to show a photo and not yet to show its timeline again.
+  const [attempt, retry] = useState(0);
   const showing = useRef(false);
   const everShown = useRef(false);
   const live = useRef(true);
@@ -60,7 +62,7 @@ export function usePhotoMonitor({ bridge, session, native, photo, revision }: {
     }
     showing.current = true;
     setShown({ state: 'showing', photo });
-    callEngine(bridge, 'viewer.photo', { photo }, { expectedSession: session }).then((answer) => {
+    callEngine(bridge, 'viewer.photo', { photo, ants: false }, { expectedSession: session }).then((answer) => {
       if (!live.current || turn !== asking.current) return;
       everShown.current = true;
       setShown({ state: 'shown', photo, answer });
@@ -69,7 +71,7 @@ export function usePhotoMonitor({ bridge, session, native, photo, revision }: {
       if (!live.current || turn !== asking.current) return;
       setShown({ state: 'failed', photo, message: failure instanceof Error ? failure.message : String(failure) });
     });
-  }, [bridge, session, native, photo]);
+  }, [bridge, session, native, photo, attempt]);
   // Left (another page, or another engine): the monitor shows its timeline again.
   useEffect(() => () => {
     if (!showing.current) return;
@@ -94,6 +96,7 @@ export function usePhotoMonitor({ bridge, session, native, photo, revision }: {
   const ready = photo !== null && shown.state === 'shown' && shown.photo === photo;
   return {
     shown,
+    retry: () => retry(count => count + 1),
     active: ready || (shown.state === 'showing' && everShown.current),
     ready,
     status: status !== null && status.photo === photo ? { draft: status.draft, missing: status.missing } : null,

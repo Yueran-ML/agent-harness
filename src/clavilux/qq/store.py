@@ -91,6 +91,7 @@ class Settings(BaseModel):
     session_id: str | None = None
     groups: dict[str, str] = Field(default_factory=dict[str, str])
     model: str | None = None
+    model_provider: str | None = None
     effort: Effort | None = None
     names: dict[str, str] = Field(default_factory=dict[str, str])
 
@@ -179,7 +180,9 @@ def keep(home: Path, chosen: Settings, secret: str, place: str) -> Kept:
             "owner": before.owner,
             "session_id": before.session_id,
             "groups": before.groups,
+            "names": before.names,
             "model": before.model,
+            "model_provider": before.model_provider,
             "effort": before.effort,
         }
         chosen = chosen.model_copy(update=kept_of_it)

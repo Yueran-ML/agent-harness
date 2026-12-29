@@ -88,7 +88,7 @@ pub fn units(text: &str) -> Vec<Unit> {
         let joined = if made.is_empty() {
             piece.cjk
         } else {
-            aligned.is_empty() || !piece.spaced
+            !piece.spaced
         };
         made.push(Unit {
             text: piece.text,

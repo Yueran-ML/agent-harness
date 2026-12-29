@@ -12,10 +12,12 @@ export interface MatchRequest {
   clips: readonly Clip[];
   nodes: Readonly<Record<string, string>>;
   signal?: AbortSignal;
+  onProgress?: (step: number, total: number) => void;
+  currentRevision?: () => number;
 }
 
 export class ShotMatchError extends Error {
-  constructor(readonly reason: 'wrongNode' | 'locked' | 'animated' | 'cancelled' | 'cleanup', options?: ErrorOptions) {
+  constructor(readonly reason: 'wrongNode' | 'locked' | 'animated' | 'cancelled' | 'cleanup' | 'changed', options?: ErrorOptions, readonly clips: string[] = []) {
     super(reason, options);
   }
 }
@@ -55,8 +57,18 @@ export async function matchShots(request: MatchRequest): Promise<void> {
     return { clip, target: { level: 'clip', timeline, clip: clip.id }, node,
       match: matching && node?.kind === 'corrector' ? fixedMatch(node.params.shot_match) : null };
   };
-  const plans = request.clips.filter(clip => clip.id !== reference.id).map(clip => plan(clip,
-    clip.grade.nodes.find(node => node.id === request.nodes[`clip:${clip.id}`]) ?? clip.grade.nodes[0] ?? null, true));
+  const plans: Plan[] = [];
+  const blocked = new Map<ShotMatchError['reason'], string[]>();
+  for (const clip of request.clips) {
+    if (clip.id === reference.id) continue;
+    try {
+      plans.push(plan(clip, clip.grade.nodes.find(node => node.id === request.nodes[`clip:${clip.id}`]) ?? clip.grade.nodes[0] ?? null, true));
+    } catch (error) {
+      if (!(error instanceof ShotMatchError)) throw error;
+      blocked.set(error.reason, [...blocked.get(error.reason) ?? [], clip.id]);
+    }
+  }
+  for (const [reason, ids] of blocked) throw new ShotMatchError(reason, undefined, ids);
   if (plans.length === 0) return;
   const output = reference.grade.links.find(link => link.kind === 'rgb' && link.to === 'output' && link.input === 0)?.from;
   const probe = plan(reference, reference.grade.nodes.find(node => node.id === output) ?? null, false);
@@ -122,8 +134,11 @@ export async function matchShots(request: MatchRequest): Promise<void> {
           .then(() => {}, error => { keepFailure = error; }).finally(() => { pending = null; });
       }, 3000);
     }
+    let step = 0;
     const measure = async (each: Plan) => {
       check();
+      if (!gesture && request.currentRevision && request.currentRevision() !== revision) throw new ShotMatchError('changed');
+      request.onProgress?.(++step, plans.length + 1);
       const read = await waitingFor(callEngine(bridge, 'scopes.statistics', {
         timeline, frame: each.clip.start + Math.floor(each.clip.length / 2), grade: each.target, node: each.node!.id, bins: 1024,
       }));

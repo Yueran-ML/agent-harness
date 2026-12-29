@@ -65,6 +65,7 @@ export function RawTab({ bridge, session, revision, photo, media, onProblem }: {
     bridge, session, revision, identity: JSON.stringify(['photo-raw', photo?.id ?? null, photo?.version ?? null]),
     locked: photo === null || !raw, onFailure: (failure) => { setDragged(null); onProblem(failure); },
   });
+  const blocked = useRef(false);
   const begun = useRef<CameraRaw | null>(null);
   const saidNow: RawSaid | null = fileSaid;
   const controls = useMemo(() => rawControls(saidNow?.specs ?? [], saidNow?.format ?? null), [saidNow]);
@@ -82,19 +83,19 @@ export function RawTab({ bridge, session, revision, photo, media, onProblem }: {
   const places = photoPlaces(photo);
   const events: RawFieldEvents = {
     begin: () => {
-      if (gesture.busy()) return;
       // What the version held as the drag began, which a cancel puts back.
       begun.current = own;
-      gesture.start([photoRawOp(id, own)]);
+      blocked.current = !gesture.start([photoRawOp(id, own)]);
     },
     move: (setting, value) => {
+      if (blocked.current) return;
       if (gesture.active()) {
         // Each move sets the version whole, from what it held as the drag began.
         gesture.preview([photoSettingOp(id, begun.current, setting, value)]);
         setDragged({ id: setting, value });
       } else gesture.commit([photoSettingOp(id, own, setting, value)]);
     },
-    end: () => { if (gesture.active()) gesture.end(); setDragged(null); },
+    end: () => { if (!blocked.current && gesture.active()) gesture.end(); blocked.current = false; setDragged(null); },
     set: (setting, value) => gesture.commit([photoSettingOp(id, own, setting, value)]),
   };
 

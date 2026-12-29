@@ -92,6 +92,9 @@ pub struct Prepared {
     pub go: Box<dyn FnOnce() + Send>,
 }
 
+/// Paths, estimated bytes, and available bytes for a queued export.
+pub type ExportPreview = (Vec<PathBuf>, Option<u64>, Option<u64>);
+
 /// What renders the jobs: the export of the engine, or what stands for it in a test.
 pub trait Runner: Send + Sync {
     /// Check an export of `kind` with `settings` against `project` and make it ready.
@@ -113,6 +116,11 @@ pub trait Runner: Send + Sync {
     /// # Errors
     /// The export cannot be, for another reason than a file that is there.
     fn files(&self, project: Arc<Project>, settings: Value) -> Result<Vec<PathBuf>, Fault>;
+
+    fn preview(&self, project: Arc<Project>, settings: Value) -> Result<ExportPreview, Fault> {
+        self.files(project, settings)
+            .map(|files| (files, None, None))
+    }
 
     /// Ask for the export `render` to be cancelled.
     fn cancel(&self, render: &str);
@@ -161,6 +169,14 @@ impl Runner for Exports {
         let request: crate::render::Request = serde_json::from_value(settings)
             .map_err(|error| not_settings("render.start", &error))?;
         self.renders.files(project, request)
+    }
+
+    fn preview(&self, project: Arc<Project>, settings: Value) -> Result<ExportPreview, Fault> {
+        let request = serde_json::from_value(settings)
+            .map_err(|error| not_settings("render.start", &error))?;
+        self.renders
+            .preview(project, request)
+            .map(|(files, bytes, free)| (files, Some(bytes), free))
     }
 
     fn cancel(&self, render: &str) {
@@ -243,7 +259,7 @@ struct Active {
 struct State {
     table: Table,
     /// The jobs of the run that still wait.
-    run: Vec<String>,
+    run: std::collections::BTreeMap<String, Option<u64>>,
     active: Option<Active>,
     /// How many times the table, or whether the queue runs, was changed.
     serial: u64,
@@ -251,6 +267,7 @@ struct State {
     stopped: bool,
     /// The file that a `renders.json` that was no table was set aside as.
     set_aside: Option<PathBuf>,
+    read_error: Option<String>,
     runner: Option<Arc<dyn Runner>>,
     /// What wakes the thread that starts the jobs.
     wake: Option<mpsc::Sender<()>>,
@@ -269,7 +286,10 @@ struct Asked<'a> {
 }
 
 /// What a job writes, as it is checked.
+#[derive(Clone)]
 struct Checked {
+    estimated: Option<u64>,
+    available: Option<u64>,
     /// The file that its `path` names, the name of it made (of photos, the folder).
     path: PathBuf,
     /// What it is shown to write: that file; of a job of clips and of photos, the folder.
@@ -458,7 +478,7 @@ impl Queue {
     /// As [`Queue::open`], by the clock `clock`.
     #[must_use]
     pub fn open_with(dir: &Path, tell: Tell, snapshot: Snapshot, clock: Clock) -> Arc<Queue> {
-        let (table, set_aside) = table::read(dir);
+        let (table, set_aside, read_error) = table::open_table(dir);
         Arc::new(Queue {
             dir: dir.to_owned(),
             tell,
@@ -466,11 +486,12 @@ impl Queue {
             clock,
             state: Mutex::new(State {
                 table,
-                run: Vec::new(),
+                run: std::collections::BTreeMap::new(),
                 active: None,
                 serial: 0,
                 stopped: false,
                 set_aside,
+                read_error,
                 runner: None,
                 wake: None,
             }),
@@ -636,6 +657,25 @@ impl Queue {
             "running": state.active.is_some() || !state.run.is_empty(),
             "serial": state.serial,
         });
+        if state.active.is_some() || !state.run.is_empty() {
+            let run: Vec<_> = state
+                .table
+                .jobs
+                .iter()
+                .filter(|job| {
+                    state.run.contains_key(&job.id)
+                        || state
+                            .active
+                            .as_ref()
+                            .is_some_and(|active| active.job == job.id)
+                })
+                .map(|job| &job.id)
+                .collect();
+            listed["run"] = json!(run);
+        }
+        if let Some(error) = &state.read_error {
+            listed["read_error"] = json!(error);
+        }
         if let Some(aside) = &state.set_aside {
             listed["set_aside"] = json!(aside.to_string_lossy());
         }
@@ -651,6 +691,10 @@ impl Queue {
     /// Write `table` and keep it: a change that a client asked for, refused where the file
     /// cannot be written.
     fn commit(&self, state: &mut State, table: Table) -> Result<(), Fault> {
+        if let Some(error) = &state.read_error {
+            return Err(Fault::new(rpc::CANNOT_READ, error.clone())
+                .with_data(json!({"reason": "renders", "path": self.dir.join(table::FILE)})));
+        }
         table::write(&self.dir, &table).map_err(|error| {
             let path = self.dir.join(table::FILE);
             Fault::new(
@@ -667,6 +711,9 @@ impl Queue {
     /// Write the table as it is: a change that the rendering made, which goes on where the
     /// file cannot be written.
     fn keep(&self, state: &mut State) {
+        if state.read_error.is_some() {
+            return;
+        }
         state.serial += 1;
         if let Err(error) = table::write(&self.dir, &state.table) {
             log(
@@ -841,12 +888,14 @@ impl Queue {
                 }
             }
         }
-        let files = if let Some(runner) = runner {
-            runner.files(Arc::clone(asked.project), Value::Object(resolved.clone()))?
+        let (files, estimated, available) = if let Some(runner) = runner {
+            runner.preview(Arc::clone(asked.project), Value::Object(resolved.clone()))?
         } else {
-            vec![path.clone()]
+            (vec![path.clone()], None, None)
         };
         Ok(Checked {
+            estimated,
+            available,
             output: if clips {
                 folder.to_owned()
             } else {
@@ -890,6 +939,8 @@ impl Queue {
         let plan = crate::photo::export::Plan::new(asked.project, &request, &self.dir)?;
         let folder = plain(plan.folder);
         Ok(Checked {
+            estimated: None,
+            available: None,
             path: folder.clone(),
             output: folder,
             files: Vec::new(),
@@ -997,6 +1048,18 @@ impl Queue {
             "exists": lossy(&way.exists),
             "duplicate": way.duplicate.map(|(job, _)| job),
         });
+        if let Some(id) = request.settings.get("timeline").and_then(Value::as_str) {
+            let fonts = crate::render::missing_fonts(&project, id);
+            if !fonts.is_empty() {
+                said["missing_fonts"] = json!(fonts);
+            }
+        }
+        if let Some(bytes) = found.estimated {
+            said["estimated_bytes"] = json!(bytes);
+        }
+        if let Some(bytes) = found.available {
+            said["available_bytes"] = json!(bytes);
+        }
         if let Some(names) = found
             .settings
             .get("clips")
@@ -1063,10 +1126,11 @@ impl Queue {
                 .map_err(|fault| at_index(fault, index))?;
             checked.push((new.kind, new.settings, found));
         }
-        let (added, note) = {
-            let mut guard = self.lock();
-            let state = &mut *guard;
-            let mut table = state.table.clone();
+        let (added, note) = loop {
+            let (mut table, serial) = {
+                let state = self.lock();
+                (state.table.clone(), state.serial)
+            };
             if table.jobs.len() + checked.len() > MOST_JOBS {
                 return Err(Fault::new(
                     rpc::REFUSED,
@@ -1075,7 +1139,8 @@ impl Queue {
                 .with_data(json!({"reason": "too_many", "most": MOST_JOBS})));
             }
             let mut added = Vec::with_capacity(checked.len());
-            for (index, (kind, settings, (name, preset, found))) in checked.into_iter().enumerate()
+            for (index, (kind, settings, (name, preset, found))) in
+                checked.iter().cloned().enumerate()
             {
                 Queue::refuse_in_the_way(&table, &found, None)
                     .map_err(|fault| at_index(fault, index))?;
@@ -1101,8 +1166,12 @@ impl Queue {
                 table.jobs.push(job.clone());
                 added.push(job);
             }
-            self.commit(state, table)?;
-            (added, Queue::listed(state))
+            let mut state = self.lock();
+            if state.serial != serial {
+                continue;
+            }
+            self.commit(&mut state, table)?;
+            break (added, Queue::listed(&state));
         };
         (self.tell)(CHANGED, &note);
         Ok(added)
@@ -1141,8 +1210,8 @@ impl Queue {
         if let Some(name) = name {
             after.name = name;
         }
-        if let Some(preset) = preset {
-            after.preset = Some(preset);
+        if request.settings.is_some() || preset.is_some() {
+            after.preset = preset;
         }
         if let Some(settings) = request.settings {
             after.settings = settings;
@@ -1158,10 +1227,11 @@ impl Queue {
         let found = self.check(after.kind, &asked, runner.as_deref())?;
         after.output = Some(found.output.to_string_lossy().into_owned());
         after.files = lossy(&found.files);
-        let note = {
-            let mut guard = self.lock();
-            let state = &mut *guard;
-            let mut table = state.table.clone();
+        let note = loop {
+            let (mut table, serial) = {
+                let state = self.lock();
+                (state.table.clone(), state.serial)
+            };
             let at = table.at(&after.id).ok_or_else(|| missing(&after.id))?;
             // It may have started meanwhile.
             if table.jobs[at] != before {
@@ -1169,8 +1239,12 @@ impl Queue {
             }
             Queue::refuse_in_the_way(&table, &found, Some(&after.id))?;
             table.jobs[at].clone_from(&after);
-            self.commit(state, table)?;
-            Queue::listed(state)
+            let mut state = self.lock();
+            if state.serial != serial {
+                continue;
+            }
+            self.commit(&mut state, table)?;
+            break Queue::listed(&state);
         };
         (self.tell)(CHANGED, &note);
         Ok(after)
@@ -1195,7 +1269,7 @@ impl Queue {
                 table.jobs.remove(at);
             }
             self.commit(state, table)?;
-            state.run.retain(|id| !ids.contains(id));
+            state.run.retain(|id, _| !ids.contains(id));
             Queue::listed(state)
         };
         (self.tell)(CHANGED, &note);
@@ -1258,7 +1332,7 @@ impl Queue {
             }
             table.jobs.retain(|job| !goes(job));
             self.commit(state, table)?;
-            state.run.retain(|id| !removed.contains(id));
+            state.run.retain(|id, _| !removed.contains(id));
             (removed, Queue::listed(state))
         };
         (self.tell)(CHANGED, &note);
@@ -1272,6 +1346,20 @@ impl Queue {
     /// No job waits (`-32001`, `empty`); or of `ids`, none is named or one twice (`jobs`), one
     /// is not there (`missing`), or one does not wait (`not_queued`).
     pub fn start(&self, ids: Option<&[String]>) -> Result<Vec<String>, Fault> {
+        self.start_at(ids, None)
+    }
+
+    fn start_at(
+        &self,
+        ids: Option<&[String]>,
+        expected: Option<u64>,
+    ) -> Result<Vec<String>, Fault> {
+        if let Some(expected) = expected {
+            let (_, actual) = (self.snapshot)();
+            if expected != actual {
+                return Err(crate::session::stale_revision(expected, actual));
+            }
+        }
         let (started, note) = {
             let mut guard = self.lock();
             let state = &mut *guard;
@@ -1303,8 +1391,10 @@ impl Queue {
                     .with_data(json!({"reason": "empty"})));
             }
             for id in &started {
-                if !state.run.contains(id) {
-                    state.run.push(id.clone());
+                // A second start must never relax an earlier approval.
+                let prior = state.run.entry(id.clone()).or_insert(expected);
+                if prior.is_none() {
+                    *prior = expected;
                 }
             }
             state.serial += 1;
@@ -1347,24 +1437,66 @@ impl Queue {
     /// None is named or one twice (`jobs`); one is not there (`missing`); or one has not ended
     /// (`not_ended`).
     pub fn retry(&self, ids: &[String]) -> Result<Vec<Job>, Fault> {
+        self.retry_with(ids, false)
+    }
+
+    fn retry_with(&self, ids: &[String], replace: bool) -> Result<Vec<Job>, Fault> {
         each_once(ids)?;
+        // Refresh the names without holding the queue lock. Patterns and the list of clips
+        // can both have changed since the preceding render.
+        let (project, _) = (self.snapshot)();
+        let (before, runner) = {
+            let state = self.lock();
+            (state.table.clone(), state.runner.clone())
+        };
+        let mut checked = Vec::with_capacity(ids.len());
+        for id in ids {
+            let at = before.at(id).ok_or_else(|| missing(id))?;
+            let mut job = before.jobs[at].clone();
+            if !job.status.ended() {
+                return Err(refused("not_ended", format!("job {id} has not ended"), id));
+            }
+            if replace && job.kind == Kind::Timeline {
+                job.settings.insert("replace".into(), Value::Bool(true));
+            }
+            let asked = Asked {
+                settings: &job.settings,
+                preset: job.preset.as_deref(),
+                project: &project,
+                now: (self.clock)() + i64::from(job.utc_offset) * 60,
+            };
+            let found = self.check(job.kind, &asked, runner.as_deref())?;
+            job.output = Some(found.output.to_string_lossy().into_owned());
+            job.files = lossy(&found.files);
+            job.requeue();
+            checked.push((job, found));
+        }
         let (again, note) = {
             let mut guard = self.lock();
             let state = &mut *guard;
             let mut table = state.table.clone();
             let mut again = Vec::with_capacity(ids.len());
-            for id in ids {
+            for (job, found) in checked {
+                let id = &job.id;
                 let at = table.at(id).ok_or_else(|| missing(id))?;
-                let job = &mut table.jobs[at];
-                if !job.status.ended() {
-                    return Err(refused(
-                        "not_ended",
-                        format!("job {id} has not ended: it is tried again once it has"),
-                        id,
-                    ));
+                if table.jobs[at] != before.jobs[before.at(id).expect("checked above")] {
+                    return Err(refused("not_ended", format!("job {id} has changed"), id));
                 }
-                job.requeue();
-                again.push(job.clone());
+                Queue::refuse_in_the_way(&table, &found, Some(id))?;
+                if !found.apart && found.settings.get("replace") != Some(&Value::Bool(true)) {
+                    for path in &found.files {
+                        let part = crate::render::output::part_of(path);
+                        if part.try_exists().unwrap_or(false) {
+                            return Err(Fault::new(
+                                rpc::REFUSED,
+                                "a partial export already exists",
+                            )
+                            .with_data(json!({"reason": "exists", "path": part})));
+                        }
+                    }
+                }
+                table.jobs[at].clone_from(&job);
+                again.push(job);
             }
             self.commit(state, table)?;
             (again, Queue::listed(state))
@@ -1478,17 +1610,16 @@ impl Queue {
     )]
     fn step(&self, runner: &dyn Runner) -> Step {
         // The job that is next, marked as rendering so that nothing changes it meanwhile.
-        let (job, note) = {
+        let (job, expected, note) = {
             let mut guard = self.lock();
             let state = &mut *guard;
             if state.stopped || state.active.is_some() {
                 return Step::Wait;
             }
-            let next = state
-                .table
-                .jobs
-                .iter()
-                .position(|job| job.status == Status::Queued && state.run.contains(&job.id));
+            let next =
+                state.table.jobs.iter().position(|job| {
+                    job.status == Status::Queued && state.run.contains_key(&job.id)
+                });
             let Some(at) = next else {
                 // The run is over: what is left of it waits no more.
                 let ended = !state.run.is_empty();
@@ -1508,20 +1639,26 @@ impl Queue {
             job.status = Status::Rendering;
             job.started = Some(names::rfc3339(now));
             let job = job.clone();
-            state.run.retain(|id| *id != job.id);
+            let expected = state.run.remove(&job.id).flatten();
             state.active = Some(Active {
                 job: job.id.clone(),
                 render: None,
                 stop: false,
             });
             self.keep(state);
-            (job, Queue::listed(state))
+            (job, expected, Queue::listed(state))
         };
         (self.tell)(CHANGED, &note);
         // The snapshot is taken now, as the job starts: it renders this revision.
         let (project, revision) = (self.snapshot)();
         let local = (self.clock)() + i64::from(job.utc_offset) * 60;
-        let prepared = self.ready(&job, &project, local, runner).and_then(|found| {
+        let ready = match expected {
+            Some(approved) if approved != revision => {
+                Err(crate::session::stale_revision(approved, revision))
+            }
+            _ => self.ready(&job, &project, local, runner),
+        };
+        let prepared = ready.and_then(|found| {
             let settings = Value::Object(found.settings.clone());
             let prepared = runner.prepare(job.kind, project, settings)?;
             Ok((prepared, found))
@@ -1574,12 +1711,13 @@ impl Queue {
                         if waits {
                             kept.requeue();
                             if reason == "busy" && !state.stopped && !stop {
-                                state.run.push(job.id.clone());
+                                state.run.insert(job.id.clone(), expected);
                             }
                         } else {
                             kept.status = Status::Failed;
                             kept.ended = Some(names::rfc3339((self.clock)()));
                             kept.error = Some(fault.message.clone());
+                            kept.result.clone_from(&fault.data);
                         }
                     }
                     self.keep(state);
@@ -1614,6 +1752,7 @@ impl Queue {
         if job.kind == Kind::Timeline {
             return self.timeline_job(&asked, Some(runner), |path| {
                 fs::symlink_metadata(path).is_ok()
+                    || fs::symlink_metadata(crate::render::output::part_of(path)).is_ok()
             });
         }
         let folder = plain(PathBuf::from(
@@ -1623,6 +1762,8 @@ impl Queue {
                 .unwrap_or_default(),
         ));
         Ok(Checked {
+            estimated: None,
+            available: None,
             path: folder.clone(),
             output: folder,
             files: Vec::new(),
@@ -1683,7 +1824,7 @@ pub fn is_method(method: &str) -> bool {
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Nothing {}
+pub(crate) struct Nothing {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1691,11 +1832,21 @@ struct Jobs {
     jobs: Vec<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Retry {
+    jobs: Vec<String>,
+    #[serde(default)]
+    replace: bool,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Start {
+pub(crate) struct Start {
     #[serde(default)]
     jobs: Option<Vec<String>>,
+    #[serde(default)]
+    revision: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -1781,9 +1932,16 @@ pub async fn call(
             json!({"removed": blocking(move || queue.clear(request.which)).await?})
         }
         "render.queue.start" => {
-            let request: Start = params_or_default(method, r#"{"jobs"?: ["job-1", ...]}"#, params)?;
+            let request: Start = params_or_default(
+                method,
+                r#"{"jobs"?: ["job-1", ...], "revision"?: 42}"#,
+                params,
+            )?;
             blocking(move || {
-                let started = queue.start(request.jobs.as_deref())?;
+                let started = match request.revision {
+                    Some(revision) => queue.start_at(request.jobs.as_deref(), Some(revision))?,
+                    None => queue.start(request.jobs.as_deref())?,
+                };
                 // The serial from which a client tells the changes of this run from those
                 // told before it: that of the queue once the run is made, or later.
                 Ok(json!({"started": started, "serial": queue.list()["serial"]}))
@@ -1795,8 +1953,18 @@ pub async fn call(
             json!({"stopped": blocking(move || Ok(queue.halt())).await?})
         }
         "render.queue.retry" => {
-            let request: Jobs = rpc::params(method, r#"{"jobs": ["job-1", ...]}"#, params)?;
-            json!({"jobs": blocking(move || queue.retry(&request.jobs)).await?})
+            let request: Retry = rpc::params(
+                method,
+                r#"{"jobs": ["job-1", ...], "replace"?: true}"#,
+                params,
+            )?;
+            json!({"jobs": blocking(move || {
+                if request.replace {
+                    queue.retry_with(&request.jobs, true)
+                } else {
+                    queue.retry(&request.jobs)
+                }
+            }).await?})
         }
         _ => {
             return Err(Fault::new(

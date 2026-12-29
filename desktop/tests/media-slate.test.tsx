@@ -138,7 +138,7 @@ describe('the fields of the pool', () => {
   it('set what is typed on every medium chosen, in one transaction', () => {
     const apply = vi.fn<(ops: Op[]) => Promise<boolean>>(async () => true);
     render(<SlatePanel media={three} onApply={apply} />);
-    fireEvent.change(field('Camera #'), { target: { value: ' C ' } });
+    field('Camera #').focus(); fireEvent.change(field('Camera #'), { target: { value: ' C ' } });
     fireEvent.keyDown(field('Camera #'), { key: 'Enter' });
     expect(apply).toHaveBeenCalledExactlyOnceWith([
       { op: 'set_media_slate', id: 'm1', camera: 'C' }, { op: 'set_media_slate', id: 'm2', camera: 'C' }, { op: 'set_media_slate', id: 'm3', camera: 'C' },
@@ -166,7 +166,7 @@ describe('the fields of the pool', () => {
     const fields = within(document.querySelector<HTMLElement>('[data-test="pool-pane"]')!).getByRole('region', { name: 'Shot & Scene' });
     const angle = within(fields).getByLabelText('Angle') as HTMLInputElement;
     expect(angle.placeholder).toBe('—');
-    fireEvent.change(angle, { target: { value: 'Top' } });
+    angle.focus(); fireEvent.change(angle, { target: { value: 'Top' } });
     fireEvent.keyDown(angle, { key: 'Enter' });
     await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
     expect(call).toHaveBeenLastCalledWith('transaction.apply', { ops: [

@@ -87,11 +87,11 @@ describe('the menu of the media pool', () => {
     // The menu lies over the viewer: the view is hidden while it is open.
     expect(document.body.dataset.overlay).toBe('1');
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Input Color Space' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'DJI D-Gamut/D-Log' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'DJI D-Gamut/D-Log' }));
     await settle();
     fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Data Levels' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Full' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Full' }));
     await settle();
     expect(sent(bridge)).toEqual([
       [{ op: 'set_media_color', id: 'm1', input: 'DJI D-Gamut/D-Log' }, { op: 'set_media_color', id: 'm2', input: 'DJI D-Gamut/D-Log' }],
@@ -102,7 +102,7 @@ describe('the menu of the media pool', () => {
     // Both have it now: it is checked.
     fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Input Color Space' }));
-    expect(screen.getByRole('menuitem', { name: 'DJI D-Gamut/D-Log' }).dataset.checked).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'DJI D-Gamut/D-Log' }).dataset.checked).toBe('true');
     expect(document.body.dataset.overlay).toBe('1');
   });
 
@@ -114,7 +114,7 @@ describe('the menu of the media pool', () => {
     expect(item('m2').getAttribute('aria-selected')).toBe('true');
     expect(item('m1').getAttribute('aria-selected')).toBe('false');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Input Color Space' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Bypass' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Bypass' }));
     await settle();
     expect(sent(bridge)).toEqual([[{ op: 'set_media_color', id: 'm2', input: 'bypass' }]]);
   });
@@ -124,7 +124,7 @@ describe('the menu of the media pool', () => {
     refuse({ reason: 'camera_raw', media: 'm1' });
     fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
     fireEvent.click(screen.getByRole('menuitem', { name: '输入色彩空间' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Apple Log' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Apple Log' }));
     await settle();
     expect(screen.getByRole('alert').textContent).toContain('摄影机 RAW 媒体的色彩空间由摄影机决定，不能手动设置。');
   });
@@ -193,12 +193,12 @@ describe('the LUTs and the Inverse DRT of a source clip', () => {
     fireEvent.contextMenu(document.querySelector('.color-thumb[data-clip="c1"]')!, { clientX: 40, clientY: 40 });
     fireEvent.click(screen.getByRole('menuitem', { name: '3D LUT' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Looks' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Teal' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Teal' }));
     await settle();
     expect(sent(bridge).at(-1)).toEqual([{ op: 'set_media_color', id: 'm1', lut: { '1d': null, '3d': 'Looks/Teal.cube' } }]);
     expect(project().media[0].color_override?.lut).toEqual({ '1d': null, '3d': 'Looks/Teal.cube' });
     fireEvent.contextMenu(document.querySelector('.color-thumb[data-clip="c1"]')!, { clientX: 40, clientY: 40 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Inverse DRT for SDR to HDR Conversion' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Inverse DRT for SDR to HDR Conversion' }));
     await settle();
     expect(sent(bridge).at(-1)).toEqual([{ op: 'set_media_color', id: 'm1', inverse_drt: false }]);
   });

@@ -1,3 +1,4 @@
+import { ModelSetup } from '../../ai/ModelSetup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWords } from '../../../app/locale';
 import { useAiContext, type AiPaletteProps } from '../../ai/context';
@@ -14,6 +15,7 @@ import {
 } from './magicMask/mask';
 import { FIRST_UI, useMaskPage, type MaskPage } from './magicMask/page';
 import { maskable, sourceFrameOf, sourceRangeOf, timelineFrameOf } from './magicMask/place';
+import { sourceDirection } from './sourceDirection';
 import { holds, runNear } from './magicMask/runs';
 import { FinesseControls, PartsControls, QualityControls, type MaskHints, type NumberSends } from './magicMask/Settings';
 import { MaskToolbar, type MaskLabels, type MaskOption, type TrackButton } from './magicMask/Toolbar';
@@ -159,9 +161,9 @@ export function MagicMaskPalette({ edit, bridge, session }: AiPaletteProps) {
   };
   const onUnseen = (unseen: Unseen) => setSaid(unseen === 'outside' ? hints['A click outside the picture is not taken.']
     : hints['The picture shown is not of this clip, so the click was not taken.']);
-  const live = useMaskTool({ page, where, on: on && tool !== null, tool: tool ?? 'click_add', mask: base, chosen, brush, onDone, onUnseen });
+  const live = useMaskTool({ page, where, on: on && tool !== null && !page?.suspended, tool: tool ?? 'click_add', mask: base, chosen, brush, onDone, onUnseen });
   const chosenClick = placedOf(base, selected);
-  useMaskOverlay({ bridge, session, where, mask, frame, live, chosen: chosenClick });
+  useMaskOverlay({ bridge, session, where, mask, frame, live, chosen: chosenClick, suspended: page?.suspended });
 
   // The tracking controls (p. 3206): the frames they go to are of the clip's source, which the playhead is moved to.
   const running = jobs.running !== null;
@@ -185,7 +187,7 @@ export function MagicMaskPalette({ edit, bridge, session }: AiPaletteProps) {
       return;
     }
     if (frame === null) return;
-    jobs.track(button, frame);
+    jobs.track(sourceDirection(where.clip, where.frame, button), frame);
     // One frame tracked, the playhead goes to it to show it.
     const end = where.clip.start + where.clip.length;
     if (button === 'one_forward' && where.frame + 1 < end) page.onSeek(where.frame + 1);
@@ -241,7 +243,8 @@ export function MagicMaskPalette({ edit, bridge, session }: AiPaletteProps) {
   const modelMissing = on && installed !== null && !installed.has(QUALITY_MODELS[shownQuality]);
   const partsMissing = on && installed !== null && mask?.parts != null && PARTS_MODELS.some(model => !installed.has(model));
   const failure = jobs.failure;
-  const openModels = () => ctx?.openSettings('ai');
+  const openModels = () => ctx?.openSettings('ai', modelMissing ? QUALITY_MODELS[shownQuality]
+    : PARTS_MODELS.find(id => !installed?.has(id)) ?? QUALITY_MODELS[shownQuality]);
   const composition = where !== null && where.clip.fusion !== undefined;
   const disabled = !on;
   const progress = jobs.running === null ? null
@@ -253,7 +256,8 @@ export function MagicMaskPalette({ edit, bridge, session }: AiPaletteProps) {
       {/* A model that the palette needs and that is not installed is said above its controls (spec §17.2). */}
       {(modelMissing || partsMissing) && <p className="magic-mask-note" data-kind="warn" role="status" data-test="magic-mask-model">
         {modelMissing ? hints['The model of this quality is not installed.'] : hints['The models of the parts of a person are not installed.']}
-        <button type="button" className="btn" onClick={openModels}>{labels['AI Models']}</button></p>}
+        <ModelSetup ids={[...(modelMissing ? [QUALITY_MODELS[shownQuality]] : []),
+          ...(partsMissing ? PARTS_MODELS.filter(id => !installed?.has(id)) : [])]} open={id => ctx?.openSettings('ai', id)} /></p>}
       <MaskToolbar labels={labels} can={can} onTrack={onTrack} tool={tool} onTool={setTool} brush={brush} onBrush={setBrush}
         invert={mask?.invert ?? false} onInvert={() => { if (base !== null) edit.commit([['magic_mask.invert', { whole: !base.invert }]]); }}
         overlay={page?.highlight ?? false} onOverlay={() => { if (page !== null) page.onHighlight(!page.highlight); }}
@@ -268,7 +272,7 @@ export function MagicMaskPalette({ edit, bridge, session }: AiPaletteProps) {
       {mask === null && <p className="magic-mask-note" data-test="magic-mask-empty">{hints['Click on the viewer to add an object.']}</p>}
       {mask !== null && tool !== null && isPaint(tool) && <p className="magic-mask-note" data-test="magic-mask-paint">
         {hints['Paint fixes the mask of the current frame only.']}</p>}
-      {hasMask && !running && frame !== null && !holds(jobs.runs, frame) && <p className="magic-mask-note" data-test="magic-mask-untracked">
+      {hasMask && jobs.known && !running && frame !== null && !holds(jobs.runs, frame) && <p className="magic-mask-note" data-test="magic-mask-untracked">
         {hints['Frames that were not tracked have no mask: track the clicks to follow the subject.']}</p>}
       <div className="magic-mask-body">
         <ClickList labels={labels} mask={mask} chosen={chosen} adding={chosen === null} selected={selected} runs={jobs.runs} range={range} frame={frame}

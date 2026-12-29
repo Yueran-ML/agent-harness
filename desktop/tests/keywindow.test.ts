@@ -29,8 +29,8 @@ describe('the window for the key', () => {
     // The words, the look and the themes are shared. Nothing that reads the log of a task,
     // draws what a model wrote or talks to the service process is.
     const shared = new Set([
-      '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
-      './KeyApp', './form', './key.css',
+       '../app/Details', '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
+       '../app/useReturnFocus', './KeyApp', './form', './key.css',
     ]);
     const packages = new Set([
       'react', 'react-dom/client', 'lucide-react', '@fontsource-variable/figtree', '@fontsource-variable/jetbrains-mono',
@@ -97,7 +97,7 @@ describe('the window for the app of Feishu', () => {
   it('takes nothing from the part of the application that shows a conversation', () => {
     // It shares what the window for the key shares, and the look and the plain helpers of that window.
     const shared = new Set([
-      '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
+       '../app/Details', '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
       '../key/key.css', '../key/steps.css', '../key/form', './FeishuApp', './form',
     ]);
     const packages = new Set([
@@ -152,7 +152,7 @@ describe('the window for the bot of WeCom', () => {
 
   it('takes nothing from the part of the application that shows a conversation, nor from the window for Feishu', () => {
     const shared = new Set([
-      '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
+       '../app/Details', '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
       '../key/key.css', '../key/steps.css', '../key/form', './WecomApp', './form',
     ]);
     const packages = new Set([
@@ -205,7 +205,7 @@ describe('the window for the bot of QQ', () => {
 
   it('takes nothing from the part of the application that shows a conversation, nor from the windows for Feishu and WeCom', () => {
     const shared = new Set([
-      '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
+       '../app/Details', '../app/locale', '../i18n', '../size', '../themes', '../ui/tokens.css', '../ui/base.css',
       '../key/key.css', '../key/steps.css', '../key/form', './QqApp', './form',
     ]);
     const packages = new Set([

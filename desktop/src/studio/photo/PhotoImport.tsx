@@ -128,7 +128,18 @@ export function PhotoImport({ bridge, session, language, onProblem }: {
   if (!canLibrary && !canFolder) return null;
 
   const start = (source: Source) => { void store.start(session, source, language, { hidden, people, albums }); };
-  const cancel = () => { void bridge.cancelPhotoImport?.().catch(() => {}); };
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => { if (run.state !== 'running') setStopping(false); }, [run.state]);
+  const cancel = () => {
+    if (stopping || !bridge.cancelPhotoImport) return;
+    setStopping(true);
+    const failed = (error: unknown) => {
+      if (store.run(session).state !== 'running') return;
+      setStopping(false);
+      onProblem(words.label.studio.cancelNotSent, error);
+    };
+    void bridge.cancelPhotoImport().then(sent => { if (!sent) failed(new Error(words.label.studio.cancelNotSent)); }, failed);
+  };
   const running = run.state === 'running';
 
   return <section className="photo-import" aria-label={labels.importTitle} data-test="photo-import">
@@ -143,11 +154,11 @@ export function PhotoImport({ bridge, session, language, onProblem }: {
         {run.progress === null ? labels.importStarting : labels.importPhases[run.progress.phase]}
       </span>
       {run.progress !== null && <>
-        <progress max={Math.max(1, run.progress.total)} value={run.progress.done} aria-label={labels.importPhases[run.progress.phase]} />
-        <span className="caption" data-test="import-count">{`${run.progress.done} / ${run.progress.total}`}</span>
+        <progress max={Math.max(1, run.progress.total)} value={run.progress.total ? run.progress.done : undefined} aria-label={labels.importPhases[run.progress.phase]} />
+        <span className="caption" data-test="import-count">{run.progress.total === 0 ? run.progress.done : `${run.progress.done} / ${run.progress.total}`}</span>
       </>}
-      {typeof bridge.cancelPhotoImport === 'function' && <button type="button" className="btn btn-quiet" onClick={cancel} data-test="import-cancel">
-        {labels.importStop}
+      {run.progress !== null && typeof bridge.cancelPhotoImport === 'function' && <button type="button" className="btn btn-quiet" disabled={stopping} onClick={cancel} data-test="import-cancel">
+        {stopping ? words.label.studio.cancelWaiting : labels.importStop}
       </button>}
     </div>}
     {run.state === 'cancelled' && <div className="photo-import-summary" role="status" data-test="import-summary">

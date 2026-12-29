@@ -107,17 +107,48 @@ async def _handle(
         method, target, version = first.decode("latin-1").strip().split(" ", 2)
         head: list[bytes] = []
         while (line := await reader.readuntil(b"\r\n")) != b"\r\n":
+            if len(head) >= 128 or b":" not in line or line.startswith((b" ", b"\t")):
+                raise ValueError("invalid HTTP headers")
             head.append(line)
     except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError):
         await _refuse(writer, "400 Bad Request", "That is no request of HTTP.")
         return
+    length = 0
     if method.upper() == "CONNECT":
         host, port = _split(target, 443)
         opening = b""
     elif target.startswith("http://"):
         where, _, path = target.removeprefix("http://").partition("/")
         host, port = _split(where, 80)
-        opening = f"{method} /{path} {version}\r\n".encode("latin-1") + b"".join(head) + b"\r\n"
+        # A plain HTTP connection is for exactly one allow-listed destination and request.
+        forwarded: list[bytes] = []
+        lengths: list[bytes] = []
+        for header in head:
+            key, _, value = header.partition(b":")
+            if key != key.strip() or b"\r" in value[:-2] or b"\n" in value[:-2]:
+                await _refuse(writer, "400 Bad Request", "Invalid HTTP header.")
+                return
+            key = key.lower()
+            if key in {b"transfer-encoding", b"upgrade", b"expect"}:
+                await _refuse(
+                    writer, "400 Bad Request", "Only fixed-size HTTP requests are supported."
+                )
+                return
+            if key == b"content-length":
+                lengths.append(value.strip())
+            elif key not in {b"host", b"connection", b"proxy-connection", b"proxy-authorization"}:
+                forwarded.append(header)
+        if lengths:
+            if len(lengths) != 1 or not lengths[0].isdigit() or len(lengths[0]) > 18:
+                await _refuse(writer, "400 Bad Request", "Invalid HTTP body length.")
+                return
+            length = int(lengths[0])
+            forwarded.append(f"Content-Length: {length}\r\n".encode())
+        opening = (
+            f"{method} /{path} {version}\r\nHost: {where}\r\n".encode("latin-1")
+            + b"".join(forwarded)
+            + b"Connection: close\r\n\r\n"
+        )
     else:
         await _refuse(writer, "400 Bad Request", "Only a proxy is listening here.")
         return
@@ -129,13 +160,23 @@ async def _handle(
     except OSError as error:
         await _refuse(writer, "502 Bad Gateway", f"{host} cannot be reached: {error}")
         return
-    if opening:
-        upstream_writer.write(opening)
-    else:
-        writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
-    await asyncio.gather(_pipe(reader, upstream_writer), _pipe(upstream_reader, writer))
-    for each in (upstream_writer, writer):
-        each.close()
+    try:
+        if opening:
+            upstream_writer.write(opening)
+            while length:
+                piece = await reader.read(min(length, _PIECE))
+                if not piece:
+                    return
+                length -= len(piece)
+                upstream_writer.write(piece)
+                await upstream_writer.drain()
+            await _pipe(upstream_reader, writer)
+        else:
+            writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            await asyncio.gather(_pipe(reader, upstream_writer), _pipe(upstream_reader, writer))
+    finally:
+        for each in (upstream_writer, writer):
+            each.close()
 
 
 async def serve(host: str, port: int, patterns: Sequence[str]) -> asyncio.Server:
@@ -154,7 +195,8 @@ def main(argv: Sequence[str]) -> None:  # pragma: no cover - it runs in a contai
         server = await serve("0.0.0.0", PORT, argv)
         print(LISTENING, flush=True)
         async with server:
-            await server.serve_forever()
+            # Docker keeps this input open only while the owning process is alive.
+            await asyncio.to_thread(sys.stdin.buffer.read, 1)
 
     asyncio.run(forever())
 

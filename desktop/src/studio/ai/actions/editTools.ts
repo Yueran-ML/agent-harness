@@ -39,7 +39,7 @@ export function reframeJob(timeline: string, clips: readonly string[], object: R
   return ids.length === 0 ? null : { kind: 'reframe', timeline, clips: ids, object };
 }
 
-/** Smart Reframe: the job `reframe` of the clips chosen, its object of interest found by itself (Auto). */
+/** Smart Reframe: the job `reframe` of the selected clips, its object of interest found by itself (Auto). */
 export function smartReframe(ctx: AiContext, timeline: string, clips: string[]): void {
   const job = reframeJob(timeline, clips, { auto: {} });
   if (job !== null) void ctx.jobs.ask(job);

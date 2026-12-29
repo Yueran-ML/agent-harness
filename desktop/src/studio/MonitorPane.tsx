@@ -11,7 +11,8 @@ import type { MonitorControls } from './useMonitor';
  * viewer does in DaVinci Resolve. Hidden, it keeps its transport and its place in the engine, and
  * its view is hidden.
  */
-export function MonitorPane({ controls, bridge, native, active, notice, onRetry, hidden = false, focused = false, onFocus, name, hint, switcher, tools, footer }: {
+export function MonitorPane({ controls, sourceMedia, bridge, native, active, notice, onRetry, hidden = false, focused = false, onFocus, name, hint, switcher, tools, footer }: {
+  sourceMedia?: import('./engine').Media | null;
   controls: MonitorControls; bridge: ViewerBridge; native: boolean; active: boolean; notice: ViewerNotice | null; onRetry: () => void;
   hidden?: boolean; focused?: boolean; onFocus?: (monitor: Monitor) => void;
   /** The name of what is loaded. */
@@ -43,7 +44,7 @@ export function MonitorPane({ controls, bridge, native, active, notice, onRetry,
       ? <p className="caption monitor-colour" role="alert" data-test="colour-failed">{words.colorFailed(controls.state.color_error)}</p>
       : controls.state?.monitor === 'timeline' && controls.state.color_pending
         && <p className="caption monitor-colour" role="status" aria-busy="true" data-test="colour-pending">{words.colorPending}</p>}
-    <Transport state={controls.state} rate={controls.rate} last={controls.last} frame={controls.frame} held={controls.held} onCommand={controls.run}
+    <Transport sourceMedia={sourceMedia} state={controls.state} rate={controls.rate} last={controls.last} frame={controls.frame} held={controls.held} onCommand={controls.run}
       onSeek={controls.seek} onDrag={controls.drag} onProxies={controls.proxies} />
   </section>;
 }

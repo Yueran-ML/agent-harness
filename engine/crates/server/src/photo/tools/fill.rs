@@ -581,6 +581,11 @@ impl Laying<'_> {
         let Some(on_layer) = meet(extent(base), picture_box(&back, grown(area, 1.0))) else {
             return Ok(set);
         };
+        let samples =
+            (on_layer[2].ceil() - on_layer[0].floor()) * (on_layer[3].ceil() - on_layer[1].floor());
+        if !samples.is_finite() || samples > 16_384.0 * 16_384.0 {
+            return Err(refused("too_large", "too many layer pixels for this fill"));
+        }
         for rect in blocks(on_layer, block_side(transform)) {
             let covering = picture_box(transform, rect_box(rect));
             if meet(covering, area).is_none() {

@@ -47,7 +47,7 @@ describe('what a model wrote', () => {
     expect(page).not.toContain('<a');
     expect(page).not.toContain('href');
     expect(page).toContain('<button type="button" class="link">the documentation</button>');
-    expect(page.match(/<button type="button" class="link">/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(page.match(/<button type="button" class="link">/g)?.length).toBe(3);
   });
 
   it('shows code as it was written, tags and all', () => {

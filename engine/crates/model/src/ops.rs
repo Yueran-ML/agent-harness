@@ -253,6 +253,20 @@ pub enum Op {
         #[serde(default)]
         index: Option<usize>,
     },
+    /// Relink an existing source to the same file after it was moved or renamed.
+    RelinkMedia {
+        /// The media already used by the project.
+        id: Id,
+        /// The inspected file. Only its path and identity replace the existing values.
+        media: Media,
+    },
+    /// Replace the inspected contents of the same source, preserving its pool id.
+    ReplaceMedia {
+        /// The media that was refreshed.
+        id: Id,
+        /// The new facts and settings, or the previous item when undoing.
+        media: Media,
+    },
     /// Take media that no clip uses away from the project.
     RemoveMedia {
         /// The media.
@@ -2923,7 +2937,20 @@ fn range_message(what: &str) -> String {
         "gain_db" => "the gain is not from -96 to 24 decibels".into(),
         "pan" => "the pan is not from -1 to 1".into(),
         "fade" => "the fades are not of frames that the clip has".into(),
-        "keys" => "a setting keeps one key at least: set_clip_keys puts a number there".into(),
+        "keys" => "use at least one key with strictly increasing frame numbers and finite Bezier handles whose horizontal positions are between 0 and 1".into(),
+        "track index" => "choose a different track position within this timeline".into(),
+        "angles" => "a multicam timeline needs one or more valid camera angles within its angle limit".into(),
+        "angle_track" => "the chosen camera angle has no track of the requested kind".into(),
+        "angle_unchanged" => "the requested camera angle is already active".into(),
+        "multicam" => "choose a multicam timeline for this operation".into(),
+        "rate" => "choose a frame rate compatible with the source and the clips using this timeline".into(),
+        "flatten" => "flattening requires normal speed, matching frame rates and plain media inside the angle".into(),
+        "level" => "only a crossfade has levels of -3, 0 or 3 dB".into(),
+        "source_in" => "choose an in point that fits the source at the timeline rate".into(),
+        "still" => "a still image cannot contain sound".into(),
+        "rotation" => "choose a rotation of 0, 90, 180 or 270 degrees".into(),
+        "media_width" => "media width must be positive".into(),
+        "media_height" => "media height must be positive".into(),
         "retime" => format!(
             "the speed points are not those of the clip: from 1 to {}, the first at frame 0, \
              each after the one before it and before the end of the clip",
@@ -3222,6 +3249,27 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
     match op {
         Op::AddMedia { media, index } => add_media(project, media, index),
         Op::RemoveMedia { id } => remove_media(project, &id),
+        Op::RelinkMedia { id, media } => relink_media(project, id, media),
+        Op::ReplaceMedia { id, media } => {
+            let index = project
+                .media
+                .iter()
+                .position(|m| m.id == id)
+                .ok_or_else(|| missing("media", &id))?;
+            if media.id != id || project.media[index].path != media.path {
+                return Err(range("media_identity"));
+            }
+            let before = std::mem::replace(&mut project.media[index], Shared::new(media));
+            // Check *every* use, including nested timelines and photo canvases.
+            if let Err(invalid) = project.check_all() {
+                project.media[index] = before;
+                return Err(invalid.error);
+            }
+            Ok(Op::ReplaceMedia {
+                id,
+                media: Shared::into_inner(before),
+            })
+        }
         Op::AddTimeline { timeline, index } => add_timeline(project, timeline, index),
         Op::RemoveTimeline { id } => remove_timeline(project, &id),
         Op::AddTrack {
@@ -3239,7 +3287,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             timeline,
             track,
             clip,
-        } => insert_clip(project, &timeline, &track, clip),
+        } => insert_clip(project, &timeline, &track, clip, None),
         Op::RemoveClip { timeline, id } => remove_clip(project, &timeline, &id),
         Op::MoveClip {
             timeline,
@@ -4145,6 +4193,28 @@ fn add_media(project: &mut Project, mut media: Media, index: Option<usize>) -> R
     Ok(Op::RemoveMedia { id })
 }
 
+fn relink_media(project: &mut Project, id: Id, mut media: Media) -> Result<Op, OpError> {
+    let current = project
+        .media
+        .iter_mut()
+        .find(|m| m.id == id)
+        .ok_or_else(|| missing("media", &id))?;
+    // The existing source facts, proxy, analysis and edit timing remain valid only
+    // for the same content. A copy can have a different modification time.
+    if media.identity.size != current.identity.size
+        || media.identity.digest != current.identity.digest
+    {
+        return Err(range("media_identity"));
+    }
+    if media.path.is_empty() || media.path.contains('\0') {
+        return Err(range("media_path"));
+    }
+    within("modified_us", media.identity.modified_us.into())?;
+    std::mem::swap(&mut current.path, &mut media.path);
+    std::mem::swap(&mut current.identity, &mut media.identity);
+    Ok(Op::RelinkMedia { id, media })
+}
+
 fn set_proxy(project: &mut Project, id: &str, proxy: Option<Proxy>) -> Result<Op, OpError> {
     let media = project
         .media
@@ -4416,11 +4486,52 @@ fn move_track(
     })
 }
 
+/// During a blade only new halves are inserted. The counter advances past every id it
+/// hands out, so only ids already ahead of it at the start can collide. Check all tracks
+/// once for a batch instead of scanning every timeline for each new half and link.
+pub(crate) struct BladeIds {
+    clips: Vec<Id>,
+    links: Vec<Id>,
+}
+
+impl BladeIds {
+    pub(crate) fn of(project: &Project) -> Self {
+        let mut clips = Vec::new();
+        let mut links = Vec::new();
+        let ahead = |id: &str, letter| number_in(id, letter).is_some_and(|n| n >= project.next_id);
+        for clip in clips_of(project) {
+            if ahead(&clip.id, 'c') {
+                clips.push(clip.id.clone());
+            }
+            if let Some(link) = &clip.link {
+                if ahead(link, 'g') {
+                    links.push(link.clone());
+                }
+            }
+        }
+        Self { clips, links }
+    }
+}
+
+/// The same operation and inverse as an insert through `apply_done`.
+pub(crate) fn insert_half(
+    project: &mut Project,
+    timeline: &str,
+    track: &str,
+    clip: Clip,
+    ids: &BladeIds,
+) -> Result<(Op, Op), OpError> {
+    let inverse = insert_clip(project, timeline, track, clip, Some(ids))?;
+    let done = added(project, &inverse).expect("the half just inserted");
+    Ok((done, inverse))
+}
+
 fn insert_clip(
     project: &mut Project,
     timeline_id: &str,
     track_id: &str,
     mut clip: Clip,
+    blade: Option<&BladeIds>,
 ) -> Result<Op, OpError> {
     let t = timeline_at(project, timeline_id)?;
     let timeline = &project.timelines[t];
@@ -4429,13 +4540,20 @@ fn insert_clip(
     let held = |id: &str| clips_of(project).any(|c| c.id == id);
     let mut counter = Counter::of(project);
     if clip.id.is_empty() {
-        clip.id = counter.make('c', held)?;
+        clip.id = counter.make('c', |id| {
+            blade.map_or_else(|| held(id), |ids| ids.clips.iter().any(|c| c == id))
+        })?;
     } else if held(&clip.id) {
         return Err(taken("clip", &clip.id));
     } else {
         counter.check(&clip.id)?;
     }
-    link(&mut counter, &mut clip.link, |id| linked(project, id))?;
+    link(&mut counter, &mut clip.link, |id| {
+        blade.map_or_else(
+            || linked(project, id),
+            |ids| ids.links.iter().any(|g| g == id),
+        )
+    })?;
     marking::name(&mut counter, &mut clip.markers)?;
     clip.grade.sort_links();
     grade::check_ids(&counter, &clip.grade)?;
@@ -4558,7 +4676,9 @@ fn shift_clips(
     order(&mut moved);
     if let Some(pair) = moved.clips.windows(2).find(|p| overlap(&p[0], &p[1])) {
         return Err(OpError::Overlap {
-            with: pair[0].id.clone(),
+            with: pair[usize::from(selected.contains(pair[0].id.as_str()))]
+                .id
+                .clone(),
         });
     }
     // Both ends of each transition moved by the same amount (or neither moved). Their
@@ -4621,7 +4741,9 @@ fn shift_cues(
         .find(|p| p[1].start < p[0].start + p[0].length)
     {
         return Err(OpError::CueOverlap {
-            with: pair[0].id.clone(),
+            with: pair[usize::from(selected.contains(pair[0].id.as_str()))]
+                .id
+                .clone(),
         });
     }
     project.timelines[t].tracks[r].cues = moved;
@@ -5155,13 +5277,13 @@ fn set_media(
         }
         if let Some(width) = picture.width {
             if width == 0 {
-                return Err(range("width"));
+                return Err(range("media_width"));
             }
             video.width = width;
         }
         if let Some(height) = picture.height {
             if height == 0 {
-                return Err(range("height"));
+                return Err(range("media_height"));
             }
             video.height = height;
         }
@@ -7040,6 +7162,25 @@ mod tests {
         apply(&mut project, inverse).unwrap();
         assert_eq!(project.timelines[0].tracks[0].clips.len(), 1);
         assert_eq!(project.next_id, 4, "next_id never goes back");
+    }
+
+    #[test]
+    fn a_batch_of_halves_skips_the_same_occupied_ids_as_individual_inserts() {
+        let mut project = Project::sample();
+        let existing = &mut project.timelines[0].tracks[0].clips[0];
+        existing.id = "c3".into();
+        existing.link = Some("g5".into());
+        let ids = BladeIds::of(&project);
+        let mut individual = project.clone();
+        for start in [150, 200] {
+            let mut half = clip("", "m1", start, 50);
+            half.link = Some(String::new());
+            let expected = apply_done(&mut individual, insert("V1", half.clone())).unwrap();
+            let actual = insert_half(&mut project, "t1", "V1", half, &ids).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(project, individual);
+        }
+        assert_eq!(project.next_id, 9);
     }
 
     #[test]
@@ -9997,6 +10138,26 @@ mod tests {
     }
 
     #[test]
+    fn relinking_a_moved_recording_keeps_edits_and_can_be_undone() {
+        let project = Project::sample();
+        let mut moved = Media::clone(&project.media[0]);
+        moved.path = "C:/moved/talk.mp4".into();
+        moved.name = "new name".into();
+        moved.identity.modified_us += 10;
+        let relink = |media| Op::RelinkMedia {
+            id: "m1".into(),
+            media,
+        };
+        let after = round_trip(&project, relink(moved.clone()));
+        assert_eq!(after.media[0].path, moved.path);
+        assert_eq!(after.media[0].identity, moved.identity);
+        assert_eq!(after.media[0].name, project.media[0].name);
+        assert_eq!(after.timelines, project.timelines);
+        moved.identity.size += 1;
+        assert_eq!(refused(relink(moved)), range("media_identity"));
+    }
+
+    #[test]
     fn media_is_renamed_put_in_a_bin_and_marked() {
         let at = |ticks| {
             Some(Some(Time {
@@ -10150,11 +10311,11 @@ mod tests {
     fn the_picture_of_media_is_refused_where_it_is_no_picture_and_set_as_it_is_makes_no_step() {
         assert_eq!(
             refused(set_picture("m1", Some((0, 1080)), None, None)),
-            range("width")
+            range("media_width")
         );
         assert_eq!(
             refused(set_picture("m1", Some((1920, 0)), None, None)),
-            range("height")
+            range("media_height")
         );
         for turn in [45, -90, 360] {
             assert_eq!(

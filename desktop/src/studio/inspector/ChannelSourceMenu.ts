@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
 import type { MenuItem } from '../color/ColorMenu';
 import { callEngine, type ChannelMap, type ChannelSource, type Clip, type Media, type Timeline, type Track } from '../engine';
-import { useFairlightText } from '../fairlight/words';
+import { useFairlightText, useFailureText } from '../fairlight/words';
 import { automaticChannels, channelSources } from '../media/audioLayout';
 import { clipLocations } from '../timeline/selection';
 
@@ -17,6 +17,7 @@ export function useChannelSourceMenu(props: {
   timeline: Timeline | null; media: readonly Media[];
 }) {
   const t = useFairlightText();
+  const failure = useFailureText();
   const now = useRef(props); now.current = props;
   const live = useRef(true), busy = useRef(false);
   const [pending, setPending] = useState(false), [problem, setProblem] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export function useChannelSourceMenu(props: {
           ops: [{ op: 'set_clip', timeline: current.timeline!.id, id: clip.id, channels }],
         }, { expectedSession: captured.session });
       } catch (error) {
-        if (live.current && now.current.session === captured.session) setProblem(`${t('Could not change channel source.')} ${error instanceof Error ? error.message : String(error)}`);
+        if (live.current && now.current.session === captured.session) setProblem(`${t('Could not change channel source.')} ${failure(error)}`);
       } finally { busy.current = false; if (live.current) setPending(false); }
     };
     const choices = (index: number): MenuItem[] => {

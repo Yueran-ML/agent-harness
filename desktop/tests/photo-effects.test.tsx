@@ -179,7 +179,7 @@ describe('the Effects tab', () => {
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_effects', photo: 'p1', effects: { noise: { ...NOISE_DEFAULT } } }]);
     view.catchUp();
-    fireEvent.focus(field('sharpen-radius'));
+    field('sharpen-radius').focus();
     fireEvent.change(field('sharpen-radius'), { target: { value: '5' } });
     fireEvent.keyDown(field('sharpen-radius'), { key: 'Enter' });
     await settle();
@@ -197,7 +197,7 @@ describe('the Effects tab', () => {
     const effects: PhotoEffects = { noise: { ...NOISE_DEFAULT, luminance: 0.4 } };
     mount(given, photoWith('p1', effects));
     await settle();
-    fireEvent.focus(field('sharpen-radius'));
+    field('sharpen-radius').focus();
     fireEvent.change(field('sharpen-radius'), { target: { value: '2' } });
     fireEvent.keyDown(field('sharpen-radius'), composing('Enter'));
     await settle();
@@ -219,6 +219,7 @@ describe('the Effects tab', () => {
       { op: 'set_photo_effects', photo: 'p1', effects: { ...SHARPENED, vignette: { ...VIGNETTE_DEFAULT, style: 'color_priority' } } },
     ]);
     view.catchUp();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(the('effects-reset'));
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_effects', photo: 'p1', effects: null }]);
@@ -231,7 +232,7 @@ describe('the Effects tab', () => {
     const view = mount(given, first, [first, second]);
     await settle();
     expect(the('effects-chosen').textContent).toBe(en.label.studio.media.selected(2));
-    fireEvent.focus(field('grain-amount'));
+    field('grain-amount').focus();
     fireEvent.change(field('grain-amount'), { target: { value: '20' } });
     fireEvent.keyDown(field('grain-amount'), { key: 'Enter' });
     await settle();
@@ -240,6 +241,7 @@ describe('the Effects tab', () => {
       { op: 'set_photo_effects', photo: 'p2', effects: { grain: { ...GRAIN_DEFAULT, amount: 0.2 } } },
     ]);
     view.catchUp();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(the('effects-reset'));
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_effects', photo: 'p1', effects: null }]);

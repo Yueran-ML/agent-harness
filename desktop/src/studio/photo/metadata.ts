@@ -1,6 +1,6 @@
 /**
  * What the EXIF of the file of a still says, as the File tab of the Photo page shows it: read by the engine when it is asked for
- * (`media.metadata`), and kept for the session, so that going along the filmstrip asks once for each file.
+ * (`media.metadata`), and kept for the session, so that going along the videostrip asks once for each file.
  */
 import { useEffect, useState } from 'react';
 import type { EngineBridge } from '../../bridge';

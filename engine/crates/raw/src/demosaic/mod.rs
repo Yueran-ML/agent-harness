@@ -27,3 +27,39 @@ pub use directional::directional;
 pub use menon::menon;
 pub use superpixel::superpixel;
 pub use xtrans::{cells, xtrans};
+
+/// Independent rows of an immutable input. Limit workers because several
+/// readers can develop stills concurrently during a batch export.
+fn bands<T: Default + Clone + Send>(
+    width: usize,
+    height: usize,
+    make: impl Fn(usize, usize) -> T + Sync,
+) -> Vec<T> {
+    let mut output = vec![T::default(); width * height];
+    if output.is_empty() {
+        return output;
+    }
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8)
+        .min(output.len().div_ceil(262_144));
+    let rows = height.div_ceil(threads);
+    let fill = |first: usize, band: &mut [T]| {
+        for (row, line) in band.chunks_exact_mut(width).enumerate() {
+            for (column, slot) in line.iter_mut().enumerate() {
+                *slot = make(column, first + row);
+            }
+        }
+    };
+    if threads == 1 {
+        fill(0, &mut output);
+    } else {
+        std::thread::scope(|scope| {
+            for (index, band) in output.chunks_mut(rows * width).enumerate() {
+                let fill = &fill;
+                scope.spawn(move || fill(index * rows, band));
+            }
+        });
+    }
+    output
+}

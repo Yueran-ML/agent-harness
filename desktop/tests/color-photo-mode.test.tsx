@@ -134,7 +134,7 @@ describe('the Color page grading photos', () => {
     // All Photos, in the order of the project; the first is current and shown in place of the timeline.
     expect(stripIds()).toEqual(['p1', 'p2', 'p3']);
     expect(card('p1').dataset.current).toBeDefined();
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p1' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p1', ants: false });
     expect(calls(bridge, 'photo.thumbnail').flatMap(each => (each as { photos: string[] }).photos).sort()).toEqual(['p1', 'p2', 'p3']);
     expect(calls(bridge, 'photo.thumbnail').every(each => (each as { height: number }).height === 90)).toBe(true);
     expect(document.querySelector('[data-test="color-photo-size"]')!.textContent).toBe('6000 × 4000');
@@ -161,10 +161,10 @@ describe('the Color page grading photos', () => {
     expect([...document.querySelectorAll<HTMLOptionElement>('[data-test="photo-album-picker"] option')].map(each => each.textContent))
       .toEqual(['All Photos', 'Trip', '\u2003Day']);
     expect(stripIds()).toEqual(['p2', 'p3']);
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2', ants: false });
     fireEvent.click(card('p3'));
     await settle();
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p3' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p3', ants: false });
     expect(card('p3').dataset.current).toBeDefined();
 
     // The clips again: the timeline monitor shows its timeline, and the page is as it was.
@@ -178,7 +178,7 @@ describe('the Color page grading photos', () => {
     // As it comes back to photos, the album and the photo are those it left.
     await gradePhotos();
     expect(stripIds()).toEqual(['p2', 'p3']);
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p3' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p3', ants: false });
   });
 
   it('is opened on a photo by the Photo page, and keeps grading photos from page to page', async () => {
@@ -192,7 +192,7 @@ describe('the Color page grading photos', () => {
     expect(screen.getByRole('tab', { name: 'Color' }).getAttribute('aria-selected')).toBe('true');
     expect(subjectPicker().value).toBe('photos');
     expect(card('p2').dataset.current).toBeDefined();
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2', ants: false });
     // Left for the Edit page, the timeline is shown again; back on the Color page, the photo is graded again.
     fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
     await settle();
@@ -200,16 +200,16 @@ describe('the Color page grading photos', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Color' }));
     await settle();
     expect(subjectPicker().value).toBe('photos');
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2', ants: false });
   });
 
   it('goes from photo to photo with Up and Down and the arrows of the strip, and copies whole grades between them', async () => {
     const { bridge } = await mountPhotos();
     await gradePhotos();
     await key('ArrowDown'); await settle();
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p2', ants: false });
     await key('ArrowUp'); await settle();
-    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p1' });
+    expect(lastPhotoShown(bridge)).toEqual({ photo: 'p1', ants: false });
     const strip = document.querySelector<HTMLElement>('[data-test="color-photo-strip"]')!;
     fireEvent.keyDown(strip, { key: 'End' }); await settle();
     expect(card('p3').dataset.current).toBeDefined();
@@ -271,7 +271,7 @@ describe('the viewer of a photo', () => {
     bridge.call.mockImplementationOnce(async () => ({ ok: false, error: { code: -32002, message: 'the picture of p2 cannot be read', data: { reason: 'not_found' } } }));
     await key('ArrowDown'); await settle();
     const note = document.querySelector<HTMLElement>('[data-test="color-photo-note"]')!;
-    expect([note.textContent, note.title]).toEqual(['The viewer cannot show this photo.', 'the picture of p2 cannot be read']);
+    expect([note.textContent, note.title]).toEqual(['The viewer cannot show this photo. · the picture of p2 cannot be readRetry', 'the picture of p2 cannot be read']);
   });
 });
 
@@ -282,11 +282,11 @@ describe('Live Preview of a LUT on a photo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'LUTs' }));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'LUT browser options' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Live Preview' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Live Preview' }));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'LUT browser options' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Hover Scrub Preview' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Thumbnail and Viewer' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Thumbnail and Viewer' }));
     await settle();
     const picture = document.querySelector<HTMLElement>('[data-test="lut"][data-lut="shaper.cube"] [data-test="lut-picture"]')!;
     fireEvent.pointerEnter(picture, { clientX: 25 });

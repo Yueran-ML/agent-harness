@@ -16,12 +16,13 @@ import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
 from bench import check, generate, table
 from bench.check import TASKS
+from bench.grade import GradingError
 from bench.ollama import MODELS, Ollama
 from bench.run import (
     VARIANTS,
@@ -94,7 +95,13 @@ def run_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--repeats", type=int, default=1, help="how many attempts at each task")
     parser.add_argument("--jobs", type=int, default=4, help="how many attempts at a time")
-    parser.add_argument("--sandbox", choices=("docker", "none"), default="docker")
+    parser.add_argument(
+        "--sandbox",
+        choices=("docker", "none"),
+        default="docker",
+        help="Execution policy for model commands. Grading code always needs Docker. "
+        "Supply API keys using the provider's environment variable.",
+    )
     parser.add_argument("--patch", type=Path, help="a YAML list of more changes to the profile")
     parser.add_argument("--out", type=Path, required=True, help="the directory of the run")
     return parser
@@ -141,6 +148,9 @@ def run(argv: list[str]) -> int:
             of the run lies in a repository. Nothing was started then.
     """
     arguments = run_parser().parse_args(argv)
+    arguments.out = arguments.out.expanduser().resolve()
+    if arguments.jobs < 1 or arguments.repeats < 1:
+        raise SystemExit("--jobs and --repeats must be positive")
     model = Model(arguments.provider, arguments.model, arguments.base_url, arguments.context_window)
     chosen = attempts_of(arguments, model)
     try:
@@ -149,7 +159,12 @@ def run(argv: list[str]) -> int:
         raise SystemExit(str(error)) from None
     extra: list[dict[str, Any]] = []
     if arguments.patch is not None:
-        extra = yaml.safe_load(arguments.patch.read_text(encoding="utf-8")) or []
+        listed: object = yaml.safe_load(arguments.patch.read_text(encoding="utf-8")) or []
+        if not isinstance(listed, list) or not all(
+            isinstance(item, dict) for item in cast("list[object]", listed)
+        ):
+            raise SystemExit("--patch must contain a YAML list of mappings")
+        extra = cast("list[dict[str, Any]]", listed)
 
     async def attempts() -> None:
         if not arguments.ollama:
@@ -232,6 +247,21 @@ COMMANDS: dict[str, Callable[[list[str]], int]] = {
 def main(argv: list[str]) -> int:
     """Run a command of the benchmark. Return what it returns, or 2 if there is no such command."""
     if not argv or argv[0] not in COMMANDS:
-        print(USAGE, file=sys.stderr)
-        return 2
-    return COMMANDS[argv[0]](argv[1:])
+        help_requested = not argv or argv[0] in {"-h", "--help"}
+        output = sys.stdout if help_requested else sys.stderr
+        print(USAGE, file=output)
+        print(
+            "  check     Validate task fixtures and reference answers\n"
+            "  generate  Generate benchmark tasks\n"
+            "  run       Run or resume model attempts\n"
+            "  judge     Regrade recorded attempts\n"
+            "  table     Summarize results\n"
+            "Use python -m bench COMMAND --help for options.",
+            file=output,
+        )
+        return 0 if help_requested else 2
+    try:
+        return COMMANDS[argv[0]](argv[1:])
+    except (RunError, GradingError, OSError, yaml.YAMLError) as error:
+        print(error, file=sys.stderr)
+        return 1

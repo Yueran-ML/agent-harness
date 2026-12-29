@@ -20,7 +20,7 @@ import {
 
 /** The variables that the name of the file of a job of one film may hold, which the engine fills when the job starts (PROTOCOL.md, "The name of the file"). */
 export const NAME_VARIABLES = ['timeline', 'project', 'preset', 'codec', 'resolution', 'width', 'height', 'fps', 'date', 'time', 'counter'] as const;
-/** The variables that the names of the films of Individual Clips may hold (PROTOCOL.md, "Each clip as a file of its own"). */
+/** The variables that the names of the videos of Individual Clips may hold (PROTOCOL.md, "Each clip as a file of its own"). */
 export const CLIP_NAME_VARIABLES = ['stem', 'index', 'clip', 'reel', 'track'] as const;
 /** Those of them that the export fills for each film, which the name of the file of a job of clips may hold in the place of `clipName`. */
 export const EACH_CLIP_VARIABLES = ['clip', 'reel', 'index', 'track'] as const;
@@ -35,11 +35,11 @@ export const rendersClips = (form: Pick<DeliverForm, 'mode' | 'video'>): boolean
 export function fileVariablesOf(form: Pick<DeliverForm, 'mode' | 'video'>): readonly string[] {
   return rendersClips(form) ? [...QUEUE_VARIABLES_OF_CLIPS, ...EACH_CLIP_VARIABLES] : NAME_VARIABLES;
 }
-/** The variables that the names of the films of a job of clips may hold: those of each clip, and those of the queue beside them. */
+/** The variables that the names of the videos of a job of clips may hold: those of each clip, and those of the queue beside them. */
 export const CLIP_PATTERN_VARIABLES: readonly string[] = [...CLIP_NAME_VARIABLES, ...QUEUE_VARIABLES_OF_CLIPS];
 /** The name of a file as it is at first: after its timeline. */
 export const FIRST_FILE = '{timeline}';
-/** The names of the films of Individual Clips as they are at first, as the engine names them where none is given. */
+/** The names of the videos of Individual Clips as they are at first, as the engine names them where none is given. */
 export const FIRST_CLIP_NAME = '{stem}_{index}';
 
 /** The watermark of the form: none, a picture that was chosen in the dialog, or a line of text. */
@@ -54,7 +54,7 @@ export interface WatermarkForm {
   opacity: number;
 }
 /** The line of data of the form: its parts, and where it is put. */
-export interface DataForm { timecode: boolean; sourceTimecode: boolean; clipName: boolean; frame: boolean; text: string; background: boolean; anchor: RenderAnchor }
+export interface DataForm { timecode: boolean; sourceTimecode: boolean; clipName: boolean; frame: boolean; text: string; background: boolean; anchor: RenderAnchor; size?: number }
 
 export interface DeliverForm {
   /** The name of the file without its folder and its extension; it may hold variables. */
@@ -64,7 +64,7 @@ export interface DeliverForm {
   replace: boolean;
   /** One film, or each clip as a file of its own. */
   mode: 'single' | 'clips';
-  /** Of Individual Clips: the tracks of picture whose clips are rendered (none: the lowest), the handles and the names of the films. */
+  /** Of Individual Clips: the tracks of picture whose clips are rendered (none: the lowest), the handles and the names of the videos. */
   clipTracks: string[];
   handles: number;
   clipName: string;
@@ -91,7 +91,7 @@ export interface DeliverForm {
   soundBitrate: 128000 | 192000 | 256000 | 320000;
   /** Null: the rate of the timeline. */
   soundRate: number | null;
-  /** None: the bus monitored. One: that bus. More: a track of sound for each, of a film. */
+  /** None: the bus monitored. One: that bus. More: a audio track for each, of a film. */
   buses: string[];
   splitChannels: boolean;
   normalize: { standard: string; target: number | null; mode: 'normalize' | 'optimize' } | null;
@@ -100,7 +100,7 @@ export interface DeliverForm {
   subtitleFormats: RenderSubtitleFormat[];
   watermark: WatermarkForm;
   data: DataForm;
-  /** The light of the content: as it is measured while the film is written, given in nits, or measured in a pass of its own first. */
+  /** The light of the content: as it is measured while the video is written, given in nits, or measured in a pass of its own first. */
   light: 'written' | 'given' | 'measure';
   maxCll: number;
   maxFall: number;
@@ -163,13 +163,19 @@ export function soundCodecOf(form: DeliverForm): SoundCodec {
 }
 
 /** The `audio` of the export of a form, or nothing where it asks nothing of the sound. */
-function audioOf(form: DeliverForm): RenderAudio | undefined {
+export function monoOpus(form: DeliverForm, timeline?: Timeline | null): boolean {
+  return soundCodecOf(form) === 'opus' && ((form.video && form.splitChannels) ||
+    !!timeline?.buses?.some(bus => bus.format === 'mono' && (form.buses.length > 0
+      ? form.buses.includes(bus.id) : bus.id === timeline.audio?.monitor)));
+}
+
+function audioOf(form: DeliverForm, timeline?: Timeline): RenderAudio | undefined {
   const film = form.video && isFilm(form.extension);
   const asked = soundOf(form);
   const codec = asked ?? defaultSoundOf(form.extension);
   const audio: RenderAudio = {};
   if (asked !== null) audio.codec = asked;
-  if (takesBitrate(codec) && form.soundBitrate !== 192000) audio.bitrate = form.soundBitrate;
+  if (takesBitrate(codec) && form.soundBitrate !== 192000) audio.bitrate = monoOpus(form, timeline) && form.soundBitrate > 256000 ? 256000 : form.soundBitrate;
   const rates = SOUND_RATES[codec];
   if (form.soundRate !== null && form.extension !== 'mxf' && (rates === null || rates.includes(form.soundRate))) audio.rate = form.soundRate;
   // Several buses, and a track for each channel, are of a film; the sound alone is one track.
@@ -205,6 +211,7 @@ function burnInOf(form: DeliverForm): RenderBurnIn | undefined {
   const line = data.text.trim();
   if (data.timecode || data.sourceTimecode || data.clipName || data.frame || line !== '') {
     burn.data = {
+      ...(data.size === undefined ? {} : { size: data.size }),
       ...(data.timecode ? { timecode: true } : {}), ...(data.sourceTimecode ? { source_timecode: true } : {}), ...(data.clipName ? { clip_name: true } : {}),
       ...(data.frame ? { frame: true } : {}), ...(line === '' ? {} : { text: line }), ...(data.background ? {} : { background: false }), anchor: data.anchor,
     };
@@ -212,14 +219,14 @@ function burnInOf(form: DeliverForm): RenderBurnIn | undefined {
   return burn.watermark === undefined && burn.data === undefined ? undefined : burn;
 }
 
-/** Whether the film of a form may carry HDR Vivid: HEVC of 10 bits in `.mp4` or `.mov`. The output of the project being of PQ is the page's to know. */
+/** Whether the video of a form may carry HDR Vivid: HEVC of 10 bits in `.mp4` or `.mov`. The output of the project being of PQ is the page's to know. */
 export function formCarriesVivid(form: Pick<DeliverForm, 'video' | 'codec' | 'extension' | 'profile'>): boolean {
   return form.video && carriesVivid(form.codec, form.extension, form.profile);
 }
 
 /**
  * The `hdr` of the export of a form, of a film whose output is of PQ; nothing where it asks nothing. HDR Vivid is what its panel
- * gave, as it gave it, where it is on and the film may carry it: nothing of it is made or left out here.
+ * gave, as it gave it, where it is on and the video may carry it: nothing of it is made or left out here.
  */
 function hdrOf(form: DeliverForm): RenderHdr | undefined {
   const hdr: RenderHdr = {};
@@ -244,7 +251,7 @@ function subtitlesOf(form: DeliverForm, timeline: Timeline): { tracks: string[];
  * is of PQ: only then is anything asked of its HDR.
  */
 export function optionsOf(form: DeliverForm, timeline: Timeline, range: { from: number; to: number } | null, pq: boolean): RenderOptions {
-  const audio = audioOf(form);
+  const audio = audioOf(form, timeline);
   const subtitles = subtitlesOf(form, timeline);
   const formats = subtitles.formats.length === 1 && subtitles.formats[0] === 'srt' ? [] : subtitles.formats;
   const common = {
@@ -254,7 +261,7 @@ export function optionsOf(form: DeliverForm, timeline: Timeline, range: { from: 
   if (!form.video || !isFilm(form.extension)) return { ...common, video: null };
   const control = RATE_CONTROL[form.codec];
   const alpha = form.alpha && form.profile !== null && ALPHA_PROFILES.includes(form.profile) && form.codec === 'prores';
-  // A film with alpha takes nothing that is burned in.
+  // A video with alpha takes nothing that is burned in.
   const burn = alpha ? undefined : burnInOf(form);
   const hdr = pq ? hdrOf(form) : undefined;
   const start = form.startTimecode.trim();
@@ -377,7 +384,7 @@ export function formOf(settings: FormSettings, extension: string, base: DeliverF
     },
     data: data === undefined ? first.data : {
       timecode: data.timecode === true, sourceTimecode: data.source_timecode === true, clipName: data.clip_name === true, frame: data.frame === true,
-      text: data.text ?? '', background: data.background !== false, anchor: anchor(data.anchor, 'bottom'),
+      text: data.text ?? '', background: data.background !== false, anchor: anchor(data.anchor, 'bottom'), ...(data.size === undefined ? {} : { size: data.size }),
     },
     light: hdr.light === 'measure' ? 'measure' : hdr.light === undefined ? 'written' : 'given',
     maxCll: typeof hdr.light === 'object' ? hdr.light.max_cll : first.maxCll,
@@ -388,6 +395,7 @@ export function formOf(settings: FormSettings, extension: string, base: DeliverF
   if (!whole) return kept;
   return {
     ...kept,
+    useRenderCache: settings.use_render_cache === true,
     file: dot > 0 ? leaf.slice(0, dot) : leaf !== '' ? leaf : base.file,
     replace: settings.replace === true,
     clipTracks: settings.clips?.tracks ?? [],
@@ -425,7 +433,7 @@ export function problemsOf(form: DeliverForm, startTimecodeOk: boolean): FormPro
   const clips = rendersClips(form);
   const named = variablesOf(form.file);
   const pattern = form.clipName.trim();
-  // The names of the films, where the form gives any: the pattern as it is at first is the engine's own, and is not asked for.
+  // The names of the videos, where the form gives any: the pattern as it is at first is the engine's own, and is not asked for.
   const films = clips && pattern !== '' && pattern !== FIRST_CLIP_NAME ? variablesOf(pattern) : null;
   const taken = [...fileVariablesOf(form), ...RESOLVE_NAMES, ...(clips ? RESOLVE_CLIP_NAMES : [])];
   if (!named.braces || films?.braces === false) problems.push('braces');

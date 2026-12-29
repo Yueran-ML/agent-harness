@@ -61,7 +61,7 @@ describe('timeline editing by pointer and keys', () => {
     click('c2', { ctrlKey: true });
     expect(node('c2').getAttribute('aria-selected')).toBe('false');
     fireEvent.keyDown(root(), { key: 'Backspace' }); await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'lift', timeline: 't1', clips: ['c1'], linked: false }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'lift', timeline: 't1', clips: ['c1'], linked: false }] }, { expectedSession: 1 });
   });
   it('previews and snaps a move without changing clips or calling the engine, then commits once on release', async () => {
     const { call } = mount();
@@ -73,7 +73,7 @@ describe('timeline editing by pointer and keys', () => {
     expect(call).not.toHaveBeenCalled();
     fireEvent.pointerUp(root(), pointer(59)); await settle();
     fireEvent.pointerUp(root(), pointer(59));
-    expect(call.mock.calls).toEqual([['transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 30, linked: true, clips: ['c1'], overwrite: true }] }]]);
+    expect(call.mock.calls).toEqual([['transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 30, linked: true, clips: ['c1'], overwrite: true }] }, { expectedSession: 1 }]]);
     expect(document.querySelector('[data-preview]')).toBeNull();
   });
   it('turns snapping off with N for one drag only, as DaVinci Resolve (it is as it was when the drag ends)', async () => {
@@ -87,12 +87,12 @@ describe('timeline editing by pointer and keys', () => {
     expect(document.querySelector<HTMLElement>('[data-preview="c1"]')?.style.left).toBe(`${HEADER_WIDTH + 156}px`);
     expect(snapping()).toBe('true');
     fireEvent.pointerMove(root(), pointer(59)); fireEvent.pointerUp(root(), pointer(59)); await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 29, linked: true, clips: ['c1'], overwrite: true }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 29, linked: true, clips: ['c1'], overwrite: true }] }, { expectedSession: 1 });
     // The next drag snaps again; N twice is as without it.
     fireEvent.pointerDown(node(), pointer(30)); fireEvent.pointerMove(root(), pointer(59));
     fireEvent.keyDown(root(), { key: 'n' }); fireEvent.keyDown(root(), { key: 'n' });
     fireEvent.pointerUp(root(), pointer(59)); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 30, linked: true, clips: ['c1'], overwrite: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 30, linked: true, clips: ['c1'], overwrite: true }] }, { expectedSession: 1 });
     // Outside a drag, N turns snapping off and keeps it so.
     fireEvent.keyDown(root(), { key: 'n' });
     expect(snapping()).toBe('false');
@@ -110,7 +110,7 @@ describe('timeline editing by pointer and keys', () => {
       { edit: 'trim', timeline: 't1', clip: 'c1', edge: 'out', delta: -10, ripple: false, linked: false },
       { edit: 'trim', timeline: 't1', clip: 'c2', edge: 'in', delta: 20, ripple: false, linked: false },
       { op: 'insert_clip', timeline: 't1', track: 'v1', clip: copy },
-    ] }]]);
+    ] }, { expectedSession: 1 }]]);
     // Let go without Alt, it is a move.
     call.mockClear();
     fireEvent.pointerDown(node(), pointer(30, { altKey: true })); fireEvent.pointerMove(root(), pointer(80, { altKey: true }));
@@ -151,14 +151,14 @@ describe('timeline editing by pointer and keys', () => {
     fireEvent.pointerDown(node(), pointer(11));
     fireEvent.pointerMove(root(), pointer(16));
     fireEvent.pointerUp(root(), pointer(16)); await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'trim', timeline: 't1', delta: 5, linked: true, clip: 'c1', edge: 'in', ripple: true }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'trim', timeline: 't1', delta: 5, linked: true, clip: 'c1', edge: 'in', ripple: true }] }, { expectedSession: 1 });
   });
   it('moves an already selected clip with Ctrl held without toggling it off, overwriting as a plain drag does', async () => {
     const { call } = mount(); click();
     fireEvent.pointerDown(node(), pointer(30, { ctrlKey: true }));
     fireEvent.pointerMove(root(), pointer(80, { ctrlKey: true }));
     fireEvent.pointerUp(root(), pointer(80, { ctrlKey: true })); await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 50, clips: ['c1'], linked: true, overwrite: true }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', delta: 50, clips: ['c1'], linked: true, overwrite: true }] }, { expectedSession: 1 });
     expect(node().getAttribute('aria-selected')).toBe('true');
   });
   it.each([
@@ -168,19 +168,19 @@ describe('timeline editing by pointer and keys', () => {
     fireEvent.keyDown(root(), { key: 't' });
     fireEvent.pointerDown(node(), pointer(30, { clientY }));
     fireEvent.pointerMove(root(), pointer(40, { clientY })); fireEvent.pointerUp(root(), pointer(40, { clientY })); await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit, timeline: 't1', delta: 10, linked: true, clip: 'c1' }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit, timeline: 't1', delta: 10, linked: true, clip: 'c1' }] }, { expectedSession: 1 });
   });
   it('rolls a shared cut, shuffles in with Ctrl+Shift-drag, shows what a drag overwrites, and changes only tracks with Shift', async () => {
     const { call } = mount(timeline([clip('c1', 10, 60), clip('c2', 70, 60)]));
     fireEvent.pointerDown(node(), pointer(69.75));
     fireEvent.pointerMove(root(), pointer(79.75)); fireEvent.pointerUp(root(), pointer(79.75)); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'roll', timeline: 't1', left: 'c1', right: 'c2', delta: 10, linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'roll', timeline: 't1', left: 'c1', right: 'c2', delta: 10, linked: true }] }, { expectedSession: 1 });
     const shuffle = { shiftKey: true, ctrlKey: true };
     fireEvent.pointerDown(node(), pointer(30, shuffle));
     fireEvent.pointerMove(root(), pointer(90, shuffle));
     expect(document.querySelector('[data-covered]')).toBeNull();
     fireEvent.pointerUp(root(), pointer(90, shuffle)); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'insert_move', timeline: 't1', clips: ['c1'], at: 70, linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'insert_move', timeline: 't1', clips: ['c1'], at: 70, linked: true }] }, { expectedSession: 1 });
     // A plain drag onto c2 shows the part of it that it would overwrite.
     fireEvent.pointerDown(node(), pointer(30));
     fireEvent.pointerMove(root(), pointer(60));
@@ -206,7 +206,7 @@ describe('timeline editing by pointer and keys', () => {
     click(); click('c2', { ctrlKey: true });
     fireEvent.pointerDown(node(), pointer(30));
     fireEvent.pointerMove(root(), pointer(40)); fireEvent.pointerUp(root(), pointer(40)); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', clips: ['c1', 'c2'], delta: 10, to_track: 'v2', overwrite: true, linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', clips: ['c1', 'c2'], delta: 10, to_track: 'v2', overwrite: true, linked: true }] }, { expectedSession: 1 });
   });
   it('moves the linked sound as many tracks up as its picture, and says why where there is no track for it', async () => {
     // Linked Move Across Tracks (Reference Manual 20, p. 769): c1 from V1 to V2 takes its sound from A1 to A2.
@@ -231,7 +231,7 @@ describe('timeline editing by pointer and keys', () => {
     // Rows of 72 pixels under the ruler, V2, V1, A1 and A2: the picture is shown on V2, its sound on A2.
     expect(drag()).toEqual(['34px', '250px']);
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', clips: ['c1', 's1'], delta: 10, to_track: 'v2', overwrite: true, linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'move', timeline: 't1', clips: ['c1', 's1'], delta: 10, to_track: 'v2', overwrite: true, linked: true }] }, { expectedSession: 1 });
     unmount();
     // No A2: the engine makes no track and would refuse, so nothing is sent.
     const without = mount(linked(false));
@@ -243,14 +243,14 @@ describe('timeline editing by pointer and keys', () => {
     const { call } = mount();
     fireEvent.keyDown(root(), { key: 'b' });
     fireEvent.pointerDown(node(), pointer(30)); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 30, tracks: ['v1'], linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 30, tracks: ['v1'], linked: true }] }, { expectedSession: 1 });
     fireEvent.pointerDown(node(), pointer(40, { shiftKey: true })); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 40, linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 40, linked: true }] }, { expectedSession: 1 });
   });
   it('gives Ctrl+Shift+Z to redo, keeps marks in the UI, and requests the speed dialog', async () => {
     const { call, onSpeed } = mount();
     fireEvent.keyDown(root(), { key: 'z', ctrlKey: true, shiftKey: true }); await settle();
-    expect(call).toHaveBeenLastCalledWith('history.redo', undefined);
+    expect(call).toHaveBeenLastCalledWith('history.redo', undefined, { expectedSession: 1 });
     expect(root().dataset.scale).toBe('4');
     call.mockClear();
     fireEvent.keyDown(root(), { key: 'i' });
@@ -283,10 +283,10 @@ describe('timeline editing by pointer and keys', () => {
     const { props, ref, rerender, call } = mount();
     rerender(<Timeline {...props} focus="source" source={{ media, frame: 45, rate: { num: 25, den: 1 } }} />);
     act(() => { ref.current!.keyDown(keyOf(new KeyboardEvent('keydown', { key: 'i' }))); }); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ op: 'set_media', id: 'm1', mark_in: { ticks: 45, scale: 25 } }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ op: 'set_media', id: 'm1', mark_in: { ticks: 45, scale: 25 } }] }, { expectedSession: 1 });
     fireEvent.click(screen.getByRole('button', { name: 'Target track: V1' }));
     act(() => { ref.current!.keyDown(keyOf(new KeyboardEvent('keydown', { key: 'F9' }))); }); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'insert', timeline: 't1', source: { kind: 'media', media: 'm1' }, at: 20, video_track: null, audio_track: null }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'insert', timeline: 't1', source: { kind: 'media', media: 'm1' }, at: 20, video_track: null, audio_track: null }] }, { expectedSession: 1 });
   });
   it('deletes a clip whose sound is on a locked track without the sound, and says why where all the clips chosen are locked', async () => {
     // Reference Manual 20, pp. 762, 769: the sound on the locked track stays; the engine would refuse an edit that named it.
@@ -297,7 +297,7 @@ describe('timeline editing by pointer and keys', () => {
     expect(onSelection).toHaveBeenLastCalledWith(['c1', 'a1c']);
     fireEvent.keyDown(root(), { key: 'Backspace' }); await settle();
     const applied = () => call.mock.calls.filter(([method]) => method === 'transaction.apply');
-    expect(applied()).toEqual([['transaction.apply', { revision: 17, ops: [{ edit: 'lift', timeline: 't1', clips: ['c1'], linked: true }] }]]);
+    expect(applied()).toEqual([['transaction.apply', { revision: 17, ops: [{ edit: 'lift', timeline: 't1', clips: ['c1'], linked: true }] }, { expectedSession: 1 }]]);
     // V1 locked too: every clip chosen is on a locked track, so nothing is sent.
     call.mockClear();
     rerender(<Timeline {...props} timeline={{ ...t, tracks: t.tracks.map(track => ({ ...track, locked: true })) }} />);
@@ -315,7 +315,7 @@ describe('timeline editing by pointer and keys', () => {
     // A clip chosen that meets no other clip.
     click(); fireEvent.keyDown(root(), { key: 't', ctrlKey: true }); await settle();
     expect(applied()).toEqual([]);
-    expect(screen.getByRole('alert').textContent).toBe('The clips chosen meet no other clip.');
+    expect(screen.getByRole('alert').textContent).toBe('The selected clips meet no other clip.');
     // Two clips meet at the playhead, with 12 frames of handles where the standard dissolve needs
     // 25: the engine refuses and names the longest that fits, and the dissolve is made that long
     // (Reference Manual 20, p. 1020), in one step and without a word.
@@ -345,7 +345,7 @@ describe('timeline editing by pointer and keys', () => {
     click(); fireEvent.keyDown(root(), { key: 'Delete' }); fireEvent.keyDown(root(), { key: 'Delete' });
     expect(call).toHaveBeenCalledTimes(1);
   });
-  it('does an undo asked for during an edit after it, and says that another edit must wait', async () => {
+  it('queues undo and a further edit behind a pending change in key order', async () => {
     const { call } = mount();
     let finish!: (value: unknown) => void;
     call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -353,20 +353,21 @@ describe('timeline editing by pointer and keys', () => {
     fireEvent.keyDown(root(), { key: 'z', ctrlKey: true });
     fireEvent.keyDown(root(), { key: 'd' });
     expect(call).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('alert').textContent).toContain('still being applied');
+    expect(screen.queryByRole('alert')).toBeNull();
     await act(async () => { finish({ ok: true, result: {} }); });
     await settle();
-    expect(call.mock.calls.map(([method]) => method)).toEqual(['transaction.apply', 'history.undo']);
+    expect(call.mock.calls.map(([method]) => method)).toEqual(['transaction.apply', 'history.undo', 'transaction.apply']);
+    expect(call.mock.calls[2]).toEqual(['transaction.apply', { revision: 17, ops: [{ op: 'set_clip', timeline: 't1', id: 'c1', enabled: false }] }, { expectedSession: 1 }]);
   });
   it('cuts with the blade at the playhead where it is near it, with snapping on', async () => {
     const { call } = mount();
     fireEvent.keyDown(root(), { key: 'b' });
     // The playhead is at frame 20; frame 21 is within 8 pixels at 4 pixels a frame.
     fireEvent.pointerDown(node(), pointer(21)); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 20, tracks: ['v1'], linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 20, tracks: ['v1'], linked: true }] }, { expectedSession: 1 });
     fireEvent.keyDown(root(), { key: 'n' });
     fireEvent.pointerDown(node(), pointer(21)); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 21, tracks: ['v1'], linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'blade', timeline: 't1', at: 21, tracks: ['v1'], linked: true }] }, { expectedSession: 1 });
   });
   it('drops multiple media in pool order as one overwrite transaction, using source marks for their spacing', async () => {
     const { props, rerender, call } = mount();
@@ -380,7 +381,7 @@ describe('timeline editing by pointer and keys', () => {
     expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [
       { edit: 'overwrite', timeline: 't1', at: 70, source: { kind: 'media', media: 'm1' }, video_track: 'v1', audio_track: null },
       { edit: 'overwrite', timeline: 't1', at: 120, source: { kind: 'media', media: 'm2' }, video_track: 'v1', audio_track: null },
-    ] });
+    ] }, { expectedSession: 1 });
   });
   it('inserts on Ctrl+Shift-drop and ignores media drags from a different project session or onto locked tracks', async () => {
     const { props, rerender, call } = mount();
@@ -390,7 +391,7 @@ describe('timeline editing by pointer and keys', () => {
     expect(call).not.toHaveBeenCalled();
     dataTransfer.getData = () => JSON.stringify({ session: 1, media: ['m1'] });
     fireEvent.drop(lane, { clientX: HEADER_WIDTH + 80, clientY: 45, dataTransfer, ctrlKey: true, shiftKey: true }); await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'insert', timeline: 't1', at: 20, source: { kind: 'media', media: 'm1' }, video_track: 'v1', audio_track: null }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'insert', timeline: 't1', at: 20, source: { kind: 'media', media: 'm1' }, video_track: 'v1', audio_track: null }] }, { expectedSession: 1 });
     call.mockClear();
     rerender(<Timeline {...props} timeline={{ ...props.timeline, tracks: props.timeline.tracks.map(t => ({ ...t, locked: true })) }} />);
     fireEvent.drop(lane, { clientX: HEADER_WIDTH + 80, clientY: 45, dataTransfer }); await settle();

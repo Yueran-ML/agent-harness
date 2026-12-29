@@ -553,7 +553,7 @@ describe('the Scene Detect window', () => {
     shell.state.addRefused = true;
     fireEvent.click(button('scene-add-to-pool'));
     await settle();
-    expect(byTest('scene-detect-notice').textContent).toBe('a cut lies outside media m1');
+    expect(byTest('scene-detect-notice').textContent).toBe('Select a frame within the clip and try again.');
   });
 
   it('saves the cut list as the JSON of the window and loads one back, a list of other media refused', async () => {
@@ -598,7 +598,7 @@ describe('the Scene Detect window', () => {
     await settle();
     expect(byTest('scene-detect-model').textContent).toContain('TransNetV2 is not installed, so the cuts are found by the classic method, which needs no model.');
     fireEvent.click(button('scene-detect-model-download'));
-    expect(shell.openSettings).toHaveBeenCalledWith('ai');
+    expect(shell.openSettings).toHaveBeenCalledWith('ai', 'transnetv2');
   });
 
   it('says that media without a moving picture has no scene cuts to find', async () => {
@@ -642,7 +642,7 @@ describe('the dialog of Detect Scene Cuts', () => {
     expect(byTest('detect-cuts-whole').textContent).toBe('The timeline has no In and Out points, so the whole timeline is used.');
     const tracks = screen.getAllByTestId('detect-cuts-track') as HTMLInputElement[];
     fireEvent.click(tracks[0]);
-    expect([button('detect-cuts-detect').disabled, byTest('detect-cuts-no-track').textContent]).toEqual([true, 'Choose at least one track of picture.']);
+    expect([button('detect-cuts-detect').disabled, byTest('detect-cuts-no-track').textContent]).toEqual([true, 'Choose at least one video track.']);
     fireEvent.click(tracks[0]);
     fireEvent.change(byTest('detect-cuts-threshold'), { target: { value: '2' } });
     expect(button('detect-cuts-detect').disabled).toBe(true);

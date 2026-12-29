@@ -203,7 +203,12 @@ fn a_simple_cut_is_four_clips_of_four_files() {
         panic!("a clip");
     };
     assert_eq!(first.own_name.as_deref(), Some("Clip-001"));
-    assert!(timeline.notes.is_empty() && timeline.markers.is_empty());
+    assert_eq!(kinds(&timeline), ["rate"]);
+    assert!(timeline.notes[0].reason.contains("picture dimensions"));
+    assert_eq!(
+        timeline.markers,
+        [] as [clavilux_interchange::ir::Marker; 0]
+    );
 }
 
 #[test]
@@ -227,7 +232,7 @@ fn a_transition_lies_about_its_cut_by_its_offsets() {
     // The third begins at frame 3 of a source whose media begins at its frame 1.
     assert_eq!(clips(&timeline, 24)[2], of("Clip-003", "Media-003", 2, 4));
     assert_eq!(timeline.media[2].start, Some(1));
-    assert_eq!(timeline.notes, Vec::<Note>::new());
+    assert_eq!(kinds(&timeline), ["rate"]);
 }
 
 #[test]
@@ -282,7 +287,7 @@ fn a_sequence_of_images_and_a_missing_reference_are_media_that_is_offline() {
             ("/folder/credits.mov", false),
         ]
     );
-    assert_eq!(kinds(&timeline), ["offline", "offline"]);
+    assert_eq!(kinds(&timeline), ["offline", "offline", "rate"]);
     // A reference that is missing has no file: its media is named by its clip.
     let timeline = sample("enabled.otio");
     assert_eq!(row(&timeline.tracks[0]), ["clip c1 3", "clip c2 3"]);
@@ -300,7 +305,7 @@ fn a_sequence_of_images_and_a_missing_reference_are_media_that_is_offline() {
             ("Clip-003", "", true),
         ]
     );
-    assert_eq!(timeline.notes, Vec::<Note>::new());
+    assert_eq!(kinds(&timeline), ["rate"]);
 }
 
 #[test]
@@ -476,8 +481,8 @@ fn sound_alone_is_put_on_its_track_and_its_other_channels_are_noted() {
     assert_eq!(row(sound), ["clip c1 81982"]);
     assert_eq!(kinds(timeline), ["channels"]);
     assert!(timeline.media[0].video.is_none() && timeline.media[0].audio.is_some());
-    // A file of 25 frames a second read at 24, which does not count its frame 24, is refused
-    // with the line of the event that has it.
+    // At 24 fps, source frame 24 is retained for a later media match. A record
+    // frame 24 must still be refused with its line number.
     let (_, _, text) = EDL
         .iter()
         .find(|(name, _, _)| *name == "25fps.edl")
@@ -486,8 +491,14 @@ fn sound_alone_is_put_on_its_track_and_its_other_channels_are_noted() {
         rate: Rate { num: 24, den: 1 },
         start: None,
     };
+    let mixed = edl::import(text, &options).unwrap();
+    let Item::Clip(last) = mixed.timeline.tracks[0].items.last().unwrap() else {
+        panic!("missing last clip");
+    };
+    assert_eq!(last.edl_source.unwrap().1.frames, 24);
+    let malformed = text.replace("00:00:19:21", "00:00:19:24");
     assert!(matches!(
-        edl::import(text, &options),
+        edl::import(&malformed, &options),
         Err(EdlError::Malformed { line: 13, .. })
     ));
 }
@@ -607,7 +618,21 @@ fn a_project_of_final_cut_is_its_storylines_and_its_lanes_as_tracks() {
         // Two fades, at the tail of the first clip and at the head of the storyline that is
         // connected, are not read; three compound clips are laid flat, one of them the sound
         // that is connected to another. The other project of the event is noted first.
-        let told = ["transition", "transition", "nested", "nested", "nested"];
+        let told = [
+            "channels",
+            "transition",
+            "channels",
+            "channels",
+            "transition",
+            "nested",
+            "channels",
+            "channels",
+            "channels",
+            "channels",
+            "nested",
+            "nested",
+            "channels",
+        ];
         if name == "fcpx_project.fcpxml" {
             assert_eq!(kinds(&timeline), told, "{name}");
         } else {
@@ -679,7 +704,7 @@ fn a_project_of_final_cut_is_its_storylines_and_its_lanes_as_tracks() {
             "{name}"
         );
         assert_eq!(
-            timeline.media[0].path, "file:///Volumes/Media/otio/IMG_0715.MOV",
+            timeline.media[0].path, "/Volumes/Media/otio/IMG_0715.MOV",
             "{name}"
         );
         // What the clips show, in the six hundredths of a second that the files are counted
@@ -761,7 +786,7 @@ fn a_project_of_final_cut_is_its_storylines_and_its_lanes_as_tracks() {
 #[test]
 fn the_clips_of_an_event_alone_are_read_by_their_first_compound_clip() {
     let timeline = final_cut("fcpx_clips.fcpxml");
-    assert_eq!(kinds(&timeline), ["collection"]);
+    assert_eq!(kinds(&timeline), ["collection", "channels", "channels"]);
     assert!(timeline.notes[0].reason.contains("compound_clip_1"));
     assert_eq!(timeline.name, "compound_clip_1");
     let rows: Vec<Vec<String>> = timeline.tracks.iter().map(lengths).collect();

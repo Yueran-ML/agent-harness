@@ -34,6 +34,11 @@ export function useSceneWords(): SceneWords {
 
 /** Words that take a count, with the count in the place of `{n}`. */
 export function counted(text: string, count: number): string {
+  if (count === 1) {
+    if (text === '{n} cuts') return '1 cut';
+    if (text === '{n} cuts were made.') return '1 cut was made.';
+    if (text === '{n} clips were added to the media pool.') return '1 clip was added to the media pool.';
+  }
   return text.replace('{n}', String(count));
 }
 

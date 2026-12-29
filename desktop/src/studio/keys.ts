@@ -36,6 +36,8 @@ export interface KeyContext {
 
 /** A key as it was pressed. */
 export interface Pressed {
+  isComposing?: boolean;
+  keyCode?: number;
   key: string;
   shiftKey?: boolean;
   ctrlKey?: boolean;
@@ -59,6 +61,7 @@ export function faster(context: Pick<KeyContext, 'playing' | 'speed'>, forward: 
  * is held down.
  */
 export function commandOf(pressed: Pressed, context: KeyContext, held = false): TransportCommand | null {
+  if (pressed.isComposing || pressed.keyCode === 229) return null;
   if (pressed.ctrlKey || pressed.metaKey || pressed.altKey) return null;
   const key = pressed.key.length === 1 ? pressed.key.toLowerCase() : pressed.key;
   // A key held down goes on stepping; one that plays or stops is taken once.
@@ -178,13 +181,24 @@ const CONTROL_KEYS = new Set([' ', 'Spacebar', 'ArrowLeft', 'ArrowRight', 'Arrow
  * the studio. A field that is read only keeps Ctrl+A and Ctrl+C too, which choose and copy its text.
  */
 export function controlPasses(target: EventTarget | null, key: Key): boolean {
-  if (!(target instanceof HTMLInputElement) || !(key.ctrl || key.meta) || CONTROL_KEYS.has(key.key)) return false;
+  if (target instanceof HTMLInputElement && target.type === 'range' && !key.ctrl && !key.meta && !key.alt
+      && [' ', 'j', 'k', 'l'].includes(key.key.toLowerCase())) return true;
+  if (target instanceof HTMLInputElement && ['range', 'checkbox', 'radio'].includes(target.type)
+      && !CONTROL_KEYS.has(key.key) && key.key.length === 1) return true;
+  if (!(key.ctrl || key.meta) || CONTROL_KEYS.has(key.key)) return false;
+  if (target instanceof HTMLSelectElement) return true;
+  if (!(target instanceof HTMLInputElement)) return false;
+  if (target.type === 'color') return true;
   if (target.type === 'range' || target.type === 'checkbox' || target.type === 'radio') return true;
   return target.readOnly && !['a', 'c'].includes(key.key.toLowerCase());
 }
 
 /** Shared by the focused timeline and the Edit page's source/timeline keyboard dispatcher. */
 export function editingAllowed(target: EventTarget | null, key: Key): boolean {
+  if ((key.ctrl || key.meta) && key.key.toLowerCase() === 'c' && window.getSelection()?.toString()) return false;
+  if (target instanceof Element && target.closest('.marker-list, .pool')) {
+    if (key.key === 'Delete' || key.key === 'Backspace' || ((key.ctrl || key.meta) && ['a', 'c', 'x', 'v'].includes(key.key.toLowerCase()))) return false;
+  }
   return !key.composing && (!writing(target) || controlPasses(target, key)) && !overlayOpen() && !document.querySelector('dialog[open]');
 }
 

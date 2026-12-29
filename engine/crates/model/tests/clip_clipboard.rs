@@ -183,6 +183,42 @@ fn captured_values_do_not_follow_later_source_changes_and_paste_can_be_repeated(
 }
 
 #[test]
+fn whole_media_and_fades_fit_the_destination_frame_grid() {
+    for (source, destination, length) in [
+        (
+            30,
+            Rate {
+                num: 30000,
+                den: 1001,
+            },
+            299,
+        ),
+        (24, Rate { num: 25, den: 1 }, 250),
+    ] {
+        let mut p = Project::sample();
+        p.timelines[0].rate = Rate {
+            num: source,
+            den: 1,
+        };
+        let clip = &mut p.timelines[0].tracks[1].clips[0];
+        clip.length = i64::from(source) * 10;
+        clip.fade_in = clip.length / 2;
+        clip.fade_out = clip.length / 2;
+        let clipboard = copy(&p, None, false);
+        p.timelines[0].tracks[1].clips.clear();
+        p.timelines[0].rate = destination;
+        let mut history = History::new(p);
+        history
+            .edit(vec![paste(clipboard, 450, BTreeMap::new())], "desktop")
+            .unwrap();
+        let pasted = &history.project().timelines[0].tracks[1].clips[0];
+        assert_eq!(pasted.length, length);
+        assert_eq!(pasted.fade_in + pasted.fade_out, length);
+        history.project().clone().validate().unwrap();
+    }
+}
+
+#[test]
 fn different_rates_keep_duration_and_anchor_and_track_mapping_is_explicit() {
     let mut p = project();
     let clipboard = copy(&p, None, false);

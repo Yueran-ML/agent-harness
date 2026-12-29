@@ -254,30 +254,70 @@ pub fn jumps(music: &Music, vectors: &[[f32; VECTOR]]) -> Vec<Jump> {
 /// first, then, where fewer than `most` do, those that cut it.
 #[must_use]
 pub fn plans(music: &Music, jumps: &[Jump], target: f64, most: usize) -> Vec<Plan> {
+    planned(music, jumps, target, most, &mut || true).unwrap_or_default()
+}
+
+/// Plan with cooperative cancellation during expansion and candidate ranking.
+pub fn planned(
+    music: &Music,
+    jumps: &[Jump],
+    target: f64,
+    most: usize,
+    going: &mut dyn FnMut() -> bool,
+) -> Option<Vec<Plan>> {
     let reach = music.half_beat();
     if most == 0 || music.length() <= 0.0 || !target.is_finite() {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let mut search = Search::new(music, jumps, target, reach);
     let mut chosen: Vec<Plan> = Vec::new();
     let mut count = 0;
     loop {
+        if !going() {
+            return None;
+        }
         chosen.extend(search.endings(count));
-        if chosen.len() >= most || count == MOST_JUMPS || !search.deeper() {
+        if chosen.len() >= most || count == MOST_JUMPS || !search.deeper(going) {
             break;
         }
         count += 1;
     }
     if chosen.len() < most {
         for count in 0..search.levels.len() {
+            if !going() {
+                return None;
+            }
             chosen.extend(search.cuts(count));
             if chosen.len() >= most {
                 break;
             }
         }
     }
-    chosen.truncate(most);
-    chosen
+    if !going() {
+        return None;
+    }
+    let mut distinct = Vec::<Plan>::new();
+    let mut similar = Vec::new();
+    for plan in chosen {
+        if distinct.iter().any(|other| {
+            other.ending == plan.ending
+                && other.jumps.len() == plan.jumps.len()
+                && other
+                    .jumps
+                    .iter()
+                    .zip(&plan.jumps)
+                    .all(|(a, b)| a.from.abs_diff(b.from) <= 4 && a.to + b.from == b.to + a.from)
+        }) {
+            similar.push(plan);
+        } else {
+            distinct.push(plan);
+            if distinct.len() == most {
+                break;
+            }
+        }
+    }
+    distinct.extend(similar.into_iter().take(most - distinct.len()));
+    Some(distinct)
 }
 
 /// A state of the search: where its last jump landed (none for the music's start), what its
@@ -354,7 +394,7 @@ impl<'a> Search<'a> {
     }
 
     /// The states of one jump more than the last count's; whether there are any.
-    fn deeper(&mut self) -> bool {
+    fn deeper(&mut self, going: &mut dyn FnMut() -> bool) -> bool {
         if self.jumps.is_empty() || self.width <= 0.0 {
             return false;
         }
@@ -376,6 +416,9 @@ impl<'a> Search<'a> {
         let mut placed: BTreeMap<(usize, i64), usize> = BTreeMap::new();
         let mut taken = 0;
         for (index, jump) in self.jumps.iter().enumerate() {
+            if !going() {
+                return false;
+            }
             let leaves = self.music.beats[jump.from];
             while taken < order.len() && self.music.time(last[order[taken]].at) < leaves {
                 let state = order[taken];
@@ -389,7 +432,10 @@ impl<'a> Search<'a> {
                 taken += 1;
             }
             let lands = self.music.beats[jump.to];
-            for &state in merged.values() {
+            for (step, &state) in merged.values().enumerate() {
+                if step % 512 == 0 && !going() {
+                    return false;
+                }
                 let shift = last[state].shift + leaves - lands;
                 if shift < self.lowest || shift > self.highest {
                     continue;

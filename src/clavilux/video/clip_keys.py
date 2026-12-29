@@ -304,6 +304,8 @@ def _picture_clip(timeline: Mapping[str, Any], id: str) -> dict[str, Any]:
             f"there is no clip {id} on timeline {timeline.get('id')}; video_info lists the clips"
         )
     track, clip = found
+    if track.get("locked"):
+        raise KeysError(f"Track {track.get('id')} is locked. Unlock it before changing keys.")
     if track.get("kind") != "video":
         raise KeysError(
             f"{id} is a clip of sound on {track.get('id')}; a transform and a crop are of the "

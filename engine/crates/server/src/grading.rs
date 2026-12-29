@@ -263,6 +263,7 @@ const WARM: (u32, u32) = (64, 36);
 
 /// The grades of one timeline of a project, ready on one card.
 pub struct Grading {
+    lut_generation: u64,
     places: LutPlaces,
     options: GradeOptions,
     /// The interpolation of the LUTs of the grades.
@@ -315,6 +316,7 @@ impl Grading {
     /// The grades of an export: its colour management made before its first frame.
     pub fn new(places: LutPlaces) -> Grading {
         Grading {
+            lut_generation: places.cache.generation(),
             places,
             options: GradeOptions::default(),
             interpolation: LutInterpolation::default(),
@@ -371,6 +373,11 @@ impl Grading {
         reason = "the card, the colour, then each grade, in the order they depend on each other"
     )]
     pub fn update(&mut self, gpu: &Arc<Gpu>, project: &Arc<Project>, index: usize) -> bool {
+        let generation = self.places.cache.generation();
+        if generation != self.lut_generation {
+            self.lut_generation = generation;
+            self.card = None;
+        }
         let same_card = self
             .card
             .as_ref()
@@ -379,7 +386,7 @@ impl Grading {
             .of
             .as_ref()
             .is_some_and(|(of, _)| Arc::ptr_eq(of, project));
-        let ready = self.ready_colour();
+        let ready = self.ready_colour(project);
         if same_card
             && !ready
             && self
@@ -927,6 +934,23 @@ impl Grading {
     /// not be read is made again where the project is another (`changed`).
     fn update_colour(&mut self, project: &Project, same_card: bool, changed: bool) {
         let key = Key::of(project);
+        if let Some(background) = &mut self.background {
+            if background
+                .failed
+                .as_ref()
+                .is_some_and(|failed| *failed != key)
+            {
+                background.failed = None;
+                self.colour_error = None;
+            }
+            if background
+                .wanted
+                .as_ref()
+                .is_some_and(|wanted| *wanted != key)
+            {
+                background.wanted = None;
+            }
+        }
         let first = self.of.is_none() && !self.colour.key().managed();
         let again = changed && !self.colour.missing().is_empty();
         if same_card && key == *self.colour.key() && !again {
@@ -967,7 +991,7 @@ impl Grading {
 
     /// Whether a colour management made on a thread of its own is ready, and taken in place of
     /// the one in force.
-    fn ready_colour(&mut self) -> bool {
+    fn ready_colour(&mut self, project: &Project) -> bool {
         let Some(background) = &mut self.background else {
             return false;
         };
@@ -979,6 +1003,9 @@ impl Grading {
             return false;
         };
         let (key, _) = background.job.take().expect("looked at above");
+        if key != Key::of(project) {
+            return false;
+        }
         match made {
             Ok(colour) => {
                 self.colour = colour;
@@ -1137,6 +1164,13 @@ impl Warm {
         grading.colour = Arc::clone(&colour);
         grading.update(&self.gpu, &self.project, self.index);
         grading.grade(&mut self.scene, &self.clips, self.frame);
+        if let Err(message) = self.prewarm(&colour) {
+            crate::log::log("colour_prewarm_error", &json!({"message": message}));
+        }
+        Ok(colour)
+    }
+
+    fn prewarm(&self, colour: &Colour) -> Result<(), String> {
         let target = Target::preview(&self.gpu, WARM.0, WARM.1).map_err(|e| e.to_string())?;
         let mut compositor = Compositor::new(Arc::clone(&self.gpu));
         compositor
@@ -1146,8 +1180,8 @@ impl Warm {
         let viewed = Target::preview(&self.gpu, WARM.0, WARM.1).map_err(|e| e.to_string())?;
         compositor
             .apply(&colour.viewer(), &target, &viewed)
-            .map_err(|error| error.to_string())?;
-        Ok(colour)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
     }
 }
 

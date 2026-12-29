@@ -43,6 +43,13 @@ export interface Tracking {
  *   own, as after the page was opened again while one went on, where it is a window's and not the patterns' of a Tracker
  *   (whose news names the patterns it follows); and `track.state` ends it.
  */
+function sameGrade(left: unknown, right: unknown): boolean {
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  return a.level === 'clip' && b.level === 'clip' && a.timeline === b.timeline && a.clip === b.clip;
+}
+
 export function useTracking({ edited, bridge, window, onSeek }: {
   edited: EditedNode | null;
   bridge: Pick<EngineBridge, 'onEvent'>;
@@ -58,18 +65,30 @@ export function useTracking({ edited, bridge, window, onSeek }: {
   const [components, setComponents] = useState<TrackComponents>(DEFAULT_COMPONENTS);
   const [tracker, setTracker] = useState<WindowTracker>('cloud');
   const [status, setStatus] = useState<string | null>(null);
+  const identity = JSON.stringify([edited?.session, edited?.target, edited?.node.id, window]);
+  const trackingTarget = useRef<string | null>(null);
+  useEffect(() => { setStatus(null); }, [identity]);
   const now = useRef({ edited, window, components, tracker, hints, aiSaid });
   now.current = { edited, window, components, tracker, hints, aiSaid };
 
   const { running, current, start: startJob, stop: stopJob } = useTrackJob({
     bridge, session: edited?.session, onSeek,
     // A track of the patterns of a Tracker (of the Fusion page) tells the patterns it follows: it is no window's.
-    adopts: told => !Array.isArray(told.following),
-    onProgress: told => setStatus(now.current.hints.tracking(told.frame, told.done, told.total)),
+    adopts: told => (told.track_kind === 'window' || (!told.track_kind && !Array.isArray(told.following)))
+      && (!told.external || (told.node === now.current.edited?.node.id && told.window === now.current.window
+        && sameGrade(told.grade, now.current.edited?.target))),
+    onProgress: told => {
+      if (trackingTarget.current === null) trackingTarget.current = identity;
+      if (trackingTarget.current === identity) setStatus(now.current.hints.tracking(told.frame, told.done, told.total));
+    },
     onEnded: (told) => {
+      const target = trackingTarget.current;
+      trackingTarget.current = null;
+      if (target !== null && target !== identity) return;
       const said = now.current.hints;
-      if (told.phase === 'done') setStatus(said.done(told.frames));
-      else if (told.phase === 'stopped') setStatus(told.reason === 'stop' ? said.stopped : said.changed);
+      if (told.phase === 'done') setStatus(said.done(told.frames, told.lost));
+      else if (told.phase === 'stopped') setStatus(['stale_revision', 'changed', 'revision'].includes(told.reason ?? '') ? said.changed
+        : told.reason === 'locked' || told.reason === 'node_locked' ? words.label.studio.trackLocked : said.stopped);
       else setStatus(modelEnded(told, now.current.aiSaid) ?? said.failed[(told.reason ?? 'other') as keyof typeof said.failed] ?? said.failed.other);
     },
   });
@@ -86,12 +105,14 @@ export function useTracking({ edited, bridge, window, onSeek }: {
     const { edited: context, window: chosen, components: boxes, tracker: kind } = now.current;
     if (context === null || chosen === null || current() !== null || context.node.kind !== 'corrector') return;
     if (!(context.node.params.windows ?? []).some(each => each.id === chosen)) return;
+    if (context.node.locked) { setStatus(words.label.studio.trackLocked); return; }
+    trackingTarget.current = identity;
     setStatus(null);
     startJob(context.bridge, {
       grade: context.target, node: context.node.id, window: chosen, revision: context.revision, frame: context.frame,
       direction, tracker: kind, components: boxes,
     }, refused);
-  }, [current, startJob, refused]);
+  }, [current, startJob, refused, identity, words]);
 
   const stop = useCallback(() => {
     const context = now.current.edited;

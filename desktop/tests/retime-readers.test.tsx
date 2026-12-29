@@ -173,17 +173,15 @@ describe('what the page says and sends of a clip with speed points', () => {
     expect(document.querySelector('.retime-bar')).toBeNull();
   });
 
-  it('puts the clip back to one speed before Change Clip Speed gives it a speed', () => {
+  it('replaces speed points in one Change Clip Speed operation per group', () => {
     const model = timeline([c3(), clip('c9', 200, 40)]);
     expect(speedEdits(model, ['c3', 'c9'], { num: 2, den: 1 }, undefined, true)).toEqual([
-      { edit: 'reset_speed', timeline: 't1', clip: 'c3', ripple: true, linked: false },
       { edit: 'set_speed', timeline: 't1', clip: 'c3', speed: { num: 2, den: 1 }, ripple: true, linked: false },
       { edit: 'set_speed', timeline: 't1', clip: 'c9', speed: { num: 2, den: 1 }, ripple: true, linked: false },
     ]);
     // A group of linked clips all chosen is reset as one, where any of them has speed points.
     const linked = timeline([c3({ link: 'g1' }), clip('c9', 200, 50, { link: 'g1' })]);
     expect(speedEdits(linked, ['c9', 'c3'], { num: 1, den: 2 }, true, false)).toEqual([
-      { edit: 'reset_speed', timeline: 't1', clip: 'c9', ripple: false, linked: true },
       { edit: 'set_speed', timeline: 't1', clip: 'c9', speed: { num: 1, den: 2 }, reverse: true, ripple: false, linked: true },
     ]);
   });

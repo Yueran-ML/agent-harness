@@ -23,7 +23,7 @@ from clavilux.session.store import (
     read_session,
     removed_session,
     stored_sessions,
-    workspace_key,
+    workspaces,
 )
 
 logger = logging.getLogger("clavilux.session")
@@ -67,7 +67,12 @@ class Sessions:
                 "sessions are kept in memory and cannot be resumed or read back, "
                 "because the session plugin was given no root"
             )
-        return self.root / workspace_key(cwd) / check_session_id(session_id)
+        identity = check_session_id(session_id)
+        places = workspaces(self.root, cwd)
+        for place in places:
+            if (place / identity).exists():
+                return place / identity
+        return places[0] / identity
 
     def stored(self, cwd: str | Path, *, delegated: bool = False) -> list[Listed]:
         """List the sessions that are stored for a working directory, the last used first.
@@ -82,7 +87,11 @@ class Sessions:
         """
         if self.root is None:
             return []
-        return stored_sessions(self.root / workspace_key(cwd), delegated=delegated)
+        found: dict[str, Listed] = {}
+        for place in workspaces(self.root, cwd):
+            for item in stored_sessions(place, delegated=delegated):
+                found.setdefault(item.id, item)
+        return sorted(found.values(), key=lambda one: (one.modified_ms, one.id), reverse=True)
 
     def marks(self, cwd: str | Path) -> Mapping[str, Mark]:
         """Return what the person said of the stored sessions of a working directory, by their ids.
@@ -91,7 +100,10 @@ class Sessions:
         """
         if self.root is None:
             return {}
-        return read_marks(self.root / workspace_key(cwd)).sessions
+        result: dict[str, Mark] = {}
+        for place in reversed(workspaces(self.root, cwd)):
+            result.update(read_marks(place).sessions)
+        return result
 
     def mark(self, cwd: str | Path, session_id: str, change: Callable[[Mark], Mark]) -> Mark:
         """Change what is said of a stored session, and return it as it is now. This writes a file.

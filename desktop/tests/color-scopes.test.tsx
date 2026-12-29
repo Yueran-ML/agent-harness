@@ -209,8 +209,10 @@ describe('the scopes of the Color page', () => {
     const engine = fakeEngine();
     render(<Page bridge={engine.bridge} />);
     await settle();
-    const field = document.querySelector<HTMLSelectElement>('[data-test="scope-kind"]')!;
+    const field = document.createElement('input');
+    document.body.append(field);
     fireEvent.keyDown(field, { key: 'W', code: 'KeyW', ctrlKey: true, shiftKey: true });
+    field.remove();
     fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', ctrlKey: true, shiftKey: true, altKey: true });
     fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', ctrlKey: true });
     await settle();
@@ -283,7 +285,7 @@ describe('the scopes of the Color page', () => {
     // The submenu lies in the menu layer, not inside its item, so that no scrolling parent cuts it off.
     const submenu = document.getElementById(scale.getAttribute('aria-controls')!)!;
     expect(submenu.getAttribute('role')).toBe('menu');
-    expect([...submenu.querySelectorAll('[role="menuitem"]')].map(each => each.getAttribute('aria-label')))
+    expect([...submenu.querySelectorAll('[role="menuitemcheckbox"]')].map(each => each.getAttribute('aria-label')))
       .toEqual(['10-bit', 'Percentage', 'HDR (ST.2084/HLG)']);
     fireEvent.click(document.querySelector('[data-test="menu-scale-percent"]')!);
     await settle();
@@ -454,7 +456,7 @@ describe('the scopes of the Color page', () => {
     ctrlShiftW();
     await settle();
     expect(again.subscribed().slice(1).map(each => each.settings.kind)).toEqual(['parade', 'chromaticity']);
-    expect(again.subscribed()[2].settings.gamuts).toEqual([{ name: 'Rec.709', primaries: 'rec709' }]);
+    expect(again.subscribed()[2].settings).toMatchObject({ signal: { project: true }, gamuts: [] });
   });
 
   it('reads kept settings that are missing or wrong as they are at first', () => {
@@ -504,8 +506,8 @@ describe('the settings of a scope', () => {
     expect(engineSettings({ ...pane, kind: 'histogram', histogram: { ...pane.histogram, brightness: 0.9 } }, options, { bins: 256, height: 128 }))
       .toEqual({ kind: 'histogram', bins: 256, height: 128, channels: 'rgb', scale: 'nits', look: { brightness: 0.9, graticule: 0 } });
     expect(engineSettings({ ...pane, kind: 'chromaticity', chromaticity: { ...pane.chromaticity, extra: 'dci-p3' } }, options, { width: 256, height: 288 }))
-      .toEqual({ kind: 'chromaticity', width: 256, height: 288, space: 'rec709',
-        gamuts: [{ name: 'Rec.709', primaries: 'rec709' }, { name: 'DCI-P3', primaries: 'dci-p3' }], look: { brightness: 0.5, graticule: 0 } });
+      .toEqual({ kind: 'chromaticity', width: 256, height: 288, signal: { project: true },
+        gamuts: [{ name: 'DCI-P3', primaries: 'dci-p3' }], look: { brightness: 0.5, graticule: 0 } });
     // Low Range is never above High Range.
     expect(engineSettings({ ...pane, kind: 'vectorscope', vectorscope: { ...pane.vectorscope, low: 0.8, high: 0.6 } }, options, { size: 128 }))
       .toMatchObject({ low: 0.6, high: 0.6 });

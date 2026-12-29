@@ -181,9 +181,18 @@ fn vector_bin(c: vec3<i32>) -> u32 {
 }
 
 fn chroma_bin(c: vec3<i32>) -> u32 {
-    let r = i32(to_linear[u32(clamp(c.x, 0, ONE))]);
-    let g = i32(to_linear[u32(clamp(c.y, 0, ONE))]);
-    let b = i32(to_linear[u32(clamp(c.z, 0, ONE))]);
+    let linear = vec3<u32>(
+        to_linear[u32(clamp(c.x, 0, ONE))],
+        to_linear[u32(clamp(c.y, 0, ONE))],
+        to_linear[u32(clamp(c.z, 0, ONE))]);
+    let peak = max(linear.x, max(linear.y, linear.z));
+    if peak == 0u { return NONE; }
+    let highest = firstLeadingBit(peak);
+    let right = max(highest, 14u) - 14u;
+    let left = 14u - min(highest, 14u);
+    let r = i32((linear.x >> right) << left);
+    let g = i32((linear.y >> right) << left);
+    let b = i32((linear.z >> right) << left);
     let x = down(params.m0 * r + params.m1 * g + params.m2 * b, 12u);
     let y = down(params.m3 * r + params.m4 * g + params.m5 * b, 12u);
     let z = down(params.m6 * r + params.m7 * g + params.m8 * b, 12u);
@@ -309,11 +318,18 @@ fn brightness(density: f32) -> f32 {
 }
 
 fn wave(plane: u32, lvl: u32, column: u32, columns: u32, levels: u32) -> f32 {
-    let n = atomicLoad(&counts[(plane * levels + lvl) * columns + column]);
-    if n == 0u {
+    // Fill only the displayed trace, keeping raw counts exact.
+    var source_column = column;
+    var span = columns_of(column, columns);
+    if span.y == 0u {
+        let x = (column * params.frame_w / columns) / params.step * params.step;
+        source_column = x * columns / params.frame_w;
+        span = columns_of(source_column, columns);
+    }
+    let n = atomicLoad(&counts[(plane * levels + lvl) * columns + source_column]);
+    if n == 0u || span.y == 0u {
         return 0.0;
     }
-    let span = columns_of(column, columns);
     let samples = f32(span.y * params.sampled_h);
     return brightness(f32(n) * f32(levels) / samples);
 }

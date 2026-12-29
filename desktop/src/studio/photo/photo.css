@@ -114,7 +114,7 @@
 
 .photo-keys {
   display: inline-flex;
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 /* --- The albums and the stills, at the left. */
@@ -223,6 +223,8 @@
 }
 
 .photo-still {
+  height: 32px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--s2);
@@ -290,7 +292,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 /* The still scaled to fit the viewer, never larger than the engine drew it. */
@@ -304,7 +306,7 @@
   flex: none;
   max-width: 60ch;
   text-align: center;
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .photo-lightbox {
@@ -345,9 +347,6 @@
   font-size: var(--text-caption);
 }
 
-.photo-filter-graded {
-  color: var(--moon-3);
-}
 
 .photo-filter-count {
   margin-left: auto;
@@ -376,7 +375,7 @@
   padding: 2px;
   border: 2px solid transparent;
   border-radius: var(--r1);
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   color: var(--moon-2);
 }
 
@@ -402,7 +401,7 @@
   justify-content: center;
   overflow: hidden;
   background: var(--ink-0);
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .photo-card-picture img {
@@ -429,7 +428,7 @@
 .photo-card-versions {
   flex: none;
   font-family: var(--font-mono);
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .photo-marks {
@@ -672,7 +671,7 @@
   padding: 0 4px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  font-size: 9px;
+  font-size: calc(9px * var(--type, 1));
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -694,7 +693,7 @@
 .photo-source {
   padding: 0 4px;
   border-radius: var(--r1);
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   color: var(--moon-2);
   background: var(--ink-3);
 }
@@ -705,7 +704,7 @@
 }
 
 .photo-overridden {
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .photo-text {
@@ -765,7 +764,7 @@ textarea.photo-text {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   color: var(--moon-2);
 }
 
@@ -807,6 +806,11 @@ textarea.photo-text {
 
 /* What the page says of the tool: why it was refused or let go, or that it needs a layer. */
 .photo-tool-note {
+  /* A message can clear at pointer-down. Keep the native canvas at the same coordinates. */
+  box-sizing: content-box;
+  height: 1.25rem;
+  line-height: 1.25rem;
+  overflow-y: auto;
   flex: none;
   margin: 0;
   padding: var(--s1) var(--s2);
@@ -870,7 +874,11 @@ textarea.photo-text {
   white-space: nowrap;
 }
 
+.photo-viewer-tools > * { flex-shrink: 0; }
 .photo-viewer-tools {
+  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
   flex: none;
   display: flex;
   align-items: center;
@@ -1183,7 +1191,7 @@ textarea.photo-text {
   overflow: hidden;
   border-radius: var(--r1);
   background: var(--ink-0);
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .photo-preset-picture img {
@@ -1603,3 +1611,7 @@ textarea.photo-text {
   color: var(--moon-2);
   font-style: italic;
 }
+
+.photo-page [data-drop-target] { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
+.photo-strip [data-insert="before"] { box-shadow: -3px 0 var(--accent, currentColor); }
+.photo-strip [data-insert="after"] { box-shadow: 3px 0 var(--accent, currentColor); }

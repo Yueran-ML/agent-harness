@@ -28,9 +28,38 @@ export function likeABrowser(): void {
   }));
   Element.prototype.scrollIntoView = function scrollIntoView() {};
   Element.prototype.scrollTo = function scrollTo() {} as typeof Element.prototype.scrollTo;
-  // A sheet is a dialog that is shown above everything else. Here it is enough that it is open.
-  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) { this.setAttribute('open', ''); };
-  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) { this.removeAttribute('open'); };
+  // Keep modal restrictions local to this document, including when tests mount nested sheets.
+  installDialogs(document);
+}
+
+const installed = new WeakSet<Document>();
+function installDialogs(page: Document) {
+  if (installed.has(page)) return;
+  installed.add(page);
+  let dialogs: HTMLDialogElement[] = [];
+  const top = () => {
+    dialogs = dialogs.filter(dialog => dialog.isConnected && dialog.open);
+    return dialogs.at(-1);
+  };
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    top();
+    if (!dialogs.includes(this)) dialogs.push(this);
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    top();
+  };
+  const guard = (event: Event) => {
+    const dialog = top();
+    if (!dialog || !(event.target instanceof Element) || dialog.contains(event.target)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type === 'focusin') {
+      dialog.querySelector<HTMLElement>('[data-first], button:not(:disabled), input:not(:disabled)')?.focus();
+    }
+  };
+  for (const type of ['pointerdown', 'click', 'focusin']) page.addEventListener(type, guard, true);
 }
 
 /**
@@ -95,6 +124,8 @@ export function workspaceWith(given: Partial<Workspace> = {}): Workspace {
   const whole = {
     hello: { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands: [] },
     sessionId: 's-1',
+    unsent: { current: false },
+    rewindPreview: vi.fn<Workspace['rewindPreview']>(async () => ['a.txt']),
     sessions: [],
     events,
     status: statusOf(),

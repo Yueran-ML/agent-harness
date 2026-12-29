@@ -150,8 +150,7 @@ fn keys_are_set_whole_and_spliced_and_each_is_taken_back() {
 }
 
 #[test]
-fn the_settings_that_take_keys_are_those_of_the_catalog_and_are_checked_as_the_clip_is() {
-    let mut project = Project::sample();
+fn the_settings_that_take_keys_are_those_of_the_catalog() {
     let paths: Vec<&str> = catalog::clip().iter().map(|e| e.path.as_str()).collect();
     assert_eq!(
         paths,
@@ -180,6 +179,11 @@ fn the_settings_that_take_keys_are_those_of_the_catalog_and_are_checked_as_the_c
     for entry in catalog::clip() {
         starts_as_listed(entry);
     }
+}
+
+#[test]
+fn keyed_settings_are_checked_as_the_clip_is() {
+    let mut project = Project::sample();
     for path in [
         "transform",
         "transform.z",
@@ -206,6 +210,15 @@ fn the_settings_that_take_keys_are_those_of_the_catalog_and_are_checked_as_the_c
             Param::Keys(vec![key(0, 0.5), key(9, 1.5)]),
         ),
         ("transform.x", Param::Fixed(f64::INFINITY)),
+    ] {
+        assert_eq!(
+            refused(&mut project, set(path, param.clone())),
+            out,
+            "{path} {param:?}"
+        );
+    }
+    let out = json!({"reason": "out_of_range", "what": "keys"});
+    for (path, param) in [
         // Keys are at frames in order, and there is one at least.
         ("transform.x", Param::Keys(vec![key(9, 0.0), key(9, 0.5)])),
         ("transform.x", Param::Keys(vec![])),
@@ -272,10 +285,10 @@ fn a_splice_is_within_the_keys_that_there_are_and_leaves_one_at_least() {
         refused(&mut project, splice("transform.x", 0, 2, vec![])),
         json!({"reason": "out_of_range", "what": "keys"})
     );
-    // Keys that would not be in order are refused as the transform is.
+    // Keys that would not be in order are refused as malformed keys.
     assert_eq!(
         refused(&mut project, splice("transform.x", 2, 0, vec![key(5, 1.0)])),
-        json!({"reason": "out_of_range", "what": "transform"})
+        json!({"reason": "out_of_range", "what": "keys"})
     );
 }
 
@@ -888,6 +901,15 @@ fn the_settings_of_a_title_are_those_of_a_title_only_and_are_checked_as_its_styl
         Param::Fixed(f64::NAN),
         Param::Keys(vec![key(0, 64.0), key(9, 0.0)]),
         Param::Keys(vec![key(0, 4097.0)]),
+    ] {
+        assert_eq!(
+            refused(&mut project, set_of("k1", "title.size", param.clone())),
+            out,
+            "{param:?}"
+        );
+    }
+    let out = json!({"reason": "out_of_range", "what": "keys"});
+    for param in [
         // Keys are at frames in order, and there is one at least.
         Param::Keys(vec![key(9, 64.0), key(9, 72.0)]),
         Param::Keys(vec![]),

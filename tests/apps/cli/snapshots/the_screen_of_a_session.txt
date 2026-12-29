@@ -1,5 +1,6 @@
+No session s-1 in /work. Starting a new session with that ID. Use /sessions to see existing conversations.
 Clavilux VERSION   deepseek-flash   /work
-/help lists the commands. Ctrl+D leaves.
+/help lists the commands. Ctrl+J inserts a newline. Ctrl+D leaves.
 
 > check.py fails. Find the mistake in calc.py and fix it, and make sure that `python check.py` prints ok.
 I will run the check first.

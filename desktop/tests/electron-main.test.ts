@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInContext, runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { languages } from '../src/app/locale';
+import { expectRendererRequest } from './rendererRequests';
 import { languageFor } from '../src/i18n';
 import { themes } from '../src/themes';
 import { blockOf, themeColour } from './stylesheet';
@@ -237,7 +238,6 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const bots: any[] = [];
   // The runs of `clavilux video migrate` and `video import-photos`, which end when the test says so.
   const migrations: any[] = [];
-  const lineReaders: any[] = [];
   const setup = {
     answer: ((): SetupRun => ({ out: '{"use": null, "services": []}\n', code: 0 })) as (args: string[], input: string) => SetupRun | null,
   };
@@ -247,7 +247,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   // The runs of git that repair the worktrees of a project whose folder of the program was renamed.
   const gits: { args: string[]; cwd: string }[] = [];
   const spawn = vi.fn((_executable, args: string[], options) => {
-    if (_executable === 'git') {
+    if (path.basename(_executable) === 'git.exe' || path.basename(_executable) === 'git') {
       gits.push({ args, cwd: options.cwd });
       const child = new EventEmitter();
       queueMicrotask(() => child.emit('close', 0, null));
@@ -375,6 +375,11 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const there = (error: string) => Object.assign(new Error(`EEXIST: ${error}`), { code: 'EEXIST' });
   const disk = {
     realpath: vi.fn(async (value: string) => path.resolve(value)),
+    readFile: vi.fn(async (fileName: string, encoding: string) => {
+      const value = files.get(fileName);
+      if (value === undefined || encoding !== 'utf8') throw missing(fileName);
+      return value;
+    }),
     open: vi.fn().mockResolvedValue(file),
     stat: vi.fn(async (value: string) => {
       const found = drive.get(path.resolve(value));
@@ -388,7 +393,12 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       drive.set(path.resolve(to), { ...source });
     }),
     mkdir: vi.fn(async (_folder: string, _options?: unknown) => undefined),
-    readdir: vi.fn(async (folder: string) => [...(listed.get(path.resolve(folder)) ?? [])]),
+    readdir: vi.fn(async (folder: string, options?: { withFileTypes?: boolean }) => {
+      const names = [...(listed.get(path.resolve(folder)) ?? [])];
+      return options?.withFileTypes
+        ? names.map(name => ({ name, isFile: () => drive.get(path.join(folder, name)) !== 'folder' }))
+        : names;
+    }),
     writeFile: vi.fn(async (to: string, text: string, options?: { flag?: string }) => {
       if (options?.flag === 'wx' && drive.has(path.resolve(to))) throw there(to);
       drive.set(path.resolve(to), { size: String(text).length });
@@ -483,13 +493,6 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       },
     },
     'node:child_process': { spawn },
-    'node:readline': {
-      createInterface: (options: { input: unknown }) => {
-        const reader = Object.assign(new EventEmitter(), { close: vi.fn(), input: options.input });
-        lineReaders.push(reader);
-        return reader;
-      },
-    },
     'node:fs': {
       constants: { COPYFILE_EXCL: 1 },
       existsSync: (file: string) => !absent.has(path.resolve(file)), mkdirSync, realpathSync,
@@ -497,7 +500,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       // The `fs` of Electron takes an archive, which is a file, for a folder.
       statSync: (value: string) => {
         if (gone.has(path.resolve(value))) throw missing(value);
-        return { isDirectory: () => value.endsWith('.asar') || !plainFiles.has(path.resolve(value)) };
+        return { isDirectory: () => value.endsWith('.asar') || !plainFiles.has(path.resolve(value)), isFile: () => plainFiles.has(path.resolve(value)) };
       },
       lstatSync,
       readFileSync: (file: string) => {
@@ -663,7 +666,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const modelsModule = { exports: {} as Record<string, unknown> };
   runInNewContext(modelsSource, {
     require: (name: string) => { if (!(name in modelModules)) throw new Error(`Unexpected module: ${name}`); return modelModules[name]; },
-    module: modelsModule, exports: modelsModule.exports, URL, AbortController, Date, process: shellProcess,
+    module: modelsModule, exports: modelsModule.exports, URL, AbortController, Date, setTimeout, clearTimeout, process: shellProcess,
   }, { filename: modelsPath });
   modules['./models.cjs'] = modelsModule.exports;
   const shellScope = {
@@ -712,7 +715,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     dialog, files, gone, absent, plainFiles, leads, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
-    lineReaders, engines, migrations, themeDisk, themeFs, themeWatches, moves, gits, env, stuck, launchItems: others,
+    engines, migrations, themeDisk, themeFs, themeWatches, moves, gits, env, stuck, launchItems: others,
     modelDisk, modelStreams, modelFiles, modelRequests, modelRoom, modelOsascript, modelProcesses, models: modelsModule.exports,
     live: () => live, peakLive: () => peakLive, inShell,
   };
@@ -976,6 +979,18 @@ describe('Electron project and process boundary', () => {
     expect((await shellHarness(JSON.stringify({ videoTools: 'true' }))).invoke('video-tools')).toEqual({ on: false, now: null });
   });
 
+  it('keeps Unicode line and paragraph separators inside JSON even across UTF-8 chunks', async () => {
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
+    const cwd = await shell.select('/work/project');
+    await shell.invoke('start', { cwd });
+    const doc = JSON.stringify({ text: 'a\u2028b\u2029c' });
+    const data = Buffer.from(doc + '\r\n{}\n');
+    for (const byte of data) shell.children[0].stdout.emit('data', Buffer.from([byte]));
+    expect(shell.sent.filter(([channel]) => channel === 'clavilux:line')).toEqual([
+      ['clavilux:line', doc], ['clavilux:line', '{}'],
+    ]);
+  });
+
   it('finishes closing as soon as the renderer stops the service', async () => {
     const shell = await shellHarness();
     await shell.invoke('start', { cwd: await shell.select('/selected-project') });
@@ -1104,6 +1119,7 @@ describe('the themes of the user\'s own', () => {
         { id: 'broken', usable: false, why: 'json' },
         { id: 'odd', usable: true, name: 'Sakura', base: 'moonwhite', colors: { ok: '#00aa00' }, problems: [{ key: 'glow', why: 'unknown' }, { key: 'accent', why: 'value' }] },
         { id: 'sakura', usable: true, name: 'Sakura', base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', 'moon-0': '#2a1b20cc', accent: '#d0567f' }, problems: [] },
+        { id: 'Upper.json', usable: false, why: 'filename' },
       ],
     });
     expect(shell.themeFs.mkdirSync).toHaveBeenCalledWith(themesFolder, { recursive: true });
@@ -1358,15 +1374,16 @@ describe('the window on each system', () => {
    * key from the role there: ⌘H hides the application, ⌥⌘H the others and ⌘Q quits it, ⌘W closes the window, ⌘Z undoes,
    * ⇧⌘Z redoes, ⌘X, ⌘C, ⌘V and ⌥⇧⌘V cut, copy and paste, ⌘A selects all and ⌘M minimizes.
    */
+  const editAction = (accelerator: string) => ({ accelerator, registerAccelerator: false, click: expect.any(Function) });
   const ELECTRON_MENUS: Record<string, unknown[]> = {
     appMenu: [
-      { role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+      { role: 'about' }, { type: 'separator' }, { accelerator: 'Command+,', click: expect.any(Function) }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
     ],
     fileMenu: [{ role: 'close' }],
     editMenu: [
-      { role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
-      { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }, { type: 'separator' },
+      editAction('Command+Z'), editAction('Command+Shift+Z'), { type: 'separator' }, editAction('Command+X'), editAction('Command+C'), editAction('Command+V'),
+      { role: 'pasteAndMatchStyle' }, editAction('Backspace'), editAction('Command+A'), { type: 'separator' },
       {
         label: 'Substitutions',
         submenu: [
@@ -1385,7 +1402,7 @@ describe('the window on each system', () => {
    */
   const MENU_LABELS: Record<string, unknown[]> = {
     en: [
-      ['Clavilux', ['About Clavilux', '-', 'Services', '-', 'Hide Clavilux', 'Hide Others', 'Show All', '-', 'Quit Clavilux']],
+      ['Clavilux', ['About Clavilux', '-', 'Settings…', '-', 'Services', '-', 'Hide Clavilux', 'Hide Others', 'Show All', '-', 'Quit Clavilux']],
       ['File', ['Close Window']],
       ['Edit', [
         'Undo', 'Redo', '-', 'Cut', 'Copy', 'Paste', 'Paste and Match Style', 'Delete', 'Select All', '-',
@@ -1396,7 +1413,7 @@ describe('the window on each system', () => {
       ['Window', ['Minimize', 'Zoom', '-', 'Bring All to Front']],
     ],
     'zh-CN': [
-      ['Clavilux', ['关于 Clavilux', '-', '服务', '-', '隐藏 Clavilux', '隐藏其他', '全部显示', '-', '退出 Clavilux']],
+      ['Clavilux', ['关于 Clavilux', '-', '设置…', '-', '服务', '-', '隐藏 Clavilux', '隐藏其他', '全部显示', '-', '退出 Clavilux']],
       ['文件', ['关闭窗口']],
       ['编辑', [
         '撤销', '重做', '-', '剪切', '拷贝', '粘贴', '粘贴并匹配样式', '删除', '全选', '-',
@@ -1407,7 +1424,7 @@ describe('the window on each system', () => {
       ['窗口', ['最小化', '缩放', '-', '前置全部窗口']],
     ],
     ja: [
-      ['Clavilux', ['Clavilux について', '-', 'サービス', '-', 'Clavilux を非表示', 'ほかを非表示', 'すべてを表示', '-', 'Clavilux を終了']],
+      ['Clavilux', ['Clavilux について', '-', '設定…', '-', 'サービス', '-', 'Clavilux を非表示', 'ほかを非表示', 'すべてを表示', '-', 'Clavilux を終了']],
       ['ファイル', ['ウインドウを閉じる']],
       ['編集', [
         '取り消す', 'やり直す', '-', 'カット', 'コピー', 'ペースト', 'ペーストしてスタイルを合わせる', '削除', 'すべてを選択', '-',
@@ -1988,7 +2005,7 @@ describe('what the shell keeps from one start to the next', () => {
     const shell = await shellHarness();
     shell.invoke('set-theme', 'moonwhite');
     expect(shell.preferences()).toEqual({
-      theme: 'moonwhite', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
+      mainBounds: {}, scopeBounds: {}, maximized: false, theme: 'moonwhite', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
       wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
       petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, zoom: 1, version: '0.1.2',
     });
@@ -2484,7 +2501,7 @@ describe('the window for the key', () => {
     const forgotten = { forgotten: { name: 'deepseek', key: true, chosen: false } };
     shell.setup.answer = () => ({ out: `${JSON.stringify(forgotten)}\n`, code: 0 });
     await expect(shell.asKeyWindow('forget', 'deepseek')).resolves.toEqual(forgotten);
-    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'setup', '--forget', 'deepseek', '--json']);
+    expect(shell.setups.at(-1)!.args).toEqual(['-m', 'clavilux', 'setup', '--forget', 'deepseek', '--key-only', '--json']);
     shell.keyWindow().close();
     await expect(closed).resolves.toEqual({ changed: true });
   });
@@ -2501,7 +2518,7 @@ describe('the window for the key', () => {
     answer(shell.setups.at(-1)!, stored);
     await expect(storing).resolves.toEqual(stored);
     await settled();
-    expect(asked()).toEqual([['--from-stdin'], ['--forget', 'deepseek', '--json']]);
+    expect(asked()).toEqual([['--from-stdin'], ['--forget', 'deepseek', '--key-only', '--json']]);
     const forgotten = { forgotten: { name: 'deepseek', key: true, chosen: false } };
     answer(shell.setups.at(-1)!, forgotten);
     await expect(forgetting).resolves.toEqual(forgotten);
@@ -3217,8 +3234,9 @@ describe('signing in to GitHub', () => {
   };
   const toldOfGitHub = (shell: Awaited<ReturnType<typeof shellHarness>>) => shell.sent
     .filter(([channel]) => channel === 'clavilux:github').map(([, value]) => value);
-  const readerOf = (shell: Awaited<ReturnType<typeof shellHarness>>, child: any) =>
-    shell.lineReaders.find((reader: any) => reader.input === child.stdout);
+  const readerOf = (_shell: Awaited<ReturnType<typeof shellHarness>>, child: any) => ({
+    emit: (_: 'line', text: string) => child.stdout.emit('data', Buffer.from(text + '\n')),
+  });
 
   it('asks who is signed in, with room for a picture, and says whether GitHub was to wait', async () => {
     const shell = await shellHarness(undefined, real);
@@ -3278,7 +3296,7 @@ describe('signing in to GitHub', () => {
       { signed_in: { login: 'octocat', name: null, avatar: null } },
       { ended: true },
     ]);
-    expect(reader.close).toHaveBeenCalledOnce();
+    expect(child.stdout.listenerCount('data')).toBe(0);
   });
 
   it('runs one sign-in at a time: one that is begun takes the place of the one that runs', async () => {
@@ -3614,8 +3632,9 @@ describe('the assistant in Feishu', () => {
   const logOfFeishu = path.resolve('/clavilux-test/logs/clavilux-feishu.log');
   const toldOfFeishu = (shell: Awaited<ReturnType<typeof shellHarness>>) => shell.sent
     .filter(([channel]) => channel === 'clavilux:feishu').map(([, value]) => value);
-  const readerOf = (shell: Awaited<ReturnType<typeof shellHarness>>, child: any) =>
-    shell.lineReaders.find((reader: any) => reader.input === child.stdout);
+  const readerOf = (_shell: Awaited<ReturnType<typeof shellHarness>>, child: any) => ({
+    emit: (_: 'line', text: string) => child.stdout.emit('data', Buffer.from(text + '\n')),
+  });
   /** The shell with an app set up, which the program says of whenever it is asked. */
   const withApp = async (kept?: string) => {
     const shell = await shellHarness(kept, real);
@@ -4085,8 +4104,9 @@ describe('the assistant in WeCom', () => {
   const wecomPage = pathToFileURL(path.resolve(path.dirname(mainPath), '../dist/wecom.html')).href;
   const told = (shell: Awaited<ReturnType<typeof shellHarness>>, kind: string) => shell.sent
     .filter(([channel]) => channel === `clavilux:${kind}`).map(([, value]) => value);
-  const readerOf = (shell: Awaited<ReturnType<typeof shellHarness>>, child: any) =>
-    shell.lineReaders.find((reader: any) => reader.input === child.stdout);
+  const readerOf = (_shell: Awaited<ReturnType<typeof shellHarness>>, child: any) => ({
+    emit: (_: 'line', text: string) => child.stdout.emit('data', Buffer.from(text + '\n')),
+  });
   /** The shell with a bot set up, and an app of Feishu, which the program says of whenever it is asked. */
   const withBot = async (kept?: string) => {
     const shell = await shellHarness(kept, real);
@@ -4435,6 +4455,9 @@ describe('the tray, the start with the system, and one application at a time', (
     const shell = await withApp({ platform: 'darwin' });
     await shell.invoke('feishu-start');
     shell.window.emit('close', { preventDefault: vi.fn() });
+    expect(shell.window.hide).toHaveBeenCalled();
+    expect(shell.trays).toHaveLength(0);
+    shell.inShell('toTray()');
     expect(shell.pictures.createFromPath).toHaveBeenCalledWith(path.resolve(path.dirname(mainPath), '../dist/clavilux-icon.png'));
     // 16 points, at 1× and at 2× for a display of Retina.
     const file = path.resolve(path.dirname(mainPath), '../dist/clavilux-icon.png');
@@ -4687,14 +4710,14 @@ describe('the pet', () => {
     const shell = await shellHarness(JSON.stringify({ pet: 'user/mochi' }));
     shell.petsFound.push(found('builtin/moon'), found('user/mochi', 'user'));
     expect(await shell.invoke('pets')).toEqual({
-      on: false, chosen: 'user/mochi',
+      rejected: [], on: false, chosen: 'user/mochi',
       pets: [
         { key: 'builtin/moon', name: 'The builtin/moon', description: 'A pet.', origin: 'builtin' },
         { key: 'user/mochi', name: 'The user/mochi', description: 'A pet.', origin: 'user' },
       ],
       folder: path.join(userData, 'pets'), stateFile,
     });
-    expect(shell.pets.listPets).toHaveBeenLastCalledWith([{ folder: builtIn, origin: 'builtin' }, { folder: path.join(userData, 'pets'), origin: 'user' }]);
+    expect(shell.pets.listPets).toHaveBeenLastCalledWith([{ folder: builtIn, origin: 'builtin' }, { folder: path.join(userData, 'pets'), origin: 'user' }], []);
     // The one that was chosen is gone: the first one stands in for it, and none where there is none.
     shell.petsFound.splice(1);
     expect((await shell.invoke('pets')).chosen).toBe('builtin/moon');
@@ -4782,7 +4805,7 @@ describe('the pet', () => {
   });
 
   it('says what the task does in English and in Japanese too', async () => {
-    for (const [language, bubble] of [['en', 'Waiting for your approval of shell.'], ['ja', 'shell の承認を待っています。']] as const) {
+    for (const [language, bubble] of [['en', 'Waiting for your approval of running a command.'], ['ja', 'コマンドの実行の承認を待っています。']] as const) {
       const shell = await shellHarness(JSON.stringify({ petOn: true, language }));
       shell.files.set(stateFile, told('waiting', 'shell'));
       shell.again(1000);
@@ -4981,6 +5004,7 @@ describe('the engine of the studio', () => {
     } });
     // The SRT of each subtitle track named once, and no `subtitles` of earlier drafts, which the engine refuses.
     expect(Object.keys(main.written.at(-1)!.params).sort()).toEqual(['codec', 'path', 'quality', 'range', 'replace', 'subtitle_tracks', 'timeline']);
+    expectRendererRequest('render.start', main.written.at(-1)!.params);
     expect(shell.dialog.showSaveDialog.mock.calls.at(-1)).toEqual([shell.window, expect.objectContaining({
       title: '导出时间线', filters: [{ name: 'MP4 / MOV', extensions: ['mp4', 'mov'] }],
     })]);
@@ -5204,6 +5228,12 @@ describe('the engine of the studio', () => {
         expect(answer.error.code).toBe(-32001);
         return `${answer.error.data.reason} ${path.basename(answer.error.data.path)}`;
       }
+      if (answer.result?.cancelled) {
+        expect(main.written.slice(asked).map(each => each.method)).not.toContain('render.start');
+        const prompt = shell.dialog.showMessageBox.mock.calls.at(-1)![1];
+        expect(prompt.defaultId).toBe(1);
+        return `cancelled ${prompt.detail}`;
+      }
       return main.written.at(-1)!.params.replace;
     };
     // The file chosen is there: Windows asked whether to replace it, and the user said so.
@@ -5224,13 +5254,15 @@ describe('the engine of the studio', () => {
       { id: 't1', tracks: [{ id: 'v1', kind: 'video' }, subtitle('S1', 'en'), subtitle('S2', 'fr'), subtitle('S3', '', 'Notes: draft'), subtitle('S4', 'EN')] },
     ] } } }));
     expect(await render(['film.mp4', 'film.fr.srt', 'film.srt'], { subtitle_tracks: ['S3', 'S1'] })).toBe(true);
-    expect(await render(['film.mp4', 'film.en.srt'], { subtitle_tracks: ['S3', 'S1'] })).toBe('exists film.en.srt');
+    expect(await render(['film.mp4', 'film.en.srt'], { subtitle_tracks: ['S3', 'S1'] })).toBe('cancelled film.en.srt');
     expect(await render(['film.mp4', 'FILM.Notes_ draft.srt.part'], { subtitle_tracks: ['S3', 'S1'] })).toBe('part_exists FILM.Notes_ draft.srt.part');
-    expect(await render(['film.mp4', 'film.EN-2.srt'], { subtitle_tracks: ['S1', 'S4'] })).toBe('exists film.EN-2.srt');
+    expect(await render(['film.mp4', 'film.EN-2.srt'], { subtitle_tracks: ['S1', 'S4'] })).toBe('cancelled film.EN-2.srt');
     expect(await render(['film.mp4', 'film.fr.srt'], { subtitle_tracks: ['S2'] })).toBe(true);
-    expect(await render(['film.mp4', 'film.srt'], { subtitle_tracks: ['S2'] })).toBe('exists film.srt');
+    expect(await render(['film.mp4', 'film.srt'], { subtitle_tracks: ['S2'] })).toBe('cancelled film.srt');
     // render.start is held to the revision that the names were worked out at.
-    expect(await render(['film.mp4'], { subtitle_tracks: ['S3', 'S1'] })).toBe(true);
+    shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    expect(await render(['film.mp4', 'film.en.srt'], { subtitle_tracks: ['S3', 'S1'] })).toBe(true);
+    expect(shell.dialog.showMessageBox.mock.calls.at(-1)![1].detail).toBe('film.en.srt');
     expect(main.written.at(-1)!.params.revision).toBe(3);
     // Another client changed the language of S1 meanwhile: the engine refuses the export as stale,
     // and it is prepared again by the project as it is now, whose SRT is in the way.
@@ -5244,9 +5276,11 @@ describe('the engine of the studio', () => {
     });
     shell.listed.set(exports, ['film.mp4', 'film.fr.srt']);
     shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
-    const fr = path.join(exports, 'film.fr.srt');
+    const prompts = shell.dialog.showMessageBox.mock.calls.length;
     expect(await shell.invoke('engine-render', { ...options, subtitle_tracks: ['S3', 'S1'] }))
-      .toEqual({ ok: false, error: { code: -32001, message: `${fr} is there already.`, data: { reason: 'exists', path: fr } } });
+      .toEqual({ ok: true, result: { cancelled: true } });
+    expect(shell.dialog.showMessageBox.mock.calls).toHaveLength(prompts + 1);
+    expect(shell.dialog.showMessageBox.mock.calls.at(-1)![1].detail).toBe('film.fr.srt');
     // Asked once, at revision 3, which the engine refused.
     expect(main.written.filter(each => each.method === 'render.start').at(-1)!.params).toMatchObject({ revision: 3, replace: true });
     // Where nothing is in the way of the names at the new revision, it is started at that one.
@@ -5275,7 +5309,7 @@ describe('the engine of the studio', () => {
     shell.engines.servers.get(main.address)!.answers.set('render.cancel', () => ({ result: {} }));
     expect(await shell.invoke('engine-call', { method: 'render.cancel', params: { job: 'render-2' } })).toEqual({ ok: true, result: {} });
     for (const job of ['render-99', undefined, 7]) {
-      await expect(shell.invoke('engine-call', { method: 'render.cancel', params: { job } })).rejects.toThrow('only an export that it started');
+      await expect(shell.invoke('engine-call', { method: 'render.cancel', params: { job } })).rejects.toThrow('This export is not active.');
     }
     expect(main.written.filter(request => request.method === 'render.cancel')).toHaveLength(1);
   });
@@ -5444,6 +5478,12 @@ describe('the engine of the studio', () => {
         expect(main.written.slice(asked).map(each => each.method)).not.toContain('render.start');
         return `${answer.error.data.reason} ${path.basename(answer.error.data.path)}`;
       }
+      if (answer.result?.cancelled) {
+        expect(main.written.slice(asked).map(each => each.method)).not.toContain('render.start');
+        const prompt = shell.dialog.showMessageBox.mock.calls.at(-1)![1];
+        expect(prompt.defaultId).toBe(1);
+        return `cancelled ${prompt.detail}`;
+      }
       return main.written.at(-1)!.params.replace;
     };
     // The names are not known (the engine tells no timeline): any file of the film's name with an ending that is written counts.
@@ -5461,11 +5501,11 @@ describe('the engine of the studio', () => {
       { id: 't1', tracks: [{ id: 'v1', kind: 'video' }, subtitle('S1', 'en'), subtitle('S2', 'fr')] },
     ] } } }));
     const both = { subtitle_tracks: ['S1', 'S2'], subtitle_formats: ['srt', 'vtt'] };
-    expect(await render(['film.mp4', 'film.fr.vtt'], both)).toBe('exists film.fr.vtt');
-    expect(await render(['film.mp4', 'film.en.srt'], both)).toBe('exists film.en.srt');
+    expect(await render(['film.mp4', 'film.fr.vtt'], both)).toBe('cancelled film.fr.vtt');
+    expect(await render(['film.mp4', 'film.en.srt'], both)).toBe('cancelled film.en.srt');
     expect(await render(['film.mp4', 'film.vtt', 'film.srt', 'film.de.vtt'], both)).toBe(true);
     expect(main.written.at(-1)!.params).toMatchObject({ revision: 3, replace: true, subtitle_formats: ['srt', 'vtt'] });
-    expect(await render(['film.mp4', 'film.vtt'], { subtitle_formats: ['vtt'] })).toBe('exists film.vtt');
+    expect(await render(['film.mp4', 'film.vtt'], { subtitle_formats: ['vtt'] })).toBe('cancelled film.vtt');
     expect(await render(['film.mp4', 'film.srt', 'film.en.vtt'], { subtitle_formats: ['vtt'] })).toBe(true);
     // Nothing is written beside the film: its names are not asked for, and the export is held to no revision.
     const asked = main.written.length;
@@ -5503,6 +5543,7 @@ describe('the engine of the studio', () => {
     const fresh = await render(['notes.txt', 'Cut.mov']);
     expect(fresh.answer).toEqual({ ok: true, result: { job: 'render-1' } });
     expect(fresh.methods).toEqual(['render.files', 'render.start']);
+    expectRendererRequest('render.files', fresh.calls[0].params);
     expect(fresh.calls[0].params).toEqual(asked);
     expect(fresh.calls[1].params).toEqual({ ...asked, replace: false, revision: 5 });
     expect(shell.dialog.showMessageBox).not.toHaveBeenCalled();
@@ -5574,7 +5615,7 @@ describe('the engine of the studio', () => {
       const { answer, run } = await started(shell, 'engine-import-apple-library', { language: 'zh-CN', hidden: true, people: false }, library);
       expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({ title: '选择要导入的 Apple 照片图库', properties: ['openDirectory'] });
       expect(run.executable).toBe(python);
-      expect(run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--hidden', '--json']);
+      expect(run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--hidden', '--language', 'zh-CN', '--json']);
       // In the folder, with the engine of the window, which it reaches through the lock of the project.
       expect(run.options.cwd).toBe(cwd);
       expect(run.options.env.CLAVILUX_ENGINE).toBe(builtEngine());
@@ -5585,6 +5626,7 @@ describe('the engine of the studio', () => {
       written(run, ' up\n', line({ progress: { phase: 'secret', done: 1, total: 1 } }), line({ progress: { phase: 'photos', done: 9, total: 3 } }));
       await settledAll();
       expect(progressOf(shell)).toEqual([
+        { kind: 'photo-import', session: 1, phase: 'scan', done: 0, total: 0 },
         { kind: 'photo-import', session: 1, phase: 'albums', done: 1, total: 1 },
         { kind: 'photo-import', session: 1, phase: 'photos', done: 50, total: 120 },
       ]);
@@ -5601,7 +5643,7 @@ describe('the engine of the studio', () => {
       } });
       // Another may run now.
       const next = await started(shell, 'engine-import-apple-library', { language: 'en', hidden: false, people: true }, library);
-      expect(next.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--people', '--json']);
+      expect(next.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--people', '--language', 'en', '--json']);
     });
 
     it('import a folder, without albums where asked, and say why they could not', async () => {
@@ -5609,13 +5651,13 @@ describe('the engine of the studio', () => {
       const { cwd } = await openIn(shell);
       const first = await started(shell, 'engine-import-photo-folder', { language: 'ja', albums: false }, folder);
       expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({ title: '読み込む写真のフォルダーを選択', properties: ['openDirectory'] });
-      expect(first.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--no-albums', '--json']);
+      expect(first.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--no-albums', '--language', 'ja', '--json']);
       written(first.run, line({ error: `${folder} is not a folder` }));
       await closed(first.run, 2);
       expect(await first.answer).toEqual({ ok: false, error: { code: null, message: `${folder} is not a folder`, data: null } });
       // One that says nothing that is read is told of by the last line it wrote of itself.
       const second = await started(shell, 'engine-import-photo-folder', { language: 'en', albums: true }, folder);
-      expect(second.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--json']);
+      expect(second.run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--language', 'en', '--json']);
       second.run.stderr.emit('data', Buffer.from('Traceback (most recent call last):\nModuleNotFoundError: No module named clavilux\n', 'utf8'));
       await closed(second.run, 1);
       expect(await second.answer).toMatchObject({ ok: false, error: { message: 'ModuleNotFoundError: No module named clavilux' } });
@@ -5687,7 +5729,7 @@ describe('the engine of the studio', () => {
         defaultPath: path.resolve('/clavilux-test/pictures'), properties: ['openFile'],
         filters: [{ name: 'Apple Photos libraries', extensions: ['photoslibrary'] }],
       });
-      expect(run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--json']);
+      expect(run.args).toEqual(['-m', 'clavilux', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--language', 'en', '--json']);
       const imported = { photos: 1, already: 0, videos: 0, albums: 0, steps: 1, left_out: [], left_out_count: 0, notes: [], notes_count: 0 };
       written(run, JSON.stringify({ imported }));
       await closed(run);
@@ -6277,9 +6319,13 @@ describe('the engine of the studio', () => {
         // The preview of HDR Vivid takes only what the method takes: a timeline and a frame, and no monitor.
         : method === 'render.hdr.preview' ? { timeline: 't1', frame: 3 } : { frame: 3, monitor: 'source' };
       expect(await shell.invoke('engine-call', { method, params })).toEqual({ ok: true, result: {} });
-      expect((method === 'scopes.statistics' || method === 'view.input' ? view : main).written.at(-1)).toMatchObject({ method, params });
+      const io = ['transport.load', 'media.thumbnail', 'media.waveform', 'media.refresh', 'timeline.thumbnail',
+        'photo.thumbnail', 'luts.preview', 'render.hdr.preview', 'render.hdr.preview.cancel', 'ai.verify'].includes(method);
+      const wire = io ? connections(shell)[2] : method === 'scopes.statistics' || method === 'view.input' ? view : main;
+      expect(wire.written.at(-1)).toMatchObject({ method, params });
+      if (io) expect(main.methods()).not.toContain(method);
     }
-    const sent = main.written.length + view.written.length;
+    const sent = connections(shell).map(wire => wire.written.length);
     for (const method of ['render.start', 'render.files', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut',
       'photo_presets.import', 'photo_presets.export', 'hello', 'project.changed', 'transport', '', 7, undefined, 'constructor']) {
       await expect(shell.invoke('engine-call', { method, params: {} })).rejects.toThrow('no method of the engine');
@@ -6287,7 +6333,7 @@ describe('the engine of the studio', () => {
     for (const params of [[1], 'ops', 3]) {
       await expect(shell.invoke('engine-call', { method: 'transaction.apply', params })).rejects.toThrow('is an object');
     }
-    expect(main.written.length + view.written.length).toBe(sent);
+    expect(connections(shell).map(wire => wire.written.length)).toEqual(sent);
     // What the engine refuses comes to the page whole, with its code and data.
     shell.engines.servers.get(main.address)!.answers.set('transaction.apply', () => ({
       error: { code: -32001, message: 'the clip covers frames that clip c1 covers', data: { reason: 'overlap', with: 'c1', index: 0 } },
@@ -6383,27 +6429,27 @@ describe('the engine of the studio', () => {
     // Whatever paths the page names are no part of it.
     expect(await shell.invoke('engine-still-import', { language: 'zh-CN', album: 'a2', paths: ['C:\\secret.png'] }))
       .toEqual({ ok: true, result: { added: [{ id: 's1' }, { id: 's2' }] } });
-    expect(main.written.at(-1)).toMatchObject({ method: 'still.import', params: { paths: chosen, album: 'a2' } });
+    expect(connections(shell)[2].written.at(-1)).toMatchObject({ method: 'still.import', params: { paths: chosen, album: 'a2' } });
     const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
     expect(over).toBe(shell.window);
     expect(options.title).toBe('导入静帧');
     expect(options.properties).toEqual(['openFile', 'multiSelections']);
     expect(options.filters[0].extensions).toEqual(['png', 'tif', 'tiff', 'exr']);
     // Nothing chosen is nothing imported; an album is named by its id.
-    const asked = main.written.length;
+    const asked = connections(shell)[2].written.length;
     expect(await shell.invoke('engine-still-import', { language: 'en' })).toEqual({ ok: true, result: null });
-    expect(main.written.length).toBe(asked);
+    expect(connections(shell)[2].written.length).toBe(asked);
     for (const album of ['', 3, {}]) await expect(shell.invoke('engine-still-import', { album })).rejects.toThrow('Name an album by its id.');
     // Export: the folder and the name that Save As gave, the name the prefix of each file; nothing there is replaced.
     shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: path.resolve('/out/Show.png') });
     expect(await shell.invoke('engine-still-export', { language: 'ja', stills: ['s1', 'ps2'], dir: 'C:\\elsewhere' })).toEqual({ ok: true, result: { written: [] } });
-    expect(main.written.at(-1)).toMatchObject({ method: 'still.export', params: { stills: ['s1', 'ps2'], dir: path.resolve('/out'), prefix: 'Show' } });
-    expect(main.written.at(-1)!.params.replace).toBeUndefined();
+    expect(connections(shell)[2].written.at(-1)).toMatchObject({ method: 'still.export', params: { stills: ['s1', 'ps2'], dir: path.resolve('/out'), prefix: 'Show' } });
+    expect(connections(shell)[2].written.at(-1)!.params.replace).toBeUndefined();
     expect(shell.dialog.showSaveDialog.mock.calls.at(-1)![1].title).toBe('スチルを書き出す');
     shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: '' });
-    const before = main.written.length;
+    const before = connections(shell)[2].written.length;
     expect(await shell.invoke('engine-still-export', { language: 'en', stills: ['s1'] })).toEqual({ ok: true, result: null });
-    expect(main.written.length).toBe(before);
+    expect(connections(shell)[2].written.length).toBe(before);
     for (const stills of [undefined, [], [''], [3], 's1']) {
       await expect(shell.invoke('engine-still-export', { stills })).rejects.toThrow('Name the stills to export by their ids.');
     }
@@ -6478,6 +6524,7 @@ describe('the engine of the studio', () => {
     // A job replaces a file only where it says so itself, and takes no revision.
     expect(Object.keys(main.written.at(-1)!.params.jobs[1].settings).sort()).toEqual(['path', 'subtitle_tracks', 'timeline', 'video']);
     expect(Object.keys(main.written.at(-1)!.params.jobs[1]).sort()).toEqual(['settings']);
+    expectRendererRequest('render.queue.add', main.written.at(-1)!.params);
     const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
     expect(over).toBe(shell.window);
     expect(options).toMatchObject({ title: '选择渲染到的文件夹', properties: ['openDirectory', 'createDirectory'] });
@@ -6540,6 +6587,7 @@ describe('the engine of the studio', () => {
     const asked = main.written.length;
     expect(await shell.invoke('engine-queue-change', { job: 'job-3', change })).toMatchObject({ ok: true });
     expect(main.written.slice(asked).map(each => each.method)).toEqual(['render.queue.list', 'render.queue.change']);
+    expectRendererRequest('render.queue.change', main.written.at(-1)!.params);
     expect(main.written.at(-1)!.params).toEqual({ job: 'job-3', preset: 'ProRes Master', settings: {
       timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: [], profile: 'hq', replace: true, path: path.join(folder, 'master.mov'),
     } });
@@ -6703,6 +6751,7 @@ describe('the engine of the studio', () => {
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.json', chosen] });
     expect(await shell.invoke('engine-render-presets-import', { language: 'zh-CN', path: 'C:\\secret.json' })).toMatchObject({ ok: true, result: { imported: [{ id: 'Mine (2)' }] } });
     expect(main.written.at(-1)).toMatchObject({ method: 'render.presets.import', params: { path: chosen } });
+    expectRendererRequest('render.presets.import', main.written.at(-1)!.params);
     expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toMatchObject({ title: '导入预设', properties: ['openFile'] });
     const asked = main.written.length;
     expect(await shell.invoke('engine-render-presets-import', { language: 'en' })).toEqual({ ok: true, result: null });
@@ -6712,6 +6761,7 @@ describe('the engine of the studio', () => {
     expect(await shell.invoke('engine-render-presets-export', { language: 'ja', presets: ['builtin:youtube_1080p', 'Mine'], name: 'My/Presets', path: 'C:\\x.json' }))
       .toEqual({ ok: true, result: { path: file, presets: 2 } });
     expect(main.written.at(-1)).toMatchObject({ method: 'render.presets.export', params: { presets: ['builtin:youtube_1080p', 'Mine'], path: file, overwrite: true } });
+    expectRendererRequest('render.presets.export', main.written.at(-1)!.params);
     const [, saving] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
     expect(saving.title).toBe('プリセットを書き出す');
     expect(path.basename(saving.defaultPath)).toBe('My_Presets.json');
@@ -6773,9 +6823,9 @@ describe('the engine of the studio', () => {
       { timeline: 't1', frame: 10, hdr: { light: { max_cll: 1000, max_fall: 400 }, vivid: { enabled: false, statistics: undefined } } },
     ]) {
       expect(await shell.invoke('engine-call', { method: 'render.hdr.preview', params }), JSON.stringify(params)).toEqual({ ok: true, result: {} });
-      expect(main.written.at(-1)).toMatchObject({ method: 'render.hdr.preview', params: JSON.parse(JSON.stringify(params)) });
+      expect(connections(shell)[2].written.at(-1)).toMatchObject({ method: 'render.hdr.preview', params: JSON.parse(JSON.stringify(params)) });
     }
-    const asked = main.written.length;
+    const asked = connections(shell)[2].written.length;
     for (const params of [
       null, {}, { frame: 3 }, { timeline: 't1' }, { timeline: '', frame: 0 }, { timeline: 7, frame: 0 }, { timeline: 't1', frame: -1 }, { timeline: 't1', frame: 1.5 }, { timeline: 't1', frame: '3' },
       // What the method does not take: a path, a monitor.
@@ -6793,7 +6843,7 @@ describe('the engine of the studio', () => {
     ]) {
       await expect(shell.invoke('engine-call', { method: 'render.hdr.preview', params }), JSON.stringify(params)).rejects.toThrow(/The preview of HDR Vivid takes|is an object/);
     }
-    expect(main.written.length).toBe(asked);
+    expect(connections(shell)[2].written.length).toBe(asked);
   });
 
   it('works out the name of a job beforehand in the folder that the shell names, and tells the page no path', async () => {
@@ -6817,7 +6867,9 @@ describe('the engine of the studio', () => {
     expect(shell.dialog.showOpenDialog.mock.calls.length).toBe(dialogs);
     // The settings are those that `engine-queue-add` would hand on, the preset to fill `{preset}` by, the clock; and the name of the job is no part of it.
     const first = main.written.at(-1)!;
-    expect(first.method).toBe('render.queue.name');
+    const method = 'render.queue.name';
+    expect(first.method).toBe(method);
+    expectRendererRequest(method, first.params);
     expect(first.params).toEqual({ settings: { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], path: expect.any(String) }, preset: 'YouTube 1080p', utc_offset: 480 });
     expect(path.basename(first.params.settings.path)).toBe('{timeline}_{resolution}.mp4');
     expect(path.isAbsolute(first.params.settings.path)).toBe(true);
@@ -6939,6 +6991,7 @@ describe('the engine of the studio', () => {
     })).toEqual({ ok: true, result: { job: 'render-5' } });
     const request = main.written.at(-1)!;
     expect(request.method).toBe('photo.export');
+    expectRendererRequest('photo.export', request.params);
     expect(request.params).toEqual({
       photos: ['p1', 'p2'], format: 'jpeg', quality: 80, size: { mode: 'long_edge', pixels: 2048 }, strip_gps: true, folder: chosen,
     });
@@ -7060,13 +7113,30 @@ describe('the engine of the studio', () => {
       file: 'timeline-file-1', name: '  Reel two ', rate: { num: 30000, den: 1001, path: 'x' }, start: 107892, cdl: true,
       path: 'C:/secret.edl', format: 'otio', revision: 1,
     })).toEqual({ ok: true, result: imported });
-    expect(main.written.at(-1)!.method).toBe('timeline.import');
-    expect(main.written.at(-1)!.params).toEqual({ path: chosen, name: 'Reel two', rate: { num: 30000, den: 1001 }, start: 107892, cdl: 'apply' });
+    const mediaWire = connections(shell)[2];
+    expect(main.methods()).not.toContain('timeline.import');
+    expect(mediaWire.written.at(-1)!.method).toBe('timeline.import');
+    expectRendererRequest('timeline.import', mediaWire.written.at(-1)!.params);
+    expect(mediaWire.written.at(-1)!.params).toEqual({ path: chosen, name: 'Reel two', rate: { num: 30000, den: 1001 }, start: 107892, cdl: 'apply', approved_offline: [] });
     // What the engine refuses is passed back, and the same file may be asked for again: without what is left out.
     const refused = { code: -32002, message: 'Reel 2.EDL cannot be read as a timeline', data: { reason: 'not_a_timeline' } };
     server.answers.set('timeline.import', () => ({ error: refused }));
     expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).toEqual({ ok: false, error: refused });
-    expect(main.written.at(-1)!.params).toEqual({ path: chosen });
+    expect(mediaWire.written.at(-1)!.params).toEqual({ path: chosen, approved_offline: [] });
+    const offline = [{ id: 'm1', path: 'missing.mov' }];
+    const warning = { code: -32002, message: 'offline', data: { reason: 'offline_media', revision: 7, offline } };
+    server.answers.set('timeline.import', () => ({ error: warning }));
+    shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    const beforeCancel = mediaWire.written.length;
+    expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).toMatchObject({ ok: false });
+    expect(mediaWire.written.length).toBe(beforeCancel + 1);
+    shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 });
+    server.answers.set('timeline.import', () => {
+      server.answers.set('timeline.import', () => ({ result: imported }));
+      return { error: warning };
+    });
+    expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).toEqual({ ok: true, result: imported });
+    expect(mediaWire.written.at(-1)!.params).toEqual({ path: chosen, revision: 7, approved_offline: offline });
     // An .xml is said to be FCPXML, which the engine does not read from its name; and another file takes the place of the first.
     const xml = path.resolve('/cuts/Cut.xml');
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [xml] });
@@ -7075,7 +7145,7 @@ describe('the engine of the studio', () => {
     await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).rejects.toThrow('Choose the file of a timeline');
     server.answers.set('timeline.import', () => ({ result: imported }));
     expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-2', cdl: false })).toMatchObject({ ok: true });
-    expect(main.written.at(-1)!.params).toEqual({ path: xml, format: 'fcpxml' });
+    expect(mediaWire.written.at(-1)!.params).toEqual({ path: xml, format: 'fcpxml', approved_offline: [] });
     // A file whose name does not say what it is is told so, and left to the engine to refuse.
     const odd = path.resolve('/cuts/cut.txt');
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [odd] });
@@ -7084,9 +7154,9 @@ describe('the engine of the studio', () => {
     // Nothing chosen is nothing to import, and the file that was chosen before stays.
     expect(await shell.invoke('engine-choose-timeline', { language: 'en' })).toEqual({ ok: true, result: null });
     expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-3' })).toMatchObject({ ok: true });
-    expect(main.written.at(-1)!.params).toEqual({ path: odd });
+    expect(mediaWire.written.at(-1)!.params).toEqual({ path: odd, approved_offline: [] });
     // What the page gives is checked before the engine is asked anything.
-    const asked = main.written.length;
+    const asked = mediaWire.written.length;
     for (const name of ['', '   ', 3, null, 'n'.repeat(201)]) {
       await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-3', name })).rejects.toThrow('The name of a timeline');
     }
@@ -7102,7 +7172,7 @@ describe('the engine of the studio', () => {
     for (const file of [undefined, 3, 'timeline-file-9', odd]) {
       await expect(shell.invoke('engine-import-timeline', { file })).rejects.toThrow('Choose the file of a timeline');
     }
-    expect(main.written.length).toBe(asked);
+    expect(mediaWire.written.length).toBe(asked);
   });
 
   it('exports a timeline only where Save As says, with the ending of its format, and the LUTs of its clips into a folder chosen after it', async () => {
@@ -7121,6 +7191,7 @@ describe('the engine of the studio', () => {
       language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V2', cdl: 'comments', name: 'Cut: 2', path: 'C:/secret.edl', replace: false,
     })).toEqual({ ok: true, result: { path: chosen, notes: [], beyond: [] } });
     expect(main.written.at(-1)!.method).toBe('timeline.export');
+    expectRendererRequest('timeline.export', main.written.at(-1)!.params);
     expect(main.written.at(-1)!.params).toEqual({ timeline: 't1', format: 'edl', path: chosen, replace: true, track: 'V2', cdl: 'comments' });
     const [over, options] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
     expect(over).toBe(shell.window);
@@ -7327,6 +7398,71 @@ describe('the engine of the studio', () => {
     ]);
   });
 
+  it('relinks only the file from the dialog and rejects a mismatched identity without an edit', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const session = told(shell).find(each => each.kind === 'opened')!.session;
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    const original = { id: 'm1', identity: { size: 123, digest: 'original' }, facts: {}, path: path.resolve('/old/interview.mov') };
+    const renamed = { ...original, path: path.resolve('/new/camera-A.mov') };
+    const op = { op: 'relink_media', id: 'm1', media: renamed };
+    server.answers.set('project.get', () => ({ result: { revision: 9, project: { media: [original] } } }));
+    server.answers.set('media.inspect', () => ({ result: { media: [renamed] } }));
+    await expect(shell.invoke('engine-call', { method: 'transaction.apply', params: { ops: [op] } })).rejects.toThrow('file dialog');
+    const asked = { session, ids: ['m1'], language: 'en', path: 'C:/secret.mov' };
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [renamed.path] });
+    expect(await shell.invoke('engine-relink-media', asked)).toEqual({ ok: true, result: { linked: ['m1'], failed: [] } });
+    expect(connections(shell)[2].written.at(-1)).toMatchObject({ method: 'media.inspect', params: { paths: [renamed.path] } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'transaction.apply', params: { revision: 9, ops: [op] } });
+    server.answers.set('media.inspect', () => ({ result: { media: [{ ...renamed, identity: { size: 123, digest: 'other' } }] } }));
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [renamed.path] });
+    expect(await shell.invoke('engine-relink-media', asked)).toEqual({ ok: true, result: { linked: [], failed: ['m1'] } });
+    expect(main.methods().filter(method => method === 'transaction.apply')).toHaveLength(1);
+  });
+
+  it('relinks only the missing originals in a folder, leaving online clips and unrelated files alone', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const session = told(shell).find(each => each.kind === 'opened')!.session;
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    const folder = path.resolve('/new');
+    const originals = ['still.jpg', 'sound.wav', 'gone.mov', 'online.mov'].map((name, index) => ({
+      id: 'm' + index, identity: { size: 123, digest: name },
+      facts: index === 0 ? { video: { still: true } } : {}, path: path.resolve('/old', name),
+    }));
+    shell.drive.set(originals[3].path, { size: 123 });
+    shell.listed.set(folder, ['still.jpg', 'sound.wav', 'online.mov', 'unrelated.mov']);
+    const found = originals.slice(0, 2).map(item => ({ ...item, path: path.join(folder, path.basename(item.path)) }));
+    server.answers.set('project.get', () => ({ result: { revision: 5, project: { media: originals } } }));
+    server.answers.set('media.inspect', ({ paths }) => ({ result: { media: found.filter(item => paths.includes(item.path)) } }));
+    expect((await shell.invoke('engine-missing-media', session)).sort()).toEqual(['m0', 'm1', 'm2']);
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [folder] });
+    expect(await shell.invoke('engine-relink-media', { session, ids: [], folder: true, language: 'en' }))
+      .toEqual({ ok: true, result: { linked: ['m0', 'm1'], failed: ['m2'] } });
+    const reads = connections(shell)[2].written.filter(request => request.method === 'media.inspect');
+    expect(reads.map(request => request.params)).toEqual([{ paths: [found[0].path], stills: true }, { paths: [found[1].path] }]);
+    const changes = main.written.filter(request => request.method === 'transaction.apply');
+    expect(changes.map(request => request.params)).toEqual([{ revision: 5, ops: found.map(media => ({ op: 'relink_media', id: media.id, media })) }]);
+  });
+
+  it('suppresses duplicate import requests while the picker is active and releases the lock on cancel', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    shell.dialog.showOpenDialog.mockClear();
+    let choose!: (value: unknown) => void;
+    shell.dialog.showOpenDialog.mockReturnValueOnce(new Promise(resolve => { choose = resolve; }));
+    const pending = shell.invoke('engine-import', { language: 'en' });
+    expect(await shell.invoke('engine-import', { language: 'en' })).toEqual({ ok: true, result: null });
+    expect(shell.dialog.showOpenDialog).toHaveBeenCalledTimes(1);
+    choose({ canceled: true, filePaths: [] });
+    expect(await pending).toEqual({ ok: true, result: null });
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await shell.invoke('engine-import', { language: 'en' })).toEqual({ ok: true, result: null });
+    expect(shell.dialog.showOpenDialog).toHaveBeenCalledTimes(2);
+  });
+
   it('imports only files that the user chose in the dialog of the system', async () => {
     const shell = await shellHarness();
     expect(await shell.invoke('engine-import', { language: 'en' })).toMatchObject({ ok: false });
@@ -7341,7 +7477,9 @@ describe('the engine of the studio', () => {
     // Whatever paths the page names are no part of it.
     expect(await shell.invoke('engine-import', { language: 'ja', paths: ['C:\\secret.mp4'] }))
       .toEqual({ ok: true, result: { revision: 1, added: ['m1', 'm2'], next_id: 3 } });
-    expect(main.written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: chosen } });
+    const mediaWire = connections(shell)[2];
+    expect(main.methods()).not.toContain('media.import');
+    expect(mediaWire.written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: chosen } });
     const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
     expect(over).toBe(shell.window);
     expect(options.title).toBe('読み込むメディアを選択');
@@ -7349,10 +7487,10 @@ describe('the engine of the studio', () => {
     expect(options.filters[0].extensions).toEqual(expect.arrayContaining(['mp4', 'mov', 'mkv', 'wav', 'mp3', 'png', 'jpg']));
     expect(options.filters[1].extensions).toEqual(['*']);
     // Nothing chosen is nothing imported.
-    const asked = main.written.length;
+    const asked = mediaWire.written.length;
     expect(await shell.invoke('engine-import', { language: 'en' })).toEqual({ ok: true, result: null });
     expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1].title).toBe('Choose media to import');
-    expect(main.written.length).toBe(asked);
+    expect(mediaWire.written.length).toBe(asked);
   });
 
   it('opens on macOS the packages of AVCHD and BDMV as folders in the dialogs that import media and stills, and not where a timeline is chosen', async () => {
@@ -7367,7 +7505,7 @@ describe('the engine of the studio', () => {
     const clip = path.resolve('/Volumes/CARD/PRIVATE/AVCHD/BDMV/STREAM/00000.MTS');
     mac.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [clip] });
     expect(await mac.invoke('engine-import', { language: 'en' })).toEqual({ ok: true, result: { revision: 1, added: ['m1'], next_id: 2 } });
-    expect(main.written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: [clip] } });
+    expect(connections(mac)[2].written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: [clip] } });
     expect(mac.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({
       title: 'Choose media to import', message: 'Choose media to import', properties: ['openFile', 'multiSelections', 'treatPackageAsDirectory'],
       filters: [{ name: 'Video, audio and pictures', extensions: expect.arrayContaining(['mts', 'm2ts']) }, { name: 'All files', extensions: ['*'] }],
@@ -7376,7 +7514,7 @@ describe('the engine of the studio', () => {
     const still = path.resolve('/Movies/Holiday.fcpbundle/Day 1/Original Media/Frame.tif');
     mac.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [still] });
     expect(await mac.invoke('engine-still-import', { language: 'en' })).toEqual({ ok: true, result: { added: [{ id: 's1' }] } });
-    expect(main.written.at(-1)).toMatchObject({ method: 'still.import', params: { paths: [still] } });
+    expect(connections(mac)[2].written.at(-1)).toMatchObject({ method: 'still.import', params: { paths: [still] } });
     expect(mac.dialog.showOpenDialog.mock.calls.at(-1)![1].properties).toEqual(['openFile', 'multiSelections', 'treatPackageAsDirectory']);
     // A timeline of FCPXML in a package (`.fcpxmld`) is chosen whole, as a file is.
     expect(await mac.invoke('engine-choose-timeline', { language: 'en' })).toEqual({ ok: true, result: null });
@@ -7405,7 +7543,9 @@ describe('the engine of the studio', () => {
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
     expect(await shell.invoke('engine-import', { language: 'en', bin: 'b3', paths: ['secret.mp4'] }))
       .toEqual({ ok: false, error: refused });
-    expect(main.written.filter(message => message.method === 'media.import')).toEqual([
+    const mediaWire = connections(shell)[2];
+    expect(main.methods()).not.toContain('media.import');
+    expect(mediaWire.written.filter(message => message.method === 'media.import')).toEqual([
       expect.objectContaining({ method: 'media.import', params: { paths: chosen, bin: 'b3' } }),
     ]);
     const asked = shell.dialog.showOpenDialog.mock.calls.length;
@@ -7436,7 +7576,9 @@ describe('the engine of the studio', () => {
     expect(box.buttons).toEqual(['23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60', '取消']);
     expect(box.defaultId).toBe(2);
     expect(box.cancelId).toBe(9);
-    expect(main.written.filter(message => message.method === 'media.import').map(message => message.params)).toEqual([
+    const mediaWire = connections(shell)[2];
+    expect(main.methods()).not.toContain('media.import');
+    expect(mediaWire.written.filter(message => message.method === 'media.import').map(message => message.params)).toEqual([
       { paths: chosen },
       { paths: chosen, rate: { num: 25, den: 1 } },
     ]);
@@ -7447,7 +7589,7 @@ describe('the engine of the studio', () => {
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
     shell.engines.servers.get(main.address)!.answers.set('media.import', () => ({ result: { revision: 5, added: ['m10'], next_id: 11 } }));
     await shell.invoke('engine-import', { language: 'en', stills: true });
-    expect(main.written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: chosen, stills: true } });
+    expect(mediaWire.written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: chosen, stills: true } });
   });
 
   it('makes the view where the page keeps the viewer, in the window, on a connection of its own', async () => {
@@ -8187,9 +8329,9 @@ describe('the engine of the studio', () => {
     zoomIn();
     expect(page.getZoomFactor()).toBeCloseTo(1380 / (960 + 414), 3);
     // The step chosen is kept: once the studio is closed, the window has it again.
-    expect(shell.preferences().zoom).toBe(1.75);
+    expect(shell.preferences().zoom).toBe(1.5);
     shell.say('clavilux:studio-room', null);
-    expect(page.getZoomFactor()).toBe(1.75);
+    expect(page.getZoomFactor()).toBe(1.5);
     // Never below half, whatever room is asked for; and what is no size is not followed.
     shell.window.contentBounds = { x: 0, y: 0, width: 200, height: 150 };
     shell.say('clavilux:studio-room', { width: 200, height: 150, studioWidth: 10, studioHeight: 10 });
@@ -8269,7 +8411,7 @@ describe('the engine of the studio', () => {
     expect(shell.modelDisk.get(licence.path)).toEqual(Buffer.from(licenceText));
     expect([...shell.modelDisk.keys()].filter(file => file.endsWith('.part'))).toEqual([]);
     expect(shell.modelFiles.rename.mock.calls).toEqual([[model.part, model.path], [licence.part, licence.path]]);
-    expect(main.written.filter(said => said.method === 'ai.verify').map(said => said.params)).toEqual([{ model: 'modnet' }]);
+    expect(connections(shell)[2].written.filter(said => said.method === 'ai.verify').map(said => said.params)).toEqual([{ model: 'modnet' }]);
     // The page heard how far each file came, and that it is done.
     const heard = downloads(shell);
     expect(heard.filter(event => event.state === 'running').map(event => event.file)).toContain('modnet.onnx');
@@ -8394,22 +8536,25 @@ describe('the engine of the studio', () => {
     await shell.invoke('set-language', 'zh-CN');
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.onnx', ...chosen] });
     expect(await shell.invoke('models-import', { model: 'modnet', path: 'C:\\secret.onnx' })).toEqual({ ok: true, result: { state: 'imported' } });
-    expect(main.written.filter(said => said.method === 'ai.import').map(said => said.params)).toEqual(chosen.map(file => ({ model: 'modnet', path: file })));
+    expect(connections(shell)[2].written.filter(said => said.method === 'ai.import').map(said => said.params)).toEqual(chosen.map(file => ({ model: 'modnet', path: file })));
     const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
     expect(over).toBe(shell.window);
     expect(options).toMatchObject({ title: '选择要导入的模型文件', properties: ['openFile', 'multiSelections'] });
     expect(options.filters[0].extensions).toEqual(['onnx', 'dll']);
     // Nothing chosen is nothing imported; the first file that the engine refuses is answered, and the rest is not tried.
-    const asked = main.written.length;
+    const asked = connections(shell)[2].written.length;
     expect(await shell.invoke('models-import', { model: 'modnet' })).toEqual({ ok: true, result: null });
-    expect(main.written.length).toBe(asked);
+    expect(connections(shell)[2].written.length).toBe(asked);
     server.answers.set('ai.import', () => ({ error: { code: -32602, message: 'modnet.onnx of modnet is damaged', data: { reason: 'model' } } }));
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
     expect(await shell.invoke('models-import', { model: 'modnet' })).toMatchObject({ ok: false, error: { code: -32602, data: { reason: 'model' } } });
-    expect(main.written.filter(said => said.method === 'ai.import')).toHaveLength(3);
-    // The licence in place is opened with the viewer of the system.
+    expect(connections(shell)[2].written.filter(said => said.method === 'ai.import')).toHaveLength(3);
+    // Extensionless licence text is shown in the application on Windows.
+    shell.drive.set(licence.path, { size: licenceText.length });
+    shell.files.set(licence.path, new TextDecoder().decode(licenceText));
     expect(await shell.invoke('models-licence', { model: 'modnet' })).toBe(true);
-    expect(shell.system.openPath).toHaveBeenLastCalledWith(licence.path);
+    expect(shell.dialog.showMessageBox.mock.calls.at(-1)![1]).toMatchObject({ type: 'info', detail: 'Apache License 2.0' });
+    expect(shell.system.openPath).not.toHaveBeenCalledWith(licence.path);
     // One that lies elsewhere, or is not in place, or of no such model, is not.
     const opened = shell.system.openPath.mock.calls.length;
     server.answers.set('ai.models', () => ({ result: listingOf([model, { ...licence, path: path.resolve('/clavilux-test/elsewhere/LICENSE') }]) }));
@@ -8992,14 +9137,18 @@ describe('what Columbina left behind', () => {
   });
 
   it('moves .columbina of a project to .clavilux when the project is first needed, and repairs the worktrees in it', async () => {
-    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python });
+    const safe = path.resolve('/tools/git');
+    const shell = await shellHarness(undefined, { CLAVILUX_SERVICE_EXECUTABLE: python, PATH: [path.resolve('/work/project'), safe].join(path.delimiter) });
     const cwd = await shell.select('/work/project');
+    shell.plainFiles.add(path.join(cwd, 'git.exe'));
+    shell.plainFiles.add(path.join(safe, 'git.exe'));
     shell.gone.add(path.join(cwd, '.clavilux'));
     shell.listed.set(path.join(cwd, '.clavilux', 'worktrees'), ['fix-1', 'notes.txt']);
     shell.plainFiles.add(path.join(cwd, '.clavilux', 'worktrees', 'notes.txt'));
     await shell.invoke('start', { cwd });
     await settled();
     expect(shell.moves).toEqual([[path.join(cwd, '.columbina'), path.join(cwd, '.clavilux')]]);
+    expect(shell.spawn.mock.calls.find(([, args]) => args[0] === 'worktree')?.[0]).toBe(path.join(safe, 'git.exe'));
     expect(shell.gits).toEqual([{ args: ['worktree', 'repair', path.join(cwd, '.clavilux', 'worktrees', 'fix-1')], cwd }]);
     // Once moved, it is not moved again.
     await shell.invoke('start', { cwd });

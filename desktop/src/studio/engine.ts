@@ -194,7 +194,7 @@ export type StabilizeMotion = [pan: number, tilt: number, zoom: number, rotate: 
  */
 export interface StabilizeAnalysis { method: StabilizeMethod; size: [number, number]; path: Record<string, StabilizeMotion> }
 /**
- * The stabilizer of a clip of a track of picture (schema 5, PROTOCOL.md "The stabilizer"): its Method and its controls, fixed
+ * The stabilizer of a clip of a video track (schema 5, PROTOCOL.md "The stabilizer"): its Method and its controls, fixed
  * numbers that take no keys, and what was measured, left out before the clip is measured. Camera Lock leaves Smooth and the
  * Cropping Ratio no say; the Cropping Ratio and Smooth go from 0 to 1, the Strength from -1 to 1.
  */
@@ -326,12 +326,12 @@ export interface Clip {
   channels?: ChannelMap[] | null;
   /**
    * Its composition, the graph of nodes that makes its picture (PROTOCOL.md, "Compositions"). Only a clip of a
-   * track of picture has one, and the engine writes it only on a clip that has: left out, the clip shows its source.
+   * video track has one, and the engine writes it only on a clip that has: left out, the clip shows its source.
    */
   fusion?: Composition;
   /**
    * Its stabilizer (schema 5, PROTOCOL.md "The stabilizer"), which moves each picture of its source before its composition, its
-   * grade, its transform and its crop. Only a clip of a track of picture has one, and the engine writes it only on a clip that
+   * grade, its transform and its crop. Only a clip of a video track has one, and the engine writes it only on a clip that
    * has: left out, the clip shows its source as it is. Edits that copy the clip keep it, as the engine does.
    */
   stabilize?: Stabilize;
@@ -404,7 +404,7 @@ export interface Marker { id: string; at: number; length: number; color: MarkerC
 export type NewMarker = Pick<Marker, 'id' | 'at'> & Partial<Marker>;
 interface TrackBase { id: string; name: string; enabled: boolean; locked: boolean; color?: string | null }
 /**
- * What a track of sound has of its own (schema 4): written by the engine for tracks of sound only,
+ * What a audio track has of its own (schema 4): written by the engine for tracks of sound only,
  * and each may be left out by a client, as the default.
  */
 export interface TrackSound {
@@ -426,7 +426,7 @@ export interface TrackSound {
 }
 export interface ClipTrack extends TrackBase, TrackSound {
   kind: 'video' | 'audio'; clips: Clip[]; transitions: Transition[];
-  /** Of a track of sound: its Track Category, set by hand, which the AI Audio Assistant reads first. Written only where it is set. */
+  /** Of a audio track: its Track Category, set by hand, which the AI Audio Assistant reads first. Written only where it is set. */
   category?: TrackCategory;
 }
 export interface SubtitleTrack extends TrackBase {
@@ -471,24 +471,27 @@ export type MulticamSync = 'timecode' | 'in' | 'out' | 'sound';
 export type AngleNames = 'sequential' | 'angle' | 'camera' | 'name';
 /** What makes a timeline a multicam clip: its angles in order, how they were synced, and the bin it is kept in. */
 export interface Multicam { angles: MulticamAngle[]; sync: MulticamSync; bin: string | null }
+export interface SyncDrift { ppm: number; seconds: number; frames: number; warns: boolean; over: number; rms: number }
 /** What `multicam.create` answers: the transaction, the new multicam clip, and the media that could not be laid, with why. */
 export interface MulticamCreated extends Applied {
+  residual_frames?: number;
+  isolated?: string[];
   timeline: string | null;
   unsynced: { media: string; reason: string }[];
   /** Where each media laid starts from the earliest (in flicks), and how surely it was joined. */
-  alignments?: { media: string; offset: { ticks: number; scale: number }; confidence: number }[];
+  alignments?: { drift?: SyncDrift; relative_to?: string; media: string; offset: { ticks: number; scale: number }; confidence: number }[];
 }
 /** What a sync by sound answers at once: the job that reads the files, told by `sync.analysis` (PROTOCOL.md, "Sync by sound as a job"). */
 export interface SyncStarted { job: string }
 /** What `timeline.auto_align` answers: the transaction, the clip the others were aligned to, those moved and those not. */
 export interface ClipsAligned extends Applied {
   reference: string;
-  aligned: { clip: string; delta: number; confidence: number }[];
+  aligned: { drift?: SyncDrift; clip: string; delta: number; confidence: number }[];
   unsynced: { clip: string; reason: string }[];
 }
 /** What `media.auto_sync_audio` answers: the transaction, a synced clip of each picture, and the media not synced. */
 export interface AudioSynced extends Applied {
-  synced: { media: string; audio: string; timeline: string; offset: { ticks: number; scale: number }; confidence: number }[];
+  synced: { drift?: SyncDrift; media: string; audio: string; segments?: { drift?: SyncDrift; audio: string; offset: Time; confidence: number }[]; timeline: string; offset: { ticks: number; scale: number }; confidence: number }[];
   unsynced: { media: string; reason: string }[];
 }
 /** How a sync by sound goes and ends, to every connection. */
@@ -605,6 +608,7 @@ export interface PhotoLensChoice { maker: string; model: string; distortion: boo
  * (`embedded`, used by `auto` where none is found), and the profiles to choose from (best matches first; at most 500).
  */
 export interface PhotoLensInfo {
+  selected_available?: boolean | null;
   photo: string; database: boolean; camera: { maker: string; model: string } | null; lens: string | null;
   focal_length: number | null; aperture: number | null; distance: number | null; missing: PhotoLensFact[];
   found: { maker: string; model: string } | null; embedded: { distortion: boolean; tca: boolean; vignetting: boolean } | null;
@@ -1177,11 +1181,11 @@ export interface Bus { id: string; name: string; color: string; format: BusForma
 export interface Vca { id: string; name: string; fader_db?: number; mute?: boolean; solo?: boolean; vcas?: string[]; automation_arm?: AutomationArm; lanes?: Lanes }
 export type GroupControl = 'editing' | 'fader' | 'solo' | 'mute' | 'sends' | 'panning' | 'automation';
 export interface TrackGroup { id: string; name: string; color?: string; members: string[]; all_tracks?: boolean; linked?: GroupControl[]; active?: boolean }
-/** The chain of inserts that an operation on inserts works on: the strip of a track of sound or a bus, or the effects of a clip. */
+/** The chain of inserts that an operation on inserts works on: the strip of a audio track or a bus, or the effects of a clip. */
 export type InsertsOf = { track: string } | { bus: string } | { clip: string };
-/** What the lanes of an operation on automation belong to: a track of sound, a bus or a VCA. */
+/** What the lanes of an operation on automation belong to: a audio track, a bus or a VCA. */
 export type LanesOf = { track: string } | { bus: string } | { vca: string };
-/** A setting of a track of sound, bus or VCA as the engine names it: its owner and its path. */
+/** A setting of a audio track, bus or VCA as the engine names it: its owner and its path. */
 export type AutomationSetting = ({ track: string } | { bus: string } | { vca: string }) & { path: string };
 export type LoudnessStandard =
   | 'bs1770_1' | 'bs1770_4' | 'atsc_a85' | 'ebu_r128' | 'op_59' | 'tr_b32' | 'agcom_219' | 'netflix' | 'youtube'
@@ -1202,7 +1206,7 @@ export interface TimelineAudio {
   };
 }
 
-/** The fields that schema 4 adds to a clip, a track of sound and a timeline, as the engine writes them. */
+/** The fields that schema 4 adds to a clip, a audio track and a timeline, as the engine writes them. */
 export const SOUND_FIELDS = {
   clip: ['audio_fade_in', 'audio_fade_out', 'eq', 'effects', 'pitch_correction', 'pitch', 'channels'] satisfies (keyof Clip)[],
   track: ['format', 'channels', 'order', 'mute', 'solo', 'solo_safe', 'adc', 'automation_arm', 'strip', 'lanes'] satisfies (keyof TrackSound)[],
@@ -1440,6 +1444,12 @@ export interface TrackStarted { job: string; first: number; last: number; frame_
  * the patterns still followed, and its `lost` counts the patterns lost so far.
  */
 export interface TrackProgress {
+  external?: boolean;
+  track_kind?: 'window' | 'planar' | 'fusion' | 'stabilize';
+  clip?: string;
+  node?: string;
+  window?: string;
+  grade?: unknown;
   job: string; frame: number; timeline_frame: number | null; done: number; total: number; lost: number; revision: number;
   following?: number[];
 }
@@ -1830,6 +1840,8 @@ type Settings<T, K extends keyof T> = { [P in K]?: T[P] | null };
 export type Op =
   | { op: 'add_media'; media: Media; index?: number | null }
   | { op: 'remove_media'; id: string }
+  | { op: 'relink_media'; id: string; media: Media }
+  | { op: 'replace_media'; id: string; media: Media }
   | ({ op: 'set_media'; id: string; still?: boolean | null; width?: number | null; height?: number | null; rotation?: number | null; mirror?: boolean | null }
     & Settings<Media, 'name' | 'bin' | 'mark_in' | 'mark_out'>)
   | { op: 'set_proxy'; media: string; proxy: Proxy | null }
@@ -1840,7 +1852,7 @@ export type Op =
   | ({ op: 'set_bin'; id: string } & Settings<Bin, 'name' | 'parent'>)
   | { op: 'add_timeline'; timeline: Timeline; index?: number | null }
   | { op: 'remove_timeline'; id: string }
-  | ({ op: 'set_timeline'; id: string } & Settings<Timeline, 'name' | 'rate' | 'width' | 'height' | 'sample_rate' | 'start_timecode'>)
+  | ({ op: 'set_timeline'; id: string } & Settings<Timeline, 'name' | 'rate' | 'width' | 'height' | 'sample_rate' | 'start_timecode' | 'multicam'>)
   | { op: 'add_track'; timeline: string; track: Track; index?: number | null }
   | { op: 'remove_track'; timeline: string; id: string }
   | { op: 'move_track'; timeline: string; id: string; index: number }
@@ -1926,7 +1938,7 @@ export type Op =
   | { op: 'set_media_slate'; id: string; camera?: string | null; angle?: string | null; scene?: string | null; shot?: string | null; take?: string | null }
   // The sound of schema 4 (PROTOCOL.md, "Operations of sound"). A `patch` is merged as `set_node`
   // merges `params`; `done` and the inverse carry the values as the engine writes them.
-  /** A patch of `format`, `channels`, `order`, `mute`, `solo`, `solo_safe`, `adc`, `automation_arm`, `strip` of a track of sound. */
+  /** A patch of `format`, `channels`, `order`, `mute`, `solo`, `solo_safe`, `adc`, `automation_arm`, `strip` of a audio track. */
   | { op: 'set_track_audio'; timeline: string; track: string; patch: Record<string, unknown> }
   | { op: 'add_bus'; timeline: string; bus: Bus; index?: number | null }
   | { op: 'remove_bus'; timeline: string; id: string }
@@ -2023,8 +2035,17 @@ export type Op =
   | { op: 'add_smart_bin'; bin: SmartBin; index?: number | null }
   | { op: 'remove_smart_bin'; id: string }
   | { op: 'set_smart_bin'; id: string; name?: string; all?: boolean; rules?: Rule[] }
-  /** The style of the captions of a track of subtitles, and the Track Category of a track of sound. */
+  /** The style of the captions of a track of subtitles, and the Track Category of a audio track. */
   | { op: 'set_track_ai'; timeline: string; track: string; caption_style?: CaptionStyle | null; category?: TrackCategory | null };
+
+// Key by the notification subscription, shared by delegates that wrap call().
+const engineChanges = new WeakMap<object, { session: number | null; from: number; to: number }>();
+export function acceptsRevision(bridge: Pick<EngineBridge, 'call'>, session: number | undefined, expected: number, actual: number): boolean {
+  if (actual === expected) return true;
+  const events = (bridge as Partial<EngineBridge>).onEvent;
+  const recent = events && engineChanges.get(events);
+  return !!recent && recent.session === session && recent.to === actual && expected >= recent.from && expected < actual;
+}
 
 /** Who asked for a change, or made the step that it takes back or does again. */
 export type ClientKind = 'desktop' | 'agent' | 'cli' | 'engine';
@@ -2055,11 +2076,19 @@ interface TransportBase {
   proxies: boolean;
 }
 export interface SourceTransportState extends TransportBase {
+  decode_error?: [number, string];
   monitor: 'source';
   media: string | null;
   source: 'proxy' | 'original' | null;
 }
 export interface TimelineTransportState extends TransportBase {
+  sound_reason?: 'lost' | 'buffering' | 'graph';
+  flow_error?: string;
+  sound_message?: string;
+  unplayable_audio?: string[];
+  audio_underruns?: number;
+  audio_short_runs?: number;
+  missing_media?: { clip: string; media: string; path: string; reason: string }[];
   monitor: 'timeline';
   timeline: string | null;
   source: 'proxy' | 'original' | 'mixed' | null;
@@ -2108,7 +2137,7 @@ export interface MulticamGrid {
   side: number; page: number; pages: number; large: boolean;
   clip: string | null; timeline: string | null; frame: number | null;
   angles: string[]; cells: number[]; active: number | null; audio: number | null;
-  width: number; height: number; level: number; late: number;
+  width: number; height: number; level: number; late: number; failed?: number[];
 }
 /**
  * Where the picture of a composition lies in the frame that the timeline monitor draws, in the pixels
@@ -2177,6 +2206,7 @@ export interface ViewerPhoto {
   compare?: PhotoCompare;
   /** Some pixels that the layers of the version shown name cannot be read (missing or of another kind): they are drawn empty. */
   missing_pixels?: true;
+  error?: string;
 }
 
 /** What a photo is compared with: its own file as it is (no grade, no frame), or one of its versions by its place. */
@@ -2254,6 +2284,7 @@ export interface LutRoot { place: 'project' | 'library'; path: string; exists: b
  * is the index of its root, and `shadowed` says that a root before it has one of the same name, which is read instead.
  */
 export interface LutFile {
+  ignored?: { line: number; keyword: string }[];
   name: string; root: number; size: number; modified_us: number | null; shadowed: boolean;
   /** Its tables (null where it cannot be told; left out by an engine from before it said). */
   kind?: LutKind | null;
@@ -2330,6 +2361,7 @@ export interface CacheRun { from: number; to: number; cached: boolean }
 export interface CacheBands { timeline: string; revision: number; clip: CacheRun[]; span: CacheRun[] }
 /** A render of the cache asked for (`cache.render`), as `cache.progress` tells it. */
 export interface CacheJob {
+  failed?: number;
   job: string; state: 'running' | 'paused' | 'done' | 'cancelled' | 'failed'; done: number; total: number | null; message: string | null;
 }
 /** Media of camera raw as its plugin is now, as `raw.status` tells it (PROTOCOL.md, "Camera raw"). */
@@ -2375,7 +2407,8 @@ export type PreparedViewport = ViewViewport & { instance: number; geometry: View
 /** The notification `media.proxy`: how the proxy of media is being made. */
 export interface ProxyEvent {
   media: string;
-  state: 'queued' | 'running' | 'done' | 'failed';
+  state: 'queued' | 'running' | 'done' | 'failed' | 'not_needed';
+  reason?: string;
   progress?: number;
   message?: string;
 }
@@ -2415,6 +2448,7 @@ export interface Applied {
 /** The result of `history.undo` and `history.redo`: `done` is null where there was nothing to take back or do again. */
 export interface Stepped {
   revision: number;
+  made_by?: ClientKind;
   done: Op[] | null;
   next_id?: number;
 }
@@ -2450,6 +2484,8 @@ export interface MediaMetadata {
 }
 
 export interface Imported {
+  warnings?: { path: string; warning: string }[];
+  skipped?: string[];
   revision: number;
   added: string[];
   next_id: number;
@@ -2487,7 +2523,7 @@ export interface RenderOptions extends RenderPicture {
   video?: null;
   range?: { from: number; to: number };
   /**
-   * The subtitle tracks of the timeline whose SRT is saved beside the film, shown or hidden, as the
+   * The subtitle tracks of the timeline whose SRT is saved beside the video, shown or hidden, as the
    * checkboxes of DaVinci Resolve's Deliver page choose them (Reference Manual 20, p. 1102).
    */
   subtitle_tracks: string[];
@@ -2498,7 +2534,7 @@ export interface RenderOptions extends RenderPicture {
   extension?: string;
   /** The sound of the export (phase 3, T6): its bus, rate, codec and Audio Normalization. */
   audio?: RenderAudio;
-  /** How the subtitle tracks are written, each way once; as SRT beside the film where left out. */
+  /** How the subtitle tracks are written, each way once; as SRT beside the video where left out. */
   subtitle_formats?: RenderSubtitleFormat[];
   /** What is burned into the picture beside the subtitles: a watermark and a line of data. */
   burn_in?: RenderBurnIn;
@@ -2518,7 +2554,7 @@ export interface RenderOptions extends RenderPicture {
 export interface RenderAudio {
   /** A main output or the bus monitored; the bus monitored where left out. */
   bus?: string;
-  /** In the place of `bus`: 1 to 16 buses, each a track of sound of the film, named after its bus. Of a film only. */
+  /** In the place of `bus`: 1 to 16 buses, each a audio track of the video, named after its bus. Of a film only. */
   buses?: string[];
   /** Each channel of each bus as a track of its own, of one channel, named after its bus and its speaker. Of a film only. */
   split_channels?: boolean;
@@ -2553,7 +2589,7 @@ export type RenderScaling = 'fit' | 'fill' | 'stretch';
 export interface RenderPicture {
   /** The profile; left out, of ProRes that of the quality (422, 422 LT, 422 Proxy), of H.264 High, of HEVC Main or Main 10 as its bits say. */
   profile?: RenderProfile;
-  /** Whether the film has alpha, nothing where the timeline has nothing: of the profiles `4444` and `4444xq` alone. */
+  /** Whether the video has alpha, nothing where the timeline has nothing: of the profiles `4444` and `4444xq` alone. */
   alpha?: boolean;
   /** The size of the picture of the file, each side even, from 2 to 16384, and how the timeline is scaled to it (fitted where left out); left out, the size of the timeline. */
   size?: { width: number; height: number; scaling?: RenderScaling };
@@ -2568,7 +2604,7 @@ export interface RenderPicture {
   /** The timecode of the first frame, `HH:MM:SS:FF` (`;FF` drops frames); left out, the file says none. */
   start_timecode?: string;
   /**
-   * The frames a second of the film, `num` in `den` seconds, from 1 to 240; left out, the rate of the
+   * The frames a second of the video, `num` in `den` seconds, from 1 to 240; left out, the rate of the
    * timeline. The film lasts as long as the range does: it is no change of speed, and the sound is untouched.
    */
   rate?: { num: number; den: number };
@@ -2629,7 +2665,7 @@ export interface RenderVividSet {
 /** The `hdr.vivid` of `render.start`: HDR Vivid metadata, of a film of PQ written as HEVC of 10 bits into `.mp4` or `.mov`. */
 export interface RenderVivid {
   enabled: boolean;
-  /** Whether a frame carries the statistics of its own picture (the default) or of its whole scene, measured in a pass before the film is written. */
+  /** Whether a frame carries the statistics of its own picture (the default) or of its whole scene, measured in a pass before the video is written. */
   statistics?: 'frame' | 'scene';
   /** `display` (the default): no curve, a display makes its own. `base`: the base curve of each display of `targets`. `given`: the sets of `sets`. */
   curve?: 'display' | 'base' | 'given';
@@ -2643,7 +2679,7 @@ export interface RenderVivid {
 
 /** The `hdr` of `render.start`: of a film whose output is of PQ. */
 export interface RenderHdr {
-  /** The light of the content known before the first frame: measured in a pass of its own, or given in nits; left out, measured as the film is written and said by the file alone. */
+  /** The light of the content known before the first frame: measured in a pass of its own, or given in nits; left out, measured as the video is written and said by the file alone. */
   light?: 'measure' | { max_cll: number; max_fall: number };
   vivid?: RenderVivid;
 }
@@ -2749,8 +2785,8 @@ export type RenderRateConversion = 'nearest' | 'blend' | 'flow';
 
 /**
  * How the subtitle tracks of an export (`subtitle_tracks`) are written, as `render.start` takes it
- * in `subtitle_formats`: as SRT beside the film (where it is left out), as WebVTT beside it, as
- * tracks of the film itself (`.mp4` and `.mov`), or burned into its picture.
+ * in `subtitle_formats`: as SRT beside the video (where it is left out), as WebVTT beside it, as
+ * tracks of the video itself (`.mp4` and `.mov`), or burned into its picture.
  */
 export type RenderSubtitleFormat = 'srt' | 'vtt' | 'embedded' | 'burned';
 
@@ -2780,7 +2816,7 @@ export type RenderWatermark = RenderPlace & ({ image: string; text?: undefined }
 
 /**
  * A line of data, its parts in this order, one at the least: the record timecode (the start
- * timecode counted on by the frames of the film), the timecode of the source of the clip on top
+ * timecode counted on by the frames of the video), the timecode of the source of the clip on top
  * (where its media says one), the name of that clip, the number of the frame, and a text. A box
  * of half-opaque black lies behind it unless `background` is false. In the middle at the bottom
  * where no anchor is given; its letters `size` of the height high (0.01 to 0.5).
@@ -2836,6 +2872,9 @@ export type RenderStarted = { job: string } | { cancelled: true };
 
 /** What the engine tells of an export as it goes, at most every 250 ms, and once at its end (`render.progress`). */
 export interface RenderProgress {
+  missing_fonts?: string[];
+  flow_error?: string;
+  missing_luts?: MissingLut[];
   job: string;
   /** `photos` of an export of photos (`photo.export`); left out of an export of a timeline. */
   kind?: 'photos';
@@ -2844,7 +2883,7 @@ export interface RenderProgress {
   frame: number;
   frames: number;
   fps: number;
-  /** Where the film is written: another file than the one chosen where ProRes was written instead; of an export of photos, its folder. */
+  /** Where the video is written: another file than the one chosen where ProRes was written instead; of an export of photos, its folder. */
   path?: string;
   /** Of an export of photos: how many could not be written; while it runs, the photo being written and how much of it (0 to 1); at its end, what each photo came to. */
   failed?: number;
@@ -2854,7 +2893,7 @@ export interface RenderProgress {
   /** The encoder of libavcodec, once one is open, such as `h264_nvenc` or `prores_ks`. */
   encoder?: string;
   /**
-   * Whether the film was not written by an encoder of the graphics card as it was asked: Windows (Media Foundation) wrote it,
+   * Whether the video was not written by an encoder of the graphics card as it was asked: Windows (Media Foundation) wrote it,
    * macOS wrote it on the processor (VideoToolbox, whose encoder keeps its name), or ProRes in its place.
    */
   fallback?: boolean;
@@ -2863,15 +2902,16 @@ export interface RenderProgress {
   /** What Audio Normalization did, once it has measured. */
   normalization?: RenderNormalization;
   /**
-   * Of an export of each clip as a file of its own: the number of the film that is being written
-   * (from 1) of how many, its clip, and the frames written of all the films, of how many. `frame`,
+   * Of an export of each clip as a file of its own: the number of the video that is being written
+   * (from 1) of how many, its clip, and the frames written of all the videos, of how many. `frame`,
    * `frames` and `path` are then of that film.
    */
   clips?: { index: number; count: number; clip: string; frame: number; frames: number };
-  /** Of such an export: the films that are finished, which an export that is cancelled or fails keeps. */
+  /** Of such an export: the videos that are finished, which an export that is cancelled or fails keeps. */
   written?: string[];
-  /** While the film is drawn once before it is written, to measure its light or the statistics of its scenes: how far that pass is; `frame` stays 0 meanwhile. */
+  /** While the video is drawn once before it is written, to measure its light or the statistics of its scenes: how far that pass is; `frame` stays 0 meanwhile. */
   light_pass?: { frame: number; frames: number };
+  measuring?: { frame: number; frames: number; pass: number; passes: number };
   /** At the end of a film of PQ: the light of its content. */
   light?: RenderLight;
   /** At the end of a film with HDR Vivid metadata: that it was written and read back. */
@@ -2881,7 +2921,9 @@ export interface RenderProgress {
    * needs (`super_scale`), then for the stems and envelopes of its sound (`stems`); left out once it writes frames, and of an export
    * that waits for neither.
    */
-  stage?: 'super_scale' | 'stems';
+  stage?: 'super_scale' | 'stems' | 'finishing' | 'vivid_patch' | 'vivid_check';
+  stage_done?: number;
+  stage_total?: number;
 }
 
 /** A channel of a meter, as `audio.meters` gives it (PROTOCOL.md, "Meters, loudness and the analysis of sound"): dB (`null` for silence), and where on the scale, 0 to 1. */
@@ -3021,7 +3063,7 @@ export interface MigrationReport {
 
 /** How far an import of photos has come: albums made, photos added, videos added, or the photos put into their albums. */
 export interface PhotoImportProgress {
-  phase: 'albums' | 'photos' | 'videos' | 'order';
+  phase: 'scan' | 'albums' | 'photos' | 'videos' | 'order';
   done: number;
   total: number;
 }
@@ -3178,7 +3220,7 @@ export interface PageMethods {
   'still.restore': { restored: Record<string, string> };
   'still.move': { moved: Record<string, string> };
   'still.copy': { copied: Record<string, string> };
-  'gallery.list': { albums: GalleryAlbum[]; memories?: GalleryAlbum | null };
+  'gallery.list': { power_error?: string; albums: GalleryAlbum[]; memories?: GalleryAlbum | null };
   'gallery.thumbnail': { width: number; height: number; png: string };
   'gallery.album.create': { id: string; name: string; kind: AlbumKind };
   'gallery.album.rename': { id: string; name: string };
@@ -3186,7 +3228,7 @@ export interface PageMethods {
   'grade.append_node': Applied;
   'viewer.highlight': ViewerHighlight;
   'viewer.bypass': { monitor: 'timeline'; on: boolean };
-  'timeline.thumbnail': { width: number; height: number; png: string; frame: number };
+  'timeline.thumbnail': { provisional?: boolean; transfer?: 'pq' | 'hlg'; width: number; height: number; png: string; frame: number };
   // Window presets, this user's and shared by every project (PROTOCOL.md, "Window presets").
   'window_presets.list': { presets: WindowPreset[] };
   'window_presets.save': WindowPreset;
@@ -3205,7 +3247,7 @@ export interface PageMethods {
   // What the file of a photo says of its lens and the profiles that correct it (PROTOCOL.md, "Lens corrections").
   'photo.lens': PhotoLensInfo;
   // Presets of the Photo page, this user's and the studio's, and thumbnails of a photo with them (PROTOCOL.md, "Presets of the Photo page").
-  'photo_presets.list': { presets: PhotoPreset[] };
+  'photo_presets.list': { presets: PhotoPreset[]; problem?: string };
   'photo_presets.save': PhotoPreset;
   'photo_presets.duplicate': PhotoPreset;
   'photo_presets.rename': PhotoPreset;
@@ -3233,6 +3275,7 @@ export interface PageMethods {
   'photo.tool': import('./photoEngine').PhotoToolBound;
   'photo.tool.set': Record<string, never>;
   'photo.tool.action': { phase: import('./photoEngine').ToolPhase };
+  'photo.select.preview': { png: string; width: number; height: number };
   'photo.select': import('./photoEngine').PhotoSelected;
   'photo.selection.copy': import('./photoEngine').PhotoSelectionCopied;
   'photo.empty': import('./photoEngine').PhotoEmptySet;
@@ -3243,6 +3286,7 @@ export interface PageMethods {
   // The runtime of inference and the AI models (PROTOCOL.md, "Inference"): what is installed and loaded, the device wanted, a model
   // removed, or checked once the main process has put a download in place. A model of a file chosen in the dialog of the system is
   // imported by the main process alone (`ai.import`).
+  'ai.import.cancel': Record<string, unknown>;
   'ai.models': import('./photoEngine').AiModels;
   'ai.configure': import('./photoEngine').AiConfigured;
   'ai.remove': import('./photoEngine').AiModelStood;
@@ -3274,6 +3318,10 @@ export interface PageMethods {
   'media.beats': import('./videoAiEngine').MediaBeats;
   'video.nr_analyze': import('./videoAiEngine').NrAnalyzed;
   'face.detect': import('./videoAiEngine').FacesDetected;
+  'timeline.import.cancel': unknown;
+  'still.import.cancel': { cancelled: boolean };
+  'sound.measure.cancel': unknown;
+  'render.hdr.preview.cancel': unknown;
   'sound.dialogue_profile': import('./videoAiEngine').DialogueProfiled;
   'sound.match_dialogue': import('./videoAiEngine').DialogueMatched;
 }
@@ -3284,8 +3332,14 @@ export type PageMethod = keyof PageMethods;
  * "Notifications"). Some are told only to the connection that asked for them.
  */
 export interface EngineNotifications {
+  'media.import.progress': { current: number; total: number; path: string };
+  'view.status': { monitor: Monitor; instance: number; kind: 'failed' | 'stalled' | 'recovered'; message: string | null };
+  'media.sidecarsKept': { revision: number; by: string; sidecars_kept: string[] };
+  'timeline.import.progress': { done: number; total: number };
+  'still.import.progress': { done: number; total: number };
   'project.changed': ProjectChanged;
   'engine.error': EngineErrorNotice;
+  'engine.saved': Record<string, never>;
   'transport.state': TransportState;
   'engine.yielding': { to: 'desktop' };
   'media.proxy': ProxyEvent;
@@ -3325,6 +3379,7 @@ export interface EngineNotifications {
   'photo.job.progress': import('./photoEngine').PhotoJobProgress;
   'photo.job.finished': import('./photoEngine').PhotoJobFinished;
   /** What is installed of the runtime of inference and of the AI models changed: ask `ai.models` again. */
+  'ai.import.progress': { model: string; done: number; total: number };
   'ai.changed': import('./photoEngine').AiChanged;
   /** How far a video job of the project has come, whoever asked it (told to every connection), and how it ended. */
   'video.job.progress': import('./videoAiEngine').VideoJobProgress;
@@ -3381,6 +3436,8 @@ export type KeyframesUsing = 'none' | 'source_timecode' | 'start_frame';
  * number Track.Shot.Version (`name`), its label, and where it came from, without its grades.
  */
 export interface Still {
+  unreadable?: boolean;
+  message?: string;
   id: string;
   album: string;
   name: string;
@@ -3421,7 +3478,7 @@ export interface StillWhole extends Omit<Still, 'grades' | 'source'> {
 /** An album, with its stills in the order of their ids (Sort Stills › Still ID, p. 3263). */
 export interface GalleryAlbum { id: string; name: string; kind: AlbumKind; stills: Still[] }
 /** What `still.import` answers: the stills added. The shell asks for the files in the dialog of the system. */
-export interface StillsImported { added: Still[] }
+export interface StillsImported { added: Still[]; cancelled?: boolean }
 /** What `still.export` answers: the files written for each still. The shell asks for the place in Save As. */
 export interface StillsExported { written: { image: string; json: string }[] }
 /** What `grade.export_lut` answers (Generate LUT): where the cube is, its name in the library where it lies there, and the nodes baked and left out. */
@@ -3483,7 +3540,8 @@ export interface ScopeAnswer {
 }
 /** A picture of a scope, `scopes.frame`: RGBA of 8 bits by rows from the top, as base64. */
 export interface ScopeFrame {
-  scope_id: string; view: Monitor; frame: number; width: number; height: number; rgba: string;
+  scope_id: string; view: Monitor; frame: number; width: number; height: number; rgba: string | null;
+  graticule?: ScopeAnswer['graticule']; error?: string;
 }
 
 /**
@@ -3564,7 +3622,7 @@ export type PointerButton = 'left' | 'right' | 'middle';
  * detent; `clicks` is 2 for the press that makes a double click.
  */
 export interface ViewInputEvent {
-  kind: 'down' | 'move' | 'wheel' | 'up' | 'cancel';
+  kind: 'down' | 'move' | 'leave' | 'wheel' | 'up' | 'cancel';
   button?: PointerButton;
   buttons: PointerButton[];
   x: number;
@@ -3647,7 +3705,7 @@ export interface ViewPointer {
     comparison: 'off' | 'wipe' | 'split';
     window?: { binding: number; selected: string | null } | null;
   } | null;
-  kind: 'down' | 'move' | 'up' | 'cancel' | 'wheel';
+  kind: 'down' | 'move' | 'leave' | 'up' | 'cancel' | 'wheel';
   /** Raw signed wheel units (120 per detent), including high precision +/-30 input. */
   delta?: number;
   /** Native double-click is the second down; no renderer timer synthesizes it. */
@@ -3737,6 +3795,7 @@ export interface ScopeStatistics {
 
 /** Where the viewer lies: device pixels of the screen, from the top left corner of the client area. */
 export interface ViewRect {
+  scale?: number;
   x: number;
   y: number;
   width: number;
@@ -3804,12 +3863,130 @@ export class EngineError extends Error {
 }
 
 /** Call a method of the engine, and get its result, or an `EngineError`. */
+type HistoryListener = (method: 'history.undo' | 'history.redo', result: Stepped, session?: number) => void;
+const historyListeners = new WeakMap<EngineBridge['call'], Set<HistoryListener>>();
+export function onHistory(bridge: Pick<EngineBridge, 'call'>, listener: HistoryListener) {
+  const listeners = historyListeners.get(bridge.call) ?? new Set<HistoryListener>();
+  historyListeners.set(bridge.call, listeners);
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+// Writes from different panels sharing one desktop session must reach the engine in input order.
+// Only advance revision across a confirmed, non-structural patch when following commands refer
+// to stable IDs. A snapshot replacement, an outside edit or a change of timing remains stale.
+type WriteResult = { from?: number; to?: number };
+const writes = new WeakMap<object, { session: number | undefined; result: Promise<WriteResult> }>();
+// Keep only object references needed by live timeline drags. Never retain a full operation
+// here (it may carry the entire project graph), and fail closed if any revision is missing.
+type DragTarget = { timeline: string; ids: readonly string[]; tracks: readonly string[] };
+type DragChange = { from: number; to: number; agent: boolean; affected: DragTarget[] | null };
+const recentDrags = new WeakMap<object, { session: number | null; changes: DragChange[] }>();
+function dragTargets(ops: Op[]): DragTarget[] | null {
+  const affected: DragTarget[] = [];
+  for (const op of ops) {
+    switch (op.op) {
+      case 'set_proxy': case 'set_media_streams': case 'set_bin': case 'add_bin': case 'remove_bin':
+      case 'set_media_ai': case 'add_media': case 'add_timeline': break;
+      case 'set_media':
+        if (['still', 'width', 'height', 'rotation', 'mirror'].some(field => field in op)) return null;
+        break;
+      case 'set_clip': case 'set_clip_keys':
+        if (!preservesTiming(op)) return null;
+        affected.push({ timeline: op.timeline, ids: [op.id], tracks: [] });
+        break;
+      case 'set_fusion_node': case 'set_clip_ai':
+        affected.push({ timeline: op.timeline, ids: [op.clip], tracks: [] });
+        break;
+      case 'set_track':
+        if ('locked' in op || 'enabled' in op) return null;
+        affected.push({ timeline: op.timeline, ids: [], tracks: [op.id] });
+        break;
+      case 'set_track_audio': case 'set_track_ai':
+        affected.push({ timeline: op.timeline, ids: [], tracks: [op.track] });
+        break;
+      default:
+        // Another timeline may be the source of an existing nested clip. Its timing and
+        // layout changes cannot safely be carried over a drag in that case.
+        return null;
+    }
+  }
+  return affected;
+}
+
+function preservesTiming(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const patch = value as Record<string, unknown>;
+  if (patch.op === 'set_clip') return !['speed', 'reverse', 'link', 'enabled', 'retime', 'source', 'start', 'length'].some(key => key in patch);
+  return ['set_clip_keys', 'set_title', 'set_clip_ai', 'set_fusion_node', 'set_grade_node', 'set_media_ai'].includes(String(patch.op));
+}
+
+function canFollow(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  if (item.edit) return ['blade', 'move', 'trim', 'roll', 'slide', 'slip', 'set_cue'].includes(String(item.edit));
+  if (['add_grade_node', 'add_fusion_node', 'remove_grade_node', 'remove_fusion_node'].includes(String(item.op))) return true;
+  return (item.op === 'set_media' || preservesTiming(item)) && Object.values(item).every(field => !field || typeof field !== 'object');
+}
+
+export function dragRevision(bridge: Pick<EngineBridge, 'call'>, session: number, expected: number, actual: number, target: DragTarget): 'ok' | 'agent' | 'stale' {
+  if (expected === actual) return 'ok';
+  const recent = recentDrags.get((bridge as Partial<EngineBridge>).onEvent ?? bridge.call);
+  if (recent?.session !== session) return 'stale';
+  let cursor = expected;
+  for (const change of recent.changes) {
+    if (change.to <= cursor) continue;
+    if (change.from !== cursor) return 'stale';
+    if (!change.affected || change.affected.some(each => each.timeline === target.timeline
+      && (each.ids.some(id => target.ids.includes(id)) || each.tracks.some(track => target.tracks.includes(track))))) {
+      return change.agent ? 'agent' : 'stale';
+    }
+    cursor = change.to;
+    if (cursor === actual) return 'ok';
+  }
+  return 'stale';
+}
+
 export async function callEngine<M extends PageMethod>(
+  bridge: Pick<EngineBridge, 'call'>, method: M, params?: Record<string, unknown>, context?: EngineCallContext,
+): Promise<PageMethods[M]> {
+  if (method !== 'transaction.apply' && method !== 'history.undo' && method !== 'history.redo') return requestEngine(bridge, method, params, context);
+  const key = (bridge as Partial<EngineBridge>).onEvent ?? bridge.call;
+  const session = context?.expectedSession;
+  const before = writes.get(key);
+  const previous = before && before.session === session ? before : null;
+  const send = async () => {
+    // Rejection of the previous edit also stops an undo already queued behind that edit.
+    // A separate transaction still runs against its own original revision after a refusal.
+    // A queued undo/redo must stop, or it would undo an earlier, unrelated change.
+    const ready = previous ? await (method === 'transaction.apply' ? previous.result.catch(() => null) : previous.result) : null;
+    let sent = params;
+    if (ready?.to !== undefined && ready.from === params?.revision && !params?.gesture
+      && Array.isArray(params?.ops) && params.ops.every(canFollow)) sent = { ...params, revision: ready.to };
+    const answer = await requestEngine(bridge, method, sent, context);
+    const applied = answer as Applied;
+    const patch = method === 'transaction.apply' && !sent?.gesture && typeof sent?.revision === 'number'
+      && typeof applied?.revision === 'number' && Array.isArray(applied.done) && applied.done.every(preservesTiming);
+    return { answer, ready: patch ? { from: ready?.to === sent?.revision ? ready?.from : sent?.revision as number, to: applied.revision } : {} };
+  };
+  const work = send();
+  const entry = { session, result: work.then(({ ready }) => ready) };
+  writes.set(key, entry);
+  // The original caller receives the error through work. result may have no followers.
+  void entry.result.catch(() => {});
+  try { return (await work).answer; }
+  finally { if (writes.get(key) === entry) writes.delete(key); }
+}
+
+async function requestEngine<M extends PageMethod>(
   bridge: Pick<EngineBridge, 'call'>, method: M, params?: Record<string, unknown>,
   context?: EngineCallContext,
 ): Promise<PageMethods[M]> {
   const answer = await (context === undefined ? bridge.call(method, params) : bridge.call(method, params, context));
   if (!answer.ok) throw new EngineError(answer.error);
+  if (method === 'history.undo' || method === 'history.redo') {
+    historyListeners.get(bridge.call)?.forEach(listener => listener(method, answer.result as Stepped, context?.expectedSession));
+  }
   return answer.result as PageMethods[M];
 }
 
@@ -4073,9 +4250,10 @@ function withLayers(look: PhotoLook, layers: readonly PhotoLayer[]): PhotoLook {
 /** Layer `id` of the current version of a photo changed. */
 function inLayer(photo: Photo, id: string, change: (layer: PhotoLayer) => PhotoLayer): Photo {
   return inCurrentLook(photo, (look) => {
-    const layers = look.layers ?? [];
+    const layers = !look.layers?.length && id === GRADE_LAYER ? [gradeLayer()] : look.layers ?? [];
     const at = placeOf(layers, id, 'layer');
-    return withLayers(look, replaced(layers, at, change(layers[at])));
+    const next = replaced(layers, at, change(layers[at]));
+    return withLayers(look, next.length === 1 && next[0].id === GRADE_LAYER && next[0].visible !== false ? [] : next);
   });
 }
 
@@ -4127,10 +4305,16 @@ function keptLayer(layer: PhotoLayer): PhotoLayer {
 export function placeOfNewLayer(layers: readonly PhotoLayer[], content: PhotoLayerContent): number {
   const grade = layers.findIndex(layer => layer.content.kind === 'grade');
   const below = grade < 0 ? layers.length : grade;
-  if (content.kind === 'beauty') return 0;
+  let base = 0;
+  for (let i = 0; i < below; i++) {
+    const { content: c, visible, opacity, blend, mask } = layers[i];
+    if (c.kind === 'pixel' && c.retouch !== true && visible !== false && !mask && (opacity ?? 1) >= 1
+      && (blend ?? 'normal') === 'normal' && (!c.transform || c.transform.every((v, j) => v === [1, 0, 0, 1, 0, 0][j]))) base = i + 1;
+  }
+  if (content.kind === 'beauty') return base;
   if (content.kind === 'reshape') {
     const beauty = layers.findIndex(layer => layer.content.kind === 'beauty');
-    return beauty < 0 ? 0 : beauty + 1;
+    return Math.max(base, beauty + 1);
   }
   if (content.kind === 'pixel' && content.retouch === true) {
     const warp = layers.slice(0, below).findIndex(layer => layer.content.kind === 'liquify' || layer.content.kind === 'reshape');
@@ -4351,7 +4535,7 @@ function patchedIn<T extends { id: string }>(list: readonly T[], id: string, wha
   return replaced(list, at, mergePatch(list[at], patch) as T);
 }
 
-/** Change the lanes of `of` of a timeline: a track of sound's, a bus's or a VCA's. */
+/** Change the lanes of `of` of a timeline: a audio track's, a bus's or a VCA's. */
 function inLanes(timeline: Timeline, of: LanesOf, change: (lanes: Lanes) => Lanes): Timeline {
   if ('track' in of) {
     return inTrack(timeline, placeOf(timeline.tracks, of.track, 'track'), track => {
@@ -4680,7 +4864,7 @@ function keptSmartBin(bin: SmartBin): SmartBin {
   return rest;
 }
 
-/** A track of sound as the engine writes it once a patch of its strip is merged in: a sound by models taken away (`null`) is none. */
+/** A audio track as the engine writes it once a patch of its strip is merged in: a sound by models taken away (`null`) is none. */
 function keptSoundAi(track: ClipTrack): ClipTrack {
   const strip = track.strip as (Omit<Strip, 'sound_ai'> & { sound_ai?: SoundAi | null }) | undefined;
   if (strip === undefined || strip.sound_ai !== null) return track;
@@ -4688,7 +4872,7 @@ function keptSoundAi(track: ClipTrack): ClipTrack {
   return { ...track, strip: rest };
 }
 
-/** A track with what `set_track_ai` gives it: the style of the captions of a track of subtitles, the category of a track of sound. */
+/** A track with what `set_track_ai` gives it: the style of the captions of a track of subtitles, the category of a audio track. */
 function trackWithAi(track: Track, op: Extract<Op, { op: 'set_track_ai' }>): Track {
   if (track.kind === 'subtitle') {
     if (op.caption_style === undefined) return track;
@@ -4705,6 +4889,12 @@ export function applyOp(project: Project, op: Op): Project {
   switch (op.op) {
     case 'add_media': return { ...project, media: inserted(project.media, keptMedia(op.media), op.index) };
     case 'remove_media': return { ...project, media: without(project.media, placeOf(project.media, op.id, 'media')) };
+    case 'replace_media': return { ...project, media: replaced(project.media, placeOf(project.media, op.id, 'media'), keptMedia(op.media)) };
+    case 'relink_media': {
+      const at = placeOf(project.media, op.id, 'media');
+      const media = { ...project.media[at], path: op.media.path, identity: op.media.identity };
+      return { ...project, media: replaced(project.media, at, media) };
+    }
     case 'set_media': {
       const at = placeOf(project.media, op.id, 'media');
       let media = patched(project.media[at], op, ['name', 'bin', 'mark_in', 'mark_out'], ['bin', 'mark_in', 'mark_out']);
@@ -4777,7 +4967,13 @@ export function applyOp(project: Project, op: Op): Project {
     }
     case 'add_timeline': return { ...project, timelines: inserted(project.timelines, keptTimeline(op.timeline), op.index) };
     case 'remove_timeline': return { ...project, timelines: without(project.timelines, placeOf(project.timelines, op.id, 'timeline')) };
-    case 'set_timeline': return inTimeline(project, op.id, timeline => withStart(patched(timeline, op, ['name', 'rate', 'width', 'height', 'sample_rate', 'start_timecode'])));
+    case 'set_timeline':
+      // Retiming a nested source also changes marks and source offsets in its parents.
+      if (op.rate && project.timelines.some(t => t.tracks.some(track => track.kind !== 'subtitle' &&
+        track.clips.some(clip => clip.source.kind === 'nested' && clip.source.timeline === op.id)))) {
+        throw new CopyMismatch('Reload nested source offsets after timeline rate changes');
+      }
+      return inTimeline(project, op.id, timeline => withStart(patched(timeline, op, ['name', 'rate', 'width', 'height', 'sample_rate', 'start_timecode', 'multicam'])));
     case 'add_track': return inTimeline(project, op.timeline, timeline => ({ ...timeline, tracks: inserted(timeline.tracks, keptTrack(op.track), op.index) }));
     case 'remove_track': return inTimeline(project, op.timeline, timeline => ({ ...timeline, tracks: without(timeline.tracks, placeOf(timeline.tracks, op.id, 'track')) }));
     case 'move_track': return inTimeline(project, op.timeline, timeline => {
@@ -5049,12 +5245,22 @@ export function applyOp(project: Project, op: Op): Project {
         (project.albums ?? []).map(album => ({ ...album, photos: album.photos.filter(id => !gone.has(id)) })));
     }
     case 'set_photos': {
-      let changed = project;
-      for (const change of op.photos) {
-        changed = inPhoto(changed, change.id, photo => keptPhotoDetails(patched(photo, change,
-          ['rating', 'flag', 'label', 'keywords', 'title', 'caption', 'time', 'place', 'live_video'], ['label', 'time', 'place', 'live_video'])));
+      const updates = new Map<string, PhotoChange[]>();
+      for (const item of op.photos) {
+        const changes = updates.get(item.id);
+        if (changes) changes.push(item);
+        else updates.set(item.id, [item]);
       }
-      return changed;
+      const photos = (project.photos ?? []).map(photo => {
+        const changes = updates.get(photo.id);
+        if (!changes) return photo;
+        updates.delete(photo.id);
+        return changes.reduce<Photo>((before, change) => keptPhotoDetails(patched(before, change,
+          ['rating', 'flag', 'label', 'keywords', 'title', 'caption', 'time', 'place', 'live_video'],
+          ['label', 'time', 'place', 'live_video'])), photo);
+      });
+      if (updates.size) throw new CopyMismatch('Unknown photo ' + updates.keys().next().value);
+      return withPhotos(project, photos, project.albums ?? []);
     }
     case 'set_photo_frame': return inPhoto(project, op.photo, photo => ({
       ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), frame: op.frame }),
@@ -5134,9 +5340,13 @@ export function applyOp(project: Project, op: Op): Project {
       if (!Number.isInteger(at) || at < 0 || at > album.photos.length) throw new CopyMismatch(`index ${at} is past the end of album ${album.id}`);
       return { ...album, photos: [...album.photos.slice(0, at), ...op.photos, ...album.photos.slice(at)] };
     });
-    case 'take_photos': return inAlbum(project, op.album, album => ({ ...album, photos: album.photos.filter(id => !op.photos.includes(id)) }));
+    case 'take_photos': return inAlbum(project, op.album, album => {
+      const taken = new Set(op.photos);
+      return { ...album, photos: album.photos.filter(id => !taken.has(id)) };
+    });
     case 'move_photos': return inAlbum(project, op.album, album => {
-      const rest = album.photos.filter(id => !op.photos.includes(id));
+      const moving = new Set(op.photos);
+      const rest = album.photos.filter(id => !moving.has(id));
       if (!Number.isInteger(op.at) || op.at < 0 || op.at > rest.length) throw new CopyMismatch(`index ${op.at} is past the end of album ${album.id}`);
       return { ...album, photos: [...rest.slice(0, op.at), ...op.photos, ...rest.slice(op.at)] };
     });
@@ -5196,7 +5406,7 @@ export interface StudioSnapshot {
   /** The revision of the copy, or null before it was fetched. */
   revision: number | null;
   /**
-   * The copy of the project, kept (as it was last) while disconnected; null before it was fetched,
+   * The project copy, cleared when the engine exits and null before it is fetched,
    * and from the moment another engine is opened until its project is.
    */
   project: Project | null;
@@ -5211,6 +5421,7 @@ export interface StudioSnapshot {
   takingOver: boolean;
   /** Recovery warnings survive the initial project fetch, and belong only to this engine session. */
   recoveredJournals?: EngineErrorNotice[];
+  saveFailure?: string | null;
   /** What the engine told of the last grade that it does not draw without a graphics card: `error` is its message while it is the last error. */
   softwareGrade?: EngineErrorNotice;
 }
@@ -5242,6 +5453,7 @@ export class ProjectCopy {
   private readonly listeners = new Set<() => void>();
   private fetching: Promise<void> | null = null;
   private fetchAgain = false;
+  private readFailure: string | null = null;
   /** What was told while the project was being fetched. */
   private held: ProjectChanged[] = [];
   /** Recovery can be reported by hello before the shell announces its new session. */
@@ -5304,10 +5516,14 @@ export class ProjectCopy {
           revision = change.revision;
         }
         this.failures = 0;
-        this.set({ status: 'connected', revision, project, error: null });
+        engineChanges.delete(this.bridge.onEvent);
+        recentDrags.delete(this.bridge.onEvent);
+        this.set({ status: 'connected', revision, project, ...(this.snapshot.error === this.readFailure ? { error: null } : {}) });
+        this.readFailure = null;
       } catch (error) {
         if (epoch !== this.epoch) return;
-        this.set({ status: 'disconnected', error: error instanceof Error ? error.message : String(error) });
+        this.readFailure = error instanceof Error ? error.message : String(error);
+        this.set({ status: 'disconnected', error: this.readFailure });
         // The engine is open, and answers again in a moment: a project that is long to read, or a
         // connection that is made again.
         if (this.open && !this.fetchAgain) {
@@ -5364,6 +5580,7 @@ export class ProjectCopy {
           this.set({
             session: event.session, status: 'disconnected', revision: null, project: null, transports: { source: null, timeline: null }, proxies: {},
             views: { source: { state: 'none' }, timeline: { state: 'none' } }, error: null, takingOver: false,
+            saveFailure: null,
             recoveredJournals: this.pendingJournals.get(event.session) ?? [],
           });
           for (const old of this.pendingJournals.keys()) if (old <= event.session) this.pendingJournals.delete(old);
@@ -5375,7 +5592,7 @@ export class ProjectCopy {
         this.open = false;
         this.fetchAgain = false;
         this.cancelRetry();
-        this.set({ status: 'disconnected', transports: { source: null, timeline: null }, views: { source: { state: 'none' }, timeline: { state: 'none' } } });
+        this.set({ ...NOTHING, session, saveFailure: this.snapshot.saveFailure, recoveredJournals: [] });
         return;
       case 'taking-over':
         this.set({ takingOver: true });
@@ -5409,9 +5626,12 @@ export class ProjectCopy {
     else if (method === 'media.proxy') {
       const told = params as ProxyEvent;
       this.set({ proxies: { ...this.snapshot.proxies, [told.media]: told } });
+    } else if (method === 'engine.saved') {
+      this.set({ saveFailure: null });
     } else if (method === 'engine.error') {
       const notice = params as EngineErrorNotice;
       if (notice.kind === 'journal') this.set({ recoveredJournals: [...(this.snapshot.recoveredJournals ?? []), notice] });
+      else if (notice.kind === 'save') this.set({ saveFailure: notice.message });
       else if (notice.kind === 'software_grade') this.set({ error: notice.message, softwareGrade: notice });
       else this.set({ error: notice.message });
     }
@@ -5435,6 +5655,18 @@ export class ProjectCopy {
     try {
       let next: Project = { ...project, next_id: change.next_id };
       for (const op of change.done) { next = applyOp(next, op); at++; }
+      // Background work (e.g. a proxy) does not advance History.recorded.
+      const events = this.bridge.onEvent;
+      const old = recentDrags.get(events);
+      const changes = old?.session === this.snapshot.session ? old.changes.slice(-63) : [];
+      changes.push({ from: revision, to: change.revision, agent: change.by === 'agent', affected: dragTargets(change.done) });
+      recentDrags.set(events, { session: this.snapshot.session, changes });
+      const previous = engineChanges.get(events);
+      if (change.by === 'engine') {
+        const session = this.snapshot.session;
+        const from = previous && previous.session === session && previous.to === revision ? previous.from : revision;
+        engineChanges.set(events, { session, from, to: change.revision });
+      } else engineChanges.delete(events);
       this.set({ revision: change.revision, project: next });
     } catch (error) {
       // The copy and the engine disagree (or the page does not know an operation): it is fetched

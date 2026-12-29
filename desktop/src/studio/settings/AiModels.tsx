@@ -1,3 +1,4 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, FileText, FolderInput, RotateCw, Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
@@ -10,13 +11,34 @@ import { refusalOf } from '../inspector/refusal';
 import type { AiDevice, AiFile, AiModelEntry, AiModels as AiListed, AiModelState, AiRuntimeEntry, AiRuntimeState } from '../photoEngine';
 import { VoiceSettings } from './VoiceSettings';
 
-type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence' | 'voice'>;
+type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'downloadModel' | 'activeDownloads' | 'cancelModelDownload' | 'importModel' | 'openModelLicence' | 'voice'>;
 
 /** A download as the panel follows it: what the shell said of it last, or what the panel asked. */
+const noDownload = {};
+export function useModelDownloads(bridge: Pick<EngineBridge, 'downloadModel'>) {
+  return usePageState<Record<string, ModelDownload>>(pageState({ call: bridge.downloadModel ?? noDownload }, 0, 'ai-downloads'), 'downloads', {});
+}
+
 export type ModelDownload = Omit<ModelDownloadEvent, 'kind' | 'session'>;
 
 /** A model or a runtime as the panel shows it: what a runtime has, and what a model has besides. */
 type Entry = AiRuntimeEntry & Partial<Pick<AiModelEntry, 'notice' | 'source' | 'purpose' | 'loaded' | 'devices' | 'by_device'>>;
+
+/** Notices are informational. The original notice and the model licence stay intact. */
+function modelNote(words: Messages, id: string): string | null {
+  const notes = words.hint.studio.photoAi;
+  const credits = words.hint.app.credits;
+  switch (id) {
+    case 'migan': return credits['MI-GAN was trained on the Places2 dataset, which its makers offer for non-commercial research and education only.'];
+    case 'modnet': return notes['Xenova exported the portrait matting model MODNet to ONNX (huggingface.co/Xenova/modnet).'];
+    case 'silero_vad': return notes['Silero VAD v5.1.2 by the Silero Team.'];
+    case 'vittrack': return notes['VitTrack of OpenCV Zoo.'];
+    // There is no separate notice in the registry for these downloads.
+    case 'efficientsam_ti': return credits['Selects an object that is clicked, and the sky.'];
+    case 'birefnet_lite': return credits['Selects the subject of a photo.'];
+    default: return null;
+  }
+}
 
 /** The labels of the panel (`label.studio.photoAi`). */
 type PanelLabels = Messages['label']['studio']['photoAi'];
@@ -39,7 +61,7 @@ const STATES: Readonly<Record<AiModelState, PhotoAiLabel>> = {
 
 /** Why a download did not end well, by the reason that the shell gives; any other is said as a failure. */
 const REASONS: Readonly<Record<string, PhotoAiSentence>> = {
-  cancelled: 'The download was cancelled.',
+  cancelled: 'The download was canceled.',
   sha256: 'A downloaded file is not the one that was published, so it was deleted.',
   size: 'A downloaded file is not of the size that was published, so it was deleted.',
   http: 'The server did not give the file.',
@@ -66,11 +88,12 @@ const REFUSALS: Readonly<Record<string, PhotoAiSentence>> = {
 /** Why models do not run as wanted, by the problem that the engine tells of its runtime; any other is shown as it is told. */
 const PROBLEMS: Readonly<Record<string, PhotoAiSentence>> = {
   no_runtime: 'The runtime for the processor is not in this installation of Clavilux.',
-  old_runtime: 'The runtime for the processor is older than the engine takes.',
+  old_runtime: 'The CPU runtime is out of date. Reinstall Clavilux to update it.',
   runtime_failed: 'The runtime could not be loaded.',
   gpu_missing: 'The graphics card is wanted, but its runtime is not installed: models run on the processor.',
+  model_gpu_failed: 'A model could not use the graphics card. It runs on the processor.',
   gpu_failed: 'The runtime for the graphics card failed: models run on the processor.',
-  restart: 'Another device than the one wanted is loaded: the one wanted takes effect when the engine starts again.',
+  restart: 'Restart Clavilux to switch to the selected device.',
   vram: 'The memory of the graphics card is full: some models run on the processor.',
 };
 
@@ -114,9 +137,9 @@ function stateName(labels: PanelLabels, state: AiModelState): string {
   return Object.hasOwn(STATES, state) ? labels[STATES[state]] : state;
 }
 
-/** The device that the models are judged, sized and downloaded for: that of the runtime loaded, else the one wanted (video spec §8.1). */
+/** The device that the models are judged, sized and downloaded for: that of the runtime available (video spec §8.1). */
 export function deviceInForce(runtime: AiRuntimeState): AiDevice {
-  return runtime.loaded?.device ?? runtime.wanted;
+  return runtime.loaded?.device ?? runtime.device ?? runtime.wanted;
 }
 
 /**
@@ -139,6 +162,9 @@ export function modelDownloadOf(event: unknown): ModelDownload | null {
   if (state === undefined) return null;
   const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
   return {
+    ...(count(told.totalOfModel) !== null && count(told.doneOfModel) !== null
+      ? { totalOfModel: Number(told.totalOfModel), doneOfModel: Number(told.doneOfModel) } : {}),
+    ...(count(told.need) !== null && count(told.free) !== null ? { need: Number(told.need), free: Number(told.free) } : {}),
     model: told.model, state, file: typeof told.file === 'string' ? told.file : null, received: count(told.received) ?? 0,
     total: count(told.total), ...(typeof told.reason === 'string' ? { reason: told.reason } : {}),
   };
@@ -219,14 +245,25 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
   const [listed, setListed] = useState<AiListed | null>(null);
   const [asking, setAsking] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
-  const [downloads, setDownloads] = useState<Record<string, ModelDownload>>({});
+  const [downloads, setDownloads] = useModelDownloads(bridge);
+  const [importing, setImporting] = usePageState<{ model: string; done: number; total: number } | null>(
+    pageState({ call: bridge.importModel ?? noDownload }, 0, 'ai-import'), 'progress', null);
+  useEffect(() => bridge.onEvent(event => {
+    if (event.kind !== 'notification' || event.method !== 'ai.import.progress') return;
+    const progress = event.params as { model: string; done: number; total: number };
+    if (typeof progress?.model === 'string') setImporting(old => old?.model === progress.model ? progress : old);
+  }), [bridge, setImporting]);
   const [restart, setRestart] = useState(false);
   const refusals = Object.fromEntries(Object.entries(REFUSALS).map(([reason, sentence]) => [reason, said[sentence]]));
+  const [entryProblems, setEntryProblems] = useState<Record<string, string>>({});
+  const entryProblem = (id: string, text = '') => setEntryProblems(all => ({ ...all, [id]: text }));
+  const entryError = (id: string) => (error: unknown) => entryProblem(id, refusalOf(error, words.hint.studio, refusals).text);
   const refused = (error: unknown) => setProblem(refusalOf(error, words.hint.studio, refusals).text);
 
   const refresh = useCallback(() => {
     setAsking(true);
     callEngine(bridge, 'ai.models').then((answer) => {
+      setProblem(null);
       setListed(answer);
       setAsking(false);
     }, (error: unknown) => {
@@ -236,17 +273,38 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
   }, [bridge, words]);
   useEffect(refresh, [refresh]);
   const box = useRef<HTMLElement>(null);
-  const brought = useRef(false);
+  const brought = useRef<string | null>(null);
   useEffect(() => {
-    if (shown === undefined || listed === null || brought.current) return;
+    if (shown === undefined || listed === null || brought.current === shown) return;
     const entry = [...(box.current?.querySelectorAll<HTMLElement>('section[data-test]') ?? [])]
       .find(each => each.dataset.test === `ai-model-${shown}` || each.dataset.test === `ai-runtime-${shown}`
         || (shown === 'voice' && each.dataset.test === 'ai-voice'));
     if (entry === undefined) return;
-    brought.current = true;
+    brought.current = shown;
     entry.scrollIntoView?.({ block: 'center' });
   }, [shown, listed]);
 
+  useEffect(() => {
+    if (!bridge.activeDownloads) return;
+    let active = true;
+    const changed = new Set<string>();
+    const off = bridge.onEvent(event => {
+      const download = modelDownloadOf(event);
+      if (download) changed.add(download.model);
+    });
+    void bridge.activeDownloads().then(items => {
+      if (!active) return;
+      setDownloads(current => {
+        const next = { ...current };
+        for (const [id, value] of Object.entries(next)) {
+          if (!changed.has(id) && value.state === 'running') delete next[id];
+        }
+        for (const item of items) if (!changed.has(item.model)) next[item.model] = item;
+        return next;
+      });
+    }).catch(() => {}).finally(off);
+    return () => { active = false; off(); };
+  }, [bridge]);
   // How a download goes, of whichever project is open, and what the engine says changed of what is installed.
   useEffect(() => bridge.onEvent((event) => {
     if (event.kind === 'notification' && event.method === 'ai.changed') {
@@ -256,7 +314,7 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
     const told = modelDownloadOf(event);
     if (told === null) return;
     setDownloads(was => ({ ...was, [told.model]: told }));
-    if (told.state !== 'running') refresh();
+    if (told.state !== 'running') { refresh(); window.dispatchEvent(new Event('studio-models-updated')); }
   }), [bridge, refresh]);
 
   // The files of the device in force are downloaded, as the state shown is of that device.
@@ -264,6 +322,7 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
   const start = (id: string) => {
     if (bridge.downloadModel === undefined || device === null) return;
     setProblem(null);
+    entryProblem(id);
     setDownloads(was => ({ ...was, [id]: { model: id, file: null, received: 0, total: null, state: 'running' } }));
     bridge.downloadModel(id, { device }).then((answer) => {
       // What the shell refused before it told anything of the download, or how the download ended where nothing was heard of it.
@@ -271,34 +330,40 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
         const reason = reasonOf(answer.error.data);
         setDownloads(was => ({
           ...was,
-          [id]: { model: id, file: was[id]?.file ?? null, received: was[id]?.received ?? 0, total: was[id]?.total ?? null,
+          [id]: { ...was[id], model: id, file: was[id]?.file ?? null, received: was[id]?.received ?? 0, total: was[id]?.total ?? null,
             state: reason === 'cancelled' ? 'cancelled' : 'failed', ...(reason === null ? {} : { reason }) },
         }));
       }
       refresh();
     }, (error: unknown) => {
       setDownloads(was => without(was, id));
-      refused(error);
+      entryError(id)(error);
     });
   };
   const cancel = (id: string) => { void bridge.cancelModelDownload?.(id).catch(() => {}); };
   const remove = (id: string) => {
+    if (!window.confirm(labels.Remove + ' · ' + id + '?')) return;
     setProblem(null);
+    entryProblem(id);
     setDownloads(was => without(was, id));
-    callEngine(bridge, 'ai.remove', { model: id }).then(refresh, refused);
+    callEngine(bridge, 'ai.remove', { model: id }).then(refresh, entryError(id));
   };
   const importFiles = (id: string) => {
-    if (bridge.importModel === undefined) return;
+    if (bridge.importModel === undefined || importing) return;
+    setImporting({ model: id, done: 0, total: 0 });
     setProblem(null);
+    entryProblem(id);
     bridge.importModel(id).then((answer) => {
-      if (!answer.ok) refused(new EngineError(answer.error));
+      if (!answer.ok) entryError(id)(new EngineError(answer.error));
+      else window.dispatchEvent(new Event('studio-models-updated'));
       refresh();
-    }, refused);
+    }, entryError(id)).finally(() => setImporting(null));
   };
   const openLicence = (id: string) => {
     if (bridge.openModelLicence === undefined) return;
     setProblem(null);
-    const failed = () => setProblem(said['The license could not be opened.']);
+    entryProblem(id);
+    const failed = () => entryProblem(id, said['The license could not be opened.']);
     bridge.openModelLicence(id).then((opened) => { if (!opened) failed(); }, failed);
   };
   const setDevice = (device: AiDevice) => {
@@ -312,25 +377,33 @@ export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) 
     start, cancel, remove, importFiles, openLicence,
     can: {
       download: typeof bridge.downloadModel === 'function', cancel: typeof bridge.cancelModelDownload === 'function',
-      import: typeof bridge.importModel === 'function', licence: typeof bridge.openModelLicence === 'function',
+      import: !importing && typeof bridge.importModel === 'function', licence: typeof bridge.openModelLicence === 'function',
     },
   };
 
   return <section ref={box} aria-label={labels['AI models']} data-test="ai-panel">
     {problem && <p className="project-settings-problem" role="alert" data-test="ai-problem">{problem}</p>}
+    {importing && <div className="project-setting" role="status">
+      <span>{importing.model}</span>
+      <progress aria-label={importing.model} max={importing.total || 1} value={importing.total > 0 ? importing.done : undefined} />
+      {importing.total > 0 && <button type="button" className="btn" onClick={() => {
+        void callEngine(bridge, 'ai.import.cancel', {}).catch(entryError(importing.model));
+      }}>{words.label.cancel}</button>}
+    </div>}
     <h3 className="overline">{labels.Runtime}</h3>
     {listed === null
       ? <p className="caption" data-test="ai-unknown" data-asking={asking ? '' : undefined}>{labels['Not known']}</p>
-      : <RuntimeState runtime={listed.runtime} restart={restart} onDevice={setDevice} downloadable={listed.runtimes.length > 0} />}
+      : <RuntimeState runtime={listed.runtime} restart={restart} onDevice={setDevice} downloadable={actions.can.download && listed.runtimes.some(item => item.state !== 'unpinned' && item.files.length > 0
+        && item.files.every(file => !!file.sha256 && !!file.urls?.length))} />}
     {listed !== null && listed.runtimes.length > 0 && <>
       <h3 className="overline">{labels['Runtime for the graphics card']}</h3>
       {listed.runtimes.map(entry => <EntryRow key={entry.id} entry={entry} kind="runtime" device={deviceInForce(listed.runtime)}
-        download={downloads[entry.id] ?? null} actions={actions} />)}
+        problem={entryProblems[entry.id]} download={downloads[entry.id] ?? null} actions={actions} />)}
     </>}
     <h3 className="overline">{labels['AI models']}</h3>
     {listed !== null && listed.models.map(entry => <EntryRow key={entry.id} entry={entry} kind="model" device={deviceInForce(listed.runtime)}
-      download={downloads[entry.id] ?? null} actions={actions} />)}
-    <p className="caption">{said['Models are downloaded from the places that the registry names into the folder of AI on this computer, each file checked as it comes.']}</p>
+      problem={entryProblems[entry.id]} download={downloads[entry.id] ?? null} actions={actions} />)}
+    <p className="caption">{said['Clavilux downloads models to the AI folder on this computer and verifies each file.']}</p>
     <div className="project-settings-actions">
       <button type="button" className="btn" onClick={refresh} disabled={asking} data-test="ai-refresh">
         <RotateCw size={13} aria-hidden="true" />{labels.Refresh}</button>
@@ -379,6 +452,8 @@ function RuntimeState({ runtime, restart, onDevice, downloadable }: {
       {adapter !== null && <Fact label={labels['Graphics adapter']} test="ai-adapter"><span lang="en">{adapter}</span></Fact>}
       {problem !== null && <Fact label={labels.Problem} test="ai-runtime-problem">
         <span lang={problem === runtime.problem ? 'en' : undefined}>{problem}</span>
+        {runtime.problem === 'runtime_failed' && window.clavilux?.platform === 'win32' &&
+          <span className="caption">{words.hint.vcRuntime}</span>}
         {detail !== null && <span className="caption" lang="en" data-test="ai-runtime-detail">{detail}</span>}
       </Fact>}
       <Fact label={labels.Loaded} test="ai-runtime-loaded">
@@ -407,7 +482,7 @@ function RuntimeState({ runtime, restart, onDevice, downloadable }: {
     </div>
     {restart && <p className="caption" role="status" data-test="ai-restart">{said['The device takes effect the next time the engine starts.']}</p>}
     {runtime.wanted === 'gpu' && !runtime.gpu.installed && downloadable && <p className="caption" data-test="ai-gpu-missing">
-      {said['The runtime for the graphics card is not installed: download it to run models on the graphics card.']}</p>}
+      {said['The graphics runtime requires manual import of its files and licenses.']}</p>}
   </>;
 }
 
@@ -416,7 +491,8 @@ function RuntimeState({ runtime, restart, onDevice, downloadable }: {
  * files name devices), its version, what it is used for, whether it runs on the processor only, its licence and notice, the size
  * of the files of the device in force and its source; what is missing of it; how its download goes; and what can be done with it.
  */
-function EntryRow({ entry, kind, device, download, actions }: {
+function EntryRow({ entry, kind, device, download, actions, problem }: {
+  problem: string | undefined;
   entry: Entry; kind: 'model' | 'runtime'; device: AiDevice; download: ModelDownload | null; actions: Actions;
 }) {
   const words = useWords();
@@ -427,11 +503,12 @@ function EntryRow({ entry, kind, device, download, actions }: {
   // What a download fetches: the files of the device in force and of none, so that a file of the other device that is not
   // published yet does not stop it.
   const fetched = filesOfDevice(entry.files, device);
-  const pinned = entry.state !== 'unpinned' && fetched.every(file => typeof file.sha256 === 'string' && file.sha256 !== '');
+  const pinned = entry.state !== 'unpinned' && fetched.length > 0 && fetched.every(file => !!file.sha256 && !!file.urls?.length);
   const lacking = licenceMissing(entry);
   const onDisk = entry.files.some(file => ON_DISK.has(file.state));
   const licence = entry.files.some(file => file.role === 'licence' && PRESENT.has(file.state));
   const size = sizeOfFiles(fetched);
+  const notice = kind === 'model' ? modelNote(words, entry.id) : null;
   const state = stateName(labels, entry.state);
   const other: AiDevice = device === 'gpu' ? 'cpu' : 'gpu';
   const besides = entry.by_device?.[other];
@@ -452,22 +529,31 @@ function EntryRow({ entry, kind, device, download, actions }: {
       {purposes.length > 0 && <Fact label={labels['Used for']} test="ai-purpose">{purposes.map(each => <span key={each}>{each}</span>)}</Fact>}
       {entry.devices === 'cpu' && <Fact label={labels['Runs on']} test="ai-model-device">{labels['Processor only']}</Fact>}
       <Fact label={labels.License} test="ai-licence"><span lang="en">{entry.licence}</span></Fact>
-      {entry.notice !== undefined && entry.notice !== '' && <Fact label={labels.Notice} test="ai-notice"><span lang="en">{entry.notice}</span></Fact>}
+      {(notice || entry.notice) && <Fact label={labels.Notice} test="ai-notice">
+        {notice && <p>{notice}</p>}
+        {!notice && entry.notice?.includes('Places2') && <p>{said['Places2 images are restricted to non-commercial research and education.']}</p>}
+        {entry.notice?.includes('SA-1B') && <p>{said['SA-1B training data is licensed for research only.']}</p>}
+        {entry.notice && notice !== entry.notice && <span lang="en">{entry.notice}</span>}
+      </Fact>}
       <Fact label={labels.Size} test="ai-size">{size === null ? labels['Not known'] : sizeText(size)}</Fact>
       {entry.source !== undefined && entry.source !== '' && <Fact label={labels.Source} test="ai-source">
         <span lang="en" style={{ overflowWrap: 'anywhere' }}>{entry.source}</span>
       </Fact>}
     </dl>
-    {!present && !running && (entry.state === 'unpinned'
+    {!present && fetched.length > 0 && <ul className="caption" data-test="ai-required-files">
+      {fetched.map(file => <li key={file.name} lang="en">{file.name}</li>)}
+    </ul>}
+    {!present && !running && (!pinned
       ? <p className="caption" data-test="ai-unpinned">{said['Its files are not published yet, so it cannot be downloaded: import its files instead.']}</p>
       : kind === 'model' && <p className="caption" data-test="ai-missing">{said['This model is not installed: download it, or import its files.']}</p>)}
     {lacking && <p className="caption" data-test="ai-licence-missing">{said['Its license files are not with it: download them, or import them.']}</p>}
+    {problem && <p className="project-settings-problem" role="alert" data-test="ai-problem">{problem}</p>}
     {download !== null && <DownloadLine download={download} />}
     <div className="project-settings-actions">
       {actions.can.download && pinned && (!present || lacking) && <button type="button" className="btn btn-main" disabled={running}
         onClick={() => actions.start(entry.id)} data-test="ai-download"><Download size={13} aria-hidden="true" />{labels.Download}</button>}
       {actions.can.cancel && running && <button type="button" className="btn" onClick={() => actions.cancel(entry.id)} data-test="ai-cancel">
-        <X size={13} aria-hidden="true" />{words.label.cancel}</button>}
+        <X size={13} aria-hidden="true" />{words.label.studio.discardDownload}</button>}
       {onDisk && <button type="button" className="btn" disabled={running} onClick={() => actions.remove(entry.id)} data-test="ai-remove">
         <Trash2 size={13} aria-hidden="true" />{kind === 'model' ? labels['Remove model'] : labels.Remove}</button>}
       {actions.can.import && <button type="button" className="btn btn-quiet" disabled={running} onClick={() => actions.importFiles(entry.id)}
@@ -484,18 +570,20 @@ function DownloadLine({ download }: { download: ModelDownload }) {
   const labels = words.label.studio.photoAi;
   const said = words.hint.studio.photoAi;
   if (download.state === 'running') {
-    const total = download.total;
+    const total = download.totalOfModel ?? download.total;
+    const received = download.doneOfModel ?? download.received;
     return <div className="project-setting" role="status" data-test="ai-progress">
       <span className="caption" lang="en" data-test="ai-progress-file">{download.file ?? ''}</span>
       {total === null || total === 0 ? <progress aria-label={labels.Downloading} />
-        : <progress max={total} value={Math.min(download.received, total)} aria-label={labels.Downloading} />}
+        : <progress max={total} value={Math.min(received, total)} aria-label={labels.Downloading} />}
       <span className="caption" data-test="ai-progress-bytes">
-        {total === null ? sizeText(download.received) : `${sizeText(download.received)} / ${sizeText(total)}`}
+        {total === null ? sizeText(received) : `${sizeText(received)} / ${sizeText(total)}`}
       </span>
     </div>;
   }
   if (download.state === 'done') return <p className="caption" role="status" data-test="ai-download-done">{labels.Downloaded}</p>;
-  if (download.state === 'cancelled') return <p className="caption" role="status" data-test="ai-download-cancelled">{said['The download was cancelled.']}</p>;
+  if (download.state === 'cancelled') return <p className="caption" role="status" data-test="ai-download-cancelled">{said['The download was canceled.']}</p>;
   const sentence = download.reason !== undefined && Object.hasOwn(REASONS, download.reason) ? REASONS[download.reason] : 'The download failed.';
-  return <p className="project-settings-problem" role="alert" data-test="ai-download-failed" data-reason={download.reason}>{said[sentence]}</p>;
+  return <p className="project-settings-problem" role="alert" data-test="ai-download-failed" data-reason={download.reason}>{said[sentence]}
+    {download.need !== undefined && download.free !== undefined && <span> {words.label.studio.modelDiskHint.replace('{need}', sizeText(download.need)).replace('{free}', sizeText(download.free))}</span>}</p>;
 }

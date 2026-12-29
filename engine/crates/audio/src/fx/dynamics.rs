@@ -616,10 +616,10 @@ fn level_db(peak: f64) -> f64 {
 
 // --- What the window shows -------------------------------------------------------------------
 
-/// Where the ball of the graph of Dynamics is (p. 3861), and the gain of each module, at the
-/// loudest sample of the last block: the level in and out, dBFS, and the gains, dB. Written by
-/// the thread of the mix, read by any ([`Dynamics::ball`]). Before any sound, both levels are
-/// the floor, −200 dBFS.
+/// The input and output peaks in dBFS and each module's deepest gain reduction in dB.
+/// Each peak is held independently for 125 ms for the Dynamics window (p. 3861).
+/// Written by the mix thread, read by any ([`Dynamics::ball`]). Before any sound,
+/// both levels are at the floor, −200 dBFS.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ball {
     /// The level that Dynamics hears.
@@ -943,6 +943,7 @@ pub struct Dynamics {
     wake_keyed: Follower,
     ball: SeqWriter<Ball>,
     ball_reader: SeqReader<Ball>,
+    peaks: [super::PeakHold; 5],
 }
 
 /// The values of the parameters at a sample: the numbers, and the switches' targets.
@@ -997,6 +998,7 @@ impl Dynamics {
             wake_keyed: Follower::default(),
             ball,
             ball_reader,
+            peaks: [super::PeakHold::default(); 5],
         }
     }
 
@@ -1419,7 +1421,8 @@ impl Node for Dynamics {
         }
 
         let matched = sidechain.len() == self.channels;
-        let mut loudest = (-1.0_f64, Ball::default());
+        let mut loudest = Ball::default();
+        let (mut input_peak, mut output_peak) = (0.0_f64, 0.0_f64);
         let first = self.origin.wrapping_add(ctx.start);
         for n in 0..frames {
             self.phase = bin_phase(first.wrapping_add(n as u64));
@@ -1466,20 +1469,20 @@ impl Node for Dynamics {
                     out_peak = out_peak.max(f64::from(out[n].abs()));
                 }
             }
-            if peak > loudest.0 {
-                loudest = (
-                    peak,
-                    Ball {
-                        input_db: level_db(peak) as f32,
-                        output_db: level_db(out_peak) as f32,
-                        expander_db: gains[0] as f32,
-                        compressor_db: gains[1] as f32,
-                        limiter_db: gains[2] as f32,
-                    },
-                );
-            }
+            // dB is monotonic. Convert just the two maxima once per block.
+            input_peak = input_peak.max(peak);
+            output_peak = output_peak.max(out_peak);
+            loudest.expander_db = loudest.expander_db.min(gains[0] as f32);
+            loudest.compressor_db = loudest.compressor_db.min(gains[1] as f32);
+            loudest.limiter_db = loudest.limiter_db.min(gains[2] as f32);
         }
-        self.ball.write(loudest.1);
+        self.ball.write(Ball {
+            input_db: self.peaks[0].read(level_db(input_peak) as f32, frames, self.rate),
+            output_db: self.peaks[1].read(level_db(output_peak) as f32, frames, self.rate),
+            expander_db: -self.peaks[2].read(-loudest.expander_db, frames, self.rate),
+            compressor_db: -self.peaks[3].read(-loudest.compressor_db, frames, self.rate),
+            limiter_db: -self.peaks[4].read(-loudest.limiter_db, frames, self.rate),
+        });
     }
 
     fn latency(&self) -> u32 {
@@ -1507,6 +1510,7 @@ impl Node for Dynamics {
     }
 
     fn reset(&mut self) {
+        self.peaks = [super::PeakHold::default(); 5];
         for knob in &mut self.knobs {
             knob.finish();
         }

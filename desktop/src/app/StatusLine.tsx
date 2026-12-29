@@ -89,6 +89,7 @@ export function StatusLine({ workspace, locale, onPermissions, onDetails, onPlan
 }) {
   const words = useWords();
   const { status } = workspace;
+  const planBusy = workspace.sending || workspace.loading || workspace.cancelling || status?.status === 'running';
   // A chat changes no file and runs no command, whatever its preset says, and nothing is to be confined there.
   const chat = workspace.chat;
   const full = !chat && status?.sandbox?.mode === 'danger-full-access';
@@ -100,7 +101,7 @@ export function StatusLine({ workspace, locale, onPermissions, onDetails, onPlan
   const listed = status?.unpriced;
   const unpriced = workspace.hasProject && Array.isArray(listed)
     ? listed.filter(model => typeof model === 'string' && model !== '') : [];
-  const unpricedSaid = unpriced.length > 0 ? words.hint.talk.price.unpriced(unpriced.join(', ')) : null;
+  const unpricedSaid = unpriced.length > 0 ? words.hint.talk.price.unpriced(unpriced.join(/^(zh|ja)\b/i.test(locale) ? '、' : ', ')) : null;
 
   const { words: stands, tone } = standingOf(words, {
     status: status?.status, cancelling: workspace.cancelling, loading: workspace.loading,
@@ -128,7 +129,8 @@ export function StatusLine({ workspace, locale, onPermissions, onDetails, onPlan
       type="button"
       className="status-plan"
       onClick={onPlan}
-      title={words.hint.work.plan}
+      disabled={planBusy}
+      title={planBusy ? words.hint.idlePlan : words.hint.work.plan}
       data-test="status-plan"
     >
       <NotebookPen size={13} aria-hidden="true" />{words.label.work.planning}

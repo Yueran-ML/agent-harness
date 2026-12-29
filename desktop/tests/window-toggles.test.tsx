@@ -117,7 +117,7 @@ it('names Invert and Mask in each language, as DaVinci does', async () => {
   const of = (words: typeof en) => words.label.studio.colorPage.windowControls;
   expect([of(en).invert, of(en).mask]).toEqual(['Invert', 'Mask']);
   expect([of(ja).invert, of(ja).mask]).toEqual(['反転', 'マスク']);
-  expect([of(zhCN).invert, of(zhCN).mask]).toEqual(['反转', '蒙版']);
+  expect([of(zhCN).invert, of(zhCN).mask]).toEqual(['反转', '遮罩']);
 });
 
 /*

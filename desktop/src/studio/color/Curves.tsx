@@ -64,6 +64,7 @@ function CurveEditor({ drawn, kind, name, pointName, disabled, chosen, onChoose,
   useEffect(() => {
     if (live === null) return undefined;
     const key = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopPropagation();
       gesture.current = null; setLive(null); setGuide(false); onCancel();
@@ -152,7 +153,25 @@ function CurveEditor({ drawn, kind, name, pointName, disabled, chosen, onChoose,
     }
     return steps.join(' ');
   };
-  return <div ref={area} className="color-curve-area" data-kind={kind} role="application" aria-label={name} aria-disabled={disabled || undefined}
+  return <div ref={area} className="color-curve-area" data-kind={kind} role="application" aria-label={name} aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : 0}
+    onKeyDown={event => {
+      if (disabled || event.nativeEvent.isComposing || !points.length || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Delete'].includes(event.key)) return;
+      event.preventDefault(); event.stopPropagation();
+      const index = chosen !== null && chosen >= 0 && chosen < points.length ? chosen : 0;
+      if (event.key === 'Delete') {
+        if (chosen === null) return;
+        const remaining = removePoint(active.points, index, custom);
+        if (remaining) { onChoose(null); onCommit(remaining); }
+      } else if (event.key === 'Home' || event.key === 'End') onChoose(event.key === 'Home' ? 0 : points.length - 1);
+      else {
+        const sign = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : -1;
+        const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+        if (horizontal && !event.altKey) { onChoose(chosen === null ? 0 : (index + sign + points.length) % points.length); return; }
+        const [x, y] = points[index], step = sign * (event.shiftKey ? 0.001 : 0.01);
+        onChoose(index); onCommit(movePoint(active.points, index,
+          [horizontal ? Math.max(0, Math.min(1, x + step)) : x, horizontal ? y : Math.min(high, Math.max(low, y + step * (high - low)))], custom));
+      }
+    }}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { gesture.current = null; setLive(null); setGuide(false); onCancel(); }}
     onContextMenu={menu} data-test="curve-editor">
     <svg className="color-curve-svg" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
@@ -178,7 +197,12 @@ const outputShown = (curve: HslCurve) => (curve === 'hue_vs_hue'
 function SoftClip({ edit }: { edit: NodeEdit }) {
   const words = useWords();
   const labels = words.label.studio.colorPage.curvesPalette;
-  const [ganged, setGanged] = useState(true);
+  const matching = ['low', 'low_soft', 'high', 'high_soft'].every(field => {
+    const r = edit.value('soft_clip.' + field + '.r');
+    return ['g', 'b'].every(ch => edit.value('soft_clip.' + field + '.' + ch) === r);
+  });
+  const [link, setGanged] = useState<boolean | null>(null);
+  const ganged = link ?? matching;
   // High and Low are shown on the 10-bit scale of the scopes, 0 to 1023 (p. 3119); the engine keeps a share of 100.
   const tenBit = { to: (value: number) => value * 10.23, from: (shown: number) => shown / 10.23 };
   const fields = [
@@ -192,7 +216,7 @@ function SoftClip({ edit }: { edit: NodeEdit }) {
     <div className="color-soft-clip-head">
       <span className="overline">{labels.softClip}</span>
       <button type="button" className="icon-btn" aria-pressed={ganged} aria-label={labels.gangSoftClip} title={labels.gangSoftClip}
-        onClick={() => setGanged(on => !on)} data-test="gang-soft-clip"><Link2 size={12} /></button>
+        onClick={() => setGanged(!ganged)} data-test="gang-soft-clip"><Link2 size={12} /></button>
     </div>
     {rows.map(channels => <div key={channels.join('')} className="color-settings" data-channels={channels.join('')}>
       {!ganged && <span className="color-channel-letter" data-channel={channels[0]}>{channels[0].toUpperCase()}</span>}
@@ -247,7 +271,7 @@ export function CurvesPalette({ edit, mode, onMode }: { edit: NodeEdit; mode: Cu
   };
   const resetChannel = (ch: Channel) => {
     // The reset beside an intensity (p. 3109): that channel's curve, neutral; ganged, Y is the four.
-    const channels = ganged && ch === 'y' ? CHANNELS : [ch];
+    const channels = ganged ? CHANNELS : [ch];
     edit.commit(channels.flatMap(each => [[`curves.${each}.points`, { whole: [[0, 0], [1, 1]] }], [`curves.${each}.intensity`, BOUNDS.intensity.neutral]] as const));
   };
   const option = (value: string) => {
@@ -293,7 +317,7 @@ export function CurvesPalette({ edit, mode, onMode }: { edit: NodeEdit; mode: Cu
           <div className="color-curve-channels" role="group" aria-label={labels.editor}>
             {/* The Gang button, at the left of the Curve Edit buttons (p. 3116). */}
             <button type="button" className="icon-btn" aria-pressed={ganged} aria-label={labels.gang} title={labels.gang} disabled={disabled}
-              onClick={() => { if (!ganged) edit.commit([['curves.ganged', { whole: true }]]); }} data-test="gang"><Link2 size={12} /></button>
+              onClick={() => { edit.commit([['curves.ganged', { whole: !ganged }]]); }} data-test="gang"><Link2 size={12} /></button>
             {/* A Curve Edit button chooses its curve, and ungangs them (p. 3115). */}
             {CHANNELS.map(ch => <button key={ch} type="button" className="color-channel" data-channel={ch} aria-pressed={!ganged && ch === editing}
               aria-label={labels.channels[ch]} title={labels.channels[ch]} disabled={disabled}

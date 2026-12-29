@@ -383,7 +383,9 @@ def distrust(record: bytes | None, file: Path) -> bytes | None:
         nothing about the file, so that there is nothing to change.
     """
     files = _record(record)
-    if str(file) not in files:
+    before = len(files)
+    for location in (file, former.before(file)):
+        files.pop(str(location), None)
+    if len(files) == before:
         return None
-    del files[str(file)]
     return _kept(files)

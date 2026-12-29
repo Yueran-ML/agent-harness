@@ -1919,7 +1919,9 @@ fn a_released_edge_click_before_arming_inserts_once_and_an_unreleased_one_writes
         }
         let capture = state.window.active.take().unwrap();
         let ended = state.window_finish_unarmed(capture, "native_end");
-        assert_eq!(ended["phase"], if released { "ended" } else { "refused" });
+        assert_eq!(ended["phase"], "ended");
+        assert_eq!(ended["reason"], if released { "up" } else { "native_end" });
+        assert!(!pin.live.load(Ordering::Acquire));
         assert_eq!(state.history.revision(), u64::from(released));
         assert_eq!(
             path_points(&first_window(&state)).len(),

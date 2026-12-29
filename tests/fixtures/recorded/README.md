@@ -23,6 +23,22 @@ A run that calls the shell tool names the shell of the platform it was made on,
 
 ## Making a recording
 
+For OpenAI Responses, Anthropic Messages or Google's Chat Completions API,
+use the read-only profile in `tests/live/test_provider_smoke.py`. Set
+`CLAVILUX_LIVE_PROVIDER` to `openai`, `anthropic` or `google`, set
+`CLAVILUX_LIVE_MODEL` to a model ID, and configure only the chosen provider's
+API key in the environment. For a local draft set `CLAVILUX_LIVE_RECORDING_DIR`
+to a private directory outside this repository. Run
+`uv run pytest tests/live/test_provider_smoke.py -m live` only if the paid
+request is intended. The manual GitHub job runs the smoke test without storing
+or uploading recordings.
+
+Inspect the draft for secrets and identifying details before moving it here.
+Add its directory name to the expected list in `tests/replay/test_recorded.py`
+and follow step 5 below for that recording only.
+
+For other tasks follow the general procedure below.
+
 1. Copy `work/` to a place of its own and run the task there, with a data
    directory that holds no rules and no instructions of yours. The key of the
    service is read from the environment. It is never written to the log.

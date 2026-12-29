@@ -36,7 +36,7 @@ const isEmpty = (error: unknown): boolean => error instanceof EngineError && typ
   && (error.data as { reason?: unknown }).reason === 'empty';
 
 /**
- * The one clip of picture among the clips chosen on the Edit page, or null where there is none or
+ * The one clip of picture among the selected clips on the Edit page, or null where there is none or
  * several: a clip of picture chosen with its linked sound is one clip.
  */
 export function chosenPicture(shown: readonly ColorClip[], chosen: readonly string[]): string | null {
@@ -72,7 +72,7 @@ interface Props {
   noticeOf: (monitor: 'timeline') => ViewerNotice | null;
   onRetry: () => void;
   onProblem: (said: string, failure: unknown) => void;
-  /** The clips chosen on the Edit page as it was left: one clip of picture among them is the clip that the page opens on. */
+  /** The selected clips on the Edit page as it was left: one clip of picture among them is the clip that the page opens on. */
   chosen?: readonly string[];
 }
 
@@ -116,7 +116,7 @@ function FusionSession({ bridge, native, session, revision, media, timelines, se
   const [curvesOpen, setCurvesOpen] = useState(false);
   const shown = useMemo(() => shownClips(numberedClips(selected), NO_SKIPPED), [selected]);
   // The clip pinned: at first the one clip of picture chosen on the Edit page, then the one gone to with Previous or Next.
-  const [pin, setPin] = useState<string | null>(() => chosenPicture(shown, chosen));
+  const [pin, setPin] = useState<string | null>(() => chosenPicture(numberedClips(selected), chosen));
   // Where the playhead stood when the clip was pinned: until it moves, the clip is shown though the playhead is not on it.
   const pinnedAt = useRef<number | null>(null);
   // The nodes chosen in the composition of a clip: another clip begins with none chosen.
@@ -133,14 +133,17 @@ function FusionSession({ bridge, native, session, revision, media, timelines, se
     if (pinnedAt.current === null) pinnedAt.current = frame;
     else if (frame !== pinnedAt.current) pinnedAt.current = Number.NaN;
   }
-  const current = fusionClip(shown, frame, pin, pinnedAt.current);
+  const hiddenTarget = pin !== null && !shown.some(item => item.clip.id === pin)
+    && selected?.tracks.some(track => track.kind === 'video' && track.clips.some(item => item.id === pin))
+    && !Number.isNaN(pinnedAt.current);
+  const current = hiddenTarget ? null : fusionClip(shown, frame, pin, pinnedAt.current);
   const clip: Clip | null = current?.clip ?? null;
   const composition = clip === null ? null : shownComposition(clip);
   // A clip on a locked track is shown and not changed, as on the Edit page: the node editor, the Inspector and the Spline Editor are told.
   const locked = current?.track.locked ?? false;
   const at = useMemo<FusionAt | null>(() => (selected === null || clip === null ? null : { timeline: selected.id, clip: clip.id }), [selected?.id, clip?.id]);
 
-  const editing = useGradeEditing({ bridge, revision, session });
+  const editing = useGradeEditing({ bridge, revision, session, overrides: { loop: words.label.studio.fusionLoop } });
   const selection = useMemo<FusionSelection>(() => {
     if (clip === null || composition === null || picked?.clip !== clip.id) return NO_SELECTION;
     const there = (id: string) => composition.nodes.some(node => node.id === id);
@@ -240,7 +243,7 @@ function FusionSession({ bridge, native, session, revision, media, timelines, se
   // Why there is nothing to show: no timeline, only sound chosen on the Edit page, or no clip of picture at the playhead.
   const soundChosen = chosen.length > 0 && pin === null && selected !== null
     && chosen.every(id => selected.tracks.some(track => track.kind === 'audio' && track.clips.some(each => each.id === id)));
-  const empty = timelines.length === 0 || selected === null ? words.hint.studio.cutPage.noTimeline : soundChosen ? said.soundClip : said.noClip;
+  const empty = timelines.length === 0 || selected === null ? words.hint.studio.cutPage.noTimeline : hiddenTarget ? said.hiddenClip : soundChosen ? said.soundClip : said.noClip;
 
   const focusOf = (each: Area) => ({
     'data-focused': area === each || undefined,
@@ -287,7 +290,7 @@ function FusionSession({ bridge, native, session, revision, media, timelines, se
     <aside className="fusion-inspector" aria-label={words.label.studio.editPage.inspector} data-test="fusion-inspector" {...focusOf('inspector')}>
       <h2 className="overline">{words.label.studio.editPage.inspector}</h2>
       {selected !== null && clip !== null
-        ? <FusionInspector key={`${clip.id}/${node?.id ?? ''}`} bridge={bridge} session={session} revision={revision} timeline={selected} clip={clip} media={media}
+        ? <FusionInspector playing={playingNow} key={`${clip.id}/${node?.id ?? ''}`} bridge={bridge} session={session} revision={revision} timeline={selected} clip={clip} media={media}
           node={node} name={node ? names.get(node.id) ?? node.id : ''} frame={frame ?? 0} onSeek={seek} locked={locked} tracking={tracking} />
         : <p className="caption" data-test="fusion-inspector-empty">{empty}</p>}
     </aside>

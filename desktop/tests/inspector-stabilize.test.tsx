@@ -72,7 +72,7 @@ const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-test="
 const button = (id: string) => byTest(id) as HTMLButtonElement;
 const status = () => byTest('stabilize-status')?.textContent ?? null;
 const section = () => document.querySelector('[data-section="stabilization"]');
-const type = (input: HTMLInputElement, value: string) => { fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key: 'Enter' }); };
+const type = (input: HTMLInputElement, value: string) => { input.focus(); fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key: 'Enter' }); };
 const set = (value: Stabilize | null, id = 'c1') => ({ op: 'set_stabilize', timeline: 't1', clip: id, value });
 const settings = (fields: StabilizeSettings, id = 'c1') => ({ op: 'set_stabilize_settings', timeline: 't1', clip: id, settings: fields });
 const ended = (fields: Record<string, unknown>) => ({ job: 'track-1', phase: 'done', reason: null, frames: 60, lost: 0, frame: 59, revision: 18, analysed: [0, 59], method: 'perspective', ...fields });
@@ -117,7 +117,7 @@ describe('Stabilization of the Video tab', () => {
     const { applied, rerender } = mount([clip('c1', 10, 60, { stabilize: measured() })]);
     expect(methodOf().value).toBe('similarity');
     expect(button('stabilize-reset').disabled).toBe(false);
-    expect(byTest('stabilize-again')).toBeNull();
+    expect(byTest('stabilize-again')?.textContent).toBe(en.hint.studio.edit.stabilize_more);
     type(box('stabilize-strength'), '-0.5');
     await settle();
     expect(applied()).toEqual([{ revision: 17, ops: [settings({ strength: -0.5 })] }]);

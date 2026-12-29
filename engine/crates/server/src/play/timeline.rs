@@ -77,6 +77,14 @@ pub struct Status {
     pub shown: Option<i64>,
     pub late: u64,
     pub sound: Sound,
+    /// Runs of the active device session that lacked enough mixed samples.
+    pub audio_short_runs: u64,
+    /// Read-ahead misses since this playback session started.
+    pub audio_underruns: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound_reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound_message: Option<String>,
     pub source: Option<Source>,
     pub proxies: bool,
     /// Whether dragging the playhead plays the sound under it (`transport.scrub_audio`, Timeline ›
@@ -86,6 +94,15 @@ pub struct Status {
     /// there are none).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing_luts: Vec<MissingLut>,
+    /// Optical Flow was unavailable, so Frame Blend was used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flow_error: Option<String>,
+    /// Unreadable sources of the displayed picture or monitored sound.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing_media: Vec<super::mix::MissingMedia>,
+    /// Nested sound clips at unsupported speeds or sample rates.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unplayable_audio: Vec<String>,
     /// The Highlight mode that the monitor shows, where one is on (`viewer.highlight`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<Highlight>,
@@ -158,10 +175,17 @@ impl Default for Status {
             shown: None,
             late: 0,
             sound: Sound::None,
+            sound_reason: None,
+            audio_short_runs: 0,
+            audio_underruns: 0,
+            sound_message: None,
             source: None,
             proxies: true,
             scrub_audio: true,
             missing_luts: Vec::new(),
+            flow_error: None,
+            missing_media: Vec::new(),
+            unplayable_audio: Vec::new(),
             highlight: None,
             fusion: None,
             bypass: false,
@@ -359,6 +383,7 @@ impl Timeline {
                         automation: super::record::Automation::default(),
                         joining: None,
                         sound_late: false,
+                        underruns_before: 0,
                         mixed_from: None,
                         scrub_until: None,
                         speed_change: None,
@@ -656,6 +681,7 @@ struct Worker {
     /// The first graph of the session was slow to start: the picture goes by the clock of the
     /// system, and the sound joins it once that graph is ready.
     sound_late: bool,
+    underruns_before: u64,
     /// The sample of the timeline that the mixer that plays started at, and the timeline's
     /// rate of samples: where the sound is, for the test hook to tell.
     mixed_from: Option<(i64, u32)>,
@@ -681,6 +707,7 @@ struct Worker {
 /// How the pictures inside a picture made of what a track of another timeline shows were read
 /// ([`Worker::nested_scene`]).
 struct Within {
+    missing: Vec<super::mix::MissingMedia>,
     /// Whether each is the very picture asked for.
     exact: bool,
     sources: SourcesRead,
@@ -765,15 +792,31 @@ impl Worker {
             })
     }
 
+    fn begin_playback(&mut self, clock: Clock) {
+        self.status.playing = true;
+        self.cache.playing();
+        // A new session starts exactly at the requested position. Time spent setting
+        // up the timer or waiting to be scheduled has played no samples yet.
+        self.start_sound_at(clock, clock.since());
+    }
+
     fn restart_sound(&mut self) {
-        let Some(clock) = self.clock else {
-            return;
-        };
-        let place = clock.place(self.clock_now());
+        // An edit during playback keeps the position already reached by the clock.
+        if let Some(clock) = self.clock {
+            self.start_sound_at(clock, self.clock_now());
+        }
+    }
+
+    fn start_sound_at(&mut self, clock: Clock, at: i128) {
+        let place = clock.place(at);
         self.playback.stop();
         self.sound.stop();
         self.joining = None;
         self.sound_late = false;
+        self.status.sound_reason = None;
+        self.underruns_before = self.playback.counts().0;
+        self.status.audio_short_runs = 0;
+        self.status.audio_underruns = 0;
         self.status.sound = if self.has_sound() {
             Sound::Off
         } else {
@@ -814,6 +857,7 @@ impl Worker {
             }
             Err(message) => {
                 self.status.sound = Sound::Unavailable;
+                self.status.sound_message = Some(message.clone());
                 log(
                     "sound_unavailable",
                     &json!({"monitor":"timeline","message":message}),
@@ -883,6 +927,23 @@ impl Worker {
     /// goes on by the clock of the system.
     fn check_sound(&mut self) {
         let event = self.playback.poll();
+        if self.status.sound == Sound::On && !self.playback.scrubbing() {
+            self.status.audio_underruns = self
+                .playback
+                .counts()
+                .0
+                .saturating_sub(self.underruns_before);
+            self.status.audio_short_runs = self
+                .sound
+                .working()
+                .map_or(0, crate::audio::Output::short_runs);
+        }
+        if let Some(clips) = self.playback.take_unplayable() {
+            if self.status.unplayable_audio != clips {
+                self.status.unplayable_audio = clips;
+                self.tell(true);
+            }
+        }
         if let (Some(place), Some(clock)) = (self.joining, self.clock) {
             let heard = self
                 .sound
@@ -909,6 +970,7 @@ impl Worker {
                     self.clock = Some(Clock::at(place, clock.speed(), clock.rate(), self.now()));
                 }
                 self.status.sound = Sound::Unavailable;
+                self.status.sound_reason = Some("buffering");
                 self.sound_late = true;
                 log(
                     "transport_sound_late",
@@ -925,11 +987,17 @@ impl Worker {
             _ => {}
         }
         let failed = matches!(event, Some(super::sound::Event::Failed(_)));
+        if let Some(super::sound::Event::Failed(message)) = &event {
+            self.status.sound_message = Some(message.clone());
+            self.status.sound_reason = Some("graph");
+        }
         if failed && (self.joining.is_some() || self.sound_late) {
             self.playback.stop();
             self.sound.stop();
             self.joining = None;
             self.sound_late = false;
+            self.status.sound = Sound::Unavailable;
+            self.tell(true);
         }
         if self.status.sound == Sound::On && (self.sound.working().is_none() || failed) {
             if let Some(clock) = self.clock {
@@ -939,6 +1007,7 @@ impl Worker {
             self.playback.stop();
             self.sound.stop();
             self.status.sound = Sound::Unavailable;
+            self.status.sound_reason = Some(if failed { "graph" } else { "lost" });
             log(
                 "transport_sound_lost",
                 &json!({"monitor":"timeline","message":"the sound failed; playback uses the system clock"}),
@@ -1040,15 +1109,21 @@ impl Worker {
         if let Some(clock) = self.clock {
             let now = self.clock_now();
             let next = clock
-                .frame(now)
-                .saturating_add(i64::from(clock.speed().signum()));
+                .picture_frame(now)
+                .saturating_add(i64::from(clock.speed()));
             let nanos = (clock.when(next) - now).max(0);
             Some(Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX)).min(TOLD_EVERY))
         } else {
             let settle = self
                 .settle
                 .map(|at| at.saturating_duration_since(Instant::now()));
-            let waited = if self.is_provisional() {
+            let waited = if self.is_provisional()
+                || self
+                    .status
+                    .multicam
+                    .as_ref()
+                    .is_some_and(|grid| grid.late > 0)
+            {
                 Some(settle.map_or(COMPILED_POLL, |settle| settle.min(COMPILED_POLL)))
             } else {
                 settle
@@ -1188,6 +1263,10 @@ impl Worker {
     }
 
     fn tell(&mut self, force: bool) {
+        if self.status.sound != Sound::Unavailable {
+            self.status.sound_message = None;
+            self.status.sound_reason = None;
+        }
         lock(&self.shared).status = self.status.clone();
         if force || self.told.is_none_or(|at| at.elapsed() >= TOLD_EVERY) {
             (self.notify)(&json!(self.status));
@@ -1201,9 +1280,11 @@ impl Worker {
     fn redraw(&mut self) {
         if !self.status.playing {
             let missing = self.status.missing_luts.clone();
+            let offline = self.status.missing_media.clone();
             let colour = (self.status.color_pending, self.status.color_error.clone());
             let _ = self.draw(true, false);
             if self.status.missing_luts != missing
+                || self.status.missing_media != offline
                 || (self.status.color_pending, &self.status.color_error) != (colour.0, &colour.1)
             {
                 self.tell(true);
@@ -1270,6 +1351,10 @@ impl Worker {
         self.speed_change = None;
         self.joining = None;
         self.sound_late = false;
+        self.status.sound_reason = None;
+        self.underruns_before = self.playback.counts().0;
+        self.status.audio_short_runs = 0;
+        self.status.audio_underruns = 0;
         self.status.sound = if self.has_sound() {
             Sound::Off
         } else {
@@ -1284,6 +1369,15 @@ impl Worker {
         self.status.playing = false;
     }
 
+    fn pause_at_picture(&mut self) {
+        let redraw =
+            self.status.playing && (!self.status.exact || self.status.frame != self.status.shown);
+        self.pause();
+        if redraw {
+            let _ = self.draw(true, false);
+        }
+    }
+
     fn unload(&mut self) {
         self.pause();
         // A timeline loaded or unloaded lets go of the recording of automation (T16's review).
@@ -1296,6 +1390,7 @@ impl Worker {
         // The index lets go of the project that it held with it.
         *self.indexed.borrow_mut() = None;
         self.readers.clear();
+        self.sources.demand(&BTreeMap::new());
         self.multicam.forget();
         self.previous.clear();
         self.grading.clear();
@@ -1308,6 +1403,7 @@ impl Worker {
             proxies: self.status.proxies,
             scrub_audio: self.status.scrub_audio,
             looping: self.status.looping,
+            viewer_lut: self.status.viewer_lut,
             ..Status::default()
         };
         let instance = {
@@ -1427,7 +1523,7 @@ impl Worker {
                 self.playback.use_video(hooks);
             }
             Command::Pause(reply) => {
-                self.pause();
+                self.pause_at_picture();
                 if self.status.timeline.is_some() {
                     self.tell(true);
                 }
@@ -1784,7 +1880,13 @@ impl Worker {
         // Nor is a still of the Fusion view: it is of the frame of the timeline.
         let fusion = self.status.fusion.take();
         self.aside = true;
-        let drawn = self.draw_inner(true, false);
+        let mut drawn = self.draw_inner(true, false);
+        if drawn.is_ok() && self.is_provisional() {
+            if let Some(compositor) = &mut self.compositor {
+                compositor.finish_compiling();
+            }
+            drawn = self.draw_inner(true, false);
+        }
         self.aside = false;
         let grabbed = drawn.and_then(|_| self.original());
         self.status.bypass = bypass;
@@ -1851,6 +1953,38 @@ impl Worker {
         self.request(self.status.frame.unwrap_or(0), false);
     }
 
+    /// Match the pool to the active video tracks, returning whether a reader changed.
+    fn update_readers(&mut self, project: &Project, timeline: &clavilux_model::Timeline) -> bool {
+        let tracks: Vec<_> = timeline
+            .tracks
+            .iter()
+            .filter(|track| track.enabled && track.kind == TrackKind::Video)
+            .map(|track| track.id.clone())
+            .collect();
+        self.readers.retain(|id, _| tracks.contains(id));
+        let budget = usize::try_from(POOL_BYTES).unwrap_or(usize::MAX) / tracks.len().max(1);
+        let mut fresh = false;
+        if self.reader_budget != budget {
+            // Track counts can change during an edit. Keeping the old per-track budgets
+            // would multiply the total allowance when tracks are added.
+            self.readers.clear();
+            self.reader_budget = budget;
+        }
+        self.sources.demand(&demand(project, timeline));
+        for track in tracks {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.readers.entry(track) {
+                fresh = true;
+                match TrackReader::new(self.sources.clone(), budget) {
+                    Ok(reader) => {
+                        entry.insert(reader);
+                    }
+                    Err(error) => Self::error(&error.to_string()),
+                }
+            }
+        }
+        fresh
+    }
+
     /// Take a project in place of the one there was. What the change does not touch goes on as
     /// it was: a change of another timeline, of bins or of media that the timeline does not
     /// use keeps the pictures read ahead and the sound playing; one that changes only what is
@@ -1910,34 +2044,24 @@ impl Worker {
                 ));
             }
         }
-        let tracks: Vec<_> = timeline
-            .tracks
-            .iter()
-            .filter(|track| track.enabled && track.kind == TrackKind::Video)
-            .map(|track| track.id.clone())
-            .collect();
-        self.readers.retain(|id, _| tracks.contains(id));
-        let budget = usize::try_from(POOL_BYTES).unwrap_or(usize::MAX) / tracks.len().max(1);
-        let mut fresh = false;
-        if self.reader_budget != budget {
-            // Track counts can change during an edit. Keeping the old per-track budgets
-            // would multiply the total allowance when tracks are added.
-            self.readers.clear();
-            self.reader_budget = budget;
-        }
-        self.sources.demand(&demand(&project, timeline));
-        for track in tracks {
-            if !self.readers.contains_key(&track) {
-                fresh = true;
-                match TrackReader::new(self.sources.clone(), budget) {
-                    Ok(reader) => {
-                        self.readers.insert(track, reader);
-                    }
-                    Err(error) => Self::error(&error.to_string()),
-                }
-            }
+        let fresh = self.update_readers(&project, timeline);
+        if !timeline.audio.record.preview
+            && self
+                .project
+                .as_ref()
+                .and_then(|project| self.timeline.and_then(|index| project.timelines.get(index)))
+                .is_some_and(|old| old.audio.record.preview)
+        {
+            self.automation
+                .preview_off(timeline.sample_rate, &mut self.playback);
         }
         self.revision = revision;
+        self.status.unplayable_audio = resolve::unsupported_nested_audio(
+            &project.timelines[index],
+            &project,
+            i64::MIN,
+            i64::MAX,
+        );
         self.project = Some(project);
         self.timeline = Some(index);
         self.keys_anew();
@@ -2022,27 +2146,25 @@ impl Worker {
                     return;
                 }
                 self.end_scrub(false);
-                if let Some(clock) = self.clock {
-                    self.clock = Some(clock.with_speed(speed, self.clock_now()));
+                let clock = if let Some(clock) = self.clock {
+                    clock.with_speed(speed, self.clock_now())
                 } else {
                     self.status.speed = speed;
                     let _ = self.draw(true, false);
                     // Prime the next frame before the clock begins, then read ahead continues
                     // independently while each current frame is composed/presented.
-                    self.prime(frame.saturating_add(i64::from(speed.signum())));
-                    self.clock = Some(Clock::starting(frame, speed, rate, self.now()));
+                    self.prime(frame.saturating_add(i64::from(speed)));
                     self.status.late = 0;
                     self.fine = Some(crate::timer::Fine::new());
-                }
+                    Clock::starting(frame, speed, rate, self.now())
+                };
                 self.status.speed = speed;
-                self.status.playing = true;
-                self.cache.playing();
-                self.restart_sound();
+                self.begin_playback(clock);
                 self.request(frame, false);
             }
             // A grain of scrubbing is faded out (T18's review).
             Action::Pause if self.playback.scrubbing() => self.end_scrub(true),
-            Action::Pause => self.pause(),
+            Action::Pause => self.pause_at_picture(),
             Action::Seek { frame, scrubbing } => self.seek(frame, scrubbing, last),
             Action::Step { frames } => {
                 self.pause();
@@ -2082,13 +2204,19 @@ impl Worker {
             self.end_scrub(false);
         }
         if let Some(clock) = self.clock_due() {
-            let target = clock.frame(self.clock_now());
+            let now = self.clock_now();
+            let target = clock.frame(now);
             let last = self.status.last.unwrap_or(0);
             // Playing stops, or goes round, at the ends of the timeline or of the range played.
             let (start, end) = self.status.range.map_or((0, last), |range| {
                 (range.from.min(last), range.to.min(last))
             });
-            let frame = clock::clamped(target, last).clamp(start, end.max(start));
+            let shown = if target >= end || target <= start {
+                target
+            } else {
+                clock.picture_frame(now)
+            };
+            let frame = clock::clamped(shown, last).clamp(start, end.max(start));
             if self.status.frame != Some(frame) {
                 self.status.frame = Some(frame);
                 // Drawing asks the track readers for what follows this frame.
@@ -2097,7 +2225,7 @@ impl Worker {
             }
             // Each end is a frame played whole: playing goes past it before it stops there, or
             // goes round.
-            let forward = clock.speed() > 0;
+            let forward = self.status.speed > 0;
             if (forward && target > end) || (!forward && target < start) {
                 if self.status.looping && end > start {
                     self.go_round(if forward { start } else { end }, clock);
@@ -2111,6 +2239,10 @@ impl Worker {
             }
         } else if self.settle.is_some_and(|at| Instant::now() >= at) {
             self.settle = None;
+            if !self.status.missing_media.is_empty() {
+                // Retry an offline file without reusing its cached failure.
+                self.invalidate();
+            }
             let _ = self.draw(true, false);
             self.tell(true);
         } else if self.is_provisional()
@@ -2121,6 +2253,34 @@ impl Worker {
         {
             // The pipelines of the grades of the frame shown are made: it is drawn again.
             let _ = self.draw(true, false);
+        } else if self
+            .status
+            .multicam
+            .as_ref()
+            .is_some_and(|grid| grid.late > 0)
+        {
+            if let (Some(project), Some(timeline), Some(frame), Some(indexed)) = (
+                &self.project,
+                self.timeline,
+                self.status.frame,
+                self.snapshot(),
+            ) {
+                self.multicam.draw(
+                    &self.graphics,
+                    &super::multicam::Moment {
+                        project,
+                        timeline,
+                        frame,
+                        layers: indexed.video_at(frame),
+                        generation: self.generation,
+                        playing: false,
+                        speed: self.status.speed,
+                        scrubbing: false,
+                    },
+                );
+                self.status.multicam = self.multicam.told();
+                self.tell(false);
+            }
         } else if self.stand_in_due() {
             // The derived cache was written since the frame shown, of a stand-in, was drawn:
             // it is drawn again, of what the cache holds now.
@@ -2140,23 +2300,24 @@ impl Worker {
         }
         let frame = clock::clamped(frame, last);
         self.status.frame = Some(frame);
+        if !scrubbing && !self.status.missing_media.is_empty() {
+            // Reopening an offline source at the same playhead must retry the decoder.
+            self.invalidate();
+        }
         self.settle = scrubbing.then(|| Instant::now() + SETTLE);
         let _ = self.draw(true, scrubbing);
         if scrubbing {
             self.scrub_sound(frame);
         }
         if let Some(clock) = resume {
-            self.prime(frame.saturating_add(i64::from(clock.speed().signum())));
-            self.clock = Some(Clock::starting(
+            self.prime(frame.saturating_add(i64::from(self.status.speed)));
+            self.fine = Some(crate::timer::Fine::new());
+            self.begin_playback(Clock::starting(
                 frame,
-                clock.speed(),
+                self.status.speed,
                 clock.rate(),
                 self.now(),
             ));
-            self.fine = Some(crate::timer::Fine::new());
-            self.status.playing = true;
-            self.cache.playing();
-            self.restart_sound();
         }
     }
 
@@ -2184,16 +2345,14 @@ impl Worker {
         self.pause();
         self.status.frame = Some(frame);
         let _ = self.draw(true, false);
-        self.prime(frame.saturating_add(i64::from(clock.speed().signum())));
-        self.clock = Some(Clock::starting(
+        self.prime(frame.saturating_add(i64::from(self.status.speed)));
+        self.fine = Some(crate::timer::Fine::new());
+        self.begin_playback(Clock::starting(
             frame,
-            clock.speed(),
+            self.status.speed,
             clock.rate(),
             self.now(),
         ));
-        self.fine = Some(crate::timer::Fine::new());
-        self.status.playing = true;
-        self.restart_sound();
         self.status.range = range;
         self.tell(true);
     }
@@ -2224,7 +2383,7 @@ impl Worker {
                     index: index.clone(),
                     track,
                     frame,
-                    speed: self.status.speed,
+                    speed: self.clock.map_or(self.status.speed, |clock| clock.speed()),
                     proxies: self.status.proxies,
                     scrubbing,
                     generation: self.generation,
@@ -2419,6 +2578,8 @@ impl Worker {
         let mut original = false;
         let mut proxy = false;
         let mut previous = BTreeMap::new();
+        let mut missing = Vec::new();
+        let mut omitted_source = false;
         let mut clips = Vec::new();
         let mut origins = Vec::new();
         // What models make of the pictures of the layers is drawn through one seam, by the
@@ -2641,24 +2802,44 @@ impl Worker {
                                 origin: origin.clone(),
                             })
                         }
-                        other => {
-                            if let Some(Err(error)) = other {
-                                Self::error(&error);
+                        Some(Err(error)) => {
+                            Self::error(&error);
+                            exact = false;
+                            if let Some(media) = media_of(&project, &want.media) {
+                                missing
+                                    .push(super::mix::MissingMedia::new(&want.clip, media, error));
                             }
+                            None
+                        }
+                        None => {
                             editable = false;
                             late = true;
                             exact = false;
-                            self.previous
-                                .get(&(layer.track.clone(), layer.clip.clone()))
-                                .or_else(|| {
-                                    self.previous.iter().rev().find_map(|((track, _), read)| {
-                                        (track == &layer.track).then_some(read)
-                                    })
+                            let recent = self
+                                .readers
+                                .get(&layer.track)
+                                .filter(|_| !blocking && self.status.playing)
+                                .and_then(|reader| reader.recent(self.generation, &want));
+                            if let Some(read) = recent {
+                                origin.media = Some(read.provenance.clone());
+                                if clock.is_some_and(|clock| clock.counts_source()) {
+                                    origin.key_frame = read.provenance.decoded_frame;
+                                }
+                                Some(Previous {
+                                    read,
+                                    origin: origin.clone(),
                                 })
-                                .cloned()
+                            } else {
+                                self.previous
+                                    .get(&(layer.track.clone(), layer.clip.clone()))
+                                    .cloned()
+                            }
                         }
                     };
                     let Some(previous_read) = read else {
+                        // No layer will carry an editable flag for this missing picture.
+                        // Keep the incomplete frame out of timeline window edits too.
+                        omitted_source = true;
                         continue;
                     };
                     origin = previous_read.origin.clone();
@@ -2721,7 +2902,8 @@ impl Worker {
                     let asked = (frame, blocking, scrubbing, until);
                     let (inner, within) = self.nested_scene(&project, *nested, &layer.track, asked);
                     exact &= within.exact;
-                    late |= !within.exact;
+                    late |= !within.exact && within.missing.is_empty();
+                    missing.extend(within.missing);
                     original |= within.sources.original;
                     proxy |= within.sources.proxy;
                     editable &= within.exact;
@@ -2751,6 +2933,7 @@ impl Worker {
                 }
                 None => source,
             };
+            scene.dissolve_after(clips.last(), layer.dissolve);
             scene.layers.push(SceneLayer {
                 source,
                 transform: layer.transform.into(),
@@ -2799,8 +2982,8 @@ impl Worker {
             }
         }
         // Keep only the layers being shown (at most two per track), not a full-resolution
-        // picture of every clip ever visited. At a late cut, that track's old picture stays; a
-        // frame drawn from its span read none, and keeps those before it.
+        // picture of every clip ever visited. A late picture can only stand in for its own
+        // clip. A frame drawn from its span read none, and keeps those before it.
         if span.is_none() {
             self.previous = previous;
         }
@@ -2852,7 +3035,12 @@ impl Worker {
         if fused {
             self.status.compared = None;
         } else {
-            self.compare.prepare(&project, index, frame, &self.grading);
+            let gpu = self
+                .graphics
+                .gpu()
+                .map_err(|error| drawing(&error.to_string()))?;
+            self.compare
+                .prepare(&project, index, frame, &self.grading, &gpu);
             self.status.compared = self.compare.compared();
             // A reference of a stand-in is drawn again with the frame, once the derived cache
             // is written.
@@ -2889,7 +3077,7 @@ impl Worker {
                 None => presentation::layers(&scene, &clips, &origins),
             },
             comparison: json!({"mode":"off"}),
-            ready: false,
+            ready: !omitted_source,
             selection: None,
             overlay: None,
             frozen: self.frozen,
@@ -2906,10 +3094,19 @@ impl Worker {
         // that the clip is slow (video spec §2).
         self.status.exact = exact && !provisional;
         if !self.aside {
+            if !self.status.playing && !scrubbing {
+                if late {
+                    self.settle = Some(Instant::now() + SETTLE);
+                } else if !missing.is_empty() {
+                    self.settle = Some(Instant::now() + Duration::from_secs(2));
+                }
+            }
+            self.playback.include_missing(&project, &mut missing);
+            self.status.missing_media = missing;
             self.stand_ins_shown(provisional);
         }
         self.status.late += u64::from(late && self.status.playing);
-        if late && self.status.playing {
+        if late && self.status.playing && self.status.speed == 1 {
             self.cache.late(table.as_deref(), &clips);
             self.cache.late_span(table.as_deref(), frame);
         }
@@ -2965,6 +3162,7 @@ impl Worker {
         let mut shown = Vec::new();
         let mut stabilized = Vec::new();
         let mut within = Within {
+            missing: Vec::new(),
             exact: true,
             sources: SourcesRead::default(),
             stand_in: false,
@@ -3006,9 +3204,21 @@ impl Worker {
                         tick,
                         frame,
                     };
-                    let Some(Ok(read)) = fetch(&want) else {
-                        within.exact = false;
-                        continue;
+                    let read = match fetch(&want) {
+                        Some(Ok(read)) => read,
+                        Some(Err(error)) => {
+                            if let Some(media) = media_of(project, &want.media) {
+                                within
+                                    .missing
+                                    .push(super::mix::MissingMedia::new(&want.clip, media, error));
+                            }
+                            within.exact = false;
+                            continue;
+                        }
+                        None => {
+                            within.exact = false;
+                            continue;
+                        }
                     };
                     let second = match (layer.blend, scrubbing) {
                         (Some(blend), false) => match fetch(&want.second(blend.tick)) {
@@ -3088,6 +3298,7 @@ impl Worker {
                     let asked = (frame, blocking, scrubbing, until);
                     let (inner, below) = self.nested_scene(project, *deeper, track, asked);
                     within.exact &= below.exact;
+                    within.missing.extend(below.missing);
                     within.sources.original |= below.sources.original;
                     within.sources.proxy |= below.sources.proxy;
                     within.stand_in |= below.stand_in;
@@ -3115,6 +3326,7 @@ impl Worker {
                 }
                 _ => source,
             };
+            scene.dissolve_after(clips.last(), layer.dissolve);
             scene.layers.push(SceneLayer {
                 source,
                 transform: layer.transform.into(),
@@ -3188,12 +3400,13 @@ impl Worker {
         // HDR (each frame, so that a view attached since is told too; it changes nothing where
         // it is told the same).
         let output = self.grading.output();
-        if self.output != Some(output) {
-            self.output = Some(output);
-            self.scopes.signal(Monitor::Timeline, output.signal);
-        }
-        if let Some(view) = lock(&self.view).as_ref() {
-            view.set_content(crate::managed::content(&output));
+        self.output = Some(output);
+        if !self.held.load(Ordering::SeqCst) {
+            self.scopes
+                .signal_for_output(Monitor::Timeline, output.signal, output.primaries);
+            if let Some(view) = lock(&self.view).as_ref() {
+                view.set_content(crate::managed::content(&output));
+            }
         }
         Ok(pending)
     }
@@ -3264,6 +3477,13 @@ impl Worker {
         compositor
             .render(scene, &target)
             .map_err(|error| drawing(&error.to_string()))?;
+        let flow_error = compositor.flow_failure().map(str::to_owned);
+        if self.status.flow_error != flow_error {
+            if let Some(error) = &flow_error {
+                crate::log::log("preview_flow_failure", &json!({"message":error}));
+            }
+            self.status.flow_error = flow_error;
+        }
         // Copied off the card by the writer of the cache, which this thread does not wait for.
         if let Some(asking) = &asking {
             let provisional = compositor.is_provisional();
@@ -3309,7 +3529,7 @@ impl Worker {
             (viewed, _) => viewed,
         };
         let snapshot = snapshot.map(|mut snapshot| {
-            snapshot.ready =
+            snapshot.ready &=
                 !compositor.is_provisional() && self.grading.colour_matches(&snapshot.project);
             snapshot.comparison = self
                 .compare
@@ -3442,6 +3662,7 @@ type Seen<'m> = (
     Option<&'m Proxy>,
     Option<&'m clavilux_model::super_scale::SuperScale>,
     Option<&'m clavilux_model::super_scale::Scaled>,
+    Option<&'m clavilux_model::raw::CameraRaw>,
 );
 
 /// What of media the picture of a timeline depends on: its file, what it is and holds, and its
@@ -3455,6 +3676,7 @@ fn seen(media: &Media) -> Seen<'_> {
         media.proxy.as_ref(),
         media.ai.super_scale.as_ref(),
         media.ai.scaled.as_ref(),
+        media.raw.as_ref(),
     )
 }
 
@@ -3473,7 +3695,10 @@ fn media_of<'p>(project: &'p Project, id: &str) -> Option<&'p Media> {
 
 /// How many tracks of picture of a timeline use each media: how many decoders of it the
 /// track readers may want at once.
-fn demand(project: &Project, timeline: &clavilux_model::Timeline) -> BTreeMap<String, usize> {
+pub(crate) fn demand(
+    project: &Project,
+    timeline: &clavilux_model::Timeline,
+) -> BTreeMap<String, usize> {
     let mut demand = BTreeMap::new();
     for track in &timeline.tracks {
         if track.kind != TrackKind::Video || !track.enabled {
@@ -3540,6 +3765,7 @@ fn same_picture(
     // that are one allocation shared by the two projects (`Shared::ptr_eq`, P7) are the same
     // and are not looked into: `same_tracks_of_picture` and `same_track_of_picture` say so.
     (was.width, was.height, was.rate) == (now.width, now.height, now.rate)
+        && before.raw == after.raw
         && before.ai.output_super_scale == after.ai.output_super_scale
         && same_tracks_of_picture(was, now)
         && demand(after, now)
@@ -4009,6 +4235,7 @@ mod tests {
             automation: super::super::record::Automation::default(),
             joining: None,
             sound_late: false,
+            underruns_before: 0,
             mixed_from: None,
             scrub_until: None,
             speed_change: None,
@@ -4219,6 +4446,21 @@ mod tests {
             &quieter_muted.timelines[0],
             0,
         ));
+    }
+
+    #[test]
+    fn playback_starts_at_the_requested_sample_even_after_a_setup_delay() {
+        let mut worker = worker();
+        worker.status.timeline = Some("t1".into());
+        let project = Project::sample();
+        let rate = project.timelines[0].rate;
+        worker.replace(0, Arc::new(project));
+        // Frame 50 at 25 fps is sample 96,000. A 125 µs delay used to skip six samples.
+        let clock = Clock::starting(50, 1, rate, worker.now() - 125_000);
+        worker.begin_playback(clock);
+        assert_eq!(worker.status.sound, Sound::On);
+        assert_eq!(worker.mixed_from, Some((96_000, 48_000)));
+        worker.pause();
     }
 
     #[test]

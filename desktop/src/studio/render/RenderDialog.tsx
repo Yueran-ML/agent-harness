@@ -54,7 +54,7 @@ export function markedRange(marks: Marks | null, frames: number): { from: number
 /**
  * The export of a timeline, as DaVinci Resolve's Quick Export with the settings of its render page
  * that phase 1 has: the timeline, the whole of it or between its In and Out points, the codec, the
- * quality, and which of its subtitle tracks are saved beside the film as SRT: a checkbox for each,
+ * quality, and which of its subtitle tracks are saved beside the video as SRT: a checkbox for each,
  * shown in the viewer or not, as the Deliver page of DaVinci Resolve has them (Reference Manual 20,
  * p. 1102); the one shown is checked at first. The file is chosen in Save As, which
  * the shell opens: the page names no path. It lies over the page, so the views of both monitors are
@@ -101,6 +101,7 @@ export function RenderDialog({ timelines, chosen, marks, running, bridge, onStar
   const tracks = subtitleTracksOf(timeline);
   const checked = subtitles.timeline === timelineId ? subtitles.tracks : shownSubtitleTracks(timeline);
   const check = (id: string, on: boolean) => setSubtitles({ timeline: timelineId, tracks: on ? [...checked.filter(each => each !== id), id] : checked.filter(each => each !== id) });
+  const [burn, setBurn] = useState<boolean | null>(null);
   const [pending, setPending] = useState(false);
   const [refused, setRefused] = useState<{ reason: RenderRefusal; detail: string } | null>(null);
   const marked = part === 'marked' && range !== null;
@@ -137,6 +138,8 @@ export function RenderDialog({ timelines, chosen, marks, running, bridge, onStar
   const current = picked !== null && applied?.preset === picked && applied.timeline === timelineId ? applied.settings : null;
   const problem = picked !== null && current === null && unfit?.preset === picked && unfit.timeline === timelineId ? unfit.detail : null;
   const preset = presets.find(each => each.id === picked) ?? null;
+  const canBurn = checked.length === 1 && current?.settings.video !== null && !current?.settings.alpha;
+  const burning = canBurn && (burn ?? current?.settings.subtitle_formats?.includes('burned') ?? false);
   const facts = current === null ? null : presetFacts(current.settings);
   const groupOf = (group: RenderPresetGroup) => PLATFORMS[group] ?? (group === 'master' ? labels.presetMaster : group === 'audio' ? labels.presetAudio : labels.presetMine);
 
@@ -147,9 +150,13 @@ export function RenderDialog({ timelines, chosen, marks, running, bridge, onStar
     setRefused(null);
     // In the order of the tracks of the timeline, as the engine writes them.
     const subtitle_tracks = tracks.filter(track => checked.includes(track.id)).map(track => track.id);
-    const started = await onStart(current !== null
+    const options: RenderOptions & { name: string } = current !== null
       ? quickOptions(current, { name: timeline.name, subtitle_tracks, range: marked ? range : null })
-      : { timeline: timeline.id, name: timeline.name, codec, quality, subtitle_tracks, ...(marked ? { range } : {}) });
+      : { timeline: timeline.id, name: timeline.name, codec, quality, subtitle_tracks, ...(marked ? { range } : {}) };
+    const formats: NonNullable<RenderOptions['subtitle_formats']> = options.subtitle_formats?.filter(format => format !== 'burned') ?? ['srt' as const];
+    if (burning) formats.push('burned');
+    if (options.subtitle_formats || burning) options.subtitle_formats = formats.length ? formats : ['srt'];
+    const started = await onStart(options);
     setPending(false);
     if (started.kind === 'started') onClose();
     else if (started.kind === 'refused') setRefused({ reason: started.reason, detail: started.detail });
@@ -188,7 +195,7 @@ export function RenderDialog({ timelines, chosen, marks, running, bridge, onStar
         onChange={event => { setTimelineId(event.target.value); setRefused(null); }} data-test="render-timeline">
         {timelines.map(each => <option key={each.id} value={each.id}>{each.name}</option>)}
       </select>
-      {empty && <p className="caption" data-test="render-empty">{hints.noTimeline}</p>}
+      {empty && <p className="caption" data-test="render-empty">{timeline ? words.label.studio.studioEmptyExport : hints.noTimeline}</p>}
 
       <fieldset className="render-choice">
         <legend className="setting-name">{labels.range}</legend>
@@ -236,7 +243,7 @@ export function RenderDialog({ timelines, chosen, marks, running, bridge, onStar
         {current !== null && preset?.official === false && <p className="caption" data-test="render-preset-unofficial">{hints.presetUnofficial}</p>}
         {current?.warnings.map(warning => <p key={warning.warning} className="render-preset-warning" role="note" data-test={`render-preset-warning-${warning.warning}`}>
           <TriangleAlert size={14} aria-hidden />
-          <span>{warning.warning === 'crop' ? hints.presetCrop : hints.presetEnlarged}
+          <span>{warning.warning === 'crop' ? hints.presetCrop : warning.warning === 'bars' ? words.hint.studio.edit.bars_warning : hints.presetEnlarged}
             <span className="mono caption"> {warning.timeline.width} × {warning.timeline.height} → {warning.size.width} × {warning.size.height}</span></span>
         </p>)}
         {problem !== null && <p className="render-problem" role="alert" data-test="render-preset-refused">
@@ -251,6 +258,10 @@ export function RenderDialog({ timelines, chosen, marks, running, bridge, onStar
           <input type="checkbox" checked={checked.includes(track.id)} onChange={event => check(track.id, event.target.checked)} data-test={`render-subtitle-${track.id}`} />
           {track.name}{track.language && <span className="caption"> · {track.language}</span>}
         </label>)}
+        <label className="render-check">
+          <input type="checkbox" disabled={!canBurn} checked={burning} onChange={event => setBurn(event.target.checked)} data-test="render-burn-subtitles" />
+          {labels.burnSubtitles}
+        </label>
         <p className="caption">{hints.subtitles}</p>
       </fieldset>}
 

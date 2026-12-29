@@ -230,7 +230,29 @@ pub fn tracks(samples: &[Sample]) -> Vec<Track> {
                 .filter(|(index, (track, (seen, _)))| {
                     !taken[*index] && track.class == thing.class && at - seen <= GAP + 1
                 })
-                .map(|(index, (_, (_, rect)))| (index, overlap(*rect, thing.rect)))
+                .map(|(index, (track, (seen, rect)))| {
+                    let mut predicted = *rect;
+                    if let Some((then, old)) = track.boxes[..*seen]
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .find_map(|(i, b)| b.map(|b| (i, b)))
+                    {
+                        let scale = (at - seen) as f64 / (seen - then) as f64;
+                        for axis in 0..2 {
+                            predicted[axis] += (rect[axis] - old[axis]) * scale;
+                        }
+                    }
+                    let score = overlap(predicted, thing.rect).max(overlap(*rect, thing.rect));
+                    let similar = (2..4).all(|i| {
+                        rect[i] > 0.0 && (0.67..=1.5).contains(&(thing.rect[i] / rect[i]))
+                    });
+                    let a = centre(predicted);
+                    let b = centre(thing.rect);
+                    let near =
+                        similar && ((a[0] - b[0]) / rect[2]).hypot((a[1] - b[1]) / rect[3]) < 1.5;
+                    (index, if near { score.max(LINK) } else { score })
+                })
                 .filter(|(_, overlap)| *overlap >= LINK)
                 .max_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((index, _)) = best {
@@ -279,7 +301,14 @@ pub fn weight(track: &Track) -> f64 {
 pub fn subject(samples: &[Sample]) -> Vec<Option<[f64; 4]>> {
     let all = tracks(samples);
     let mut best: Option<(&Track, f64)> = None;
+    let person_present = all.iter().any(|track| {
+        track.class != Class::Other
+            && track.boxes.iter().flatten().count() >= samples.len().div_ceil(2)
+    });
     for track in &all {
+        if person_present && track.class == Class::Other {
+            continue;
+        }
         let heavy = weight(track);
         if best.is_none_or(|(_, most)| heavy > most) {
             best = Some((track, heavy));
@@ -442,7 +471,13 @@ pub fn path(
     let times = times_of(seconds, held.len());
     if (0..2).all(|at| one_way(&axes[at], BACK * travel[at])) {
         let lines = [fitted(&times, &axes[0], 1), fitted(&times, &axes[1], 1)];
-        return (Path::Pan, joined(window, &lines));
+        let straight = joined(window, &lines);
+        if straight.iter().zip(&held).all(|(pan, subject)| {
+            (pan[0] - subject[0]).abs() <= window.width / 6.0
+                && (pan[1] - subject[1]).abs() <= window.height / 6.0
+        }) {
+            return (Path::Pan, straight);
+        }
     }
     let curves: [Vec<f64>; 2] = [0, 1].map(|at| {
         let curve = fitted(&times, &axes[at], DEGREE);

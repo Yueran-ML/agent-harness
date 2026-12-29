@@ -68,7 +68,7 @@ export function ExportResult({ exported, markers = false, timeline, media, onClo
  * Export Timeline (DaVinci Resolve's File > Export > Timeline; Reference Manual 20, p. 4091):
  * the timeline, and what it is written as: OpenTimelineIO, FCPXML 1.10, the EDL of one track of
  * picture, the EDL or the CSV of its markers, or the CDLs of the clips of a track alone, in a
- * `.cdl` or a `.ccc`. An EDL and CDLs are of one track of picture, which is chosen; in an EDL
+ * `.cdl` or a `.ccc`. An EDL and CDLs are of one video track, which is chosen; in an EDL
  * the CDL of each clip goes as comments, by reference to a collection, or not at all. With the
  * clips, the whole grade of each graded one can go as a LUT, into a folder that the shell asks
  * for after the file. The file is chosen in Save As, which the shell opens: the page names no
@@ -93,7 +93,7 @@ export function ExportTimeline({ timelines, chosen, media, onExport, onClose }: 
   const timeline = timelines.find(each => each.id === timelineId) ?? null;
   const [format, setFormat] = useState<ExchangeFormat>('otio');
   const tracks = pictureTracks(timeline);
-  // The track of picture of an EDL or of CDLs, as it was chosen: the first of the timeline, where it is not one of them.
+  // The video track of an EDL or of CDLs, as it was chosen: the first of the timeline, where it is not one of them.
   const [trackId, setTrackId] = useState('');
   const track = tracks.find(each => each.id === trackId) ?? tracks[0] ?? null;
   const [cdl, setCdl] = useState<CdlForm | ''>('');
@@ -132,8 +132,9 @@ export function ExportTimeline({ timelines, chosen, media, onExport, onClose }: 
     return <ExportResult exported={exported} markers={!withClips} timeline={timeline} media={media} onClose={onClose} />;
   }
 
-  return <Sheet title={t('Export Timeline')} onClose={onClose} foot={<>
-    <button type="button" className="btn" onClick={onClose}>{words.label.cancel}</button>
+  return <Sheet title={t('Export Timeline')} onClose={() => { if (!pending) onClose(); }} foot={<>
+    {pending && <progress aria-label={t('Export')} />}
+    <button type="button" className="btn" onClick={onClose} disabled={pending}>{words.label.cancel}</button>
     <button type="button" className="btn btn-main" disabled={blocked} onClick={() => void submit()} data-test="export-timeline-go">{t('Export')}…</button>
   </>}>
     <form className="exchange-dialog" onSubmit={event => void submit(event)} data-test="export-timeline">

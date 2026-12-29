@@ -62,7 +62,7 @@ class Loudness:
                     "measure takes clip, track, bus or main; mode and level are for apply"
                 )
         elif target != "clip_gain" or frames is not None:
-            raise _invalid("apply supports clip_gain only, over whole clips without a range")
+            raise _invalid("apply supports clip_gain over whole clips, track_fader or main")
         elif mode == "optimize":
             raise _invalid("clip_gain uses relative or independent mode; optimize is for main")
         if frames is not None and not 0 <= frames[0] < frames[1]:
@@ -150,6 +150,11 @@ class Loudness:
                     "Official published target."
                     if info["official"]
                     else "Unofficial preset: no official target numbers for this preset."
+                )
+            if info.get("dialogue"):
+                said["notice"] += (
+                    " This standard targets dialogue. "
+                    "The measurement here covers the whole programme."
                 )
             if level is not None:
                 said["notice"] += " The requested level overrides the preset target."

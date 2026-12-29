@@ -16,6 +16,7 @@
 //   and whether DXC, the database of Lensfun and ONNX Runtime are in it).
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { FFMPEG_WINDOWS_SOURCE as FFMPEG_SOURCE } from './engine-notices.mjs';
 import { LAYOUT, lgplConfiguration } from '../electron/engine-bundle.mjs';
 
 /** The folder of the licences, in the resources of the application. */
@@ -23,7 +24,7 @@ export const LICENCES_FOLDER = 'licenses';
 /** What the package brings, for the Credits of the settings. */
 export const CREDITS_FILE = 'credits.json';
 /** The archive of the complete source of the FFmpeg of the package, on the page of each release (.github/workflows/desktop.yml). */
-export const FFMPEG_SOURCE = 'columbina-ffmpeg-9.0.3-1-source.tar.xz';
+export { FFMPEG_SOURCE };
 /** Where the releases of Clavilux are. */
 export const RELEASES_PAGE = 'https://github.com/Yueran-ML/agent-harness/releases';
 
@@ -50,6 +51,8 @@ export function readmeText({ version, platform, credits }) {
   const windows = platform === 'win32';
   const lines = [
     `The licences and notices of Clavilux ${version}`,
+    'DaVinci Resolve, Fusion and Fairlight are trademarks of their respective owners.',
+    'Clavilux is independent and has no affiliation with or endorsement from those owners.',
     '',
     'Clavilux is under the MIT licence, its icon and its opening included: Clavilux-LICENSE.txt. Both are',
     'drawn by its own code. ASSET-NOTICES.txt says so, and what the fonts of the page are under.',

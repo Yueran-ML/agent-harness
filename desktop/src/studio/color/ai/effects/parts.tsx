@@ -1,3 +1,4 @@
+import { ModelSetup } from '../../../ai/ModelSetup';
 /**
  * What the panels of the effects of nodes share (video spec §17.6, §17.2, §6.2): the props that the Effects palette gives each
  * panel, the rows of their controls (a number that drags, a switch, a choice of buttons, a menu), the line that says a model that
@@ -9,7 +10,7 @@
  * a switch, a choice and a menu are one step each.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Download, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useWords } from '../../../../app/locale';
 import type { AiBridge, AiContext } from '../../../ai/context';
 import { jobStageLabel, reasonHint } from '../../../ai/reasons';
@@ -176,9 +177,7 @@ export function ModelsWanted({ effect, bridge, session, ctx }: { effect: NodeEff
   return <div className="effects-models" role="note" data-test="effects-models">
     <span className="caption">{words.hint.studio.colorAi['A model that this effect needs is not installed.']}</span>
     <span className="caption effects-models-names" data-test="effects-models-names">{titles.join(', ')}</span>
-    {ctx !== null && <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai')} data-test="effects-models-download">
-      <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
-    </button>}
+    {ctx !== null && <ModelSetup ids={missing} listed={listed} open={id => ctx.openSettings('ai', id)} test="effects-models-download" />}
   </div>;
 }
 

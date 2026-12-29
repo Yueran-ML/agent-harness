@@ -100,6 +100,13 @@
 .workflow-agent header > button:first-of-type { margin-left: auto; }
 .workflow-agent-meta { margin: 0; max-height: 38px; overflow: auto; flex-shrink: 0; }
 .workflow-agent-content { min-height: 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--text-caption); }
+.workflow-tree-window { container: workflow-tree / inline-size; }
+.workflow-phase { overflow: auto; }
+@container workflow-tree (max-width: 520px) {
+  .workflow-agent header { flex-wrap: wrap; }
+  .workflow-agent header > strong { flex-basis: 55%; }
+  .workflow-agent header > button { line-height: 24px; min-height: 24px; }
+}
 .workflow-agent-content p { margin: 0 0 4px; }
 /* What a person writes to one agent, below the agents. */
 .workflow-say {
@@ -151,8 +158,13 @@
 .consent-about { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
 .workflow-close-list { display: grid; gap: 8px; padding-inline-start: 20px; }
 .workflow-close-list span { margin-inline-start: 8px; color: var(--moon-1); }
-@media (max-width: 760px) {
+@container stage (max-width: 760px) {
   .workflows-view { grid-template-columns: minmax(150px, 32%) minmax(0, 1fr); }
   .workflow-runs { padding: 8px; }
   .workflow-detail { padding: 12px; }
+}
+@container stage (max-width: 540px) {
+  .workflows-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(80px, 30%) minmax(0, 1fr); }
+  .workflow-runs { border-right: none; border-bottom: 1px solid var(--line); }
+  .workflow-runs[data-alone] { grid-row: 1 / -1; }
 }

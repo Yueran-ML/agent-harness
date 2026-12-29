@@ -328,7 +328,35 @@ pub fn usable(media: &Media) -> Option<&Proxy> {
     media
         .proxy
         .as_ref()
-        .filter(|proxy| proxy.digest_of_source == media.identity.digest)
+        .filter(|proxy| proxy.digest_of_source == media.identity.digest && !source_changed(media))
+}
+
+/// An offline original can still be monitored using its proxy. A different
+/// original at the same path cannot be silently paired with the old proxy.
+pub(crate) fn source_changed(media: &Media) -> bool {
+    let path = Path::new(&media.path);
+    if media
+        .facts
+        .video
+        .as_ref()
+        .is_some_and(|v| v.codec == clavilux_media::cinema_dng::CODEC)
+    {
+        return false; // Sequence identity covers multiple files.
+    }
+    let Ok(meta) = path.metadata() else {
+        return false;
+    };
+    if meta.len() != media.identity.size {
+        return true;
+    }
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|t| i64::try_from(t.as_micros()).ok());
+    // Touching or copying the original can change the timestamp alone.
+    modified != Some(media.identity.modified_us)
+        && clavilux_media::identity(path).is_ok_and(|seen| seen.digest != media.identity.digest)
 }
 
 /// The `ffmpeg` that proxies are made with: `given` (`--proxy-ffmpeg`, which is absolute), else
@@ -384,20 +412,38 @@ pub struct Note {
     pub progress: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
 }
 
 impl Note {
-    fn new(media: &str, state: &'static str, progress: f64) -> Note {
+    pub(crate) fn new(media: &str, state: &'static str, progress: f64) -> Note {
         Note {
             media: media.to_owned(),
             state,
             progress,
             message: None,
+            reason: None,
         }
     }
 
     fn failed(media: &str, progress: f64, message: String) -> Note {
         Note {
+            reason: Some(if message.starts_with("A previous proxy") {
+                "failed_before"
+            } else if message.contains("no ffmpeg") {
+                "no_ffmpeg"
+            } else if message.contains("wrote no frame") {
+                "stuck"
+            } else if message.contains("removed from the project") || message.contains("changed") {
+                "source_changed"
+            } else if transient(&message) {
+                "disk"
+            } else if message.contains("encoder") || message.contains("ffmpeg") {
+                "encoders"
+            } else {
+                "source_unreadable"
+            }),
             message: Some(message),
             ..Note::new(media, "failed", progress)
         }
@@ -466,6 +512,18 @@ struct Job {
     /// Whether a client asked for it (`media.make_proxy`): it is made at once, whatever the
     /// permit of work done unasked says.
     asked: bool,
+}
+
+pub(crate) fn not_applicable(media: &Media) -> Option<&'static str> {
+    match &media.facts.video {
+        None => Some("no_video"),
+        Some(video)
+            if clavilux_model::color::DEVELOPED_RAW_CODECS.contains(&video.codec.as_str()) =>
+        {
+            Some("raw_developed")
+        }
+        Some(_) => None,
+    }
 }
 
 impl Job {
@@ -770,11 +828,20 @@ impl Proxies {
         let Some(inner) = &self.inner else {
             return;
         };
-        *lock(&inner.raws) = raw::known(project);
-        let mut jobs = lock(&inner.jobs);
-        for media in project.media.iter().filter(|item| media.contains(&item.id)) {
-            jobs.queue.extend(Job::of(media));
-        }
+        let known = raw::known(project);
+        let needed: Vec<_> = project
+            .media
+            .iter()
+            .filter(|item| media.contains(&item.id))
+            .filter(|item| {
+                !usable(item).is_some_and(|proxy| {
+                    Path::new(&proxy.path).is_file() && raw::fits(&known, &item.id, proxy)
+                })
+            })
+            .filter_map(|item| Job::of(item))
+            .collect();
+        *lock(&inner.raws) = known;
+        lock(&inner.jobs).queue.extend(needed);
         inner.wake.notify_all();
     }
 
@@ -830,13 +897,14 @@ impl Proxies {
             return false;
         };
         inner.set_failure(&media.identity.digest, None);
-        self.again(media);
         let mut jobs = lock(&inner.jobs);
         if let Some(job) = jobs.queue.iter_mut().find(|job| job.media == media.id) {
             job.asked = true;
-        }
-        if let Some(running) = &mut jobs.running {
-            running.asked |= running.media == media.id;
+        } else if let Some(running) = jobs.running.as_mut().filter(|j| j.media == media.id) {
+            running.asked = true;
+        } else if let Some(mut job) = Job::of(media) {
+            job.asked = true;
+            jobs.queue.push_back(job);
         }
         inner.wake.notify_all();
         true
@@ -1015,14 +1083,28 @@ fn run(inner: &Inner, hooks: &Hooks) {
             let needed = check(inner, &job);
             let mut jobs = lock(&inner.jobs);
             let asked = jobs.ended();
-            if needed && !cancelled.load(Ordering::Acquire) && !jobs.closing {
+            if cancelled.load(Ordering::Acquire) || jobs.closing {
+                continue;
+            }
+            if asked && !matches!(needed, Ok(true)) {
+                drop(jobs);
+                let note = match needed {
+                    Err(why) => Note::failed(&job.media, 0.0, why),
+                    Ok(_) => Note {
+                        message: Some("this video already decodes efficiently".into()),
+                        ..Note::new(&job.media, "not_needed", 1.0)
+                    },
+                };
+                (hooks.notify)(&note);
+                continue;
+            }
+            if matches!(needed, Ok(true)) {
                 // Read in this hold of the lock: a client that asks forgets it first, and only
                 // then looks for its media among the jobs.
                 if let Some(why) = inner.failure(&job.digest) {
                     drop(jobs);
                     let message = format!(
-                        "it could not be made before, and is not tried again until \
-                         media.make_proxy asks for it: {why}"
+                        "A previous proxy attempt failed. Select Make Again to retry. {why}"
                     );
                     log(
                         "proxy_skipped",
@@ -1093,26 +1175,31 @@ fn stop_unasked(inner: &Inner, jobs: &Jobs) {
 /// Whether the media of a job needs a proxy, from the first packets of its picture. Camera raw
 /// that a plugin reads always does (developing it is the slow part), where it was taken in
 /// through that plugin; one whose plugin cannot be used does not, and libav never reads it.
-fn check(inner: &Inner, job: &Job) -> bool {
+fn check(inner: &Inner, job: &Job) -> Result<bool, String> {
     match raw::route(&job.source) {
-        clavilux_media::raw::Route::Raw(_) => return lock(&inner.raws).contains_key(&job.media),
+        clavilux_media::raw::Route::Raw(_) => {
+            return lock(&inner.raws)
+                .contains_key(&job.media)
+                .then_some(true)
+                .ok_or_else(|| "raw settings unavailable".into())
+        }
         clavilux_media::raw::Route::Needs(..) => {
             log(
                 "proxy_skipped",
                 &json!({ "media": job.media, "message": "its plugin of camera raw cannot be used" }),
             );
-            return false;
+            return Err("its plugin of camera raw cannot be used".into());
         }
         clavilux_media::raw::Route::Libav => {}
     }
     match clavilux_media::gop(&job.source, GOP_PACKETS) {
-        Ok(gop) => needs_proxy(&job.video, &gop),
+        Ok(gop) => Ok(needs_proxy(&job.video, &gop)),
         Err(error) => {
             log(
                 "proxy_skipped",
                 &json!({ "media": job.media, "message": error.to_string() }),
             );
-            false
+            Err(error.to_string())
         }
     }
 }
@@ -1578,6 +1665,7 @@ fn encode(
             ffmpeg.display()
         )));
     }
+    let mut stalled = false;
     let mut why = Vec::new();
     let mut progress = 0.0;
     for recipe in recipes {
@@ -1625,15 +1713,11 @@ fn encode(
                 message
             }
             Ran::Stuck => {
-                let _ = delete(&inner.dir, &part);
-                return Err(Failure {
-                    progress,
-                    message: format!(
-                        "ffmpeg wrote no frame for {} s, and was stopped",
-                        inner.setup.watchdog.as_secs()
-                    ),
-                    remember: false,
-                });
+                stalled = true;
+                format!(
+                    "ffmpeg wrote no frame for {} s, and was stopped",
+                    inner.setup.watchdog.as_secs()
+                )
             }
         };
         log(
@@ -1645,7 +1729,7 @@ fn encode(
     }
     Err(Failure {
         progress,
-        remember: !why.iter().any(|why| transient(why)),
+        remember: !stalled && !why.iter().any(|why| transient(why)) && picture_of(job).is_ok(),
         message: format!("the proxy cannot be made: {}", why.join("; ")),
     })
 }
@@ -1656,7 +1740,17 @@ fn encode(
 /// session (no encoder of HEVC on the graphics, [`videotoolbox_itself_failed`]). A proxy that is
 /// not right, or a failure of decoding, is the file's, and nothing is remembered of it.
 fn remember(inner: &Inner, recipe: Recipe, message: &str) {
-    if recipe == Recipe::Nvenc && message.to_lowercase().contains("nvenc") {
+    let lower = message.to_ascii_lowercase();
+    if matches!(recipe, Recipe::Nvenc | Recipe::Cuda)
+        && [
+            "cuda_error_no_device",
+            "no nvenc capable devices",
+            "driver does not support the required nvenc api",
+            "minimum required nvidia driver",
+        ]
+        .iter()
+        .any(|why| lower.contains(*why))
+    {
         inner.nvenc_failed.store(true, Ordering::Release);
     }
     if recipe == Recipe::VideoToolbox && videotoolbox_itself_failed(message) {
@@ -1710,9 +1804,21 @@ impl Watchdog {
                     (Arc::clone(&moved), Arc::clone(&done), Arc::clone(&stuck));
                 let slot = Arc::clone(slot);
                 move || {
+                    let mut last = Instant::now();
+                    let mut idle = Duration::ZERO;
                     while !done.load(Ordering::Acquire) {
                         std::thread::sleep(Duration::from_millis(100));
-                        if lock(&moved).elapsed() > most {
+                        let now = Instant::now();
+                        let frame = *lock(&moved);
+                        idle = if frame >= last {
+                            Duration::ZERO
+                        } else {
+                            idle.saturating_add(
+                                now.duration_since(last).min(Duration::from_secs(1)),
+                            )
+                        };
+                        last = now;
+                        if idle > most {
                             stuck.store(true, Ordering::Release);
                             if let Some(child) = lock(&slot).as_mut() {
                                 let _ = child.kill();
@@ -2866,8 +2972,16 @@ mod tests {
                 false,
             ),
             (Recipe::Nvenc, cut, false, false),
-            // Not by the recipe that decodes on the card with CUDA, nor by another.
-            (Recipe::Cuda, no_card.clone(), false, false),
+            // Both CUDA and CPU decoding feed the NVENC encoder. Only a
+            // permanent device failure should disable it for future jobs.
+            (Recipe::Cuda, no_card.clone(), true, false),
+            (Recipe::Cuda, message(69, &DAMAGED), false, false),
+            (
+                Recipe::Nvenc,
+                "OpenEncodeSessionEx failed: out of memory".to_owned(),
+                false,
+                false,
+            ),
             (Recipe::Prores, no_card, false, false),
         ];
         for (recipe, message, nvenc, videotoolbox) in table {

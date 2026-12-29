@@ -3,7 +3,7 @@ import type { EngineBridge } from '../bridge';
 import { callEngine, type PageMethods, type TrackEnded, type TrackProgress } from './engine';
 
 /** A track going on in the engine, as a page knows it: its job, and the engine's session it is of. */
-export interface RunningTrack { job: string; session?: number }
+export interface RunningTrack { job: string; session?: number; external?: boolean }
 
 /**
  * The method that starts a job of the tracker: `track.start` (a window of the Color page, the patterns of a Tracker of the
@@ -33,8 +33,8 @@ export interface TrackJob {
  *
  * - The track is asked for by `method` (`track.start`, or `track.stabilize`), answered at once with the job, and `track.stop`
  *   ends it between frames.
- * - What the engine tells of the track keeps the page in step: `track.progress`, sent only to the connection that started the
- *   track, takes the viewer to the frame reached (`onSeek`), and `track.state` ends it. News of another job, or of the engine
+ * - Progress is also reported for external jobs. Only a local job seeks the viewer.
+ *   A `track.state` event ends the job. News of another job, or of the engine
  *   of another session, is not this page's.
  * - A track of this connection that the page did not start, as after the page was loaded again while one went on, is taken
  *   as its own from its `track.progress`, where `adopts` says that it is of what this page tracks.
@@ -56,21 +56,35 @@ export function useTrackJob({ bridge, session, method = 'track.start', adopts, o
   const now = useRef({ running, session, method, adopts, onSeek, onProgress, onEnded });
   now.current = { running, session, method, adopts, onSeek, onProgress, onEnded };
 
+  const launch = useRef(0);
+  const sending = useRef(false);
   const current = useCallback(() => now.current.running, []);
+  useEffect(() => {
+    const previous = now.current.running;
+    if (previous && previous.session !== undefined && previous.session !== session) {
+      ++launch.current;
+      sending.current = false;
+      now.current.running = null;
+      setRunning(null);
+    }
+  }, [session]);
 
   const start = useCallback((caller: Pick<EngineBridge, 'call'>, params: Record<string, unknown>, refused: (failure: unknown) => void,
     started?: (answer: PageMethods[TrackStart]) => void) => {
     const { running: going, session: on, method: asked } = now.current;
-    if (going !== null) return;
+    if (going !== null || sending.current) return;
+    const request = ++launch.current;
+    sending.current = true;
     void callEngine(caller, asked, params, on === undefined ? undefined : { expectedSession: on })
       .then((answer) => {
+        if (request !== launch.current || on !== now.current.session) return;
         // Known at once, before the page is drawn again: the news of a short track may follow its answer that closely.
         const mine = now.current.running ?? { job: answer.job, session: on };
         now.current.running = mine;
         setRunning(old => old ?? mine);
         started?.(answer);
       })
-      .catch(refused);
+      .catch(refused).finally(() => { if (request === launch.current) sending.current = false; });
   }, []);
 
   const stop = useCallback((caller: Pick<EngineBridge, 'call'>) => {
@@ -81,6 +95,18 @@ export function useTrackJob({ bridge, session, method = 'track.start', adopts, o
 
   // What the engine tells of the track: the frame reached, shown in the viewer, and how it ended.
   useEffect(() => bridge.onEvent(event => {
+    if (event.kind === 'exited' && (now.current.session === undefined || event.session === now.current.session)) {
+      ++launch.current;
+      sending.current = false;
+      const interrupted = now.current.running;
+      now.current.running = null;
+      if (interrupted) now.current.onEnded({
+        job: interrupted.job, phase: 'failed', reason: 'disconnected',
+        frames: 0, lost: 0, frame: 0, revision: 0,
+      });
+      setRunning(null);
+      return;
+    }
     if (event.kind !== 'notification') return;
     const { running: going, session: on } = now.current;
     if (event.method === 'track.progress') {
@@ -90,12 +116,12 @@ export function useTrackJob({ bridge, session, method = 'track.start', adopts, o
         // A track of this connection that the page did not start, or started before it was loaded again.
         if (on !== undefined && event.session !== on) return;
         if (!now.current.adopts(told)) return;
-        const adopted = { job: told.job, session: event.session };
+        const adopted = { job: told.job, session: event.session, ...(told.external ? { external: true } : {}) };
         now.current.running = adopted;
         setRunning(adopted);
       } else if (told.job !== going.job || (going.session !== undefined && event.session !== going.session)) return;
       now.current.onProgress(told);
-      if (told.timeline_frame !== null && told.timeline_frame !== undefined) now.current.onSeek?.(told.timeline_frame);
+      if (!told.external && told.timeline_frame !== null && told.timeline_frame !== undefined) now.current.onSeek?.(told.timeline_frame);
     } else if (event.method === 'track.state') {
       const told = event.params as TrackEnded;
       if (going === null || told?.job !== going.job || (going.session !== undefined && event.session !== going.session)) return;

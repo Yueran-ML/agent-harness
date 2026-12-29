@@ -427,6 +427,19 @@ async fn a_plugin_that_dies_as_its_sound_is_read_is_told_of_and_the_engine_goes_
             .starts_with("the plugin fake-raw failed"),
         "{sound}"
     );
+    // The crashed plugin backs off before restarting. Wait for the source to pass
+    // inspection so that the export exercises a crash during reading, not a refusal
+    // before the job starts.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let paths = json!({"paths": [dir.path().join("A001_C003.fraw")]});
+    loop {
+        let probe = client.call("media.inspect", Some(paths.clone())).await;
+        if probe["result"]["media"][0]["facts"]["audio"].is_object() {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{probe}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     // An export ends, as failed, naming the plugin; and the engine answers on.
     let rendered = exported(&mut client, &dir.path().join("out.wav")).await;
     assert_eq!(rendered["state"], "failed", "{rendered}");

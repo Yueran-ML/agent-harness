@@ -35,6 +35,7 @@ use clavilux_compose::{
     Composite, Compositor, Crop, Inner as SceneInner, LayerColor, Scene, SceneLayer,
     Source as LayerSource, Target, Text, Transform,
 };
+#[cfg(test)]
 use clavilux_media::Hardware;
 use clavilux_model::multicam::Multicam;
 use clavilux_model::project::{Rgba, Styled, TextAlign, TitleBackground, TrackKind};
@@ -42,7 +43,7 @@ use clavilux_model::{resolve, Project, Timeline};
 use serde::{Deserialize, Serialize};
 
 use super::ahead::{Request, TrackReader, Want};
-use super::sources::{Sessions, Sources};
+use super::sources::Sources;
 use crate::gpu::Graphics;
 use crate::transport::Again;
 use crate::view::ViewSlot;
@@ -52,7 +53,7 @@ use crate::view::ViewSlot;
 pub(crate) const GRID_BYTES: usize = 128 << 20;
 
 /// The decoders of the grid that may use the graphics card at once: those beyond decode on the
-/// processor. Its pool is its own, of at most `MAX_DECODERS` (12) decoders, as every pool is.
+/// processor. Its pool has one slot per cell of the largest grid.
 pub(crate) const GRID_HARDWARE: usize = 4;
 
 /// The longest side of the grid, in pixels, at its full size.
@@ -163,6 +164,8 @@ pub(crate) struct Told {
     pub level: u8,
     /// The cells drawn last that show a picture of an earlier frame, or none.
     pub late: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<usize>,
 }
 
 /// The multicam clip under the playhead.
@@ -385,11 +388,10 @@ pub(crate) struct Grid {
 impl Grid {
     /// No grid, its readers to be of a pool of their own that is told of media again by `again`.
     pub(crate) fn new(again: Again) -> Self {
-        let sessions = Arc::new(Sessions::new(GRID_HARDWARE));
         Grid {
             asked: Asked::default(),
             shown: None,
-            sources: Sources::with_sessions(Hardware::Auto, again, sessions),
+            sources: Sources::for_grid(again),
             readers: BTreeMap::new(),
             budget: 0,
             container: None,
@@ -465,6 +467,7 @@ impl Grid {
             height: 0,
             level: self.pace.level,
             late: 0,
+            failed: Vec::new(),
         }))
     }
 
@@ -514,14 +517,27 @@ impl Grid {
         let project = moment.project;
         let timeline = &project.timelines[moment.timeline];
         let side = self.asked.side;
-        let found = under(project, timeline, &moment.layers);
+        // The source timeline itself can be monitored without first cutting it
+        // into another timeline. Its own clock addresses every angle directly.
+        let found = if timeline.multicam.is_some() {
+            Some(Under {
+                clip: String::new(),
+                timeline: timeline.id.clone(),
+                place: moment.timeline,
+                frame: moment.frame,
+                active: None,
+                audio: None,
+            })
+        } else {
+            under(project, timeline, &moment.layers)
+        };
         let extent = found
             .as_ref()
             .map_or((timeline.width, timeline.height), |found| {
                 let container = &project.timelines[found.place];
                 (container.width, container.height)
             });
-        let (width, height) = grid_size(extent, self.pace.shrink());
+        let (width, height) = grid_size(extent, if settle { 1 } else { self.pace.shrink() });
         let mut scene = Scene {
             width,
             height,
@@ -543,7 +559,13 @@ impl Grid {
             height,
             level: self.pace.level,
             late: 0,
+            failed: Vec::new(),
         };
+        if self.told.as_ref().and_then(|told| told.clip.as_ref())
+            != found.as_ref().map(|under| &under.clip)
+        {
+            self.last.clear();
+        }
         let Some(found) = found else {
             self.readers.clear();
             return Laid { scene, told };
@@ -568,7 +590,7 @@ impl Grid {
             .map(|angle| angle.name.clone())
             .collect();
         told.cells = shown.clone().collect();
-        told.clip = Some(found.clip.clone());
+        told.clip = (found.place != moment.timeline).then(|| found.clip.clone());
         told.timeline = Some(found.timeline.clone());
         told.frame = Some(found.frame);
         told.active = found.active;
@@ -614,7 +636,7 @@ impl Grid {
                 continue;
             };
             if !self.readers.contains_key(id) {
-                match TrackReader::new(self.sources.clone(), budget) {
+                match TrackReader::for_grid(self.sources.clone(), budget) {
                     Ok(reader) => {
                         self.readers.insert(id.clone(), reader);
                     }
@@ -665,13 +687,21 @@ impl Grid {
                     cell,
                     units,
                     until: settle.then_some(until),
+                    exact: !moment.scrubbing,
                 };
-                if let Some(inner) = self.cell(&container, (*place, id), &wanted) {
-                    self.last.insert(id.clone(), inner.clone());
-                    picture = Some(inner);
-                } else {
-                    told.late += 1;
-                    picture = self.last.get(id).cloned();
+                match self.cell(&container, (*place, id), &wanted) {
+                    Ok(Some(inner)) => {
+                        self.last.insert(id.clone(), inner.clone());
+                        picture = Some(inner);
+                    }
+                    Ok(None) => {
+                        told.late += 1;
+                        picture = self.last.get(id).cloned();
+                    }
+                    Err(()) => {
+                        self.last.remove(id);
+                        told.failed.push(*angle);
+                    }
                 }
             }
             if let Some(inner) = picture {
@@ -699,7 +729,7 @@ impl Grid {
         container: &resolve::Snapshot,
         (place, id): (usize, &String),
         wanted: &Wanted,
-    ) -> Option<SceneInner> {
+    ) -> Result<Option<SceneInner>, ()> {
         let frame = wanted.frame;
         let reader = self.readers.get(id);
         let mut scene = Scene {
@@ -725,18 +755,20 @@ impl Grid {
                         tick,
                         frame,
                     };
-                    let reader = reader?;
+                    let reader = reader.ok_or(())?;
                     let read = match wanted.until {
                         Some(until) => reader.wait(
                             wanted.generation,
                             &want,
-                            false,
+                            wanted.exact,
                             until.saturating_duration_since(Instant::now()),
                         ),
-                        None => reader.ready(wanted.generation, &want, false),
+                        None => reader.ready(wanted.generation, &want, wanted.exact),
                     };
-                    let Some(Ok(read)) = read else {
-                        return None;
+                    let read = match read {
+                        Some(Ok(read)) => read,
+                        Some(Err(_)) => return Err(()),
+                        None => return Ok(None),
                     };
                     let color = crate::render::layer_color(&read.picture);
                     (
@@ -747,6 +779,7 @@ impl Grid {
                 // A multicam clip holds no clip of another timeline (one level only).
                 resolve::Content::Nested(_) => continue,
             };
+            scene.dissolve_after(clips.last(), layer.dissolve);
             scene.layers.push(SceneLayer {
                 source,
                 transform: layer.transform.into(),
@@ -757,14 +790,14 @@ impl Grid {
             });
             clips.push(layer.clip);
         }
-        Some(SceneInner {
+        Ok(Some(SceneInner {
             scene,
             // The angle grid deliberately uses no model planes; the full timeline does.
             sources: vec![None; clips.len()],
             stabilize: vec![None; clips.len()],
             clips,
             frame,
-        })
+        }))
     }
 
     /// Draw `scene` and hand it to the view of the grid, where one is attached.
@@ -809,6 +842,7 @@ impl Grid {
         }
         let slot = lock(&shown.view);
         if let Some(view) = slot.as_ref().filter(|_| shown.held.load(Ordering::SeqCst)) {
+            view.set_content(clavilux_view::Content::Sdr);
             view.present_texture(Arc::clone(target.texture()), Arc::clone(&gpu))
                 .map_err(|error| error.to_string())?;
         }
@@ -825,6 +859,7 @@ struct Wanted {
     cell: (u32, u32),
     units: f32,
     until: Option<Instant>,
+    exact: bool,
 }
 
 /// The pixels of a cell `cell` wide to one of a multicam clip `width` wide: what the titles of
@@ -1264,7 +1299,7 @@ mod tests {
             "V0",
             Time {
                 ticks: 0,
-                scale: 1024,
+                scale: clavilux_model::footage::nested_scale(rate).unwrap(),
             },
             0,
             frames,
@@ -1337,6 +1372,14 @@ mod tests {
             let facts = clavilux_media::probe(&first).unwrap();
             for side in [2_u8, 3, 4] {
                 let project = of_films(dir.path(), name, &facts, cells(side));
+                // Both timelines have the same rate and origin. A rounded tick must
+                // not repeat or skip an angle frame and be counted as decoder lag.
+                for frame in 0..=300 {
+                    let now = moment(&project, frame, true);
+                    let timeline = &project.timelines[now.timeline];
+                    let angle = under(&project, timeline, &now.layers).unwrap();
+                    assert_eq!(angle.frame, frame);
+                }
                 let mut grid = grid(side);
                 let graphics = Graphics::new();
                 // Paused at the first frame, as the viewer is opened: every cell read.

@@ -21,8 +21,9 @@ UNTRUSTED = (
 STOPPED = "The user or program stopped this run. Do not resume it unless the user asks."
 SERVICE_DENIED = "WORKFLOW_SERVICE_DENIED"
 SERVICES_SETTING = (
-    "The user allows another service by adding its name to allowed_services in the config of "
-    "the entry workflows (in config.yml of the home of Clavilux). A key that is stored for a "
+    "The user allows another service in Workflow settings or by adding its name to "
+    "allowed_services in workflows.yml in the home of Clavilux, then restarts Clavilux. "
+    "A key that is stored for a "
     "service, ultracode, a script and a project do not allow one."
 )
 MAX_RESULT = 8000
@@ -33,7 +34,7 @@ MAX_ITEMS = 64
 def escaped(value: JsonValue) -> str:
     """Serialize data without allowing it to close a surrounding text/HTML wrapper."""
     return (
-        json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
@@ -65,7 +66,7 @@ def notice_of(record: RunRecord, end: RunEnd) -> str:
             "path": item.path[:MAX_FIELD],
             "label": item.label[:MAX_FIELD],
         }
-        for item in record.kept[:MAX_ITEMS]
+        for item in record.all_kept[:MAX_ITEMS]
     ]
     payload: dict[str, JsonValue] = {
         "run_id": record.id[:MAX_FIELD],
@@ -83,7 +84,7 @@ def notice_of(record: RunRecord, end: RunEnd) -> str:
             "result": None if end.result_path is None else str(end.result_path)[:MAX_FIELD],
         },
         "kept_worktrees": kept,
-        "kept_worktrees_omitted": max(0, len(record.kept) - MAX_ITEMS),
+        "kept_worktrees_omitted": max(0, len(record.all_kept) - MAX_ITEMS),
     }
     if record.stop_cause in {"user", "process"}:
         next_step = STOPPED

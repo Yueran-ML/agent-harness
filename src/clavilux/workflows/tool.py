@@ -356,7 +356,10 @@ class WorkflowTool:
                 )
             if self._workflows.run(args.resume) is not None or previous.resumed_by is not None:
                 raise ToolFailure(
-                    "This run is live or already has a successor.", code="WORKFLOW_RUN_STATE"
+                    f"Workflow {args.resume} already resumed as {previous.resumed_by}."
+                    if previous.resumed_by
+                    else f"Workflow {args.resume} is still running.",
+                    code="WORKFLOW_RUN_STATE",
                 )
             if previous.stop_cause in {"user", "process"}:
                 raise ToolFailure(
@@ -463,7 +466,7 @@ class WorkflowTool:
         nested: dict[str, JsonValue],
         reuse_all: bool = False,
     ) -> str:
-        from .service import ceilings
+        from .service import ceilings, token_ceiling
 
         config = self._workflows.config
         task = TASK.of(parent.session)
@@ -529,9 +532,7 @@ class WorkflowTool:
             "copied_bytes": config.copied_bytes,
             "task_caps": dict[str, JsonValue](task_caps),
             "chain_caps": dict[str, JsonValue](caps),
-            "fallback_tokens": config.fallback_tokens
-            if previous is None
-            else min(config.fallback_tokens, previous.fallback_tokens),
+            "fallback_tokens": token_ceiling(config, task, previous),
             "output_token_target": task.tokens if previous is None else previous.budget_total,
             "spent0": task.output + task.runs if previous is None else previous.spent0,
             "owner": parent.session.id,
@@ -560,6 +561,16 @@ class WorkflowTool:
             checkouts += f"A model that it computes may also be one of {allowed}. "
         if script.worktrees:
             checkouts += "It may make Git worktrees, which stay after the run. "
+        if script.worktrees or script.isolates or script.dynamic_isolation:
+            checkouts += (
+                "New worktrees start from a commit. They exclude uncommitted changes. "
+                "Commit any required changes before starting the workflow. "
+            )
+        if previous is not None:
+            checkouts += (
+                f"Resume keeps the stricter sandbox (previous: {previous.sandbox}), "
+                f"plan mode (previous: {previous.plan}), tool and permission limits. "
+            )
         if script.merges:
             checkouts += (
                 "It may merge them with a commit into the branch of the parent checkout "

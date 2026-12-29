@@ -66,6 +66,7 @@ import threading
 import weakref
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -211,7 +212,9 @@ being done, failed or cancelled: its ``data`` is what ``video.job.finished`` tol
 _NAME = "clavilux-engine"
 
 NOT_FOUND = (
-    "no clavilux-engine program was found: build it with `cargo build --release -p "
+    "no clavilux-engine program was found: point CLAVILUX_ENGINE at the clavilux-engine "
+    "program in the desktop app's resources/engine folder, or build it with "
+    "`cargo build --release -p "
     "clavilux-server` in engine/ of the repository, and name it with CLAVILUX_ENGINE or put "
     "it on the search path. A program that lies in the working directory is not taken"
 )
@@ -311,6 +314,9 @@ class Applied:
     next_id: int
     names: dict[str, str] = field(default_factory=dict[str, str])
     clamped: list[int] = field(default_factory=list[int])
+    made_by: str | None = None
+    sidecars_kept: list[str] = field(default_factory=list[str])
+    skipped: list[str] = field(default_factory=list[str])
 
 
 @dataclass(frozen=True)
@@ -377,6 +383,13 @@ RenderState = Literal["running", "done", "failed", "cancelled"]
 _RENDER_STATES: tuple[RenderState, ...] = ("running", "done", "failed", "cancelled")
 
 
+class Thumbnail(tuple[int, int, bytes]):
+    """Keep three-value unpacking while carrying the engine's preview quality."""
+
+    provisional: bool
+    transfer: str | None
+
+
 @dataclass(frozen=True)
 class Progress:
     """How far a render of the engine has come, as ``render.progress`` tells it.
@@ -434,6 +447,8 @@ class Progress:
     light_pass: dict[str, Any] | None = None
     light: dict[str, Any] | None = None
     vivid: dict[str, Any] | None = None
+    stage: str | None = None
+    missing_luts: tuple[dict[str, Any], ...] = ()
 
     @property
     def over(self) -> bool:
@@ -483,7 +498,23 @@ class Progress:
             light_pass=told("light_pass"),
             light=told("light"),
             vivid=told("vivid"),
+            stage=text("stage"),
+            missing_luts=tuple(
+                dict(cast("Mapping[str, Any]", lut))
+                for lut in params.get("missing_luts") or ()
+                if isinstance(lut, Mapping)
+            ),
         )
+
+
+tool_progress: ContextVar[Callable[[Progress], object] | None] = ContextVar(
+    "video_tool_progress", default=None
+)
+
+
+def relay(item: Progress) -> None:
+    if (listener := tool_progress.get()) is not None:
+        listener(item)
 
 
 AudioCodec = Literal["aac", "pcm_s24le", "pcm_f32le", "flac", "mp3", "opus"]
@@ -1733,6 +1764,15 @@ class Tracking:
                 continue
             if told.method == "track.progress":
                 self._last = told.params
+                relay(
+                    Progress(
+                        self.job,
+                        "running",
+                        int(told.params.get("frame") or 0),
+                        int(told.params.get("frames") or 0),
+                        stage="tracking",
+                    )
+                )
             elif told.method == "track.state":
                 self._end = told.params
                 await self._heard.aclose()
@@ -3187,6 +3227,19 @@ def _detected_faces(said: dict[str, Any]) -> list[DetectedFace]:
     return cast("list[DetectedFace]", faces)
 
 
+class TranscriptText(str):
+    """Keep the engine's incomplete-source warnings alongside the export text."""
+
+    pending: list[str]
+    stale: list[str]
+
+    def __new__(cls, said: dict[str, Any]) -> Self:
+        text = super().__new__(cls, _text_of(said, "transcript.export"))
+        text.pending = list(said.get("pending") or [])
+        text.stale = list(said.get("stale") or [])
+        return text
+
+
 def _text_of(said: dict[str, Any], method: str) -> str:
     """The ``text`` of an answer of ``method``: what a file would hold.
 
@@ -3739,6 +3792,7 @@ class Engine:
         self._ids = itertools.count(1)
         self._readers: weakref.WeakSet[Changes] = weakref.WeakSet()
         self._journal_errors: dict[str, Changed] = {}
+        self._save_error: Changed | None = None
         self._revision = -1
         self._session = 0
         self._sound_cache: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -3991,16 +4045,43 @@ class Engine:
         said = await self._asked_on(wire, "transaction.apply", params)
         return _applied(said, said.get("names"))
 
-    async def undo(self) -> Applied | None:
-        """Take back the latest step of the project, whoever made it; ``None`` if there is none."""
-        return _stepped(await self._call("history.undo"))
+    async def _same_engine(self, session: int | None) -> _Wire:
+        wire = await self._ensure()
+        if session is not None and session != self._session:
+            raise EngineError(
+                "the engine was started again since the project was read; read it again",
+                code=-32001,
+                data={"reason": "stale_revision", "session": self._session},
+            )
+        return wire
 
-    async def redo(self) -> Applied | None:
+    async def _history(
+        self, method: str, revision: int | None, session: int | None
+    ) -> Applied | None:
+        wire = await self._same_engine(session)
+        params = None if revision is None else {"revision": revision}
+        return _stepped(await self._asked_on(wire, method, params))
+
+    async def undo(
+        self, *, revision: int | None = None, session: int | None = None
+    ) -> Applied | None:
+        """Take back the latest step of the project, whoever made it; ``None`` if there is none."""
+        return await self._history("history.undo", revision, session)
+
+    async def redo(
+        self, *, revision: int | None = None, session: int | None = None
+    ) -> Applied | None:
         """Do again the step undone last; ``None`` if there is none."""
-        return _stepped(await self._call("history.redo"))
+        return await self._history("history.redo", revision, session)
 
     async def imported(
-        self, paths: Sequence[Path], *, bin: str | None = None
+        self,
+        paths: Sequence[Path],
+        *,
+        bin: str | None = None,
+        rate: Mapping[str, int] | None = None,
+        gaps: list[Any] | None = None,
+        warnings: list[Any] | None = None,
     ) -> tuple[int, list[str]]:
         """Take files in as media of the project, as one step, and return the revision and the ids.
 
@@ -4011,7 +4092,13 @@ class Engine:
         params: dict[str, Any] = {"paths": [str(path) for path in paths]}
         if bin is not None:
             params["bin"] = bin
+        if rate is not None:
+            params["rate"] = dict(rate)
         said = await self._call("media.import", params)
+        if gaps is not None:
+            gaps.extend(said.get("gaps") or [])
+        if warnings is not None:
+            warnings.extend(said.get("warnings") or [])
         added = said.get("added")
         if not isinstance(added, list) or not all(
             isinstance(one, str) for one in cast("list[object]", added)
@@ -4095,12 +4182,19 @@ class Engine:
         return _statistics(await self._call("scopes.statistics", params))
 
     async def thumbnail(
-        self, timeline: str, frame: int, *, clip: str | None = None, height: int | None = None
+        self,
+        timeline: str,
+        frame: int,
+        *,
+        clip: str | None = None,
+        height: int | None = None,
+        subtitles: bool = False,
     ) -> tuple[int, int, bytes]:
         """Return a PNG of a frame of a timeline drawn off screen: its width, height and bytes.
 
         The frame is drawn as an export draws it (graded, through the output transform, with its
-        layers and titles, no subtitles), or with ``clip`` that clip's layer alone, fitted to the
+        layers and titles, optional subtitles), or with ``clip`` that clip's layer alone, fitted
+        to the
         frame, by its own grades; in a headless engine too. The picture is opaque, of 8 bits,
         ``height`` high (1 to 270, 90 unless given; no higher than the timeline) and as wide as
         the timeline's aspect makes it (``PROTOCOL.md``, Thumbnails of the Color page).
@@ -4112,6 +4206,8 @@ class Engine:
         """
         method = "timeline.thumbnail"
         params: dict[str, Any] = {"timeline": timeline, "frame": frame}
+        if subtitles:
+            params["subtitles"] = True
         if clip is not None:
             params["clip"] = clip
         if height is not None:
@@ -4126,7 +4222,11 @@ class Engine:
             raise _unexpected(method) from error
         if not data.startswith(b"\x89PNG\r\n\x1a\n"):
             raise _unexpected(method)
-        return _whole(said, "width"), _whole(said, "height"), data
+        picture = Thumbnail((_whole(said, "width"), _whole(said, "height"), data))
+        picture.provisional = said.get("provisional") is True
+        transfer = said.get("transfer")
+        picture.transfer = transfer if transfer in ("pq", "hlg") else None
+        return picture
 
     async def hdr_preview(
         self,
@@ -4653,6 +4753,7 @@ class Engine:
         subtitle_tracks: Sequence[str] = (),
         replace: bool = False,
         revision: int | None = None,
+        session: int | None = None,
         audio: RenderAudio | None = None,
         video: bool = True,
         picture: RenderPicture | None = None,
@@ -4677,6 +4778,7 @@ class Engine:
             subtitle_tracks: The subtitle tracks of the timeline whose subtitles are written
                 beside the film, each as an SRT, whether it is shown or hidden; none if empty.
             replace: Whether a file that is there already is written over.
+            session: The engine generation that authorized this render.
             revision: The revision of the project that the render was prepared at, such as the
                 names of its SRT files; the engine refuses it where the project is not at that
                 revision any more (``stale_revision``). Not held to any if it is not given.
@@ -4738,10 +4840,15 @@ class Engine:
             hdr=hdr,
         )
         params["replace"] = replace
-        return await self._render_started(params)
+        return await self._render_started(params, session)
 
     async def render_settings(
-        self, settings: Mapping[str, Any], path: Path, *, replace: bool = False
+        self,
+        settings: Mapping[str, Any],
+        path: Path,
+        *,
+        replace: bool = False,
+        session: int | None = None,
     ) -> Rendering:
         """Have the engine render with settings as they are, in the background.
 
@@ -4754,12 +4861,13 @@ class Engine:
             settings: The params of ``render.start``, without ``path`` and ``replace``.
             path: The file to write, an absolute path.
             replace: Whether a file that is there already is written over.
+            session: The engine generation that authorized this render.
 
         Raises:
             EngineError: The engine refused, as it refuses :meth:`render`.
         """
         params = {**settings, "path": str(path), "replace": replace}
-        return await self._render_started(params)
+        return await self._render_started(params, session)
 
     async def settings_files(self, settings: Mapping[str, Any], path: Path) -> list[Path]:
         """The files that :meth:`render_settings` with the same settings would write.
@@ -4773,11 +4881,11 @@ class Engine:
         said = await self._call("render.files", {**settings, "path": str(path)})
         return [Path(file) for file in _strings(said.get("files"), "render.files")]
 
-    async def _render_started(self, params: Mapping[str, Any]) -> Rendering:
+    async def _render_started(self, params: Mapping[str, Any], session: int | None) -> Rendering:
         """Ask for a render with ``params``, followed from before it is asked for."""
         heard = self.changes()
         try:
-            wire = await self._ensure()
+            wire = await self._same_engine(session)
             number, asked = self._sent(wire, "render.start", params)
             try:
                 # The answer is shielded: once the engine was asked, a caller that gives up still
@@ -5047,7 +5155,13 @@ class Engine:
         said = await self._call("render.queue.clear", {"which": which})
         return _strings(said.get("removed"), "render.queue.clear")
 
-    async def start_render_queue(self, jobs: Sequence[str] | None = None) -> QueueRun:
+    async def start_render_queue(
+        self,
+        jobs: Sequence[str] | None = None,
+        *,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> QueueRun:
         """Start a run of the render queue: every job that waits, or the jobs named alone.
 
         The jobs are rendered one at a time, in the order of the queue, each by the project as
@@ -5058,9 +5172,12 @@ class Engine:
                 does not wait (``not_queued``).
         """
         params: dict[str, Any] = {} if jobs is None else {"jobs": list(jobs)}
+        if revision is not None:
+            params["revision"] = revision
         heard = self.changes()
         try:
-            said = await self._call("render.queue.start", params)
+            wire = await self._same_engine(session)
+            said = await self._asked_on(wire, "render.queue.start", params)
             started = _strings(said.get("started"), "render.queue.start")
             serial = _whole(said, "serial")
         except BaseException:
@@ -6086,7 +6203,7 @@ class Engine:
             "gap_frames": gap_frames,
         }
         params.update({key: value for key, value in given.items() if value is not None})
-        return _text_of(await self._call(method, params), method)
+        return TranscriptText(await self._call(method, params))
 
     async def transcript_import(
         self,
@@ -6259,7 +6376,7 @@ class Engine:
         return _text_of(await self._call(method, params), method)
 
     async def scene_probabilities(
-        self, media: str, *, frames: tuple[int, int] | None = None
+        self, media: str, *, frames: tuple[int, int] | None = None, method: str | None = None
     ) -> SceneProbabilities:
         """Return the probabilities of a cut that the scene series of media holds.
 
@@ -6269,16 +6386,18 @@ class Engine:
         Args:
             media: The media.
             frames: Only those of the source frames ``[from, to)``.
+            method: Select the classic detector or the model.
 
         Raises:
             EngineError: The media is not there (``-32602``), or the engine answered what the
                 protocol does not say.
         """
-        method = "scene.probabilities"
         params: dict[str, Any] = {"media": media}
+        if method is not None:
+            params["method"] = method
         if frames is not None:
             params["from"], params["to"] = frames
-        return _scene_probabilities(await self._call(method, params))
+        return _scene_probabilities(await self._call("scene.probabilities", params))
 
     async def scene_add_to_pool(
         self,
@@ -6599,6 +6718,13 @@ class Engine:
                 if isinstance(job, str):
                     await self._call(cancel, {"job": job})
 
+    def project_warnings(self) -> list[dict[str, Any]]:
+        """Show unresolved save and journal issues even when no changes reader is active."""
+        warnings = [warning.params for warning in self._journal_errors.values()]
+        if self._save_error is not None:
+            warnings.append(self._save_error.params)
+        return warnings
+
     def changes(self) -> Changes:
         """Recovery warnings, then every new change of the project and its other news.
 
@@ -6652,6 +6778,7 @@ class Engine:
 
     async def _greeted_somewhere(self) -> None:
         why = "no engine answered"
+        waited_for_startup = False
         for _ in range(_TRIES):
             self._open()
             wire = await self._locked_wire()
@@ -6660,9 +6787,24 @@ class Engine:
             if wire is None:
                 kind, address = await self._started()
                 wire = None if address is None else await self._wire_at(address)
-                if wire is None and kind == "held":
-                    await _moment()
-                    wire = await self._locked_wire(again=False)
+                if wire is None and kind in {"held", "contended"}:
+                    deadline = asyncio.get_running_loop().time() + _LISTENING_SECONDS
+                    while wire is None and asyncio.get_running_loop().time() < deadline:
+                        self._open()
+                        await _moment()
+                        wire = await self._locked_wire(again=False)
+                    if wire is None:
+                        if kind == "held":
+                            at = f" at {address}" if address else ""
+                            why = f"the engine that has it open did not answer{at}"
+                            break
+                        # The winning starter may have crashed. Give it the full startup
+                        # window first, then compete for the lock at most one more time.
+                        why = "another engine is starting for it"
+                        if waited_for_startup:
+                            break
+                        waited_for_startup = True
+                        continue
                 if wire is None:
                     at = f" at {address}" if address else ""
                     why = {
@@ -6753,7 +6895,8 @@ class Engine:
                 process.kill()
                 raise EngineError(
                     f"the engine program {self._program} did not say where it listens within "
-                    f"{_LISTENING_SECONDS:g} seconds",
+                    f"{_LISTENING_SECONDS:g} seconds without progress or "
+                    f"{_RECOVERY_MOST_SECONDS:g} seconds overall",
                     code=UNSTARTED,
                 ) from None
             if not first:
@@ -6793,6 +6936,7 @@ class Engine:
         self._session += 1
         self.hello = hello
         await self._asked_on(wire, "project.get", None, fetching=True)
+        self._yielded = False
 
     async def _ensure(self) -> _Wire:
         """The connection, made again if it was lost.
@@ -6846,6 +6990,8 @@ class Engine:
         Raises:
             EngineError: It cannot be written, or is too long.
         """
+        if wire is not self._wire or wire.transport is None or wire.transport.is_closing():
+            raise EngineError("The engine connection is closed.", code=UNREACHABLE)
         number = next(self._ids)
         message: dict[str, Any] = {"jsonrpc": "2.0", "id": number, "method": method}
         if params is not None:
@@ -6912,6 +7058,10 @@ class Engine:
             path = params.get("path")
             if isinstance(path, str):
                 self._journal_errors[path] = Changed(method, params)
+        if method == "engine.error" and params.get("kind") == "save":
+            self._save_error = Changed(method, params)
+        elif method == "engine.saved":
+            self._save_error = None
         if method == "engine.yielding":
             # It ends next, for another engine to take the project over.
             self._yielded = True
@@ -6920,7 +7070,8 @@ class Engine:
             if not isinstance(revision, int) or self._fetching or revision <= self._revision:
                 # What it tells is in the project that is being asked for, or was told before.
                 return
-            if revision > self._revision + 1:
+            base = params.get("base", revision - 1)
+            if type(base) is not int or base != self._revision:
                 self._fetch()
                 return
             self._revision = revision
@@ -6956,6 +7107,19 @@ class Engine:
         self._sound_received = 0
         # The engine cancels the jobs of a connection that ends.
         self._photo_jobs.clear()
+        if self._yielded:
+            error = EngineError(
+                "Studio took over this project. Pending jobs or renders were interrupted. "
+                "Check video_info and the job queue before restarting them.",
+                code=UNREACHABLE,
+                data={"reason": "yielded"},
+            )
+        elif self._asked:
+            error = EngineError(
+                f"{error}. A change may have been applied. Check video_info before retrying.",
+                code=error.code,
+                data={"reason": "lost"},
+            )
         self._failed(error)
         self._tell(error)
 
@@ -6963,7 +7127,14 @@ class Engine:
         asked, self._asked = self._asked, {}
         for one in asked.values():
             if not one.answer.done():
-                one.answer.set_exception(EngineError(str(error), code=error.code))
+                one.answer.set_exception(
+                    EngineError(
+                        f"{error}. The engine may already have applied {one.method}. "
+                        "Check the project or job status before retrying.",
+                        code=error.code,
+                        data={**(error.data or {}), "outcome": "unknown"},
+                    )
+                )
 
     def _tell(self, told: Changed | EngineError) -> None:
         for reader in list(self._readers):
@@ -7196,10 +7367,16 @@ def _applied(said: dict[str, Any], names: object) -> Applied:
         EngineError: It is not what the protocol says.
     """
     done, clamped = said.get("done"), said.get("clamped", [])
+    sidecars = said.get("sidecars_kept", [])
+    skipped = said.get("skipped", [])
     if (
         not isinstance(done, list)
         or not isinstance(names, dict)
         or not isinstance(clamped, list)
+        or not isinstance(skipped, list)
+        or not all(isinstance(one, str) for one in cast("list[object]", skipped))
+        or not isinstance(sidecars, list)
+        or not all(isinstance(one, str) for one in cast("list[object]", sidecars))
         or not all(type(one) is int for one in cast("list[object]", clamped))
     ):
         raise EngineError("the engine answered with no change of the project", code=UNEXPECTED)
@@ -7209,6 +7386,9 @@ def _applied(said: dict[str, Any], names: object) -> Applied:
         next_id=_whole(said, "next_id"),
         names=cast("dict[str, str]", names),
         clamped=cast("list[int]", clamped),
+        sidecars_kept=cast("list[str]", sidecars),
+        skipped=cast("list[str]", skipped),
+        made_by=said.get("made_by"),
     )
 
 
@@ -7267,6 +7447,10 @@ def _ended(
             raise EngineError(str(told["error"]), code=UNSTARTED, data={"exit_code": code})
     shown = f"0x{code:08X}" if code > 0xFFFF else str(code)
     why = f"the engine program {program} ended with exit code {shown} before it listened"
+    if logged:
+        detail = b"\n".join(logged)[-2000:].decode(errors="replace").strip()
+        if detail:
+            why += f": {detail}"
     if sys.platform == "win32" and code == _LIBRARIES_MISSING:  # pragma: windows only
         why += (
             ": the libraries of FFmpeg that it reads media with (avcodec, avformat, avutil, "

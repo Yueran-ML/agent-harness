@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { pageState, usePageState } from '../../pageState';
 import type { EngineBridge } from '../../../bridge';
 import { callEngine } from '../../engine';
 import type { PhotoJobFinished, PhotoJobOutcome, PhotoJobProgress, PhotoJobResult, PhotoJobSpec } from '../../photoEngine';
@@ -12,6 +13,8 @@ export interface PhotoJob {
   /** The stage it is in (`queued` first) and how far it has come, 0..1. */
   stage: string;
   share: number;
+  ahead?: number;
+  running?: PhotoJobProgress['running'];
   /** How it ended; null while it runs. */
   outcome: PhotoJobOutcome | null;
   reason?: string;
@@ -62,7 +65,8 @@ function shareOf(share: unknown): number {
  * which the engine tells only to the connection that asked, so that every job heard of is the page's. A job heard of before its
  * answer, or ended before its first news, is shown all the same. News of the engine of another session is not the page's.
  */
-export function useJobs({ bridge, session, onFinished, onFailure }: {
+export function useJobs({ bridge, session, onFinished, onFailure, enabled = true }: {
+  enabled?: boolean;
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>;
   session: number;
   /** A job ended, as the engine told it: the page may act on its outcome (a missing model opens the panel of the models). */
@@ -70,7 +74,7 @@ export function useJobs({ bridge, session, onFinished, onFailure }: {
   /** Say that the engine refused a job or its cancelling. */
   onFailure: (failure: unknown) => void;
 }): PhotoJobs {
-  const [jobs, setJobs] = useState<PhotoJob[]>([]);
+  const [jobs, setJobs] = usePageState<PhotoJob[]>(pageState(bridge, session, 'photo-jobs'), 'jobs', []);
   const now = useRef({ bridge, session, onFinished, onFailure });
   now.current = { bridge, session, onFinished, onFailure };
 
@@ -83,7 +87,11 @@ export function useJobs({ bridge, session, onFinished, onFailure }: {
     });
   }, []);
 
-  useEffect(() => bridge.onEvent((event) => {
+  useEffect(() => !enabled ? undefined : bridge.onEvent((event) => {
+    if (event.kind === 'exited' && event.session === now.current.session) {
+      setJobs(old => old.map(job => job.outcome !== null ? job : { ...job, outcome: 'failed', reason: 'disconnected', cancelling: false }));
+      return;
+    }
     if (event.kind !== 'notification' || event.session !== now.current.session) return;
     if (event.method === 'photo.job.progress') {
       const told = event.params as PhotoJobProgress | null;
@@ -91,7 +99,7 @@ export function useJobs({ bridge, session, onFinished, onFailure }: {
       // News that comes after the end, out of its order, changes nothing.
       heard(told.job, old => (old.outcome !== null ? old : {
         ...old, photo: told.photo ?? old.photo, kind: told.kind ?? old.kind, stage: typeof told.stage === 'string' ? told.stage : old.stage,
-        share: shareOf(told.share),
+        share: shareOf(told.share), ahead: told.ahead, running: told.running,
       }));
     } else if (event.method === 'photo.job.finished') {
       const told = event.params as PhotoJobFinished | null;
@@ -103,7 +111,7 @@ export function useJobs({ bridge, session, onFinished, onFailure }: {
       }));
       now.current.onFinished?.(told);
     }
-  }), [bridge, heard]);
+  }), [bridge, heard, enabled]);
 
   const start = useCallback(async (photo: string, job: PhotoJobSpec, given: { name?: string; revision?: number } = {}) => {
     const at = now.current;

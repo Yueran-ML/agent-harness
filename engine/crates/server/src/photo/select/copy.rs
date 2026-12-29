@@ -47,6 +47,8 @@ struct Asked {
     #[serde(default)]
     cut: bool,
     #[serde(default)]
+    add_layer: bool,
+    #[serde(default)]
     revision: Option<u64>,
 }
 
@@ -117,7 +119,20 @@ pub(super) async fn call(
         };
         let mut state = parts.state.blocking_lock();
         unchanged(&project, &state.snapshot(), &asked.photo)?;
-        let revision = state.apply_for(kind, vec![cut_op(&asked.photo, &cut, &content)])?;
+        let mut changes = vec![cut_op(&asked.photo, &cut, &content)];
+        if asked.add_layer {
+            let look = current_look(&project, &asked.photo)?;
+            let index = layers::find(&look.layers, &cut)
+                .ok_or_else(|| refused("layer", "the layer no longer exists"))?
+                .0
+                + 1;
+            let mut added = layer.clone();
+            added["id"] = json!("$cut");
+            changes.push(json!({
+                "op": "add_layer", "photo": asked.photo, "layer": added, "index": index
+            }));
+        }
+        let revision = state.apply_for(kind, changes)?;
         Ok(json!({"layer": layer, "revision": revision}))
     })
     .await
@@ -184,7 +199,7 @@ pub(super) fn of_layer(store: &Store, look: &Look, id: &str, cut: bool) -> Resul
     }
     if copy.tiles.is_empty() {
         return Err(refused(
-            "empty",
+            "empty_layer",
             format!("nothing of layer {id} is selected"),
         ));
     }

@@ -129,7 +129,10 @@ fn thawed(freeze: &Plane<u8>, column: u32, row: u32) -> f64 {
 /// radius.
 fn held(dab: &Dab) -> [f64; 2] {
     let moved = falloff::unit(dab.strength) * dab.delta[0].hypot(dab.delta[1]);
-    let most = HELD * dab.radius;
+    // The flatter smoothstep reaches slope 2. The mixture's maximum
+    // slope is bounded by the same mixture of the two slope bounds.
+    let density = falloff::unit(dab.density);
+    let most = dab.radius / (density / HELD + (1.0 - density) * 2.01);
     if moved > most && moved > 0.0 {
         let share = most / moved;
         [dab.delta[0] * share, dab.delta[1] * share]

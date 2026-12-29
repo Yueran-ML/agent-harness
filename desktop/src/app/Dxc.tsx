@@ -79,7 +79,7 @@ export function DxcPrompt({ onLink }: { onLink: (url: string) => void }) {
   >
     <p>{words.hint.dxc.ask}</p>
     <div className="dxc-terms" data-test="dxc-terms"><Markdown text={terms} onLink={onLink} /></div>
-    {failed && <p className="caption" data-tone="warn" role="alert">{failed}</p>}
+    {failed && <p className="caption" data-tone="warn" role="alert">{words.hint.requestFailed} {failed}</p>}
   </Sheet>;
 }
 
@@ -116,6 +116,6 @@ export function DxcSettings({ onLink }: { onLink: (url: string) => void }) {
         <Markdown text={dxc.terms} onLink={onLink} />
       </details>}
     <p className="caption" data-test="dxc-restart">{words.hint.dxc.restart}</p>
-    {failed && <p className="caption" data-tone="warn" role="alert">{failed}</p>}
+    {failed && <p className="caption" data-tone="warn" role="alert">{words.hint.requestFailed} {failed}</p>}
   </section>;
 }

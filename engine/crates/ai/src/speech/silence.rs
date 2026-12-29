@@ -261,6 +261,33 @@ pub fn silent_ranges(clip: &Clip, rate: Rate, sound: &[(i64, i64)], trim: Trim) 
     found
 }
 
+/// Apply Minimum to Strip once to each run of shared silence. At a boundary
+/// outside any member there is no speech to protect with a head or tail.
+#[must_use]
+pub fn common_trimmed(members: &[Member], rate: Rate, trim: Trim) -> Vec<(i64, i64)> {
+    let tail = frames_up(trim.post_tail_ms, rate);
+    let head = frames_up(trim.pre_head_ms, rate);
+    common(members)
+        .into_iter()
+        .filter_map(|(a, b)| {
+            if !lasts(b - a, trim.minimum_ms, rate) {
+                return None;
+            }
+            let from = if members.iter().any(|m| m.start < a && m.end >= a) {
+                a.saturating_add(tail)
+            } else {
+                a
+            };
+            let to = if members.iter().any(|m| m.start <= b && m.end > b) {
+                b.saturating_sub(head)
+            } else {
+                b
+            };
+            (from < to).then_some((from, to))
+        })
+        .collect()
+}
+
 /// A clip that is cut with others: the frames of the timeline that it covers, from `start` to
 /// before `end`, and those of them that are silent in it.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,3 +1,4 @@
+import { contextClick } from '../clicks';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
@@ -90,7 +91,7 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
   };
   const perPixel = () => (high - low) / Math.max(1, track.current?.getBoundingClientRect().width || 200);
   const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (disabled || event.button !== 0 || drag.current !== null) return;
+    if (disabled || event.button !== 0 || contextClick(event) || drag.current !== null) return;
     event.preventDefault();
     event.currentTarget.focus();
     if (!onStart()) return;
@@ -138,7 +139,7 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const next = keyed(name, keys.current?.value ?? value, event.key, event.shiftKey);
     if (next === null) return;
-    // The key is the slider's: the arrows and Home and End do not go along the filmstrip meanwhile.
+    // The key is the slider's: the arrows and Home and End do not go along the videostrip meanwhile.
     event.preventDefault();
     if (keys.current === null) {
       if (drag.current !== null || !onStart()) return;
@@ -154,7 +155,7 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
   };
   const send = () => {
     if (draft === null) return;
-    const read = Number(draft.trim().replace(',', '.').replace(/^\+/, ''));
+    const read = Number(draft.normalize('NFKC').trim().replace('−', '-').replace(/[,。、]/g, '.').replace(/^\+/, ''));
     setDraft(null);
     if (draft.trim() === '' || !Number.isFinite(read)) return;
     const next = keptValue(name, read);
@@ -175,7 +176,7 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
       onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={send}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.key === 'Enter') { event.preventDefault(); send(); }
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); }
         else if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
       }} data-test={`basic-value-${name}`} />
     <div ref={track} className="photo-slider-track" role="slider" tabIndex={disabled ? -1 : 0} aria-label={label}
@@ -183,7 +184,10 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
       aria-disabled={disabled || undefined} data-disabled={disabled || undefined}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={lost}
       onKeyDown={keyDown} onKeyUp={keyUp} onBlur={keyUp}
-      onDoubleClick={(event) => { event.preventDefault(); if (!disabled && value !== neutral) onCommit(neutral); }}
+      onDoubleClick={event => {
+          event.preventDefault();
+          if (!disabled && value !== neutral && event.target instanceof Element && event.target.closest('.photo-slider-thumb')) onCommit(neutral);
+        }}
       data-test={`basic-slider-${name}`}>
       <span className="photo-slider-fill" style={{ left: `${Math.min(from, to) * 100}%`, width: `${Math.abs(to - from) * 100}%` }} />
       <span className="photo-slider-thumb" style={{ left: `${to * 100}%` }} />
@@ -193,18 +197,25 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
 
 /** The histogram of the photo as its look makes it (`scopes.statistics` of the photo), or nothing where the engine draws none. */
 function useHistogram(bridge: Pick<EngineBridge, 'call'>, session: number, photo: string | null, look: string | null) {
-  const [figures, setFigures] = useState<{ look: string; histogram: ScopeStatistics['histogram'] } | null>(null);
+  const [figures, setFigures] = useState<{ photo: string; session: number; histogram: ScopeStatistics['histogram'] } | null>(null);
+  const latest = useRef(look);
+  latest.current = look;
+  const [sampled, setSampled] = useState(look);
+  const changed = sampled !== look;
   useEffect(() => {
-    if (photo === null || look === null) return undefined;
+    if (!changed) return;
+    const timer = setTimeout(() => setSampled(latest.current), HISTOGRAM_MS);
+    return () => clearTimeout(timer);
+  }, [changed, sampled]);
+  useEffect(() => {
+    if (photo === null || sampled === null) return;
     let over = false;
-    const later = setTimeout(() => {
-      callEngine(bridge, 'scopes.statistics', { photo, bins: HISTOGRAM_BINS }, { expectedSession: session }).then((answer) => {
-        if (!over && answer?.histogram && Array.isArray(answer.histogram.luma)) setFigures({ look, histogram: answer.histogram });
-      }, () => { if (!over) setFigures(null); });
-    }, HISTOGRAM_MS);
-    return () => { over = true; clearTimeout(later); };
-  }, [bridge, session, photo, look]);
-  return figures;
+    callEngine(bridge, 'scopes.statistics', { photo, bins: HISTOGRAM_BINS }, { expectedSession: session }).then((answer) => {
+      if (!over && answer?.histogram && Array.isArray(answer.histogram.luma)) setFigures({ photo, session, histogram: answer.histogram });
+    }, () => {});
+    return () => { over = true; };
+  }, [bridge, session, photo, sampled]);
+  return figures && figures.photo === photo && figures.session === session ? figures : null;
 }
 
 /** The outline of a channel of the histogram, in a box 100 wide and 40 high, its counts over `most`. */
@@ -282,6 +293,9 @@ export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApp
     bridge, session, revision, identity: `photo-basic/${targets.map(each => each.id).join(',')}${adjusted === undefined ? '' : `/${adjusted}`}`,
     locked: locked || layerLocked || targets.length === 0, onFailure: (failure) => { setLive({}); onProblem(failure); },
   });
+  useEffect(() => {
+    if (holding.current && !gesture.active()) { holding.current = false; setLive({}); }
+  });
   const edits = (name: PhotoBasicSetting, value: number): Change[] => targets.map(each => setPhotoBasic(each.id, { [name]: value }, adjusted) as unknown as Change);
   const restore = (name: PhotoBasicSetting): Change[] => targets.map((each) => {
     if (adjusted !== undefined) return setPhotoBasic(each.id, { [name]: basic[name] }, adjusted) as unknown as Change;
@@ -306,7 +320,9 @@ export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApp
       {onOpenInColor !== undefined && <button type="button" className="btn" onClick={() => onOpenInColor(photo.id, null, adjust.id)}
         data-test="basic-layer-color">{words.label.studio.colorPage.photos.openInColor}</button>}
     </div>}
-    {figures !== null && figures.look === look && <Histogram histogram={figures.histogram} label={labels.histogram} />}
+    <div style={{ height: 72, flex: 'none' }}>
+      {figures !== null && <Histogram histogram={figures.histogram} label={labels.histogram} />}
+    </div>
     {targets.length > 1 && <p className="caption" data-test="basic-chosen">{words.label.studio.media.selected(targets.length)}</p>}
     {layerLocked && <p className="caption" data-test="basic-layer-locked">{words.hint.studio.photoJobs['The layer is locked.']}</p>}
     {locked && <p className="caption" data-test="basic-locked">{said.locked}</p>}
@@ -323,7 +339,7 @@ export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApp
             holding.current = started;
             return started;
           }}
-          onPreview={(next) => { setLive(old => ({ ...old, [name]: next })); gesture.preview(edits(name, next)); }}
+          onPreview={(next) => { if (!gesture.active()) return; setLive(old => ({ ...old, [name]: next })); gesture.preview(edits(name, next)); }}
           onEnd={() => { holding.current = false; gesture.end(); }}
           onCancel={() => { holding.current = false; gesture.cancel(); setLive((old) => { const rest = { ...old }; delete rest[name]; return rest; }); }}
           onCommit={(next) => { setLive(old => ({ ...old, [name]: next })); gesture.commit(edits(name, next)); }} />;

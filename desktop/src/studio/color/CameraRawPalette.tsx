@@ -1,9 +1,9 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useId, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type CameraRaw, type Clip, type Media, type PluginSettingValue, type RawGot, type RawLevel, type Timeline } from '../engine';
-import { RawStatusContext, rawSourceName } from '../media/rawStatus';
+import { RawStatusContext, rawTooltip } from '../media/rawStatus';
 import { useAudioGesture } from '../timeline/useAudioGesture';
 import {
   forceOf, fromOf, mediaOfClip, numberOf, placeOp, placesOf, rawControls, rawGroups, resetOp, setOp, settableNow, settingsForClips,
@@ -35,13 +35,15 @@ export function RawField({ control, value, from, disabled, events, onReset }: {
   const labels = words.label.studio.cameraRaw;
   const { spec } = control;
   const name = spec.label ?? spec.id;
-  const id = `camera-raw-${spec.id}`;
+  const id = 'camera-raw-' + useId() + '-' + spec.id;
   let input: ReactNode;
   if (control.kind === 'slider') {
     const number = numberOf(value, control.min, control.max);
     input = <>
       <input id={id} type="range" min={control.min} max={control.max} step={control.step} value={number} disabled={disabled}
         data-test={`raw-slider-${spec.id}`}
+        onKeyDown={event => { if (!event.repeat && /^(Arrow|Home|End|Page)/.test(event.key)) events.begin(spec.id); }}
+        onKeyUp={event => { if (/^(Arrow|Home|End|Page)/.test(event.key)) events.end(); }}
         onPointerDown={() => events.begin(spec.id)} onChange={event => events.move(spec.id, Number(event.currentTarget.value))}
         onPointerUp={events.end} onPointerCancel={events.end} onLostPointerCapture={events.end} onBlur={events.end} />
       <output className="camera-raw-number" htmlFor={id}>{`${Number(number.toFixed(3))}${spec.unit ? ` ${spec.unit}` : ''}`}</output>
@@ -108,7 +110,7 @@ function useRawGot(bridge: Pick<EngineBridge, 'call'>, session: number, revision
  * of its media (written into the sidecar beside the file), or the project's default for its source.
  * The button beside a value takes it away from the place it is set at, so that the place below it
  * shows. A slider dragged is one gesture and one step to undo; a check box, a menu and a key are one
- * transaction each. Use Settings gives the settings of the clip to the clips chosen with it whose
+ * transaction each. Use Settings gives the settings of the clip to the selected clips with it whose
  * media the same plugin reads, as one transaction.
  *
  * Where the plugin cannot be used, the palette says why, as `raw.status` tells it, and shows what the
@@ -118,7 +120,7 @@ function useRawGot(bridge: Pick<EngineBridge, 'call'>, session: number, revision
 export function CameraRawPalette({ bridge, session, revision, timeline, clip, chosen, media, onFailure, photo = false }: {
   bridge: Pick<EngineBridge, 'call'>; session: number; revision: number;
   timeline: Timeline | null; clip: Clip | null;
-  /** The clips chosen on the page with the current one, which Use Settings gives its settings to. */
+  /** The selected clips on the page with the current one, which Use Settings gives its settings to. */
   chosen: readonly Clip[];
   media: ReadonlyMap<string, Media>;
   onFailure: (failure: unknown) => void;
@@ -139,6 +141,7 @@ export function CameraRawPalette({ bridge, session, revision, timeline, clip, ch
     bridge, session, revision, identity: JSON.stringify(['camera-raw', timeline?.id ?? null, clip?.id ?? null, target]), locked: false, onFailure,
   });
   const places: RawPlaces = placesOf(clip, mediaId === null ? undefined : media.get(mediaId), got?.settings.project);
+  const blocked = useRef(false);
   const begun = useRef<CameraRaw | null>(null);
   const saidNow: RawSaid | null = got?.said ?? null;
   const controls = useMemo(() => rawControls(saidNow?.specs ?? [], saidNow?.format ?? null), [saidNow]);
@@ -160,7 +163,7 @@ export function CameraRawPalette({ bridge, session, revision, timeline, clip, ch
         ? <p className="caption" role="status" data-test="raw-asking">{said.asking}</p>
         : <>
           <p className="caption" role="status">{said.unavailable}</p>
-          {state.message !== undefined && <p className="caption camera-raw-why" data-test="raw-why">{`${rawSourceName(words, state.plugin)} · ${state.message}`}</p>}
+          {(state.state !== 'available' || state.sound) && <p className="caption camera-raw-why" data-test="raw-why">{rawTooltip(words, state)}</p>}
         </>}
       <h4 className="overline">{labels.stored}</h4>
       <dl className="camera-raw-stored" data-test="raw-stored">
@@ -174,19 +177,19 @@ export function CameraRawPalette({ bridge, session, revision, timeline, clip, ch
 
   const events: RawFieldEvents = {
     begin: () => {
-      if (gesture.busy()) return;
       // What the place held as the drag began, which a cancel puts back.
       begun.current = places[target];
-      gesture.start([placeOp(subject, target, places[target])]);
+      blocked.current = !gesture.start([placeOp(subject, target, places[target])]);
     },
     move: (id, value) => {
+      if (blocked.current) return;
       if (gesture.active()) {
         // Each move sets the place whole, from what it held as the drag began.
         gesture.preview([setOp(subject, { ...places, [target]: begun.current }, target, id, value)]);
         setDragged({ id, value });
       } else gesture.commit([setOp(subject, places, target, id, value)]);
     },
-    end: () => { if (gesture.active()) gesture.end(); setDragged(null); },
+    end: () => { if (!blocked.current && gesture.active()) gesture.end(); blocked.current = false; setDragged(null); },
     set: (id, value) => gesture.commit([setOp(subject, places, target, id, value)]),
   };
   const others = chosen.filter(each => each.id !== clip.id && states.get(mediaOfClip(each) ?? '')?.plugin.id === source);

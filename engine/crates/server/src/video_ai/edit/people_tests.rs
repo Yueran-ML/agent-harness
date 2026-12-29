@@ -445,7 +445,7 @@ fn a_model_that_fails_fails_the_job_with_its_id() {
         &mut Vec::new(),
     )
     .unwrap_err();
-    assert_eq!(failed.reason, "model");
+    assert_eq!(failed.reason, "model_run");
     assert_eq!(failed.result, Some(json!({"model": "sface"})));
 }
 
@@ -486,12 +486,15 @@ fn a_run_cancelled_and_a_job_cancelled_stop_it_as_cancelled() {
 }
 
 #[test]
-fn a_job_whose_models_are_not_installed_fails_at_once_naming_the_first() {
+fn a_job_whose_models_are_not_installed_names_the_first_and_lists_all_missing_models() {
     let dir = tempfile::tempdir().unwrap();
     let ai = Runtime::new(Paths::new(dir.path().to_path_buf(), None));
     let failed = ready(&ai).unwrap_err();
     assert_eq!(failed.reason, "model");
-    assert_eq!(failed.result, Some(json!({"model": "yunet"})));
+    assert_eq!(
+        failed.result,
+        Some(json!({"model": "yunet", "models": ["yunet", "sface"]}))
+    );
 }
 
 #[test]

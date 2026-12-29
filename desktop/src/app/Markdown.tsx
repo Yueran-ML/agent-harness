@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide-react';
@@ -38,15 +38,15 @@ function textOf(node: ReactNode): string {
  * loaded, and a link does nothing by itself. It is handed to `onLink`, which
  * shows the address before anything opens.
  */
-export function Markdown({ text, onLink }: { text: string; onLink: (url: string) => void }) {
+export const Markdown = memo(function Markdown({ text, onLink }: { text: string; onLink: (url: string) => void }) {
   return <div className="markdown">
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       skipHtml
       components={{
-        a: ({ href, children }) => <button type="button" className="link" onClick={() => href && onLink(href)}>
-          {children}
-        </button>,
+        a: ({ href, children }) => href && /^https?:\/\//i.test(href)
+          ? <button type="button" className="link" onClick={() => onLink(href)}>{children}</button>
+          : <span>{children}{href && href !== children && <> (<code>{href}</code>)</>}</span>,
         img: ({ alt }) => <span className="caption">[{alt || '…'}]</span>,
         pre: ({ children }) => <div className="code-block">
           <pre tabIndex={0}>{children}</pre>
@@ -56,4 +56,4 @@ export function Markdown({ text, onLink }: { text: string; onLink: (url: string)
       }}
     >{text}</ReactMarkdown>
   </div>;
-}
+});

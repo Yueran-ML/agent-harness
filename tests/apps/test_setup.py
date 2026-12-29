@@ -136,7 +136,11 @@ def test_the_first_time_the_answers_that_are_offered_are_the_ones_of_the_profile
         f"{HEAD}use: deepseek\nservices:\n  deepseek:\n    model: deepseek-flash\n"
     )
     assert keys(home) == {"deepseek": KEY}
-    assert sorted(found.name for found in home.iterdir()) == ["credentials.json", "provider.yml"]
+    assert sorted(found.name for found in home.iterdir()) == [
+        ".setup.lock",
+        "credentials.json",
+        "provider.yml",
+    ]
 
 
 def test_what_a_person_is_told_the_first_time(home: Path) -> None:
@@ -162,9 +166,11 @@ def test_what_a_person_is_told_the_first_time(home: Path) -> None:
             "None of them is chosen yet. The profiles that come with Clavilux talk to deepseek.",
             ADDED,
             "",
+            "Get a key at https://platform.deepseek.com/api_keys",
             NOT_SHOWN,
             "",
-            "Stored. Clavilux talks to deepseek now, with the model deepseek-flash.",
+            "Stored deepseek with the model deepseek-flash.",
+            "Run 'clavilux doctor' to check whether the service answers.",
             f"What was chosen is in {home / 'provider.yml'}.",
             in_the_file(home),
         ]
@@ -178,8 +184,9 @@ def test_a_key_that_a_keyring_took_lies_in_no_file_and_the_person_is_told_so(hom
 
     set_up(home, person)
 
-    assert person.shown[-3:] == [
-        "Stored. Clavilux talks to deepseek now, with the model deepseek-flash.",
+    assert person.shown[-4:] == [
+        "Stored deepseek with the model deepseek-flash.",
+        "Run 'clavilux doctor' to check whether the service answers.",
         f"What was chosen is in {home / 'provider.yml'}.",
         f"The key is in {IN_A_KEYRING}. No file of Clavilux holds it.",
     ]
@@ -219,8 +226,9 @@ def test_a_service_is_chosen_by_its_name(home: Path) -> None:
     assert person.through
     assert person.asked == [ASK_SERVICE, "Model: ", ASK_WINDOW]
     assert written(home) == {"use": "openai", "services": {"openai": {"model": "gpt-test"}}}
-    assert person.shown[-3:] == [
-        "Stored. Clavilux talks to openai now, with the model gpt-test.",
+    assert person.shown[-4:] == [
+        "Stored openai with the model gpt-test.",
+        "Run 'clavilux doctor' to check whether the service answers.",
         f"What was chosen is in {home / 'provider.yml'}.",
         "No key is stored for openai. Set the variable OPENAI_API_KEY before the program is "
         "started, or run this again.",
@@ -234,7 +242,7 @@ def test_a_service_is_chosen_by_its_name(home: Path) -> None:
 )
 def test_a_service_is_chosen_by_its_number_in_the_list(home: Path, typed: str, name: str) -> None:
     by_hand(home, "services:\n  mine:\n    base_url: http://localhost:8000/v1\n    model: tiny\n")
-    person = Person(typed, "a-model", "")
+    person = Person(typed, "", "a-model", "") if name == "mine" else Person(typed, "a-model", "")
 
     set_up(home, person)
 
@@ -349,7 +357,7 @@ def test_a_service_that_is_not_listed_is_added_by_its_address(home: Path) -> Non
 
 def test_a_service_of_ones_own_is_listed_from_then_on_and_keeps_its_address(home: Path) -> None:
     set_up(home, Person("my-server", "https://models.example.test/v1", "tiny", ""))
-    person = Person("", "", "")
+    person = Person("", "", "", "")
 
     set_up(home, person)
 
@@ -357,6 +365,7 @@ def test_a_service_of_ones_own_is_listed_from_then_on_and_keeps_its_address(home
     assert "In use: my-server, with the model tiny." in person.told
     assert person.asked == [
         "Service, by its number or its name [my-server]: ",
+        "Its address [https://models.example.test/v1]: ",
         "Model [tiny]: ",
         ASK_WINDOW,
     ]
@@ -481,11 +490,12 @@ def test_the_size_of_the_window_is_not_asked_for_where_it_is_known(home: Path) -
         "services:\n  mine:\n    base_url: http://localhost:8000/v1\n    model: tiny\n"
         "    context_window: 32768\n  deepseek:\n    context_window: 500000\n",
     )
-    kept, of_the_list = Person("mine", ""), Person("deepseek", "")
+    kept, of_the_list = Person("mine", "", "", ""), Person("deepseek", "")
 
     set_up(home, kept)
     set_up(home, of_the_list)
 
+    assert "How many tokens the model takes [32768]: " in kept.asked
     assert ASK_WINDOW not in kept.asked + of_the_list.asked
     # And what was said of it before stays as it was said.
     assert Chosen.model_validate(written(home)).services == {
@@ -500,13 +510,13 @@ def test_the_size_of_the_window_is_asked_for_again_for_another_model(home: Path)
         "services:\n  mine:\n    base_url: http://localhost:8000/v1\n    model: tiny\n"
         "    context_window: 32768\n",
     )
-    person = Person("mine", "large", "")
+    person = Person("mine", "", "large", "")
 
     set_up(home, person)
 
     assert person.asked[-1] == ASK_WINDOW
     assert Chosen.model_validate(written(home)).services["mine"] == Own(
-        base_url="http://localhost:8000/v1", model="large"
+        base_url="http://localhost:8000/v1", model="large", windows={"tiny": 32768}
     )
 
 
@@ -627,7 +637,7 @@ def test_the_key_of_a_service_of_ones_own_may_be_in_the_variable_for_such_keys(
     home: Path,
 ) -> None:
     by_hand(home, "services:\n  mine:\n    base_url: http://localhost:8000/v1\n    model: tiny\n")
-    person = Person("mine", "", "")
+    person = Person("mine", "", "", "")
 
     set_up(home, person, {"CLAVILUX_API_KEY": KEY})
 
@@ -714,45 +724,46 @@ def test_the_variables_that_go_before_what_is_stored_are_named(home: Path) -> No
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
-        ("use: [", "is not YAML. Run 'clavilux setup' again, or delete the file"),
+        ("use: [", "is not YAML. Fix this file or move it aside before running 'clavilux setup'"),
         (
             "- deepseek\n",
             "is not what 'clavilux setup' writes: the whole of it: Input should be a valid "
-            "dictionary or instance of Chosen. Run 'clavilux setup' again, or delete the file",
+            "dictionary or instance of Chosen. "
+            "Fix this file or move it aside before running 'clavilux setup'",
         ),
         (
             "use: deepseek\nkey: sk-test\n",
-            "is not what 'clavilux setup' writes: key: Extra inputs are not permitted. Run "
-            "'clavilux setup' again, or delete the file",
+            "is not what 'clavilux setup' writes: key: Extra inputs are not permitted. "
+            "Fix this file or move it aside before running 'clavilux setup'",
         ),
         (
             "services:\n  mine:\n    context_window: 0\n",
             "is not what 'clavilux setup' writes: services.mine.context_window: Input should "
-            "be greater than 0. Run 'clavilux setup' again, or delete the file",
+            "be greater than 0. Fix this file or move it aside before running 'clavilux setup'",
         ),
         (
             "services:\n  mine:\n    api_key: sk-test\n",
             "is not what 'clavilux setup' writes: services.mine.api_key: Extra inputs are not "
-            "permitted. Run 'clavilux setup' again, or delete the file",
+            "permitted. Fix this file or move it aside before running 'clavilux setup'",
         ),
         (
             "use: 2026-13-01\n",
-            "gives a value that cannot be read: month must be in 1..12. Run 'clavilux setup' "
-            "again, or delete the file",
+            "gives a value that cannot be read: month must be in 1..12. "
+            "Fix this file or move it aside before running 'clavilux setup'",
         ),
         (
             "use: 2026-01-01\n",
-            "is not what 'clavilux setup' writes: use: Input should be a valid string. Run "
-            "'clavilux setup' again, or delete the file",
+            "is not what 'clavilux setup' writes: use: Input should be a valid string. "
+            "Fix this file or move it aside before running 'clavilux setup'",
         ),
         (
             "use: " + "[" * 3000 + "]" * 3000 + "\n",
-            "is nested too deeply. Run 'clavilux setup' again, or delete the file",
+            "is nested too deeply. Fix this file or move it aside before running 'clavilux setup'",
         ),
         (
             "services:\n  mine: &said\n    model: tiny\n  other: *said\n",
-            "uses a value again by its name, which is not read here. Run 'clavilux setup' "
-            "again, or delete the file",
+            "uses a value again by its name, which is not read here. "
+            "Fix this file or move it aside before running 'clavilux setup'",
         ),
     ],
     ids=[
@@ -863,7 +874,7 @@ def test_what_was_chosen_is_written_whole_or_not_at_all(
 
     assert str(refused.value) == f"{home / 'provider.yml'} cannot be written: Permission denied"
     assert (home / "provider.yml").read_text(encoding="utf-8") == before
-    assert sorted(found.name for found in home.iterdir()) == ["provider.yml"]
+    assert sorted(found.name for found in home.iterdir()) == [".setup.lock", "provider.yml"]
 
 
 # A service by its name
@@ -1041,7 +1052,7 @@ def test_a_service_that_is_forgotten_is_no_longer_in_use(home: Path) -> None:
         "What was said of openai is deleted.",
         "openai is no longer in use. The profile says again where the model comes from.",
     ]
-    assert written(home) == {"services": {}}
+    assert written(home) == {}
     assert chosen(home) == Chosen()
 
 
@@ -1202,7 +1213,8 @@ def test_asking_stores_nothing_and_storing_asks_nothing(home: Path) -> None:
     }
     assert person.shown[len(shown_while_asking) :] == [
         "",
-        "Stored. Clavilux talks to openai now, with the model gpt-test.",
+        "Stored openai with the model gpt-test.",
+        "Run 'clavilux doctor' to check whether the service answers.",
         f"What was chosen is in {home / 'provider.yml'}.",
         in_the_file(home),
     ]
@@ -1515,7 +1527,8 @@ def test_what_is_stored_and_cannot_be_read_is_not_told_to_a_program(home: Path) 
         setup.listed(home, {})
 
     assert str(no_choice.value) == (
-        f"{home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or delete the file"
+        f"{home / 'provider.yml'} is not YAML. "
+        "Fix this file or move it aside before running 'clavilux setup'"
     )
     assert str(no_keys.value) == (
         f"the file of stored keys, {home / 'credentials.json'}, is not what 'clavilux setup' "
@@ -1651,7 +1664,7 @@ THE_SAME = [
         MINE,
         (),
         {},
-        ("mine", ""),
+        ("mine", "", "", ""),
         "",
         {"service": "mine", "model": "tiny"},
         id="a service of one's own that is there, by its name",
@@ -1660,7 +1673,7 @@ THE_SAME = [
         MINE,
         (),
         {},
-        ("mine", "large", ""),
+        ("mine", "", "large", ""),
         "",
         {"service": "mine", "model": "large"},
         id="another model, of which no window is known",
@@ -1735,7 +1748,8 @@ def test_a_document_is_read_in_one_step_and_stored_in_another(home: Path) -> Non
     }
     assert shown == [
         "",
-        "Stored. Clavilux talks to openai now, with the model gpt-test.",
+        "Stored openai with the model gpt-test.",
+        "Run 'clavilux doctor' to check whether the service answers.",
         f"What was chosen is in {home / 'provider.yml'}.",
         in_the_file(home),
     ]
@@ -2023,6 +2037,14 @@ WRONG = [
         NOT_A_NAME,
         id="a name of 33 characters",
     ),
+    *[
+        pytest.param(
+            document(service="mine", base_url=f"http://localhost:{port}/v1", model="m"),
+            "Invalid base_url. A port must be a number from 1 to 65535.",
+            id=f"invalid port {port!r}",
+        )
+        for port in ("0", "65536", "http", "")
+    ],
     pytest.param(
         document(service="mine", base_url="models.example.test/v1", model="m"),
         NOT_AN_ADDRESS,
@@ -2093,7 +2115,8 @@ def test_a_document_is_not_gone_by_where_what_is_stored_cannot_be_read(home: Pat
         setup.given(home, {}, sent, unheard)
 
     assert str(refused.value) == (
-        f"{home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or delete the file"
+        f"{home / 'provider.yml'} is not YAML. "
+        "Fix this file or move it aside before running 'clavilux setup'"
     )
     assert not (home / "credentials.json").exists()
 

@@ -1,4 +1,5 @@
-import { Download, TriangleAlert } from 'lucide-react';
+import { ModelSetup } from '../../ai/ModelSetup';
+import { TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useWords } from '../../../app/locale';
 import type { EngineBridge } from '../../../bridge';
@@ -61,9 +62,7 @@ export function ModelNotice({ standing, ctx }: { standing: ModelStanding | null;
   return <div className="picture-ai-notice" role="note" data-model={standing.id} data-test="picture-model-missing">
     <span className="caption">{words.hint.studio.videoAi[reasonHint('model')]}</span>
     <span className="caption picture-ai-model">{standing.title}</span>
-    {ctx !== null && <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai')} data-test="picture-model-download">
-      <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
-    </button>}
+    {ctx !== null && <ModelSetup ids={[standing.id]} open={id => ctx.openSettings('ai', id)} test="picture-model-download" />}
   </div>;
 }
 

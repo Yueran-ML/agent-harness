@@ -54,6 +54,7 @@ mod cache_render;
 mod cache_room;
 mod compare;
 mod conn;
+mod durable;
 mod fusion_view;
 mod fx_meters;
 mod gallery;
@@ -424,9 +425,12 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
         Ok(opened) => opened,
         Err(error) => return Ending::Failed(error.to_string()),
     };
+    if let Err(message) = opening::check_media_shares(&project) {
+        return Ending::Failed(message);
+    }
     let (report, save_errors) = mpsc::unbounded_channel();
-    let saver = Saver::new(store, move |error| {
-        let _ = report.send(error.to_string());
+    let saver = Saver::reporting(store, move |status| {
+        let _ = report.send(status.err().map(|error| error.to_string()));
     });
     let saver = match saver {
         Ok(saver) => saver,
@@ -512,7 +516,7 @@ async fn serve(
     options: &Options,
     address: &Address,
     engine: Engine,
-    mut save_errors: UnboundedReceiver<String>,
+    mut save_errors: UnboundedReceiver<Option<String>>,
 ) -> Ending {
     let listener = match listen(address, &engine.project).await {
         Ok(listener) => listener,
@@ -547,7 +551,7 @@ async fn serve(
         let engine = Arc::clone(&engine);
         async move {
             while let Some(message) = save_errors.recv().await {
-                engine.report_save_error(&message).await;
+                engine.report_save_status(message.as_deref()).await;
             }
         }
     });

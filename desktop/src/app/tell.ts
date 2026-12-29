@@ -432,9 +432,11 @@ const objectsOnGitHub: Record<string, string[]> = {
  */
 export function objectOf(args: Record<string, unknown> | null, tool = ''): string {
   if (tool === 'workflow') {
-    if (typeof args?.resume === 'string') return `resume ${args.resume}`;
+    if (typeof args?.resume === 'string') return args.resume;
     return nameOfScript(args?.script) ?? (typeof args?.file === 'string' ? args.file : '');
   }
+  if (tool === 'web_fetch' && typeof args?.url === 'string') return args.url;
+  if (tool === 'web_search' && typeof args?.query === 'string') return args.query;
   const keys = Object.hasOwn(objectsOnGitHub, tool) ? objectsOnGitHub[tool] : ['command', 'path', 'pattern', 'description', 'name'];
   for (const key of keys) {
     const value = args?.[key];

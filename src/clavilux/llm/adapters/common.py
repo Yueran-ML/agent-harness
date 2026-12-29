@@ -21,6 +21,7 @@ it is.
 """
 
 import asyncio
+import json
 import math
 import os
 import socket
@@ -95,6 +96,63 @@ class Keyed(Protocol):
         ...
 
 
+def error_body(text: str) -> str:
+    """Unwrap Gemini's single-item list without changing other providers' errors."""
+    if text.lstrip().startswith("["):
+        try:
+            data = json.loads(text)
+        except (ValueError, RecursionError):
+            return text
+        if isinstance(data, list) and len(cast("list[object]", data)) == 1:
+            return json.dumps(data[0])
+    return text
+
+
+def over_window(code: str | int | None, message: str) -> bool:
+    """Recognize input length errors even when the provider uses a custom status."""
+    if str(code).lower() in {"1261", "context_length_exceeded", "request_too_large"}:
+        return True
+    text = message.lower()
+    return any(
+        phrase in text
+        for phrase in (
+            "context length",
+            "context window exceeded",
+            "prompt is too long",
+            "prompt exceeds",
+            "maximum number of tokens",
+            "max_seq_len",
+            "input token count exceeds",
+            "context size exceeded",
+            "上下文长度超过",
+        )
+    ) or (
+        "exceed" in text
+        and any(phrase in text for phrase in ("context size", "token limit", "input tokens"))
+    )
+
+
+def billing_error(code: str | int | None, message: str) -> bool:
+    """Distinguish exhausted funds from short-lived rate limits."""
+    text = f"{code or ''} {message}".lower().replace("_", " ")
+    return any(
+        fragment in text
+        for fragment in (
+            "insufficient quota",
+            "insufficient balance",
+            "insufficient funds",
+            "balance is too low",
+            "billing hard limit",
+            "credit balance",
+            "out of credits",
+            "insufficient credits",
+            "purchase more credits",
+            "余额不足",
+            "欠费",
+        )
+    )
+
+
 async def events(lines: AsyncIterator[str]) -> AsyncIterator[str]:
     """Yield the data of each server-sent event of a stream of lines."""
     data: list[str] = []
@@ -104,6 +162,16 @@ async def events(lines: AsyncIterator[str]) -> AsyncIterator[str]:
                 yield "\n".join(data)
                 data = []
             continue
+        if not data and line.lstrip("\ufeff \t").startswith(("<", "{", "[")):
+            raise LlmError(
+                LlmFailure(
+                    message=(
+                        "The service returned a web page or ordinary JSON instead of an event "
+                        "stream. Check the API base URL, including /v1 when required."
+                    ),
+                    code="INVALID_REQUEST",
+                )
+            )
         field, _, value = line.partition(":")
         if field == "data":
             data.append(value.removeprefix(" "))

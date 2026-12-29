@@ -24,7 +24,9 @@ const empty = (): ChannelMap => ({ source: null, enabled: true, mute: false, lev
 const mapsOf = (timeline: Timeline, clip: Clip) => (clip.channels ?? autoOf(timeline, clip)).map(channel => ({ ...empty(), ...channel }));
 
 /** Timeline output channels. Custom mapping is explicit; null remains the engine's automatic mix. */
-export function AudioConfig({ clips, timeline, media, commit, bridge, session }: {
+export interface AudioDraft { base: string; custom: boolean; channels: Record<string, ChannelMap[]> }
+export function AudioConfig({ clips, timeline, media, commit, bridge, session, drafts }: {
+  drafts?: Map<string, AudioDraft>;
   clips: readonly Clip[]; timeline: Timeline; media: readonly Media[]; commit: Commit;
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number;
 }) {
@@ -40,16 +42,31 @@ export function AudioConfig({ clips, timeline, media, commit, bridge, session }:
   const modelKey = JSON.stringify(clips.map(clip => [clip.id, autoOf(timeline, clip), clip.channels]));
   // The model the draft started from; a draft that differs from it holds unapplied changes.
   const baseline = useRef(JSON.stringify(draft));
+  const draftKey = JSON.stringify([session, timeline.id, ids]);
+  const initial = useRef(true);
   const [discarded, setDiscarded] = useState(false);
   useEffect(() => {
     const next = Object.fromEntries(clips.map(clip => [clip.id, mapsOf(timeline, clip)]));
     const was = JSON.stringify(draft), now = JSON.stringify(next);
+    if (initial.current) {
+      initial.current = false;
+      const saved = drafts?.get(draftKey);
+      if (saved && saved.base === modelKey) {
+        setCustom(saved.custom);
+        setDraft(saved.channels);
+        return;
+      }
+    }
     // Changed elsewhere (another page, undo) while this panel held unapplied edits: say so.
     setDiscarded(was !== baseline.current && was !== now);
     baseline.current = now;
     setCustom(clips.some(clip => clip.channels != null));
     setDraft(next);
   }, [modelKey]);
+  useEffect(() => {
+    if (custom && JSON.stringify(draft) !== baseline.current) drafts?.set(draftKey, { base: modelKey, custom, channels: draft });
+    else drafts?.delete(draftKey);
+  }, [draft, custom, draftKey]);
   const compatible = clips.every(clip => countOf(timeline, clip.id) === count);
   const streams = facts?.streams ?? [];
   const validSource = (source: ChannelMap['source'], clip: Clip) => sources(source).every(selected => streamOf(clip, media)?.facts.audio?.streams?.some(stream => stream.index === selected.stream && selected.channel < stream.channels));
@@ -65,6 +82,7 @@ export function AudioConfig({ clips, timeline, media, commit, bridge, session }:
     const sent = await commit(setClips(ids, (clip, now) => automatic ? { channels: null }
       : draft[clip.id]?.length === countOf(now, clip.id) && draft[clip.id].every(channel => validSource(channel.source, clip)) ? { channels: draft[clip.id] } : null));
     setPending(false);
+    if (sent) drafts?.delete(draftKey);
     if (sent && automatic) { setCustom(false); setDraft(Object.fromEntries(clips.map(clip => [clip.id, autoOf(timeline, clip)]))); }
   };
   const streamName = (stream: AudioStream) => `${t('Stream')} ${stream.index}`;
@@ -77,7 +95,7 @@ export function AudioConfig({ clips, timeline, media, commit, bridge, session }:
   return <section className="audio-config" aria-label={t('Audio Configuration')}>
     <h3>{t('Audio Configuration')}</h3>
     <p>{clips.length > 1 ? t('Multiple Clips') : medium?.name ?? last.id}</p>
-    {facts && <p className="caption">{facts.codec} · {facts.rate} Hz · {facts.channels} {t('Channels')} · {(medium!.facts.duration.ticks / medium!.facts.duration.scale).toFixed(2)} s</p>}
+    {facts && <p className="caption">{facts.codec} · {facts.rate} Hz · {facts.channels} {facts.channels === 1 && t('Channels') === 'Channels' ? 'Channel' : t('Channels')} · {(medium!.facts.duration.ticks / medium!.facts.duration.scale).toFixed(2)} s</p>}
     <p>{colonAfter(t('Format'))}{count === 1 ? t('Mono') : count === 2 ? t('Stereo') : count === 6 ? '5.1' : t('Adaptive')}{/[\u3005\u3040-\u30ff\u4e00-\u9fff]/.test(t('Format')) ? `（${count}）` : ` (${count})`}</p>
     {track && <FileWaveforms bridge={bridge} session={session} clip={preview} track={track} media={medium} timeline={timeline}
       unapplied={pending || JSON.stringify(preview.channels) !== JSON.stringify(last.channels)}
@@ -125,7 +143,7 @@ export function AudioConfig({ clips, timeline, media, commit, bridge, session }:
               ...(stream.channels > 1 ? [<option key={`mix:${stream.index}`} value={`mix:${stream.index}`}>{streamName(stream)} · {t('Mix to mono')}</option>] : []),
             ])}
           </select></label>
-          <label><input type="checkbox" aria-label={`${name} ${t('Active')}`} checked={row.enabled !== false} disabled readOnly />{t('Active')}</label>
+          <span>{t('Active')} · {row.enabled !== false ? t('On') : t('Off')}</span>
           <label><input type="checkbox" aria-label={`${name} ${t('Mute')}`} checked={row.mute === true} ref={node => { if (node) node.indeterminate = common(channels, channel => channel.mute ?? false) === null; }}
             onChange={event => {
               if (event.nativeEvent instanceof MouseEvent && event.nativeEvent.altKey) setDraft(old => Object.fromEntries(clips.map(clip => [clip.id, old[clip.id].map((channel, i) => ({ ...channel, mute: i !== index }))])));

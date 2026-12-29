@@ -30,6 +30,7 @@ from typing import cast
 
 from clavilux.prices import Prices, Spent, spent
 from clavilux.session import (
+    EndSeedEvent,
     EventData,
     RequestHeaderEvent,
     SessionEvent,
@@ -126,7 +127,7 @@ def _counted_session(
     counting = False
     first = len(events)
     made: set[str] = set()
-    read: set[str] = set()
+    read: dict[str, set[str]] = {}
     calls: dict[str, ToolCallEvent] = {}
     verdicts: dict[int, bool] = {}
     for index, event in enumerate(events):
@@ -151,20 +152,23 @@ def _counted_session(
             made.add(same)
             path = _path(data) if data.name in _READS else None
             if path is not None:
-                if path in read:
+                seen = read.setdefault(path, set())
+                if same in seen:
                     tally.read_again += 1
-                read.add(path)
+                seen.add(same)
         elif isinstance(data, ToolResultEvent):
+            if event.replaces:
+                continue
             tally.calls += 1
             if data.error is not None:
                 tally.failed[data.error.code] += 1
             wrote = (data.meta or {}).get("wrote")
             if isinstance(wrote, str):
                 made.clear()
-                read.discard(wrote)
+                read.pop(wrote, None)
                 call = calls.get(data.message.call_id)
                 if call is not None:
-                    read.discard(_path(call) or "")
+                    read.pop(_path(call) or "", None)
     for right in verdicts.values():
         tally.verdicts["right" if right else "wrong"] += 1
     # The log of the conversation holds what a delegated session cost. The header of the
@@ -197,6 +201,16 @@ def counted(
     """
     tally = Tally()
     for depth, events in sessions:
+        inherited = next(
+            (
+                i
+                for i in reversed(range(len(events)))
+                if isinstance((seed := events[i].data), EndSeedEvent) and seed.inherited
+            ),
+            None,
+        )
+        if inherited is not None:
+            events = tuple(_from(events, inherited + 1))
         if not any(
             isinstance(event.data, TurnStartEvent) and event.time >= since_ms for event in events
         ):

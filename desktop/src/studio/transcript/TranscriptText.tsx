@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { contextClick } from '../clicks';
 import { SILENCE_TEXT, type Range, type Row, type Shown, type WordRow } from './model';
 import type { TranscriptWords } from './words';
@@ -100,16 +100,6 @@ export function TranscriptText({
     const at = placeOf(event.target);
     if (at !== null) onDrag(at);
   };
-  const word = (at: number, first: number) => {
-    const shown = words[at];
-    const space = at > first && !shown.joined ? ' ' : null;
-    return <span key={at}>{space}<span className="transcript-word" data-at={at} data-test="transcript-word"
-      data-chosen={chosen !== null && at >= chosen.first && at <= chosen.last ? '' : undefined}
-      data-found={marks[at] === 1 ? '' : undefined} data-current={marks[at] === 2 ? '' : undefined}
-      data-deleted={shown.deleted ? '' : undefined} data-silence={shown.silence ? '' : undefined}
-      data-playhead={playhead === at ? '' : undefined}
-      aria-label={shown.silence ? text.labels.Silence : undefined}>{shown.silence ? SILENCE_TEXT : shown.text}</span></span>;
-  };
   return <div ref={box} className="transcript-text" role="region" aria-label={text.labels.Transcript} tabIndex={0} data-test="transcript-text"
     onMouseDown={press} onMouseOver={over} onKeyDown={onKey}
     onContextMenu={(event) => { event.preventDefault(); onMenu(placeOf(event.target), event.clientX, event.clientY); }}>
@@ -131,8 +121,25 @@ export function TranscriptText({
       return <div key={`words/${row.first}`} className="transcript-row" data-speakers={speakers} data-test="transcript-row">
         <span className="transcript-timecode">{timecodeOf(row)}</span>
         {showSpeakers && <SpeakerHead id={row.speaker} label={label} name={row.speaker === null ? '' : nameOf(row.speaker)} words={text} onRename={onRename} />}
-        <p className="transcript-words">{Array.from({ length: row.end - row.first }, (_, index) => word(row.first + index, row.first))}</p>
+        <RowWords row={row} words={words} chosen={chosen} marks={marks} silence={text.labels.Silence}
+          playhead={playhead !== null && playhead >= row.first && playhead < row.end ? playhead : null} />
       </div>;
     })}
   </div>;
 }
+
+const RowWords = memo(function RowWords({ row, words, chosen, playhead, marks, silence }: {
+  row: WordRow; words: readonly Shown[]; chosen: Range | null; playhead: number | null; marks: Uint8Array; silence: string;
+}) {
+  const word = (at: number, first: number) => {
+    const shown = words[at];
+    const space = at > first && !shown.joined ? ' ' : null;
+    return <span key={at}>{space}<span className="transcript-word" data-at={at} data-test="transcript-word"
+      data-chosen={chosen !== null && at >= chosen.first && at <= chosen.last ? '' : undefined}
+      data-found={marks[at] === 1 ? '' : undefined} data-current={marks[at] === 2 ? '' : undefined}
+      data-deleted={shown.deleted ? '' : undefined} data-silence={shown.silence ? '' : undefined}
+      data-playhead={playhead === at ? '' : undefined}
+      aria-label={shown.silence ? silence : undefined}>{shown.silence ? SILENCE_TEXT : shown.text}</span></span>;
+  };
+  return <p className="transcript-words">{Array.from({ length: row.end - row.first }, (_, index) => word(row.first + index, row.first))}</p>;
+});

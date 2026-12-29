@@ -129,7 +129,7 @@ export function TitleText({ clips, onSource }: {
   };
   const key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); }
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); }
     else if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
   };
 
@@ -175,7 +175,7 @@ export function TitleText({ clips, onSource }: {
   };
   const scaleKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Enter') { event.preventDefault(); sendScale(); }
+    if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
     else if (event.key === 'Escape' && scaleDraft !== null) { event.preventDefault(); event.stopPropagation(); setScaleDraft(null); }
   };
   /** A button of the bar: pressed, it keeps the focus in the field, so that its selection stays shown. */
@@ -193,7 +193,7 @@ export function TitleText({ clips, onSource }: {
         <input ref={swatch} className="inspector-color title-span-color" type="color" aria-label={labels.textColor} title={labels.textColor}
           value={liveColour ?? colour.slice(0, 7)} disabled={!ready} data-test="span-color"
           onChange={event => { if (event.nativeEvent.type !== 'change') setLiveColour(event.target.value); }}
-          onKeyDown={event => { if (event.key === 'Escape' && liveColour !== null) { event.stopPropagation(); setLiveColour(null); } }} />
+          onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Escape' && liveColour !== null) { event.stopPropagation(); setLiveColour(null); } }} />
         <span className="title-span-scale">
           <input className="field" type="text" inputMode="decimal" autoComplete="off" spellCheck={false}
             aria-label={labels.sizeFactor} title={labels.sizeFactor} disabled={!ready} data-test="span-scale"

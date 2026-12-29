@@ -72,6 +72,7 @@ struct Shared {
     generation: u64,
     /// What a continuous audition plays, so that a project change can plan it again.
     replay: Option<(Target, Option<usize>)>,
+    projected: Option<Project>,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -326,7 +327,6 @@ impl Audition {
     /// once; a skim or a target that no longer plans stops.
     pub(crate) fn project_changed(&self, project: &Project) {
         let mut shared = lock(&self.shared);
-        shared.generation += 1;
         let again = match (
             &shared.replay,
             shared.status.playing,
@@ -337,6 +337,17 @@ impl Audition {
             }
             _ => None,
         };
+        if again.as_ref().is_some_and(|plan| {
+            shared.projected.as_ref() == Some(&plan.project)
+                && shared
+                    .status
+                    .position
+                    .is_some_and(|at| sample(at) == plan.from)
+        }) {
+            return;
+        }
+        shared.generation += 1;
+        shared.projected = again.as_ref().map(|plan| plan.project.clone());
         let Some(plan) = again else {
             shared.status.playing = false;
             shared.replay = None;
@@ -383,6 +394,7 @@ impl Audition {
         shared.generation += 1;
         shared.owner = Some(owner);
         shared.replay = (!plan.skim).then(|| (plan.target.clone(), plan.channel));
+        shared.projected = (!plan.skim).then(|| plan.project.clone());
         shared.status = Status {
             audition: Some(shared.sequence),
             playing: plan.from < plan.end,
@@ -478,7 +490,11 @@ fn start(
     generation: u64,
     plan: Plan,
 ) -> Result<Playing, String> {
-    if output.is_none() {
+    if output
+        .as_ref()
+        .is_none_or(|device| device.failed().is_some() || !device.current())
+    {
+        *output = None;
         *output = Some(audio::Output::open(kind)?);
     }
     let output = output.as_mut().expect("opened");

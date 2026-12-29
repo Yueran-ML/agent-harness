@@ -48,7 +48,7 @@ const box = (name: string) => row(name)!.querySelector<HTMLInputElement>('input.
 const switchOf = (part: string) => document.querySelector<HTMLInputElement>(`[data-test="title-${part}"]`)!;
 const control = (name: string) => document.querySelector<HTMLInputElement>(`[data-test="span-${name}"]`)!;
 const area = () => document.querySelector<HTMLTextAreaElement>('[data-panel="title"] [data-field="text"] textarea')!;
-const type = (input: HTMLElement, value: string) => { fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key: 'Enter' }); };
+const type = (input: HTMLElement, value: string) => { input.focus(); fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key: 'Enter' }); };
 /** Choose the characters from `from` to the one before `to` in the text field, as a drag over them does. */
 const choose = (from: number, to: number) => { area().setSelectionRange(from, to); fireEvent.select(area()); };
 const PARTS = ['stroke', 'shadow', 'background'];
@@ -247,6 +247,7 @@ describe('the bar over the text of a title', () => {
   it('leaves Enter and Escape in the share of the size to an input method that is putting it together', async () => {
     const call = mount([title()]);
     choose(0, 5);
+    control('scale').focus();
     fireEvent.change(control('scale'), { target: { value: '1.5' } });
     fireEvent.keyDown(control('scale'), composing('Enter')); await settle();
     expect(sent(call)).toEqual([]);

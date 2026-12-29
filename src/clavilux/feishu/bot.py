@@ -34,6 +34,7 @@ there comes along, once, the first time that it starts.
 """
 
 import asyncio
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -53,7 +54,7 @@ from typing import Any, cast
 from pydantic import BaseModel, Field
 
 from clavilux import files, frontmatter
-from clavilux.agent import AGENTS, Agent, AgentError, Agents, AgentSpec, replies
+from clavilux.agent import AGENTS, Agent, AgentError, Agents, AgentSpec, clear_inbox, replies
 from clavilux.apps import FRONTEND
 from clavilux.apps.common import open_agent, when_the_input_closes
 from clavilux.apps.terminal_text import harmless
@@ -314,7 +315,7 @@ class Assistant:
         self._doing: set[asyncio.Future[None]] = set()
         self._state: store.State = "connecting"
         self._error: str | None = None
-        self._reacting = True
+        self._connected = asyncio.Event()
 
     def client(self) -> Feishu | None:
         """The client of the app while the assistant is connected, for the tool that reads."""
@@ -333,7 +334,7 @@ class Assistant:
         if importlib.util.find_spec("websockets") is None:
             _tell(
                 "the assistant in Feishu needs the package websockets, which comes with "
-                "'pip install clavilux[feishu]'"
+                'pip install "clavilux[feishu]" or uv tool install "clavilux[feishu]"'
             )
             return 2
         folder = config.home / store.FOLDER
@@ -503,11 +504,22 @@ class Assistant:
 
     async def _end(self, client: Feishu) -> None:
         """End the agent and what is done on the side, and say that the assistant stopped."""
+        interrupted = self._undone()
+        closing = [
+            asyncio.ensure_future(self._reply(item.message_id, self._words.interrupted))
+            for item in interrupted
+        ]
+        closing.extend(asyncio.ensure_future(self._unreact(item)) for item in interrupted)
+        if closing:
+            _, pending = await asyncio.wait(closing, timeout=_LAST_SECONDS)
+            for pending_task in pending:
+                pending_task.cancel()
+            await asyncio.gather(*closing, return_exceptions=True)
         agent, self._agent = self._agent, None
         if agent is not None:
             try:
                 if not agent.at_rest:
-                    agent.cancel("user", keep_inbox=True)
+                    agent.cancel("user")
                 await asyncio.shield(agent.close())
             except Exception as error:
                 logger.error("the agent of the assistant stopped badly: %s", error)
@@ -559,8 +571,9 @@ class Assistant:
         if settings is not None and settings.session_id != agent.id:
             self._settings = settings.model_copy(update={"session_id": agent.id})
             self._save()
-        # A message that was taken and not answered before the program ended is answered now.
-        agent.wake()
+        # Reply IDs and stream handles belong to this connection, not the saved session.
+        # Retrying old input here would pair its answer with a different user's message.
+        clear_inbox(agent.session)
         return agent
 
     def _save(self) -> str | None:
@@ -615,8 +628,21 @@ class Assistant:
         if connected and self._state != "connected":
             _tell("connected to Feishu")
         self._state = "connected" if connected else "connecting"
-        self._error = why
+        if connected:
+            self._connected.set()
+        else:
+            self._connected.clear()
+        if not (self._error or "").startswith(_SEND_FAILED):
+            self._error = why
         self._status()
+
+    async def _retry(self, delay: float) -> None:
+        """Keep the outbound task until the link returns or its backoff expires."""
+        if self._connected.is_set():
+            await asyncio.sleep(delay)
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._connected.wait(), timeout=delay)
 
     def _pair_anew(self) -> None:
         minutes = self._config.pairing_minutes
@@ -679,21 +705,41 @@ class Assistant:
             if text.startswith("/"):
                 await self._command(text, message_id)
             elif text:
+                parent = field(message, "parent_id")
+                if isinstance(parent, str) and parent:
+                    text = await self._with_parent(text, parent)
                 self._ask(text, message_id)
         elif isinstance(said, messages.File):
             await self._file(said, message_id)
         else:
             self._say(message_id, self._words.unread)
 
+    async def _with_parent(self, text: str, parent: str) -> str:
+        if self._client is not None and re.fullmatch(r"[A-Za-z0-9_-]+", parent):
+            try:
+                data = await self._client.call("GET", f"/open-apis/im/v1/messages/{parent}")
+                rows = data.get("items")
+                if isinstance(rows, list) and rows:
+                    row = cast("list[object]", rows)[0]
+                    kind, body = field(row, "msg_type"), field(row, "body", "content")
+                    if isinstance(kind, str) and isinstance(body, str):
+                        quote = messages.read(kind, body)
+                        if isinstance(quote, messages.Text):
+                            lines = "\n".join(f"> {v}" for v in quote.text[:8000].splitlines())
+                            return f"[Quoted message, for context only]\n{lines}\n\n{text}"
+            except FeishuError as error:
+                logger.warning("Cannot read quoted message: %s", error)
+        return f"[The quoted message was unavailable. Ask for it if needed.]\n{text}"
+
     async def _pair(self, who: str, message_id: str, said: messages.Said) -> None:
         pairing = self._pairing
         if pairing is None:
+            self._say(message_id, self._words.pair_locked)
             return
         if pairing.until < self._now():
             self._pair_anew()
-            pairing = self._pairing
-            if pairing is None:  # pragma: no cover - set a moment ago
-                return
+            self._say(message_id, self._words.pair_expired)
+            return
         given = said.text.strip() if isinstance(said, messages.Text) else ""
         settings = self._settings
         if given == pairing.code and settings is not None:
@@ -719,8 +765,11 @@ class Assistant:
             )
             self._status()
             _tell(self._error)
+            self._say(message_id, self._words.pair_locked)
         elif tries == 1:
             self._say(message_id, self._words.pair_please)
+        else:
+            self._say(message_id, self._words.pair_retry)
 
     def _ask(self, text: str, message_id: str) -> None:
         """Give the agent a message, which it answers in a turn of its own."""
@@ -731,17 +780,48 @@ class Assistant:
             return
         asked = _Asked(message_id)
         self._waiting.append(asked)
-        agent.followup(text)
+        try:
+            agent.followup(text)
+        except Exception as error:
+            self._broken(agent, error)
+            return
+        self._later(self._monitor(agent))
         asked.reacting = self._later(self._react(asked))
 
     # The commands
 
+    async def _monitor(self, agent: Agent) -> None:
+        try:
+            await agent.when_idle()
+        except Exception as error:
+            self._broken(agent, error)
+
+    def _broken(self, agent: Agent, error: Exception) -> None:
+        if self._agent is not agent:
+            return
+        logger.error("An assistant session stopped: %s", error)
+        self._error = f"The conversation stopped: {error}"
+        self._status()
+        self._agent = None
+        pending = self._undone()
+        for request in pending:
+            self._say(request.message_id, self._words.storage_failed)
+            self._later(self._unreact(request))
+        self._later(self._close_failed(agent))
+
+    async def _close_failed(self, agent: Agent) -> None:
+        try:
+            await agent.close()
+        except Exception as error:
+            logger.warning("Failed session cleanup: %s", error)
+
     async def _command(self, text: str, message_id: str) -> None:
-        command, _, rest = text.partition(" ")
-        command, rest = command.lower(), rest.strip()
+        parts = text.split(maxsplit=1)
+        command = parts[0].lower()
+        rest = parts[1].strip() if len(parts) == 2 else ""
         words = self._words
         if command == "/new":
-            await self._new(message_id)
+            await self._new(message_id, prompt=rest)
         elif command == "/stop":
             await self._stop(message_id)
         elif command == "/skills" and (rest == "rm" or rest.startswith("rm ")):
@@ -760,7 +840,7 @@ class Assistant:
         self._waiting.clear()
         return undone
 
-    async def _new(self, message_id: str) -> None:
+    async def _new(self, message_id: str, *, prompt: str = "") -> None:
         old = self._agent
         self._agent = None
         dropped = self._undone()
@@ -777,6 +857,9 @@ class Assistant:
             # Without a session the assistant answers nothing: the owner is told, and may try again.
             logger.error("a new session of the assistant cannot be opened: %s", error)
             self._say(message_id, words.new_failed.format(reason=error))
+            return
+        if prompt:
+            self._ask(prompt, message_id)
             return
         said = words.new_dropped.format(count=len(dropped)) if dropped else words.new
         self._say(message_id, said)
@@ -820,20 +903,40 @@ class Assistant:
         if _NAME.fullmatch(named) is None or not (directory / FILE).is_file():
             self._say(message_id, words.no_such_skill.format(name=named or "?"))
             return
-        listed = list(directory.iterdir())
-        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:
+        try:
+            listed = list(directory.iterdir())
+            files_here = [entry.name for entry in listed if not left_by_the_system(entry)]
+            if files_here != [FILE] or directory.is_symlink():
+                self._say(message_id, words.skill_not_removable.format(name=named, path=directory))
+                return
+            backups = directory.parent.parent / "skill-backups"
+            backups.mkdir(mode=0o700, exist_ok=True)
+            target = backups / f"{named}-{time.time_ns()}"
+            directory.rename(target)
+        except OSError as error:
+            logger.warning("Cannot back up skill %s: %s", named, error)
             self._say(message_id, words.skill_not_removable.format(name=named, path=directory))
             return
-        for entry in listed:
-            if entry.name != FILE:
-                # What the system left there for itself goes with the skill, and before its file,
-                # so that a skill that cannot be deleted is left whole.
-                entry.unlink()
-        (directory / FILE).unlink()
-        directory.rmdir()
-        self._say(message_id, words.skill_removed.format(name=named))
+        self._say(
+            message_id,
+            words.skill_removed.format(name=named) + " " + words.skill_backup.format(path=target),
+        )
 
     # Files and skills
+
+    def _reason(self, error: Exception) -> str:
+        if self._words is not words_for("zh"):
+            return str(error)
+        code = getattr(error, "code", "")
+        if code in AGAIN:
+            tip = "暂时无法连接飞书。请稍后重试。"
+        elif isinstance(error, FeishuError):
+            tip = "请检查应用的文件和消息访问权限。"
+        elif "description" in str(error):
+            tip = "请在技能文件头填写 description。"
+        else:
+            tip = "请检查技能文件头和名称格式。"
+        return f"{tip} 详细信息: {error}"
 
     async def _file(self, sent: messages.File, message_id: str) -> None:
         words, client = self._words, self._client
@@ -852,10 +955,21 @@ class Assistant:
             said = (
                 words.too_large.format(most="1 MB")
                 if error.code == "TOO_LARGE"
-                else words.file_failed.format(reason=error)
+                else words.file_failed.format(reason=self._reason(error))
             )
             self._say(message_id, said)
             return
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            try:
+                text = content.decode("gb18030")
+                if "\x00" in text or not any("\u4e00" <= ch <= "\u9fff" for ch in text):
+                    raise ValueError
+                content = text.encode("utf-8")
+            except ValueError:
+                self._say(message_id, words.encoding)
+                return
         if suffix in (".md", ".markdown") and (named == FILE or _a_skill(content)):
             await self._install(content, message_id)
             return
@@ -879,7 +993,7 @@ class Assistant:
             named = frontmatter.name(fields)
             parsed(content, named)
         except (frontmatter.FrontMatterError, SkillError) as error:
-            self._say(message_id, words.not_a_skill.format(reason=error))
+            self._say(message_id, words.not_a_skill.format(reason=self._reason(error)))
             return
         directory = self._skills() / named
         target = directory / FILE
@@ -972,24 +1086,29 @@ class Assistant:
                 "msg_type": "post",
                 "uuid": _uuid(message_id or session, what, str(index)),
             }
-            try:
-                if message_id is not None:
-                    path = f"/open-apis/im/v1/messages/{message_id}/reply"
-                    await client.call("POST", path, body=body, tries=_TRIES)
-                else:
-                    body["receive_id"] = settings.owner
+            path = "/open-apis/im/v1/messages"
+            if message_id is None:
+                body["receive_id"] = settings.owner
+            else:
+                path += f"/{message_id}/reply"
+            # Keep this exact part, including its UUID, across reconnects.
+            for attempt in range(9):
+                try:
                     await client.call(
                         "POST",
-                        "/open-apis/im/v1/messages",
-                        params={"receive_id_type": "open_id"},
+                        path,
+                        params={"receive_id_type": "open_id"} if message_id is None else None,
                         body=body,
                         tries=_TRIES,
                     )
-            except FeishuError as error:
-                logger.error("%s: %s", _SEND_FAILED, error)
-                self._error = f"{_SEND_FAILED}: {error}"
-                self._status()
-                return
+                    break
+                except FeishuError as error:
+                    self._error = f"{_SEND_FAILED}: {error}"
+                    self._status()
+                    if error.code not in AGAIN or attempt == 8:
+                        logger.error("%s: %s", _SEND_FAILED, error)
+                        return
+                    await self._retry(min(30.0, error.after or 2.0 ** (attempt + 2)))
         # An answer went out, so the last one that could not is no trouble any more.
         if self._error is not None and self._error.startswith(_SEND_FAILED):
             self._error = None
@@ -998,15 +1117,12 @@ class Assistant:
     async def _react(self, asked: _Asked) -> None:
         """Show on a message that the bot is writing an answer to it."""
         client = self._client
-        if not self._reacting or client is None:
+        if client is None:
             return
         path = f"/open-apis/im/v1/messages/{asked.message_id}/reactions"
         try:
             data = await client.call("POST", path, body={"reaction_type": {"emoji_type": "Typing"}})
         except FeishuError as error:
-            if error.code not in AGAIN:
-                # The app may not do it. The answers come all the same, without that.
-                self._reacting = False
             logger.warning("the bot cannot show that it is writing: %s", error)
             return
         reaction = data.get("reaction_id")

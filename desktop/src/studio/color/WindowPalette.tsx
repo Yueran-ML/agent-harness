@@ -161,7 +161,22 @@ export function useWindows({ bridge = null, session, revision, timeline, photo =
     : { size: keyFrame('size'), aspect: keyFrame('aspect'), pan: keyFrame('pan'), tilt: keyFrame('tilt'), rotate: keyFrame('rotate'), softness: keyFrame('softness'), clock, frame };
   // A preset is saved from, and recalled onto, a node of the project (not the default node shown before it is made).
   const presets = { bridge, session, target, node: realNode && realNode.id === node?.id ? realNode.id : null, frame, revision, windows: windows.length };
-  return { windows, selected, selection, intention, choose, leaveDraft, create, onState, onDeleted, keys, enabled, waitingFor, pending: pending.current !== null, presets };
+  const remove = (id: string) => {
+    const at = now.current;
+    const index = at.windows.findIndex(each => each.id === id);
+    if (!at.enabled || !at.node || !at.target || pending.current || index < 0) return;
+    const left = at.windows.filter(each => each.id !== id);
+    const next = left[Math.min(index, left.length - 1)];
+    at.editing.run([{ op: 'set_node', grade: at.target, id: at.node.id, params: { windows: left } }], () => {
+      if (next && now.current.identity === at.identity && at.selected?.id === id) choose(next.id);
+    });
+  };
+  const resetWindows = () => {
+    const at = now.current;
+    if (!at.enabled || !at.node || !at.target || pending.current || !at.windows.length) return;
+    at.editing.run([{ op: 'set_node', grade: at.target, id: at.node.id, params: { windows: [] } }]);
+  };
+  return { remove, resetWindows, windows, selected, selection, intention, choose, leaveDraft, create, onState, onDeleted, keys, enabled, waitingFor, pending: pending.current !== null, presets };
 }
 
 /** The participating fields of a captured control, or every keyed field of the selected window. */
@@ -200,6 +215,7 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
   const blocked = !controls.enabled || controls.pending || capturing || edit.pending();
   const fields = selected ? [...TRANSFORM_FIELDS, ...SOFTNESS_FIELDS[selected.shape.kind]] : [];
   return <div className="color-window-palette" data-test="window-palette">
+    {selected?.shape.kind === 'polygon' && <p className="caption">{onMac() ? messages.label.studio.studioDeleteVertexMac : messages.label.studio.studioDeleteVertex}</p>}
     <button type="button" className="btn" disabled={!controls.enabled || controls.pending || capturing || edit.pending()}
       onClick={() => controls.create(() => busy() || edit.pending())}>{words.add}</button>
     <button type="button" className="btn" disabled={blocked}
@@ -210,6 +226,8 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
       onClick={() => controls.create(() => busy() || edit.pending(), 'polygon')}>{words.addPolygon}</button>
     <button type="button" className="btn" disabled={blocked}
       onClick={() => controls.create(() => busy() || edit.pending(), 'curve')}>{words.addCurve}</button>
+    <button type="button" className="btn" disabled={blocked || !controls.windows.length}
+      onClick={() => { if (!busy()) controls.resetWindows(); }}>{messages.label.studio.resetWindows}</button>
     <WindowPresets place={{ ...controls.presets, enabled: !blocked }} onRecalled={controls.choose} />
     {/* Each row (RM20 p. 3189): the On/Off button showing its shape, the button that chooses the window by its id, its
       * Layer Name, then its Invert and Mask switches. */}
@@ -223,6 +241,9 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
             {each.id}</button>
           <WindowLayerName edit={edit} window={each} disabled={disabled} />
           <WindowSwitches edit={edit} window={each} disabled={disabled} />
+          <button type="button" className="icon-btn" disabled={disabled} title={messages.label.studio.removeWindow}
+            aria-label={messages.label.studio.removeWindow + ' ' + (each.label || each.id)}
+            onClick={() => { if (!busy()) controls.remove(each.id); }}>×</button>
         </div>;
       })}
     </div>

@@ -33,7 +33,7 @@
 //! read, made so by the guided filter of the frame's luma (`clavilux_retouch::filter::guided`,
 //! radius [`GUIDED_RADIUS`], ε [`GUIDED_EPSILON`]), which is done here, where the picture is,
 //! since the draw has none. An object not seen at a frame has a matte of nothing. A frame whose
-//! picture cannot be read is kept as an empty item: it has no matte. The series' settings are the
+//! picture cannot be read stays missing so that a later job can retry it. The series' settings are the
 //! model, its version, the device class, the size and the colour space of the frames, the
 //! objects' ids and clicks, `quality`, `generation`, and the guided filter of Better: a change of
 //! any of them is another series, tracked anew; strokes, Smart Refine and Matte Finesse are done
@@ -46,8 +46,8 @@
 //! (`face_mesh`, the face's box made of the pose's face). An item is the six classes, each 256²
 //! shares times 255 in the model's order, then a `u8` count of the people (at most
 //! [`MOST_PEOPLE`]), and of each its 33 points of the body (x, y in shares, visibility; `f32`
-//! LE), a `u8` 1 where it has a face and then its 478 points (x, y in shares, `f32` LE). An empty
-//! item is a frame whose picture could not be read.
+//! LE), a `u8` 1 where it has a face and then its 478 points (x, y in shares, `f32` LE). A frame
+//! that cannot be read stays missing from the series.
 //!
 //! # The plane
 //!
@@ -310,6 +310,15 @@ fn masked<'p>(project: &'p Project, place: &Place) -> Result<Masked<'p>, JobFail
                 format!("the clip {} shows no media of picture", clip.id),
             )
         })?;
+    if !place.fusion && clip.fusion.is_some() {
+        return Err(JobFailure::new(
+            "params",
+            format!(
+            "clip {} has its own composition. Use a Fusion mask, since its grade has no planes.",
+            clip.id
+        ),
+        ));
+    }
     let mask = if place.fusion {
         fusion_mask(clip, &place.node)?
     } else {
@@ -555,7 +564,7 @@ fn inferred(model: &str, error: &InferError) -> JobFailure {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -585,7 +594,12 @@ fn failed(fault: Fault) -> JobFailure {
 
 /// The failure of a job whose series could not be kept.
 fn kept_failure(error: &StoreError) -> JobFailure {
-    JobFailure::new("failed", error.to_string())
+    let reason = if matches!(error, StoreError::Full) {
+        "disk_space"
+    } else {
+        "failed"
+    };
+    JobFailure::new(reason, error.to_string())
 }
 
 /// The frames of `media` from `first` to `last`, within the media.
@@ -701,6 +715,7 @@ struct JobIo<'c, 'j> {
     series: &'c Series,
     /// What the series holds, as the items are kept.
     held: Ranges,
+    last_flush: Option<Instant>,
     teller: Teller,
     stage: &'static str,
 }
@@ -724,7 +739,14 @@ impl Tracking for JobIo<'_, '_> {
         self.series
             .put(frame, item)
             .map_err(|error| kept_failure(&error))?;
-        self.held.add(frame, frame);
+        if self
+            .last_flush
+            .is_none_or(|last| last.elapsed().as_secs() >= 1)
+        {
+            self.series.flush().map_err(|error| kept_failure(&error))?;
+            self.held = self.series.done();
+            self.last_flush = Some(Instant::now());
+        }
         Ok(())
     }
 
@@ -983,7 +1005,7 @@ impl Tracked<'_> {
 ///
 /// # Errors
 /// What a run of the model gives (`model`, `cancelled`); the job cancelled or giving way at a
-/// frame (what `io` says); an item that cannot be kept.
+/// frame (what `io` says); an unreadable click or tracking frame; an item that cannot be kept.
 fn track<P: Predictor>(
     predictor: &mut P,
     tracks: &Tracks<'_>,
@@ -991,6 +1013,8 @@ fn track<P: Predictor>(
     io: &mut dyn Tracking,
 ) -> Result<(), JobFailure> {
     let run = |error: InferError| inferred(tracked.model, &error);
+    let unreadable =
+        |frame| JobFailure::new("unreadable", format!("cannot read mask frame {frame}"));
     // Of the frame alone, the objects clicked there need no memory.
     let primes: Vec<bool> = tracks
         .clicked
@@ -1011,16 +1035,16 @@ fn track<P: Predictor>(
         if let Some(stop) = io.stop() {
             return Err(stop);
         }
-        if let Some(picture) = io.picture(frame) {
-            let features = predictor.encode(&picture).map_err(run)?;
-            for (object, clicks) in tracks.clicked.iter().enumerate() {
-                if let (true, Some(at)) = (primes[object], clicks.get(&frame)) {
-                    predictor.step(&features, object, frame, at).map_err(run)?;
-                }
+        // Skipping a click would cache every later prediction without that edit.
+        let picture = io.picture(frame).ok_or_else(|| unreadable(frame))?;
+        let features = predictor.encode(&picture).map_err(run)?;
+        for (object, clicks) in tracks.clicked.iter().enumerate() {
+            if let (true, Some(at)) = (primes[object], clicks.get(&frame)) {
+                predictor.step(&features, object, frame, at).map_err(run)?;
             }
-            if first == Some(frame) {
-                kept = Some((picture, features));
-            }
+        }
+        if first == Some(frame) {
+            kept = Some((picture, features));
         }
         done += 1;
         io.told(done, count);
@@ -1033,14 +1057,9 @@ fn track<P: Predictor>(
         let (picture, features) = if let Some(both) = reused {
             both
         } else {
-            let Some(picture) = io.picture(visit.frame) else {
-                if visit.write {
-                    io.keep(visit.frame, &[])?;
-                }
-                done += 1;
-                io.told(done, count);
-                continue;
-            };
+            let picture = io
+                .picture(visit.frame)
+                .ok_or_else(|| unreadable(visit.frame))?;
             let features = predictor.encode(&picture).map_err(run)?;
             (picture, features)
         };
@@ -1222,6 +1241,12 @@ pub fn run_magic_mask(
     let series =
         Series::open(&parts.stores, &id, CHUNK, ENCODING).map_err(|error| kept_failure(&error))?;
     let shown = shown_frames(&project, found.timeline, found.clip, found.media);
+    if !shown.contains(asked.frame) {
+        return Err(JobFailure::new(
+            "params",
+            format!("frame {} is outside the clip", asked.frame),
+        ));
+    }
     let ways = ways_of(&shown, asked.frame, asked.direction);
     let covered = covered_by(&ways);
     let held = series.done();
@@ -1260,6 +1285,7 @@ pub fn run_magic_mask(
             frames: &mut frames,
             series: &series,
             held,
+            last_flush: None,
             teller: Teller::new(),
             stage: TRACKING,
         };
@@ -1361,6 +1387,7 @@ pub fn run_parts(
             frames: &mut frames,
             series: &series,
             held,
+            last_flush: None,
             teller: Teller::new(),
             stage: RUNNING,
         };
@@ -1372,7 +1399,7 @@ pub fn run_parts(
 }
 
 /// The parts of each frame of `missing` (runs of source frames) made by `runs` and kept through
-/// `io`; an empty item of a frame whose picture cannot be read.
+/// `io`. An unreadable picture stops the job without marking that frame complete.
 ///
 /// # Errors
 /// What a run gives (`model`, `cancelled`); the job cancelled or giving way; an item that cannot
@@ -1395,7 +1422,12 @@ fn analyse(
             Some(picture) => {
                 parts_item(&picture, runs).map_err(|error| inferred(SELFIE, &error))?
             }
-            None => Vec::new(),
+            None => {
+                return Err(JobFailure::new(
+                    "unreadable",
+                    format!("cannot read parts frame {frame}"),
+                ))
+            }
         };
         io.keep(frame, &item)?;
         done += 1;
@@ -1893,13 +1925,9 @@ fn read_now(project: &Project, media: &Media, frame: i64) -> Option<Plane<[f32; 
 /// Make the parts of the frame that `ask` asks for there and then (an export's), and keep them in
 /// `series`; none where they could not be made or kept.
 fn made_now(parts: &VideoParts, ask: &PlaneAsk<'_>, series: &Series) -> Option<()> {
-    let item = match read_now(ask.project, ask.media, ask.frame) {
-        Some(picture) => {
-            let cancel = Cancel::new();
-            with_part_runs(&parts.ai, &cancel, |runs| parts_item(&picture, runs)).ok()?
-        }
-        None => Vec::new(),
-    };
+    let picture = read_now(ask.project, ask.media, ask.frame)?;
+    let cancel = Cancel::new();
+    let item = with_part_runs(&parts.ai, &cancel, |runs| parts_item(&picture, runs)).ok()?;
     series.put(ask.frame, &item).ok()?;
     series.flush().ok()
 }

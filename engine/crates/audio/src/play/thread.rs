@@ -95,8 +95,12 @@ impl MixThread {
                         engine.step();
                         let spent = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
                         busy.fetch_add(spent, Ordering::Relaxed);
-                        cpu.store(processor_time(), Ordering::Relaxed);
-                        std::thread::sleep(NAP);
+                        if engine.session().is_some() || engine.stashed() > 0 {
+                            cpu.store(processor_time(), Ordering::Relaxed);
+                            std::thread::sleep(NAP);
+                        } else {
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
                     }
                     raised.lower();
                 }

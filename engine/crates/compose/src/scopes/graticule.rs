@@ -309,6 +309,18 @@ pub fn graticule(settings: &ScopeSettings) -> Graticule {
         Kind::Vectorscope(scope) => vectorscope(&mut graticule, scope, settings.signal.luma),
         Kind::Chromaticity(diagram) => chromaticity(&mut graticule, diagram),
     }
+    // Labels are left-aligned, with the baseline near the vertical centre.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "small labels and scope dimensions"
+    )]
+    for label in &mut graticule.labels {
+        let extent = label.text.chars().count() as f32 * 7.0 + 2.0;
+        let right = (width as f32 - extent).max(0.0);
+        let bottom = (height as f32 - 6.0).max(6.0);
+        label.at[0] = label.at[0].clamp(0.0, right);
+        label.at[1] = label.at[1].clamp(6.0, bottom);
+    }
     graticule
 }
 

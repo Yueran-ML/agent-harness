@@ -164,7 +164,7 @@ pub(crate) fn track(
             let eta = [(gyy * bx - gxy * by) / det, (gxx * by - gxy * bx) / det];
             if step > 0 && (eta[0] + last[0]).abs() < 0.01 && (eta[1] + last[1]).abs() < 0.01 {
                 // Going back and forth about the answer: take the middle.
-                nu = [nu[0] - eta[0] * 0.5, nu[1] - eta[1] * 0.5];
+                nu = [nu[0] + eta[0] * 0.5, nu[1] + eta[1] * 0.5];
                 break;
             }
             nu = [nu[0] + eta[0], nu[1] + eta[1]];

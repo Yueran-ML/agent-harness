@@ -96,9 +96,9 @@ export function photoGrabParams(album: string | null, photo: string): Record<str
 }
 
 /** The grades of photos that an Apply Grade or Append Node Graph goes to: those of the photos chosen in the strip, or the current one. */
-export function photoTargets(current: string | null, chosen: readonly string[]): Target[] {
+export function photoTargets(current: string | null, chosen: readonly string[], layer?: string | null): Target[] {
   const of = chosen.length > 0 ? chosen : current === null ? [] : [current];
-  return of.map((photo): Target => ({ level: 'photo', photo }));
+  return of.map((photo): Target => layer && current === photo ? { level: 'layer', photo, layer } : { level: 'photo', photo });
 }
 
 /**
@@ -112,7 +112,7 @@ export function applyTargets(level: GradeLevel, timeline: Timeline | null, clips
   if (timeline === null) return [];
   if (level === 'timeline') return [{ level: 'timeline', timeline: timeline.id }];
   const picked = clips.filter(clip => chosen.has(clip.id));
-  const of = picked.length > 0 ? picked : current === null ? [] : [current];
+  const of = current !== null && !chosen.has(current.id) ? [current] : picked;
   if (level === 'clip') return of.map(clip => ({ level: 'clip', timeline: timeline.id, clip: clip.id }));
   const known = new Set(groups.map(group => group.id));
   const seen = new Set<string>();
@@ -142,7 +142,7 @@ export function applyParams(still: string, to: readonly Target[], mode: 'apply' 
 
 /**
  * What Append Node to Selected Clips sends (p. 3297): the current node of the grade shown, after
- * the end of the grades of the clips chosen other than the current one. Its keys go as Apply Grades
+ * the end of the grades of the selected clips other than the current one. Its keys go as Apply Grades
  * Using says; with No Keyframes each keyed setting is what it is at the playhead `at` (p. 3393).
  */
 export function appendNodeParams(from: Target, node: string, to: readonly Target[], settings: ApplySettings, revision: number, at: number): Record<string, unknown> {
@@ -208,7 +208,7 @@ export function useGallery(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, sessi
       const withStills = (album: GalleryAlbum) => ({ ...album, stills: Array.isArray(album.stills) ? album.stills : [] });
       const albums = Array.isArray(answer?.albums) ? answer.albums.map(withStills) : [];
       const memories = answer?.memories && typeof answer.memories === 'object' ? withStills(answer.memories) : null;
-      if (asked === asking.current) setState({ albums, memories, loaded: true, error: null });
+      if (asked === asking.current) setState({ albums, memories, loaded: true, error: answer?.power_error ? `PowerGrade · ${answer.power_error}` : null });
     } catch (failure) {
       if (asked === asking.current) setState(old => ({ ...old, loaded: true, error: failure instanceof Error ? failure.message : String(failure) }));
     }
@@ -227,6 +227,9 @@ export function useGallery(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, sessi
     if (!asked) {
       asked = callEngine(bridge, 'gallery.thumbnail', { still, height })
         .then(answer => (typeof answer?.png === 'string' ? `data:image/png;base64,${answer.png}` : null), () => null);
+      void asked.then(image => {
+        if (!image && thumbnails.current.get(key) === asked) thumbnails.current.delete(key);
+      });
       thumbnails.current.set(key, asked);
     }
     return asked;

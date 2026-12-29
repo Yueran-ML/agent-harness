@@ -339,13 +339,31 @@ fn single(value: f64) -> f32 {
     value as f32
 }
 
+pub(super) fn held_rest(
+    t: &Timeline,
+    owner: &Owner,
+    path: &str,
+    live: Live,
+) -> Option<(f32, Option<f32>)> {
+    let (of, _, _) = model_owner(t, owner)?;
+    let fixed = fixed_value(&view(of), path)?;
+    let trim = if let Live::Offset(offset) = live {
+        Some(single(trimmed(fixed, f64::from(offset))))
+    } else {
+        None
+    };
+    Some((single(fixed), trim))
+}
+
 impl Recorder {
     /// Recording on or off, its Glide Time `glide` seconds. Turned off, what Preview kept is let
     /// go.
     pub(crate) fn set(&mut self, on: bool, glide: f64) {
+        if self.on != on {
+            self.read = false;
+        }
         self.on = on;
         self.glide = glide;
-        self.read = false;
         if !on {
             self.pending.clear();
             self.pending_of = None;
@@ -415,6 +433,7 @@ impl Recorder {
         let t = &project.timelines[timeline];
         // A control that a Punch Out let go of while it was held: what is sent of that touch is
         // passed over, its release too; the next touch of it is taken.
+        let followers = self.followers(t, at, (owner, path), value);
         if let Some(found) = self
             .released
             .iter()
@@ -422,10 +441,12 @@ impl Recorder {
         {
             if !touching {
                 self.released.remove(found);
+                self.released.retain(|(of, who, param)| {
+                    of != &t.id || param != path || !followers.iter().any(|(id, _)| id == who)
+                });
             }
             return Vec::new();
         }
-        let followers = self.followers(t, at, (owner, path), value);
         let mut heard = self.touch_one(
             project,
             timeline,
@@ -435,6 +456,16 @@ impl Recorder {
             touching,
         );
         for (member, value) in followers {
+            if let Some(index) = self
+                .released
+                .iter()
+                .position(|(of, who, param)| of == &t.id && who == &member && param == path)
+            {
+                if !touching {
+                    self.released.remove(index);
+                }
+                continue;
+            }
             heard.extend(self.touch_one(
                 project,
                 timeline,
@@ -1766,6 +1797,13 @@ impl Automation {
     /// The timeline started to play at sample `from`: a pass begins, where recording is on.
     pub(crate) fn begin(&mut self, project: &Project, timeline: usize, from: i64) {
         self.recorder.begin(project, timeline, from);
+    }
+
+    pub(crate) fn preview_off(&mut self, rate: u32, playback: &mut Playback) {
+        if !self.recorder.recording() {
+            self.recorder.previewed.clear();
+            playback.release_all(Self::ramp(rate));
+        }
     }
 
     /// The pass under way ends at sample `at` (none where the time is not known: nothing is

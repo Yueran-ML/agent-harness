@@ -225,7 +225,15 @@ def test_the_tool_is_offered_reads_only_and_costs_few_characters() -> None:
     for word in ("as an export draws it", "1 to 4", "alone", "own grades", "video_grade_scopes"):
         assert word in told, word
     properties = cast("dict[str, Any]", tool.schema.parameters["properties"])
-    assert set(properties) == {"project", "timeline", "frames", "clip", "alone", "height"}
+    assert set(properties) == {
+        "project",
+        "timeline",
+        "frames",
+        "clip",
+        "alone",
+        "height",
+        "subtitles",
+    }
     assert properties["frames"]["maxItems"] == look.MOST_FRAMES == 4
     assert (properties["height"]["minimum"], properties["height"]["maximum"]) == (90, 270)
     assert properties["height"]["default"] == 270

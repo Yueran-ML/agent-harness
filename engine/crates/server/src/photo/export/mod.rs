@@ -170,7 +170,10 @@ impl Settings {
             (format, Some(_)) => {
                 return Err(refused(
                     "quality",
-                    format!("a quality is of a JPEG, not of {format:?}"),
+                    format!(
+                        "quality applies only to jpeg, not {}",
+                        format.protocol_name()
+                    ),
                 ))
             }
         };
@@ -181,7 +184,8 @@ impl Settings {
                 return Err(refused(
                     "bits",
                     format!(
-                        "{format:?} is written at 8 bits{}, not {bits}",
+                        "{} is written at 8 bits{}, not {bits}",
+                        format.protocol_name(),
                         if format == Format::Jpeg { "" } else { " or 16" }
                     ),
                 ))
@@ -391,12 +395,16 @@ pub fn export_one(
         .current()
         .filter(|_| settings.retouched_flag)
         .and_then(DigitalSource::of);
+    // Opaque MakerNotes can include a preview predating the crop or retouch.
+    let keep_note = found
+        .current()
+        .is_some_and(|look| look.frame.crop.is_none() && DigitalSource::of(look).is_none());
     let meta = Meta {
         icc: settings
             .space
             .icc()
             .map_err(|error| colour_failed(&error))?,
-        exif: metadata::tree(original.as_ref(), &details, &written, order, true),
+        exif: metadata::tree(original.as_ref(), &details, &written, order, keep_note),
         lean: metadata::tree(original.as_ref(), &details, &written, order, false),
         order,
         xmp: metadata::xmp(&details, source),

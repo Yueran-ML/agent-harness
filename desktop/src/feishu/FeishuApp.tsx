@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, ChevronRight, ExternalLink, MessageCircle, TriangleAlert } from 'lucide-react';
 import { Words } from '../app/locale';
+import { Details } from '../app/Details';
 import { messagesFor } from '../i18n';
+import { shownLanguage, storedLanguage } from '../app/locale';
 import { sentenceOf } from '../key/form';
 import { applyTheme, lookOf } from '../themes';
 import {
@@ -53,7 +55,8 @@ function StepList({ words, platform, from = 1 }: { words: Messages; platform: Pl
  * secret.
  */
 export function FeishuApp() {
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState(() => shownLanguage(storedLanguage()));
+  const dirty = useRef(false);
   const words = useMemo(() => messagesFor(language), [language]);
   const [form, setForm] = useState<Form | null>(null);
   // Whether an app was set up when the window opened: its App Secret is stored and not shown.
@@ -114,16 +117,21 @@ export function FeishuApp() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !storing) {
+      if (event.key === 'Escape' && !event.repeat && !event.isComposing && !storing) {
         event.preventDefault();
-        void window.claviluxFeishu?.close();
+        close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [storing]);
+  }, [storing, answer, words]);
 
-  const close = () => void window.claviluxFeishu?.close();
+  const close = () => {
+    if (!dirty.current || answer?.kind === 'stored' || window.confirm(words.hint.key.discard)) {
+      dirty.current = false;
+      void window.claviluxFeishu?.close();
+    }
+  };
   const change = (given: Partial<Form>) => {
     setAnswer(null);
     setForm(current => (current === null ? current : { ...current, ...given }));
@@ -161,7 +169,8 @@ export function FeishuApp() {
 
       {failed !== null && <div className="key-said" data-tone="bad" role="alert">
         <TriangleAlert size={15} aria-hidden="true" />
-        <p>{sentenceOf(failed) || words.hint.requestFailed}</p>
+        <p>{words.hint.requestFailed}</p>
+        <Details said={sentenceOf(failed, words.hint.key)} />
       </div>}
       {failed === null && form === null && <p className="working" role="status">
         <span className="moon" aria-hidden="true" />{words.hint.key.reading}
@@ -184,7 +193,7 @@ export function FeishuApp() {
         </section>
       </div>}
 
-      {form !== null && answer?.kind !== 'stored' && <form className="key-form" onSubmit={event => void submit(event)}>
+      {form !== null && answer?.kind !== 'stored' && <form className="key-form" onInput={() => { dirty.current = true; }} onSubmit={event => void submit(event)}>
         <label className="key-row">
           <span className="key-name">{labels.platform}</span>
           <select
@@ -236,7 +245,10 @@ export function FeishuApp() {
                 {labels.choose(words.label.platforms[OTHER[form.platform]])}
               </button>
             </div>
-          </div> : <p>{sentenceOf(answer.said) || words.hint.requestFailed}</p>}
+          </div> : <>
+            <p>{words.hint.setupFailure(answer.code ?? '')}</p>
+            <Details said={answer.said} />
+          </>}
         </div>}
 
         {/* Open where no app is set up: the first steps give what the form asks for. */}

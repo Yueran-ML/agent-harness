@@ -4,12 +4,12 @@ import { Sheet } from '../../app/Sheet';
 import { JobState, MissingModels, SpeechRow } from '../subtitles/SubtitlesDialog';
 import {
   audioTrackOf, checkerboardJob, currentTranscript, givenRange, mediaOfClips, NEEDS_ASR, NEEDS_SPEAKERS, NEEDS_VAD, soundClips, timelineOf,
-  trackOfClips, useModels, useSpeechJob, type ModelNeed,
+  trackOfClips, unmetNeeds, useModels, useSpeechJob, type ModelNeed,
 } from './actions/speech';
 import type { AiWindowProps } from './context';
 import '../settings/settings.css';
 
-/** What AI Checkerboard to New Tracks works on: the clips chosen, or the In to Out range of their track. */
+/** What AI Checkerboard to New Tracks works on: the selected clips, or the In to Out range of their track. */
 type Target = 'clips' | 'range';
 
 /**
@@ -23,7 +23,7 @@ type Target = 'clips' | 'range';
  */
 export function CheckerboardDialog({ ctx, onClose, timeline, clips, from, to, track: given }: AiWindowProps & {
   timeline?: string;
-  /** The clips chosen on the timeline. */
+  /** The selected clips on the timeline. */
   clips?: string[];
   /** The In to Out range of the timeline, where the page has In and Out points. */
   from?: number;
@@ -47,7 +47,7 @@ export function CheckerboardDialog({ ctx, onClose, timeline, clips, from, to, tr
     : media.some(each => currentTranscript(each)?.speakers !== true) ? [NEEDS_VAD, NEEDS_SPEAKERS] : [];
   const canRange = range !== null && track !== null;
   const ended = !job.running && job.job !== null && job.job.outcome !== 'done' ? job.job : null;
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = (id?: string) => ctx.openSettings('ai', id);
 
   const start = () => {
     if (shown === null || targets.length === 0 || job.running) return;
@@ -57,7 +57,7 @@ export function CheckerboardDialog({ ctx, onClose, timeline, clips, from, to, tr
 
   return <Sheet title={words.label.studio.videoAi['AI Checkerboard to New Tracks']} onClose={onClose} foot={!job.running ? <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="checkerboard-cancel">{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" disabled={shown === null || targets.length === 0} onClick={start}
+    <button type="button" className="btn btn-main" disabled={unmetNeeds(listed, needs).length > 0 || shown === null || targets.length === 0} onClick={start}
       data-test="checkerboard-start">{labels.Start}</button>
   </> : <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="checkerboard-close">{words.label.close}</button>
@@ -75,7 +75,7 @@ export function CheckerboardDialog({ ctx, onClose, timeline, clips, from, to, tr
         <div role="radiogroup" aria-label={words.label.studio.videoAi['AI Checkerboard to New Tracks']} data-test="checkerboard-target">
           <label className="project-setting project-check">
             <input type="radio" name="checkerboard-target" checked={target === 'clips'} onChange={() => setTarget('clips')} data-test="checkerboard-clips" />
-            <span>{labels['The clips chosen']}</span>
+            <span>{labels['The selected clips']}</span>
           </label>
           <label className="project-setting project-check">
             <input type="radio" name="checkerboard-target" checked={target === 'range'} disabled={!canRange} onChange={() => setTarget('range')}

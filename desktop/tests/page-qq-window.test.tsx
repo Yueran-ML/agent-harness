@@ -144,16 +144,16 @@ describe('the window for the bot of QQ', () => {
     write('qq-app-id', '102030405');
     write('qq-secret', SECRET);
     await store();
-    expect(one('qq-refused').textContent).toBe('QQ does not take this AppID with this AppSecret: it gave no access token.');
+    expect(one('qq-refused').querySelector('details')?.textContent).toContain('QQ does not take this AppID with this AppSecret: it gave no access token');
     expect(field('qq-app-id').value).toBe('102030405');
     write('qq-secret', `${SECRET}x`);
     expect(marked('qq-refused')).toEqual([]);
     shell.store.mockRejectedValueOnce(new Error('The setup program did not end in time.'));
     await store();
-    expect(one('qq-refused').textContent).toBe('The setup program did not end in time.');
+    expect(one('qq-refused').querySelector('details')?.textContent).toContain('The setup program did not end in time.');
     shell.store.mockResolvedValueOnce(null);
     await store();
-    expect(one('qq-refused').textContent).toBe('That did not go through.');
+    expect(one('qq-refused').querySelector('p')?.textContent).toBe('Cannot save assistant settings. Check the details and try again.');
   });
 
   it('stores nothing while it stores, nor what is not complete', async () => {
@@ -195,7 +195,7 @@ describe('the window for the bot of QQ', () => {
 
   it('says what is wrong where what is set up cannot be read, or the shell does not answer, and only closes', async () => {
     const shell = await opened({ status: { error: 'the file of the bot cannot be read', code: 'STORE' } });
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The file of the bot cannot be read.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The file of the bot cannot be read.');
     expect(marked('qq-store')).toEqual([]);
     expect(one('qq-close').textContent).toBe('Close');
     fireEvent.click(one('qq-close'));
@@ -210,7 +210,7 @@ describe('the window for the bot of QQ', () => {
     });
     render(<QqApp />);
     await settled();
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The setup program did not end in time.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The setup program did not end in time.');
   });
 
   it('closes with Escape and with Cancel', async () => {

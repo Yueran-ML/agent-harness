@@ -1,3 +1,4 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type Ref, type ReactNode, type Dispatch, type SetStateAction } from 'react';
 import { X } from 'lucide-react';
 import { useWords } from '../../app/locale';
@@ -11,6 +12,7 @@ import { LET_GO_HOLD_MS } from '../useMonitor';
 import { duration, fitZoom, frameAt, HEADER_WIDTH, RULER_HEIGHT, scrollWindow, zoomAt } from './geometry';
 import { Ruler } from './Ruler';
 import { Scrub } from './scrub';
+import { Sheet } from '../../app/Sheet';
 import { AddSubtitleTrack, pageLanguage, TimelineMenu, type TrackMenu } from './SubtitleTrack';
 import { Toolbar } from './Toolbar';
 import { TrackRow, type TrackClipDrawing } from './TrackRow';
@@ -36,6 +38,7 @@ import { OpenRetimeControls, type RetimeControlsState } from './useRetimeControl
 import { clipLocations } from './selection';
 import { clipName, clockOf, timecode } from '../timecode';
 import { TimelineClock } from './clock';
+import { AngleEditor } from '../media/AngleEditor';
 import { NestedTimelines, nestedName } from './nested';
 import { MulticamClipActions, multicamKeyDown, multicamMenu } from './multicamClip';
 import type { Edit } from './commands';
@@ -54,6 +57,7 @@ import './timeline.css';
 
 /** A view of the accepted engine project. Scrolling, zoom and track height do not add undo steps. */
 export interface TimelineHandle {
+  applyEffect: (effect: import('../effects/drag').Effect) => void;
   keyDown: (key: Key) => boolean;
   /** Do an edit that a button of the page asks for, as its key would. */
   perform: (action: EditAction) => boolean;
@@ -77,7 +81,8 @@ const noEdit = async () => false;
 const NO_LANES: ReadonlySet<string> = new Set();
 export function Timeline({ timeline, media, bridge, session, revision, frame, playing, onSeek, source = null, focus = 'timeline', onSpeed, onSelection, onTransition, onCue, ref,
   cut = false, overview = false, center = false, trackHeight = 72, indicator = null, detail = null, onView, label, hiddenTracks, drawClip, onClipContext, onCopyClips, onTrackSelect, selectedTracks, audioOnlyDrop, gainLine = true, trackDecoration, afterTracks, gainLineDisabled, automationRange, viewport, scrolling, trackMenuItems,
-  headerDetail, renameOnClick = false, lockedHeights, groupResize = false, onMarks, curvesOpen = false, onCurves, keyTracks, retimeControls, readOnly = false }: {
+  headerDetail, renameOnClick = false, lockedHeights, groupResize = false, onMarks, curvesOpen = false, onCurves, keyTracks, retimeControls, readOnly = false, onNewTimeline, waitingForMonitor = false }: {
+  onNewTimeline?: () => void; waitingForMonitor?: boolean;
   timeline: TimelineModel | null; media: readonly Media[]; bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number;
   revision: number; frame: number; playing: boolean; onSeek: (frame: number, scrubbing: boolean) => void;
   source?: EditContext['source']; focus?: Monitor; onSpeed?: (clips: string[]) => void; onSelection?: (clips: string[]) => void;
@@ -129,7 +134,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   renameOnClick?: boolean;
   /** Tracks whose height is locked: neither the wheel nor a drag of several tracks changes them. */
   lockedHeights?: readonly string[];
-  /** Alt+drag of a header's edge sizes the tracks chosen, Ctrl+Alt+drag all of them (Fairlight). */
+  /** Alt+drag of a header's edge sizes the selected tracks, Ctrl+Alt+drag all of them (Fairlight). */
   groupResize?: boolean;
   /** Told of the In and Out points as they change. */
   onMarks?: (marks: Marks) => void;
@@ -144,7 +149,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   keyTracks?: KeyTracksState;
   /**
    * The Retime Controls of clips (the Edit page): given, Ctrl+R and Retime Controls of a clip's
-   * right-click menu show them on the clips chosen or put them away, and they are laid over the
+   * right-click menu show them on the selected clips or put them away, and they are laid over the
    * clips that they are open on (`RetimeBars`; Reference Manual 20, pp. 1070–1077). `open` are
    * those clips, which the page keeps (`useRetimeControls`). Left out, or with none open, nothing
    * is mounted for them.
@@ -171,12 +176,13 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   useEffect(() => { keyClipboard.current.settings = []; }, [session]);
   const scroll = useRef<HTMLDivElement>(null);
   const draw = useRef<number | null>(null);
-  const [localViewport, setLocalViewport] = useState<TimelineViewport>({ scale: 4, left: 0, top: 0, heights: {} });
+  const page = cut ? 'cut' : readOnly ? 'read-only' : viewport ? 'fairlight' : 'edit';
+  const keptPage = pageState(bridge, session, overview ? 'overview' : page, timeline?.id);
+  const [localViewport, setLocalViewport] = usePageState<TimelineViewport>(keptPage, 'localViewport', { scale: 4, left: 0, top: 0, heights: {} });
   const position = viewport?.value ?? localViewport;
   const setPosition = viewport?.update ?? setLocalViewport;
-  const controlled = viewport !== undefined;
   // Which tracks are drawn: those scrolled into view and a little beyond (see `useTrackWindow`).
-  const rowsWindow = useTrackWindow(scroll, controlled ? position.top : undefined);
+  const rowsWindow = useTrackWindow(scroll, position.top);
   const readRows = rowsWindow.read;
   // Where the tracks lie as they are drawn, for what is worked out from where the pointer is and not from an element under it.
   const layout = useRef<TimelineLayout>({ tracks: [], rows: new Map() });
@@ -197,7 +203,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const heights = position.heights;
   const setHeights = useCallback((update: SetStateAction<Record<string, number>>) => setPosition(old => ({ ...old,
     heights: typeof update === 'function' ? update(old.heights) : update })), [setPosition]);
-  const [follow, setFollow] = useState(true);
+  const [follow, setFollow] = usePageState(keptPage, 'follow', true);
   // The menu of a right-click, where one is open.
   const [menu, setMenu] = useState<(TrackMenu & { clipboard?: false }) | { x: number; y: number; items: MenuItem[]; clipboard: true } | null>(null);
   // The menu of a track header with a page's own items, where one is open.
@@ -216,7 +222,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const clock = useMemo(() => (timeline ? clockOf(timeline) : null),
     [timeline?.rate.num, timeline?.rate.den, timeline?.start_timecode?.frame, timeline?.start_timecode?.drop_frame]);
   const end = useMemo(() => timeline ? duration(timeline) : 0, [timeline]);
-  const last = Math.max(0, end - 1);
+  const last = end; // The cut just beyond the final picture is a valid edit position.
   // The frame under the playhead as it is shown: where it is dragged or was let go, until the
   // transport tells it. The edits, the marks and the zoom take it, as DaVinci Resolve takes the frame shown.
   const shown = held?.frame ?? frame;
@@ -249,22 +255,23 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       const width = Math.max(1, element.clientWidth - HEADER_WIDTH);
       setWidth(width);
       readRows();
-      if (!controlled) setView(old => old.left === element.scrollLeft ? old : { ...old, left: element.scrollLeft });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => { observer.disconnect(); if (draw.current !== null) cancelAnimationFrame(draw.current); draw.current = null; };
-  }, [timeline?.id, controlled, setView, readRows]);
+  }, [timeline?.id, readRows]);
   useLayoutEffect(() => {
     if (!scroll.current) return;
     if (scroll.current.scrollLeft !== view.left) scroll.current.scrollLeft = view.left;
-    if (controlled && scroll.current.scrollTop !== position.top) scroll.current.scrollTop = position.top;
-  }, [view.left, view.scale, position.top, controlled]);
+    if (scroll.current.scrollTop !== position.top) scroll.current.scrollTop = position.top;
+  }, [view.left, view.scale, position.top, timeline?.id, session]);
   useEffect(() => {
-    scrub.cancel(); drag.current = null; setHeld(null);
-    if (!controlled) setView(old => ({ ...old, left: 0 }));
-  }, [timeline?.id, session, scrub, controlled, setView]);
+    const stop = () => { scrub.cancel(); drag.current = null; setHeld(null); };
+    stop();
+    window.addEventListener('blur', stop);
+    return () => window.removeEventListener('blur', stop);
+  }, [timeline?.id, session, scrub]);
   useEffect(() => {
     if (held && !held.dragging && (frame === held.frame || playing)) setHeld(null);
   }, [frame, playing, held]);
@@ -274,12 +281,12 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     return () => clearTimeout(timer);
   }, [held]);
   useEffect(() => {
-    if (scrolling !== undefined || !follow || !playing || drag.current) return;
+    if (scrolling !== undefined || !follow || drag.current || overview) return;
     setView(old => {
       const x = frame * old.scale;
       return x >= old.left && x <= old.left + old.width * 0.9 ? old : { ...old, left: Math.max(0, x - old.width * 0.15) };
     });
-  }, [frame, playing, follow, scrolling, setView]);
+  }, [frame, playing, follow, scrolling, setView, overview]);
   useEffect(() => {
     if (scrolling !== 'page' || (!playing && !held?.dragging)) return;
     setView(old => {
@@ -357,21 +364,33 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     if (to !== top) { element.scrollTop = Math.max(0, to); scrolledNow.current(); }
   }, [setView]);
   const scrolled = useCallback(() => scrolledNow.current(), []);
-  const editing = useEditing({ timeline, media, bridge, session, revision, frame: shown, focus, source, root, scroll, view, onSeek, fit, zoom, onSpeed, onRetime: toggleRetime, onSelection, onTransition, onCue, onCopyClips, cut, audioOnlyDrop,
+  const editing = useEditing({ page, timeline, media, bridge, session, revision, frame: shown, focus, source, root, scroll, view, onSeek, fit, zoom, onSpeed, onRetime: toggleRetime, onSelection, onTransition, onCue, onCopyClips, cut, audioOnlyDrop,
     layout, onReveal: reveal, onScrolled: scrolled });
   const mt = useMarkerText();
   // The markers of the timeline and of its clips, and their keys; an overview draws them, and no more.
   const markers = useMarkers({ timeline, frame: shown, focus, selected: editing.selected, edit: editing.edit, onSeek, setProblem: editing.setProblem, enabled: !overview && !readOnly });
   // Auto Align Clips of the clips selected (pp. 809–810), in a clip's menu.
-  const aligning = useAutoAlign(bridge, session, timeline?.id ?? null, editing.setProblem);
+  const aligning = useAutoAlign(bridge, session, timeline?.id ?? null, editing.setProblem, id => {
+    for (const track of timeline?.tracks ?? []) {
+      if (track.kind === 'subtitle') continue;
+      const clip = track.clips.find(item => item.id === id);
+      if (clip) return shownName(clip, clip.source.kind === 'media' ? byId.get(clip.source.media) : undefined, labels.color, nested);
+    }
+    return id;
+  });
   // A key is the markers' first (M, Shift+M, Alt+M, Shift+Up and Shift+Down, and Delete with a marker chosen), else an edit's.
   // A timeline that only shows takes the keys that fit and zoom it, and no other.
   // A multicam clip, on a page that lets it do more: its edits, sent as one transaction each, and its keys (1 to 9, Alt with 1 to 9, F).
   const multicamActions = useContext(MulticamClipActions);
+  const [removal, setRemoval] = useState<{ revision: number; op: Edit } | null>(null);
+  const addTrackKind = (kind: 'video' | 'audio') => {
+    if (timeline) void editing.apply({ revision, ops: [{ edit: 'add_track', timeline: timeline.id, kind }] });
+  };
   const sendMulticam = (edit: Edit) => void editing.apply({ revision, ops: [edit] });
   const multicamKeys = (key: Key) => !overview && !overlayOpen() && !document.querySelector('dialog[open]') && multicamKeyDown(key, {
     timeline, frame: shown, selected: [...editing.selected], names: nested, focus, actions: multicamActions, send: sendMulticam });
   const keyDown = (key: Key) => {
+    if (waitingForMonitor) return false;
     if (!readOnly) return markers.keyDown(key) || multicamKeys(key) || editing.keyDown(key);
     const action = editKey(key);
     return action !== null && (action.kind === 'fit' || action.kind === 'zoom') && editing.perform(action);
@@ -425,7 +444,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     ];
   };
   // The render cache items of the Playback menu (pp. 200-205): the mode of the project, the pause of the work done unasked, and a
-  // render of the cache between In and Out or of the clips chosen, or of the sequence (after every layer) between In and Out or of
+  // render of the cache between In and Out or of the selected clips, or of the sequence (after every layer) between In and Out or of
   // the whole timeline. The settings are asked of the engine as the menu opens.
   const openPlaybackMenu = (anchor: HTMLElement) => {
     const box = anchor.getBoundingClientRect();
@@ -462,7 +481,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     if (!clip || !found) return items;
     return [...items, { id: 'rename-clip', label: mt('Rename Clip'), disabled: found.track.locked || editing.pending, run: () => setRenaming(clip) },
       ...(toggleRetime && found.clip.source.kind === 'media' ? [{ id: 'retime-controls', label: t('Retime Controls'), run: () => toggleRetime([clip]) }] : []),
-      ...aligning.items(editing.selected, editing.pending),
+      ...aligning.items(editing.selected.has(clip) ? editing.selected : new Set([clip]), editing.pending),
       ...cacheItems(clip)];
   };
   // What a multicam clip adds to the menu: Switch Multicam Clip Angle, Flatten Multicam Clip, Open in Timeline and Match Frame.
@@ -470,16 +489,29 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     names: nested, actions: multicamActions, pending: editing.pending, text: key => words.label.studio.multicamClip[key],
     openText: words.label.studio.multicam['Open in Timeline'], send: sendMulticam }));
   const clipboardMenu = useRef(editing.clipboard.items); clipboardMenu.current = editing.clipboard.items;
+  const [editingAngles, setEditingAngles] = useState(false);
+  useEffect(() => setEditingAngles(false), [timeline?.id, session]);
+  const toolbarState = useRef({ markers, editing, timeline, mt });
+  toolbarState.current = { markers, editing, timeline, mt };
   const openEditMenu = useCallback((anchor: HTMLElement) => {
     const button = anchor.getBoundingClientRect();
-    setMenu({ x: button.left, y: button.bottom, items: clipboardMenu.current(), clipboard: true });
-  }, []);
+    const current = toolbarState.current;
+    const labels = words.label.studio;
+    setMenu({ x: button.left, y: button.bottom, items: [
+      { id: 'add-marker', label: current.mt('Add Marker') + ' · M', disabled: !current.timeline || current.editing.pending, run: current.markers.mark },
+      ...([['insert', labels.editInsert, 'F9'], ['overwrite', labels.editOverwrite, 'F10'], ['replace', labels.editReplace, 'F11'],
+        ['place_on_top', labels.cutPage.placeOnTop, 'F12'], ['append', labels.cutPage.append, 'Shift+F12']] as const).map(([edit, label, key]) =>
+        ({ id: 'source-' + edit, label: label + ' · ' + key, disabled: !current.timeline || current.editing.pending,
+          run: () => { current.editing.perform({ kind: 'place', edit }); } })),
+      ...(timeline?.multicam ? [{ id: 'edit-angles', label: words.label.studio.multicam['Edit angles'], run: () => setEditingAngles(true) }] : []),
+      ...clipboardMenu.current()], clipboard: true });
+  }, [timeline?.multicam, words]);
   const audioFailure = useCallback((error: unknown) => editing.setProblem(refusalText(error, words.hint.studio)), [editing.setProblem, words.hint.studio]);
   const audioContext = useMemo<AudioOverlayContext | undefined>(() => timeline ? {
     bridge, timeline: timeline.id, revision, session, sampleRate: timeline.sample_rate,
     snapping: editing.snapping, marks: editing.marks, clipboard: audioClipboard.current, gainLine, onSeek, onFailure: audioFailure,
   } : undefined, [bridge, timeline?.id, timeline?.sample_rate, revision, session, editing.snapping, editing.marks, gainLine, onSeek, audioFailure]);
-  useImperativeHandle(ref, () => ({ keyDown, perform: editing.perform, canPerform: editing.canPerform, clearTransition: editing.clearTransition, marks: () => editing.marks, clipboardItems: clipItems, multicamItems }));
+  useImperativeHandle(ref, () => ({ keyDown, applyEffect: editing.applyEffect, perform: waitingForMonitor ? () => false : editing.perform, canPerform: waitingForMonitor ? () => false : editing.canPerform, clearTransition: editing.clearTransition, marks: () => editing.marks, clipboardItems: clipItems, multicamItems }));
   useEffect(() => {
     const element = scroll.current;
     if (!element) return;
@@ -528,7 +560,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   }, [timeline?.id, zoom, setHeights, setView]);
   const onScroll = () => {
     readRows();
-    if (controlled && scroll.current) {
+    if (viewport && scroll.current) {
       const { scrollLeft: left, scrollTop: top } = scroll.current;
       setPosition(old => old.left === left && old.top === top ? old : { ...old, left, top });
       return;
@@ -536,7 +568,10 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     if (draw.current !== null) return;
     draw.current = requestAnimationFrame(() => {
       draw.current = null;
-      if (scroll.current) { const left = scroll.current.scrollLeft; setView(old => old.left === left ? old : { ...old, left }); }
+      if (scroll.current) {
+        const { scrollLeft: left, scrollTop: top } = scroll.current;
+        setPosition(old => old.left === left && old.top === top ? old : { ...old, left, top });
+      }
     });
   };
   scrolledNow.current = onScroll;
@@ -549,7 +584,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     setHeights(old => ({ ...old, ...Object.fromEntries(ids.map(each => [each, height])) }));
   }, [setHeights, groupResize]);
   useEffect(() => { onMarks?.(editing.marks); }, [editing.marks, onMarks]);
-  // The frame under the pointer; the playhead is held to the last frame, but a subtitle may be added past it.
+  // The frame under the pointer; the playhead is held to the final cut, but a subtitle may be added past it.
   const under = (event: { clientX: number }) => frameAt(event.clientX - (scroll.current?.getBoundingClientRect().left ?? 0) - HEADER_WIDTH, view.scale, scroll.current?.scrollLeft ?? view.left);
   // The playhead dragged snaps to a marker that it comes near, where snapping is on, as in DaVinci Resolve.
   const at = (event: { clientX: number }) => {
@@ -565,12 +600,52 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   };
   // A click with Control on macOS is the right click: it moves no playhead, and opens the menu of what is under it, such as a marker.
   const down = (event: PointerEvent) => {
-    if (!timeline || end === 0 || event.button !== 0 || contextClick(event)) return;
+    if (waitingForMonitor || !timeline || end === 0 || event.button !== 0 || contextClick(event)) return;
     event.preventDefault(); editing.cancel();
+    root.current?.focus({ preventScroll: true });
     root.current?.setPointerCapture?.(event.pointerId);
     const frame = at(event); drag.current = { frame }; setHeld({ frame, dragging: true }); scrub.drag(frame);
   };
+  const edgeTimer = useRef<number | null>(null);
+  const stopHorizontal = () => {
+    if (edgeTimer.current !== null) cancelAnimationFrame(edgeTimer.current);
+    edgeTimer.current = null;
+  };
+  useEffect(() => stopHorizontal, [session, timeline?.id]);
+  const movePointer = (event: PointerEvent) => {
+    if (drag.current) {
+      const frame = at(event);
+      drag.current.frame = frame;
+      setHeld({ frame, dragging: true });
+      scrub.drag(frame);
+    } else if (!readOnly) editing.pointerMove(event);
+  };
+  const moving = useRef({ movePointer, editing });
+  moving.current = { movePointer, editing };
+  const moveAndScroll = (event: PointerEvent) => {
+    stopHorizontal();
+    movePointer(event);
+    const step = () => {
+      edgeTimer.current = null;
+      const element = scroll.current;
+      // In page mode a dragged playhead already advances the viewport by a full page.
+      if (!element || overview || (drag.current && scrolling === 'page') || (!drag.current && !moving.current.editing.dragging())) return;
+      const box = element.getBoundingClientRect();
+      if (box.width <= HEADER_WIDTH) return;
+      const left = box.left + HEADER_WIDTH + 24;
+      const right = box.right - 24;
+      const edge = event.clientX < left ? event.clientX - left : event.clientX > right ? event.clientX - right : 0;
+      if (!edge) return;
+      const before = element.scrollLeft;
+      element.scrollLeft += Math.sign(edge) * Math.min(32, 3 + Math.abs(edge) / 2);
+      if (element.scrollLeft === before) return;
+      moving.current.movePointer(event);
+      edgeTimer.current = requestAnimationFrame(step);
+    };
+    if (drag.current || editing.dragging()) edgeTimer.current = requestAnimationFrame(step);
+  };
   const release = (event: PointerEvent, cancelled = false) => {
+    stopHorizontal();
     if (!drag.current) return;
     const frame = cancelled ? drag.current.frame : at(event);
     drag.current = null; setHeld({ frame, dragging: false }); scrub.finish(frame);
@@ -670,8 +745,8 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     for (let at = index; at < tracks.length && !isDrawn(tracks[at].id, at); at++) high += extents[at].bottom - extents[at].top;
     return high;
   };
-  return <section ref={root} className="timeline" role="region" aria-label={label ?? labels.title} aria-busy={editing.pending} tabIndex={0} data-timeline={timeline?.id} data-scale={view.scale} data-tool={editing.tool}
-    data-overview={overview || undefined} data-read-only={readOnly || undefined}
+  return <section ref={root} className="timeline" role="region" aria-label={label ?? labels.title} aria-busy={editing.pending || waitingForMonitor || undefined} tabIndex={0} data-timeline={timeline?.id} data-scale={view.scale} data-tool={editing.tool}
+    inert={waitingForMonitor || undefined} data-overview={overview || undefined} data-read-only={readOnly || undefined}
     onFocus={event => { kept.current.focus = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.track ?? null : null; }}
     onBlur={() => { kept.current.focus = null; }}
     onPointerDownCapture={event => { kept.current.press = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.track ?? null : null; }}
@@ -706,7 +781,20 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         ] });
         return;
       }
-      // The clip under the pointer: the element, or on a lane drawn coarsely the clip that lies there.
+      const hit = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-cue], [data-transition]') : null;
+        const item = hit?.dataset.cue ?? hit?.dataset.transition;
+        if (item && timeline) {
+          event.preventDefault();
+          const cue = !!hit?.dataset.cue;
+          const op: Edit = cue ? { edit: 'remove_cue', timeline: timeline.id, id: item } : { edit: 'remove_transition', timeline: timeline.id, id: item };
+          setMenu({ x: event.clientX, y: event.clientY, clipboard: true, items: [{
+            keys: 'Delete', id: cue ? 'delete-cue' : 'delete-transition', label: cue ? words.label.studio.deleteCueHere : words.label.studio.deleteTransitionHere,
+            disabled: editing.pending || hit?.closest<HTMLElement>('[data-track]')?.dataset.locked === 'true',
+            run: () => void editing.apply({ revision, ops: [op] }),
+          }] });
+          return;
+        }
+        // The clip under the pointer: the element, or on a lane drawn coarsely the clip that lies there.
       const clip = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? editing.coarseClip(event) ?? undefined : undefined;
       if (clip && onClipContext && event.target instanceof Element && event.target.closest<HTMLElement>('[data-track]')?.dataset.kind === 'audio') {
         const lane = event.target.closest<HTMLElement>('[data-channel]')?.dataset.channel;
@@ -724,9 +812,21 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       const header = event.target.closest('.timeline-track-header') !== null;
       const addTrack = { id: 'add-subtitle-track', label: labels.addSubtitleTrack, disabled: editing.pending, run: () => editing.addSubtitleTrack(pageLanguage()) };
       const pageItems = header ? trackMenuItems?.(track.dataset.track!) ?? [] : [];
-      if (pageItems.length > 0) {
+      if (header && timeline) {
+        const row = timeline.tracks.find(item => item.id === track.dataset.track);
+        if (!row) return;
+        const remove = () => {
+          const op: Edit = { edit: 'remove_track', timeline: timeline.id, track: row.id };
+          if (row.kind === 'subtitle' ? row.cues.length : row.clips.length) setRemoval({ revision, op });
+          else void editing.apply({ revision, ops: [op] });
+        };
         event.preventDefault();
-        setHeaderMenu({ x: event.clientX, y: event.clientY, label: labels.trackMenu, items: [addTrack, ...pageItems] });
+        setHeaderMenu({ x: event.clientX, y: event.clientY, label: labels.trackMenu, items: [
+          { id: 'add-video-track', label: labels.addVideoTrack, disabled: editing.pending, run: () => addTrackKind('video') },
+          { id: 'add-audio-track', label: labels.addAudioTrack, disabled: editing.pending, run: () => addTrackKind('audio') },
+          addTrack, ...pageItems,
+          { id: 'remove-track', label: labels.removeTrack, disabled: editing.pending || row.locked, run: remove },
+        ] });
         return;
       }
       const items: TrackMenu['items'] = header ? [addTrack]
@@ -740,21 +840,34 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       const box = root.current!.getBoundingClientRect();
       setMenu({ x: event.clientX - box.left, y: event.clientY - box.top, items });
     }}
-    onPointerMove={event => { if (drag.current) { const frame = at(event); drag.current.frame = frame; setHeld({ frame, dragging: true }); scrub.drag(frame); } else if (!readOnly) editing.pointerMove(event); }}
-    onPointerUp={event => { release(event); if (!readOnly) editing.pointerUp(event); }} onPointerCancel={event => { release(event, true); editing.cancel(); }} onLostPointerCapture={editing.cancel}>
+    onPointerMove={moveAndScroll}
+    onPointerUp={event => { release(event); if (!readOnly) editing.pointerUp(event); }} onPointerCancel={event => { release(event, true); editing.cancel(); }} onLostPointerCapture={() => { if (drag.current) { scrub.cancel(); drag.current = null; setHeld(null); } editing.cancel(); }}>
     {!overview && !readOnly && <Toolbar name={timeline?.name ?? labels.title} tool={editing.tool} snapping={editing.snapping} linked={editing.linked} follow={follow}
       onTool={editing.chooseTool} onSnapping={editing.setSnapping} onLinked={editing.setLinked} onZoom={zoom} onFit={fit} onFollow={setFollow} onEditMenu={openEditMenu} onPlaybackMenu={onPlaybackMenu} hideFollow={scrolling !== undefined} curves={curvesOpen} onCurves={onCurves} />}
+    {editingAngles && timeline?.multicam && <AngleEditor id={timeline.id} session={session} bridge={bridge} onClose={() => setEditingAngles(false)} />}
+    {removal && <Sheet title={labels.removeTrack} onClose={() => setRemoval(null)} foot={<>
+      <button type="button" data-first="" onClick={() => setRemoval(null)}>{words.label.cancel}</button>
+      <button type="button" disabled={editing.pending} onClick={() => {
+        setRemoval(null);
+        void editing.apply({ revision: removal.revision, ops: [removal.op] });
+      }}>{labels.removeTrack}</button>
+    </>}>{labels.removeTrackContents}</Sheet>}
     {headerMenu && <CoveringMenu menu={headerMenu} onClose={closeMenu} />}
     {menu && (menu.clipboard ? <CoveringMenu menu={{ ...menu, label: words.label.studio.page.edit }} onClose={closeMenu} /> : <TimelineMenu menu={menu} onClose={closeMenu} />)}
     {timeline && opened && <MarkerDialog key={opened.key} shown={opened} clock={clock ?? timeline.rate}
       clip={opened.clip === null ? null : openedOf ? openedOf.name ?? mediaName(openedOf) : opened.clip}
       onDone={change => markers.change(opened.key, change)} onRemove={() => markers.remove([opened.key])} onClose={() => markers.show(null)} />}
     {timeline && renamed && <RenameClip key={renamed.id} name={renamed.name ?? null} fallback={mediaName(renamed)}
-      onDone={name => void editing.edit([{ op: 'set_clip', timeline: timeline.id, id: renamed.id, name }])} onClose={() => setRenaming(null)} />}
+      onDone={name => editing.edit([{ op: 'set_clip', timeline: timeline.id, id: renamed.id, name }])} onClose={() => setRenaming(null)} />}
     {aligning.status}
     {!overview && <CacheJobBar rendering={cacheRendering} />}
     {editing.problem && <div className="timeline-problem" role="alert"><span>{editing.problem}</span><button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => editing.setProblem(null)}><X size={14} /></button></div>}
-    {!timeline ? <p className="caption timeline-empty">{words.hint.studio.timeline.empty}</p> : <div ref={scroll} className="timeline-scroll" onScroll={onScroll}>
+    {!editing.problem && editing.notice && <div className="timeline-problem" role="status"><span>{editing.notice}</span><button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => editing.setNotice(null)}><X size={14} /></button></div>}
+    {!timeline ? <div className="caption timeline-empty" data-studio-drop=""
+      onDragOver={event => { if (onNewTimeline) event.preventDefault(); }} onDrop={event => { if (onNewTimeline) { event.preventDefault(); onNewTimeline(); } }}>
+      {words.hint.studio.timeline.empty}
+      {onNewTimeline && <button type="button" className="btn" onClick={onNewTimeline}>{words.label.studio.editPage.newTimeline}</button>}
+    </div> : <div ref={scroll} className="timeline-scroll" onScroll={onScroll}>
       <div className="timeline-content" style={{ width: total, minHeight: RULER_HEIGHT + tracks.reduce((sum, track) => sum + (heights[track.id] ?? trackHeight) + (keyHeights.get(track.id) ?? 0), 0), '--scale': view.scale } as CSSProperties}>
         <div className="timeline-ruler-row"><Ruler rate={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
           frame={shown} last={last} onDown={down} onSeek={onSeek} />
@@ -766,7 +879,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
           {markers.shown.length > 0 && <MarkerMarks where="ruler" markers={markers.shown} timeline={timeline} clock={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
             chosen={markers.chosen} disabled={overview || readOnly} snapping={editing.snapping} candidates={markerCandidates}
             onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} />}
-          <div className="timeline-ruler-corner">{!overview && !readOnly && <AddSubtitleTrack onAdd={editing.addSubtitleTrack} disabled={editing.pending} />}</div></div>
+          <div className="timeline-ruler-corner">{!overview && !readOnly && <AddSubtitleTrack onTrack={addTrackKind} onAdd={editing.addSubtitleTrack} disabled={editing.pending} />}</div></div>
         <TimelineClock.Provider value={clock}><AudioPlayhead.Provider value={shown}><ClipKeyTracks.Provider value={keyContext}><OpenRetimeControls.Provider value={retimeOpen}>{tracks.map((track, index) => !isDrawn(track.id, index)
           // A run of tracks that are not drawn is one gap as high as they are, where the first of them would be.
           ? index === 0 || isDrawn(tracks[index - 1].id, index - 1) ? <div key={`gap:${track.id}`} className="timeline-track-gap" data-gap="" aria-hidden="true" style={{ height: gapFrom(index) }} /> : null
@@ -796,7 +909,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         {editing.cuePreview && rows.get(editing.cuePreview.track) && (() => { const item = editing.cuePreview!; const row = rows.get(item.track)!; return <div className="timeline-preview" data-preview={item.id} data-clamped={item.clamped}
           style={{ left: HEADER_WIDTH + item.start * view.scale, width: item.length * view.scale, top: row.top + 4, height: row.height - 8 }} />; })()}
         {editing.preview?.point != null && <div className="timeline-snap" style={{ left: HEADER_WIDTH + editing.preview.point * view.scale }} />}
-        {editing.effectDrop?.preview.map(item => { const row = rows.get(item.track); return row && <div key="effect-preview" className="timeline-preview" data-preview="effect"
+        {editing.effectDrop?.preview.map(item => { const row = rows.get(item.track); return row && <div key={item.id} className="timeline-preview" data-preview="effect"
           style={{ left: HEADER_WIDTH + item.start * view.scale, width: item.length * view.scale, top: row.top + 4, height: row.height - 8 }} />; })}
         {editing.effectDrop?.covered.map(item => { const row = rows.get(item.track); return row && <div key={`effect-covered-${item.id}`} className="timeline-covered" data-covered={item.id}
           style={{ left: HEADER_WIDTH + item.start * view.scale, width: item.length * view.scale, top: row.top + 4, height: row.height - 8 }} />; })}

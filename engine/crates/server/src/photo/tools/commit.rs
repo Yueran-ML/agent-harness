@@ -16,7 +16,10 @@ use crate::session::Kind;
 
 /// The reasons of a transaction's refusal that a refused commit names as they are; any other is
 /// told as `apply`.
-const KNOWN: [&str; 6] = [
+const KNOWN: [&str; 9] = [
+    "layer_hidden",
+    "layer_kind",
+    "too_large",
     "missing_pixels",
     "pixels_format",
     "pixels_size",
@@ -60,7 +63,13 @@ pub fn refusal_of(fault: &Fault) -> ToolRefusal {
     let named = fault
         .data
         .as_ref()
-        .and_then(|data| data.get("reason"))
+        .and_then(|data| {
+            if data.get("reason").and_then(Value::as_str) == Some("out_of_range") {
+                data.get("what")
+            } else {
+                data.get("reason")
+            }
+        })
         .and_then(Value::as_str);
     let reason = named
         .and_then(|named| KNOWN.into_iter().find(|known| *known == named))

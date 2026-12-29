@@ -62,7 +62,7 @@ export function ABCompare({ bridge, identity, value, disabled, apply }: {
     >B</button>
     <button
       type="button"
-      aria-label={t('Copy comparison')}
+      aria-label={t('Copy comparison')} title={t('Copy comparison')}
       onClick={() => {
         entry[entry.selected === 'A' ? 'B' : 'A'] = structuredClone(value);
         redraw(n => n + 1);

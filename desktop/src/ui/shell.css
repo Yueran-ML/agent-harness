@@ -529,6 +529,7 @@ button.task:hover:not(:disabled) {
 
 .banner {
   flex: none;
+  flex-wrap: wrap;
   display: flex;
   align-items: flex-start;
   gap: var(--s4);
@@ -551,7 +552,7 @@ button.task:hover:not(:disabled) {
 }
 
 .banner-words {
-  flex: 1;
+  flex: 1 1 210px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -565,6 +566,7 @@ button.task:hover:not(:disabled) {
 
 /* The page of a task. With a conversation, the field stands at its foot. */
 .stage {
+  container: stage / inline-size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1115,6 +1117,12 @@ button.task:hover:not(:disabled) {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .inspector-dismiss {
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    background: rgb(0 0 0 / 25%);
+  }
   .shell > .inspector {
     position: absolute;
     inset: 0 0 0 auto;
@@ -1144,7 +1152,7 @@ button.task:hover:not(:disabled) {
  * The list of the parts of the settings, at their side. It stays in view as they scroll. Where the
  * sheet is narrow it gives way to a list to choose from, above the parts.
  */
-.settings-layout {
+dialog.sheet:has(> .settings-nav-narrow) {
   container: settings / inline-size;
 }
 
@@ -1197,7 +1205,8 @@ button.task:hover:not(:disabled) {
   display: none;
 }
 
-@container settings (max-width: 680px) {
+/* Includes the sheet padding and the scrollbar beside the settings. */
+@container settings (max-width: 744px) {
   .settings-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
@@ -1209,17 +1218,9 @@ button.task:hover:not(:disabled) {
 
   .settings-nav-narrow {
     display: block;
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: var(--s2) 0;
+    flex: none;
+    padding: 0 var(--s5) var(--s2);
     border-bottom: 1px solid var(--line);
-    background: var(--ink-2);
-  }
-
-  /* A part that is chosen comes to stand under the list, not behind it. */
-  .settings-parts .setting {
-    scroll-margin-top: 56px;
   }
 }
 
@@ -1554,7 +1555,8 @@ select.field {
 
 /* What can be done about what a banner says, beside its words. */
 .banner-actions {
-  flex: none;
+  flex-wrap: wrap;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: var(--s2);
@@ -1568,8 +1570,10 @@ select.field {
   animation: none;
 }
 
-.recent-projects .task-when {
-  max-width: 62%;
+.recent-projects .task-row .task-when {
+  visibility: visible;
+  margin-right: 30px;
+  max-width: 58%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

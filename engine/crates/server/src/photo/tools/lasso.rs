@@ -134,6 +134,9 @@ impl Lasso {
     /// closes, asking what it closes on, if anything.
     fn press(&mut self, begun: Begun, event: &ToolEvent, device: f64) -> Option<Selecting> {
         let at = event.output;
+        if self.settings.polygon && self.trace.is_none() && event.clicks >= 2 {
+            return None;
+        }
         if !self.settings.polygon || self.trace.is_none() {
             self.trace = Some(Trace {
                 begun,
@@ -273,7 +276,7 @@ impl Tool for Lasso {
             } else {
                 Changed::Nothing
             }),
-            PointerKind::Wheel => Ok(Changed::Nothing),
+            PointerKind::Wheel | PointerKind::Leave | PointerKind::Discard => Ok(Changed::Nothing),
         }
     }
 
@@ -496,9 +499,11 @@ mod tests {
             lasso.release(&event(PointerKind::Up, [10.0, 10.0], false, true), 1.0),
             None
         );
-        // With no selection, a click asks nothing either.
+        // Only the commit can tell whether the selection is still empty.
         lasso.press(begun(None), &down([10.0, 10.0]), 1.0);
-        assert_eq!(lasso.release(&up([10.0, 10.0]), 1.0), None);
+        let clear = lasso.release(&up([10.0, 10.0]), 1.0).expect("clear");
+        assert_eq!(clear.mode, Mode::Replace);
+        assert_eq!(clear.picked, Picked::Nothing);
     }
 
     #[test]

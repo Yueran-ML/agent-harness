@@ -9,6 +9,7 @@
  * to it, the pixels that the engine cannot read, and the jobs beneath the viewer.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { HOVER_MS } from '../src/studio/photo/PresetsPanel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keyOf } from '../src/app/keys';
 import { Words } from '../src/app/locale';
@@ -131,6 +132,9 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return { ok: true, result: { width: 160, height: params?.height, png: `${String(params?.media)}-${String(params?.height)}` } };
+      if (method === 'view.viewport' && params?.operation === 'prepare') {
+        return { ok: true, result: { monitor: 'timeline', instance: 1, mode: 'fit', buttons: [], geometry: { surface: [960, 540], picture: [6000, 4000] } } };
+      }
       if (method === 'viewer.photo') {
         const photo = params?.photo;
         if (photo === undefined) return { ok: true, result: shownNow === null ? { monitor: 'timeline', photo: null } : { ...shownNow, ...added } };
@@ -224,8 +228,8 @@ async function mount(project: Project = projectOf(), words: Messages = en, metad
   const studio = <Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />;
   render(words === en ? studio : <Words.Provider value={words}>{studio}</Words.Provider>);
   await settle();
-  // The bar of pages has the only tab of this name until the page is open: its inspector has a Photo tab too.
-  fireEvent.click(screen.getByRole('tab', { name: words.label.studio.page.photo }));
+  const pages = screen.getByRole('tablist', { name: words.label.studio.pages });
+  fireEvent.click(within(pages).getByRole('tab', { name: words.label.studio.page.photo }));
   await settle();
   return engine;
 }
@@ -711,10 +715,11 @@ describe('the stills and the photos', () => {
     expect(one('lightbox-empty').textContent).toBe(en.hint.studio.photoPage.noneShown);
     filter('flag', 'any');
     filter('label', 'any');
-    // Whether a photo is graded waits for grading, and says so.
-    const graded = one('filter-graded') as HTMLInputElement;
-    expect(graded.disabled).toBe(true);
-    expect(graded.closest('label')!.title).toBe(en.hint.studio.photoPage.graded);
+    filter('graded', 'true');
+    expect(shown('lightbox')).toEqual([]);
+    filter('graded', 'false');
+    expect(shown('lightbox')).toEqual(['p1', 'p2', 'p3']);
+    filter('graded', '');
     // The filmstrip keeps the album whole.
     expect(shown()).toEqual(['p1', 'p2', 'p3']);
     // G goes back to the viewer and to the LightBox again, Esc leaves it, and a double-click opens a photo in the viewer.
@@ -746,6 +751,14 @@ describe('the stills and the photos', () => {
     expect(calls(engine.bridge, 'view.viewport')).toEqual([
       { monitor: 'timeline', mode: 'fit' }, { monitor: 'timeline', mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } },
     ]);
+    await engine.event({ kind: 'notification', session: 1, method: 'view.pointer', params: {
+      monitor: 'timeline', instance: 1, event: 1, kind: 'wheel', button: null, buttons: [], delta: 120,
+      inside: true, window: { x: 75, y: 100 }, shift: false, ctrl: false, alt: false, presentation: null,
+    } } as EngineEvent);
+    await settle();
+    expect(calls(engine.bridge, 'view.viewport').at(-1)).toEqual({
+      monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1.1, at: { x: 75.5, y: 100.5 },
+    });
     // The LightBox lies over it, and the photo shown stays the one asked for.
     fireEvent.click(one('lightbox-toggle'));
     fireEvent.click(one('lightbox-toggle'));
@@ -779,8 +792,11 @@ describe('the stills and the photos', () => {
     expect(marked('album-row')).toHaveLength(0);
     const preset = one('preset-card');
     expect(preset.textContent).toContain('Warm Film');
-    fireEvent.mouseEnter(preset);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    vi.useFakeTimers();
+    try {
+      fireEvent.mouseEnter(preset);
+      await act(async () => { await vi.advanceTimersByTimeAsync(HOVER_MS); });
+    } finally { vi.useRealTimers(); }
     await settle();
     expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', preset: { preset: 'builtin:film_warm' } });
     fireEvent.mouseLeave(preset);
@@ -951,7 +967,10 @@ describe('the crop tool', () => {
     expect(marked('crop-panel')).toEqual([]);
     expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1' });
     expect(calls(engine.bridge, 'view.overlay').at(-1)).toEqual({ monitor: 'timeline', overlay: null });
-    expect(calls(engine.bridge, 'view.pointer').at(-1)).toEqual({ monitor: 'timeline', on: false });
+    expect(calls(engine.bridge, 'view.pointer').slice(-2)).toEqual([
+      { monitor: 'timeline', on: false },
+      { monitor: 'timeline', on: true, cursor: 'arrow' },
+    ]);
     expect(engine.project().photos![0].versions[0].frame.crop).toEqual({ x: 0, y: 0, width: 3000, height: 2000 });
   });
 
@@ -993,7 +1012,12 @@ describe('the crop tool', () => {
     fireEvent.click(one('crop-flip-horizontal'));
     await settle();
     expect(frameSet(engine.bridge)).toMatchObject({ turns: 1, flip_horizontal: true });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     fireEvent.click(one('crop-reset'));
+    await settle();
+    expect(frameSet(engine.bridge)).toMatchObject({ turns: 1, flip_horizontal: true });
+    fireEvent.click(one('crop-reset'));
+    expect(confirm).toHaveBeenCalledTimes(2);
     await settle();
     expect(frameSet(engine.bridge)).toEqual({ crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false });
     fireEvent.click(one('crop-turn-left'));
@@ -1120,6 +1144,7 @@ describe('before and after', () => {
     fireEvent.change(one('compare-before'), { target: { value: 'v1' } });
     await settle();
     expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: { version: 1 }, layout: 'split' } });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(marked('version-remove')[1]);
     await settle();
     expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: 'original', layout: 'split' } });
@@ -1198,7 +1223,7 @@ describe('the tools of the Photo page', () => {
     await settle();
     expect(calls(engine.bridge, 'photo.tool')).toEqual([]);
     expect(one('photo-tool-bar').dataset.tool).toBe('brush');
-    expect(one('tool-note').textContent).toBe(en.hint.studio.photoTools['Choose a layer in the Layers panel for this tool.']);
+    expect(one('tool-note').textContent).toBe(en.label.studio.addPixelsFirst);
     await engine.event({ kind: 'notification', session: 1, method: 'photo.job.progress', params: { job: 'pj1', photo: 'p1', kind: 'flatten', stage: 'queued', share: 0 } });
     expect(one('photo-job').closest('.photo-center')).not.toBeNull();
     expect(one('photo-job-kind').textContent).toBe(en.label.studio.photoJobs.Flatten);
@@ -1303,12 +1328,13 @@ describe('the inspector', () => {
     expect(versions()).toEqual([['Version 1', 'true'], ['Warm', null]]);
     fireEvent.click(one('version-add'));
     await settle();
-    expect(last(engine.bridge)).toEqual([{ op: 'add_version', photo: 'p1' }]);
-    expect(versions()).toEqual([['Version 1', 'true'], ['Warm', null], ['Version 3', null]]);
+    expect(last(engine.bridge)).toEqual([{ op: 'add_version', photo: 'p1' }, { op: 'set_version', photo: 'p1', index: 2, name: 'Version 2' }]);
+    expect(versions()).toEqual([['Version 1', 'true'], ['Warm', null], ['Version 2', null]]);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(marked('version-remove')[1]);
     await settle();
     expect(last(engine.bridge)).toEqual([{ op: 'remove_version', photo: 'p1', index: 1 }]);
-    expect(versions()).toEqual([['Version 1', 'true'], ['Version 3', null]]);
+    expect(versions()).toEqual([['Version 1', 'true'], ['Version 2', null]]);
   });
 });
 
@@ -1390,14 +1416,20 @@ describe('the keys of the Photo page', () => {
     expect(calls(engine.bridge, 'history.redo')).toHaveLength(1);
     expect(card('p1').querySelector('[data-test="photo-rating"]')!.textContent).toBe('★★★★★');
     fireEvent.click(row('Trip'));
+    const before = applied(engine.bridge).length;
     press('Delete');
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(before);
+    press('Delete', {}, card('p1'));
     await settle();
     expect(last(engine.bridge)).toEqual([{ op: 'take_photos', album: 'l5', photos: ['p1'] }]);
     expect(shown()).toEqual(['p2']);
     fireEvent.click(one('album-all'));
     const sent = applied(engine.bridge).length;
     press('Delete');
-    expect(one('confirm-remove-words').textContent).toBe(en.hint.studio.photoPage.removePhotos);
+    expect(marked('confirm-remove-words')).toHaveLength(0);
+    press('Delete', {}, card('p1'));
+    expect(one('confirm-remove-words').textContent).toBe(`${en.hint.studio.photoPage.removePhotos} (1)`);
     expect(applied(engine.bridge)).toHaveLength(sent);
     // While the question is asked, the keys are not the page's.
     press('4');
@@ -1416,7 +1448,7 @@ describe('the keys of the Photo page', () => {
     expect(button('remove-photos').title).toBe(`${labels.removePhotos} (⌫)`);
     fireEvent.click(row('Trip'));
     expect(button('remove-photos').title).toBe(`${labels.removeFromAlbum} (⌫)`);
-    press('Backspace');
+    press('Backspace', {}, card('p1'));
     await settle();
     expect(last(engine.bridge)).toEqual([{ op: 'take_photos', album: 'l5', photos: ['p1'] }]);
     cleanup();
@@ -1847,14 +1879,14 @@ describe('the order of the photos of an album', () => {
     await mount(inOrder());
     expect([button('move-earlier').title, button('move-later').title]).toEqual([`${labels.moveEarlier} (⌥←)`, `${labels.moveLater} (⌥→)`]);
     const keys = document.querySelector<HTMLElement>('.photo-keys')!.title;
-    expect(keys).toContain('the arrow keys move along the filmstrip, ⌥ with the arrow keys moves the photos chosen within the album');
+    expect(keys).toContain('the arrow keys move along the filmstrip, ⌥ with the arrow keys moves the selected photos within the album');
     expect(keys).toContain('⇧⌘C copies its settings');
     expect(keys).not.toMatch(/Alt|Ctrl/);
     cleanup();
     (window as { clavilux?: unknown }).clavilux = { platform: 'win32' };
     await mount(inOrder());
     expect([button('move-earlier').title, button('move-later').title]).toEqual([`${labels.moveEarlier} (Alt+←)`, `${labels.moveLater} (Alt+→)`]);
-    expect(document.querySelector<HTMLElement>('.photo-keys')!.title).toContain('Alt with the arrow keys moves the photos chosen within the album');
+    expect(document.querySelector<HTMLElement>('.photo-keys')!.title).toContain('Alt with the arrow keys moves the selected photos within the album');
     // Each language takes the key that is held as the system writes it.
     expect(zhCN.hint.studio.photoPage.keys('⌥', '⇧⌘C', '⇧⌘V', '⇧⌘S', '⇧⌘E')).toContain('，⌥ 加方向键在相册内移动选中的照片，');
     expect(ja.hint.studio.photoPage.keys('⌥', '⇧⌘C', '⇧⌘V', '⇧⌘S', '⇧⌘E')).toContain('、⌥ と矢印キーで選んだ写真をアルバム内で移動し、');
@@ -1899,12 +1931,13 @@ describe('media that a photo uses, in the media pool', () => {
       ok: false, error: { code: -32001, message: `media ${media} is used by ${by}`, data: { reason: 'in_use', what: 'media', id: media, by } },
     }));
     render(<MediaPool media={MEDIA} bins={[]} timelines={[]} proxies={{}} loaded={null} bridge={{ call, onEvent: () => () => {} }} session={1}
-      onImport={() => {}} onLoad={() => {}} onMakeAgain={() => {}} photos={[edited, ...PHOTOS.slice(1)]} />);
+      onImport={() => {}} onLoad={() => {}} onMakeAgain={() => {}} photos={[edited]} />);
     const item = document.querySelector<HTMLElement>(`[data-media="${media}"]`)!;
     fireEvent.click(item);
     fireEvent.keyDown(item, { key: 'Delete' });
     await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { ops: [{ op: 'remove_media', id: media }] }, { expectedSession: 1 });
+    if (by === 'c7') expect(call).toHaveBeenCalledWith('transaction.apply', { ops: [{ op: 'remove_media', id: media }] }, { expectedSession: 1 });
+    else expect(call).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toContain(said);
   });
 
@@ -1972,7 +2005,7 @@ describe('the import of photos', () => {
     fireEvent.click(one('import-start'));
     await settle();
     expect(shell.importAppleLibrary).toHaveBeenCalledWith({ language: 'en', hidden: true, people: true });
-    expect(one('import-phase').textContent).toBe('Starting the import…');
+    expect(one('import-phase').textContent).toBe('Choose the source in the file dialog…');
     expect([button('import-library').disabled, button('import-folder').disabled]).toEqual([true, true]);
     shell.engine.event({ kind: 'photo-import', session: 1, phase: 'photos', done: 3, total: 10 });
     expect(one('import-phase').textContent).toBe('Adding photos');
@@ -2111,6 +2144,7 @@ describe('the Photo tab, the settings and the export of the page', () => {
     fireEvent.click(one('inspector-tab-photo'));
     const field = one('basic-value-exposure') as HTMLInputElement;
     expect(field.value).toBe('0.00');
+    field.focus();
     fireEvent.change(field, { target: { value: '0.75' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     await settle();

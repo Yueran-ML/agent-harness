@@ -1,6 +1,6 @@
 # What `clavilux qq` loads: the base program without what changes files, runs commands, reaches
 # GitHub, hands work to other agents or loads skills, and the assistant that its owner and the
-# people of its groups talk to in QQ. A chat in QQ is quick: the model thinks not at all. The
+# people of its groups talk to in QQ. Reasoning follows the configured service. The
 # agent of the owner reads the files of its own directory, and the agent of a group reads
 # nothing. Neither is given the instructions that the user keeps for their own work. Its
 # directory lies apart from the home of the program, where CLAVILUX_QQ_HOME says.
@@ -53,6 +53,5 @@ patch:
             provider: deepseek
             model: ${CLAVILUX_MODEL:-deepseek-flash}
             context_window: ${CLAVILUX_CONTEXT_WINDOW:-1048576}
-            reasoning: "off"
           cwd: ${CLAVILUX_QQ_HOME}
           home: ${CLAVILUX_HOME}

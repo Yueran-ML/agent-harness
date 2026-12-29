@@ -224,7 +224,7 @@ def test_the_status_segment_reports_completed_work_including_cached_and_skipped(
 def test_several_runs_get_one_short_status_segment(log: Session) -> None:
     assert (
         status(log, MODEL, None, busy=True, runs=(summary(), summary()))
-        == f"{MODEL.model} | 2 workflows running | esc stops"
+        == f"working · esc stops | {MODEL.model} | 2 workflows running"
     )
 
 
@@ -290,7 +290,10 @@ async def test_leaving_asks_about_all_runs_of_the_program_and_no_keeps_the_conve
             "They can be resumed with /workflows resume ID. [y/n]"
         )
         await at.draws("[y/n]")
-        at.type(answer)
+        if answer == ESCAPE:
+            at.type(answer)
+        else:
+            at.enter(answer)
         if answer != "y":
             # The question stays above the prompt; the keys that answer it leave the prompt.
             await until(lambda: not any(line.startswith("[y/n]") for line in at.window()))
@@ -325,7 +328,7 @@ async def test_one_run_is_asked_about_in_the_singular(harness: Harness) -> None:
             "It can be resumed with /workflows resume ID. [y/n]"
         )
         await at.draws("[y/n]")
-        at.type("y")
+        at.enter("y")
         assert await asyncio.wait_for(running, WAIT) == 0
     assert service.calls == [("stop", RUN_ID), ("wait", RUN_ID)]
 
@@ -348,7 +351,7 @@ async def test_leaving_waits_for_every_run_and_goes_past_one_that_does_not_end_p
         # A run that has ended and only tells its conversation is not running.
         await at.sees("4 workflows are running.")
         await at.draws("[y/n]")
-        at.type("y")
+        at.enter("y")
         assert await asyncio.wait_for(running, WAIT) == 0
         seen = at.seen()
     # A run that is stopping already is not stopped again; every run is waited for.
@@ -411,7 +414,10 @@ async def test_run_questions_are_answered_at_the_terminal_with_only_the_offered_
         assert "[review · reader] bash asks for a yes:" in at.seen()
         assert "    git status\n    line<U+001B>[2A\nNo rule allows it." in at.seen()
         assert ("every agent of this run" in at.seen()) == (longer is not None)
-        at.type(key)
+        if key == ESCAPE:
+            at.type(key)
+        else:
+            at.enter(key)
         assert await asyncio.wait_for(answering, WAIT) == answer
         prompt.put_away()
         await waiting
@@ -432,7 +438,7 @@ async def test_questions_wait_in_turn_and_withdrawing_one_releases_the_next(log:
             await first
         await at.sees("(the workflow question was withdrawn)")
         await at.draws("[y/n]")
-        at.type("y")
+        at.enter("y")
         assert await asyncio.wait_for(second, WAIT) == "allowed-once"
         prompt.put_away()
         await waiting
@@ -454,7 +460,7 @@ async def test_withdrawing_a_queued_question_does_not_answer_the_question_on_scr
             await queued
         assert not first.done()
         assert "review · queued" not in at.seen()
-        at.type("r")
+        at.enter("r")
         assert await asyncio.wait_for(first, WAIT) == "allowed-for-run"
         prompt.put_away()
         await waiting
@@ -480,7 +486,7 @@ async def test_the_root_listener_answers_questions_of_runs_after_a_session_switc
         await until(lambda: len(service.adoptions) == 2)
         asking = asyncio.ensure_future(harness.ctx.serial(WORKFLOW_ASK, question(original.session)))
         await at.draws("[y/r/n]")
-        at.type("n")
+        at.enter("n")
         assert await asyncio.wait_for(asking, WAIT) == "rejected"
         at.type(CTRL_D)
         await asyncio.wait_for(running, WAIT)
@@ -571,7 +577,7 @@ async def test_a_question_without_a_target_says_only_who_asks_and_why(log: Sessi
         answering = asyncio.ensure_future(RunResponder(prompt)(asked))
         await at.draws("[y/n]")
         assert "bash asks for a yes:\nNo rule allows it.\n" in at.seen()
-        at.type("y")
+        at.enter("y")
         assert await asyncio.wait_for(answering, WAIT) == "allowed-once"
         prompt.put_away()
         await waiting
@@ -647,7 +653,7 @@ async def test_explicit_stop_and_resume_travel_from_keys_to_real_journal_without
             at.type(CTRL_D)
             await at.sees("1 workflow is running. Leave and stop it?")
             await at.draws("[y/n]")
-            at.type("y")
+            at.enter("y")
             assert await asyncio.wait_for(running, WAIT) == 0
             # Leaving waited until the run had put its work away and told its conversation.
             final = store.read(store.files(agent.cwd, successor.id))

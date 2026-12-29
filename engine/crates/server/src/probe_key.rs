@@ -144,7 +144,13 @@ impl Probe {
             .map_err(|message| super::drawing(&message))?;
             drawing.grading.update(gpu, &drawn_project, index);
             super::hooked(drawing);
-            told.grade(&drawn_project, &drawing.grading, of.frame);
+            if told.grade(&drawn_project, &drawing.grading, of.frame) || told.provisional {
+                return Err(Fault::new(
+                    crate::rpc::REFUSED,
+                    "video effects are still being prepared; retry analysis",
+                )
+                .with_data(serde_json::json!({"reason": "provisional"})));
+            }
             let crate::render::Told {
                 mut scene,
                 mut clips,

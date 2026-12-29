@@ -63,7 +63,10 @@ async def answered(
     waiting = asyncio.ensure_future(responder.prompt.line())
     answering = asyncio.ensure_future(responder(asked))
     await at.draws(mark)
-    at.type(key)
+    if key == ESCAPE:
+        at.type(key)
+    else:
+        at.enter(key)
     try:
         return await asyncio.wait_for(answering, 5)
     finally:
@@ -107,6 +110,7 @@ async def test_the_question_names_what_cannot_be_seen_in_what_is_asked_about(
 
         await at.sees(
             "bash asks for a yes:\n"
+            "    Check: network\n"
             "    python setup<U+200B>.py\n"
             "    git push <U+202E>gro.live<U+202C>\n"
             "    echo <U+001B>[2A<U+001B>[2Kgit status<U+000D>ls<U+2028>pwd\n"
@@ -168,8 +172,11 @@ async def only_yes_and_no(at: Desk, responder: Responder, asked: ApprovalRequest
     answering = asyncio.ensure_future(responder(asked))
     await at.draws("[y/n]")
 
-    # The key of the longer yes is no answer here. The next key is.
-    at.type("ay")
+    # The longer yes is unavailable. Require a separate affirmative answer.
+    at.enter("a")
+    await at.sees("Draft saved.")
+    assert not answering.done()
+    at.enter("y")
 
     assert await asyncio.wait_for(answering, 5) == "allowed-once"
     await at.sees("(allowed, this once)\n")

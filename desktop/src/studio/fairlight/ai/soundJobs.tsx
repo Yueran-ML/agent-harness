@@ -1,3 +1,4 @@
+import { ModelSetup } from '../../ai/ModelSetup';
 /**
  * What the AI Audio Assistant, the Dialogue Matcher and the AI Music Editor share (spec of the video AI round, §7.1, §15.5–§15.7,
  * §17.2): a video job asked and followed to its end, what is installed of the models that a kind of job runs, a transaction sent at
@@ -5,7 +6,6 @@
  * words of the video jobs (`messages/videoAi.ts`).
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Download } from 'lucide-react';
 import { useWords } from '../../../app/locale';
 import { VIDEO_AI_REASONS, type VideoAiReason } from '../../../messages/videoAi';
 import { problemOf, type AiBridge, type AiContext } from '../../ai/context';
@@ -198,14 +198,15 @@ export function refusalText(failure: unknown, hints: VideoAiHints): string {
 }
 
 /**
- * Take back the latest step only at the revision of the caller's step (`history.undo`): the revision that the undo
- * made, or null where there was nothing to take back or the engine refused, which `onProblem` says.
+ * Use the original commit revision even after background analysis. The engine checks the latest undoable
+ * step under its lock and rejects intervening edits. Return 'stale' for the caller's feature-specific warning.
  */
-export async function undoLast(bridge: AiBridge, session: number, revision: number, hints: VideoAiHints, onProblem: (problem: string) => void): Promise<number | null> {
+export async function undoLast(bridge: AiBridge, session: number, revision: number, hints: VideoAiHints, onProblem: (problem: string) => void): Promise<number | 'stale' | null> {
   try {
     const stepped = await callEngine(bridge, 'history.undo', { revision }, { expectedSession: session });
     return stepped.done === null ? null : stepped.revision;
   } catch (failure) {
+    if (isStale(failure)) return 'stale';
     onProblem(refusalText(failure, hints));
     return null;
   }
@@ -221,7 +222,7 @@ const BAR: CSSProperties = { flex: '1 1 60px', minWidth: 60, accentColor: 'var(-
 /**
  * How a job stands, in the words of the job bar (`ai/reasons.ts`): while it is asked, waits or runs, its kind, its stage (`queued`
  * before it is told of), how far it has come and the time it has left, with Cancel where it may be stopped here; once it has failed
- * or was cancelled, how it ended and why, with Download where a model is missing. Nothing for a job that ended well, whose result the
+ * or was canceled, how it ended and why, with Download where a model is missing. Nothing for a job that ended well, whose result the
  * part shows itself, nor where there is no job.
  */
 export function JobState({ job, running, test, onCancel, onDownload }: {
@@ -230,7 +231,7 @@ export function JobState({ job, running, test, onCancel, onDownload }: {
   /** The name that the tests find it by (`data-test`), and its parts by `<test>-stage`, `<test>-share` and so on. */
   test: string;
   onCancel?: () => void;
-  onDownload: () => void;
+  onDownload: (id?: string) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.videoAi;
@@ -257,9 +258,8 @@ export function JobState({ job, running, test, onCancel, onDownload }: {
   const why = hints[reasonHint(failed ? job.reason : 'cancelled')];
   return <div className="inspector-problem" role={failed ? 'alert' : 'status'} data-outcome={job.outcome} data-test={`${test}-ended`}>
     <p title={job.message} data-test={`${test}-why`}>{`${name === null ? '' : `${name} · `}${labels[outcomeLabel(job.outcome)]} · ${why}`}</p>
-    {failed && job.reason === 'model' && <button type="button" className="btn" onClick={onDownload} data-test={`${test}-download`}>
-      <Download size={13} aria-hidden="true" />{words.label.studio.soundAi.Download}
-    </button>}
+    {failed && job?.reason?.startsWith('model_') && job.message && <p className="caption" lang="en">{job.message}</p>}
+    {failed && job.reason === 'model' && <ModelSetup ids={typeof job.result?.model === 'string' ? [job.result.model] : []} open={onDownload} test={`${test}-download`} />}
   </div>;
 }
 
@@ -272,15 +272,13 @@ export function MissingModels({ missing, sentence, test, onDownload }: {
   missing: readonly MissingModel[];
   sentence?: string;
   test: string;
-  onDownload: () => void;
+  onDownload: (id?: string) => void;
 }) {
   const words = useWords();
   if (missing.length === 0) return null;
   return <div className="inspector-problem" role="note" data-test={test}>
     <p>{sentence ?? words.hint.studio.soundAi['A model that this needs is not installed.']}</p>
     <p className="caption" data-test={`${test}-missing`}>{missing.map(model => model.title).join(' · ')}</p>
-    <button type="button" className="btn" onClick={onDownload} data-test={`${test}-download`}>
-      <Download size={13} aria-hidden="true" />{words.label.studio.soundAi.Download}
-    </button>
+    <ModelSetup ids={missing.map(model => model.id)} open={onDownload} test={`${test}-download`} />
   </div>;
 }

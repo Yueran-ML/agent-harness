@@ -34,6 +34,7 @@ from support.loop import Harness, idle
 @dataclass
 class _Session:
     delegation_depth: int = 0
+    id: str = "test-session"
 
 
 @dataclass

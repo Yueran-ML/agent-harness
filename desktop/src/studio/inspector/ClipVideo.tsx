@@ -111,7 +111,7 @@ export function ClipVideo({ clips, timeline, commit, media = [], frame = 0, onSe
     {cropped('crop-top', 'crop.top', labels.cropTop)}
     {cropped('crop-bottom', 'crop.bottom', labels.cropBottom)}
     {cropped('crop-softness', 'crop.softness', labels.softness)}
-    {engine && retimed.length > 0 && <ClipStabilize clips={retimed} timeline={timeline} commit={commit}
+    {engine && retimed.length > 0 && <ClipStabilize media={media} clips={retimed} timeline={timeline} commit={commit}
       bridge={engine.bridge} session={engine.session} revision={engine.revision} />}
     {retimed.length > 0 && <>
       <h3 className="inspector-section">{labels.retimeAndScaling}</h3>

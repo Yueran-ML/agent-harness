@@ -807,13 +807,13 @@ impl Follow {
     ) -> Result<Option<Mesh>, InferError> {
         let faces = finder.faces(picture, frame)?;
         self.since = 0;
-        let (anchor, reach) = self
-            .last
-            .as_ref()
-            .map_or((self.anchor, f32::INFINITY), |last| {
+        let (anchor, reach) = self.last.as_ref().map_or(
+            (self.anchor, picture.width.min(picture.height) as f32 * 0.2),
+            |last| {
                 let rect = box_of(last).rect;
                 (middle(rect), 2.0 * rect[2].max(rect[3]))
-            });
+            },
+        );
         let Some(face) = nearest(&faces, anchor, reach) else {
             return Ok(None);
         };
@@ -1076,8 +1076,8 @@ impl Watch for Job<'_, '_> {
         }
     }
 
-    fn tell(&mut self, share: f64, written: bool) {
-        let done = written.then(|| self.series.done());
+    fn tell(&mut self, share: f64, _written: bool) {
+        let done = Some(self.series.done());
         (self.context.progress)(Progress {
             stage: TRACKING,
             share: share.clamp(0.0, 1.0),

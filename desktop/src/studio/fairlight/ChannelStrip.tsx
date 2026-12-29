@@ -1,8 +1,13 @@
+import { colonAfter } from '../../messages/spacing';
+import { automationDescription } from './words';
 import { useAutomationTouch } from './AutomationTouch';
 import { callEngine, type AutomationArm, type LanesOf } from '../engine';
 import { useShowAutomation } from './ShowAutomationMenu';
 import { laneValue } from './automation';
 import { useState, type PointerEvent } from 'react';
+import { contextClick } from '../clicks';
+import { EffectWindow } from './EffectWindow';
+import { useOverlay } from '../../app/overlay';
 import { createPortal } from 'react-dom';
 import { sameChannels, stripChannels, useMeterReading, type MeterSource } from './audioReadings';
 import { NameField } from '../media/NameField';
@@ -65,8 +70,11 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
   const faderValue=automation?.reading(target,baseFader)??baseFader;
   const baseMute=(automation?.enabled??true)&&strip.arm!=='off'?laneValue(strip.lanes?.mute,seconds,strip.mute?1:0)>=.5:strip.mute;
   const muted=(automation?.reading({of,path:'mute'},Number(baseMute),{kind:'switch',scale:'linear'})??Number(baseMute))>=.5;
+  const muteStatus = automation?.status({ of, path: 'mute' });
+  const muteRead = !recording && automation?.enabled !== false && strip.arm !== 'off' && !!strip.lanes?.mute;
   const instantMute=()=>automation?.instant({of,path:'mute'},muted?0:1);
   const [duckerOpen, setDuckerOpen] = useState(false);
+  useOverlay(duckerOpen);
   const showMenu = useShowAutomation(), failure = useFailureText(), [autoProblem, setAutoProblem] = useState<string | null>(null);
   // The strip's Auto button (p. 3908): every enabled parameter of the strip into Preview, each at
   // the value it plays now.
@@ -88,7 +96,7 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
     }
   };
   const automationState = automation?.status(target);
-  // The Track FX of models of a track of sound, beside the Ducker (spec of the video AI round, §17.1): none without an AI context.
+  // The Track FX of models of a audio track, beside the Ducker (spec of the video AI round, §17.1): none without an AI context.
   const ai = useAiContext();
   const aiTrack = ai === null || strip.kind !== 'track' ? undefined : processorContext.timeline.tracks.find(each => each.id === strip.id);
   const trackFx = ai === null || aiTrack === undefined || aiTrack.kind !== 'audio' ? null : <TrackAiFx bridge={ai.bridge} session={ai.session}
@@ -97,18 +105,18 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
   return <article className="mixer-strip" data-mixer-strip={strip.key} data-selected={selected || undefined} data-disabled={!strip.enabled || undefined}
     data-recording={automationState==='write'||undefined} data-preview={automationState==='preview'||undefined}
     data-automated={automationState==='read'||undefined} data-trim={trim||undefined} aria-label={strip.name} onClick={event => { if (event.target === event.currentTarget) onSelect(event); }}
-    onDragOver={event => { if (event.dataTransfer.types.includes('application/x-clavilux-mixer-order')) event.preventDefault(); }}
+    data-studio-drop="" onDragOver={event => { if (event.dataTransfer.types.includes('application/x-clavilux-mixer-order')) event.preventDefault(); }}
     onDrop={event => { const raw = event.dataTransfer.getData('application/x-clavilux-mixer-order'); if (!raw) return; event.preventDefault(); try { const keys: unknown = JSON.parse(raw); if (Array.isArray(keys) && keys.every(k => typeof k === 'string')) onReorder?.(keys, strip.key); } catch { /* Ignore unrelated drags. */ } }}>
     <div className="mixer-strip-color" style={{ background: strip.color }}><StripCopy context={processorContext}>{strip.kind === 'track' ? 'A' : 'B'}{strip.number}</StripCopy></div>
     <dl className="mixer-summary">
-      <div data-core data-section="input"><dt>{t('Input')}</dt><dd><button type="button" aria-label={`${t('Path Settings')} ${strip.name}`} onClick={event => {
+      <div data-core data-section="input"><dt>{t('Input')}</dt><dd><button type="button" aria-label={`${t('Path Settings')} ${strip.name}`} title={`${t('Path Settings')} ${strip.name}`} onClick={event => {
         const rect = event.currentTarget.getBoundingClientRect(); setPathOpen(pathOpen ? null : { x: Math.max(8, Math.min(window.innerWidth - 220, rect.left)), y: Math.max(8, Math.min(window.innerHeight - 240, rect.bottom)) });
       }}>{t('Audio')}</button></dd></div>
       {strip.kind === 'track' && <div data-section="trackfx"><dt>{t('Track FX')}</dt><dd><button type="button" onClick={() => setDuckerOpen(true)}>{t('Ducker')}</button>{trackFx}</dd></div>}
-      <div data-core data-section="order"><dt>{t('Order')}</dt><dd><select aria-label={`${t('Order')} ${strip.name}`} disabled={strip.locked} value={(model?.order ?? ORDERINGS[0]).join(',')}
+      <div data-core data-section="order"><dt>{t('Order')}</dt><dd><select aria-label={`${t('Order')} ${strip.name}`} title={`${t('Order')} ${strip.name}`} disabled={strip.locked} value={(model?.order ?? ORDERINGS[0]).join(',')}
         onChange={event => onStripSetting('order', event.target.value.split(','), {})}>{ORDERINGS.map(order => <option key={order.join(',')} value={order.join(',')}>{order.map(s => s === 'fx' ? 'FX' : s === 'eq' ? 'EQ' : 'DY').join(' › ')}</option>)}</select></dd></div>
       <div data-core data-insert-slots data-section="effects"><dt>{t('Effects')}</dt><dd><InsertSlots {...processorContext} /></dd></div>
-      <div data-core data-section="effectsIn"><dt>{t('Effects In')}</dt><dd><button type="button" className="effects-in" aria-label={`${t('Effects In')} ${strip.name}`} aria-pressed={model?.inserts_on !== false}
+      <div data-core data-section="effectsIn"><dt>{t('Effects In')}</dt><dd><button type="button" className="effects-in" aria-label={`${t('Effects In')} ${strip.name}`} title={`${t('Effects In')} ${strip.name}`} aria-pressed={model?.inserts_on !== false}
         disabled={recording||strip.locked||(automation?.enabled!==false&&!processorWritable(strip, 'inserts_on'))} onClick={event => onStripSetting('inserts_on', model?.inserts_on === false, event)}>{t(model?.inserts_on === false ? 'Off' : 'On')}</button></dd></div>
       <div data-core data-section="dynamics"><dt>{t('Dynamics')}</dt><dd><ProcessorThumbnail name={strip.name} module="dynamics" openOnClick={compact} on={model?.dynamics?.on ?? false} disabled={strip.locked||(!recording&&automation?.enabled!==false&&!processorWritable(strip, 'dynamics'))}
         settings={model?.dynamics ?? defaultDynamics()} onPaste={(settings, modifiers) => onStripSetting('dynamics', settings, modifiers, true)}
@@ -124,7 +132,7 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
     {strip.kind==='track'&&<GroupLabel track={strip.id}/>}
     {pathOpen && createPortal(<PathSettings context={processorContext} stripKey={strip.key} anchor={pathOpen} onClose={() => setPathOpen(null)} />, document.body)}
     {sendsOpen && <SendWindow context={processorContext} stripKey={strip.key} onClose={() => setSendsOpen(false)} />}
-    {duckerOpen && createPortal(<aside role="dialog" aria-label={`${t('Ducker')} ${strip.name}`} className="processor-window" style={{ left: 100, top: 100 }}><button type="button" aria-label={t('Close processor')} onClick={() => setDuckerOpen(false)}>×</button><DuckerPanel {...processorContext} /></aside>, document.body)}
+    {duckerOpen && <EffectWindow title={t('Ducker') + ' · ' + strip.name} close={() => setDuckerOpen(false)}><DuckerPanel {...processorContext} /></EffectWindow>}
     {renaming ? <NameField name={strip.name} onCancel={() => setRenaming(false)} onCommit={onRename} />
       : <button type="button" className="mixer-name" draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify(selectedKeys.includes(strip.key) ? selectedKeys : [strip.key]))} onClick={event => onSelect(event)} onDoubleClick={() => { if (!strip.locked) setRenaming(true); }}>{strip.name}</button>}
     {automation?.enabled&&<div className="mixer-arm"><button disabled={strip.locked} aria-pressed={strip.arm===true}
@@ -139,13 +147,14 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
           onClick={e => { onArm?.(arm, e); setMenu(null); }}>{t(arm === 'safe' ? 'Safe' : 'Bypass')}</button>)}
         <button type="button" role="menuitem" onClick={() => setMenu(null)}>{t('Cancel')}</button>
       </PortalMenu>}</div>}
-    <div className="mixer-switches">{(['solo', 'mute'] as const).map(field => <button key={field} type="button" disabled={strip.locked}
+    <div className="mixer-switches">{(['solo', 'mute'] as const).map(field => <button key={field} type="button" disabled={strip.locked || (field === 'mute' && muteRead)}
       aria-label={`${t(field)} ${strip.name}`} aria-pressed={field==='mute'?muted:strip[field]} data-safe={field === 'solo' && strip.safe || undefined}
-      data-automation-state={field === 'mute' ? automation?.status({ of, path: 'mute' }) ?? undefined : undefined}
+      aria-description={field === 'mute' ? automationDescription(t, muteStatus) : undefined}
+      data-automation-state={field === 'mute' ? muteStatus ?? undefined : undefined}
       onContextMenu={field === 'mute' ? showMenu.open({ of, path: 'mute' }) : undefined}
-      title={field === 'solo' ? `${t('Solo Safe')}: ${shortcutOf('Ctrl+Shift')}` : t('mute')}
-      onPointerDown={event => {if(field==='mute'&&recording){event.preventDefault();instantMute();}else onSweep(field === 'solo' && ctrlHeld(event) && event.shiftKey ? 'solo_safe' : field, event);}}
-      onPointerEnter={event => {if(!recording)onEnter(field, event);}}
+      title={field === 'solo' ? `${t('Solo Safe')}: ${shortcutOf('Ctrl+Shift')}` : muteRead ? t('Mute is controlled by automation.') : t('mute')}
+      onPointerDown={event => {if(event.button!==0 || contextClick(event) || (field==='mute'&&muteRead))return;if(field==='mute'&&recording){event.preventDefault();instantMute();}else onSweep(field === 'solo' && ctrlHeld(event) && event.shiftKey ? 'solo_safe' : field, event);}}
+      onPointerEnter={event => {if(!recording && (field!=='mute' || !muteRead))onEnter(field, event);}}
       onClick={event => { if(event.detail===0&&field==='mute'&&recording){instantMute();return;} if (event.detail === 0) onToggle(field === 'solo' && ctrlHeld(event) && event.shiftKey ? 'solo_safe' : field, event); }}>{field === 'solo' ? strip.safe ? 'S·' : 'S' : 'M'}</button>)}
       {showMenu.menu}</div>
     <div className="mixer-fader-meter" onContextMenu={event => {
@@ -166,6 +175,6 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
         onCommit={(v,m)=>{if(recording)automation!.instant(target,v);else onCommit(v,m);}} isActive={()=>recording?automation!.active(target):isActive()} />
       <StripMeter strip={strip} source={meters} prefader={prefader} shadow={shadow} />
     </div>
-    {reading.automated && <small className="mixer-automation" title={t('Automation controls playback. Static settings do not replace the lane.')}>{t('Automation controls playback')}<br />{t('Base value')}: {formatDb(strip.db)} dB</small>}
+    {reading.automated && <small className="mixer-automation" title={t('Automation controls playback. Static settings do not replace the lane.')}>{t('Automation controls playback')}<br />{colonAfter(t('Base value'))}{formatDb(strip.db)} dB</small>}
   </article>;
 }

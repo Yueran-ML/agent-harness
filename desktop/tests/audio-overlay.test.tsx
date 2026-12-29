@@ -76,6 +76,16 @@ it('restores on pointercancel and unmount using the captured session', async () 
   }
 });
 
+it('draws a constant gain across the full clip and keeps both handles for empty fades', () => {
+  mount(-6, false, { reverse: true });
+  const line = screen.getByTestId('volume-line-a1c');
+  const visible = line.querySelector('.audio-gain-visible')!.getAttribute('d');
+  expect(visible).toMatch(/^M0,[\d.]+H240$/);
+  expect(line.querySelector('.audio-gain-hit')!.getAttribute('d')).toBe(visible);
+  expect(line.querySelectorAll('.audio-fade-handle')).toHaveLength(2);
+  expect(line.querySelector('.audio-fade-curve')).toBeNull();
+});
+
 it('uses source samples for Alt-add on a reversed speed clip, and isolates Delete from clip commands', async () => {
   const { call } = mount(0, false, { speed: { num: 2, den: 1 }, reverse: true });
   fireEvent.click(screen.getByRole('button', { name: 'Snapping' }));

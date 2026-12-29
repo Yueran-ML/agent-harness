@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { deletingKey, onMac } from '../../app/system';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Hand, MousePointer2, X } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
@@ -51,7 +52,7 @@ export interface NodeLuts {
  */
 export class NodeViews {
   zoom = 1;
-  copied: { grade: Target; node: string; defaults?: boolean } | null = null;
+  copied: { grade: Target; node: string; snapshot?: GradeNode; defaults?: boolean } | null = null;
 }
 
 /** Where the nodes of a grade lie that the project gives a place (`pos`); the others the editor lays out. */
@@ -177,6 +178,8 @@ const GradeGraph = memo(function GradeGraph({ layout, zoom, shown, onLabel }: {
           matched ? labels.matched : '',
           keyed ? labels.keyframesPanel.keyed : '']
           .filter(Boolean).join(' · ')}</title>
+        {!name && <rect x={x} y={y - 20} width={NODE_WIDTH} height={20} fill="transparent"
+          onDoubleClick={() => onLabel(node.id)} data-test="node-label-empty" />}
         {name && <text className="color-node-label" x={x + NODE_WIDTH / 2} y={y - 6} textAnchor="middle" data-test="node-label"
           onDoubleClick={() => onLabel(node.id)}>{shownLabel(name)}</text>}
         <rect className="color-node-card" x={x} y={y} width={NODE_WIDTH} height={NODE_HEIGHT} rx={5} />
@@ -308,17 +311,21 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
     [grade, current, others]);
   const setOthers = useCallback((ids: Iterable<string>) => setChosen({ key: gradeKey, ids: new Set(ids) }), [gradeKey]);
 
+  const zoomAnchor = useRef<{ client: Point; graph: Point } | undefined>(undefined);
   const setZoom = useCallback((next: number, around?: { client: Point; graph: Point }) => {
     const value = Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, next));
     views.zoom = value;
+    zoomAnchor.current = around;
     setZoomState(value);
-    const element = canvas.current;
-    if (element && around) {
-      const box = element.getBoundingClientRect();
-      element.scrollLeft = around.graph.x * value - (around.client.x - box.left);
-      element.scrollTop = around.graph.y * value - (around.client.y - box.top);
-    }
   }, [views]);
+  useLayoutEffect(() => {
+    const element = canvas.current, around = zoomAnchor.current;
+    zoomAnchor.current = undefined;
+    if (!element || !around) return;
+    const box = element.getBoundingClientRect();
+    element.scrollLeft = around.graph.x * zoom - (around.client.x - box.left);
+    element.scrollTop = around.graph.y * zoom - (around.client.y - box.top);
+  }, [zoom]);
   const zoomToWindow = useCallback(() => {
     const element = canvas.current;
     if (!element || !base) return;
@@ -394,20 +401,29 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
       case 'delete': {
         const link = state.pickedLink === null ? undefined : grade.links.find(each => linkName(each) === state.pickedLink);
         if (link) { setPicked(null); run(disconnect(target, link)); return true; }
-        // Backspace deletes no node: the manual names Forward Delete alone (p. 3318).
-        if (command.key === 'Backspace') return false;
+        // The key labelled Delete on Mac sends Backspace.
+        if (command.key === 'Backspace' && !onMac()) return false;
         run(deleteNodes(target, grade, state.selected));
         return true;
       }
       case 'copy':
-        if (state.current !== null) views.copied = { grade: target, node: state.current, defaults: state.current === state.defaultNode };
+        if (state.current !== null) views.copied = { grade: target, node: state.current, snapshot: grade.nodes.find(node => node.id === state.current), defaults: state.current === state.defaultNode };
         return true;
       case 'paste':
         if (views.copied && state.current !== null) {
           // A default node 01 copied has every setting at its default: pasted, it resets the node pasted onto.
           const onto = grade.nodes.find(node => node.id === state.current);
           if (views.copied.defaults) run(onto?.kind === 'corrector' ? reset('node', target, grade, state.current) : { refused: 'wrong_node' });
-          else run(pasteNode(views.copied.grade, views.copied.node, target, state.current, grade));
+          else if (views.copied.snapshot) {
+            const snapshot = views.copied.snapshot;
+            if (!onto || onto.kind !== snapshot.kind || onto.kind === 'photo') run({ refused: 'wrong_node' });
+            else if (onto.locked) run({ refused: 'node_locked' });
+            else {
+              const base = { op: 'set_node' as const, grade: target, id: onto.id };
+              run([...(onto.kind === 'corrector' ? [{ ...base, params: { motion: null, magic_mask: null, effect: null } }] : []),
+                { ...base, params: snapshot.params as unknown as Record<string, unknown> }]);
+            }
+          } else run(pasteNode(views.copied.grade, views.copied.node, target, state.current, grade));
         }
         return true;
       case 'tool': setTool(old => (old === 'select' ? 'pan' : 'select')); return true;
@@ -498,6 +514,7 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
       const link = layoutNow.links.find(each => linkName(each) === hit.dataset.linkHit);
       if (link) drag.current = { kind: 'half', link, half: hit.dataset.half as 'start' | 'end', start: point, moved: false, base: layoutNow };
     } else if (nodeElement) {
+      setPicked(null);
       const id = nodeElement.dataset.node!;
       const mode = event.altKey ? 'copy' : ctrl ? 'swap' : 'move';
       const inSelection = selected.includes(id);
@@ -514,7 +531,7 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
     } else {
       drag.current = { kind: 'marquee', start: point, moved: false, additive: ctrl || event.shiftKey, base: layoutNow };
     }
-    canvas.current!.setPointerCapture?.(event.pointerId ?? 1);
+    (element.closest('[data-test="node-label"], [data-test="node-label-empty"]') ?? canvas.current!).setPointerCapture?.(event.pointerId ?? 1);
   };
 
   const pointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -727,6 +744,16 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
       ];
     }
     const corrector = node.kind === 'corrector';
+    const ids = selected.includes(node.id) ? selected : [node.id];
+    const resetSelection = () => {
+      const changes: GradeChange[] = [];
+      for (const id of ids) {
+        const result = reset('node', target, grade, id);
+        if (!Array.isArray(result)) { run(result); return; }
+        changes.push(...result);
+      }
+      run(changes);
+    };
     const items: MenuItem[] = [
       { id: 'add-node', label: menuWords.addNode, items: [
         { id: 'add-serial', label: menuWords.serial, keys: 'Alt+S', disabled: node.kind === 'key_mixer', run: () => add('serial') },
@@ -741,9 +768,13 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
       ] },
       { id: 'outside', label: menuWords.outside, keys: 'Alt+O', disabled: !corrector, run: () => add('outside') },
       { id: 'label', label: menuWords.label, run: () => startLabel(node.id) },
-      { id: 'delete', label: menuWords.deleteNode, keys: 'Delete', run: () => run(deleteNodes(target, grade, [node.id])) },
-      { id: 'reset', label: menuWords.reset, keys: 'Shift+Home', run: () => run(reset('node', target, grade, node.id)) },
-      { id: 'lock', label: menuWords.lock, checked: isLocked(node), run: () => run(toggleLock(target, grade, node.id)) },
+      { id: 'delete', label: menuWords.deleteNode, keys: deletingKey(), run: () => run(deleteNodes(target, grade, ids)) },
+      { id: 'reset', label: menuWords.reset, keys: 'Shift+Home', run: resetSelection },
+      { id: 'lock', label: menuWords.lock, checked: isLocked(node), run: () => run(ids.flatMap(id => {
+        const changes = toggleLock(target, grade, id);
+        return Array.isArray(changes) ? changes : [];
+      })) },
+      { id: 'enable', label: words.label.studio.toggleSelectedNodes, run: () => run(toggleNodes(target, grade, ids)) },
     ];
     if (node.kind === 'corrector' && luts) {
       const lut = node.params.lut;

@@ -705,6 +705,11 @@ impl Side {
         let Some((key, kept)) = table.key_of(clip, frame, scale) else {
             return Lookup::Absent;
         };
+        if let Some(ready) = lock(&on.held).pictures.get(&key).cloned() {
+            if (ready.width, ready.height) == kept.drawn && ready.nominal == kept.nominal {
+                return Lookup::Made(ready);
+            }
+        }
         let store = if patient {
             lock_within_patience(&on.cache.store)
         } else {
@@ -718,11 +723,18 @@ impl Side {
         else {
             return Lookup::Absent;
         };
-        let held = lock(&on.held).pictures.get(&found.entry).cloned();
-        let Some(ready) = held.or_else(|| read_entry(&mut store, found.entry, found.format)) else {
+        let (entry, format) = (found.entry, found.format);
+        let Ok(Some(bytes)) = store.read(entry, format) else {
             return Lookup::Absent;
         };
         drop(store);
+        let Ok(picture) = payload::decode(&bytes, format) else {
+            if let Some(mut store) = try_lock(&on.cache.store) {
+                let _ = store.delete(entry, format);
+            }
+            return Lookup::Absent;
+        };
+        let ready = Arc::new(ready_of(picture));
         if (ready.width, ready.height) == kept.drawn && ready.nominal == kept.nominal {
             Lookup::Made(ready)
         } else {

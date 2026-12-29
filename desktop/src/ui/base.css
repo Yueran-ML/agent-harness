@@ -88,8 +88,8 @@ kbd {
 }
 
 ::selection {
-  background: var(--accent-wash);
-  color: var(--accent-strong);
+  background: Highlight;
+  color: HighlightText;
 }
 
 /* The mark of where the keyboard is. It shows for the keyboard and stays out of the way of the mouse. */
@@ -235,6 +235,10 @@ kbd {
 }
 
 /* A button that is a picture and nothing else. It has a name for whoever cannot see it. */
+input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] {
+  outline: 2px solid var(--bad);
+  outline-offset: 1px;
+}
 .icon-btn {
   display: inline-grid;
   place-items: center;

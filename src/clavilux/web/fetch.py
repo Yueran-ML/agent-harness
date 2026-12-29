@@ -33,7 +33,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 import clavilux
-from clavilux.net import proxy_for
+from clavilux.net import http_options, proxy_bypass_environment
 from clavilux.tools import ToolFailure
 from clavilux.web.page import text_of
 
@@ -80,7 +80,10 @@ def _inside(address: str) -> bool:
     return not ip.is_global or ip.is_multicast
 
 
-async def _checked(address: str, look_up: Lookup, *, inside: bool) -> None:
+_FAKE = ipaddress.ip_network("198.18.0.0/15")
+
+
+async def _checked(address: str, look_up: Lookup, *, inside: bool, via_proxy: bool = False) -> None:
     """Refuse an address that the tool does not ask, and say why."""
     parts = urlsplit(address)
     if parts.scheme not in ("http", "https"):
@@ -93,11 +96,34 @@ async def _checked(address: str, look_up: Lookup, *, inside: bool) -> None:
         raise ToolFailure(f"{address} names no host.", code="INVALID_ARGS")
     if inside:
         return
+    host = host.rstrip(".")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise ToolFailure("This tool cannot reach a local hostname.", code="DENIED")
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None and _inside(host):
+        raise ToolFailure("This tool cannot reach a local or private address.", code="DENIED")
     port = parts.port or (443 if parts.scheme == "https" else 80)
     try:
         addresses = await look_up(host, port)
     except OSError as error:
+        if via_proxy and literal is None and "." in host and not host.replace(".", "").isdigit():
+            return
         raise ToolFailure(f"{host} could not be found: {error}", code="NOT_FOUND") from None
+    if (
+        literal is None
+        and addresses
+        and all(ipaddress.ip_address(one) in _FAKE for one in addresses)
+    ):
+        if via_proxy:
+            return
+        raise ToolFailure(
+            f"{host} resolves only to a proxy's fake-IP range (198.18.0.0/15). "
+            "Configure an HTTP or SOCKS proxy for Clavilux or use real DNS for this site.",
+            code="DENIED",
+        )
     if not addresses or any(_inside(one) for one in addresses):
         raise ToolFailure(
             f"{host} leads to this machine or to a network of its own, which this tool does "
@@ -113,11 +139,16 @@ def _kind(response: httpx.Response) -> str:
 def _encoding(response: httpx.Response, body: bytes) -> str:
     """Return the encoding of a page: the one that its header names, or the one that it names."""
     if "charset=" in response.headers.get("content-type", "").lower():
-        return response.charset_encoding or "utf-8"
+        try:
+            encoding = codecs.lookup(response.charset_encoding or "utf-8").name
+            return "gb18030" if encoding == "gb2312" else encoding
+        except LookupError:
+            pass
     named = _CHARSET.search(body[:2048])
     if named is not None:
         try:
-            return codecs.lookup(named.group(1).decode("ascii")).name
+            encoding = codecs.lookup(named.group(1).decode("ascii")).name
+            return "gb18030" if encoding == "gb2312" else encoding
         except LookupError:
             pass
     return "utf-8"
@@ -176,15 +207,31 @@ async def _fetched(
     transport: httpx.AsyncBaseTransport | None,
 ) -> Fetched:
     for _ in range(_REDIRECTS + 1):
-        await _checked(address, look_up, inside=inside)
+        options = http_options(address, env, transport)
+        parts = urlsplit(address)
+        proxies = {
+            name.lower().removesuffix("_proxy"): value
+            for name, value in env.items()
+            if name.lower().endswith("_proxy")
+        }
+        via_proxy = bool(
+            options.get("proxy")
+            or (
+                options.get("trust_env")
+                and (proxies.get(parts.scheme) or proxies.get("all"))
+                and not proxy_bypass_environment(parts.netloc, proxies)
+            )
+        )
+        await _checked(address, look_up, inside=inside, via_proxy=via_proxy)
         async with (
             httpx.AsyncClient(
+                timeout=None,  # asyncio.timeout above covers every redirect and the full body.
                 headers={
                     "User-Agent": f"Mozilla/5.0 (compatible; Clavilux/{clavilux.__version__})",
                     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
                 },
                 transport=transport,
-                proxy=None if transport is not None else proxy_for(address, env),
+                **options,
                 follow_redirects=False,
             ) as client,
             client.stream("GET", address) as response,
@@ -211,7 +258,10 @@ async def _fetched(
                     del body[most_bytes:]
                     cut = True
                     break
-            text = bytes(body).decode(_encoding(response, bytes(body)), errors="replace")
+            try:
+                text = bytes(body).decode(_encoding(response, bytes(body)), errors="replace")
+            except (LookupError, UnicodeError):
+                text = bytes(body).decode("utf-8", errors="replace")
             if kind in _HTML or (kind == "" and "<html" in text[:1000].lower()):
                 page = text_of(text, address)
                 return Fetched(address, page.title, page.text, cut)

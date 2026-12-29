@@ -286,7 +286,7 @@ async def test_research_logs_when_the_round_cap_leaves_new_sources() -> None:
 
 
 @pytest.mark.parametrize("missing", [False, True])
-async def test_whole_migration_keeps_only_changes_and_checks_each_worktree(missing: bool) -> None:
+async def test_whole_migration_keeps_all_worktrees_and_checks_each_change(missing: bool) -> None:
     def answer(label: str) -> JsonValue:
         if label == "find":
             return {
@@ -303,15 +303,22 @@ async def test_whole_migration_keeps_only_changes_and_checks_each_worktree(missi
     result = await host.run("migrate", {"old": "old", "new": "new"})
 
     def kept(index: int, file: str, ok: bool) -> JsonValue:
-        return {
+        changed = not missing and index != 3
+        one: dict[str, JsonValue] = {
             "file": file,
-            "summary": "new()",
+            "summary": "new()" if index != 3 else "No change report",
             "worktree": f"/trees/m-{index}",
             "branch": f"clavilux/m-{index}",
-            "ok": ok,
+            "changed": changed,
+            "ok": ok and changed,
         }
+        if changed:
+            one["next"] = (
+                "Review and commit the working copy at this path before merging its branch."
+            )
+        return one
 
-    assert result == ([] if missing else [kept(1, "a.py", True), kept(2, "b.py", False)])
+    assert result == [kept(1, "a.py", True), kept(2, "b.py", False), kept(3, "c.py", False)]
     assert sorted(host.trees) == ["m-1", "m-2", "m-3"]
     # Each change and its check work in the one worktree that the script made for the place.
     worked = {
@@ -338,6 +345,17 @@ async def test_migration_empty_and_explicit_cap() -> None:
         return None
 
     capped = ExampleHost(answer)
-    assert await capped.run("migrate", {"old": "old", "new": "new"}) == []
+    result = await capped.run("migrate", {"old": "old", "new": "new"})
+    assert result == [
+        {
+            "file": str(i),
+            "worktree": f"/trees/m-{i + 1}",
+            "branch": f"clavilux/m-{i + 1}",
+            "changed": False,
+            "ok": False,
+            "summary": "No change report",
+        }
+        for i in range(40)
+    ]
     assert len(capped.labels) == 41
     assert any("3 places are left" in line for line in capped.logs)

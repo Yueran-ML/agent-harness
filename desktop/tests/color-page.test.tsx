@@ -7,6 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { SETTLE_MS } from '../src/studio/color/gradedThumbnails';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Words } from '../src/app/locale';
 import { zhCN } from '../src/messages/zh-CN';
@@ -873,12 +874,15 @@ describe('the viewer modes, the pickers and the thumbnail menu of the Color page
     expect(document.querySelector('[data-test="menu-generate-lut-17"]')!.textContent).toContain('Generate 3D LUT (17 Point Cube)');
     fireEvent.click(document.querySelector('[data-test="menu-generate-lut-33"]')!); await settle();
     expect(exportLut).toHaveBeenCalledWith({ language: 'en', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, name: 'Street' });
-    expect(document.querySelector('[data-test="lut-notice"]')!.textContent)
+    expect(document.querySelector('[data-test="lut-notice"]')!.firstChild!.textContent)
       .toBe('The LUT was saved as C:/LUT/Street.cube. A node with qualifiers, windows or filters was left out of it.');
     const asked = calls(bridge, 'timeline.thumbnail').length;
     fireEvent.contextMenu(thumb('c1'), { clientX: 20, clientY: 20 }); await settle();
-    fireEvent.click(document.querySelector('[data-test="menu-update-thumbnails"]')!); await settle();
-    await act(() => new Promise(done => setTimeout(done, 350)));
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(document.querySelector('[data-test="menu-update-thumbnails"]')!); await settle();
+      await act(async () => { await vi.advanceTimersByTimeAsync(SETTLE_MS); });
+    } finally { vi.useRealTimers(); }
     expect(calls(bridge, 'timeline.thumbnail').length).toBeGreaterThanOrEqual(asked * 2);
   });
 });

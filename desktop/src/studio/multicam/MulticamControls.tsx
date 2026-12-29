@@ -1,3 +1,5 @@
+import { onMac } from '../../app/system';
+import { useWords } from '../../app/locale';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMulticamText } from '../media/MakeMulticam';
 import type { MulticamText } from '../../messages/multicam';
@@ -13,7 +15,8 @@ const STATES: readonly (readonly [MulticamWhich, MulticamText])[] = [
 /** The switch of the source viewer to its mode Multicam (the viewer's option menu in DaVinci Resolve, p. 896), at the right of its title bar. */
 export function MulticamModeButton({ viewer, disabled }: { viewer: MulticamViewer; disabled: boolean }) {
   const say = useMulticamText();
-  return <button type="button" aria-pressed={viewer.on} disabled={disabled} title={say('Show the angles of the multicam clip under the playhead')}
+  const words = useWords();
+  return <button type="button" aria-pressed={viewer.on} disabled={disabled} title={disabled ? words.label.studio.openTimelineHint : say('Show the angles of the multicam clip under the playhead')}
     onClick={() => viewer.setOn(!viewer.on)} data-test="multicam-mode">{say('Multicam')}</button>;
 }
 
@@ -24,6 +27,7 @@ export function MulticamModeButton({ viewer, disabled }: { viewer: MulticamViewe
  */
 export function MulticamControls({ viewer }: { viewer: MulticamViewer }) {
   const say = useMulticamText();
+  const words = useWords();
   const { grid } = viewer;
   const pages = grid?.pages ?? 1;
   return <div className="multicam-controls" data-test="multicam-controls">
@@ -38,6 +42,8 @@ export function MulticamControls({ viewer }: { viewer: MulticamViewer }) {
         <input type="checkbox" checked={viewer.large} onChange={event => viewer.setLarge(event.target.checked)} data-test="multicam-large" />
         <span>{say('Allow a grid of 16 angles')}</span>
       </label>
+      <span className="caption">{say(onMac() ? 'Paused clicks switch the whole clip. Number keys cut here. Hold ⌥ to switch without cutting.'
+        : 'Paused clicks switch the whole clip. Number keys cut here. Hold Alt to switch without cutting.')}</span>
       {pages > 1 && <span className="multicam-pages">
         <button type="button" className="icon-btn" aria-label={say('Previous page')} title={say('Previous page')} disabled={viewer.page <= 0}
           onClick={() => viewer.turn(-1)} data-test="multicam-previous"><ChevronLeft size={14} /></button>
@@ -47,19 +53,22 @@ export function MulticamControls({ viewer }: { viewer: MulticamViewer }) {
       </span>}
       <span className="multicam-gap" />
       <div className="multicam-which" role="group" aria-label={say('What a click switches')}>
-        {STATES.map(([which, word]) => <button key={which} type="button" aria-pressed={viewer.which === which} onClick={() => viewer.setWhich(which)}
+        {STATES.map(([which, word]) => <button key={which} type="button" disabled={grid?.clip === null} aria-pressed={viewer.which === which} onClick={() => viewer.setWhich(which)}
           data-test={`multicam-which-${which}`}>{say(word)}</button>)}
       </div>
     </div>
-    {grid === null || grid.clip === null
+    {grid === null || !grid.angles.length
       ? <p className="caption multicam-none" role="status" data-test="multicam-none">{say('No multicam clip under the playhead')}</p>
       : <div className="multicam-angles" role="group" aria-label={say('Angles of the multicam clip')}>
-        {grid.cells.map((angle, cell) => <button key={angle} type="button"
-          aria-pressed={grid.active === angle} data-audio={grid.audio === angle || undefined}
+        {grid.cells.map((angle, cell) => <button key={angle} type="button" title={grid.angles[angle]}
+          disabled={grid.clip === null} aria-pressed={grid.active === angle} data-audio={grid.audio === angle || undefined}
           onClick={event => viewer.choose(angle, event.altKey)} data-test={`multicam-angle-${angle}`}>
-          <span className="multicam-number">{cell + 1}</span>{grid.angles[angle] ?? ''}
+          <span className="multicam-number">{cell + 1}</span><span className="multicam-angle-name">{grid.angles[angle] ?? ''}</span>
         </button>)}
         {grid.late > 0 && <span className="caption multicam-late" role="status" data-test="multicam-late">{say('Some angles are shown late')}</span>}
+        {!!grid.failed?.length && <span className="caption multicam-late" role="status">
+          {words.hint.studio.edit.angle_failed} · {grid.failed.map(angle => grid.angles[angle] ?? angle + 1).join(', ')}
+        </span>}
       </div>}
   </div>;
 }

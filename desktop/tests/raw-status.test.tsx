@@ -49,9 +49,9 @@ describe('the state of camera raw', () => {
     expect(rawLabel(en, needs)).toBe('Plugin needed');
     expect(rawLabel(zhCN, needs)).toBe('需要插件');
     expect(rawLabel(ja, needs)).toBe('プラグインが必要');
-    expect(rawTooltip(en, needs)).toBe(`Blackmagic RAW · ${needs.message}`);
+    expect(rawTooltip(en, needs)).toBe(`Blackmagic RAW · Plugin needed · ${needs.message}`);
     // With a reason and no message, the reason; with neither, what the mark says.
-    expect(rawTooltip(en, { id: 'm5', state: 'unreadable', plugin, reason: 'unreadable' })).toBe('Blackmagic RAW · unreadable');
+    expect(rawTooltip(en, { id: 'm5', state: 'unreadable', plugin, reason: 'unreadable' })).toBe('Blackmagic RAW · Unreadable · unreadable');
     expect(rawTooltip(en, { id: 'm5', state: 'plugin_failed', plugin })).toBe('Blackmagic RAW · Plugin failed');
   });
 
@@ -66,7 +66,7 @@ describe('the state of camera raw', () => {
     expect(rawLabel(en, silent)).toBe('No sound');
     expect(rawLabel(zhCN, silent)).toBe('没有声音');
     expect(rawLabel(ja, silent)).toBe('音声なし');
-    expect(rawTooltip(en, silent)).toBe('Blackmagic RAW · the plugin of the clip reads no sound');
+    expect(rawTooltip(en, silent)).toBe('Blackmagic RAW · No sound · the plugin of the clip reads no sound');
   });
 
   it('names ProRes RAW in the words of each language, the decoder named, and a plugin by its own name', () => {
@@ -97,7 +97,7 @@ describe('the media pool', () => {
     expect(mark?.textContent).toBe('Plugin needed');
     expect(mark?.dataset.raw).toBe('needs_plugin');
     expect(mark?.dataset.tone).toBe('bad');
-    expect(mark?.title).toBe(`Blackmagic RAW · ${needs.message}`);
+    expect(mark?.title).toBe(`Blackmagic RAW · Plugin needed · ${needs.message}`);
     expect(document.querySelector('[data-media="m1"] [data-test="raw-mark"]')).toBeNull();
   });
 });
@@ -117,7 +117,7 @@ describe('a clip of the timeline', () => {
     expect(shown.dataset.raw).toBe('needs_plugin');
     const mark = shown.querySelector<HTMLElement>('[data-test="raw-mark"]');
     expect(mark?.textContent).toBe('Plugin needed');
-    expect(mark?.title).toBe(`Blackmagic RAW · ${needs.message}`);
+    expect(mark?.title).toBe(`Blackmagic RAW · Plugin needed · ${needs.message}`);
   });
 
   it('is not marked where its media can be read', () => {

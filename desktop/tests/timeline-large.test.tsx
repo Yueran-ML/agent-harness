@@ -157,7 +157,7 @@ describe('the window of tracks', () => {
     fireEvent.pointerUp(root(), { clientX: x, clientY: 200 });
     await show({});
     expect(call.mock.calls.filter(([method]) => method === 'transaction.apply')).toEqual(
-      [['transaction.apply', { revision: 0, ops: [{ edit: 'move', timeline: 't1', delta: 0, linked: true, clips: ['a0_0'], to_track: 'a15', overwrite: true }] }]]);
+      [['transaction.apply', { revision: 0, ops: [{ edit: 'move', timeline: 't1', delta: 0, linked: true, clips: ['a0_0'], to_track: 'a15', overwrite: true }] }, { expectedSession: 1 }]]);
     // Let go, its track is no longer held.
     expect(rows()).not.toContain('a0');
   });

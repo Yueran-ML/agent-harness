@@ -1,3 +1,5 @@
+import { useWords } from '../../app/locale';
+import { readFieldNumber, stepAtCursor } from '../numberText';
 import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
 /**
@@ -58,13 +60,6 @@ export function shape(value: number, field: NumberShape): number {
   return field.fit ? field.fit(within) : within;
 }
 
-function parse(text: string): number | null {
-  const trimmed = text.trim().replace(',', '.');
-  if (trimmed === '') return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
-}
-
 export interface NumberFieldProps extends NumberShape {
   /** What it is called, for its label and for tests (`data-field`). */
   label: string;
@@ -97,6 +92,9 @@ export interface NumberFieldProps extends NumberShape {
 
 /** A number with a label to drag, and a slider where it has one. */
 export function NumberField(props: NumberFieldProps) {
+  const labels = useWords().label.studio;
+  const [invalid, setInvalid] = useState(false);
+  const parse = (text: string) => readFieldNumber(text, props.unit);
   const id = useId();
   const disabled = useContext(FieldsLocked) || props.disabled === true;
   const [draft, setDraft] = useState<string | null>(null);
@@ -116,8 +114,8 @@ export function NumberField(props: NumberFieldProps) {
   holdRef.current = hold;
   const show = (value: number | null) => { liveRef.current = value; setLive(value); };
   const send = (value: number | null) => {
-    show(null); setDraft(null);
-    if (value === null) return;
+    if (value === null) { setInvalid(true); return; }
+    setInvalid(false); show(null); setDraft(null);
     const field = now.current;
     const next = shape(value, field);
     if (field.value !== null && next === field.value) return;
@@ -125,6 +123,7 @@ export function NumberField(props: NumberFieldProps) {
     field.onCommit(next);
   };
   const revert = () => {
+    setInvalid(false);
     if (previewing.current) { now.current.gesture?.cancel(); sliding.current = 'cancelled'; }
     previewing.current = false; scrub.current = null; setScrubbing(false); show(null); setDraft(null);
   };
@@ -151,6 +150,7 @@ export function NumberField(props: NumberFieldProps) {
   useEffect(() => {
     if (!scrubbing) return undefined;
     const key = (event: globalThis.KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopPropagation();
       revert();
@@ -175,10 +175,26 @@ export function NumberField(props: NumberFieldProps) {
   const text = draft ?? (shown === null ? '' : shown.toFixed(props.digits));
   const fieldKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault(); event.stopPropagation();
+      const input = event.currentTarget;
+      const start = input.selectionStart ?? text.length;
+      const all = start === 0 && input.selectionEnd === text.length;
+      const value = parse(text);
+      if (value === null) { setInvalid(true); return; }
+      const step = stepAtCursor(text.normalize('NFKC').replace(/[,。、]/g, '.'), start, all, props.digits);
+      const next = shape(value + (event.key === 'ArrowUp' ? step : -step), props);
+      const written = next.toFixed(props.digits);
+      setInvalid(false); setDraft(written);
+      if (props.gesture && beginPreview()) props.gesture.preview(next, null);
+      const cursor = Math.max(0, written.length - text.length + start);
+      requestAnimationFrame(() => { if (document.activeElement === input) input.setSelectionRange(all ? 0 : cursor, all ? written.length : cursor); });
+      return;
+    }
     if (event.key === 'Enter') {
       // What was written is sent, and the keyboard goes back to the page.
       event.preventDefault();
-      if (draft !== null) send(parse(draft));
+      if (draft !== null && !finishPreview()) send(parse(draft));
       leaving.current = true; event.currentTarget.blur(); leaving.current = false;
     } else if (event.key === 'Escape' && (draft !== null || live !== null)) {
       event.preventDefault(); event.stopPropagation();
@@ -211,7 +227,7 @@ export function NumberField(props: NumberFieldProps) {
     if (!drag.moved && Math.abs(by) < 3) return;
     if (!beginPreview()) { revert(); return; }
     if (!drag.moved) { drag.moved = true; setScrubbing(true); }
-    const delta = by * props.scrub * (props.fineModifiers ? (event.shiftKey || event.altKey ? .1 : 1) : (event.shiftKey ? 10 : 1));
+    const delta = by * props.scrub * (event.shiftKey || event.altKey ? .1 : 1);
     const value = shape(drag.start + delta, props);
     show(value);
     props.gesture?.preview(value, delta);
@@ -225,18 +241,20 @@ export function NumberField(props: NumberFieldProps) {
     else finishPreview();
   };
   return <div className="inspector-row" data-field={props.name} data-mixed={props.value === null || undefined} title={props.title}>
-    <label htmlFor={id} className="inspector-label" data-disabled={disabled || undefined}
+    <label htmlFor={id} title={labels.studioNumberReset} className="inspector-label" data-disabled={disabled || undefined}
       onPointerDown={labelDown} onPointerMove={labelMove} onPointerUp={labelUp} onPointerCancel={revert}
       onDoubleClick={event => { event.preventDefault(); if (!disabled) { if (props.onReset) props.onReset(); else send(props.fallback); } }}>{props.label}</label>
     <span className="inspector-value">
       <input id={id} className="field inspector-number" type="text" inputMode="decimal" autoComplete="off" spellCheck={false}
         value={text} placeholder={shown === null ? MIXED : undefined} disabled={disabled}
         onPointerDown={boxDown} onPointerMove={labelMove} onPointerUp={boxUp} onPointerCancel={revert}
-        onChange={event => setDraft(event.target.value)} onKeyDown={fieldKey}
-        onBlur={() => { if (draft !== null && !leaving.current) send(parse(draft)); }} />
+        aria-invalid={invalid || undefined} aria-describedby={invalid ? id + '-invalid' : undefined}
+        onChange={event => { if (previewing.current) revert(); setInvalid(false); setDraft(event.target.value); }} onKeyDown={fieldKey}
+        onBlur={() => { if (draft !== null && !leaving.current && !finishPreview()) send(parse(draft)); }} />
+      {invalid && <span role="alert" id={id + '-invalid'} className="caption">{labels.invalidStudioNumber}</span>}
       {props.unit && <span className="inspector-unit" aria-hidden="true">{props.unit}</span>}
     </span>
-    {props.slider && <input ref={slider} className="inspector-slider" type="range" aria-label={props.label} disabled={disabled}
+    {props.slider && <input ref={slider} onDoubleClick={() => { if (!disabled) { if (props.onReset) props.onReset(); else send(props.fallback); } }} className="inspector-slider" type="range" aria-label={props.label} disabled={disabled}
       min={props.slider.min} max={props.slider.max} step={props.slider.step} value={shown ?? props.fallback}
       onPointerDown={() => { sliding.current = 'idle'; }}
       onPointerCancel={() => { sliding.current = 'cancelled'; revert(); }}
@@ -256,15 +274,20 @@ export function NumberField(props: NumberFieldProps) {
 }
 
 /** A line of text, or lines of it: sent when Enter is pressed (Shift+Enter starts a new line) or the field is left. */
-export function TextField({ label, name, value, multiline = false, allowEmpty = false, disabled: off, onCommit }: {
+export function TextField({ label, name, value, multiline = false, allowEmpty = false, disabled: off, validate, onCommit }: {
+  validate?: (text: string) => string | null;
   label: string; name: string; value: string | null; multiline?: boolean; allowEmpty?: boolean; disabled?: boolean; onCommit: (value: string) => void;
 }) {
   const id = useId();
   const disabled = useContext(FieldsLocked) || off === true;
   const [draft, setDraft] = useState<string | null>(null);
   const [held, hold] = useHeld(value);
+  const [error, setError] = useState<string | null>(null);
   const send = () => {
     if (draft === null) return;
+    const problem = validate?.(draft);
+    setError(problem ?? null);
+    if (problem) return;
     setDraft(null);
     if ((!allowEmpty && draft.trim() === '') || draft === value) return;
     hold(draft);
@@ -272,17 +295,18 @@ export function TextField({ label, name, value, multiline = false, allowEmpty = 
   };
   const key = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); }
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); }
     else if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
   };
   const common = {
     id, className: 'field inspector-text', value: draft ?? held?.value ?? value ?? '', placeholder: value === null ? MIXED : undefined, disabled,
-    spellCheck: false, onKeyDown: key, onBlur: send,
+    'aria-invalid': error && draft !== null ? true : undefined, spellCheck: false, onKeyDown: key, onBlur: send,
   };
   return <div className="inspector-row inspector-row-wide" data-field={name} data-mixed={value === null || undefined}>
     <label htmlFor={id} className="inspector-label">{label}</label>
     {multiline ? <textarea {...common} rows={3} onChange={event => setDraft(event.target.value)} />
-      : <input {...common} type="text" autoComplete="off" onChange={event => setDraft(event.target.value)} />}
+       : <input {...common} type="text" autoComplete="off" onChange={event => { setError(null); setDraft(event.target.value); }} />}
+    {error && draft !== null && <span role="alert" className="caption">{error}</span>}
   </div>;
 }
 
@@ -313,7 +337,7 @@ export function ColorField({ label, name, value, onCommit }: { label: string; na
     <span className="inspector-value">
       <input ref={input} id={id} className="inspector-color" type="color" value={live ?? color?.slice(0, 7) ?? '#000000'} disabled={disabled}
         onChange={event => { if (event.nativeEvent.type !== 'change') setLive(event.target.value); }}
-        onKeyDown={event => { if (event.key === 'Escape' && live !== null) { event.stopPropagation(); setLive(null); } }} />
+        onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Escape' && live !== null) { event.stopPropagation(); setLive(null); } }} />
       <span className="inspector-unit mono">{(live ?? color?.slice(0, 7) ?? MIXED).toUpperCase()}</span>
     </span>
   </div>;

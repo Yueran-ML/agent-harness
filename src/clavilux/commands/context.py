@@ -95,9 +95,13 @@ def described(agent: Agent, meter: TokenMeter) -> str:
             results.append((tokens, names.get(data.message.call_id, "a tool")))
     tools = () if header is None else header.tools
     sizes["tools"] = estimate_tools(tools)
-    window = (header.config.context_window if header is not None else None) or (
-        agent.spec.model.context_window
-    )
+    active = agent.spec.model
+    window = active.context_window
+    if header is not None and (header.config.provider, header.config.model) == (
+        active.provider,
+        active.model,
+    ):
+        window = window or header.config.context_window
     total = measured.tokens
     if window:
         lines = [

@@ -54,6 +54,8 @@ pub struct MakeMulticam {
     pub sync: SyncBy,
     /// How its angles are named.
     pub names: AngleNames,
+    /// Localized prefix for an angle without an explicit name.
+    pub angle_label: String,
     /// The rate of its frames.
     pub rate: Rate,
     /// The timecode of its first frame.
@@ -61,6 +63,16 @@ pub struct MakeMulticam {
     /// Its angles, in the order that they are shown: the media of each, laid. Media of one
     /// angle do not overlap (the clips of one camera).
     pub angles: Vec<Vec<Laid>>,
+}
+
+fn used_links(project: &Project) -> std::collections::HashSet<&str> {
+    project
+        .timelines
+        .iter()
+        .flat_map(|t| t.tracks.iter())
+        .flat_map(|t| t.clips.iter())
+        .filter_map(|c| c.link.as_deref())
+        .collect()
 }
 
 /// The multicam clip made of `asked` in `project`, with an empty id, to be added as it is
@@ -76,6 +88,8 @@ pub fn make(project: &Project, asked: &MakeMulticam) -> Result<Timeline, OpError
     timeline.start_timecode = asked.start_timecode;
     let (mut videos, mut audios, mut angles) = (Vec::new(), Vec::new(), Vec::new());
     let mut size = None;
+    let mut next_link = project.next_id;
+    let used = used_links(project);
     for laid in &asked.angles {
         let mut video = Track::new(format!("V{}", videos.len() + 1), TrackKind::Video);
         let mut audio = Track::new(format!("A{}", audios.len() + 1), TrackKind::Audio);
@@ -103,11 +117,32 @@ pub fn make(project: &Project, asked: &MakeMulticam) -> Result<Timeline, OpError
             if first.is_none() {
                 first = Some(media);
             }
-            let clip = || Clip::of_media("", media.id.clone(), source_in, one.frame, length);
+            let link = if media.facts.audio.is_some()
+                && media.facts.video.as_ref().is_some_and(|v| !v.still)
+            {
+                Some(loop {
+                    let id = format!("multicam-{next_link}");
+                    next_link += 1;
+                    if !used.contains(id.as_str()) {
+                        break id;
+                    }
+                })
+            } else {
+                None
+            };
+            let clip = || {
+                let mut clip = Clip::of_media("", media.id.clone(), source_in, one.frame, length);
+                clip.link.clone_from(&link);
+                clip
+            };
             if let Some(picture) = media.facts.video.as_ref().filter(|v| !v.still) {
                 video.clips.push(Shared::new(clip()));
                 if size.is_none() {
-                    size = Some((picture.width, picture.height));
+                    size = Some(if picture.rotation.rem_euclid(180) == 90 {
+                        (picture.height, picture.width)
+                    } else {
+                        (picture.width, picture.height)
+                    });
                 }
             }
             if media.facts.audio.is_some() {
@@ -121,7 +156,7 @@ pub fn make(project: &Project, asked: &MakeMulticam) -> Result<Timeline, OpError
         video.clips.sort_by_key(|clip| clip.start);
         audio.clips.sort_by_key(|clip| clip.start);
         angles.push(Angle {
-            name: name_of(asked.names, first, angles.len()),
+            name: name_of(asked.names, first, angles.len(), &asked.angle_label),
             video: seen.then(|| video.id.clone()),
             audio: heard.then(|| audio.id.clone()),
         });
@@ -160,7 +195,7 @@ fn even(side: u32) -> u32 {
 }
 
 /// The name of the angle at `at` (from 0), as `names` says, of its first media.
-fn name_of(names: AngleNames, media: Option<&Media>, at: usize) -> String {
+fn name_of(names: AngleNames, media: Option<&Media>, at: usize, label: &str) -> String {
     let said = media.and_then(|media| match names {
         AngleNames::Sequential => None,
         AngleNames::Angle => media.slate.angle.clone(),
@@ -169,7 +204,7 @@ fn name_of(names: AngleNames, media: Option<&Media>, at: usize) -> String {
     });
     let name = said
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| format!("Angle {}", at + 1));
+        .unwrap_or_else(|| format!("{label} {}", at + 1));
     name.chars().take(LONGEST_ANGLE_NAME).collect()
 }
 
@@ -194,6 +229,20 @@ mod tests {
         project
     }
 
+    #[test]
+    fn rotated_video_sets_the_display_size() {
+        let mut project = project();
+        let video = project.media[0].facts.video.as_mut().unwrap();
+        video.rotation = 90;
+        let size = (video.height, video.width);
+        let made = make(
+            &project,
+            &asked(AngleNames::Sequential, vec![vec![laid("m1", 0)]]),
+        )
+        .unwrap();
+        assert_eq!((made.width, made.height), size);
+    }
+
     fn laid(media: &str, frame: i64) -> Laid {
         Laid {
             media: media.into(),
@@ -211,6 +260,7 @@ mod tests {
             bin: None,
             sync: SyncBy::Timecode,
             names,
+            angle_label: "Angle".into(),
             rate: Rate { num: 25, den: 1 },
             start_timecode: Timecode::ZERO,
             angles,

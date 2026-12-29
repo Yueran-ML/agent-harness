@@ -152,17 +152,18 @@ describe('the window for the app of Feishu', () => {
     write('feishu-app-id', 'cli_a1b2c3d4');
     write('feishu-secret', SECRET);
     await store();
-    expect(one('feishu-refused').textContent).toBe('Feishu does not take the app: app secret invalid (10014).');
+    expect(one('feishu-refused').textContent).toContain('The platform refused access. Check the credentials and bot permissions.');
+    expect(one('feishu-refused').querySelector('details')?.textContent).toContain('Feishu does not take the app: app secret invalid (10014)');
     expect(field('feishu-app-id').value).toBe('cli_a1b2c3d4');
     // What is written next lets it go.
     write('feishu-secret', `${SECRET}x`);
     expect(marked('feishu-refused')).toEqual([]);
     shell.store.mockRejectedValueOnce(new Error('The setup program did not end in time.'));
     await store();
-    expect(one('feishu-refused').textContent).toBe('The setup program did not end in time.');
+    expect(one('feishu-refused').querySelector('details')?.textContent).toContain('The setup program did not end in time.');
     shell.store.mockResolvedValueOnce(null);
     await store();
-    expect(one('feishu-refused').textContent).toBe('That did not go through.');
+    expect(one('feishu-refused').querySelector('p')?.textContent).toBe('Cannot save assistant settings. Check the details and try again.');
   });
 
   it('says where an app is one of the other platform, and chooses that one at a click without storing it', async () => {
@@ -263,7 +264,7 @@ describe('the window for the app of Feishu', () => {
 
   it('says what is wrong where what is set up cannot be read, and only closes', async () => {
     const shell = await opened({ status: { error: 'the file of the app cannot be read', code: 'STORE' } });
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The file of the app cannot be read.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The file of the app cannot be read.');
     expect(marked('feishu-store')).toEqual([]);
     fireEvent.click(one('feishu-close'));
     expect(shell.close).toHaveBeenCalledOnce();
@@ -277,7 +278,7 @@ describe('the window for the app of Feishu', () => {
     });
     render(<FeishuApp />);
     await settled();
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The setup program did not end in time.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The setup program did not end in time.');
   });
 
   it('speaks the language that the main window speaks', async () => {

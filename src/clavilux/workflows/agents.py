@@ -161,7 +161,10 @@ def denied_service(config: Config, parent: str, service: str) -> str | None:
     """Return why a service may not receive the prompts of a run, or ``None`` if it may."""
     if service in allowed_services(config, parent):
         return None
-    return service_denied(service, parent)
+    reason = service_denied(service, parent)
+    if parent == "openrouter":
+        return f"{reason} Use openrouter/{service}/MODEL to route this model via OpenRouter."
+    return reason
 
 
 async def _available(ctx: Context, service: str) -> bool:
@@ -1089,6 +1092,11 @@ class WorkflowAgents:
                                 delay_ms=round(min(delay, left) * 1000),
                             )
                         )
+                    ref.run.waits(
+                        ref.key,
+                        f"{provider} rate limit; retry in {min(delay, left):.0f}s "
+                        f"({left:.0f}s retry allowance left)",
+                    )
                     before = time.monotonic()
                     try:
                         async with asyncio.timeout(left):
@@ -1097,6 +1105,8 @@ class WorkflowAgents:
                         total = self._config.rate_wait_seconds
                     else:
                         total += time.monotonic() - before
+                    finally:
+                        ref.run.waits(ref.key, None)
                     rate[step] = total
                 if total >= self._config.rate_wait_seconds:
                     await ref.run.hold(ref.key, Held("rate", provider, failure.message, None))
@@ -1167,12 +1177,12 @@ class WorkflowAgents:
                 lines.append(
                     "You work in a worktree of your own: a copy of the project on the branch "
                     f"{note.branch}, at {note.path}. Change files there freely; "
-                    "the script decides later what becomes of them."
+                    "uncommitted changes in the parent checkout are absent."
                 )
             elif active.order.cwd is not None:
                 lines.append(
                     f"You work in a worktree that the script made, at {active.order.cwd}. "
-                    "Other agents of the script may work there too; the script merges it later."
+                    "Parent edits are absent unless committed. Other agents may work here too."
                 )
             if active.reads:
                 lines.append(

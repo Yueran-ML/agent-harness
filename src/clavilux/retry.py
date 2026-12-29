@@ -37,7 +37,7 @@ class Config(BaseModel):
         seed: The seed of the spreading. Set it to get the same waits again.
     """
 
-    max_attempts: int = Field(default=5, ge=1)
+    max_attempts: int = Field(default=10, ge=1)
     codes: tuple[str, ...] = (
         "EMPTY_RESPONSE",
         "RATE_LIMIT",

@@ -60,7 +60,7 @@ function mount(node: AiFusionNode, shown: Clip = clip('c1', 0, 100, { fusion: co
   const onSeek = vi.fn();
   render(<AiNodeInspector bridge={{ call } as unknown as Pick<EngineBridge, 'call'>} session={1} revision={1} timeline={timeline} clip={shown}
     media={[media]} node={node} frame={10} onSeek={onSeek} locked={false} commit={commit} />);
-  return { call, onSeek, sent: () => builds.map(made => made(timeline)) };
+  return { call, answers, onSeek, sent: () => builds.map(made => made(timeline)) };
 }
 /** What the engine was asked by `method`, in order. */
 const asked = (call: { mock: { calls: readonly (readonly unknown[])[] } }, method: string) =>
@@ -97,7 +97,7 @@ describe('the nodes of models in the node menus', () => {
     });
     expect(newNode('relight', null, 'n3')).toEqual({
       ...base, kind: 'relight', params: {
-        quality: 'better', surface: 'internal', output_surface_map: false, light: 'directional', preview: true, diffuse_brightness: 1,
+        quality: 'better', surface: 'internal', output_surface_map: false, light: 'directional', color_lighting: true, preview: true, diffuse_brightness: 1,
         diffuse_softness: 0.5, falloff: 0.5, brightness: 1, reach: 0.5, contrast: 1, glossiness: 0, specularity: 0.5, shadow_softness: 0,
         beam_angle: 45, edge_softness: 0.5, azimuth: 0, elevation: 45, position: [0.5, 0.5, 0.5], target: [0.5, 0.5], follows_tracker: false,
       },
@@ -185,12 +185,12 @@ describe('the inspectors of the nodes of models', () => {
       mount(aiNode(kind));
       expect(marked('ai-node-inspector')!.dataset.kind).toBe(kind);
       expect(marked('fusion-ai-source')!.textContent).toBe(said["The node works on the picture of the clip's source at the frame that the clip shows. Fed by the MediaIn, or by nodes that do not move the picture, its plane lies over its input; after a Transform or a Merge that moves the picture, it lies where the source's picture was."]);
-      expect(marked('fusion-ai-pending')!.textContent).toBe(said['Until its plane is made, the node hands its input on as it is.']);
+      expect(marked('fusion-ai-pending')!.textContent).toBe(said['The node passes its input through until processing finishes.']);
       cleanup();
     }
     const node = aiNode('depth_map');
     mount(node, clip('c1', 0, 100, { source: { kind: 'color', color: '#ff0000ff' }, fusion: compositionOf(node) }));
-    expect(marked('fusion-ai-no-media')!.textContent).toBe(said['The clip is cut from no media, so the node has no plane and hands its input on as it is.']);
+    expect(marked('fusion-ai-no-media')!.textContent).toBe(said['This clip has no source media. The node passes its input through unchanged.']);
     expect(marked('fusion-ai-source')).toBeNull();
   });
 
@@ -221,9 +221,9 @@ describe('the inspectors of the nodes of models', () => {
     fireEvent.pointerMove(pad, { clientX: 32, clientY: 45 });
     fireEvent.pointerUp(pad, { clientX: 48, clientY: 45 });
     await settle();
-    // From a tenth of the width to three tenths, in the middle: 0.36 of the height of a picture of 16 by 9, eighteen clicks.
-    const clicks = strokeClicks([[0.1, 0.5], [0.2, 0.5], [0.3, 0.5]], 16 / 9, true, 10);
-    expect(clicks).toHaveLength(18);
+    // From a tenth of the width to three tenths, in the middle. A stroke keeps at most twelve clicks.
+    const clicks = strokeClicks([[0.1, 0.5], [0.2, 0.5], [0.3, 0.5]], 16 / 9, true, 10, 12);
+    expect(clicks).toHaveLength(12);
     expect(sent()).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n9', params: { mask: { objects: [{ id: STROKE_OBJECT, clicks }] } } }]]);
     expect(asked(call, 'video.job')).toEqual([{
       job: { kind: 'magic_mask', target: { fusion: { timeline: 't1', clip: 'c1', node: 'n9' } }, direction: 'frame', frame: 10 },
@@ -251,7 +251,7 @@ describe('the inspectors of the nodes of models', () => {
 
   it('track a Magic Mask from the playhead by the buttons of its tracker, stop the track, and clear and place its strokes by frame', async () => {
     const node = { ...aiNode('magic_mask'), params: { ...newMagicMask(), mask: { objects: [{ id: 'o1', clicks: [{ frame: 10, x: 0.5, y: 0.5, add: true }] }], quality: 'faster' } } } as AiFusionNode;
-    const { call, onSeek, sent } = mount(node);
+    const { call, answers, onSeek, sent } = mount(node);
     await settle();
     fireEvent.click(marked('tracker-forward')!); await settle();
     expect(asked(call, 'video.job')).toEqual([{
@@ -265,6 +265,9 @@ describe('the inspectors of the nodes of models', () => {
     expect(document.querySelectorAll('[data-test="fusion-ai-strokes"] circle')).toHaveLength(1);
     fireEvent.click(marked('ai-clear-current')!); await settle();
     fireEvent.click(marked('ai-clear-all')!); await settle();
+    expect((marked('ai-regenerate') as HTMLButtonElement).disabled).toBe(true);
+    answers['video.jobs'] = { jobs: [] };
+    await vi.waitFor(() => expect((marked('ai-regenerate') as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
     fireEvent.click(marked('ai-regenerate')!); await settle();
     expect(sent()).toEqual([
       [{ op: 'set_fusion_node', ...AT, id: 'n9', params: { mask: { objects: [] } } }],

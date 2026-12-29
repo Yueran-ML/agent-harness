@@ -154,6 +154,8 @@ pub struct Told {
     /// fill (photo spec §6.4): left out where all can.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub missing_pixels: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 impl Told {
@@ -171,6 +173,7 @@ enum Order {
         photo: Option<String>,
         project: Arc<Project>,
         shows: Shows,
+        revision: Option<u64>,
         reply: oneshot::Sender<Result<Value, Fault>>,
     },
     /// The project changed: the project now, and its revision.
@@ -355,14 +358,26 @@ impl Monitor {
     /// `version`): the request is refused and the photo shown before stays. Its picture
     /// cannot be read (`-32002`) or drawn (`-32004`): nothing is shown then; or the monitor
     /// has stopped.
+    #[cfg(test)]
     pub async fn show_as(
         &self,
         photo: Option<String>,
         project: Arc<Project>,
         shows: Shows,
     ) -> Result<Value, Fault> {
+        self.show_revision(photo, project, shows, None).await
+    }
+
+    pub async fn show_revision(
+        &self,
+        photo: Option<String>,
+        project: Arc<Project>,
+        shows: Shows,
+        revision: Option<u64>,
+    ) -> Result<Value, Fault> {
         let (reply, receiver) = oneshot::channel();
         self.send(Order::Show {
+            revision,
             photo,
             project,
             shows,
@@ -493,6 +508,7 @@ struct Worker {
     preview: Option<Preview>,
     /// When the sharp picture is drawn in place of the draft shown.
     sharp_at: Option<Instant>,
+    full_preview: super::still::FullPreview,
     /// The photo drawn whole, as the scopes measure it.
     current: Option<(Arc<Gpu>, Arc<Target>)>,
     /// The pictures that the Color Viewer LUT is done into for the view.
@@ -725,6 +741,7 @@ impl Worker {
             highlight: None,
             preview: None,
             sharp_at: None,
+            full_preview: super::still::FullPreview::default(),
             current: None,
             viewed: Vec::new(),
             shown_photo: None,
@@ -788,7 +805,12 @@ impl Worker {
     /// When the worker wakes with no order: to draw the sharp picture in place of a draft, the
     /// changes of a stroke held back, the next step of the ants.
     fn next_wake(&self) -> Option<Instant> {
-        [self.sharp_at, self.stroke_at, self.ants_at]
+        let repeat = self
+            .bound
+            .as_ref()
+            .filter(|b| b.down.is_some() && b.continuation.is_none())
+            .and_then(|b| b.tool.repeat_at());
+        [self.sharp_at, self.stroke_at, self.ants_at, repeat]
             .into_iter()
             .flatten()
             .min()
@@ -804,16 +826,28 @@ impl Worker {
                 return false;
             }
             Order::Show {
+                revision,
                 photo,
                 project,
                 shows,
                 reply,
             } => {
+                let project = if revision.is_some_and(|rev| rev < self.revision) {
+                    self.project.clone().unwrap_or(project)
+                } else {
+                    if let Some(rev) = revision {
+                        self.revision = rev;
+                    }
+                    project
+                };
                 let shown = self.show(photo, project, shows, turn);
                 let _ = reply.send(shown);
                 turn.marks = true;
             }
             Order::Project(project, revision) => {
+                if revision < self.revision {
+                    return true;
+                }
                 let gone = self
                     .photo
                     .as_ref()
@@ -822,6 +856,42 @@ impl Worker {
                 if let (Some(photo), Some(compared)) = (&self.photo, self.shows.compare) {
                     if !compare::has(&project, photo, compared.before) {
                         self.shows.compare = None;
+                    }
+                }
+                if let (Some(bound), Some(pending)) = (&self.bound, &mut self.pended) {
+                    if bound.spec.kind == "transform" && pending.commit.is_none() {
+                        let layer = bound.spec.layer.as_deref().unwrap_or_default();
+                        let prior = &pending.pending.look;
+                        let fresh = project
+                            .photos
+                            .iter()
+                            .find(|p| p.id == bound.photo)
+                            .filter(|p| p.version == pending.pending.version)
+                            .and_then(|p| p.current());
+                        if let Some(mut look) = fresh.cloned() {
+                            let next = look.layers.iter_mut().find(|item| item.id == layer);
+                            let shown = prior.layers.iter().find(|item| item.id == layer);
+                            if let (Some(next), Some(shown)) = (next, shown) {
+                                if let (
+                                    clavilux_model::layers::LayerContent::Pixel {
+                                        transform, ..
+                                    },
+                                    clavilux_model::layers::LayerContent::Pixel {
+                                        transform: held,
+                                        ..
+                                    },
+                                ) = (&mut next.content, &shown.content)
+                                {
+                                    *transform = *held;
+                                    let copy = Arc::make_mut(&mut pending.pending);
+                                    copy.look = look;
+                                    self.serial += 1;
+                                    copy.serial = self.serial;
+                                    copy.dirty = None;
+                                    pending.dirty = None;
+                                }
+                            }
+                        }
                     }
                 }
                 self.project = Some(project);
@@ -889,6 +959,19 @@ impl Worker {
     /// stroke that were held back, the next step of the ants.
     fn due(&mut self, turn: &mut Turn) {
         let now = Instant::now();
+        if self
+            .bound
+            .as_ref()
+            .filter(|b| b.down.is_some() && b.continuation.is_none())
+            .and_then(|b| b.tool.repeat_at())
+            .is_some_and(|at| now >= at)
+        {
+            match self.with_tool(None, |tool, context| tool.repeat(context)) {
+                Ok(Ok(changed)) => self.changed(changed, turn),
+                Ok(Err(refused)) => self.refused(&refused, turn),
+                Err(_) => self.unbind(None, "tool_unavailable", turn),
+            }
+        }
         if turn.whole.is_none() && self.sharp_at.is_some_and(|at| now >= at) {
             turn.draw_whole(Quality::Sharp);
         }
@@ -915,6 +998,7 @@ impl Worker {
             self.stroke_at = None;
         } else if let Some(quality) = turn.whole {
             if let Err(error) = self.draw(quality) {
+                lock(&self.told).error = Some(error.message.clone());
                 log(
                     "transport_error",
                     &json!({"monitor": "photo", "message": error.message}),
@@ -962,6 +1046,7 @@ impl Worker {
             }
         };
         if let Err(error) = drawn {
+            lock(&self.told).error = Some(error.message.clone());
             log(
                 "transport_error",
                 &json!({"monitor": "photo", "message": error.message}),
@@ -994,8 +1079,11 @@ impl Worker {
             match shows.compare {
                 Some(compared) if !compare::has(&project, photo, compared.before) => {
                     Err(Fault::params(format!(
-                        "photo {photo} has no version {:?} to be compared with",
-                        compared.before
+                        "photo {photo} cannot be compared with {}",
+                        match compared.before {
+                            Before::Original => "the original image".to_owned(),
+                            Before::Version(number) => format!("version {number}"),
+                        }
                     ))
                     .with_data(json!({"reason": "version"})))
                 }
@@ -1174,6 +1262,18 @@ impl Worker {
         };
         let seen = geometry::seen(picture, surface, viewport).unwrap_or(whole);
         let fitted = geometry::seen(picture, surface, Viewport::Fit).unwrap_or(whole);
+        let quality = if quality == Quality::Sharp
+            && !drawer.full_ready(
+                &mut self.full_preview,
+                &project,
+                &photo,
+                pending.as_deref(),
+                scale * seen.scale.max(fitted.scale),
+            )? {
+            Quality::Draft
+        } else {
+            quality
+        };
         let _turn = self.graphics.draw_turn(true);
         let request = Request {
             photo: photo.clone(),
@@ -1333,8 +1433,22 @@ impl Worker {
         } else {
             Showing::Graded
         };
-        let _turn = self.graphics.draw_turn(true);
         let drawer = self.drawer.as_mut().expect("made before");
+        let mut quality = quality;
+        if quality == Quality::Sharp {
+            for side in [project.as_ref(), before.as_ref()] {
+                let output = drawer.output_size(side, photo)?;
+                let scale = geometry::shown_scale(output);
+                let picture = geometry::grid(output, scale);
+                let fitted =
+                    geometry::seen(picture, surface, Viewport::Fit).map_or(1.0, |seen| seen.scale);
+                if !drawer.full_ready(&mut self.full_preview, side, photo, None, scale * fitted)? {
+                    quality = Quality::Draft;
+                    break;
+                }
+            }
+        }
+        let _turn = self.graphics.draw_turn(true);
         // Each drawn whole, at the size that the view fits it at.
         let mut whole = |project: &Project, showing: Showing| {
             let output = drawer.output_size(project, photo)?;
@@ -1485,6 +1599,7 @@ impl Worker {
             compare: self.shows.compare,
             preset: self.shows.tried.as_ref().map(|tried| tried.id.clone()),
             missing_pixels,
+            error: None,
         };
     }
 }
@@ -1560,6 +1675,9 @@ impl Worker {
     /// Whether the look drawn of the photo shown, its pending look or else its version's, has a
     /// selection.
     fn has_selection(&self) -> bool {
+        if self.shows.hide_ants {
+            return false;
+        }
         let (Some(photo), Some(project)) = (&self.photo, &self.project) else {
             return false;
         };
@@ -1815,6 +1933,37 @@ impl Worker {
             self.continue_stroke(turn);
             return;
         }
+        if pointer.kind == PointerKind::Discard {
+            // A stylus replaced a palm contact. A normal Cancel would commit this stroke.
+            match self.with_tool(None, |tool, context| tool.action(context, Action::Cancel)) {
+                Ok(Ok(changed)) => {
+                    self.changed(changed, turn);
+                    self.cancelled(turn);
+                }
+                Ok(Err(why)) => self.refused(&why, turn),
+                Err(error) => self.refused(&refusal(&error), turn),
+            }
+            self.released();
+            return;
+        }
+        if pointer.kind == PointerKind::Down
+            && bound.phase == Phase::Committing
+            && bound.handed > bound.landed
+            && matches!(
+                bound.spec.kind.as_str(),
+                "heal" | "clone" | "spot_heal" | "blemish"
+            )
+        {
+            bound.continuation = Some(Continuation {
+                instance,
+                boundary: pointer,
+                handed: bound.handed,
+                revision: None,
+                pointers: VecDeque::from([(instance, pointer)]),
+            });
+            bound.sink.state(bound.binding, json!({"phase": "stroke"}));
+            return;
+        }
         if bound.ended_at_budget {
             if matches!(
                 pointer.kind,
@@ -1828,6 +1977,10 @@ impl Worker {
         }
         if pointer.kind == PointerKind::Down && bound.down.is_none() {
             bound.down = Some(revision);
+            if matches!(bound.spec.kind.as_str(), "marquee" | "lasso" | "patch") {
+                bound.phase = Phase::Stroke;
+                bound.sink.state(bound.binding, json!({"phase": "stroke"}));
+            }
         }
         let target = bound.spec.layer.clone();
         let changed = self.with_tool(Some(&pointer), |tool, context| {
@@ -1839,10 +1992,7 @@ impl Worker {
         match changed {
             Ok(Ok(changed)) => self.changed(changed, turn),
             Ok(Err(refused)) => self.refused(&refused, turn),
-            Err(error) => log(
-                "transport_error",
-                &json!({"monitor": "photo", "message": error.message}),
-            ),
+            Err(error) => self.refused(&refusal(&error), turn),
         }
         if matches!(pointer.kind, PointerKind::Up | PointerKind::Cancel) {
             self.released();
@@ -1957,6 +2107,7 @@ impl Worker {
             bound.down = None;
             if bound.phase == Phase::Stroke {
                 bound.phase = Phase::Idle;
+                bound.sink.state(bound.binding, json!({"phase": "idle"}));
             }
         }
     }
@@ -1966,6 +2117,15 @@ impl Worker {
         match changed {
             Changed::Nothing => {}
             Changed::Marks => turn.marks = true,
+            Changed::Source(source) => {
+                if let Some(bound) = &self.bound {
+                    bound.sink.state(
+                        bound.binding,
+                        json!({"phase": bound.phase.name(), "source": source}),
+                    );
+                }
+                turn.marks = true;
+            }
             Changed::Face(face) => {
                 if let Some(bound) = &self.bound {
                     bound.sink.state(
@@ -2079,7 +2239,7 @@ impl Worker {
         };
         bound.sink.state(
             bound.binding,
-            json!({"phase": "refused", "reason": refused.reason}),
+            json!({"phase": "refused", "reason": refused.reason, "message": refused.message}),
         );
         if bound.phase != Phase::Stroke {
             return;
@@ -2207,7 +2367,19 @@ impl Worker {
         else {
             return;
         };
-        if phase == Phase::Stroke {
+        if phase == Phase::Stroke
+            && matches!(reason, "tool" | "unbound" | "binding" | "photo")
+            && self
+                .bound
+                .as_ref()
+                .is_some_and(|bound| bound.spec.kind == "transform")
+        {
+            match self.with_tool(None, |tool, context| tool.action(context, Action::Commit)) {
+                Ok(Ok(changed)) => self.changed(changed, turn),
+                Ok(Err(why)) => self.refused(&why, turn),
+                Err(error) => self.refused(&refusal(&error), turn),
+            }
+        } else if phase == Phase::Stroke {
             if let Err(error) =
                 self.with_tool(None, |tool, context| tool.action(context, Action::Cancel))
             {
@@ -2502,7 +2674,7 @@ impl Worker {
             None => current_look(&project, &photo)?,
         };
         let ants = match (&look.selection, &self.store) {
-            (Some(selection), Some(store)) => {
+            (Some(selection), Some(store)) if !self.shows.hide_ants => {
                 let framed = framed_of(&self.library, &project, &photo, look)?;
                 let shown_scale = geometry::shown_scale(framed.framing.output);
                 let level = geometry::level(scale, false, ANTS_COARSEST);
@@ -2781,6 +2953,7 @@ mod tests {
             compare: None,
             preset: None,
             missing_pixels: false,
+            error: None,
         };
         assert_eq!(
             told.written(),

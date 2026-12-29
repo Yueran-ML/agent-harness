@@ -67,7 +67,7 @@ const entries = {
   'Not known': ['未知', '不明'],
   // What is said of the settings: how they are used, and why some cannot be set.
   'Motion Estimation and Motion Range are used where the Retime Process is Optical Flow.': [
-    '运动估计和运动范围只在变速处理为“光流”时使用。', 'モーション推定とモーション範囲は、リタイムプロセスがオプティカルフローのときに使われます。',
+    '运动估计和运动范围只在变速处理为“光流”时使用。', 'モーション推定とモーション範囲は、リタイム処理がオプティカルフローのときに使われます。',
   ],
   'Until Speed Warp has made a frame, the viewer shows the frame of optical flow in its place.': [
     '速度变形生成画面之前，检视器先显示光流的画面。', 'スピードワープがフレームを作成するまで、ビューアにはオプティカルフローのフレームが表示されます。',
@@ -79,6 +79,7 @@ const entries = {
   "The project's Output Scaling gives Super Scale to media that sets none of its own.": [
     '未单独设置超级缩放的素材，将沿用项目设置中的“输出缩放”。', 'プロジェクトの出力スケーリングにより、個別に設定していないメディアにもスーパースケールが適用されます。',
   ],
+  'Generate now': ['立即生成', '今すぐ生成'],
   'Until the file of Super Scale is made, the viewer scales the picture as it scales any.': [
     '超级缩放文件生成完毕前，检视器先按常规方式缩放画面。', 'スーパースケールのファイルが作成されるまで、ビューアでは通常の方法で拡大されます。',
   ],
@@ -97,7 +98,7 @@ const entries = {
   ],
   'The motion estimation and range of every clip that sets none of its own. Each clip keeps its own Retime Process.': [
     '作为未单独配置片段的默认运动估计与运动范围；变速处理方式仍保留各片段自身的设置。',
-    '個別に設定していないクリップのモーション推定とモーション範囲です。リタイムプロセスはクリップごとの設定のままです。',
+    '個別に設定していないクリップのモーション推定とモーション範囲です。リタイム処理はクリップごとの設定のままです。',
   ],
   'Default Super Scale for media without its own setting. Auto scales media that is at most half as wide and as high as its timeline.': [
     '用于未单独设置超级缩放的素材。“自动”会放大宽高均不超过时间线一半的素材。',
@@ -135,9 +136,9 @@ const entries = {
   'Deleted {size}.': ['已删除 {size}。', '{size} を削除しました。'],
   // What an export says while it waits before its first frame (PROTOCOL.md, "Rendering a timeline").
   'The export waits for Super Scale to make the files that it needs.': [
-    '正在等待超级缩放生成所需文件，完成后继续导出。', 'エクスポートは、スーパースケールが必要なファイルを作成するのを待っています。',
+    '正在等待超级缩放生成所需文件，完成后继续导出。', '書き出しは、スーパースケールが必要なファイルを作成するのを待っています。',
   ],
-  'The export waits for the stems of its sound to be made.': ['正在等待音轨分离生成完毕，完成后继续导出。', 'エクスポートは、サウンドのステムが作成されるのを待っています。'],
+  'The export waits for the stems of its sound to be made.': ['正在等待音轨分离生成完毕，完成后继续导出。', '書き出しは、サウンドのステムが作成されるのを待っています。'],
 } as const;
 
 export type PictureAiText = keyof typeof entries;

@@ -1,3 +1,4 @@
+import { useReturnFocus } from './useReturnFocus';
 import { useEffect, useState } from 'react';
 import { ChevronRight, GitBranch, GitMerge, Plus, Trash2 } from 'lucide-react';
 import type { Workspace } from '../useWorkspace';
@@ -25,6 +26,7 @@ export function Worktrees({ workspace }: { workspace: Workspace }) {
   const [found, setFound] = useState<Worktree[]>([]);
   const [name, setName] = useState('');
   const [asking, setAsking] = useState<{ what: 'merge' | 'remove'; name: string } | null>(null);
+  const returnTo = useReturnFocus(asking && `${asking.what}/${asking.name}`);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -39,7 +41,8 @@ export function Worktrees({ workspace }: { workspace: Workspace }) {
       return answer;
     } catch (problem) {
       // A folder that is in no repository of git has no worktrees, and that is no trouble to tell of.
-      if (what !== 'list') setFailed(`${told.failed} ${failureOf(problem)}`);
+      if (what === 'list') setFound([]);
+      else setFailed(`${told.failed} ${failureOf(problem)}`);
       return null;
     } finally {
       setBusy(false);
@@ -81,24 +84,24 @@ export function Worktrees({ workspace }: { workspace: Workspace }) {
       const open = same(one.path, folder);
       return <div className="worktree" key={one.path} aria-current={open || undefined} data-test="worktree">
         <button type="button" className="task" disabled={open || busyAtAll} title={one.branch} onClick={() => void workspace.openFolder(one.path)} data-test="worktree-open">
-          <GitBranch size={14} aria-hidden="true" /><span className="task-name">{one.name}</span>
+          <GitBranch size={14} aria-hidden="true" /><span className="task-name">{one.name}{one.busy && ` · ${words.label.workflows.Running}`}</span>
         </button>
         {!open && <>
-          <button type="button" className="icon-btn" disabled={busyAtAll} aria-label={said.merge} title={said.merge} onClick={() => setAsking({ what: 'merge', name: one.name })} data-test="worktree-merge">
+          <button type="button" className="icon-btn" disabled={busyAtAll || one.busy} aria-label={said.merge} title={said.merge} ref={returnTo(`merge/${one.name}`)} onClick={() => setAsking({ what: 'merge', name: one.name })} data-test="worktree-merge">
             <GitMerge size={14} />
           </button>
-          <button type="button" className="icon-btn" disabled={busyAtAll} aria-label={said.remove} title={said.remove} onClick={() => setAsking({ what: 'remove', name: one.name })} data-test="worktree-remove">
+          <button type="button" className="icon-btn" disabled={busyAtAll || one.busy} aria-label={said.remove} title={said.remove} ref={returnTo(`remove/${one.name}`)} onClick={() => setAsking({ what: 'remove', name: one.name })} data-test="worktree-remove">
             <Trash2 size={14} />
           </button>
         </>}
       </div>;
     })}
-    {asking && <div className="turn-ask" role="group" data-test="worktree-ask">
-      <p className="caption">{asking.what === 'merge' ? told.mergeAsk(asking.name) : told.removeAsk(asking.name)}</p>
-      <button type="button" className="btn" disabled={busyAtAll} onClick={() => { const { what, name: named } = asking; setAsking(null); void asked(what, named); }} data-test="worktree-yes">
+    {asking && <div className="turn-ask" role={asking.what === 'remove' ? 'alert' : 'group'} data-test="worktree-ask">
+      <p className="caption">{asking.what === 'merge' ? told.mergeAsk(asking.name) + ' ' + words.hint.mergeIgnored : told.removeAsk(asking.name)}</p>
+      <button type="button" className="btn btn-quiet" autoFocus onClick={() => setAsking(null)}>{words.hint.cancelEdit}</button>
+      <button type="button" className={asking.what === 'remove' ? 'btn btn-bad' : 'btn'} disabled={busyAtAll} onClick={() => { const { what, name: named } = asking; setAsking(null); void asked(what, named); }} data-test="worktree-yes">
         {asking.what === 'merge' ? said.merge : said.remove}
       </button>
-      <button type="button" className="btn btn-quiet" onClick={() => setAsking(null)}>{words.label.work.keep}</button>
     </div>}
     {failed && <p className="caption" data-tone="warn" role="alert" data-test="worktrees-failed">{failed}</p>}
   </details>;

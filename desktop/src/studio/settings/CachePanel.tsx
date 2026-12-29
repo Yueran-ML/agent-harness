@@ -19,11 +19,11 @@ const MODES: readonly { value: CacheMode; label: CacheText }[] = [
   { value: 'off', label: 'Off' }, { value: 'smart', label: 'Smart' }, { value: 'user', label: 'User' },
 ];
 const FORMATS: readonly { value: CacheFormat; label: CacheText }[] = [
-  { value: 'lossless', label: 'Lossless (half float)' }, { value: 'lossy', label: 'Lossy 10-bit (playback only)' },
+  { value: 'lossless', label: 'Lossless (half float)' },
 ];
 const WHY: Record<BackgroundWhy, CacheText> = {
-  not_told: 'No word from the studio window', stale: 'No word from the studio window', behind: 'The studio is not in front',
-  away: 'You are away', busy: 'You are working', paused: 'Paused',
+  not_told: 'No word from the studio window', stale: 'No word from the studio window', behind: 'Background caching is on hold because the studio window is in the background',
+  away: 'Background caching is on hold after 3 minutes of inactivity', busy: 'Background caching is on hold while you use the app', paused: 'Paused',
 };
 const USED: readonly { key: keyof CacheStatus['used']; label: CacheText }[] = [
   { key: 'render', label: 'Cached frames' }, { key: 'proxies', label: 'Proxies' }, { key: 'thumbnails', label: 'Thumbnails' },
@@ -69,7 +69,11 @@ export function CachePanel({ bridge, project }: { bridge: Bridge; project: Proje
   const refresh = useCallback(() => {
     void callEngine(bridge, 'cache.status').then(setStatus, () => setStatus(null));
   }, [bridge]);
-  useEffect(refresh, [refresh]);
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [refresh]);
 
   const setProject = (patch: Partial<CacheSettings>) => {
     const next = writtenCacheSettings({ ...settings, ...patch }) ?? {};
@@ -84,9 +88,19 @@ export function CachePanel({ bridge, project }: { bridge: Bridge; project: Proje
     setProblem(null);
     tellMachine(bridge, next).then(setStatus, (error: unknown) => setProblem(refusalText(error, words.hint.studio)));
   };
+  const [cleaning, setCleaning] = useState(false);
+  const [freed, setFreed] = useState<{ files: number; bytes: number } | null>(null);
   const clean = (what: CacheClean) => {
+    const action = CLEANS.find(item => item.what === what);
+    const size = what === 'render' && status ? '\n' + words.label.studio.cacheVolume + ' · ' + gigabytes(status.used.render) : '';
+    if (cleaning || !action || !window.confirm(said[action.label] + '?' + size)) return;
+    setCleaning(true);
+    setFreed(null);
     setProblem(null);
-    callEngine(bridge, 'cache.clean', { what }).then(setStatus, (error: unknown) => setProblem(refusalText(error, words.hint.studio)));
+    callEngine(bridge, 'cache.clean', { what }).then(after => {
+      setFreed({ files: after.deleted, bytes: after.bytes ?? Math.max(0, (status?.counted ?? 0) - after.counted) });
+      setStatus(after);
+    }, (error: unknown) => setProblem(refusalText(error, words.hint.studio))).finally(() => setCleaning(false));
   };
   const background = status?.background ?? null;
 
@@ -126,9 +140,9 @@ export function CachePanel({ bridge, project }: { bridge: Bridge; project: Proje
         : said[WHY[background.why ?? 'not_told']]}
       {' · '}{said['Background work starts 5 seconds after you stop and stops when you are away 3 minutes']}
     </p>
-    <Gib id="cache-room" label={said['Room of this project']} value={machine.projectGib} least={LEAST_PROJECT_GIB} most={1_000_000}
+    <Gib id="cache-room" label={said['Cache size limit for this project']} value={machine.projectGib} least={LEAST_PROJECT_GIB} most={1_000_000}
       onCommit={value => setOfMachine({ projectGib: value })} test="cache-room" />
-    <Gib id="cache-free" label={said['Kept free on the disk']} value={machine.freeGib} least={0} most={MOST_FREE_GIB}
+    <Gib id="cache-free" label={said['Always keep free on disk']} value={machine.freeGib} least={0} most={MOST_FREE_GIB}
       onCommit={value => setOfMachine({ freeGib: value })} test="cache-free" />
 
     <dl className="project-settings-used" data-test="cache-used">
@@ -137,20 +151,22 @@ export function CachePanel({ bridge, project }: { bridge: Bridge; project: Proje
         <dd className="project-setting-value">{status === null ? said['Not known'] : gigabytes(status.used[each.key])}</dd>
       </div>)}
       <div className="project-setting" data-test="cache-counted">
-        <dt className="setting-name">{said['Counted against the room']}</dt>
+        <dt className="setting-name">{said['Used toward the limit']}</dt>
         <dd className="project-setting-value">{status === null ? said['Not known'] : `${gigabytes(status.counted)} / ${gigabytes(status.project_bytes)}`}</dd>
       </div>
       <div className="project-setting" data-test="cache-volume">
-        <dt className="setting-name">{said['Free on the disk']}</dt>
+        <dt className="setting-name">{said['Free disk space']}</dt>
         <dd className="project-setting-value">{status?.volume_free == null ? said['Not known'] : gigabytes(status.volume_free)}</dd>
       </div>
     </dl>
     {status?.full && <p className="caption" role="status" data-tone="bad" data-test="cache-full">{said['The cache is full']}</p>}
     <div className="project-settings-actions">
-      {CLEANS.map(each => <button key={each.what} type="button" className="btn" onClick={() => clean(each.what)}
+      {CLEANS.map(each => <button key={each.what} type="button" disabled={cleaning} className="btn" onClick={() => clean(each.what)}
         data-test={`cache-clean-${each.what}`}>{said[each.label]}</button>)}
       <button type="button" className="btn" onClick={refresh} data-test="cache-refresh">{said.Refresh}</button>
     </div>
+    {cleaning && <progress />}
+    {freed !== null && <p role="status">{words.hint.studio.pictureAi['Deleted {size}.'].replace('{size}', freed.bytes.toLocaleString() + ' B')} · {words.label.studio.cacheCounts} {freed.files}</p>}
     <AiCache bridge={bridge} told={status} />
   </section>;
 }
@@ -166,6 +182,8 @@ function AiCache({ bridge, told }: { bridge: Bridge; told: CacheStatus | null })
   const labels = words.label.studio.pictureAi;
   const said = words.hint.studio.pictureAi;
   const [cache, setCache] = useState<VideoCacheState | null>(null);
+  const [skipped, setSkipped] = useState(0);
+  const [clearing, setClearing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [deleted, setDeleted] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -176,12 +194,15 @@ function AiCache({ bridge, told }: { bridge: Bridge; told: CacheStatus | null })
     return () => { live = false; };
   }, [bridge, told, again]);
   const clear = () => {
+    setClearing(true);
+    setSkipped(0);
     setAsking(false);
     setProblem(null);
     callEngine(bridge, 'video.cache.clear', {}).then((answer) => {
+      setSkipped(answer.skipped ?? 0);
       setDeleted(typeof answer?.bytes === 'number' ? answer.bytes : 0);
       setAgain(count => count + 1);
-    }, (error: unknown) => setProblem(refusalText(error, words.hint.studio)));
+    }, (error: unknown) => setProblem(refusalText(error, words.hint.studio))).finally(() => setClearing(false));
   };
   return <div className="picture-ai-cache" data-test="ai-cache">
     <h3 className="overline">{labels['AI Cache']}</h3>
@@ -195,13 +216,15 @@ function AiCache({ bridge, told }: { bridge: Bridge; told: CacheStatus | null })
       </div>
     </dl>
     {problem !== null && <p className="project-settings-problem" role="alert" data-test="ai-cache-problem">{problem}</p>}
+    {clearing && <progress />}
+    {skipped > 0 && <p role="status">{words.label.studio.skippedWriting} · {skipped}</p>}
     {deleted !== null && <p className="caption" role="status" data-test="ai-cache-deleted">{said['Deleted {size}.'].replace('{size}', gigabytes(deleted))}</p>}
     {asking ? <div className="picture-ai-cache-ask" role="group" data-test="ai-cache-ask">
       <p>{said['Delete what models made for this project? It is made again when it is needed, which can take a long time.']}</p>
       <button type="button" className="btn btn-bad" onClick={clear} data-test="ai-cache-confirm">{labels['Delete AI Cache']}</button>
       <button type="button" className="btn btn-quiet" onClick={() => setAsking(false)} data-test="ai-cache-keep">{words.label.cancel}</button>
     </div> : <div className="project-settings-actions">
-      <button type="button" className="btn" disabled={cache === null || cache.bytes === 0} onClick={() => { setDeleted(null); setAsking(true); }}
+      <button type="button" className="btn" disabled={clearing || cache === null || cache.bytes === 0} onClick={() => { setDeleted(null); setAsking(true); }}
         data-test="ai-cache-delete">{labels['Delete AI Cache']}</button>
     </div>}
   </div>;
@@ -223,7 +246,7 @@ function Gib({ id, label, value, least, most, onCommit, test }: {
   const [typed, setTyped] = useState<string | null>(null);
   const commit = () => {
     if (typed === null) return;
-    const number = Number(typed);
+    const number = Math.max(least, Math.min(most, Number(typed)));
     setTyped(null);
     if (typed.trim() !== '' && Number.isFinite(number) && number >= least && number <= most && number !== value) onCommit(number);
   };
@@ -237,6 +260,8 @@ function Gib({ id, label, value, least, most, onCommit, test }: {
           if (event.key === 'Enter') { event.preventDefault(); commit(); }
           else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTyped(null); }
         }} data-test={test} />
+      {typed !== null && (!typed.trim() || Number(typed) < least || Number(typed) > most) &&
+        <span role="alert" className="caption">{least} – {most}</span>}
       <span className="caption">GB</span>
     </div>
   </div>;

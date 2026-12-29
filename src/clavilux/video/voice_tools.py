@@ -16,6 +16,7 @@ instructions.
 """
 
 import asyncio
+import math
 import os
 import tempfile
 from collections.abc import Callable, Mapping
@@ -31,8 +32,10 @@ from clavilux.kernel import Context
 from clavilux.tools import Tool, ToolFailure, ToolRun
 from clavilux.tools.pipeline import Deny, Guard, Invocation
 from clavilux.video import edits
+from clavilux.video.ai_tools import failure_of
 from clavilux.video.editing import receipt
-from clavilux.video.engine import EngineError
+from clavilux.video.engine import EngineError, Progress
+from clavilux.video.project import ProjectError
 from clavilux.voice import voices
 from clavilux.voice.reference import MOST_SECONDS, Cutter, ffmpeg_cutter
 from clavilux.voice.service import Voice, Wanted
@@ -49,7 +52,7 @@ TAKES = "Voiceover"
 """The folder of the takes, in the working directory, as the desktop names it."""
 
 _DEFAULT_PROJECT = ".clavilux/studio"
-_SAY_SECONDS = 30 * 60.0
+_SAY_SECONDS = 24 * 60 * 60.0
 """How long a voiceover may take: the server may have to start, and long text takes long."""
 _STATUS_SECONDS = 90.0
 _MOST_TEXT = 20_000
@@ -143,6 +146,7 @@ class _Voiceover(BaseModel):
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
     place: _Place | None = None
 
+    _source: str | None = PrivateAttr(default=None)
     _approved: bool = PrivateAttr(default=False)
     """Whether the user said yes to the clone of this call (:func:`guard_of`)."""
 
@@ -186,7 +190,7 @@ def _failure(error: Exception) -> ToolFailure:
             message = f"{message}; {_SET_UP}"
         return ToolFailure(message, code=f"VOICE_{error.code.upper()}")
     if isinstance(error, EngineError):
-        return ToolFailure(str(error), code="VIDEO_ENGINE")
+        return failure_of(error)
     return ToolFailure(str(error) or type(error).__name__, code="VOICE_FILE")
 
 
@@ -234,6 +238,18 @@ def guard_of(videos: "Videos") -> Guard:
             if args.clone is None
             else f"media {args.clone.media} [{args.clone.start:g}-{args.clone.end:g} s]"
         )
+        if args.clone is not None:
+            try:
+                editor = await videos.editor(run, VOICEOVER, args.project)
+                _, project = await editor.engine.project()
+                item = next(
+                    (m for m in project.get("media", []) if m.get("id") == args.clone.media), None
+                )
+                if item and item.get("path"):
+                    args._source = str(item["path"])  # pyright: ignore[reportPrivateUsage]
+                    source = f"{Path(item['path']).name} ({source})"
+            except (EngineError, OSError, ToolFailure, ProjectError):
+                pass
         outcome = await approval.ask(
             ctx,
             ApprovalRequest(
@@ -342,6 +358,9 @@ async def _voiceover(videos: "Videos", args: _Voiceover, run: ToolRun) -> str:
         item = next((one for one in project.get("media", []) if one.get("id") == clone.media), None)
         if item is None:
             raise VoiceError("reference", f"there is no media {clone.media} in the project")
+        approved = args._source  # pyright: ignore[reportPrivateUsage]
+        if approved and approved != str(item["path"]):
+            raise VoiceError("reference", "The reference changed. Ask for approval again.")
         reference = videos.checked(run, VOICEOVER, str(item["path"]), "read")
         transcript = (clone.transcript or "").strip() or None
         if transcript is None:
@@ -352,8 +371,25 @@ async def _voiceover(videos: "Videos", args: _Voiceover, run: ToolRun) -> str:
             raise VoiceError(
                 "reference",
                 f"media {clone.media} has no transcript of {clone.start:g}-{clone.end:g} s: give "
-                "the exact words said there as transcript, or transcribe it (video_transcribe)",
+                "the exact words as transcript, or download the engine speech model in "
+                "Settings and use video_transcribe. Local faster-whisper words do not work here",
             )
+    place = args.place
+    revision = None
+    session = None
+    timeline: dict[str, Any] = {}
+    track_data: dict[str, Any] = {}
+    if place:
+        revision, _, timeline = await editor.render_snapshot(place.timeline)
+        session = editor.engine.session
+        if place.track:
+            track_data: dict[str, Any] = next(
+                (t for t in timeline.get("tracks", []) if t.get("id") == place.track),
+                dict[str, Any](),
+            )
+            if track_data.get("kind") != "audio" or track_data.get("locked"):
+                raise VoiceError("track", "Choose an unlocked audio track or omit track.")
+
     out = await asyncio.to_thread(take_path, run.cwd, datetime.now(), Path.exists)
     out = videos.checked(run, VOICEOVER, str(out), "write")
     await asyncio.to_thread(lambda: out.parent.mkdir(parents=True, exist_ok=True))
@@ -372,7 +408,21 @@ async def _voiceover(videos: "Videos", args: _Voiceover, run: ToolRun) -> str:
     cut: Cutter = videos.voice_cut or ffmpeg_cutter(
         run.cwd, Path(tempfile.gettempdir()) / "clavilux-voice"
     )
-    said = await voice.say(asked, lambda told: None, cut)
+
+    def progress(event: dict[str, Any]) -> None:
+        if videos.progress is not None:
+            from clavilux.video import RenderProgress
+
+            item = Progress(
+                "voice",
+                "running",
+                int(event.get("sentence", 0)),
+                int(event.get("sentences", 0)),
+                stage=str(event.get("message") or event.get("step") or "voice"),
+            )
+            videos.progress(RenderProgress(run.call_id, editor.directory, item))
+
+    said = await voice.say(asked, progress, cut)
     told: dict[str, Any] = {
         "file": out.relative_to(run.cwd).as_posix() if out.is_relative_to(run.cwd) else str(out),
         "seconds": said["seconds"],
@@ -383,27 +433,43 @@ async def _voiceover(videos: "Videos", args: _Voiceover, run: ToolRun) -> str:
         ),
         "licence": "Breeze TTS 2: non-commercial use only",
     }
-    async with editor.lock:
-        place = args.place
-        if place is None:
-            revision, ids = await editor.engine.imported([out])
-            told.update(media=ids[0], revision=revision)
-            return receipt(told)
-        (media,) = await editor.engine.inspected([out])
-        ops: list[dict[str, Any]] = [{"op": "add_media", "media": {**media, "id": "$voiceover"}}]
-        if place.track is None:
-            track = edits.track("audio", id="$track", name=place.name)
-            ops.append({"op": "add_track", "timeline": place.timeline, "track": track})
-        ops.append(
-            edits.overwrite(
-                place.timeline,
-                edits.MediaSource(media="$voiceover"),
-                place.at,
-                video_track=None,
-                audio_track=place.track or "$track",
+    if place and track_data:
+        rate = timeline["rate"]
+        end = place.at + max(1, math.ceil(said["seconds"] * rate["num"] / rate["den"]))
+        for existing in track_data.get("clips", []):
+            start = int(existing["start"])
+            if start < end and start + existing["length"] > place.at:
+                told["placement_error"] = (
+                    "Existing audio overlaps. Use this file on a new track or another frame."
+                )
+                return receipt(told)
+        told["end"] = end
+    try:
+        async with editor.lock:
+            if place is None:
+                revision, ids = await editor.engine.imported([out])
+                told.update(media=ids[0], revision=revision)
+                return videos.remember(run, editor, receipt(told))
+            (media,) = await editor.engine.inspected([out])
+            ops: list[dict[str, Any]] = [
+                {"op": "add_media", "media": {**media, "id": "$voiceover"}}
+            ]
+            if place.track is None:
+                track = edits.track("audio", id="$track", name=place.name)
+                ops.append({"op": "add_track", "timeline": place.timeline, "track": track})
+            ops.append(
+                edits.overwrite(
+                    place.timeline,
+                    edits.MediaSource(media="$voiceover"),
+                    place.at,
+                    video_track=None,
+                    audio_track=place.track or "$track",
+                )
             )
-        )
-        applied = await editor.engine.apply(ops)
+            applied = await editor.engine.apply(ops, revision=revision, session=session)
+    except (EngineError, OSError, ProjectError) as error:
+        told["placement_error"] = str(error)
+        return receipt(told)
     told.update(
         media=applied.names.get("$voiceover"),
         revision=applied.revision,
@@ -413,4 +479,4 @@ async def _voiceover(videos: "Videos", args: _Voiceover, run: ToolRun) -> str:
             "at": place.at,
         },
     )
-    return receipt(told)
+    return videos.remember(run, editor, receipt(told))

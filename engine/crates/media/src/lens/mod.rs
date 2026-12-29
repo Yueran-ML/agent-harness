@@ -256,6 +256,10 @@ impl Correction {
         }
         if self.manual_distortion != 0.0 {
             let r2 = n.0 * n.0 + n.1 * n.1;
+            // Beyond the turning radius the inverse would fold the picture back.
+            if 3.0 * MANUAL_DISTORTION * self.manual_distortion * r2 >= 1.0 {
+                return None;
+            }
             let factor = 1.0 - MANUAL_DISTORTION * self.manual_distortion * r2;
             n = (n.0 * factor, n.1 * factor);
         }
@@ -289,14 +293,18 @@ impl Correction {
         let profiled_distortion = profile.is_some_and(|profile| profile.distortion.is_some());
         if let Some(warp) = embedded
             .and_then(|embedded| embedded.warp.as_ref())
-            .filter(|_| !profiled_distortion && distortion != 0.0)
+            .filter(|_| !profiled_distortion && (distortion != 0.0 || tca != 0.0))
         {
+            let neutral = warp.source(1, green, self.size);
+            let base = (
+                distortion.mul_add(neutral.0 - green.0, green.0),
+                distortion.mul_add(neutral.1 - green.1, green.1),
+            );
             for (channel, to) in at.iter_mut().enumerate() {
-                let plane = if tca == 0.0 { 1 } else { channel };
-                let source = warp.source(plane, green, self.size);
+                let source = warp.source(channel, green, self.size);
                 *to = (
-                    distortion.mul_add(source.0 - green.0, green.0),
-                    distortion.mul_add(source.1 - green.1, green.1),
+                    tca.mul_add(source.0 - neutral.0, base.0),
+                    tca.mul_add(source.1 - neutral.1, base.1),
                 );
             }
         }

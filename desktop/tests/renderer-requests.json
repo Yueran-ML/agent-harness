@@ -1,0 +1,65 @@
+[
+  { "method": "media.thumbnail", "params": { "media": "m1", "frame": 42, "height": 90 } },
+  { "method": "timeline.thumbnail", "params": { "timeline": "t1", "clip": "c2", "frame": 42, "height": 90 } },
+  { "method": "transaction.apply", "params": { "revision": 3, "ops": [{ "op": "set_media_ai", "id": "m1", "transcript": null }] } },
+  { "method": "media.metadata", "params": { "id": "m1" } },
+  { "method": "render.queue.list", "params": {} },
+  { "method": "render.presets.list", "params": {} },
+  { "method": "render.queue.start", "params": { "jobs": ["job-2"] } },
+  { "method": "multicam.create", "params": {
+    "media": ["m1", "m2", "m3", "m4"], "sync": "timecode", "name": "Multicam 1", "bin": null,
+    "angle_names": "sequential", "same_camera": { "reel": false, "camera": true, "folder": false }
+  } },
+  { "method": "media.auto_sync_audio", "params": { "media": ["m1", "m2", "m3", "m4"], "by": "timecode", "audio": "append" } },
+  { "method": "transaction.apply", "scenario": "channels", "params": { "revision": 7, "ops": [
+    { "op": "set_clip", "timeline": "t1", "id": "sound", "channels": [
+      { "source": { "stream": 3, "channel": 0 }, "level_db": -6, "enabled": true, "mute": true },
+      { "source": { "stream": 5, "channel": 0 }, "level_db": -3, "enabled": false }
+    ] }
+  ] } },
+  { "method": "transaction.apply", "scenario": "speed", "params": { "revision": 17, "ops": [
+    { "edit": "set_speed", "timeline": "t1", "clip": "a", "speed": { "num": 5, "den": 2 }, "reverse": true, "ripple": true, "linked": false },
+    { "op": "set_clip", "timeline": "t1", "id": "a", "pitch_correction": true }
+  ] } },
+  { "method": "render.start", "params": {
+    "timeline": "t1", "path": "chosen.mp4", "codec": "hevc", "quality": "high", "subtitle_tracks": ["S2", "S1"],
+    "range": { "from": 10, "to": 50 }, "replace": false
+  } },
+  { "method": "render.queue.add", "params": { "utc_offset": 480, "jobs": [
+    { "name": "Cut", "preset": "YouTube 1080p", "settings": {
+      "timeline": "t1", "codec": "h264", "quality": "high", "subtitle_tracks": [], "path": "{timeline}_{resolution}.mp4", "replace": true
+    } },
+    { "settings": { "timeline": "t1", "video": null, "subtitle_tracks": [], "path": "mix.wav" } }
+  ] } },
+  { "method": "render.queue.change", "params": { "job": "job-3", "preset": "ProRes Master", "settings": {
+    "timeline": "t1", "codec": "prores", "quality": "high", "subtitle_tracks": [], "profile": "hq", "replace": true, "path": "master.mov"
+  } } },
+  { "method": "render.queue.name", "params": {
+    "settings": { "timeline": "t1", "codec": "h264", "quality": "high", "subtitle_tracks": [], "path": "{timeline}_{resolution}.mp4" },
+    "preset": "YouTube 1080p", "utc_offset": 480
+  } },
+  { "method": "render.queue.retry", "params": { "jobs": ["job-4"] } },
+  { "method": "render.queue.remove", "params": { "jobs": ["job-3", "job-4"] } },
+  { "method": "render.queue.clear", "params": { "which": "finished" } },
+  { "method": "render.queue.reorder", "params": { "jobs": ["job-2", "job-1", "job-3", "job-4"] } },
+  { "method": "render.queue.stop", "params": {} },
+  { "method": "render.presets.apply", "params": { "preset": "builtin:youtube_1080p", "timeline": "t1" } },
+  { "method": "render.presets.save", "params": { "name": "Mine", "extension": "mp4", "settings": { "codec": "hevc", "quality": "high" }, "quick_export": true } },
+  { "method": "render.presets.import", "params": { "path": "mine.json" } },
+  { "method": "render.presets.export", "params": { "presets": ["builtin:youtube_1080p", "Mine"], "path": "Mine.json", "overwrite": true } },
+  { "method": "render.files", "params": {
+    "timeline": "t1", "codec": "prores", "quality": "high", "subtitle_tracks": [], "mode": "clips",
+    "clips": { "tracks": ["V1", "V2"], "handles": 12, "name": "{clip}_{index}" }, "path": "Cut.mov"
+  } },
+  { "method": "photo.export", "params": {
+    "photos": ["p1", "p2"], "format": "jpeg", "quality": 80, "size": { "mode": "long_edge", "pixels": 2048 },
+    "strip_gps": true, "folder": "trip"
+  } },
+  { "method": "timeline.import", "params": {
+    "path": "Reel 2.EDL", "name": "Reel two", "rate": { "num": 30000, "den": 1001 }, "start": 107892,
+    "cdl": "apply", "approved_offline": []
+  } },
+  { "method": "timeline.export", "params": {
+    "timeline": "t1", "format": "edl", "path": "Cut.edl", "replace": true, "track": "V2", "cdl": "comments"
+  } }
+]

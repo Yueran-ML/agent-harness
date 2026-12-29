@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useWords } from '../../app/locale';
 import { MOST_STARS, PHOTO_FLAGS, PHOTO_LABELS, type Media, type Photo, type PhotoLabel } from '../engine';
 import { GridSpace, stripPieces } from '../strip';
@@ -30,8 +30,8 @@ const RATING_WORDS = ['any', 'one', 'two', 'three', 'four', 'five'] as const;
 
 /**
  * The LightBox, which takes the place of the viewer as Resolve's does (the button at the top left of the page, or G): the photos
- * of the album as a grid, larger than in the filmstrip, narrowed by a rating of at least so many stars, a flag and a colour label.
- * Whether a photo is graded is a filter too in Resolve 21; it is shown, and waits for grading to come. A double-click opens a
+ * of the album as a grid, larger than in the videostrip, narrowed by a rating of at least so many stars, a flag and a colour label.
+ * Grading follows the current version. A double-click opens a
  * photo in the viewer.
  *
  * Only the rows that can be seen are drawn, and the row of the current photo wherever it is: an album has thousands. Rows that are
@@ -52,7 +52,6 @@ export function LightBox({ photos, total, empty, media, thumbnails, chosen, curr
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
-  const gradedHint = useId();
   return <div className="photo-lightbox" data-test="lightbox">
     <div className="photo-filters" role="group" aria-label={labels.filters} data-filtered={filtering(filter) || undefined}>
       <label className="photo-filter">
@@ -76,11 +75,14 @@ export function LightBox({ photos, total, empty, media, thumbnails, chosen, curr
           {PHOTO_LABELS.map((label: PhotoLabel) => <option key={label} value={label}>{labels.colors[label]}</option>)}
         </select>
       </label>
-      {/* Graded and Ungraded, as Resolve 21 filters them: there is no grading of photos yet. */}
-      <label className="photo-filter photo-filter-graded" title={said.graded}>
-        <input type="checkbox" disabled aria-describedby={gradedHint} data-test="filter-graded" />
+      <label className="photo-filter photo-filter-graded">
         <span>{labels.graded}</span>
-        <span id={gradedHint} className="sr-only">{said.graded}</span>
+        <select className="field" data-test="filter-graded" value={filter.graded === undefined ? '' : String(filter.graded)}
+          onChange={event => onFilter({ ...filter, graded: event.target.value === '' ? undefined : event.target.value === 'true' })}>
+          <option value="">{words.label.studio.allGrades}</option>
+          <option value="true">{labels.graded}</option>
+          <option value="false">{words.label.studio.ungradedPhotos}</option>
+        </select>
       </label>
       <span className="photo-filter-count caption" data-test="lightbox-count">{`${photos.length} / ${total}`}</span>
     </div>
@@ -114,7 +116,14 @@ function LightBoxGrid({ photos, media, thumbnails, chosen, current, session, dra
     // The rows drawn are what `rows` holds, which is a new object at each draw.
     [shape.rows, rows.from, rows.to, keptRow, pitch]);
   return <ul ref={windowed.ref} className="photo-grid" role="listbox" aria-multiselectable="true" aria-label={label} data-test="lightbox-grid"
-    onScroll={windowed.onScroll}>
+    onScroll={windowed.onScroll} onKeyDown={event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const page = Math.max(1, Math.floor(windowed.height / pitch));
+      const by = ({ ArrowUp: -1, ArrowDown: 1, PageUp: -page, PageDown: page } as Record<string, number>)[event.key];
+      if (by === undefined) return;
+      const next = photos[Math.max(0, Math.min(photos.length - 1, Math.max(at, 0) + by * shape.columns))];
+      if (next) { event.preventDefault(); onPick(next.id, { ctrl: false, shift: event.shiftKey }); }
+    }}>
     {pieces.flatMap(piece => (piece.kind === 'space' ? [<GridSpace key={piece.key} height={piece.width} />]
       : photos.slice(piece.at * shape.columns, (piece.at + 1) * shape.columns).map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)}
         picture={media.get(pictureOf(photo))} thumbnails={thumbnails} chosen={chosen.has(photo.id)} current={photo.id === current} session={session}

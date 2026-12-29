@@ -188,6 +188,8 @@ enum RateConversion {
 }
 
 /// The least and the most frames a second that a film is written at.
+pub(crate) const HDR_CODECS: &str =
+    "HDR (PQ or HLG) requires 10-bit HEVC, AV1, ProRes or DNxHR (HQX or 444)";
 const FRAME_RATES: (u32, u32) = (1, 240);
 
 /// The frames of a film that is written at another rate than its timeline's: `to` frames a
@@ -547,18 +549,21 @@ impl Renders {
         request: Request,
     ) -> Result<Launch, Fault> {
         let project: Arc<Project> = project.into();
-        // A clip of camera raw whose plugin cannot be used is never exported as nothing: the
-        // export is refused by the clip and by the plugin, before anything is written.
-        let frames = request.range.as_ref().map(|range| (range.from, range.to));
-        crate::raw_state::exportable(&project, &request.timeline, frames)?;
         let use_cache = request.use_render_cache;
         self.launch("timeline-export", |job, cancel| {
+            // Reject stopped or busy engines before looking up source files.
+            let frames = request.range.as_ref().map(|range| (range.from, range.to));
+            crate::raw_state::exportable(&project, &request.timeline, frames)?;
             let plan = Plan::new(project, request, &self.project_dir)?;
+            plan.check_sources()?;
+            let video = self.video().for_export(Arc::clone(&cancel));
             let mut worker = Worker {
                 plan,
                 graphics: Arc::clone(&self.graphics),
                 luts: self.luts.clone(),
                 missing: Vec::new(),
+                flow_error: None,
+                missing_fonts: Vec::new(),
                 notify: Arc::clone(&self.notify),
                 cancel,
                 job,
@@ -573,13 +578,17 @@ impl Renders {
                 normalization: None,
                 measuring: None,
                 cache: self.exporting(use_cache),
-                video: self.video(),
+                video,
                 #[cfg(test)]
                 lose_at: None,
             };
             Ok(Box::new(move |completed: &AtomicBool| {
                 worker.since = Instant::now();
-                let result = worker.run_all();
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.run_all()))
+                        .unwrap_or_else(|_| {
+                            Err("the export worker stopped unexpectedly".to_owned())
+                        });
                 let status = if result.is_ok() {
                     "done"
                 } else if worker.cancel.load(Ordering::Acquire) {
@@ -607,7 +616,24 @@ impl Renders {
         project: impl Into<Arc<Project>>,
         request: Request,
     ) -> Result<Vec<PathBuf>, Fault> {
-        Plan::made(project, request, &self.project_dir, true).map(|plan| plan.written)
+        self.preview(project.into(), request)
+            .map(|(paths, _, _)| paths)
+    }
+
+    pub(crate) fn preview(
+        &self,
+        project: Arc<Project>,
+        request: Request,
+    ) -> Result<(Vec<PathBuf>, u64, Option<u64>), Fault> {
+        use clavilux_cache::Volume;
+        let plan = Plan::made(project, request, &self.project_dir, true)?;
+        plan.check_sources()?;
+        let estimated = plan.estimated_bytes();
+        let available = plan
+            .path
+            .parent()
+            .and_then(|dir| crate::volume::SystemVolume.free_bytes(dir).ok());
+        Ok((plan.written, estimated, available))
     }
 
     /// Check an export of photos of `project` (`photo.export`) and make it a job of the same
@@ -678,7 +704,8 @@ impl Renders {
             .name(thread.into())
             .spawn(move || {
                 if ready.recv().is_ok() {
-                    run(&completed);
+                    let _ =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&completed)));
                 }
                 completed.store(true, Ordering::Release);
             })
@@ -690,6 +717,21 @@ impl Renders {
             thread,
         });
         Ok(Launch { job, go })
+    }
+
+    /// Atomically stop accepting exports when the desktop takes the project.
+    pub(crate) fn yield_if_idle(&self, force: bool) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if !force
+            && state
+                .active
+                .as_ref()
+                .is_some_and(|job| !job.done.load(Ordering::Acquire))
+        {
+            return false;
+        }
+        state.stopped = true;
+        true
     }
 
     pub fn cancel(&self, job: &str) -> Result<(), Fault> {
@@ -725,6 +767,7 @@ struct Plan {
     video: Option<VideoSettings>,
     /// What else the picture is encoded by: nothing, of a request that asks for nothing more.
     options: VideoOptions,
+    record_from_timeline: bool,
     /// The encoder that is asked for by its name, and no other; none, the first that opens.
     encoder: Option<EncoderPath>,
     /// How the picture of the timeline is made the size of the picture of the file, where that
@@ -760,6 +803,76 @@ struct Plan {
 }
 
 impl Plan {
+    /// Check originals, even when the monitor can read a proxy or a cached frame.
+    fn check_sources(&self) -> Result<(), Fault> {
+        use crate::play::mix::MissingMedia;
+        let timeline = &self.project.timelines[self.timeline];
+        let mut sources = std::collections::BTreeMap::new();
+        if self.video.is_some() {
+            for track in &timeline.tracks {
+                picture_sources(
+                    &self.project,
+                    timeline,
+                    track,
+                    self.range.clone(),
+                    &mut sources,
+                );
+            }
+        }
+        if self.sound.is_some() {
+            let unplayable = resolve::unsupported_nested_audio(
+                timeline,
+                &self.project,
+                self.range.start,
+                self.range.end,
+            );
+            if !unplayable.is_empty() {
+                let message = format!(
+                    "Nested audio cannot be rendered at this speed or sample rate: {}",
+                    unplayable.join(", ")
+                );
+                return Err(Fault::new(rpc::CANNOT_READ, message).with_data(json!({
+                    "reason": "unplayable_audio", "clips": unplayable,
+                })));
+            }
+            let sample = |frame| resolve::samples_at(frame, timeline.rate, timeline.sample_rate);
+            for piece in resolve::audio_between(
+                timeline,
+                &self.project,
+                sample(self.range.start),
+                sample(self.range.end),
+            ) {
+                sources.entry(piece.media).or_insert(piece.clip);
+            }
+        }
+        let mut missing = Vec::new();
+        for media in &self.project.media {
+            if let Some(clip) = sources.get(&media.id) {
+                if crate::proxy::source_changed(media) {
+                    missing.push(MissingMedia::new(
+                        clip,
+                        media,
+                        "source file changed, refresh the media before exporting".into(),
+                    ));
+                } else if let Err(error) = clavilux_media::probe(std::path::Path::new(&media.path))
+                {
+                    missing.push(MissingMedia::new(clip, media, error.to_string()));
+                }
+            }
+        }
+        if let Some(first) = missing.first() {
+            let message = missing
+                .iter()
+                .map(|m| format!("clip {} ({}): {}", m.clip, m.path, m.reason))
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Err(Fault::new(rpc::CANNOT_READ, message).with_data(json!({
+                "reason": "missing_media", "path": first.path, "missing_media": missing,
+            })));
+        }
+        Ok(())
+    }
+
     fn new(project: impl Into<Arc<Project>>, request: Request, dir: &Path) -> Result<Self, Fault> {
         Self::made(project, request, dir, false)
     }
@@ -876,7 +989,11 @@ impl Plan {
                 }
             };
         // A film of a timeline without sound, its sound not asked for, needs no bus.
-        let sound = if request.audio.is_none() && codec.is_some() && !has_sound(timeline) {
+        let sound = if request.audio.is_none()
+            && codec.is_some()
+            && !has_sound(timeline)
+            && request.mode != Some(RenderMode::Clips)
+        {
             None
         } else {
             Some(sound::plan(request.audio.take(), timeline, container)?)
@@ -975,9 +1092,10 @@ impl Plan {
         // Every check first: a refused export takes no partial file away.
         let mut parts: Vec<PathBuf> = vec![];
         if !dry {
+            let inputs = output::inputs(&project);
             for path in &written {
                 parts.extend(output::check(path, dir, request.replace)?);
-                output::not_a_source(path, &project)?;
+                output::check_input(path, &inputs)?;
             }
         }
         let output = managed::output_of_settings(&project.color).map_err(|message| {
@@ -986,21 +1104,30 @@ impl Plan {
         })?;
         // HDR is written in 10 bits, as HEVC Main 10, AV1 or ProRes; H.264 is written in 8 only.
         if output.hdr.is_some() && codec == Some(Codec::H264) {
-            return Err(Fault::params(
-                "an output of HDR (PQ or HLG) is exported as hevc, av1 or prores, in 10 bits",
-            )
-            .with_data(json!({"reason": "hdr_codec"})));
+            return Err(Fault::params(HDR_CODECS).with_data(json!({"reason": "hdr_codec"})));
         }
-        let bits = if matches!(codec, Some(Codec::ProRes | Codec::DnxHr))
+        let used = crate::play::timeline::demand(&project, timeline);
+        let bits = if output.hdr.is_none()
+            && codec == Some(Codec::Hevc)
+            && request.profile == Some(VideoProfile::Main)
+        {
+            8
+        } else if matches!(codec, Some(Codec::ProRes | Codec::DnxHr))
+            || (codec == Some(Codec::Hevc) && request.profile == Some(VideoProfile::Main10))
             || output.hdr.is_some()
             || matches!(codec, Some(Codec::Hevc | Codec::Av1))
-                && project.media.iter().any(|media| {
-                    media
-                        .facts
-                        .video
-                        .as_ref()
-                        .is_some_and(|video| video.bits > 8)
-                }) {
+                && project
+                    .media
+                    .iter()
+                    .filter(|media| used.contains_key(&media.id))
+                    .any(|media| {
+                        media
+                            .facts
+                            .video
+                            .as_ref()
+                            .is_some_and(|video| video.bits > 8)
+                    })
+        {
             10
         } else {
             8
@@ -1047,11 +1174,9 @@ impl Plan {
             .with_data(json!({"reason": "frame_rate"})));
         }
         let mut options = options_of(&request, video.as_ref())?;
-        // A film whose request says no timecode starts at that of its timeline, where the
-        // timeline has one and it is a timecode at the rate of the film too.
-        let start = timeline.start_timecode;
-        if let (None, Some(video), false) = (options.timecode, video.as_ref(), start.is_zero()) {
-            options.timecode = timecode_of(&start.text(timeline.rate), video.rate);
+        let record_from_timeline = options.timecode.is_none();
+        if record_from_timeline {
+            options.timecode = video.and_then(|v| record_start(timeline, range.start, v.rate));
         }
         // HDR is written in 10 bits: of DNxHR, in HQX or 444.
         if output.hdr.is_some()
@@ -1097,6 +1222,7 @@ impl Plan {
             range,
             video,
             options,
+            record_from_timeline,
             encoder,
             scaled,
             retimed,
@@ -1120,6 +1246,63 @@ impl Plan {
     /// its timeline's, as many as last as long.
     fn frames(&self) -> i64 {
         self.frames_of(&self.range)
+    }
+
+    /// Approximate variable-rate output using the nominal profile rate.
+    /// A requested average takes precedence. Include each audio bus and
+    /// allow for the container. Existing files stay until publication.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "nonnegative disk estimates round up to bytes and saturate at u64::MAX"
+    )]
+    fn estimated_bytes(&self) -> u64 {
+        let timeline = &self.project.timelines[self.timeline];
+        let rate = self.video.map_or(timeline.rate, |v| v.rate);
+        let frames = if self.films.is_empty() {
+            self.frames() as f64
+        } else {
+            self.films
+                .iter()
+                .map(|film| self.frames_of(&film.range) as f64)
+                .sum()
+        };
+        let seconds = frames * f64::from(rate.den) / f64::from(rate.num);
+        let picture = self.video.map_or(0.0, |video| {
+            if let Some(bits) = self.options.bit_rate {
+                return seconds * bits.mean as f64 / 8.0;
+            }
+            let bits_per_pixel = match (video.codec, video.quality) {
+                (Codec::ProRes | Codec::DnxHr, Quality::High) => 2.4,
+                (Codec::ProRes | Codec::DnxHr, Quality::Medium) => 1.65,
+                (Codec::ProRes | Codec::DnxHr, Quality::Small) => 0.75,
+                (_, Quality::High) => 0.25,
+                (_, Quality::Medium) => 0.14,
+                (_, Quality::Small) => 0.08,
+            };
+            frames * f64::from(video.width) * f64::from(video.height) * bits_per_pixel / 8.0
+        });
+        let sound = self.sound.as_ref().map_or(0.0, |audio| {
+            std::iter::once(&audio.bus)
+                .chain(&audio.more)
+                .map(|id| {
+                    let channels = timeline
+                        .buses
+                        .iter()
+                        .find(|bus| bus.id == *id)
+                        .map_or(2.0, |bus| f64::from(bus.format.channels()));
+                    audio.codec.bit_rate().map_or(
+                        seconds * f64::from(audio.rate) * 3.0 * channels,
+                        |bps| {
+                            seconds * f64::from(bps) / 8.0
+                                * if audio.split { channels } else { 1.0 }
+                        },
+                    )
+                })
+                .sum::<f64>()
+        });
+        ((picture + sound) * 1.02).ceil() as u64
     }
 
     /// How many frames a film of the frames `range` of the timeline has.
@@ -1190,6 +1373,8 @@ struct Worker {
     luts: LutPlaces,
     /// The LUTs that the grades of the timeline name and that cannot be read.
     missing: Vec<MissingLut>,
+    flow_error: Option<String>,
+    missing_fonts: Vec<String>,
     notify: Notify,
     cancel: Arc<AtomicBool>,
     job: String,
@@ -1226,6 +1411,10 @@ impl Worker {
     fn sources(&self) -> Sources {
         let mut sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
         sources.set_video(self.video.clone(), crate::video_ai::draw::Wanted::Export);
+        sources.demand(&crate::play::timeline::demand(
+            &self.plan.project,
+            &self.plan.project.timelines[self.plan.timeline],
+        ));
         sources
     }
 
@@ -1243,7 +1432,6 @@ impl Worker {
 
     /// Tell the state of the export, as [`Worker::tell`] does; with `stage`, what it waits for
     /// before its first frame (`super_scale`, `stems`: video spec §10.4, §15.1), told at once.
-    #[allow(clippy::cast_precision_loss, reason = "display-only export speed")]
     fn tell_as(&mut self, status: &str, stage: Option<&str>) {
         if status == "running"
             && stage.is_none()
@@ -1253,6 +1441,12 @@ impl Worker {
         {
             return;
         }
+        (self.notify)(&self.progress_note(status, stage));
+        self.told = Some(Instant::now());
+    }
+
+    #[allow(clippy::cast_precision_loss, reason = "display-only export speed")]
+    fn progress_note(&self, status: &str, stage: Option<&str>) -> serde_json::Value {
         let mut note = json!({"job":self.job, "state":status, "frame":self.frame,
             "frames":self.plan.frames(),
             "fps":self.frame as f64 / self.since.elapsed().as_secs_f64().max(0.001), "path":self.plan.path});
@@ -1273,8 +1467,18 @@ impl Worker {
                 "frames": self.films.total});
             note["written"] = json!(self.films.written);
         }
+        let missing_fills = self.video.missing_fills();
+        if !missing_fills.is_empty() {
+            note["missing_fills"] = json!(missing_fills);
+        }
         if !self.missing.is_empty() {
             note["missing_luts"] = json!(self.missing);
+        }
+        if let Some(error) = &self.flow_error {
+            note["flow_error"] = json!(error);
+        }
+        if !self.missing_fonts.is_empty() {
+            note["missing_fonts"] = json!(self.missing_fonts);
         }
         if let Some(normalization) = &self.normalization {
             note["normalization"] = normalization.clone();
@@ -1288,8 +1492,7 @@ impl Worker {
         }
         // HDR (studio5-vivid): the light of the film and its HDR Vivid, once they are known.
         self.plan.hdr.tell(&mut note);
-        (self.notify)(&note);
-        self.told = Some(Instant::now());
+        note
     }
 
     /// Before the first frame of the export, and before its sound is measured: what models make
@@ -1311,19 +1514,24 @@ impl Worker {
             crate::session::Kind,
             &clavilux_infer::Cancel,
         ) -> Result<(), crate::photo::jobs::JobFailure>;
-        let stages: [(&str, Ensure); 2] = [
+        let stages: [(&str, Ensure); 3] = [
             (
                 "super_scale",
                 crate::video_ai::made::super_scale::ensure_for_export,
             ),
             ("stems", crate::video_ai::sound::ensure_for_export),
+            ("depth", crate::video_ai::region::depth::ensure_for_export),
         ];
         let timeline = project.timelines[self.plan.timeline].id.clone();
         let range = Some((self.plan.range.start, self.plan.range.end));
         // The client that asked for the export is not known here: it waits as the desktop's.
         let asker = crate::session::Kind::Desktop;
         // Of an export of sound alone, no file of Super Scale; of one without sound, no stems.
-        let wanted = [self.plan.video.is_some(), self.plan.sound.is_some()];
+        let wanted = [
+            self.plan.video.is_some(),
+            self.plan.sound.is_some(),
+            self.plan.video.is_some(),
+        ];
         for ((stage, ensure), wanted) in stages.into_iter().zip(wanted) {
             if !wanted {
                 continue;
@@ -1392,14 +1600,15 @@ impl Worker {
             {
                 // Recheck the actual destination before creating a fallback. A requested MP4
                 // does not authorize overwriting an unrelated existing MOV or subtitle file.
+                let requested = self.plan.path.clone();
                 self.plan.path.set_extension("mov");
-                let part =
-                    output::check(&self.plan.path, &self.plan.project_dir, self.plan.replace)
-                        .map_err(|error| error.message)?;
+                let replace = self.plan.replace && requested == self.plan.path;
+                let part = output::check(&self.plan.path, &self.plan.project_dir, replace)
+                    .map_err(|error| error.message)?;
                 output::not_a_source(&self.plan.path, &self.plan.project)
                     .map_err(|error| error.message)?;
                 output::remove_parts(part.as_slice()).map_err(|error| error.message)?;
-                *outputs = output::Files::new(self.plan.replace);
+                *outputs = output::Files::new(replace);
                 movie = outputs
                     .add(&self.plan.path)
                     .map_err(|error| error.to_string())?;
@@ -1409,9 +1618,8 @@ impl Worker {
                 self.plan.options = fallen_back(&self.plan.options);
                 self.plan.encoder = None;
                 self.fallback = true;
-                self.message = Some(format!(
-                    "hardware encoding is unavailable ({why}); writing ProRes to {}",
-                    self.plan.path.display()
+                self.tell_too(&format!(
+                    "hardware encoding is unavailable ({why}); writing ProRes to .mov"
                 ));
                 open(&movie, video, tracks).map_err(|error| error.to_string())?
             }
@@ -1448,14 +1656,11 @@ impl Worker {
         project: &Arc<Project>,
         timeline: &clavilux_model::Timeline,
     ) -> Result<Option<sound::Mix>, String> {
-        let Some(plan) = self.plan.sound.clone() else {
+        let Some(mut plan) = self.plan.sound.clone() else {
             return Ok(None);
         };
-        if !has_sound(timeline) && self.plan.video.is_some() {
-            if plan.normalize.is_some() {
-                self.tell_too("there is no sound to normalize: the film has no sound");
-            }
-            return Ok(None);
+        if !has_sound(timeline) && plan.normalize.take().is_some() {
+            self.tell_too("there is no sound to normalize: the film has no sound");
         }
         let at = sample_at(timeline, self.plan.range.start, timeline.sample_rate)?;
         let frames = sample_at(
@@ -1534,6 +1739,13 @@ impl Worker {
 
     /// Adds `why` to the message of the export.
     fn tell_too(&mut self, why: &str) {
+        if self
+            .message
+            .as_deref()
+            .is_some_and(|earlier| earlier.contains(why))
+        {
+            return;
+        }
         self.message = Some(match self.message.take() {
             Some(earlier) => format!("{earlier}; {why}"),
             None => why.to_owned(),
@@ -1545,19 +1757,42 @@ impl Worker {
     /// as a film is, of the project that shows its clip alone. An export that is cancelled or
     /// fails keeps the films that it finished, and takes away the one that it was at.
     fn run_all(&mut self) -> Result<(), String> {
+        self.run_films(Self::run)
+    }
+
+    fn run_films(
+        &mut self,
+        mut write: impl FnMut(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if self.plan.video.is_some() {
+            let project = &self.plan.project;
+            self.missing_fonts = missing_fonts(project, &project.timelines[self.plan.timeline].id);
+        }
         let films = std::mem::take(&mut self.plan.films);
         if films.is_empty() {
-            return self.run();
+            return write(self);
         }
         self.films.count = films.len();
         self.films.total = films
             .iter()
             .map(|film| self.plan.frames_of(&film.range))
             .sum();
+        let requested = (self.plan.video, self.plan.options, self.plan.encoder);
         for (index, film) in films.into_iter().enumerate() {
+            (self.plan.video, self.plan.options, self.plan.encoder) = requested;
+            self.restored = 0;
+            self.encoder = None;
+            self.normalization = None;
             self.cancelled()?;
             self.plan.project = film.project;
             self.plan.range = film.range;
+            if self.plan.record_from_timeline {
+                let timeline = &self.plan.project.timelines[self.plan.timeline];
+                self.plan.options.timecode = self
+                    .plan
+                    .video
+                    .and_then(|v| record_start(timeline, self.plan.range.start, v.rate));
+            }
             self.plan.path = film.path;
             self.films.index = index + 1;
             self.films.clip = film.clip;
@@ -1566,7 +1801,7 @@ impl Worker {
             self.frame = 0;
             self.told = None;
             self.normalization = None;
-            self.run()?;
+            write(self)?;
             self.films.written.push(self.plan.path.clone());
         }
         Ok(())
@@ -1584,7 +1819,60 @@ impl Worker {
         // parts that it draws what models make through (video spec §7.8).
         let sources = self.sources();
         self.tell("running");
-        self.ensure_models(&project, sources.video().0)?;
+        let hooks = sources.video().0;
+        self.ensure_models(&project, hooks)?;
+        if self.plan.video.is_some() {
+            let timeline = &timeline.id;
+            let range = Some((self.plan.range.start, self.plan.range.end));
+            crate::video_ai::made::super_scale::refresh_for_export(
+                hooks,
+                &mut self.plan.project,
+                timeline,
+                range,
+            )?;
+        }
+        let project = Arc::clone(&self.plan.project);
+        let timeline = &project.timelines[self.plan.timeline];
+        if self.plan.hdr.wants_pass()
+            || self
+                .plan
+                .sound
+                .as_ref()
+                .is_some_and(|sound| sound.normalize.is_some())
+        {
+            // Expensive measuring passes should start only after validating the destination and encoder.
+            let mut probe = output::Files::new(false);
+            probe.add(&self.plan.path).map_err(|err| err.to_string())?;
+            if let Some(video) = self.plan.video {
+                let encoders: &[clavilux_media::EncoderPath] = match self.plan.encoder.as_ref() {
+                    Some(path) => std::slice::from_ref(path),
+                    None => clavilux_media::EncoderPath::of(video.codec),
+                };
+                let opens = encoders
+                    .iter()
+                    .any(|&path| clavilux_media::opens(path, &video, &self.plan.options));
+                if !opens {
+                    let mut fallback = video;
+                    fallback.codec = Codec::ProRes;
+                    fallback.bits = 10;
+                    if self.plan.encoder.is_some()
+                        || self.plan.hdr.vivid()
+                        || matches!(video.codec, Codec::ProRes | Codec::DnxHr)
+                        || !clavilux_media::EncoderPath::of(Codec::ProRes)
+                            .iter()
+                            .any(|&path| {
+                                clavilux_media::opens(
+                                    path,
+                                    &fallback,
+                                    &fallen_back(&self.plan.options),
+                                )
+                            })
+                    {
+                        return Err("no encoder can open the requested video settings".into());
+                    }
+                }
+            }
+        }
         let mut mixes = self.mixes(&project, timeline)?;
         self.cancelled()?;
         // HDR (studio5-vivid): the film drawn once before it is written, where its light or the
@@ -1614,6 +1902,22 @@ impl Worker {
                     cue.start = retimed.at_rate(start);
                     cue.length = (retimed.at_rate(end) - cue.start).max(1);
                 }
+            }
+        }
+        let mp4 = self
+            .plan
+            .path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("mp4"));
+        for tag in tracks
+            .subtitles
+            .iter()
+            .filter_map(|track| track.language.as_deref())
+        {
+            if !tag.is_empty() && tag != "und" && clavilux_media::language_code(tag, mp4).is_none()
+            {
+                self.tell_too(&format!("subtitle language {tag} is not supported by this container and will be marked und"));
             }
         }
         let split = self.plan.sound.as_ref().is_some_and(|plan| plan.split);
@@ -1653,7 +1957,12 @@ impl Worker {
                 drawing
                     .grading
                     .update(&drawing.gpu, &project, self.plan.timeline);
-                self.missing = drawing.grading.missing().to_vec();
+                for item in drawing.grading.missing() {
+                    self.tell_too(&format!("missing LUT: {}", item.name));
+                    if !self.missing.iter().any(|old| old.name == item.name) {
+                        self.missing.push(item.clone());
+                    }
+                }
                 Some(drawing)
             }
             File::Sound(_) => None,
@@ -1668,7 +1977,9 @@ impl Worker {
             if let (File::Movie(writer), Some(drawing)) = (&mut file, &mut drawing) {
                 // The frame as it goes to the encoder: a frame of 4:2:0 is a picture; one whose
                 // chroma is kept is given as it is.
-                let kept = self.frame_of(drawing, &indexed, &sources, number, &mut shot)?;
+                let kept = self
+                    .frame_of(drawing, &indexed, &sources, number, &mut shot)
+                    .map_err(|why| format!("frame {number} of the export: {why}"))?;
                 // HDR (studio5-vivid): the light of the frame of PQ, MaxCLL and MaxFALL, and
                 // its HDR Vivid metadata, given to the writer before the frame.
                 self.plan.hdr.frame(writer, &shot, kept)?;
@@ -1724,12 +2035,10 @@ impl Worker {
                 "the graphics device was lost and made again {} time(s); the export went on",
                 self.restored
             );
-            self.message = Some(match self.message.take() {
-                Some(earlier) => format!("{earlier}; {restored}"),
-                None => restored,
-            });
+            self.tell_too(&restored);
         }
         self.cancelled()?;
+        self.tell_as("running", Some("finishing"));
         match file {
             File::Movie(mut writer) => {
                 // HDR (studio5-vivid): the light of the film said to its file; and, once the
@@ -1738,7 +2047,33 @@ impl Worker {
                 writer
                     .finish()
                     .map_err(|error| format!("the movie could not be finished: {error}"))?;
-                self.plan.hdr.close(&output::part_of(&self.plan.path))?;
+                if self.plan.hdr.vivid() {
+                    let mut note = self.progress_note("running", None);
+                    let mut last = Instant::now();
+                    let cancel = &self.cancel;
+                    let notify = &self.notify;
+                    let result = self.plan.hdr.close(
+                        &output::part_of(&self.plan.path),
+                        |stage, done, total| {
+                            if cancel.load(Ordering::Acquire) {
+                                return Err(std::io::ErrorKind::Interrupted.into());
+                            }
+                            if done == 0
+                                || done == total
+                                || last.elapsed() >= Duration::from_millis(250)
+                            {
+                                note["stage"] = json!(stage);
+                                note["stage_done"] = json!(done);
+                                note["stage_total"] = json!(total);
+                                notify(&note);
+                                last = Instant::now();
+                            }
+                            Ok(())
+                        },
+                    );
+                    self.cancelled()?;
+                    result?;
+                }
             }
             File::Sound(writer) => writer
                 .finish()
@@ -1783,6 +2118,7 @@ impl Worker {
             None => None,
         };
         Ok(Drawing {
+            flow_error: None,
             grading: Grading::new(self.luts.clone()),
             graded_for: None,
             gpu,
@@ -1823,6 +2159,7 @@ impl Worker {
         let shown = self.plan.shown(number);
         // Of a film of the rate of its timeline, the layers of compositions kept in the render
         // cache, where the export reads it, are drawn from it.
+        let _ = draw::failure();
         let mut told = if shown.next.is_none() && self.cache.reads() {
             let at = project.timelines.iter().position(|t| t.id == timeline.id);
             if let Some(at) = at {
@@ -1930,7 +2267,30 @@ impl Worker {
             let drawn = {
                 let _turn = self.graphics.draw_turn(false);
                 self.cancelled()?;
-                drawing.render(&told.scene, burned.as_ref(), shot)
+                let mut draw = || {
+                    let before = drawing.gpu.uncaught_errors().0;
+                    let rendered = drawing.render(&told.scene, burned.as_ref(), shot);
+                    let (after, message) = drawing.gpu.uncaught_errors();
+                    (
+                        rendered,
+                        (after != before).then(|| message.unwrap_or_else(|| "GPU error".into())),
+                    )
+                };
+                let (mut rendered, error) = draw();
+                if let Some(first) = error {
+                    let (again, repeated) = draw();
+                    rendered = match repeated {
+                        Some(last) => Err(format!("GPU draw failed: {first}, retry: {last}")),
+                        None => again,
+                    };
+                }
+                if self.flow_error.is_none() {
+                    if let Some(error) = &drawing.flow_error {
+                        crate::log::log("render_flow_failure", &json!({"message":error}));
+                        self.flow_error = Some(error.clone());
+                    }
+                }
+                rendered
             };
             match drawn {
                 Ok(()) => return Ok(()),
@@ -2147,6 +2507,13 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
             "b_frames",
         );
     }
+    if request
+        .keyframe_interval
+        .zip(request.b_frames)
+        .is_some_and(|(gop, b)| b > gop.saturating_sub(2))
+    {
+        return refused("b_frames: too many for this keyframe_interval", "b_frames");
+    }
     let timecode = match &request.start_timecode {
         None => None,
         Some(said) => {
@@ -2205,6 +2572,35 @@ fn b_frames_can_be(
             .with_data(json!({"reason": "b_frames", "encoder": name})))
         }
     }
+}
+
+/// Keep the timeline clock at the in point, converting the fractional second
+/// to a frame of the output. The timecode tag and burn-in share this value.
+fn record_start(
+    timeline: &clavilux_model::Timeline,
+    frame: i64,
+    rate: clavilux_model::Rate,
+) -> Option<Timecode> {
+    use clavilux_model::Timecode as Tc;
+    if timeline.start_timecode.is_zero() && frame == 0 {
+        return None;
+    }
+    let start = timeline.start_timecode.after(frame, timeline.rate);
+    let text = start.text(timeline.rate);
+    let frames =
+        text.get(9..)?.parse::<i64>().ok()? * Tc::nominal(rate) / Tc::nominal(timeline.rate).max(1);
+    let drop_frame = start.drop_frame && matches!((rate.num, rate.den), (30000 | 60000, 1001));
+    let mut tc = Timecode {
+        hours: text.get(..2)?.parse().ok()?,
+        minutes: text.get(3..5)?.parse().ok()?,
+        seconds: text.get(6..8)?.parse().ok()?,
+        frames: u8::try_from(frames).ok()?,
+        drop_frame,
+    };
+    if drop_frame && !tc.is_of(rate) {
+        tc.frames = if rate.num == 30000 { 2 } else { 4 };
+    }
+    tc.is_of(rate).then_some(tc)
 }
 
 /// The timecode that `said` writes, `HH:MM:SS:FF` (or `HH:MM:SS;FF`, dropping frames), of a
@@ -2305,7 +2701,10 @@ const WAIT_LOOKS: Duration = Duration::from_millis(50);
 /// is set as soon as `cancelled` is (the export cancelled meanwhile): a thread of its own looks
 /// at it every [`WAIT_LOOKS`] while `wait` runs. Where no such thread can be made, the wait is
 /// not cut short.
-fn waiting<T>(cancelled: &AtomicBool, wait: impl FnOnce(&clavilux_infer::Cancel) -> T) -> T {
+pub(crate) fn waiting<T>(
+    cancelled: &AtomicBool,
+    wait: impl FnOnce(&clavilux_infer::Cancel) -> T,
+) -> T {
     let cancel = clavilux_infer::Cancel::new();
     let over = AtomicBool::new(false);
     std::thread::scope(|scope| {
@@ -2328,6 +2727,7 @@ fn waiting<T>(cancelled: &AtomicBool, wait: impl FnOnce(&clavilux_infer::Cancel)
 
 /// What an export draws its frames with.
 struct Drawing {
+    flow_error: Option<String>,
     /// The grades of the timeline, ready on the card.
     grading: Grading,
     /// For whom the grades were given the hooks that their planes are asked through (video
@@ -2354,6 +2754,9 @@ impl Drawing {
         self.compositor
             .render(scene, &self.target)
             .map_err(|error| error.to_string())?;
+        if let Some(error) = self.compositor.flow_failure() {
+            self.flow_error = Some(error.to_string());
+        }
         let read = match (&self.over, burned) {
             (Some(over), Some(burned)) => {
                 self.compositor
@@ -2370,6 +2773,46 @@ impl Drawing {
         }
         .map_err(|error| error.to_string())
     }
+}
+
+/// Check the fonts named on this timeline, including enabled nested timelines.
+pub(crate) fn missing_fonts(project: &Project, timeline: &str) -> Vec<String> {
+    use clavilux_model::{fusion::NodeKind, Source as ClipSource};
+    use std::collections::BTreeSet;
+    let mut wanted = BTreeSet::new();
+    let mut pending = vec![timeline.to_owned()];
+    let mut seen = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let Some(t) = project.timelines.iter().find(|t| t.id == id) else {
+            continue;
+        };
+        for track in t.tracks.iter().filter(|track| track.enabled) {
+            if let Some(style) = &track.caption_style {
+                wanted.insert(style.font.clone());
+            }
+            for clip in track.clips.iter().filter(|clip| clip.enabled) {
+                match &clip.source {
+                    ClipSource::Title { style, .. } => {
+                        wanted.insert(style.font.clone());
+                    }
+                    ClipSource::Nested { timeline, .. } => pending.push(timeline.clone()),
+                    _ => {}
+                }
+                if let Some(fusion) = &clip.fusion {
+                    for node in &fusion.nodes {
+                        if let NodeKind::TextPlus(text) = &node.kind {
+                            wanted.insert(text.font.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    wanted.remove("");
+    clavilux_compose::missing_fonts(&wanted)
 }
 
 /// What an export shows at `frame` of the timeline, not yet graded, and the clip of each of its
@@ -2433,6 +2876,22 @@ pub(crate) fn towards(layers: &mut [resolve::Layer], after: &[resolve::Layer], n
     for layer in layers {
         // A layer of a Smooth Cut shows its morph, and mixes no second picture of its own.
         if layer.blend.is_some() || layer.morph.is_some() {
+            continue;
+        }
+        if let resolve::Content::Nested(nested) = &mut layer.content {
+            if let Some(other) = after.iter().find_map(|other| match &other.content {
+                resolve::Content::Nested(inner)
+                    if other.clip == layer.clip
+                        && other.track == layer.track
+                        && nested.timeline == inner.timeline
+                        && nested.track == inner.track =>
+                {
+                    Some(inner)
+                }
+                _ => None,
+            }) {
+                towards(&mut nested.layers, &other.layers, next);
+            }
             continue;
         }
         let resolve::Content::Media { media, tick } = &layer.content else {
@@ -2652,6 +3111,8 @@ pub(crate) fn scene_of_told(
         provisional: false,
     };
     for layer in layers {
+        told.scene
+            .dissolve_after(told.clips.last(), layer.dissolve.clone());
         told.clips.push(layer.clip.clone());
         told.stabilize.push(layer.stabilize);
         if let Some(made) = cached(&layer) {
@@ -2757,6 +3218,61 @@ pub(crate) fn scene_of_told(
 ///
 /// # Errors
 /// A picture cannot be read, or the pool of decoders is busy.
+fn picture_sources(
+    project: &Project,
+    timeline: &clavilux_model::Timeline,
+    track: &clavilux_model::Track,
+    range: Range<i64>,
+    sources: &mut std::collections::BTreeMap<String, String>,
+) {
+    use clavilux_model::project::Source;
+    if !track.enabled || track.kind != TrackKind::Video {
+        return;
+    }
+    for clip in &track.clips {
+        let start = range.start.max(clip.start);
+        let end = range.end.min(clip.end());
+        if !clip.enabled || start >= end {
+            continue;
+        }
+        match &clip.source {
+            Source::Media { media, .. } => {
+                sources
+                    .entry(media.clone())
+                    .or_insert_with(|| clip.id.clone());
+            }
+            Source::Nested {
+                timeline: inner,
+                track: name,
+                source_in,
+            } => {
+                let Some(child) = project.timelines.iter().find(|t| t.id == *inner) else {
+                    continue;
+                };
+                let Some(lane) = child.tracks.iter().find(|t| t.id == *name) else {
+                    continue;
+                };
+                let reading = clavilux_model::span::Reading::of(clip);
+                let frame = |at| {
+                    let tick = reading.tick(at - clip.start, timeline.rate, source_in.scale);
+                    let units = i128::from(source_in.scale) * i128::from(child.rate.den);
+                    i64::try_from((i128::from(tick) * i128::from(child.rate.num)).div_euclid(units))
+                        .unwrap_or(i64::MAX)
+                };
+                let (a, b) = (frame(start), frame(end - 1));
+                picture_sources(
+                    project,
+                    child,
+                    lane,
+                    a.min(b)..a.max(b).saturating_add(1),
+                    sources,
+                );
+            }
+            Source::Title { .. } | Source::Color { .. } => {}
+        }
+    }
+}
+
 fn media_layer(
     project: &Project,
     timeline: &clavilux_model::Timeline,
@@ -2767,7 +3283,13 @@ fn media_layer(
     let busy = "the export decoder pool is busy";
     let read = sources
         .picture_of(Some(project), media, clip, tick, false, false, None)
-        .map_err(|error| crate::raw_state::named(clip, media, &error))?
+        .map_err(|error| {
+            format!(
+                "clip {clip} ({}): {}",
+                media.path,
+                crate::raw_state::named(clip, media, &error)
+            )
+        })?
         .ok_or(busy)?;
     let second = match blend {
         Some(blend) => {
@@ -3122,6 +3644,8 @@ mod tests {
             graphics: Graphics::new(),
             luts: LutPlaces::with_library(dir, vec![]),
             missing: Vec::new(),
+            flow_error: None,
+            missing_fonts: Vec::new(),
             notify: Arc::new(|_| {}),
             cancel: Arc::new(AtomicBool::new(false)),
             job: "test".into(),
@@ -3139,6 +3663,24 @@ mod tests {
             video: crate::video_ai::Hooks::default(),
             lose_at: None,
         }
+    }
+
+    #[test]
+    fn yielding_needs_explicit_confirmation_while_an_export_is_in_flight() {
+        let dir = tempfile::tempdir().unwrap();
+        let renders = Renders::new(
+            dir.path(),
+            Graphics::new(),
+            LutPlaces::with_library(dir.path(), vec![]),
+            Arc::new(|_| {}),
+        );
+        let waiting = renders
+            .launch("waiting-export", |_, _| Ok(Box::new(|_| {})))
+            .unwrap();
+        assert!(!renders.yield_if_idle(false));
+        assert!(renders.yield_if_idle(true));
+        waiting.start();
+        renders.stop();
     }
 
     #[test]
@@ -4198,6 +4740,22 @@ mod tests {
     }
 
     #[test]
+    fn export_preflight_identifies_a_missing_original_before_creating_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::sample();
+        let source = dir.path().join("missing.mp4");
+        project.media[0].path = source.to_string_lossy().into_owned();
+        let dest = dir.path().join("film.mp4");
+        let plan = Plan::new(project, film(dest.clone(), VideoCodec::H264), dir.path()).unwrap();
+        let error = plan.check_sources().unwrap_err();
+        let data = error.data.unwrap();
+        assert_eq!(data["reason"], "missing_media");
+        assert_eq!(data["missing_media"][0]["clip"], "c1");
+        assert_eq!(data["missing_media"][0]["path"], json!(source));
+        assert!(!dest.exists());
+    }
+
+    #[test]
     fn a_request_that_asks_nothing_more_is_planned_as_it_always_was() {
         let dir = tempfile::tempdir().unwrap();
         let project = half_orange();
@@ -4375,8 +4933,7 @@ mod tests {
         assert_eq!(reason(&h264, "b_frames", json!(8)), "b_frames");
         assert_eq!(reason(&h264, "b_frames", json!(0)), "taken");
         assert_eq!(reason(&prores, "b_frames", json!(0)), "b_frames");
-        // A profile is one of its codec, and of HEVC of its bits (8 here, as the project's
-        // media are).
+        // HEVC can explicitly select Main10 even for 8-bit source material.
         for (base, profile, said) in [
             (&h264, "baseline", "taken"),
             (&h264, "main", "taken"),
@@ -4392,7 +4949,7 @@ mod tests {
         let mut hevc = h264.clone();
         hevc["codec"] = json!("hevc");
         assert_eq!(reason(&hevc, "profile", json!("main")), "taken");
-        assert_eq!(reason(&hevc, "profile", json!("main10")), "profile");
+        assert_eq!(reason(&hevc, "profile", json!("main10")), "taken");
         assert_eq!(reason(&hevc, "profile", json!("high")), "profile");
         // An encoder is one of the codec, by the name that libav has for it.
         for (base, encoder, said) in [
@@ -5573,6 +6130,41 @@ mod tests {
         // Its picture is the same film.
         let (picture, frames) = first_frame(&timed);
         assert_eq!((picture.width, picture.height, frames), (64, 36, 4));
+    }
+
+    #[test]
+    fn clip_mode_retries_the_requested_codec_and_extension_for_each_film() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = worker(dir.path());
+        let request: Request = serde_json::from_value(json!({
+            "timeline":"t1", "mode":"clips", "codec":"h264", "quality":"high",
+            "path":dir.path().join("cut.mp4"),
+        }))
+        .unwrap();
+        job.plan = Plan::new(two_clips_under_white(), request, dir.path()).unwrap();
+        let mut opens = Vec::new();
+        job.run_films(|job| {
+            let mut files = output::Files::new(false);
+            let writer =
+                job.writer_with(&mut files, &Tracks::default(), |path, video, tracks| {
+                    opens.push(video.codec);
+                    no_hardware(path, video, tracks)
+                })?;
+            drop(writer);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            opens,
+            [Codec::H264, Codec::ProRes, Codec::H264, Codec::ProRes]
+        );
+        assert_eq!(
+            job.films.written,
+            [
+                dir.path().join("cut_001.mov"),
+                dir.path().join("cut_002.mov")
+            ]
+        );
     }
 
     fn no_hardware(

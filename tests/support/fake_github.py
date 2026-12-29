@@ -81,6 +81,10 @@ class FakeGitHub:
         default_factory=dict[str, list[dict[str, Any]]]
     )
     files: dict[str, list[dict[str, Any]]] = field(default_factory=dict[str, list[dict[str, Any]]])
+    reviews: dict[str, list[dict[str, Any]]] = field(
+        default_factory=dict[str, list[dict[str, Any]]]
+    )
+    inline: dict[str, list[dict[str, Any]]] = field(default_factory=dict[str, list[dict[str, Any]]])
     checks: dict[str, list[dict[str, Any]]] = field(default_factory=dict[str, list[dict[str, Any]]])
     statuses: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
     pulls_made: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
@@ -222,6 +226,9 @@ class FakeGitHub:
                 if key in self.issues
                 else (404, {"message": "Not Found"}, {})
             )
+        if rest[0] == "pulls" and len(rest) == 3 and rest[2] in ("reviews", "comments"):
+            table = self.reviews if rest[2] == "reviews" else self.inline
+            return 200, table.get(f"{repo}#{rest[1]}", []), {}
         if rest[0] == "pulls" and len(rest) == 3 and rest[2] == "files":
             return 200, self.files.get(f"{repo}#{rest[1]}", []), {}
         if rest[0] == "commits" and len(rest) == 3 and rest[2] == "check-runs":

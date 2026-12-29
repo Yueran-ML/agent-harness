@@ -194,6 +194,12 @@ pub struct Clip {
     pub content: Content,
     /// How it plays what it shows.
     pub timing: Timing,
+    /// Absolute CMX source labels and M2 speed until the source rate is known.
+    pub edl_source: Option<(
+        crate::timecode::Timecode,
+        crate::timecode::Timecode,
+        Option<f64>,
+    )>,
     /// The group of linked clips that it is in, if any: picture and sound of one source.
     pub link: Option<String>,
     /// The name of its own, if it has one apart from that of its media: `name` is then it.
@@ -232,6 +238,7 @@ impl Clip {
             enabled: true,
             content,
             timing: Timing::AS_SOURCE,
+            edl_source: None,
             link: None,
             own_name: None,
             markers: vec![],
@@ -543,6 +550,8 @@ pub struct Media {
     /// The number of its first frame as its own timecode counts it, where that is known: a
     /// source with none is counted from `00:00:00:00`.
     pub start: Option<i64>,
+    /// Counting convention of the source label, independent of the timeline.
+    pub drop_frame: bool,
     /// The name of its reel, where it has one of its own.
     pub reel: Option<String>,
     /// Whether its file is not there: what is known of it is then what the file that named
@@ -564,6 +573,7 @@ impl Media {
             video: None,
             audio: None,
             start: None,
+            drop_frame: false,
             reel: None,
             offline: false,
             native: None,

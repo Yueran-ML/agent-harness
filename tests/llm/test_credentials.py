@@ -798,7 +798,7 @@ def test_a_key_goes_into_the_keyring_and_the_file_says_only_that_there_is_one(fi
     assert kept == Kept(keyring=MEMORY)
     assert vault.held == {(filed(file), "deepseek"): payload(KEY, DEEPSEEK)}
     # What is there is taken out before the key is given, and nothing is written over.
-    assert [what for what, _, _ in vault.asked if what != "get"] == ["delete", "set"]
+    assert [what for what, _, _ in vault.asked if what != "get"] == ["delete", "delete", "set"]
     assert [what for what, _, _ in vault.asked][-1] == "get"
     assert file.read_bytes() == (
         b'{\n  "keys": {\n    "deepseek": {\n      "keyring": "vault Memory",\n'
@@ -1171,7 +1171,13 @@ def test_a_keyring_that_has_nothing_to_give_back_is_one_that_keeps_nothing(file:
     kept = keep(file, "deepseek", KEY, DEEPSEEK)
 
     # It was asked to give the key back, and what it said to that is nobody's concern.
-    assert [what for what, _, _ in vault.asked if what != "get"] == ["delete", "set", "delete"]
+    assert [what for what, _, _ in vault.asked if what != "get"] == [
+        "delete",
+        "delete",
+        "set",
+        "delete",
+        "delete",
+    ]
     assert kept == Kept(keyring=None, said=KEEPS_NOTHING)
     assert on_disk(file) == {"deepseek": (KEY, DEEPSEEK)}
 

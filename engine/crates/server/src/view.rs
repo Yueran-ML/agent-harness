@@ -184,6 +184,7 @@ impl PointerChange<'_> {
 struct Attach {
     monitor: Monitor,
     parent: String,
+    scale: Option<f32>,
     x: i32,
     y: i32,
     width: u32,
@@ -195,6 +196,7 @@ struct Attach {
 #[serde(deny_unknown_fields)]
 struct Place {
     monitor: Monitor,
+    scale: Option<f32>,
     x: i32,
     y: i32,
     width: u32,
@@ -294,6 +296,7 @@ struct ToldEvent {
 enum KindName {
     Down,
     Move,
+    Leave,
     Wheel,
     Up,
     Cancel,
@@ -336,6 +339,7 @@ impl ToldEvent {
         let kind = match self.kind {
             KindName::Down => PointerKind::Down,
             KindName::Move => PointerKind::Move,
+            KindName::Leave => PointerKind::Leave,
             KindName::Wheel => PointerKind::Wheel,
             KindName::Up => PointerKind::Up,
             KindName::Cancel => PointerKind::Cancel,
@@ -913,7 +917,10 @@ impl Viewer {
     ) -> Result<serde_json::Value, Fault> {
         self.check(kind, method)?;
         match method {
-            "view.attach" => self.attach(rpc::params(method, ATTACH, params)?).await,
+            "view.attach" => {
+                self.attach(rpc::params(method, ATTACH, params)?, None)
+                    .await
+            }
             "view.place" => {
                 let place: Place = rpc::params(method, PLACE, params)?;
                 let rect = Rect {
@@ -922,7 +929,11 @@ impl Viewer {
                     width: place.width,
                     height: place.height,
                 };
-                self.with_view(place.monitor, |view| view.place(rect)).await
+                self.with_view(place.monitor, |view| {
+                    view.set_ui_scale(place.scale.unwrap_or(1.0))?;
+                    view.place(rect)
+                })
+                .await
             }
             "view.show" => {
                 let show: Show = rpc::params(method, SHOW, params)?;
@@ -1172,7 +1183,25 @@ impl Viewer {
     }
 
     /// `view.attach`: make the view, in place of the one there was.
-    async fn attach(&self, attach: Attach) -> Result<serde_json::Value, Fault> {
+    pub async fn attach_for(
+        &self,
+        kind: Kind,
+        params: Option<&RawValue>,
+        sender: &queue::Sender,
+    ) -> Result<serde_json::Value, Fault> {
+        self.check(kind, "view.attach")?;
+        self.attach(
+            rpc::params("view.attach", ATTACH, params)?,
+            Some(sender.clone()),
+        )
+        .await
+    }
+
+    async fn attach(
+        &self,
+        attach: Attach,
+        sender: Option<queue::Sender>,
+    ) -> Result<serde_json::Value, Fault> {
         let parent = RawParent::from_decimal(&attach.parent).ok_or_else(|| {
             Fault::params(format!(
                 "the parent of view.attach is the native handle of a window, written in decimal, \
@@ -1198,6 +1227,7 @@ impl Viewer {
             instance,
             &self.pointers,
             &self.frames,
+            sender,
         );
         let hdr = self.hdr.load(Ordering::SeqCst);
         // It is on the screen that the desktop last told of, from its first frame.
@@ -1223,6 +1253,9 @@ impl Viewer {
             .with_data(json!({ "reason": "failed" }))
         })?;
         let (view, compiler) = made.map_err(|error| fault(&error))?;
+        if let Some(scale) = attach.scale {
+            view.set_ui_scale(scale).map_err(|error| fault(&error))?;
+        }
         let viewport = self
             .viewports
             .lock()
@@ -1380,13 +1413,30 @@ fn reporter(
     instance: u64,
     pointers: &Pointers,
     frames: &crate::presentation::Registry,
+    sender: Option<queue::Sender>,
 ) -> clavilux_view::Report {
     let graphics = Arc::downgrade(graphics);
     let slot = Arc::downgrade(slot);
     let pointers = pointers.clone();
     let frames = frames.clone();
+    let failed = AtomicBool::new(false);
     Arc::new(move |event: Event| {
+        let notify =
+            |kind: &str, message: Option<&str>| {
+                if let Some(sender) = &sender {
+                    let _ = sender.push(rpc::notification_line("view.status", &json!({
+                    "monitor": monitor, "instance": instance, "kind": kind, "message": message,
+                })));
+                }
+            };
         if let Event::Presented(shown) = event {
+            // A black presentation with no picture can itself follow a failed upload.
+            if shown.map.is_some()
+                && failed.swap(false, Ordering::AcqRel)
+                && frames.active_view(monitor, instance)
+            {
+                notify("recovered", None);
+            }
             frames.observe(monitor, instance, Some(shown));
             return;
         }
@@ -1397,6 +1447,19 @@ fn reporter(
         if matches!(event, Event::Gone) {
             frames.gone(monitor, instance);
             pointers.gone(monitor, instance);
+        }
+        let fault = match &event {
+            Event::DeviceLost { message } | Event::Error { message } => {
+                Some(("failed", Some(message.as_str())))
+            }
+            Event::SurfaceLost => Some(("failed", None)),
+            Event::Stalled => Some(("stalled", None)),
+            _ => None,
+        };
+        if let Some((kind, message)) = fault {
+            if frames.active_view(monitor, instance) && !failed.swap(true, Ordering::AcqRel) {
+                notify(kind, message);
+            }
         }
         let lost = matches!(event, Event::DeviceLost { .. });
         if lost || matches!(event, Event::SurfaceLost) {

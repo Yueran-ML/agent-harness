@@ -11,7 +11,7 @@ function kept(): boolean {
  * Whether the on-screen Transform controls of the Edit page's timeline viewer are on (DaVinci Resolve
  * Reference Manual 20, p. 1106: the pop-up at the lower left of the viewer, set to Transform), and
  * what turns them. Off at first. The page remembers it, in this window's storage, not the project:
- * it is how one looks at the picture, and nothing of the film.
+ * it is how one looks at the picture, and nothing of the video.
  */
 export function useTransformControls(): { on: boolean; toggle: () => void } {
   const [on, setOn] = useState(kept);

@@ -1385,7 +1385,7 @@ impl Graph {
         // The clips.
         let mut chains: Vec<ClipChain> = Vec::new();
         let mut clip_sources: Vec<ClipSource> = Vec::new();
-        let mut unplayable: Vec<Id> = Vec::new();
+        let mut unplayable = resolve::unsupported_nested_audio(t, project, i64::MIN, i64::MAX);
         let mut window = 0usize;
         let mut stretching = Stretching::default();
         // The clip with speed points whose pieces are being made into chains (T10c).
@@ -1512,7 +1512,40 @@ impl Graph {
                 Some(lead) => chains[lead].ahead(),
                 None => effects.as_ref().map_or(0, |effects| effects.latency),
             };
-            let stretch = stretching.of(clip, &piece, &mapping, (rate, channels), (reach, ahead));
+            // A constant-speed chain can use the source handle even when it
+            // needs pitch correction. A speed-point chain has a different
+            // mapping for each piece and cannot extend across a speed point.
+            let mut effects_from = piece.from;
+            if !pointed
+                && effects.is_some()
+                && clip
+                    .effects
+                    .iter()
+                    .any(|insert| insert.on && matches!(&insert.effect, Effect::NoiseReduction(_)))
+                && mapping.speed().0 > 0
+            {
+                let limit = i64::try_from(through)
+                    .unwrap_or(i64::MAX)
+                    .min(i64::from(rate) * 2);
+                let (mut lo, mut hi) = (piece.from.saturating_sub(limit), piece.from);
+                while lo < hi {
+                    let at = lo + (hi - lo) / 2;
+                    if mapping.holds(at) && mapping.checked_at(at).is_some_and(|(s, _)| s >= 0) {
+                        hi = at;
+                    } else {
+                        lo = at + 1;
+                    }
+                }
+                effects_from = lo;
+            }
+            let stretch = stretching.of(
+                clip,
+                &piece,
+                &mapping,
+                (rate, channels),
+                (reach, ahead),
+                effects_from,
+            );
             // What the chain is of its clip: the first piece of a clip with speed points
             // counts those that follow it.
             let part = match (pointed, lead) {
@@ -1577,6 +1610,7 @@ impl Graph {
                 piece,
                 stretch,
                 effects,
+                effects_from,
                 settle: settling,
                 warped: Warped::default(),
                 part,
@@ -1869,6 +1903,7 @@ impl Graph {
             sources: clip_sources,
             unplayable,
             scratch: ClipScratch {
+                taps: vec![0.0; 2 * usize::from(super::clip::LONGEST)].into_boxed_slice(),
                 window: Window {
                     data: vec![0.0; MAX_CHANNELS * window].into_boxed_slice(),
                     capacity: window,
@@ -2092,6 +2127,7 @@ impl Stretching {
         mapping: &Mapping,
         (rate, channels): (u32, usize),
         (radius, ahead): (i64, i64),
+        effects_from: i64,
     ) -> Option<Stretched> {
         let (num, den) = piece.speed;
         let speed = f64::from(num) / f64::from(den.max(1));
@@ -2118,8 +2154,8 @@ impl Stretching {
         );
         let warm = Stretcher::warm_of(&config);
         let fade = samples(STRETCH_RESET_CROSSFADE, rate) as i64;
-        let grid = Grid::clip(piece.from, mapping.speed(), rate, fade, warm);
-        let busy_from = piece.from - warm;
+        let grid = Grid::clip(effects_from, mapping.speed(), rate, fade, warm);
+        let busy_from = effects_from.saturating_sub(warm);
         let chunk = CHUNK as i64;
         let reach = (speed * (warm + chunk + lout + lin + seek) as f64).ceil() as i64
             + lin

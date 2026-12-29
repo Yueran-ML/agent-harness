@@ -293,9 +293,9 @@ describe('what the AI actions and the menus ask', () => {
     const labels = en.label.studio.photoTools;
     const bare = selectItems({ photo: true, selected: false, layer: null, shown: false }, labels, run);
     expect(bare.map(each => [each.id, each.disabled === true, each.keys ?? null])).toEqual([
-      ['select-all', false, 'Ctrl+A'], ['select-none', true, 'Ctrl+D'], ['select-invert', false, 'Ctrl+Shift+I'], ['select-modify', true, null],
+      ['select-all', false, null], ['select-none', true, 'Ctrl+D'], ['select-invert', false, 'Ctrl+Shift+I'], ['select-modify', true, null],
       ['select-range', true, null], ['select-layer', true, null], ['layer-copy', false, 'Ctrl+J'], ['layer-cut', true, 'Ctrl+Shift+J'],
-      ['copy-merged', false, 'Ctrl+Shift+C'],
+      ['copy-merged', false, 'Ctrl+Alt+Shift+C'],
     ]);
     const locked = selectItems({ photo: true, selected: true, layer: stackLayer('y4', 'pixel', { locked: true }), shown: true }, labels, run);
     expect(locked.filter(each => each.disabled === true).map(each => each.id)).toEqual(['layer-cut']);
@@ -347,6 +347,7 @@ describe('the tool bar and the options bar', () => {
     await settle();
     const tolerance = one('tool-option-tolerance-box') as HTMLInputElement;
     expect(tolerance.value).toBe('32');
+    tolerance.focus();
     fireEvent.change(tolerance, { target: { value: '50' } });
     fireEvent.keyDown(tolerance, { key: 'Enter' });
     fireEvent.click(one('tool-option-contiguous'));
@@ -382,6 +383,7 @@ describe('the tool bar and the options bar', () => {
     fireEvent.click(one('tool-wand'));
     await settle();
     const tolerance = one('tool-option-tolerance-box') as HTMLInputElement;
+    tolerance.focus();
     fireEvent.change(tolerance, { target: { value: '50' } });
     fireEvent.keyDown(tolerance, composing('Enter'));
     await settle();
@@ -448,6 +450,7 @@ describe('the tool bar and the options bar', () => {
     fireEvent.click(one('tool-option-aspect-toggle'));
     await settle();
     const width = one('tool-option-aspect-width') as HTMLInputElement;
+    width.focus();
     fireEvent.change(width, { target: { value: '16' } });
     fireEvent.keyDown(width, { key: 'Enter' });
     await settle();
@@ -522,7 +525,7 @@ describe('the Select menu', () => {
     const given = fakeBridge();
     render(<Page bridge={given.bridge} layer="y1" />);
     fireEvent.click(one('select-menu'));
-    expect(one('menu-select-all').getAttribute('aria-keyshortcuts')).toBe('Control+A');
+    expect(one('menu-select-all').getAttribute('aria-keyshortcuts')).toBeNull();
     fireEvent.click(one('menu-select-all'));
     fireEvent.click(one('select-menu'));
     fireEvent.click(one('menu-select-none'));

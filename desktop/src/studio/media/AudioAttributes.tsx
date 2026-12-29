@@ -65,10 +65,10 @@ export function AudioAttributes({ media, onApply, onClose }: {
       {!compatible && <p role="status">{t('Some clips lack the selected source channels. Select compatible clips or choose another source.')}</p>}
       <fieldset disabled={pending || stale || !available}>
         <legend>{t('Add tracks')}</legend>
-        <label>{t('Format')}<select aria-label={t('New track format')} value={format} onChange={event => setFormat(event.target.value as TrackFormat)}><AudioFormats /></select></label>
-        {format === 'adaptive' && <label>{t('Channels')}<input type="number" aria-label={t('New track channels')} min={1} max={24} value={Number.isNaN(adaptive) ? '' : adaptive} onChange={event => setAdaptive(event.target.valueAsNumber)} /></label>}
-        <label>{t('Tracks')}<input type="number" aria-label={t('Tracks')} min={1} max={24} value={Number.isNaN(count) ? '' : count} onChange={event => setCount(event.target.valueAsNumber)} /></label>
-        <button type="button" disabled={!Number.isInteger(count) || count < 1 || count > 24 || !Number.isInteger(adaptive) || adaptive < 1 || adaptive > 24}
+        <label>{t('Format')}<select className="field inspector-select" aria-label={t('New track format')} value={format} onChange={event => setFormat(event.target.value as TrackFormat)}><AudioFormats /></select></label>
+        {format === 'adaptive' && <label>{t('Channels')}<input className="field" type="number" aria-label={t('New track channels')} min={1} max={24} value={Number.isNaN(adaptive) ? '' : adaptive} onChange={event => setAdaptive(event.target.valueAsNumber)} /></label>}
+        <label>{t('Tracks')}<input className="field" type="number" aria-label={t('Tracks')} min={1} max={24} value={Number.isNaN(count) ? '' : count} onChange={event => setCount(event.target.valueAsNumber)} /></label>
+        <button type="button" className="btn" disabled={!Number.isInteger(count) || count < 1 || count > 24 || !Number.isInteger(adaptive) || adaptive < 1 || adaptive > 24}
           onClick={() => setRows(old => {
             const offset = old.reduce((sum, row) => sum + row.channels.length, 0);
             return [...old, ...Array.from({ length: count }, (_, i) => sourceTrack(last, format, offset + i * formatChannels(format, adaptive), adaptive))];
@@ -76,16 +76,16 @@ export function AudioAttributes({ media, onApply, onClose }: {
       </fieldset>
       {rows.map((row, index) => <fieldset key={index} disabled={pending || stale || !available}>
         <legend>{t('Track')} {index + 1}</legend>
-        <label>{t('Track name')}<input aria-label={`${t('Track name')} ${index + 1}`} maxLength={100} value={row.name} onChange={event => update(index, { name: event.target.value })} /></label>
-        <label>{t('Format')}<select aria-label={`${t('Format')} ${index + 1}`} value={row.format} onChange={event => {
+        <label>{t('Track name')}<input className="field" aria-label={`${t('Track name')} ${index + 1}`} maxLength={100} value={row.name} onChange={event => update(index, { name: event.target.value })} /></label>
+        <label>{t('Format')}<select className="field inspector-select" aria-label={`${t('Format')} ${index + 1}`} value={row.format} onChange={event => {
           const next = event.target.value as TrackFormat, fresh = sourceTrack(last, next, rows.slice(0, index).reduce((sum, item) => sum + item.channels.length, 0), row.channels.length);
           update(index, { format: next, order: 'smpte', channels: fresh.channels.map((channel, at) => row.channels[at] ?? channel) });
         }}><AudioFormats /></select></label>
-        {row.format === 'adaptive' && <label>{t('Channels')}<input aria-label={`${t('Channels')} ${index + 1}`} type="number" min={1} max={24} value={row.channels.length} onChange={event => {
+        {row.format === 'adaptive' && <label>{t('Channels')}<input className="field" aria-label={`${t('Channels')} ${index + 1}`} type="number" min={1} max={24} value={row.channels.length} onChange={event => {
           const n = event.target.valueAsNumber;
           if (Number.isInteger(n) && n >= 1 && n <= 24) update(index, { channels: Array.from({ length: n }, (_, at) => row.channels[at] ?? { source: null }) });
         }} /></label>}
-        <button type="button" aria-label={`${t('Remove track')} ${index + 1}`} onClick={() => setRows(old => old.filter((_, i) => i !== index))}>{t('Remove track')}</button>
+        <button type="button" className="btn" aria-label={`${t('Remove track')} ${index + 1}`} onClick={() => setRows(old => old.filter((_, i) => i !== index))}>{t('Remove track')}</button>
         {row.channels.map((channel, at) => {
           const label = `${t('Track')} ${index + 1} ${t('Channel')} ${at + 1}`;
           const selected = channelKey(channel, streams);
@@ -96,7 +96,7 @@ export function AudioAttributes({ media, onApply, onClose }: {
             })),
           })));
           return <div key={at}>
-            <label>{label}<select aria-label={`${label} ${t('Source')}`} value={selected} onChange={event => patch(channelChoice(event.target.value, streams))}>
+            <label>{label}<select className="field inspector-select" aria-label={`${label} ${t('Source')}`} value={selected} onChange={event => patch(channelChoice(event.target.value, streams))}>
               <option value="none">{t('None')}</option>
               {channel.remix && <option value={selected}>{t('Automatic mix')} {channel.remix.channels} · {t('Channel')} {channel.remix.channel + 1}</option>}
               {selected.startsWith('custom:') && <option value={selected}>{t('Custom mapping')}</option>}
@@ -113,7 +113,7 @@ export function AudioAttributes({ media, onApply, onClose }: {
               if (event.nativeEvent instanceof MouseEvent && event.nativeEvent.altKey) isolate('mute');
               else patch({ mute: event.target.checked });
             }} />{t('Mute')}</label>
-            <label>{t('Level')}<input type="number" aria-label={`${label} ${t('Level')}`} min={-100} max={24} step={.1} value={Number.isFinite(channel.level_db ?? 0) ? channel.level_db ?? 0 : ''}
+            <label>{t('Level')}<input className="field" type="number" aria-label={`${label} ${t('Level')}`} min={-100} max={24} step={.1} value={Number.isFinite(channel.level_db ?? 0) ? channel.level_db ?? 0 : ''}
               onChange={event => patch({ level_db: event.target.valueAsNumber })} /> dB</label>
           </div>;
         })}

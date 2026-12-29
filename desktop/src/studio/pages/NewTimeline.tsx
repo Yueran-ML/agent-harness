@@ -99,6 +99,7 @@ export function NewTimeline({ media, names, onCreate, onClose }: {
     </>}
   >
     <form className="new-timeline" onSubmit={event => void submit(event)}>
+      <button hidden type="submit" disabled={!name.trim() || pending || startCode === null} />
       <label className="setting-name" htmlFor="new-timeline-name">{labels.media.name}</label>
       <input id="new-timeline-name" className="field" value={name} data-first autoComplete="off" spellCheck={false}
         onChange={event => setName(event.target.value)} />

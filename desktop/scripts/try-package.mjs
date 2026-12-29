@@ -91,7 +91,24 @@ function greetAndLeave(options) {
 }
 
 // What the window shows.
-const page = path.join(resources, 'app', 'dist');
+const appRoot = path.join(resources, 'app');
+const { main } = JSON.parse(await readFile(path.join(appRoot, 'package.json'), 'utf8'));
+const shellFiles = new Set([path.resolve(appRoot, main)]);
+for (const panel of ['', 'key-', 'feishu-', 'wecom-', 'qq-', 'pet-', 'scopes-']) {
+  shellFiles.add(path.join(appRoot, 'electron', panel + 'preload.cjs'));
+}
+// Follow relative imports in the packaged files, including modules that load other modules.
+for (const file of shellFiles) {
+  if (!file.startsWith(appRoot + path.sep)) fail('Shell dependency outside the package: ' + file);
+  const source = await readFile(file, 'utf8');
+  for (const [, relative] of source.matchAll(/\brequire\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) {
+    shellFiles.add(path.resolve(path.dirname(file), relative));
+  }
+  for (const [, companion] of source.matchAll(/path\.(?:join|resolve)\(__dirname,\s*['"]([^'"/]+\.(?:cjs|mjs|ico))['"]\)/g)) {
+    if (!(await stat(path.join(path.dirname(file), companion))).isFile()) fail('Missing ' + companion);
+  }
+}
+const page = path.join(appRoot, 'dist');
 for (const name of ['index.html', 'key.html', 'feishu.html', 'wecom.html', ICON_FILE, ...ICON_SIZES.map(iconFileOf), 'ASSET-NOTICES.txt']) {
   await stat(path.join(page, name)).catch(() => fail(`it has no ${name}`));
 }

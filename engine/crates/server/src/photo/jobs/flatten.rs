@@ -154,7 +154,23 @@ fn unlocked(layer: &Layer) -> Result<(), JobFailure> {
     if layer.locked {
         Err(failed(
             "layer_locked",
-            format!("layer {} is locked", layer.id),
+            format!(
+                "{} ({}) is locked",
+                if layer.name.is_empty() {
+                    match &layer.content {
+                        LayerContent::Pixel { .. } => "Pixel layer",
+                        LayerContent::Adjust { .. } => "Adjustment layer",
+                        LayerContent::Smooth(_) => "Skin smoothing",
+                        LayerContent::Liquify { .. } => "Liquify",
+                        LayerContent::Beauty(_) => "Beauty",
+                        LayerContent::Reshape(_) => "Reshape",
+                        LayerContent::Grade => "Grade",
+                    }
+                } else {
+                    &layer.name
+                },
+                layer.id
+            ),
         ))
     } else {
         Ok(())
@@ -311,7 +327,7 @@ pub fn run(
     params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
     let discard_hidden = match params.get("discard_hidden") {
-        None | Some(Value::Null) => true,
+        None | Some(Value::Null) => false,
         Some(Value::Bool(discard)) => *discard,
         Some(_) => {
             return Err(failed(

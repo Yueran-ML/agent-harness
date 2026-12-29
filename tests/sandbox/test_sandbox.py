@@ -594,7 +594,7 @@ async def test_the_provider_that_holds_nothing_runs_a_command_as_it_is(
         timeout_seconds=60,
     )
 
-    where, said = done.output.split()
+    where, said = done.output.splitlines()
     assert (done.exit_code, done.timed_out, said) == (0, False, "HI")
     assert Path(where).samefile(work)
     assert sandbox.strength(session) == "none"

@@ -394,7 +394,11 @@ class PendingCall:
 
     async def _passes_the_guards(self, invocation: Invocation) -> bool:
         """Ask every guard, in the order they were added, until one refuses."""
-        for name, guard in list(self._tools.guards.items()):
+        guards = list(self._tools.guards.items())
+        # Let PreToolUse contribute its reason to the permissions question.
+        if "hooks" in self._tools.guards and "permissions" in self._tools.guards:
+            guards.sort(key=lambda item: item[0] == "permissions")
+        for name, guard in guards:
             what = f"the guard {name!r}"
             try:
                 refusal = cast(

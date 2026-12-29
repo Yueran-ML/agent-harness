@@ -160,6 +160,12 @@ async def test_language_wrappers_have_only_the_documented_representations() -> N
         assert type_name(value) == name
         assert size_of(value) == 64
         assert is_callable(value) is callable_value
+        if isinstance(value, Pending | TaskValue):
+            for convert in (text_of, repr_of, to_data):
+                with pytest.raises(ScriptError, match="Use await to get its result") as caught:
+                    await convert(Meter(), value, HERE)
+                assert caught.value.kind == "TypeError"
+            continue
         assert await text_of(Meter(), value, HERE) == representation
         assert await repr_of(Meter(), value, HERE) == representation
         with pytest.raises(ScriptError, match="not data that JSON can hold") as caught:
@@ -215,7 +221,8 @@ def test_lambdas_keep_an_opaque_closure_and_their_loop_snapshot() -> None:
 async def test_pending_and_task_wrappers_leave_start_and_join_to_the_scheduler() -> None:
     pending = Pending("f", begun, HERE)
     assert not pending.started
-    assert await repr_of(Meter(), pending, HERE) == "<pending f>"
+    with pytest.raises(ScriptError, match="f is a pending call"):
+        await repr_of(Meter(), pending, HERE)
     assert not pending.started
     pending.started = True
     assert await pending.begin() == "begun"
@@ -287,7 +294,7 @@ async def test_data_rejects_non_json_scalars_and_host_objects(value: object) -> 
 
 @pytest.mark.parametrize("key", [None, True, 1, 2.5, ("x",)])
 async def test_data_rejects_non_string_dictionary_keys(key: object) -> None:
-    with pytest.raises(ScriptError, match="not data that JSON can hold") as caught:
+    with pytest.raises(ScriptError, match="JSON object keys must be strings") as caught:
         await to_data(Meter(), {key: 1}, HERE)
     assert caught.value.kind == "TypeError"
 
@@ -459,7 +466,7 @@ async def test_bigint_work_is_reserved_before_decimal_conversion() -> None:
     assert meter.allocated == size_of("")
 
 
-@pytest.mark.parametrize("value", ["\n", [1, 2], TaskValue("long-label", object())])
+@pytest.mark.parametrize("value", ["\n", [1, 2], Builtin("long-label", native)])
 async def test_representation_growth_checks_escaped_text_and_symbol_names(value: object) -> None:
     with pytest.raises(ScriptLimit) as caught:
         await repr_of(Meter(replace(Limits(), string=3)), value, HERE)

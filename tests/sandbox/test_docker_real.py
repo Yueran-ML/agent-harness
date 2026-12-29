@@ -148,6 +148,18 @@ def says(provider: Docker, session: Session, work: Path) -> Says:
 # What a command is and where it runs
 
 
+async def test_mounted_project_with_spaces_and_unicode(
+    provider: Docker, sessions: Sessions, ctx: Context, tmp_path: Path
+) -> None:
+    project = tmp_path.resolve() / "剪辑 project"
+    project.mkdir()
+    (project / "原稿 notes.txt").write_bytes(b"original")
+    conversation = sessions.create(ctx, project)
+    result = await sh(provider, conversation, project, "cat '原稿 notes.txt' > '副本 copy.txt'")
+    assert result.exit_code == 0, result.output
+    assert (project / "副本 copy.txt").read_bytes() == b"original"
+
+
 async def test_a_command_runs_in_the_working_directory_as_a_user_that_is_not_root(
     provider: Docker, session: Session, work: Path
 ) -> None:
@@ -498,7 +510,10 @@ async def test_a_command_that_makes_a_protected_name_cannot_write_it_from_the_ne
     assert len(made.notes) == 1
     assert made.notes[0].startswith("This command changed what .git or .clavilux is")
     assert [line for line in after.output.splitlines() if line.isdigit()] == ["1"]
-    assert after.notes == ()
+    assert after.notes == (
+        "New container because a command changed what is protected in its directory. "
+        "Installs outside the working directory from the previous container are gone.",
+    )
     assert list((work / ".git").iterdir()) == []
     assert (work / "fine.txt").exists()
 

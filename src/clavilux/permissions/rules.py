@@ -264,6 +264,11 @@ def _speaks_of(rule: Rule, name: str, effect: Effect) -> bool:
     return wild(rule.tool, name) or (rule.tool == effect and effect in _CLASSES)
 
 
+def concerns_command(rule: Rule, name: str) -> bool:
+    """Whether a command rule needs a reliable parse of this tool's target."""
+    return rule.pattern is not None and _speaks_of(rule, name, "run")
+
+
 def covers_command(rule: Rule, name: str, command: str) -> bool:
     """Tell whether a rule speaks about a command that a tool is to run.
 

@@ -235,7 +235,17 @@ function wireOf(socket, { notified, gone }) {
         return Promise.reject(failure('The request is longer than the engine takes (16 MiB).', -32600));
       }
       return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
+        const limit = method === 'hello' ? OPEN_MS : method === 'engine.yield' ? YIELD_MS : 0;
+        if (limit) {
+          const timer = setTimeout(() => {
+            lost(failure(`The engine did not answer ${method} in time.`));
+            socket.destroy();
+          }, limit);
+          pending.set(id, {
+            resolve: value => { clearTimeout(timer); resolve(value); },
+            reject: error => { clearTimeout(timer); reject(error); },
+          });
+        } else pending.set(id, { resolve, reject });
         socket.write(`${line}\n`, 'utf8');
       });
     },
@@ -472,18 +482,46 @@ async function ended(pid, most) {
  * is null once its process is gone (or after a while), for the desktop to start its own engine.
  * One that does not yield is reached as it is.
  */
-async function sessionAt(socket, address, started, options, rules, takeOver = false) {
+async function sessionAt(socket, address, started, options, rules, takeoverAttempts = null) {
   const { project, onEvent, kill } = options;
   let ready = false;
   let ending = null;
   let exit = { code: null, signal: null };
   let main = null;
   let view = null;
+  let media = null;
+  let openingMedia = null;
+  // Use the main connection for broadcasts and the media connection for request-local progress.
+  const mediaConnection = async () => {
+    const socket = await connectTo(address);
+    if (!socket || ending) {
+      socket?.destroy();
+      throw failure('Cannot open the media connection.');
+    }
+    const wire = wireOf(socket, { notified: (method, params) => {
+      if (['still.import.progress', 'timeline.import.progress', 'ai.import.progress', 'media.import.progress'].includes(method)) onEvent({ kind: 'notification', method, params });
+    }, gone: () => {
+      // An isolated read failure must not close the active project or retry an edit.
+      if (media === wire) {
+        media = null;
+        openingMedia = null;
+      }
+    } });
+    media = wire;
+    try {
+      await greet(wire, project, rules.platform);
+      return wire;
+    } catch (error) {
+      wire.close();
+      throw error;
+    }
+  };
   const end = (expected) => {
     // Set before anything is closed: a connection that closes now calls this again.
     ending ??= Promise.resolve().then(async () => {
       main?.close();
       view?.close();
+      media?.close();
       if (started) exit = (await stopChild(started, kill)) ?? exit;
       onEvent({ kind: 'exited', expected, code: exit.code, signal: exit.signal });
     });
@@ -494,16 +532,24 @@ async function sessionAt(socket, address, started, options, rules, takeOver = fa
   let hello;
   try {
     hello = await greet(main, project, rules.platform);
-    if (!started && takeOver && hello.headless === true) {
+    if (!started && takeoverAttempts && hello.headless === true && !takeoverAttempts.has(hello.pid ?? address)) {
       onEvent({ kind: 'taking-over', pid: Number.isSafeInteger(hello.pid) ? hello.pid : null });
       let yielded = false;
       try {
         await main.call('engine.yield');
         yielded = true;
-      } catch { /* An engine that does not yield is used as it is. */ }
+      } catch (error) {
+        if (error.data?.reason === 'busy' && (error.data?.render || error.data?.jobs)) {
+          if (!await options.confirmYield?.()) throw Object.assign(error, { keptExport: true });
+          await main.call('engine.yield', { force: true });
+          yielded = true;
+        }
+      }
       if (yielded) {
         main.close();
-        await ended(hello.pid, YIELD_MS);
+        // A process that acknowledged the request can remain alive. Reattach
+        // after one wait, but let a different process yield a newly acquired lock.
+        if (!await ended(hello.pid, YIELD_MS)) takeoverAttempts.add(hello.pid ?? address);
         return null;
       }
     }
@@ -512,7 +558,9 @@ async function sessionAt(socket, address, started, options, rules, takeOver = fa
     const other = await connectTo(address);
     if (!other) throw failure(`The engine did not answer a second connection at ${address}.`);
     // Every connection that said hello is told of every change: the main one hands them on.
-    view = wireOf(other, { notified: () => {}, gone });
+    view = wireOf(other, { notified: (method, params) => {
+      if (method === 'view.status') onEvent({ kind: 'notification', method, params });
+    }, gone });
     await greet(view, project, rules.platform);
   } catch (error) {
     main.close();
@@ -533,8 +581,19 @@ async function sessionAt(socket, address, started, options, rules, takeOver = fa
     address,
     hello,
     get alive() { return ending === null; },
-    /** Ask on the main connection. */
-    call: (method, params) => main.call(method, params),
+    call(method, params) {
+      if (['media.import', 'media.inspect', 'media.refresh', 'media.thumbnail', 'media.waveform', 'timeline.thumbnail', 'photo.thumbnail', 'still.export', 'still.import.cancel', 'timeline.import', 'timeline.import.cancel', 'still.import',
+        'media.import.cancel', 'ai.import.cancel',
+        'ai.import', 'ai.verify', 'luts.preview', 'render.hdr.preview', 'render.hdr.preview.cancel', 'transport.load'].includes(method)) {
+        if (!openingMedia) {
+          const pending = mediaConnection();
+          openingMedia = pending;
+          void pending.catch(() => { if (openingMedia === pending) openingMedia = null; });
+        }
+        return openingMedia.then(wire => wire.call(method, params));
+      }
+      return main.call(method, params);
+    },
     /** Ask on the connection of the view. */
     view: (method, params) => view.call(method, params),
     /** Close the connections, and end the engine where it is this process's own. */
@@ -543,6 +602,7 @@ async function sessionAt(socket, address, started, options, rules, takeOver = fa
     abandon() {
       main.close();
       view.close();
+      media?.close();
       if (started) { try { started.child.stdin.end(); } catch { /* It has ended. */ } }
     },
   };
@@ -564,8 +624,10 @@ async function openEngine(options) {
   const rules = { platform: process.platform, uid: typeof process.getuid === 'function' ? process.getuid() : 0 };
   let why = 'no engine answered';
   let until = Date.now() + OPEN_MS;
-  // A headless engine is asked once to yield the project to an engine of this application.
-  let tookOver = false;
+  // An agent can reacquire the lock between a successful handoff and our next startup.
+  // Bound retries even if it keeps doing so.
+  let takeovers = 0;
+  const takeoverAttempts = new Set();
   do {
     const started = await start(options, rules);
     if (started.kind === 'listening') {
@@ -588,15 +650,18 @@ async function openEngine(options) {
     }
     if (socket) {
       try {
-        const session = await sessionAt(socket, address, null, options, rules, !tookOver);
+        const session = await sessionAt(socket, address, null, options, rules, takeoverAttempts);
         if (session) return session;
         // It yielded, and has ended: an engine of this application is started at once, and
         // given its time from now.
-        tookOver = true;
+        if (++takeovers >= 3) {
+          why = 'Another client keeps restarting the headless engine. Close that client and reopen Studio';
+          break;
+        }
         until = Date.now() + OPEN_MS;
         continue;
       } catch (error) {
-        if (error.older) throw error;
+        if (error.older || error.keptExport) throw error;
         why = error.message;
         await moment();
         continue;

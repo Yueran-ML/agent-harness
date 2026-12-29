@@ -52,7 +52,7 @@ use crate::flow;
 use crate::fusion::{self, Fusion, Reads};
 use crate::geometry::{
     fit, minification, picture_stride, placement, raster_scale, samples, shown_size,
-    subtitle_origin, subtitle_size, text_window, title_origin, Affine, Crop, Transform, UNCUT,
+    subtitle_origin, subtitle_size, text_window, title_position, Affine, Crop, Transform, UNCUT,
 };
 use crate::gpu::Gpu;
 use crate::neighbourhood::{self, Pass};
@@ -170,6 +170,8 @@ pub struct Scene {
     pub units: f32,
     /// From the bottom up.
     pub layers: Vec<SceneLayer>,
+    /// Index of each outgoing layer and weight of its immediate successor.
+    pub dissolves: Vec<(usize, f32)>,
     /// The texts of the subtitles shown, a line (or more) each, from the top down.
     pub subtitles: Vec<String>,
     /// The captions shown, of the tracks of subtitles that have a style (AI Animated
@@ -197,6 +199,18 @@ pub struct Scene {
     pub luma: [f32; 3],
 }
 
+impl Scene {
+    /// Call immediately before pushing the incoming layer. Any omission of
+    /// the previous clip must not crossfade with a different track.
+    pub fn dissolve_after(&mut self, previous: Option<&String>, pair: Option<(String, f32)>) {
+        if let Some((left, through)) = pair {
+            if previous == Some(&left) && !self.layers.is_empty() && through > 0.0 {
+                self.dissolves.push((self.layers.len() - 1, through));
+            }
+        }
+    }
+}
+
 impl Default for Scene {
     /// Nothing, on a canvas of no size, as large as its timeline, its colour left as it is.
     fn default() -> Self {
@@ -205,6 +219,7 @@ impl Default for Scene {
             height: 0,
             units: 1.0,
             layers: Vec::new(),
+            dissolves: Vec::new(),
             subtitles: Vec::new(),
             captions: Vec::new(),
             subtitle_colour: Stage::default(),
@@ -477,6 +492,8 @@ pub struct Target {
     /// Whether a scene is composed over what its texture holds, not over black
     /// ([`Target::export_over`]).
     over: bool,
+    /// Transparent premultiplied intermediate (no straight-alpha export pass).
+    transparent: bool,
 }
 
 /// How the chroma of the pictures of an export is sampled, and whether they have alpha.
@@ -641,6 +658,7 @@ impl Target {
             work: OnceLock::new(),
             export: None,
             over: false,
+            transparent: false,
         })
     }
 
@@ -844,6 +862,7 @@ impl Target {
             work: OnceLock::new(),
             export: Some(export),
             over: false,
+            transparent: false,
         })
     }
 
@@ -1431,6 +1450,14 @@ struct ShownLayer {
     inputs: Inputs,
 }
 
+#[derive(Default)]
+struct NestedShown {
+    layers: HashMap<usize, ShownLayer>,
+    stages: [Option<(usize, Inputs)>; 2],
+    children: HashMap<(usize, bool), NestedShown>,
+    used: u64,
+}
+
 /// What of a frame cannot be drawn yet as it is, its pipelines being made: draws (by their
 /// number in the frame) and the stages over the canvas (the timeline grade, the output
 /// transform).
@@ -1976,6 +2003,7 @@ fn pictures_of(source: &Source) -> Option<Pictures<'_>> {
 /// pipelines, the textures of the planes of pictures of each shape, and the titles drawn.
 pub struct Compositor {
     gpu: Arc<Gpu>,
+    dissolver: Option<crate::wipe::Wiper>,
     yuv_layouts: HashMap<Texel, wgpu::BindGroupLayout>,
     /// What binds the planes of two pictures that are mixed (`between.wgsl`), by how their
     /// texels are read: made as they are first needed, by a frame with such a layer.
@@ -1987,6 +2015,11 @@ pub struct Compositor {
     /// Flow, and keeps those found last, made as it is first needed; or why it could not be
     /// made, and such a layer is then drawn as Frame Blend draws it.
     flows: Option<Result<flow::Card, String>>,
+    flow_build: Option<std::thread::JoinHandle<Result<flow::Card, String>>>,
+    flow_busy: Arc<std::sync::atomic::AtomicBool>,
+    flow_wake: Option<crate::pipelines::Wake>,
+    /// Last outer frame that asked for optical flow, including nested scenes.
+    flow_frame: u64,
     rgba_layout: wgpu::BindGroupLayout,
     stage_layout: wgpu::BindGroupLayout,
     convert_layout: wgpu::BindGroupLayout,
@@ -2011,6 +2044,7 @@ pub struct Compositor {
     /// the canvas with, for the frames drawn while their pipelines are made.
     shown_layers: HashMap<usize, ShownLayer>,
     shown_stages: [Option<(usize, Inputs)>; 2],
+    nested_shown: HashMap<(usize, bool), NestedShown>,
     /// Whether the last frame was drawn with programs other than its own, as its own were being
     /// made.
     provisional: bool,
@@ -2264,6 +2298,10 @@ impl Compositor {
             between_layouts: HashMap::new(),
             flow_layouts: HashMap::new(),
             flows: None,
+            flow_build: None,
+            flow_busy: Arc::default(),
+            flow_wake: None,
+            flow_frame: 0,
             rgba_layout,
             stage_layout: stage_layout(device),
             convert_layout,
@@ -2277,7 +2315,9 @@ impl Compositor {
             background: false,
             shown_layers: HashMap::new(),
             shown_stages: [None, None],
+            nested_shown: HashMap::new(),
             provisional: false,
+            dissolver: None,
             convert: None,
             convert_full: None,
             straight: None,
@@ -2377,7 +2417,9 @@ impl Compositor {
     /// its own, which waits.
     pub fn compile_in_background(&mut self, wake: impl Fn() + Send + Sync + 'static) {
         self.background = true;
-        self.builder.wake_with(Arc::new(wake));
+        let wake: crate::pipelines::Wake = Arc::new(wake);
+        self.flow_wake = Some(Arc::clone(&wake));
+        self.builder.wake_with(wake);
     }
 
     /// Draw on the software adapter the programs of colour that are too long for it as well
@@ -2415,11 +2457,14 @@ impl Compositor {
     #[must_use]
     pub fn is_compiling(&self) -> bool {
         self.builder.is_busy()
+            || (self.flow_frame == self.frame
+                && self.flow_busy.load(std::sync::atomic::Ordering::Acquire))
     }
 
     /// Wait until the pipelines being made are made: a frame drawn after is drawn as its scene
     /// says, as far as the pipelines asked for so far go.
     pub fn finish_compiling(&mut self) {
+        self.finish_flow_build();
         let made = self.builder.finish();
         self.keep(made);
     }
@@ -2469,10 +2514,12 @@ impl Compositor {
     }
 
     /// Why the flows between two pictures cannot be found on its card, where they cannot: for
-    /// the tests, which would else see layers of Optical Flow drawn as Frame Blend draws them.
-    #[doc(hidden)]
+    /// the most recent scene, when Optical Flow was drawn as Frame Blend.
     #[must_use]
     pub fn flow_failure(&self) -> Option<&str> {
+        if self.flow_frame != self.frame {
+            return None;
+        }
         match &self.flows {
             Some(Err(why)) => Some(why.as_str()),
             _ => None,
@@ -2651,8 +2698,49 @@ impl Compositor {
     /// # Errors
     /// The card was lost, the target is not one for the scene, or a layer cannot be drawn
     /// (nothing is drawn then).
-    #[allow(clippy::too_many_lines, reason = "one frame, step by step")]
     pub fn render(&mut self, scene: &Scene, target: &Target) -> Result<(), ComposeError> {
+        self.frame += 1;
+        let now = self.frame;
+        self.letterings
+            .retain(|_, kept| kept.used.saturating_add(1) >= now);
+        self.builder.begin_frame();
+        let rendered = self.draw_scene(scene, target);
+        if self.background {
+            self.builder.end_frame();
+        }
+        rendered
+    }
+
+    fn draw_inner(
+        &mut self,
+        scene: &Scene,
+        target: &Target,
+        index: usize,
+        dissolve: bool,
+    ) -> Result<(), ComposeError> {
+        let key = (index, dissolve);
+        let mut child = self.nested_shown.remove(&key).unwrap_or_default();
+        let swap = |this: &mut Self, child: &mut NestedShown| {
+            std::mem::swap(&mut this.shown_layers, &mut child.layers);
+            std::mem::swap(&mut this.shown_stages, &mut child.stages);
+            std::mem::swap(&mut this.nested_shown, &mut child.children);
+        };
+        swap(self, &mut child);
+        let rendered = self.draw_scene(scene, target);
+        swap(self, &mut child);
+        child.used = self.frame;
+        self.nested_shown.insert(key, child);
+        rendered.map_err(|error| match error {
+            ComposeError::Layer { .. } => ComposeError::Layer {
+                layer: index,
+                message: format!("inner scene: {error}"),
+            },
+            other => other,
+        })
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one frame, step by step")]
+    fn draw_scene(&mut self, scene: &Scene, target: &Target) -> Result<(), ComposeError> {
         // What this frame is asked to give back, and drawn from, besides its scene: asked of
         // this frame alone.
         let asked = std::mem::take(&mut self.asked);
@@ -2684,17 +2772,17 @@ impl Compositor {
                 )));
             }
         }
-        self.frame += 1;
         self.provisional = false;
-        // The pictures of Text+ that neither the last frame nor this one draws are let go.
         let now = self.frame;
-        self.letterings
-            .retain(|_, kept| kept.used.saturating_add(1) >= now);
+        self.nested_shown
+            .retain(|_, child| child.used.saturating_add(1) >= now);
         let canvas = (f64::from(scene.width), f64::from(scene.height));
         let whole = [0.0, 0.0, canvas.0, canvas.1];
         // The pictures made of scenes of their own, each composed into a canvas of its own
         // before the layers that read them; the targets are kept until the frame is drawn.
-        let (canvases, _inner) = self.inner_canvases(scene)?;
+        let mut grouped = std::borrow::Cow::Borrowed(scene);
+        let (canvases, _inner) = self.inner_canvases(&mut grouped)?;
+        let scene = grouped.as_ref();
         // A frame that holds a scene drawn with a stand-in is no more final than that scene.
         let inner_provisional = self.provisional;
         let mut laid = Layered {
@@ -2732,12 +2820,16 @@ impl Compositor {
         let mut grade = self.stage_work(&scene.grade, size);
         let mut output = self.stage_work(&scene.output, size);
         let layered = draws.len();
+        let mut occupied = Vec::new();
         if (target.export.is_none() || target.over) && !scene.subtitles.is_empty() {
             let size = subtitle_size(scene.height);
             let place = placement(canvas, canvas, &Transform::NONE);
             #[allow(clippy::cast_possible_truncation, reason = "a size of letters")]
             let put = self.put_fitted(
-                |per| Spec::subtitles(&scene.subtitles, (f64::from(size) * per) as f32),
+                |per| {
+                    Spec::subtitles(&scene.subtitles, (f64::from(size) * per) as f32)
+                        .on_canvas(scene.width, per)
+                },
                 1.0,
                 |block| subtitle_origin((scene.width, scene.height), block),
                 &place,
@@ -2745,6 +2837,7 @@ impl Compositor {
             );
             match put {
                 Ok(Some((quad, view, _))) => {
+                    occupied.push(quad);
                     uniforms.push(layer_uniform(
                         &place,
                         canvas,
@@ -2780,14 +2873,15 @@ impl Compositor {
             let place = placement(canvas, canvas, &Transform::NONE);
             for caption in &scene.captions {
                 let put = self.put_fitted(
-                    |per| crate::captions::spec(caption, per),
+                    |per| crate::captions::spec(caption, per).on_canvas(scene.width, per),
                     1.0,
-                    |block| crate::captions::origin(caption, block),
+                    |block| crate::captions::placed(caption, block, canvas, &occupied),
                     &place,
                     canvas,
                 );
                 match put {
                     Ok(Some((quad, view, _))) => {
+                        occupied.push(quad);
                         uniforms.push(layer_uniform(
                             &place,
                             canvas,
@@ -2849,12 +2943,15 @@ impl Compositor {
                 return Err(error);
             }
         };
-        self.provisional = inner_provisional || !waiting.is_empty() || fusing;
+        self.provisional = inner_provisional
+            || !waiting.is_empty()
+            || fusing
+            || (self.flow_frame == self.frame && self.flow_build.is_some());
         if self.background {
             self.first_pictures_alone(&mut draws, &colours, &taps, &mut waiting.draws, format);
             let stood = self.stand_in_for_layers(
                 scene,
-                &draws,
+                &mut draws,
                 &mut colours,
                 &mut taps,
                 &waiting.draws,
@@ -3032,7 +3129,7 @@ impl Compositor {
         // Over what the canvas holds, of what is drawn over the pictures of an export.
         let begin = if target.over {
             Begin::Kept
-        } else if keeps_alpha {
+        } else if keeps_alpha || target.transparent {
             Begin::Clear
         } else {
             Begin::Opaque
@@ -4080,7 +4177,7 @@ impl Compositor {
     fn stand_in_for_layers(
         &mut self,
         scene: &Scene,
-        draws: &[Draw],
+        draws: &mut [Draw],
         colours: &mut [Option<Graded>],
         taps: &mut Vec<LayerTaps>,
         waiting: &[usize],
@@ -4109,11 +4206,24 @@ impl Compositor {
                 shown.insert(layer, before);
                 Some(graded)
             } else {
-                self.pipeline(pipe, format, None)
-                    .map_err(|message| ComposeError::Layer {
-                        layer: layer.unwrap_or(0),
-                        message,
-                    })?;
+                let ready =
+                    self.pipeline(pipe, format, None)
+                        .map_err(|message| ComposeError::Layer {
+                            layer: layer.unwrap_or(0),
+                            message,
+                        })?;
+                if !ready && pipe.is_blended() {
+                    match &mut draws[number] {
+                        Draw::Picture { blended, .. } | Draw::Texture(_, blended) => {
+                            *blended = false;
+                        }
+                    }
+                    self.pipeline(pipe_of(&draws[number]), format, None)
+                        .map_err(|message| ComposeError::Layer {
+                            layer: layer.unwrap_or(0),
+                            message,
+                        })?;
+                }
                 None
             };
         }
@@ -4281,13 +4391,51 @@ impl Compositor {
     /// `self.provisional`, for the frame that holds them to be told so as well.
     fn inner_canvases(
         &mut self,
-        scene: &Scene,
+        scene: &mut std::borrow::Cow<'_, Scene>,
     ) -> Result<(Vec<Option<wgpu::TextureView>>, Vec<Target>), ComposeError> {
         let mut views = Vec::with_capacity(scene.layers.len());
         let mut kept = Vec::new();
         let mut provisional = false;
-        for (index, layer) in scene.layers.iter().enumerate() {
-            let Source::Scene(inner) = layer.source.own() else {
+        for index in 0..scene.layers.len() {
+            if let Some(&(_, through)) = scene
+                .dissolves
+                .iter()
+                .find(|(i, _)| *i == index)
+                .filter(|_| index + 1 < scene.layers.len())
+            {
+                let target = self.mix_layers(scene.as_ref(), index, through, &mut provisional)?;
+                let grouped = scene.to_mut();
+                // The result is a canvas-sized image in working space. Keeping
+                // both indices stable preserves all per-layer readback requests.
+                grouped.layers[index] = SceneLayer {
+                    source: Source::Scene(Box::new(Inner {
+                        scene: Scene {
+                            width: grouped.width,
+                            height: grouped.height,
+                            ..Scene::default()
+                        },
+                        clips: Vec::new(),
+                        sources: Vec::new(),
+                        stabilize: Vec::new(),
+                        frame: 0,
+                    })),
+                    transform: Transform::default(),
+                    crop: Crop::default(),
+                    opacity: 1.0,
+                    color: LayerColor::default(),
+                    composite: Composite::Normal,
+                };
+                grouped.layers[index + 1].source = Source::Color([0.0; 4]);
+                grouped.layers[index + 1].opacity = 0.0;
+                views.push(Some(
+                    target
+                        .texture()
+                        .create_view(&wgpu::TextureViewDescriptor::default()),
+                ));
+                kept.push(target);
+                continue;
+            }
+            let Source::Scene(inner) = scene.layers[index].source.own() else {
                 views.push(None);
                 continue;
             };
@@ -4298,7 +4446,7 @@ impl Compositor {
             let (width, height) = (inner.scene.width, inner.scene.height);
             let target = Target::preview(&self.gpu, width, height)
                 .map_err(|error| failed(error.to_string()))?;
-            self.render(&inner.scene, &target)?;
+            self.draw_inner(&inner.scene, &target, index, false)?;
             provisional |= self.provisional;
             let view = target
                 .texture()
@@ -4308,6 +4456,49 @@ impl Compositor {
         }
         self.provisional = provisional;
         Ok((views, kept))
+    }
+
+    /// Both sides render independently onto transparent canvases. A plain
+    /// mix of all four channels now gives the premultiplied group, including
+    /// uncovered pixels, before the group is placed on the underlying tracks.
+    fn mix_layers(
+        &mut self,
+        scene: &Scene,
+        left: usize,
+        through: f32,
+        provisional: &mut bool,
+    ) -> Result<Target, ComposeError> {
+        let mut side = Scene {
+            width: scene.width,
+            height: scene.height,
+            units: scene.units,
+            luma: scene.luma,
+            ..Scene::default()
+        };
+        let mut a = Target::preview(&self.gpu, scene.width, scene.height)?;
+        let mut b = Target::preview(&self.gpu, scene.width, scene.height)?;
+        a.transparent = true;
+        b.transparent = true;
+        side.layers.push(scene.layers[left].clone());
+        self.draw_inner(&side, &a, left, true)?;
+        *provisional |= self.provisional;
+        let mut right = scene.layers[left + 1].clone();
+        // The resolver included the incoming weight in this layer's opacity.
+        right.opacity /= through;
+        side.layers[0] = right;
+        self.draw_inner(&side, &b, left + 1, true)?;
+        *provisional |= self.provisional;
+        let out = Target::preview(&self.gpu, scene.width, scene.height)?;
+        let wipe = crate::wipe::Wipe {
+            style: crate::wipe::Style::Mix,
+            position: through,
+            ..crate::wipe::Wipe::default()
+        };
+        let gpu = Arc::clone(&self.gpu);
+        self.dissolver
+            .get_or_insert_with(|| crate::wipe::Wiper::new(gpu))
+            .wipe(a.texture(), b.texture(), &wipe, out.texture())?;
+        Ok(out)
     }
 
     /// The draws and uniforms of the layers of a scene, and what is done first for the
@@ -4463,11 +4654,7 @@ impl Compositor {
                     [0.0, 0.0, frame.0, frame.1],
                     opacity,
                     scale,
-                    if scale < 1.0 && matches!(&layer.source, Source::Fused(_) | Source::Ready(_)) {
-                        samples(minification(picture.size, frame, scale))
-                    } else {
-                        1
-                    },
+                    samples(minification(picture.size, frame, scale)),
                     Some([1.0; 4]),
                 );
                 cut_and_blend(&mut values, picture.kept, layer.crop.fade(frame.1), blend);
@@ -4666,9 +4853,13 @@ impl Compositor {
                         |per: f64| (style.size.min(4096.0) * f64::from(scene.units) * per) as f32;
                     let put = self.put_fitted(
                         |per| Spec::title(title, size(per).max(1.0), f64::from(scene.units) * per),
-                        raster_scale(scale),
+                        if scale > 1.0 {
+                            2.0_f64.powf((4.0 * scale.min(4.0).log2()).ceil() / 4.0)
+                        } else {
+                            raster_scale(scale)
+                        },
                         |block| {
-                            title_origin(
+                            title_position(
                                 (scene.width, scene.height),
                                 block,
                                 (style.x, style.y),
@@ -4795,7 +4986,13 @@ impl Compositor {
         let nominal = (f64::from(fusion.size.0), f64::from(fusion.size.1));
         let frame = fit(canvas, nominal);
         let most = self.gpu.device().limits().max_texture_dimension_2d;
-        let drawn = fusion::drawn_size(fusion.size, canvas, layer.transform.scale, most);
+        let enlargement = fusion::enlargement(&fusion.composition, fusion.size);
+        let drawn = fusion::drawn_size(
+            fusion.size,
+            canvas,
+            layer.transform.scale * enlargement,
+            most,
+        );
         let (Some(size), Some(kept)) = (drawn, layer.crop.kept(frame)) else {
             return Ok(Composed::Nothing);
         };
@@ -5445,7 +5642,7 @@ impl Compositor {
                 let put = self.put_fitted(
                     |by| Spec::title(title, letters(by).max(1.0), per * by),
                     1.0,
-                    |block| title_origin(size, block, (style.x, style.y), style.align),
+                    |block| title_position(size, block, (style.x, style.y), style.align),
                     &place,
                     own,
                 );
@@ -5792,7 +5989,7 @@ impl Compositor {
             None => (shader, None),
         };
         let making = maker(pipe, source, layout.clone(), colour, backdrop, format);
-        if program.is_none() && !fused {
+        if program.is_none() && !fused && !(self.background && pipe.is_blended()) {
             let made = making(self.gpu.device());
             self.keep(vec![(key, made)]);
             return self.pipeline(pipe, format, program);
@@ -5813,8 +6010,7 @@ impl Compositor {
         let drawn = match pipe {
             Pipe::Stage => crate::software::Drawn::Timeline,
             Pipe::Rgba | Pipe::RgbaBlended => crate::software::Drawn::Layer,
-            // Pictures, and what else a program of colour might be drawn by: what does the
-            // colour at two places.
+            // Keep the measured picture budget for other shaders as well.
             _ => crate::software::Drawn::Picture,
         };
         crate::software::refusal(compiler, drawn, self.programs[number].correctors)
@@ -5941,6 +6137,7 @@ impl Compositor {
         decoded: &[f32],
         jobs: &mut Vec<flow::Job>,
     ) -> Option<u16> {
+        use std::sync::atomic::Ordering;
         let Draw::Picture {
             shape,
             planes,
@@ -5951,8 +6148,40 @@ impl Compositor {
         else {
             return None;
         };
-        if self.flows.is_none() {
-            self.flows = Some(flow::Card::new(&self.gpu));
+        self.flow_frame = self.frame;
+        if self.flow_build.is_some()
+            && (!self.background || !self.flow_busy.load(Ordering::Acquire))
+        {
+            self.finish_flow_build();
+        }
+        if self.flows.is_none() && self.flow_build.is_none() {
+            if self.background {
+                let busy = Arc::clone(&self.flow_busy);
+                busy.store(true, Ordering::Release);
+                let gpu = Arc::clone(&self.gpu);
+                let wake = self.flow_wake.clone();
+                match std::thread::Builder::new()
+                    .name("clavilux-flow-compiler".into())
+                    .spawn(move || {
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            flow::Card::new(&gpu)
+                        }))
+                        .unwrap_or_else(|_| Err("optical flow compiler panicked".into()));
+                        busy.store(false, Ordering::Release);
+                        if let Some(wake) = wake {
+                            wake();
+                        }
+                        result
+                    }) {
+                    Ok(handle) => self.flow_build = Some(handle),
+                    Err(error) => {
+                        self.flow_busy.store(false, Ordering::Release);
+                        self.flows = Some(Err(error.to_string()));
+                    }
+                }
+            } else {
+                self.flows = Some(flow::Card::new(&self.gpu));
+            }
         }
         let Some(Ok(card)) = &mut self.flows else {
             return None;
@@ -5968,6 +6197,16 @@ impl Compositor {
         jobs.extend(job);
         *into = Some(found.view);
         Some(found.scale)
+    }
+
+    fn finish_flow_build(&mut self) {
+        if let Some(handle) = self.flow_build.take() {
+            self.flows = Some(
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("optical flow compiler failed".into())),
+            );
+        }
     }
 
     /// What binds a texture of R'G'B'A, and the uniform.
@@ -6168,9 +6407,9 @@ fn maker(
     format: wgpu::TextureFormat,
 ) -> Make {
     Box::new(move |device: &wgpu::Device| {
-        let scope = colour
-            .as_ref()
-            .map(|_| device.push_error_scope(wgpu::ErrorFilter::Validation));
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipeline = if pipe == Pipe::Stage {
             stage_pipeline(device, &source, &layout, colour.as_ref(), format)
         } else if pipe.is_fused() {
@@ -6179,10 +6418,9 @@ fn maker(
             let groups = (colour.as_ref(), backdrop.as_ref());
             layer_pipeline(device, &source, &layout, groups, format)
         };
-        if let Some(scope) = scope {
-            if let Some(error) = pollster::block_on(scope.pop()) {
-                return Err(format!("its colour cannot be done: {error}"));
-            }
+        let errors = [validation, internal, memory].map(|scope| pollster::block_on(scope.pop()));
+        if let Some(error) = errors.into_iter().flatten().next() {
+            return Err(format!("its colour cannot be done: {error}"));
         }
         Ok(pipeline)
     })

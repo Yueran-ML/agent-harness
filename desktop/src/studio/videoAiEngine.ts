@@ -83,13 +83,13 @@ export type VideoJobAsk =
     gap_frames?: number;
   }
   | { kind: 'intelliscript'; media: string[]; script: string; name?: string }
-  /** The clips chosen, or the clips of `tracks` within `from`..`to`. */
+  /** The selected clips, or the clips of `tracks` within `from`..`to`. */
   | {
     kind: 'remove_silence'; timeline: string; clips?: string[]; tracks?: string[]; from?: number; to?: number; by: 'level' | 'speech';
     threshold_db?: number; pre_head_ms?: number; post_tail_ms?: number; minimum_ms?: number; fades?: boolean; ripple?: boolean;
   }
   /** Clips of sound, or a range of the clips of a track. */
-  | ({ kind: 'checkerboard'; timeline: string } & ({ clips: string[] } | { track: string; from: number; to: number }))
+  | ({ kind: 'checkerboard'; timeline: string; speaker_label?: string } & ({ clips: string[] } | { track: string; from: number; to: number }))
   | { kind: 'scene_cuts'; media: string; frames?: FrameRange; method?: SceneMethod }
   | { kind: 'detect_cuts'; timeline: string; tracks?: string[]; from?: number; to?: number; threshold?: number; method?: SceneMethod }
   | { kind: 'people'; media: string[] }
@@ -162,6 +162,18 @@ export interface VideoJobProgress {
  * the model, and the others that would do (`or`).
  */
 export interface VideoJobResult {
+  free?: number;
+  keep_free?: number;
+  room?: number;
+  method?: SceneMethod;
+  flow_failures?: number;
+  flow_error?: string;
+  short_by_db?: number;
+  skipped?: string[];
+  unread?: string[];
+  laid?: number;
+  sentences?: number;
+  missing?: string[];
   transcript?: string;
   language?: string;
   words?: number;
@@ -194,6 +206,7 @@ export interface VideoJobResult {
   lost?: number | ItemRuns;
   inpainted?: boolean;
   model?: string | null;
+  models?: string[];
   or?: string[];
 }
 /** The notification `video.job.finished`, told to every connection: how it ended, the revision of its commit, why it failed, and what it made. */
@@ -216,7 +229,7 @@ export interface VideoCacheState { bytes: number; room: number; kinds: { kind: s
 /** What `video.cache.clear` is asked: the series of a kind (every kind where none), of one media where given. */
 export interface VideoCacheClearParams { kind?: string; media?: string }
 /** What `video.cache.clear` answers: the bytes deleted. */
-export interface VideoCacheCleared { bytes: number }
+export interface VideoCacheCleared { bytes: number; skipped?: number }
 /** What `video.series` is asked: a job as `video.job` would be asked it, which is not run. */
 export interface VideoSeriesParams { job: VideoJobAsk }
 /** What `video.series` answers: the runs held of each series that such a job makes, by its media (none for a kind that makes none). */
@@ -240,10 +253,10 @@ export type TextFormat = 'text' | 'srt' | 'vtt';
  * unless `deleted`.
  */
 export type TranscriptExportParams = ({ media: string } | { timeline: string; tracks?: string[] }) & {
-  format?: TextFormat; speakers?: boolean; timecodes?: boolean; deleted?: boolean; max_line?: number; lines?: number; gap_frames?: number;
+  format?: TextFormat; speakers?: boolean; speaker_label?: string; timecodes?: boolean; deleted?: boolean; max_line?: number; lines?: number; gap_frames?: number;
 };
 /** What `transcript.export` and `subtitles.export` answer: the text written, which the page saves through the bridge. */
-export interface TextWritten { text: string }
+export interface TextWritten { text: string; pending?: string[]; stale?: string[] }
 /** What `transcript.import` is asked: the text of an SRT or WebVTT file made the media's transcript, as one step. */
 export interface TranscriptImportParams { media: string; text: string; name?: string; revision?: number }
 /** What `timeline.transcript` is asked: the words that the timeline plays, of its tracks given (every audio track on), within frames. */
@@ -291,7 +304,7 @@ export interface SceneProbabilitiesParams { media: string; from?: number; to?: n
 /** What `scene.probabilities` answers: how they were found, from which frame, as base64 of `f32` LE, and the runs held. */
 export interface SceneProbabilities { media: string; method: SceneMethod; from: number; values: string; done: ItemRuns }
 /** What `scene.add_to_pool` is asked: a media of each shot between the cuts given (source frames), into a bin. */
-export interface SceneAddToPoolParams { media: string; cuts: number[]; bin?: string; revision?: number }
+export interface SceneAddToPoolParams { subclip?: { from: number; name: string }; media: string; cuts: number[]; bin?: string; revision?: number }
 /** What `scene.add_to_pool` answers: the revision of its one step, and the media added. */
 export interface SceneAdded { revision: number; added: string[] }
 
@@ -353,4 +366,4 @@ export interface DialogueProfiled { profile: DialogueProfile }
 /** What `sound.match_dialogue` is asked: clips matched to a profile, as one step. */
 export interface MatchDialogueParams { timeline: string; clips: string[]; profile: DialogueProfile; revision?: number }
 /** What `sound.match_dialogue` answers: as `transaction.apply`. */
-export type DialogueMatched = Applied;
+export type DialogueMatched = Applied & { skipped?: string[] };

@@ -125,7 +125,19 @@ impl Graph {
     ) -> Result<(), FeedError> {
         // However short, as long again as the effects of a clip are late (T4c's review): they
         // start a lead after the run does, and are silent for as long.
-        let preroll = self.preroll_at(at).min(most.saturating_add(self.lead));
+        // Even a dry strip needs a short history when starting in mid-waveform. Respect
+        // the caller's preroll budget, and do not ask for samples before the timeline.
+        let history = if self.loudness.is_some() {
+            u32::try_from(at.max(0))
+                .unwrap_or(u32::MAX)
+                .min(u32::try_from(crate::constants::TRUE_PEAK_TAPS).unwrap_or(u32::MAX))
+        } else {
+            0
+        };
+        let preroll = self
+            .preroll_at(at)
+            .max(history)
+            .min(most.saturating_add(self.lead));
         let begin = at.saturating_sub(i64::from(preroll));
         // What is thrown away is not metered (`taps.rs`).
         let metering = self.metering;

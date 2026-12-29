@@ -155,6 +155,7 @@ impl Colour {
         let (da, db) = (f64::from(a) - self.mean[0], f64::from(b) - self.mean[1]);
         let [[p, q], [r, s]] = self.inverse;
         let squared = da * (p * da + q * db) + db * (r * da + s * db);
-        (-0.5 * squared.max(0.0)).exp() as f32
+        let t = ((squared.max(0.0).sqrt() - 2.0) * 0.5).clamp(0.0, 1.0);
+        (1.0 - t * t * (3.0 - 2.0 * t)) as f32
     }
 }

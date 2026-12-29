@@ -206,6 +206,7 @@ fn event(kind: PointerKind, button: Option<Button>, at: [f64; 2]) -> ToolEvent {
         on_layer: at,
         pressure: 1.0,
         tilt: [0.0; 2],
+        eraser: false,
         button,
         shift: false,
         ctrl: false,

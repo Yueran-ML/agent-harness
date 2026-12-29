@@ -112,11 +112,31 @@ fn automatic<'d>(
     camera: Option<&lensfun::Camera>,
     facts: &Facts,
 ) -> Option<&'d lensfun::Lens> {
-    database
-        .matches(camera, facts.lens.as_deref())
-        .into_iter()
-        .map(|(lens, _)| lens)
-        .find(|lens| lens.calibrated())
+    let mut matches = database.matches(camera, facts.lens.as_deref());
+    matches.retain(|(lens, _)| lens.calibrated());
+    let maker = facts.lens_maker.as_deref().filter(|s| !s.trim().is_empty());
+    let same_maker = |lens: &lensfun::Lens| {
+        maker.is_some_and(|s| s.trim().eq_ignore_ascii_case(lens.maker.trim()))
+    };
+    // Stable sort preserves the database's native-mount and crop-factor tie breakers.
+    matches.sort_by(|a, b| {
+        b.1.total_cmp(&a.1)
+            .then_with(|| same_maker(b.0).cmp(&same_maker(a.0)))
+    });
+    let (best, _) = *matches.first()?;
+    let generic = facts.lens.as_deref().is_some_and(|name| {
+        name.split(|c: char| !c.is_alphabetic())
+            .all(|word| matches!(word.to_ascii_lowercase().as_str(), "" | "mm" | "f"))
+    });
+    if generic
+        && !same_maker(best)
+        && matches
+            .iter()
+            .any(|(lens, _)| !lens.maker.eq_ignore_ascii_case(&best.maker))
+    {
+        return None;
+    }
+    Some(best)
 }
 
 /// The matrix that takes a direction of the picture as it is stored to the one shown, as
@@ -265,7 +285,12 @@ fn corrected_pixel(
     for (channel, value) in pixel.iter_mut().take(3).enumerate() {
         #[allow(clippy::cast_possible_truncation, reason = "a gain, near 1")]
         let gain = lookup.gain[channel] as f32;
-        *value = sample(halves, width, height, at(channel), channel).unwrap_or(0.0) * gain;
+        #[allow(clippy::cast_possible_truncation, reason = "a gain, near 1")]
+        let neutral = lookup.gain[1] as f32;
+        *value = sample(halves, width, height, at(channel), channel).map_or_else(
+            || sample(halves, width, height, at(1), channel).unwrap_or(0.0) * neutral,
+            |sample| sample * gain,
+        );
     }
     pixel
 }
@@ -446,7 +471,14 @@ fn listed(lens: &lensfun::Lens) -> Value {
 /// # Errors
 /// There is no such photo (`-32602`, `missing`).
 pub fn info(project: &Project, asked: &Asked) -> Result<Value, Fault> {
-    let (_, media) = super::draw::photo_of(project, &asked.photo)?;
+    let (photo, media) = super::draw::photo_of(project, &asked.photo)?;
+    std::fs::File::open(&media.path).map_err(|error| {
+        Fault::new(
+            rpc::CANNOT_READ,
+            format!("cannot read lens information: {error}"),
+        )
+        .with_data(json!({"reason":"unreadable"}))
+    })?;
     let file = file_lens(Path::new(&media.path));
     let facts = &file.facts;
     let database = database();
@@ -472,6 +504,29 @@ pub fn info(project: &Project, asked: &Asked) -> Result<Value, Fault> {
         }
     }
     // A lens measured on several crop factors is listed once, by its best match.
+    let selected = photo
+        .current()
+        .and_then(|look| look.lens.as_ref())
+        .and_then(|settings| {
+            if let LensProfile::Named { maker, model } = &settings.profile {
+                Some(
+                    database
+                        .named(maker, model, camera.map(|cam| cam.crop_factor))
+                        .is_some_and(lensfun::Lens::calibrated),
+                )
+            } else {
+                None
+            }
+        });
+    if profiles.is_empty() {
+        profiles.extend(
+            database
+                .lenses
+                .iter()
+                .filter(|lens| lens.calibrated())
+                .take(MOST_PROFILES),
+        );
+    }
     let mut seen: Vec<(&str, &str)> = Vec::new();
     profiles.retain(|lens| {
         let key = (lens.maker.as_str(), lens.model.as_str());
@@ -488,6 +543,7 @@ pub fn info(project: &Project, asked: &Asked) -> Result<Value, Fault> {
     Ok(json!({
         "photo": asked.photo,
         "database": !database.is_empty(),
+        "selected_available": selected,
         "camera": camera_said,
         "lens": facts.lens,
         "focal_length": facts.focal_length,

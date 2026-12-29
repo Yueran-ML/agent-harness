@@ -38,19 +38,33 @@ function mount(extra: Partial<EditedNode> = {}) {
 }
 
 describe('real controls keep the interaction that was started', () => {
-  it.each(['down', 'draft Enter', 'draft blur', 'curve'] as const)('invalidates %s before its first preview on an external revision', async kind => {
+  it.each(['down', 'draft Enter', 'draft blur', 'curve'] as const)('invalidates %s before its first preview when another editor changed this node', async kind => {
     const edit = mount();
     const element = kind === 'curve' ? document.querySelector<HTMLElement>('[data-test="curve-editor"]')! : field();
     if (kind.startsWith('draft')) { fireEvent.doubleClick(element); fireEvent.change(element, { target: { value: '80' } }); }
     else pointer(element, 'pointerDown', 0, 200);
     const before = edit.writes().length;
-    edit.update({ revision: 11 });
+    edit.sync(11, { primaries: { hue: 60 } });
     if (kind === 'draft Enter') fireEvent.keyDown(element, { key: 'Enter' });
     else if (kind === 'draft blur') fireEvent.blur(element);
     else { pointer(element, 'pointerMove', 40, 150); pointer(element, 'pointerUp', 40, 150); }
     await settle();
     expect(edit.writes()).toHaveLength(before);
     expect(field().value).toBe('50.00');
+  });
+
+  it('retains a color draft and commits at the new revision when a different node or track changed', async () => {
+    const edit = mount();
+    const input = field();
+    fireEvent.doubleClick(input);
+    fireEvent.change(input, { target: { value: '80' } });
+    edit.update({ revision: 11 });
+    expect(field()).toBe(input);
+    expect(input.value).toBe('80');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(edit.writes()).toHaveLength(1);
+    expect(edit.writes()[0]).toMatchObject({ revision: 11, ops: [{ params: { primaries: { saturation: 80 } } }] });
   });
 
   it.each(['clip', 'clock', 'session', 'seek'] as const)('invalidates an unsent draft on a changed %s and keeps the palette mode', async change => {

@@ -28,8 +28,18 @@ MODEL = Model("p", "m")
 def test_without_a_command_it_says_how_it_is_called(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(argv) == 2
-    assert capsys.readouterr().err == USAGE + "\n"
+    assert main(argv) == (2 if argv else 0)
+    captured = capsys.readouterr()
+    assert (captured.out if argv else captured.err) == ""
+    assert (captured.err if argv else captured.out) == (
+        USAGE + "\n"
+        "  check     Validate task fixtures and reference answers\n"
+        "  generate  Generate benchmark tasks\n"
+        "  run       Run or resume model attempts\n"
+        "  judge     Regrade recorded attempts\n"
+        "  table     Summarize results\n"
+        "Use python -m bench COMMAND --help for options.\n"
+    )
 
 
 def test_a_command_is_run_with_the_rest_of_the_arguments(

@@ -141,12 +141,34 @@ fn ends_at(chars: &[char], at: usize) -> bool {
     if !ENDS.contains(&mark) {
         return false;
     }
-    let digit = |index: Option<usize>| {
-        index
-            .and_then(|index| chars.get(index))
-            .is_some_and(char::is_ascii_digit)
+    if mark != '.' {
+        return true;
+    }
+    if chars
+        .get(at + 1)
+        .is_some_and(|c| !c.is_whitespace() && !CLOSING.contains(c) && !ENDS.contains(c))
+    {
+        return false;
+    }
+    let beginning = chars[..at]
+        .iter()
+        .rposition(|c| !(c.is_ascii_alphabetic() || *c == '.'))
+        .map_or(0, |i| i + 1);
+    !abbreviation(&chars[beginning..=at].iter().collect::<String>())
+}
+
+pub(super) fn abbreviation(word: &str) -> bool {
+    let Some(bare) = word
+        .trim_start_matches(['"', '\'', '‘', '“', '('])
+        .strip_suffix('.')
+    else {
+        return false;
     };
-    !(mark == '.' && digit(at.checked_sub(1)) && digit(Some(at + 1)))
+    (bare.len() == 1 && bare.as_bytes()[0].is_ascii_alphabetic())
+        || matches!(
+            bare.to_ascii_lowercase().as_str(),
+            "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "vs" | "e.g" | "i.e" | "u.s"
+        )
 }
 
 /// `text` as a sentence of `found`, its runs of spaces and line breaks made one space, where it
@@ -350,7 +372,39 @@ pub fn takes(sentences: &[Sentence], said: &[Said]) -> Vec<Vec<Take>> {
             let mut found: Vec<Take> = said
                 .iter()
                 .enumerate()
-                .filter_map(|(of, said)| take_in(sentence, said, of))
+                .flat_map(|(of, said)| {
+                    // Split around each match at whole-word boundaries. Do not
+                    // join words from opposite sides of an accepted take.
+                    let mut takes = Vec::new();
+                    let mut ranges = vec![(0, said.units.len())];
+                    while let Some((start, end)) = ranges.pop() {
+                        let words = &said.words[start..end];
+                        let units = &said.units[start..end];
+                        let Some(found) = aligned(&sentence.units, units) else {
+                            continue;
+                        };
+                        let score = score(&sentence.units, units, found);
+                        if score < LEAST {
+                            continue;
+                        }
+                        let (first, last) = (words[found.first], words[found.last]);
+                        takes.push(Take {
+                            of,
+                            first,
+                            last,
+                            score,
+                        });
+                        let before = start + words.partition_point(|&n| n < first);
+                        let after = start + words.partition_point(|&n| n <= last);
+                        if before > start {
+                            ranges.push((start, before));
+                        }
+                        if after < end {
+                            ranges.push((after, end));
+                        }
+                    }
+                    takes
+                })
                 .collect();
             found.sort_by(|a, b| {
                 b.score

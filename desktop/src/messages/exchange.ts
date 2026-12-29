@@ -50,6 +50,7 @@ const entries = {
   'Everything was carried': ['全部内容都已带入', 'すべて引き継がれました'],
   'Not carried': ['未带入的内容', '引き継がれなかった項目'],
   'Not exchanged by any format': ['任何格式都不交换的内容', 'どの形式でもやり取りされない項目'],
+  'Missing files leave gaps. Restore the original paths, undo the import and import again.': ['缺失文件会留下空隙。请恢复素材原路径，撤销本次导入后再重新导入。', 'ファイルがない部分は空白になります。元の場所に素材を戻し、読み込みを取り消してから再度読み込んでください。'],
   'Offline media': ['离线媒体', 'オフラインのメディア'],
   'Clips left out': ['未放入的片段', '配置されなかったクリップ'],
   'CDLs of the clips': ['片段的 CDL', 'クリップの CDL'],

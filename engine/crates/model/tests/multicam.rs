@@ -371,6 +371,32 @@ fn cut_from_tracks(project: &Project) -> Vec<Cut> {
 }
 
 #[test]
+fn replace_aligns_the_nested_source_at_the_playhead() {
+    let mut project = project();
+    expand(
+        &mut project,
+        Edit::Replace {
+            timeline: "t1".into(),
+            source: Material::Nested {
+                timeline: "t2".into(),
+                from: Some(inside(40 * 1024)),
+                to: None,
+                angle: None,
+                audio_angle: None,
+                length: None,
+            },
+            at: 40,
+            video_track: None,
+            audio_track: None,
+        },
+    )
+    .unwrap();
+    let clips = cut_from_tracks(&project);
+    assert_eq!(clips.len(), 2);
+    assert!(clips.iter().all(|c| c.1 == Some(inside(0))));
+}
+
+#[test]
 fn a_multicam_clip_is_put_on_a_timeline_as_media_is_its_picture_and_its_sound_from_one_angle() {
     let mut project = project();
     let before = project.clone();
@@ -468,7 +494,15 @@ fn the_angle_of_a_clip_of_a_multicam_clip_is_switched_with_its_sound_in_one_step
     // The sound alone, to an angle without sound: nothing changes, and it is refused.
     assert_eq!(
         expand(&mut project, switch(1, Which::Audio)),
-        Err(EditError::EmptyRange)
+        Err(EditError::Op(OpError::OutOfRange {
+            what: "angle_track"
+        }))
+    );
+    assert_eq!(
+        expand(&mut project, switch(0, Which::Both)),
+        Err(EditError::Op(OpError::OutOfRange {
+            what: "angle_unchanged"
+        }))
     );
     assert_eq!(
         expand(&mut project, switch(7, Which::Both)),

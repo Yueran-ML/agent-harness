@@ -334,7 +334,7 @@ function Keywords({ photos, onEdit }: { photos: readonly Photo[]; onEdit: (ops: 
         if (event.key === 'Enter') {
           event.preventDefault();
           add();
-        } else if (event.key === 'Backspace' && draft === '' && shown.length > 0) {
+        } else if (event.key === 'Backspace' && !event.repeat && draft === '' && shown.length > 0) {
           event.preventDefault();
           onEdit(removeKeywordOps(photos, shown[shown.length - 1].keyword));
         }
@@ -351,7 +351,15 @@ function Versions({ photo, mediaById, onEdit, onApply }: {
   photo: Photo; mediaById: ReadonlyMap<string, Media>; onEdit: (ops: Op[]) => void; onApply: (ops: Op[]) => Promise<boolean>;
 }) {
   const labels = useWords().label.studio.photoPage;
+  const studio = useWords().label.studio;
   const [renaming, setRenaming] = useState<number | null>(null);
+  const duplicate = () => {
+    const taken = new Set(photo.versions.map(version => version.name));
+    let number = 1;
+    let name = studio.versionDefaultName.replace('{n}', String(number));
+    while (taken.has(name)) name = studio.versionDefaultName.replace('{n}', String(++number));
+    onEdit([addVersion(photo.id), renameVersion(photo.id, photo.versions.length, name)]);
+  };
   useEffect(() => setRenaming(null), [photo.id]);
   return <section className="photo-versions" aria-label={labels.versions}>
     <h4 className="overline">{labels.versions}</h4>
@@ -370,11 +378,11 @@ function Versions({ photo, mediaById, onEdit, onApply }: {
           <button type="button" className="icon-btn" aria-label={`${labels.renameVersion} ${look.name}`} title={labels.renameVersion}
             onClick={() => setRenaming(index)} data-test="version-rename"><Pencil size={12} /></button>
           <button type="button" className="icon-btn" aria-label={`${labels.removeVersion} ${look.name}`} title={labels.removeVersion}
-            disabled={current} onClick={() => onEdit([removeVersion(photo.id, index)])} data-test="version-remove"><Trash2 size={13} /></button>
+            disabled={current} onClick={() => { if (window.confirm(studio.versionRemoveConfirm.replace('{name}', look.name))) onEdit([removeVersion(photo.id, index)]); }} data-test="version-remove"><Trash2 size={13} /></button>
         </li>;
       })}
     </ol>
-    <button type="button" className="btn btn-quiet" onClick={() => onEdit([addVersion(photo.id)])} data-test="version-add">
+    <button type="button" className="btn btn-quiet" onClick={duplicate} data-test="version-add">
       <Copy size={13} aria-hidden="true" />{labels.addVersion}
     </button>
   </section>;

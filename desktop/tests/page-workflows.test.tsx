@@ -130,9 +130,13 @@ describe('the tree of a workflow', () => {
     expect(agents[0].textContent).toContain('Result: Answer');
     expect(agents[0].textContent).toContain('Why: Explanation');
     expect(agents[1].textContent).toContain('Nothing is shown for this agent yet.');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    fireEvent.click(within(agents[0]).getByRole('button', { name: 'Skip' }));
+    expect(skip).not.toHaveBeenCalled();
     fireEvent.click(within(agents[0]).getByRole('button', { name: 'Skip' }));
     fireEvent.click(within(agents[1]).getByRole('button', { name: 'Skip' }));
     expect(skip.mock.calls).toEqual([['run', 'running'], ['run', 'queued']]);
+    confirm.mockRestore();
     expect(within(agents[2]).queryByRole('button', { name: 'Skip' })).toBeNull();
   });
 
@@ -191,7 +195,7 @@ describe('the tree of a workflow', () => {
     expect(marked('workflow-agent').length).toBeLessThan(bounds.mounted);
     expect(screen.getByText('Reader 0')).toBeTruthy();
     const viewport = one('workflow-tree-window');
-    fireEvent.scroll(viewport, { target: { scrollTop: 152 * (bounds.agents + 1) - 600 } });
+    fireEvent.scroll(viewport, { target: { scrollTop: parseFloat(viewport.querySelector<HTMLElement>('.workflow-tree-space')!.style.height) - 600 } });
     expect(screen.getByText('Reader 999')).toBeTruthy();
     expect(screen.queryByText('Reader 0')).toBeNull();
     expect(marked('workflow-agent').length).toBeLessThan(bounds.mounted);
@@ -259,8 +263,8 @@ describe('the workflows view', () => {
     render(<WorkflowsView {...viewProps(values[0], { state: withListed(emptyRuns, values), questions: [asking] })} />);
     const waiting = marked('workflow-task')[0].querySelectorAll('button');
     expect([...waiting].map(button => [button.querySelector('strong')?.textContent, button.hasAttribute('data-waiting')]))
-      .toEqual([['Asks', true], ['Spent', true], ['Rate', false], ['Calm', false]]);
-    expect(marked('run-waiting').map(mark => mark.textContent)).toEqual([labels['Waiting for you'], labels['Waiting for you']]);
+      .toEqual([['Asks', true], ['Spent', true], ['Rate', true], ['Calm', false]]);
+    expect(marked('run-waiting').map(mark => mark.textContent)).toEqual(Array(3).fill(labels['Waiting for you']));
   });
 
   it('groups runs under task titles newest first, with resume relations and known task fallbacks', () => {
@@ -288,7 +292,7 @@ describe('the workflows view', () => {
     expect(part.textContent).toContain(`${words.label.workflows['Token ceiling']}900`);
     expect(part.textContent).toContain(`${words.label.workflows['Chain tokens']}300`);
     expect(part.textContent).toContain(`${words.label.workflows['Task tokens']}400`);
-    expect(part.textContent).toContain('120 / 5000');
+    expect(part.textContent).toContain('120 / 5K');
     expect(part.textContent).toContain('unknown-model');
     expect(part.textContent).toContain(words.hint.workflows['Some prices are unknown; the token ceiling applies, but dollar cost cannot be bounded.']);
     expect(screen.queryByText('return "actual script"')).toBeNull();
@@ -299,7 +303,7 @@ describe('the workflows view', () => {
     expect(screen.queryByText('return "actual script"')).toBeNull();
   });
 
-  it('uses current updates for the selected run and its rows, with details as a loading fallback', () => {
+  it('uses current updates and removes a stale detail when the selected run disappears', () => {
     const original = run();
     const current = run({ status: 'paused', spent: { USD: 9 }, log: ['Newest'] });
     const state = { ...withListed(emptyRuns, [current]), rows: { run: [row('waiting')] } };
@@ -311,8 +315,8 @@ describe('the workflows view', () => {
     expect(screen.getByText('Newest')).toBeTruthy();
     const other = run({ run_id: 'other' });
     view.rerender(<WorkflowsView {...props} state={withListed(emptyRuns, [other])} />);
-    expect(one('workflow-detail').textContent).toContain('$1.25');
-    expect(one('workflow-agent').dataset.state).toBe('running');
+    expect(marked('workflow-detail')).toHaveLength(0);
+    expect(marked('workflow-agent')).toHaveLength(0);
   });
 
   it('shows only the recent log until asked for all, refreshing that run without mixing another run', () => {
@@ -321,18 +325,18 @@ describe('the workflows view', () => {
     const view = render(<WorkflowsView {...props} />);
     expect(screen.getByRole('region', { name: 'Log' }).textContent).not.toContain('Log 0');
     expect(screen.getByRole('region', { name: 'Log' }).textContent).toContain('Log 11');
-    fireEvent.click(screen.getByRole('button', { name: 'Show the whole log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show up to 200 lines' }));
     expect(props.onOpen).toHaveBeenCalledExactlyOnceWith('run');
     expect(screen.getByRole('region', { name: 'Log' }).textContent).toContain('First log');
     fireEvent.click(screen.getByRole('button', { name: 'Show the script' }));
     view.rerender(<WorkflowsView {...viewProps(run({ run_id: 'other', log: Array.from({ length: 9 }, (_, index) => `Other ${index}`) }))} />);
     expect(screen.getByRole('region', { name: 'Log' }).textContent).not.toContain('First log');
     expect(screen.queryByText('return "actual script"')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show the whole log' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show up to 200 lines' })).toBeTruthy();
     // A log of eight lines or fewer is shown whole already, and offers nothing more.
     for (const lines of [[], ['One'], Array.from({ length: 8 }, (_, index) => `Line ${index}`)]) {
       view.rerender(<WorkflowsView {...viewProps(run({ run_id: `short-${lines.length}`, log: lines }))} />);
-      expect(screen.queryByRole('button', { name: 'Show the whole log' }), String(lines.length)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Show up to 200 lines' }), String(lines.length)).toBeNull();
     }
     expect(screen.queryByRole('region', { name: 'Log' })).not.toBeNull();
   });
@@ -387,7 +391,7 @@ describe('the workflows view', () => {
     expect(props.onContinue).toHaveBeenCalledExactlyOnceWith('run');
   });
 
-  it('requires a higher valid spend cap and sends every currency without lowering another', () => {
+  it('requires a higher cap, respects task limits and permits unchanged currencies to be omitted', () => {
     const value = run({ status: 'held', caps: { USD: 20, CNY: 30 }, held: { why: 'spend', service: null, said: 'Cap reached', resets_at: null, code: null } });
     const props = viewProps(value);
     render(<WorkflowsView {...props} />);
@@ -397,16 +401,18 @@ describe('the workflows view', () => {
     const usd = screen.getByRole('spinbutton', { name: 'New spend cap (USD)' });
     const cny = screen.getByRole('spinbutton', { name: 'New spend cap (CNY)' });
     fireEvent.change(usd, { target: { value: '25' } });
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(usd, { target: { value: '45' } });
     expect(submit.disabled).toBe(false);
     fireEvent.change(cny, { target: { value: '29' } });
     expect(submit.disabled).toBe(true);
     fireEvent.submit(submit.closest('form')!);
     expect(props.onContinue).not.toHaveBeenCalled();
     fireEvent.change(cny, { target: { value: '' } });
-    expect(submit.disabled).toBe(true);
+    expect(submit.disabled).toBe(false);
     fireEvent.change(cny, { target: { value: '30' } });
     fireEvent.submit(submit.closest('form')!);
-    expect(props.onContinue).toHaveBeenCalledExactlyOnceWith('run', { USD: 25, CNY: 30 });
+    expect(props.onContinue).toHaveBeenCalledExactlyOnceWith('run', { USD: 45, CNY: 30 });
   });
 
   it('keeps absent budgets and prices legible and never edits a remote spend hold', () => {
@@ -679,7 +685,7 @@ describe('saved workflows in the workflows view', () => {
 });
 
 describe('a person controls a run while it runs', () => {
-  it('says something to an agent at work and prompts a queued one anew, each from its own row', () => {
+  it('says something to an agent at work and prompts a queued one anew, each from its own row', async () => {
     const onSteer = vi.fn();
     const onReprompt = vi.fn();
     const rows = [row('running'), row('queued', { session_id: null, started_at: null }), row('done')];
@@ -694,13 +700,13 @@ describe('a person controls a run while it runs', () => {
     const send = within(said).getByRole<HTMLButtonElement>('button', { name: 'Send' });
     expect(send.disabled).toBe(true);
     fireEvent.change(within(said).getByRole('textbox'), { target: { value: 'Look at the tests.' } });
-    fireEvent.click(send);
+    await act(async () => fireEvent.click(send));
     expect(onSteer).toHaveBeenCalledExactlyOnceWith('run', 'running', 'Look at the tests.');
     expect(marked('workflow-say')).toHaveLength(0);
     fireEvent.click(within(queued).getByRole('button', { name: 'Change the prompt' }));
     expect(one('workflow-say').textContent).toContain('so a resume reuses it');
     fireEvent.change(within(one('workflow-say')).getByRole('textbox'), { target: { value: 'Review only the docs.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Give this prompt' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Give this prompt' })));
     expect(onReprompt).toHaveBeenCalledExactlyOnceWith('run', 'queued', 'Review only the docs.');
     fireEvent.click(within(queued).getByRole('button', { name: 'Change the prompt' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -708,12 +714,12 @@ describe('a person controls a run while it runs', () => {
     expect(onSteer).toHaveBeenCalledOnce();
   });
 
-  it('closes the words to an agent once it no longer hears them', () => {
+  it('keeps the draft but disables sending when the agent no longer hears it', () => {
     const view = render(<RunTree run={run()} rows={[row('queued')]} onSkip={vi.fn()} onReprompt={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Change the prompt' }));
     expect(marked('workflow-say')).toHaveLength(1);
     view.rerender(<RunTree run={run()} rows={[row('queued', { state: 'running' })]} onSkip={vi.fn()} onReprompt={vi.fn()} />);
-    expect(marked('workflow-say')).toHaveLength(0);
+    expect(within(one('workflow-say')).getByRole<HTMLButtonElement>('button', { name: 'Give this prompt' }).disabled).toBe(true);
   });
 
   it.each([run({ here: false }), run({ status: 'stopping' }), run({ status: 'completed', ended_at: 9000 })])(

@@ -60,7 +60,7 @@ use crate::rpc::{self, Fault};
 const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>","replace"?:false},"flatten"?:false}"#;
 
 /// What `timeline.import` takes.
-const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply","dry"?:false}"#;
+const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply","dry"?:false,"approved_offline"?:[]}"#;
 
 /// What a timeline is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -173,6 +173,10 @@ struct Import {
     /// project changes, and no media is read.
     #[serde(default)]
     dry: bool,
+    /// If supplied, refuse before applying any edit unless these are exactly the
+    /// missing media the caller has accepted. Omission keeps the original API.
+    #[serde(default)]
+    approved_offline: Option<Vec<Value>>,
 }
 
 /// The answer to `timeline.import`: that of `transaction.apply`, and what the import tells.
@@ -229,7 +233,7 @@ fn absolute(path: &str) -> Result<PathBuf, Fault> {
 
 /// Where the path of a file leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Reach {
+pub(crate) enum Reach {
     /// To this computer: a drive, a drive letter that is mapped to a share among them, or a
     /// path of a system without drives.
     Here,
@@ -242,7 +246,7 @@ enum Reach {
 }
 
 /// Where `path` leads, with either slash.
-fn reach(path: &str) -> Reach {
+pub(crate) fn reach(path: &str) -> Reach {
     let path = path.replace('\\', "/");
     let Some(rest) = path.strip_prefix("//") else {
         return Reach::Here;
@@ -307,7 +311,7 @@ fn far_reasons(timeline: &Timeline, far: &[String]) -> BTreeMap<String, String> 
         .media
         .iter()
         .chain(multicams)
-        .filter(|media| far.contains(&otio::path_of_url(&media.path)))
+        .filter(|media| to_model::among_files(&media.path, far))
         .map(|media| {
             let why = format!(
                 "the file of {} is on another computer ({}), on a share that no media of the \
@@ -327,7 +331,33 @@ fn note_json(note: &Note) -> Value {
         Place::Item { track, item } => json!({"track": track, "item": item}),
         Place::Media(media) => json!({"media": media}),
     };
-    json!({"kind": note.kind.name(), "place": place, "reason": note.reason})
+    let mut value = json!({"kind": note.kind.name(), "place": place, "reason": note.reason});
+    // Preserve the original reason for older clients and interchange diagnostics.
+    let codes = [
+        ("the clip is not seen, and an EDL", "edl_gap"),
+        ("an EDL has no dip", "dip"),
+        ("an EDL has one speed", "speed"),
+        ("the timecode of the sources is not known", "source_code"),
+        ("an EDL holds one track", "edl_track"),
+        (
+            "the markers of the timeline are not in the EDL",
+            "no_markers",
+        ),
+        ("the keys of its crop are not written", "crop"),
+        ("the softness of its crop is not written", "crop_soft"),
+        ("the pan of its sound is not written", "pan"),
+        ("its speed changes on the way", "speed_linear"),
+        ("Final Cut has no clip of a colour", "color_gap"),
+        ("Final Cut has no markers of a timeline", "chapter"),
+        ("the colours of markers are not written", "marker_color"),
+    ];
+    if let Some((_, code)) = codes
+        .iter()
+        .find(|(prefix, _)| note.reason.starts_with(*prefix))
+    {
+        value["code"] = json!(code);
+    }
+    value
 }
 
 fn notes_json(notes: &[Note]) -> Vec<Value> {
@@ -379,6 +409,7 @@ fn cdls_of(
     project: &Project,
     timeline: &str,
     track: &str,
+    exported: &Timeline,
 ) -> Result<(BTreeMap<String, Cdl>, Vec<Note>), Fault> {
     let working = working(project)?;
     let mut cdls = BTreeMap::new();
@@ -415,6 +446,32 @@ fn cdls_of(
             });
         }
         cdls.insert(clip.id.clone(), graded.cdl);
+        if clip.nested().is_some() {
+            let prefix = format!("{}.", clip.id);
+            let mut inherited = 0;
+            for item in exported
+                .tracks
+                .iter()
+                .filter(|lane| lane.id == track)
+                .flat_map(|lane| &lane.items)
+            {
+                if let clavilux_interchange::ir::Item::Clip(piece) = item {
+                    if piece.id.starts_with(&prefix) {
+                        cdls.insert(piece.id.clone(), graded.cdl);
+                        inherited += 1;
+                    }
+                }
+            }
+            notes.push(Note {
+                kind: NoteKind::Grade,
+                place: Place::Item { track: track.to_owned(), item: clip.id.clone() },
+                reason: if inherited == 0 {
+                    "No flattened item could inherit the outer clip CDL.".into()
+                } else {
+                    "The flattened items use the outer clip CDL. Inner grades are not combined with it.".into()
+                },
+            });
+        }
     }
     Ok((cdls, notes))
 }
@@ -633,7 +690,7 @@ fn written(project: &Project, asked: &Export) -> Result<Written, Fault> {
                     (exported.text, exported.notes)
                 }
                 Some(form) => {
-                    let (cdls, told) = cdls_of(project, &asked.timeline, &track)?;
+                    let (cdls, told) = cdls_of(project, &asked.timeline, &track, &timeline)?;
                     let form = match form {
                         Form::Comments => CdlForm::Comments,
                         Form::Reference => CdlForm::Reference,
@@ -650,7 +707,7 @@ fn written(project: &Project, asked: &Export) -> Result<Written, Fault> {
             // The CDLs of the events of the EDL of the track, by the ids that the EDL names
             // them by.
             let track = track()?;
-            let (cdls, told) = cdls_of(project, &asked.timeline, &track)?;
+            let (cdls, told) = cdls_of(project, &asked.timeline, &track, &timeline)?;
             let graded =
                 edl::export_graded(&timeline, &track, &cdls, CdlForm::Reference).map_err(of_edl)?;
             let text = if asked.format == Format::Ccc {
@@ -716,7 +773,13 @@ async fn export(
         }
         match path {
             Some(path) => {
-                let text = written.text.as_bytes();
+                let csv;
+                let text = if matches!(asked.format, Format::MarkerCsv) {
+                    csv = format!("\u{feff}{}", written.text);
+                    csv.as_bytes()
+                } else {
+                    written.text.as_bytes()
+                };
                 crate::lut_export::write_whole(&path, text, asked.replace).map_err(|error| {
                     // Made there since it was looked for.
                     if error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -770,7 +833,30 @@ fn text_of(path: &Path, most: u64) -> Result<String, Fault> {
         let why = format!("{size} bytes is longer than any timeline ({most} at most)");
         return Err(refused(&why));
     }
-    std::fs::read_to_string(&file).map_err(|error| refused(&error.to_string()))
+    let data = std::fs::read(&file).map_err(|error| refused(&error.to_string()))?;
+    let encoding =
+        || refused("The file has invalid text encoding. Save it as UTF-8 and import again.");
+    if data.starts_with(&[0xff, 0xfe]) || data.starts_with(&[0xfe, 0xff]) {
+        if data.len() % 2 != 0 {
+            return Err(encoding());
+        }
+        let words: Vec<u16> = data[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| {
+                if data[0] == 0xff {
+                    u16::from_le_bytes([b[0], b[1]])
+                } else {
+                    u16::from_be_bytes([b[0], b[1]])
+                }
+            })
+            .collect();
+        return String::from_utf16(&words).map_err(|_| encoding());
+    }
+    String::from_utf8(data)
+        .map(|s| s.trim_start_matches('\u{feff}').to_owned())
+        .map_err(|_| encoding())
 }
 
 /// What `text` says, read as `source`: an EDL at `rate`, from `start`, with its CDLs.
@@ -806,34 +892,66 @@ fn cdl_json(cdl: &Cdl) -> Value {
 }
 
 /// Each of the files at `paths` as media, as `media.inspect` reads one, or none where it is
-/// not there or cannot be read: one after another, each as files are read for an import.
-async fn inspected(engine: &Engine, paths: Vec<String>) -> Vec<Inspected> {
-    let mut files = Vec::with_capacity(paths.len());
-    for path in paths {
-        let found = if Path::new(&path).is_absolute() {
-            let permit = Arc::clone(&engine.reading)
-                .acquire_owned()
-                .await
-                .expect("the semaphore is never closed");
+/// not there or cannot be read. Keep input order even when probes finish out of order.
+async fn inspected(
+    engine: &Engine,
+    connection: &Connection,
+    paths: Vec<String>,
+) -> Result<Vec<Inspected>, Reply> {
+    let total = paths.len();
+    let mut files: Vec<_> = paths
+        .into_iter()
+        .map(|path| Inspected { path, found: None })
+        .collect();
+    let mut jobs = tokio::task::JoinSet::new();
+    let mut next = 0;
+    let mut done = 0;
+    let mut last = Instant::now();
+    loop {
+        if done == 0 || done == total || last.elapsed().as_millis() >= 100 {
+            connection
+                .queue(rpc::notification_line(
+                    "timeline.import.progress",
+                    &json!({
+                        "done": done, "total": total
+                    }),
+                ))
+                .map_err(Reply::Refused)?;
+            last = Instant::now();
+        }
+        while next < total && jobs.len() < super::READ_AT_ONCE {
+            let index = next;
+            next += 1;
+            let file = files[index].path.clone();
+            let reading = Arc::clone(&engine.reading);
             let gate = engine.read_gate.clone();
-            let file = path.clone();
-            let task = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                if let Some(gate) = gate {
-                    wait_for(&gate);
+            jobs.spawn(async move {
+                if !Path::new(&file).is_absolute() {
+                    return (index, None);
                 }
-                read(&file).ok()
+                let permit = reading
+                    .acquire_owned()
+                    .await
+                    .expect("the semaphore is never closed");
+                let task = tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    if let Some(gate) = gate {
+                        wait_for(&gate);
+                    }
+                    read(&file).ok()
+                });
+                (index, task.await.ok().flatten().map(Candidate::of))
             });
-            task.await.ok().flatten()
-        } else {
-            None
+        }
+        let Some(finished) = jobs.join_next().await else {
+            break;
         };
-        files.push(Inspected {
-            path,
-            found: found.map(Candidate::of),
-        });
+        let (index, found) =
+            finished.map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
+        files[index].found = found;
+        done += 1;
     }
-    files
+    Ok(files)
 }
 
 /// `timeline.import`.
@@ -883,15 +1001,50 @@ async fn import(
     let read_file = tokio::task::spawn_blocking(move || {
         // An archive is bytes, and every other file a text.
         let said = if source == Source::Otioz {
-            let bytes = std::fs::read(&path)
+            let file = std::fs::File::open(&path)
                 .map_err(|error| cannot_read(&named, "read", &error.to_string()))?;
-            otio::import_archive(&bytes)
+            otio::import_archive_reader(file)
                 .map(|timeline| Said {
                     timeline,
                     cdls: BTreeMap::new(),
                     references: BTreeMap::new(),
                 })
                 .map_err(|error| error.to_string())
+        } else if source == Source::Edl {
+            let size = std::fs::metadata(&path)
+                .map_err(|e| cannot_read(&named, "read", &e.to_string()))?
+                .len();
+            if size > xml::LONGEST as u64 {
+                return Err(cannot_read(&named, "read", "EDL is too large"));
+            }
+            let bytes =
+                std::fs::read(&path).map_err(|e| cannot_read(&named, "read", &e.to_string()))?;
+            let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+                let words: Vec<u16> = bytes[2..]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|b| {
+                        if bytes[0] == 0xff {
+                            u16::from_le_bytes([b[0], b[1]])
+                        } else {
+                            u16::from_be_bytes([b[0], b[1]])
+                        }
+                    })
+                    .collect();
+                String::from_utf16_lossy(&words)
+            } else {
+                String::from_utf8_lossy(&bytes).into_owned()
+            };
+            parsed(text.trim_start_matches('\u{feff}'), source, rate, start).map(|mut said| {
+                    if text.contains('\u{fffd}') {
+                        said.timeline.notes.push(Note {
+                            kind: NoteKind::Reel, place: Place::Timeline,
+                            reason: "Some EDL characters could not be decoded. Check reel and clip names or save the file as UTF-8.".into(),
+                        });
+                    }
+                    said
+                })
         } else {
             let text = text_of(&path, xml::LONGEST as u64)?;
             parsed(&text, source, rate, start)
@@ -903,6 +1056,35 @@ async fn import(
         })?;
         if let Some(name) = renamed {
             said.timeline.name = name;
+        }
+        // OTIO paths are relative to the interchange file. Never probe from the process
+        // working directory, follow a parent reference or follow a link outside this folder.
+        if matches!(source, Source::Otio | Source::Otioz) {
+            let root = path.parent().and_then(|parent| parent.canonicalize().ok());
+            for media in &mut said.timeline.media {
+                let relative = Path::new(&media.path);
+                if media.path.is_empty() || relative.is_absolute() {
+                    continue;
+                }
+                let resolved = root.as_ref().and_then(|root| {
+                    if !relative.components().all(|part| {
+                        matches!(
+                            part,
+                            std::path::Component::Normal(_) | std::path::Component::CurDir
+                        )
+                    }) {
+                        return None;
+                    }
+                    let file = root.join(relative).canonicalize().ok()?;
+                    (file.starts_with(root) && file.is_file()).then_some(file)
+                });
+                if let Some(file) = resolved {
+                    media.path = file.to_string_lossy().into_owned();
+                    media.offline = false;
+                } else {
+                    media.offline = true;
+                }
+            }
         }
         let wanted = to_model::wanted(&said.timeline, &candidates);
         Ok::<_, Fault>((said, wanted))
@@ -926,7 +1108,7 @@ async fn import(
             Err(refused) => Reply::Refused(refused),
         });
     }
-    let files = inspected(engine, near).await;
+    let files = inspected(engine, connection, near).await?;
     // The CDLs that are put as nodes: those of the file, where that is asked for.
     let apply = asked.cdl == Some(CdlUse::Apply);
     let none = BTreeMap::new();
@@ -935,6 +1117,7 @@ async fn import(
     // The operations are made of the project as it is once it is locked, and applied at once.
     let mut told: Option<Told> = None;
     let mut state = engine.state.lock().await;
+    let checked_revision = state.history.revision();
     let applied =
         state.apply_changes_locked(kind, asked.revision, None, Instant::now(), |project| {
             let candidates: Vec<Candidate> = project
@@ -947,6 +1130,17 @@ async fn import(
                     Fault::new(rpc::REFUSED, error.to_string())
                         .with_data(json!({"reason": "import"}))
                 })?;
+            if let Some(approved) = &asked.approved_offline {
+                let beside = beside_json(&made.beside);
+                if !made.beside.offline.is_empty() && beside["offline"].as_array() != Some(approved)
+                {
+                    return Err(Fault::new(rpc::REFUSED, "some timeline media is offline")
+                        .with_data(
+                            json!({"reason": "offline_media", "revision": checked_revision,
+                            "offline": beside["offline"]}),
+                        ));
+                }
+            }
             let mut notes = made.notes;
             for note in &mut notes {
                 let of_far = match &note.place {
@@ -1050,6 +1244,14 @@ mod tests {
     use clavilux_model::grade::{Grade, Link, Node, NodeKind, Param, Primaries, OUTPUT, SOURCE};
 
     use super::*;
+
+    #[test]
+    fn desktop_requests_exchange_timelines() {
+        use crate::session::desktop_requests::read;
+
+        let _: Import = read("timeline.import");
+        let _: Export = read("timeline.export");
+    }
 
     /// A grade of one corrector with the Primaries `primaries`.
     fn grade_of(primaries: &Primaries) -> Grade {

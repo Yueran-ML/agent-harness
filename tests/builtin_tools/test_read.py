@@ -232,6 +232,12 @@ async def test_a_long_line_of_wide_characters_is_cut_at_a_character(
     assert outcome.text == "     1\t" + "好" * 2000 + " [1000 more characters]"
 
 
+LOSSY = (
+    "[This file is not valid UTF-8. Some bytes could not be decoded. "
+    "Do not write this preview back. Preserve the original encoding.]\n"
+)
+
+
 async def test_bytes_that_are_no_text_count_as_the_characters_they_are_shown_as(
     ctx: Context, tools: Tools, work: Path
 ) -> None:
@@ -243,7 +249,7 @@ async def test_bytes_that_are_no_text_count_as_the_characters_they_are_shown_as(
 
     left_out = len(raw.decode("utf-8", errors="replace")) - 2000
     assert left_out == 6100
-    assert outcome.text == "     1\t" + "a" * 2000 + f" [{left_out} more characters]"
+    assert outcome.text == LOSSY + "     1\t" + "a" * 2000 + f" [{left_out} more characters]"
 
 
 async def test_the_line_break_of_windows_is_not_counted_as_a_character(
@@ -397,7 +403,7 @@ async def test_bytes_that_are_not_utf8_are_shown_as_replacement_characters(
 
     outcome = await call(ctx, tools, work, arguments("latin.txt"))
 
-    assert outcome.text == "     1\tcaf�\n     2\tna�ve"
+    assert outcome.text == LOSSY + "     1\tcaf�\n     2\tna�ve"
 
 
 async def test_text_in_any_script_is_read(ctx: Context, tools: Tools, work: Path) -> None:

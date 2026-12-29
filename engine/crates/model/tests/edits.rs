@@ -13,11 +13,26 @@ use std::collections::{BTreeMap, HashSet};
 use clavilux_model::resolve::duration;
 use clavilux_model::span::source_span;
 use clavilux_model::{
-    expand, Clip, Edit, EditError, History, Project, Straddling, Track, TrackKind,
+    expand, Clip, Edit, EditError, History, Project, Rate, Speed, Straddling, Time, Track,
+    TrackKind,
 };
 use gen::{check, clips_of, edit_of, making, making_of, project_of, recipe, Making, Recipe};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
+
+/// For a frame-aligned in-point at normal speed, round the absolute cut once.
+/// The generated clips have many ticks per frame, so the ceiling of the inverse
+/// locates the only possible starting frame. Other in-points retain their offset.
+fn blade_boundary(start: Time, lower: &Clip, rate: Rate) -> i64 {
+    let numerator = i128::from(start.ticks) * i128::from(rate.num);
+    let denominator = i128::from(start.scale) * i128::from(rate.den);
+    let frame = i64::try_from((numerator + denominator - 1) / denominator).unwrap();
+    if lower.speed == Speed::ONE && rate.ticks_of(frame, start.scale) == start.ticks {
+        rate.ticks_of(frame + lower.length, start.scale)
+    } else {
+        start.ticks + source_span(lower, rate, start.scale)
+    }
+}
 
 /// Apply the edits that `makings` make, one after another, each against the project that the
 /// one before left, and look at each with `look`: the project before, the edit, and the project
@@ -530,12 +545,14 @@ proptest! {
                     prop_assert!(clip(before, &second.id).is_none());
                     prop_assert_eq!((second.speed, second.reverse), (c.speed, c.reverse));
                     if let (Some(a), Some(b)) = (first.source_in(), second.source_in()) {
-                        let (earlier, later, by) = if c.reverse {
-                            (b, a, source_span(second, rate, b.scale))
+                        let (earlier, later, lower) = if c.reverse {
+                            (b, a, second)
                         } else {
-                            (a, b, source_span(first, rate, a.scale))
+                            (a, b, first)
                         };
-                        prop_assert_eq!(earlier.ticks + by, later.ticks, "{:?} of {:?}", edit, c);
+                        prop_assert_eq!(Some(earlier), c.source_in());
+                        prop_assert_eq!(earlier.scale, later.scale);
+                        prop_assert_eq!(blade_boundary(earlier, lower, rate), later.ticks, "{:?} of {:?}", edit, c);
                     }
                 }
                 for cue in track.cues.iter().filter(|cue| cue.start < *at && *at < cue.start + cue.length) {

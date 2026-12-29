@@ -71,7 +71,7 @@ export function selectClips(timeline: Timeline, before: Selection, id: string, o
     selected = clicked.track.clips.slice(Math.min(anchor.index, clicked.index), Math.max(anchor.index, clicked.index) + 1).map(clip => clip.id);
   }
   const group = linkedClips(timeline, selected, options.linked);
-  const ids = options.toggle
+  const ids = options.toggle || (options.range && anchor && anchor.track.id !== clicked.track.id)
     ? !options.range && group.some(each => before.ids.includes(each)) ? before.ids.filter(each => !group.includes(each)) : [...new Set([...before.ids, ...group])]
     : group;
   return { ids, anchor: options.range ? before.anchor ?? id : id };

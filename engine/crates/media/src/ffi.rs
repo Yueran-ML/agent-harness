@@ -550,6 +550,8 @@ pub(crate) struct Parameters {
     pub sample_rate: i32,
     pub channels: i32,
     pub bits_per_raw_sample: i32,
+    pub pixel_aspect: (i32, i32),
+    pub interlaced: bool,
     /// Samples in each frame of sound, where every frame has as many; or 0.
     pub frame_size: i32,
     /// Samples of sound to be decoded and dropped after a seek, as Opus needs; or 0.
@@ -565,6 +567,18 @@ pub(crate) fn parameters(stream: &ff::format::stream::Stream) -> Parameters {
     unsafe {
         let parameters = (*stream.as_ptr()).codecpar;
         Parameters {
+            pixel_aspect: {
+                let mut aspect = (*stream.as_ptr()).sample_aspect_ratio;
+                if aspect.num <= 0 || aspect.den <= 0 {
+                    aspect = (*parameters).sample_aspect_ratio;
+                }
+                (aspect.num, aspect.den)
+            },
+            interlaced: !matches!(
+                (*parameters).field_order,
+                ff::ffi::AVFieldOrder::AV_FIELD_UNKNOWN
+                    | ff::ffi::AVFieldOrder::AV_FIELD_PROGRESSIVE
+            ),
             width: (*parameters).width,
             height: (*parameters).height,
             format: (*parameters).format,
@@ -1011,17 +1025,22 @@ unsafe fn depth_of(descriptor: *const ff::ffi::AVPixFmtDescriptor) -> Option<u8>
 pub(crate) struct Scaler(pub ff::software::scaling::Context);
 
 impl Scaler {
-    /// The same limited BT.709 YUV interpretation as the first-phase preview, to full-range
-    /// RGB. swscale otherwise defaults to BT.601, which makes thumbnails visibly disagree.
-    pub fn thumbnail_colors(&mut self) -> Result<(), String> {
+    /// Configure each frame even when reusing the scaler across a change in tags.
+    pub fn thumbnail_colors(&mut self, color: &clavilux_model::ColorFacts) -> Result<(), String> {
+        let matrix = match color.matrix {
+            5 | 6 => ff::ffi::SWS_CS_ITU601,
+            9 | 10 => ff::ffi::SWS_CS_BT2020,
+            _ => ff::ffi::SWS_CS_ITU709,
+        };
+        let full = i32::from(color.range == clavilux_model::ColorRange::Full);
         // SAFETY: the context is live and exclusively borrowed; the four coefficients are
         // a static libswscale table. Contrast and saturation are unity in 16.16 fixed point.
         let code = unsafe {
-            let coefficients = ff::ffi::sws_getCoefficients(ff::ffi::SWS_CS_ITU709);
+            let coefficients = ff::ffi::sws_getCoefficients(matrix);
             ff::ffi::sws_setColorspaceDetails(
                 self.0.as_mut_ptr(),
                 coefficients,
-                0,
+                full,
                 coefficients,
                 1,
                 0,

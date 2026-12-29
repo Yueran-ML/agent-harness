@@ -187,8 +187,8 @@ class Desk:
         request = StartRequest(script(body), SOURCE, args, call_id="tool-call")
         return await self.service.start(self.parent, request)
 
-    async def done(self, run: Run) -> RunRecord:
-        await asyncio.wait_for(self.service.wait_cleaned(run.id), GUARD_SECONDS)
+    async def done(self, run: Run, *, guard_seconds: float = GUARD_SECONDS) -> RunRecord:
+        await asyncio.wait_for(self.service.wait_cleaned(run.id), guard_seconds)
         return self.store.read(self.files(run))
 
 
@@ -1815,7 +1815,9 @@ async def test_a_merge_into_the_parent_checkout_asks_the_person_who_agreed_to_th
     assert order.cwd is not None
     (Path(order.cwd) / "two.txt").write_text("new\n", encoding="utf-8")
     desk.runner.delegate.release(order.key)
-    record = await desk.done(run)
+    # Real worktree merges launch many git processes. Use the same deadlock guard
+    # as test_worktree_primitives on busy Windows hosts.
+    record = await desk.done(run, guard_seconds=60)
     assert record.ask_merge is (ask_merge and approvals == "ask" and askable)
     name = f"{run.id[-8:]}-pkg"
     if asked:

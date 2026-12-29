@@ -184,7 +184,7 @@ export function VividPanel(props: VividPanelProps) {
       </label>
       <fieldset className="vivid-settings" disabled={off}>
         {choice('Statistics', 'statistics', [['frame', 'Per frame'], ['scene', 'Per scene']] as const, draft.statistics, statistics => change({ ...draft, statistics }))}
-        {draft.statistics === 'scene' && <p className="vivid-hint">{t('Per scene draws the film once more before it is written.')}</p>}
+        {draft.statistics === 'scene' && <p className="vivid-hint">{t('Per scene draws the video once more before it is written.')}</p>}
         {choice('Curve', 'curve', [['display', "Display's own"], ['base', 'Base'], ['given', 'Custom']] as const, draft.curve, chooseCurve)}
         <div className="vivid-row vivid-targets" role="group" aria-label={t('Target displays')}>
           <span className="vivid-name">{t('Target displays')}</span>

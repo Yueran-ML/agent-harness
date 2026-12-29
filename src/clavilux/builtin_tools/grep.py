@@ -92,7 +92,7 @@ _OUTPUT_BYTES = 2 * _MIB
 _PROGRAM = Path(__file__).with_name("grep_worker.py").read_text(encoding="utf-8")
 """The program of the matching process, as it was when this module was loaded."""
 
-_Unread = Literal["large", "not text", "unreadable"]
+_Unread = Literal["large", "not text", "unreadable", "not UTF-8"]
 """Why a file was not searched."""
 
 
@@ -158,6 +158,7 @@ class _Search:
     cut: bool = False
     out_of_room: bool = False
     asked: bool = False
+    candidates: int = 0
 
 
 async def _only(found: Found) -> AsyncGenerator[Found, None]:
@@ -198,6 +199,10 @@ def _load(
         elif len(content) > MAX_FILE_BYTES:
             unread["large"] += 1
         else:
+            try:
+                content.decode("utf-8")
+            except UnicodeDecodeError:
+                unread["not UTF-8"] += 1
             texts.append((found.where.relative, content))
             size += len(content)
     return texts, unread, taken
@@ -283,7 +288,9 @@ def _passed(number: int, one: str, many: str) -> str:
 def _said(search: _Search, tally: Tally, args: GrepArgs) -> str:
     """Return what the model reads: the lines, and what was not looked at."""
     lines = list(search.lines)
-    if not lines:
+    if not search.candidates and args.glob is not None:
+        lines.append(f"No file fits {args.glob} in {args.path}.")
+    elif not lines:
         lines.append(f"No line matches {args.pattern} in {args.path}.")
     if search.cut:
         lines.append(
@@ -300,6 +307,8 @@ def _said(search: _Search, tally: Tally, args: GrepArgs) -> str:
         lines.append(_passed(large, f"it is {size}", f"they are {size}"))
     if strange := search.unread["not text"]:
         lines.append(_passed(strange, "it does not look like text", "they do not look like text"))
+    if lossy := search.unread["not UTF-8"]:
+        lines.append(f"[Invalid UTF-8 in {lossy} file(s). Some matches may be missing.]")
     if unreadable := search.unread["unreadable"]:
         lines.append(
             "[1 file could not be read.]"
@@ -374,6 +383,7 @@ def grep_tool(fs: Fs) -> Tool[GrepArgs, str]:
                     async for found in led_to:
                         if fits is not None and not fits(found.below):
                             continue
+                        search.candidates += 1
                         if len(search.lines) >= MAX_MATCHES:
                             search.cut = True
                             break
@@ -394,9 +404,11 @@ def grep_tool(fs: Fs) -> Tool[GrepArgs, str]:
                     # Nothing was there to search. The pattern is looked at all the same.
                     await _match(args, run.cwd, [], search)
         except TimeoutError:
+            note = f"Search stopped after {SECONDS:g} seconds. Try a narrower path."
+            if search.lines:
+                return f"{_said(search, tally, args)}\n[{note} Partial results.]"
             raise ToolFailure(
-                f"The search took longer than {SECONDS:g} seconds and was stopped. Use a "
-                "simpler pattern, or search a narrower path.",
+                note,
                 code="SEARCH_TIMEOUT",
             ) from None
         finally:
@@ -409,8 +421,8 @@ def grep_tool(fs: Fs) -> Tool[GrepArgs, str]:
         description=(
             "Find the lines that match a regular expression, in a file or in the files "
             "below a directory. Each line comes back as path:line:text, at most "
-            f"{MAX_MATCHES} of them. Directories named .git are passed over, links are not "
-            "followed, and files that do not look like text are not searched."
+            f"{MAX_MATCHES} of them. Links, .git, dependencies, build directories and binary "
+            "files are skipped. Set path to search a skipped directory. glob accepts *.{ts,tsx}."
         ),
         parameters=GrepArgs,
         execute=grep,

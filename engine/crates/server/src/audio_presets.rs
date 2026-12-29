@@ -117,7 +117,7 @@ fn checked_name(name: &str) -> Result<String, Fault> {
     if name.is_empty() || name.chars().count() > LONGEST_NAME || name.chars().any(char::is_control)
     {
         return Err(Fault::params(format!(
-            "a name of a audio preset is of 1 to {LONGEST_NAME} characters"
+            "a name of an audio preset is of 1 to {LONGEST_NAME} characters"
         ))
         .with_data(json!({"reason": "out_of_range", "what": "name"})));
     }
@@ -150,8 +150,16 @@ fn take_lock(root: &Path) -> Result<Lock, Fault> {
                         "audio_presets_lock_stale",
                         &json!({"path": path.to_string_lossy()}),
                     );
-                    let _ = fs::remove_dir(&path);
-                    continue;
+                    match fs::remove_dir(&path) {
+                        Ok(()) => continue,
+                        Err(error) if start.elapsed() > LOCK_WITHIN => {
+                            return Err(library_fault(
+                                &format!("cannot remove stale lock {}: {error}", path.display()),
+                                &path,
+                            ));
+                        }
+                        Err(_) => {}
+                    }
                 }
                 if start.elapsed() > LOCK_WITHIN {
                     return Err(library_fault(
@@ -204,7 +212,7 @@ impl Opened {
         let lock = take_lock(root)?;
         let file = root.join("presets.json");
         let library = match fs::read(&file) {
-            Ok(bytes) => read_library(&bytes, &file)?,
+            Ok(bytes) => read_library(&crate::durable::recover_json(&file, bytes), &file)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Library {
                 format: FORMAT,
                 next: 1,
@@ -228,16 +236,12 @@ impl Opened {
     fn save(&self) -> Result<(), Fault> {
         let bytes = serde_json::to_vec_pretty(&self.library)
             .map_err(|error| library_fault(&error.to_string(), &self.file))?;
-        let part = self.file.with_extension("json.part");
-        fs::write(&part, bytes)
-            .and_then(|()| fs::rename(&part, &self.file))
-            .map_err(|error| {
-                let _ = fs::remove_file(&part);
-                library_fault(
-                    &format!("cannot write {}: {error}", self.file.display()),
-                    &self.file,
-                )
-            })
+        crate::durable::write_index(&self.file, &bytes).map_err(|error| {
+            library_fault(
+                &format!("cannot write {}: {error}", self.file.display()),
+                &self.file,
+            )
+        })
     }
 
     fn at(&self, id: &str) -> Result<usize, Fault> {
@@ -313,15 +317,12 @@ pub fn save_new(root: &Path, name: &str, payload: Payload) -> Result<Preset, Fau
     let name = checked_name(name)?;
     let payload = checked_payload(payload)?;
     with(root, |opened| {
-        if opened
-            .library
-            .presets
-            .iter()
-            .any(|preset| preset.name == name)
-        {
+        if opened.library.presets.iter().any(|preset| {
+            preset.name == name && payload_kind(&preset.payload) == payload_kind(&payload)
+        }) {
             return Err(refused(
                 "name_taken",
-                &format!("there is a audio preset named {name} already"),
+                &format!("there is an audio preset named {name} already"),
                 json!({"name": name}),
             ));
         }

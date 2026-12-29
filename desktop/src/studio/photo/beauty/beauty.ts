@@ -487,7 +487,7 @@ export function faceOwnOps(photo: string, look: PhotoLook | undefined, face: str
     ? { ...old, smoothing: content.smoothing, brighten: content.brighten, eyes: content.eyes, teeth: content.teeth }
     : { face: old.face, off: old.off })));
   return [...ops, ...reshapeOps(photo, look, content => withShapeFace(content, face, old => (own
-    ? { ...old, eyes: old.eyes === 0 ? 0 : content.eyes, face_slim: content.face, chin: content.chin }
+    ? { ...old, eyes: old.eyes === 0 ? 0 : content.eyes || undefined, face_slim: content.face, chin: content.chin }
     : { face: old.face, off: old.off, eyes: old.eyes === 0 ? 0 : undefined })))];
 }
 
@@ -495,7 +495,7 @@ export function faceOwnOps(photo: string, look: PhotoLook | undefined, face: str
 export function faceGlassesOps(photo: string, look: PhotoLook | undefined, face: string, glasses: boolean): Op[] {
   return reshapeOps(photo, look, content => withShapeFace(content, face, old => (glasses
     ? { ...old, eyes: 0 }
-    : { ...old, eyes: holdsShape({ ...old, eyes: undefined }) ? content.eyes : undefined })));
+    : { ...old, eyes: undefined })));
 }
 
 /** What Reset takes away: the beauty layer and the reshape layer of the version, those that are not locked. */

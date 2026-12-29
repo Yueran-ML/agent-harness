@@ -57,7 +57,7 @@ __all__ = ["Config", "ServerError", "apply", "inject", "name"]
 name = "mcp-server"
 inject = (MCP, TOOLS)
 
-_INSTALL = "pip install clavilux[mcp]"
+_INSTALL = 'pip install "clavilux[mcp]" or uv tool install "clavilux[mcp]"'
 
 
 class ServerError(Exception):
@@ -175,6 +175,7 @@ async def apply(ctx: Context, config: Config) -> None:
         startup_seconds=config.startup_timeout_seconds,
         call_seconds=config.call_timeout_seconds,
         instruction_bytes=config.max_instruction_bytes,
+        log_path=str(log) if log and config.command is not None else None,
         mode=config.protocol,
         kept_out=kept_out,
     )

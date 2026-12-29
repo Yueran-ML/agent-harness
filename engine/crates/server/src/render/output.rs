@@ -10,7 +10,7 @@ use tempfile::TempPath;
 use crate::rpc::{self, Fault};
 
 /// The partial file that an output is written to until it is published: `<path>.part`.
-pub(super) fn part_of(path: &Path) -> PathBuf {
+pub(crate) fn part_of(path: &Path) -> PathBuf {
     let mut partial = path.as_os_str().to_owned();
     partial.push(".part");
     PathBuf::from(partial)
@@ -37,22 +37,37 @@ pub(crate) fn identity(path: &Path) -> PathBuf {
 /// it. Writing over a source would lose it, and an export that decodes it meanwhile as well. The
 /// file of `timeline.export`, which decodes nothing, is refused so too.
 pub(crate) fn not_a_source(path: &Path, project: &clavilux_model::Project) -> Result<(), Fault> {
-    let output = identity(path);
+    check_input(path, &inputs(project))
+}
+
+pub(super) fn inputs(
+    project: &clavilux_model::Project,
+) -> std::collections::BTreeMap<PathBuf, String> {
+    let mut inputs = std::collections::BTreeMap::new();
     for media in &project.media {
         let proxy = media.proxy.as_ref().map(|proxy| Path::new(&proxy.path));
         for source in std::iter::once(Path::new(&media.path)).chain(proxy) {
-            if identity(source) == output {
-                return Err(Fault::new(
-                    rpc::REFUSED,
-                    format!(
-                        "the export would write over {}, which media {} reads",
-                        path.display(),
-                        media.id
-                    ),
-                )
-                .with_data(json!({"reason":"source", "path":path, "media":media.id})));
-            }
+            inputs
+                .entry(identity(source))
+                .or_insert_with(|| media.id.clone());
         }
+    }
+    inputs
+}
+
+pub(super) fn check_input(
+    path: &Path,
+    inputs: &std::collections::BTreeMap<PathBuf, String>,
+) -> Result<(), Fault> {
+    if let Some(media) = inputs.get(&identity(path)) {
+        return Err(Fault::new(
+            rpc::REFUSED,
+            format!(
+                "the export would write over {}, which media {media} reads",
+                path.display()
+            ),
+        )
+        .with_data(json!({"reason":"source", "path":path, "media":media})));
     }
     Ok(())
 }
@@ -83,6 +98,22 @@ pub(super) fn check(path: &Path, project: &Path, replace: bool) -> Result<Option
         Ok(_) if !replace => {
             return Err(Fault::new(rpc::REFUSED, "the export file already exists")
                 .with_data(json!({"reason":"exists", "path":path})))
+        }
+        #[cfg(windows)]
+        Ok(_) => {
+            use std::os::windows::fs::OpenOptionsExt;
+            // Opening with DELETE access checks the sharing mode without changing the file.
+            const DELETE: u32 = 0x0001_0000;
+            fs::OpenOptions::new()
+                .access_mode(DELETE)
+                .open(path)
+                .map_err(|error| {
+                    Fault::new(
+                        rpc::REFUSED,
+                        format!("cannot replace {}: {error}", path.display()),
+                    )
+                    .with_data(json!({"reason": "output_busy", "path": path}))
+                })?;
         }
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
             return Err(Fault::params(error.to_string()))
@@ -166,6 +197,28 @@ impl Files {
     }
 
     pub(super) fn publish(mut self) -> io::Result<()> {
+        if let Err(error) = self.publish_all() {
+            // The movie is complete. If the destination became busy during the render,
+            // give it a fresh sibling name before rolling the sidecars back.
+            if let Some(movie) = self.files.first_mut() {
+                if let Some(partial) = movie.partial.take() {
+                    let saved = save_completed(partial, &movie.path);
+                    return Err(io::Error::new(
+                        error.kind(),
+                        format!(
+                            "cannot publish {}: {error}; completed export saved at {}",
+                            movie.path.display(),
+                            saved.display()
+                        ),
+                    ));
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn publish_all(&mut self) -> io::Result<()> {
         // Sidecars first, the movie last. All previous files remain recoverable until all
         // renames succeed; failure restores them and removes only this job's new files.
         for file in self.files.iter_mut().rev() {
@@ -180,11 +233,26 @@ impl Files {
                     .prefix(".clavilux-export-previous-")
                     .tempfile_in(file.path.parent().expect("absolute output"))?
                     .into_temp_path();
-                fs::rename(&file.path, &backup)?;
+                let mut moved = fs::rename(&file.path, &backup);
+                for _ in 0..8 {
+                    if !moved.as_ref().is_err_and(|error| {
+                        error.kind() == io::ErrorKind::PermissionDenied
+                            || matches!(error.raw_os_error(), Some(32 | 33))
+                    }) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    moved = fs::rename(&file.path, &backup);
+                }
+                moved?;
                 file.previous = Some(backup);
             }
-            crate::persist::persist_new(file.partial.take().expect("not published"), &file.path)
-                .map_err(|error| error.error)?;
+            if let Err(error) =
+                crate::persist::persist_new(file.partial.take().expect("not published"), &file.path)
+            {
+                file.partial = Some(error.path);
+                return Err(error.error);
+            }
             file.published = true;
         }
         for file in &mut self.files {
@@ -193,6 +261,26 @@ impl Files {
         }
         Ok(())
     }
+}
+
+fn save_completed(mut partial: TempPath, target: &Path) -> PathBuf {
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = target.extension().unwrap_or_default().to_string_lossy();
+    for index in 1..=100 {
+        let name = target.with_file_name(format!("{stem}-recovered-{index}.{ext}"));
+        match crate::persist::persist_new(partial, &name) {
+            Ok(()) => return name,
+            Err(error) => {
+                partial = error.path;
+                if error.error.kind() != io::ErrorKind::AlreadyExists {
+                    break;
+                }
+            }
+        }
+    }
+    // Renaming may itself be unavailable. Leave even the original .part recoverable.
+    partial.disable_cleanup(true);
+    partial.to_path_buf()
 }
 
 impl Drop for File {
@@ -250,6 +338,10 @@ mod tests {
         assert!(files.publish().is_err());
         assert_eq!(fs::read(&srt).unwrap(), b"old subtitles");
         assert_eq!(fs::read(path.join("unrelated")).unwrap(), b"keep");
+        assert_eq!(
+            fs::read(dir.path().join("movie-recovered-1.mov")).unwrap(),
+            b"new movie"
+        );
         assert!(!dir.path().join("movie.mov.part").exists());
         assert!(!dir.path().join("movie.srt.part").exists());
 
@@ -341,6 +433,29 @@ mod tests {
         assert_eq!(same("source.mp4").is_err(), ignores_case);
         assert!(same("proxy.mov").is_err());
         same("other.mp4").unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_locked_movie_is_reported_before_the_replacement_is_rendered() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("output.mov");
+        fs::write(&movie, b"existing").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&movie)
+            .unwrap();
+        let refused = check(&movie, project.path(), true).unwrap_err();
+        assert_eq!(
+            refused.data,
+            Some(json!({"reason": "output_busy", "path": movie}))
+        );
+        drop(held);
+        assert!(check(&movie, project.path(), true).is_ok());
+        assert_eq!(fs::read(&movie).unwrap(), b"existing");
     }
 
     #[test]

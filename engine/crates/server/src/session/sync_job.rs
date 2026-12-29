@@ -139,7 +139,7 @@ impl Heard for InMemory {
 struct Files {
     paths: Vec<PathBuf>,
     features: Vec<Option<Features>>,
-    decoders: Vec<Option<AudioDecoder>>,
+    decoders: Vec<Option<(AudioDecoder, i64)>>,
 }
 
 impl Heard for Files {
@@ -150,10 +150,10 @@ impl Heard for Files {
     fn window(&mut self, at: usize, range: Range<usize>) -> Option<Vec<f32>> {
         let slot = self.decoders.get_mut(at)?;
         if slot.is_none() {
-            *slot = Some(AudioDecoder::open(&self.paths[at], Some(mono())).ok()?);
+            *slot = open_at_origin(&self.paths[at]);
         }
-        let decoder = slot.as_mut()?;
-        let read = window_of(decoder, &range);
+        let (decoder, origin) = slot.as_mut()?;
+        let read = window_of(decoder, *origin, &range);
         if read.is_none() {
             // Opened again for the next window, from a state that is known.
             *slot = None;
@@ -170,11 +170,19 @@ fn mono() -> AudioFormat {
     }
 }
 
-/// Samples `range` of what `decoder` reads, counted as [`clavilux_media::Samples::start`]
-/// counts them; silence where the file has nothing.
-fn window_of(decoder: &mut AudioDecoder, range: &Range<usize>) -> Option<Vec<f32>> {
-    let from = i64::try_from(range.start).ok()?;
-    let to = i64::try_from(range.end).ok()?;
+/// Match the timeline mixer: use the first picture as origin, or the audio start
+/// for sound-only media. Keep the offset on the same sample clock as the decoder.
+fn open_at_origin(path: &Path) -> Option<(AudioDecoder, i64)> {
+    let decoder = AudioDecoder::open(path, Some(mono())).ok()?;
+    let start = clavilux_media::video_start(path).unwrap_or_else(|_| decoder.start());
+    let origin = i128::from(start.ticks) * i128::from(ANALYSIS_RATE) / i128::from(start.scale);
+    Some((decoder, i64::try_from(origin).ok()?))
+}
+
+/// Samples `range` in media time, with silence where the file has nothing.
+fn window_of(decoder: &mut AudioDecoder, origin: i64, range: &Range<usize>) -> Option<Vec<f32>> {
+    let from = i64::try_from(range.start).ok()?.checked_add(origin)?;
+    let to = i64::try_from(range.end).ok()?.checked_add(origin)?;
     decoder.seek(from).ok()?;
     let mut window = vec![0.0_f32; range.len()];
     while let Some(samples) = decoder.next().ok()? {
@@ -209,11 +217,15 @@ fn features_of(
     if media.facts.audio.is_none() {
         return Ok(None);
     }
-    let kept = analysis::cache_path(project, CACHE, &format!("{}.csyf", analysis::stem(media)));
+    let kept = analysis::cache_path(
+        project,
+        CACHE,
+        &format!("{}-v2.csyf", analysis::stem(media)),
+    );
     if let Some(found) = kept.as_deref().and_then(cached) {
         return Ok(Some(found));
     }
-    let Ok(mut decoder) = AudioDecoder::open(Path::new(&media.path), Some(mono())) else {
+    let Some((mut decoder, origin)) = open_at_origin(Path::new(&media.path)) else {
         return Ok(None);
     };
     let Ok(mut extractor) = Extractor::new(ANALYSIS_RATE, FEATURE) else {
@@ -226,15 +238,20 @@ fn features_of(
             Ok(None) => break,
             Err(_) => return Ok(None),
         };
-        // A gap is silence, as the sound is laid from time 0 of its file.
-        if samples.start > length {
-            let gap = usize::try_from(samples.start - length).unwrap_or(0);
-            extractor.push(&vec![0.0; gap]);
-            length = samples.start;
+        let start = samples.start.saturating_sub(origin);
+        while start > length {
+            let gap = usize::try_from((start - length).min(4096)).unwrap_or(0);
+            extractor.push(&[0.0; 4096][..gap]);
+            length += i64::try_from(gap).unwrap_or(0);
+            if !read(0) {
+                return Err(Stopped);
+            }
         }
-        extractor.push(&samples.data);
+        let skip = usize::try_from(length.saturating_sub(start)).unwrap_or(usize::MAX);
+        let audible = samples.data.get(skip..).unwrap_or_default();
+        extractor.push(audible);
         let count = u64::try_from(samples.data.len()).unwrap_or(0);
-        length = length.saturating_add(i64::try_from(count).unwrap_or(0));
+        length = length.saturating_add(i64::try_from(audible.len()).unwrap_or(0));
         if !read(count) {
             return Err(Stopped);
         }
@@ -273,7 +290,13 @@ pub(super) fn matched(
     done: &mut dyn FnMut() -> bool,
 ) -> Result<Vec<Pair>, Stopped> {
     for (at, one) in media.iter().enumerate() {
-        if heard.features(at).is_none() && wanted.iter().any(|(a, b)| *a == at || *b == at) {
+        if heard
+            .features(at)
+            .is_some_and(clavilux_sync::Features::silent)
+            && wanted.iter().any(|(a, b)| *a == at || *b == at)
+        {
+            unsynced.push((at, "silent"));
+        } else if heard.features(at).is_none() && wanted.iter().any(|(a, b)| *a == at || *b == at) {
             let why = if one.facts.audio.is_none() {
                 "no_audio"
             } else {
@@ -286,6 +309,7 @@ pub(super) fn matched(
     let mut pairs = Vec::with_capacity(wanted.len());
     for &(first, second) in wanted {
         let outcome = match (heard.features(first), heard.features(second)) {
+            (Some(a), Some(b)) if a.silent() || b.silent() => None,
             (Some(ours), Some(theirs)) => {
                 let (long, other) = (ours.samples(), theirs.samples());
                 let found = judged(coarse(ours, theirs, &CoarseOptions::default()));
@@ -377,9 +401,9 @@ impl Teller {
         }
     }
 
-    /// The revision of the project now.
-    pub(super) fn revision(&self) -> u64 {
-        self.state.blocking_lock().history.revision()
+    pub(super) fn snapshot(&self) -> (u64, Arc<Project>) {
+        let state = self.state.blocking_lock();
+        (state.history.revision(), state.history.snapshot())
     }
 
     /// Applies the changes that `work` makes of the project as one transaction made by `kind`,
@@ -554,7 +578,11 @@ pub(super) fn start(
         .spawn({
             let job = job.clone();
             move || {
-                let ended = run(&teller, kind, &project, &media, &wanted, &stop, finish);
+                let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run(&teller, kind, &project, &media, &wanted, &stop, finish)
+                })).unwrap_or_else(|_| json!({
+                    "state": "failed", "reason": "failed", "message": "audio sync ended unexpectedly"
+                }));
                 jobs().running().remove(&job);
                 teller.tell(&ended);
             }
@@ -596,6 +624,30 @@ pub(super) fn cancel(params: Option<&RawValue>) -> Result<Value, Fault> {
 }
 
 /// How a job of `method` ended whose transaction was refused, with why and the media that were
+pub(super) fn report_drift(
+    row: &mut Value,
+    alignment: clavilux_sync::Alignment,
+    rate: clavilux_model::Rate,
+) {
+    if let Some(drift) = alignment.sound.and_then(|sound| sound.drift) {
+        row["drift"] = json!({
+            "ppm": drift.ppm, "seconds": drift.apart, "frames": drift.frames_apart(rate),
+            "warns": drift.warns(rate), "over": drift.over, "rms": drift.rms,
+        });
+    }
+}
+
+pub(super) fn failures(what: &str, reasons: impl Iterator<Item = &'static str>) -> String {
+    let reasons: std::collections::BTreeSet<_> =
+        reasons.map(|reason| reason.replace('_', " ")).collect();
+    let details = reasons.into_iter().collect::<Vec<_>>().join(", ");
+    if details.is_empty() {
+        what.to_owned()
+    } else {
+        format!("{what}: {details}")
+    }
+}
+
 /// not synced (`told`).
 pub(super) fn refused(method: &str, fault: &Fault, told: &[Value]) -> Value {
     json!({

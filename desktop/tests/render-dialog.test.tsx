@@ -139,7 +139,7 @@ describe('the dialog of the export', () => {
   it('leaves Ctrl+M to the markers of DaVinci Resolve: it opens no export, wherever the keyboard is', async () => {
     // Reference Manual 20, p. 869: Command-M adds a marker and opens its edit dialog; the studio has no markers yet.
     await mount();
-    expect(one('quick-export')!.title).toBe('Quick export');
+    expect(one('quick-export')!.title).toBe('Quick Export');
     ctrlM(); await settle();
     ctrlM(document.querySelector('.timeline')!); await settle();
     fireEvent.keyDown(document.body, { key: 'M', ctrlKey: true, shiftKey: true }); await settle();
@@ -195,7 +195,7 @@ describe('the dialog of the export', () => {
     const { bridge } = await mount();
     openExport(); await settle();
     // Reference Manual 20, p. 1102: a checkbox for each subtitle track to output as a separate file.
-    expect(one('render-subtitles')!.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    expect(one('render-subtitles')!.querySelectorAll('input[data-test^="render-subtitle-"]')).toHaveLength(2);
     expect((one('render-subtitle-s1') as HTMLInputElement).checked).toBe(true);
     expect((one('render-subtitle-s2') as HTMLInputElement).checked).toBe(false);
     expect(one('render-subtitles')!.textContent).toContain('S2 · fr');
@@ -203,6 +203,7 @@ describe('the dialog of the export', () => {
     fireEvent.click(one('render-subtitle-s1')!);
     fireEvent.click(one('render-subtitle-s2')!);
     fireEvent.click(one('render-subtitle-s1')!);
+    expect((one('render-burn-subtitles') as HTMLInputElement).disabled).toBe(true);
     fireEvent.click(one('codec-prores')!);
     await exportTo();
     expect(bridge.render).toHaveBeenLastCalledWith(expect.objectContaining({ timeline: 't1', codec: 'prores', subtitle_tracks: ['s1', 's2'] }));
@@ -212,6 +213,18 @@ describe('the dialog of the export', () => {
     expect(shownSubtitleTracks(project().timelines[0])).toEqual(['s1']);
     expect(subtitleTracksOf(project().timelines[1])).toEqual([]);
     expect(subtitleTracksOf(null)).toEqual([]);
+  });
+
+  it('burns the selected track only by request and retains its sidecar', async () => {
+    const { bridge } = await mount();
+    openExport(); await settle();
+    const burn = one('render-burn-subtitles') as HTMLInputElement;
+    expect(burn.checked).toBe(false);
+    fireEvent.click(burn);
+    await exportTo();
+    expect(bridge.render).toHaveBeenLastCalledWith(expect.objectContaining({
+      subtitle_tracks: ['s1'], subtitle_formats: ['srt', 'burned'],
+    }));
   });
 
   it('stays open where Save As was cancelled, and closes as the export starts', async () => {
@@ -236,7 +249,7 @@ describe('the dialog of the export', () => {
     const cases: [number | null, unknown, string][] = [
       [-32001, { reason: 'busy' }, 'Another export of this project is running, maybe one that the agent started. Try again when it has finished.'],
       // Save As confirmed the file chosen; what it would write beside it was not asked of, and the shell did not replace it.
-      [-32001, { reason: 'exists', path: 'F:/out/film.srt' }, 'Files that this export writes beside the film are there already, such as an SRT or a .mov file. Choose another name, or move them away.'],
+      [-32001, { reason: 'exists', path: 'F:/out/film.srt' }, 'Files that this export writes beside the video are there already, such as an SRT or a .mov file. Choose another name, or move them away.'],
       [-32001, { reason: 'part_exists', path: 'F:/out/film.mp4.part' }, 'A partial file of an export that did not finish is there. Delete it, or choose another name.'],
       [-32001, { reason: 'source', path: 'F:/media/interview.mp4', media: 'm1' }, 'That file is media of this project, and is not written over. Choose another name.'],
       [-32602, { reason: 'out_of_range' }, 'The engine did not take these settings.'],
@@ -254,6 +267,8 @@ describe('the dialog of the export', () => {
     await exportTo();
     expect(one('render-refused')!.textContent).toContain('The export could not start.');
     expect(refusalOf(-32001, { reason: 'exists', path: 'F:/a.srt' }, 'x')).toEqual({ kind: 'refused', reason: 'exists', detail: 'F:/a.srt' });
+    expect(refusalOf(-32001, { reason: 'output_busy', path: 'F:/film.mp4' }, 'x'))
+      .toEqual({ kind: 'refused', reason: 'output_busy', detail: 'F:/film.mp4' });
     expect(refusalOf(-32001, { reason: 'stale_revision' }, 'x')).toEqual({ kind: 'refused', reason: 'other', detail: 'x' });
   });
 
@@ -263,7 +278,7 @@ describe('the dialog of the export', () => {
     openExport(); await settle();
     expect(dialog()!.getAttribute('aria-label')).toBe('导出时间线');
     expect(within(dialog()!).getByRole('button', { name: '导出到…' })).toBeDefined();
-    expect(within(dialog()!).getByText('另存为 SRT 的字幕轨')).toBeDefined();
+    expect(within(dialog()!).getByText('烧录至视频（限一条字幕轨）')).toBeDefined();
     cleanup();
     const engine = fakeEngine();
     render(<Words.Provider value={ja}><Studio cwd="F:/film" engine={{ bridge: engine.bridge as unknown as EngineBridge, copy: engine.copy, native: true }} language="ja" onClose={() => {}} /></Words.Provider>);
@@ -331,14 +346,14 @@ describe('the progress of the export', () => {
     const { progress, bridge } = await started();
     progress({ frame: 20 });
     fireEvent.click(one('render-cancel')!); await settle();
-    expect(bridge.call).toHaveBeenCalledWith('render.cancel', { job: 'render-1' });
+    expect(bridge.call).toHaveBeenCalledWith('render.cancel', { job: 'render-1' }, { expectedSession: 1 });
     expect(one('render-progress')!.dataset.state).toBe('cancelling');
     expect((one('render-cancel') as HTMLButtonElement).disabled).toBe(true);
     progress({ frame: 21 });
     expect(one('render-progress')!.dataset.state).toBe('cancelling');
     progress({ state: 'cancelled', frame: 21 });
     expect(one('render-progress')!.dataset.state).toBe('cancelled');
-    expect(one('render-progress')!.textContent).toContain('The export was cancelled, and nothing was written.');
+    expect(one('render-progress')!.textContent).toContain('The export was canceled, and nothing was written.');
     expect(one('render-cancel')).toBeNull();
     fireEvent.click(one('render-dismiss')!); await settle();
     expect(one('render-progress')).toBeNull();
@@ -378,7 +393,7 @@ describe('the progress of the export', () => {
   it('says that ProRes was written where the computer has no encoder for H.264 or HEVC', async () => {
     const { progress } = await started();
     progress({ state: 'done', frame: 200, encoder: 'prores_ks', path: 'F:\\out\\Main.mov', message: 'no hardware H.264 encoder; wrote ProRes' });
-    expect(one('render-fallback')!.textContent).toBe('This computer has no hardware encoder for H.264 or HEVC, so the film was written as ProRes into a .mov file.');
+    expect(one('render-fallback')!.textContent).toBe('This computer has no hardware encoder for H.264 or HEVC, so the video was written as ProRes into a .mov file.');
     expect(one('render-progress')!.textContent).toContain('Main.mov');
     expect(fellBack({ state: 'done', codec: 'prores', encoder: 'prores_ks' })).toBe(false);
     // ProRes in its place is not a film that Windows encoded.
@@ -403,7 +418,7 @@ describe('the progress of the export', () => {
     progress({ state: 'running', frame: 20, encoder: 'h264_mf', fallback: true });
     expect(one('render-fallback-system')).toBeNull();
     progress({ state: 'done', frame: 200, encoder: 'h264_mf', path: 'F:\\out\\Main.mp4' });
-    expect(one('render-fallback-system')!.textContent).toBe('The graphics card has no encoder for this film, so Windows encoded it (Media Foundation). That is slower, and the file is the one you asked for.');
+    expect(one('render-fallback-system')!.textContent).toBe('The graphics card has no encoder for this video, so Windows encoded it (Media Foundation). That is slower, and the file is the one you asked for.');
     // The file is the one asked for: nothing says ProRes.
     expect(one('render-fallback')).toBeNull();
     expect(one('render-progress')!.textContent).toContain('Main.mp4');
@@ -414,7 +429,7 @@ describe('the progress of the export', () => {
     progress({ state: 'running', frame: 20, encoder: 'hevc_videotoolbox', fallback: true });
     expect(one('render-fallback-system')).toBeNull();
     progress({ state: 'done', frame: 200, encoder: 'hevc_videotoolbox', path: '/Users/me/Movies/Main.mp4' });
-    expect(one('render-fallback-system')!.textContent).toBe('The graphics of this Mac cannot encode this film, so macOS encoded it on the processor (VideoToolbox). That is slower, and the file is in the format you asked for.');
+    expect(one('render-fallback-system')!.textContent).toBe('The graphics of this Mac cannot encode this video, so macOS encoded it on the processor (VideoToolbox). That is slower, and the file is in the format you asked for.');
     expect(one('render-fallback')).toBeNull();
     // The encoder of the graphics of the Mac wrote it as it was asked: nothing is said.
     cleanup();

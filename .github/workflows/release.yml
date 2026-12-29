@@ -13,7 +13,11 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: verify
     name: Build and try
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +52,7 @@ jobs:
               replies:
                 - text: The wheel works.
           EOF
-          for version in 3.11 3.12; do
+          for version in 3.11 3.12 3.13 3.14; do
             env="$RUNNER_TEMP/py$version"
             uv venv --python "$version" "$env"
             uv pip install --python "$env" dist/*.whl

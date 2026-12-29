@@ -34,7 +34,7 @@ export interface FairlightView {
 }
 export const defaultFairlightView = (): FairlightView => ({ pool: false, effects: false, index: false, groups: false, mixer: true, meters: true, inspector: true,
   automationControls: false, pencil: false, lanePaths: {}, lastLanePaths: {},
-  video: false, automation: false, viewer: true, waveform: 1, hidden: [], gainLine: true, leftWidth: 340, rightWidth: 280, monitoringHeight: 240, mixerHeight: 300,
+  video: false, automation: true, viewer: true, waveform: 1, hidden: [], gainLine: true, leftWidth: 340, rightWidth: 280, monitoringHeight: 240, mixerHeight: 300,
   timelineViewport: { scale: 4, left: 0, top: 0, heights: {} }, scrolling: 'page', monitoring: defaultMonitoringView(),
   heightLocks: {}, fullWaveforms: false, waveformBorders: false, trackWaveform: {}, jumpTo: 'clip', smartZoom: null });
 export type FairlightViewUpdate = (patch: Partial<FairlightView> | ((old: FairlightView) => Partial<FairlightView>)) => void;

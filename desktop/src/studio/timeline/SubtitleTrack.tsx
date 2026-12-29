@@ -37,7 +37,7 @@ export function pageLanguage(): string {
  * The "+" over the headers of the tracks: a track of subtitles is added in the language chosen,
  * as DaVinci Resolve's Add Subtitle Track. The language of the page is offered first.
  */
-export function AddSubtitleTrack({ onAdd, disabled }: { onAdd: (language: string) => void; disabled: boolean }) {
+export function AddSubtitleTrack({ onTrack, onAdd, disabled }: { onTrack?: (kind: 'audio' | 'video') => void; onAdd: (language: string) => void; disabled: boolean }) {
   const words = useWords().label.studio.timeline;
   const [open, setOpen] = useState(false);
   const locale = document.documentElement.lang || 'en';
@@ -51,10 +51,14 @@ export function AddSubtitleTrack({ onAdd, disabled }: { onAdd: (language: string
     return () => window.removeEventListener('pointerdown', away, true);
   }, [open]);
   return <div ref={box} className="timeline-add-track" onPointerDown={event => event.stopPropagation()}
-    onKeyDown={event => { if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } }}>
+    onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); } }}>
     <button type="button" className="icon-btn" aria-label={words.addTrack} title={words.addTrack} aria-expanded={open} disabled={disabled}
       onClick={() => setOpen(value => !value)} data-test="add-track"><Plus size={14} /></button>
-    {open && <div className="timeline-add-track-menu" role="dialog" aria-label={words.addSubtitleTrack} data-test="add-subtitle-track">
+    {open && <div className="timeline-add-track-menu" role="dialog" aria-label={words.addTrack} data-test="add-subtitle-track">
+      {onTrack && <>
+        <button type="button" disabled={disabled} onClick={() => { setOpen(false); onTrack('video'); }}>{words.addVideoTrack}</button>
+        <button type="button" disabled={disabled} onClick={() => { setOpen(false); onTrack('audio'); }}>{words.addAudioTrack}</button>
+      </>}
       <label>
         <span>{words.language}</span>
         <select className="field" value={language} onChange={event => setLanguage(event.target.value)} data-test="subtitle-language">
@@ -68,7 +72,8 @@ export function AddSubtitleTrack({ onAdd, disabled }: { onAdd: (language: string
 }
 
 /** What a right-click on the timeline offers: its items, and where it was asked for. */
-export interface TrackMenu { x: number; y: number; items: { id: string; label: string; disabled?: boolean; checked?: boolean; run: () => void }[] }
+import { ariaShortcutOf, shortcutOf } from '../../app/system';
+export interface TrackMenu { x: number; y: number; items: { id: string; label: string; keys?: string; disabled?: boolean; checked?: boolean; run: () => void }[] }
 
 /**
  * The menu of a right-click on the timeline, as DaVinci Resolve's: on the header of a track, Add
@@ -108,6 +113,7 @@ export function TimelineMenu({ menu, onClose, label }: { menu: TrackMenu; onClos
       }
     }}>
     {menu.items.map(item => <button key={item.id} type="button" role="menuitem" disabled={item.disabled} data-test={`menu-${item.id}`}
-      onClick={() => { onClose(); item.run(); }}>{item.label}</button>)}
+      aria-label={item.label} aria-keyshortcuts={item.keys ? ariaShortcutOf(item.keys) : undefined}
+      onClick={() => { onClose(); item.run(); }}>{item.label}{item.keys && <kbd style={{ marginInlineStart: 'auto', paddingInlineStart: 12 }}>{shortcutOf(item.keys)}</kbd>}</button>)}
   </div>;
 }

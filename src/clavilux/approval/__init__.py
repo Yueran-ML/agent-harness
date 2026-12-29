@@ -25,13 +25,15 @@ about. Who wants an action to go ahead every time writes a rule.
 
 A session has a policy, which is written into its log and so comes back when
 the session is taken up again. With ``ask``, questions are put. With
-``never``, nobody is asked and every question is answered ``rejected``.
+``never``, nobody is asked and mandatory consent is ``unavailable``.
 
 Every question is written into the log of its session, and so is its answer,
 whatever it was.
 """
 
+import json
 import logging
+import re
 from dataclasses import dataclass
 from typing import ClassVar, Literal, cast, get_args
 
@@ -130,6 +132,49 @@ class ApprovalRequest:
     reason: str
     target: str | None = None
     standing: str | None = None
+    arguments: str | None = None
+
+    def risks(self) -> list[str]:
+        """Hints only. Approval and permissions do not depend on this classification."""
+        action = f"{self.tool} {self.target or ''} {self.arguments or ''}"
+        flags: list[str] = []
+        if re.search(r"(?i)\b(rm|del|erase|remove-item|rmdir|unlink|truncate|delete)\b", action):
+            flags.append("delete")
+        if self.tool.startswith(("github", "web_")) or re.search(
+            r"(?i)\b(https?|ssh|curl|wget|invoke-webrequest|git\s+(push|fetch|clone))\b", action
+        ):
+            flags.append("network")
+        if re.search(
+            r"(?i)(outside|external|beyond|out of).{0,40}(workspace|directory|project|files?)",
+            self.reason + " " + self.summary,
+        ) or re.search(r"(?:^|[\s/\\])\.\.[/\\]", action):
+            flags.append("outside_workspace")
+        return flags
+
+    def details(self, *, include_reason: bool = True) -> str:
+        """Show the complete operation to terminal and editor users."""
+        detail = self.target or self.arguments or ""
+        if self.tool == "workflow" and "<workflow-preview>\n" in detail:
+            prefix, _, raw = detail.partition("<workflow-preview>\n")
+            body, _, suffix = raw.partition("\n</workflow-preview>")
+            try:
+                data = cast(dict[str, object], json.loads(body))
+                script = data.pop("script", "")
+                lines = [prefix.rstrip()]
+                for key in ("chain_caps", "task_caps", "fallback_tokens", "unpriced", "services"):
+                    if key in data:
+                        shown = json.dumps(data.pop(key), ensure_ascii=False)
+                        lines.append(f"{key.replace('_', ' ')}: {shown}")
+                lines.append(json.dumps(data, ensure_ascii=False, indent=2))
+                lines.extend(("Workflow script", str(script), suffix))
+                detail = "\n".join(lines).strip()
+            except (ValueError, AttributeError, TypeError):
+                pass
+        if warnings := self.risks():
+            detail = "Check: " + ", ".join(warnings) + "\n" + detail
+        if include_reason:
+            return f"{self.reason}\n{detail}" if detail else self.reason
+        return detail
 
 
 APPROVAL_ASK: SerialEvent[ApprovalRequest, Outcome] = SerialEvent("approval/ask")
@@ -206,7 +251,7 @@ class Approval:
 
     async def _answer(self, ctx: Context, request: ApprovalRequest) -> Outcome:
         if self.policy(request.session) == "never":
-            return "rejected"
+            return "unavailable"
         try:
             answer = cast("object", await ctx.serial(APPROVAL_ASK, request))
         except Exception as error:

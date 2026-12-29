@@ -157,6 +157,7 @@ function FirstPage({ workspace, github, onOpenProject, onOpenRecent, onOpenChat,
         {openProject(false)}
       </li>
     </ol>}
+    {shown && <p className="caption">{words.hint.startVideo}</p>}
     {shown && justChat}
     {shown && steps.kind === 'done' && <button
       type="button"

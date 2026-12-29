@@ -1064,6 +1064,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             f(&mut media.id, Role::Gives(Place::Media))
         }
         Op::RemoveMedia { id }
+        | Op::RelinkMedia { id, .. }
+        | Op::ReplaceMedia { id, .. }
         | Op::SetMediaAudio { id, .. }
         | Op::SetMediaColor { id, .. }
         | Op::SetMediaSlate { id, .. }
@@ -1071,7 +1073,6 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetMediaStreams { id, .. }
         | Op::SetMediaTimecode { id, .. }
         | Op::RemoveTimeline { id }
-        | Op::SetTimeline { id, .. }
         | Op::RemoveBin { id }
         | Op::RemoveGroup { id }
         | Op::SetGroup { id, .. }
@@ -1081,6 +1082,23 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetPerson { id, .. }
         | Op::RemoveSmartBin { id }
         | Op::SetSmartBin { id, .. } => f(id, Role::Names),
+        Op::SetTimeline { id, multicam, .. } => {
+            f(id, Role::Names)?;
+            if let Some(table) = multicam {
+                if let Some(bin) = &mut table.bin {
+                    f(bin, Role::Names)?;
+                }
+                for angle in &mut table.angles {
+                    if let Some(track) = &mut angle.video {
+                        f(track, Role::Names)?;
+                    }
+                    if let Some(track) = &mut angle.audio {
+                        f(track, Role::Names)?;
+                    }
+                }
+            }
+            Ok(())
+        }
         Op::SetProxy { media, .. } => f(media, Role::Names),
         Op::SetColorSettings { .. }
         | Op::SetRawDefault { .. }

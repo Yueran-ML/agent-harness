@@ -29,7 +29,22 @@ export function faceImageKey(face: FaceShown, size: number): string {
 /** The pictures of the faces of one window, of one session of the engine. */
 export class FaceCache {
   private readonly images = new Map<string, Promise<string>>();
-  private readonly waiting: (() => void)[] = [];
+  private readonly waiting: { key: string; send: () => void; reject: (error: Error) => void }[] = [];
+  private readonly users = new Map<string, number>();
+
+  watch(face: FaceShown, size: number): () => void {
+    const key = faceImageKey(face, size);
+    this.users.set(key, (this.users.get(key) ?? 0) + 1);
+    return () => {
+      const left = (this.users.get(key) ?? 1) - 1;
+      if (left) { this.users.set(key, left); return; }
+      this.users.delete(key);
+      const index = this.waiting.findIndex(item => item.key === key);
+      if (index < 0) return;
+      this.images.delete(key);
+      this.waiting.splice(index, 1)[0].reject(new Error('Face left the visible area'));
+    };
+  }
   private asking = 0;
 
   constructor(private readonly bridge: Pick<EngineBridge, 'call'>, private readonly session: number) {}
@@ -40,12 +55,12 @@ export class FaceCache {
     const kept = this.images.get(key);
     if (kept !== undefined) return kept;
     const image = new Promise<string>((resolve, reject) => {
-      this.waiting.push(() => {
+      this.waiting.push({ key, reject, send: () => {
         callEngine(this.bridge, 'people.face', { media: face.media, frame: face.frame, rect: [...face.rect], size }, { expectedSession: this.session })
           .then(answer => `data:image/png;base64,${answer.png}`)
           .then(resolve, reject)
           .finally(() => { this.asking -= 1; this.next(); });
-      });
+      } });
     });
     this.images.set(key, image);
     image.catch(() => { if (this.images.get(key) === image) this.images.delete(key); });
@@ -60,7 +75,7 @@ export class FaceCache {
   /** Ask the faces that wait, the one wanted last first, while fewer than `AT_ONCE` are being asked. */
   private next(): void {
     while (this.asking < AT_ONCE && this.waiting.length > 0) {
-      const send = this.waiting.pop();
+      const send = this.waiting.shift()?.send;
       if (send === undefined) return;
       this.asking += 1;
       send();
@@ -75,11 +90,12 @@ export function useFace(cache: FaceCache | null, face: FaceShown | null, size = 
   useEffect(() => {
     if (cache === null || face === null) return undefined;
     let gone = false;
+    const release = cache.watch(face, size);
     cache.get(face, size).then(
       (image) => { if (!gone) setShown({ key, image, failed: false }); },
       () => { if (!gone) setShown({ key, image: null, failed: true }); },
     );
-    return () => { gone = true; };
+    return () => { gone = true; release(); };
     // The face is named by its key: a new object of the same face asks nothing again.
   }, [cache, key, size]);
   return shown.key === key ? { image: shown.image, failed: shown.failed } : { image: null, failed: false };

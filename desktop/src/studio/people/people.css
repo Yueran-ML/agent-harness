@@ -50,7 +50,7 @@
   width: 16px;
   height: 16px;
   border-radius: var(--r1);
-  color: var(--moon-3);
+  color: var(--moon-2);
   opacity: 0;
 }
 
@@ -202,6 +202,12 @@
   cursor: default;
 }
 
+.people-bin .people-face { width: 24px; height: 24px; flex: none; }
+.people-bin[data-dropping], .people-card[data-dropping] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .people-bin:hover {
   background: var(--ink-2);
 }
@@ -272,7 +278,7 @@
   overflow: hidden;
   border-radius: var(--r1);
   background: var(--ink-0);
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .people-face img {

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, type SyncAnalysis } from '../engine';
+import { EngineError, callEngine, type SyncAnalysis } from '../engine';
 
 /** How far a sync by sound is: the files whose sound was read and the pairs matched, of all. */
 export interface SyncProgress { read: number; files: number; matched: number; pairs: number }
 
-/** How a sync ended: what the method made (its answer, or what its job told as done), or that it was cancelled. */
+/** How a sync ended: what the method made (its answer, or what its job told as done), or that it was canceled. */
 export type SyncEnded = { cancelled: true } | { cancelled: false; made: Record<string, unknown> };
 
 /** The methods that sync media, which the engine runs as a job where they read sound. */
@@ -31,8 +31,12 @@ export function useSyncJob(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, sessi
 
   useEffect(() => {
     const current = now.current;
+    const interrupt = () => {
+      current.settle?.({ state: 'failed', job: current.job ?? '', message: 'The engine connection ended.' });
+    };
     // As the meters' analyses: a bridge of a test may tell nothing.
     const off = bridge.onEvent?.(event => {
+      if (event.kind === 'exited' && event.session === session) { interrupt(); return; }
       if (event.kind !== 'notification' || event.session !== session || event.method !== 'sync.analysis') return;
       const told = event.params as SyncAnalysis;
       if (current.job !== told.job) {
@@ -44,6 +48,7 @@ export function useSyncJob(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, sessi
     });
     return () => {
       off?.();
+      interrupt();
       const job = current.job;
       if (job !== null) void callEngine(bridge, 'sync.cancel', { job }, { expectedSession: session }).catch(() => {});
     };
@@ -75,7 +80,7 @@ export function useSyncJob(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, sessi
     current.early.clear();
     setProgress(null);
     if (told.state === 'cancelled') return { cancelled: true };
-    if (told.state === 'failed') throw new Error(told.message);
+    if (told.state === 'failed') throw new EngineError({ code: null, message: told.message, data: told.unsynced ? { unsynced: told.unsynced } : told.refused?.data });
     return { cancelled: false, made: told as unknown as Record<string, unknown> };
   }, [bridge, session]);
 

@@ -74,7 +74,7 @@
 
 .scope-graticule text {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   dominant-baseline: middle;
 }
 

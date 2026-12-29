@@ -45,7 +45,8 @@ MOST_CHARACTERS = 200
 """The longest piece of text asked for at once."""
 DIRECTED_CFG = 4.0
 """The ``cfg_scale`` that a request with an instruction is made with, where none is asked."""
-_ENDS = re.compile(r"(?<=[。！？!?；;…\n])|(?<=\.)(?=\s|$)")
+_ENDS = re.compile(r"(?<=[。！？!?；;…\n])(?![。！？!?；;…])|(?<=\.)(?=\s|$)")
+_PREFIX = re.compile(r"(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|e\.g|i\.e)|^\d{1,3})\.$", re.I)
 """Where a sentence ends: after a stop of Chinese or English. A point in a number is none."""
 _PAUSES = re.compile(r"(?<=[，,、：:])")
 """Where a sentence that is too long is broken: after a comma or a colon."""
@@ -65,7 +66,17 @@ def sentences(text: str, most: int = MOST_CHARACTERS) -> list[str]:
     every ``most`` characters.
     """
     found: list[str] = []
-    for sentence in _pieces(text, _ENDS):
+    grouped: list[str] = []
+    for piece in _pieces(text, _ENDS):
+        if grouped and _PREFIX.search(grouped[-1]):
+            grouped[-1] += " " + piece
+        elif (grouped and not any(char.isalnum() for char in piece)) or (
+            grouped and not any(char.isalnum() for char in grouped[-1])
+        ):
+            grouped[-1] += piece
+        else:
+            grouped.append(piece)
+    for sentence in grouped:
         if len(sentence) <= most:
             found.append(sentence)
             continue
@@ -222,6 +233,7 @@ async def generated(
     text: str,
     voicing: Voicing,
     told: Callable[[int, int, float], None],
+    completed: Callable[[bytes], None] | None = None,
 ) -> Generated:
     """Say ``text`` sentence by sentence with one voice, one request at a time.
 
@@ -245,6 +257,10 @@ async def generated(
         pcm = await spoken(client, url, voicing.asked(sentence, first), heard)
         if first is None:
             first = (wav_of(pcm), sentence)
+        if not pcm:
+            raise VoiceError("server", f"no audio for sentence {number}")
+        if completed is not None:
+            completed(joined((b"", pcm)) if parts else pcm)
         parts.append(pcm)
         before += len(pcm)
         told(number, len(said), before / BYTES_A_SECOND)

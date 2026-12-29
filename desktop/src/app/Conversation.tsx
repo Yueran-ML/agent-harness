@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useReturnFocus } from './useReturnFocus';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ChevronRight, CornerDownRight, PencilLine, RotateCcw, SquareTerminal, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { Listed } from '../key/form';
 import { classifyModelFailure, turnOutcome, type ActionKey, type TurnOutcome } from '../outcomes';
 import type { AssistantItem, ConversationItem, StreamPreview, UserItem } from '../state';
 import { foldsAway, goingOn, groupTurns, lastThought, placed, type Turn } from '../turns';
-import type { Workspace } from '../useWorkspace';
+import type { CommandOutput, Workspace } from '../useWorkspace';
 import { en } from '../messages/en';
 import { ja } from '../messages/ja';
 import { zhCN } from '../messages/zh-CN';
@@ -71,16 +72,32 @@ function TurnTools({ number }: { number: number }) {
   const words = useWords();
   const { verdicts, kept, judge, rewind } = useContext(Acts);
   const [asking, setAsking] = useState(false);
+  const returnTo = useReturnFocus(asking ? 'rewind' : null);
+  const workspace = useContext(WorkflowCards)?.workspace;
+  const [files, setFiles] = useState<string[] | null>(null);
+  const session = workspace?.sessionId;
+  useEffect(() => {
+    if (!asking || !workspace || !session) return;
+    let current = true;
+    setFiles(null);
+    void workspace.rewindPreview(session, number).then(list => {
+      if (current) setFiles(list);
+    }).catch(problem => {
+      if (current) { setAsking(false); workspace.fail(problem); }
+    });
+    return () => { current = false; };
+  }, [asking, session, number, workspace?.rewindPreview]);
   const said = verdicts[number];
   const canRewind = rewind !== null && kept.includes(number);
   if (judge === null && !canRewind && said === undefined) return null;
   if (asking && canRewind) {
     return <div className="turn-ask" role="group" data-test="rewind-ask">
-      <p className="caption">{words.hint.work.rewindAsk(number)}</p>
-      <button type="button" className="btn" onClick={() => { setAsking(false); rewind!(number); }} data-test="rewind-yes">
+      <p className="caption">{words.hint.work.rewindAsk(number)} {words.hint.work.rewindScope}</p>
+      {files && <pre className="block consent-target" tabIndex={0}>{files.join('\n')}</pre>}
+      <button type="button" className="btn" disabled={!files?.length} onClick={() => { setAsking(false); rewind!(number); }} data-test="rewind-yes">
         {words.label.work.rewindYes}
       </button>
-      <button type="button" className="btn btn-quiet" onClick={() => setAsking(false)}>{words.label.work.keep}</button>
+      <button type="button" className="btn btn-quiet" autoFocus onClick={() => setAsking(false)}>{words.label.work.keep}</button>
     </div>;
   }
   return <div className="turn-tools" data-said={said === undefined ? undefined : ''} data-test="turn-tools">
@@ -102,8 +119,8 @@ function TurnTools({ number }: { number: number }) {
       className="icon-btn"
       aria-label={words.label.work.rewind}
       title={words.label.work.rewind}
-      onClick={() => setAsking(true)}
-      data-test="rewind"
+      onClick={() => { setFiles(null); setAsking(true); }}
+      ref={returnTo('rewind')} data-test="rewind"
     >
       <RotateCcw size={14} />
     </button>}
@@ -113,6 +130,18 @@ function TurnTools({ number }: { number: number }) {
 /** After this long, a wait says how long it has lasted. */
 const SAY_HOW_LONG_AFTER = 5;
 
+function readableOutput(text: string): string {
+  return text.replace(/<workflow-output>\s*([\s\S]*?)\s*<\/workflow-output>/g, (raw: string, json: string) => {
+    try {
+      const data = JSON.parse(json);
+      if (typeof data.result === 'string') {
+        try { data.result = JSON.parse(data.result); } catch { /* Plain text. */ }
+      }
+      return JSON.stringify(data, null, 2);
+    } catch { return raw; }
+  });
+}
+
 /** What a person said, as the block that a turn opens with. */
 function Said({ item }: { item: UserItem }) {
   const words = useWords();
@@ -120,10 +149,11 @@ function Said({ item }: { item: UserItem }) {
   if (item.source !== 'user' && item.source !== 'steer') {
     // A skill that the user handed over is known by its name, not by where the message came from.
     const title = item.source === 'skill' ? words.label.skillGiven(skillNamed(item.text))
-      : item.source === 'workflow' ? words.label.workflows['Result of a workflow'] : item.source;
+      : item.source === 'workflow' ? words.label.workflows['Result of a workflow']
+        : item.source.startsWith('hook/') ? `${words.label.trace.kinds.input} · ${item.source.slice(5)}` : words.label.trace.kinds.input;
     return <details className="aside">
       <summary><ChevronRight size={13} aria-hidden="true" />{title}</summary>
-      <pre className="block" tabIndex={0}>{item.text}</pre>
+      <pre className="block" tabIndex={0}>{item.source === 'workflow' ? readableOutput(item.text) : item.text}</pre>
     </details>;
   }
   return <SaidByUser text={item.text} />;
@@ -212,7 +242,7 @@ function Step({ item, live = false, last = false, onLink }: {
     case 'tool': {
       const run = item.name === 'workflow' && workflows
         ? workflows.workspace.runs.runs[workflows.calls[item.callId]] : undefined;
-      return <><ToolRow item={item} />{run && workflows && <RunCard
+      return <><ToolRow item={item} progress={workflows?.workspace.videoProgress?.[item.callId]} />{run && workflows && <RunCard
         run={run}
         onOpen={workflows.onOpen}
         onStop={id => void workflows.workspace.stopRun(id).catch(workflows.workspace.fail)}
@@ -248,7 +278,10 @@ function Step({ item, live = false, last = false, onLink }: {
       if (cause.kind === 'retry') {
         return <Retry at={item.time} delayMs={cause.delayMs} attempt={cause.attempt} live={live} came={!last} />;
       }
-      if (cause.kind === 'compaction-failed') return <p className="note" data-tone="warn">{words.notice.compactionFailed.what}</p>;
+      if (cause.kind === 'compaction-failed') return <div className="note" data-tone="warn">
+        <p>{words.notice.compactionFailed.what} {words.hint.compactAction}</p>
+        {cause.detail && <details><summary>{words.label.details}</summary><pre className="block">{cause.detail}</pre></details>}
+      </div>;
       if (cause.kind === 'compaction-interrupted') return <p className="note" data-tone="warn">{words.notice.compactionInterrupted.what}</p>;
       // The end of a turn has a place of its own, below the turn.
       return null;
@@ -268,7 +301,7 @@ function Waiting({ children }: { children: string }) {
   return <p className="working" role="status" data-test="working">
     <span className="moon" aria-hidden="true" />
     {children}
-    {seconds >= SAY_HOW_LONG_AFTER && <span className="working-time">{words.duration(seconds)}</span>}
+    {seconds >= SAY_HOW_LONG_AFTER && <span className="working-time" aria-hidden="true">{words.duration(seconds)}</span>}
   </p>;
 }
 
@@ -296,7 +329,7 @@ function Live({ preview, before, onLink }: {
     {before?.reasoning && <Thought id={before.id} text={before.reasoning} />}
     {/* What the model thinks stands above what it writes for as long as the step lasts. */}
     {preview?.reasoning && <Thought id={LIVE_THOUGHT} text={preview.reasoning} />}
-    {text && <Markdown text={text} onLink={onLink} />}
+    {text && (text.length > 8192 ? <div className="block" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</div> : <Markdown text={text} onLink={onLink} />)}
     {/* While nothing is being written, the turn says below what it waits for. */}
     {busy !== null && <Waiting>{busy}</Waiting>}
   </div>;
@@ -318,7 +351,7 @@ function Ending({ turn, outcome, onAction }: {
   const action = outcome.next === 'none' ? null : outcome.next;
   // A turn that failed for its key leads to the settings. Once a key is there it can be tried
   // again as well, without the task being typed a second time.
-  const again = action === 'openModelSettings' && keyAtHand(services.inUse, services.listed);
+  const again = action === 'compact' || (action === 'openModelSettings' && keyAtHand(services.inUse, services.listed));
   return <div className="ending" data-tone={calm ? 'calm' : 'bad'} data-test="ending" role={calm ? undefined : 'alert'}>
     <div className="ending-words">
       <p className="ending-what">{saying.what}</p>
@@ -341,7 +374,7 @@ function Ending({ turn, outcome, onAction }: {
   </div>;
 }
 
-function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
+const TurnView = memo(function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
   turn: Turn;
   preview: StreamPreview | null;
   /** The reply that the model is going on from, by its id, or null. It is of one turn at most. */
@@ -405,7 +438,9 @@ function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
     {/* A turn with an answer has them beside the copy of the answer. */}
     {turn.end && !turn.answer && <TurnTools number={turn.number} />}
   </section>;
-}
+});
+
+const readingPositions = new Map<string, { top: number; follow: boolean; thoughts: Record<string, boolean> }>();
 
 /**
  * The conversation of a task, turn by turn.
@@ -413,6 +448,37 @@ function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
  * It follows what is written for as long as the user stays at its end. Whoever
  * scrolls up to read is left there, and is offered a way back.
  */
+function CommandAnswer({ output, workspace }: { output: CommandOutput; workspace: Workspace }) {
+  const words = useWords();
+  const result = output.result;
+  const undo = async () => {
+    const session = workspace.sessionId;
+    if (!session) return;
+    const paths = await workspace.rewindPreview(session, 'back');
+    if (paths.length > 0 && window.confirm([words.hint.work.rewindBackAsk, ...paths].join('\n'))) {
+      await workspace.send('/rewind back');
+    }
+  };
+  if (!result) return <pre className="block" tabIndex={0}>{output.text}</pre>;
+  switch (result.kind) {
+    case 'export':
+      return <><p>{words.hint.exportDone}</p><pre className="block">{result.path}</pre>
+        {window.clavilux?.revealExport && <button type="button" className="btn"
+          onClick={() => void window.clavilux!.revealExport!(result.path).catch(workspace.fail)}>{words.hint.showExport}</button>}</>;
+    case 'undo': return <p>{words.hint.undoFilesDone}</p>;
+    case 'restore':
+      return <><p>{result.changed ? words.hint.filesRestored : words.hint.filesSame} · {result.turn}</p>
+        {result.changed && <button type="button" className="btn"
+          disabled={workspace.sending || workspace.status?.status === 'running' || !workspace.connected ||
+            workspace.outputs.some(item => item.id > output.id && ['restore', 'undo'].includes(item.result?.kind ?? ''))}
+          onClick={() => void undo().catch(workspace.fail)}>{words.hint.undoFiles}</button>}</>;
+    case 'compact':
+      return <><p>{result.changed ? words.hint.compacted : words.hint.notCompacted} · {result.before} → {result.after} tokens</p>
+        {result.dropped > 0 && <p data-tone="warn">{words.hint.omittedMessages} {result.dropped}</p>}
+        {result.error && <details><summary>{words.notice.compactionFailed.what}</summary><pre>{result.error}</pre></details>}</>;
+  }
+}
+
 export function Conversation({ workspace, onLink, onAction, onOpenRun, onEditFrom }: {
   workspace: Workspace;
   onLink: (url: string) => void;
@@ -424,14 +490,34 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun, onEditFro
   const words = useWords();
   const { projection, preview, outputs, status } = workspace;
   const runCalls = useMemo(() => runsOfCalls(workspace.events), [workspace.events]);
+  const failedCheckpoint = useMemo(() => {
+    for (let i = workspace.events.length - 1; i >= 0; --i) {
+      const event = workspace.events[i];
+      if (event.type === 'checkpoint') break;
+      if (event.type === 'checkpoint/failed') return String(event.data.reason ?? '');
+    }
+    return null;
+  }, [workspace.events]);
+  const workflowCards = useMemo(() => ({
+    workspace, calls: runCalls, onOpen: onOpenRun ?? ((id: string) => void workspace.getRun(id).catch(workspace.fail)),
+  }), [runCalls, onOpenRun, workspace.videoProgress, workspace.runs, workspace.sessionId, workspace.getRun, workspace.fail,
+    workspace.continueRun, workspace.stopRun, workspace.rewindPreview]);
   const entries = useMemo(() => groupTurns(projection), [projection]);
   // What commands answered stands where it was asked, between the turns.
   const drawn = useMemo(() => placed(entries, outputs), [entries, outputs]);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const follows = useRef(true);
+  const lastTop = useRef(0);
   const [away, setAway] = useState(false);
 
+  const lastInput = useMemo(() => {
+    for (let i = projection.items.length - 1; i >= 0; --i) {
+      const item = projection.items[i];
+      if (item.type === 'user' && item.source === 'user') return item.id;
+    }
+    return null;
+  }, [projection.items]);
   const writing = preview.text !== '' || preview.reasoning !== '' || preview.tools.length > 0;
   const running = status?.status === 'running';
   const inUse = status?.model.provider ?? null;
@@ -445,7 +531,7 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun, onEditFro
     // A conversation in no project has no files to put back.
     rewind: atRest && !workspace.chat ? turn => void workspace.send(`/rewind ${turn} files`) : null,
   }), [projection.verdicts, projection.kept, atRest, workspace.chat, workspace.send]);
-  const last = entries.at(-1);
+  const last = [...entries].reverse().find(entry => entry.kind === 'turn');
   const liveTurn = last?.kind === 'turn' && last.running ? last : null;
   const lastItem = projection.items.at(-1);
 
@@ -485,19 +571,41 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun, onEditFro
     const node = scroller.current;
     const inner = content.current;
     if (!node || !inner) return;
-    const stay = () => { if (follows.current) node.scrollTop = node.scrollHeight; };
+    const stay = () => { if (follows.current && node.clientHeight) node.scrollTop = node.scrollHeight; };
     const observer = new ResizeObserver(stay);
     observer.observe(node);
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    setThoughts({});
-    follows.current = true;
-    setAway(false);
+  const thoughtState = useRef(thoughts);
+  thoughtState.current = thoughts;
+  const inputSeen = useRef(lastInput);
+  useLayoutEffect(() => {
+    const key = JSON.stringify([workspace.folder, workspace.sessionId]);
+    const previous = readingPositions.get(key);
     const node = scroller.current;
-    if (node) node.scrollTop = node.scrollHeight;
-  }, [workspace.sessionId]);
+    setThoughts(previous?.thoughts ?? {});
+    follows.current = !previous || previous.follow;
+    setAway(!follows.current);
+    if (node) {
+      node.scrollTop = previous && !previous.follow ? previous.top : node.scrollHeight;
+      lastTop.current = node.scrollTop;
+    }
+    inputSeen.current = lastInput;
+    return () => {
+      readingPositions.delete(key);
+      if (readingPositions.size >= 32) readingPositions.delete(readingPositions.keys().next().value!);
+      readingPositions.set(key, { top: lastTop.current, follow: follows.current, thoughts: thoughtState.current });
+    };
+  }, [workspace.folder, workspace.sessionId]);
+  useEffect(() => {
+    if (lastInput !== null && inputSeen.current !== lastInput && scroller.current) {
+      follows.current = true;
+      setAway(false);
+      scroller.current.scrollTop = scroller.current.scrollHeight;
+    }
+    inputSeen.current = lastInput;
+  }, [lastInput]);
 
   const toLatest = () => {
     const node = scroller.current;
@@ -513,23 +621,32 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun, onEditFro
       className="talk-scroll"
       ref={scroller}
       data-test="talk-scroll"
+      onClickCapture={event => {
+        if (event.target instanceof Element && event.target.closest('summary,[data-test="steps-toggle"]')) follows.current = false;
+      }}
       onScroll={() => {
         const node = scroller.current;
         if (!node) return;
-        follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+        if (node.scrollHeight - node.scrollTop - node.clientHeight < 80) follows.current = true;
+        else if (node.scrollTop < lastTop.current) follows.current = false;
+        lastTop.current = node.scrollTop;
         setAway(!follows.current);
       }}
     >
       <div className="talk" ref={content} data-test="talk">
+        <span className="sr-only" aria-live="polite" aria-atomic="true">{!running && last?.kind === 'turn' ? last.answer?.text : ''}</span>
+        {failedCheckpoint !== null && <p className="caption" role="alert" data-tone="warn">
+          {words.hint.work.noCheckpoint} {failedCheckpoint}
+        </p>}
         <Services.Provider value={services}>
-        <WorkflowCards.Provider value={{ workspace, calls: runCalls, onOpen: onOpenRun ?? (id => void workspace.getRun(id).catch(workspace.fail)) }}>
+        <WorkflowCards.Provider value={workflowCards}>
         <Acts.Provider value={acts}>
         <Thoughts.Provider value={thoughtsOf}>
         <EditFrom.Provider value={onEditFrom ?? null}>
         {drawn.map(entry => entry.kind === 'beside'
           ? <div className="command-said" key={`said-${entry.said.id}`} data-test="command-said">
               <div className="caption"><SquareTerminal size={12} aria-hidden="true" /><code>{entry.said.line}</code></div>
-              <pre className="block" tabIndex={0}>{entry.said.text}</pre>
+              <CommandAnswer output={entry.said} workspace={workspace} />
             </div>
           : entry.kind === 'turn'
           ? <TurnView

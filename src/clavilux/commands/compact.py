@@ -10,7 +10,7 @@ does it, between two turns, and says what came of it.
 
 from clavilux import cancellation
 from clavilux.agent import Agent, AgentBusyError
-from clavilux.commands import COMMANDS, Command
+from clavilux.commands import COMMANDS, Command, CommandReply
 from clavilux.compaction import COMPACTION, Outcome
 from clavilux.kernel import Context
 
@@ -38,8 +38,10 @@ def told(outcome: Outcome) -> str:
         return f"The conversation is as it was: {outcome.error}. {size}"
     did: list[str] = []
     if outcome.summarised:
-        gave = _so_many(outcome.summarised, "message gave", "messages gave")
+        gave = _so_many(outcome.summarised - outcome.dropped, "message gave", "messages gave")
         did.append(f"{gave} way to a summary")
+    if outcome.dropped:
+        did.append(f"the oldest {outcome.dropped} messages were omitted from the summary")
     if outcome.trimmed:
         cut = _so_many(outcome.trimmed, "long result of a tool was", "long results of tools were")
         did.append(f"{cut} cut down to the beginning and the end")
@@ -67,7 +69,15 @@ def apply(ctx: Context, config: object) -> None:
         except cancellation.CancelledFromInside:
             # The agent was told to stop, and the work with it. Nobody stopped this command.
             return _STOPPED
-        return told(outcome)
+        return CommandReply(
+            told(outcome),
+            kind="compact",
+            changed=outcome.changed,
+            before=outcome.before,
+            after=outcome.after,
+            error=outcome.error,
+            dropped=outcome.dropped,
+        )
 
     ctx.use(COMMANDS).registry.add(
         ctx,

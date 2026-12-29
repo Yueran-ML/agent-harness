@@ -1,3 +1,4 @@
+import { serviceLanguage, localizeApprovalReason } from '../messages/serviceText';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, ShieldQuestion } from 'lucide-react';
 import type { PendingApproval } from '../useWorkspace';
@@ -18,38 +19,24 @@ import { consentOf, scopeOf } from './tell';
  * next question. In its first moment nothing answers a card, neither a key
  * nor a click, because either may have been on its way to something else.
  */
-function localizeApprovalReason(reason: string, whyLabel: string): string {
-  const isZh = whyLabel === '为什么要问';
-  const isJa = whyLabel === '確認する理由';
-  if (!isZh && !isJa) return reason;
-  if (reason === 'No rule allows this command, and nothing holds it here.') {
-    return isZh
-      ? '没有放行该命令的权限规则，且当前未启用命令隔离。'
-      : 'このコマンドを許可するルールがなく、サンドボックスによる隔離も有効になっていません。';
+function visibleControls(text: string): string {
+  return text.replace(/[\p{Cf}\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/gu,
+    character => '\\u{' + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0') + '}');
+}
+
+function detailsOf(approval: PendingApproval): string {
+  if (approval.arguments && (approval.tool === 'edit' || approval.tool === 'write')) {
+    return [approval.target, approval.arguments].filter(Boolean).join('\n\n');
   }
-  if (reason === 'No rule allows calls of this tool.') {
-    return isZh ? '没有放行该工具调用的权限规则。' : 'このツールの呼び出しを許可するルールがありません。';
-  }
-  if (reason === 'No rule can allow this command: it is not of the plain shape that can be taken apart with certainty.') {
-    return isZh
-      ? '该命令包含复杂语法结构，无法被权限规则自动拆解核验。'
-      : 'コマンドの構文が複雑なため、ルールで安全に分解・検証できません。';
-  }
-  if (reason === 'A workflow starts agents that may read and change files and spend money.') {
-    return isZh
-      ? '工作流会启动多个 Agent，可能读写文件并产生调用费用。'
-      : 'ワークフローは複数のエージェントを起動し、ファイルの読み書きや API 費用が発生する場合があります。';
-  }
-  if (reason === 'A hook wants somebody asked about this call.') {
-    return isZh ? '自定义 Hook 要求在执行此调用前先征得确认。' : 'フックにより、この呼び出しの前に確認が求められています。';
-  }
-  const ruleMatch = /^The rule (.+) wants somebody to be asked first\.$/.exec(reason);
-  if (ruleMatch) {
-    return isZh
-      ? `权限规则 ${ruleMatch[1]} 要求在执行前先征得确认。`
-      : `ルール ${ruleMatch[1]} により、実行前の確認が求められています。`;
-  }
-  return reason;
+  const text = approval.target || approval.arguments || approval.summary;
+  if (approval.tool !== 'workflow') return text;
+  return text.replace(/<workflow-preview>\n([\s\S]+?)\n<\/workflow-preview>/g, (original, json) => {
+    try {
+      const { script, ...settings } = JSON.parse(json);
+      if (typeof script !== 'string') return original;
+      return JSON.stringify(settings, null, 2) + '\n\n' + script;
+    } catch { return original; }
+  });
 }
 
 export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, onForRun, keys = true }: {
@@ -81,7 +68,9 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, on
   useEffect(() => {
     if (!keys) return;
     const onKey = (event: KeyboardEvent) => {
-      if (!isYes(keyOf(event)) || document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented || !isYes(keyOf(event)) || document.querySelector('dialog[open]')) return;
+      const focus = document.activeElement;
+      if (focus && focus !== document.body && focus.id !== 'composer' && !focus.closest('.consent')) return;
       event.preventDefault();
       answer('allowed-once');
     };
@@ -90,8 +79,10 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, on
   });
 
   const scope = approval.run_id ? null : scopeOf(words, approval);
-  const sentence = consentOf(words, approval.tool);
-  const text = approval.target ?? approval.summary;
+  const merge = approval.tool === 'workflow' && approval.target?.startsWith('merge the worktree ');
+  const clone = approval.reason?.includes('This clones a voice from a recording.');
+  const sentence = merge ? words.hint.mergeWorktree : consentOf(words, approval.tool);
+  const text = visibleControls(detailsOf(approval));
 
   const forRun = () => {
     if (answered || !settled(shownAt.current, Date.now())) return;
@@ -110,10 +101,13 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, on
 
     {about && <p className="consent-about">{about}</p>}
     <p className="consent-what">{sentence}</p>
+    {!!approval.risks?.length && <p role="alert" data-tone="warn">
+      {approval.risks.map(risk => words.hint.risks[risk]).join(' · ')}
+    </p>}
     <pre className="block consent-target" tabIndex={0} data-test="consent-target">{text}</pre>
-    {approval.reason && <details className="aside">
+    {approval.reason && <details className="aside" open={!!(merge || clone || approval.risks?.length)}>
       <summary><ChevronRight size={13} aria-hidden="true" />{words.label.whyItAsks}</summary>
-      <p className="consent-why">{localizeApprovalReason(approval.reason, words.label.whyItAsks)}</p>
+      <p className="consent-why">{clone ? words.hint.clonePermission : visibleControls(localizeApprovalReason(approval.reason, serviceLanguage(words)))}</p>
     </details>}
 
     <div className="consent-actions">

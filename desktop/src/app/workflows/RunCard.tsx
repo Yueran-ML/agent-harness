@@ -26,7 +26,10 @@ export function PhaseBar({ phase }: { phase: WorkflowPhase }) {
       <span className="workflow-bar-running" style={{ width: width(phase.running) }} />
       <span className="workflow-bar-failed" style={{ width: width(phase.failed) }} />
     </div>
-    <span className="caption">{labels.Done} {phase.done}/{phase.total} · {labels.Running} {phase.running} · {labels.Failed} {phase.failed}</span>
+    <span className="caption">{labels.Done} {phase.done}/{phase.total} · {labels.Running} {phase.running} · {labels.Failed} {phase.failed}
+      {!!phase.stopped && <> · {labels.Stopped} {phase.stopped}</>}
+      {!!phase.interrupted && <> · {labels.Interrupted} {phase.interrupted}</>}
+    </span>
   </div>;
 }
 

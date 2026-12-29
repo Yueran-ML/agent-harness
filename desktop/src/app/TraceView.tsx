@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowDown, Check, ChevronRight, Copy, Search, X } from 'lucide-react';
 import type { SessionEvent, Usage, WorkflowAgentEvents } from '../protocol';
+import { classifyModelFailure, classifyTurnEnd } from '../outcomes';
+import { sayModelFailure, sayTurn } from '../words';
 import { projectEvents } from '../state';
 import type { Workspace } from '../useWorkspace';
 import { useWords } from './locale';
@@ -231,7 +233,16 @@ export type TraceSource = Pick<Workspace, 'events' | 'projection' | 'sessionId'>
 
 export function TraceView({ workspace, locale }: { workspace: TraceSource; locale: string }) {
   const words = useWords();
-  const trace = useMemo(() => traceOf(workspace.events, workspace.projection), [workspace.events, workspace.projection]);
+  const trace = useMemo(() => traceOf(workspace.events, workspace.projection, cause => {
+    switch (cause.kind) {
+      case 'attempt': return sayModelFailure(words, classifyModelFailure(cause.failure), cause.provider).what;
+      case 'retry': return words.wait.retried(cause.delayMs / 1000, cause.attempt);
+      case 'turn-end': return sayTurn(words, classifyTurnEnd(cause.reason, cause.detail))?.what;
+      case 'compaction-failed': return words.notice.compactionFailed.what + ' ' + cause.detail;
+      case 'compaction-interrupted': return words.notice.compactionInterrupted.what;
+      case 'cut-off': return words.model.cutOff.what;
+    }
+  }), [workspace.events, workspace.projection, words]);
   const [shown, setShown] = useState<ReadonlySet<TraceKind>>(() => new Set(SHOWN_AT_FIRST));
   const [onlyWrong, setOnlyWrong] = useState(false);
   const [typed, setTyped] = useState('');
@@ -246,6 +257,7 @@ export function TraceView({ workspace, locale }: { workspace: TraceSource; local
   const content = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const follows = useRef(true);
+  const lastTop = useRef(0);
 
   // A search looks once the keys have stopped for a moment.
   useEffect(() => {
@@ -286,7 +298,7 @@ export function TraceView({ workspace, locale }: { workspace: TraceSource; local
     setFolded(new Set());
     setMarked(null);
     const node = scroller.current;
-    if (node) node.scrollTop = node.scrollHeight;
+    if (node) { node.scrollTop = node.scrollHeight; lastTop.current = node.scrollTop; }
   }, [workspace.sessionId]);
 
   /**
@@ -351,6 +363,7 @@ export function TraceView({ workspace, locale }: { workspace: TraceSource; local
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const rows = [...(content.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])];
     const at = rows.findIndex(node => node === document.activeElement);
+    if (at < 0 && document.activeElement !== event.currentTarget) return;
     const next = rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)))];
     if (!next) return;
     event.preventDefault();
@@ -421,7 +434,7 @@ export function TraceView({ workspace, locale }: { workspace: TraceSource; local
           ref={searchBox}
           className="field"
           value={typed}
-          placeholder={words.label.trace.search}
+          placeholder={`${words.label.trace.search} (/)`}
           aria-label={words.label.trace.search}
           spellCheck={false}
           onChange={event => setTyped(event.target.value)}
@@ -456,7 +469,9 @@ export function TraceView({ workspace, locale }: { workspace: TraceSource; local
         onScroll={() => {
           const node = scroller.current;
           if (!node) return;
-          follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_END;
+          if (node.scrollHeight - node.scrollTop - node.clientHeight < NEAR_END) follows.current = true;
+          else if (node.scrollTop < lastTop.current) follows.current = false;
+          lastTop.current = node.scrollTop;
           setAway(!follows.current);
         }}
         onKeyDown={onListKey}

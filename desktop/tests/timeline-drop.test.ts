@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { dropMedia, dropMode, materialLength } from '../src/studio/timeline/drop';
+import { sourceTime, threePoint } from '../src/studio/timeline/editKeys';
 import { media, timeline } from './timeline-fixture';
 
 describe('media placement lengths', () => {
+  it('backtimes on absolute frame boundaries when a frame takes fractional ticks', () => {
+    const rate = { num: 30, den: 1 };
+    const item = { ...media, facts: { ...media.facts, duration: { ticks: 1000, scale: 1000 } }, mark_out: sourceTime(2, rate, 1000) };
+    const placed = threePoint({ ...timeline(), rate }, { media: item, frame: 0, rate }, { in: 20, out: 21 }, 0);
+    expect(placed.material).toMatchObject({ length: 1, from: { ticks: 33, scale: 1000 } });
+  });
+  it('routes a nested multicam drop to targeted tracks and rejects self-nesting', () => {
+    const t = timeline();
+    const targets = { video_track: 'v1', audio_track: 'a1' };
+    expect(dropMedia(t, 4, [], [], 'v1', targets, 17, undefined, 'mcam')?.ops).toEqual([{
+      edit: 'overwrite', source: { kind: 'nested', timeline: 'mcam' }, at: 17, timeline: t.id, ...targets,
+    }]);
+    expect(dropMedia(t, 4, [], [], 'v1', targets, 17, undefined, t.id)).toBeNull();
+  });
   it('matches whole source ticks at fractional rates and never adds an end frame beyond the media', () => {
     const item = { ...media, facts: { ...media.facts, duration: { ticks: 9001, scale: 3000 } } };
     expect(materialLength(item, { num: 24000, den: 1001 })).toBe(71);

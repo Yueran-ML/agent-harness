@@ -51,7 +51,15 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from clavilux.kernel import Context
-from clavilux.llm.adapters.common import events, failure_of, retry_after_ms, secret_of
+from clavilux.llm.adapters.common import (
+    billing_error,
+    error_body,
+    events,
+    failure_of,
+    over_window,
+    retry_after_ms,
+    secret_of,
+)
 from clavilux.llm.credentials import trimmed
 from clavilux.llm.runtime import LLM, LlmError
 from clavilux.llm.types import (
@@ -76,7 +84,7 @@ from clavilux.llm.types import (
     UsageChunk,
     UserMessage,
 )
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 
 __all__ = ["Config", "OpenAIChat", "apply", "build_body", "inject", "name"]
 
@@ -204,6 +212,7 @@ class _CachedTokens(BaseModel):
 class _Usage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    total_tokens: int | None = None
     prompt_cache_hit_tokens: int | None = None
     prompt_tokens_details: _CachedTokens | None = None
 
@@ -504,9 +513,18 @@ class _Translator:
                 )
             ) from error
         if event.error is not None:
-            raise LlmError(LlmFailure(message=event.error.message, code="SERVER"))
+            code = "SERVER"
+            if billing_error(event.error.code, event.error.message):
+                code = "QUOTA"
+            elif str(event.error.code) in {"401", "invalid_api_key", "authentication_error"}:
+                code = "AUTH"
+            elif str(event.error.code) in {"429", "rate_limit_exceeded"}:
+                code = "RATE_LIMIT"
+            elif over_window(event.error.code, event.error.message):
+                code = "CONTEXT_WINDOW_EXCEEDED"
+            raise LlmError(LlmFailure(message=event.error.message, code=code))
         if event.usage is not None:
-            self._usage = _usage(event.usage)
+            self._usage = _usage(event.usage, google=self._adapter == "google")
         for choice in event.choices:
             if choice.index != 0:
                 # A request may ask for several replies. Only the first one is read.
@@ -620,14 +638,19 @@ class _Translator:
         yield BlockEnd(index=index, replay_state=state)
 
 
-def _usage(raw: _Usage) -> Usage:
+def _usage(raw: _Usage, *, google: bool = False) -> Usage:
     cached = raw.prompt_cache_hit_tokens
     if cached is None and raw.prompt_tokens_details is not None:
         cached = raw.prompt_tokens_details.cached_tokens
     cached = cached or 0
+    output = raw.completion_tokens
+    if google and raw.total_tokens is not None and raw.prompt_tokens > 0:
+        # A Gemini total may include thinking absent from completion_tokens.
+        # Prompt tokens already include cache hits.
+        output = max(output, raw.total_tokens - raw.prompt_tokens)
     return Usage(
         input_tokens=max(raw.prompt_tokens - cached, 0),
-        output_tokens=raw.completion_tokens,
+        output_tokens=output,
         cache_read_tokens=cached,
     )
 
@@ -639,18 +662,22 @@ def _refusal(response: httpx.Response) -> LlmFailure:
     text = response.text
     message = text or f"HTTP {status} {response.reason_phrase}"
     try:
-        error = _ErrorBody.model_validate_json(text).error
+        error = _ErrorBody.model_validate_json(error_body(text)).error
     except ValidationError:
         pass
     else:
         message = error.message
         lowered = message.lower()
-        if error.code == "insufficient_quota":
+        if billing_error(error.code, message):
             code = "QUOTA"
-        elif status == 400 and (
-            error.code == "context_length_exceeded" or "context length" in lowered
-        ):
+        elif "api key not valid" in lowered or "invalid api key" in lowered:
+            code = "AUTH"
+        elif over_window(error.code, message):
             code = "CONTEXT_WINDOW_EXCEEDED"
+    if status == 429 and billing_error(None, message):
+        code = "QUOTA"
+    if status == 413 or (code != "QUOTA" and over_window(None, message)):
+        code = "CONTEXT_WINDOW_EXCEEDED"
     return LlmFailure(
         message=message,
         code=code,
@@ -707,7 +734,7 @@ class OpenAIChat:
             headers=config.headers,
             timeout=httpx.Timeout(config.connect_timeout_seconds, read=None),
             transport=transport,
-            proxy=None if transport is not None else proxy_for(config.base_url, os.environ),
+            **http_options(config.base_url, os.environ, transport),
         )
 
     @property
@@ -718,6 +745,10 @@ class OpenAIChat:
     async def aclose(self) -> None:
         """Close the connections to the service."""
         await self._client.aclose()
+
+    def takes_pictures(self, model: str) -> bool:
+        """Whether this model accepts images as input."""
+        return _sees(self._config, model)
 
     async def stream(self, request: LlmRequest) -> AsyncIterator[Chunk]:
         """Yield the chunks of the reply to ``request``.

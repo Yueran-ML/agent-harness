@@ -32,14 +32,14 @@ import { laneIndex, laneRange, type Item } from './clipIndex';
  *   elements between them: where they would have more, the lanes with the most go coarse until
  *   they do not, and such a lane comes back only where there is room for it under `relief`.
  *
- * The budget is what keeps a draw near a frame of 60 Hz. Measured on the film of 8000 clips
+ * The budget is what keeps a draw near a frame of 60 Hz. Measured on the video of 8000 clips
  * (2026-11-21, jsdom, `large-project.perf.test.tsx`), 441 to 597 elements of the weight they had
  * then, 15 to 20 nodes each, drew a scroll or a zoom at 175 to 205 ms at the 95th percentile:
  * about 0.35 ms an element. At the widths of such a zoom, ten to seventy pixels, a clip is now one
  * to six nodes (by reading; eighteen only where it is 64 pixels wide or more, see `CLIP_DETAIL`),
  * and one that the window holds whole is not drawn again by a scroll. Taken at a fifth of the
  * cost, 0.07 ms (an estimate, until the perf test is run), 240 elements are 17 ms, a frame. 240
- * also holds every clip of the film with three minutes in the window (about 210, a hundred to
+ * also holds every clip of the video with three minutes in the window (about 210, a hundred to
  * two hundred and thirty pixels each, where names are read), so that zoom stays all elements.
  */
 export const COARSE = {

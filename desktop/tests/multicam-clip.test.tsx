@@ -68,6 +68,12 @@ const main = (fields: { locked?: boolean } = {}): TimelineModel => ({
 });
 const project = () => [main(), container()];
 const names = () => timelineNames(project());
+const withSecondAudio = () => {
+  const second = container();
+  second.tracks.push(track('a2', 'audio', [clip('c23', 0, 300)]));
+  second.multicam!.angles[1] = { ...second.multicam!.angles[1], audio: 'a2' };
+  return timelineNames([main(), second]);
+};
 const waves = () => new Waveforms({ call: vi.fn(), onEvent: () => () => {} } as unknown as Pick<EngineBridge, 'call' | 'onEvent'>, 1);
 const text = (key: keyof typeof multicamClipEn) => multicamClipEn[key];
 
@@ -305,8 +311,8 @@ describe('the keys of a multicam clip', () => {
   });
 
   it('take a clip chosen at the playhead first, and the highest track of picture else', () => {
-    expect(multicamKeyEdit({ kind: 'cut', angle: 1 }, main(), 110, ['c10'], names(), 'both')).toMatchObject({ clips: ['c10'] });
-    expect(multicamKeyEdit({ kind: 'cut', angle: 1 }, main(), 110, ['c1'], names(), 'both')).toMatchObject({ clips: ['c9'] });
+    expect(multicamKeyEdit({ kind: 'cut', angle: 0 }, main(), 110, ['c10'], names(), 'both')).toMatchObject({ clips: ['c10'] });
+    expect(multicamKeyEdit({ kind: 'cut', angle: 0 }, main(), 110, ['c1'], names(), 'both')).toMatchObject({ clips: ['c9'] });
   });
 
   it('do nothing where no multicam clip is at the playhead, or where it has no such angle', () => {
@@ -318,7 +324,9 @@ describe('the keys of a multicam clip', () => {
     const send = vi.fn<(edit: Edit) => void>();
     const matchFrame = vi.fn(() => true);
     const context = { timeline: main(), frame: 110, selected: [], names: names(), focus: 'timeline' as const, actions: { which: 'audio' as const, matchFrame }, send };
-    expect(multicamKeyDown(key('2', 'Digit2'), context)).toBe(true);
+    expect(multicamKeyDown(key('2', 'Digit2'), context)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(multicamKeyDown(key('2', 'Digit2'), { ...context, names: withSecondAudio() })).toBe(true);
     expect(send).toHaveBeenCalledWith({ edit: 'cut_angle', timeline: 't1', clips: ['c9'], at: 110, angle: 1, which: 'audio', linked: true });
     expect(multicamKeyDown(key('f', 'KeyF'), context)).toBe(true);
     expect(matchFrame).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), expect.objectContaining({ id: 'c9' }), 110);
@@ -328,12 +336,12 @@ describe('the keys of a multicam clip', () => {
 });
 
 describe('a multicam clip on the timeline of a page', () => {
-  const setup = (actions: MulticamActions = { openTimeline: vi.fn(), matchFrame: vi.fn(() => true) }) => {
+  const setup = (actions: MulticamActions = { openTimeline: vi.fn(), matchFrame: vi.fn(() => true) }, subjects = names()) => {
     const call = vi.fn<EngineBridge['call']>(async () => ({ ok: true, result: { revision: 18, done: [], names: {} } }));
     const props = { timeline: main(), media: MEDIA, bridge: { call, onEvent: () => () => {} }, session: 1, revision: 17, frame: 110, playing: false, onSeek: vi.fn() };
     // A view as wide as a window's, so that the clip at frame 100 is drawn as an element.
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
-    render(<NestedTimelines.Provider value={names()}><MulticamClipActions.Provider value={actions}><Timeline {...props} /></MulticamClipActions.Provider></NestedTimelines.Provider>);
+    render(<NestedTimelines.Provider value={subjects}><MulticamClipActions.Provider value={actions}><Timeline {...props} /></MulticamClipActions.Provider></NestedTimelines.Provider>);
     return { call, actions };
   };
   const item = (id: string) => document.querySelector<HTMLElement>(`[data-test="menu-${id}"]`)!;
@@ -344,7 +352,7 @@ describe('a multicam clip on the timeline of a page', () => {
     fireEvent.contextMenu(document.querySelector('[data-clip="c9"]')!, { clientX: 200, clientY: 50 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Flatten Multicam Clip' }));
     await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'flatten_multicam', timeline: 't1', clips: ['c9'], linked: true }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'flatten_multicam', timeline: 't1', clips: ['c9'], linked: true }] }, { expectedSession: 1 });
   });
 
   it('switches the angle of its picture from the submenus of its right-click menu', async () => {
@@ -355,7 +363,7 @@ describe('a multicam clip on the timeline of a page', () => {
     fireEvent.click(item('switch-multicam-video'));
     fireEvent.click(item('switch-multicam-video-0'));
     await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c9'], angle: 0, which: 'video', linked: true }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c9'], angle: 0, which: 'video', linked: true }] }, { expectedSession: 1 });
   });
 
   it('opens the multicam clip on the timeline from its right-click menu', async () => {
@@ -367,14 +375,14 @@ describe('a multicam clip on the timeline of a page', () => {
   });
 
   it('cuts and switches at the playhead with 1, switches with Alt+2, and matches the frame with F', async () => {
-    const { call, actions } = setup();
+    const { call, actions } = setup(undefined, withSecondAudio());
     await settle();
     fireEvent.keyDown(document.querySelector('.timeline')!, { key: '1', code: 'Digit1' });
     await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'cut_angle', timeline: 't1', clips: ['c9'], at: 110, angle: 0, which: 'both', linked: true }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'cut_angle', timeline: 't1', clips: ['c9'], at: 110, angle: 0, which: 'both', linked: true }] }, { expectedSession: 1 });
     fireEvent.keyDown(document.querySelector('.timeline')!, { key: '™', code: 'Digit2', altKey: true });
     await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c9'], angle: 1, which: 'both', linked: true }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c9'], angle: 1, which: 'both', linked: true }] }, { expectedSession: 1 });
     fireEvent.keyDown(document.querySelector('.timeline')!, { key: 'f', code: 'KeyF' });
     expect(actions.matchFrame).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), expect.objectContaining({ id: 'c9' }), 110);
   });

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Gauge, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -49,8 +49,8 @@ type Tab = 'source' | 'video' | 'audio' | 'file' | 'effects';
  * nodes of its composition (`ClipEffects`), and the effects of the clips of sound chosen (`InsertSlots`). Where the page can open
  * the Fusion page (`onFusion`), it has a button that opens that clip there.
  *
- * Above the tabs is the name of the clips chosen: a name of a clip's own, in this timeline only, or without one the
- * name of its media (Reference Manual 20, p. 879). Written anew it names the clips chosen; left empty, or written as
+ * Above the tabs is the name of the selected clips: a name of a clip's own, in this timeline only, or without one the
+ * name of its media (Reference Manual 20, p. 879). Written anew it names the selected clips; left empty, or written as
  * the media is named, the clip has no name of its own again.
  */
 export function Inspector({ bridge, session, revision, timeline, media, clips: ids, transition: transitionId, cue: cueId = null, onSpeed, frame = 0, onSeek = () => {}, onCurves, onFusion }: {
@@ -60,7 +60,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
   /** Open the Curve Editor of the page. */
   onCurves?: () => void;
   /** Open the Fusion page on the one clip of picture chosen. */
-  onFusion?: () => void;
+  onFusion?: (clip: string) => void;
 }) {
   const words = useWords();
   const t = useFairlightText();
@@ -106,6 +106,10 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
   const [tab, setTab] = useState<Tab>('video');
   const shown = tabs.includes(tab) ? tab : tabs[0];
   // A new choice of clips starts at the first tab that it has.
+  const audioDrafts = useRef(new Map<string, import('./AudioConfig').AudioDraft>());
+  const subject = JSON.stringify([session, timeline?.id, chosen.all.map(item => item.id), transitionId, cueId]);
+  useEffect(() => setRefusal(null), [subject]);
+  useEffect(() => { audioDrafts.current.clear(); }, [session]);
   const tabKey = tabs.join(' ');
   const firstTab = tabs[0] ?? 'video';
   useEffect(() => { setTab(firstTab); }, [tabKey, firstTab]);
@@ -118,7 +122,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
       : clip.source.kind === 'title' ? clip.source.text : words.label.studio.timeline.color;
   const name = (clip: Clip) => clip.name ?? mediaName(clip);
   const commonName = chosen.all.length > 0 && chosen.all.every(clip => name(clip) === name(chosen.all[0])) ? name(chosen.all[0]) : null;
-  /** Name the clips chosen: each that is not named so already, in one transaction; nothing written takes the names of their own away. */
+  /** Name the selected clips: each that is not named so already, in one transaction; nothing written takes the names of their own away. */
   const rename = (text: string) => void commit(now => {
     const locations = clipLocations(now);
     const ops = chosen.all.flatMap(({ id }) => {
@@ -169,7 +173,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
       </div>
       {chosen.locked && <p className="caption" data-test="inspector-locked">{words.hint.studio.inspector.locked}</p>}
       <TextField key={chosen.all.map(clip => clip.id).join(' ')} name="clip_name" label={mt('Clip name')} value={commonName} allowEmpty disabled={chosen.locked} onCommit={rename} />
-      {/* The multicam clip that the clips chosen are cut from, and the angles of their picture and sound: nothing for other clips. */}
+      {/* The multicam clip that the selected clips are cut from, and the angles of their picture and sound: nothing for other clips. */}
       <ClipMulticam clips={[...chosen.video.map(clip => ({ clip, kind: 'video' as const })), ...chosen.audio.map(clip => ({ clip, kind: 'audio' as const }))]}
         timeline={timeline} commit={commit} locked={chosen.locked} />
       {tabs.length > 1 && <div className="inspector-tabs" role="tablist" aria-label={words.label.studio.editPage.inspector}>
@@ -179,8 +183,10 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
         {shown === 'effects' && chosen.video.length > 0 && <ClipEffects key={JSON.stringify([session, timeline.id, chosen.video.map(clip => clip.id)])}
           clips={chosen.video} timeline={timeline} media={media} commit={commit} bridge={bridge} session={session} revision={revision} frame={frame}
           onSeek={onSeek} onFusion={onFusion} />}
-        {shown === 'effects' && chosen.audio.map(clip => <section key={clip.id} aria-label={clip.id}><strong>{name(clip)}</strong><InsertSlots bridge={bridge} session={session} revision={revision} timeline={timeline} target={{clip:clip.id}} seconds={frame * timeline.rate.den / timeline.rate.num} inline /></section>)}
-        {shown === 'file' && <AudioConfig key={JSON.stringify([session, timeline.id, chosen.audio.map(clip => clip.id)])}
+        {(shown === 'audio' || shown === 'effects') && chosen.audio.some(clip => clip.source.kind === 'nested') &&
+          <p role="note" className="caption">{words.label.studio.nestedSoundTools}</p>}
+        {shown === 'effects' && chosen.audio.filter(clip => clip.source.kind !== 'nested').map(clip => <section key={clip.id} aria-label={name(clip)}><strong>{name(clip)}</strong><InsertSlots bridge={bridge} session={session} revision={revision} timeline={timeline} target={{clip:clip.id}} seconds={frame * timeline.rate.den / timeline.rate.num} inline /></section>)}
+        {shown === 'file' && <AudioConfig drafts={audioDrafts.current} key={JSON.stringify([session, timeline.id, chosen.audio.map(clip => clip.id)])}
           clips={chosen.audio.filter(clip => clip.source.kind === 'media')} timeline={timeline} media={media} commit={commit} bridge={bridge} session={session} />}
         {shown === 'source' && titles.length > 0 && <ClipTitle clips={titles} timeline={timeline} commit={commit} media={media} frame={frame} onSeek={onSeek} />}
         {shown === 'source' && colors.length > 0 && <ClipColor clips={colors} commit={commit} />}
@@ -207,7 +213,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
     </>;
   }
   return <div className="inspector" data-test="inspector">
-    {refusal && <div className="inspector-problem" role="alert">
+    {refusal && <div className="inspector-problem" style={{ position: 'sticky', top: 0, zIndex: 3, background: 'var(--ink-1)' }} role="alert" >
       <p>{refusal.text}{refusal.longest !== null && <span> {words.hint.studio.inspector.longest(refusal.longest)}</span>}</p>
       {refusal.longest !== null && refusal.onLongest && <button type="button" className="btn btn-quiet" data-test="use-longest" disabled={!found || found.track.locked}
         onClick={() => { const { onLongest, longest } = refusal; setRefusal(null); onLongest?.(longest!); }}>{labels.useLongest(refusal.longest)}</button>}

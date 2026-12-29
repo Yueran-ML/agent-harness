@@ -351,7 +351,7 @@ describe('the Caption Style of a subtitle track', () => {
     expect([...select('caption-animation').options].map(option => option.textContent)).toEqual(['None', 'Word Highlight', 'Pop', 'Karaoke', 'Word by Word']);
     expect(one('caption-timed').textContent).toBe('1 / 2');
     expect(one('caption-burn-note').textContent)
-      .toBe('The style is drawn in the viewer and burned into an export. Subtitle files written beside it carry the text alone.');
+      .toBe('To export the style shown in the viewer, select one track and turn on Burn into video. SRT files contain text only.');
     cleanup();
     mount(subtitles({ caption_style: STYLED, cues }));
     expect(row('caption-highlight').querySelector('input[type="color"]')).not.toBeNull();

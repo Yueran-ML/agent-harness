@@ -35,7 +35,16 @@ def _listed(tools: Tools) -> str:
     lines: list[str] = []
     for tool in tools.registry.values():
         told = tool.description.strip().partition("\n")[0]
-        lines.append(f"{tool.name.ljust(width)}  ({_DOES[tool.effect]})  {told}")
+        effect = _DOES[tool.effect]
+        if tool.name.startswith("mcp__"):
+            effect = "calls an MCP server"
+        elif tool.name.startswith("github_"):
+            effect = "calls GitHub"
+        elif tool.name.startswith("web_"):
+            effect = "sends a web request"
+        elif tool.name == "computer":
+            effect = "controls the desktop. Stop with the pointer at top left"
+        lines.append(f"{tool.name.ljust(width)}  ({effect})  {told}")
     return "\n".join(lines)
 
 

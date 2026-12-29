@@ -3,13 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
+  workflow_call:
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +26,7 @@ jobs:
         # The agent runs on all three. The studio of video, whose engine is built for Windows
         # and macOS only for now, is tested by the jobs below.
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.11", "3.12"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
 
@@ -64,6 +65,7 @@ jobs:
           CLAVILUX_REQUIRE_DOCKER: ${{ runner.os == 'Linux' && '1' || '' }}
           # So do the tests that make films with ffmpeg.
           CLAVILUX_REQUIRE_FFMPEG: ${{ runner.os == 'Linux' && '1' || '' }}
+          CLAVILUX_TEST_DISPLAY: ${{ runner.os == 'Windows' && '1' || '' }}
 
       - name: Coverage
         run: uv run python -m coverage report
@@ -80,9 +82,7 @@ jobs:
 
   # The page of the desktop application (desktop/): its types, and its tests as the author runs
   # them, in jsdom, on Windows and on macOS, since some tests of the packaging run only on the
-  # system that they are of. The tests that time how long the page takes to draw (the project
-  # "perf", *.perf.test.tsx) are left out: the runner shares its processor, and a frame of 60 Hz
-  # is no measure there. Nothing of the engine is built: the tests that read what the engine wrote
+  # system that they are of. The Windows job also checks large project performance with broad budgets. Nothing of the engine is built: the tests that read what the engine wrote
   # read its data files, which are in the checkout. On macOS the host of the studio's view
   # (native/view-host/view_host.m), which otherwise only the packaging builds, is built as the
   # packaging builds it, every warning an error.
@@ -123,6 +123,14 @@ jobs:
 
       - name: Test
         run: npx vitest run --project unit
+
+      - name: Large projects
+        if: runner.os == 'Windows'
+        run: npx vitest run --project perf
+
+      - name: Minimum window size
+        if: runner.os == 'Windows'
+        run: npm run build && npm run test:layout
 
   # The engine of video (engine/), in Rust, against FFmpeg 9.0: see .github/scripts/ffmpeg.sh for
   # where it comes from. On Windows that is the LGPL build that the package brings, Clavilux's own
@@ -294,7 +302,7 @@ jobs:
           echo "CLAVILUX_ENGINE=$program" >> "$GITHUB_ENV"
 
       - name: Test
-        run: uv run pytest --junitxml=junit.xml tests/video/test_engine.py tests/apps/test_video_command.py
+        run: uv run pytest --junitxml=junit.xml tests/video tests/apps/test_video_command.py
         env:
           CLAVILUX_REQUIRE_ENGINE: "1"
           CLAVILUX_REQUIRE_FFMPEG: "1"
@@ -334,6 +342,7 @@ jobs:
       # runner.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       FFMPEG_VERSION: "9.0.3"
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
       # The OpenColorIO that clavilux-ocio links, as engine/crates/ocio/ci/build-ocio.sh knows it.
       OCIO_VERSION: "2.6.0"
       # As on Windows, lcms2-sys compiles its own Little CMS, and links none that pkg-config finds.
@@ -355,10 +364,43 @@ jobs:
       # the compiler and the versions of the formulae that they link. No folder on the way to
       # ffmpeg is named ffmpeg: a test of the server finds ffprobe by putting ffprobe for every
       # ffmpeg in the path of CLAVILUX_FFMPEG.
+      - name: FFmpeg 9.0 for macOS, its key in the cache
+        if: runner.os == 'macOS'
+        id: ffmpeg-macos
+        env:
+          RECIPE: ${{ hashFiles('.github/scripts/ffmpeg-lgpl-macos.sh', '.github/scripts/ffmpeg-pins.sh') }}
+        run: |
+          version="$(awk -F= '$1 == "ffmpeg_version" { print $2; exit }' ../.github/scripts/ffmpeg-pins.sh)"
+          xcode="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+          echo "key=ffmpeg-$version-lgpl-$ImageOS-xcode$xcode-macos$MACOSX_DEPLOYMENT_TARGET-$RECIPE" >> "$GITHUB_OUTPUT"
+          echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg-lgpl-$version" >> "$GITHUB_ENV"
+
+      - name: FFmpeg 9.0 for macOS from the cache
+        if: runner.os == 'macOS'
+        id: ffmpeg-macos-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.FFMPEG_DIR }}
+          key: ${{ steps.ffmpeg-macos.outputs.key }}
+
+      - name: FFmpeg 9.0 for macOS, built when the cache has none
+        if: runner.os == 'macOS' && steps.ffmpeg-macos-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install meson ninja cmake
+          bash ../.github/scripts/ffmpeg-lgpl-macos.sh --prefix "$FFMPEG_DIR" --work-dir "$RUNNER_TEMP/ffmpeg-build"
+          rm -rf "$RUNNER_TEMP/ffmpeg-build"
+
+      - name: FFmpeg 9.0 for macOS into the cache
+        if: runner.os == 'macOS' && steps.ffmpeg-macos-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.FFMPEG_DIR }}
+          key: ${{ steps.ffmpeg-macos.outputs.key }}
+
       - name: FFmpeg, its key in the cache
         id: ffmpeg
         run: |
-          recipe="$(for license in lgpl gpl; do
+          recipe="$(for license in gpl; do
             bash ../.github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" --recipe
           done)"
           echo "$recipe"
@@ -376,7 +418,7 @@ jobs:
       - name: FFmpeg, built when the cache has none
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
-          for license in lgpl gpl; do
+          for license in gpl; do
             bash ../.github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" \
               --prefix "$LIBAV/$license" --work-dir "$RUNNER_TEMP/ffmpeg-build"
           done
@@ -393,16 +435,16 @@ jobs:
 
       # pkg-config finds the LGPL build, and the engine and its tests load its libraries by their
       # install names. The engine takes the ffmpeg of its proxies from CLAVILUX_PROXY_FFMPEG,
-      # since FFMPEG_DIR, where it looks otherwise, is not set on macOS. The GPL build makes the
+      # using the same build as desktop packaging. The GPL build makes the
       # media of the tests, and comes first on PATH for the tests that run `ffmpeg` by its name.
       # Each ffmpeg says its version, which it can only if the libraries that it links are there.
       - name: FFmpeg for the steps that follow
         run: |
-          echo "PKG_CONFIG_PATH=$LIBAV/lgpl/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "CLAVILUX_PROXY_FFMPEG=$LIBAV/lgpl/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$FFMPEG_DIR/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "CLAVILUX_PROXY_FFMPEG=$FFMPEG_DIR/bin/ffmpeg" >> "$GITHUB_ENV"
           echo "CLAVILUX_FFMPEG=$LIBAV/gpl/bin/ffmpeg" >> "$GITHUB_ENV"
           echo "$LIBAV/gpl/bin" >> "$GITHUB_PATH"
-          "$LIBAV/lgpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
+          "$FFMPEG_DIR/bin/ffmpeg" -hide_banner -version | sed -n 1p
           "$LIBAV/gpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
 
       # OpenColorIO, which clavilux-ocio links statically from OCIO_DIR, built by
@@ -541,6 +583,7 @@ jobs:
         shell: bash
     env:
       FFMPEG_VERSION: "9.0.3"
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
       # As in the job engine-macos, so that the key of the builds of FFmpeg comes out the same here.
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -559,10 +602,43 @@ jobs:
       - name: Libraries of Homebrew
         run: brew install --quiet pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx
 
+      - name: FFmpeg 9.0 for macOS, its key in the cache
+        if: runner.os == 'macOS'
+        id: ffmpeg-macos
+        env:
+          RECIPE: ${{ hashFiles('.github/scripts/ffmpeg-lgpl-macos.sh', '.github/scripts/ffmpeg-pins.sh') }}
+        run: |
+          version="$(awk -F= '$1 == "ffmpeg_version" { print $2; exit }' .github/scripts/ffmpeg-pins.sh)"
+          xcode="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+          echo "key=ffmpeg-$version-lgpl-$ImageOS-xcode$xcode-macos$MACOSX_DEPLOYMENT_TARGET-$RECIPE" >> "$GITHUB_OUTPUT"
+          echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg-lgpl-$version" >> "$GITHUB_ENV"
+
+      - name: FFmpeg 9.0 for macOS from the cache
+        if: runner.os == 'macOS'
+        id: ffmpeg-macos-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.FFMPEG_DIR }}
+          key: ${{ steps.ffmpeg-macos.outputs.key }}
+
+      - name: FFmpeg 9.0 for macOS, built when the cache has none
+        if: runner.os == 'macOS' && steps.ffmpeg-macos-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install meson ninja cmake
+          bash .github/scripts/ffmpeg-lgpl-macos.sh --prefix "$FFMPEG_DIR" --work-dir "$RUNNER_TEMP/ffmpeg-build"
+          rm -rf "$RUNNER_TEMP/ffmpeg-build"
+
+      - name: FFmpeg 9.0 for macOS into the cache
+        if: runner.os == 'macOS' && steps.ffmpeg-macos-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.FFMPEG_DIR }}
+          key: ${{ steps.ffmpeg-macos.outputs.key }}
+
       - name: FFmpeg, its key in the cache
         id: ffmpeg
         run: |
-          recipe="$(for license in lgpl gpl; do
+          recipe="$(for license in gpl; do
             bash .github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" --recipe
           done)"
           echo "$recipe"
@@ -580,7 +656,7 @@ jobs:
       - name: FFmpeg, built when the cache has none
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
-          for license in lgpl gpl; do
+          for license in gpl; do
             bash .github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" \
               --prefix "$LIBAV/$license" --work-dir "$RUNNER_TEMP/ffmpeg-build"
           done
@@ -600,9 +676,8 @@ jobs:
       # PATH, with ffprobe beside its ffmpeg, to make the films.
       - name: FFmpeg for the steps that follow
         run: |
-          echo "FFMPEG_DIR=$LIBAV/lgpl" >> "$GITHUB_ENV"
           echo "$LIBAV/gpl/bin" >> "$GITHUB_PATH"
-          "$LIBAV/lgpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
+          "$FFMPEG_DIR/bin/ffmpeg" -hide_banner -version | sed -n 1p
           "$LIBAV/gpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
 
       - uses: actions/download-artifact@v8
@@ -618,7 +693,7 @@ jobs:
           echo "CLAVILUX_ENGINE=$program" >> "$GITHUB_ENV"
 
       - name: Test
-        run: uv run pytest --junitxml=junit.xml tests/video/test_engine.py tests/apps/test_video_command.py
+        run: uv run pytest --junitxml=junit.xml tests/video tests/apps/test_video_command.py
         env:
           CLAVILUX_REQUIRE_ENGINE: "1"
           CLAVILUX_REQUIRE_FFMPEG: "1"

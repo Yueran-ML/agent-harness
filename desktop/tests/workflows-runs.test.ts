@@ -110,7 +110,7 @@ describe('rows and words', () => {
   });
 
   it('says money in the same currency order and precision as the Python view', () => {
-    expect(moneyText({ USD: 1.234, CNY: 4.5, EUR: 3, GBP: 0 })).toBe('¥4.50 + €3.00 + 0.00 GBP + $1.23');
+    expect(moneyText({ USD: 1.234, CNY: 4.5, EUR: 3, GBP: 0 })).toBe('CNY 4.50 + €3.00 + 0.00 GBP + $1.23');
     expect(moneyText({})).toBe('');
   });
 

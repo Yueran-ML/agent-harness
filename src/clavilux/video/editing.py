@@ -266,6 +266,60 @@ def _filled(batch: Sequence[dict[str, Any]], target: str) -> None:
             one.setdefault("timeline", target)
 
 
+_CLIP_WRITES = frozenset(
+    {
+        "set_clip",
+        "remove_clip",
+        "insert_clip",
+        "set_clip_keys",
+        "splice_clip_keys",
+        "set_retime",
+        "set_clip_ai",
+        "set_clip_cache",
+        "set_stabilize",
+        "set_stabilize_settings",
+        "set_fusion",
+        "add_fusion_node",
+        "remove_fusion_node",
+        "connect_fusion",
+        "disconnect_fusion",
+        "set_fusion_node",
+        "set_fusion_keys",
+        "splice_fusion_keys",
+        "set_clip_raw",
+    }
+)
+
+
+def _check_clip_locks(project: Mapping[str, Any], ops: Sequence[Mapping[str, Any]]) -> None:
+    """Check basic writes at the revision being applied, including earlier lock changes."""
+    locked: dict[tuple[str, str], bool] = {}
+    tracks: dict[tuple[str, str], str] = {}
+    for timeline in project.get("timelines", []):
+        on = str(timeline.get("id"))
+        for track in timeline.get("tracks", []):
+            track_id = str(track.get("id"))
+            locked[on, track_id] = bool(track.get("locked"))
+            for clip in track.get("clips", []):
+                tracks[on, str(clip.get("id"))] = track_id
+    for index, op in enumerate(ops):
+        kind = op.get("op")
+        on = str(op.get("timeline"))
+        if kind == "set_track" and type(op.get("locked")) is bool:
+            locked[on, str(op.get("id"))] = bool(op["locked"])
+        if kind not in _CLIP_WRITES:
+            continue
+        target = str(op.get("clip", op.get("id")))
+        track_id = tracks.get((on, target), "")
+        for affected in {track_id, str(op.get("track", ""))}:
+            if affected and locked.get((on, affected)):
+                raise EngineError(
+                    f"Track {affected} is locked. Unlock it before changing clips.",
+                    code=-32602,
+                    data={"reason": "locked", "index": index, "track": affected},
+                )
+
+
 def _started(batch: Sequence[dict[str, Any]]) -> None:
     """Start each timeline that a batch adds at ``01:00:00:00``, unless it says where it starts.
 
@@ -349,10 +403,17 @@ def _taken_at(reference: Any) -> dict[str, str]:
 
 
 def _applied(change: Applied) -> dict[str, Any]:
-    return asdict(change)
+    result = asdict(change)
+    if not change.sidecars_kept:
+        result.pop("sidecars_kept")
+    if change.made_by is None:
+        result.pop("made_by")
+    return result
 
 
-def _cues(timeline: Mapping[str, Any], transcripts: Mapping[str, Transcript]) -> list[CueItem]:
+def _cues(
+    timeline: Mapping[str, Any], transcripts: Mapping[str, Transcript], media_id: str | None = None
+) -> list[CueItem]:
     """The subtitles of what the dialogue track says, of every media of it that is transcribed.
 
     Sentence chunks on their actual clips, including repeated, sped-up and reversed takes, in
@@ -361,6 +422,19 @@ def _cues(timeline: Mapping[str, Any], transcripts: Mapping[str, Transcript]) ->
     subtitles.
     """
     track = story.dialogue_track(timeline)
+    if media_id is not None:
+        track = next(
+            (
+                str(one["id"])
+                for kind in ("audio", "video")
+                for one in timeline.get("tracks", [])
+                if one.get("kind") == kind
+                and any(c.get("source", {}).get("media") == media_id for c in one.get("clips", []))
+            ),
+            None,
+        )
+        if track is None:
+            return []
     if track is None:
         raise ProjectError("the timeline has no dialogue track to make subtitles from")
     told = story.telling(timeline, track, transcripts)
@@ -392,6 +466,14 @@ def _cues(timeline: Mapping[str, Any], transcripts: Mapping[str, Transcript]) ->
     return edits.untangled(items)
 
 
+class _ProjectLock(asyncio.Lock):
+    async def __aenter__(self) -> None:
+        try:
+            await asyncio.wait_for(self.acquire(), timeout=8)
+        except TimeoutError:
+            raise ProjectError("Another call is active in this project. Try again later.") from None
+
+
 class Editor:
     """One connection, with serialized multi-call analysis/story operations."""
 
@@ -399,20 +481,53 @@ class Editor:
         self.engine = engine
         self.directory = engine.directory
         self.transcriber = transcriber
-        self.lock = asyncio.Lock()
+        self.lock = _ProjectLock()
 
     async def timeline(self, id: str | None = None) -> dict[str, Any]:
         """Resolve an explicit timeline, or the only timeline in the project."""
         _, project = await self.engine.project()
         return _timeline(project, id)
 
-    async def imported(self, paths: Sequence[Path], bin: str | None = None) -> str:
+    async def render_snapshot(
+        self, timeline: str | None
+    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        """Resolve the timeline and all its media in one project snapshot."""
+        revision, project = await self.engine.project()
+        return revision, project, _timeline(project, timeline)
+
+    async def imported(
+        self, paths: Sequence[Path], bin: str | None = None, rate: edits.Rate | None = None
+    ) -> str:
         """Import the whole batch into its bin as one history step."""
-        revision, added = await self.engine.imported(paths, bin=bin)
-        return receipt({"revision": revision, "added": added})
+        gaps: list[Any] = []
+        warnings: list[Any] = []
+        revision, added = await self.engine.imported(
+            paths, bin=bin, rate=rate.model_dump() if rate else None, gaps=gaps, warnings=warnings
+        )
+        files: list[dict[str, Any]] = [
+            {"path": str(path), "id": id} for path, id in zip(paths, added, strict=False)
+        ]
+        with contextlib.suppress(EngineError, LookupError):
+            _, project = await self.engine.project()
+            for file in files:
+                file["duration"] = _media(project, file["id"])["facts"]["duration"]
+        return receipt(
+            {
+                "revision": revision,
+                "added": added,
+                "files": files,
+                "gaps": gaps,
+                "warnings": warnings,
+            }
+        )
 
     async def edited(
-        self, operations: Sequence[Mapping[str, Any]], timeline: str | None = None
+        self,
+        operations: Sequence[Mapping[str, Any]],
+        timeline: str | None = None,
+        *,
+        revision: int | None = None,
+        session: int | None = None,
     ) -> str:
         """Only fill omitted timeline targets; the engine interprets every edit.
 
@@ -434,17 +549,22 @@ class Editor:
         """
         batch = _each(operations, titles.sourced)
         _started(batch)
-        if any(titles.is_set_title(one) for one in batch):
-            return receipt(_applied(await self._titled(batch, timeline)))
+        if any(titles.is_set_title(one) or one.get("op") in _CLIP_WRITES for one in batch):
+            return receipt(_applied(await self._titled(batch, timeline, revision, session)))
         if any(_timeline_left_out(one) for one in batch):
             _filled(batch, (await self.timeline(timeline))["id"])
-        return receipt(_applied(await self.engine.apply(batch)))
+        return receipt(_applied(await self.engine.apply(batch, revision=revision, session=session)))
 
-    async def _titled(self, batch: Sequence[Mapping[str, Any]], timeline: str | None) -> Applied:
-        """Send a batch with ``set_title``, worked out from the project as it is read.
+    async def _titled(
+        self,
+        batch: Sequence[Mapping[str, Any]],
+        timeline: str | None,
+        revision: int | None,
+        session: int | None,
+    ) -> Applied:
+        """Check clip locks and expand titles at the revision being edited.
 
-        It is sent at the revision that it was worked out from, and worked out again where
-        another client changed the project meanwhile.
+        A tool's explicit snapshot must never be rebased onto another client's changes.
         """
 
         def build(project: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -452,13 +572,30 @@ class Editor:
             if any(_timeline_left_out(one) for one in ops):
                 _filled(ops, _timeline(project, timeline)["id"])
 
+            changed_titles: set[tuple[str, str]] = set()
+
             def work(one: Mapping[str, Any]) -> dict[str, Any]:
                 if not titles.is_set_title(one):
                     return dict(one)
-                return titles.titled(one, _timeline(project, str(one.get("timeline"))))
+                key = str(one.get("timeline")), str(one.get("clip"))
+                if key in changed_titles:
+                    raise titles.TitleError("Combine edits to the same title in a single set_title")
+                changed_titles.add(key)
+                return titles.titled(one, _timeline(project, key[0]))
 
-            return _each(ops, work)
+            expanded = _each(ops, work)
+            _check_clip_locks(project, expanded)
+            return expanded
 
+        if revision is not None:
+            current, project = await self.engine.project()
+            if current != revision:
+                raise EngineError(
+                    "the project changed; read video_info again",
+                    code=-32001,
+                    data={"reason": "stale_revision"},
+                )
+            return await self.engine.apply(build(project), revision=revision, session=session)
         done, _ = await grading.applied(self.engine, build)
         return done
 
@@ -477,9 +614,16 @@ class Editor:
             written(path, story.of_track(target, track, transcripts, revision))
 
         await asyncio.to_thread(write)
-        return receipt(
-            {"path": str(path), "timeline": target["id"], "track": track, "revision": revision}
-        )
+        nested = [
+            clip["id"]
+            for clip in story.track_of(target, track).get("clips", [])
+            if clip.get("source", {}).get("kind") == "nested"
+        ]
+        result = {"path": str(path), "timeline": target["id"], "track": track, "revision": revision}
+        if nested:
+            result["nested_clips_not_transcribed"] = nested
+            result["note"] = "Read the source timeline for dialogue from nested clips."
+        return receipt(result)
 
     async def applied(
         self, timeline: str | None = None, *, dry: bool = False, pause_most_ms: int | None = None
@@ -557,7 +701,7 @@ class Editor:
             check(source)
         digest: str = item["identity"]["digest"]
         known = words.kept_words(self.directory, digest)
-        reused = known is not None and not again
+        reused = known is not None and not again and (not language or language == known.language)
         target = _timeline(project, timeline) if subtitles is not None else None
         if target is not None:
             found = next((t for t in target["tracks"] if t["id"] == subtitles), None)
@@ -566,7 +710,8 @@ class Editor:
         if not reused:
             if self.transcriber is None:
                 raise TranscriptionError(
-                    "set CLAVILUX_WHISPER_MODEL to a faster-whisper model before transcribing"
+                    "download a speech model in Settings for engine transcription, or "
+                    "set CLAVILUX_WHISPER_MODEL for local faster-whisper"
                 )
             if item["facts"].get("audio") is None:
                 raise TranscriptionError(f"media {id} has no sound")
@@ -605,6 +750,7 @@ class Editor:
         report: dict[str, Any] = {
             "media": id,
             "reused": reused,
+            "language": known.language,
             "words": len(known.words),
             "sentences": len(known.sentences),
             "path": str(words.words_path(self.directory, digest)),
@@ -617,9 +763,12 @@ class Editor:
             now = target
 
             def cued() -> list[CueItem]:
-                return _cues(now, words.transcripts_of(self.directory, project))
+                return _cues(now, words.transcripts_of(self.directory, project), id)
 
             items = await asyncio.to_thread(cued)
+            if not items:
+                report["subtitles_error"] = "No cues for this track; existing subtitles unchanged."
+                return receipt(report)
             report.update(
                 _applied(
                     await self.engine.apply(
@@ -659,7 +808,9 @@ class Editor:
         codec: Literal["h264", "hevc", "prores", "av1", "dnxhr"],
         quality: Literal["high", "medium", "small"],
         subtitle_tracks: Sequence[str],
+        burn_subtitles: bool = False,
         replace: bool,
+        revision: int | None = None,
         told: Callable[[Progress], object] | None = None,
         frames: tuple[int, int] | None = None,
         audio: RenderAudio | None = None,
@@ -679,7 +830,11 @@ class Editor:
         """
         path.parent.mkdir(parents=True, exist_ok=True)
         if settings is not None:
-            job = await self.engine.render_settings(settings, path, replace=replace)
+            if revision is not None:
+                settings = {**settings, "revision": revision}
+            job = await self.engine.render_settings(
+                settings, path, replace=replace, session=self.engine.session
+            )
         else:
             job = await self.engine.render(
                 timeline,
@@ -688,7 +843,10 @@ class Editor:
                 quality=quality,
                 frames=frames,
                 subtitle_tracks=subtitle_tracks,
+                subtitle_formats=["srt", "burned"] if burn_subtitles else None,
                 replace=replace,
+                revision=revision,
+                session=self.engine.session,
                 audio=audio,
                 video=video,
             )
@@ -708,9 +866,12 @@ class Editor:
         files = [*films, *(str(file) for file in beside)]
         return receipt({**asdict(done), "files": files, **(more or {})})
 
-    async def undone(self, *, redo: bool = False) -> str:
+    async def undone(
+        self, *, redo: bool = False, revision: int | None = None, session: int | None = None
+    ) -> str:
         """Undo or redo the shared project's last transaction, whoever made it."""
-        done = await (self.engine.redo() if redo else self.engine.undo())
+        step = self.engine.redo if redo else self.engine.undo
+        done = await step(revision=revision, session=session)
         return receipt(
             {"changed": done is not None, "redo": redo, **(_applied(done) if done else {})}
         )
@@ -831,7 +992,12 @@ class Editor:
                 "revision": revision,
                 "bins": project["bins"],
                 "media": [
-                    {**item, **_starts_at(item), "transcribed": item["id"] in transcripts}
+                    {
+                        **item,
+                        **_starts_at(item),
+                        "transcribed": item["id"] in transcripts
+                        or words.engine_digest(item) is not None,
+                    }
                     for item in project["media"]
                 ],
                 "timelines": listed,
@@ -949,7 +1115,12 @@ class Editor:
             head["revision"] = found.revision
             transcripts = words.transcripts_of(self.directory, {"media": found.items})
             items = [
-                {**item, **_starts_at(item), "transcribed": item["id"] in transcripts}
+                {
+                    **item,
+                    **_starts_at(item),
+                    "transcribed": item["id"] in transcripts
+                    or words.engine_digest(item) is not None,
+                }
                 for item in found.items
             ]
             paging = overview.paged(found.total, len(found.items), asked)

@@ -32,6 +32,31 @@ function mount(t = timeline()) {
 }
 
 describe('the timeline display', () => {
+  it('adds video and audio tracks from the plus and confirms deletion of a populated track', async () => {
+    const { call } = mount();
+    for (const kind of ['video', 'audio']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add track' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add ' + kind + ' track' }));
+      await settle();
+      expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'add_track', timeline: 't1', kind }] }, { expectedSession: 1 });
+    }
+    call.mockClear();
+    fireEvent.contextMenu(document.querySelector('.timeline-track-header')!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    expect(call).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete track' }));
+    await settle();
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'remove_track', timeline: 't1', track: 'v1' }] }, { expectedSession: 1 });
+  });
+  it('keeps the linked selection setting across remounts of only the same project and timeline', () => {
+    const { props, unmount } = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Linked selection' }));
+    unmount();
+    const { rerender } = render(<Timeline {...props} />);
+    expect(screen.getByRole('button', { name: 'Linked selection' }).getAttribute('aria-pressed')).toBe('false');
+    rerender(<Timeline {...props} session={2} />);
+    expect(screen.getByRole('button', { name: 'Linked selection' }).getAttribute('aria-pressed')).toBe('true');
+  });
   it('names the keys of its tool bar as a Mac writes them', () => {
     vi.stubGlobal('clavilux', { platform: 'darwin' });
     mount();
@@ -99,10 +124,10 @@ describe('the timeline display', () => {
     expect(music.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(music);
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'a1', mute: false }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'a1', mute: false }] }, { expectedSession: 1 });
     fireEvent.click(screen.getByRole('button', { name: 'Unmute: Voice' }));
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'a2', mute: false, enabled: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'a2', mute: false, enabled: true }] }, { expectedSession: 1 });
   });
   it('locks, mutes and renames through engine transactions; track height is only view state', async () => {
     const t = timeline();
@@ -110,17 +135,17 @@ describe('the timeline display', () => {
     const { call } = mount(t);
     fireEvent.click(screen.getByRole('button', { name: 'Lock: V1' }));
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'v1', locked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'v1', locked: true }] }, { expectedSession: 1 });
     fireEvent.click(screen.getByRole('button', { name: 'Mute: Dialogue' }));
     await settle();
     // The speaker of a track of sound is its mute (schema 4), not Disable Track.
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'a1', mute: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'a1', mute: true }] }, { expectedSession: 1 });
     fireEvent.doubleClick(screen.getByText('V1'));
     const name = screen.getByRole('textbox', { name: 'Name' });
     fireEvent.change(name, { target: { value: 'Wide shot' } });
     fireEvent.keyDown(name, { key: 'Enter' });
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'v1', name: 'Wide shot' }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ op: 'set_track', timeline: 't1', id: 'v1', name: 'Wide shot' }] }, { expectedSession: 1 });
     const before = call.mock.calls.length;
     fireEvent.keyDown(screen.getByRole('separator', { name: 'Track height: V1' }), { key: 'ArrowDown' });
     expect(document.querySelector<HTMLElement>('[data-track="v1"]')?.style.height).toBe('80px');

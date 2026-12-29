@@ -5,6 +5,8 @@
  * is kept, and not asked for.
  */
 import { useState } from 'react';
+import { useFairlightText } from '../fairlight/words';
+import { standardLabel } from '../fairlight/Monitoring';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import type { AudioStandard, Bus, RenderAnchor, RenderCodec, RenderProfile, RenderQuality, RenderRateConversion, RenderScaling, RenderSubtitleFormat, SubtitleTrack, Timeline } from '../engine';
@@ -59,7 +61,7 @@ export function VideoPanel({ form, update, timeline, platform }: PanelProps & { 
       <Pick label={words.render.encoder} value={form.encoder ?? 'auto'}
         options={[{ value: 'auto', label: t('Auto') }, ...encodersOf(form.codec, platform).map(name => ({ value: name, label: name }))]}
         onChange={name => set({ encoder: name === 'auto' ? null : name })} test="deliver-encoder" />
-      {profiles.length > 0 && <Pick label={t('Profile')} value={form.profile ?? 'auto'}
+      {profiles.length > 0 && <Pick label={t('Profile')} hint={words.profileHint} value={form.profile ?? 'auto'}
         options={[{ value: 'auto', label: t('Auto') }, ...profiles.map(profile => ({ value: profile, label: PROFILE_NAMES[profile] }))]}
         onChange={profile => set({ profile: profile === 'auto' ? null : profile as RenderProfile })} test="deliver-profile" />}
       {form.codec === 'prores' && form.profile !== null && ALPHA_PROFILES.includes(form.profile)
@@ -99,7 +101,7 @@ export function VideoPanel({ form, update, timeline, platform }: PanelProps & { 
       {form.rate !== null && <Pick label={t('Frame rate conversion')} value={form.rate.conversion} test="deliver-rate-conversion"
         options={[{ value: 'nearest', label: t('Nearest frame') }, { value: 'blend', label: t('Frame blend') }, { value: 'flow', label: t('Optical flow') }]}
         onChange={conversion => update(old => (old.rate === null ? old : { ...old, rate: { ...old.rate, conversion: conversion as RenderRateConversion } }))} />}
-      <Pick label={t('Rate control')} value={control.bitrate && form.bitrate !== null ? 'bitrate' : 'quality'} test="deliver-rate-control"
+      <Pick label={t('Rate control')} hint={words.rateControlHint} value={control.bitrate && form.bitrate !== null ? 'bitrate' : 'quality'} test="deliver-rate-control"
         options={[{ value: 'quality', label: t('Constant quality') }, { value: 'bitrate', label: t('Bitrate'), disabled: !control.bitrate }]}
         onChange={mode => set({ bitrate: mode === 'bitrate' ? form.bitrate ?? { average: 8_000_000, max: null } : null })} />
       {control.bitrate && form.bitrate !== null ? <>
@@ -127,6 +129,8 @@ export function VideoPanel({ form, update, timeline, platform }: PanelProps & { 
 }
 
 /** The buses of a timeline that an export may render: its main outputs (those that output to no bus) and the bus monitored. */
+import { monoOpus } from './form';
+
 export function renderBuses(timeline: Timeline | null): Bus[] {
   const buses = timeline?.buses ?? [];
   const monitored = timeline?.audio?.monitor ?? null;
@@ -134,7 +138,19 @@ export function renderBuses(timeline: Timeline | null): Bus[] {
 }
 
 /** The Audio panel: the codec of the sound and its rates, which buses are rendered, and Audio Normalization. */
-export function AudioPanel({ form, update, timeline, standards }: PanelProps & { standards: readonly AudioStandard[] }) {
+export function AudioPanel({ form, update, timeline, standards, standardError }: PanelProps & { standards: readonly AudioStandard[]; standardError?: boolean }) {
+  const fairlight = useFairlightText();
+  const standardHint = useWords().label.studio.standardsUnavailable;
+  const preference = timeline?.audio?.loudness?.standard ?? 'ebu_r128';
+  const preferredId = preference === 'aes_streaming' ? 'aes-streaming-dialogue'
+    : preference.startsWith('disney_') ? preference.replace('_', '-').replace('_', '.') : preference.replaceAll('_', '-');
+  const initialStandard = standards.find(row => row.id === preferredId) ?? standards.find(row => row.id === 'ebu-r128') ?? standards[0];
+  const standardName = (item: AudioStandard) => {
+    const name = standardLabel(item.name, fairlight);
+    const status = item.official === false ? fairlight('unofficial') : item.verified === false ? fairlight('unverified') : '';
+    const shown = status && !name.includes(status) ? name + ' · ' + status : name;
+    return item.dialogue ? shown + ' · ' + fairlight('Dialogue standard, measured over the full programme') : shown;
+  };
   const t = useDeliverText();
   const set = (change: Partial<DeliverForm>) => update(old => ({ ...old, ...change }));
   const codec = soundCodecOf(form);
@@ -148,8 +164,8 @@ export function AudioPanel({ form, update, timeline, standards }: PanelProps & {
     <Pick label={t('Audio codec')} value={form.soundCodec !== null && held.includes(form.soundCodec) ? form.soundCodec : 'auto'} test="deliver-sound-codec"
       options={[{ value: 'auto', label: `${t('Auto')} (${SOUND_NAMES[held[0]]})` }, ...held.map(each => ({ value: each, label: SOUND_NAMES[each] }))]}
       onChange={value => set({ soundCodec: value === 'auto' ? null : value as SoundCodec })} />
-    {takesBitrate(codec) && <Pick label={t('Audio bitrate')} value={String(form.soundBitrate)} test="deliver-sound-bitrate"
-      options={SOUND_BITRATES.map(rate => ({ value: String(rate), label: `${rate / 1000} kbps` }))}
+    {takesBitrate(codec) && <Pick label={t('Audio bitrate')} value={String(monoOpus(form, timeline) ? Math.min(form.soundBitrate, 256000) : form.soundBitrate)} test="deliver-sound-bitrate"
+      options={SOUND_BITRATES.filter(rate => !monoOpus(form, timeline) || rate <= 256000).map(rate => ({ value: String(rate), label: `${rate / 1000} kbps` }))}
       onChange={rate => set({ soundBitrate: Number(rate) as DeliverForm['soundBitrate'] })} />}
     {form.extension === 'mxf'
       ? <Row label={t('Sample rate')}><span className="mono">48 kHz</span></Row>
@@ -166,15 +182,16 @@ export function AudioPanel({ form, update, timeline, standards }: PanelProps & {
         checked={form.buses.includes(bus.id)} disabled={!film && form.buses.length > 0 && !form.buses.includes(bus.id)}
         onChange={on => set({ buses: on ? buses.filter(each => each.id === bus.id || form.buses.includes(each.id)).map(each => each.id) : form.buses.filter(each => each !== bus.id) })} />)}
       {buses.length > 0 && form.buses.length === 0 && <p className="caption">{t('With none checked, the bus that is monitored is rendered')}</p>}
-      {several && <p className="caption">{t('Each bus checked is a track of sound of the film')}</p>}
+      {several && <p className="caption">{t('Each bus checked is a audio track of the video')}</p>}
     </fieldset>
     {film && <Tick label={t('One track per channel')} checked={form.splitChannels} onChange={splitChannels => set({ splitChannels })} test="deliver-split" />}
     <Tick label={t('Normalize audio')} checked={normalize !== null && !several} disabled={several || standards.length === 0} test="deliver-normalize"
-      onChange={on => set({ normalize: on ? { standard: standards[0]?.id ?? '', target: null, mode: 'normalize' } : null })} />
+      onChange={on => set({ normalize: on ? { standard: initialStandard?.id ?? '', target: null, mode: 'normalize' } : null })} />
+        {standardError && <p role="alert" className="caption">{standardHint}</p>}
     {several && <p className="caption">{t('Audio is normalized where one bus is rendered')}</p>}
     {normalize !== null && !several && <>
       <Pick label={t('Loudness standard')} value={normalize.standard} test="deliver-standard"
-        options={standards.map(each => ({ value: each.id, label: each.name }))}
+        options={standards.map(each => ({ value: each.id, label: standardName(each) }))}
         onChange={standard => set({ normalize: { ...normalize, standard, target: null } })} />
       <Pick label={t('Normalization')} value={normalize.mode} test="deliver-normalize-mode"
         options={[{ value: 'normalize', label: t('Gain alone') }, { value: 'optimize', label: t('Gain and a limiter') }]}
@@ -192,7 +209,7 @@ export function subtitleTracks(timeline: Timeline | null): SubtitleTrack[] {
   return timeline?.tracks.filter((track): track is SubtitleTrack => track.kind === 'subtitle') ?? [];
 }
 
-const FORMAT_WORDS = { srt: 'SRT file beside the film', vtt: 'WebVTT file beside the film', embedded: 'Track inside the file', burned: 'Burned into the picture' } as const;
+const FORMAT_WORDS = { srt: 'SRT file beside the video', vtt: 'WebVTT file beside the video', embedded: 'Track inside the file', burned: 'Burned into the picture' } as const;
 
 /** The File panel: which subtitle tracks go out, and how each is written. */
 export function SubtitlePanel({ form, update, timeline }: PanelProps) {
@@ -228,13 +245,13 @@ export function BurnPanel({ form, update, onChooseWatermark }: PanelProps & { on
   const alpha = form.alpha && form.codec === 'prores' && form.profile !== null && ALPHA_PROFILES.includes(form.profile);
   if (!form.video) return <div className="deliver-panel" role="tabpanel" data-panel="burn"><p className="caption">{t('The sound alone has no picture to burn anything into')}</p></div>;
   return <div className="deliver-panel" role="tabpanel" data-panel="burn">
-    {alpha && <p className="caption" role="note">{t('A film with alpha takes nothing that is burned in')}</p>}
+    {alpha && <p className="caption" role="note">{t('A video with alpha takes nothing that is burned in')}</p>}
     <Pick label={t('Watermark')} value={mark.kind} disabled={alpha} test="deliver-watermark"
       options={[{ value: 'none', label: t('None') }, { value: 'image', label: t('Picture') }, { value: 'text', label: t('Text') }]}
       onChange={kind => setMark({ kind, size: kind === 'text' ? 0.04 : 0.15 })} />
     {mark.kind === 'image' && <Row label={t('Picture')}>
       <button type="button" className="btn btn-quiet" disabled={alpha} onClick={onChooseWatermark} data-test="deliver-watermark-choose">{t('Choose a picture')}</button>
-      <span className="caption deliver-file-name" title={mark.image?.name}>{mark.image?.name ?? t('No picture chosen')}</span>
+      <span className="caption deliver-file-name" title={mark.image?.name}>{mark.image?.name ?? t('No picture selected')}</span>
     </Row>}
     {mark.kind === 'text' && <Line label={t('Text')} value={mark.text} longest={256} disabled={alpha} onChange={text => setMark({ text })} test="deliver-watermark-text" />}
     {mark.kind !== 'none' && <>
@@ -252,13 +269,15 @@ export function BurnPanel({ form, update, onChooseWatermark }: PanelProps & { on
       <Tick label={t('Frame number')} checked={data.frame} onChange={frame => setData({ frame })} test="deliver-data-frame" />
       <Line label={t('Text')} value={data.text} longest={256} onChange={text => setData({ text })} test="deliver-data-text" />
       <Pick label={t('Position')} value={data.anchor} options={anchors} onChange={anchor => setData({ anchor })} test="deliver-data-anchor" />
+      <Count label={t('Size')} value={Math.round((data.size ?? 0.04) * 100)} min={1} max={50} unit="%" disabled={alpha} test="deliver-data-size"
+        onChange={percent => setData({ size: percent / 100 })} />
       <Tick label={t('Dark box behind the line')} checked={data.background} onChange={background => setData({ background })} test="deliver-data-background" />
     </fieldset>
   </div>;
 }
 
 /**
- * The HDR section: the light of the content (as it is measured while the film is written, given in nits, or measured in a pass
+ * The HDR section: the light of the content (as it is measured while the video is written, given in nits, or measured in a pass
  * of its own first), and beneath it the panel of HDR Vivid (`vivid/VividPanel.tsx`), which owns everything of HDR Vivid: whether
  * its metadata is written, its statistics, its curve, its displays, the parameters of a curve of the user's own, and the plot
  * that follows the playhead of the monitor of the page. The form keeps what the panel gives (`form.vivid`) and hands it on as
@@ -288,7 +307,7 @@ export function HdrPanel({ form, update, timeline, pq, bridge, frame, session, r
       <Count label="MaxCLL" value={form.maxCll} min={1} max={10000} unit="nits" disabled={off} onChange={maxCll => set({ maxCll })} test="deliver-max-cll" />
       <Count label="MaxFALL" value={form.maxFall} min={1} max={10000} unit="nits" disabled={off} onChange={maxFall => set({ maxFall })} test="deliver-max-fall" />
     </>}
-    {form.light === 'measure' && <p className="caption">{lightInStream(form.codec) ? t('The film is drawn once before it is written, which takes about twice as long')
+    {form.light === 'measure' && <p className="caption">{lightInStream(form.codec) ? t('The video is rendered once before it is written, which takes about twice as long')
       : t('This codec says the light in the file alone, so no pass is run first')}</p>}
     <div className="deliver-vivid" data-test="deliver-vivid">
       <VividPanel bridge={bridge} value={form.vivid} onChange={vivid => set({ vivid })} timeline={timeline?.id ?? ''} frame={frame}
@@ -305,7 +324,7 @@ export function AdvancedPanel({ form, update, placeholder, invalid }: PanelProps
   return <div className="deliver-panel" role="tabpanel" data-panel="advanced">
     <Line label={t('Start timecode')} value={form.startTimecode} placeholder={placeholder} mono invalid={invalid} longest={12}
       onChange={startTimecode => update(old => ({ ...old, startTimecode }))} test="deliver-start-timecode" />
-    <p className="caption">{invalid ? t('This is not a timecode at the frame rate of the film') : t('Left empty, the file starts at the timecode of the timeline')}</p>
+    <p className="caption">{invalid ? t('This is not a timecode at the frame rate of the video') : t('Leave empty to use the timeline timecode at the In point')}</p>
     <Tick label={cacheWords['Use render cached images']} checked={form.useRenderCache}
       onChange={useRenderCache => update(old => ({ ...old, useRenderCache }))} test="deliver-use-render-cache" />
   </div>;

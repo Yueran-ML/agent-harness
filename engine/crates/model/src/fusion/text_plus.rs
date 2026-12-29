@@ -15,7 +15,7 @@
 //!
 //! # Characters
 //!
-//! The characters of a Text+ are the Unicode scalars of its text but its line breaks (`\n`),
+//! The characters of a Text+ are the extended grapheme clusters of its text but its line breaks (`\n`),
 //! counted from 0 in the order of the text. Write On counts them so ([`written`]), and so does
 //! the follower ([`follower_rank`], [`follower_delays`]).
 
@@ -414,7 +414,10 @@ impl Default for TextPlus {
 /// How many characters `text` has: its Unicode scalars but its line breaks.
 #[must_use]
 pub fn characters(text: &str) -> usize {
-    text.chars().filter(|character| *character != '\n').count()
+    use unicode_segmentation::UnicodeSegmentation;
+    text.split('\n')
+        .map(|line| line.graphemes(true).count())
+        .sum()
 }
 
 /// Which characters of `count` Write On draws from `start` to `end`, shares of them: the first

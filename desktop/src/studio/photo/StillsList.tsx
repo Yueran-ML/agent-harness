@@ -1,4 +1,7 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { GridSpace, stripPieces } from '../strip';
+import { useWindowed } from '../useWindowed';
+import { itemsIn } from '../windowing';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Check, Import } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { onMac } from '../../app/system';
@@ -24,11 +27,15 @@ export function StillsList({ media, photos, cache, session, album, onAdd, onImpo
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
-  const list = useRef<HTMLUListElement>(null);
+  const windowed = useWindowed<HTMLUListElement>('y');
+  const list = windowed.ref;
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const stills = useMemo(() => media.filter(each => isStill(each)), [media]);
   const order = useMemo(() => stills.map(each => each.id), [stills]);
-  const chosen = order.filter(id => selection.ids.includes(id));
+  const selected = useMemo(() => new Set(selection.ids), [selection.ids]);
+  const chosen = useMemo(() => order.filter(id => selected.has(id)), [order, selected]);
+  const focus = selection.focus === null ? 0 : order.indexOf(selection.focus);
+  const pieces = stripPieces(stills.length, itemsIn(windowed, 32, stills.length), focus < 0 ? [] : [focus], 32, 0);
   const photographed = useMemo(() => new Set(photos.map(photo => photo.media)), [photos]);
   const focusOn = (id: string) => list.current?.querySelector<HTMLElement>(`[data-media="${id}"]`)?.focus();
   // On a Mac ⌘ is held in the place of Ctrl: ⌘A chooses every still there, as a ⌘-click chooses one more.
@@ -40,7 +47,7 @@ export function StillsList({ media, photos, cache, session, album, onAdd, onImpo
       const next = order[Math.max(0, Math.min(order.length - 1, at < 0 ? 0 : at + (event.key === 'ArrowUp' ? -1 : 1)))];
       if (next === undefined) return;
       setSelection(old => (event.shiftKey ? choose(old, order, next, false, true) : { ids: [next], focus: next, anchor: next }));
-      focusOn(next);
+      requestAnimationFrame(() => focusOn(next));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (chosen.length > 0) onAdd(chosen);
@@ -61,9 +68,12 @@ export function StillsList({ media, photos, cache, session, album, onAdd, onImpo
     </header>
     {stills.length === 0
       ? <p className="caption photo-empty" data-test="no-stills">{said.noStills}</p>
-      : <ul ref={list} className="photo-still-list" role="listbox" aria-multiselectable="true" aria-label={labels.stills} onKeyDown={keys}>
-        {stills.map((still, at) => {
-          const isChosen = chosen.includes(still.id);
+      : <ul ref={list} onScroll={windowed.onScroll} className="photo-still-list" role="listbox" aria-multiselectable="true" aria-label={labels.stills} onKeyDown={keys}>
+        {pieces.map(piece => {
+          if (piece.kind === 'space') return <GridSpace key={piece.key} height={piece.width} />;
+          const at = piece.at;
+          const still = stills[at];
+          const isChosen = selected.has(still.id);
           const focused = selection.focus === still.id || (selection.focus === null && at === 0);
           return <li key={still.id} role="option" className="photo-still" aria-selected={isChosen} tabIndex={focused ? 0 : -1}
             data-media={still.id} data-chosen={isChosen || undefined} data-test="still" draggable

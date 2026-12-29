@@ -146,7 +146,7 @@ impl Window {
                 outside: fix(outside, bounds::FEATHER),
             },
         };
-        Self {
+        let mut frozen = Self {
             id: self.id.clone(),
             label: self.label.clone(),
             enabled: self.enabled,
@@ -162,7 +162,44 @@ impl Window {
             opacity: fix(&self.opacity, bounds::OPACITY),
             shape,
             tracking: None,
+        };
+        if let Some(tracking) = &self.tracking {
+            if let Some(m) = tracking.picture_matrix(frame) {
+                let [width, height] = tracking.data.frame_size;
+                #[allow(clippy::cast_precision_loss)]
+                let aspect = width as f64 / height as f64;
+                if let Some([a, b, c, d, x, y]) = t.affine_at(frame, aspect) {
+                    // Use the local affine part at the centre. A static window cannot keep
+                    // a perspective warp, but its centre and the two axis lengths are exact.
+                    let w = m[2][0] * x + m[2][1] * y + m[2][2];
+                    if w > 1e-9 {
+                        let map = |row: usize| (m[row][0] * x + m[row][1] * y + m[row][2]) / w;
+                        let (cx, cy) = (map(0), map(1));
+                        let axis = |u: f64, v: f64| {
+                            let dz = m[2][0] * u + m[2][1] * v;
+                            (
+                                aspect * (m[0][0] * u + m[0][1] * v - cx * dz) / w,
+                                (m[1][0] * u + m[1][1] * v - cy * dz) / w,
+                            )
+                        };
+                        let (xx, xy) = axis(a, b);
+                        let (yx, yy) = axis(c, d);
+                        let (sx, sy) = (xx.hypot(xy), yx.hypot(yy));
+                        if sx.is_finite() && sy.is_finite() && sx > 0.0 && sy > 0.0 {
+                            let fixed = |v: f64, b: Bounds| Param::Fixed(v.clamp(b.low, b.high));
+                            frozen.transform = WindowTransform {
+                                size: fixed(50.0 * (sx * sy).sqrt(), bounds::SIZE),
+                                aspect: fixed(50.0 + 25.0 * (sx / sy).log2(), bounds::ASPECT),
+                                pan: fixed(cx * 100.0, bounds::PAN),
+                                tilt: fixed((1.0 - cy) * 100.0, bounds::TILT),
+                                rotate: fixed(xy.atan2(xx).to_degrees(), bounds::ROTATE),
+                            };
+                        }
+                    }
+                }
+            }
         }
+        frozen
     }
 
     fn check(&self) -> Result<(), OpError> {

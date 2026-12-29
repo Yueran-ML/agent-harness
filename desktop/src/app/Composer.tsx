@@ -1,3 +1,5 @@
+import { serviceLanguage, ZH_COMMAND_SUMMARIES, JA_COMMAND_SUMMARIES } from '../messages/serviceText';
+import { useReturnFocus } from './useReturnFocus';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
 import { ArrowUp, Clock3, Coins, FileImage, FileText, Network, Paperclip, Pencil, SendHorizontal, Square, SquareSlash, Undo2, X } from 'lucide-react';
 import { messageText, type QueuedEntry } from '../state';
@@ -23,44 +25,6 @@ const MOST_HEIGHT = 220;
 
 /** The kinds of picture that can be pasted to go with a message, as a screenshot is. */
 const PASTED_PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-
-const ZH_COMMAND_SUMMARIES: Readonly<Record<string, string>> = {
-  'List the commands.': '列出所有可用命令。',
-  'Sum up the older part of the conversation to make room: /compact [WHAT TO KEEP].': '压缩较早的对话以腾出上下文空间：/compact [要保留的重点]。',
-  'Say what the conversation is made of, and how much room is left.': '查看当前对话的上下文构成与剩余空间。',
-  'Write the conversation into a page of HTML, or of Markdown: /export [md].': '将当前对话导出为 HTML 或 Markdown 文件：/export [md]。',
-  'Go on in a copy of this session, and leave the session as it is.': '基于当前会话创建副本继续对话，保留原会话不变。',
-  'List the MCP servers: how each is connected, and how many tools it has.': '列出已配置的 MCP 服务、连接状态与工具数量。',
-  'Show what the session may do, or change it to a preset.': '查看当前会话权限，或切换权限预设。',
-  'Go into plan mode, where nothing is changed, or out of it.': '进入或退出计划模式（仅制定计划，不修改文件或运行命令）。',
-  'Go back to before a turn: /rewind [N [files|conversation]], /rewind back.': '回退到指定轮次之前：/rewind [N [files|conversation]] 或 /rewind back。',
-  'List the sessions of this directory.': '列出当前项目目录下的历史会话。',
-  'List the skills, and what cannot be used as one.': '列出所有可用 Skill 及加载异常项。',
-  'Hand a skill to the agent: /skill NAME [TASK].': '指定 Agent 使用某个 Skill：/skill NAME [TASK]。',
-  'Show the list of things to do that the agent keeps.': '查看 Agent 当前维护的待办事项列表。',
-  'List the tools of the agent, and how their calls went.': '列出 Agent 可用的工具及调用统计。',
-  'Say whether the last turn did what was asked: /verdict right|wrong [NOTE].': '标记上一轮回复是否符合预期：/verdict right|wrong [备注]。',
-  'List the workflows of this directory, show one, or control it.': '列出、查看或控制当前目录下的工作流。',
-};
-
-const JA_COMMAND_SUMMARIES: Readonly<Record<string, string>> = {
-  'List the commands.': '利用可能なコマンドを一覧表示します。',
-  'Sum up the older part of the conversation to make room: /compact [WHAT TO KEEP].': '古い対話を要約してコンテキストの空きを作ります：/compact [残したい内容]。',
-  'Say what the conversation is made of, and how much room is left.': '現在のコンテキストの内訳と残り容量を表示します。',
-  'Write the conversation into a page of HTML, or of Markdown: /export [md].': '現在の対話を HTML または Markdown に書き出します：/export [md]。',
-  'Go on in a copy of this session, and leave the session as it is.': '現在のセッションを複製して対話を続け、元のセッションはそのまま残します。',
-  'List the MCP servers: how each is connected, and how many tools it has.': 'MCP サーバーの一覧、接続状態、ツール数を表示します。',
-  'Show what the session may do, or change it to a preset.': '現在のセッション権限を表示するか、プリセットを切り替えます。',
-  'Go into plan mode, where nothing is changed, or out of it.': '計画モード（変更や実行を行わず計画のみ作成）を切り替えます。',
-  'Go back to before a turn: /rewind [N [files|conversation]], /rewind back.': '指定したターンの前の状態に戻します：/rewind [N [files|conversation]]、/rewind back。',
-  'List the sessions of this directory.': 'このディレクトリの過去のセッションを一覧表示します。',
-  'List the skills, and what cannot be used as one.': '利用可能なスキルと読み込めなかった項目を一覧表示します。',
-  'Hand a skill to the agent: /skill NAME [TASK].': '指定したスキルをエージェントに渡します：/skill NAME [TASK]。',
-  'Show the list of things to do that the agent keeps.': 'エージェントが管理している TODO リストを表示します。',
-  'List the tools of the agent, and how their calls went.': 'エージェントが使えるツールと呼び出し結果の集計を表示します。',
-  'Say whether the last turn did what was asked: /verdict right|wrong [NOTE].': '直前のターンの結果が期待どおりだったか記録します：/verdict right|wrong [メモ]。',
-  'List the workflows of this directory, show one, or control it.': 'このディレクトリのワークフローを一覧・表示・操作します。',
-};
 
 /**
  * The keyword and the directives in what begins a task, each marked with what the service makes
@@ -162,12 +126,31 @@ export function Composer({
   // The list of commands is open while the line is a slash and the beginning of a name.
   const [closedFor, setClosedFor] = useState<string | null>(null);
   const [chosen, setChosen] = useState(0);
-  const typed = draft.startsWith('/') && !/\s/.test(draft) ? draft.slice(1).toLowerCase() : null;
+  const [showCommands, setShowCommands] = useState(false);
+  const typed = showCommands ? '' : draft.startsWith('/') && !/\s/.test(draft) ? draft.slice(1).toLowerCase() : null;
   const matching = typed === null ? [] : (hello?.commands ?? []).filter(command => command.name.startsWith(typed));
   const listOpen = matching.length > 0 && closedFor !== draft && !unavailable;
   const active = Math.min(chosen, matching.length - 1);
+  useEffect(() => {
+    if (listOpen) document.getElementById('commands')?.querySelector('[aria-selected=true]')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, listOpen, typed]);
   // The list opens above the field, and may reach over the viewer of the studio.
   useOverlay(listOpen);
+  useEffect(() => {
+    if (!listOpen) return;
+    const dismiss = (event: Event) => {
+      if (event.target === field.current || (event.target instanceof Element && event.target.closest('#commands'))) return;
+      setShowCommands(false);
+      setClosedFor(draft);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('focusin', dismiss, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('focusin', dismiss, true);
+    };
+  }, [listOpen, draft, field]);
   useEffect(() => setChosen(0), [typed]);
   // Asked for from outside: the list opens again if it was closed, and on an empty field it
   // opens with every command. Whatever else is written stays as it is.
@@ -175,6 +158,7 @@ export function Composer({
     if (commandsAsked === 0) return;
     setClosedFor(null);
     if (draft.trim() === '' && !running) onDraft('/');
+    else setShowCommands(true);
     field.current?.focus();
   }, [commandsAsked]);
 
@@ -199,18 +183,36 @@ export function Composer({
     // Measured again when the field comes into view, because a hidden one has no height.
   }, [draft, field, unavailable, workspace.hasProject, workspace.loading]);
 
+  useEffect(() => {
+    if (!running || workspace.cancelling || workspace.approval || unavailable) return;
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+          document.querySelector('dialog[open], .shell[data-studio]') ||
+          (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"],[role="menu"]'))) return;
+      event.preventDefault();
+      if (armed) void workspace.cancel();
+      setArmed(!armed);
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [running, workspace.cancelling, workspace.approval, workspace.cancel, unavailable, armed]);
+  const [preparing, setPreparing] = useState(false);
   const submitting = useRef(false);
   const submit = async (now = false) => {
     if (!canSend || submitting.current) return;
     submitting.current = true;
+    setPreparing(true);
     try {
       await (now ? onSend(draft, true) : onSend(draft));
     } finally {
       submitting.current = false;
+      setPreparing(false);
     }
   };
   const fill = (name: string) => {
-    onDraft(`/${name} `);
+    onDraft(`/${name} ${showCommands ? draft : ''}`);
+    setShowCommands(false);
     field.current?.focus();
   };
 
@@ -230,6 +232,7 @@ export function Composer({
         fill(matching[active].name);
         break;
       case 'closeList':
+        setShowCommands(false);
         setClosedFor(draft);
         break;
       case 'send':
@@ -257,12 +260,13 @@ export function Composer({
             : workspace.chat ? words.label.placeholderChat : words.label.placeholderIdle;
   const hint = unavailable ? ''
     : workspace.cancelling ? words.label.stopping
+      : workspace.approval ? words.hint.consentWaiting
       : armed ? words.hint.escAgain
         : returned ? words.hint.returned
           : edited ? words.hint.talk.said.edited
           : declined && running ? words.hint.afterNo
             : attachments.length > 0 && isCommand(draft) ? words.hint.attachments.command
-              : running && draft.trim().startsWith('/') ? words.hint.commandsWhenIdle
+              : running && isCommand(draft) ? words.hint.commandsWhenIdle
                 : running ? words.hint.keysRunning(shortcutOf('Ctrl+Enter')) : words.hint.keysIdle(shortcutOf('Shift+Enter'));
 
   // What a person said and nothing has read yet, with the queue that it waits in. What a plugin put in is not shown here.
@@ -290,8 +294,21 @@ export function Composer({
   // taken meanwhile is gone from the list, and nothing more is said of it.
   const queueWords = words.label.talk.queue;
   const [rewording, setRewording] = useState<{ key: string; text: string } | null>(null);
+  const returnTo = useReturnFocus(rewording?.key ?? null);
   const queueBusy = useRef(false);
+  const [savingQueue, setSavingQueue] = useState(false);
   const idOf = (entry: QueuedEntry) => `${entry.seq}:${entry.index ?? 0}`;
+  const recoverEdit = (text: string) => {
+    const existing = field.current?.value ?? draft;
+    if (text.trim() && text !== existing) onDraft(existing ? text + '\n' + existing : text);
+    setRewording(null);
+    field.current?.focus();
+  };
+  useEffect(() => {
+    if (rewording && !savingQueue && !waiting.some(({ entry }) => idOf(entry) === rewording.key)) {
+      recoverEdit(rewording.text);
+    }
+  }, [waiting, rewording, savingQueue]);
   const withQueue = async (does: () => Promise<void>) => {
     if (queueBusy.current) return;
     queueBusy.current = true;
@@ -305,9 +322,9 @@ export function Composer({
   };
   const withdraw = (entry: QueuedEntry) => withQueue(async () => {
     const text = await workspace.unqueue(entry.seq!, entry.index ?? 0);
-    // What was taken back comes into the field, where nothing is written there.
-    if (text !== null && draft.trim() === '') {
-      onDraft(text);
+    if (text !== null) {
+      const current = field.current?.value ?? draft;
+      onDraft(current ? text + '\n' + current : text);
       field.current?.focus();
     }
   });
@@ -318,9 +335,13 @@ export function Composer({
     if (!(await workspace.prompt(text, true))) onDraft(draft.trim() === '' ? text : `${text}\n${draft}`);
   });
   const reword = (entry: QueuedEntry, text: string) => withQueue(async () => {
-    setRewording(null);
-    if (text.trim() === '' || text === messageText(entry.message)) return;
-    await workspace.requeue(entry.seq!, entry.index ?? 0, text);
+    if (text.trim() === '') return;
+    if (text === messageText(entry.message)) return setRewording(null);
+    setSavingQueue(true);
+    try {
+      if (await workspace.requeue(entry.seq!, entry.index ?? 0, text)) setRewording(null);
+      else recoverEdit(text);
+    } finally { setSavingQueue(false); }
   });
 
   return <div className="composer-area" data-test="composer-area">
@@ -331,7 +352,7 @@ export function Composer({
         if (known && rewording?.key === key) {
           return <li key={key} data-test="queued">
             <Pencil size={12} aria-hidden="true" />
-            <input
+            <textarea rows={2}
               className="field queue-edit"
               value={rewording.text}
               aria-label={queueWords.field}
@@ -340,7 +361,7 @@ export function Composer({
               onChange={event => setRewording({ key, text: event.target.value })}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (event.key === 'Enter') {
+                if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
                   void reword(entry, rewording.text);
                 } else if (event.key === 'Escape') {
@@ -349,9 +370,13 @@ export function Composer({
                   setRewording(null);
                 }
               }}
-              onBlur={() => setRewording(null)}
+              readOnly={savingQueue}
               data-test="queue-edit"
             />
+            <button type="button" className="btn" disabled={savingQueue || !rewording.text.trim()}
+              onClick={() => void reword(entry, rewording.text)}>{words.hint.saveEdit}</button>
+            <button type="button" className="btn" disabled={savingQueue}
+              onClick={() => setRewording(null)}>{words.hint.cancelEdit}</button>
           </li>;
         }
         return <li key={key} data-test="queued">
@@ -375,7 +400,8 @@ export function Composer({
               className="icon-btn"
               aria-label={queueWords.edit}
               title={queueWords.edit}
-              onClick={() => setRewording({ key, text: messageText(entry.message) })}
+              disabled={!!rewording}
+              ref={returnTo(key)} onClick={() => setRewording({ key, text: messageText(entry.message) })}
               data-test="queue-reword"
             >
               <Pencil size={13} />
@@ -440,8 +466,10 @@ export function Composer({
           onClick={() => fill(command.name)}
         >
           <code>/{command.name}</code>
-          <span>{words.label.commands === '命令' ? (ZH_COMMAND_SUMMARIES[command.summary] ?? command.summary)
-            : words.label.commands === 'コマンド' ? (JA_COMMAND_SUMMARIES[command.summary] ?? command.summary)
+          <span>{command.name === 'model' ? words.hint.modelCommand
+            : command.name === 'effort' ? words.hint.effortCommand
+            : serviceLanguage(words) === 'zh' ? (ZH_COMMAND_SUMMARIES[command.summary] ?? command.summary)
+            : serviceLanguage(words) === 'ja' ? (JA_COMMAND_SUMMARIES[command.summary] ?? command.summary)
               : command.summary}</span>
         </button>)}
       </div>}
@@ -490,13 +518,14 @@ export function Composer({
         aria-expanded={listOpen}
         aria-controls={listOpen ? 'commands' : undefined}
         aria-activedescendant={listOpen ? `command-${matching[active].name}` : undefined}
-        onChange={event => { setClosedFor(null); onDraft(event.target.value); }}
+        onChange={event => { setShowCommands(false); setClosedFor(null); onDraft(event.target.value); }}
         onKeyDown={onKeyDown}
         onPaste={event => {
           if (onPastePictures === undefined) return;
           // What comes with text, such as cells of a table that come as a picture too, is pasted as text.
           if (event.clipboardData.getData('text/plain') !== '') return;
           const pictures = Array.from(event.clipboardData.files).filter(file => PASTED_PICTURES.includes(file.type));
+          if (pictures.length !== event.clipboardData.files.length) workspace.fail(words.hint.unavailableFile);
           if (pictures.length === 0) return;
           event.preventDefault();
           onPastePictures(pictures);
@@ -509,8 +538,8 @@ export function Composer({
           className="icon-btn"
           disabled={unavailable || running}
           aria-label={words.label.commands}
-          title={words.label.commands}
-          onClick={() => { setClosedFor(null); onDraft('/'); field.current?.focus(); }}
+          title={`${words.label.commands} (${shortcutOf('Ctrl+K')})`}
+          onClick={() => { setClosedFor(null); if (!draft) onDraft('/'); else if (typed === null) setShowCommands(true); field.current?.focus(); }}
         >
           <SquareSlash size={16} />
         </button>
@@ -569,8 +598,8 @@ export function Composer({
           <Square size={11} fill="currentColor" aria-hidden="true" />
           {workspace.cancelling ? words.label.stopping : words.label.stop}
         </button>}
-        <button type="submit" className="send" data-test="send" disabled={!canSend} aria-label={words.label.send} title={words.label.send}>
-          <ArrowUp size={17} strokeWidth={2.2} />
+        <button type="submit" className="send" data-test="send" disabled={!canSend || preparing} aria-busy={preparing} aria-label={words.label.send} title={words.label.send}>
+          {preparing ? '…' : <ArrowUp size={17} strokeWidth={2.2} />}
         </button>
       </div>
     </form>

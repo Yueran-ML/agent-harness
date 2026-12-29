@@ -65,7 +65,7 @@ mod facts;
 mod gaps;
 mod got;
 mod hdr_preview;
-mod interchange;
+pub(crate) mod interchange;
 mod metadata;
 mod multicam;
 mod overview;
@@ -85,7 +85,9 @@ mod window;
 
 // The loudness of a bus by the offline analysis of the sound, which the AI Audio Assistant sets
 // the main bus by (video spec §15.6).
+#[cfg(test)]
 pub(crate) use sound::bus_loudness;
+pub(crate) use sound::measured_bus;
 
 /// The version of the engine that `hello` answers with.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -154,6 +156,7 @@ pub struct Engine {
     viewer: Viewer,
     /// The transport of the source monitor.
     transport: Transport,
+    passes_drained: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     /// The maker of proxies.
     proxies: Proxies,
     /// What reads the streams of sound of media of a project written before they were read
@@ -241,6 +244,7 @@ pub struct State {
     /// The transport, told when the project changes, so that it lets go of media that was
     /// removed.
     transport: Option<Transport>,
+    proxy_notes: std::collections::BTreeMap<String, Note>,
     /// The maker of proxies, told when the project changes, so that it makes none of media that
     /// was removed.
     proxies: Proxies,
@@ -293,6 +297,8 @@ pub struct Connection {
     queue: queue::Sender,
     /// Set to stop it.
     stop: watch::Sender<bool>,
+    background: BTreeMap<String, watch::Sender<bool>>,
+    pub(crate) still_cancel: Option<watch::Receiver<bool>>,
 }
 
 impl Connection {
@@ -302,6 +308,8 @@ impl Connection {
             kind: None,
             queue,
             stop,
+            background: BTreeMap::new(),
+            still_cancel: None,
         }
     }
 
@@ -402,6 +410,7 @@ impl Engine {
             kicked: Vec::new(),
             transport: None,
             proxies: proxies.clone(),
+            proxy_notes: BTreeMap::new(),
             sidecars: None,
             gesture_last: None,
             next_owned_gesture: 0,
@@ -513,7 +522,8 @@ impl Engine {
         // The timeline monitor draws and mixes what models make through the hooks of video AI.
         transport.use_video(&video_hooks);
         // A pass of the recording of automation (T16) is written as one transaction.
-        transport.on_record(passes_written(&state, limits));
+        let (drained, passes_drained) = std::sync::mpsc::channel();
+        transport.on_record(passes_written(&state, limits, drained));
         let project_now = {
             // Waited for, not only tried: what was made above tells of itself from threads of its
             // own (the queue of renders, the plugins, the refusals of the card), each of which
@@ -637,6 +647,7 @@ impl Engine {
             skipped: garbage_skipped,
         });
         let engine = Engine {
+            passes_drained: std::sync::Mutex::new(Some(passes_drained)),
             state,
             project,
             pid: std::process::id(),
@@ -826,6 +837,21 @@ impl Engine {
         self.renders.stop();
         self.cache_render.stop();
         self.transport.stop();
+        // The monitor closes its only copy of the recording hook after ending the last pass.
+        // Wait without holding State so the commit thread can apply it before the final save.
+        if let Some(done) = self
+            .passes_drained
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            if let Err(error) = done.recv_timeout(std::time::Duration::from_secs(5)) {
+                log(
+                    "automation_record_failed",
+                    &json!({"message": error.to_string()}),
+                );
+            }
+        }
         self.analysis.stop();
         self.proxies.stop();
         self.streams.stop();
@@ -923,17 +949,21 @@ impl Engine {
         }
     }
 
-    /// Tell every client that the project could not be saved.
-    pub async fn report_save_error(&self, message: &str) {
-        let line = rpc::notification_line(
-            "engine.error",
-            &json!({ "message": message, "kind": "save" }),
-        );
+    /// Tell clients of a save failure and when the project can be saved again.
+    pub async fn report_save_status(&self, message: Option<&str>) {
+        let line = if let Some(message) = message {
+            log("save_failed", &json!({ "message": message }));
+            rpc::notification_line(
+                "engine.error",
+                &json!({ "message": message, "kind": "save" }),
+            )
+        } else {
+            rpc::notification_line("engine.saved", &json!({}))
+        };
         let mut state = self.state.lock().await;
         state.broadcast(&line);
         let kicked = std::mem::take(&mut state.kicked);
         drop(state);
-        log("save_failed", &json!({ "message": message }));
         self.log_kicked(kicked);
     }
 
@@ -971,6 +1001,11 @@ impl Engine {
 fn tell_proxy(state: &Mutex<State>, note: &Note, limits: Limits) {
     let line = rpc::notification_line("media.proxy", note);
     let mut state = state.blocking_lock();
+    if matches!(note.state, "queued" | "running" | "failed") {
+        state.proxy_notes.insert(note.media.clone(), note.clone());
+    } else {
+        state.proxy_notes.remove(&note.media);
+    }
     state.broadcast(&line);
     let kicked = std::mem::take(&mut state.kicked);
     drop(state);
@@ -1101,7 +1136,11 @@ fn proxy_made(
 /// takes them in the order the timeline monitor gives them and writes each as one transaction
 /// ([`write_pass`]). The state is taken there, not on the thread of the monitor, which a request
 /// that holds the state may be waiting on.
-fn passes_written(state: &Arc<Mutex<State>>, limits: Limits) -> crate::play::record::Hook {
+fn passes_written(
+    state: &Arc<Mutex<State>>,
+    limits: Limits,
+    drained: std::sync::mpsc::Sender<()>,
+) -> crate::play::record::Hook {
     let (passes, written) = std::sync::mpsc::channel::<crate::play::record::Commit>();
     let state = Arc::clone(state);
     let spawned = std::thread::Builder::new()
@@ -1110,6 +1149,7 @@ fn passes_written(state: &Arc<Mutex<State>>, limits: Limits) -> crate::play::rec
             while let Ok(commit) = written.recv() {
                 write_pass(&state, commit, limits);
             }
+            let _ = drained.send(());
         });
     if let Err(error) = spawned {
         log(
@@ -1596,6 +1636,10 @@ fn tell_sidecar(state: &Mutex<State>, failed: &crate::sidecars::Failed, limits: 
 }
 
 impl State {
+    pub(crate) fn connection_queue(&self, connection: u64) -> Option<queue::Sender> {
+        self.peers.get(&connection).map(|peer| peer.queue.clone())
+    }
+
     /// Queue a line on every connection that said hello. A connection whose queue is full is
     /// closed, so that it never misses a single message and then goes on.
     fn broadcast(&mut self, line: &Line) {
@@ -1618,6 +1662,10 @@ impl State {
     /// Save the project as it is now, and tell everyone what changed, after what a gesture
     /// changed that was held. Gives what was done, as it is written.
     fn publish(&mut self, applied: &Applied) -> Box<RawValue> {
+        self.publish_with_sidecars(applied).0
+    }
+
+    fn publish_with_sidecars(&mut self, applied: &Applied) -> (Box<RawValue>, Vec<String>) {
         self.flush();
         // The streams of media that the engine read (T3c), and what the AI features find of the
         // project that nothing draws (video spec §7.5), change neither picture nor sound: a
@@ -1641,10 +1689,10 @@ impl State {
             &done,
             applied.next_id,
         );
-        self.took_media(&applied.done, &applied.by);
+        let kept = self.took_media(&applied.done, &applied.by);
         self.photos_changed(&applied.done);
         self.video_changed();
-        done
+        (done, kept)
     }
 
     /// Save the project as it is now and draw it, as a transaction of a gesture changed it, and
@@ -1712,7 +1760,17 @@ impl State {
             &done,
             held.next_id,
         );
-        self.took_media(&held.done, &held.by);
+        let kept = self.took_media(&held.done, &held.by);
+        if !kept.is_empty() {
+            self.notify_all(
+                "media.sidecarsKept",
+                &json!({
+                    "revision": held.revision,
+                    "sidecars_kept": kept,
+                    "by": held.by,
+                }),
+            );
+        }
     }
 
     /// Keep the project as it is now, which `applied` made of the one before, and have the
@@ -1776,11 +1834,12 @@ impl State {
     /// their files: the engine has no notion yet of the folders that the agent may write to,
     /// so a change of the agent, and of the command line that it runs, is given as the agent's
     /// with no folders, and is kept in the project alone.
-    fn took_media(&self, done: &[Op], by: &str) {
+    fn took_media(&self, done: &[Op], by: &str) -> Vec<String> {
         let added = done
             .iter()
             .filter_map(|op| match op {
                 Op::AddMedia { media, .. } => Some(media.id.clone()),
+                Op::RelinkMedia { id, .. } | Op::ReplaceMedia { id, .. } => Some(id.clone()),
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -1793,8 +1852,9 @@ impl State {
             } else {
                 crate::sidecars::Writer::Agent { roots: Vec::new() }
             };
-            sidecars.changed(self.history.project(), done, &writer);
+            return sidecars.changed(self.history.project(), done, &writer);
         }
+        Vec::new()
     }
 
     /// Switch the writing of sidecars on or off where `on` says (`raw.configure`), and say
@@ -1965,12 +2025,10 @@ impl State {
         }
         let expected = gesture.last_own.unwrap_or(gesture.base);
         let actual = self.history.revision();
-        if actual != expected {
+        if !self.history.takes_revision(expected, None) {
             return Err(stale_revision(expected, actual));
         }
-        if gesture.last_own.is_some()
-            && self.history.gesture() != Some((gesture.key.as_str(), gesture.base))
-        {
+        if gesture.last_own.is_some() && !gesture.matches_open(self.history.gesture()) {
             return Err(Fault::new(
                 rpc::REFUSED,
                 "the gesture has ended or another gesture replaced it",
@@ -2016,12 +2074,15 @@ impl State {
         })?;
         let applied = &changed.applied;
         let names = names.finish();
+        let mut sidecars_kept = Vec::new();
         let (done, due) = if gesture.is_some() {
             let going_on = self.history.gesture().is_some();
             self.gesture_last = going_on.then_some(now);
             self.publish_in_gesture(applied, !changed.merged, !going_on, now)
         } else {
-            (self.publish(applied), None)
+            let (done, kept) = self.publish_with_sidecars(applied);
+            sidecars_kept = kept;
+            (done, None)
         };
         Ok(PreparedResult {
             revision: applied.revision,
@@ -2029,6 +2090,7 @@ impl State {
             next_id: applied.next_id,
             names,
             clamped: changed.clamped,
+            sidecars_kept,
             due,
         })
     }
@@ -2162,17 +2224,36 @@ impl From<Fault> for Reply {
     }
 }
 
+fn job_lane(kind: Option<Kind>, method: &str) -> Option<&'static str> {
+    match method {
+        "still.import" | "still.import.cancel" if kind == Some(Kind::Desktop) => {
+            Some("still.import")
+        }
+        "media.import" | "media.import.cancel" if kind == Some(Kind::Desktop) => {
+            Some("media.import")
+        }
+        "timeline.import" | "timeline.import.cancel" => Some("timeline.import"),
+        "ai.import" | "ai.import.cancel" => Some("ai.import"),
+        "ai.verify" => Some("ai.verify"),
+        "render.hdr.preview" | "render.hdr.preview.cancel" => Some("render.hdr.preview"),
+        "sound.match_dialogue" | "sound.dialogue_profile" | "sound.measure.cancel" => {
+            Some("sound.measure")
+        }
+        _ => None,
+    }
+}
+
 /// Answer one line that a client sent. Gives why the connection is to be closed, if it is.
 pub async fn handle(
-    engine: &Engine,
+    engine: &Arc<Engine>,
     connection: &mut Connection,
-    line: &[u8],
+    request_bytes: &[u8],
 ) -> Result<(), Refused> {
-    let line = line.strip_suffix(b"\r").unwrap_or(line);
-    if line.iter().all(u8::is_ascii_whitespace) {
+    let request_bytes = request_bytes.strip_suffix(b"\r").unwrap_or(request_bytes);
+    if request_bytes.iter().all(u8::is_ascii_whitespace) {
         return Ok(());
     }
-    let request = match rpc::parse(line) {
+    let request = match rpc::parse(request_bytes) {
         Ok(request) => request,
         Err((id, fault)) => return connection.queue(rpc::error_line(id, &fault)),
     };
@@ -2180,6 +2261,76 @@ pub async fn handle(
     let Some(id) = request.id else {
         return Ok(());
     };
+    if connection.kind.is_some() {
+        let lane = job_lane(connection.kind, &request.method);
+        if let Some(lane) = lane {
+            connection
+                .background
+                .retain(|_, sender| !sender.is_closed());
+            if request.method.ends_with(".cancel") {
+                if let Err(fault) = rpc::no_params(&request.method, request.params) {
+                    return connection.queue(rpc::error_line(Some(id), &fault));
+                }
+                let cancelled = connection
+                    .background
+                    .get(lane)
+                    .is_some_and(|sender| sender.send(true).is_ok());
+                return connection.queue(rpc::result_line(id, &json!({"cancelled": cancelled})));
+            }
+            if connection.background.contains_key(lane) {
+                let fault = Fault::params(format!("{lane} is already running on this connection"))
+                    .with_data(json!({"reason":"busy"}));
+                return connection.queue(rpc::error_line(Some(id), &fault));
+            }
+            let (cancel, mut cancelled) = watch::channel(false);
+            connection.background.insert(lane.to_owned(), cancel);
+            let mut caller = Connection::new(
+                connection.id,
+                connection.queue.clone(),
+                connection.stop.clone(),
+            );
+            caller.kind = connection.kind;
+            let engine = Arc::clone(engine);
+            let id = id.to_owned();
+            let params = request.params.map(ToOwned::to_owned);
+            let method = request.method;
+            // A still may already be committed. Wait for the worker to stop at a file boundary
+            // so that the gallery is refreshed and all committed IDs are returned.
+            if method == "still.import" {
+                caller.still_cancel = Some(cancelled.clone());
+            }
+            let stop = caller.stop.clone();
+            let task = tokio::spawn(async move {
+                let answer = tokio::select! {
+                    biased;
+                    _ = cancelled.changed(), if method != "still.import" => {
+                        Reply::Error(Fault::params(format!("{method} cancelled"))
+                            .with_data(json!({"reason":"cancelled"})))
+                    }
+                    answer = dispatch(&engine, &mut caller, &id, &method, params.as_deref()) => {
+                        match answer { Ok(reply) | Err(reply) => reply }
+                    }
+                };
+                drop(cancelled);
+                let refused = match answer {
+                    Reply::Error(fault) => {
+                        caller.queue(rpc::error_line(Some(&id), &fault)).is_err()
+                    }
+                    Reply::Queued => false,
+                    Reply::Refused(_) => true,
+                };
+                if refused {
+                    let _ = caller.stop.send(true);
+                }
+            });
+            tokio::spawn(async move {
+                if task.await.is_err() {
+                    let _ = stop.send(true);
+                }
+            });
+            return Ok(());
+        }
+    }
     let reply = match dispatch(engine, connection, id, &request.method, request.params).await {
         Ok(reply) | Err(reply) => reply,
     };
@@ -2277,9 +2428,12 @@ async fn dispatch(
         "photo.lens" => photo_lens(engine, connection, id, params).await,
         "photo.export" => photo_export(engine, connection, id, method, params).await,
         "viewer.photo" => {
-            let project = engine.state.lock().await.history.snapshot();
+            let (project, revision) = {
+                let state = engine.state.lock().await;
+                (state.history.snapshot(), state.revision())
+            };
             let before = engine.transport.photo_shown();
-            let result = engine.transport.photo(&project, params).await?;
+            let result = engine.transport.photo(&project, revision, params).await?;
             // A photo shown in place of the timeline ends a drag of a window on its frame; one
             // that was shown already (asked what is shown, as the Color page asks at each
             // revision of a drag of a window on the photo) ends nothing.
@@ -2423,7 +2577,14 @@ async fn dispatch(
         }
         "view.attach" | "view.place" | "view.show" | "view.detach" | "view.display"
         | "view.screen" | "view.viewport" => {
-            let result = engine.viewer.call(kind, method, params).await?;
+            let result = if method == "view.attach" {
+                engine
+                    .viewer
+                    .attach_for(kind, params, connection.sender())
+                    .await?
+            } else {
+                engine.viewer.call(kind, method, params).await?
+            };
             let written: Value = params
                 .and_then(|p| serde_json::from_str(p.get()).ok())
                 .unwrap_or(Value::Null);
@@ -2501,11 +2662,20 @@ async fn dispatch(
             })
         }
         "transport.load" => {
-            let result = transport_load(engine, params).await?;
-            Ok(match connection.queue(rpc::result_line(id, &result)) {
-                Ok(()) => Reply::Queued,
-                Err(refused) => Reply::Refused(refused),
-            })
+            let loading = transport_load(engine, params).await?;
+            let id = id.to_owned();
+            let queue = connection.sender().clone();
+            let stop = connection.stop.clone();
+            tokio::spawn(async move {
+                let line = match loading.done().await {
+                    Ok(result) => rpc::result_line(&id, &result),
+                    Err(error) => rpc::error_line(Some(&id), &error),
+                };
+                if queue.push(line).is_err() {
+                    let _ = stop.send(true);
+                }
+            });
+            Ok(Reply::Queued)
         }
         "transport.frame_digest" => {
             let result = engine.transport.frame_digest(params).await?;
@@ -2891,6 +3061,9 @@ async fn statistics_apart(
             frame,
         };
         let mut value = scopes.statistics_by(Monitor::Timeline, &shown, bins, Some(signal))?;
+        if drawn.provisional {
+            value["provisional"] = json!(true);
+        }
         if let Some(object) = value.as_object_mut() {
             object.remove("view");
             if let Some(monitor) = monitor {
@@ -2929,7 +3102,10 @@ async fn timeline_thumbnail(
         crate::thumbnail::thumbnail(&probe, &project, &request)
     })
     .await
-    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    .map_err(|_| {
+        Fault::new(rpc::CANNOT_READ, "could not read the thumbnail")
+            .with_data(json!({"reason": "failed"}))
+    })??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -2951,7 +3127,10 @@ async fn photo_thumbnail(
         crate::photo::calls::thumbnails(&prober, &project, &asked)
     })
     .await
-    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    .map_err(|_| {
+        Fault::new(rpc::CANNOT_READ, "could not draw photo thumbnails")
+            .with_data(json!({"reason": "failed"}))
+    })?;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -2977,14 +3156,20 @@ async fn photo_preset_thumbnails(
             .collect::<Vec<_>>()
     })
     .await
-    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
+    .map_err(|_| {
+        Fault::new(rpc::CANNOT_READ, "could not read the photo presets")
+            .with_data(json!({"reason": "failed"}))
+    })?;
     let project = engine.state.lock().await.history.snapshot();
     let prober = Arc::clone(&engine.photos);
     let result = tokio::task::spawn_blocking(move || {
         crate::photo::calls::preset_thumbnails(&prober, &project, &asked, &presets)
     })
     .await
-    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    .map_err(|_| {
+        Fault::new(rpc::CANNOT_READ, "could not draw preset thumbnails")
+            .with_data(json!({"reason": "failed"}))
+    })??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -3003,7 +3188,10 @@ async fn photo_lens(
     let project = engine.state.lock().await.history.snapshot();
     let result = tokio::task::spawn_blocking(move || crate::photo::lens::info(&project, &asked))
         .await
-        .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+        .map_err(|_| {
+            Fault::new(rpc::CANNOT_READ, "could not look up the lens profile")
+                .with_data(json!({"reason": "failed"}))
+        })??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -3057,6 +3245,7 @@ fn sampled(
     Ok(match shown {
         Some(Shown::Target { gpu, target, .. }) => (
             probe::Drawn {
+                provisional: false,
                 gpu,
                 target,
                 signal: clavilux_compose::scopes::Signal::default(),
@@ -3182,6 +3371,7 @@ async fn view_sample(
             "region": { "x": region.x, "y": region.y, "width": region.width, "height": region.height },
             "rgb": rgb,
         });
+        if drawn.provisional { value["provisional"] = json!(true); }
         match monitor {
             Some(monitor) => value["monitor"] = json!(monitor),
             None => value["timeline"] = json!(at.as_ref().map(|(timeline, _)| timeline)),
@@ -3197,6 +3387,7 @@ async fn view_sample(
                     ..node.clone()
                 };
                 let drawn = probe.draw(&project, timeline, *frame, Some(&at_node))?;
+                if drawn.provisional { value["provisional"] = json!(true); }
                 values.push(mean(&drawn)?.0);
             }
             let mut written = node.written();
@@ -3224,13 +3415,17 @@ async fn luts_call(
     method: &str,
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
-    if method == "grade.export_lut" {
-        export_lut(engine, connection, id, params).await
-    } else if method == "luts.preview" {
-        luts_preview(engine, connection, id, params).await
-    } else {
-        luts_list(engine, connection, id, params).await
+    let result = match method {
+        "luts.preview" => return luts_preview(engine, connection, id, params).await,
+        "grade.export_lut" => export_lut(engine, connection, id, params).await,
+        _ => luts_list(engine, connection, id, params).await,
+    };
+    if result.is_ok() {
+        engine.luts.cache.refresh();
+        engine.transport.redraw(Monitor::Timeline);
+        engine.transport.redraw(Monitor::Source);
     }
+    result
 }
 
 /// `grade.export_lut`: a grade baked into a cube and written (`crate::lut_export`).
@@ -3248,7 +3443,10 @@ async fn export_lut(
         crate::lut_export::export(&project, &dir, &places, &request)
     })
     .await
-    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    .map_err(|_| {
+        Fault::new(rpc::CANNOT_READ, "could not export the LUT")
+            .with_data(json!({"reason": "failed"}))
+    })??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -3272,7 +3470,10 @@ async fn luts_preview(
         crate::lut_preview::preview(&probe, &photos, &places, &project, &request)
     })
     .await
-    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    .map_err(|_| {
+        Fault::new(rpc::CANNOT_READ, "could not preview the LUT")
+            .with_data(json!({"reason": "failed"}))
+    })??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -3290,7 +3491,10 @@ async fn luts_list(
     let places = engine.luts.clone();
     let result = tokio::task::spawn_blocking(move || luts::list(&places, &asked))
         .await
-        .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
+        .map_err(|_| {
+            Fault::new(rpc::CANNOT_READ, "could not list LUT files")
+                .with_data(json!({"reason": "failed"}))
+        })?;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -3359,7 +3563,7 @@ async fn media_analysis(
 async fn transport_load(
     engine: &Engine,
     params: Option<&RawValue>,
-) -> Result<serde_json::Value, Fault> {
+) -> Result<crate::play::Loading, Fault> {
     let _turn = engine.transport.window_turn().await;
     engine.transport.audition.stopped().await?;
     let loading = {
@@ -3373,7 +3577,7 @@ async fn transport_load(
         engine.viewer.frames.stop_input(Monitor::Timeline);
         loading
     };
-    loading.done().await
+    Ok(loading)
 }
 
 /// File audition is serialized with monitor playback, but never changes either loaded view.
@@ -3508,6 +3712,17 @@ async fn hello(
     let reply = engine.finish(state, connection, line);
     if matches!(reply, Reply::Queued) {
         let state = engine.state.lock().await;
+        for note in state.proxy_notes.values() {
+            if state
+                .history
+                .project()
+                .media
+                .iter()
+                .any(|m| m.id == note.media)
+            {
+                state.tell_connection(connection.id, "media.proxy", &json!(note));
+            }
+        }
         for backup in &engine.recovered_journals {
             state.tell_connection(connection.id, "engine.error", &json!({
                 "kind": "journal", "reason": backup.reason, "path": backup.path.to_string_lossy(),
@@ -3626,6 +3841,9 @@ struct Transaction<'a> {
     gesture: Option<GestureParams>,
 }
 
+#[cfg(test)]
+pub(crate) mod desktop_requests;
+
 /// The gesture that a transaction is part of: its id, which the client chooses, and whether it
 /// ends with this transaction.
 #[derive(Deserialize)]
@@ -3645,6 +3863,8 @@ struct PreparedResult {
     next_id: u64,
     names: BTreeMap<String, String>,
     clamped: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sidecars_kept: Vec<String>,
     #[serde(skip)]
     due: Option<Instant>,
 }
@@ -3656,6 +3876,19 @@ struct OwnedGesture {
     key: String,
     base: u64,
     last_own: Option<u64>,
+}
+
+impl OwnedGesture {
+    /// The history step opens at the first write, potentially after a proxy update.
+    /// The reservation stays fixed and the unique native key cannot be reused.
+    fn matches_open(&self, open: Option<(&str, u64)>) -> bool {
+        open.is_some_and(|(key, opened)| {
+            key == self.key
+                && self
+                    .last_own
+                    .is_some_and(|last| (self.base..last).contains(&opened))
+        })
+    }
 }
 
 /// Preserve the existing wrapper's early-input error and locked-commit reply paths.
@@ -3723,10 +3956,12 @@ async fn render_files(
         (state.history.snapshot(), actual)
     };
     let renders = Arc::clone(&engine.renders);
-    let files = tokio::task::spawn_blocking(move || renders.files(project, request))
-        .await
-        .map_err(|error| Fault::new(rpc::REFUSED, error.to_string()))??;
-    let said = json!({"files": files, "revision": revision});
+    let (files, estimated, available) =
+        tokio::task::spawn_blocking(move || renders.preview(project, request))
+            .await
+            .map_err(|error| Fault::new(rpc::REFUSED, error.to_string()))??;
+    let said = json!({"files": files, "revision": revision, "estimated_bytes": estimated,
+        "available_bytes": available});
     Ok(match connection.queue(rpc::result_line(id, &said)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
@@ -3977,6 +4212,19 @@ pub(crate) async fn apply_worked_out<W: WorkedOut>(
     revision: Option<u64>,
     work: impl FnOnce(&Project) -> Result<Vec<W>, Fault>,
 ) -> Result<Reply, Reply> {
+    apply_with_skipped(engine, connection, kind, id, revision, Vec::new(), work).await
+}
+
+/// Apply once and report any ineligible targets in the same ordered reply.
+pub(crate) async fn apply_with_skipped<W: WorkedOut>(
+    engine: &Engine,
+    connection: &Connection,
+    kind: Kind,
+    id: &RawValue,
+    revision: Option<u64>,
+    skipped: Vec<String>,
+    work: impl FnOnce(&Project) -> Result<Vec<W>, Fault>,
+) -> Result<Reply, Reply> {
     let mut state = engine.state.lock().await;
     let result = match state.apply_changes_locked(kind, revision, None, Instant::now(), work) {
         Ok(result) => result,
@@ -3988,7 +4236,13 @@ pub(crate) async fn apply_worked_out<W: WorkedOut>(
     if let Some(due) = result.due {
         tell_when_due(engine, due);
     }
-    let line = rpc::result_line(id, &result);
+    let line = if skipped.is_empty() {
+        rpc::result_line(id, &result)
+    } else {
+        let mut response = json!(result);
+        response["skipped"] = json!(skipped);
+        rpc::result_line(id, &response)
+    };
     Ok(engine.finish(state, connection, line))
 }
 
@@ -4000,6 +4254,12 @@ fn check_proxies(ops: &[names::Input], dir: &Path) -> Result<(), Fault> {
     for (index, op) in ops.iter().enumerate() {
         let Change::Op(op) = &op.change else { continue };
         let proxy = match op {
+            Op::ReplaceMedia { .. } => {
+                return Err(
+                    Fault::params("replace_media requires media.refresh with use_changed")
+                        .with_data(json!({"index": index, "reason": "invalid_op"})),
+                );
+            }
             Op::SetProxy { proxy, .. } => proxy.as_ref(),
             Op::AddMedia { media, .. } => media.proxy.as_ref(),
             _ => None,
@@ -4020,6 +4280,7 @@ fn check_proxies(ops: &[names::Input], dir: &Path) -> Result<(), Fault> {
 /// The answer to `history.undo` and `history.redo` that did something.
 #[derive(Serialize)]
 struct StepResult<'a> {
+    made_by: &'a str,
     revision: u64,
     done: &'a RawValue,
     next_id: u64,
@@ -4048,7 +4309,7 @@ async fn history_step(
     let mut state = engine.state.lock().await;
     if let Some(expected) = asked
         .revision
-        .filter(|expected| *expected != state.history.revision())
+        .filter(|expected| !state.history.takes_revision(*expected, None))
     {
         let fault = stale_revision(expected, state.history.revision());
         return Ok(engine.finish(state, connection, rpc::error_line(Some(id), &fault)));
@@ -4071,12 +4332,20 @@ async fn history_step(
     let line = rpc::result_line(
         id,
         &StepResult {
+            made_by: &applied.made_by,
             revision: applied.revision,
             done: &done,
             next_id: applied.next_id,
         },
     );
     Ok(engine.finish(state, connection, line))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Yield {
+    #[serde(default)]
+    force: bool,
 }
 
 /// `engine.yield`, of the desktop, to a headless engine (an agent's) that holds the project it
@@ -4109,7 +4378,28 @@ async fn engine_yield(
         );
         return Err(fault.into());
     }
-    rpc::no_params(method, params)?;
+    let request: Yield =
+        crate::render_queue::params_or_default(method, r#"{"force"?: true}"#, params)?;
+    if !request.force
+        && (engine.parts().jobs.client_busy()
+            || engine
+                .video_parts()
+                .jobs
+                .list()
+                .iter()
+                .any(|job| job["own"] == false))
+    {
+        return Err(
+            Fault::new(rpc::REFUSED, "a requested AI job is still running")
+                .with_data(json!({"reason": "busy", "jobs": true}))
+                .into(),
+        );
+    }
+    if (!request.force && engine.queue.running()) || !engine.renders.yield_if_idle(request.force) {
+        return Err(Fault::new(rpc::REFUSED, "an export is still running")
+            .with_data(json!({"reason": "busy", "render": true}))
+            .into());
+    }
     let mut state = engine.state.lock().await;
     state.broadcast(&rpc::notification_line(
         "engine.yielding",
@@ -4160,13 +4450,17 @@ async fn make_proxy(
 ) -> Result<Reply, Reply> {
     let method = "media.make_proxy";
     let asked: MakeProxy = rpc::params(method, r#"{"media": "m1"}"#, params)?;
-    let state = engine.state.lock().await;
+    let mut state = engine.state.lock().await;
     let project = state.history.project();
     let Some(media) = project.media.iter().find(|media| media.id == asked.media) else {
         let fault = Fault::params(format!("there is no media {} in the project", asked.media))
             .with_data(json!({ "reason": "missing", "media": asked.media }));
         return Err(fault.into());
     };
+    if let Some(reason) = crate::proxy::not_applicable(media) {
+        let line = rpc::result_line(id, &json!({"reason": reason}));
+        return Ok(engine.finish(state, connection, line));
+    }
     if !state.proxies.retry(media) {
         let fault = Fault::new(
             rpc::METHOD_NOT_FOUND,
@@ -4176,6 +4470,15 @@ async fn make_proxy(
             ),
         );
         return Err(fault.into());
+    }
+    if state
+        .proxy_notes
+        .get(&asked.media)
+        .is_none_or(|note| note.state != "running")
+    {
+        let note = Note::new(&asked.media, "queued", 0.0);
+        state.proxy_notes.insert(asked.media, note.clone());
+        state.broadcast(&rpc::notification_line("media.proxy", &note));
     }
     let line = rpc::result_line(id, &json!({}));
     Ok(engine.finish(state, connection, line))
@@ -4220,12 +4523,13 @@ async fn media_inspect(
 ) -> Result<Reply, Reply> {
     let inspect: Inspect = rpc::params("media.inspect", r#"{"paths": ["<file>", ...]}"#, params)?;
     check_paths("media.inspect", &inspect.paths)?;
-    let media = read_all(
+    let (media, _) = read_all(
         &engine.reading,
         engine.read_gate.as_ref(),
         inspect.paths,
         inspect.rate,
         inspect.stills,
+        None,
     )
     .await?;
     let line = rpc::result_line(id, &json!({"media":media}));
@@ -4259,6 +4563,8 @@ struct Imported<'a> {
     /// there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     gaps: Vec<gaps::Gaps>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<serde_json::Value>,
 }
 
 /// `media.import`: take files in as media, each as it is found to be, in one transaction; or,
@@ -4276,12 +4582,13 @@ async fn media_import(
 ) -> Result<Reply, Reply> {
     let import: Import = rpc::params("media.import", r#"{"paths": ["<file>", ...]}"#, params)?;
     check_paths("media.import", &import.paths)?;
-    let media = read_all(
+    let (media, warnings) = read_all(
         &engine.reading,
         engine.read_gate.as_ref(),
         import.paths,
         import.rate,
         import.stills,
+        (kind == Kind::Desktop).then_some(connection),
     )
     .await?;
     // The sequences among them with frames missing, told in the answer.
@@ -4321,6 +4628,7 @@ async fn media_import(
             added: &added,
             next_id: applied.next_id,
             gaps: gaps::told(found, &added),
+            warnings,
         },
     );
     Ok(engine.finish(state, connection, line))
@@ -4337,14 +4645,25 @@ async fn read_all(
     paths: Vec<String>,
     rate: Option<clavilux_model::Rate>,
     stills: bool,
-) -> Result<Vec<Media>, Fault> {
+    progress: Option<&Connection>,
+) -> Result<(Vec<Media>, Vec<serde_json::Value>), Fault> {
+    struct StopReads(Arc<AtomicBool>);
+    impl Drop for StopReads {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
     let paths = if stills {
         paths
     } else {
-        clavilux_media::cinema_dng::once_each(paths)
+        tokio::task::spawn_blocking(move || clavilux_media::cinema_dng::once_each(paths))
+            .await
+            .map_err(|error| Fault::params(format!("cannot inspect CinemaDNG paths: {error}")))?
     };
     let stop = Arc::new(AtomicBool::new(false));
-    let mut tasks = Vec::with_capacity(paths.len());
+    let _stop_on_cancel = StopReads(Arc::clone(&stop));
+    let total = paths.len();
+    let mut tasks = Vec::with_capacity(total);
     for path in paths {
         if stop.load(Ordering::Relaxed) {
             break;
@@ -4353,6 +4672,18 @@ async fn read_all(
             .acquire_owned()
             .await
             .expect("the semaphore is never closed");
+        if let Some(client) = progress {
+            let current = tasks.len() + 1;
+            if current == 1 || current == total || current % (total / 100 + 1) == 0 {
+                let line = rpc::notification_line(
+                    "media.import.progress",
+                    &json!({"current":current, "total":total, "path":path}),
+                );
+                if client.queue(line).is_err() {
+                    return Err(Fault::params("Import interrupted by a closed connection"));
+                }
+            }
+        }
         let stopped = Arc::clone(&stop);
         let read_path = path.clone();
         let gate = gate.cloned();
@@ -4364,7 +4695,9 @@ async fn read_all(
             if stopped.load(Ordering::Relaxed) {
                 return None;
             }
-            let read = read_as(&read_path, rate, stills);
+            let mut warnings = Vec::new();
+            let read = read_reporting(&read_path, rate, stills, &mut warnings)
+                .map(|item| (item, warnings));
             if read.is_err() {
                 stopped.store(true, Ordering::Relaxed);
             }
@@ -4373,10 +4706,16 @@ async fn read_all(
         tasks.push((path, task));
     }
     let mut media = Vec::with_capacity(tasks.len());
+    let mut warnings = Vec::new();
     let mut failed = None;
     for (path, task) in tasks {
         match task.await {
-            Ok(Some(Ok(read))) => media.push(read),
+            Ok(Some(Ok((read, notes)))) => {
+                for warning in notes {
+                    warnings.push(json!({"path":path, "warning":warning}));
+                }
+                media.push(read);
+            }
             // Not begun, since another could not be read.
             Ok(None) => {}
             Ok(Some(Err(error))) => {
@@ -4396,7 +4735,7 @@ async fn read_all(
     }
     match failed {
         Some(fault) => Err(fault),
-        None => Ok(media),
+        None => Ok((media, warnings)),
     }
 }
 
@@ -4434,6 +4773,15 @@ pub(crate) fn read_as(
     rate: Option<clavilux_model::Rate>,
     stills: bool,
 ) -> Result<Media, MediaError> {
+    read_reporting(path, rate, stills, &mut Vec::new())
+}
+
+fn read_reporting(
+    path: &str,
+    rate: Option<clavilux_model::Rate>,
+    stills: bool,
+    warnings: &mut Vec<String>,
+) -> Result<Media, MediaError> {
     use clavilux_media::{cinema_dng, raw_still};
     let full = std::path::absolute(Path::new(path))?;
     let sequence = if stills {
@@ -4450,7 +4798,9 @@ pub(crate) fn read_as(
         (full.clone(), identity, raw_still::probe(&full)?.facts, None)
     } else {
         let identity = clavilux_media::identity(&full)?;
-        (full.clone(), identity, clavilux_media::probe(&full)?, None)
+        let facts =
+            clavilux_media::probe_reporting(clavilux_media::raw::shared(), &full, warnings)?;
+        (full.clone(), identity, facts, None)
     };
     let codec = facts.video.as_ref().map(|video| video.codec.as_str());
     let read_by = crate::raw_state::read_by(clavilux_media::raw::shared(), &full, codec);

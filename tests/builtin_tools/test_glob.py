@@ -138,6 +138,14 @@ async def test_the_files_that_fit_are_listed_with_the_newest_first(desk: Desk) -
     assert await listed(desk, "**/*.py") == ["src/new.py", "old.py", "src/pkg/older.py"]
 
 
+async def test_braces_skip_dependencies_unless_explicitly_selected(desk: Desk) -> None:
+    put(desk, "src/x.ts", "src/y.tsx", "src/z.js", "node_modules/ignored.ts")
+    found = await listed(desk, "**/*.{ts,tsx}")
+    assert found[:2] == ["src/x.ts", "src/y.tsx"]
+    assert found[2].startswith("[Skipped node_modules.")
+    assert await listed(desk, "**/*.{ts,tsx}", path="node_modules") == ["node_modules/ignored.ts"]
+
+
 async def test_files_of_the_same_age_are_listed_by_their_paths(desk: Desk) -> None:
     put(desk, "b.py", "a.py", "c.py")
     for name in ("a.py", "b.py", "c.py"):

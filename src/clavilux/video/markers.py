@@ -103,7 +103,7 @@ def marker_frame(clip: Mapping[str, Any], at: int, rate: Rate) -> int | None:
     """
     start, length = int(clip["start"]), int(clip["length"])
     source: Any = clip.get("source") or {}
-    if source.get("kind") != "media":
+    if source.get("kind") not in {"media", "nested", "multicam"} or not source.get("in"):
         return start + at if 0 <= at < length else None
     begins: Any = source["in"]
     course = course_of(clip)

@@ -9,7 +9,7 @@ import { callEngine, type Clip, type FusionNode, type FusionTrackerPattern, type
 import { frameOfKey, keyFrameOf } from '../inspector/clipKeys';
 import { refusalOf } from '../inspector/refusal';
 import { editingAllowed, inStudio } from '../keys';
-import { timecode } from '../timecode';
+import { clockOf, timecode } from '../timecode';
 import { useTrackJob } from '../useTrackJob';
 import { patternName } from './tracker';
 
@@ -115,12 +115,12 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
   /** A frame of the timeline as the transport writes it. */
   const timecodeOf = (at: number): string => {
     const on = now.current.timeline;
-    return on === null ? String(at) : timecode(at, on.rate);
+    return on === null ? String(at) : timecode(at, clockOf(on));
   };
   /** The frame of the timeline that shows a frame of the keys of the clip, as the transport writes it. */
   const timecodeOfKey = (keyFrame: number): string => {
     const { timeline: on, clip: of, media: all } = now.current;
-    return on === null || of === null ? String(keyFrame) : timecode(frameOfKey(of, on, all, keyFrame), on.rate);
+    return on === null || of === null ? String(keyFrame) : timecode(frameOfKey(of, on, all, keyFrame), clockOf(on));
   };
   /** Where each pattern followed was lost, named as the Inspector names it. */
   const lostLines = (told: TrackEnded): string[] => {
@@ -139,7 +139,8 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
   const { running, current, start: startJob, stop: stopJob } = useTrackJob({
     bridge, session, onSeek,
     // A track of the patterns of a Tracker tells the patterns that it follows; one of a window does not.
-    adopts: told => Array.isArray(told.following),
+    adopts: told => (told.track_kind === 'planar' || Array.isArray(told.following))
+      && (!told.external || (told.clip === now.current.clip?.id && told.node === now.current.node?.id)),
     onProgress: (told: TrackProgress) => {
       const { timeline: on, clip: of, media: all, target: aimed, words: said } = now.current;
       const at = told.timeline_frame ?? (on !== null && of !== null ? frameOfKey(of, on, all, told.frame) : told.frame);
@@ -226,9 +227,9 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
     live.current = true;
     return () => {
       live.current = false;
-      stopJob(now.current.bridge);
+      if (!current()?.external) stopJob(now.current.bridge);
     };
-  }, [stopJob]);
+  }, [current, stopJob]);
 
   // The keys of the Color › Tracker menu, for the Tracker chosen.
   useEffect(() => {

@@ -476,8 +476,8 @@ async def asking(harness: Harness, answer: str | None) -> list[ApprovalRequest]:
             "rejected",
             [
                 (
-                    "The call was not allowed: a hook wanted somebody asked about the call, "
-                    "and nobody said yes",
+                    "The call was not allowed: Hook approval was not obtained: "
+                    "This writes outside.",
                     "HOOK_BLOCKED",
                 )
             ],

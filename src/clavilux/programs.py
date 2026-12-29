@@ -165,10 +165,13 @@ def found(
             continue
         for file in files:
             program = entry / file
-            if program.is_file() and os.access(program, os.X_OK) and trusted(program, apart):
-                if name == "git" and _stands_in(program):
-                    continue
-                return str(program)
+            try:
+                if program.is_file() and os.access(program, os.X_OK) and trusted(program, apart):
+                    if name == "git" and _stands_in(program):
+                        continue
+                    return str(program)
+            except OSError:
+                continue
     return None
 
 

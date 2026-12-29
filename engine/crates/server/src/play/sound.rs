@@ -196,6 +196,7 @@ struct Shared {
     built: Mutex<Option<Built>>,
     /// Why the graph of a session could not be built.
     failed: Mutex<Option<(u64, String)>>,
+    unplayable: Mutex<Option<(u64, Vec<String>)>>,
     /// A graph to swap in for this session could not be built or sent.
     unswapped: Mutex<Option<u64>>,
     /// A graph of this session came after its sample: another is built, and the controls of the
@@ -210,6 +211,7 @@ struct Shared {
 
 /// The threads of the sound of a timeline monitor, made when it first plays.
 struct Threads {
+    pool: Arc<Readers>,
     /// The ring of commands to the thread of the mix, which this thread and the thread that
     /// builds both write to (they lock it between them; the thread of the mix never does).
     commands: Arc<Mutex<MessageProducer<Command>>>,
@@ -234,6 +236,7 @@ impl Threads {
             latest: Mutex::new(None),
             built: Mutex::new(None),
             failed: Mutex::new(None),
+            unplayable: Mutex::new(None),
             unswapped: Mutex::new(None),
             late: Mutex::new(None),
             speed: AtomicI32::new(1),
@@ -241,6 +244,7 @@ impl Threads {
         });
         let commands = Arc::new(Mutex::new(commands));
         let (jobs, inbox) = mpsc::channel();
+        let pool = Arc::new(Readers::with_video(video));
         std::thread::Builder::new()
             .name("clavilux-sound-build".into())
             .spawn({
@@ -250,7 +254,7 @@ impl Threads {
                     shared: Arc::clone(&shared),
                     counters: Arc::clone(&counters),
                     opener,
-                    pool: Arc::new(Readers::with_video(video)),
+                    pool: Arc::clone(&pool),
                     last_swap: Duration::ZERO,
                     warp: (0, Warp::IDENTITY),
                     changing: None,
@@ -262,6 +266,7 @@ impl Threads {
                 format!("the thread that builds the mix cannot be started: {error}")
             })?;
         Ok(Threads {
+            pool,
             commands,
             jobs,
             shared,
@@ -428,6 +433,7 @@ impl Builder {
         (at, warp): (i64, Warp),
         how: How,
     ) -> Result<(Box<Run>, Controls, i64), String> {
+        let epoch = self.shared.epoch.load(Ordering::Acquire);
         let mut options = Options::new(MOST_BLOCK, Purpose::Preview);
         options.automation = self.shared.automation.load(Ordering::Acquire);
         if let (How::Grain { .. }, Some(of)) = (how, project.timelines.get(timeline)) {
@@ -440,6 +446,9 @@ impl Builder {
         }
         let mut graph =
             Graph::build(project, timeline, options).map_err(|error| error.to_string())?;
+        if !matches!(how, How::Grain { .. }) {
+            *lock(&self.shared.unplayable) = Some((epoch, graph.unplayable().to_vec()));
+        }
         for clip in graph.unplayable() {
             log("sound_of_a_clip_unplayable", &json!({ "clip": clip }));
         }
@@ -830,6 +839,16 @@ pub(crate) struct Playback {
 }
 
 impl Playback {
+    pub(super) fn include_missing(
+        &self,
+        project: &Project,
+        missing: &mut Vec<super::mix::MissingMedia>,
+    ) {
+        if let Some(threads) = &self.threads {
+            threads.pool.include_missing(project, missing);
+        }
+    }
+
     /// Nothing playing; the threads are made when it first plays.
     pub(crate) fn new() -> Self {
         Self::with_opener(media_feed)
@@ -1049,6 +1068,14 @@ impl Playback {
         }
     }
 
+    pub(crate) fn take_unplayable(&self) -> Option<Vec<String>> {
+        let threads = self.threads.as_ref()?;
+        lock(&threads.shared.unplayable)
+            .take()
+            .filter(|(epoch, _)| *epoch == self.epoch)
+            .map(|(_, clips)| clips)
+    }
+
     /// Takes what the thread that builds has done: the controls of the graph it handed over, a
     /// graph that came late or could not be swapped in, and what changed while one was built;
     /// and tells what the thread that plays is to act on.
@@ -1140,6 +1167,16 @@ impl Playback {
             // A grain of scrubbing plays what it was built of; the next is of the newest project.
             return Heard::Same;
         }
+        for held in &mut self.held {
+            if let Some((rest, trim)) =
+                super::record::held_rest(now, &held.owner, &held.path, held.live)
+            {
+                held.rest = rest;
+                if let Some(plain) = trim {
+                    held.plain = plain;
+                }
+            }
+        }
         let sets = (!current.force_rebuild).then_some(()).and_then(|()| {
             current
                 .controls
@@ -1147,8 +1184,15 @@ impl Playback {
                 .and_then(|controls| retune(was, now, controls))
         });
         let send = |sets: &[(clavilux_audio::graph::Control, f32)]| {
-            sets.iter()
-                .all(|&(control, value)| threads.send(Command::Set(control, value)))
+            let ok = sets
+                .iter()
+                .all(|&(control, value)| threads.send(Command::Set(control, value)));
+            if !sets.is_empty() {
+                for held in &self.held {
+                    send_held(threads, current.controls.as_ref(), held);
+                }
+            }
+            ok
         };
         if current.pending {
             // Heard at once where the graph that plays has them; the graph being built is of an

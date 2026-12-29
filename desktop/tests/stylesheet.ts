@@ -8,6 +8,7 @@ export const tokens = readFileSync('src/ui/tokens.css', 'utf8');
 
 /** The rules of one block of a stylesheet, by the selector that opens it. */
 export function blockOf(stylesheet: string, selector: string): string {
+  stylesheet = stylesheet.replace(/\r\n/g, '\n');
   const start = stylesheet.indexOf(`\n${selector} {\n`);
   if (start < 0) throw new Error(`The stylesheet has no block for ${selector}.`);
   return stylesheet.slice(start, stylesheet.indexOf('\n}', start));

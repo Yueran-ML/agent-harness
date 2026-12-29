@@ -27,6 +27,8 @@ pub struct Request {
     /// The clip whose layer alone is drawn, by its own grades; none for the whole frame.
     #[serde(default)]
     pub clip: Option<String>,
+    #[serde(default)]
+    pub subtitles: bool,
     #[serde(default = "ninety")]
     pub height: u32,
 }
@@ -67,12 +69,13 @@ pub fn thumbnail(
     project: &impl Snapshot,
     request: &Request,
 ) -> Result<Value, Fault> {
-    let drawn = probe.draw_small(
+    let (drawn, provisional) = probe.draw_small_with_subtitles(
         project,
         &request.timeline,
         request.frame,
         request.clip.as_deref(),
         request.height.saturating_mul(2),
+        request.subtitles,
     )?;
     let (width, height) = drawn.target.size();
     let floats = drawn
@@ -85,12 +88,19 @@ pub fn thumbnail(
         [floats[at * 4], floats[at * 4 + 1], floats[at * 4 + 2]]
     });
     let png = crate::gallery::encode_rgba(to_width, to_height, &rgba)?;
-    Ok(json!({
+    let mut result = json!({
+        "provisional": provisional,
         "width": to_width,
         "height": to_height,
         "png": STANDARD.encode(png),
         "frame": request.frame,
-    }))
+    });
+    match drawn.signal.transfer {
+        clavilux_model::Gamma::St2084 => result["transfer"] = json!("pq"),
+        clavilux_model::Gamma::Hlg => result["transfer"] = json!("hlg"),
+        _ => {}
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

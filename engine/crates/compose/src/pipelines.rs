@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 use std::hash::Hash;
-use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::gpu::Gpu;
 
@@ -38,11 +38,14 @@ struct Job<K> {
 struct Done<K> {
     made: Vec<(K, Made)>,
     unfinished: usize,
+    queue: Vec<Job<K>>,
+    stop: bool,
 }
 
 struct Shared<K> {
     done: Mutex<Done<K>>,
     changed: Condvar,
+    ready: Condvar,
     wake: Mutex<Option<Wake>>,
 }
 
@@ -56,8 +59,7 @@ impl<K> Shared<K> {
 pub(crate) struct Builder<K> {
     gpu: Arc<Gpu>,
     shared: Arc<Shared<K>>,
-    sender: Option<mpsc::Sender<Job<K>>>,
-    receiver: Arc<Mutex<mpsc::Receiver<Job<K>>>>,
+    needed: HashSet<K>,
     threads: usize,
     /// The keys asked for and not yet taken back.
     pending: HashSet<K>,
@@ -65,19 +67,20 @@ pub(crate) struct Builder<K> {
 
 impl<K: Clone + Eq + Hash + Send + 'static> Builder<K> {
     pub(crate) fn new(gpu: Arc<Gpu>) -> Builder<K> {
-        let (sender, receiver) = mpsc::channel();
         Builder {
             gpu,
             shared: Arc::new(Shared {
                 done: Mutex::new(Done {
                     made: Vec::new(),
                     unfinished: 0,
+                    queue: Vec::new(),
+                    stop: false,
                 }),
                 changed: Condvar::new(),
+                ready: Condvar::new(),
                 wake: Mutex::new(None),
             }),
-            sender: Some(sender),
-            receiver: Arc::new(Mutex::new(receiver)),
+            needed: HashSet::new(),
             threads: 0,
             pending: HashSet::new(),
         }
@@ -93,17 +96,41 @@ impl<K: Clone + Eq + Hash + Send + 'static> Builder<K> {
     }
 
     /// Whether the pipeline of `key` is being made.
-    pub(crate) fn is_pending(&self, key: &K) -> bool {
+    pub(crate) fn is_pending(&mut self, key: &K) -> bool {
+        self.needed.insert(key.clone());
         self.pending.contains(key)
     }
 
     /// Whether any pipeline is being made: not one that is made, and not taken yet.
     pub(crate) fn is_busy(&self) -> bool {
-        self.shared.lock().unfinished > 0
+        let work = self.shared.lock();
+        work.unfinished > 0
+            && self
+                .needed
+                .iter()
+                .any(|key| self.pending.contains(key) && !work.made.iter().any(|(k, _)| k == key))
+    }
+
+    pub(crate) fn begin_frame(&mut self) {
+        self.needed.clear();
+    }
+
+    pub(crate) fn end_frame(&mut self) {
+        let mut work = self.shared.lock();
+        let queued = work.queue.len();
+        work.queue.retain(|job| {
+            let keep = self.needed.contains(&job.key);
+            if !keep {
+                self.pending.remove(&job.key);
+            }
+            keep
+        });
+        work.unfinished -= queued - work.queue.len();
     }
 
     /// Make the pipeline of `key` with `make`, unless it is being made already.
     pub(crate) fn ask(&mut self, key: K, make: Make) {
+        self.needed.insert(key.clone());
         if !self.pending.insert(key.clone()) {
             return;
         }
@@ -115,20 +142,12 @@ impl<K: Clone + Eq + Hash + Send + 'static> Builder<K> {
             key: key.clone(),
             make,
         };
-        // Counted before it is sent, so that the thread that makes it counts it off after.
-        let mut sent = false;
-        if self.threads > 0 {
-            self.shared.lock().unfinished += 1;
-            sent = self
-                .sender
-                .as_ref()
-                .is_some_and(|sender| sender.send(job).is_ok());
-        }
         let mut done = self.shared.lock();
-        if self.threads > 0 && !sent {
-            done.unfinished -= 1;
-        }
-        if !sent {
+        if self.threads > 0 {
+            done.unfinished += 1;
+            done.queue.push(job);
+            self.shared.ready.notify_one();
+        } else {
             done.made.push((
                 key,
                 Err("no thread could be started to make the pipeline".into()),
@@ -138,18 +157,36 @@ impl<K: Clone + Eq + Hash + Send + 'static> Builder<K> {
 
     /// Start a thread that makes pipelines until the builder is dropped.
     fn spawn(&self) -> bool {
-        let receiver = Arc::clone(&self.receiver);
         let shared = Arc::clone(&self.shared);
         let gpu = Arc::clone(&self.gpu);
         std::thread::Builder::new()
             .name("clavilux-pipelines".into())
             .spawn(move || loop {
-                let job = {
-                    let receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-                    receiver.recv()
+                let Job { key, make } = {
+                    let mut work = shared.lock();
+                    loop {
+                        if work.stop {
+                            return;
+                        }
+                        if let Some(job) = work.queue.pop() {
+                            break job;
+                        }
+                        work = shared
+                            .ready
+                            .wait(work)
+                            .unwrap_or_else(PoisonError::into_inner);
+                    }
                 };
-                let Ok(Job { key, make }) = job else { return };
-                let made = make(gpu.device());
+                let made =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(gpu.device())))
+                        .unwrap_or_else(|panic| {
+                            let message = panic
+                                .downcast_ref::<String>()
+                                .map(String::as_str)
+                                .or_else(|| panic.downcast_ref::<&str>().copied())
+                                .unwrap_or("unknown error");
+                            Err(format!("pipeline compiler panicked: {message}"))
+                        });
                 {
                     let mut done = shared.lock();
                     done.unfinished -= 1;
@@ -194,8 +231,8 @@ impl<K: Clone + Eq + Hash + Send + 'static> Builder<K> {
 
 impl<K> Drop for Builder<K> {
     fn drop(&mut self) {
-        // The threads end once the jobs sent are done: none is waited for.
-        self.sender = None;
+        self.shared.lock().stop = true;
+        self.shared.ready.notify_all();
     }
 }
 

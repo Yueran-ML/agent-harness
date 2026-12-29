@@ -29,6 +29,8 @@ use crate::rpc::{self, Fault};
 #[serde(deny_unknown_fields)]
 struct Refresh {
     ids: Vec<String>,
+    #[serde(default)]
+    use_changed: bool,
 }
 
 /// The operations that set media as its file was read again (a `set_media`, a
@@ -89,7 +91,7 @@ pub(super) async fn media_refresh(
     id: &RawValue,
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
-    let ids = ids_of(params)?;
+    let Refresh { ids, use_changed } = ids_of(params)?;
     let read = read_each(engine, &ids).await;
     let mut state = engine.state.lock().await;
     // A project of its own, which what was read is tried on and which is then let go: a copy.
@@ -98,7 +100,18 @@ pub(super) async fn media_refresh(
     let mut refreshed = Vec::new();
     let mut failed = Vec::new();
     for (media, found) in ids.iter().zip(read) {
-        match refresh_one(&mut checked, media, found) {
+        let result = match found {
+            Read::Media(fresh)
+                if use_changed
+                    && checked.media.iter().any(|old| {
+                        &old.id == media && old.identity.digest != fresh.identity.digest
+                    }) =>
+            {
+                replace_source(&mut checked, media, *fresh)
+            }
+            other => refresh_one(&mut checked, media, other),
+        };
+        match result {
             Ok(None) => {}
             Ok(Some((set, changed))) => {
                 ops.extend(set);
@@ -131,7 +144,7 @@ pub(super) async fn media_refresh(
 }
 
 /// The ids of the params of `media.refresh`: at least one, and none twice.
-fn ids_of(params: Option<&RawValue>) -> Result<Vec<String>, Fault> {
+fn ids_of(params: Option<&RawValue>) -> Result<Refresh, Fault> {
     let refresh: Refresh = rpc::params("media.refresh", r#"{"ids": ["m1", ...]}"#, params)?;
     if refresh.ids.is_empty() {
         return Err(Fault::params("media.refresh takes at least one id"));
@@ -145,7 +158,51 @@ fn ids_of(params: Option<&RawValue>) -> Result<Vec<String>, Fault> {
             );
         }
     }
-    Ok(refresh.ids)
+    Ok(refresh)
+}
+
+fn replace_source(checked: &mut Project, id: &str, fresh: Media) -> Result<Option<Change>, Failed> {
+    let Some(old) = checked
+        .media
+        .iter()
+        .find(|m| m.id == id && m.path == fresh.path)
+    else {
+        return Err(Failed::new(
+            id,
+            "other_file",
+            "the source moved during refresh",
+        ));
+    };
+    let mut replacement = Media::clone(old);
+    replacement.identity = fresh.identity;
+    replacement.facts = fresh.facts;
+    replacement.read_by = fresh.read_by;
+    replacement.proxy = None;
+    replacement.ai = clavilux_model::ai::MediaAi::default();
+    if replacement.read_by != old.read_by
+        || old.facts.video.as_ref().map(|v| &v.codec)
+            != replacement.facts.video.as_ref().map(|v| &v.codec)
+    {
+        replacement.raw = fresh.raw;
+    }
+    let op = Op::ReplaceMedia {
+        id: id.to_owned(),
+        media: replacement,
+    };
+    apply_done(checked, op.clone()).map_err(|error| Failed {
+        error: serde_json::to_value(&error).ok(),
+        ..Failed::new(id, "refused", error.to_string())
+    })?;
+    let mut changed = Map::new();
+    changed.insert(
+        "identity".into(),
+        json!(checked
+            .media
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| &m.identity)),
+    );
+    Ok(Some((vec![op], changed)))
 }
 
 /// The file of each media item of `ids` read again, where the project says it is now, with the

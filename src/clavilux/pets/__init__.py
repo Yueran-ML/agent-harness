@@ -89,22 +89,23 @@ class Teller:
         self._said: tuple[State, str] | None = None
         self._resting: asyncio.TimerHandle | None = None
         # The tool of each question that is open, by its call.
-        self._asked: dict[str, str] = {}
+        self._asked: dict[tuple[str, str], str] = {}
 
     def heard(self, committed: Committed) -> None:
         """Hear an event of a session, and tell what it changes."""
         if committed.session.delegation_depth != 0:
             return
+        session = committed.session.id
         data = committed.event.data
         if isinstance(data, TurnStartEvent):
             self._tell("thinking")
         elif isinstance(data, ToolCallEvent):
             self._tell("review", data.name)
         elif isinstance(data, ApprovalAskedEvent):
-            self._asked[data.call_id] = data.tool
+            self._asked[session, data.call_id] = data.tool
             self._tell("waiting", data.tool)
         elif isinstance(data, ApprovalDecidedEvent):
-            tool = self._asked.pop(data.call_id, "")
+            tool = self._asked.pop((session, data.call_id), "")
             # A call that was let through runs now. Any other one does not.
             if data.outcome == "allowed-once":
                 self._tell("review", tool)
@@ -113,7 +114,9 @@ class Teller:
         elif isinstance(data, ToolResultEvent):
             self._tell("thinking")
         elif isinstance(data, TurnEndEvent):
-            self._asked.clear()
+            for key in tuple(self._asked):
+                if key[0] == session:
+                    del self._asked[key]
             if data.reason == "completed":
                 self._tell("done")
             elif data.reason in _FAILED:
@@ -123,9 +126,12 @@ class Teller:
 
     def rest(self) -> None:
         """Say that the program is at rest, as it ends."""
+        self._asked.clear()
         self._tell("idle")
 
     def _tell(self, state: State, label: str = "") -> None:
+        if self._asked:
+            state, label = "waiting", next(iter(self._asked.values()))
         label = label.replace("\n", " ")[:_LABEL_MOST]
         if (state, label) == self._said:
             return

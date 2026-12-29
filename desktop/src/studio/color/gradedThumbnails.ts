@@ -22,6 +22,8 @@ const KEPT = 256;
  */
 export const AT_ONCE = 2;
 
+class ProvisionalThumbnail extends Error {}
+
 export class GradedThumbnails {
   private readonly images = new Map<string, Promise<string>>();
   private readonly waiting: (() => void)[] = [];
@@ -37,7 +39,10 @@ export class GradedThumbnails {
     if (existing) return existing;
     const image = this.turn().then(() => callEngine(this.bridge, 'timeline.thumbnail', { timeline, clip, frame, height: 90 },
       this.session === undefined ? undefined : { expectedSession: this.session }))
-      .then(result => `data:image/png;base64,${result.png}`)
+      .then(result => {
+        if (result.provisional) throw new ProvisionalThumbnail();
+        return `data:image/png;base64,${result.png}`;
+      })
       .finally(() => this.done());
     this.images.set(key, image);
     void image.catch(() => { if (this.images.get(key) === image) this.images.delete(key); });
@@ -98,7 +103,7 @@ export function useGradedThumbnails({ bridge, session, timeline, groups, media, 
         stampOf(clip, now.current.groups, now.current.media, now.current.color));
     },
     stamp: clip => `${generation}:${stampOf(clip, now.current.groups, now.current.media, now.current.color)}`,
-  } : null), [cache, native, generation, timeline?.id]);
+  } : null), [cache, native, generation, timeline?.id, groups, media, color]);
   const updateAll = useCallback(() => { cache.forget(); setGeneration(value => value + 1); }, [cache]);
   return { pictures, updateAll };
 }
@@ -118,14 +123,24 @@ export function useGradedPicture(pictures: GradedPictures | null | undefined, cl
   useEffect(() => {
     if (!pictures || !seen) return undefined;
     let ended = false;
-    const timer = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let retries = 0;
+    const request = () => {
       const asked = now.current.pictures?.picture(now.current.clip, now.current.offset);
       if (asked === null || asked === undefined) { setPicture(null); setFailed(true); return; }
       void asked.then(
         (image) => { if (!ended) { setPicture(image); setFailed(false); } },
-        () => { if (!ended) { setPicture(null); setFailed(true); } },
+        (error: unknown) => {
+          if (ended) return;
+          if (error instanceof ProvisionalThumbnail && retries++ < 8) {
+            timer = setTimeout(request, Math.min(3000, 200 * 2 ** retries));
+            return;
+          }
+          setPicture(null); setFailed(true);
+        },
       );
-    }, picture === null ? 0 : SETTLE_MS);
+    };
+    timer = setTimeout(request, picture === null ? 0 : SETTLE_MS);
     return () => { ended = true; clearTimeout(timer); };
     // The picture before is kept while the next is asked (`picture` is read, not followed).
   }, [pictures, stamp, offset, seen]);

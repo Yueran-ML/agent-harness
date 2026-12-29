@@ -77,7 +77,7 @@ async def test_a_text_plus_animated_by_presets_and_a_planar_tracker_are_taken_by
     shown = nodes_of(result(await desk.call("video_fusion_info", clip=at)))
     assert shown[added]["kind"] == "planar_tracker"
     assert shown[added]["settings"]["operation"] == "steady"
-    assert shown[added]["settings"]["region"] == {"places": 4}
+    assert shown[added]["settings"]["region"] == [{"x": x, "y": y} for x, y in square]
 
     # Each was one step: undone one by one, the clip has no Planar Tracker, then no outline.
     result(await desk.call("video_undo"))

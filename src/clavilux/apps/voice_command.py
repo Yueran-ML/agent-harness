@@ -49,6 +49,12 @@ def arguments(parser: argparse.ArgumentParser) -> None:
         one.add_argument(
             "--json", action="store_true", help="answer in lines of JSON, for another program"
         )
+        if name == "install":
+            one.add_argument(
+                "--accept-licence",
+                action="store_true",
+                help="accept the Breeze weight licence for research and non-commercial use",
+            )
         if name == "voices":
             either = one.add_mutually_exclusive_group()
             either.add_argument(
@@ -117,6 +123,7 @@ def run(
     env: Mapping[str, str],
     answer: Callable[[Mapping[str, Any]], None],
     say: Callable[[str], None],
+    tell: Callable[[str], None] | None = None,
     read_input: Callable[[int], str],
     voice: Voice | None = None,
     cut: Cutter | None = None,
@@ -129,6 +136,7 @@ def run(
         env: The environment of the program.
         answer: Writes a document of JSON on a line of its own.
         say: Says a line to a person.
+        tell: Reports failures outside the JSON response.
         read_input: Reads at most so many characters of the standard input.
         voice: Breeze, as the user set it up; that of ``home`` where none is given.
         cut: What cuts the reference of a cloned voice; ffmpeg where none is given.
@@ -149,6 +157,8 @@ def run(
         elif what == "settings":
             told(voice.changed(_given(read_input)))
         elif what == "install":
+            if getattr(args, "accept_licence", False):
+                voice.changed({"licence_accepted": True})
             voice.install(told)
         elif what == "uninstall":
             voice.uninstall()
@@ -169,6 +179,9 @@ def run(
         else:
             told(voice.voices())
     except VoiceError as error:
-        told(error.told())
+        if args.json:
+            told(error.told())
+        else:
+            (tell or say)(_plain(error.told()))
         return 1
     return 0

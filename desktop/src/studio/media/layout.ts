@@ -4,7 +4,7 @@
  * no row changes its height when its picture comes. Lengths are in pixels at the usual size of
  * type and grow with `scale`, the size of type that the user chose (`--type`).
  */
-import { columnsIn } from '../windowing';
+import { columnsIn, pixelWindow } from '../windowing';
 import { COLUMNS } from './columns';
 
 /** The List view: a row, and the heads of the columns above the rows. */
@@ -52,6 +52,19 @@ export function placeIn(layout: PoolLayout, place: number): { top: number; left:
 /** How many whole rows a view `height` pixels high shows under what stays above them: one at the least. */
 export function rowsSeen(layout: PoolLayout, height: number): number {
   return Math.max(1, Math.floor((height - layout.lead) / Math.max(1, layout.rowHeight)));
+}
+
+/** Keep the column headers and clip name mounted. Window the other cells along both
+ * axes for a scrolling bin. Keep the interactive category menu anchored when scrolling. */
+export function columnsInView(page: number, width: number, scale: number, windowed: boolean) {
+  const { from, to } = pixelWindow(page, width);
+  let left = GAP + Math.round(COLUMNS[0].width * scale) + GAP;
+  return COLUMNS.slice(1).flatMap((column, at) => {
+    const start = left;
+    left += Math.round(column.width * scale) + GAP;
+    return !windowed || column.id === 'sound' || (left > from && start < to)
+      ? [{ column, gridColumn: at + 2 }] : [];
+  });
 }
 
 /** The columns of the List view as the style sheet lays them out, and how wide they are together: narrower than that, the list scrolls sideways. */

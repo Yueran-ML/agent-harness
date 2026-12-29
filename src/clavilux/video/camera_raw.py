@@ -192,6 +192,38 @@ async def run(
     if raw is None:
         raise RawError('set takes raw, the settings by their ids, such as {"exposure": 0.5}')
     given: Mapping[str, Value | None] = raw
+    verified = False
+    if (clip or media) and any(value is not None for value in given.values()):
+        try:
+            state = await engine.raw_get(clip=clip, media=None if clip else media)
+        except EngineError as error:
+            if error.code != -32602 or (error.data or {}).get("reason") != "missing":
+                raise
+            raise RawError(f"{error}; video_info lists the media and clips") from None
+        if not state["raw"]:
+            raise _not_raw(state)
+        if state.get("said") is not None:
+            specs = {item["id"]: item for item in state["said"].get("specs", [])}
+            for name, value in given.items():
+                if value is None:
+                    continue
+                spec = specs.get(name)
+                if spec is None:
+                    raise RawError(f"Unknown raw setting {name}. See raw.get specs.")
+                kind = spec.get("type")
+                if kind == "number":
+                    valid = (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and spec.get("min", -float("inf")) <= value <= spec.get("max", float("inf"))
+                    )
+                elif kind in {"boolean", "bool", "switch"}:
+                    valid = isinstance(value, bool)
+                else:
+                    valid = value in spec.get("options", [value])
+                if not valid:
+                    raise RawError(f"{name} value out_of_range. Expected {spec}")
+            verified = True
     place: Level = (
         level
         if level is not None
@@ -221,6 +253,13 @@ async def run(
 
     done, project = await grading.applied(engine, build)
     told: dict[str, Any] = {"revision": done.revision, "level": place}
+    if done.sidecars_kept:
+        told["sidecars_kept"] = done.sidecars_kept
+        told["sidecar_notice"] = (
+            "Saved in the project only. The agent cannot write sidecars beside these files."
+        )
+    if not verified and any(value is not None for value in given.values()):
+        told["note"] = "No plugin specs available. Saved settings may not apply."
     if place == "project":
         defaults: Mapping[str, Any] = project.get("raw") or {}
         told["source"] = plugin

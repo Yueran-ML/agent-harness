@@ -297,6 +297,21 @@ extern "C"
             }
             out->black = color.black;
             out->maximum = color.maximum;
+    // Keep the sensor's upper linear bound in the same code space as the
+    // unprocessed mosaic. data_maximum is normally zero until raw2image.
+    bool linear = false;
+    for (unsigned channel = 0; channel < 4; ++channel)
+    {
+        const unsigned limit = color.linear_max[channel];
+        if (limit > color.black && limit <= color.maximum)
+        {
+            if (limit < out->maximum) out->maximum = limit;
+            linear = true;
+        }
+    }
+    if (!linear && color.data_maximum > color.maximum * 0.75 &&
+        color.data_maximum < color.maximum && color.data_maximum > color.black)
+        out->maximum = color.data_maximum;
             std::memcpy(out->cblack, color.cblack, sizeof(out->cblack));
             std::memcpy(out->cam_mul, color.cam_mul, sizeof(out->cam_mul));
             std::memcpy(out->pre_mul, color.pre_mul, sizeof(out->pre_mul));

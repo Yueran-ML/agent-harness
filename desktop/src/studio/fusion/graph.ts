@@ -107,6 +107,29 @@ export const hasOutput = (kind: FusionKind): boolean => kind !== 'media_out';
 export interface PlacedFusion { node: FusionNode; column: number; row: number; x: number; y: number }
 
 /** A composition as the editor draws it. */
+/** Include each starting node, then visit the ends of all links in the requested direction. */
+export function linkedNodes(links: readonly FusionLink[], starts: string[], upstream: boolean): Set<string> {
+  const next = new Map<string, string[]>();
+  for (const { from, to } of links) {
+    const key = upstream ? to : from;
+    const ids = next.get(key) ?? [];
+    ids.push(upstream ? from : to);
+    next.set(key, ids);
+  }
+  const seen = new Set<string>();
+  const stack = [...starts];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(next.get(id) ?? []));
+  }
+  return seen;
+}
+
+export const feedsOutput = (composition: Composition) =>
+  linkedNodes(composition.links, composition.nodes.filter(node => node.kind === 'media_out').map(node => node.id), true);
+
 export interface FusionLayout {
   nodes: PlacedFusion[];
   /** The links in the engine's order, which is also the order they are drawn in. */
@@ -165,6 +188,19 @@ export function layoutComposition(composition: Composition, placed: Placed = {})
       y: put ? Math.max(TOP, put.y) : MARGIN + row * (NODE_HEIGHT + ROW_GAP),
     };
   });
+  const fixed = nodes.filter(each => placed[each.node.id]);
+  if (fixed.length) {
+    const byId = new Map(fixed.map(each => [each.node.id, each]));
+    for (const each of nodes.filter(item => !placed[item.node.id]).sort((a, b) => a.column - b.column)) {
+      for (const link of composition.links) {
+        const upstream = byId.get(link.from);
+        if (upstream && link.to === each.node.id) each.x = Math.max(each.x, upstream.x + NODE_WIDTH + COLUMN_GAP);
+      }
+      while (fixed.some(other => Math.abs(other.x - each.x) < NODE_WIDTH && Math.abs(other.y - each.y) < NODE_HEIGHT))
+        each.y += NODE_HEIGHT + ROW_GAP;
+      fixed.push(each); byId.set(each.node.id, each);
+    }
+  }
   return {
     nodes,
     links: sortFusionLinks(composition.links),
@@ -287,11 +323,11 @@ export function portsOf(layout: FusionLayout): { port: FusionPort; at: Point }[]
 }
 
 /** The port nearest `point` within reach that `accepts`, or null. */
-export function portAt(layout: FusionLayout, point: Point, accepts: (port: FusionPort) => boolean = () => true): FusionPort | null {
+export function portAt(layout: FusionLayout, point: Point, accepts: (port: FusionPort) => boolean = () => true, zoom = 1): FusionPort | null {
   let best: { port: FusionPort; away: number } | null = null;
   for (const { port, at } of portsOf(layout)) {
     const away = Math.hypot(at.x - point.x, at.y - point.y);
-    if (away <= PORT_REACH && accepts(port) && (best === null || away < best.away)) best = { port, away };
+    if (away <= PORT_REACH / Math.max(0.05, zoom) && accepts(port) && (best === null || away < best.away)) best = { port, away };
   }
   return best?.port ?? null;
 }

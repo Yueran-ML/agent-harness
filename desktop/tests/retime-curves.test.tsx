@@ -67,7 +67,7 @@ const keyOf = (curve: string, index: number) => document.querySelector<SVGPathEl
 const lineOf = (curve: string) => document.querySelector<SVGPathElement>(`.curve-line[data-curve="${curve}"]`);
 const framesOf = (curve: string) => [...document.querySelectorAll(`.curve-key[data-curve="${curve}"]`)].map(each => Number(each.getAttribute('data-frame')));
 const chosen = (curve: string) => [...document.querySelectorAll(`.curve-key[data-curve="${curve}"][data-selected="true"]`)].map(each => Number(each.getAttribute('data-key')));
-const boxes = () => (screen.getAllByRole('checkbox') as HTMLInputElement[]).map(box => [box.getAttribute('aria-label'), box.checked]);
+const boxes = () => (screen.getAllByRole('checkbox').filter(box => box.hasAttribute('aria-label')) as HTMLInputElement[]).map(box => [box.getAttribute('aria-label'), box.checked]);
 const tip = () => document.querySelector('.curve-editor-tip')?.textContent ?? null;
 const playhead = () => document.querySelector('.curve-editor-playhead')?.getAttribute('data-frame') ?? null;
 /** Where something is drawn, to the nearest pixel: a pointer there is within reach of it. */
@@ -171,7 +171,7 @@ describe('the Retime curves of a clip in the Curve Editor', () => {
     const over = { clientX: at(RETIME_FRAME, 1).clientX, clientY: 6 };
     fireEvent.pointerDown(graph(), pointer(over));
     fireEvent.pointerUp(graph(), pointer(over));
-    expect(onSeek.mock.calls).toEqual([[30, false]]);
+    expect(onSeek.mock.calls).toEqual([[30, true], [30, false]]);
     // Back on the setting, the graph is over the pictures again.
     fireEvent.click(screen.getByRole('button', { name: 'Position X' }));
     expect(lineOf(X)!.getAttribute('data-active')).toBe('true');
@@ -365,7 +365,7 @@ describe('a step of the Retime Speed curve', () => {
     expect(applied(faster.call)).toEqual([]);
     release();
     await settle();
-    expect(applied(faster.call)).toEqual([{ revision: 17, ops: [{ edit: 'set_segment_speed', timeline: 't1', clip: 'c1', at: 0, speed: { num: 3, den: 2 } }] }]);
+    expect(applied(faster.call)).toEqual([{ revision: 17, ops: [{ edit: 'set_segment_speed', ripple: false, timeline: 't1', clip: 'c1', at: 0, speed: { num: 3, den: 2 } }] }]);
     expect(tip()).toBeNull();
     cleanup();
     // The last segment goes backward at 50%: 53 px down, at 100%, backward still, and the speed is sent without its sign.
@@ -375,7 +375,7 @@ describe('a step of the Retime Speed curve', () => {
     expect(tip()).toBe('Retime Speed −100%');
     release();
     await settle();
-    expect(applied(backward.call)).toEqual([{ revision: 17, ops: [{ edit: 'set_segment_speed', timeline: 't1', clip: 'c1', at: 30, speed: { num: 1, den: 1 } }] }]);
+    expect(applied(backward.call)).toEqual([{ revision: 17, ops: [{ edit: 'set_segment_speed', ripple: false, timeline: 't1', clip: 'c1', at: 30, speed: { num: 1, den: 1 } }] }]);
   });
 
   it('is held to the speeds that a segment may have, leaves a freeze as it is, and sends nothing where it is taken back or not moved', async () => {
@@ -388,7 +388,7 @@ describe('a step of the Retime Speed curve', () => {
     expect(tip()).toBe('Retime Speed 10000%');
     release();
     await settle();
-    expect(applied(slowest.call)).toEqual([{ revision: 17, ops: [{ edit: 'set_segment_speed', timeline: 't1', clip: 'c1', at: 0, speed: { num: 100, den: 1 } }] }]);
+    expect(applied(slowest.call)).toEqual([{ revision: 17, ops: [{ edit: 'set_segment_speed', ripple: false, timeline: 't1', clip: 'c1', at: 0, speed: { num: 100, den: 1 } }] }]);
     cleanup();
     const still = wire([pointed()]);
     fireEvent.click(screen.getByRole('button', { name: 'Retime Speed' }));

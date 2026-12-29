@@ -54,8 +54,8 @@ _REPEATS = (
     mutant(
         "a call that comes too often runs once more",
         REPEATS,
-        "        if times >= self._config.refuse_at:\n",
-        "        if times > self._config.refuse_at:\n",
+        '        if times >= self._config.refuse_at and tool.effect != "run":\n',
+        '        if times > self._config.refuse_at and tool.effect != "run":\n',
     ),
     mutant(
         "the model is told a time late",
@@ -72,8 +72,8 @@ _REPEATS = (
     mutant(
         "a write does not clear the count",
         REPEATS,
-        '        if effect == "write":\n            made.clear()\n',
-        '        if effect == "write":\n            pass\n',
+        'if effect == "write" or invocation.tool.name in',
+        "if invocation.tool.name in",
     ),
     mutant(
         "a command does not clear the count of the others",
@@ -296,10 +296,10 @@ _WEB = (
         "",
     ),
     mutant(
-        "the title of a page is told after its address",
+        "a page title is placed ahead of the untrusted material warning",
         WEB_TOOLS,
-        '            lines.insert(0, f"Title: {page.title}")\n',
-        '            lines.append(f"Title: {page.title}")\n',
+        '            lines.append(f"Title: {page.title[:300]}")\n',
+        '            lines.insert(0, f"Title: {page.title[:300]}")\n',
     ),
     mutant(
         "a page that was cut does not say so",
@@ -435,8 +435,8 @@ _JSON_SCHEMA = (
     mutant(
         "a schema that cannot be used ends the run as a failed turn",
         HEADLESS,
-        "                _tell(str(error))\n                return 2\n",
-        "                _tell(str(error))\n                return 1\n",
+        '                failed("INVALID_SCHEMA", str(error))\n                return 2\n',
+        '                failed("INVALID_SCHEMA", str(error))\n                return 1\n',
     ),
     mutant(
         "an answer that does not fit is not sent back",
@@ -624,8 +624,8 @@ _PRICES_STATS_VERDICTS = (
     mutant(
         "a call after a write counts as made again",
         STATS,
-        "                made.clear()\n                read.discard(wrote)\n",
-        "                read.discard(wrote)\n",
+        "                made.clear()\n                read.pop(wrote, None)\n",
+        "                read.pop(wrote, None)\n",
     ),
     mutant(
         "a file read in an earlier turn counts as read again",
@@ -670,14 +670,14 @@ _CHECKPOINTS = (
     mutant(
         "a directory without git is tried again every turn",
         CHECKPOINTS,
-        "            self._passed_over.add(cwd)\n",
-        "",
+        "self._passed_over[cwd] = str(error)",
+        "pass",
     ),
     mutant(
         "going back changes what git knows and not the files",
         CHECKPOINTS,
-        '"read-tree", "-u", "--reset", commit',
-        '"read-tree", "--reset", commit',
+        "await self.go_back(cwd, commit)",
+        'await self._run(place, "read-tree", "--reset", commit)',
     ),
     mutant(
         "git is told by the environment where to look",
@@ -687,13 +687,9 @@ _CHECKPOINTS = (
     ),
     mutant(
         "going back keeps nothing to come back to",
-        REWIND,
-        "            now = await checkpoints.keep(cwd)\n"
-        "            session.append(\n"
-        "                CheckpointEvent(turn=TURN.of(session).turn, commit=now, "
-        "before_going_back=True)\n"
-        "            )\n",
-        "            await checkpoints.keep(cwd)\n",
+        CHECKPOINTS,
+        "            session.append(undo)\n",
+        "",
     ),
     mutant(
         "a turn named alone takes back the files alone",
@@ -717,8 +713,8 @@ _CHECKPOINTS = (
     mutant(
         "a word after the turn that means nothing is passed over",
         REWIND,
-        '        if not words[0].isdigit() or words[1:] not in ([], ["files"], ["conversation"]):\n',
-        "        if not words[0].isdigit():\n",
+        '            or words[1:] not in ([], ["files"], ["conversation"])\n',
+        "",
     ),
 )
 
@@ -902,14 +898,14 @@ _PROXY = (
     mutant(
         "a tunnel is not said to be made",
         PROXY,
-        '    else:\n        writer.write(b"HTTP/1.1 200 Connection established\\r\\n\\r\\n")\n',
+        '            writer.write(b"HTTP/1.1 200 Connection established\\r\\n\\r\\n")\n',
         "",
     ),
     mutant(
         "a plain request is passed on with the whole address",
         PROXY,
-        '        opening = f"{method} /{path} {version}\\r\\n"',
-        '        opening = f"{method} {target} {version}\\r\\n"',
+        '            f"{method} /{path} {version}\\r\\nHost: {where}\\r\\n".encode("latin-1")\n',
+        '            f"{method} {target} {version}\\r\\nHost: {where}\\r\\n".encode("latin-1")\n',
     ),
     mutant(
         "a request that is too long is read on",
@@ -938,34 +934,28 @@ _PROXY = (
     mutant(
         "the network of a container has a way out",
         PROXY_DOCKER,
-        '"network", "create", "--internal", "--label"',
-        '"network", "create", "--label"',
+        '        "--internal",\n',
+        "",
     ),
     mutant(
         "the proxy and the network outlive the container",
         PROXY_DOCKER,
-        "            if container.fenced:\n                await self._unfenced(container)\n",
+        "            if container.fenced:\n"
+        "                await self._unfenced(container)\n"
+        "                if container.proxy_process:\n"
+        "                    await _ended(container.proxy_process)\n",
         "",
     ),
     mutant(
         "a network that is half made is left behind",
         PROXY_DOCKER,
-        "        container.fenced = True\n"
-        "        for what, argv in steps:\n"
-        "            done = await self._docker(argv, self._config.start_timeout_seconds)\n"
-        "            if done.exit_code != 0:\n"
-        "                raise SandboxUnavailableError(\n"
-        '                    f"{what} could not be made for the container: "\n'
-        '                    f"{_first(done.error_output or done.output)}"\n'
-        "                )\n",
-        "        for what, argv in steps:\n"
-        "            done = await self._docker(argv, self._config.start_timeout_seconds)\n"
-        "            if done.exit_code != 0:\n"
-        "                raise SandboxUnavailableError(\n"
-        '                    f"{what} could not be made for the container: "\n'
-        '                    f"{_first(done.error_output or done.output)}"\n'
-        "                )\n"
-        "        container.fenced = True\n",
+        "        container.fenced = True\n        for what, argv in steps:\n",
+        "        for what, argv in steps:\n",
+        (
+            "    async def _listening(self, process_: asyncio.subprocess.Process) -> None:\n",
+            "        container.fenced = True\n\n"
+            "    async def _listening(self, process_: asyncio.subprocess.Process) -> None:\n",
+        ),
     ),
     mutant(
         "the model is not told which hosts the commands reach",
@@ -1157,8 +1147,8 @@ _QQ_MEMORY = (
     mutant(
         "a name of another group is taken twice",
         QQ_MEMORY,
-        "        if safe(name) in taken:",
-        "        if False:",
+        "        if safe(name).casefold() in taken:\n",
+        "        if False:\n",
     ),
     mutant(
         "the memory stays behind when a group is named anew",
@@ -1294,8 +1284,8 @@ _SCHEDULES = (
     mutant(
         "a task runs again at the time it last ran",
         SCHEDULE_STORE,
-        "    if slot <= since:",
-        "    if slot < since:",
+        "    if slot <= since or slot > now_ms:\n",
+        "    if slot < since or slot > now_ms:\n",
     ),
     mutant(
         "a task that is a little late is passed over",
@@ -1330,7 +1320,7 @@ _SCHEDULES = (
     mutant(
         "a task stopped with the program does not say so",
         SCHEDULE_RUNNER,
-        '            end = "stopped: the program ended"\n            raise',
+        '            end = "stopped" if schedule.id in self._stopping else "stopped: the program ended"\n            raise',
         "            raise",
     ),
     mutant(
@@ -1366,8 +1356,8 @@ _SCHEDULES = (
     mutant(
         "every task is enabled or disabled with one",
         SCHEDULE_COMMAND,
-        "                if one.id == key:\n                    one.enabled = what == ENABLE",
-        "                if True:\n                    one.enabled = what == ENABLE",
+        "if one.id == key:\n                    if what == ENABLE",
+        "if True:\n                    if what == ENABLE",
     ),
     mutant(
         "a task that is disabled is enabled",

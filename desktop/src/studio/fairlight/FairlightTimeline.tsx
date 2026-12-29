@@ -1,11 +1,12 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { keyOf, type Key } from '../../app/keys';
 import { editingAllowed } from '../keys';
 import { onMac, shortcutOf } from '../../app/system';
 import { contextClick } from '../clicks';
 import { stepFactor, wheelSteps, wheelTurn } from '../wheel';
-import { useFailureText, useFairlightText } from './words';
+import { useFairlightText } from './words';
 import { useTrackGroups } from './TrackGroups';
-import { useCallback, useEffect, useMemo, useRef, useImperativeHandle, useState, type ComponentProps, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useImperativeHandle, type ComponentProps, type SetStateAction } from 'react';
 import { duration, HEADER_WIDTH, RULER_HEIGHT } from '../timeline/geometry';
 import { Timeline, type TimelineHandle, type TimelineViewport, type TimelineScrolling } from '../timeline/Timeline';
 import type { TrackClipDrawing } from '../timeline/TrackRow';
@@ -13,7 +14,8 @@ import type { Track } from '../engine';
 import { Thumbnail, Thumbnails } from '../media/Thumbnails';
 import { ChannelLanes } from './ChannelLanes';
 import { AutomationLane } from './AutomationLanes';
-import { callEngine } from '../engine';
+import { useCommit, type Build, type Commit } from '../inspector/useCommit';
+import type { Timeline as Model } from '../engine';
 import type { Change } from '../timeline/commands';
 import type { FairlightView, FairlightViewUpdate } from './viewState';
 import type { MeterSource } from './audioReadings';
@@ -24,7 +26,22 @@ import { useWords } from '../../app/locale';
 import { useAiContext } from '../ai/context';
 import { trackAiItems } from '../ai/menus';
 type LaneGeometry = { scale: number; from: number; to: number; height: number; snapping: boolean };
-export function FairlightTimeline({ view, update, meters, onTracksSelect, ...props }: ComponentProps<typeof Timeline> & {
+export function queuedEdit(before: Model, changes: Change[]): Build {
+  if (changes.length !== 1) return () => changes;
+  const move = changes[0];
+  if (!('op' in move) || move.op !== 'move_track') return () => changes;
+  const start = before.tracks.findIndex(track => track.id === move.id);
+  const by = move.index - start;
+  return timeline => {
+    const current = timeline.tracks.findIndex(track => track.id === move.id);
+    if (start < 0 || current < 0) return null;
+    const index = Math.max(0, Math.min(timeline.tracks.length - 1, current + by));
+    return current === index ? null : [{ ...move, index }];
+  };
+}
+
+export function FairlightTimeline({ view, update, meters, onTracksSelect, submit, ...props }: ComponentProps<typeof Timeline> & {
+  submit?: Commit;
   view: FairlightView; update: FairlightViewUpdate;
   /** The page's meter readings, which each track header's meter reads for itself. */
   meters?: MeterSource;
@@ -32,14 +49,15 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
   onTracksSelect?: (ids: string[]) => void;
 }) {
   const t = useFairlightText(), groups = useTrackGroups();
-  const failure = useFailureText();
-  // The Track Category of a track of sound, in its header's menu beside the page's items (spec of the video AI round, §17.1).
+  const local = useCommit({ bridge: props.bridge, session: props.session, revision: props.revision, timeline: props.timeline });
+  const commit = submit ?? local.commit;
+  // The Track Category of a audio track, in its header's menu beside the page's items (spec of the video AI round, §17.1).
   const ai = useAiContext(), aiLabels = useWords().label.studio.videoAi;
   const updateViewport = useCallback((change: SetStateAction<TimelineViewport>) => update(old => ({
     timelineViewport: typeof change === 'function' ? change(old.timelineViewport) : change,
   })), [update]);
   const activeRange=view.automation&&props.timeline?.audio?.record?.active_range;
-  const [problem,setProblem]=useState<string|null>(null);
+  const problem = local.refusal?.text;
   const commands=useRef(new Map<string,(key:Key)=>boolean>()),active=useRef<string|null>(null);
   const register = useCallback((key: string, command: (key: Key) => boolean) => {
     commands.current.set(key, command);
@@ -47,7 +65,7 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
   }, []);
   const automationKey=(key:Key)=>{
     if(!view.automation)return false;
-    const chosen=active.current&&view.lanePaths[active.current]?active.current:(props.selectedTracks??[]).map(id=>`track:${id}`).find(id=>view.lanePaths[id])??Object.keys(view.lanePaths).find(id=>view.lanePaths[id]);
+    const chosen = active.current && view.lanePaths[active.current] ? active.current : null;
     return chosen?commands.current.get(chosen)?.(key)??false:false;
   };
   const choice = useTrackChoice({ selected: props.selectedTracks ?? [], onTracks: onTracksSelect, onTrack: props.onTrackSelect });
@@ -143,9 +161,9 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
     updateViewport(old => ({ ...old, left: Math.max(0, Math.round(playheadX - viewWidth * 0.1)) }));
   }, [props.playing]);
   const handle = useRef<TimelineHandle>(null);
-  useImperativeHandle(props.ref, () => ({ keyDown: key => pageKey(key) || (handle.current?.keyDown(key) ?? false), perform: action => handle.current?.perform(action) ?? false,
+  useImperativeHandle(props.ref, () => ({ applyEffect: effect => handle.current?.applyEffect(effect), keyDown: key => pageKey(key) || (handle.current?.keyDown(key) ?? false), perform: action => handle.current?.perform(action) ?? false,
     canPerform: action => handle.current?.canPerform(action) ?? false, clearTransition: () => handle.current?.clearTransition(), marks: () => handle.current?.marks() ?? {in:null,out:null}, clipboardItems: clip => handle.current?.clipboardItems(clip) ?? [] }));
-  const edit = (ops:Change[]) => { void callEngine(props.bridge,'transaction.apply',{revision:props.revision,ops},{expectedSession:props.session}).catch(error=>setProblem(failure(error))); };
+  const edit = (ops: Change[]) => { if (props.timeline) void commit(queuedEdit(props.timeline, ops)); };
   /**
    * Razor (Reference Manual 20, p. 3675): a command, not a tool, that cuts every unlocked track that
    * a clip crosses at the playhead, whatever is chosen, in one step to undo.
@@ -153,9 +171,11 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
   const razor = () => {
     const timeline = props.timeline, at = props.frame;
     if (!timeline) return;
-    const tracks = timeline.tracks.filter(track => track.kind !== 'subtitle' && !track.locked
-      && track.clips.some(clip => clip.start < at && at < clip.start + clip.length)).map(track => track.id);
-    if (tracks.length) edit([{ edit: 'blade', timeline: timeline.id, at, tracks, linked: false }]);
+    void commit(current => {
+      const tracks = current.tracks.filter(track => track.kind !== 'subtitle' && !track.locked
+        && track.clips.some(clip => clip.start < at && at < clip.start + clip.length)).map(track => track.id);
+      return tracks.length ? [{ edit: 'blade', timeline: current.id, at, tracks, linked: false }] : null;
+    });
   };
   const choose = (key:string,path:string) => update({lanePaths:{...view.lanePaths,[key]:path},lastLanePaths:path?{...view.lastLanePaths,[key]:path}:view.lastLanePaths});
   const toggle = () => {
@@ -198,11 +218,15 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
   const draw = useCallback((clip: TrackClipDrawing) => clip.track.kind === 'audio'
     ? <ChannelLanes {...clip} gain={view.waveform * (view.trackWaveform[clip.track.id] ?? 1)} />
     : clip.media && <Thumbnail media={clip.media} cache={thumbnails} />, [view.waveform, view.trackWaveform, thumbnails]);
-  return <section ref={section} className="fairlight-timeline" data-view={view.automation ? 'automation' : 'clips'}
+  const showingAutomation = automation && Object.values(lanePaths).some(Boolean);
+  return <section ref={section} className="fairlight-timeline" data-view={showingAutomation ? 'automation' : 'clips'}
     data-full-waveforms={view.fullWaveforms || undefined} data-waveform-borders={view.waveformBorders || undefined}
     // A click with Control on macOS is the right click: it opens the menu of the track, as the right click does, and toggles no
     // track in the choice.
-    onPointerDownCapture={event => { if (!contextClick(event)) choice.pointerDown(event); }} onPointerOverCapture={choice.pointerOver} onPointerUpCapture={choice.pointerUp}
+    onPointerDownCapture={event => {
+      if (!(event.target instanceof Element && event.target.closest('.automation-decoration'))) active.current = null;
+      if (!contextClick(event)) choice.pointerDown(event);
+    }} onPointerOverCapture={choice.pointerOver} onPointerUpCapture={choice.pointerUp}
     onKeyDownCapture={event=>{
     if(event.target instanceof Element && event.target.closest('.automation-decoration'))return;
     const key=keyOf(event);if(editingAllowed(event.target,key)&&pageKey(key)){event.preventDefault();event.stopPropagation();}
@@ -219,20 +243,20 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
       <label><input type="checkbox" checked={view.gainLine} onChange={event => update({ gainLine: event.target.checked })} />{t('Show Clip Gain Line')}</label>
       <label><input type="checkbox" checked={view.fullWaveforms} onChange={event => update({ fullWaveforms: event.target.checked })} />{t('Full Waveforms')}</label>
       <label><input type="checkbox" checked={view.waveformBorders} onChange={event => update({ waveformBorders: event.target.checked })} />{t('Waveform Borders')}</label>
-      <label>{t('Jump to')}<select aria-label={t('Jump to')} value={view.jumpTo} onChange={event => update({ jumpTo: event.target.value as JumpTarget })}>
+      <label>{t('Jump to')}<select aria-label={t('Jump to')} title={t('Jump to')} value={view.jumpTo} onChange={event => update({ jumpTo: event.target.value as JumpTarget })}>
         {JUMP_TARGETS.map(target => <option key={target} value={target}>{t(target === 'clip' ? 'Clip' : 'Fade')}</option>)}
       </select></label>
-      <label>{t('Waveform height')}<input aria-label={t('Waveform height')} type="range" min={1} max={16} step={.25} value={view.waveform} onChange={event => update({ waveform: Number(event.target.value) })} /></label>
+      <label>{t('Waveform height')}<input aria-label={t('Waveform height')} title={t('Waveform height')} type="range" min={1} max={16} step={.25} value={view.waveform} onChange={event => update({ waveform: Number(event.target.value) })} /></label>
       <button type="button" onClick={() => update({ waveform: 1 })}>{t('Reset waveform height')}</button>
-      <label>{t('Track heights')}<input aria-label={t('Track heights')} type="range" min={24} max={240} step={4} value={anchorHeight}
+      <label>{t('Track heights')}<input aria-label={t('Track heights')} title={t('Track heights')} type="range" min={24} max={240} step={4} value={anchorHeight}
         onChange={event => sizeAll(Number(event.target.value))} /></label>
-      <label>{t('Timeline Scrolling')}<select aria-label={t('Timeline Scrolling')} value={view.scrolling} onChange={event => update({ scrolling: event.target.value as TimelineScrolling })}>
+      <label>{t('Timeline Scrolling')}<select aria-label={t('Timeline Scrolling')} title={t('Timeline Scrolling')} value={view.scrolling} onChange={event => update({ scrolling: event.target.value as TimelineScrolling })}>
         <option value="fixed">{t('Fixed Playhead')}</option><option value="page">{t('Page Scrolling')}</option><option value="none">{t('No Scrolling')}</option>
       </select></label>
       <button type="button" title={`${t('Razor')} (${shortcutOf('Ctrl+B')})`} disabled={!props.timeline} onClick={razor}>{t('Razor')}</button>
-      <button type="button" aria-pressed={view.automation} disabled={!view.automation} onClick={toggle}>{t('Automation view (F4)')}</button>
+      <button type="button" aria-pressed={showingAutomation} disabled={!view.automation} onClick={toggle}>{t('Automation view (F4)')}</button>
     </div>
-    {problem&&<p role="alert">{problem}</p>}
+    {problem&&<AudioProblem message={problem} />}
     {outOfView && contentWidth > 0 && <span className="fairlight-playhead-tick" role="img" aria-label={t('Playhead out of view')}
       style={{ left: `calc(${HEADER_WIDTH}px + (100% - ${HEADER_WIDTH}px) * ${Math.min(1, playheadX / contentWidth)})` }} />}
     <Timeline {...props} ref={handle} onTrackSelect={choice.trackSelect} trackMenuItems={id => [

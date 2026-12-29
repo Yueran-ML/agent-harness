@@ -368,17 +368,47 @@ impl Tracker {
         let extent = extent(size);
         #[allow(clippy::cast_precision_loss, reason = "frames are within 2^53")]
         let reference = self.reference as f64;
-        // Each pattern where it was at the reference frame and where it is at the frame, in
-        // the pixels of the mathematics: a path of two frames. One that does not count is
-        // tracked at neither, and keeps its place in the list, which the pivot may name.
-        let paths: Vec<[Option<[f64; 2]>; 2]> = self
+        // Keep the end poses before and after the tracked interval. An individual
+        // pattern that ends early must still drop out while another one moves.
+        #[allow(clippy::cast_precision_loss, reason = "frames are within 2^53")]
+        let bounds = |pattern: &Pattern| {
+            Some((
+                *pattern.path.first_key_value()?.0 as f64,
+                *pattern.path.last_key_value()?.0 as f64,
+            ))
+        };
+        let active = self
+            .trackers
+            .iter()
+            .filter(|p| p.enabled)
+            .filter_map(bounds);
+        let (start, end) = active.reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))?;
+        let reference = reference.clamp(start, end);
+        // Measure the last frame with two surviving patterns as well. This
+        // retains its turn and size if just one path extends to the target.
+        let mut ends: Vec<f64> = self
+            .trackers
+            .iter()
+            .filter(|p| p.enabled)
+            .filter_map(bounds)
+            .filter(|&(a, b)| (a..=b).contains(&reference))
+            .map(|(a, b)| frame.clamp(a, b))
+            .collect();
+        ends.sort_by(|a, b| (b - reference).abs().total_cmp(&(a - reference).abs()));
+        let frame = *ends.first()?;
+        let boundary = ends.get(1).copied().unwrap_or(reference);
+        let paths: Vec<[Option<[f64; 2]>; 3]> = self
             .trackers
             .iter()
             .map(|pattern| {
                 if !pattern.enabled {
-                    return [None, None];
+                    return [None; 3];
                 }
-                [reference, frame].map(|at| {
+                [reference, boundary, frame].map(|at| {
+                    let (start, end) = bounds(pattern)?;
+                    if !(start..=end).contains(&at) {
+                        return None;
+                    }
                     let place = pattern.place_at(at)?;
                     matchmove::from_fusion(place, extent)
                 })
@@ -386,7 +416,7 @@ impl Tracker {
             .collect();
         // Where no pattern has moved, the frame is the reference frame, at which nothing
         // moves at all: the second frame of the paths is the first.
-        let moved = paths.iter().any(|[from, to]| from != to);
+        let moved = paths.iter().any(|[from, _, to]| from != to);
         let trackers: Vec<matchmove::Tracker<'_>> = paths
             .iter()
             .map(|path| matchmove::Tracker::new(&path[..]))
@@ -407,7 +437,7 @@ impl Tracker {
             reference: 0,
         };
         matchmove::solve(&trackers, &settings)
-            .get(usize::from(moved))
+            .get(if moved { 2 } else { 0 })
             .copied()
             .flatten()
     }

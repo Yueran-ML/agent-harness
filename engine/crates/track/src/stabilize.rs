@@ -161,7 +161,7 @@ pub fn smoothed(path: &[Motion], sigma: f64) -> Vec<Motion> {
         clippy::cast_sign_loss,
         reason = "a count of frames, positive and far below 2^32"
     )]
-    let reach = (3.0 * sigma).ceil().min(1e6) as usize;
+    let reach = ((3.0 * sigma).ceil().min(1e6) as usize).min(path.len() - 1);
     let weights: Vec<f64> = (0..=reach)
         .map(|away| {
             #[allow(clippy::cast_precision_loss, reason = "a count of frames")]
@@ -187,6 +187,20 @@ pub fn smoothed(path: &[Motion], sigma: f64) -> Vec<Motion> {
                 for (near, motion) in path.iter().enumerate().take(to + 1).skip(from) {
                     let w = weights[near.abs_diff(at)];
                     sum += w * read(motion, component);
+                    weight += w;
+                }
+                // Point-reflect the missing samples in the endpoint. Factors
+                // are already in log space here.
+                let last = path.len() - 1;
+                for (away, &w) in weights.iter().enumerate().skip(at + 1) {
+                    sum +=
+                        w * (2.0 * read(&path[0], component) - read(&path[away - at], component));
+                    weight += w;
+                }
+                for (away, &w) in weights.iter().enumerate().skip(last - at + 1) {
+                    sum += w
+                        * (2.0 * read(&path[last], component)
+                            - read(&path[last - (away - (last - at))], component));
                     weight += w;
                 }
                 let mean = sum / weight;
@@ -313,7 +327,10 @@ pub fn stabilized(path: &[Motion], settings: &Settings, size: (f64, f64)) -> Sta
             .iter()
             .map(|matrix| largest(|share| covers(matrix, size, share)))
             .fold(1.0_f64, f64::min);
-        if covered > 0.0 {
+        if settings.camera_lock {
+            // Limit magnification even if the source no longer covers the centre.
+            1.0 / covered.max(0.5)
+        } else if covered > 0.0 {
             1.0 / covered
         } else {
             1.0
@@ -456,7 +473,7 @@ mod tests {
         // A steady pan stays a steady pan, away from the ends.
         let steady: Vec<Motion> = (0..200).map(|f| shift(f64::from(f) * 3.0, 0.0)).collect();
         let smooth = smoothed(&steady, 5.0);
-        for frame in 20..180 {
+        for frame in 0..steady.len() {
             assert!(
                 (smooth[frame].pan - steady[frame].pan).abs() < 1e-6,
                 "{frame}"

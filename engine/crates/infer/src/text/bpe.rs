@@ -202,8 +202,10 @@ pub fn bytes_to_unicode() -> [char; 256] {
 #[must_use]
 pub fn is_cjk(c: char) -> bool {
     let code = u32::from(c);
-    CJK.iter()
-        .any(|&(first, last)| (first..=last).contains(&code))
+    matches!(code, 0x0E01..=0x0E2E | 0x0E40..=0x0E44 | 0x0E81..=0x0EAE | 0x0EC0..=0x0EC4)
+        || CJK
+            .iter()
+            .any(|&(first, last)| (first..=last).contains(&code))
 }
 
 /// The blocks of characters that [`is_cjk`] says are written without spaces.

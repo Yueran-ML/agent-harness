@@ -27,13 +27,15 @@ pub fn slope(rho: f64) -> f64 {
     }
 }
 
-/// The weight of a dab at `rho` of its radius with a `density` of 0 to 1: flat (1) inside the
-/// disc at 0, [`w`] at 1, the two mixed between; 0 outside the disc.
+/// At density 0 the weight is flat over the inner quarter of the radius, then
+/// tapers smoothly to zero. At density 1 it follows [`w`]. Both vanish at the rim.
 #[must_use]
 pub fn mixed(rho: f64, density: f64) -> f64 {
-    if rho.abs() < 1.0 {
+    let rho = rho.abs();
+    if rho < 1.0 {
         let density = unit(density);
-        (1.0 - density) + density * w(rho)
+        let flat = 1.0 - smoothstep(0.25, 1.0, rho);
+        (1.0 - density) * flat + density * w(rho)
     } else {
         0.0
     }

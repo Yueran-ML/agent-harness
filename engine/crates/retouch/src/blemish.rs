@@ -150,7 +150,10 @@ pub fn repair(lab: &mut Plane<[f32; 3]>, spot: (f32, f32, f32), face_width: f32)
         return;
     }
     let outer = REPAIRED * radius;
-    let (sigma2, sigma1) = (LOW * face_width, (FINE * face_width).max(1.0));
+    let (sigma2, sigma1) = (
+        (LOW * face_width).max(0.75 * radius),
+        (FINE * face_width).max(1.0),
+    );
     let margin = (2.0 * outer).max(outer + filter::gaussian_reach(sigma2) as f32)
         + filter::gaussian_reach(sigma1) as f32
         + 2.0;
@@ -367,7 +370,13 @@ fn merged(
         });
         if let Some(spot) = near {
             spot.dark |= candidate.dark;
-            spot.red |= candidate.red;
+            // A weak, displaced chroma halo around a dominant dark peak
+            // should not reclassify a brown mole as a red blemish.
+            let aligned = (spot.x - candidate.x).hypot(spot.y - candidate.y)
+                <= 0.5 * spot.radius.min(candidate.radius);
+            let comparable = (0.6..=1.67).contains(&(candidate.radius / spot.radius));
+            spot.red |=
+                candidate.red && aligned && comparable && candidate.strength >= 0.7 * spot.strength;
         } else {
             spots.push(candidate);
         }

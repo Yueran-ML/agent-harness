@@ -212,6 +212,7 @@ pub struct Stepper {
     /// What it steps, as its errors name it: `<model>/<file>`.
     name: String,
     session: SharedSession,
+    sessions: Arc<session::Sessions>,
     binding: IoBinding,
     /// Where the presents of the cache are kept: the card's memory where the session is on the
     /// card, else the processor's.
@@ -254,6 +255,7 @@ impl Stepper {
     pub(crate) fn new(
         name: String,
         session: SharedSession,
+        sessions: Arc<session::Sessions>,
         device: Device,
         file: &File,
         cache: &CacheSpec,
@@ -298,6 +300,7 @@ impl Stepper {
         Ok(Stepper {
             name,
             session,
+            sessions,
             binding,
             kept_on,
             copied_on,
@@ -333,7 +336,11 @@ impl Stepper {
                 self.inputs.len()
             )));
         }
-        caught(|| self.step_held(inputs, cancel), InferError::Run)
+        let result = caught(|| self.step_held(inputs, cancel), InferError::Run);
+        if let Err(error) = &result {
+            self.sessions.failed(&self.session, error);
+        }
+        result
     }
 
     /// Forget the cache: the next step is a first one. What was kept is let go of.

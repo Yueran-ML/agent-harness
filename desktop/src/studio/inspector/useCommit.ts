@@ -56,9 +56,16 @@ export function useCommit({ bridge, revision, session, timeline }: {
     if (!ops || ops.length === 0) { item.done(Boolean(context.timeline)); pump(); return; }
     busy.current = true; setPending(true);
     const { session: from } = context;
-    callEngine(context.bridge, 'transaction.apply', { revision: context.revision, ops })
+    callEngine(context.bridge, 'transaction.apply', { revision: context.revision, ops }, { expectedSession: from })
       .then(applied => {
         if (typeof applied?.revision === 'number') awaited.current = applied.revision;
+        if (applied?.clamped?.length && live.current && from === now.current.session) {
+          const speed = applied.clamped.some(index => {
+            const op = ops[index];
+            return op && 'edit' in op && ['set_speed', 'set_segment_speed', 'reset_speed', 'freeze_frame'].includes(op.edit);
+          });
+          setRefusal({ reason: null, text: speed ? context.words.edit.speed_limited : context.words.edit.edit_limited, longest: null });
+        }
         item.done(true);
       })
       .catch((error: unknown) => {

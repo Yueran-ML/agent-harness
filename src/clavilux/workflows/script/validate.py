@@ -10,6 +10,7 @@ from typing import cast
 
 from .errors import CATCHABLE, NOWHERE, Problem, ScriptInvalid, Where, where_of
 from .meta import Meta, meta_of
+from .methods import ATTRIBUTES, METHODS
 from .syntax import EXPRESSIONS, GLOBALS, MAX_NESTING, OTHER_NODES, REFUSED_NAMES, STATEMENTS
 
 MAX_SOURCE = 256 * 1024
@@ -73,6 +74,7 @@ class Script:
 @dataclass(frozen=True, slots=True)
 class _Context:
     can_await: bool = True
+    in_function: bool = False
     loops: int = 0
     handlers: int = 0
     handler_type: bool = False
@@ -203,6 +205,11 @@ class _Check:
         match = _QUOTE.match(segment)
         if match is None:
             return
+        # With implicit concatenation only the token owning a field determines its quotes.
+        tokens = list(tokenize.generate_tokens(io.StringIO(segment).readline))
+        literals = [token for token in tokens if token.type == tokenize.STRING]
+        if len(literals) > 1:
+            return
         quote = match[1]
         fields = [value.value for value in node.values if isinstance(value, ast.FormattedValue)]
         for field in fields:
@@ -279,6 +286,12 @@ class _Check:
                 and not (isinstance(parent, ast.Call) and parent.func is node)
             ):
                 self.problem(node, "WorkflowError is only used in raise or except: " + _RAISE)
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            if not any(node.attr in table for table in (*METHODS.values(), *ATTRIBUTES.values())):
+                self.problem(
+                    node,
+                    f'Unknown attribute {node.attr!r}. Use value["{node.attr}"] for a dict key.',
+                )
         elif isinstance(node, ast.Assign):
             for target in node.targets:
                 self.target(target)
@@ -348,7 +361,9 @@ class _Check:
             self.call(node, parent)
         elif isinstance(node, ast.JoinedStr):
             self.fstring(node)
-        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+        elif (
+            isinstance(node, ast.Expr) or (isinstance(node, ast.Return) and not context.in_function)
+        ) and isinstance(node.value, ast.Call):
             func = node.value.func
             if isinstance(func, ast.Name) and func.id in self.async_names:
                 self.problem(
@@ -368,6 +383,7 @@ class _Check:
         if type(node) not in _ALLOWED:
             message = _REFUSED_NODES.get(type(node), f"{type(node).__name__} is not there.")
             self.problem(node if where_of(node) != NOWHERE or parent is None else parent, message)
+            return
         self.check(node, context, parent)
         for field, value in ast.iter_fields(node):
             children: list[object] = (
@@ -379,7 +395,9 @@ class _Check:
                 following = context
                 if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
                     if field == "body":
-                        following = _Context(can_await=isinstance(node, ast.AsyncFunctionDef))
+                        following = _Context(
+                            can_await=isinstance(node, ast.AsyncFunctionDef), in_function=True
+                        )
                 elif isinstance(node, ast.For | ast.While) and field == "body":
                     following = replace(context, loops=context.loops + 1)
                 elif isinstance(node, ast.ExceptHandler):

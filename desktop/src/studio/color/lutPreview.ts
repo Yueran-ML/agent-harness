@@ -103,7 +103,8 @@ function pictureOf(preview: LutPreview): Drawn {
  * The thumbnails of `luts` on the test image, by `thumbnailKey`, as the engine draws them; asked
  * for as they are shown, those of an engine kept while it is.
  */
-export function useLutThumbnails({ bridge, session, native, luts, interpolation }: {
+export function useLutThumbnails({ bridge, session, native, luts, interpolation, refreshId = 0 }: {
+  refreshId?: number;
   bridge: Pick<EngineBridge, 'call'>;
   session: number;
   native: boolean;
@@ -113,11 +114,17 @@ export function useLutThumbnails({ bridge, session, native, luts, interpolation 
   let kept = drawnOf.get(bridge);
   if (!kept) { kept = new Map(); drawnOf.set(bridge, kept); }
   const cache = kept;
-  const [, drawn] = useState(0);
+  const refreshed = useRef(0);
+  const [version, drawn] = useState(0);
   const wanted = luts.filter(lut => lut.status !== 'error' && !lut.shadowed);
   const missing = wanted.filter(lut => !cache.has(thumbnailKey(session, interpolation, lut)));
   const asked = missing.map(lut => thumbnailKey(session, interpolation, lut)).join('\n');
   useEffect(() => {
+    if (refreshed.current !== refreshId) {
+      refreshed.current = refreshId;
+      for (const [key, image] of cache) if (image === null) cache.delete(key);
+      drawn(count => count + 1);
+    }
     if (!native || missing.length === 0) return;
     let gone = false;
     const asking = missing.slice();
@@ -128,7 +135,8 @@ export function useLutThumbnails({ bridge, session, native, luts, interpolation 
         try {
           previews = (await callEngine(bridge, 'luts.preview', { luts: batch.map(lut => lut.name), height: THUMBNAIL_HEIGHT })).previews ?? [];
         } catch {
-          // An engine that draws none: the LUTs show their mark.
+          // Connection failures say nothing about the LUT. Retry on a new listing.
+          continue;
         }
         for (const lut of batch) {
           const preview = previews.find(each => each.lut === lut.name);
@@ -138,8 +146,9 @@ export function useLutThumbnails({ bridge, session, native, luts, interpolation 
       }
     })();
     return () => { gone = true; };
-  }, [bridge, session, native, interpolation, asked]);
-  return cache;
+  }, [bridge, session, native, interpolation, asked, refreshId]);
+  // Memoized tiles need a fresh snapshot when an asynchronous batch completes.
+  return useMemo(() => new Map(cache), [cache, version]);
 }
 
 /** Where a LUT would be previewed: the current node of the grade shown, the current clip, and the playhead. */

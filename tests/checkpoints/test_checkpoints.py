@@ -101,6 +101,37 @@ async def three_turns(harness: Harness, tmp_path: Path) -> tuple[Commands, Agent
     return commands, agent
 
 
+async def preview(harness: Harness, agent: Agent, turn: int | None) -> list[str]:
+    kept = checkpoints_of(agent.session)
+    target = next(c for c in reversed(kept) if (None if c.before_going_back else c.turn) == turn)
+    return await harness.ctx.use(CHECKPOINTS).preview(agent.session, harness.cwd, target.commit)
+
+
+async def test_a_preview_expires_after_a_second_edit_to_the_same_file(
+    harness: Harness, tmp_path: Path
+) -> None:
+    commands, agent = await three_turns(harness, tmp_path)
+    work = harness.cwd
+    media = work / "assets" / "voice.WAV"
+    media.parent.mkdir()
+    media.write_bytes(b"voice")
+    assert "preview and confirm" in await commands.run(agent, "/rewind 2 files")
+    assert await preview(harness, agent, 2) == ["a.txt", "keep.txt", "sub/b.txt"]
+    (work / "a.txt").write_text("later edit", encoding="utf-8")
+    assert "working files changed" in await commands.run(agent, "/rewind 2 files")
+    assert (work / "a.txt").read_text(encoding="utf-8") == "later edit"
+    await preview(harness, agent, 2)
+    await commands.run(agent, "/rewind 2 files")
+    assert media.read_bytes() == b"voice"
+    (work / "a.txt").write_text("another edit", encoding="utf-8")
+    await preview(harness, agent, None)
+    await commands.run(agent, "/rewind back")
+    assert (work / "a.txt").read_text(encoding="utf-8") == "later edit"
+    await preview(harness, agent, None)
+    await commands.run(agent, "/rewind back")
+    assert (work / "a.txt").read_text(encoding="utf-8") == "another edit"
+
+
 async def test_the_files_are_kept_before_each_turn(harness: Harness, tmp_path: Path) -> None:
     _, agent = await three_turns(harness, tmp_path)
 
@@ -121,9 +152,14 @@ async def test_the_files_go_back_to_before_a_turn_and_back_again(
     (work / "ignored.txt").write_text("changed, and not kept\n", encoding="utf-8")
     now = files(work)
 
+    await preview(harness, agent, 2)
     said = await commands.run(agent, "/rewind 2 files")
 
-    assert said == "3 files were put back as they were before turn 2: a.txt, keep.txt, sub/b.txt."
+    scope = "Checkpoints leave .gitignore exclusions, nested Git repositories and excluded "
+    scope += "media files untouched. Oversized files (over 32 MiB by default) are skipped."
+    assert said == (
+        "3 files were put back as they were before turn 2: a.txt, keep.txt, sub/b.txt. " + scope
+    )
     assert files(work) == {
         ".gitignore": "ignored.txt\n",
         "a.txt": "one\n",
@@ -133,8 +169,9 @@ async def test_the_files_go_back_to_before_a_turn_and_back_again(
     assert checkpoints_of(agent.session)[-1] == CheckpointEvent(
         turn=3, commit=checkpoints_of(agent.session)[-1].commit, before_going_back=True
     )
+    await preview(harness, agent, None)
     assert await commands.run(agent, "/rewind back") == (
-        "The files are as they were before they were last put back."
+        "Restored the files in the previous checkpoint. " + scope
     )
     assert files(work) == now
 
@@ -143,10 +180,14 @@ async def test_a_turn_without_changes_since_puts_nothing_back(
     harness: Harness, tmp_path: Path
 ) -> None:
     commands, agent = await three_turns(harness, tmp_path)
+    await preview(harness, agent, 3)
     await commands.run(agent, "/rewind 3 files")
+    await preview(harness, agent, 3)
 
     assert await commands.run(agent, "/rewind 3 files") == (
-        "The files are as they were before turn 3: nothing was put back."
+        "No checkpointed files differed from before turn 3. Checkpoints leave .gitignore "
+        "exclusions, nested Git repositories and excluded media files untouched. "
+        "Oversized files (over 32 MiB by default) are skipped."
     )
 
 
@@ -196,12 +237,15 @@ async def test_without_a_way_to_another_session_the_conversation_stays(
 ) -> None:
     commands, agent = await three_turns(harness, tmp_path)
 
+    before = files(harness.cwd)
+    await preview(harness, agent, 3)
     said = await commands.run(agent, "/rewind 3")
-
-    assert said.split("\n") == [
-        "2 files were put back as they were before turn 3: keep.txt, sub/b.txt.",
-        "This program cannot go over to another session, so the conversation stays.",
-    ]
+    assert said == "Conversation rewind is unavailable here. Use /rewind 3 files for files only."
+    assert files(harness.cwd) == before
+    await preview(harness, agent, 3)
+    assert (await commands.run(agent, "/rewind 3 files")).startswith(
+        "2 files were put back as they were before turn 3: keep.txt, sub/b.txt."
+    )
 
 
 @pytest.mark.parametrize("words", ["x", "2 nothing", "2 files more", "-1"])
@@ -329,6 +373,7 @@ async def test_files_that_cannot_be_put_back_are_said(
     harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     commands, agent = await three_turns(harness, tmp_path)
+    await preview(harness, agent, 2)
     await commands.run(agent, "/rewind 2 files")
 
     async def refused(checkpoints: Checkpoints, cwd: Path, commit: str) -> None:
@@ -336,9 +381,9 @@ async def test_files_that_cannot_be_put_back_are_said(
 
     monkeypatch.setattr(Checkpoints, "go_back", refused)
 
-    assert await commands.run(agent, "/rewind 1 files") == (
-        "The files were not put back: git failed: no."
-    )
-    assert await commands.run(agent, "/rewind back") == (
-        "The files were not put back: git failed: no."
-    )
+    await preview(harness, agent, 1)
+    assert await commands.run(agent, "/rewind 1 files") == "Restore failed: git failed: no."
+    (harness.cwd / "a.txt").write_text("a later change", encoding="utf-8")
+    await preview(harness, agent, None)
+    assert await commands.run(agent, "/rewind back") == "Restore failed: git failed: no."
+    assert (harness.cwd / "a.txt").read_text(encoding="utf-8") == "a later change"

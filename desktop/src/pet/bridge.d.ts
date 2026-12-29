@@ -26,6 +26,7 @@ export interface PetBridge {
   onShown(callback: (shown: Shown) => void): () => void;
   onSheet(callback: (pet: Sheet | null) => void): () => void;
   /** Show the main window. */
+  passThrough?(ignore: boolean): void;
   click(): Promise<void>;
   /** Move the window with the pointer, from where a drag began to where it ends. */
   drag(phase: 'start' | 'move' | 'end'): Promise<void>;

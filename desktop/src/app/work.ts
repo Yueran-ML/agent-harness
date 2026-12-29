@@ -30,6 +30,7 @@ export interface Schedule {
 
 /** The worktree of a task in a project. */
 export interface Worktree {
+  busy?: boolean;
   name: string;
   path: string;
   branch: string;
@@ -85,7 +86,7 @@ export function worktreesOf(answer: unknown): Worktree[] {
     const name = text(one.name);
     const path = text(one.path);
     const branch = text(one.branch);
-    if (name !== null && path !== null && branch !== null) found.push({ name, path, branch });
+    if (name !== null && path !== null && branch !== null) found.push({ name, path, branch, ...(one.busy === true && { busy: true }) });
   }
   return found;
 }
@@ -131,6 +132,7 @@ export function taskOf(form: {
     return Number.isInteger(minutes) && minutes >= 5 ? { ...base, minutes } : null;
   }
   if (form.every === 'hour') {
+    if (!form.minute.trim()) return null;
     const minute = Number(form.minute);
     return Number.isInteger(minute) && minute >= 0 && minute < 60 ? { ...base, at: `:${String(minute).padStart(2, '0')}` } : null;
   }

@@ -27,7 +27,11 @@ export function ClipAudio({ clips, timeline, commit, bridge, session, revision, 
   session: number; revision: number; media: readonly Media[]; frame: number;
   onSeek: (frame: number, scrubbing: boolean) => void; onFailure: (error: unknown) => void; fineModifiers?: boolean;
 }) {
-  const labels = useWords().label.studio.inspector;
+  const studio = useWords().label.studio;
+  const labels = studio.inspector;
+  const locations = clipLocations(timeline);
+  const stereo = clips.every(clip => (locations.get(clip.id)?.track.format ?? 'stereo') === 'stereo');
+  const nested = clips.some(clip => clip.source.kind === 'nested');
   const t = useFairlightText();
   const locked = useContext(FieldsLocked);
   const ids = clips.map(clip => clip.id);
@@ -104,9 +108,14 @@ export function ClipAudio({ clips, timeline, commit, bridge, session, revision, 
     const all = hits.length > 0 && hits.every(Boolean);
     const active = gesture.active();
     return <div className="audio-param-keys" role="group" aria-label={label} onKeyDown={event => {
-      event.stopPropagation();
-      if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key === '[' || event.key === ']') { event.preventDefault(); navigate(param, event.key === '[' ? -1 : 1); }
+      if (event.nativeEvent.isComposing) return;
+      // Do not let shortcuts aimed at a parameter cut or delete a timeline clip.
+      if (['Delete', 'Backspace'].includes(event.key) || (event.ctrlKey || event.metaKey) && ['c', 'x', 'v'].includes(event.key.toLowerCase())) {
+        event.stopPropagation();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === '[' || event.key === ']') { event.stopPropagation(); event.preventDefault(); navigate(param, event.key === '[' ? -1 : 1); }
     }}>
       <button type="button" className="icon-btn" aria-label={label + ': ' + t('Previous keyframe')} title={t('Previous keyframe')} disabled={!frames(param).length} onClick={() => navigate(param, -1)}><ChevronLeft size={14} aria-hidden="true" /></button>
       <button type="button" className="icon-btn" aria-label={label + ': ' + t(all ? 'Remove keyframe' : 'Add keyframe')} title={t(all ? 'Remove keyframe' : 'Add keyframe')} aria-pressed={all}
@@ -132,14 +141,14 @@ export function ClipAudio({ clips, timeline, commit, bridge, session, revision, 
     <NumberField name="volume" label={labels.volume} value={common(clips, clip => value(clip, 'gain_db'))} fallback={0} unit="dB"
       min={-96} max={24} digits={1} scrub={0.1} slider={{ min: -96, max: 24, step: 0.1 }} {...input('gain_db')} />
     {controls('gain_db', labels.volume)}
-    <NumberField name="pan" label={labels.pan} value={common(clips, clip => value(clip, 'pan') * 100)} fallback={0}
+    {stereo ? <><NumberField name="pan" label={labels.pan} value={common(clips, clip => value(clip, 'pan') * 100)} fallback={0}
       min={-100} max={100} digits={fineModifiers ? 1 : 0} scrub={0.5} slider={{ min: -100, max: 100, step: 1 }} {...input('pan')} />
-    {controls('pan', labels.pan)}
-    <h3 className="inspector-section">{t('Pitch')}</h3>
+    {controls('pan', labels.pan)}</> : <p className="caption">{studio.clipPanStereoOnly}</p>}
+    {!nested && <><h3 className="inspector-section">{t('Pitch')}</h3>
     <NumberField name="semitones" label={t('Semitones')} value={common(clips, clip => clip.pitch?.semitones ?? 0)} fallback={0} min={-12} max={12} digits={0} scrub={.1} {...input('semitones')} />
-    <NumberField name="cents" label={t('Cents')} value={common(clips, clip => clip.pitch?.cents ?? 0)} fallback={0} min={-100} max={100} digits={1} scrub={1} {...input('cents')} />
+    <NumberField name="cents" label={t('Cents')} value={common(clips, clip => clip.pitch?.cents ?? 0)} fallback={0} min={-100} max={100} digits={1} scrub={1} {...input('cents')} /></>}
     <h3 className="inspector-section">{labels.fades}</h3>
     <Fades clips={clips} timeline={timeline} commit={commit} fineModifiers={fineModifiers} />
-    <ClipEq clips={clips} bridge={bridge} session={session} revision={revision} timeline={timeline} />
+    {!nested && <ClipEq clips={clips} media={media} bridge={bridge} session={session} revision={revision} timeline={timeline} />}
   </div>;
 }

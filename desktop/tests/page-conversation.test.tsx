@@ -124,7 +124,7 @@ describe('what a command answered', () => {
     begin(1), user('first'), reply('one'), end(1),
     begin(2), user('second'), reply('two'), end(2),
   );
-  const order = () => [...document.querySelector('[data-test="talk"]')!.children].map((part) => {
+  const order = () => [...document.querySelector('[data-test="talk"]')!.children].filter(part => part.tagName !== 'SPAN').map((part) => {
     const kind = (part as HTMLElement).dataset.test;
     if (kind === 'turn') return `turn: ${part.querySelector('[data-test="said"]')?.textContent}`;
     if (kind === 'command-said') return `answer: ${part.querySelector('code')?.textContent}`;
@@ -300,10 +300,10 @@ describe('what a model wrote, once it stands on the page', () => {
   it('hands the address of a link to the page, and opens nothing by itself', () => {
     const onLink = vi.fn();
     render(<Markdown text="See [the documentation](https://example.com/docs), or https://example.com/bare, or [the notes](notes.md)." onLink={onLink} />);
-    expect(links().map(link => link.textContent)).toEqual(['the documentation', 'https://example.com/bare', 'the notes']);
+    expect(links().map(link => link.textContent)).toEqual(['the documentation', 'https://example.com/bare']);
     for (const link of links()) fireEvent.click(link);
-    // An address that is no address of the web is handed over too: the page shows it and opens only the web.
-    expect(onLink.mock.calls).toEqual([['https://example.com/docs'], ['https://example.com/bare'], ['notes.md']]);
+    expect(document.body.textContent).toContain('notes.md');
+    expect(onLink.mock.calls).toEqual([['https://example.com/docs'], ['https://example.com/bare']]);
     expect(document.querySelector('a')).toBeNull();
   });
 
@@ -313,7 +313,8 @@ describe('what a model wrote, once it stands on the page', () => {
       text="[one](javascript:alert(1)) and [two](vbscript:x) and [three](data:text/html,x) and [four](file:///C:/Windows/system.ini)"
       onLink={onLink}
     />);
-    expect(links().map(link => link.textContent)).toEqual(['one', 'two', 'three', 'four']);
+    expect(links()).toHaveLength(0);
+    for (const word of ['one', 'two', 'three', 'four']) expect(document.body.textContent).toContain(word);
     for (const link of links()) fireEvent.click(link);
     expect(onLink).not.toHaveBeenCalled();
   });
@@ -435,9 +436,9 @@ describe('what the model thinks before it writes', () => {
     expect(landed.map(one => [one.textContent, one.open])).toEqual([['Thoughtthe parser first', true]]);
   });
 
-  it('is closed in the next step until the user opens it', () => {
+  it('keeps thoughts in a fresh task closed until the user opens them', () => {
     const asked = log(begin(1), user('Fix the parser.'), step);
-    render(shown(workspaceWith({ events: asked, status: atWork, preview: { ...emptyPreview(), reasoning: 'now the tests' } })));
+    render(shown(workspaceWith({ sessionId: 'fresh-task', events: asked, status: atWork, preview: { ...emptyPreview(), reasoning: 'now the tests' } })));
     expect((marked('thought') as HTMLDetailsElement[]).map(one => one.open)).toEqual([false, false]);
   });
 });

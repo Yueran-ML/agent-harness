@@ -257,8 +257,8 @@ impl Selecting {
 }
 
 /// What a gesture asks as it ends having picked `picked`, laid by `mode`: that, where it picked
-/// something; a click ([`Picked::Nothing`]) drops the selection where `mode` replaces it and the
-/// version has one, and else asks nothing.
+/// something; a click ([`Picked::Nothing`]) requests a clear in Replace mode.
+/// The commit checks the current selection, which may have changed since the press.
 #[must_use]
 pub(super) fn ended(
     begun: Begun,
@@ -267,8 +267,7 @@ pub(super) fn ended(
     feather: f64,
     antialias: bool,
 ) -> Option<Selecting> {
-    let asks = !matches!(picked, Picked::Nothing)
-        || (mode == Mode::Replace && begun.look.selection.is_some());
+    let asks = !matches!(picked, Picked::Nothing) || mode == Mode::Replace;
     if asks {
         Some(Selecting {
             begun,
@@ -747,20 +746,22 @@ impl Settings {
     }
 }
 
-/// `aspect`, a width and a height, where both are more than 0 and neither is more than
-/// [`MOST_RATIO`] times the other.
+/// Keep a positive aspect ratio within the range supported by the marquee.
 ///
 /// # Errors
-/// It is not (`options`).
+/// A side is non-finite or non-positive (`options`).
 fn ratio_checked(aspect: [f64; 2]) -> Result<[f64; 2], ToolRefusal> {
     let [wide, high] = aspect;
     let ratio = wide / high;
-    if wide > 0.0 && high > 0.0 && (1.0 / MOST_RATIO..=MOST_RATIO).contains(&ratio) {
-        Ok(aspect)
+    if wide.is_finite() && high.is_finite() && wide > 0.0 && high > 0.0 {
+        if (1.0 / MOST_RATIO..=MOST_RATIO).contains(&ratio) {
+            Ok(aspect)
+        } else {
+            Ok([ratio.clamp(1.0 / MOST_RATIO, MOST_RATIO), 1.0])
+        }
     } else {
         Err(refused_options(format!(
-            "the aspect of the marquee is a width and a height more than 0, neither more than \
-             {MOST_RATIO} times the other, not {wide} by {high}"
+            "the aspect of the marquee requires positive finite dimensions, got {wide} by {high}"
         )))
     }
 }
@@ -916,7 +917,7 @@ impl Tool for Marquee {
             } else {
                 Changed::Nothing
             }),
-            PointerKind::Wheel => Ok(Changed::Nothing),
+            PointerKind::Wheel | PointerKind::Leave | PointerKind::Discard => Ok(Changed::Nothing),
         }
     }
 
@@ -1019,6 +1020,7 @@ pub(super) mod tests {
             on_layer: output,
             pressure: 1.0,
             tilt: [0.0; 2],
+            eraser: false,
             button,
             shift,
             ctrl: false,
@@ -1313,7 +1315,19 @@ pub(super) mod tests {
         let dropped = click(Some(hash(7)), false).expect("a click in place of the selection");
         assert_eq!(dropped.picked, Picked::Nothing);
         assert_eq!(dropped.mode, Mode::Replace);
-        assert_eq!(click(None, false), None);
+        let clear = click(None, false).expect("the selection may have changed since the press");
+        assert_eq!(clear.picked, Picked::Nothing);
+        assert_eq!(clear.mode, Mode::Replace);
+        let photo = &clear.begun.photo;
+        assert_eq!(
+            super::dropped(photo, &clear.begun.look),
+            Vec::<serde_json::Value>::new()
+        );
+        assert_eq!(
+            super::dropped(photo, &dropped.begun.look),
+            [select::selection_op(photo, None)]
+        );
+        assert_eq!(click(None, true), None);
         assert_eq!(click(Some(hash(7)), true), None);
         // Three device pixels from it is a drag, and it is drawn.
         let mut tool = marquee(Settings::default());
@@ -1430,13 +1444,18 @@ pub(super) mod tests {
             }
         );
         assert_eq!(settings.merged(&Value::Null).unwrap(), settings);
+        for (aspect, ratio) in [([2000, 1], MOST_RATIO), ([1, 2000], 1.0 / MOST_RATIO)] {
+            assert_eq!(
+                settings.merged(&json!({"aspect": aspect})).unwrap().aspect,
+                Some([ratio, 1.0])
+            );
+        }
         for wrong in [
             json!({"shape": "star"}),
             json!({"feather": -1}),
             json!({"feather": 1001}),
             json!({"aspect": [0, 1]}),
             json!({"aspect": [1, -2]}),
-            json!({"aspect": [2000, 1]}),
             json!({"mode": "xor"}),
             json!({"size": 40}),
             json!("marquee"),

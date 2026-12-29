@@ -27,7 +27,7 @@ export const MODIFY_WORDS: Readonly<Record<ModifyKind, { item: PhotoToolsLabel; 
 /** The pixels typed into the dialog of `by`, held to its step; null where they are no number or lie beyond its bounds. */
 export function modifyPixels(by: ModifyKind, text: string): number | null {
   const bounds = MODIFY_PIXELS[by];
-  const number = Number(text.trim().replace(',', '.'));
+  const number = Number(text.normalize('NFKC').trim().replace('−', '-').replace(/[,。、]/g, '.'));
   if (text.trim() === '' || !Number.isFinite(number)) return null;
   const held = Math.round(number / bounds.step) * bounds.step;
   const pixels = Number(held.toFixed(bounds.step < 1 ? 1 : 0));

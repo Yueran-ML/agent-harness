@@ -7,6 +7,8 @@
  * so that it is not drawn again at every revision.
  */
 import { createContext, useContext } from 'react';
+import { storedLanguage, wordsFor } from '../../app/locale';
+import { refusalText } from '../inspector/refusal';
 import type { EngineBridge } from '../../bridge';
 import type { NodeEdit } from '../color/useNodeEdit';
 import { callEngine, type Clip, type Media, type Op, type Project, type Rate, type Timeline } from '../engine';
@@ -33,6 +35,7 @@ export type AiWindow = typeof AI_WINDOWS[number];
  * the video jobs of the project (`jobs`), which every window, palette and section reads its own from.
  */
 export interface AiContext {
+  chosenTimeline?: string | null;
   bridge: AiBridge;
   session: number;
   revision: number;
@@ -115,7 +118,7 @@ export function useAiShell(): AiShell | null {
 
 /** What a failure says of itself: its message, or what it is. */
 export function problemOf(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure);
+  return refusalText(failure, wordsFor(storedLanguage()).hint.studio);
 }
 
 /**

@@ -120,7 +120,7 @@
   padding: 0 4px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  font-size: 9px;
+  font-size: calc(9px * var(--type, 1));
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -177,7 +177,7 @@
   overflow: hidden;
   border-radius: var(--r1);
   background-color: var(--ink-0);
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 /* The photo's thumbnail, made larger and moved so that the face fills the box. */

@@ -326,6 +326,7 @@ fn tracks_for(
             Some(Some(id)) => id.clone(),
             None => match work.timeline().tracks.iter().find(|r| r.kind == kind) {
                 Some(track) => track.id.clone(),
+                None if configured => new_track(work, kind, None, None, None)?,
                 None => continue,
             },
         };
@@ -406,6 +407,33 @@ pub(super) fn overwrite(
     put(work, &tracks, &made, at)
 }
 
+fn replace_markers(old: &Clip, new: &mut Clip, rate: crate::Rate) -> Result<(), EditError> {
+    // A marker is in source ticks on footage and local frames on generators.
+    let unit = |clip: &Clip| {
+        clip.source_in()
+            .map_or((0, i128::from(rate.num), i128::from(rate.den)), |time| {
+                (time.ticks, i128::from(time.scale), 1)
+            })
+    };
+    let (base, old_scale, old_step) = unit(old);
+    let (origin, new_scale, new_step) = unit(new);
+    let map = |tick: i64| {
+        let n = i128::from(tick - base) * old_step * new_scale;
+        let d = old_scale * new_step;
+        i64::try_from(i128::from(origin) + (n + d / 2).div_euclid(d))
+            .map_err(|_| OpError::TooLarge { what: "marker" })
+    };
+    for marker in &mut new.markers {
+        let end = map(marker.at + marker.length)?;
+        marker.at = map(marker.at)?;
+        if marker.length > 0 {
+            marker.length = (end - marker.at).max(1);
+        }
+    }
+    crate::marker::order(&mut new.markers);
+    Ok(())
+}
+
 pub(super) fn replace(
     work: &mut Work,
     material: &Material,
@@ -439,6 +467,9 @@ pub(super) fn replace(
         }
         if let (
             Material::Media {
+                from: Some(from), ..
+            }
+            | Material::Nested {
                 from: Some(from), ..
             },
             Some(_),
@@ -475,10 +506,29 @@ pub(super) fn replace(
             .as_ref()
             .map(|composition| aligned_fusion(composition, from, to, Align::default()));
         // And the frames of the analysis of its stabilizer, which counts those of the source.
-        new.stabilize = old
-            .stabilize
-            .as_ref()
-            .map(|stabilize| aligned_stabilize(stabilize, from, to, Align::default()));
+        new.stabilize = old.stabilize.as_ref().map(|stabilize| {
+            if old.media().is_some() && old.media() == new.media() {
+                aligned_stabilize(stabilize, from, to, Align::default())
+            } else {
+                let mut settings = stabilize.clone();
+                settings.analysis = None;
+                settings
+            }
+        });
+        // Replacement retains speed and direction, so the gain and pan curves move by
+        // exactly the difference of the source origins, including for a retimed clip.
+        let zero = Time { ticks: 0, scale: 1 };
+        let a = old.source_in().unwrap_or(zero);
+        let b = new.source_in().unwrap_or(zero);
+        for param in [&mut new.gain_db, &mut new.pan] {
+            if let crate::audio::AudioParam::Keys(keys) = param {
+                for key in keys {
+                    key.at = super::audio::shifted(key.at, a, b)
+                        .ok_or(OpError::TooLarge { what: "at" })?;
+                }
+            }
+        }
+        replace_markers(&old, &mut new, rate)?;
         let (before, after) = beyond(work.track(track)?, &old.id);
         if !work.fits(&new, before, after) {
             let have = if new.source_in().is_some_and(|t| t.ticks >= 0) {
@@ -1093,6 +1143,39 @@ mod tests {
             ])
         );
         assert_eq!(clips(&project, "A1").len(), 2);
+    }
+
+    #[test]
+    fn replace_keeps_the_gain_envelope_at_the_same_timeline_position() {
+        use crate::audio::{AudioKey, AudioParam, KeyInterp};
+        let mut project = project();
+        project.timelines[0].tracks[2].clips[1].gain_db = AudioParam::Keys(vec![
+            AudioKey {
+                at: at(160),
+                value: -5.0,
+                interp: KeyInterp::Linear,
+            },
+            AudioKey {
+                at: at(170),
+                value: -3.0,
+                interp: KeyInterp::Linear,
+            },
+        ]);
+        edit(
+            &mut project,
+            Edit::Replace {
+                timeline: "t1".into(),
+                source: m1(Some(60), None),
+                at: 130,
+                video_track: Some(None),
+                audio_track: None,
+            },
+        );
+        let AudioParam::Keys(keys) = the(&project, "c4").gain_db else {
+            panic!()
+        };
+        assert_eq!(keys[0].at, crate::time::Time { ticks: 8, scale: 5 });
+        assert_eq!(keys[1].at, crate::time::Time { ticks: 2, scale: 1 });
     }
 
     #[test]

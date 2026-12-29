@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 
 from clavilux import pictures
 from clavilux.agent import RUNTIME_FACTS, Facts
-from clavilux.computer.desktop import Button, Desktop, DesktopError, find, keys_of
+from clavilux.computer.desktop import Button, Desktop, DesktopError, find, keys_of, screen_pixel
 from clavilux.kernel import Context
 from clavilux.llm import Picture
 from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun
@@ -187,10 +187,12 @@ class Computer:
         config: How the tool is to behave.
     """
 
-    __slots__ = ("_config", "_desktop", "_thread")
+    __slots__ = ("_config", "_desktop", "_longest", "_paused", "_thread")
 
     def __init__(self, desktop: Desktop, config: Config) -> None:
         self._desktop = desktop
+        self._longest = config.longest
+        self._paused = False
         self._config = config
         self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clavilux-computer")
 
@@ -213,7 +215,7 @@ class Computer:
     async def sizes(self) -> tuple[tuple[int, int], tuple[int, int]]:
         """Return the size of the screen, and that of the picture that is shown of it."""
         real = await self._do(self._desktop.size)
-        return real, _fitted(real, self._config.longest)
+        return real, _fitted(real, self._longest)
 
     async def act(self, args: ComputerArgs, run: ToolRun) -> Seen:
         """Carry out one call.
@@ -225,7 +227,9 @@ class Computer:
         action = args.action
         real, shown = await self.sizes()
         if action == "screenshot":
-            return await self._screen(real, shown, "")
+            result = await self._screen(real, shown, "")
+            self._paused = False
+            return result
         if action == "zoom":
             return await self._zoom(args, real, shown)
         if action == "cursor_position":
@@ -245,11 +249,15 @@ class Computer:
 
     async def _stopped(self) -> None:
         """Do nothing more if the person at the machine put the pointer into the corner."""
-        if self._config.failsafe and await self._do(self._desktop.pointer) == (0, 0):
+        if not self._config.failsafe:
+            return
+        x, y = await self._do(self._desktop.pointer)
+        if self._paused or (abs(x) < 8 and abs(y) < 8):
+            self._paused = True
             raise ToolFailure(
                 "The pointer is in the upper left corner of the screen, which is how the "
                 "person at this machine stops this tool. Nothing was done. Do not go on with "
-                "the pointer or the keyboard before they say so.",
+                "the pointer or the keyboard before they say so and you take a new screenshot.",
                 code="STOPPED",
             )
 
@@ -259,7 +267,8 @@ class Computer:
         png = await self._do(lambda: self._desktop.capture(whole, shown))
         if len(png) > pictures.MOST_BYTES:
             # A screen full of detail makes a large file. Half the size is a quarter of it.
-            shown = (max(shown[0] // 2, 1), max(shown[1] // 2, 1))
+            self._longest = max(max(shown) // 2, 1)
+            shown = _fitted(real, self._longest)
             png = await self._do(lambda: self._desktop.capture(whole, shown))
         said = (
             f"The screen, in a picture of {shown[0]} by {shown[1]} pixels. Positions are counted "
@@ -306,9 +315,9 @@ class Computer:
                 code="ARGUMENTS",
             )
         # The middle of the pixels of the screen that the pixel of the picture stands for.
-        there = ((2 * x + 1) * real[0] // (2 * shown[0]), (2 * y + 1) * real[1] // (2 * shown[1]))
+        there = screen_pixel(at, real, shown)
         # The corner is where the person at the machine stops the tool, and not the model.
-        return (1, 1) if there == (0, 0) else there
+        return (6, 6) if there[0] < 6 and there[1] < 6 else there
 
     async def _move(self, at: tuple[int, int]) -> None:
         await self._do(lambda: self._desktop.move(*at))
@@ -384,6 +393,7 @@ class Computer:
         async with self._pressed("left"):
             for step in range(1, _DRAG_STEPS + 1):
                 await asyncio.sleep(0.01)
+                await self._stopped()
                 await self._move(
                     (
                         start[0] + (to[0] - start[0]) * step // _DRAG_STEPS,
@@ -414,6 +424,8 @@ class Computer:
             raise ToolFailure(f"{action} needs `text`.", code="ARGUMENTS")
         if action == "type":
             for begin in range(0, len(text), _TYPED_AT_ONCE):
+                if begin:
+                    await self._stopped()
                 piece = text[begin : begin + _TYPED_AT_ONCE]
                 await self._do(lambda piece=piece: self._desktop.text(piece))
                 # Here a call that was stopped ends, between two pieces of the text.
@@ -425,6 +437,7 @@ class Computer:
             return f"Held {text}."
         chords = [keys_of(chord) for chord in text.split()]
         for chord in chords:
+            await self._stopped()
             async with self._held(chord):
                 pass
             await asyncio.sleep(0.02)

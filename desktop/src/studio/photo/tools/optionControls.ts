@@ -189,7 +189,7 @@ export function shownOf(control: NumberControl, value: number): number {
 
 /** The value of what was typed into the field of a number, within its bounds; null where it is no number. */
 export function typedValue(control: NumberControl, text: string): number | null {
-  const number = Number(text.trim().replace(',', '.').replace(/\s*(%|px)$/i, ''));
+  const number = Number(text.normalize('NFKC').trim().replace('−', '-').replace(/[,。、]/g, '.').replace(/\s*(%|px)$/i, ''));
   if (text.trim() === '' || !Number.isFinite(number)) return null;
   return fitted(control, control.unit === 'percent' ? number / 100 : number);
 }

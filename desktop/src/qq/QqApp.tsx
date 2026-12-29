@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, ChevronRight, ExternalLink, MessageCircle, TriangleAlert } from 'lucide-react';
 import { Words } from '../app/locale';
+import { Details } from '../app/Details';
 import { messagesFor } from '../i18n';
+import { shownLanguage, storedLanguage } from '../app/locale';
 import { blankInside, hostOf, sentenceOf } from '../key/form';
 import { applyTheme, lookOf } from '../themes';
 import { appIdFits, complete, CONSOLE, documentOf, formOf, storedOf, type Form, type Stored } from './form';
@@ -37,7 +39,8 @@ function StepList({ words, from = 1 }: { words: Messages; from?: number }) {
  * it. The answer holds no secret.
  */
 export function QqApp() {
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState(() => shownLanguage(storedLanguage()));
+  const dirty = useRef(false);
   const words = useMemo(() => messagesFor(language), [language]);
   const [form, setForm] = useState<Form | null>(null);
   // Whether a bot was set up when the window opened: its AppSecret is stored and not shown.
@@ -97,16 +100,21 @@ export function QqApp() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !storing) {
+      if (event.key === 'Escape' && !event.repeat && !event.isComposing && !storing) {
         event.preventDefault();
-        void window.claviluxQq?.close();
+        close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [storing]);
+  }, [storing, answer, words]);
 
-  const close = () => void window.claviluxQq?.close();
+  const close = () => {
+    if (!dirty.current || answer?.kind === 'stored' || window.confirm(words.hint.key.discard)) {
+      dirty.current = false;
+      void window.claviluxQq?.close();
+    }
+  };
   const change = (given: Partial<Form>) => {
     setAnswer(null);
     setForm(current => (current === null ? current : { ...current, ...given }));
@@ -144,7 +152,8 @@ export function QqApp() {
 
       {failed !== null && <div className="key-said" data-tone="bad" role="alert">
         <TriangleAlert size={15} aria-hidden="true" />
-        <p>{sentenceOf(failed) || words.hint.requestFailed}</p>
+        <p>{words.hint.requestFailed}</p>
+        <Details said={sentenceOf(failed, words.hint.key)} />
       </div>}
       {failed === null && form === null && <p className="working" role="status">
         <span className="moon" aria-hidden="true" />{words.hint.key.reading}
@@ -167,7 +176,7 @@ export function QqApp() {
         </section>
       </div>}
 
-      {form !== null && answer?.kind !== 'stored' && <form className="key-form" onSubmit={event => void submit(event)}>
+      {form !== null && answer?.kind !== 'stored' && <form className="key-form" onInput={() => { dirty.current = true; }} onSubmit={event => void submit(event)}>
         <label className="key-row">
           <span className="key-name">{labels.appId}</span>
           <input ref={appField} className="field mono" value={form.appId} disabled={storing} spellCheck={false}
@@ -193,7 +202,10 @@ export function QqApp() {
 
         {answer?.kind === 'refused' && <div className="key-said" data-tone="bad" role="alert" data-test="qq-refused">
           <TriangleAlert size={15} aria-hidden="true" />
-          <p>{sentenceOf(answer.said) || words.hint.requestFailed}</p>
+          <>
+            <p>{words.hint.setupFailure(answer.code ?? '')}</p>
+            <Details said={answer.said} />
+          </>
         </div>}
 
         {/* Open where no bot is set up: the first steps give what the form asks for. */}

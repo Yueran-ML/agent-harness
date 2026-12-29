@@ -50,7 +50,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use clavilux_cache::{Volume, FREE_BYTES};
@@ -765,7 +765,16 @@ fn part_of(path: &Path) -> PathBuf {
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
     let asked = asked_of(params)?;
     let project = context.parts.state.blocking_lock().snapshot();
-    let media = media_named(&project, &asked.media)
+    let found = media_named(&project, &asked.media);
+    if context.asker.is_none() && found.and_then(|media| in_force(&project, media)).is_none() {
+        return Ok(JobOutcome {
+            changes: Vec::new(),
+            check: Box::new(|_: &Project| true),
+            result: json!({ "done": [] }),
+            unrecorded: false,
+        });
+    }
+    let media = found
         .ok_or_else(|| JobFailure::new("missing", format!("there is no media {}", asked.media)))?;
     let scale = in_force(&project, media).ok_or_else(|| {
         JobFailure::new(
@@ -932,7 +941,7 @@ fn make_file(
         folder,
         left,
     };
-    let frames_made = make_frames(context, &mut making);
+    let frames_made = make_frames(context, &mut making, media);
     // The encoder is let go here, finished or not, so that the `.part` may be deleted.
     let Making { writer, left, .. } = making;
     let written = frames_made.and_then(|()| {
@@ -971,7 +980,9 @@ fn make_file(
 fn make_frames(
     context: &mut VideoJobContext<'_>,
     making: &mut Making<'_>,
+    media: &Media,
 ) -> Result<(), JobFailure> {
+    let settings = settings_digest(making.scale, MODEL, VERSION);
     let mut timing = Timing::new(usize::try_from(making.count).unwrap_or(0), ESTIMATED_AFTER);
     let mut teller = Teller::default();
     let mut wrote = false;
@@ -983,6 +994,13 @@ fn make_frames(
             return Err(yielded());
         }
         if number % ROOM_EVERY == 0 {
+            let latest = context.parts.state.blocking_lock().snapshot();
+            if !still_wanted(&latest, &media.id, &media.identity.digest, &settings) {
+                return Err(JobFailure::new(
+                    "stale",
+                    "Super Scale source or settings changed",
+                ));
+            }
             let (width, height) = (making.frame.width, making.frame.height);
             making.left = least_bytes(making.count - number, width, height);
             room_for(making.volume, making.folder, 0, making.left)?;
@@ -990,6 +1008,12 @@ fn make_frames(
         let began = Instant::now();
         match making.frames.native(number) {
             Some(native) => {
+                if native.alpha != Alpha::Opaque {
+                    return Err(JobFailure::new(
+                        "alpha",
+                        "Super Scale cannot encode transparent sources",
+                    ));
+                }
                 scaled_frame(context, making, &native, (&timing, &mut teller))?;
                 wrote = true;
             }
@@ -1249,6 +1273,38 @@ pub fn ensure_for_export(
         parts
             .jobs
             .ask_and_wait(asker, json!({"kind": KIND, "media": media}), cancel)?;
+    }
+    Ok(())
+}
+
+/// Import only the artifacts we just waited for. The edit snapshot, including
+/// every source identity and output setting, stays pinned to the export.
+pub(crate) fn refresh_for_export(
+    hooks: &Hooks,
+    original: &mut Arc<Project>,
+    timeline: &str,
+    range: Option<(i64, i64)>,
+) -> Result<(), String> {
+    let wanted = wanted_for_export(original, timeline, range);
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let parts = hooks.parts().ok_or("video jobs unavailable")?;
+    let latest = parts.state.blocking_lock().snapshot();
+    let scales = in_force_all(original);
+    let project = Arc::make_mut(original);
+    for id in wanted {
+        let source = project
+            .media
+            .iter_mut()
+            .find(|item| item.id == id)
+            .ok_or("missing source for Super Scale")?;
+        let fresh = media_named(&latest, &id)
+            .filter(|item| {
+                item.identity == source.identity && scales.get(&id).is_some_and(|s| made(s, item))
+            })
+            .ok_or_else(|| format!("Super Scale result for {id} changed during export"))?;
+        source.ai.scaled.clone_from(&fresh.ai.scaled);
     }
     Ok(())
 }

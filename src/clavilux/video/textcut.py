@@ -189,6 +189,8 @@ def _paused(marks: Marked, pause_most_ms: int | None) -> list[Range]:
     most = None if pause_most_ms is None else pause_most_ms * 1000
     found: list[Range] = []
     for (_, end, place), (first, _, following) in pairwise(left):
+        if told.crosses_clip(end, first, place, following):
+            continue
         allowed = most
         if place != following:
             if place in marks.paused:

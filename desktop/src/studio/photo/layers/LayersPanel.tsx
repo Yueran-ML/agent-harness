@@ -1,3 +1,4 @@
+import { useRangeDrag } from '../useRangeDrag';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { ClipboardPaste, Copy, Droplet, GitMerge, ImagePlus, Layers, Pencil, SlidersHorizontal, Sparkles, Square, SquareStack, Trash2 } from 'lucide-react';
 import { useWords } from '../../../app/locale';
@@ -200,7 +201,14 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
   const remove = (layer: PhotoLayer) => {
     const at = now.current;
     if (at.photo === null || !canRemove(layer)) return;
-    void apply([removeLayer(at.photo.id, layer.id)]);
+    const index = rows.findIndex(row => row.layer.id === layer.id);
+    const next = rows.slice(index + 1).concat(rows.slice(0, index).reverse()).find(row => !row.virtual);
+    void apply([removeLayer(at.photo.id, layer.id)]).then(done => {
+      if (!done || !live.current || now.current.photo?.id !== at.photo?.id) return;
+      onSelected(next?.layer.id ?? null);
+      const target = next && list.current?.querySelector<HTMLElement>(`[data-layer="${next.layer.id}"]`);
+      (target ?? list.current)?.focus({ preventScroll: true });
+    });
   };
   const duplicate = (layer: PhotoLayer) => {
     const at = now.current;
@@ -230,10 +238,14 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
   };
 
   // Masks: one that shows all of the layer or hides it all, the selection, off or on, taken away, and painted with the brush.
+  const hiddenMasks = useRef(new Set<string>());
   const fillMask = async (layer: string, fill: 0 | 255) => {
     const pixels = await empty('r8', { fill });
     const at = now.current;
-    if (pixels !== null && at.photo !== null) await apply([setLayer(at.photo.id, layer, { mask: { pixels } })]);
+    if (pixels !== null && at.photo !== null) {
+      if (fill === 0) hiddenMasks.current.add(pixels);
+      await apply([setLayer(at.photo.id, layer, { mask: { pixels } })]);
+    }
   };
   const maskOfSelection = (layer: string, selection: PhotoSelection | undefined) => {
     const at = now.current;
@@ -245,7 +257,7 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
   const paintMask = (layer: PhotoLayer) => {
     const at = now.current;
     at.onSelected(layer.id);
-    at.tool.pick('brush', { target: 'mask' });
+    at.tool.pick('brush', { target: 'mask', options: { colour: layer.mask && hiddenMasks.current.has(layer.mask.pixels) ? [1, 1, 1] : [0, 0, 0] } });
   };
   const maskItems = (layer: string, selection: PhotoSelection | undefined): MenuItem[] => [
     { id: 'mask-reveal', label: labels['Reveal all'], run: () => { void fillMask(layer, 255); } },
@@ -322,16 +334,27 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
     holding.current = false;
     gesture.end();
   };
+  const opacityDrag = useRangeDrag(startOpacity, moveOpacity, endOpacity, () => {
+    if (!holding.current) return;
+    holding.current = false; setDragged(null); gesture.cancel();
+  });
   const shownOpacity = Math.round((dragged ?? opacityOf ?? 1) * 100);
 
   // Dragging a row to another place in the stack.
+  const movingLayer = useRef<string | null>(null);
   const dragStart = (layer: PhotoLayer) => (event: DragEvent<HTMLElement>) => {
     if (photo === null) return;
+    movingLayer.current = layer.id;
     event.dataTransfer.setData(LAYER_DRAG, JSON.stringify({ session, photo: photo.id, layer: layer.id }));
     event.dataTransfer.effectAllowed = 'move';
   };
   const dragOver = (layer: PhotoLayer) => (event: DragEvent<HTMLElement>) => {
     if (!event.dataTransfer.types.includes(LAYER_DRAG)) return;
+    if (!movingLayer.current || dropIndex(now.current.layers, movingLayer.current, layer.id, upperHalf(event)) === null) {
+      event.dataTransfer.dropEffect = 'none';
+      setDrop(null);
+      return;
+    }
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     const side: DropSide = upperHalf(event) ? 'above' : 'below';
@@ -367,9 +390,14 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
       }
       return;
     }
-    if (event.altKey || chosen === undefined) return;
+    if (event.altKey) return;
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      if (!event.repeat && chosen !== undefined) remove(chosen);
+      return;
+    }
+    if (chosen === undefined) return;
     if (event.key === 'F2' && !isGradeLayer(chosen)) { event.preventDefault(); setRenaming(chosen.id); }
-    else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(chosen); }
   };
 
   // The menu of a row: everything that is done to its layer.
@@ -431,9 +459,7 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
       <label className="photo-layers-opacity">
         <span className="caption">{labels.Opacity}</span>
         <input type="range" min={0} max={100} step={1} value={shownOpacity} disabled={settingsOff} aria-label={labels.Opacity}
-          aria-valuetext={`${shownOpacity}%`} onPointerDown={() => { if (!settingsOff) startOpacity(); }}
-          onChange={event => moveOpacity(Number(event.target.value))} onPointerUp={endOpacity} onPointerCancel={endOpacity}
-          onKeyUp={endOpacity} onBlur={endOpacity} data-test="layer-opacity" />
+          aria-valuetext={`${shownOpacity}%`} {...opacityDrag} onDoubleClick={() => { if (!settingsOff) { setDragged(1); gesture.commit(opacityOps(1)); } }} data-test="layer-opacity" />
         <output className="mono photo-layers-percent" data-test="layer-opacity-value">{`${shownOpacity}%`}</output>
       </label>
       <span className="photo-gap" />
@@ -444,8 +470,8 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
         onClick={paste} data-test="layers-paste"><ClipboardPaste size={14} aria-hidden="true" /></button>
     </div>
     {note !== null && <p className="caption photo-layers-note" role="status" data-test="layers-note">{note}</p>}
-    <ol ref={list} className="photo-layers-list" role="listbox" aria-label={labels.Layers} aria-describedby={keysHint}
-      onKeyDown={listKey} data-test="layers-list">
+    <ol ref={list} tabIndex={-1} className="photo-layers-list" role="listbox" aria-label={labels.Layers} aria-describedby={keysHint}
+      onKeyDown={listKey} onDragEnd={() => { movingLayer.current = null; setDrop(null); }} data-test="layers-list">
       {rows.map(row => <LayerRow key={row.layer.id} layer={row.layer} virtual={row.virtual} selected={row.layer.id === selected}
         focusable={row.layer.id === rowFocus} version={version?.name ?? ''} picture={pictures.get(row.layer.id)} labels={labels}
         drop={drop !== null && drop.layer === row.layer.id ? drop.side : null} renaming={renaming === row.layer.id}

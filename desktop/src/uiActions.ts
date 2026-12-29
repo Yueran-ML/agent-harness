@@ -27,7 +27,8 @@ export function permissionNeedsConfirmation(preset: PermissionPreset, status: Se
 
 /** Whether a line that was written in the field is a command, which the agent never reads. */
 export function isCommand(text: string): boolean {
-  return text.trim().startsWith('/');
+  // A command has one name. Absolute paths and API routes with more segments are ordinary text.
+  return /^\/(?:[\w-]+(?:\s|$)|$)/u.test(text.trim());
 }
 
 export function canSubmitInput(text: string, state: { unavailable: boolean; sending: boolean; running: boolean }): boolean {

@@ -1,3 +1,4 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { Sheet } from '../../app/Sheet';
 import { Fader } from '../audio/Fader';
 import { PanFields } from '../audio/PanControl';
@@ -14,7 +15,7 @@ function SendRow({ context, stripKey, bus }: { context: ProcessorProps; stripKey
     <div className="send-controls"><Fader label={`${t('Send Level')} ${target?.name ?? bus}`} value={control.reading('level_db')} disabled={!control.writable('level_db')}
       onStart={() => control.start(['level_db'])} isActive={() => control.active(['level_db'])} onChange={value => control.change({ level_db: Math.max(-100, Math.min(10, value)) })}
       onEnd={() => control.end(['level_db'])} onCancel={() => control.cancel(['level_db'])} onCommit={value => control.commit({ level_db: value })} />
-      <PanFields control={control} prefix="pan." formats={target ? [target.format] : []} /></div>{control.problem && <p role="alert">{control.problem}</p>}</article>;
+      <PanFields control={control} prefix="pan." formats={target ? [target.format] : []} /></div>{control.problem && <AudioProblem message={control.problem} />}</article>;
 }
 export function SendWindow({ context, stripKey, onClose }: { context: ProcessorProps; stripKey: string; onClose: () => void }) {
   const t = useFairlightText();

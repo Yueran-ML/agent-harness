@@ -376,7 +376,7 @@ describe('the Edit page', () => {
     expect(within(monitor('Timeline viewer')).getByRole('button', { name: 'Play' }).hasAttribute('disabled')).toBe(true);
     expect(within(monitor('Timeline viewer')).getByText('Choose or create a timeline to begin editing.', { selector: '[data-test="load-hint"]' })).toBeDefined();
     expect((screen.getByRole('combobox', { name: 'Timeline' }) as HTMLSelectElement).disabled).toBe(true);
-    expect(screen.getByRole('button', { name: 'New timeline' })).toBeDefined();
+    expect(screen.getAllByRole('button', { name: 'New timeline' })).toHaveLength(2);
     expect(document.querySelector('[data-clip]')).toBeNull();
   });
 
@@ -479,8 +479,9 @@ describe('the frame that marks and edits take', () => {
     engine.notify('timeline', { frame: 50, shown: 50 });
     key('ArrowDown'); key('ArrowDown');
     expect(calls(bridge, 'transport.seek').slice(-2)).toEqual([{ monitor: 'timeline', frame: 100, scrubbing: false }, { monitor: 'timeline', frame: 199, scrubbing: false }]);
-    expect(timecodeOf('Timeline viewer')).toBe('00:00:07:24');
-    expect(document.querySelector<HTMLElement>('.timeline-playhead')!.style.left).toBe(`${156 + 199 * 4}px`);
+    // The picture stays on frame 199. Edits and marks use the exclusive end.
+    expect(timecodeOf('Timeline viewer')).toBe('00:00:08:00');
+    expect(document.querySelector<HTMLElement>('.timeline-playhead')!.style.left).toBe(`${156 + 200 * 4}px`);
   });
 });
 

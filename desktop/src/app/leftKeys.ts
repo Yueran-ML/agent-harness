@@ -25,6 +25,7 @@ export function useLeftKeys(): void {
     if (!bridge?.leftKey || onMac()) return undefined;
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const down = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.repeat && (event.key === 'F11' || event.key === 'F12') || !menuKey(event)) return;
       const timer = setTimeout(() => {
         timers.delete(timer);

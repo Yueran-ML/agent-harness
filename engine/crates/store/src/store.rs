@@ -465,7 +465,7 @@ impl Store {
     fn save_with(
         &self,
         project: &Project,
-        replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
+        commit_snapshot: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<(), StoreError> {
         journal::before_snapshot(&self.dir, self.base())?;
         let tmp = self.dir.join(PROJECT_TMP);
@@ -488,7 +488,29 @@ impl Store {
             return Err(StoreError::Write { path: tmp, source });
         }
         let path = self.project_path();
-        if let Err(source) = replace(&tmp, &path) {
+        // Keep one previous validated snapshot for manual recovery. Only
+        // rotate a file matching the journal base: an external edit must
+        // never replace the last known-good backup with corrupted bytes.
+        let previous = self
+            .base()
+            .filter(|base| Some(*base) != digest)
+            .and_then(|base| {
+                fs::read(&path)
+                    .ok()
+                    .filter(|bytes| journal::digest(bytes) == base)
+            });
+        if let Some(previous) = previous {
+            let backup = self.dir.join("project.previous.json");
+            let pending = self.dir.join("project.previous.json.tmp");
+            if let Ok(mut file) = File::create_new(&pending) {
+                let saved = file.write_all(&previous).and_then(|()| file.sync_all());
+                drop(file);
+                if saved.and_then(|()| replace(&pending, &backup)).is_err() {
+                    let _ = fs::remove_file(&pending);
+                }
+            }
+        }
+        if let Err(source) = commit_snapshot(&tmp, &path) {
             let _ = fs::remove_file(&tmp);
             return Err(StoreError::Replace { path, source });
         }

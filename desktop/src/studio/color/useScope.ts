@@ -20,7 +20,7 @@ export type ScopeBridge = Pick<EngineBridge, 'call' | 'onEvent'>;
  * its shaders, which takes long the first time); drawn (`shown`); refused by an engine without
  * monitors (`unavailable`); or failed.
  */
-export type ScopeStatus = 'idle' | 'preparing' | 'shown' | 'tooMany' | 'unavailable' | 'failed';
+export type ScopeStatus = 'idle' | 'preparing' | 'shown' | 'tooMany' | 'unavailable' | 'failed' | 'empty';
 
 /** The scopes of the page on one bridge: who holds a place among the 16, and which pane each picture goes to. */
 export class ScopeHub {
@@ -142,6 +142,13 @@ export function useScope({ bridge, session, view, settings, active }: {
       const frame = pending;
       pending = null;
       if (ended || frame === null || canvas.current === null) return;
+      if (frame.rgba === null) {
+        const pane = canvas.current;
+        pane.getContext('2d')?.clearRect(0, 0, pane.width, pane.height);
+        setStatus(frame.error ? 'failed' : 'empty');
+        return;
+      }
+      if (frame.graticule) setGraticule(frame.graticule);
       // A picture of the settings before those answered last is passed over.
       if (size !== null && (frame.width !== size.width || frame.height !== size.height)) return;
       if (drawPicture(canvas.current, frame.rgba, frame.width, frame.height)) setStatus('shown');

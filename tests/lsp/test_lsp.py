@@ -203,15 +203,27 @@ async def written(ctx: Context, tools: Tools, work: Path, path: str, text: str) 
 
 
 async def test_what_is_wrong_after_a_change_is_put_after_its_result(
-    ctx: Context, tmp_path: Path
+    ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tools = await loaded(ctx)
 
+    async def approved(run: ToolRun, path: Path) -> bool:
+        assert path == tmp_path / "a.py"
+        return True
+
+    monkeypatch.setattr(ctx.use(clavilux.lsp.LSP), "permitted", approved)
     said = await written(ctx, tools, tmp_path, "a.py", "y = ERROR\n")
 
     assert said == (
         "Written.\n\nWhat the language server says of a.py now:\n  a.py:1:5 error: error here"
     )
+
+
+async def test_an_unapproved_write_does_not_start_a_language_server(
+    ctx: Context, tmp_path: Path
+) -> None:
+    tools = await loaded(ctx)
+    assert await written(ctx, tools, tmp_path, "a.py", "y = ERROR\n") == "Written."
 
 
 async def test_a_change_that_is_right_or_of_another_language_is_told_as_ever(
@@ -279,7 +291,13 @@ async def test_a_server_that_answers_nothing_is_said_to(tmp_path: Path) -> None:
         ("normal", "notes.txt", "No language server is known for notes.txt."),
         ("normal", "gone.py", "There is no file gone.py."),
         ("refuse", "a.py", "The language server could not answer: no"),
-        ("mute", "a.py", "No language server for a.py is on the search path."),
+        (
+            "mute",
+            "a.py",
+            "Language server unavailable: fake-server did not start: "
+            "it did not answer initialize within 0.5 seconds. "
+            "Restart the conversation service to retry.",
+        ),
         ("silent", "a.py", "No language server said anything of a.py."),
         ("die", "a.py", "The language server could not answer: the server is done with: it ended"),
     ],

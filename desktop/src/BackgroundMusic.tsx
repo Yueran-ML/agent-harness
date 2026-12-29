@@ -62,7 +62,7 @@ async function carryOldMusic(): Promise<StoredSelection | undefined> {
   return found;
 }
 
-export function useBackgroundMusic() {
+export function useBackgroundMusic(monitoring = false) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [track, setTrack] = useState<Track | null>(null);
@@ -109,7 +109,7 @@ export function useBackgroundMusic() {
     audio.current = element;
     element.loop = true;
     element.volume = 0.45;
-    element.muted = muted;
+    element.muted = muted || monitoring;
     element.preload = 'auto';
     element.src = url;
     setPlayback('loading');
@@ -130,9 +130,9 @@ export function useBackgroundMusic() {
   }, [track, play]);
 
   useEffect(() => {
-    if (audio.current) { audio.current.muted = muted; void play(); }
+    if (audio.current) { audio.current.muted = muted || monitoring; void play(); }
     try { localStorage.setItem(storageKey, String(muted)); } catch { /* The current window still keeps the chosen sound state. */ }
-  }, [muted, play]);
+  }, [muted, monitoring, play, track]);
 
   const chooseFile = useCallback(() => input.current?.click(), []);
   const importFile = async (file: File) => {
@@ -200,6 +200,7 @@ export function MusicTitlebar({ music }: { music: BackgroundMusic }) {
   const waits = music.playback === 'blocked';
   return <div className="titlebar-music" data-startup-control>
     {music.fileInput}
+    {music.problem && <span className="caption" role="alert" data-tone="bad">{words.hint.music.problem[music.problem]}</span>}
     {music.hasTrack && <>
       <button
         type="button"

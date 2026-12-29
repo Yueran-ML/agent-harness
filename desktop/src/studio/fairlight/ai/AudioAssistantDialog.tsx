@@ -10,7 +10,7 @@ import { useFairlightText } from '../words';
 import { JobState, MissingModels, missingFor, undoLast, useModelsListed, useSoundJob } from './soundJobs';
 import '../../settings/settings.css';
 
-/** What the windows of the AI tools give the dialog of the AI Audio Assistant: the timeline it mixes, and the clips chosen on it. */
+/** What the windows of the AI tools give the dialog of the AI Audio Assistant: the timeline it mixes, and the selected clips on it. */
 export type AudioAssistantDialogProps = AiWindowProps & { timeline: string; clips?: string[] };
 
 /** The standards that the AI Audio Assistant mixes to, in the order of its menu (spec §15.6). */
@@ -40,11 +40,11 @@ export function standardOf(timeline: Timeline | undefined): DeliveryStandard {
   return loudness.target > STREAMING_ABOVE ? 'streaming' : 'ebu_r128';
 }
 
-/** What the mix turned on for a track of sound: its Dialogue Leveler, Voice Isolation, a De-Esser, or the Ducker of a track of music. */
+/** What the mix turned on for a audio track: its Dialogue Leveler, Voice Isolation, a De-Esser, or the Ducker of a track of music. */
 export type MixItem = 'leveler' | 'voice_isolation' | 'de_esser' | 'ducker';
 
 /**
- * The items that the mix turned on for a track of sound, in that order, as the result of the job `audio_assistant` tells them
+ * The items that the mix turned on for a audio track, in that order, as the result of the job `audio_assistant` tells them
  * (`tracks: [{track, category, leveler?, voice_isolation?, de_esser?, ducker?: [tracks]}]`, PROTOCOL.md, "Audio Assistant and Music
  * Editor"); none of a track that it does not name, or of a result that tells no tracks.
  */
@@ -75,7 +75,7 @@ function standardIn(value: string): DeliveryStandard | undefined {
  * the sibilance out where they need it, ducks the music under the dialogue, and sets the main bus to the loudness of the standard
  * with a limiter: one step. The dialog then shows the progress of the mix with Cancel (p. 3890: "the progress of the mixing process
  * with an option to cancel it"); a mix of the timeline that was asked before it opened, by the agent or by the dialog closed since,
- * is followed the same way. Once the mix is done it says so, lists each track of sound with the category that it now has, says how a
+ * is followed the same way. Once the mix is done it says so, lists each audio track with the category that it now has, says how a
  * track in the wrong category is put right, and offers Undo Mix, which takes the mix back in one step while nothing changed since
  * (p. 3890: "make further adjustments or completely undo it"). A mix that failed says why, with Download where a model is missing;
  * the models that the mix runs and that are not installed are said above the controls (spec §17.2).
@@ -92,15 +92,16 @@ export function AudioAssistantDialog({ ctx, onClose, timeline }: AudioAssistantD
   const hasSound = tracks.some(track => track.clips.length > 0);
   const [standard, setStandard] = useState<DeliveryStandard>(() => standardOf(shown));
   const [undone, setUndone] = useState(false);
+  const [rejected, setRejected] = useState<number | null>(null);
   const mix = useSoundJob(ctx, 'audio_assistant', { timeline }, { adopt: true, onEnded: () => setUndone(false) });
   const listed = useModelsListed(ctx.bridge, ctx.session, true);
   const missing = missingFor(listed, 'audio_assistant');
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = (id?: string) => ctx.openSettings('ai', id);
   // The mix as it ended, once it has.
   const last = mix.running ? null : mix.job;
   const done = last !== null && last.outcome === 'done' && !undone;
-  // Undo Mix takes back the latest step, which is the mix's only while the project is still at the revision of its commit.
-  const undoable = last !== null && last.outcome === 'done' && !undone && last.revision !== undefined && ctx.revision === last.revision;
+  // Only the engine can distinguish background updates from a newer undo step.
+  const undoable = last !== null && last.outcome === 'done' && !undone && last.revision !== undefined && last.revision !== rejected && ctx.revision >= last.revision;
 
   const autoMix = () => {
     if (!hasSound || mix.running) return;
@@ -110,7 +111,10 @@ export function AudioAssistantDialog({ ctx, onClose, timeline }: AudioAssistantD
   const undo = async () => {
     if (!undoable || last?.revision === undefined) return;
     const revision = await undoLast(ctx.bridge, ctx.session, last.revision, words.hint.studio.videoAi, problem => ctx.onProblem(problem));
-    if (revision !== null) setUndone(true);
+    if (revision === 'stale') {
+      setRejected(last.revision);
+      ctx.onProblem(hints['The project changed after the mix, so Undo Mix would take back another change.']);
+    } else if (revision !== null) setUndone(true);
   };
   /** The name of what the mix turned on: the items of the sound by models in their words, the De-Esser and the Ducker in Fairlight's. */
   const itemName = (item: MixItem): string => {
@@ -118,7 +122,7 @@ export function AudioAssistantDialog({ ctx, onClose, timeline }: AudioAssistantD
     if (item === 'voice_isolation') return labels['Voice Isolation'];
     return t(item === 'de_esser' ? 'De-Esser' : 'Ducker');
   };
-  /** A track of sound as the end of the mix lists it: its name, the category that it now has, and what the mix turned on for it. */
+  /** A audio track as the end of the mix lists it: its name, the category that it now has, and what the mix turned on for it. */
   const trackLine = (track: ClipTrack): string => [
     track.name, ai[VIDEO_AI_TRACK_CATEGORIES[track.category ?? 'none']], ...mixedItems(last?.result, track.id).map(itemName),
   ].join(' · ');

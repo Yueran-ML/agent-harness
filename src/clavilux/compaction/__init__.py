@@ -76,6 +76,7 @@ class Outcome(Data):
 
     trimmed: int = 0
     summarised: int = 0
+    dropped: int = 0
     before: int
     after: int
     error: str | None = None

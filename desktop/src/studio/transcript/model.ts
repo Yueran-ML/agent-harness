@@ -15,7 +15,7 @@ import { timecode, type Clock } from '../timecode';
 import type { TimelineWord } from '../videoAiEngine';
 import type { Transcript, TranscriptChange } from '../videoAiModel';
 
-/** What the window is of: the media chosen in the pool (its Clips panel, p. 850), or a timeline (Timeline Transcription, p. 859). */
+/** What the window is of: the selected media in the pool (its Clips panel, p. 850), or a timeline (Timeline Transcription, p. 859). */
 export type TranscriptSubject = { media: string[] } | { timeline: string };
 
 /** Whether the window is of a timeline. */

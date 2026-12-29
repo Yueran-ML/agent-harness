@@ -49,7 +49,9 @@ def test_a_layer_can_be_built_without_yaml() -> None:
         )
     )
 
-    assert flatten([layer]) == [Entry(id="llm", plugin="demo.llm", disabled=True)]
+    assert flatten([layer]) == [
+        Entry(id="llm", plugin="demo.llm", disabled=True).at_source(layer.source)
+    ]
     assert layer.source == "<layer>"
 
 

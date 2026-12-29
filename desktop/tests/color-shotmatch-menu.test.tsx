@@ -97,7 +97,7 @@ describe('Shot Match in the thumbnail menu', () => {
       await mount(false, (reversed ? reorder(params) : params) as Corrector);
       clickClip('c1'); await settle(); openMenu('c3');
       fireEvent.click(screen.getByRole('menuitem', { name: 'Shot Match to This Clip' })); await settle();
-      const notice = document.querySelector('[data-test="shot-match-notice"]')!.textContent;
+      const notice = document.querySelector('[data-test="shot-match-notice"]')!.firstChild!.textContent;
       if (change === 'neutral') expect(notice).toBe('Matched 1 clip.');
       else expect(notice).toContain('Some clips already had adjustments; these can affect the match.');
     },
@@ -162,7 +162,7 @@ describe('Shot Match in the thumbnail menu', () => {
     engine.holdMeasurements(new Promise<void>(resolve => { release = resolve; }));
     clickClip('c1'); await settle(); openMenu('c3');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Shot Match to This Clip' })); await settle();
-    expect(screen.getByText('Matching the selected clips…')).toBeTruthy();
+    expect(screen.getByText('Matching the selected clips… 1 / 2')).toBeTruthy();
     expect(calls(engine.bridge, 'scopes.statistics')).toHaveLength(1);
     if (leaving === 'page') fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
     else engine.restart();

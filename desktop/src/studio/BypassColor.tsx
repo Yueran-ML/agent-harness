@@ -24,6 +24,13 @@ export function useBypassColor({ bridge, session, loaded, state, onFailure }: {
   const [bypass, setBypass] = useState(false);
   const now = useRef({ bridge, session, loaded, onFailure, bypass });
   now.current = { bridge, session, loaded, onFailure, bypass };
+  const photoOnly = useRef(false);
+  photoOnly.current = loaded && state === null;
+  useEffect(() => () => {
+    if (photoOnly.current && now.current.bypass) {
+      void callEngine(bridge, 'viewer.bypass', { on: false }, { expectedSession: session }).catch(onFailure);
+    }
+  }, [bridge, session]);
   const shown = state?.bypass ?? false;
 
   useEffect(() => { setBypass(false); }, [session]);

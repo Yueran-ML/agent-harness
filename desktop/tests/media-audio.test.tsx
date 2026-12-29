@@ -226,6 +226,6 @@ it('keeps the list of the pool in a row of its own, over one pane that tells of 
   expect(within(audio).getByRole('slider', { name: 'Channel Level' }).className).toBe('inspector-slider');
   // The stylesheet gives the list at least 120px and the pane at most half, with a scroll of its own.
   const css = readFileSync('src/studio/Studio.css', 'utf8');
-  expect(blockOf(css, '.pool-body')).toContain('grid-template-rows: minmax(120px, 1fr) auto fit-content(50%);');
+  expect(blockOf(css, '.pool-body')).toContain('grid-template-rows: minmax(min(180px, 65%), 1fr) auto fit-content(42%);');
   expect(css).toMatch(/\.pool-pane \{[^}]*min-height: 0;[^}]*overflow-y: auto;/);
 });

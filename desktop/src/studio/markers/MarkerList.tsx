@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useContext, useRef, useLayoutEffect, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -59,7 +59,7 @@ function Cell({ value, label, longest, onCommit }: { value: string; label: strin
  * sent with its revision, as the inspector sends its own; what the engine refuses is said above
  * the list.
  */
-export function MarkerList({ bridge, session, revision, timeline, media, onSeek }: {
+function MarkerTable({ bridge, session, revision, timeline, media, onSeek }: {
   bridge: Pick<EngineBridge, 'call'>; session: number; revision: number; timeline: Timeline | null; media: readonly Media[];
   onSeek: (frame: number, scrubbing: boolean) => void;
 }) {
@@ -89,7 +89,24 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
   const rows = useMemo(() => (timeline ? listed(timeline, view, nameOf) : []), [timeline, view, nameOf]);
   const clock = useMemo(() => (timeline ? clockOf(timeline) : null), [timeline]);
   // Those ticked that are listed: one that the filter hides, or that is gone, is not acted on.
-  const ticked = rows.filter(row => picked.has(row.key));
+  const ticked = useMemo(() => rows.filter(row => picked.has(row.key)), [rows, picked]);
+  const list = useRef<HTMLDivElement>(null);
+  const [windowed, setWindowed] = useState({ first: 0, count: 60 });
+  useLayoutEffect(() => {
+    const area = list.current;
+    if (!area) return;
+    const measure = () => {
+      const first = Math.max(0, Math.floor(area.scrollTop / 27) - 12);
+      const count = Math.max(60, Math.ceil(area.clientHeight / 27) + 24);
+      setWindowed(prev => first === prev.first && count === prev.count ? prev : { first, count });
+    };
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    resize?.observe(area); area.addEventListener('scroll', measure); measure();
+    return () => { area.removeEventListener('scroll', measure); resize?.disconnect(); };
+  }, []);
+  const first = Math.min(windowed.first, Math.max(0, rows.length - windowed.count));
+  const last = Math.min(rows.length, first + windowed.count);
+  const spacer = (count: number) => count > 0 && <tr aria-hidden="true"><td colSpan={8} style={{ height: count * 27, padding: 0, border: 0 }} /></tr>;
   /** Do something to markers, by their keys, as one transaction: to those that are still there when it is sent. */
   const send = (keys: readonly string[], make: (shown: ShownMarker, timeline: Timeline) => Op | null) => void commit(now => {
     const ops = shownMarkers(now).filter(each => keys.includes(each.key)).flatMap(each => make(each, now) ?? []);
@@ -129,8 +146,8 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
       <p>{refusal.text}</p>
       <button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => setRefusal(null)}><X size={14} /></button>
     </div>}
-    <div className="marker-list-rows">
-      {rows.length === 0 || clock === null ? <p className="caption marker-list-none">{t('No markers')}</p> : <table className="marker-list-table">
+    <div ref={list} className="marker-list-rows">
+      {rows.length === 0 || clock === null ? <p className="caption marker-list-none">{t('No markers')}</p> : <table className="marker-list-table" aria-rowcount={rows.length + 1}>
         <thead><tr>
           <th scope="col"><input type="checkbox" aria-label={t('Select all markers')} checked={ticked.length === rows.length}
             onChange={event => setPicked(event.target.checked ? new Set(rows.map(row => row.key)) : new Set())} data-test="marker-all" /></th>
@@ -142,10 +159,11 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
           <th scope="col" aria-label={t('Remove Marker')} />
         </tr></thead>
         <tbody>
-          {rows.map(row => {
+          {spacer(first)}
+          {rows.slice(first, last).map((row, index) => {
             const code = timecode(row.from, clock);
             const color = t(colorName(row.marker.color));
-            return <tr key={row.key} data-marker={row.key} data-ticked={picked.has(row.key) || undefined}>
+            return <tr key={row.key} aria-rowindex={first + index + 2} style={{ height: 27 }} data-marker={row.key} data-ticked={picked.has(row.key) || undefined}>
               <td><input type="checkbox" aria-label={`${t('Select marker')} ${code}`} checked={picked.has(row.key)} onChange={event => tick(row.key, event.target.checked)} /></td>
               <td><span className="marker-list-swatch" role="img" aria-label={color} title={color} style={{ '--marker': MARKER_HEX[row.marker.color] } as CSSProperties} /></td>
               <td><button type="button" className="marker-list-go mono" aria-label={`${t('Go to marker')} ${code}`} title={t('Go to marker')}
@@ -159,8 +177,11 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
               <td><button type="button" className="icon-btn" aria-label={`${t('Remove Marker')} ${code}`} title={t('Remove Marker')} onClick={() => remove([row.key])}><Trash2 size={13} /></button></td>
             </tr>;
           })}
+        {spacer(rows.length - last)}
         </tbody>
       </table>}
     </div>
   </section>;
 }
+
+export const MarkerList = memo(MarkerTable);

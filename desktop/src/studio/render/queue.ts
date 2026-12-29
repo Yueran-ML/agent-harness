@@ -12,7 +12,7 @@ import type {
 } from '../engine';
 
 /**
- * A folder that the user chose in the dialog of the system for the films of the Deliver page: the name that the shell gave it,
+ * A folder that the user chose in the dialog of the system for the videos of the Deliver page: the name that the shell gave it,
  * which the page asks for it by, and its path, which the page shows and cannot give back as a folder.
  */
 export interface DeliverFolder { folder: string; path: string }
@@ -54,6 +54,9 @@ export interface QueueNameAsked {
  * names of its films. `placed` is whether a folder was known: where it is false, nothing is said of what is in the way.
  */
 export interface QueueNamed {
+  missing_fonts?: string[];
+  estimated_bytes?: number;
+  available_bytes?: number;
   name: string | null;
   files: string[];
   exists: string[];
@@ -88,7 +91,7 @@ export interface RenderJobSettings extends RenderPicture {
   burn_in?: RenderBurnIn;
   hdr?: RenderHdr;
   /**
-   * `clips`: each clip as a file of its own, in the folder of `path`. The names of the films are the pattern `clips.name`, in which
+   * `clips`: each clip as a file of its own, in the folder of `path`. The names of the videos are the pattern `clips.name`, in which
    * the variables of the queue may be written beside `{stem}`, `{index}`, `{clip}`, `{reel}` and `{track}`; or the name of the file
    * of `path`, where it holds `{clip}`, `{reel}`, `{index}` or `{track}` and no `clips.name` is given.
    */
@@ -99,19 +102,23 @@ export interface RenderJobSettings extends RenderPicture {
 
 /** What a job that is done came to: what the last `render.progress` of its export told, and the bytes of its file. */
 export interface RenderJobResult {
+  missing_fonts?: string[];
+  flow_error?: string;
+  reason?: string;
+  missing_luts?: import('../engine').MissingLut[];
   path?: string;
   bytes?: number;
   frame: number;
   frames: number;
   fps: number;
   encoder?: string;
-  /** Whether Windows wrote the film, or ProRes in its place, where the graphics card has no encoder for it. */
+  /** Whether Windows wrote the video, or ProRes in its place, where the graphics card has no encoder for it. */
   fallback?: boolean;
   message?: string;
   normalization?: RenderNormalization;
   /** Of a film of PQ: the light of its content. */
   light?: RenderLight;
-  /** Of a job of clips: the films that it wrote; alone, where the job failed or was stopped after it had finished some. */
+  /** Of a job of clips: the videos that it wrote; alone, where the job failed or was stopped after it had finished some. */
   written?: string[];
   clips?: { index: number; count: number; clip: string; frame: number; frames: number };
   /** Of photos. */
@@ -135,7 +142,7 @@ export interface RenderJob {
   status: RenderJobStatus;
   /** The file that it writes (of photos and of a job of clips, the folder): as its name is made now, as it was made when it started, then the file written. */
   output?: string;
-  /** Every file that it writes, as `render.files` says them: the film, or the film of each clip, and what is written beside it. */
+  /** Every file that it writes, as `render.files` says them: the video, or the video of each clip, and what is written beside it. */
   files?: string[];
   progress?: { frame: number; frames: number; fps: number };
   /** RFC 3339, UTC. */
@@ -156,10 +163,12 @@ export interface RenderQueue {
   jobs: RenderJob[];
   /** Whether a run goes on: `render.start` is refused as `busy` meanwhile. */
   running: boolean;
+  run?: string[];
   /** Grows with each change: of two, the one of the greater serial is the later. */
   serial: number;
   /** The file that a `renders.json` that was no table was set aside as. */
   set_aside?: string;
+  read_error?: string;
 }
 
 /** `render.queue.progress`: what the export of a job tells, with `job` the job of the queue and `render` its export. */
@@ -256,7 +265,7 @@ export interface UnusableRenderPreset { id: string; file: string; message: strin
 
 /** What the page is to say of a preset applied to a timeline: its picture is cut to its middle, or made larger. */
 export interface RenderPresetWarning {
-  warning: 'crop' | 'enlarged';
+  warning: 'crop' | 'bars' | 'enlarged';
   message: string;
   timeline: { width: number; height: number };
   size: { width: number; height: number };

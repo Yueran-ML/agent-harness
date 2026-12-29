@@ -94,7 +94,7 @@
 }
 
 .color-keyed {
-  font-size: 8px;
+  font-size: calc(8px * var(--type, 1));
   color: var(--moon-2);
 }
 
@@ -222,7 +222,7 @@
   display: flex;
   justify-content: space-around;
   width: 100%;
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   user-select: none;
 }
 
@@ -276,7 +276,7 @@
 }
 
 .color-bar-letter {
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   user-select: none;
 }
 
@@ -432,7 +432,7 @@
 .color-vector[data-vector='magenta'] { background: #d3d; }
 
 .color-channel-letter {
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   width: 1.2em;
 }
 

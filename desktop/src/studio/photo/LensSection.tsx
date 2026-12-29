@@ -1,3 +1,4 @@
+import { contextClick } from '../clicks';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
@@ -89,7 +90,7 @@ function LensSliderView({ name, label, value, onStart, onPreview, onEnd, onCance
   };
   const perPixel = () => (high - low) / Math.max(1, track.current?.getBoundingClientRect().width || 200);
   const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || drag.current !== null) return;
+    if (event.button !== 0 || contextClick(event) || drag.current !== null) return;
     event.preventDefault();
     event.currentTarget.focus();
     if (!onStart()) return;
@@ -137,7 +138,7 @@ function LensSliderView({ name, label, value, onStart, onPreview, onEnd, onCance
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const next = keyedShown(name, keys.current?.value ?? value, event.key, event.shiftKey);
     if (next === null) return;
-    // The key is the slider's: the arrows and Home and End do not go along the filmstrip meanwhile.
+    // The key is the slider's: the arrows and Home and End do not go along the videostrip meanwhile.
     event.preventDefault();
     if (keys.current === null) {
       if (drag.current !== null || !onStart()) return;
@@ -169,7 +170,7 @@ function LensSliderView({ name, label, value, onStart, onPreview, onEnd, onCance
       onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={send}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.key === 'Enter') { event.preventDefault(); send(); }
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); }
         else if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
       }} data-test={`lens-value-${name}`} />
     <div ref={track} className="photo-slider-track" role="slider" tabIndex={0} aria-label={label}
@@ -200,7 +201,8 @@ function LensSliderView({ name, label, value, onStart, onPreview, onEnd, onCance
  * Constrain crop, which enlarges the corrected picture until no edge of nothing shows. Where a version chosen holds painted layers,
  * masks or a selection, the section says that they stay where they are while the picture under them moves (spec §14.4.3).
  */
-export function LensSection({ bridge, session, revision, photo, chosen, onProblem }: {
+export function LensSection({ bridge, session, revision, photo, chosen, onProblem, jobs }: {
+  jobs?: import('./jobs/useJobs').PhotoJobs;
   bridge: Pick<EngineBridge, 'call'>;
   session: number;
   revision: number;
@@ -225,11 +227,20 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
     bridge, session, revision, identity: `photo-lens/${targets.map(each => each.id).join(',')}`, locked: targets.length === 0,
     onFailure: (failure) => { setLive({}); onProblem(failure); },
   });
+  useEffect(() => {
+    if (holding.current && !gesture.active()) { holding.current = false; setLive({}); }
+  });
   const lensOfPhoto = (each: Photo) => lensOf(each.versions[each.version]);
   const restore = (): Change[] => targets.map(each => setPhotoLens(each.id, each.versions[each.version]?.lens ?? null) as unknown as Change);
   const edits = (name: LensSetting, shown: number): Change[] =>
     targets.map(each => setPhotoLens(each.id, withShown(lensOfPhoto(each), name, shown)) as unknown as Change);
   const withLens = targets.filter(each => each.versions[each.version]?.lens !== undefined);
+  const [starting, setStarting] = useState(false);
+  const studio = useWords().label.studio;
+  const cancelLabel = useWords().label.cancel;
+  const targetIds = useMemo(() => new Set(targets.map(each => each.id)), [targets]);
+  const aligning = jobs?.jobs.filter(job => job.photo && targetIds.has(job.photo) && job.kind === 'upright' && job.outcome === null) ?? [];
+  const aligningNow = starting || !!aligning.length;
   if (photo === null) return null;
   const status = lensStatus(info, lens.profile);
   const choices = profileChoices(info === 'failed' ? null : info, lens.profile);
@@ -238,6 +249,7 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
     gesture.commit(targets.map(each => setPhotoLens(each.id, { ...lensOfPhoto(each), profile }) as unknown as Change));
   };
   const reset = () => {
+    if (!window.confirm(studio.confirmPhotoReset.replace('{name}', text('Reset lens corrections')).replace('{n}', String(withLens.length)))) return;
     setLive({});
     gesture.commit(withLens.map(each => setPhotoLens(each.id, null) as unknown as Change));
   };
@@ -245,7 +257,11 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
   // back to rest at once, with no mode.
   const upright = (mode: PhotoUpright) => {
     const job: PhotoJobSpec = { kind: 'upright', mode };
-    for (const each of targets) void callEngine(bridge, 'photo.job', { photo: each.id, job }, { expectedSession: session }).catch(onProblem);
+    if (aligningNow) return;
+    setStarting(true);
+    void Promise.all(targets.map(each => jobs ? jobs.start(each.id, job)
+      : callEngine(bridge, 'photo.job', { photo: each.id, job }, { expectedSession: session }).catch(onProblem)))
+      .finally(() => setStarting(false));
   };
   const resting = targets.flatMap((each) => {
     const was = each.versions[each.version]?.lens;
@@ -287,15 +303,22 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
         <span className="photo-lens-found">{profileName(status.maker, status.model)}</span>
       </p>
       : status.kind !== 'none' && <p className="caption photo-lens-status" data-test="lens-status" data-status={status.kind}>{text(STATUS_WORDS[status.kind])}</p>}
-    {LENS_GROUPS.map(group => <section key={group.id} className="photo-basic-group" aria-labelledby={`${id}-${group.id}`}
+    {LENS_GROUPS.filter(group => group.id !== 'profile' || lens.profile.kind !== 'none').map(group => <section key={group.id} className="photo-basic-group" aria-labelledby={`${id}-${group.id}`}
       aria-describedby={`${id}-keys`} data-test={`lens-group-${group.id}`}>
       <h4 id={`${id}-${group.id}`} className="overline">{text(GROUP_WORDS[group.id])}</h4>
       {group.id === 'transform' && <div className="photo-choices" role="group" aria-label={text('Upright')} data-test="lens-upright">
         <span className="caption">{text('Upright')}</span>
-        <button type="button" className="photo-tool" aria-pressed={mode === undefined} disabled={resting.length === 0} onClick={off}
+            {starting && <span role="status">{studio.jobStarting}</span>}
+            {aligning.length > 0 && <><progress aria-label={text('Upright')} max={aligning.length}
+              value={aligning.reduce((sum, item) => sum + item.share, 0)} />
+              <button type="button" disabled={aligning.every(job => job.cancelling)}
+                onClick={() => aligning.forEach(item => { if (!item.cancelling) jobs?.cancel(item.job); })}>
+                {cancelLabel}
+              </button></>}
+        <button type="button" className="photo-tool" aria-pressed={mode === undefined} disabled={aligningNow || resting.length === 0} onClick={off}
           data-test="lens-upright-off">{text('Off')}</button>
         {UPRIGHT_MODES.map(each => <button key={each} type="button" className="photo-tool" aria-pressed={mode === each}
-          onClick={() => upright(each)} data-test={`lens-upright-${each}`}>{text(UPRIGHT_WORDS[each])}</button>)}
+          disabled={aligningNow} onClick={() => upright(each)} data-test={`lens-upright-${each}`}>{text(UPRIGHT_WORDS[each])}</button>)}
       </div>}
       {group.sliders.map((name) => {
         const value = live[name] ?? shownOf(lens, name);
@@ -305,7 +328,7 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
             holding.current = started;
             return started;
           }}
-          onPreview={(next) => { setLive(old => ({ ...old, [name]: next })); gesture.preview(edits(name, next)); }}
+          onPreview={(next) => { if (!gesture.active()) return; setLive(old => ({ ...old, [name]: next })); gesture.preview(edits(name, next)); }}
           onEnd={() => { holding.current = false; gesture.end(); }}
           onCancel={() => { holding.current = false; gesture.cancel(); setLive((old) => { const rest = { ...old }; delete rest[name]; return rest; }); }}
           onCommit={(next) => { setLive(old => ({ ...old, [name]: next })); gesture.commit(edits(name, next)); }} />;

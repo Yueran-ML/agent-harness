@@ -1,4 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { GridSpace, stripPieces } from '../strip';
+import { useWindowed } from '../useWindowed';
+import { itemsIn } from '../windowing';
 import type { Clock } from '../timecode';
 import { frameTimecode } from './model';
 import { counted, type SceneWords } from './words';
@@ -16,8 +19,11 @@ export function CutList({ cuts, frame, clock, words, onSeek }: {
   onSeek: (frame: number) => void;
 }) {
   const { labels } = words;
-  const list = useRef<HTMLOListElement>(null);
-  const chosen = cuts.includes(frame) ? frame : null;
+  const windowed = useWindowed<HTMLOListElement>('y');
+  const list = windowed.ref;
+  const current = cuts.indexOf(frame);
+  const chosen = current < 0 ? null : frame;
+  const pieces = stripPieces(cuts.length, itemsIn(windowed, 24, cuts.length), current < 0 ? [] : [current], 24, 0);
   useEffect(() => {
     if (chosen === null) return;
     const row = list.current?.querySelector<HTMLElement>(`[data-frame="${chosen}"]`);
@@ -31,14 +37,19 @@ export function CutList({ cuts, frame, clock, words, onSeek }: {
     <div className="scene-cut-row scene-cut-columns caption" aria-hidden="true">
       <span>{labels.Number}</span><span>{labels.Frame}</span><span>{labels.Timecode}</span>
     </div>
-    <ol ref={list} className="scene-cuts" role="listbox" aria-label={labels['Cut List']}
+    <ol ref={list} onScroll={windowed.onScroll} className="scene-cuts" role="listbox" aria-label={labels['Cut List']}
       aria-activedescendant={chosen === null ? undefined : `scene-cut-${chosen}`} tabIndex={0} data-test="scene-cuts">
-      {cuts.map((cut, at) => <li key={cut} id={`scene-cut-${cut}`} className="scene-cut-row" role="option" aria-selected={cut === chosen}
+      {pieces.map(piece => {
+          if (piece.kind === 'space') return <GridSpace key={piece.key} height={piece.width} />;
+          const at = piece.at;
+          const cut = cuts[at];
+          return <li key={cut} id={`scene-cut-${cut}`} className="scene-cut-row" role="option" aria-selected={cut === chosen}
         data-frame={cut} onClick={() => onSeek(cut)} data-test="scene-cut">
         <span>{at + 1}</span>
         <span className="scene-cut-frame">{cut}</span>
         <span className="scene-cut-timecode">{frameTimecode(cut, clock)}</span>
-      </li>)}
+      </li>;
+        })}
     </ol>
   </section>;
 }

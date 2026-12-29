@@ -66,13 +66,13 @@ async def test_elsewhere_no_tool_is_offered_and_the_model_is_told_why(
     assert caplog.messages == [f"clavilux: {NOT_HERE}"]
 
 
-async def test_a_plugin_that_is_not_enabled_says_nothing_anywhere(
+async def test_a_plugin_that_is_not_enabled_explains_how_to_turn_it_on(
     ctx: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     await ctx.plugin(clavilux.tools)
     await ctx.plugin(clavilux.video, {"enabled": False})
-    assert "video editing" not in told(ctx)
+    assert "Studio tools are off." in told(ctx)["video editing"]
 
 
 @pytest.mark.parametrize("platform", ELSEWHERE)
@@ -86,12 +86,19 @@ async def test_a_plugin_that_is_not_enabled_says_nothing_anywhere(
     ],
 )
 def test_elsewhere_every_command_says_windows_or_macos_is_needed(
-    monkeypatch: pytest.MonkeyPatch, platform: str, argv: tuple[str, ...]
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    argv: tuple[str, ...],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
     said: list[str] = []
     assert video_command.run(parsed(*argv), said.append) == 2
-    assert said == ["clavilux: video editing currently needs Windows or macOS"]
+    assert said == []
+    assert (
+        capsys.readouterr().err.strip()
+        == "clavilux: video editing currently needs Windows or macOS"
+    )
 
 
 @pytest.mark.parametrize("what", ["engine", "migrate"])
@@ -107,7 +114,10 @@ def test_elsewhere_a_command_that_answers_in_json_says_it_in_json(
 
 @pytest.mark.parametrize("platform", HERE)
 def test_on_windows_and_macos_a_command_goes_on_to_look_for_the_engine(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.chdir(tmp_path)
@@ -115,4 +125,5 @@ def test_on_windows_and_macos_a_command_goes_on_to_look_for_the_engine(
     monkeypatch.setenv("PATH", "")
     said: list[str] = []
     assert video_command.run(parsed("engine", "--project", "film"), said.append) == 2
-    assert said == [f"clavilux: {NOT_FOUND}"]
+    assert said == []
+    assert capsys.readouterr().err.strip() == f"clavilux: {NOT_FOUND}"

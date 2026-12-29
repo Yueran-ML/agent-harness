@@ -85,13 +85,15 @@ export const VideoJobBar = memo(function VideoJobBar({ ctx }: { ctx: AiContext }
   const labels = words.label.studio.videoAi;
   const hints = words.hint.studio.videoAi;
   const jobs = ctx.jobs.jobs;
-  const titles = useModelTitles(ctx.bridge, ctx.session, jobs.map(missingModel));
+  const titles = useModelTitles(ctx.bridge, ctx.session, jobs.flatMap(job => job.result?.models ?? [missingModel(job)]));
   if (jobs.length === 0) return null;
   return <div className="video-jobs" role="status" aria-live="polite" data-test="video-jobs">
     {jobs.map((each) => {
       const kind = jobKindLabel(each.kind);
       const name = kind === null ? undefined : labels[kind];
       const subject = subjectName(ctx.project, each.subject);
+      const omitted = [each.result?.unread, each.result?.skipped].flatMap(ids => Array.isArray(ids) ? ids : []);
+      const names = [...new Set(omitted)].map(id => ctx.project?.media.find(media => media.id === id)?.name ?? id);
       const model = missingModel(each);
       const left = each.outcome === null ? timeLeft(each.eta, labels) : null;
       return <div key={each.job} className="video-job" data-job={each.job} data-state={each.state} data-outcome={each.outcome ?? undefined}
@@ -107,11 +109,28 @@ export const VideoJobBar = memo(function VideoJobBar({ ctx }: { ctx: AiContext }
             data-test="video-job-cancel">{labels.Cancel}</button>
         </> : <>
           <span className="caption video-job-outcome" data-test="video-job-outcome">{labels[outcomeLabel(each.outcome)]}</span>
+          {each.kind === 'face_track' && Array.isArray(each.result?.lost) && each.result.lost.length > 0 &&
+            <span className="caption">{labels['Frames without a tracked face']} · {each.result.lost.length}</span>}
+          {!!each.result?.flow_failures && <span className="caption" title={each.result.flow_error}>
+            {labels['Optical flow failures']} · {each.result.flow_failures}</span>}
+          {!!each.result?.short_by_db && <span className="caption">{labels['Below target']} · {each.result.short_by_db.toFixed(1)} dB</span>}
+          {each.result?.reason === 'weak_beat' && <span className="caption">{hints[reasonHint('weak_beat')]}</span>}
+          {each.result?.reason === 'no_room' && <span className="caption">{hints[reasonHint('no_room')]}</span>}
+          {names.length > 0 && <span className="caption" title={names.join(', ')}>{labels['Skipped items']} · {names.slice(0, MOST_NAMES).join(', ')} ({names.length})</span>}
+          {each.outcome === 'done' && ['level/1', 'dsp/1'].includes(each.result?.model ?? '') &&
+            <span className="caption" title={each.result?.model ?? undefined}>{hints['Used signal analysis without an AI model.']}</span>}
           {each.outcome === 'failed' && <span className="caption video-job-why" title={each.message} data-test="video-job-why">
-            {hints[reasonHint(each.reason)]}
+            {each.reason === 'disk_space' && each.result ? <>
+              {hints[each.result.reason === 'limit' ? 'Clear AI cache or raise its limit.' : each.result.reason === 'reserved'
+                ? 'Free disk space beyond the reserve.' : each.result.reason === 'unknown'
+                ? 'Disk space could not be determined.' : reasonHint(each.reason)]}
+              {' '}{labels['Free / reserved / cache limit']} · {[each.result.free, each.result.keep_free, each.result.room]
+                .map(bytes => typeof bytes === 'number' ? (bytes / 1048576).toFixed(1) + ' MiB' : '—').join(' / ')}
+            </> : hints[reasonHint(each.reason)]}
+            {each.reason?.startsWith('model_') && each.message && <span lang="en"> · {each.message}</span>}
           </span>}
           {model !== null && <>
-            <span className="caption video-job-model" data-test="video-job-model">{titles[model] ?? model}</span>
+            <span className="caption video-job-model" data-test="video-job-model">{(each.result?.models ?? [model]).map(id => titles[id] ?? id).join(', ')}</span>
             <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai', model)} data-model={model} data-test="video-job-download">
               {words.label.studio.photoAi['AI models…']}
             </button>

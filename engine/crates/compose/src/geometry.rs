@@ -405,6 +405,17 @@ pub fn title_origin(
     anchor: (f64, f64),
     align: TextAlign,
 ) -> (f64, f64) {
+    let (x, y) = title_position(canvas, block, anchor, align);
+    (x.round(), y.round())
+}
+
+/// Keep the fractional position of a moving title through to texture sampling.
+pub(crate) fn title_position(
+    canvas: (u32, u32),
+    block: (f64, f64),
+    anchor: (f64, f64),
+    align: TextAlign,
+) -> (f64, f64) {
     let x = anchor.0 * f64::from(canvas.0);
     let y = anchor.1 * f64::from(canvas.1);
     let width = block.0;
@@ -413,7 +424,7 @@ pub fn title_origin(
         TextAlign::Center => x - width / 2.0,
         TextAlign::Right => x - width,
     };
-    (left.round(), (y - block.1 / 2.0).round())
+    (left, y - block.1 / 2.0)
 }
 
 /// The height of the letters of subtitles on a canvas `height` pixels high: a twentieth of it.

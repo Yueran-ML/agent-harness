@@ -584,7 +584,7 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
     await settle();
     expect(byTest('effects-models-names')!.textContent).toBe('MI-GAN');
     fireEvent.click(byTest('effects-models-download')!);
-    expect(panel.ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(panel.ctx.openSettings).toHaveBeenCalledWith('ai', 'migan');
   });
 
   it('takes no change on a node of a grade that is not a clip\'s', async () => {
@@ -654,7 +654,7 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
     await settle();
     fireEvent.click(byTest('face-detect')!);
     await settle();
-    expect(byTest('face-failed')!.textContent).toBe(videoAiHintsEn['This is not built yet.']);
+    expect(byTest('face-failed')!.textContent).toBe(videoAiHintsEn['This feature is unavailable in this version.']);
   });
 
   it('asks face_track from the source frame shown in each direction of its buttons, and Stop cancels the job', async () => {

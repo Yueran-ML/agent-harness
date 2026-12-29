@@ -5,6 +5,8 @@
  * of the units (GB) are not translated.
  */
 const entries = {
+  'Render cache completed': ['渲染缓存已生成', 'レンダーキャッシュを生成しました'],
+  'Frames not cached': ['未能缓存的帧数', 'キャッシュできなかったフレーム数'],
   'Render Cache': ['渲染缓存', 'レンダーキャッシュ'],
   'Render cache mode': ['渲染缓存模式', 'レンダーキャッシュのモード'],
   'Off': ['关闭', 'オフ'],
@@ -27,19 +29,19 @@ const entries = {
   // Why it is not, as `app.presence` names it.
   'Paused': ['已暂停', '一時停止中'],
   'No word from the studio window': ['未收到工作室窗口的消息', 'スタジオのウィンドウから通知がありません'],
-  'The studio is not in front': ['工作室不在前台', 'スタジオが前面にありません'],
-  'You are away': ['你已离开', '席を外しています'],
-  'You are working': ['你正在操作', '操作中'],
+  'Background caching is on hold because the studio window is in the background': ['工作室不在前台', 'スタジオが前面にありません'],
+  'Background caching is on hold after 3 minutes of inactivity': ['你已离开', '席を外しています'],
+  'Background caching is on hold while you use the app': ['你正在操作', '操作中'],
   // The room.
-  'Room of this project': ['本项目的空间上限', 'このプロジェクトの容量上限'],
-  'Kept free on the disk': ['磁盘至少保留', 'ディスクの空き容量の下限'],
+  'Cache size limit for this project': ['本项目的空间上限', 'このプロジェクトの容量上限'],
+  'Always keep free on disk': ['磁盘至少保留', 'ディスクの空き容量の下限'],
   'Cached frames': ['缓存帧', 'キャッシュフレーム'],
   'Proxies': ['代理文件', 'プロキシ'],
   'Thumbnails': ['缩略图', 'サムネイル'],
   'Waveforms': ['波形', '波形'],
   'Other files': ['其他文件', 'その他のファイル'],
-  'Counted against the room': ['计入上限', '上限に算入'],
-  'Free on the disk': ['磁盘可用空间', 'ディスクの空き容量'],
+  'Used toward the limit': ['计入上限', '上限に算入'],
+  'Free disk space': ['磁盘可用空间', 'ディスクの空き容量'],
   'Not known': ['未知', '不明'],
   'The cache is full': ['缓存已满', 'キャッシュがいっぱいです'],
   'Delete render cache': ['删除渲染缓存', 'レンダーキャッシュを削除'],

@@ -244,13 +244,13 @@ describe('a question of the agent', () => {
 describe('the field', () => {
   const commands = [
     { name: 'compact', summary: 'Sum up what was said.' },
-    { name: 'model', summary: 'Say or change the model.' },
+    { name: 'model', summary: 'Show or switch the current model.' },
     { name: 'permissions', summary: 'Say or change what the task may do.' },
     { name: 'plan', summary: 'Plan before anything is changed.' },
   ];
   const able = { protocol: 1, server: { name: 'clavilux', version: '0.1.0' }, cwd: 'F:\\work', commands };
   const keysIdle = 'Enter sends. Shift+Enter starts a new line. A slash opens the commands.';
-  const keysRunning = 'What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.';
+  const keysRunning = 'What you send with Ctrl+Enter is read as soon as running commands finish, and with Enter at the next step. Esc, pressed twice, stops the turn.';
   const escAgain = 'Press Esc once more to stop the turn.';
 
   /** The field with what is written in it kept by whoever shows it, as the page does. */
@@ -369,7 +369,7 @@ describe('the field', () => {
     expect(one('commands').getAttribute('aria-label')).toBe('Commands');
     expect(one('commands').querySelector('.commands-note')?.textContent)
       .toBe('A command is carried out by Clavilux itself. The model does not see it.');
-    expect(document.querySelector('#command-model span')?.textContent).toBe('Say or change the model.');
+    expect(document.querySelector('#command-model span')?.textContent).toBe('Show or switch the current model.');
     // The keyboard stays in the field, so no command of the list is a stop for Tab.
     expect(options().map(option => option.tabIndex)).toEqual([-1, -1, -1, -1]);
     write('/P');
@@ -463,7 +463,7 @@ describe('the field', () => {
     const sent = taken();
     const workspace = workspaceWith({ hello: able });
     const { rerender } = render(<Held workspace={workspace} sent={sent} />);
-    expect(commandsButton().getAttribute('title')).toBe('Commands');
+    expect(commandsButton().getAttribute('title')).toBe('Commands (Ctrl+K)');
     fireEvent.click(commandsButton());
     expect(box().value).toBe('/');
     expect(list()).toHaveLength(4);
@@ -484,7 +484,14 @@ describe('the field', () => {
     write('Fix the parser.');
     rerender(<Held workspace={workspace} sent={sent} commandsAsked={2} />);
     expect(box().value).toBe('Fix the parser.');
+    expect(list()).toHaveLength(4);
+    press('Escape');
     expect(list()).toBeNull();
+    fireEvent.click(commandsButton());
+    expect(box().value).toBe('Fix the parser.');
+    expect(list()).toHaveLength(4);
+    press('Enter');
+    expect(box().value).toBe('/compact Fix the parser.');
     write('  ');
     rerender(<Held workspace={workspace} sent={sent} commandsAsked={3} />);
     expect(box().value).toBe('/');
@@ -554,7 +561,7 @@ describe('the field', () => {
       expect(hint(), platform).toBe(`Enter sends. ${newLine} starts a new line. A slash opens the commands.`);
       idle.unmount();
       render(<Held workspace={workspaceWith({ status: atWork })} sent={taken()} />);
-      const running = `What you send with ${sendNow} is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.`;
+      const running = `What you send with ${sendNow} is read as soon as running commands finish, and with Enter at the next step. Esc, pressed twice, stops the turn.`;
       expect(hint(), platform).toBe(running);
       expect(one('composer-hint').title, platform).toBe(running);
     }
@@ -675,7 +682,7 @@ describe('the field', () => {
     const calls = (fn: unknown) => vi.mocked(fn as (...given: unknown[]) => unknown).mock.calls;
     const tool = (row: number, name: string) => marked('queued')[row].querySelector<HTMLButtonElement>(`[data-test="${name}"]`);
 
-    it('is taken back into an empty field, and stays out of one that has something in it', async () => {
+    it('is taken back without discarding the existing draft', async () => {
       const workspace = queued();
       render(<Held workspace={workspace} sent={taken()} />);
       expect(tool(0, 'queue-withdraw')?.getAttribute('aria-label')).toBe('Withdraw');
@@ -685,7 +692,7 @@ describe('the field', () => {
       write('Something else.');
       await act(async () => { fireEvent.click(tool(1, 'queue-withdraw')!); });
       expect(calls(workspace.unqueue)).toEqual([[4, 0], [6, 0]]);
-      expect(box().value).toBe('Something else.');
+      expect(box().value).toBe('Then run the tests.\nSomething else.');
     });
 
     it('is reworded in its place: Enter keeps the words, Escape leaves them', async () => {

@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, Folder, FolderPlus, Trash2, Pencil } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { Bin, Op } from '../engine';
@@ -11,6 +11,12 @@ export function Bins({ bins, selected, onSelect, onEdit, onMove, session }: {
 }) {
   const words = useWords().label.studio.media;
   const tree = useRef<HTMLDivElement>(null);
+  const [drop, setDrop] = useState<string>();
+  useEffect(() => {
+    const clear = () => setDrop(undefined);
+    window.addEventListener('dragend', clear);
+    return () => window.removeEventListener('dragend', clear);
+  }, []);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<{ id: string | null; parent: string | null; name: string } | null>(null);
   const toggle = (id: string) => setCollapsed(before => { const next = new Set(before); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -41,8 +47,10 @@ export function Bins({ bins, selected, onSelect, onEdit, onMove, session }: {
     aria-selected={id === selected} aria-expanded={bins.some(bin => bin.parent === id) ? id === null || !collapsed.has(id) : undefined}
     tabIndex={id === selected ? 0 : -1} data-bin={id ?? ''} style={{ paddingLeft: (level - 1) * 12 + 4 }}
     onClick={() => onSelect(id)} onDoubleClick={() => { if (id) toggle(id); }}
-    onDragOver={event => { if (event.dataTransfer.types.includes(MEDIA_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
-    onDrop={event => { event.preventDefault(); onMove(draggedMedia(event.dataTransfer, session), id); }}>
+    title={name} data-drop={drop === (id ?? '') || undefined}
+    onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDrop(undefined); }}
+    data-studio-drop="" onDragOver={event => { if (event.dataTransfer.types.includes(MEDIA_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDrop(id ?? ''); } }}
+    onDrop={event => { event.preventDefault(); setDrop(undefined); onMove(draggedMedia(event.dataTransfer, session), id); }}>
     <span className="pool-bin-expand" aria-hidden="true" onClick={event => { if (id) { event.stopPropagation(); toggle(id); } }}>
       {bins.some(bin => bin.parent === id) ? (id && collapsed.has(id) ? <ChevronRight size={12} /> : <ChevronDown size={12} />) : null}
     </span>

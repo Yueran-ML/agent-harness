@@ -232,12 +232,9 @@ impl crate::play::cache::Marks for ProjectMarks {
         project.cache.user_fusion_effects
     }
 
-    fn format(&self, project: &Project) -> clavilux_cache::Format {
-        use clavilux_model::render_cache::CacheFormat;
-        match project.cache.format {
-            CacheFormat::Lossless => clavilux_cache::Format::Lossless,
-            CacheFormat::Lossy => clavilux_cache::Format::Lossy,
-        }
+    fn format(&self, _project: &Project) -> clavilux_cache::Format {
+        // Older projects may request lossy. Only lossless encoding is available.
+        clavilux_cache::Format::Lossless
     }
 }
 
@@ -603,6 +600,9 @@ pub async fn call(
     .await
     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
     let answered = answered?;
+    if matches!(method, "cache.budget" | "cache.clean") {
+        engine.cache_render().hub().room_changed();
+    }
     if method == "app.presence" {
         let said: Said = rpc::params(method, r#"{"front": true, "idle_ms": 1200}"#, params)?;
         // Said every two seconds: the saver asks for a snapshot only as the window leaves the

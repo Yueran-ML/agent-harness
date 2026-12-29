@@ -8,7 +8,7 @@ export interface KeyBridge {
    * Hand a service, a model and where wanted a key to the program that stores them.
    * The answer says what was stored, or what is wrong. It never holds the key.
    */
-  store(document: Record<string, string | number>): Promise<unknown>;
+  store(document: Record<string, string | number | null>): Promise<unknown>;
   /**
    * Ask a service for its models, with the key that is given, or with the one that a session
    * would send. Nothing is stored. The answer lists the models, or says what kind of failure

@@ -7,7 +7,7 @@ import type { Commit } from './useCommit';
 import '../timeline/multicamClip.css';
 
 /**
- * The multicam clip that the clips chosen are cut from, in the Inspector (Reference Manual 20,
+ * The multicam clip that the selected clips are cut from, in the Inspector (Reference Manual 20,
  * pp. 894–899): its name, and the angle that their picture and their sound show, each a choice of
  * its angles that switches them, as Switch Multicam Clip Angle of the right-click menu does (the
  * picture alone, or the sound alone, of every clip chosen of that kind). Shown where the clips
@@ -16,6 +16,7 @@ import '../timeline/multicamClip.css';
  */
 export function ClipMulticam({ clips, timeline, commit, locked }: { clips: readonly { clip: Clip; kind: 'video' | 'audio' }[]; timeline: Timeline; commit: Commit; locked: boolean }) {
   const words = useWords().label.studio;
+  const warning = useWords().hint.studio.edit.nested_silent;
   const text = words.multicamClip;
   const names = useContext(NestedTimelines);
   const shown = clips.flatMap(({ clip, kind }) => {
@@ -47,6 +48,10 @@ export function ClipMulticam({ clips, timeline, commit, locked }: { clips: reado
     </>;
   };
   return <section className="inspector-multicam" aria-label={text['Multicam Clip']} data-test="inspector-multicam">
+    {shown.some(({ clip, kind }) => kind === 'audio' &&
+      ((named?.sampleRate != null && named.sampleRate !== timeline.sample_rate) ||
+        clip.reverse || clip.retime || (clip.speed && clip.speed.num !== clip.speed.den))) &&
+        <p role="alert">{warning}</p>}
     <span className="caption">{text['Multicam Clip']}</span>
     <span className="inspector-name" data-test="multicam-container">{named?.name ?? container}</span>
     {row('video')}

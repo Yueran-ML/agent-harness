@@ -287,10 +287,19 @@ fn read<'a>(
     }
 }
 
+/// Match the normalization used by the desktop media search.
+fn fold(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfkc()
+        .collect::<String>()
+        .to_lowercase()
+        .replace('×', "x")
+}
+
 /// Whether the texts that a rule read pass its test against `value` ([`matches`]).
 fn texts_hold(test: RuleTest, texts: &[&str], value: &str) -> bool {
-    let value = value.to_lowercase();
-    let mut lower = texts.iter().map(|text| text.to_lowercase());
+    let value = fold(value);
+    let mut lower = texts.iter().map(|text| fold(text));
     match test {
         RuleTest::Is => lower.any(|text| text == value),
         RuleTest::IsNot => lower.all(|text| text != value),
@@ -298,29 +307,29 @@ fn texts_hold(test: RuleTest, texts: &[&str], value: &str) -> bool {
         RuleTest::Excludes => lower.all(|text| !text.contains(&value)),
         RuleTest::StartsWith => lower.any(|text| text.starts_with(&value)),
         RuleTest::Above => number_in(&value).is_some_and(|given| {
-            texts
-                .iter()
-                .filter_map(|text| number_in(text))
-                .any(|number| number > given)
+            lower
+                .by_ref()
+                .filter_map(|text| number_in(&text))
+                .any(|number| number - given >= NEAR)
         }),
         RuleTest::Below => number_in(&value).is_some_and(|given| {
-            texts
-                .iter()
-                .filter_map(|text| number_in(text))
-                .any(|number| number < given)
+            lower
+                .by_ref()
+                .filter_map(|text| number_in(&text))
+                .any(|number| given - number >= NEAR)
         }),
     }
 }
 
 /// Whether the number that a rule read passes its test against `value` ([`matches`]).
 fn number_holds(test: RuleTest, number: f64, value: &str) -> bool {
-    let given = number_in(value);
-    let value = value.to_lowercase();
+    let value = fold(value);
+    let given = number_in(&value);
     match test {
         RuleTest::Is => given.is_some_and(|given| (number - given).abs() < NEAR),
         RuleTest::IsNot => given.is_some_and(|given| (number - given).abs() >= NEAR),
-        RuleTest::Above => given.is_some_and(|given| number > given),
-        RuleTest::Below => given.is_some_and(|given| number < given),
+        RuleTest::Above => given.is_some_and(|given| number - given >= NEAR),
+        RuleTest::Below => given.is_some_and(|given| given - number >= NEAR),
         RuleTest::Contains => shown(number).contains(&value),
         RuleTest::Excludes => !shown(number).contains(&value),
         RuleTest::StartsWith => shown(number).starts_with(&value),

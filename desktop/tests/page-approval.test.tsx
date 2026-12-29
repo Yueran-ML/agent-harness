@@ -86,7 +86,11 @@ describe('questions of workflow agents beside a conversation question', () => {
     const answer = vi.fn();
     const skip = vi.fn();
     render(<RunQuestions questions={[question(1)]} onAnswer={answer} onSkip={skip} />);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(skip).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    confirm.mockRestore();
     expect(skip).toHaveBeenCalledExactlyOnceWith('run', 'key-1');
     expect(answer).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Allow this once' })).toBeNull();
@@ -120,6 +124,18 @@ describe('questions of workflow agents beside a conversation question', () => {
     expect(answer.mock.calls).toEqual([[2, 'allowed-once', false], [3, 'allowed-once', false]]);
     view.rerender(<RunQuestions questions={[]} onAnswer={answer} onSkip={skip} />);
     expect(document.querySelectorAll('[data-test="workflow-question"]')).toHaveLength(0);
+  });
+
+  it('shows arguments when a tool has no target and ignores shortcuts outside the card', () => {
+    const answer = vi.fn();
+    const approval = asked({ target: null, arguments: '{"path":"example.txt"}' });
+    render(<><input aria-label="Filter" /><ApprovalCard approval={approval} cancelling={false} onAnswer={answer} /></>);
+    settle();
+    expect(document.querySelector('[data-test="consent-target"]')?.textContent).toContain('example.txt');
+    const field = screen.getByRole('textbox');
+    field.focus();
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(answer).not.toHaveBeenCalled();
   });
 
   it('changes keyboard ownership without disabling pointer answers and removes its listener on unmount', () => {

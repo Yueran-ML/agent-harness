@@ -139,7 +139,11 @@ def _moved(old: Path, new: Path) -> tuple[Path, bool]:
             old,
         )
         return old, False
-    logger.info("%s was renamed to %s", old, new)
+    logger.warning(
+        "%s was renamed to %s. If tracked by Git, include this rename in your next commit.",
+        old,
+        new,
+    )
     return new, True
 
 
@@ -152,7 +156,7 @@ def home(env: Mapping[str, str]) -> Path:
     """
     named = env.get("CLAVILUX_HOME")
     if named:
-        return Path(named)
+        return Path(named).expanduser()
     user = Path.home()
     return moved(user / HOME, user / NEW_HOME)
 

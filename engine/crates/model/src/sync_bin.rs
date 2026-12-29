@@ -30,6 +30,8 @@ pub struct Stamp {
     /// The frames of a second of timecode where it is counted ([`Timecode::nominal`]), at
     /// least 1.
     pub nominal: i64,
+    /// Whether the source skips labels at non-tenth minutes.
+    pub drop_frame: bool,
 }
 
 impl Stamp {
@@ -37,12 +39,32 @@ impl Stamp {
     /// place is in: rounded down.
     #[must_use]
     pub fn at(self, nominal: i64) -> i64 {
-        if nominal == self.nominal {
+        self.counted(nominal, false)
+    }
+
+    fn counted(self, nominal: i64, drop_frame: bool) -> i64 {
+        if nominal == self.nominal && drop_frame == self.drop_frame {
             return self.number;
         }
-        let whole = i128::from(self.number) * i128::from(nominal);
-        let most = if whole < 0 { i64::MIN } else { i64::MAX };
-        i64::try_from(whole.div_euclid(i128::from(self.nominal.max(1)))).unwrap_or(most)
+        let (fps, dest) = (i128::from(self.nominal.max(1)), i128::from(nominal.max(1)));
+        let mut label = i128::from(self.number);
+        if self.drop_frame {
+            let skipped = 2 * (fps / 30);
+            let ten = 600 * fps - 9 * skipped;
+            let minute = 60 * fps - skipped;
+            let rest = label.rem_euclid(ten);
+            label += skipped * (9 * label.div_euclid(ten) + (rest - skipped).max(0) / minute);
+        }
+        let mut index = (label * dest).div_euclid(fps);
+        if drop_frame {
+            let minute = index.div_euclid(60 * dest);
+            let skipped = 2 * (dest / 30);
+            if minute.rem_euclid(10) != 0 {
+                index = index.max(minute * 60 * dest + skipped);
+            }
+            index -= skipped * (minute - minute.div_euclid(10));
+        }
+        i64::try_from(index).unwrap_or(if index < 0 { i64::MIN } else { i64::MAX })
     }
 }
 
@@ -91,6 +113,7 @@ impl Coded {
         Stamp {
             number: self.first.frame.saturating_add(frame),
             nominal: self.nominal(),
+            drop_frame: self.first.drop_frame,
         }
     }
 
@@ -98,7 +121,9 @@ impl Coded {
     /// last where it has none there.
     #[must_use]
     pub fn frame_at(&self, stamp: Stamp) -> i64 {
-        stamp.at(self.nominal()).saturating_sub(self.first.frame)
+        stamp
+            .counted(self.nominal(), self.first.drop_frame)
+            .saturating_sub(self.first.frame)
     }
 
     /// Whether it has its frame `frame`.
@@ -161,7 +186,12 @@ pub fn reference(
             track
                 .clips
                 .iter()
-                .find(|clip| clip.enabled && clip.start <= frame && frame < clip.end())
+                .find(|clip| {
+                    clip.enabled
+                        && !matches!(clip.source, Source::Title { .. })
+                        && clip.start <= frame
+                        && frame < clip.end()
+                })
                 .map(|clip| (index, clip))
         });
     let Some((track, clip)) = found else {
@@ -303,7 +333,8 @@ mod tests {
             found.stamp,
             Stamp {
                 number: 90_060,
-                nominal: 25
+                nominal: 25,
+                drop_frame: false,
             }
         );
         // At 30 only c1 is there.
@@ -368,16 +399,38 @@ mod tests {
     }
 
     #[test]
+    fn drop_frame_hour_matches_a_non_dropping_hour() {
+        let hour = Stamp {
+            number: 107_892,
+            nominal: 30,
+            drop_frame: true,
+        };
+        assert_eq!(hour.at(25), 90_000);
+        assert_eq!(hour.at(24), 86_400);
+        assert_eq!(
+            Stamp {
+                number: 90_000,
+                nominal: 25,
+                drop_frame: false
+            }
+            .counted(30, true),
+            107_892
+        );
+    }
+
+    #[test]
     fn a_place_on_the_clock_is_counted_at_another_rate_rounded_down() {
         let stamp = Stamp {
             number: 51,
             nominal: 50,
+            drop_frame: false,
         };
         assert_eq!(stamp.at(50), 51);
         assert_eq!(stamp.at(25), 25);
         let before = Stamp {
             number: -1,
             nominal: 50,
+            drop_frame: false,
         };
         assert_eq!(before.at(25), -1);
     }

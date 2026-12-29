@@ -66,6 +66,7 @@ pub struct Tried {
 /// preset tried on it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shows {
+    pub hide_ants: bool,
     pub uncropped: bool,
     pub compare: Option<Compare>,
     pub tried: Option<Tried>,

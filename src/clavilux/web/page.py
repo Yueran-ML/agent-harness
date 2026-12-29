@@ -27,8 +27,8 @@ _BLOCKS = frozenset(
     {
         "address", "article", "aside", "blockquote", "body", "dd", "details", "div", "dl",
         "dt", "fieldset", "figcaption", "figure", "footer", "form", "header", "hr", "html",
-        "li", "main", "nav", "ol", "p", "section", "summary", "table", "tbody", "td", "tfoot",
-        "th", "thead", "tr", "ul", "h1", "h2", "h3", "h4", "h5", "h6", "pre",
+        "li", "main", "nav", "ol", "p", "section", "summary", "table", "tbody", "tfoot",
+        "thead", "tr", "ul", "h1", "h2", "h3", "h4", "h5", "h6", "pre",
     }
 )  # fmt: skip
 """Elements that stand on lines of their own."""
@@ -69,6 +69,7 @@ class _Reader(HTMLParser):
         self._address = address
         self._out: list[str] = []
         self._unseen = 0
+        self._in_head = False
         self._pre = 0
         self._code = 0
         self._in_title = False
@@ -78,6 +79,20 @@ class _Reader(HTMLParser):
         self._lists: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._in_head and tag not in {
+            "title",
+            "meta",
+            "base",
+            "link",
+            "script",
+            "style",
+            "noscript",
+            "template",
+        }:
+            self.handle_endtag("head")
+            self._in_title = False
+        if tag == "head":
+            self._in_head = True
         if tag == "title":
             self._in_title = True
             return
@@ -88,7 +103,9 @@ class _Reader(HTMLParser):
             return
         if tag in _BLOCKS:
             self._break()
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+        if tag == "tr":
+            self._write("| ")
+        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
             self._write("#" * int(tag[1]) + " ")
         elif tag in ("ul", "ol"):
             self._lists.append(tag)
@@ -107,6 +124,8 @@ class _Reader(HTMLParser):
             self._code += 1
             self._write("`")
         elif tag == "a":
+            if self._links:
+                self.handle_endtag("a")
             href = dict(attrs).get("href")
             self._links.append(self._resolved(href))
             self._link_text.append([])
@@ -121,6 +140,10 @@ class _Reader(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            if not self._in_head:
+                return
+            self._in_head = False
         if tag == "title":
             self._in_title = False
             return
@@ -137,6 +160,8 @@ class _Reader(HTMLParser):
         elif tag == "code" and self._code and not self._pre:
             self._code -= 1
             self._write("`")
+        elif tag in ("td", "th"):
+            self._write(" | ")
         elif tag == "a" and self._links:
             href = self._links.pop()
             words = _SPACES.sub(" ", "".join(self._link_text.pop())).strip()
@@ -158,8 +183,11 @@ class _Reader(HTMLParser):
     def _resolved(self, href: str | None) -> str | None:
         if not href:
             return None
-        address = urljoin(self._address, href.strip())
-        return address if urlsplit(address).scheme in _LINKED else None
+        try:
+            address = urljoin(self._address, href.strip())
+            return address if urlsplit(address).scheme in _LINKED else None
+        except ValueError:
+            return None
 
     def _write(self, text: str) -> None:
         if self._link_text:
@@ -175,6 +203,9 @@ class _Reader(HTMLParser):
             self._out.append("\n\n")
 
     def page(self) -> Page:
+        while self._links:
+            self._unseen = 0
+            self.handle_endtag("a")
         title = _SPACES.sub(" ", "".join(self._title)).strip()
         lines = "".join(self._out).split("\n")
         text = "\n".join(

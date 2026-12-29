@@ -86,6 +86,7 @@ fn worker(grading: Grading) -> Worker {
         revision: 0,
         window: crate::window::Update::default(),
         frozen: 0,
+        underruns_before: 0,
         graphics: Graphics::new(),
         sources: Sources::new(Hardware::Off, Arc::new(|_, _| {})),
         grading,

@@ -69,6 +69,18 @@ export async function startPet(
   await showSheet(first.pet);
   const unsubscribe = [bridge.onShown(show), bridge.onSheet(sheet => { void showSheet(sheet); })];
 
+  bubble.addEventListener('click', () => { void bridge.click(); });
+  // Electron forwards mouse moves through an ignored transparent window, so re-enable
+  // clicks as soon as the pointer enters either visible element.
+  let ignored = false;
+  page.addEventListener('mousemove', event => {
+    if (pressed) return;
+    const pass = event.target !== pet && event.target !== bubble;
+    if (pass !== ignored) {
+      ignored = pass;
+      bridge.passThrough?.(pass);
+    }
+  });
   // A press is a click until the pointer has gone far enough to be a drag.
   let pressed: { x: number; y: number; dragging: boolean } | null = null;
   pet.addEventListener('pointerdown', (event) => {

@@ -126,9 +126,7 @@ fn exif_of_tiff(read: &exif::Exif) -> Option<Vec<u8>> {
 /// of TIFF), as [`exif_of_tiff`] writes that of a TIFF; none of one that is not a TIFF, or that
 /// has none.
 pub(crate) fn exif_of_raw(bytes: &[u8]) -> Option<Vec<u8>> {
-    let read = exif::Reader::new()
-        .read_from_container(&mut Cursor::new(bytes))
-        .ok()?;
+    let read = crate::lens::facts::exif_of(bytes)?;
     exif_of_tiff(&read).filter(|exif| !exif.is_empty())
 }
 

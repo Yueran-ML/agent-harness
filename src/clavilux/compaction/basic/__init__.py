@@ -99,7 +99,7 @@ from clavilux.compaction.basic.trim import Cut, capped, cuts, level, located, un
 from clavilux.compaction.basic.trim import apply as cut_down
 from clavilux.fs import FS
 from clavilux.kernel import Context, Next
-from clavilux.llm import LLM, CallConfig, Llm, Message, ToolSchema
+from clavilux.llm import LLM, CallConfig, Llm, Message, TextBlock, ToolSchema
 from clavilux.session import (
     SESSIONS,
     TURN,
@@ -375,6 +375,29 @@ class Basic:
         said = refusal(failed.failure.message)
         # The request that is made again is the next attempt of the same step.
         coming = (failed.turn, failed.step, failed.attempt + 1)
+        if failed.failure.status == 413 or "request_too_large" in failed.failure.message.lower():
+            removed: set[str] = set()
+            for seq in tuple(session.surface):
+                data = session.events[seq].data
+                if isinstance(data, ToolResultEvent) and data.message.pictures:
+                    message = data.message.model_copy(
+                        update={
+                            "pictures": (),
+                            "content": (
+                                *data.message.content,
+                                TextBlock(
+                                    text="[Images omitted after the server rejected a "
+                                    "large request. "
+                                    "Read the source again if needed.]"
+                                ),
+                            ),
+                        }
+                    )
+                    session.append(data.model_copy(update={"message": message}), replaces=[seq])
+                    removed.add(data.message.call_id)
+            if removed:
+                self._forget(failed.agent, removed)
+                return Retry()
         outcome = await self._compact(failed.agent, "overflow", said, coming)
         # The same request would be refused again. Only less is worth another try.
         return Retry() if outcome.changed else await proceed(failed)
@@ -448,7 +471,7 @@ class Basic:
         def size(message: Message) -> int:
             return math.ceil(estimate_message(message) * plan.scale)
 
-        trimmed = summarised = 0
+        trimmed = summarised = dropped = 0
         error: str | None = None
         try:
             found = cuts(
@@ -471,7 +494,11 @@ class Basic:
                 limits = plan.limits
                 region = choose(
                     session,
-                    retain=limits.retain,
+                    retain=(
+                        min(limits.retain, max(1, plan.size // 4))
+                        if why in ("manual", "overflow")
+                        else limits.retain
+                    ),
                     half=limits.window // 2,
                     shed=plan.shed,
                     size=size,
@@ -480,7 +507,7 @@ class Basic:
                 # comes to no more than that is left alone, and the model is not asked.
                 if region is not None and region.tokens > size(carried("")):
                     try:
-                        summarised = await self._sum_up(
+                        summarised, dropped = await self._sum_up(
                             agent.session, model, region, limits.headroom, size, focus
                         )
                     except SummaryError as failed:
@@ -504,7 +531,16 @@ class Basic:
             logger.exception("making the conversation of the session %r shorter failed", session.id)
             error = _describe(failed)
         counts = why == "pressure"
-        return self._end(session, why, measured.tokens, trimmed, summarised, error, counts=counts)
+        return self._end(
+            session,
+            why,
+            measured.tokens,
+            trimmed,
+            summarised,
+            error,
+            counts=counts,
+            dropped=dropped,
+        )
 
     def _ahead(
         self,
@@ -592,7 +628,7 @@ class Basic:
         headroom: int,
         size: Callable[[Message], int],
         focus: str | None,
-    ) -> int:
+    ) -> tuple[int, int]:
         """Have the oldest part summed up and put the summary in its place.
 
         Returns:
@@ -628,7 +664,7 @@ class Basic:
         session.append(
             UserMessageEvent(message=message, source=SUMMARY_SOURCE), replaces=region.seqs
         )
-        return len(region.seqs)
+        return len(region.seqs), summary.dropped
 
     def _end(
         self,
@@ -640,10 +676,14 @@ class Basic:
         error: str | None,
         *,
         counts: bool,
+        dropped: int = 0,
     ) -> Outcome:
         """Write down how an attempt ended, and keep count of the ones that failed."""
         self._running.discard(session)
+        if counts and error and self._failures.get(session, 0) + 1 >= _FAILURES_IN_A_ROW:
+            error += ". Automatic compaction is paused. Use /compact to try again."
         outcome = Outcome(
+            dropped=dropped,
             trimmed=trimmed,
             summarised=summarised,
             before=before,

@@ -98,9 +98,12 @@ from pydantic import BaseModel, Field
 
 from clavilux import shells
 from clavilux.agent import RUNTIME_FACTS, Facts
+from clavilux.builtin_tools.checks import OutputCheck
+from clavilux.guard.budget import REMAINING
 from clavilux.kernel import Context
 from clavilux.permissions import PERMISSIONS, Splitter, split_bash, split_powershell
 from clavilux.sandbox import SANDBOX, Sandbox, SandboxUnavailableError
+from clavilux.session import Session
 from clavilux.spill import SPILL, Saved, SpillFile, SpillStore
 from clavilux.tools import TOOLS, Tool, ToolFailure, ToolRun
 
@@ -277,7 +280,15 @@ class ShellArgs(BaseModel):
         gt=0,
         description=(
             f"How many seconds the command may run. Without it, {DEFAULT_SECONDS:g}. "
-            f"More than {MAX_SECONDS:g} counts as {MAX_SECONDS:g}."
+            f"At most {MAX_SECONDS:g}. In a timed turn the default also leaves two thirds "
+            "of the remaining time for other work. An explicit limit can use the rest."
+        ),
+    )
+    expect: OutputCheck | None = Field(
+        default=None,
+        description=(
+            "Optional check against the request or an independent example. "
+            "Use combined output. Text equality includes the final newline."
         ),
     )
 
@@ -345,6 +356,8 @@ def shell_tool(
     shell: str,
     spill: Callable[[], SpillStore | None],
     elsewhere: str | None = None,
+    *,
+    remaining: Callable[[Session], float | None] | None = None,
 ) -> Tool[ShellArgs, ShellResult]:
     """Make the shell tool, which runs its commands with the program ``shell``.
 
@@ -356,6 +369,7 @@ def shell_tool(
             ``None`` if the program has none. It is asked at every call.
         elsewhere: The shell of the place where the sandbox runs commands, as
             the sandbox names it, or ``None`` if they run on this machine.
+        remaining: How much time the turn has left when the command is ready to run.
 
     Raises:
         RuntimeError: The place has a shell that this tool cannot write for.
@@ -385,6 +399,13 @@ def shell_tool(
                 code="SANDBOX_UNAVAILABLE",
             )
         seconds = min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS)
+        left = None if remaining is None else remaining(run.session)
+        if left is not None:
+            if left <= 0:
+                raise ToolFailure(
+                    "No time left in this turn. Command not started.", code="TIME_BUDGET"
+                )
+            seconds = min(seconds, left if args.timeout_seconds is not None else left / 3)
         argv, given = way.invocation(shell, args.command)
         store = spill()
         place = None if store is None else _Place(store, run, way.name)
@@ -414,6 +435,14 @@ def shell_tool(
         lines = [f"[exit code {done.exit_code}]"]
         if done.timed_out:
             lines = [f"[the command was stopped after {seconds:g} seconds]"]
+        if args.expect is not None:
+            lines.append(
+                args.expect.report(
+                    done.output,
+                    None if done.timed_out else done.exit_code,
+                    incomplete=bool(done.omitted_bytes),
+                )
+            )
         complete = None
         if place is not None and done.omitted_bytes:
             if saved is None or not done.saved_bytes:
@@ -428,6 +457,10 @@ def shell_tool(
                 lines.append(complete.told())
         # What ran the command may have something to say of the run.
         lines.extend(f"({note})" for note in done.notes)
+        if left is not None and remaining is not None:
+            after = remaining(run.session)
+            if after is not None:
+                lines.append(f"[turn time left: {after:.1f} seconds]")
         return ShellResult(output + "\n".join(lines), complete)
 
     return Tool(
@@ -436,7 +469,9 @@ def shell_tool(
             f"{way.about} The command runs in the working directory, in a process of its own: "
             "what it changes in the shell, such as the directory or a variable, is gone "
             "with the call, and so is every process that it started. Its output comes "
-            "back with its exit code. It gets no input, so it must not wait for any."
+            "back with its exit code. It gets no input, so it must not wait for any. "
+            "Environment variables containing KEY, TOKEN, SECRET or PASSWORD in their names "
+            "are withheld from commands and hooks. Do not ask for secret values."
         ),
         parameters=ShellArgs,
         execute=run_command,
@@ -462,7 +497,13 @@ def apply(ctx: Context, config: object) -> None:
     shell = shells.find() if elsewhere is None else elsewhere
     if shell is None:
         raise RuntimeError(f"{NAME} is not installed, so there is no tool that runs commands")
-    ctx.use(TOOLS).add(ctx, shell_tool(sandbox, shell, lambda: ctx.get(SPILL), elsewhere))
+
+    def remaining(session: Session) -> float | None:
+        clock = ctx.get(REMAINING)
+        return None if clock is None else clock(session)
+
+    tool = shell_tool(sandbox, shell, lambda: ctx.get(SPILL), elsewhere, remaining=remaining)
+    ctx.use(TOOLS).add(ctx, tool)
     permissions = ctx.use(PERMISSIONS)
     permissions.splitters.add(ctx, way.name, way.splitter)
     # What this tool runs is held as well as the sandbox holds anything.

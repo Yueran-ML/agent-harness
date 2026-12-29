@@ -340,9 +340,10 @@ def test_what_the_reader_of_yaml_says_is_passed_on_in_one_line() -> None:
         parsed(b"---\nname: deploy\ndescription: Deploy: now\n---\n", "deploy")
 
     said = str(raised.value)
-    assert said.startswith("the lines at the beginning of SKILL.md are not YAML: mapping values")
-    # Where in the lines, which the reader says on a line of its own.
-    assert "line 2, column 20" in said
+    assert said.startswith(
+        "the lines at the beginning of SKILL.md, line 3, column 20 are not YAML: mapping values"
+    )
+    # The opening delimiter is line 1 in the skill file.
     assert "\n" not in said
 
 
@@ -848,12 +849,12 @@ def test_the_places_where_skills_are_looked_for_come_in_a_fixed_order(place: Pat
     extra = [place / "one", place / "two"]
 
     assert roots(project, home, user, extra) == (
-        Root(project / ".clavilux" / "skills", "project", own=False),
-        Root(project / ".agents" / "skills", "project, .agents", own=False),
         Root(home, "home", own=True),
         Root(user, "user, .agents", own=True),
         Root(extra[0], "extra", own=True),
         Root(extra[1], "extra", own=True),
+        Root(project / ".clavilux" / "skills", "project", own=False),
+        Root(project / ".agents" / "skills", "project, .agents", own=False),
     )
     # A place that there is none of is left out, and the others keep their order.
     assert [root.label for root in roots(project, None, None, [])] == [

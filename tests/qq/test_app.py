@@ -70,10 +70,10 @@ async def test_an_answer_that_gives_no_token_says_that_qq_does_not_take_the_bot(
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json=answer))
     api = Api(APP_ID, SECRET, {}, transport=transport)
 
-    with pytest.raises(QqError, match="QQ does not take this AppID with this AppSecret") as raised:
+    with pytest.raises(QqError, match="QQ returned no usable access token") as raised:
         await api.token()
 
-    assert raised.value.code == "REFUSED"
+    assert raised.value.code == ("REFUSED" if answer.get("code") else "UNREACHABLE")
     await api.aclose()
 
 

@@ -328,7 +328,9 @@ fn a_preset_is_put_in_place_of_the_last_while_that_one_is_as_it_left_it() {
         version.preset.as_ref().unwrap().preset,
         "builtin:bw_selenium"
     );
-    // A slider of the preset moved by hand: the next one goes on top.
+    // A changed slider is the next preset's baseline. Replace the untouched
+    // toning node, while keeping the user's own corrector.
+    let toning = ids[2].to_owned();
     clavilux_model::expand(
         &mut project,
         Edit::SetPhotoBasic {
@@ -346,7 +348,11 @@ fn a_preset_is_put_in_place_of_the_last_while_that_one_is_as_it_left_it() {
         version_of(&project, "p11").preset.as_ref().unwrap()
     ));
     clavilux_model::expand(&mut project, apply_preset(&["p11"], film(), FULL)).unwrap();
-    assert_eq!(version_of(&project, "p11").grade.nodes.len(), 4);
+    let current = version_of(&project, "p11");
+    assert_eq!(current.grade.nodes.len(), 3);
+    assert!(current.grade.node("n20").is_some());
+    assert!(current.grade.node(&toning).is_none());
+    assert_eq!(current.preset.as_ref().unwrap().base.contrast, Some(5.0));
     valid(&project);
 }
 

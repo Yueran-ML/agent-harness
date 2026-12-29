@@ -61,6 +61,7 @@ __all__ = [
     "models_transcribe",
     "sentences_of",
     "transcript_of",
+    "untranscribed",
 ]
 
 SENTENCE_PAUSE_US = 700_000
@@ -355,7 +356,7 @@ def _subtitles_of(project: Mapping[str, Any], timeline: str | None, track: str) 
     return str(on.get("id"))
 
 
-async def _untranscribed(engine: Engine, timeline: str) -> list[Path]:
+async def untranscribed(engine: Engine, timeline: str) -> list[Path]:
     """The files that the engine would transcribe to make the subtitles of a timeline.
 
     Those of the media of the clips that ``timeline.transcript`` tells as pending: the job
@@ -431,7 +432,7 @@ async def engine_transcribed(
         raise TranscriptionError(f"media {media} has no sound")
     on = None if subtitles is None else _subtitles_of(project, timeline, subtitles)
     if on is not None and check is not None:
-        for file in await _untranscribed(engine, on):
+        for file in await untranscribed(engine, on):
             check(file)
     job: dict[str, Any] = {"kind": "transcribe", "media": media}
     if language:
@@ -457,10 +458,14 @@ async def engine_transcribed(
     if on is not None:
         if check is not None:
             # Transcription may take minutes: another client may have changed the timeline.
-            for file in await _untranscribed(engine, on):
+            for file in await untranscribed(engine, on):
                 check(file)
         asked = {"kind": "subtitles", "timeline": on, "track": subtitles}
-        cued = await engine.video_job(asked, progress=told)
+        try:
+            cued = await engine.video_job(asked, progress=told)
+        except EngineError as error:
+            report.update(subtitles_error=str(error), transcription_complete=True)
+            return report
         subtitled = _object(cued.get("result"))
         report.update(track=subtitled.get("track"), cues=subtitled.get("cues"))
         if "revision" in cued:

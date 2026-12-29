@@ -4,6 +4,7 @@ import type { ColorAiLabel, ColorAiSentence } from '../../../../messages/colorAi
 import { problemOf } from '../../../ai/context';
 import { reasonOf, refusalSentence } from '../../../ai/reasons';
 import { callEngine } from '../../../engine';
+import { sourceDirection } from '../sourceDirection';
 import type { TrackDirection as FaceDirection, VideoJobAsk } from '../../../videoAiEngine';
 import type { FaceKey, FaceRefinement, SkinIsolation, SkinSource } from '../../../videoAiModel';
 import { NumberControl } from '../../controls';
@@ -245,7 +246,10 @@ export function FaceRefinementPanel({ edit, effect, place, bridge, session, ctx,
     if (shown === null) return;
     setSaid(null);
     const edits = pickEdits(face, shown, index);
+    if (edits !== null && (face.corrections.length > 0 || chosen !== null) &&
+        !window.confirm(words.label.studio.faceChooseConfirm)) return;
     if (edits !== null) edit.commit(edits);
+    if (face.interpolate) setDetected(null);
   };
   const putKey = (key: FaceKey) => {
     const next = withKey(face.corrections, key);
@@ -290,7 +294,12 @@ export function FaceRefinementPanel({ edit, effect, place, bridge, session, ctx,
     setSaid(null);
     // The face chosen is tracked: the boxes of the faces found go.
     setDetected(null);
-    void ctx.jobs.ask({ kind: 'face_track', target: at.target, direction, frame: from });
+    const sourceStep = where && playhead !== null ? sourceDirection(where.clip, playhead, direction) : direction;
+    void ctx.jobs.ask({ kind: 'face_track', target: at.target, direction: sourceStep, frame: from });
+    if (page && where && playhead !== null && (direction === 'one_forward' || direction === 'one_reverse')) {
+      const next = playhead + (direction === 'one_forward' ? 1 : -1);
+      if (next >= where.clip.start && next < where.clip.start + where.clip.length) page.onSeek(next);
+    }
   };
   const goTo = where === null || page === null ? null : (sourceFrame: number) => {
     const to = timelineFrameOf(where.clip, where.media, where.timeline.rate, sourceFrame);
@@ -321,6 +330,7 @@ export function FaceRefinementPanel({ edit, effect, place, bridge, session, ctx,
         test="face-show-overlay" />
     </Group>
     {shown !== null && shown.faces.length > 0 && <div className="effect-faces" role="group" data-test="face-found">
+      <button type="button" className="btn" onClick={() => setDetected(null)}>{words.label.close}</button>
       {shown.faces.map((each, index) => <button key={index} type="button" className="btn btn-quiet effect-face" aria-pressed={chosenHere === index}
         title={`${Math.round(each.score * 100)}%`} disabled={disabled} onClick={() => pick(index)} data-test={`face-found-${index}`}>
         {labels['Face {n}'].replace('{n}', String(index + 1))}</button>)}

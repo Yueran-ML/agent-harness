@@ -1202,19 +1202,27 @@ fn a_watcher_stopped_before_its_cancel_is_set_terminates_nothing() {
 #[test]
 fn a_cancelled_run_and_any_other_failure_are_told_as_the_reasons_of_a_job() {
     assert_eq!(InferError::Cancelled.reason(), "cancelled");
-    for error in [
-        InferError::Missing("m".to_owned()),
-        InferError::Corrupt("c".to_owned()),
-        InferError::Unpinned("u".to_owned()),
-        InferError::Run("r".to_owned()),
-        InferError::Load("l".to_owned()),
-        InferError::Version {
-            found: 20,
-            needed: 24,
-        },
-        InferError::Io("i".to_owned()),
+    for (error, reason) in [
+        (InferError::Missing("m".to_owned()), "model"),
+        (InferError::Corrupt("c".to_owned()), "model_corrupt"),
+        (InferError::Unpinned("u".to_owned()), "model_unpinned"),
+        (InferError::Run("r".to_owned()), "model_run"),
+        (InferError::Run("Out of memory".to_owned()), "model_memory"),
+        (
+            InferError::Run("Invalid protobuf".to_owned()),
+            "model_invalid",
+        ),
+        (InferError::Load("l".to_owned()), "model_runtime"),
+        (
+            InferError::Version {
+                found: 20,
+                needed: 24,
+            },
+            "model_runtime",
+        ),
+        (InferError::Io("i".to_owned()), "model_io"),
     ] {
-        assert_eq!(error.reason(), "model", "{error:?}");
+        assert_eq!(error.reason(), reason, "{error:?}");
     }
 }
 

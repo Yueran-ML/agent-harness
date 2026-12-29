@@ -950,6 +950,7 @@ struct Probed {
     alpha: bool,
     profile: Option<Profile>,
     b_frames: Option<u8>,
+    key_interval: Option<u32>,
     by_bits: bool,
 }
 
@@ -966,6 +967,7 @@ impl Probed {
             alpha: options.alpha,
             profile: options.profile,
             b_frames: options.b_frames,
+            key_interval: options.key_interval,
             by_bits: options.bit_rate.is_some(),
         }
     }
@@ -980,6 +982,14 @@ static OPENED: Mutex<Option<HashSet<Probed>>> = Mutex::new(None);
 /// installed, or the card was busy).
 #[must_use]
 pub fn opens(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions) -> bool {
+    probe_encoder(encoder, video, options).is_ok()
+}
+
+fn probe_encoder(
+    encoder: EncoderPath,
+    video: &VideoSettings,
+    options: &VideoOptions,
+) -> Result<(), String> {
     let probed = Probed::of(encoder, video, options);
     let known = |probed: &Probed| {
         OPENED
@@ -989,7 +999,7 @@ pub fn opens(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions
             .is_some_and(|opened| opened.contains(probed))
     };
     if known(&probed) {
-        return true;
+        return Ok(());
     }
     crate::init();
     // Not while the probes are held: an encoder of the card may take a while to open. Media
@@ -1000,7 +1010,7 @@ pub fn opens(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions
             encodes_a_frame(opened, input_format(encoder, video, options), video)
         }
         Ok(_) => true,
-        Err(_) => false,
+        Err(why) => return Err(why),
     };
     if opened {
         OPENED
@@ -1009,7 +1019,11 @@ pub fn opens(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions
             .get_or_insert_with(HashSet::new)
             .insert(probed);
     }
-    opened
+    if opened {
+        Ok(())
+    } else {
+        Err("encoder opened but did not produce a frame".into())
+    }
 }
 
 /// Whether an encoder that opened for the picture `video` encodes a frame of it: a grey frame
@@ -1288,6 +1302,13 @@ fn check(
     {
         return refuse("a rate of bits too high");
     }
+    if options
+        .key_interval
+        .zip(options.b_frames)
+        .is_some_and(|(gop, b)| u32::from(b) > gop.saturating_sub(2))
+    {
+        return refuse("B-frames do not fit the key frame interval");
+    }
     if options.key_interval == Some(0) {
         return refuse("a key frame is written every frame or more");
     }
@@ -1469,7 +1490,14 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
     // and writes Main of HEVC by itself.
     if foundation {
         if codec == Codec::H264 {
-            set("profile", "100");
+            set(
+                "profile",
+                match given.profile {
+                    Some(Profile::Baseline) => "66",
+                    Some(Profile::Main) => "77",
+                    _ => "100",
+                },
+            );
         }
     } else if let Some(profile) = given.profile {
         set("profile", profile.option(encoder));
@@ -1596,7 +1624,13 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
             .bit_rate
             .filter(|_| encoder != EncoderPath::SvtAv1)
             .map(|rate| bits(rate.most)),
-        b_frames: given.b_frames.map(usize::from),
+        b_frames: given.b_frames.map(usize::from).or_else(|| {
+            // Leave ordinary GOPs on the encoder's automatic setting.
+            given
+                .key_interval
+                .filter(|&n| n < 9 && encoder.has_b_frames(codec))
+                .map(|n| n.saturating_sub(2) as usize)
+        }),
         global_quality,
         fixed_quality,
         frame_threads,
@@ -2069,7 +2103,8 @@ impl Writer {
         // file: one that the file never comes to (Media Foundation, SVT-AV1 on a machine whose
         // card encodes) is never opened.
         for encoder in candidates(video.codec).iter().copied() {
-            if !opens(encoder, &video, options) {
+            if let Err(why) = probe_encoder(encoder, &video, options) {
+                fallbacks.push((encoder, why));
                 continue;
             }
             match Self::create_on_with_tracks(path, encoder, video, tracks, tags, options) {
@@ -2265,7 +2300,7 @@ impl Writer {
                     .as_deref()
                     .and_then(|tag| subtitle::language_code(tag, mp4));
                 if let Some(code) = code {
-                    said.set("language", code);
+                    said.set("language", &code);
                 }
                 if let Some(title) = &text.title {
                     said.set("title", title);
@@ -3033,6 +3068,17 @@ mod tests {
         };
         let main = recipe(Nvenc, &h264, &profiled(Profile::Main));
         assert_eq!(said(&main), "profile=main preset=p5 tune=hq rc=vbr cq=23");
+        let short = VideoOptions {
+            key_interval: Some(1),
+            ..VideoOptions::default()
+        };
+        assert_eq!(recipe(Nvenc, &h264, &short).b_frames, Some(0));
+        assert!(said(&recipe(
+            EncoderPath::MediaFoundation,
+            &h264,
+            &profiled(Profile::Main)
+        ))
+        .contains("profile=77"));
         let baseline = recipe(Amf, &h264, &profiled(Profile::Baseline));
         assert!(said(&baseline).starts_with("profile=constrained_baseline rc=cqp"));
         let high = recipe(VideoToolbox, &h264, &profiled(Profile::High));
@@ -3807,8 +3853,7 @@ mod tests {
                 Pixel::NV12
             );
         }
-        // A mean of bits with a most; a profile that is asked for is not one that it has a
-        // name for, and is not said.
+        // Constrained VBR must preserve the requested H.264 Main profile (77).
         let asked = VideoOptions {
             bit_rate: Some(BitRate {
                 mean: 4_000_000,
@@ -3819,7 +3864,7 @@ mod tests {
         };
         let h264 = picture(Codec::H264, 8, Quality::High);
         let rated = recipe(MediaFoundation, &h264, &asked);
-        assert_eq!(said(&rated), "profile=100 rate_control=pc_vbr");
+        assert_eq!(said(&rated), "profile=77 rate_control=pc_vbr");
         assert_eq!(
             (rated.bit_rate, rated.max_bit_rate),
             (4_000_000, Some(6_000_000))

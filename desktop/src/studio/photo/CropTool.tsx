@@ -113,17 +113,33 @@ export function useCropTool({ bridge, session, revision, native, on, photo, pict
   const frameKey = frame === null ? '' : JSON.stringify(frame);
 
   const gesture = useAudioGesture({
-    bridge, session, revision, identity: `${photo?.id ?? ''}/crop`, locked: photo === null, onFailure,
+    bridge, session, revision, identity: `${photo?.id ?? ''}/crop/${photo?.version ?? 0}`, locked: photo === null, onFailure: (error) => {
+      drags.current = null;
+      setDrag(null);
+      setHeld(null);
+      setLive(null);
+      setSliding(null);
+      onFailure(error);
+    },
   });
   const drags = useRef<Drag | null>(null);
+  useEffect(() => {
+    if (!gesture.busy() && (drags.current?.kind === 'box' && drags.current.began || slid.current !== null)) {
+      drags.current = null;
+      setDrag(null);
+      setLive(null);
+      setSliding(null);
+      setHeld(null);
+    }
+  });
   const heard = useRef({ instance: -1, event: -1 });
   const cursor = useRef<string | null>(null);
   // The frame that the photo had as the tool was opened on it: what Esc gives back.
-  const entry = useRef<{ photo: string; frame: PhotoFrame } | null>(null);
+  const entry = useRef<{ photo: string; version: number; frame: PhotoFrame } | null>(null);
   useEffect(() => {
     if (!on || photo === null || frame === null) { entry.current = null; return; }
-    if (entry.current?.photo !== photo.id) entry.current = { photo: photo.id, frame };
-  }, [on, photo?.id, frameKey]);
+    if (entry.current?.photo !== photo.id || entry.current.version !== photo.version) entry.current = { photo: photo.id, version: photo.version, frame };
+  }, [on, photo?.id, photo?.version, frameKey]);
   // Another photo or the tool left: nothing is dragged.
   useEffect(() => {
     const was = drags.current;
@@ -133,7 +149,7 @@ export function useCropTool({ bridge, session, revision, native, on, photo, pict
     setLive(null);
     setHeld(null);
     setSliding(null);
-  }, [session, photo?.id, on]);
+  }, [session, photo?.id, photo?.version, on]);
   useEffect(() => { if (held !== null && held.before !== frameKey) setHeld(null); }, [frameKey]);
 
   const box = canvas === null || frame === null ? null
@@ -277,7 +293,7 @@ export function useCropTool({ bridge, session, revision, native, on, photo, pict
       return;
     }
     const back = entry.current;
-    if (at.photo !== null && at.frame !== null && back !== null && back.photo === at.photo.id && !sameFrame(back.frame, at.frame)) {
+    if (at.photo !== null && at.frame !== null && back !== null && back.photo === at.photo.id && back.version === at.photo.version && !sameFrame(back.frame, at.frame)) {
       send(at.photo, back.frame);
     }
     at.onDone();
@@ -291,6 +307,7 @@ export function useCropTool({ bridge, session, revision, native, on, photo, pict
   useEffect(() => {
     if (!on) return undefined;
     const key = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.defaultPrevented || (event.key !== 'Escape' && event.key !== 'Enter')) return;
       const target = event.target;
       // A field being written in takes its own Enter and Esc.
@@ -324,6 +341,7 @@ export function useCropTool({ bridge, session, revision, native, on, photo, pict
       cropTo(choice, custom, turned);
     },
     setCustom: (pair) => {
+      if (custom[0] === pair[0] && custom[1] === pair[1]) return;
       setCustomState(pair);
       if (aspect === 'custom') cropTo('custom', pair, swapped);
     },
@@ -367,7 +385,7 @@ function canvasPoint(pointer: ViewPointer, scale: number): Point | null {
 /** How near a handle the pointer may be to take it, in pixels of the canvas: `GRIP_PX` of the screen, as the picture is shown. */
 function reachOf(pointer: ViewPointer, scale: number): number {
   const map = pointer.presentation?.map;
-  const onPicture = map && map.dest[2] > 0 ? (GRIP_PX * map.picture[0]) / map.dest[2] : GRIP_PX;
+  const onPicture = map && map.dest[2] > 0 ? (GRIP_PX * (globalThis.devicePixelRatio || 1) * map.picture[0]) / map.dest[2] : GRIP_PX;
   return onPicture / (scale > 0 ? scale : 1);
 }
 
@@ -438,7 +456,7 @@ export function CropPanel({ tool }: { tool: CropTool }) {
     {tool.moves && <span className="photo-keys" title={moved} data-test="crop-moved-hint">
       <TriangleAlert size={14} aria-hidden="true" /><span className="sr-only">{moved}</span>
     </span>}
-    <button type="button" className="icon-btn" aria-label={labels.reset} title={labels.reset} disabled={disabled} onClick={tool.reset}
+    <button type="button" className="icon-btn" aria-label={labels.reset} title={labels.reset} disabled={disabled} onClick={() => { if (window.confirm(words.label.studio.confirmPhotoReset.replace('{name}', labels.reset).replace('{n}', '1'))) tool.reset(); }}
       data-test="crop-reset"><RotateCcw size={14} aria-hidden="true" /></button>
     <span className="photo-gap" />
     <span className="photo-keys" title={said.crop(modifier())} aria-hidden="true"><Keyboard size={14} /></span>

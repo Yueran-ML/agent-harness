@@ -128,6 +128,8 @@ def _report(action: Action, answer: Mapping[str, Any]) -> dict[str, Any]:
     if action == "multicam":
         report["timeline"] = answer.get("timeline")
         report["alignments"] = answer.get("alignments") or []
+        if "residual_frames" in answer:
+            report["residual_frames"] = answer["residual_frames"]
         report["unsynced"] = _told(answer.get("unsynced"), "media")
     elif action == "align":
         report["reference"] = answer.get("reference")
@@ -136,6 +138,8 @@ def _report(action: Action, answer: Mapping[str, Any]) -> dict[str, Any]:
     else:
         report["synced"] = answer.get("synced") or []
         report["unsynced"] = _told(answer.get("unsynced"), "media")
+    if "drift" in answer:
+        report["drift"] = answer["drift"]
     return report
 
 

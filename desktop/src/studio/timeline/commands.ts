@@ -3,6 +3,7 @@ import type { ClipClipboard } from './clipboard';
 
 /** Input commands, not project operations: the engine expands them into the accepted `done` list. */
 export type Material =
+  | { kind: 'nested'; timeline: string }
   | { kind: 'media'; media: string; from?: Time; to?: Time; length?: number }
   | { kind: 'title'; text: string; style: TitleStyle; length: number }
   | { kind: 'color'; color: string; length: number };

@@ -50,7 +50,7 @@ use serde_json::{json, Value};
 
 use crate::gpu::Graphics;
 use crate::grading::{Grading, LutPlaces};
-use crate::play::sources::Sources;
+use crate::play::sources::{Sessions, Sources};
 use crate::rpc::{self, Fault};
 use crate::snapshot::Snapshot;
 
@@ -112,10 +112,12 @@ struct Drawing {
     compositor: Compositor,
     grading: Grading,
     sources: Sources,
+    provisional: bool,
 }
 
 /// A frame drawn: the target it is in, on its card.
 pub struct Drawn {
+    pub provisional: bool,
     pub gpu: Arc<Gpu>,
     pub target: Arc<Target>,
     /// What it is measured by: the signal of the output space, or of the timeline's working
@@ -200,10 +202,13 @@ impl Probe {
                 .map_err(|message| drawing(&message))?;
             if let Some(only) = &only {
                 told.retain(|clip| clip == only);
+                for layer in &mut told.scene.layers {
+                    layer.opacity = 1.0;
+                }
             }
             drawn.grading.update(gpu, &project, index);
             hooked(drawn);
-            told.grade(&project, &drawn.grading, frame);
+            drawn.provisional = told.grade(&project, &drawn.grading, frame) || told.provisional;
             let crate::render::Told {
                 mut scene,
                 mut clips,
@@ -286,7 +291,7 @@ impl Probe {
                     .map_err(|message| drawing(&message))?;
             drawn.grading.update(gpu, &project, index);
             hooked(drawn);
-            told.grade(&project, &drawn.grading, frame);
+            drawn.provisional = told.grade(&project, &drawn.grading, frame) || told.provisional;
             let mut scene = told.scene;
             // No grade of the clip, of its group or of the timeline: the picture as it is.
             crate::grading::bypass(&mut scene);
@@ -318,7 +323,24 @@ impl Probe {
         frame: i64,
         clip: Option<&str>,
         height: u32,
-    ) -> Result<Drawn, Fault> {
+    ) -> Result<(Drawn, bool), Fault> {
+        self.draw_small_with_subtitles(held, timeline, frame, clip, height, false)
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    pub(crate) fn draw_small_with_subtitles(
+        &self,
+        held: &impl Snapshot,
+        timeline: &str,
+        frame: i64,
+        clip: Option<&str>,
+        height: u32,
+        subtitles: bool,
+    ) -> Result<(Drawn, bool), Fault> {
         let project = held.project();
         let index = project
             .timelines
@@ -331,7 +353,8 @@ impl Probe {
                 )
             })?;
         let project = held.shared();
-        self.with_drawing(|gpu, drawn| {
+        let mut provisional = false;
+        let picture = self.with_drawing(|gpu, drawn| {
             let timeline = &project.timelines[index];
             // A clip alone: its own layers, read by themselves, on a track that is off too.
             let layers = match clip {
@@ -352,7 +375,8 @@ impl Probe {
                     .map_err(|message| drawing(&message))?;
             drawn.grading.update(gpu, &project, index);
             hooked(drawn);
-            told.grade(&project, &drawn.grading, frame);
+            let pending = told.grade(&project, &drawn.grading, frame);
+            provisional = told.provisional || pending;
             let mut scene = told.scene;
             if clip.is_some() {
                 for layer in &mut scene.layers {
@@ -360,6 +384,14 @@ impl Probe {
                     layer.opacity = 1.0;
                 }
                 scene.grade = clavilux_compose::Stage::default();
+            }
+            if subtitles {
+                (scene.subtitles, scene.captions) = clavilux_compose::captions::shown(
+                    timeline,
+                    &resolve::cues_at(timeline, frame),
+                    frame,
+                    (timeline.width, timeline.height),
+                );
             }
             // Small: the grades' neighbourhoods and the titles scale with the frame.
             let high = height.clamp(1, scene.height.max(1));
@@ -369,7 +401,8 @@ impl Probe {
             scene.units = high as f32 / scene.height.max(1) as f32;
             (scene.width, scene.height) = (wide, high);
             Ok((scene, drawn.grading.output().signal))
-        })
+        })?;
+        Ok((picture, provisional))
     }
 
     /// Draw frame `frame` of the timeline `timeline` of `project` small, for a tracker that
@@ -412,7 +445,7 @@ impl Probe {
                 .map_err(|message| drawing(&message))?;
             drawn.grading.update(gpu, &project, index);
             hooked(drawn);
-            told.grade(&project, &drawn.grading, frame);
+            drawn.provisional = told.grade(&project, &drawn.grading, frame) || told.provisional;
             let mut scene = told.scene;
             let (wide, high) = Probe::small_size(scene.width, scene.height, long_side);
             scene.units = (f64::from(high) / f64::from(scene.height.max(1))) as f32;
@@ -491,7 +524,11 @@ impl Probe {
             .as_ref()
             .is_none_or(|drawing| !Arc::ptr_eq(&drawing.gpu, &gpu))
         {
-            let mut sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+            let mut sources = Sources::with_sessions(
+                Hardware::Auto,
+                Arc::new(|_, _| {}),
+                Arc::new(Sessions::new(2)),
+            );
             sources.set_video(
                 self.video.get().cloned().unwrap_or_default(),
                 crate::video_ai::draw::Wanted::Preview,
@@ -501,9 +538,11 @@ impl Probe {
                 compositor: Compositor::new(Arc::clone(&gpu)),
                 grading: Grading::new(self.luts.clone()),
                 sources,
+                provisional: false,
             });
         }
         let drawn = locked.as_mut().expect("made above");
+        drawn.provisional = false;
         let (scene, signal) = make(&gpu, drawn)?;
         let target = Target::preview(&gpu, scene.width, scene.height)
             .map_err(|error| drawing(&error.to_string()))?;
@@ -513,6 +552,7 @@ impl Probe {
             .render(&scene, &target)
             .map_err(|error| drawing(&error.to_string()))?;
         Ok(Drawn {
+            provisional: drawn.provisional,
             gpu,
             target: Arc::new(target),
             signal,

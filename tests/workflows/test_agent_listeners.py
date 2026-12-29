@@ -710,7 +710,7 @@ async def test_never_policy_does_not_ask_workflow_ui(harness: Harness) -> None:
     harness.ctx.on(WORKFLOW_ASK, lambda question: questions.append(question))
     harness.model.add(Reply(calls=(Call(name="danger"),)), Reply(text="refused"))
     await made.result()
-    assert outcomes == ["rejected"]
+    assert outcomes == ["unavailable"]
     assert not questions
 
 

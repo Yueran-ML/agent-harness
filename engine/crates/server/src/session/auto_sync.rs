@@ -30,6 +30,8 @@ use crate::rpc::{self, Fault};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SyncAudio {
+    #[serde(default)]
+    timeline: Option<String>,
     media: Vec<String>,
     by: By,
     #[serde(default)]
@@ -67,8 +69,9 @@ const MOST_MEDIA: usize = 64;
 
 /// A picture synced with a recording: their places in the list of media, where the recording
 /// starts after the picture (below 0 where before), and how surely.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Matched {
+    segments: Vec<(usize, Time, f64)>,
     picture: usize,
     recording: usize,
     lag: Time,
@@ -78,6 +81,7 @@ struct Matched {
 /// What a sync is made of: the media, those of them that are pictures and those that are
 /// recordings, and how the synced clips are made.
 struct Plan {
+    sample_rate: u32,
     media: Vec<Media>,
     pictures: Vec<usize>,
     recordings: Vec<usize>,
@@ -110,6 +114,7 @@ impl Plan {
             return Err(fault.with_data(json!({"reason": "media"})));
         }
         Ok(Plan {
+            sample_rate: 48_000,
             media,
             pictures,
             recordings,
@@ -117,6 +122,29 @@ impl Plan {
             bin,
             revision,
         })
+    }
+
+    // Start with the best recording. Add only separate intervals, so that a
+    // second microphone recording the same event does not replace it.
+    fn segments(
+        &self,
+        picture: usize,
+        candidates: impl Iterator<Item = (usize, Time, f64)>,
+    ) -> Vec<(usize, Time, f64)> {
+        let end = flicks_of(self.media[picture].facts.duration);
+        let mut spans = Vec::new();
+        let mut chosen = Vec::new();
+        for (id, lag, confidence) in candidates {
+            let first = flicks_of(lag);
+            let last = first.saturating_add(flicks_of(self.media[id].facts.duration));
+            if first >= end || last <= 0 || spans.iter().any(|&(a, b)| first < b && last > a) {
+                continue;
+            }
+            spans.push((first, last));
+            chosen.push((id, lag, confidence));
+        }
+        chosen.sort_by_key(|(_, lag, _)| flicks_of(*lag));
+        chosen
     }
 
     /// Each picture synced by timecode with the recording that it overlaps most; those that
@@ -130,7 +158,7 @@ impl Plan {
                 unsynced.push((picture, "no_timecode"));
                 continue;
             };
-            let best = self
+            let mut candidates = self
                 .recordings
                 .iter()
                 .filter_map(|&recording| {
@@ -140,9 +168,14 @@ impl Plan {
                     let shared = overlap(aligned.lag, facts.duration, theirs.duration);
                     (shared.ticks > 0).then_some((shared.ticks, recording, aligned.lag))
                 })
-                .max_by_key(|(shared, _, _)| *shared);
-            if let Some((_, recording, lag)) = best {
+                .collect::<Vec<_>>();
+            candidates.reverse();
+            candidates.sort_by_key(|item| std::cmp::Reverse(item.0));
+            if let Some(&(_, recording, lag)) = candidates.first() {
+                let segments =
+                    self.segments(picture, candidates.iter().map(|&(_, id, at)| (id, at, 1.0)));
                 matched.push(Matched {
+                    segments,
                     picture,
                     recording,
                     lag,
@@ -179,15 +212,24 @@ impl Plan {
                 continue;
             }
             let mine = pairs.iter().filter(|pair| pair.first == picture);
-            let best = mine
+            let mut candidates = mine
                 .clone()
                 .filter_map(|pair| match pair.outcome {
                     Outcome::Aligned(aligned) => Some((pair.second, aligned)),
                     Outcome::Failed(_) => None,
                 })
-                .max_by(|(_, a), (_, b)| a.confidence.total_cmp(&b.confidence));
-            if let Some((recording, aligned)) = best {
+                .collect::<Vec<_>>();
+            candidates.reverse();
+            candidates.sort_by(|(_, a), (_, b)| b.confidence.total_cmp(&a.confidence));
+            if let Some(&(recording, aligned)) = candidates.first() {
+                let segments = self.segments(
+                    picture,
+                    candidates
+                        .iter()
+                        .map(|&(id, hit)| (id, hit.lag, hit.confidence)),
+                );
                 matched.push(Matched {
+                    segments,
                     picture,
                     recording,
                     lag: aligned.lag,
@@ -203,11 +245,22 @@ impl Plan {
                 "low_confidence"
             } else if failed(Reason::Silent) {
                 "silent"
+            } else if mine.clone().next().is_none()
+                && read
+                    .iter()
+                    .any(|(index, why)| self.recordings.contains(index) && *why == "cannot_read")
+            {
+                "cannot_read"
             } else {
                 "no_match"
             };
             unsynced.push((picture, why));
         }
+        unsynced.extend(
+            read.iter()
+                .filter(|(index, _)| self.recordings.contains(index))
+                .copied(),
+        );
         (matched, unsynced)
     }
 
@@ -215,10 +268,10 @@ impl Plan {
     /// (`Op::AddTimeline`).
     fn synced(&self, matched: &Matched, by: SyncBy) -> Timeline {
         let picture = &self.media[matched.picture];
-        let recording = &self.media[matched.recording];
         let video = picture.facts.video.as_ref();
         let rate = video.map_or(Rate { num: 25, den: 1 }, |video| video.rate);
         let mut timeline = Timeline::new(String::new(), named(&picture.name, ""), rate);
+        timeline.sample_rate = self.sample_rate;
         if let Some(video) = video {
             timeline.width = (video.width & !1).clamp(16, 16384);
             timeline.height = (video.height & !1).clamp(16, 16384);
@@ -253,8 +306,20 @@ impl Plan {
         });
         let sound = if own.is_some() { "A2" } else { "A1" };
         let mut recorded = Track::new(sound, TrackKind::Audio);
-        if let Some(clip) = recorded_clip(recording, matched.lag, rate) {
-            recorded.clips.push(Shared::new(clip));
+        for &(index, lag, _) in &matched.segments {
+            if let Some(clip) = recorded_clip(&self.media[index], lag, rate) {
+                // Timecode intervals are disjoint. Rounding a fractional
+                // boundary can put the previous out a frame past the next in.
+                if let Some(previous) = recorded.clips.last_mut() {
+                    if previous.end() > clip.start {
+                        if previous.start >= clip.start {
+                            continue;
+                        }
+                        previous.length = clip.start - previous.start;
+                    }
+                }
+                recorded.clips.push(Shared::new(clip));
+            }
         }
         let mut angles = vec![Angle {
             name: named(&picture.name, ""),
@@ -359,6 +424,11 @@ fn answer(
             json!({
                 "media": plan.media[one.picture].id,
                 "audio": plan.media[one.recording].id,
+                "segments": one.segments.iter().map(|&(index, lag, confidence)| json!({
+                    "audio": plan.media[index].id,
+                    "offset": {"ticks": flicks_of(lag), "scale": FLICKS},
+                    "confidence": confidence
+                })).collect::<Vec<_>>(),
                 "timeline": result.names.get(&local(n)),
                 "offset": {"ticks": flicks_of(one.lag), "scale": FLICKS},
                 "confidence": one.confidence,
@@ -391,7 +461,7 @@ fn finished(plan: &Plan, teller: &Teller, kind: Kind, pairs: &[Pair], read: &[Un
         return json!({
             "state": "failed",
             "method": "media.auto_sync_audio",
-            "message": "none of the pictures could be synced",
+            "message": sync_job::failures("none of the pictures could be synced", unsynced.iter().map(|(_, why)| *why)),
             "reason": "unsynced",
             "unsynced": told(plan, &unsynced),
         });
@@ -400,6 +470,31 @@ fn finished(plan: &Plan, teller: &Teller, kind: Kind, pairs: &[Pair], read: &[Un
     match teller.apply(kind, plan.revision, |_| Ok(changes)) {
         Ok(result) => {
             let mut done = answer(plan, &result, &matched, &unsynced);
+            if let Some(rows) = done["synced"].as_array_mut() {
+                for (row, item) in rows.iter_mut().zip(&matched) {
+                    let rate = plan.media[item.picture]
+                        .facts
+                        .video
+                        .as_ref()
+                        .map_or(Rate { num: 25, den: 1 }, |v| v.rate);
+                    let report = |entry: &mut Value, audio: usize| {
+                        if let Some(pair) = pairs
+                            .iter()
+                            .find(|p| p.first == item.picture && p.second == audio)
+                        {
+                            if let Outcome::Aligned(aligned) = pair.outcome {
+                                sync_job::report_drift(entry, aligned, rate);
+                            }
+                        }
+                    };
+                    report(row, item.recording);
+                    if let Some(segments) = row["segments"].as_array_mut() {
+                        for (segment, (audio, _, _)) in segments.iter_mut().zip(&item.segments) {
+                            report(segment, *audio);
+                        }
+                    }
+                }
+            }
             done["state"] = json!("done");
             done["method"] = json!("media.auto_sync_audio");
             done
@@ -421,7 +516,7 @@ pub(super) async fn sync_audio(
         let fault = Fault::params(format!("2 to {MOST_MEDIA} media are synced at once"));
         return Err(fault.with_data(json!({"reason": "media"})).into());
     }
-    let media = {
+    let (media, sample_rate) = {
         let state = engine.state.lock().await;
         let project = state.history.project();
         let mut media = Vec::with_capacity(asked.media.len());
@@ -434,9 +529,16 @@ pub(super) async fn sync_audio(
             };
             media.push(Media::clone(found));
         }
-        media
+        let rate = project
+            .timelines
+            .iter()
+            .find(|t| Some(&t.id) == asked.timeline.as_ref())
+            .or_else(|| project.timelines.first())
+            .map_or(48_000, |t| t.sample_rate);
+        (media, rate)
     };
-    let plan = Plan::of(media, asked.audio, asked.bin, asked.revision)?;
+    let mut plan = Plan::of(media, asked.audio, asked.bin, asked.revision)?;
+    plan.sample_rate = sample_rate;
     if asked.by == By::Waveform {
         let wanted = plan.wanted();
         let media = plan.media.clone();
@@ -451,7 +553,10 @@ pub(super) async fn sync_audio(
     if matched.is_empty() {
         let fault = Fault::new(
             rpc::REFUSED,
-            "none of the pictures could be synced".to_owned(),
+            sync_job::failures(
+                "none of the pictures could be synced",
+                unsynced.iter().map(|(_, why)| *why),
+            ),
         );
         let data = json!({"reason": "unsynced", "unsynced": told(&plan, &unsynced)});
         return Err(fault.with_data(data).into());

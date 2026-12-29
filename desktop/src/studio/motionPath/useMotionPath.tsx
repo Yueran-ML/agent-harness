@@ -36,7 +36,7 @@ const setKeys = (timeline: string, id: string, path: PositionPath, param: Param)
 /** How far from a point the pointer may be to press it, in pixels of the timeline, as the picture is shown: `HIT_PX` pixels of the screen. */
 function reachOf(pointer: ViewPointer): number {
   const map = pointer.presentation?.map;
-  return map && map.dest[2] > 0 ? (HIT_PX * map.picture[0]) / map.dest[2] : HIT_PX;
+  return map && map.dest[2] > 0 ? (HIT_PX * (globalThis.devicePixelRatio || 1) * map.picture[0]) / map.dest[2] : HIT_PX;
 }
 
 /**
@@ -78,7 +78,7 @@ export function useMotionPath({ bridge, session, revision, native, loaded, on, t
   /** Whether the on-screen Transform controls are on. */
   on: boolean;
   timeline: Timeline | null; media: readonly Media[];
-  /** The clips chosen on the timeline. */
+  /** The selected clips on the timeline. */
   clips: readonly string[];
   /** The playhead, in frames of the timeline. */
   frame: number;
@@ -193,7 +193,7 @@ export function useMotionPath({ bridge, session, revision, native, loaded, on, t
     const { gesture: sending } = now.current;
     if (!held.began) {
       // A press that has not moved the point sends nothing, and leaves nothing to undo.
-      if (dx === 0 && dy === 0) return;
+      if (Math.hypot(across, down) < 3 * reachOf(pointer) / HIT_PX) return;
       // What the gesture puts back where it is taken back: the two settings as they were at the press.
       if (!sending.start(POSITION.map(path => setKeys(held.timeline, held.clip.id, path, paramOf(held.clip, path))))) {
         drag.current = null;
@@ -244,6 +244,7 @@ export function useMotionPath({ bridge, session, revision, native, loaded, on, t
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const held = drag.current;
       if (event.key !== 'Escape' || !held || held.cancelled) return;
       event.preventDefault();
@@ -279,6 +280,7 @@ export function useMotionPath({ bridge, session, revision, native, loaded, on, t
       { id: 'path-smooth', label: labels.motionPath.smooth, checked: how === 'smooth', disabled: locked, run: () => make('smooth') },
     ] };
   }, [menu, clip, showing, locked, words, commit]);
-  const notice = !showing ? null : refusal ? refusal.text : lockedTold ? words.hint.studio.inspector.locked : null;
+  const notice = on && loaded && native && !showing ? words.label.studio.motionPath.needsKeys
+    : !showing ? null : refusal ? refusal.text : lockedTold ? words.hint.studio.inspector.locked : null;
   return { menu: pointMenu ? <CoveringMenu menu={pointMenu} onClose={closeMenu} /> : null, notice, shown: showing };
 }

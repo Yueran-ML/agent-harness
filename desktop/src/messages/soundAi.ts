@@ -14,7 +14,7 @@
 const entries = {
   // The four items of the sound by models, in the order of the Track FX of a strip.
   'Voice Isolation': ['人声隔离', 'ボイスアイソレーション'],
-  'Dialogue Leveler': ['对白响度均衡器', 'ダイアログレベラー'],
+  'Dialogue Leveler': ['对白响度平衡', 'ダイアログレベラー'],
   'Dialogue Separator': ['对白分离器', 'ダイアログセパレーター'],
   'Music Remixer': ['音乐重混器', 'ミュージックリミキサー'],
   // Voice Isolation (p. 3942): Amount, and Strong, which takes the voice out of the music first.
@@ -52,7 +52,7 @@ const entries = {
   // The sentences.
   'The sound plays as it is until its analysis is done.': ['分析完成之前，声音按原样播放。', '解析が終わるまで、サウンドはそのまま再生されます。'],
   'This clip maps its channels one by one, so only the Dialogue Leveler acts on it.': [
-    '该片段使用了独立声道映射，因此仅对白响度均衡器可生效。', 'このクリップはチャンネルを個別に割り当てているため、ダイアログレベラーだけが適用されます。',
+    '该片段使用了独立声道映射，因此仅对白响度平衡可生效。', 'このクリップはチャンネルを個別に割り当てているため、ダイアログレベラーだけが適用されます。',
   ],
   'The Music Remixer or the Dialogue Separator is on, so Voice Isolation is not heard.': [
     '音乐重混器或对白分离器已开启，所以听不到人声隔离的效果。', 'ミュージックリミキサーかダイアログセパレーターがオンのため、ボイスアイソレーションは反映されません。',
@@ -67,13 +67,13 @@ const entries = {
   'The clip uses the settings of its track until it has its own.': [
     '未单独配置时，片段默认沿用所在轨道的设置。', 'クリップ独自の設定がない間は、トラックの設定を使用します。',
   ],
-  'Only a track of sound has a Track Category.': ['只有音频轨道才有轨道类别。', 'トラックカテゴリーがあるのはオーディオトラックだけです。'],
+  'Only an audio track has a Track Category.': ['只有音频轨道才有轨道类别。', 'トラックカテゴリーがあるのはオーディオトラックだけです。'],
   'This timeline has no sound to mix.': ['当前时间线没有可混音的音频。', 'このタイムラインには、ミックスできるサウンドがありません。'],
   'This timeline has no clips of sound.': ['当前时间线没有音频片段。', 'このタイムラインにはオーディオクリップがありません。'],
 
   // --- Wave 4. The AI Audio Assistant (pp. 983, 3889–3890): the standard that it mixes to, Auto Mix, the progress and the end of the mix.
   'Delivery Standard': ['交付标准', '納品規格'],
-  'EBU R128 (−23 LUFS)': ['EBU R128 (−23 LUFS)', 'EBU R128 (−23 LUFS)'],
+  'EBU R128 (−23 LUFS)': ['EBU R128（−23 LUFS）', 'EBU R128 (−23 LUFS)'],
   'ATSC A/85 (−24 LUFS)': ['ATSC A/85 (−24 LUFS)', 'ATSC A/85 (−24 LUFS)'],
   'Streaming (−14 LUFS)': ['流媒体（−14 LUFS）', 'ストリーミング（−14 LUFS）'],
   'Auto Mix': ['自动混音', 'オートミックス'],
@@ -133,9 +133,10 @@ const entries = {
   'Choose one or more clips of sound on the timeline.': ['请在时间线上选择一个或多个音频片段。', 'タイムラインでオーディオクリップを 1 つ以上選んでください。'],
   'A clip on a locked track is not changed.': ['锁定轨道上的片段不会被更改。', 'ロックされたトラックのクリップは変更されません。'],
   'The profile is captured.': ['特征已捕获。', 'プロファイルをキャプチャしました。'],
+  'Clips skipped because no speech was detected:': ['未检测到语音，已跳过的片段数', '音声が検出されずスキップしたクリップ数'],
   'The profile is applied.': ['特征已应用。', 'プロファイルを適用しました。'],
   'The applied profile is removed.': ['已移除应用的特征。', '適用したプロファイルを削除しました。'],
-  'There is nothing to remove from the clips chosen.': ['所选片段没有可以移除的内容。', '選んだクリップには、削除するものがありません。'],
+  'There is nothing to remove from the selected clips.': ['所选片段没有可以移除的内容。', '選んだクリップには、削除するものがありません。'],
   'The Music Editor works with music that has a beat, such as pop or dance, and not with free-form or ambient music.': [
     '音乐编辑器适用于有节拍的音乐，例如流行乐或舞曲，不适用于自由形式或氛围音乐。',
     'ミュージックエディターは、ポップやダンスのようにビートのある音楽に向いており、自由な形式やアンビエントの音楽には向いていません。',
@@ -150,8 +151,8 @@ const entries = {
     '应用这个版本之后项目又有了改动，所以不能再换成其他版本。', 'このバージョンを適用した後にプロジェクトが変更されたため、別のバージョンに置き換えられません。',
   ],
   'The project changed, so the versions are worked out again.': ['项目有了改动，所以会重新计算这些版本。', 'プロジェクトが変更されたため、バージョンを計算し直します。'],
-  'With Live Trim on, trimming the clip works the music out again for its new length.': [
-    '开启实时修剪后，修剪片段会按新的长度重新编排音乐。', 'ライブトリムがオンのときは、クリップをトリミングすると、新しい長さに合わせて音楽を編集し直します。',
+  'Live Trim updates the music for the new length while this section is open.': [
+    '仅在此面板打开时，实时修剪才会按新的片段长度重新编排音乐。', 'このセクションを開いている間、ライブトリムはクリップの新しい長さに合わせて音楽を編集し直します。',
   ],
   'No version of this music comes within half a beat of that length.': [
     '这段音乐没有能在半拍之内达到这个长度的版本。', 'この音楽には、その長さに半拍以内で合うバージョンがありません。',

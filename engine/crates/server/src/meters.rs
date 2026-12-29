@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 pub(crate) struct Meters {
     board: Mutex<(Option<String>, Board)>,
     reading: OnceLock<()>,
+    pending: Mutex<std::collections::BTreeMap<String, bool>>,
 }
 
 /// The meters of the engine.
@@ -44,6 +45,7 @@ impl Meters {
         Meters {
             board: Mutex::new((None, Board::new(MeterType::default()))),
             reading: OnceLock::new(),
+            pending: Mutex::default(),
         }
     }
 
@@ -70,6 +72,18 @@ impl Meters {
             board.1.set_meter(meter_type(audio));
             board.1.set_lock(audio.loudness.lock_to_transport);
             board.1.offer(graph.taps(), restart);
+            if let Some(run) = self
+                .pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(timeline)
+            {
+                if run {
+                    board.1.start();
+                } else {
+                    board.1.pause();
+                }
+            }
         }
         self.reading.get_or_init(|| {
             let meters = Arc::downgrade(self);
@@ -152,33 +166,42 @@ impl Meters {
             },
             "strips": strips,
             "control_room": room,
-            "loudness": loudness(board, ours, audio),
+            "loudness": ({
+                let mut level = loudness(board, ours, audio);
+                if !ours {
+                    level["running"] = json!(self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+                        .get(timeline).copied().unwrap_or(true));
+                }
+                level
+            }),
             "lost": board.lost(),
         })
     }
 
     /// `audio.loudness`: Start, Pause or Reset the loudness meter of timeline `timeline`, and what
-    /// it reads then. Only a graph offered switches the timeline of the meters (the review of
-    /// T9b): of another timeline, a read is of nothing measured, and an action is refused (none,
-    /// which the caller tells as `not_metered`).
-    pub(crate) fn control(
-        &self,
-        timeline: &str,
-        audio: &TimelineAudio,
-        action: Action,
-    ) -> Option<Value> {
+    /// it reads then. Only offering a graph switches the meters. Before that, remember
+    /// start and pause for this timeline and report empty readings even on a reset.
+    pub(crate) fn control(&self, timeline: &str, audio: &TimelineAudio, action: Action) -> Value {
         let mut board = self.board();
         let ours = board.0.as_deref() == Some(timeline);
         let board = &mut board.1;
         match (action, ours) {
-            (Action::Read, _) => {}
-            (_, false) => return None,
+            (_, false) => {
+                let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+                if matches!(action, Action::Start | Action::Pause) {
+                    pending.insert(timeline.to_owned(), action == Action::Start);
+                }
+                let mut reply = loudness(board, false, audio);
+                reply["running"] = json!(pending.get(timeline).copied().unwrap_or(true));
+                return reply;
+            }
+            (Action::Read, true) => {}
             (Action::Start, true) => board.start(),
             (Action::Pause, true) => board.pause(),
             (Action::Reset, true) => board.reset(),
             (Action::ResetPeak, true) => board.reset_peaks(),
         }
-        Some(loudness(board, ours, audio))
+        loudness(board, ours, audio)
     }
 }
 
@@ -388,25 +411,29 @@ mod tests {
         let graph = Graph::build(&project, 0, Options::new(512, Purpose::Preview)).unwrap();
         let audio = TimelineAudio::default();
         let meters = Arc::new(Meters::new());
-        // Nothing metered yet: a read reads nothing, an action is refused.
-        let read = meters.control("t1", &audio, Action::Read).unwrap();
+        // Nothing metered yet: remember a pause and return it even before a graph is offered.
+        let read = meters.control("t1", &audio, Action::Read);
         assert_eq!(read["seconds"], json!(0.0));
-        assert!(meters.control("t1", &audio, Action::Pause).is_none());
-        meters.offer("t1", &audio, &graph, true);
         assert_eq!(
-            meters.control("t1", &audio, Action::Pause).unwrap()["running"],
+            meters.control("t1", &audio, Action::Pause)["running"],
             false
         );
+        assert_eq!(meters.control("t1", &audio, Action::Read)["running"], false);
+        meters.offer("t1", &audio, &graph, true);
+        assert_eq!(meters.control("t1", &audio, Action::Read)["running"], false);
         // Another timeline: read, it is of nothing and leaves the meters of t1 as they are.
-        let other = meters.control("t2", &audio, Action::Read).unwrap();
+        let other = meters.control("t2", &audio, Action::Read);
         assert_eq!(other["running"], true);
-        assert!(meters.control("t2", &audio, Action::Reset).is_none());
-        assert!(meters.control("t2", &audio, Action::ResetPeak).is_none());
+        assert_eq!(meters.control("t2", &audio, Action::Reset)["seconds"], 0.0);
+        assert_eq!(
+            meters.control("t2", &audio, Action::ResetPeak)["true_peak"],
+            Value::Null
+        );
         assert_eq!(meters.shown("t2", &audio, false)["strips"], json!([]));
         let shown = meters.shown("t1", &audio, false);
         assert_eq!(shown["loudness"]["running"], false);
         // A click on TP clears the peaks of t1 and leaves it paused.
-        let cleared = meters.control("t1", &audio, Action::ResetPeak).unwrap();
+        let cleared = meters.control("t1", &audio, Action::ResetPeak);
         assert_eq!(cleared["running"], false);
         assert_eq!(cleared["true_peak"], Value::Null);
         let action: Action = serde_json::from_value(json!("reset_peak")).unwrap();

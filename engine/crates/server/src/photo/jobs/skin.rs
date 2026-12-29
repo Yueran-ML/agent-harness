@@ -56,8 +56,8 @@ pub const NAME: &str = "Skin smoothing";
 pub const NAMED: &str = "$skin";
 
 /// The stages of the progress of the job after its analysis: the mask made, the layer added.
-const MASK: &str = "mask";
-const LAYER: &str = "layer";
+const MASK: &str = "model";
+const LAYER: &str = "writing";
 
 /// What the job is asked.
 #[derive(Debug, Deserialize)]

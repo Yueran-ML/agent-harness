@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator, Callable
 import httpx
 import pytest
 
-from clavilux.feishu import client as client_module
 from clavilux.feishu.app import FeishuError, Host
 from clavilux.feishu.client import TOKEN, Feishu, field
 
@@ -478,7 +477,7 @@ async def test_feishu_is_asked_through_the_proxy_of_the_system(
     def system(url: str, env: object) -> None:
         asked.append(url)
 
-    monkeypatch.setattr(client_module, "proxy_for", system)
+    monkeypatch.setattr("clavilux.net.proxy_for", system)
     api = Feishu(HOST, "cli_a1b2c3", SECRET, {})
 
     assert asked == ["https://open.feishu.cn"]

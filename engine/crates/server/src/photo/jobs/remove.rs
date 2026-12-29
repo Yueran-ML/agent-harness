@@ -106,11 +106,32 @@ pub fn run(
     let asked = asked(params)?;
     let project = snapshot(&context.parts);
     let source = source_of(&project, photo)?;
-    ready(&context.parts.ai, MIGAN, &[MIGAN_FILE])?;
-    if matches!(asked, Asked::Point(_)) {
-        ready(&context.parts.ai, SAM, &[SAM_ENCODER, SAM_DECODER])?;
+    if matches!(asked, Asked::Selection) {
+        selection_of(source.look)?;
     }
-    (context.progress)("reading", 0.0);
+    let mut missing = Vec::new();
+    (context.progress)("model", 0.0);
+    let mut missing_failure = None;
+    for (model, files) in [
+        (MIGAN, &[MIGAN_FILE][..]),
+        (SAM, &[SAM_ENCODER, SAM_DECODER][..]),
+    ] {
+        if model == SAM && !matches!(asked, Asked::Point(_)) {
+            continue;
+        }
+        if let Err(error) = ready(&context.parts.ai, model, files) {
+            if error.reason != "model" {
+                return Err(error);
+            }
+            missing.push(model);
+            missing_failure.get_or_insert(error);
+        }
+    }
+    if let Some(mut error) = missing_failure {
+        error.result = Some(json!({"model": missing[0], "models": missing}));
+        return Err(error);
+    }
+    (context.progress)("reading", 0.1);
     let size = picture_size(&context.parts.prober, &source)?;
     let (_, until) = retouch_of(&source.look.layers);
     let hole = match asked {
@@ -120,21 +141,26 @@ pub fn run(
             hole_of_set(&context.parts.pixels, &digest, size)?
         }
         Asked::Point(point) => {
-            (context.progress)("model", 0.0);
+            (context.progress)("model", 0.25);
             pointed(context, &source, point, size, until)?
         }
     };
     if context.cancelled() {
         return Err(cancelled());
     }
-    let plan = Plan::of(&hole, upright_of(source.media))
-        .ok_or_else(|| failure("empty", "there is nothing to remove"))?;
+    let plan = Plan::of(&hole, upright_of(source.media), &context.cancel).ok_or_else(|| {
+        if context.cancelled() {
+            cancelled()
+        } else {
+            failure("empty", "there is nothing to remove")
+        }
+    })?;
     drop(hole);
     let (composites, gpu) = composites_of(&context.parts, &source, &plan, until)?;
-    (context.progress)("filling", 0.0);
+    (context.progress)("filling", 0.55);
     let patches = filled(context, &plan, &composites, &gpu)?;
     drop(composites);
-    (context.progress)("writing", 0.0);
+    (context.progress)("writing", 0.9);
     let name = context.name.clone().unwrap_or_else(|| RETOUCH.to_owned());
     let written = wrote(&context.parts.pixels, photo, source.look, &name, &patches)?;
     (context.progress)("writing", 1.0);
@@ -158,6 +184,16 @@ enum Asked {
 /// Both a mask and a point, a mask that is not the hash of a stored set, or a point that is not
 /// two finite numbers (`params`).
 fn asked(params: &Value) -> Result<Asked, JobFailure> {
+    if !params.as_object().is_some_and(|object| {
+        object
+            .keys()
+            .all(|name| matches!(name.as_str(), "kind" | "point" | "mask"))
+    }) {
+        return Err(failure(
+            "params",
+            "remove accepts only kind and an optional mask or point",
+        ));
+    }
     let given = |name: &str| params.get(name).filter(|value| !value.is_null());
     match (given("mask"), given("point")) {
         (Some(_), Some(_)) => Err(failure(
@@ -291,7 +327,7 @@ pub(super) fn inferred(model: &str, error: &InferError) -> JobFailure {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -337,7 +373,9 @@ fn retouch_of(layers: &[Layer]) -> (Option<usize>, usize) {
     let grade = layers::grade_index(layers).unwrap_or(layers.len());
     let below = &layers[..grade];
     let found = below.iter().rposition(|layer| {
-        !layer.locked && matches!(layer.content, LayerContent::Pixel { retouch: true, .. })
+        layer.visible
+            && !layer.locked
+            && matches!(layer.content, LayerContent::Pixel { retouch: true, .. })
     });
     if let Some(at) = found {
         return (Some(at), at + 1);
@@ -586,10 +624,10 @@ impl Plan {
     /// upright; none where the hole is empty. Its parts and their crops are those that the
     /// pipeline finds itself (`migan::components`, `migan::crop_of`), so that the crops drawn for
     /// it are the ones that it reads.
-    fn of(hole: &Plane<u8>, upright: Dihedral) -> Option<Plan> {
+    fn of(hole: &Plane<u8>, upright: Dihedral, cancel: &clavilux_infer::Cancel) -> Option<Plan> {
         let hole = turned(hole, upright);
         let (width, height) = (hole.width, hole.height);
-        let parts: Vec<Part> = migan::components(&hole)
+        let parts: Vec<Part> = migan::planned(&hole, cancel)?
             .into_iter()
             .map(|component| {
                 let crop = migan::crop_of(component.bounds, width, height);
@@ -631,7 +669,11 @@ impl Plan {
             let shown = turned(&displayed(composite), self.upright);
             paste(&mut picture, &shown, (part.crop[0], part.crop[1]));
         }
-        let made = migan::fill(&picture, &self.hole, run)?;
+        let crops = self
+            .parts
+            .iter()
+            .map(|part| (part.crop, part.pixels.as_slice()));
+        let made = migan::fill_parts(&picture, &self.hole, crops, run)?;
         drop(picture);
         Ok(self
             .parts
@@ -1156,7 +1198,7 @@ mod tests {
 
     /// The patches of `hole` of the ramp, filled by the mean pipeline: and how many runs it took.
     fn patches(hole: &Plane<u8>, upright: Dihedral) -> (Vec<Patch>, usize) {
-        let plan = Plan::of(hole, upright).unwrap();
+        let plan = Plan::of(hole, upright, &clavilux_infer::Cancel::new()).unwrap();
         let composites: Vec<Plane<[f32; 4]>> =
             plan.rects().map(|rect| composite(rect, hole)).collect();
         let runs = Cell::new(0);

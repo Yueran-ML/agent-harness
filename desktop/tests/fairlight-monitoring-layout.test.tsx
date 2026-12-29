@@ -65,7 +65,7 @@ it('shows an actual aggregate momentary bar and its maximum on a labelled EBU sc
 it('makes the meter context options operate the same view state as the existing buttons',()=>{
   render(<Page bridge={{call:vi.fn()}}/>);
   fireEvent.contextMenu(screen.getByRole('region',{name:'Monitoring'}),{clientX:50,clientY:50});
-  fireEvent.click(screen.getByRole('menuitem',{name:'Two rows'}));
+  fireEvent.click(screen.getByRole('menuitemcheckbox',{name:'Two rows'}));
   expect(screen.getByRole('region',{name:'Monitoring'}).dataset.rows).toBe('2');
   expect(patch).not.toHaveBeenCalled();
 });

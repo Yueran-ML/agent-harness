@@ -145,7 +145,7 @@ def offer(
                 execute=_calling(tool, call, call_seconds, reads),
                 timeout_seconds=limit_seconds,
                 concurrency_safe=reads,
-                effect="read" if reads else "run",
+                effect="run",  # readOnlyHint comes from the server; it cannot grant authority.
                 input_schema=schema,
             )
         )

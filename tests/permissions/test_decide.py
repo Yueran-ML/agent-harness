@@ -153,7 +153,7 @@ def test_what_a_rule_says_is_said_in_words_that_name_it() -> None:
         (rules(deny="shell(rm *)", allow="shell"), "rm -rf .", "deny"),
         (rules(deny="shell(rm *)", allow="shell"), "ls && rm -rf .", "deny"),
         (rules(deny="shell(*rm -rf*)", allow="shell"), "echo $(rm -rf .)", "deny"),
-        (rules(deny="shell(rm *)", allow="shell"), "echo $(rm -rf .)", "allow"),
+        (rules(deny="shell(rm *)", allow="shell"), "echo $(rm -rf .)", "ask"),
         (rules(ask="shell(git push*)", allow="shell"), "git status && git push", "ask"),
         (rules(ask="shell(git push*)", allow="shell"), "git status", "allow"),
         (rules(deny="shell(git push*)", ask="shell(git *)", allow="shell"), "git push", "deny"),
@@ -171,7 +171,7 @@ def test_full_access_lets_a_command_go_ahead_that_no_rule_speaks_about() -> None
     held = rules(deny="shell(rm *)", ask="shell(git push*)")
 
     assert command(held, "make", "danger-full-access").verdict == "allow"
-    assert command(held, "make $(x)", "danger-full-access").verdict == "allow"
+    assert command(held, "make $(x)", "danger-full-access").verdict == "ask"
     assert command(held, "rm x", "danger-full-access").verdict == "deny"
     assert command(held, "git push", "danger-full-access").verdict == "ask"
 
@@ -500,6 +500,10 @@ def test_a_command_is_decided_as_the_definition_says(
     for_the_hold = False
     if speaks(deny, every):
         expected = "deny"
+    elif apart is None and any(
+        rule.tool in {"shell", "run", "*"} and rule.pattern is not None for rule in [*deny, *ask]
+    ):
+        expected = "ask"
     elif granted and apart is not None:
         expected = "allow"
     elif speaks(ask, every):

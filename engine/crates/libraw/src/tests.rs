@@ -452,7 +452,7 @@ fn the_black_of_a_site_is_the_black_of_all_of_its_colour_and_of_its_place() {
     assert_eq!((excess.rows, excess.columns), (1, 4));
     assert_eq!(excess.values, [0, 2, 1, 4]);
     let mut samples = vec![200_u16, 200, 200, 200, 200, 3, 200, 200];
-    excess.take_from(&mut samples, 4);
+    excess.take_from(&mut samples, 4, levels.white);
     assert_eq!(samples, [200, 198, 199, 196, 200, 1, 199, 196]);
 }
 

@@ -172,14 +172,25 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, initia
 
   // What Save does, with the key that keeps the window open as the system writes it: Alt, or ⌥ on a Mac, whose Option key is Alt.
   const applied = said.settings.applied(shortcutOf('Alt'));
+  const immediate = panel === 'master' || panel === 'cache' || panel === 'ai' || panel === 'subtitles';
+  const closeOnly = immediate && draft === UNCHANGED;
   return <Sheet title={labels.title} wide onClose={onClose} foot={<>
-    <button type="button" className="btn" onClick={onClose} data-first data-test="settings-cancel">{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" disabled={settings === null} title={applied}
-      onClick={(event: ReactMouseEvent) => void save(event.altKey)} data-test="settings-save">{labels.save}</button>
+    {problem && <p className="project-settings-problem" role="alert" data-test="settings-problem">{problem}</p>}
+    <button type="button" className="btn" onClick={onClose} data-first data-test="settings-cancel">{closeOnly ? words.label.close : words.label.cancel}</button>
+    {!closeOnly && <button type="button" className="btn btn-main" disabled={settings === null} title={applied}
+      onClick={(event: ReactMouseEvent) => void save(event.altKey)} data-test="settings-save">{labels.save}</button>}
   </>}>
-    <div className="project-settings" data-test="project-settings">
+    <div className="project-settings" data-test="project-settings" onKeyDown={event => {
+      if (!immediate || !session || event.nativeEvent.isComposing || event.defaultPrevented ||
+          !(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'z' ||
+          (event.target as Element).closest('textarea, input:not([type=checkbox]):not([type=range]), [contenteditable=true]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void callEngine(bridge, event.shiftKey ? 'history.redo' : 'history.undo', undefined, { expectedSession: session })
+        .catch(error => setProblem(words.hint.requestFailed + ' ' + String(error)));
+    }}>
       <nav className="project-settings-panels" aria-label={labels.panels}>
-        {SETTINGS_PANELS.map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
+        {SETTINGS_PANELS.map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => { setProblem(null); setPanel(each); }}
           data-test={`settings-panel-${each}`}>
           {each === 'master' ? shell.labels['Master Settings'] : each === 'color' ? labels.colorManagement : each === 'general' ? labels.generalOptions
             : each === 'raw' ? words.label.studio.cameraRaw.title : each === 'cache' ? words.label.studio.cache['Render Cache']
@@ -187,7 +198,7 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, initia
         </button>)}
       </nav>
       <div className="project-settings-panel">
-        {problem && <p className="project-settings-problem" role="alert" data-test="settings-problem">{problem}</p>}
+        {immediate && <p className="caption" role="note">{words.label.studio.immediatePanel}</p>}
         {elsewhere && <p className="caption" role="status" data-test="settings-elsewhere">{said.settings.changedElsewhere}</p>}
         {panel === 'cache' ? <CachePanel bridge={bridge} project={project} />
           : panel === 'ai' ? <AiModels bridge={bridge} shown={initialModel} />
@@ -215,8 +226,8 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, initia
 }
 
 /** A row of the panel: its name, and what sets it. */
-function Row({ label, htmlFor, children, test }: { label: string; htmlFor?: string; children: ReactNode; test: string }) {
-  return <div className="project-setting" data-test={`setting-${test}`}>
+function Row({ label, hint, htmlFor, children, test }: { label: string; hint?: string; htmlFor?: string; children: ReactNode; test: string }) {
+  return <div className="project-setting" title={hint} data-test={`setting-${test}`}>
     {htmlFor ? <label className="setting-name" htmlFor={htmlFor}>{label}</label> : <span className="setting-name">{label}</span>}
     <div className="project-setting-value">{children}</div>
   </div>;
@@ -253,7 +264,7 @@ function Nits({ id, label, value, onCommit, test }: { id: string; label: string;
     setTyped(null);
     if (typed.trim() !== '' && Number.isFinite(number) && number !== value) onCommit(number);
   };
-  return <input id={id} className="field project-nits" type="number" aria-label={label} value={typed ?? String(value)} min={1} max={10000}
+  return <input id={id} className="field project-nits" type="number" aria-label={label} title="1–10000" aria-invalid={typed !== null && !(Number(typed) >= 1 && Number(typed) <= 10000)} value={typed ?? String(value)} min={1} max={10000}
     onChange={event => setTyped(event.target.value)} onBlur={commit}
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -304,7 +315,8 @@ function LutPairPicker({ field, label, value, library, send }: {
     const options = [{ value: '', label: labels.noLut, disabled: false }, ...luts.map(lut => ({
       value: lut.name, label: `${lut.name.replace(/\.cube$/i, '')}${lutBroken(lut) ? ` (${broken})` : ''}`, disabled: lutBroken(lut),
     }))];
-    if (chosen !== null && !luts.some(lut => lut.name === chosen)) options.push({ value: chosen, label: `${chosen} (${labels.missing})`, disabled: false });
+    if (chosen !== null && library === null) options.push({ value: chosen, label: chosen, disabled: false });
+    else if (chosen !== null && !luts.some(lut => lut.name === chosen)) options.push({ value: chosen, label: `${chosen} (${labels.missing})`, disabled: false });
     return <select id={`${field}-${kind}`} className="field" aria-label={`${label}: ${kind === '1d' ? labels.lut1d : labels.lut3d}`} value={chosen ?? ''}
       onChange={(event) => { const name = event.target.value; if (name !== (chosen ?? '')) send({ [field]: { [kind]: name === '' ? null : name } }); }}
       data-test={`color-${field}-${kind}`}>
@@ -330,7 +342,7 @@ function ColorManagement({ bridge, settings, send, hdr, setHdr, openFolder }: {
   const words = useWords();
   const labels = words.label.studio.settings;
   const said = words.hint.studio.settings;
-  const { library, refresh, loading } = useLutLibrary(bridge);
+  const { library, refresh, loading, error: libraryError } = useLutLibrary(bridge);
   const viewer = useViewerHdr(bridge);
   const shown = new Set<ColorField>(colorFieldsShown(settings));
   const split = separateGamma(settings);
@@ -339,7 +351,7 @@ function ColorManagement({ bridge, settings, send, hdr, setHdr, openFolder }: {
   const rolloff = (field: 'input_sat_rolloff' | 'output_sat_rolloff') => {
     const value: SatRolloff = settings[field];
     return <>
-      <Row label={labels.rolloffStart} htmlFor={`${field}-start`} test={`${field}-start`}>
+      <Row hint={words.label.studio.rolloffHint} label={labels.rolloffStart} htmlFor={`${field}-start`} test={`${field}-start`}>
         <Nits id={`${field}-start`} label={labels.rolloffStart} value={value.start} onCommit={start => set({ [field]: { start } })} test={`${field}-start`} />
         <span className="caption">{labels.nits}</span>
       </Row>
@@ -349,7 +361,7 @@ function ColorManagement({ bridge, settings, send, hdr, setHdr, openFolder }: {
       </Row>
     </>;
   };
-  const drt = (field: 'input_drt' | 'output_drt', label: string) => <Row label={label} htmlFor={field} test={field}>
+  const drt = (field: 'input_drt' | 'output_drt', label: string) => <Row hint={words.label.studio.drtHint} label={label} htmlFor={field} test={field}>
     <Choice id={field} label={label} value={settings[field]} test={field} onChange={value => set({ [field]: value })}
       options={DRTS.map(each => ({ value: each, label: each === 'davinci' ? DAVINCI : labels.drts[each] }))} />
   </Row>;
@@ -360,6 +372,7 @@ function ColorManagement({ bridge, settings, send, hdr, setHdr, openFolder }: {
       <Row label={labels.science} htmlFor="science" test="science">
         <Choice id="science" label={labels.science} value={settings.science} test="science" onChange={science => set({ science })}
           options={SCIENCES.map(each => ({ value: each, label: SCIENCE_NAMES[each] }))} />
+        <p className="caption project-setting-hint">{words.label.studio.scienceHint}</p>
       </Row>
       {shown.has('automatic') && <Check label={labels.automatic} checked={settings.automatic} onChange={automatic => set({ automatic })} test="automatic" />}
       {shown.has('processing_mode') && <Row label={labels.processingMode} htmlFor="processing_mode" test="processing_mode">
@@ -442,6 +455,7 @@ function ColorManagement({ bridge, settings, send, hdr, setHdr, openFolder }: {
     </section>
     <section aria-label={labels.lookupTables}>
       <h3 className="overline">{labels.lookupTables}</h3>
+      {libraryError && <p role="alert" className="project-settings-problem">{libraryError}</p>}
       <LutPairPicker field="input_lut" label={labels.inputLut} value={settings.input_lut} library={library} send={send} />
       <LutPairPicker field="output_lut" label={labels.outputLut} value={settings.output_lut} library={library} send={send} />
       <LutPairPicker field="viewer_lut" label={labels.viewerLut} value={settings.viewer_lut} library={library} send={send} />

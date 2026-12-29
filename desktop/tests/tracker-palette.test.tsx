@@ -229,6 +229,7 @@ describe('the Tracker palette', () => {
     await settle();
     expect(sent('track.edit')[0].edit).toEqual({ kind: 'crosshairs', points: [[0.25, 0.25], [0.5, 0.5]] });
     fireEvent.change(byTest('tracker-point-x')!, { target: { value: '30' } });
+    fireEvent.blur(byTest('tracker-point-x')!);
     fireEvent.click(byTest('tracker-delete-point')!);
     await settle();
     expect(sent('track.edit').slice(1).map(p => p.edit)).toEqual([
@@ -353,4 +354,16 @@ describe('IntelliTrack in the Tracker palette (p. 3234)', () => {
     expect(sent('ai.models')).toHaveLength(2);
     expect(byTest('tracker-model-missing')).toBeNull();
   });
+});
+
+it('clears the graph drag on cancellation and ignores later hover events', () => {
+  mount([windowOf('w1', { mode: 'frame', data: data() })]);
+  const svg = byTest('tracker-graph')!;
+  svg.getBoundingClientRect = () => new DOMRect(0, 0, 100, 120);
+  fireEvent.pointerDown(svg, { pointerId: 1, clientX: 50, clientY: 0 });
+  fireEvent.pointerMove(svg, { pointerId: 1, clientX: 100, clientY: 45 });
+  expect(byTest('tracker-selection')).not.toBeNull();
+  fireEvent.pointerCancel(svg, { pointerId: 1 });
+  fireEvent.pointerMove(svg, { pointerId: 1, clientX: 80, clientY: 50 });
+  expect(byTest('tracker-selection')).toBeNull();
 });

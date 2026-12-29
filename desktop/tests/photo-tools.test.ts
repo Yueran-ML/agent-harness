@@ -142,8 +142,10 @@ describe('what the tools work out', () => {
     // The Photo page's own letters and digits are not the tools'.
     for (const each of ['g', 'x', 'u', 'p', 'r']) expect(toolKey(letter(each), none)).toBeNull();
     expect(toolKey(key({ key: '3' }), none)).toBeNull();
-    // Nothing bound: no size, no Esc, no selection.
-    for (const each of [key({ key: ']' }), key({ key: 'Escape' }), key({ key: 'Enter' }), letter('d', { ctrl: true }), letter('j', { ctrl: true })]) {
+    // A selection survives unbinding the tool. Deselect and copy still apply.
+    expect(toolKey(letter('d', { ctrl: true }), none)).toEqual({ kind: 'select', shape: 'none' });
+    expect(toolKey(letter('j', { ctrl: true }), none)).toEqual({ kind: 'copy', how: 'copy' });
+    for (const each of [key({ key: ']' }), key({ key: 'Escape' }), key({ key: 'Enter' })]) {
       expect(toolKey(each, none)).toBeNull();
     }
     const brush = { bound: 'brush' as const, clipboard: false };
@@ -163,7 +165,7 @@ describe('what the tools work out', () => {
     expect(toolKey(letter('a', { ctrl: true }), brush)).toBeNull();
     expect(toolKey(letter('a', { ctrl: true }), { bound: 'marquee', clipboard: false })).toEqual({ kind: 'select', shape: 'all' });
     expect(toolKey(letter('c', { ctrl: true, shift: true }), brush)).toBeNull();
-    expect(toolKey(letter('c', { ctrl: true, shift: true }), { bound: 'brush', clipboard: true })).toEqual({ kind: 'copy', how: 'merged' });
+    expect(toolKey(letter('c', { ctrl: true, alt: true, shift: true }), { bound: 'brush', clipboard: true })).toEqual({ kind: 'copy', how: 'merged' });
     expect(toolKey(key({ key: 'ArrowLeft' }), brush)).toBeNull();
     expect(toolKey(key({ key: 'ArrowLeft', shift: true }), { bound: 'move', clipboard: false })).toEqual({ kind: 'nudge', by: [-10, 0] });
     expect(toolKey(key({ key: 'ArrowDown' }), { bound: 'move', clipboard: false })).toEqual({ kind: 'nudge', by: [0, 1] });
@@ -186,7 +188,7 @@ describe('what the tools work out', () => {
     expect(toolKey(letter('a', { meta: true }), marquee)).toEqual({ kind: 'select', shape: 'all' });
     expect(toolKey(letter('j', { meta: true }), marquee)).toEqual({ kind: 'copy', how: 'copy' });
     expect(toolKey(letter('j', { meta: true, shift: true }), marquee)).toEqual({ kind: 'copy', how: 'cut' });
-    expect(toolKey(letter('c', { meta: true, shift: true }), marquee)).toEqual({ kind: 'copy', how: 'merged' });
+    expect(toolKey(letter('c', { meta: true, alt: true, shift: true }), marquee)).toEqual({ kind: 'copy', how: 'merged' });
     expect(toolKey(letter('e', { meta: true }), marquee)).toEqual({ kind: 'merge' });
     // ⌘ with the letter of a tool chooses none, and ⌘ with an arrow does not move the layer.
     for (const each of ['v', 'm', 'b', 'h', 'w', 'q']) expect(toolKey(letter(each, { meta: true }), marquee)).toBeNull();
@@ -440,9 +442,10 @@ describe('the tool of the Photo page', () => {
     await settle();
     press({ key: 'J', code: 'KeyJ', ctrlKey: true, shiftKey: true });
     await settle();
-    expect(calls(given.call, 'photo.selection.copy')).toEqual([{ photo: 'p1', layer: 'y1' }, { photo: 'p1', layer: 'y1', cut: true }]);
+    expect(calls(given.call, 'photo.selection.copy')).toEqual([{ photo: 'p1', layer: 'y1' }, { photo: 'p1', layer: 'y1', cut: true, add_layer: true }]);
     expect(given.applied).toEqual([
-      [{ op: 'add_layer', photo: 'p1', layer: COPIED, index: 1 }], [{ op: 'add_layer', photo: 'p1', layer: COPIED, index: 1 }],
+      // The engine commits the cut and the inserted layer atomically.
+      [{ op: 'add_layer', photo: 'p1', layer: COPIED, index: 1 }],
     ]);
     // Without a clipboard of layers, Ctrl+Shift+C is the page's Copy Settings.
     expect(press({ key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
@@ -455,7 +458,7 @@ describe('the tool of the Photo page', () => {
     const other = mount({ layer: 'y2', onCopied: (layer, photo) => { merged.push([layer, photo]); } });
     act(() => { other.hook.result.current.pick('lasso'); });
     await settle();
-    press({ key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true });
+    press({ key: 'C', code: 'KeyC', ctrlKey: true, altKey: true, shiftKey: true });
     await settle();
     expect(calls(other.call, 'photo.selection.copy')).toEqual([{ photo: 'p1', merged: true }]);
     expect(merged).toEqual([[COPIED, 'p1']]);

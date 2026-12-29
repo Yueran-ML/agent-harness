@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use clavilux_model::audio::automatable;
-use clavilux_model::{AudioParam, Strip, Timeline, TrackKind};
+use clavilux_model::{AudioParam, Shared, Strip, Timeline, TrackFormat, TrackKind};
 use serde_json::Value;
 
 use super::{audible, Control, Controls, Owner};
@@ -147,24 +147,36 @@ fn strip(
 #[must_use]
 pub fn without_clip_levels(was: &Timeline, now: &Timeline) -> Timeline {
     let mut timeline = now.clone();
+    let previous: BTreeMap<_, _> = was
+        .tracks
+        .iter()
+        .flat_map(|track| &track.clips)
+        .map(|clip| (clip.id.as_str(), clip))
+        .collect();
     for clip in timeline
         .tracks
         .iter_mut()
         .flat_map(|track| &mut track.clips)
     {
-        let Some(before) = was
-            .tracks
-            .iter()
-            .flat_map(|track| &track.clips)
-            .find(|old| old.id == clip.id)
-        else {
+        let Some(&before) = previous.get(clip.id.as_str()) else {
             continue;
         };
-        if let (AudioParam::Fixed(_), AudioParam::Fixed(old)) = (&clip.gain_db, &before.gain_db) {
-            clip.gain_db = AudioParam::Fixed(*old);
+        if Shared::ptr_eq(clip, before) {
+            continue;
         }
-        if let (AudioParam::Fixed(_), AudioParam::Fixed(old)) = (&clip.pan, &before.pan) {
-            clip.pan = AudioParam::Fixed(*old);
+        if matches!(
+            (&clip.gain_db, &before.gain_db),
+            (AudioParam::Fixed(_), AudioParam::Fixed(_))
+        ) && clip.gain_db != before.gain_db
+        {
+            clip.gain_db = before.gain_db.clone();
+        }
+        if matches!(
+            (&clip.pan, &before.pan),
+            (AudioParam::Fixed(_), AudioParam::Fixed(_))
+        ) && clip.pan != before.pan
+        {
+            clip.pan = before.pan.clone();
         }
     }
     timeline
@@ -224,14 +236,25 @@ pub fn retune(was: &Timeline, now: &Timeline, controls: &Controls) -> Option<Vec
         }
         solos |= x.solo != y.solo || x.solo_safe != y.solo_safe;
         strip(&owner, &x.strip, &y.strip, controls, &mut sets)?;
+        let previous: BTreeMap<_, _> = a
+            .clips
+            .iter()
+            .map(|clip| (clip.id.as_str(), clip))
+            .collect();
         for after in &b.clips {
-            let Some(before) = a.clips.iter().find(|clip| clip.id == after.id) else {
+            let Some(&before) = previous.get(after.id.as_str()) else {
                 continue;
             };
+            if Shared::ptr_eq(before, after) {
+                continue;
+            }
             for (field, old, new) in [
                 ("gain_db", &before.gain_db, &after.gain_db),
                 ("pan", &before.pan, &after.pan),
             ] {
+                if field == "pan" && x.format != TrackFormat::Stereo {
+                    continue;
+                }
                 if let (AudioParam::Fixed(old), AudioParam::Fixed(new)) = (old, new) {
                     #[allow(clippy::float_cmp, reason = "a setting changed or not")]
                     if old != new {

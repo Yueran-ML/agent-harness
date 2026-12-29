@@ -4,7 +4,7 @@ import asyncio
 import importlib.util
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -279,7 +279,7 @@ async def test_the_package_of_websockets_is_asked_for_where_it_is_missing(
 
     assert rig.task is not None
     assert await rig.task == 2
-    assert "pip install clavilux[feishu]" in capsys.readouterr().err
+    assert 'pip install "clavilux[feishu]"' in capsys.readouterr().err
 
 
 async def test_a_second_assistant_does_not_run(
@@ -478,14 +478,15 @@ async def test_whoever_sends_the_code_first_is_the_owner(
     rig.say("123", "om_1", STRANGER)
     rig.say("456", "om_2", STRANGER)
     rig.say(told.code, "om_3", OWNER)
-    await until(lambda: len(rig.replies()) == 2)
+    await until(lambda: len(rig.replies()) == 3)
 
     assert rig.replies()[0] == (
         "om_1",
         "这是一个私人助手。请发送配对码，配对码在 Clavilux 里能看到。",
     )
-    assert rig.replies()[1][0] == "om_3"
-    assert rig.replies()[1][1].startswith("配对成功")
+    assert rig.replies()[1] == ("om_2", "配对码不对，请核对 Clavilux 当前显示的配对码。")
+    assert rig.replies()[2][0] == "om_3"
+    assert rig.replies()[2][1].startswith("配对成功")
     settings = store.settings(rig.home)
     assert settings is not None
     assert settings.owner == OWNER
@@ -509,7 +510,7 @@ async def test_a_code_that_is_too_old_is_replaced(rig: Rig) -> None:
     new = store.status(rig.home)
     assert new is not None
     assert new.code != old.code
-    assert rig.replies()[0][1].startswith("这是一个私人助手")
+    assert rig.replies()[0][1].startswith("配对码已过期")
     await rig.stop()
 
 
@@ -546,7 +547,7 @@ async def test_one_sender_that_sends_wrong_codes_again_and_again_gives_the_code_
 
     for number in range(4):
         rig.say(wrong, f"om_{number}", STRANGER)
-    await until(lambda: len(rig.replies()) == 1)
+    await until(lambda: len(rig.replies()) == 4)
     await asyncio.sleep(0.05)
     still = store.status(rig.home)
     assert still is not None
@@ -564,8 +565,9 @@ async def test_one_sender_that_sends_wrong_codes_again_and_again_gives_the_code_
     settings = store.settings(rig.home)
     assert settings is not None
     assert settings.owner is None
-    # The one that was asked for the code once is not asked again.
-    assert rig.replies() == [("om_0", rig.replies()[0][1])]
+    assert [message for message, _ in rig.replies()] == [f"om_{i}" for i in range(6)]
+    assert all(reply.startswith("配对码不对") for _, reply in rig.replies()[1:4])
+    assert all(reply.startswith("输入错误次数过多") for _, reply in rig.replies()[4:])
     await rig.stop()
 
 
@@ -579,7 +581,7 @@ async def test_the_right_code_after_four_wrong_ones_pairs(rig: Rig) -> None:
     for number in range(4):
         rig.say(wrong, f"om_{number}")
     rig.say(told.code or "", "om_4")
-    await until(lambda: len(rig.replies()) == 2)
+    await until(lambda: len(rig.replies()) == 5)
 
     settings = store.settings(rig.home)
     assert settings is not None
@@ -664,12 +666,19 @@ async def test_each_message_is_answered_in_a_turn_of_its_own(rig: Rig) -> None:
 async def test_what_is_not_the_owner_writing_to_the_bot_is_passed_over(
     rig: Rig, heard: dict[str, Any]
 ) -> None:
+    rig.harness.model.add(Reply(text="ok"))
     await paired(rig)
 
     rig.link.heard(heard)
-    await asyncio.sleep(0.05)
+    rig.say("mine", "om_control")
+    await until(lambda: ("om_control", "ok") in rig.replies())
 
-    assert rig.feishu.asked == []
+    assert rig.replies() == [("om_control", "ok")]
+    assert len(rig.harness.model.requests) == 1
+    assert all(
+        "/messages/om_" not in request.url.path or "/messages/om_control/" in request.url.path
+        for request in rig.feishu.asked
+    )
     await rig.stop()
 
 
@@ -819,6 +828,22 @@ async def test_a_long_answer_is_sent_in_parts(rig: Rig) -> None:
     await rig.stop()
 
 
+async def test_reconnect_retries_the_original_reply_uuid(rig: Rig) -> None:
+    rig.harness.model.add(Reply(text="kept"))
+    await paired(rig)
+    rig.link.told("connecting", "offline")
+    rig.send = lambda request: httpx.Response(500)
+    rig.say("hi", "om_1")
+    await until(lambda: len(rig.requests("POST", "/reply")) == 3)
+    rig.send = None
+    rig.link.told("connected", None)
+    await until(lambda: len(rig.requests("POST", "/reply")) == 4)
+    requests = rig.requests("POST", "/reply")
+    assert len({json.loads(request.content)["uuid"] for request in requests}) == 1
+    await until(lambda: bool(rig.requests("DELETE", "/reactions/")))
+    await rig.stop()
+
+
 async def test_an_answer_that_cannot_be_sent_is_told(
     rig: Rig, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -836,7 +861,7 @@ async def test_an_answer_that_cannot_be_sent_is_told(
     await rig.stop()
 
 
-async def test_what_waited_when_the_program_ended_is_answered_to_the_owner(
+async def test_what_waited_when_the_program_ended_is_not_blindly_replayed(
     rig: Rig, harness: Harness
 ) -> None:
     rig.set_up(owner=OWNER, session_id="s-left")
@@ -850,16 +875,15 @@ async def test_what_waited_when_the_program_ended_is_answered_to_the_owner(
     harness.model.add(Reply(text="I am"))
 
     await rig.start()
+    assert harness.model.requests == []
+    assert rig.replies() == []
+    rig.say("Are you online?", "om_back")
     await until(lambda: bool(rig.replies()))
-
-    assert rig.replies() == [("owner", "I am")]
-    sent = rig.requests("POST", "/open-apis/im/v1/messages")[0]
-    assert sent.url.params["receive_id_type"] == "open_id"
-    assert json.loads(sent.content)["receive_id"] == OWNER
+    assert rig.replies() == [("om_back", "I am")]
     await rig.stop()
 
 
-async def test_the_bot_stops_showing_that_it_writes_where_the_app_may_not(
+async def test_the_bot_retries_the_typing_indicator_after_a_permission_refusal(
     rig: Rig, caplog: pytest.LogCaptureFixture
 ) -> None:
     rig.harness.model.add(Reply(text="a"), Reply(text="b"))
@@ -871,7 +895,7 @@ async def test_the_bot_stops_showing_that_it_writes_where_the_app_may_not(
     rig.say("two", "om_2")
     await until(lambda: len(rig.replies()) == 2)
 
-    assert len(rig.requests("POST", "/reactions")) == 1
+    assert len(rig.requests("POST", "/reactions")) == 2
     assert "the bot cannot show that it is writing" in caplog.text
     await rig.stop()
 
@@ -1054,7 +1078,9 @@ async def test_a_skill_of_the_assistant_is_deleted(rig: Rig) -> None:
     rig.say("/skills rm greet", "om_1")
     await until(lambda: bool(rig.replies()))
 
-    assert rig.replies() == [("om_1", "已删掉技能 greet。")]
+    (backup,) = (rig.cwd / "skill-backups").iterdir()
+    assert (backup / "SKILL.md").read_bytes() == SKILL
+    assert rig.replies() == [("om_1", f"已删掉技能 greet。 已备份到 {backup}。")]
     assert not (rig.cwd / "skills" / "greet").exists()
     await rig.stop()
 
@@ -1115,7 +1141,9 @@ async def test_what_the_system_left_beside_a_skill_is_deleted_with_it(rig: Rig) 
     rig.say("/skills rm greet", "om_1")
     await until(lambda: bool(rig.replies()))
 
-    assert rig.replies() == [("om_1", "已删掉技能 greet。")]
+    (backup,) = (rig.cwd / "skill-backups").iterdir()
+    assert (backup / "SKILL.md").read_bytes() == SKILL
+    assert rig.replies() == [("om_1", f"已删掉技能 greet。 已备份到 {backup}。")]
     assert not skill.exists()
     await rig.stop()
 
@@ -1123,28 +1151,23 @@ async def test_what_the_system_left_beside_a_skill_is_deleted_with_it(rig: Rig) 
 async def test_a_skill_beside_which_the_system_left_what_cannot_be_deleted_is_kept(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.ERROR)
+    caplog.set_level(logging.WARNING)
     skill = rig.cwd / "skills" / "greet"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_bytes(SKILL)
     left_by_the_system(skill)
-    really_list, really_unlink = Path.iterdir, Path.unlink
+    original = Path.rename
 
-    def iterdir(path: Path) -> Iterator[Path]:
-        # A disk may list the file of the skill before the ones that the system left beside it.
-        return iter(sorted(really_list(path), key=lambda entry: entry.name != "SKILL.md"))
+    def fail_backup(path: Path, target: str | Path) -> Path:
+        if path == skill:
+            raise PermissionError("Cannot move the skill directory")
+        return original(path, target)
 
-    def unlink(path: Path, missing_ok: bool = False) -> None:
-        if path.name == ".DS_Store":
-            raise PermissionError(13, "Permission denied", str(path))
-        really_unlink(path, missing_ok)
-
-    monkeypatch.setattr(Path, "iterdir", iterdir)
-    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(Path, "rename", fail_backup)
     await paired(rig)
 
     rig.say("/skills rm greet", "om_1")
-    await until(lambda: "a message from Feishu could not be taken" in caplog.text)
+    await until(lambda: "Cannot back up skill greet" in caplog.text)
 
     assert (skill / "SKILL.md").read_bytes() == SKILL
     await rig.stop()
@@ -1201,6 +1224,8 @@ async def test_what_was_its_own_in_the_home_of_the_program_comes_along(
     harness.model.add(Reply(text="I am"))
 
     await rig.start()
+    assert rig.replies() == []
+    rig.say("Are you online?", "om_back")
     await until(lambda: bool(rig.replies()))
 
     copied = sorted(
@@ -1210,10 +1235,10 @@ async def test_what_was_its_own_in_the_home_of_the_program_comes_along(
     # What was there stays where it was.
     assert (before / "skills" / "greet" / "SKILL.md").read_bytes() == SKILL
     # The conversation goes on in the directory of the assistant, and what was taken stays known.
-    assert rig.replies() == [("owner", "I am")]
+    assert rig.replies() == [("om_back", "I am")]
     rig.say("again", "om_old")
     await asyncio.sleep(0.05)
-    assert rig.replies() == [("owner", "I am")]
+    assert rig.replies() == [("om_back", "I am")]
     assert f"is copied to {rig.cwd}, where it works now" in capsys.readouterr().err
     # It is noted that it came along, and where to.
     assert (before / MOVED).read_text(encoding="utf-8") == f"{rig.cwd}\n"
@@ -1252,9 +1277,11 @@ async def test_a_session_alone_comes_along(
     harness.model.add(Reply(text="I am"))
 
     await rig.start()
+    assert rig.replies() == []
+    rig.say("Are you online?", "om_back")
     await until(lambda: bool(rig.replies()))
 
-    assert rig.replies() == [("owner", "I am")]
+    assert rig.replies() == [("om_back", "I am")]
     assert f"is copied to {rig.cwd}, where it works now" in capsys.readouterr().err
     await rig.stop()
 
@@ -1306,6 +1333,8 @@ async def test_a_session_that_came_along_before_goes_on_as_it_is(
     harness.model.add(Reply(text="I am"))
 
     await rig.start()
+    assert rig.replies() == []
+    rig.say("Are you online?", "om_back")
     await until(lambda: bool(rig.replies()))
 
     log = (harness.sessions.directory(rig.cwd, "s-before") / SESSION_FILE).read_bytes()
@@ -1331,9 +1360,11 @@ async def test_a_session_whose_copy_was_cut_off_comes_along_whole(
     harness.model.add(Reply(text="I am"))
 
     await rig.start()
+    assert rig.replies() == []
+    rig.say("Are you online?", "om_back")
     await until(lambda: bool(rig.replies()))
 
-    assert rig.replies() == [("owner", "I am")]
+    assert rig.replies() == [("om_back", "I am")]
     assert not half.exists()
     assert not (moved / "half").exists()
     await rig.stop()

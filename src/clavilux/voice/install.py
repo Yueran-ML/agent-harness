@@ -20,6 +20,8 @@ it downloads in the install too, so that taking the install away leaves nothing 
 
 import json
 import shlex
+import shutil
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from importlib import resources
@@ -152,8 +154,9 @@ if [ -n "$HOME" ] && [ -d "$V" ]; then rm -rf "$V"; fi
 
 
 def launcher_source() -> bytes:
-    """The launcher, as it is copied into the install."""
-    return resources.files("clavilux.voice").joinpath("launcher.py").read_bytes()
+    """The launcher as Linux text, including when installed from a Windows checkout."""
+    source = resources.files("clavilux.voice").joinpath("launcher.py")
+    return source.read_text(encoding="utf-8").encode("utf-8")
 
 
 def _finish(now: datetime) -> str:
@@ -170,6 +173,24 @@ printf '%s\\n' {shlex.quote(record)} > "$V/install.json"
 """
 
 
+def _host_space(distro: str) -> int | None:
+    """Space for the selected WSL virtual disk on its actual Windows volume."""
+    if sys.platform == "win32":
+        import winreg
+
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss"
+            ) as root:
+                for index in range(winreg.QueryInfoKey(root)[0]):
+                    with winreg.OpenKey(root, winreg.EnumKey(root, index)) as item:
+                        if winreg.QueryValueEx(item, "DistributionName")[0] == distro:
+                            return shutil.disk_usage(winreg.QueryValueEx(item, "BasePath")[0]).free
+        except OSError:
+            return None
+    return None
+
+
 def _checked(host: Host, told: Told, where: str) -> set[str]:
     """Run the step ``check``, and return the steps that are done.
 
@@ -178,8 +199,12 @@ def _checked(host: Host, told: Told, where: str) -> set[str]:
     """
     told({"step": "check", "message": f"Checking {where}"})
     lines = host.lines(_CHECK)
-    said = list(lines)
-    if lines.code() != 0:
+    try:
+        said = list(lines)
+        code = lines.code()
+    finally:
+        lines.stop()
+    if code != 0:
         raise VoiceError("install", f"{where} could not be checked: {_last(said)}")
     found = {line.split()[0]: line.split()[1:] for line in said if line.startswith("@@")}
     done = {line.split()[1] for line in said if line.startswith("@@done ")}
@@ -203,6 +228,16 @@ def _checked(host: Host, told: Told, where: str) -> set[str]:
     if "weights" not in done:
         have = found.get("@@weights", [])
         needed += max(0, WEIGHTS_BYTES - (int(have[0]) if have and have[0].isdigit() else 0))
+    if host.platform == "wsl" and host.distro and needed:
+        available = _host_space(host.distro)
+        if available is None:
+            told({"step": "check", "message": "Check the free space on the WSL host drive."})
+        elif available < needed:
+            raise VoiceError(
+                "disk",
+                f"WSL host drive: {available / 1e9:.1f} GB available, "
+                f"about {needed / 1e9:.1f} GB needed.",
+            )
     free = found.get("@@free", [])
     if free and free[0].isdigit() and int(free[0]) * 1024 < needed:
         raise VoiceError(
@@ -231,30 +266,33 @@ def _step(host: Host, step: str, script: str, told: Told, *, input: bytes | None
             raise VoiceError("install", f"the step {step} failed: {ran.complaint()}")
         return
     lines = host.lines(script)
-    said: list[str] = []
-    for line in lines:
-        said.append(line)
-        if line.startswith("@@bytes "):
-            amount = line.split()[1] if len(line.split()) > 1 else ""
-            if amount.isdigit():
-                told(
-                    {
-                        "step": step,
-                        "message": "Downloading the weights",
-                        "done": min(int(amount), WEIGHTS_BYTES),
-                        "total": WEIGHTS_BYTES,
-                    }
+    try:
+        said: list[str] = []
+        for line in lines:
+            said.append(line)
+            if line.startswith("@@bytes "):
+                amount = line.split()[1] if len(line.split()) > 1 else ""
+                if amount.isdigit():
+                    told(
+                        {
+                            "step": step,
+                            "message": "Downloading the weights",
+                            "done": min(int(amount), WEIGHTS_BYTES),
+                            "total": WEIGHTS_BYTES,
+                        }
+                    )
+            elif line.startswith("@@checksum"):
+                raise VoiceError(
+                    "checksum",
+                    "the archive of uv that was downloaded is not the one expected: its SHA-256 "
+                    "differs. Nothing was installed from it",
                 )
-        elif line.startswith("@@checksum"):
-            raise VoiceError(
-                "checksum",
-                "the archive of uv that was downloaded is not the one expected: its SHA-256 "
-                "differs. Nothing was installed from it",
-            )
-        elif line.strip() and not line.startswith("@@"):
-            told({"step": step, "message": line.strip()[:300]})
-    if lines.code() != 0:
-        raise VoiceError("install", f"the step {step} failed: {_last(said)}")
+            elif line.strip() and not line.startswith("@@"):
+                told({"step": step, "message": line.strip()[:300]})
+        if lines.code() != 0:
+            raise VoiceError("install", f"the step {step} failed: {_last(said)}")
+    finally:
+        lines.stop()
 
 
 def installed(

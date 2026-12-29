@@ -506,6 +506,24 @@ fn one_converter_takes_frames_of_8_and_10_bits_of_one_size_in_turn() {
 }
 
 #[test]
+fn a_grid_decoder_keeps_the_frame_numbers_on_cpu_and_after_a_device_failure() {
+    let Some(made) = media(Sample::Fhd) else {
+        return;
+    };
+    for hardware in [Hardware::Off, Hardware::Auto] {
+        let mut decoder = VideoDecoder::open_for_grid(&made.path, hardware, None).unwrap();
+        check(&decoder.frame_at(3).unwrap(), 3);
+        if decoder.path_used() != HardwarePath::Software {
+            decoder.fail_device();
+        }
+        for frame in [6, 9, 12, 1] {
+            check(&decoder.frame_at(frame).unwrap(), frame);
+            assert_eq!(decoder.path_used(), HardwarePath::Software);
+        }
+    }
+}
+
+#[test]
 fn a_decoder_whose_card_fails_goes_on_on_the_processor() {
     let Some(made) = media(Sample::Fhd) else {
         return;

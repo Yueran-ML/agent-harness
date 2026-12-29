@@ -154,12 +154,12 @@ replace itself. The settings show the version that runs and what the last look f
 look again when asked, skip a version, and stop the looking. An application that runs from
 source does not look.
 
-While an assistant in Feishu or in WeCom runs, closing the window puts the application in the
+While a Feishu, WeCom or QQ assistant runs, closing the window puts the application in the
 tray, where the assistant goes on answering and nothing in the page is heard. A click on the icon
 of the tray opens the window again, and its menu opens it or quits, which stops the assistants as
 the closing of the window did before. Only one application runs at a time: starting it again shows
 the window of the one that runs. On Windows and on macOS, a package can start with the system, in
-the tray (the menu bar of macOS), which the settings switch on under *Starting*; each assistant
+the tray (the menu bar of macOS), which the settings switch on under *Startup*; each assistant
 starts with it where it ran when the application last quit. On Windows the entry is the program
 with `--hidden`. On macOS the application itself is the login item (SMAppService on macOS 13 and
 later) and learns from the system that it was opened at login; where macOS waits for the user to
@@ -246,7 +246,7 @@ variable or is stored, where it is one of the user's own, and, for one that asks
 where a model was said for it. A model of another service is stored for that service through
 `clavilux setup --from-stdin`, which chooses the service, and the service process is started
 again at the task that is open, which goes on with the other service. This too is done at
-rest only. The assistants in Feishu and in WeCom read the service when they start, so one is
+rest only. The Feishu, WeCom and QQ assistants read the service when they start, so one is
 stopped and started again to follow a switch.
 
 Beside the model, a button shows how hard it thinks, and opens the levels that its service
@@ -332,7 +332,7 @@ console of WeCom and opens it. WeCom is asked whether it takes the bot before it
 
 The shell runs `clavilux wecom` with the same options as `clavilux feishu`, and the two
 assistants run side by side, each in a process of its own with a log of its own,
-`clavilux-wecom.log`. While either runs, closing the window keeps the application in the tray,
+`clavilux-wecom.log`. While any assistant runs, closing the window keeps the application in the tray,
 and quitting stops both.
 
 ## The assistant in QQ
@@ -421,9 +421,10 @@ protocol, and the interface cannot read it. What the service process logs goes t
 
 - The window runs with context isolation and a sandbox, and without Node integration.
   Every call from the interface is checked to come from the page of the application.
-- A service process is started only in a folder that the user chose in the folder
-  dialog of the system, now or at an earlier time: the shell keeps the last eight. The
-  interface cannot name another folder, another program or other arguments.
+- A service process can start in a folder selected in the system picker or kept in
+  the recent list, a Git worktree of a selected project, the private chat folder
+  (`~/Clavilux/chat`), or a task folder registered by `clavilux schedules`.
+  The shell chooses the program and arguments.
 - The window for the key has a bridge of its own, with six calls: read what is set up,
   store, check a service, delete a key, open the page on which a key is made, and close.
   The main window cannot make them. A key is deleted only for a service that the window
@@ -445,8 +446,10 @@ protocol, and the interface cannot read it. What the service process logs goes t
   program writes, each line at most 2 MB, and that it has ended. A sign-in is stopped by
   closing its input, and ended with what it started where it has not ended three seconds
   later; it is stopped when the page is gone and when the window is closed.
-- A package asks GitHub for the list of releases of Clavilux, and that is the only request
-  of the shell itself to the network. It keeps an answer for an hour unless the user asks
+- The shell can fetch requested AI models over HTTPS from the GitHub mirror and
+  Hugging Face. It checks each file against the registry's SHA-256 before installation
+  in the AI folder.
+- A package asks GitHub for Clavilux releases. It caches the list for an hour unless the user asks
   again, and tells the page only the newer version and the page of its release, whose
   address the shell writes itself.
 - The page loads only files of the application. Its content security policy allows no
@@ -485,7 +488,11 @@ shared build of FFmpeg 9.0 that it is built with, named by `--ffmpeg=` or `FFMPE
 Windows the unpacked zip of Clavilux's own build (`.github/scripts/ffmpeg-lgpl-windows.sh`,
 an asset of the release `ffmpeg-build-1`), on macOS the one that
 `.github/scripts/ffmpeg-lgpl-macos.sh --prefix <dir>` builds from the source of its release, against which the engine is built with
-`MACOSX_DEPLOYMENT_TARGET=12.0`. `electron/package.mjs` says what else it takes.
+`MACOSX_DEPLOYMENT_TARGET=12.0`. Before compiling, point `OCIO_DIR` to static OpenColorIO
+(built with `engine/crates/ocio/ci/build-ocio.ps1` or its `.sh` counterpart) and `LIBRAW_DIR`
+to the LibRaw 0.22.3 sources from `.github/scripts/libraw.sh`. Packaging also requires
+`--lensfun=<checkout>` and `--ort=<dir>` or the corresponding `CLAVILUX_LENSFUN_DB`
+and `CLAVILUX_ORT` variables. Use `--lensfun=none --ort=none` for a local build without them.
 `node scripts/try-engine.mjs` then tries that engine with nothing but the system on PATH.
 
 The workflow `desktop.yml` does both on GitHub, for both systems. A tag such as
@@ -493,12 +500,20 @@ The workflow `desktop.yml` does both on GitHub, for both systems. A tag such as
 
 ## Checks
 
+Before a release, run the following from `desktop`. Run the timing checks on
+an idle machine, with other test suites and builds stopped.
+
 ```console
-npm test
+npx vitest run --project unit
+npx vitest run --project perf --maxWorkers=1
 npm run build
+npm run test:layout
 ```
 
-`npm test` runs the unit tests: the state that is computed from events, the grouping
+`npm test` runs both Vitest projects. The performance project includes the
+large timeline and media bin. The layout check opens the built app in Electron.
+
+The unit tests cover the state that is computed from events, the grouping
 into turns, the words for every way a call or a turn can end, the matching of requests
 and answers, the shell, and the replay process. Four of the files mount the page in a
 DOM without a browser, part by part and as a whole, and read what stands there and what
@@ -508,3 +523,24 @@ beside the conversation. The whole page is mounted with a workspace that the tes
 holds, so what one part does to another is tried without a service process. None of the
 tests asks a model for anything, and none sees how the page is laid out or what it looks
 like.
+
+## Studio keyboard shortcuts
+
+Open the keyboard icon beside Project Settings for a localized list. Use Command for Ctrl on macOS.
+The focused panel handles its own keys. Text fields keep text editing shortcuts.
+
+| Page | Keys | Action |
+| --- | --- | --- |
+| Playback | Space, J / K / L | Play or pause, reverse / pause / forward |
+| Playback | Left / Right, Home / End | Step one frame, jump to start / end |
+| Timeline | I / O / Alt+X | In / out / clear marks |
+| Timeline | A / T / B, N, D | Select / trim / blade, toggle snapping, enable or disable clips |
+| Timeline | Ctrl+X / C / V, Ctrl+Z / Ctrl+Shift+Z | Cut / copy / paste, undo / redo |
+| Timeline | Backspace / Delete | Leave a gap / ripple delete |
+| Timeline | Up / Down, Ctrl+arrow | Previous / next edit point, select adjacent clip |
+| Timeline | Ctrl+B, Ctrl+T / Shift+T | Split at playhead, add video / audio transition |
+| Timeline | R / Ctrl+R | Change speed / show retime controls |
+| Timeline | Alt+Shift+1–9 / Alt+Shift+F1–F9 | Lock video / audio tracks. 9 selects all. |
+| Edit and Cut | F9 / F10 / F11 / F12 / Shift+F12 | Insert / overwrite / replace / place on top / append |
+| Color | Shift+H / Alt+Shift+H | Highlight / black and white |
+| Photo | B / E / J / Shift+J, [ / ] | Brush / eraser / spot healing / healing, brush size |

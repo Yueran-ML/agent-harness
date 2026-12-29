@@ -227,6 +227,28 @@ pub fn recognise(
     stepper: &mut dyn Step,
     cancel: &Cancel,
 ) -> Result<Recognised, InferError> {
+    recognise_chunk(
+        audio, tokens, language, prompt, vocabulary, embed, stepper, cancel,
+    )
+    .map(|(heard, _)| heard)
+}
+
+/// Also indicate if the model hit its limit or generated a long, periodic tail.
+/// Such chunks require review before they may be cached as transcripts.
+///
+/// # Errors
+/// As for [`recognise`].
+#[allow(clippy::too_many_arguments, reason = "same inputs as recognise")]
+pub fn recognise_chunk(
+    audio: &[f32],
+    tokens: usize,
+    language: Option<&str>,
+    prompt: &Prompt,
+    vocabulary: &Vocabulary,
+    embed: Run<'_>,
+    stepper: &mut dyn Step,
+    cancel: &Cancel,
+) -> Result<(Recognised, bool), InferError> {
     if tokens == 0 || audio.len() < tokens * HIDDEN {
         return Err(broken(format!(
             "Qwen3-ASR is given {} values of audio for {tokens} embeddings of {HIDDEN}",
@@ -257,7 +279,17 @@ pub fn recognise(
         next = next_of(&stepper.step(decoder_inputs(embedding, past, 1), cancel)?)?;
         past += 1;
     }
-    Ok(split(&written, prompt, asked, vocabulary))
+    let repeated = (1..=16).any(|period| {
+        let count = (48_usize.div_ceil(period)).max(6);
+        written.len() >= period * count
+            && written[written.len() - period * count..]
+                .chunks_exact(period)
+                .all(|part| part == &written[written.len() - period..])
+    });
+    Ok((
+        split(&written, prompt, asked, vocabulary),
+        repeated || written.len() >= prompt.most,
+    ))
 }
 
 /// The ids before the audio for the language asked, and its tag where its prompt is given: the

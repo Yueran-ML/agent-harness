@@ -85,6 +85,62 @@ const NOT_IN_A_DESKTOPS_ENGINE: [&str; 1] = [
 ];
 
 #[tokio::test]
+async fn connection_job_cancellation_takes_no_params() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--headless"]).await;
+    let mut desktop = engine.client("desktop").await;
+    for method in [
+        "media.import.cancel",
+        "still.import.cancel",
+        "timeline.import.cancel",
+        "ai.import.cancel",
+        "sound.measure.cancel",
+        "render.hdr.preview.cancel",
+    ] {
+        let error = desktop.error(method, Some(json!({"job":"other"}))).await;
+        assert_eq!(error["code"], -32602, "{method}: {error}");
+        for params in [None, Some(json!({}))] {
+            assert_eq!(
+                desktop.result(method, params).await,
+                json!({"cancelled":false}),
+                "{method}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn invalid_cancel_params_leave_a_running_media_import_alone() {
+    let dir = project_dir();
+    let path = dir.path().join("source.wav");
+    super::sound::wav(&path, 1, 48_000, |_, _| 0.0);
+    let gate = dir.path().join("gate");
+    let engine = engine(
+        dir.path(),
+        &["--headless", "--read-gate", gate.to_str().unwrap()],
+    )
+    .await;
+    let mut desktop = engine.client("desktop").await;
+    let importing = desktop
+        .request("media.import", Some(json!({"paths":[path]})))
+        .await;
+    // The worker has started and cannot finish until the read gate opens.
+    let progress = desktop.message().await;
+    assert_eq!(progress["method"], "media.import.progress", "{progress}");
+    assert_eq!(
+        progress["params"],
+        json!({"current":1, "total":1, "path":path})
+    );
+    let error = desktop
+        .error("media.import.cancel", Some(json!({"job":"other"})))
+        .await;
+    std::fs::write(&gate, b"").unwrap();
+    assert_eq!(error["code"], -32602, "{error}");
+    let imported = desktop.answer(importing).await;
+    assert_eq!(imported["result"]["added"], json!(["m1"]), "{imported}");
+}
+
+#[tokio::test]
 async fn every_method_of_the_protocol_is_answered_by_the_engine() {
     let methods = methods_of_the_protocol();
     for method in [

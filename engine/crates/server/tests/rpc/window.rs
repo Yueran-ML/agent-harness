@@ -66,19 +66,23 @@ impl Host {
     }
 }
 
-/// What the pointer does over the view of the timeline, as the page tells it on macOS
-/// (`view.input`): what a message of Windows says, with the keys held (`MK_LBUTTON` 1, `MK_SHIFT`
-/// 4, `MK_MBUTTON` 16). Gives what the view told of it, as the messages of Windows do.
-#[cfg(target_os = "macos")]
-async fn told(client: &mut Client, message: u32, (x, y): (i32, i32), keys: usize) -> Value {
-    let (kind, button) = match message {
+fn pointer_action(message: u32) -> (&'static str, Option<&'static str>) {
+    match message {
         WM_MOUSEMOVE => ("move", None),
         WM_LBUTTONDOWN => ("down", Some("left")),
         WM_LBUTTONUP => ("up", Some("left")),
         WM_MBUTTONDOWN => ("down", Some("middle")),
         WM_MBUTTONUP => ("up", Some("middle")),
         _ => panic!("no message {message:#x} here"),
-    };
+    }
+}
+
+/// What the pointer does over the view of the timeline, as the page tells it on macOS
+/// (`view.input`): what a message of Windows says, with the keys held (`MK_LBUTTON` 1, `MK_SHIFT`
+/// 4, `MK_MBUTTON` 16). Gives what the view told of it, as the messages of Windows do.
+#[cfg(target_os = "macos")]
+async fn told(client: &mut Client, message: u32, (x, y): (i32, i32), keys: usize) -> Value {
+    let (kind, button) = pointer_action(message);
     let buttons: Vec<&str> = [(1, "left"), (16, "middle")]
         .into_iter()
         .filter(|(key, _)| keys & key != 0)
@@ -118,39 +122,15 @@ async fn told(client: &mut Client, message: u32, (x, y): (i32, i32), keys: usize
     }
 }
 
-#[cfg(target_os = "macos")]
-async fn pointer(client: &mut Client, _window: isize, message: u32, x: i32, y: i32) -> Value {
-    told(
+async fn pointer(client: &mut Client, window: isize, message: u32, x: i32, y: i32) -> Value {
+    keyed(
         client,
+        window,
         message,
         (x, y),
         usize::from(message != WM_LBUTTONUP),
     )
     .await
-}
-
-#[cfg(windows)]
-#[allow(
-    unsafe_code,
-    reason = "synthetic messages to a test-owned child window"
-)]
-async fn pointer(client: &mut Client, window: isize, message: u32, x: i32, y: i32) -> Value {
-    client.take_notifications();
-    unsafe {
-        PostMessageW(
-            Some(HWND(window as *mut _)),
-            message,
-            WPARAM(usize::from(message != WM_LBUTTONUP)),
-            LPARAM(((x & 0xffff) | ((y & 0xffff) << 16)) as isize),
-        )
-    }
-    .unwrap();
-    loop {
-        let event = client.message().await;
-        if event["method"] == "view.pointer" {
-            return event["params"].clone();
-        }
-    }
 }
 
 async fn ready(client: &mut Client, window: isize, binding: &Value) -> Value {
@@ -701,34 +681,9 @@ async fn pure_reference_frame_wipe_has_neither_window_hit_nor_capture() {
     assert_eq!(project(&mut desktop).await, before);
 }
 
-#[cfg(windows)]
-#[allow(
-    unsafe_code,
-    reason = "synthetic middle-button messages to a test-owned child window"
-)]
 async fn middle(client: &mut Client, window: isize, message: u32, x: i32, y: i32) -> Value {
-    client.take_notifications();
-    unsafe {
-        PostMessageW(
-            Some(HWND(window as *mut _)),
-            message,
-            WPARAM(if message == WM_MBUTTONDOWN { 16 } else { 0 }),
-            LPARAM(((x & 0xffff) | ((y & 0xffff) << 16)) as isize),
-        )
-    }
-    .unwrap();
-    loop {
-        let event = client.message().await;
-        if event["method"] == "view.pointer" {
-            return event["params"].clone();
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-async fn middle(client: &mut Client, _window: isize, message: u32, x: i32, y: i32) -> Value {
     let keys = if message == WM_MBUTTONDOWN { 16 } else { 0 };
-    told(client, message, (x, y), keys).await
+    keyed(client, window, message, (x, y), keys).await
 }
 
 async fn shown(client: &mut Client, window: isize, revision: &Value) {
@@ -1067,7 +1022,7 @@ async fn native_curve_clicks_draw_in_a_row_on_one_binding_waiting_only_for_each_
     assert!((curve_value(&points[3], "position", "x") - (52.5 - 64.0) / 72.0).abs() < 1e-6);
 }
 
-/// A native left message with the given `MK_*` key bits (Shift is 4) in its WPARAM.
+/// A native mouse message with the given `MK_*` key bits (Shift is 4) in its WPARAM.
 #[cfg(windows)]
 #[allow(
     unsafe_code,
@@ -1090,11 +1045,29 @@ async fn keyed(
         )
     }
     .unwrap();
+    let (kind, button) = pointer_action(message);
+    let deadline = Instant::now() + WAIT;
     loop {
-        let event = client.message().await;
-        if event["method"] == "view.pointer" {
-            return event["params"].clone();
+        let note = tokio::time::timeout_at(deadline.into(), client.message())
+            .await
+            .unwrap_or_else(|_| panic!("no {kind} at ({x}, {y})"));
+        if note["method"] != "view.pointer" {
+            continue;
         }
+        let event = &note["params"];
+        assert_eq!(event["monitor"], "timeline", "{event}");
+        // A posted move leaves the physical cursor where it was. Windows may
+        // report a leave before the next post, which has its own event id.
+        if event["kind"] == "leave" {
+            assert_eq!(event["inside"], false, "{event}");
+            assert_eq!(event["buttons"], json!([]), "{event}");
+            continue;
+        }
+        assert_eq!(event["kind"], kind, "{event}");
+        assert_eq!(event["button"], json!(button), "{event}");
+        assert_eq!(event["window"], json!({"x":x,"y":y}), "{event}");
+        assert_eq!(event["shift"], keys & 4 != 0, "{event}");
+        return event.clone();
     }
 }
 

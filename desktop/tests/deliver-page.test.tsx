@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineBridge } from '../src/bridge';
 import { appliedTo } from '../src/studio/deliver/mockDeliver';
+import { expectRendererRequest } from './rendererRequests';
 import { NAME_DELAY_MS } from '../src/studio/deliver/useNamePreview';
 import { cannedPreview } from '../src/studio/deliver/vivid/canned';
 import { targetCode } from '../src/studio/deliver/vivid/model';
@@ -45,10 +46,11 @@ const job = (id: string, status: RenderJob['status'], more: Partial<RenderJob> =
 const named = (more: Partial<QueueNamed> = {}): QueueNamed => ({ name: null, files: more.name ? [more.name] : [], exists: [], duplicate: null, variables: [], placed: true, ...more });
 
 function setup(given: {
-  queue?: RenderQueue; frame?: number; color?: Partial<ColorSettings>; selected?: Timeline | null;
+  personal?: RenderPreset; queue?: RenderQueue; frame?: number; color?: Partial<ColorSettings>; selected?: Timeline | null;
   /** What the shell answers of the name of a job; without it the shell has no such call, as the replay of an older shell has none. */
   name?: (asked: QueueNameAsked) => Promise<unknown>;
 } = {}) {
+  const catalog = given.personal ? [...presets, given.personal] : presets;
   const selected = given.selected === undefined ? film() : given.selected;
   const listeners = new Set<(event: EngineEvent) => void>();
   const monitor = {
@@ -61,8 +63,9 @@ function setup(given: {
     const refusal = refusals.get(method);
     if (refusal) return { ok: false as const, error: refusal };
     if (method === 'render.queue.list') return { ok: true as const, result: given.queue ?? { jobs: [], running: false, serial: 1 } };
-    if (method === 'render.presets.list') return { ok: true as const, result: { presets, unusable: [] } };
-    if (method === 'render.presets.apply') return { ok: true as const, result: appliedTo(presets.find(each => each.id === params!.preset)!, selected!) };
+    if (method === 'render.presets.list') return { ok: true as const, result: { presets: catalog, unusable: [] } };
+    if (method === 'render.presets.apply') return { ok: true as const, result: appliedTo(catalog.find(each => each.id === params!.preset)!, selected!) };
+    if (method === 'render.presets.rename') return { ok: true as const, result: { ...given.personal, name: params!.name } };
     if (method === 'render.presets.save') return { ok: true as const, result: { id: params!.name, builtin: false, group: 'user', name: params!.name, extension: params!.extension, settings: params!.settings, quick_export: params!.quick_export } };
     if (method === 'audio.standards') return { ok: true as const, result: { standards: [{ id: 'ebu-r128', name: 'EBU R128', target: -23 }, { id: 'spotify', name: 'Spotify', target: -14 }] } };
     if (method === 'render.hdr.preview') return { ok: true as const, result: cannedPreview(params ?? {}) };
@@ -74,7 +77,7 @@ function setup(given: {
     chooseDeliverFolder: vi.fn(async (_asked: unknown) => ({ ok: true as const, result: { folder: 'folder-2', path: 'D:\\Masters' } })),
     chooseWatermark: vi.fn(async (_asked: unknown) => ({ ok: true as const, result: { image: 'watermark-1', name: 'logo.png' } })),
     revealQueueJob: vi.fn(async (_job: string) => true),
-    importRenderPresets: vi.fn(async (_asked: unknown) => ({ ok: true as const, result: null })),
+    importRenderPresets: vi.fn<NonNullable<EngineBridge['importRenderPresets']>>(async () => ({ ok: true, result: null })),
     exportRenderPresets: vi.fn(async (_asked: unknown) => ({ ok: true as const, result: { path: 'C:\\x.json', presets: 1 } })),
     ...(given.name === undefined ? {} : { nameQueueJob: given.name }),
   };
@@ -104,7 +107,7 @@ describe('the Deliver page', () => {
     const { call } = setup();
     await settle();
     expect(screen.getByRole('region', { name: 'Render settings' })).toBeDefined();
-    expect(screen.getByRole('region', { name: 'Render queue' })).toBeDefined();
+    expect(screen.getByRole('region', { name: 'Render Queue' })).toBeDefined();
     expect(field('deliver-queue-none').textContent).toBe('No job in the render queue');
     expect(document.querySelector<HTMLElement>('.timeline')!.dataset.readOnly).toBe('true');
     // A timeline that only shows has no tool bar, and its clips are not chosen.
@@ -162,6 +165,7 @@ describe('the Deliver page', () => {
     choose('deliver-preset', 'builtin:youtube_1080p');
     await settle();
     expect(asked('render.presets.apply')).toEqual([{ preset: 'builtin:youtube_1080p', timeline: 't1' }]);
+    expectRendererRequest('render.presets.apply', asked('render.presets.apply')[0]);
     expect(select('deliver-codec').value).toBe('h264');
     expect(select('deliver-profile').value).toBe('high');
     expect(select('deliver-size').value).toBe('1920x1080');
@@ -196,7 +200,7 @@ describe('the Deliver page', () => {
     await settle();
     expect(shell.addToQueue).toHaveBeenCalledTimes(1);
     expect(shell.addToQueue.mock.calls[0][0]).toEqual({
-      language: 'en', folder: null, utc_offset: expect.any(Number),
+      language: 'en', folder: 'folder-2', utc_offset: expect.any(Number),
       // The subtitle track that the timeline shows goes out, as SRT, until another is checked.
       jobs: [{ options: { timeline: 't1', subtitle_tracks: ['S1'], codec: 'h264', quality: 'high' }, file: '{timeline}', extension: 'mp4' }],
     });
@@ -435,6 +439,7 @@ describe('the Deliver page', () => {
     fireEvent.click(panel().getByRole('radio', { name: 'Base' }));
     choose('deliver-light', 'given');
     fireEvent.change(field('deliver-max-cll'), { target: { value: '1200' } });
+    fireEvent.blur(field('deliver-max-cll'));
     fireEvent.click(field('deliver-add'));
     await settle();
     expect(added(pq.shell).jobs[0].options).toMatchObject({ codec: 'hevc', profile: 'main10' });
@@ -521,7 +526,7 @@ describe('the Deliver page', () => {
     answers.push(() => ({ ok: false, error: { code: -32602, message: 'the name of a device', data: { reason: 'device' } } }));
     fireEvent.change(field('deliver-file-name'), { target: { value: 'CON' } });
     await wait();
-    expect(field<HTMLElement>('deliver-preview-refused').textContent).toBe('the name of a device');
+    expect(field<HTMLElement>('deliver-preview-refused').textContent).toBe('The export could not be completed: the name of a device');
     expect(field('deliver-file-name').getAttribute('aria-invalid')).toBe('true');
     expect(field('deliver-preview-name')).toBeNull();
     answers.push(() => ({ ok: false, error: { code: -32602, message: 'x', data: { reason: 'variable', variable: 'reel' } } }));
@@ -594,6 +599,7 @@ describe('the Deliver page', () => {
     fireEvent.change(field('deliver-file-name'), { target: { value: 'rushes' } });
     fireEvent.change(field('deliver-clip-name'), { target: { value: '{timeline}_{clip}' } });
     fireEvent.change(field('deliver-handles'), { target: { value: '12' } });
+    fireEvent.blur(field('deliver-handles'));
     fireEvent.click(field('deliver-add'));
     await settle();
     expect(added(shell).jobs[0]).toMatchObject({ file: 'rushes', extension: 'mp4', options: { mode: 'clips', clips: { handles: 12, name: '{timeline}_{clip}' }, subtitle_tracks: [] } });
@@ -687,12 +693,13 @@ describe('the Deliver page', () => {
     fireEvent.click(field('deliver-preset-name-done'));
     await settle();
     // What the engine refused is said beside the name, which stays to be written anew.
-    expect(field<HTMLElement>('deliver-preset-problem').textContent).toBe('a preset has that name already');
+    expect(field<HTMLElement>('deliver-preset-problem').textContent).toBe('A preset with that name already exists');
     expect(field('deliver-preset-name')).not.toBeNull();
     refusals.clear();
     fireEvent.keyDown(field('deliver-preset-name'), { key: 'Enter' });
     await settle();
     expect(asked('render.presets.save').at(-1)).toEqual({ name: 'Mine', extension: 'mp4', settings: { codec: 'hevc', quality: 'high' }, quick_export: true });
+    expectRendererRequest('render.presets.save', asked('render.presets.save').at(-1));
     expect(field('deliver-preset-naming')).toBeNull();
     expect(field('deliver-preset-problem')).toBeNull();
   });
@@ -718,17 +725,17 @@ describe('the Render Queue', () => {
       job('job-4', 'failed', { error: 'no encoder of HEVC opens' }), job('job-5', 'interrupted', { error: 'the engine ended while this job rendered' }),
     ], true));
     expect(jobs().map(each => each.dataset.status)).toEqual(['done', 'rendering', 'queued', 'failed', 'interrupted']);
-    expect(card('job-4').querySelector('[data-test="deliver-job-error"]')!.textContent).toBe('no encoder of HEVC opens');
+    expect(card('job-4').querySelector('[data-test="deliver-job-error"]')!.textContent).toBe('The export could not be completed · no encoder of HEVC opens');
     expect(card('job-5').querySelector('[data-test="deliver-job-status"]')!.textContent).toBe('Interrupted: the engine ended while it rendered');
     await tell('render.queue.progress', { job: 'job-2', render: 'render-2', state: 'running', frame: 50, frames: 200, fps: 25, encoder: 'hevc_mf', fallback: true, message: 'Media Foundation wrote the film' });
     const going = card('job-2').querySelector('[data-test="deliver-job-progress"]')!;
     expect(going.querySelector('progress')!.value).toBe(0.25);
     expect(going.textContent).toBe('25% · 25.0 fps · Time left 00:06');
     expect(card('job-2').querySelector('[data-test="deliver-job-encoder"]')!.textContent).toBe('Encoder: hevc_mf · Not the encoder that was asked for');
-    expect(card('job-2').querySelector('[data-test="deliver-job-message"]')!.textContent).toBe('Media Foundation wrote the film');
+    expect(card('job-2').querySelector('[data-test="deliver-job-message"]')!.textContent).toBe('The graphics card has no encoder for this video, so Windows encoded it (Media Foundation). That is slower, and the file is the one you asked for. Media Foundation wrote the film');
     // While the film is drawn once to be measured, that is said.
     await tell('render.queue.progress', { job: 'job-2', render: 'render-2', state: 'running', frame: 0, frames: 200, fps: 0, light_pass: { frame: 100, frames: 200 } });
-    expect(card('job-2').querySelector('[data-test="deliver-job-progress"]')!.textContent).toBe('50% · Measuring first');
+    expect(card('job-2').querySelector('[data-test="deliver-job-progress"]')!.textContent).toBe('50% · Measuring HDR brightness');
   });
 
   it('shows of a job of clips the folder of its films, how many it writes, and those that it has written', async () => {
@@ -806,6 +813,10 @@ describe('the Render Queue', () => {
     expect(asked('render.queue.start').at(-1)).toEqual({ jobs: ['job-3'] });
     fireEvent.click(field('deliver-retry-selected'));
     expect(asked('render.queue.retry')).toEqual([{ jobs: ['job-4'] }]);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true).mockReturnValueOnce(false);
+    fireEvent.click(field('deliver-remove-selected'));
+    expect(asked('render.queue.remove')).toEqual([]);
+    expect(confirm).toHaveBeenCalledWith('Remove · 2?');
     fireEvent.click(field('deliver-remove-selected'));
     expect(asked('render.queue.remove')).toEqual([{ jobs: ['job-3', 'job-4'] }]);
     fireEvent.click(field('deliver-clear-finished'));
@@ -821,6 +832,10 @@ describe('the Render Queue', () => {
     fireEvent.click(within(card('job-2')).getByRole('button', { name: 'Move up Cut job-2' }));
     fireEvent.click(within(card('job-2')).getByRole('button', { name: 'Move down Cut job-2' }));
     expect(asked('render.queue.reorder')).toEqual([{ jobs: ['job-2', 'job-1', 'job-3', 'job-4'] }, { jobs: ['job-1', 'job-3', 'job-2', 'job-4'] }]);
+    for (const action of ['retry', 'remove', 'clear', 'reorder']) {
+      const method = 'render.queue.' + action;
+      expectRendererRequest(method, asked(method)[0]);
+    }
     fireEvent.click(within(card('job-1')).getByRole('button', { name: 'Show in folder Cut job-1' }));
     await settle();
     expect(shell.revealQueueJob).toHaveBeenCalledWith('job-1');
@@ -841,6 +856,7 @@ describe('the Render Queue', () => {
     expect(within(card('job-2')).getByRole('button', { name: 'Change job Cut job-2' })).toHaveProperty('disabled', true);
     fireEvent.click(field('deliver-stop'));
     expect(asked('render.queue.stop')).toEqual([{}]);
+    expectRendererRequest('render.queue.stop', asked('render.queue.stop')[0]);
     // What the engine refuses is said in the words of the page.
     refusals.set('render.queue.start', { code: -32001, message: 'no job waits', data: { reason: 'empty' } });
     await tell('render.queue.changed', queue(9, [job('job-3', 'queued')]));
@@ -873,7 +889,7 @@ describe('the Render Queue', () => {
     fireEvent.click(field('deliver-update'));
     await settle();
     expect(shell.changeQueueJob).toHaveBeenCalledWith({
-      job: 'job-2', folder: null, name: 'Opening', preset: 'YouTube 1080p',
+      job: 'job-2', folder: null, name: 'Opening',
       change: {
         options: { timeline: 't1', subtitle_tracks: ['S2'], range: { from: 10, to: 40 }, audio: { bus: 'B1' }, codec: 'hevc', quality: 'high' },
         file: '{timeline}_open', extension: 'mov', replace: true,
@@ -906,9 +922,9 @@ describe('the Render Queue', () => {
     // A refusal is said by its reason where the page has words for it, else as it was said.
     const t = (key: string) => key;
     expect(refusalWords(new EngineError({ code: -32001, message: 'x', data: { reason: 'duplicate' } }), t as never)).toContain('Another job that waits writes the same file');
-    expect(refusalWords({ code: -32602, message: 'a size cannot be', data: { reason: 'size' } }, t as never)).toBe('a size cannot be');
+    expect(refusalWords({ code: -32602, message: 'a size cannot be', data: { reason: 'size' } }, t as never)).toBe('Check the export settings and the selected format');
     expect(refusalWords(new Error("Error invoking remote method 'clavilux:engine-queue-add': Error: Name 1 to 64 jobs to add to the render queue."), t as never))
-      .toBe('Name 1 to 64 jobs to add to the render queue.');
+      .toBe('The export could not be completed: Name 1 to 64 jobs to add to the render queue.');
   });
 });
 
@@ -933,5 +949,50 @@ describe('the Deliver page in a narrow studio', () => {
     expect(narrow).toContain('overflow-y: auto;');
     expect(narrow).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);');
     expect(narrow.replace(/\s+/g, ' ')).toContain('grid-template-areas: "bar bar" "viewer viewer" "timeline timeline" "settings queue";');
+  });
+});
+
+describe('managing user presets on the Deliver page', () => {
+  const personal: RenderPreset = { ...presets[0], id: 'my-preset', name: 'My preset', group: 'user', builtin: false };
+  it.each(['rename', 'remove'])('confirms, reports errors and retries %s', async action => {
+    const { asked, refusals } = setup({ personal });
+    await settle();
+    choose('deliver-preset', personal.id);
+    await settle();
+    const method = 'render.presets.' + action;
+    const show = () => fireEvent.click(field('deliver-preset-' + action));
+    const confirm = action === 'rename' ? 'deliver-preset-name-done' : 'deliver-preset-remove-yes';
+    show();
+    fireEvent.click(within(field(confirm).parentElement!).getByRole('button', { name: 'Cancel' }));
+    expect(asked(method)).toEqual([]);
+    show();
+    if (action === 'rename') fireEvent.change(field('deliver-preset-name'), { target: { value: '  Studio master  ' } });
+    refusals.set(method, { code: -32001, message: 'Preset is busy', data: {} });
+    fireEvent.click(field(confirm));
+    await settle();
+    expect(field('deliver-preset-problem').textContent).toContain('Preset is busy');
+    refusals.clear();
+    fireEvent.click(field(confirm));
+    await settle();
+    const request = { preset: personal.id, ...(action === 'rename' ? { name: 'Studio master' } : {}) };
+    expect(asked(method)).toEqual([request, request]);
+    expect(field(confirm)).toBeNull();
+    expect(field('deliver-preset-problem')).toBeNull();
+  });
+
+  it('handles cancelled, refused and accepted imports from the system picker', async () => {
+    const { shell, asked } = setup();
+    const run = async () => { fireEvent.click(field('deliver-preset-import')); await settle(); };
+    await settle();
+    await run();
+    expect(asked('render.presets.import')).toEqual([]);
+    expect(field('deliver-preset-problem')).toBeNull();
+    shell.importRenderPresets.mockRejectedValueOnce(new Error('Unreadable file'));
+    await run();
+    expect(field('deliver-preset-problem').textContent).toContain('Unreadable file');
+    shell.importRenderPresets.mockResolvedValueOnce({ ok: true, result: { imported: [personal] } });
+    await run();
+    expect(shell.importRenderPresets).toHaveBeenLastCalledWith({ language: 'en' });
+    expect(field('deliver-preset-problem')).toBeNull();
   });
 });

@@ -112,7 +112,7 @@ describe('the package of Windows', () => {
   it('is asked of the packager as before, with nothing of macOS', async () => {
     const options = await packagedOn('win32');
     expect(Object.keys(options).sort()).toEqual([
-      'appBundleId', 'appCategoryType', 'appVersion', 'arch', 'asar', 'buildVersion', 'dir', 'electronVersion', 'executableName', 'icon',
+      'appBundleId', 'appCategoryType', 'appCopyright', 'appVersion', 'arch', 'asar', 'buildVersion', 'dir', 'electronVersion', 'executableName', 'icon',
       'ignore', 'name', 'out', 'overwrite', 'platform', 'prune', 'win32metadata',
     ]);
     expect(options).toMatchObject({

@@ -86,7 +86,9 @@ async def test_problems_report_an_invalid_config(ctx: Context) -> None:
     await ctx.settled()
 
     (problem,) = composition.problems()
-    assert problem.startswith("clock (compose_demo.clock) failed: ValidationError: ")
+    assert problem.startswith(
+        "clock (compose_demo.clock) failed: now: Input should be a valid integer"
+    )
     assert "now" in problem
 
 

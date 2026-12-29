@@ -65,6 +65,7 @@
 }
 
 /* The angle whose picture the clip under the playhead shows, as the engine outlines its cell. */
+.multicam-angle-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .multicam-angles button[aria-pressed='true'] {
   color: var(--moon-1);
   box-shadow: inset 0 0 0 2px var(--bad);
@@ -77,7 +78,7 @@
 
 .multicam-number {
   font-variant-numeric: tabular-nums;
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .multicam-none,

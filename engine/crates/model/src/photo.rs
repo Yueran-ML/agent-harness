@@ -769,6 +769,9 @@ pub fn upright_still(media: &Media) -> Option<(u32, u32)> {
 /// `photo_node_place`).
 pub fn check_grade(grade: &Grade) -> Result<(), OpError> {
     crate::grade::check_photo_node(grade)?;
+    // A clip-only mask or plate has frame references of its own. Report the
+    // unsupported effect before testing for ordinary animated settings.
+    crate::grade::ai::check_none(grade, "photo")?;
     if grade.has_keys() {
         return Err(OpError::OutOfRange { what: "photo_keys" });
     }
@@ -781,7 +784,7 @@ pub fn check_grade(grade: &Grade) -> Result<(), OpError> {
             what: "photo_tracking",
         });
     }
-    crate::grade::ai::check_none(grade, "photo")
+    Ok(())
 }
 
 #[cfg(test)]

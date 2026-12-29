@@ -195,7 +195,9 @@ def made_thinking(home: Path, given: Mapping[str, object]) -> dict[str, object]:
         chosen = store.settings(home)
         if chosen is None:
             raise WecomError("no bot of WeCom is set up", code="NONE")
-        store.save(home, chosen.model_copy(update={"model": model, "effort": effort}))
+        update = {"model": model, "effort": effort}
+        update["model_provider"] = thinking.provider(home) if model else None
+        store.save(home, chosen.model_copy(update=update))
     return {"model": model, "effort": effort}
 
 

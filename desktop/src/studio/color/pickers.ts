@@ -207,6 +207,7 @@ export function usePickerDrags(sample: ((x: number, y: number) => Promise<Rgb | 
   // Escape while a drag goes on puts back what it made (as the controls of the palettes do).
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const going = drag.current;
       if (event.key !== 'Escape' || !going || going.run.done) return;
       event.preventDefault(); event.stopPropagation();
@@ -217,6 +218,10 @@ export function usePickerDrags(sample: ((x: number, y: number) => Promise<Rgb | 
   }, []);
   return useCallback((pointer: ViewPointer) => {
     const going = drag.current;
+    if (pointer.inside === false && pointer.kind !== 'cancel') {
+      if (pointer.kind === 'up' && pointer.button === 'left') going?.run.release();
+      return;
+    }
     if (pointer.kind === 'down') {
       if (pointer.button !== 'left' || pointer.x === null || pointer.y === null || now.current.sample === null) return;
       going?.run.cancel();

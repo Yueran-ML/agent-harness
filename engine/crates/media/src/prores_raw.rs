@@ -126,6 +126,7 @@ const STOPS: f64 = 5.0;
 
 /// How many decoded frames a clip keeps, to be developed again with other settings.
 const KEPT: usize = 4;
+const MOSAIC_BYTES: usize = 128 * 1024 * 1024;
 
 /// A fraction as libav writes it (`AVRational`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -940,10 +941,17 @@ impl Clip {
         };
         let mut kept = lock(&self.kept);
         kept.retain(|(at, _)| *at != frame);
-        if kept.len() >= KEPT {
+        kept.push((frame, made.clone()));
+        while kept.len() > 1
+            && (kept.len() > KEPT
+                || kept
+                    .iter()
+                    .map(|(_, raw)| std::mem::size_of_val(raw.mosaic.samples.as_slice()))
+                    .sum::<usize>()
+                    > MOSAIC_BYTES)
+        {
             kept.remove(0);
         }
-        kept.push((frame, made.clone()));
         Ok(made)
     }
 }

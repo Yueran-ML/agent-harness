@@ -411,6 +411,7 @@ fn relight_uniform(settings: &Relight, nominal: (u32, u32), reads: [bool; 3]) ->
         (limited, READS_MASK),
         (settings.preview, SHOWS_MAP),
         (settings.output_surface_map, SECOND_VIEW),
+        (settings.color_lighting, 512),
     ]);
     uniform[2] = aspect as f32;
     uniform[3] = match settings.light {
@@ -440,6 +441,19 @@ fn relight_uniform(settings: &Relight, nominal: (u32, u32), reads: [bool; 3]) ->
     uniform[17] = attenuation(settings.falloff, settings.reach) as f32;
     uniform[18] = settings.contrast.clamp(0.0, 2.0) as f32;
     uniform[19] = DEPTH_SPAN;
+    if settings.color_lighting {
+        let p = crate::grade::effects::relight::params(settings, 0.0, None);
+        if settings.light == LightKind::Directional {
+            uniform[4..7].copy_from_slice(&p[1][..3]);
+        }
+        uniform[12] = p[2][2];
+        uniform[13] = p[2][3];
+        uniform[14] = p[4][3];
+        uniform[16] = p[3][1];
+        uniform[17] = p[3][2] / (p[4][0] * p[4][0]);
+        uniform[18] = p[4][1];
+        uniform[19] = p[5][1];
+    }
     uniform
 }
 
@@ -1041,7 +1055,15 @@ mod tests {
         }
         let normal = normal.map(|value| value / size);
         let as_f32 = |v: [f64; 3]| v.map(|value| value as f32);
-        let mut towards_light = as_f32(towards(settings.azimuth, settings.elevation));
+        let mut towards_light = if settings.color_lighting {
+            as_f32(crate::grade::effects::relight::direction(
+                settings.azimuth,
+                settings.elevation,
+            ))
+        } else {
+            as_f32(towards(settings.azimuth, settings.elevation))
+        };
+        let p = crate::grade::effects::relight::params(settings, 0.0, None);
         let mut reached = 1.0;
         if settings.light != LightKind::Directional {
             let source = as_f32(placed(settings.position, f64::from(aspect)));
@@ -1058,7 +1080,11 @@ mod tests {
             } else {
                 [0.0, 0.0, 1.0]
             };
-            let k = attenuation(settings.falloff, settings.reach) as f32;
+            let k = if settings.color_lighting {
+                p[3][2] / p[4][0].powi(2)
+            } else {
+                attenuation(settings.falloff, settings.reach) as f32
+            };
             reached = 1.0 / (1.0 + k * apart * apart);
             if settings.light == LightKind::Spot {
                 let axis = as_f32(spot_axis(
@@ -1084,7 +1110,11 @@ mod tests {
         }
         let wrap = settings.shadow_softness as f32;
         let mut diffuse = ((dot(normal, towards_light) + wrap) / (1.0 + wrap)).max(0.0);
-        let power = diffuse_power(settings.diffuse_softness) as f32;
+        let power = if settings.color_lighting {
+            p[3][1]
+        } else {
+            diffuse_power(settings.diffuse_softness) as f32
+        };
         if power != 1.0 && diffuse > 0.0 {
             diffuse = diffuse.powf(power);
         }
@@ -1092,14 +1122,21 @@ mod tests {
         let across = length(halfway);
         let gloss = (settings.brightness * settings.glossiness) as f32;
         let mut specular = 0.0;
-        if gloss > 0.0 && across > 1e-6 {
+        if gloss > 0.0
+            && across > 1e-6
+            && (!settings.color_lighting || (dot(normal, towards_light) > 0.0 && across > 1e-4))
+        {
             let facing = dot(normal, halfway.map(|value| value / across)).max(0.0);
             if facing > 0.0 {
                 specular = facing.powf(shininess(settings.specularity) as f32);
             }
         }
         let scale = (settings.brightness * settings.diffuse_brightness) as f32;
-        let mut lit = ((scale * diffuse + gloss * specular) * reached).clamp(0.0, 1.0);
+        let raw = (scale * diffuse + gloss * specular) * reached;
+        if settings.color_lighting {
+            return ((raw - 0.5) * p[4][1] + 0.5).clamp(0.0, 1.0);
+        }
+        let mut lit = raw.clamp(0.0, 1.0);
         let contrast = settings.contrast as f32;
         if contrast != 1.0 && lit > 0.0 {
             lit = lit.powf(contrast);

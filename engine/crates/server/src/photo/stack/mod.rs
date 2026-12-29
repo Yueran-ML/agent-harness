@@ -129,7 +129,7 @@ impl Doing for StackParts<'_> {
         place: Place,
         missing: &mut bool,
     ) -> Result<bool, Fault> {
-        beauty::apply(self, settings, c, place.rect, place.level, missing)
+        beauty::apply(self, settings, c, place.rect, place.level, missing, None)
     }
 
     fn reshape(&mut self, settings: &Reshape) -> Result<Option<Arc<reshape::ReshapeField>>, Fault> {
@@ -801,16 +801,16 @@ fn unread_of(layer: &Layer, what: &str, hash: &Hash) -> Fault {
             layer.id, hash.0
         ),
     )
-    .with_data(json!({"reason": "missing_pixels", "hash": hash.0}))
+    .with_data(json!({"reason": "missing_pixels", "hash": hash.0, "layer": layer.id, "what": what}))
 }
 
 /// `made`, put together of layers, where nothing of them was `missing`.
 ///
 /// # Errors
 /// Something was (`missing_pixels`).
-fn complete((made, missing): (Plane<[f32; 4]>, bool)) -> Result<Plane<[f32; 4]>, Fault> {
-    if missing {
-        return Err(unread());
+fn complete((made, missing): (Plane<[f32; 4]>, Option<Fault>)) -> Result<Plane<[f32; 4]>, Fault> {
+    if let Some(problem) = missing {
+        return Err(problem);
     }
     Ok(made)
 }
@@ -833,7 +833,7 @@ fn composited(
     until: usize,
     rect: Rect,
     level: u32,
-) -> Result<(Plane<[f32; 4]>, bool), Fault> {
+) -> Result<(Plane<[f32; 4]>, Option<Fault>), Fault> {
     let layers = shown_until(parts.look, until);
     let shape = shape_of(parts, level)?;
     let reach = i64::from(reach_of(&layers, level, units_of(shape, level)));
@@ -854,7 +854,7 @@ fn composited(
         let mut run = Run::new(store, &mut cache, shape);
         let place = Place { rect: made, level };
         let composite = compose::layers(&mut run, parts, &layers, base, place);
-        (composite, run.missing)
+        (composite, run.problem)
     };
     parts.drawer.put_stack(cache);
     Ok((compose::cut(&composite?, made, rect), missing))
@@ -895,6 +895,79 @@ pub fn apply_complete(
     applied(parts, base, layers, rect, level).and_then(complete)
 }
 
+struct Pair<'a, 'b> {
+    parts: &'a mut StackParts<'b>,
+    lower: &'a Layer,
+}
+
+impl Doing for Pair<'_, '_> {
+    fn adjust(
+        &mut self,
+        layer: &str,
+        grade: &Grade,
+        c: &Plane<[f32; 4]>,
+        place: Place,
+        shape: Shape,
+    ) -> Result<Option<Plane<[f32; 4]>>, Fault> {
+        self.parts.adjust(layer, grade, c, place, shape)
+    }
+
+    fn beauty(
+        &mut self,
+        settings: &Beauty,
+        c: &mut Plane<[f32; 4]>,
+        place: Place,
+        missing: &mut bool,
+    ) -> Result<bool, Fault> {
+        beauty::apply(
+            self.parts,
+            settings,
+            c,
+            place.rect,
+            place.level,
+            missing,
+            Some(self.lower),
+        )
+    }
+
+    fn reshape(&mut self, settings: &Reshape) -> Result<Option<Arc<reshape::ReshapeField>>, Fault> {
+        self.parts.reshape(settings)
+    }
+
+    fn picture_key(&mut self) -> Option<String> {
+        self.parts.picture_key()
+    }
+}
+
+/// Apply the upper layer to this lower layer alone, even for face processing
+/// that requests another rectangle or sampling level.
+pub(super) fn merge_complete(
+    parts: &mut StackParts<'_>,
+    lower: &Layer,
+    upper: &Layer,
+    base: Plane<[f32; 4]>,
+    rect: Rect,
+) -> Result<Plane<[f32; 4]>, Fault> {
+    look_again(parts, &[upper])?;
+    let shape = shape_of(parts, 0)?;
+    let store = parts.store;
+    let mut cache = parts.drawer.take_stack();
+    let (done, problem) = {
+        let mut run = Run::new(store, &mut cache, shape);
+        let mut pair = Pair { parts, lower };
+        let done = compose::layers(
+            &mut run,
+            &mut pair,
+            &[upper],
+            base,
+            Place { rect, level: 0 },
+        );
+        (done, run.problem)
+    };
+    parts.drawer.put_stack(cache);
+    complete((done?, problem))
+}
+
 /// What [`apply_layers`] makes, and whether a tile, a set or an analysis could not be read.
 ///
 /// # Errors
@@ -905,14 +978,14 @@ fn applied(
     layers: &[&Layer],
     rect: Rect,
     level: u32,
-) -> Result<(Plane<[f32; 4]>, bool), Fault> {
+) -> Result<(Plane<[f32; 4]>, Option<Fault>), Fault> {
     let shape = shape_of(parts, level)?;
     let store = parts.store;
     let mut cache = parts.drawer.take_stack();
     let (done, missing) = {
         let mut run = Run::new(store, &mut cache, shape);
         let done = compose::layers(&mut run, parts, layers, base, Place { rect, level });
-        (done, run.missing)
+        (done, run.problem)
     };
     parts.drawer.put_stack(cache);
     Ok((done?, missing))

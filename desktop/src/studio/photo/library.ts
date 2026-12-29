@@ -186,11 +186,12 @@ export type FlagFilter = 'any' | PhotoFlag;
 /** What a filter of the LightBox lets through by label: any, those with none, or one colour. */
 export type LabelFilter = 'any' | 'none' | PhotoLabel;
 /** The filters of the LightBox: a rating of at least `rating` stars (0: any), a flag and a label. */
-export interface LightBoxFilter { rating: number; flag: FlagFilter; label: LabelFilter }
+export interface LightBoxFilter { graded?: boolean; rating: number; flag: FlagFilter; label: LabelFilter }
 export const NO_FILTER: LightBoxFilter = { rating: 0, flag: 'any', label: 'any' };
 
 /** Whether a photo passes the filters of the LightBox. */
 export function passes(photo: Photo, filter: LightBoxFilter): boolean {
+  if (filter.graded !== undefined && Boolean(photo.versions[photo.version]?.grade.nodes.length) !== filter.graded) return false;
   if (photo.rating < filter.rating) return false;
   if (filter.flag !== 'any' && photo.flag !== filter.flag) return false;
   if (filter.label === 'none') return photo.label === null;
@@ -199,7 +200,7 @@ export function passes(photo: Photo, filter: LightBoxFilter): boolean {
 
 /** Whether any filter of the LightBox is on. */
 export function filtering(filter: LightBoxFilter): boolean {
-  return filter.rating > 0 || filter.flag !== 'any' || filter.label !== 'any';
+  return filter.graded !== undefined || filter.rating > 0 || filter.flag !== 'any' || filter.label !== 'any';
 }
 
 /**
@@ -270,9 +271,10 @@ export type AlbumOrder = 'earlier' | 'later' | 'first' | 'last';
  * of them is, or to its start or its end; those that lie apart come together there. Null where nothing would move.
  */
 export function moveWithin(album: PhotoAlbum, moving: readonly string[], to: AlbumOrder): Op | null {
-  const chosen = new Set(moving.filter(id => album.photos.includes(id)));
+  const chosen = new Set(moving);
   if (chosen.size === 0) return null;
   const ordered = album.photos.filter(id => chosen.has(id));
+  if (!ordered.length) return null;
   const rest = album.photos.filter(id => !chosen.has(id));
   // The place of the first of them among the others: as many of those lie before it as before it in the album.
   const now = album.photos.findIndex(id => chosen.has(id));
@@ -283,7 +285,7 @@ export function moveWithin(album: PhotoAlbum, moving: readonly string[], to: Alb
 }
 
 /**
- * What photos dropped on the filmstrip of an album do, before the photo `before` (at its end where null): those that it holds
+ * What photos dropped on the videostrip of an album do, before the photo `before` (at its end where null): those that it holds
  * are moved there in its order (`move_photos`), and those that it does not are put in after them (`put_photos`), as one
  * transaction. Nothing where they are dropped on one of themselves, or where nothing would change.
  */
@@ -348,7 +350,7 @@ export type PhotoCommand =
   | { kind: 'rating'; rating: number }
   | { kind: 'flag'; flag: PhotoFlag }
   | { kind: 'label'; label: PhotoLabel }
-  /** To the photo before or after the current one in the filmstrip (or the LightBox), the range from the anchor chosen with Shift. */
+  /** To the photo before or after the current one in the videostrip (or the LightBox), the range from the anchor chosen with Shift. */
   | { kind: 'step'; by: -1 | 1; extend: boolean }
   /** To the first or the last photo. */
   | { kind: 'end'; last: boolean; extend: boolean }
@@ -372,7 +374,7 @@ export type PhotoCommand =
 
 /**
  * The keys of the Photo page, as Lightroom's Library and Resolve's pages have them: 0 to 5 set the rating (0 takes it off); P
- * picks, X rejects and U takes the flag off; 6 to 9 set a label (`LABEL_KEYS`); ← and → go along the filmstrip, Home and End to
+ * picks, X rejects and U takes the flag off; 6 to 9 set a label (`LABEL_KEYS`); ← and → go along the videostrip, Home and End to
  * its ends, with Shift choosing the range; Ctrl+A chooses every photo shown; Delete takes the photos chosen out; G shows the
  * LightBox or the viewer and Esc leaves the LightBox; Alt with ← and → moves the photos chosen a place earlier or later in the
  * album, and with Home and End to its start or its end; Ctrl+Z and Ctrl+Shift+Z undo and redo in the one history of the engine (Ctrl+Y redoes too, not on macOS).
@@ -468,6 +470,7 @@ export function fileSize(bytes: number): string {
 /** An exposure as a camera writes it: `1/250 s`, or `2 s` and `1.5 s` from a second on. */
 export function exposureText([num, den]: readonly [number, number]): string {
   if (num <= 0 || den <= 0) return '';
+  if (num < den && den % num !== 0) return String(Number((num / den).toPrecision(4))) + ' s';
   if (num >= den) return `${Number((num / den).toFixed(1))} s`;
   return `1/${Math.round(den / num)} s`;
 }
@@ -547,7 +550,7 @@ export function timeOf(clock: string, offset: number | null): PhotoTime | null {
  * in metres within `MOST_PHOTO_ALTITUDE` where one is written; none where one of them is not so.
  */
 export function placeOf(latitude: string, longitude: string, altitude: string): PhotoLocation | null {
-  const number = (text: string) => (text.trim() === '' ? Number.NaN : Number(text.trim().replace(',', '.')));
+  const number = (text: string) => (text.trim() === '' ? Number.NaN : Number(text.normalize('NFKC').trim().replace('−', '-').replace(/[,。、]/g, '.')));
   const [north, east] = [number(latitude), number(longitude)];
   if (!Number.isFinite(north) || Math.abs(north) > 90 || !Number.isFinite(east) || Math.abs(east) > 180) return null;
   if (altitude.trim() === '') return { latitude: north, longitude: east };

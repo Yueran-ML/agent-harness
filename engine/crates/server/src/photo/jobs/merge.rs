@@ -494,6 +494,9 @@ impl Plan {
             };
             return Err(failed("layer_kind", why));
         };
+        if !lower.visible || !upper.visible {
+            return Err(failed("layer_hidden", "show both layers before merging"));
+        }
         if let Some(locked) = [lower, upper].into_iter().find(|one| one.locked) {
             return Err(failed(
                 "layer_locked",
@@ -673,6 +676,7 @@ impl<L: Lend> Doer for OnStack<'_, L> {
     }
 
     fn applied(&mut self, base: Plane<[f32; 4]>, rect: Rect) -> Result<Plane<[f32; 4]>, Fault> {
+        let lower = &self.lower;
         let (store, project, photo, look, upper) =
             (self.store, self.project, self.photo, self.look, self.upper);
         self.lend.lend(move |drawer| {
@@ -683,7 +687,7 @@ impl<L: Lend> Doer for OnStack<'_, L> {
                 photo,
                 look,
             };
-            stack::apply_complete(&mut parts, base, &[upper], rect, 0)
+            stack::merge_complete(&mut parts, lower, upper, base, rect)
         })
     }
 }
@@ -788,7 +792,10 @@ fn holds(project: &Project, photo: &str, plan: &Plan) -> bool {
     version == plan.version
         && *upper == plan.upper
         && below.is_some_and(|lower| {
-            lower.id == plan.lower.id && lower.content == plan.lower.content && !lower.locked
+            lower.id == plan.lower.id
+                && lower.content == plan.lower.content
+                && lower.visible
+                && !lower.locked
         })
 }
 
@@ -832,6 +839,13 @@ pub fn run(
     photo: &str,
     params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
+    if !params.as_object().is_some_and(|object| {
+        object
+            .keys()
+            .all(|name| matches!(name.as_str(), "kind" | "layer"))
+    }) {
+        return Err(failed("params", "merge accepts only kind and layer"));
+    }
     let layer = params.get("layer").and_then(Value::as_str).ok_or_else(|| {
         failed(
             "params",
@@ -1590,7 +1604,7 @@ mod tests {
     }
 
     #[test]
-    fn a_merge_of_a_beauty_layer_fails_as_missing_pixels_where_what_it_heals_from_cannot_be_read() {
+    fn a_beauty_merge_reads_only_the_target_layer_even_when_a_spot_reaches_past_it() {
         let Some(gpu) = clavilux_compose::gpu_for_tests() else {
             return;
         };
@@ -1600,8 +1614,8 @@ mod tests {
         let still = crate::photo::tests::project(&path, (40, 30), 0, false);
         let store = Store::in_memory();
         let there = stored(&store, &Plane::new(40, 30, GREEN));
-        // The lower layer lies in a corner, and what is about the spot reaches past it: there all
-        // that lies below the beauty layer is put together again, the lowest layer with it.
+        // The spot overlaps the edge of the merge target. The extra samples must
+        // stay transparent there even if another layer is visible underneath.
         let lower = stored(&store, &Plane::new(8, 8, BLUE));
         let analysis = Analysis {
             key: analysis_key(&still, "p1").unwrap(),
@@ -1617,10 +1631,10 @@ mod tests {
             ..samples::plain(Some(Hash(store.put_analysis(&json).unwrap().hex())))
         };
         let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
-        let mut merge = |lowest: Hash| {
+        let mut merge = |lowest: Hash, target: Hash| {
             let stack = vec![
                 pixel_layer("y1", lowest, Affine::IDENTITY),
-                pixel_layer("y2", lower.clone(), Affine::IDENTITY),
+                pixel_layer("y2", target, Affine::IDENTITY),
                 layer("y3", LayerContent::Beauty(Box::new(beauty.clone()))),
                 grade_layer(),
             ];
@@ -1628,8 +1642,11 @@ mod tests {
             let plan = Plan::of(project.photos[0].current().unwrap(), 0, "y3").unwrap();
             merged_on_stack(&store, &mut drawer, &project, &plan, (40, 30))
         };
-        assert!(merge(there).unwrap().is_some());
-        let failed = merge(Hash("ab".repeat(32))).unwrap_err();
+        let missing = Hash("ab".repeat(32));
+        let expected = merge(there.clone(), lower.clone()).unwrap().unwrap();
+        let actual = merge(missing.clone(), lower).unwrap().unwrap();
+        assert_eq!(actual, expected);
+        let failed = merge(there, missing).unwrap_err();
         assert_eq!(failed.reason, "missing_pixels");
     }
 }

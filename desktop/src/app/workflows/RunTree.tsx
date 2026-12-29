@@ -3,15 +3,14 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Usage, WorkflowAgent, WorkflowAgentState, WorkflowPhase } from '../../protocol';
 import type { WorkflowsLabel } from '../../messages/workflows';
 import { useWindowed } from '../../studio/useWindowed';
-import { itemsIn } from '../../studio/windowing';
 import { useWords } from '../locale';
 import { colonAfter } from '../../messages/spacing';
+import { workflowExplanation } from './explanation';
 import { countOf } from '../tell';
 import { PhaseBar, useRunClock } from './RunCard';
 import { grouped, isLive, moneyText, rowsShown, stateKey, type RowFilter, type RunTreeProps } from './runs';
 
-/** A phase heading and an agent each occupy one fixed slot in the scroll window. */
-const ROW_HEIGHT = 152;
+
 const terminal: ReadonlySet<WorkflowAgentState> = new Set(['done', 'failed', 'skipped', 'stopped', 'cached', 'interrupted']);
 const filters: [RowFilter, WorkflowsLabel][] = [
   ['all', 'All'], ['running', 'Only running'], ['failed', 'Only failed'], ['waiting', 'Only waiting for you'],
@@ -26,31 +25,42 @@ const hearing: ReadonlySet<WorkflowAgentState> = new Set(['running', 'waiting', 
 /** What a person may do with an agent while its run runs. A tree given none of these offers none. */
 export interface RunTreeControls {
   /** Tell a running agent something, which it reads at its next step. */
-  onSteer?(id: string, key: string, text: string): void;
+  onSteer?(id: string, key: string, text: string): void | Promise<void>;
   /** Give a queued agent another prompt before it begins. */
-  onReprompt?(id: string, key: string, prompt: string): void;
+  onReprompt?(id: string, key: string, prompt: string): void | Promise<void>;
   /** Show what an agent that has begun did, read only. */
   onOpenAgent?(key: string): void;
 }
 
 /** What a person writes to one agent: words for a running one, or a new prompt for a queued one. */
-function SayForm({ steer, agent, onSend, onCancel }: { steer: boolean; agent: string; onSend(text: string): void; onCancel(): void }) {
+function SayForm({ steer, agent, onSend, onCancel, enabled }: { enabled: boolean; steer: boolean; agent: string; onSend(text: string): void | Promise<void>; onCancel(): void }) {
   const words = useWords();
   const labels = words.label.workflows;
   const hints = words.hint.workflows;
   const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
   const label = steer ? labels['Say something to it'] : labels['Change the prompt'];
   return <form className="workflow-say" data-test="workflow-say" aria-label={`${label}: ${agent}`} onSubmit={event => {
     event.preventDefault();
-    if (text.trim() !== '') onSend(text);
+    if (!busy && enabled && text.trim()) {
+      setBusy(true);
+      setFailure('');
+      void Promise.resolve().then(() => onSend(text)).then(onCancel, problem => {
+        setFailure(problem instanceof Error ? problem.message : String(problem));
+        setBusy(false);
+      });
+    }
   }}>
     <label>{label}
-      <textarea value={text} rows={2} required autoFocus onChange={event => setText(event.target.value)} />
+      <textarea readOnly={busy} value={text} rows={2} required autoFocus onChange={event => setText(event.target.value)} />
     </label>
     <p className="caption">{steer ? hints['The agent reads it at its next step.']
       : hints['The new prompt is used when the agent begins. Its result stays under the call of the script, so a resume reuses it.']}</p>
-    <button type="submit" className="btn" disabled={text.trim() === ''}>{steer ? labels.Send : labels['Give this prompt']}</button>
-    <button type="button" className="btn btn-quiet" onClick={onCancel}>{labels.Cancel}</button>
+    {!enabled && <p role="alert">{hints['The agent can no longer receive this message. Copy your draft before closing.']}</p>}
+    {failure && <p role="alert">{words.hint.requestFailed} {failure}</p>}
+    <button type="submit" className="btn" disabled={busy || !enabled || text.trim() === ''}>{steer ? labels.Send : labels['Give this prompt']}</button>
+    <button type="button" className="btn btn-quiet" disabled={busy} onClick={onCancel}>{labels.Cancel}</button>
   </form>;
 }
 
@@ -76,7 +86,19 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
     }
     return result;
   }, [run, rows, filter, folded]);
-  const { from: first, to: last } = itemsIn(windowed, ROW_HEIGHT, entries.length);
+  const offsets = useMemo(() => {
+    const tops = [0];
+    const narrow = windowed.width < 520;
+    for (const entry of entries) {
+      const height = entry.kind === 'phase' ? (entry.phase.detail ? 104 : 76)
+        : (narrow ? 160 : 100) + (entry.row.result || entry.row.why ? 56 : 0);
+      tops.push(tops[tops.length - 1] + height);
+    }
+    return tops;
+  }, [entries, windowed.width]);
+  const first = Math.max(0, offsets.findIndex(px => px > windowed.from) - 1);
+  const last = offsets.findIndex(px => px >= windowed.to);
+  const end = last === -1 ? entries.length : last;
   const controlled = run.here && isLive(run) && run.status !== 'stopping';
   // The form stays below the agents, out of their fixed slots, while its agent still hears it.
   const said = saying === null ? undefined : rows.find(row => row.key === saying.key);
@@ -89,10 +111,10 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
     </div>
     <div ref={windowed.ref} className="workflow-tree-window" data-test="workflow-tree-window"
       onScroll={windowed.onScroll} tabIndex={0} aria-label={labels.Phases}>
-      <div className="workflow-tree-space" style={{ height: entries.length * ROW_HEIGHT }}>
-        {entries.slice(first, last).map((entry, offset) => <div
+      <div className="workflow-tree-space" style={{ height: offsets[entries.length] }}>
+        {entries.slice(first, end).map((entry, offset) => <div
           key={entry.kind === 'phase' ? `phase:${entry.phase.title}` : `agent:${entry.row.key}`}
-          className="workflow-tree-slot" style={{ top: (first + offset) * ROW_HEIGHT, height: ROW_HEIGHT }}>
+          className="workflow-tree-slot" style={{ top: offsets[first + offset], height: offsets[first + offset + 1] - offsets[first + offset] }}>
           {entry.kind === 'phase' ? <div className="workflow-phase" data-test="workflow-phase">
             <button type="button" className="workflow-phase-toggle" aria-expanded={entry.open}
               onClick={() => setFolded(old => ({ ...old, [entry.phase.title]: entry.open }))}>
@@ -104,12 +126,14 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
           </div> : <article className="workflow-agent" data-test="workflow-agent" data-key={entry.row.key} data-state={entry.row.state}>
             <header><strong>{entry.row.label}</strong><span className="workflow-status" data-state={entry.row.state}>{labels[stateKey(entry.row.state)]}</span>
               {controlled && (entry.row.state === 'queued' || entry.row.state === 'running') &&
-                <button type="button" className="btn btn-quiet" onClick={() => onSkip(run.run_id, entry.row.key)}>{labels.Skip}</button>}
+                <button type="button" className="btn btn-quiet" onClick={() => {
+                  if (window.confirm(`${entry.row.label}\n${labels['Skip permanently?']}`)) onSkip(run.run_id, entry.row.key);
+                }}>{labels.Skip}</button>}
               {controlled && onSteer && hearing.has(entry.row.state) &&
-                <button type="button" className="btn btn-quiet" aria-expanded={saying?.key === entry.row.key && saying.steer}
+                <button type="button" className="btn btn-quiet" disabled={saying !== null} aria-expanded={saying?.key === entry.row.key && saying.steer}
                   onClick={() => setSaying({ key: entry.row.key, steer: true })}>{labels['Say something to it']}</button>}
               {controlled && onReprompt && entry.row.state === 'queued' &&
-                <button type="button" className="btn btn-quiet" aria-expanded={saying?.key === entry.row.key && !saying.steer}
+                <button type="button" className="btn btn-quiet" disabled={saying !== null} aria-expanded={saying?.key === entry.row.key && !saying.steer}
                   onClick={() => setSaying({ key: entry.row.key, steer: false })}>{labels['Change the prompt']}</button>}
               {onOpenAgent && entry.row.session_id !== null &&
                 <button type="button" className="btn btn-quiet" onClick={() => onOpenAgent(entry.row.key)}>{labels['Open the agent']}</button>}
@@ -122,7 +146,7 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
               {(entry.row.tool || entry.row.doing) && <p>{[entry.row.tool, entry.row.doing].filter(Boolean).join(' · ')}</p>}
               {entry.row.worktree && <p>{colonAfter(labels.Worktree)}<code>{entry.row.worktree}</code></p>}
               {entry.row.result !== null && <p><strong>{colonAfter(labels.Result)}</strong>{entry.row.result}</p>}
-              {entry.row.why !== null && <p><strong>{colonAfter(labels.Why)}</strong>{entry.row.why}</p>}
+              {entry.row.why !== null && <p><strong>{colonAfter(labels.Why)}</strong>{workflowExplanation(entry.row.why, words.hint.workflows)}</p>}
               {entry.row.result === null && entry.row.why === null && !entry.row.tool && !entry.row.doing && !entry.row.worktree &&
                 <p className="caption">{words.hint.workflows['Nothing is shown for this agent yet.']}</p>}
             </div>
@@ -130,12 +154,10 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
         </div>)}
       </div>
     </div>
-    {controlled && saying !== null && said !== undefined && (saying.steer ? hearing.has(said.state) : said.state === 'queued')
-      && <SayForm key={`${said.key}:${String(saying.steer)}`} steer={saying.steer} agent={said.label}
+    {saying !== null && <SayForm key={`${saying.key}:${String(saying.steer)}`} steer={saying.steer} agent={said?.label ?? saying.key}
+        enabled={controlled && !!said && (saying.steer ? hearing.has(said.state) : said.state === 'queued')}
         onCancel={() => setSaying(null)} onSend={text => {
-          if (saying.steer) onSteer?.(run.run_id, said.key, text);
-          else onReprompt?.(run.run_id, said.key, text);
-          setSaying(null);
+          return saying.steer ? onSteer?.(run.run_id, saying.key, text) : onReprompt?.(run.run_id, saying.key, text);
         }} />}
   </section>;
 }

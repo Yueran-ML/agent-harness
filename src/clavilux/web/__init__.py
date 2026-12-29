@@ -103,10 +103,10 @@ def web_tools(
             look_up=look_up,
             transport=transport,
         )
-        lines = [f"Address: {page.address}"]
+        lines = [_MATERIAL, f"Address: {page.address}"]
         if page.title:
-            lines.insert(0, f"Title: {page.title}")
-        lines += [_MATERIAL, "", page.text or "(The page has no text.)"]
+            lines.append(f"Title: {page.title[:300]}")
+        lines += ["", page.text or "(The page has no text.)"]
         if page.cut:
             lines += ["", f"(The page was longer, and was cut after {config.most_bytes} bytes.)"]
         elif page.title and len(page.text) < _FEW_WORDS:
@@ -145,6 +145,7 @@ def web_tools(
             ),
             parameters=FetchArgs,
             execute=fetched,
+            target=lambda args, run: args.url,
             effect="read",
             concurrency_safe=True,
             timeout_seconds=config.seconds + 5,
@@ -157,6 +158,7 @@ def web_tools(
             ),
             parameters=SearchArgs,
             execute=searched,
+            target=lambda args, run: args.query,
             effect="read",
             concurrency_safe=True,
             timeout_seconds=config.seconds + 5,

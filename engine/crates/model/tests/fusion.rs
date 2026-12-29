@@ -1317,11 +1317,11 @@ fn a_path_names_a_setting_of_a_node_that_takes_keys_and_keys_are_checked() {
             &project,
             set_keys("c1", "n4.color.b", keys(&[(10, 0.0), (10, 1.0)]))
         ),
-        range("background.color.b")
+        range("keys")
     );
     assert_eq!(
         refused(&project, set_keys("c1", "n3.angle", Param::Keys(vec![]))),
-        range("merge.angle")
+        range("keys")
     );
     // A splice is within the keys that there are, and leaves one at least.
     let mut keyed = project.clone();
@@ -1344,7 +1344,7 @@ fn a_path_names_a_setting_of_a_node_that_takes_keys_and_keys_are_checked() {
     );
     assert_eq!(
         refused(&keyed, splice("n3.blend", 2, 0, vec![key(15, 0.5)])),
-        range("merge.blend")
+        range("keys")
     );
 }
 
@@ -2147,6 +2147,13 @@ fn the_keys_of_a_mask_are_set_by_the_paths_of_its_settings_and_of_its_points() {
         refused(
             &project,
             splice("n6.corner_radius", 1, 0, vec![key(20, 1.5)])
+        ),
+        range("keys")
+    );
+    assert_eq!(
+        refused(
+            &project,
+            splice("n6.corner_radius", 1, 0, vec![key(4, 1.5)])
         ),
         range("rectangle.corner_radius")
     );

@@ -51,7 +51,7 @@ from clavilux.agent import CUT_OFF, replies
 from clavilux.approval import ApprovalDecidedEvent
 from clavilux.apps.cli.lines import Lines
 from clavilux.apps.cli.terminal import Terminal
-from clavilux.apps.common import how_it_ended
+from clavilux.apps.common import how_it_ended, service_error
 from clavilux.apps.terminal_text import harmless
 from clavilux.commands.compact import told as what_came_of_it
 from clavilux.compaction import CompactionEndEvent, CompactionStartEvent, Why
@@ -385,7 +385,11 @@ class Transcript:
             return [*_end(data), Text()]
         if isinstance(data, RetryEvent):
             wait = _took(data.delay_ms)
-            return [_note(f"(the request failed: {data.code}. Trying again in {wait})")]
+            message = f"the request failed: {data.code}."
+            advice = service_error(data.code)
+            if advice != data.code:
+                message += f" {advice}"
+            return [_note(f"({message} Trying again in {wait})")]
         if isinstance(data, TodoWriteEvent):
             return _things(data)
         if isinstance(data, CompactionStartEvent):

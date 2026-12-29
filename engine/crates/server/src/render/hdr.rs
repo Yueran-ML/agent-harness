@@ -376,7 +376,11 @@ impl Metering {
 
     /// Whether the film is drawn once before it is written: to measure its light where the
     /// stream carries it, or the statistics of its scenes.
-    fn wants_pass(&self) -> bool {
+    pub(super) fn vivid(&self) -> bool {
+        self.vivid.is_some()
+    }
+
+    pub(super) fn wants_pass(&self) -> bool {
         self.matrix.is_some()
             && ((self.light == Light::Pass && self.carried)
                 || self.vivid.as_ref().is_some_and(|vivid| vivid.scenes))
@@ -475,14 +479,28 @@ impl Metering {
     /// # Errors
     /// The box cannot be put into the file; or the file does not say, of every frame in the
     /// order that they are shown in, the metadata that was written of it.
-    pub(super) fn close(&mut self, part: &Path) -> Result<(), String> {
+    pub(super) fn close(
+        &mut self,
+        part: &Path,
+        mut progress: impl FnMut(&str, u64, u64) -> std::io::Result<()>,
+    ) -> Result<(), String> {
         let Some(vivid) = &self.vivid else {
             return Ok(());
         };
-        cuvv::patch_file(part)
-            .map_err(|error| format!("the film could not be said to be HDR Vivid: {error}"))?;
-        let report = vivid_check::check_file(part)
-            .map_err(|error| format!("the HDR Vivid metadata could not be read back: {error}"))?;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(part)
+            .map_err(|error| error.to_string())?;
+        cuvv::patch_reporting(&mut file, |done, total| {
+            progress("vivid_patch", done, total)
+        })
+        .map_err(|error| format!("the film could not be said to be HDR Vivid: {error}"))?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        let report = vivid_check::check_reporting(&mut file, |done, total| {
+            progress("vivid_check", done, total)
+        })
+        .map_err(|error| format!("the HDR Vivid metadata could not be read back: {error}"))?;
         let mut faults = report.faults(Some(self.written.len()));
         if faults.is_empty() {
             let wrong = report
@@ -693,6 +711,7 @@ impl Worker {
             .grading
             .update(&drawing.gpu, project, self.plan.timeline);
         let mut sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+        sources.demand(&crate::play::timeline::demand(project, timeline));
         // What models make of its clips is drawn as the film draws it (video spec §7.8).
         sources.set_video(self.video.clone(), crate::video_ai::draw::Wanted::Export);
         let mut shot = Shot::default();

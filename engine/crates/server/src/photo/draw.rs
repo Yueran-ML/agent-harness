@@ -177,6 +177,13 @@ struct Thumbnailed {
     size: (Option<u32>, u32),
 }
 
+#[derive(PartialEq)]
+pub(super) struct WandKey {
+    view: Thumbnailed,
+    all_layers: bool,
+    layer: Option<String>,
+}
+
 /// What draws photos on a card: a compositor, the colour of photos and the pictures of the
 /// library.
 pub struct Drawer {
@@ -185,6 +192,8 @@ pub struct Drawer {
     colouring: Colouring,
     library: Library,
     thumbnails: Vec<(Thumbnailed, Value)>,
+    pub(super) wand: Option<(WandKey, Arc<clavilux_pixels::Plane<[u8; 4]>>)>,
+    pub(super) faces: Vec<stack::beauty::CachedChange>,
     /// The pipeline of lens corrections, made the first time that a photo has them.
     lens: Option<clavilux_compose::lens::LensPass>,
     /// The pixel store of the project whose photos it draws, which the layers of their versions
@@ -412,6 +421,7 @@ pub fn pad_of(stages: &[&Stage], units: f32) -> u32 {
             let reach = match neighbourhood.filter {
                 Filter::Gaussian { sigma } => 3.0 * sigma[0].max(sigma[1]),
                 Filter::Box { radius } => radius[0].max(radius[1]),
+                Filter::Whole => return 65536.0,
             };
             (reach.max(0.0) * units).min(65536.0)
         })
@@ -435,6 +445,8 @@ impl Drawer {
             colouring: Colouring::new(places),
             library,
             thumbnails: Vec::new(),
+            wand: None,
+            faces: Vec::new(),
             lens: None,
             pixels,
             stack: StackCache::default(),
@@ -451,9 +463,40 @@ impl Drawer {
     pub fn set_pixels(&mut self, pixels: Arc<Store>) {
         if !Arc::ptr_eq(&self.pixels, &pixels) {
             self.pixels = pixels;
+            self.wand = None;
+            self.faces.clear();
             self.stack = StackCache::default();
             self.reshape = None;
         }
+    }
+
+    pub(super) fn wand_key(
+        &mut self,
+        project: &Project,
+        photo: &str,
+        grid: (u32, u32),
+        all_layers: bool,
+        layer: Option<&str>,
+    ) -> Result<WandKey, Fault> {
+        let (found, media) = photo_of(project, photo)?;
+        let mut look = current(found)?.clone();
+        look.selection = None;
+        let picture = self
+            .library
+            .picture(&Wanted::any(media, look.raw.as_ref()))?;
+        self.colouring.update(&self.gpu, project)?;
+        Ok(WandKey {
+            view: Thumbnailed {
+                photo: photo.to_owned(),
+                look,
+                stamp: picture.stamp,
+                upright: upright_of(media),
+                colour: self.colouring.key().cloned().expect("made by update"),
+                size: (Some(grid.0), grid.1),
+            },
+            all_layers,
+            layer: layer.map(str::to_owned),
+        })
     }
 
     /// The card that it draws on.
@@ -546,6 +589,26 @@ impl Drawer {
         Ok(framing_of(media, &picture.still, look).output)
     }
 
+    /// Ask the preview worker for a full-size negative before taking a GPU turn.
+    pub(super) fn full_ready(
+        &self,
+        preview: &mut super::still::FullPreview,
+        project: &Project,
+        photo: &str,
+        pending: Option<&Pending>,
+        scale: f64,
+    ) -> Result<bool, Fault> {
+        if geometry::level(scale, false, u32::MAX) != 0 {
+            return Ok(true);
+        }
+        let (photo, media) = photo_of(project, photo)?;
+        let look = match pending::of(pending, &photo.id, photo.version) {
+            Some(pending) => &pending.look,
+            None => current(photo)?,
+        };
+        preview.ready(&self.library, media, look.raw.as_ref())
+    }
+
     /// Draw what `request` asks of a photo of `project`. This blocks while its picture is read,
     /// where it is not kept, and while the card draws.
     ///
@@ -590,8 +653,8 @@ impl Drawer {
             .within(grid)
             .ok_or_else(|| {
                 Fault::params(format!(
-                    "{:?} is not of the photo drawn at {}×{}",
-                    request.area, grid.0, grid.1
+                    "the requested area extends outside the photo drawn at {}×{}",
+                    grid.0, grid.1
                 ))
                 .with_data(json!({"reason": "area"}))
             })?;

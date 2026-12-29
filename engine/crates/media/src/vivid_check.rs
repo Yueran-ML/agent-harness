@@ -327,6 +327,17 @@ fn sample_metadata<F: Read + Seek>(
 /// The file is not of boxes, has no track of HEVC, or its sample table does not lead to its
 /// samples; or it cannot be read.
 pub fn check_movie<F: Read + Seek>(file: &mut F) -> Result<Report, BoxError> {
+    check_reporting(file, |_, _| Ok(()))
+}
+
+/// Check a movie, reporting sample counts and allowing cancellation.
+///
+/// # Errors
+/// As for [`check_movie`], or the callback interrupted the read.
+pub fn check_reporting<F: Read + Seek>(
+    file: &mut F,
+    mut progress: impl FnMut(u64, u64) -> std::io::Result<()>,
+) -> Result<Report, BoxError> {
     let (_, moov) = cuvv::read_moov(file)?;
     let entries = cuvv::hevc_entries(&moov)?;
     let (tables, entry) = entries.first().ok_or(BoxError::NoHevc)?;
@@ -346,6 +357,7 @@ pub fn check_movie<F: Read + Seek>(file: &mut F) -> Result<Report, BoxError> {
     let shown = shown_order(&moov, tables, places.len())?;
     let mut frames = Vec::with_capacity(places.len());
     for (sample, place) in places.iter().enumerate() {
+        progress(sample as u64, places.len() as u64)?;
         let metadata = sample_metadata(file, *place, length_size).map_err(|error| match error {
             BoxError::Malformed(why) => malformed(format!("sample {sample}: {why}")),
             other => other,
@@ -356,6 +368,7 @@ pub fn check_movie<F: Read + Seek>(file: &mut F) -> Result<Report, BoxError> {
             metadata,
         });
     }
+    progress(places.len() as u64, places.len() as u64)?;
     Ok(Report {
         entry: Some(entry.kind),
         cuvv: cuvv::cuvv_of(&moov, entry),

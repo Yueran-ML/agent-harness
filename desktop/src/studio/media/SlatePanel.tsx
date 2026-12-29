@@ -5,7 +5,7 @@ import { usePoolText } from './poolWords';
 import { SLATE_FIELDS, SLATE_WORDS, slateOps, slatesOf } from './slateFields';
 
 /**
- * The camera, angle, scene, shot and take of the media chosen, to be written: a field shows what
+ * The camera, angle, scene, shot and take of the selected media, to be written: a field shows what
  * all of them have, or that they differ, and what is typed in it is set on every one of them in
  * one step. A field that is emptied takes its value away.
  */

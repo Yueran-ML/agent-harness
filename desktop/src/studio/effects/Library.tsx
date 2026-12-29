@@ -9,7 +9,7 @@ import { startEffectDrag, type Effect } from './drag';
  * Smooth Cut is among the transitions of picture, made 1 second long as every transition dropped is
  * (Reference Manual 20, p. 621), its in-betweens made by Speed Warp.
  */
-export function Library({ session }: { session: number }) {
+export function Library({ session, onApply }: { session: number; onApply?: (effect: Effect) => void }) {
   const words = useWords();
   const labels = words.label.studio.effects;
   const names = words.label.studio.timeline;
@@ -26,7 +26,13 @@ export function Library({ session }: { session: number }) {
       {groups.map(group => <div key={group.name} className="effects-group">
         <h3 className="effects-name">{group.name}</h3>
         <ul role="list">
-          {group.items.map(({ effect, label, icon: Icon }) => <li key={effect} className="effects-item" draggable data-effect={effect} title={words.hint.studio.inspector.library}
+          {group.items.map(({ effect, label, icon: Icon }) => <li key={effect} className="effects-item" draggable data-effect={effect} title={words.hint.studio.inspector.library + ' ' + words.label.studio.studioApplyEffect}
+            role="button" tabIndex={0} onDoubleClick={() => onApply?.(effect)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault(); event.stopPropagation(); if (!event.repeat) onApply?.(effect);
+              }
+            }}
             onDragStart={event => startEffectDrag(event.dataTransfer, session, effect)}>
             <Icon size={14} aria-hidden="true" /><span>{label}</span>
           </li>)}

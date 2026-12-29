@@ -88,6 +88,8 @@ async def checked(
     api = Api(app_id, secret, env, transport=transport)
     try:
         await api.token()
+        # A token alone does not establish that this bot may open the gateway.
+        await api.gateway()
     finally:
         await api.aclose()
 
@@ -150,7 +152,9 @@ def made_thinking(home: Path, given: Mapping[str, object]) -> dict[str, object]:
         chosen = store.settings(home)
         if chosen is None:
             raise QqError("no bot of QQ is set up", code="NONE")
-        store.save(home, chosen.model_copy(update={"model": model, "effort": effort}))
+        update = {"model": model, "effort": effort}
+        update["model_provider"] = thinking.provider(home) if model else None
+        store.save(home, chosen.model_copy(update=update))
     return {"model": model, "effort": effort}
 
 
@@ -287,7 +291,7 @@ async def at_a_terminal(
     try:
         answer = await kept_from(home, given, env, transport=transport)
     except QqError as error:
-        show(f"The bot is not kept: {error}.")
+        show(f"The bot is not kept: {str(error).rstrip('.')}.")
         return 2
     if answer["secret_in"] == "keyring":
         where_it_is = "The AppSecret is in the keyring of the system."

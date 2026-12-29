@@ -941,10 +941,10 @@ describe('copying, cutting, pasting and duplicating nodes', () => {
     const from = rich();
     const copied = copyNodes(from, ['n5', 'MediaOut1', 'n4', 'gone', 'n3'])!;
     // In the order of the composition, each at the place where it is drawn: where the editor lays it out, or where it was dragged to.
-    expect(copied.nodes.map(node => [node.id, node.pos])).toEqual([['n3', { x: 176, y: 28 }], ['n4', { x: 324, y: 28 }], ['n5', { x: 300, y: 200 }]]);
+    expect(copied.nodes.map(node => [node.id, node.pos])).toEqual([['n3', { x: 176, y: 28 }], ['n4', { x: 448, y: 28 }], ['n5', { x: 300, y: 200 }]]);
     // Whole: Pass Through, the label, the settings and their keys.
     expect(copied.nodes[0]).toEqual({ ...from.nodes[2], pos: { x: 176, y: 28 } });
-    expect(copied.nodes[1]).toEqual({ ...from.nodes[3], pos: { x: 324, y: 28 } });
+    expect(copied.nodes[1]).toEqual({ ...from.nodes[3], pos: { x: 448, y: 28 } });
     expect([copied.nodes[0].pass_through, copied.nodes[1].label, (copied.nodes[1].params as unknown as { blend: unknown }).blend]).toEqual([true, 'Over the sky', blendKeys]);
     // A copy of its own: what is done to the composition afterwards is not done to it.
     expect(copied.nodes[1].params).not.toBe(from.nodes[3].params);
@@ -964,12 +964,12 @@ describe('copying, cutting, pasting and duplicating nodes', () => {
     // Each is named by the transaction, and a link goes with the later of the two nodes that it joins.
     expect(ops).toEqual([
       { op: 'add_fusion_node', ...AT, node: { ...copied.nodes[0], id: '$p0', pos: { x: 200, y: 52 } } },
-      { op: 'add_fusion_node', ...AT, node: { ...copied.nodes[1], id: '$p1', pos: { x: 348, y: 52 } }, links: [link('$p0', '$p1', 'background')] },
+      { op: 'add_fusion_node', ...AT, node: { ...copied.nodes[1], id: '$p1', pos: { x: 472, y: 52 } }, links: [link('$p0', '$p1', 'background')] },
       { op: 'add_fusion_node', ...AT, node: { ...copied.nodes[2], id: '$p2', pos: { x: 324, y: 224 } }, links: [link('$p2', '$p1', 'foreground')] },
     ]);
     expect(ops[0]).not.toHaveProperty('links');
     // What was copied is as it was, to be pasted again.
-    expect(copied.nodes.map(node => [node.id, node.pos])).toEqual([['n3', { x: 176, y: 28 }], ['n4', { x: 324, y: 28 }], ['n5', { x: 300, y: 200 }]]);
+    expect(copied.nodes.map(node => [node.id, node.pos])).toEqual([['n3', { x: 176, y: 28 }], ['n4', { x: 448, y: 28 }], ['n5', { x: 300, y: 200 }]]);
     // As the engine does them: three nodes more, the two links among them, and no link to what was there.
     const made = done(ops);
     expect(addedNodes(made)).toEqual(['n20', 'n21', 'n22']);
@@ -981,14 +981,14 @@ describe('copying, cutting, pasting and duplicating nodes', () => {
     expect([after.nodes[5].pass_through, after.nodes[6].label, after.nodes[6].params, after.nodes[7].params])
       .toEqual([true, 'Over the sky', from.nodes[3].params, from.nodes[4].params]);
     // Pasted again into what that left, they lie further down and right, clear of the ones pasted before.
-    expect(pasteNodes(AT, after, copied).map(op => (op as Added).node.pos)).toEqual([{ x: 224, y: 76 }, { x: 372, y: 76 }, { x: 348, y: 248 }]);
+    expect(pasteNodes(AT, after, copied).map(op => (op as Added).node.pos)).toEqual([{ x: 224, y: 76 }, { x: 496, y: 76 }, { x: 348, y: 248 }]);
     // At a point, from the menu: the corner of the box about them lies there, the others as they lay about it.
-    expect(pasteNodes(AT, from, copied, { x: 500.4, y: 300.6 }).map(op => (op as Added).node.pos)).toEqual([{ x: 500, y: 301 }, { x: 648, y: 301 }, { x: 624, y: 473 }]);
+    expect(pasteNodes(AT, from, copied, { x: 500.4, y: 300.6 }).map(op => (op as Added).node.pos)).toEqual([{ x: 500, y: 301 }, { x: 772, y: 301 }, { x: 624, y: 473 }]);
     // Into the composition of another clip, which has none yet: the same nodes, after the first composition.
     const other = { timeline: 't1', clip: 'c2' };
     const into = pasteNodes(other, firstComposition(), copied);
     expect(into.map(op => [(op as Added).clip, (op as Added).node.id, (op as Added).node.pos]))
-      .toEqual([['c2', '$p0', { x: 200, y: 52 }], ['c2', '$p1', { x: 348, y: 52 }], ['c2', '$p2', { x: 324, y: 224 }]]);
+      .toEqual([['c2', '$p0', { x: 200, y: 52 }], ['c2', '$p1', { x: 472, y: 52 }], ['c2', '$p2', { x: 324, y: 224 }]]);
     expect((into[1] as Added).node.params).toEqual(from.nodes[3].params);
     expect(withFirst(other, false, into)[0]).toEqual({ op: 'set_fusion', ...other, value: firstComposition() });
     // Nothing copied is nothing to paste.
@@ -1188,6 +1188,16 @@ describe('a Tracker', () => {
     // A mask added with it chosen goes into its effect mask; its foreground is linked by hand.
     const withTracker: Composition = { nodes: [...comp().nodes, trackerNode([])], links: comp().links };
     expect(addNode(AT, withTracker, 'ellipse', 'n6', null)).toEqual([{ op: 'add_fusion_node', ...AT, node: newNode('ellipse'), links: [link('', 'n6', 'mask')] }]);
+  });
+
+  it('corrects the tracked frame without losing the preceding path or changing the other coordinate', () => {
+    const tracked: FusionTrackerPattern = { ...newPattern(0.1, 0.2), path: { 39: [0.4, 0.6] } };
+    const node = trackerNode([tracked]);
+    const fixed = listOf([placedPattern(AT, node, 0, 0.5, 0.7, 60)!])[0];
+    expect(fixed.path).toEqual({ 39: [0.4, 0.6], 60: [0.5, 0.7] });
+    expect(listOf(setPatternValue(AT, node, 0, 'pattern.x', 0.5, 60))[0].path)
+      .toEqual({ 39: [0.4, 0.6], 60: [0.5, 0.6] });
+    expect(tracked.path).toEqual({ 39: [0.4, 0.6] });
   });
 
   it('has its patterns set whole, the others and every path the objects that they are', () => {

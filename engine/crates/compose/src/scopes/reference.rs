@@ -24,7 +24,7 @@ pub(crate) const NONE: u32 = u32::MAX;
 /// How many codes the table of linear light has: one for each code from 0 to [`ONE`].
 pub(crate) const TABLE: usize = 16385;
 /// Linear light in the table, a value of 1 being this.
-const LINEAR_ONE: f64 = 32768.0;
+const LINEAR_ONE: f64 = 16_777_216.0;
 /// The matrix to XYZ is of integers of 1/8192.
 const MATRIX_ONE: f64 = 8192.0;
 /// The size of a coefficient of the matrix to XYZ that the sums of 32 bits still hold.
@@ -166,7 +166,7 @@ pub(crate) struct Chromaticity {
     pub height: u32,
     /// R'G'B' to XYZ, of 1/8192, by rows.
     pub matrix: [i32; 9],
-    /// The linear light of each code from 0 to [`ONE`], of 1/32768.
+    /// Linear light of each code from 0 to [`ONE`], in units of 2^-24.
     pub table: Vec<u32>,
 }
 
@@ -189,7 +189,16 @@ impl Chromaticity {
         reason = "codes held to 0..=16384, linear light of at most 32768, and sizes of at most 1024"
     )]
     pub fn bin(&self, rgb: [i32; 3]) -> u32 {
-        let light = rgb.map(|code| self.table[code.clamp(0, ONE) as usize] as i32);
+        let linear = rgb.map(|code| self.table[code.clamp(0, ONE) as usize]);
+        let peak = linear[0].max(linear[1]).max(linear[2]);
+        if peak == 0 {
+            return NONE;
+        }
+        // Chromaticity is invariant under a shared power-of-two exposure.
+        // Keep the largest channel in [2^14, 2^15) for the integer matrix.
+        let highest = peak.ilog2();
+        let light = linear
+            .map(|v| ((v >> highest.saturating_sub(14)) << 14u32.saturating_sub(highest)) as i32);
         let tristimulus = |row: usize| {
             let m = &self.matrix[row * 3..row * 3 + 3];
             (m[0] * light[0] + m[1] * light[1] + m[2] * light[2]) >> 12
@@ -250,7 +259,7 @@ pub(crate) fn linear(transfer: Gamma, signal: f64) -> f64 {
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "linear light from 0 to 1, of 1/32768"
+    reason = "linear light from 0 to 1 in units of 2^-24"
 )]
 pub(crate) fn linear_table(transfer: Gamma) -> Vec<u32> {
     (0..TABLE)

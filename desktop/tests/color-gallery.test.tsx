@@ -212,8 +212,8 @@ const pressThumb = (id: string, fields = {}) => {
   const frame = thumb(id).querySelector('.color-thumb-frame')!;
   fireEvent.pointerDown(frame, { button: 0, clientX: 10, pointerId: 1, ...fields }); fireEvent.pointerUp(frame, { clientX: 10, pointerId: 1, ...fields });
 };
-const menuItems = (name: string) => within(screen.getByRole('menu', { name })).getAllByRole('menuitem').map(each => each.getAttribute('aria-label'));
-const chooseItem = (name: string) => fireEvent.click(screen.getByRole('menuitem', { name }));
+const menuItems = (name: string) => [...screen.getByRole('menu', { name }).querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')].map(each => each.getAttribute('aria-label'));
+const chooseItem = (name: string) => fireEvent.click(screen.queryByRole('menuitemcheckbox', { name }) ?? screen.getByRole('menuitem', { name }));
 const last = (bridge: { call: ReturnType<typeof vi.fn> }, method: string) => calls(bridge, method).at(-1) as Record<string, unknown>;
 const C = (id: string): Target => ({ level: 'clip', timeline: 't1', clip: id });
 
@@ -559,7 +559,7 @@ describe('the Gallery', () => {
   it('makes, renames and removes albums from their menu, a removal confirmed first', async () => {
     const { bridge } = await mountGallery();
     fireEvent.contextMenu(albumItem('a2'));
-    expect(menuItems('Album menu')).toEqual(['Add Still Album', 'Add PowerGrade Album', 'Remove Current Album']);
+    expect(menuItems('Album menu')).toEqual(['Add Still Album', 'Add PowerGrade Album', 'Delete Current Album']);
     chooseItem('Add Still Album');
     await settle();
     expect(last(bridge, 'gallery.album.create')).toEqual({ kind: 'stills' });
@@ -575,14 +575,14 @@ describe('the Gallery', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     await settle();
     expect(last(bridge, 'gallery.album.rename')).toEqual({ album: 'a2', name: 'Day exteriors' });
-    // Remove Current Album asks first; Cancel leaves it.
+    // Delete Current Album asks first; Cancel leaves it.
     fireEvent.contextMenu(albumItem('a2'));
-    chooseItem('Remove Current Album');
-    expect(screen.getByRole('dialog', { name: 'Remove Current Album' }).textContent).toContain('The album will be removed with all its stills. This cannot be undone.');
+    chooseItem('Delete Current Album');
+    expect(screen.getByRole('dialog', { name: 'Delete Current Album · Day exteriors' }).textContent).toContain('The album will be removed with all its stills. This cannot be undone.');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(calls(bridge, 'gallery.album.delete')).toEqual([]);
     fireEvent.contextMenu(albumItem('a2'));
-    chooseItem('Remove Current Album');
+    chooseItem('Delete Current Album');
     fireEvent.click(document.querySelector('[data-test="confirm-delete"]')!);
     await settle();
     expect(calls(bridge, 'gallery.album.delete')).toEqual([{ album: 'a2' }]);
@@ -784,7 +784,13 @@ describe('the Gallery', () => {
     await key('1', { code: 'Digit1', ctrlKey: true });
     await settle();
     expect(last(bridge, 'still.apply')).toEqual({ still: 's11', to: [C('c1')], mode: 'apply', keyframes: 'none', revision: 0 });
-    // Saved again, the memory takes the new grade, and the still it had goes from the album of the memories.
+    // Declining replacement preserves the still. Accepting it removes the old grade.
+    const replace = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await key('1', { code: 'Digit1', altKey: true });
+    await settle();
+    expect(replace).toHaveBeenCalledWith('Replace the grade in this memory? · A');
+    expect(readMemories('F:/film').slots[0]).toBe('s11');
+    expect(calls(bridge, 'still.delete')).toEqual([]);
     await key('1', { code: 'Digit1', altKey: true });
     await settle();
     expect(calls(bridge, 'gallery.album.create')).toHaveLength(1);
@@ -1143,7 +1149,8 @@ describe('the rules of the Gallery', () => {
 
   it('apply to the clips chosen, else the current one, to the timeline, or to each group once', () => {
     expect(applyTargets('clip', tl, clips, new Set(), clips[1], groups)).toEqual([C('c2')]);
-    expect(applyTargets('clip', tl, clips, new Set(['c4', 'c1']), clips[1], groups)).toEqual([C('c1'), C('c4')]);
+    expect(applyTargets('clip', tl, clips, new Set(['c4', 'c1']), clips[0], groups)).toEqual([C('c1'), C('c4')]);
+    expect(applyTargets('clip', tl, clips, new Set(['c4', 'c1']), clips[1], groups)).toEqual([C('c2')]);
     expect(applyTargets('timeline', tl, clips, new Set(['c1']), clips[0], groups)).toEqual([{ level: 'timeline', timeline: 't1' }]);
     expect(applyTargets('pre_clip', tl, clips, new Set(['c1', 'c2', 'c3', 'c4']), clips[0], groups)).toEqual([{ level: 'pre_clip', group: 'g1' }, { level: 'pre_clip', group: 'g2' }]);
     expect(applyTargets('clip', null, clips, new Set(), clips[0], groups)).toEqual([]);

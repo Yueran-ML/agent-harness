@@ -316,7 +316,7 @@ track (``clavilux_track::TrackData::default``)."""
 
 _HINTS = {
     "missing": "video_info lists the timelines, their tracks and clips; video_grade_info the nodes",
-    "stale": "the project changed while the job ran, so nothing was applied: ask again",
+    "stale": "the project changed while the job ran. Only its result was discarded.",
     "stale_revision": "the project changed meanwhile: ask again",
     "empty": "nothing would change: every setting given is so already",
     "not_yet": "this engine does not do it yet",
@@ -974,6 +974,15 @@ def _source_frames(picture: _Picture, frames: _Range | None) -> list[int] | None
     if frames.to <= frames.start:
         raise RegionError(f"range [{frames.start}, {frames.to}) holds no frame")
     ends = [picture.source(frames.start), picture.source(frames.to - 1)]
+    for point in _items(_object(picture.clip.get("retime")).get("points")):
+        position = _object(point).get("frame")
+        if isinstance(position, int):
+            edge = picture.clock.start + position
+            ends.extend(
+                picture.source(frame)
+                for frame in (edge - 1, edge, edge + 1)
+                if frames.start <= frame < frames.to
+            )
     return [min(ends), max(ends)]
 
 
@@ -1211,6 +1220,24 @@ async def _job(
             ended[key] = finished[key]
     # What the job's end tells of its commit goes over what its result says of the same names.
     return {**_object(finished.get("result")), **ended}
+
+
+async def _node_job(
+    changed: _Changed, engine: Engine, job: Mapping[str, Any], told: _Told
+) -> dict[str, Any]:
+    """Report durable edits separately from failed model jobs."""
+    try:
+        return await _job(engine, job, told, revision=changed.revision)
+    except EngineError as error:
+        if changed.revision is None:
+            raise
+        raise EngineError(
+            f"{error}. Node {changed.node} was already edited at revision {changed.revision}. "
+            "Inspect it, retry only tracking or analysis without adding the same inputs again, "
+            "or use video_undo if that revision is still current.",
+            code=error.code,
+            data=error.data,
+        ) from error
 
 
 def _made(ended: Mapping[str, Any], picture: _Picture) -> dict[str, Any]:
@@ -1513,17 +1540,20 @@ async def _magic_mask(args: _MagicMask, engine: Engine, told: _Told) -> dict[str
             "direction": args.track,
             "frame": changed.picture.source(start),
         }
-        tracked = await _job(engine, job, told)
+        tracked = await _node_job(changed, engine, job, told)
         told_now["tracked"] = _made(tracked, changed.picture)
         runs = [run for run in map(_items, _items(tracked.get("done"))) if len(run) == 2]
         if mask is not None and mask.get("parts") and runs:
             # The parts of the people, which the Person mode keeps, of the frames tracked.
             frames = [min(int(run[0]) for run in runs), max(int(run[1]) for run in runs)]
             parts = {"kind": "parts", "target": changed.job_target, "frames": frames}
-            told_now["parts"] = _made(await _job(engine, parts, told), changed.picture)
+            told_now["parts"] = _made(
+                await _node_job(changed, engine, parts, told), changed.picture
+            )
     if mask is not None:
         told_now["note"] = (
-            f"the node corrects within the matte: video_grade_set node {changed.node}; "
+            "Only tracked frames are corrected. After changes, track with track=both and frame. "
+            f"Use video_grade_set node {changed.node}; "
             "video_look with clip shows it"
         )
     return told_now
@@ -1586,12 +1616,14 @@ async def _depth(args: _Depth, engine: Engine, told: _Told) -> dict[str, Any]:
     changed = await _node_set(engine, args, aim_of, patches_of)
     effect = _object(changed.params.get("effect")) or None
     told_now: dict[str, Any] = {**changed.told(), "depth_map": _effect_told(effect)}
+    if effect and (effect.get("preview", True) or effect.get("show_mask")):
+        told_now["note"] = "Showing the depth map. Disable preview to see the picture."
     if args.analyze and not args.remove:
         job: dict[str, Any] = {"kind": "depth", "target": changed.job_target}
         frames = _source_frames(changed.picture, args.range)
         if frames is not None:
             job["frames"] = frames
-        made = _made(await _job(engine, job, told), changed.picture)
+        made = _made(await _node_job(changed, engine, job, told), changed.picture)
         if made.get("reason") == "vda_cpu":
             made["note"] = "Better ran on the processor by the model of Faster"
         told_now["made"] = made
@@ -1659,8 +1691,13 @@ async def _relight(args: _Relight, engine: Engine, told: _Told) -> dict[str, Any
             job: dict[str, Any] = {"kind": kind, "target": changed.job_target}
             if frames is not None:
                 job["frames"] = frames
-            made[kind] = _made(await _job(engine, job, told), changed.picture)
+            made[kind] = _made(await _node_job(changed, engine, job, told), changed.picture)
         told_now["made"] = made
+    if effect and (effect.get("preview", True) or effect.get("output_surface_map")):
+        told_now["note"] = (
+            "Map preview replaces the picture and corrections. Turn off preview and "
+            "output_surface_map to see the lit picture."
+        )
     return told_now
 
 
@@ -1730,7 +1767,9 @@ async def _remove_object(args: _Removal, engine: Engine, told: _Told) -> dict[st
         if type(plate) is int:
             told_now["plate_timeline_frame"] = changed.picture.shown(plate)
     if args.analyze and effect is not None:
-        ended = await _job(engine, {"kind": "object_removal", "target": changed.job_target}, told)
+        ended = await _node_job(
+            changed, engine, {"kind": "object_removal", "target": changed.job_target}, told
+        )
         made = _made(ended, changed.picture)
         unfilled = ended.get("unfilled")
         # The frames where nothing behind the object was seen, as runs (a count, of an engine
@@ -1984,6 +2023,8 @@ async def _face_refine(args: _FaceRefine, engine: Engine, told: _Told) -> dict[s
         **changed.told(),
         "face_refinement": _face_told(effect, changed.picture),
     }
+    if args.track is None and effect is not None and pick is not None:
+        told_now["note"] = "Face selected. No correction until tracked: give track=both and frame."
     if args.track is not None and effect is not None:
         face = _object(effect.get("face"))
         frame = (
@@ -1997,7 +2038,7 @@ async def _face_refine(args: _FaceRefine, engine: Engine, told: _Told) -> dict[s
             "direction": args.track,
             "frame": frame,
         }
-        ended = await _job(engine, job, told)
+        ended = await _node_job(changed, engine, job, told)
         tracked = _made(ended, changed.picture)
         lost = _runs_told(ended.get("lost"), changed.picture)
         if lost:
@@ -2083,10 +2124,38 @@ async def _sound_ai(args: _SoundAi, engine: Engine) -> dict[str, Any]:
     done, project = await grading.applied(engine, build)
     told_now = _sound_now(args, _timeline_in(project, args.timeline))
     told_now["revision"] = done.revision
-    told_now["note"] = (
-        "the engine makes the stems of the media by itself while the user is there; until then "
-        "the clips sound as they are (video_ai_jobs shows the jobs)"
-    )
+    required: set[str] = set()
+    active = [told_now] if args.track is not None else told_now["clips"]
+    for row in active:
+        sound = _object(row.get("sound_ai"))
+        for key in given:
+            setting = _object(sound.get(key))
+            if not setting.get("on", False):
+                continue
+            if key == "music_remixer":
+                required.add("spleeter_4stems")
+            elif key in {"voice_isolation", "dialogue_separator"}:
+                required.add("deepfilternet3")
+                if setting.get("strong"):
+                    required.add("uvr_mdx_voc_ft")
+    if required:
+        try:
+            models = await engine.ai_models()
+        except EngineError as error:
+            told_now["note"] = f"Settings committed. Cannot check required models: {error}"
+            return told_now
+        ready = {
+            model["id"] for model in models["models"] if model["state"] in {"installed", "imported"}
+        }
+        missing = sorted(required - ready)
+        if missing:
+            told_now["missing_models"] = missing
+            told_now["note"] = (
+                _model_hint({"model": ", ".join(missing)})
+                + ". The effect cannot play and export can fail until they are installed."
+            )
+        else:
+            told_now["note"] = "Stems must finish processing before playback. See video_ai_jobs."
     return told_now
 
 
@@ -2124,6 +2193,9 @@ async def _dialogue_match(args: _DialogueMatch, engine: Engine) -> dict[str, Any
     matched = _timeline_in(after, id)
     clips: list[dict[str, Any]] = []
     for clip in args.clips:
+        if clip in done.skipped:
+            clips.append({"clip": clip, "skipped": True, "reason": "no_speech"})
+            continue
         found = _sound_clip(matched, clip)
         one: dict[str, Any] = {"clip": clip, "gain_db": found.get("gain_db")}
         separator = _object(
@@ -2189,6 +2261,8 @@ async def _auto_mix(args: _AutoMix, engine: Engine, told: _Told) -> dict[str, An
     }
     if ended.get("bus"):
         told_now["bus"] = ended["bus"]
+    if "short_by_db" in ended:
+        told_now["short_by_db"] = ended["short_by_db"]
     return told_now
 
 
@@ -2214,7 +2288,7 @@ async def _music_edit(args: _MusicEdit, engine: Engine, told: _Told) -> dict[str
     at = finished.get("revision") if finished.get("revision") is not None else snapshot
     options = [_object(one) for one in _items(result.get("options"))]
     told_now: dict[str, Any] = {"timeline": id, "clip": args.clip, "length": args.length}
-    for key in ("bpm", "meter"):
+    for key in ("bpm", "meter", "reason"):
         if result.get(key) is not None:
             told_now[key] = result[key]
     listed = [
@@ -2231,6 +2305,8 @@ async def _music_edit(args: _MusicEdit, engine: Engine, told: _Told) -> dict[str
         told_now["note"] = (
             "option applies one, one undo step; the first is the closest of fewest jumps"
             if listed
+            else "no room after this clip for the requested length"
+            if result.get("reason") == "no_room"
             else "no plan reaches that length"
         )
         return told_now
@@ -2374,6 +2450,8 @@ async def _captions(args: _Captions, engine: Engine) -> dict[str, Any]:
     }
     if revision is not None:
         told_now["revision"] = revision
+    if style:
+        told_now["export"] = "Use burn_subtitles=true to include style and animation in video."
     if style and style.get("animation", "none") != "none" and not told_now["with_words"]:
         told_now["note"] = (
             "no subtitle has its words: they are drawn whole; subtitles made from speech "
@@ -2540,7 +2618,8 @@ async def _audio_pan(args: _AudioPan, engine: Engine, told: _Told) -> dict[str, 
         "track": args.track,
         "from": args.range.start,
         "to": args.range.to,
-        "point": point,
+        "point_shares": point,
+        "point_pixels": [args.point.x, args.point.y],
         **{key: ended[key] for key in ("job", "revision", "points", "model") if key in ended},
         "note": "pan.x follows the point across the frame, -1 left to 1 right",
     }
@@ -2667,7 +2746,8 @@ _DEPTH = (
 _RELIGHT_TOLD = (
     "Relight, the effect of a node of a clip's grade: a light on the surfaces that a model finds, "
     "made the node's key, so that its corrections light the picture. quality, surface "
-    "internal|depth, output_surface_map, light directional|point|spot, preview, "
+    "internal|depth, output_surface_map, light directional|point|spot, preview "
+    "(initially on, shows a grey map instead of corrections; set false to light the picture), "
     "diffuse_brightness 0-2, brightness 0-4, contrast 0-2, diffuse_softness, falloff, reach, "
     "glossiness, specularity, shadow_softness, edge_softness 0-1, beam_angle 1-170, azimuth "
     f"-180-180, elevation -90-90 (degrees), position and target {{x, y}} ({_PLACES}), distance "
@@ -2719,16 +2799,17 @@ _AUTO_MIX = (
     "(dialogue, music, effects, other) by its clips' sound unless set, and its colour; dialogue "
     "levelled and cleaned, music ducked under it, the main bus set to standard ebu_r128 (-23 "
     "LUFS), atsc_a85 (-24) or streaming (-14) with a limiter. categories sets the Track Category "
-    "of tracks first. A job; one undo step."
+    "of tracks first in a separate undo step. The job itself is one step."
 )
 
 _MUSIC_EDIT = (
     "AI Music Editor: make a clip of music length timeline frames long by jumps between bars "
     "alike, its ending kept. Lists up to four options (their length and edits); option applies "
-    "one, one undo step."
+    "one. Beat analysis, when needed, is a separate undo step."
 )
 
 _CAPTIONS = (
+    "Style and word animation need burn_subtitles=true in video_render or a queue job. "
     "The caption style of a subtitle track (AI Animated Subtitles): font, size (the letters' "
     "height as a share of the frame's, 0.01-0.3), color and highlight (the word being said; "
     "#rrggbb or #rrggbbaa), outline {color, width 0-0.5 of size; on false: none}, background "
@@ -2743,7 +2824,7 @@ _INTELLITRACK = (
     "crosshairs followed by a model of points from timeline frame frame, direction forward|"
     "reverse|forward_and_back|one_forward|one_reverse, and the window with them. points: "
     f"crosshairs set first, {{x, y}} in {_PLACES} at frame (default the window's). components "
-    "{pan, tilt, zoom, rotate, perspective}. One undo step; stopped where it takes too long."
+    "{pan, tilt, zoom, rotate, perspective}. Setting points takes a separate undo step."
 )
 
 _AUDIO_PAN = (

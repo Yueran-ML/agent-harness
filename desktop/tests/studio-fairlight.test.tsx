@@ -116,7 +116,7 @@ it('keeps Level Matcher pending until its terminal event, reports refusal, and c
   fireEvent.click(screen.getByText('Capture Level Profile')); await settle(); captured(bridge); await settle(); fireEvent.click(screen.getByText('Apply Level Profile')); await settle();
   expect((screen.getByText('Apply Level Profile') as HTMLButtonElement).disabled).toBe(true);
   bridge.tell({ job: 'audio-1', state: 'done', method: 'audio.level_match', reference: { clip: 'sound1', measured: -22 }, clips: [], applied: null, refused: { code: -32001, message: 'revision changed' } });
-  expect(screen.getByRole('alert').textContent).toBe('revision changed');
+  expect(screen.getByRole('alert').textContent).toBe('The edit could not be completed. revision changed');
   fireEvent.click(screen.getByText('Apply Level Profile')); await settle(); view.unmount();
   expect(bridge.call).toHaveBeenCalledWith('audio.cancel', { job: 'audio-1' }, { expectedSession: 1 });
 });
@@ -150,6 +150,10 @@ it('mounts the full Fairlight page with channel lanes, shared editing, view-only
   fireEvent.click(screen.getByText('Index')); fireEvent.click(screen.getByLabelText('Visible Audio 2'));
   expect(document.querySelector('.timeline [data-track="a2"]')).toBeNull();
   fireEvent.keyDown(document.body, { key: 'l' }); expect(monitor.run).toHaveBeenCalledWith({ method: 'transport.play', params: { speed: 1 } });
+  expect(bridge.call).toHaveBeenCalledWith('automation.playback', { timeline: 't1', on: true }, { expectedSession: 1 });
+  expect(document.querySelector('.fairlight-timeline')?.getAttribute('data-view')).toBe('clips');
+  fireEvent.click(screen.getByText('Toggle Automation')); await settle();
+  expect(bridge.call).toHaveBeenCalledWith('automation.playback', { timeline: 't1', on: false }, { expectedSession: 1 });
   fireEvent.keyDown(document.body, { key: 'F4' }); expect(document.querySelector('.fairlight-timeline')?.getAttribute('data-view')).toBe('clips');
   fireEvent.click(screen.getByText('Toggle Automation')); await settle();
   fireEvent.keyDown(document.body, { key: 'F4' }); expect(document.querySelector('.fairlight-timeline')?.getAttribute('data-view')).toBe('automation');

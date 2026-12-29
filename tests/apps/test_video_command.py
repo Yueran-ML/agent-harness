@@ -100,7 +100,7 @@ def test_a_film_is_cut_by_hand(
     # The subtitle track that the timeline shows is written beside the film by default.
     assert film.with_suffix(".srt").is_file()
     assert main(["video", "render", "film", "--codec", "prores", "--subtitles", "S9"]) == 2
-    assert "subtitle_tracks: track S9" in said(capsys)
+    assert "subtitle_tracks: track S9" in capsys.readouterr().err
     assert main(["video", "undo", "film"]) == 0
     assert json.loads(said(capsys))["changed"] is True
     assert main(["video", "undo", "film", "--redo"]) == 0
@@ -120,20 +120,20 @@ def test_what_cannot_be_done_by_hand_is_said(
 ) -> None:
     monkeypatch.setenv("CLAVILUX_ENGINE", real_engine())
     assert main(["video", "import", "film", "raw/nothing.mp4"]) == 2
-    assert "clavilux: " in said(capsys)
+    assert "clavilux: " in capsys.readouterr().err
     assert main(["video", "import", "film", "raw/talk.mp4"]) == 0
     media = json.loads(said(capsys))["added"][0]
     monkeypatch.delenv("CLAVILUX_WHISPER_MODEL", raising=False)
     assert main(["video", "transcribe", "film", media]) == 2
-    assert "set CLAVILUX_WHISPER_MODEL" in said(capsys)
+    assert "set CLAVILUX_WHISPER_MODEL" in capsys.readouterr().err
     monkeypatch.setenv("CLAVILUX_WHISPER_MODEL", str(talk / "model"))
     assert main(["video", "transcribe", "film", media]) == 2
-    assert "there is no model of faster-whisper" in said(capsys)
+    assert "there is no model of faster-whisper" in capsys.readouterr().err
     for value in ("[1]", "{}", "[]", "not json"):
         assert main(["video", "edit", "film", "--edits", value]) == 2
-        assert "clavilux: " in said(capsys)
+        assert "clavilux: " in capsys.readouterr().err
     assert main(["video", "render", "film"]) == 2
-    assert "there is no timeline" in said(capsys)
+    assert "there is no timeline" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         main(["video", "apply", "film", "--pause-most-ms", "-1"])
     assert "must be zero or greater" in capsys.readouterr().err
@@ -180,17 +180,20 @@ def test_an_engine_that_is_missing_or_fails_is_said(
         main(["video", "engine"])
     assert "--project" in capsys.readouterr().err
     assert main(["video", "engine", "--project", "film"]) == 2
-    missing = said(capsys)
+    missing = capsys.readouterr().err
     monkeypatch.setenv("CLAVILUX_ENGINE", "engine")
     assert main(["video", "engine", "--project", "film"]) == 2
-    refused = said(capsys)
+    refused = capsys.readouterr().err
     monkeypatch.setenv("CLAVILUX_ENGINE", fake_engine.__file__)
     monkeypatch.setattr(engine, "_argv", fake_engine.argv_of("error"))
     assert main(["video", "engine", "--project", "film"]) == 2
 
-    assert missing.startswith("clavilux: no clavilux-engine program was found: build it with")
+    assert missing.startswith(
+        "clavilux: no clavilux-engine program was found: point CLAVILUX_ENGINE"
+    )
+    assert "build it with" in missing
     assert refused.startswith("clavilux: CLAVILUX_ENGINE names engine as the clavilux-engine")
-    assert said(capsys) == "clavilux: project.json cannot be read\n"
+    assert capsys.readouterr().err == "clavilux: project.json cannot be read\n"
 
 
 def test_the_engine_itself_says_how_a_project_stands(

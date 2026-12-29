@@ -113,7 +113,7 @@ export const talkLabelsJa: typeof talkLabelsEn = {
 
 export const talkHintsEn = {
   tasks: {
-    deleteForever: 'Deleting it cannot be undone.',
+    deleteForever: 'You cannot undo deletion. Attachments, long tool outputs, exported pages and file checkpoints may remain on disk.',
     refused: 'The task was not changed.',
   },
   queue: {
@@ -130,14 +130,14 @@ export const talkHintsEn = {
 
 export const talkHintsZh: typeof talkHintsEn = {
   tasks: {
-    deleteForever: '删除后无法恢复。',
+    deleteForever: '删除后无法恢复。附件、工具的长输出、导出页面和文件检查点仍可能保留在磁盘上。',
     refused: '未能更改该任务。',
   },
   queue: {
     sendNow: '立即发送给 Clavilux，并中断当前正在执行的步骤。',
   },
   said: {
-    edited: '原消息已填入输入框。发送后将作为新消息追加，此前的后续对话仍会保留。',
+    edited: '原消息已填入输入框。发送后将作为新消息追加，原消息及其后的对话仍会保留。',
   },
   price: {
     unpriced: (models: string) => `暂无${between(models)}的定价信息，其请求费用未计入总额。`,
@@ -146,7 +146,7 @@ export const talkHintsZh: typeof talkHintsEn = {
 
 export const talkHintsJa: typeof talkHintsEn = {
   tasks: {
-    deleteForever: '削除すると元に戻せません。',
+    deleteForever: '削除すると元に戻せません。添付ファイル、長い出力、書き出したページ、チェックポイントはディスク上に残る場合があります。',
     refused: 'タスクは変更されませんでした。',
   },
   queue: {

@@ -121,12 +121,12 @@ fn refusal(reason: &'static str, message: impl Into<String>) -> ToolRefusal {
 
 /// The refusal of what the pixel store cannot do: a set of another format (`pixels_format`), a
 /// rectangle outside a set (`pixels_size`), or a set or a tile that is not there or cannot be read
-/// or written (`missing_pixels`).
+/// or written (`missing_pixels` for missing data, `pixels` for I/O and corrupt data).
 fn pixels(error: &PixelsError) -> ToolRefusal {
     let reason = match error {
         PixelsError::Format(_) => "pixels_format",
         PixelsError::Outside => "pixels_size",
-        _ => "missing_pixels",
+        _ => return super::fill::store_refused(error),
     };
     refusal(reason, error.to_string())
 }
@@ -435,7 +435,9 @@ pub fn holds(project: &Project, photo: &str, version: usize, expected: &Expected
     }
     match (expected.leaves(), found) {
         (Some(Leaves::Nothing), None) => true,
-        (Some(Leaves::Content(content)), Some(layer)) => layer.content == content && !layer.locked,
+        (Some(Leaves::Content(content)), Some(layer)) => {
+            layer.content == content && layer.visible && !layer.locked
+        }
         _ => false,
     }
 }
@@ -1533,13 +1535,21 @@ fn fresh(current: &Look, seen: &Seen<'_>) -> Result<(Target, usize, Base), ToolR
             Base::made(seen.picture),
         ));
     };
+    let name = if layer.name.is_empty() {
+        &layer.id
+    } else {
+        &layer.name
+    };
+    if !layer.visible {
+        return Err(refusal(
+            "layer_hidden",
+            format!("show liquify layer {name} first"),
+        ));
+    }
     if layer.locked {
         return Err(refusal(
             "layer_locked",
-            format!(
-                "the liquify layer {} is locked: unlock it to liquify",
-                layer.id
-            ),
+            format!("the liquify layer {name} is locked: unlock it to liquify"),
         ));
     }
     let LayerContent::Liquify { field, freeze } = &layer.content else {
@@ -1598,7 +1608,7 @@ impl Liquifier {
             PointerKind::Down if left && !going => self.down(seen, event),
             PointerKind::Move if going => self.moved(seen, event),
             PointerKind::Up | PointerKind::Cancel if ends => self.up(),
-            PointerKind::Wheel => Ok(Changed::Nothing),
+            PointerKind::Wheel | PointerKind::Leave | PointerKind::Discard => Ok(Changed::Nothing),
             _ => Ok(Changed::Marks),
         };
         if done.is_err() {
@@ -1812,6 +1822,43 @@ impl Liquifier {
 }
 
 impl Tool for Liquifier {
+    fn repeat_at(&self) -> Option<Instant> {
+        let going = self.going.as_ref()?;
+        if matches!(going.options.brush, Brush::Forward | Brush::PushLeft) {
+            return None;
+        }
+        let (_, pressure) = going.trail.last?;
+        if pressure <= 0.0 || going.options.rate <= 0.0 {
+            return None;
+        }
+        Some(going.staged_at? + UPDATES)
+    }
+
+    fn repeat(&mut self, context: &mut ToolContext<'_>) -> Result<Changed, ToolRefusal> {
+        let Some(going) = &mut self.going else {
+            return Ok(Changed::Marks);
+        };
+        let Some((centre, pressure)) = going.trail.last else {
+            return Ok(Changed::Marks);
+        };
+        let options = going.options;
+        let dab = Dab {
+            centre,
+            delta: [0.0; 2],
+            radius: options.size / 2.0,
+            strength: (options.pressure * pressure * options.rate).clamp(0.0, 1.0),
+            density: options.density,
+        };
+        going.staged_at = Some(Instant::now());
+        going
+            .work
+            .dab(options.brush, &dab)
+            .map_err(|err| pixels(&err))?;
+        going
+            .shown(context.serial, false)
+            .map_err(|err| pixels(&err))
+    }
+
     fn settled(&mut self, context: &ToolContext<'_>) {
         self.prune(context.look);
     }
@@ -2023,6 +2070,7 @@ mod tests {
             on_layer: at,
             pressure: 1.0,
             tilt: [0.0; 2],
+            eraser: false,
             button: matches!(kind, PointerKind::Down | PointerKind::Up).then_some(Button::Left),
             shift: false,
             ctrl: false,
@@ -2298,10 +2346,13 @@ mod tests {
     fn freeze_holds_a_region_against_a_forward_stroke() {
         let store = store();
         let mut work = Work::begin(Arc::clone(&store), Base::made((64, 64)), None);
-        work.dab(Brush::Freeze, &still([32.0, 32.0], 12.0, 1.0, 0.0))
+        work.dab(Brush::Freeze, &still([32.0, 32.0], 16.0, 1.0, 0.0))
             .unwrap();
         assert_eq!(work.freeze.at(8, 8), 255);
-        assert_eq!(work.freeze.at(10, 8), 255);
+        // At zero density the inner quarter is solid. Halfway out the
+        // smooth falloff leaves 20/27 of the mask, rounded to 189.
+        assert_eq!(work.freeze.at(7, 8), 255);
+        assert_eq!(work.freeze.at(10, 8), 189);
         assert_eq!(work.freeze.at(3, 8), 0);
         stroke(
             &mut work,
@@ -2329,6 +2380,12 @@ mod tests {
         work.dab(Brush::Freeze, &disc).unwrap();
         work.dab(Brush::Thaw, &disc).unwrap();
         assert_eq!(work.freeze.at(8, 8), 0);
+        // The soft edge has been partially thawed. Cover the entire original
+        // disc with the full-strength inner quarter to clear the remainder.
+        assert!(work.freeze.at(10, 8) > 0);
+        work.dab(Brush::Thaw, &still([32.0, 32.0], 48.0, 1.0, 0.0))
+            .unwrap();
+        assert_eq!(work.freeze.at(10, 8), 0);
         stroke(
             &mut work,
             Brush::Forward,

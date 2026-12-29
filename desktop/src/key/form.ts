@@ -31,6 +31,8 @@ export interface Form {
   service: string;
   name: string;
   address: string;
+  /** Unsaved new-service address, kept separate from an existing endpoint. */
+  draftAddress?: string;
   model: string;
   /** How many tokens the model takes, as it was typed. Empty for not said. */
   window: string;
@@ -101,11 +103,13 @@ export function formFor(listed: Listed, asked: string | null): Form {
  */
 export function chosen(form: Form, listed: Listed, service: string | null): Form {
   const found = listed.services.find(candidate => candidate.name === service);
-  if (!found) return { ...form, adding: true, service: '', model: '', window: '', key: '' };
+  if (!found) return { ...form, address: form.adding ? form.address : form.draftAddress ?? '', adding: true, service: '', model: '', window: '', key: '' };
   return {
     ...form,
     adding: false,
     service: found.name,
+    address: found.own ? found.base_url : '',
+    ...(form.adding && form.address ? { draftAddress: form.address } : {}),
     model: found.model ?? '',
     window: found.context_window === null ? '' : String(found.context_window),
     key: '',
@@ -193,17 +197,18 @@ export function complete(form: Form): boolean {
 /**
  * What is sent to `clavilux setup --from-stdin` for a form.
  *
- * An address goes along only for a service that is being added, and a key
+ * An address goes along only for a custom service, and a key
  * only where one was typed and the service takes one.
  */
-export function documentOf(form: Form, listed: Listed): Record<string, string | number> {
-  const document: Record<string, string | number> = {
+export function documentOf(form: Form, listed: Listed): Record<string, string | number | null> {
+  const document: Record<string, string | number | null> = {
     service: form.adding ? form.name.trim() : form.service,
     model: form.model.trim(),
   };
-  if (form.adding) document.base_url = form.address.trim();
+  if (form.adding || serviceOf(form, listed)?.own) document.base_url = form.address.trim();
   const tokens = tokensOf(form.window);
   if (tokens !== null && !Number.isNaN(tokens)) document.context_window = tokens;
+  else if (tokens === null && serviceOf(form, listed)?.context_window != null) document.context_window = null;
   if (form.key.trim() !== '' && takesKey(form, listed)) document.api_key = form.key.trim();
   return document;
 }
@@ -213,7 +218,19 @@ export function documentOf(form: Form, listed: Listed): Record<string, string | 
  * beginning and a full stop at its end. The program begins without the one
  * and ends without the other.
  */
-export function sentenceOf(said: string): string {
+export function sentenceOf(said: string, labels?: {
+  missingKey: string; invalidAddress: string; invalidSize: string; invalidCredentials: string;
+  invalidModel: string; invalidService: string; invalidKey: string;
+}): string {
+  if (labels) {
+    if (/no API key is configured/i.test(said)) return labels.missingKey;
+    if (/under 'base_url'|no address|address begins with/i.test(said)) return labels.invalidAddress;
+    if (/context_window|number of tokens/i.test(said)) return labels.invalidSize;
+    if (/under 'api_key'|cannot be a key/i.test(said)) return labels.invalidKey;
+    if (/app[ _]?(?:id|secret)|bot[ _]?id|the secret is|invalid credentials/i.test(said)) return labels.invalidCredentials;
+    if (/under 'model'|no model/i.test(said)) return labels.invalidModel;
+    if (/the document|under 'service'|no service/i.test(said)) return labels.invalidService;
+  }
   const trimmed = said.trim();
   if (trimmed === '') return '';
   const begun = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
@@ -222,20 +239,23 @@ export function sentenceOf(said: string): string {
 
 /** What the program answered to what was sent: what it stored, or what it says is wrong. */
 export type Stored =
-  | { kind: 'stored'; name: string; model: string; keyIn: 'keyring' | 'file' | null }
-  | { kind: 'refused'; said: string };
+  | { kind: 'stored'; name: string; model: string; keyIn: 'keyring' | 'file' | null; missing?: boolean; insecure?: boolean; overrides?: string[] }
+  | { kind: 'refused'; said: string; reason?: string };
 
 export function storedOf(answer: unknown): Stored {
   const given = (answer !== null && typeof answer === 'object' ? answer : {}) as {
-    stored?: unknown; key_in?: unknown; error?: unknown;
+    stored?: unknown; kind?: unknown; key_in?: unknown; error?: unknown; missing_key?: unknown; insecure?: unknown; overrides?: unknown;
   };
   const stored = given.stored !== null && typeof given.stored === 'object'
     ? given.stored as { name?: unknown; model?: unknown } : null;
   if (stored !== null && typeof stored.name === 'string' && typeof stored.model === 'string') {
     const keyIn = given.key_in === 'keyring' || given.key_in === 'file' ? given.key_in : null;
-    return { kind: 'stored', name: stored.name, model: stored.model, keyIn };
+    return { kind: 'stored', name: stored.name, model: stored.model, keyIn,
+      ...(given.missing_key === true && { missing: true }), ...(given.insecure === true && { insecure: true }),
+      ...(Array.isArray(given.overrides) && { overrides: given.overrides.filter((key): key is string => typeof key === 'string') }) };
   }
-  return { kind: 'refused', said: typeof given.error === 'string' ? given.error : '' };
+  return { kind: 'refused', said: typeof given.error === 'string' ? given.error : '',
+    ...(typeof given.kind === 'string' && { reason: given.kind }) };
 }
 
 /** Whether a key is stored for a service, for this address or another: then it can be deleted. */
@@ -267,7 +287,7 @@ export function looksLikeAKey(model: string): boolean {
  * send. A key with a blank inside it is asked with by nobody.
  */
 export function checkable(form: Form): boolean {
-  if (blankInside(form.key)) return false;
+  if (/[^\x21-\x7e]/.test(form.key.trim())) return false;
   return form.adding ? form.address.trim() !== '' : form.service !== '';
 }
 
@@ -277,7 +297,7 @@ export function checkable(form: Form): boolean {
  */
 export function checkOf(form: Form, listed: Listed): Record<string, string> {
   const document: Record<string, string> = { service: form.adding ? form.name.trim() || 'own' : form.service };
-  if (form.adding) document.base_url = form.address.trim();
+  if (form.adding || serviceOf(form, listed)?.own) document.base_url = form.address.trim();
   if (form.key.trim() !== '' && takesKey(form, listed)) document.api_key = form.key.trim();
   return document;
 }
@@ -293,7 +313,7 @@ export type Failure = typeof failures[number];
 /** What a check found: the models of the service, or what kind of failure it was. */
 export type Checked =
   | { kind: 'models'; models: string[] }
-  | { kind: 'failed'; failure: Failure; said: string };
+  | { kind: 'failed'; failure: Failure; said: string; missingKey?: boolean };
 
 export function checkedOf(answer: unknown): Checked {
   const given = (answer !== null && typeof answer === 'object' ? answer : {}) as {
@@ -303,6 +323,7 @@ export function checkedOf(answer: unknown): Checked {
     const models = given.models.filter((model): model is string => typeof model === 'string' && model !== '');
     return { kind: 'models', models: [...new Set(models)] };
   }
+  if (given.kind === 'missing_key') return { kind: 'failed', failure: 'key', said: '', missingKey: true };
   const failure = failures.find(each => each === given.kind) ?? 'unknown';
   return { kind: 'failed', failure, said: typeof given.error === 'string' ? given.error : '' };
 }

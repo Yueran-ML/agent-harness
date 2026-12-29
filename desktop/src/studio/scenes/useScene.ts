@@ -160,7 +160,7 @@ interface Held { values: Float32Array; held: Run[]; method: SceneMethod | null; 
  * reading at a time, the next planned from what is held by then. Where the series that the engine reads is of another method than
  * the one before (the model installed meanwhile), what was held of the other is let go.
  */
-export function useSceneValues(bridge: SceneBridge, session: number, media: string, count: number, told: readonly Run[] | null): SceneValues {
+export function useSceneValues(bridge: SceneBridge, session: number, media: string, count: number, told: readonly Run[] | null, madeBy?: unknown): SceneValues {
   const [scene, setScene] = useState<SceneValues>(() => nothingOf(count));
   const now = useRef<Held>({ values: new Float32Array(count), held: [], method: null, serial: 0 });
   const queue = useRef<{ busy: boolean; waiting: Run[] }>({ busy: false, waiting: [] });
@@ -228,8 +228,14 @@ export function useSceneValues(bridge: SceneBridge, session: number, media: stri
   useEffect(() => {
     if (toldKey === '') return;
     const runs = JSON.parse(toldKey) as Run[];
+    if ((madeBy === 'model' || madeBy === 'classic') && madeBy !== now.current.method) {
+      generation.current += 1;
+      queue.current = { busy: false, waiting: [] };
+      now.current = { values: new Float32Array(count), held: [], method: madeBy, serial: now.current.serial };
+      setScene(nothingOf(count));
+    }
     if (runs.length > 0) read(runs, generation.current);
-  }, [toldKey, read]);
+  }, [toldKey, read, madeBy, count]);
 
   return scene;
 }

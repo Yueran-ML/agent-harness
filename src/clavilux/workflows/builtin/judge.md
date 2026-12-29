@@ -1,7 +1,7 @@
 ---
 name: judge
 description: 'Have several agents attempt a task from different angles, have a panel score every attempt against criteria, and graft the best ideas of the others onto the winner.'
-when_to_use: 'A task with many good answers, where the best one is worth several tries: a design, a hard fix, a text. Args: {"task": what to do, "attempts": how many tries (optional, 3), "criteria": what a good answer has (optional, a list)}.'
+when_to_use: 'A design, text or patch proposal worth comparing across multiple answers. No files are changed. Args: {"task": what to do, "attempts": how many tries (optional, 3), "criteria": what a good answer has (optional, a list)}.'
 ---
 
 Independent attempts from different angles run in parallel. A panel of judges
@@ -66,7 +66,9 @@ phase("Attempt")
 tried = await parallel(
     [
         agent(
-            f"Do this task: {task}\nTake {ANGLES[n]}, and work on your own. "
+            "Only propose a solution. Do not edit files or run commands that change them. "
+            f"Task: {task}\nTake {ANGLES[n]}, and work on your own. "
+            "If code changes are needed, include the full patch in the answer. "
             "Give your whole answer as answer, and how you went about it as approach.",
             label=f"attempt:{n + 1}",
             schema=ATTEMPT,
@@ -88,6 +90,7 @@ phase("Score")
 marks = await parallel(
     [
         agent(
+            "Review the proposal only. Do not change files or apply patches. "
             f"Score this attempt at the task: {task}\nScore it from 0 to 10 against these criteria: "
             f"{', '.join(criteria)}. Name its strengths that another attempt could take over.\n"
             f"The attempt ({attempt['approach']}):\n{attempt['answer']}",
@@ -123,6 +126,7 @@ others = [
 final = best["answer"]
 if others:
     grafted = await agent(
+        "Return a proposal only. Do not edit files or apply patches. "
         f"This is the best attempt at the task: {task}\n{best['answer']}\n"
         "Graft onto it the best ideas of these other attempts where they make it better, "
         f"and change nothing else. Give the whole improved answer.\n{to_json(others)}",

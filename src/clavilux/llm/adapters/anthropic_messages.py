@@ -96,7 +96,7 @@ from clavilux.llm.types import (
     Usage,
     UsageChunk,
 )
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 
 __all__ = ["AnthropicMessages", "Config", "apply", "build_body", "inject", "name"]
 
@@ -497,6 +497,7 @@ class _Translator:
             self._count(
                 cast("dict[str, Any]", message).get("usage") if isinstance(message, dict) else None
             )
+            yield UsageChunk(usage=self._usage)
         elif kind == "content_block_start":
             yield from self._start(self._index(given), given.get("content_block"))
         elif kind == "content_block_delta":
@@ -510,6 +511,7 @@ class _Translator:
                 if isinstance(reason, str):
                     self._reason = reason
             self._count(given.get("usage"))
+            yield UsageChunk(usage=self._usage)
         elif kind == "error":
             raise LlmError(_stream_failure(given.get("error")))
 
@@ -518,7 +520,7 @@ class _Translator:
         reason = self._reason
         if reason is None:
             return
-        yield UsageChunk(usage=self._usage)
+        # message_delta already reported the final cumulative counts.
         if reason == "refusal":
             failure = LlmFailure(message="the model declined to answer", code="CONTENT_FILTER")
             yield Finish(reason="error", failure=failure)
@@ -634,7 +636,7 @@ def _code_of(kind: str, message: str, status: int | None, error_code: str | None
         "you have reached your specified api usage limits"
     ):
         return "USAGE_LIMIT"
-    if _TOO_LONG in lowered:
+    if _TOO_LONG in lowered or status == 413 or kind == "request_too_large":
         return "CONTEXT_WINDOW_EXCEEDED"
     if _NO_MONEY in lowered:
         return "QUOTA"
@@ -748,7 +750,7 @@ class AnthropicMessages:
             headers=config.headers,
             timeout=httpx.Timeout(config.connect_timeout_seconds, read=None),
             transport=transport,
-            proxy=None if transport is not None else proxy_for(config.base_url, os.environ),
+            **http_options(config.base_url, os.environ, transport),
         )
 
     @property
@@ -771,6 +773,10 @@ class AnthropicMessages:
             betas = [beta.strip() for value in named for beta in value.split(",") if beta.strip()]
             headers[_BETA] = ",".join([*betas, _BINDING])
         return headers
+
+    def takes_pictures(self, model: str) -> bool:
+        """Whether this model accepts images as input."""
+        return True
 
     async def stream(self, request: LlmRequest) -> AsyncIterator[Chunk]:
         """Yield the chunks of the reply to ``request``.

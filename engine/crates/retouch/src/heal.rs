@@ -229,8 +229,24 @@ impl<'a> Proximity<'a> {
         let stride = ((self.radius / DENSE).ceil() as i64).max(1);
         let reach = lengths[1].floor() as i64;
         let mut best: Option<(f64, (i64, i64))> = None;
-        for dy in (-reach..=reach).step_by(stride as usize) {
-            for dx in (-reach..=reach).step_by(stride as usize) {
+        let axis = |start: i64, end: i64| {
+            let mut steps = vec![start, end];
+            for n in (0..=reach).step_by(stride as usize) {
+                if n <= end {
+                    steps.push(n);
+                }
+                if -n >= start {
+                    steps.push(-n);
+                }
+            }
+            steps.sort_unstable();
+            steps.dedup();
+            steps
+        };
+        let [x0, y0, x1, y1] = self.bounds;
+        let xs = axis(x1 - i64::from(self.rgba.width), x0);
+        for dy in axis(y1 - i64::from(self.rgba.height), y0) {
+            for &dx in &xs {
                 self.consider((dx, dy), lengths, overlap, &mut best);
             }
         }

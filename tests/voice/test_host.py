@@ -1,7 +1,9 @@
 """Where Breeze runs, and how a command reaches it there."""
 
 import codecs
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -128,8 +130,19 @@ def test_a_running_command_can_be_stopped() -> None:
     assert lines.code() != 0
 
 
-def test_a_detached_command_is_started_apart(tmp_path: Path) -> None:
+def test_a_detached_command_is_started_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     made = tmp_path / "made"
+    ended = threading.Event()
+    wait = subprocess.Popen[bytes].wait
+
+    def waited(child: subprocess.Popen[bytes], timeout: float | None = None) -> int:
+        code = wait(child, timeout=timeout)
+        ended.set()
+        return code
+
+    monkeypatch.setattr(subprocess.Popen, "wait", waited)
 
     SystemRunner().detached([sys.executable, "-c", f"open({str(made)!r}, 'w').write('yes')"])
 
@@ -138,3 +151,4 @@ def test_a_detached_command_is_started_apart(tmp_path: Path) -> None:
             break
         time.sleep(0.1)
     assert made.read_text() == "yes"
+    assert ended.wait(timeout=5), "the launcher must collect the exit of a detached command"

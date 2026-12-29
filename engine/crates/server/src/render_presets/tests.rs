@@ -3,6 +3,18 @@ use clavilux_model::{ColorSettings, Rate};
 
 use super::*;
 
+#[test]
+fn desktop_requests_use_preset_parameters_and_render_settings() {
+    use crate::session::desktop_requests::read;
+
+    let _: Nothing = read("render.presets.list");
+    let apply: Apply = read("render.presets.apply");
+    let save: Save = read("render.presets.save");
+    as_asked(&save.settings, &save.extension, &apply.timeline).unwrap();
+    let _: Import = read("render.presets.import");
+    let _: Export = read("render.presets.export");
+}
+
 /// The presets of the studio as the clients are tested against them.
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -134,11 +134,13 @@ async def test_a_planar_tracker_is_added_whole_and_told_without_its_path(
     assert shown["settings"]["operation"] == "steady"
     assert shown["settings"]["motion"] == "perspective"
     assert shown["settings"]["reference"] == {"timeline_frame": 110, "frame": 29}
-    assert shown["settings"]["region"] == {"places": 4}
+    assert shown["settings"]["region"] == [{"x": x, "y": y} for x, y in square]
     assert shown["settings"]["corners.tl.x"] == 0.2
     assert shown["settings"]["path"] == "none: not tracked"
     assert shown["note"].startswith("not tracked yet: video_fusion_track follows its region")
-    assert "video_fusion_track" in told["settings_of"]["planar_tracker"]["path"]
+    assert "settings_of" not in told
+    info = result(await desk.call("video_fusion_info", clip="c1"))
+    assert "video_fusion_track" in info["settings_of"]["planar_tracker"]["path"]
 
     # The reference tells it whole.
     reference = result(await desk.call("video_fusion_info", reference=True))
@@ -278,8 +280,10 @@ async def test_where_the_plane_is_lost_and_what_cannot_be_tracked_is_told(
     desk, fake = studio
     plane = await planar(desk)
 
-    # A new planar tracker's reference, frame 0 of the media, is shown at no frame of c1: the
-    # track starts at its first frame. Frames 40 and 41 of the media are lost, and not written.
+    # A reference outside this clip cannot silently be moved to its first frame.
+    why = await refused(desk, fake, "video_fusion_track", node=plane)
+    assert "Set the planar reference to timeline frame 100" in why
+    await node(desk, "set", node=plane, settings={"reference": 100})
     fake.planar_lost = {40, 41}
     told = await tracked(desk, node=plane)
     assert fake.track_starts[-1]["frame"] == 19
@@ -289,6 +293,7 @@ async def test_where_the_plane_is_lost_and_what_cannot_be_tracked_is_told(
 
     # A region that holds nothing to follow fails, and writes nothing.
     fake.planar_features = False
+    await node(desk, "set", node=plane, settings={"reference": 120})
     told = await tracked(desk, node=plane, frame=120, direction="reverse")
     assert (told["phase"], told["reason"], told["tracked"]) == ("failed", "no_features", None)
     assert len(told["notes"]) == 1

@@ -294,23 +294,24 @@ fn a_setting_is_checked_as_any_change_of_its_node_is() {
         out_of_range
     );
     // Keys out of the order of their frames, two at one frame, and none at all.
+    let invalid_keys = Err(OpError::OutOfRange { what: "keys" });
     assert_eq!(
         apply(
             &mut project,
             splice(&id, SATURATION, 1, 1, vec![key(60, 80.0)])
         ),
-        out_of_range
+        invalid_keys
     );
     assert_eq!(
         apply(
             &mut project,
             splice(&id, SATURATION, 3, 0, vec![key(48, 80.0)])
         ),
-        out_of_range
+        invalid_keys
     );
     assert_eq!(
         apply(&mut project, set(&id, SATURATION, Param::Keys(Vec::new()))),
-        out_of_range
+        invalid_keys
     );
     // A handle beyond its share.
     let wide = Key {
@@ -322,7 +323,7 @@ fn a_setting_is_checked_as_any_change_of_its_node_is() {
     };
     assert_eq!(
         apply(&mut project, splice(&id, SATURATION, 1, 1, vec![wide])),
-        out_of_range
+        invalid_keys
     );
     // Places beyond the keys that there are.
     assert_eq!(

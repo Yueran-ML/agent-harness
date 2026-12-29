@@ -39,8 +39,8 @@ export function cutWords(
 }
 
 /** The text of a transcript (Export, p. 850): per sentence, its timecode, its speaker where `speakers`, and its words not deleted. */
-export function exportText(bridge: Calling, session: number, of: ExportOf, speakers: boolean): Promise<PageMethods['transcript.export']> {
-  return callEngine(bridge, 'transcript.export', { ...of, format: 'text', speakers, timecodes: true }, { expectedSession: session });
+export function exportText(bridge: Calling, session: number, of: ExportOf, speakers: boolean, speaker_label = 'Speaker'): Promise<PageMethods['transcript.export']> {
+  return callEngine(bridge, 'transcript.export', { ...of, format: 'text', speakers, timecodes: true, speaker_label }, { expectedSession: session });
 }
 
 /** A transcript as subtitles in SRT (Export Subtitles, p. 862), broken by `breaks`; deleted words left out. */
@@ -66,8 +66,8 @@ export function applyChanges(bridge: Calling, session: number, ops: readonly Cha
  * Media of the shots of media cut at source frames (`scene.add_to_pool`, spec §13.1: a media of each shot, of the same file, its marks
  * the shot, in the bin of the media): what Create Subclip makes its subclip by (p. 858), as the page adds no media itself.
  */
-export function addShots(bridge: Calling, session: number, media: string, cuts: readonly number[], revision: number): Promise<PageMethods['scene.add_to_pool']> {
-  return callEngine(bridge, 'scene.add_to_pool', { media, cuts: [...cuts], revision }, { expectedSession: session });
+export function addShots(bridge: Calling, session: number, media: string, cuts: readonly number[], revision: number, subclip?: { from: number; name: string }): Promise<PageMethods['scene.add_to_pool']> {
+  return callEngine(bridge, 'scene.add_to_pool', { media, cuts: [...cuts], revision, subclip }, { expectedSession: session });
 }
 
 /** What a monitor shows now (`transport.state`). */

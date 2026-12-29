@@ -1,3 +1,5 @@
+import { colonAfter } from '../../messages/spacing';
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useEffect, useRef, useState } from 'react';
 import type { Vca, Timeline } from '../engine';
 import { Fader } from '../audio/Fader';
@@ -51,14 +53,14 @@ export function VcaStrip({context,vca,seconds,selected,onSelect}:{context:Routin
     data-recording={state==='write'||undefined} data-preview={state==='preview'||undefined} data-automated={state==='read'||undefined}>
     <div className="mixer-strip-color">{vca.id}</div><VcaAssignment context={context} of={{vca:vca.id}}/>
     {renaming?<NameField name={vca.name} onCancel={()=>setRenaming(false)} onCommit={async name=>{gesture.commit([op({name})]);setRenaming(false);return true;}}/>:<button className="mixer-name" onClick={onSelect} onDoubleClick={()=>setRenaming(true)}>{vca.name}</button>}
-    <div className="mixer-switches"><button type="button" aria-label={`${t('solo')} ${vca.name}`} aria-pressed={vca.solo??false} onClick={()=>gesture.commit(vcaSoloChanges(context.timeline,vca.id,!vca.solo))}>S</button>
-      <button type="button" aria-label={`${t('mute')} ${vca.name}`} aria-pressed={muted}
+    <div className="mixer-switches"><button type="button" aria-label={`${t('solo')} ${vca.name}`} title={`${t('solo')} ${vca.name}`} aria-pressed={vca.solo??false} onClick={()=>gesture.commit(vcaSoloChanges(context.timeline,vca.id,!vca.solo))}>S</button>
+      <button type="button" aria-label={`${t('mute')} ${vca.name}`} title={`${t('mute')} ${vca.name}`} aria-pressed={muted}
         data-automation-state={control?.status(muteTarget)??undefined} onContextMenu={showMenu.open(muteTarget)} disabled={!recording&&Boolean(vca.lanes?.mute)&&vca.automation_arm!=='off'&&control?.enabled!==false} onClick={()=>recording?control?.instant(muteTarget,Number(!muted)):gesture.commit([op({mute:!muted})])}>M</button>{showMenu.menu}</div>
     {control?.enabled&&<><button type="button" aria-pressed={vca.automation_arm===true} data-writing={control.writing({vca:vca.id})??undefined} onClick={()=>gesture.commit([op({automation_arm:vca.automation_arm!==true})])}>{t('Arm')}</button><button type="button" onClick={()=>control.show(target)}>{t('Show automation in timeline')}</button></>}
     <Fader label={`${t('Fader')} ${vca.name}`} value={gesture.active()?preview??value:value} displayOffset={trim?0:offset} hasLane={Boolean(vca.lanes?.fader_db)} readOnly={Boolean(lane)&&!recording}
       onStart={()=>recording?Boolean(control?.start(target,value)):gesture.start([op({fader_db:vca.fader_db??0})])}
       onChange={next=>{const value=clamp(next,...FADER_GAIN);if(recording){if(control?.active(target))control.changeBatch([{target,value}]);}else{setPreview(value);gesture.preview([op({fader_db:value})]);}}} onEnd={end} onCancel={cancel}
       onCommit={next=>{if(recording)control?.instant(target,next);else gesture.commit([op({fader_db:next})]);}} isActive={()=>recording?Boolean(control?.active(target)):gesture.active()}/>
-    <small>{t('Base value')}: {formatDb(vca.fader_db??0)} dB</small>{problem&&<p role="alert">{problem}</p>}
+    <small>{colonAfter(t('Base value'))}{formatDb(vca.fader_db??0)} dB</small>{problem&&<AudioProblem message={problem} />}
   </article>;
 }

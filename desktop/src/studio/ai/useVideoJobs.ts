@@ -209,6 +209,10 @@ export function useVideoJobs({ bridge, session, onFailure }: {
   }, [bridge, session, stopTimers]);
 
   useEffect(() => bridge.onEvent((event) => {
+    if (event.kind === 'exited' && event.session === now.current.session) {
+      setJobs(old => old.map(job => job.outcome !== null ? job : { ...job, outcome: 'failed', state: 'ended', reason: 'disconnected', cancelling: false }));
+      return;
+    }
     if (event.kind !== 'notification' || event.session !== now.current.session) return;
     if (event.method === 'video.job.progress') {
       if (!isJobTold(event.params)) return;
@@ -221,7 +225,9 @@ export function useVideoJobs({ bridge, session, onFailure }: {
       heard(told.job, old => finishedJob(old, told));
       const before = timers.current.get(told.job);
       if (before !== undefined) clearTimeout(before);
-      timers.current.set(told.job, setTimeout(() => {
+      // Failures remain actionable until dismissed; successes and cancellations expire.
+      if (told.outcome === 'failed') timers.current.delete(told.job);
+      else timers.current.set(told.job, setTimeout(() => {
         timers.current.delete(told.job);
         setJobs(old => old.filter(each => each.job !== told.job));
       }, ENDED_SHOWN_MS));
@@ -229,8 +235,13 @@ export function useVideoJobs({ bridge, session, onFailure }: {
     }
   }), [bridge, heard]);
 
-  const ask = useCallback(async (job: VideoJobAsk, revision?: number): Promise<string | null> => {
+  const pending = useRef(new Map<string, Promise<string | null>>());
+  const ask = useCallback((job: VideoJobAsk, revision?: number): Promise<string | null> => {
     const at = now.current;
+    const key = JSON.stringify([at.session, job, revision]);
+    const previous = pending.current.get(key);
+    if (previous) return previous;
+    const send = async (): Promise<string | null> => {
     try {
       const answer = await callEngine(at.bridge, 'video.job', { job, ...(revision === undefined ? {} : { revision }) }, { expectedSession: at.session });
       if (typeof answer?.job !== 'string') return null;
@@ -240,6 +251,10 @@ export function useVideoJobs({ bridge, session, onFailure }: {
       now.current.onFailure(failure);
       return null;
     }
+    };
+    const request = send().finally(() => { pending.current.delete(key); });
+    pending.current.set(key, request);
+    return request;
   }, [heard]);
 
   const cancel = useCallback((id: string) => {

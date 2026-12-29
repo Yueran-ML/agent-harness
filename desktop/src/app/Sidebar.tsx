@@ -1,3 +1,4 @@
+import { useReturnFocus } from './useReturnFocus';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import {
   Archive, ArchiveRestore, Clapperboard, Ellipsis, Folder, MessageCircle, Network, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings2,
@@ -26,13 +27,14 @@ export function useNow(): number {
  * The tasks of the project, or of the chat, and the ways to a new task, another project, the
  * chat and the settings.
  */
-export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject, onOpenChat, onSettings, onHide, studio, running: workflowTasks }: {
+export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject, onOpenRecent, onOpenChat, onSettings, onHide, studio, running: workflowTasks }: {
   workspace: Workspace;
   /** What the task that is open is called. */
   title: string;
   onNewTask: () => void;
   onOpenTask: (id: string) => void;
   onOpenProject: () => void;
+  onOpenRecent?: (path: string) => void;
   /** Start a conversation that belongs to no project. */
   onOpenChat: () => void;
   onSettings: () => void;
@@ -66,7 +68,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
     || (session.title ?? '').toLowerCase().includes(wanted))
     .sort((one, other) => Number(other.pinned === true) - Number(one.pinned === true));
   // A task that nothing was said in yet is in no list of the service.
-  const fresh = sessionId !== null && !sessions.some(session => session.id === sessionId);
+  const fresh = sessionId !== null && workspace.events.length === 0 && !sessions.some(session => session.id === sessionId);
 
   // What can be done with a stored task: its menu, by its button or a right-click, a new name
   // written in its place, and a question before it is deleted. A replay changes nothing.
@@ -74,6 +76,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
   const canChange = workspace.mode !== 'mock' && workspace.connected;
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const returnTo = useReturnFocus(renaming?.id ?? null);
   const [deleting, setDeleting] = useState<SessionSummary | null>(null);
   // What the service said when it refused the last change, in its own words.
   const [refused, setRefused] = useState<string | null>(null);
@@ -82,13 +85,23 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
     void made().catch((problem: unknown) => setRefused(problem instanceof Error ? problem.message : String(problem)));
   };
   const menuOf = menu === null ? undefined : sessions.find(session => session.id === menu.id);
+  const saveName = () => {
+    if (!renaming) return;
+    const { id, name } = renaming;
+    setRenaming(null);
+    change(async () => {
+      try { await workspace.renameSession(id, name); }
+      catch (problem) {
+        setRenaming(current => current ?? { id, name });
+        throw problem;
+      }
+    });
+  };
   const rename = (event: KeyboardEvent<HTMLInputElement>) => {
     if (renaming === null || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      const { id, name } = renaming;
-      setRenaming(null);
-      change(() => workspace.renameSession(id, name));
+      saveName();
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -98,10 +111,10 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
 
   return <aside className="sidebar" aria-label={words.label.tasks} data-test="sidebar">
     <div className="sidebar-head">
-      <button type="button" className="btn new-task" disabled={busy} onClick={onNewTask} data-test="new-task">
+      <button type="button" className="btn new-task" disabled={busy} onClick={onNewTask} title={`${words.label.newTask} (${shortcut('N')})`} data-test="new-task">
         <SquarePen size={15} aria-hidden="true" />{words.label.newTask}
       </button>
-      <button type="button" className="icon-btn" onClick={onHide} aria-label={words.label.hideTasks} title={`${words.label.hideTasks} (${shortcut('B')})`}>
+      <button type="button" className="icon-btn" onClick={onHide} aria-label={words.label.hideTasks} title={studio?.open ? words.label.hideTasks : `${words.label.hideTasks} (${shortcut('B')})`}>
         <PanelLeftClose size={16} />
       </button>
     </div>
@@ -140,7 +153,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
               onFocus={event => event.currentTarget.select()}
               onChange={event => setRenaming({ id: session.id, name: event.target.value })}
               onKeyDown={rename}
-              onBlur={() => setRenaming(null)}
+              onBlur={saveName}
               data-test="task-rename"
             />
           </div>;
@@ -179,13 +192,13 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
               const box = event.currentTarget.getBoundingClientRect();
               setMenu(open => (open?.id === session.id ? null : { id: session.id, x: box.left, y: box.bottom }));
             }}
-            data-test="task-more"
+            ref={returnTo(session.id)} data-test="task-more"
           >
             <Ellipsis size={14} />
           </button>}
         </div>;
       })}
-      {shown.length === 0 && !(fresh && !wanted) && <p className="caption tasks-none">
+      {!workspace.loading && workspace.connected && shown.length === 0 && !(fresh && !wanted) && <p className="caption tasks-none">
         {wanted ? words.hint.noMatch : words.hint.noTasks}
       </p>}
     </nav>
@@ -225,7 +238,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
         {menuOf.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
         {menuOf.archived ? labels.unarchive : labels.archive}
       </button>
-      <button type="button" role="menuitem" data-tone="bad" onClick={() => {
+      <button type="button" role="menuitem" data-tone="bad" disabled={menuOf.id === sessionId} onClick={() => {
         setMenu(null);
         setDeleting(menuOf);
       }} data-test="task-menu-delete">
@@ -256,7 +269,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
       <p>{words.hint.talk.tasks.deleteForever}</p>
     </Sheet>}
 
-    <Worktrees workspace={workspace} />
+    <Worktrees key={workspace.chat ? "chat" : workspace.folder ?? ""} workspace={workspace} />
 
     <div className="sidebar-foot">
       {studio && studioHere && <button type="button" className="foot-row" aria-pressed={studio.open} onClick={studio.onToggle} data-test="open-studio">
@@ -280,16 +293,22 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
       {studio && !studioHere && studioRefused && <p id="studio-not-here" className="caption studio-elsewhere" role="status" data-test="studio-not-here">
         {words.hint.studio.notHere}
       </p>}
+      {onOpenRecent && !!workspace.recent?.length && <select
+        className="field" value="" disabled={workspace.loading} aria-label={words.label.recentProjects}
+        onChange={event => { if (event.target.value) onOpenRecent(event.target.value); }}>
+        <option value="" disabled>{words.label.recentProjects}</option>
+        {workspace.recent.map(project => <option key={project.path} value={project.path}>{project.path}</option>)}
+      </select>}
       {/* In a chat no project is open, and this is the way into one. */}
-      <button type="button" className="foot-row" onClick={onOpenProject} title={workspace.chat ? words.label.openProject : hello?.cwd ?? words.label.otherProject} aria-label={workspace.chat ? words.label.openProject : words.label.otherProject} data-test="open-project">
+      <button type="button" className="foot-row" disabled={workspace.loading} onClick={onOpenProject} title={workspace.chat ? words.label.openProject : hello?.cwd ?? words.label.otherProject} aria-label={workspace.chat ? words.label.openProject : words.label.otherProject} data-test="open-project">
         <Folder size={15} aria-hidden="true" />
         <span>{hello && !workspace.chat ? folderName(hello.cwd) : words.label.openProject}</span>
       </button>
-      {!workspace.chat && <button type="button" className="foot-row" onClick={onOpenChat} title={words.hint.justChat} data-test="open-chat">
+      {!workspace.chat && <button type="button" className="foot-row" disabled={workspace.loading} onClick={onOpenChat} title={words.hint.justChat} data-test="open-chat">
         <MessageCircle size={15} aria-hidden="true" />
         <span>{words.label.justChat}</span>
       </button>}
-      <button type="button" className="foot-row" onClick={onSettings} data-test="open-settings">
+      <button type="button" className="foot-row" onClick={onSettings} title={`${words.label.settings} (${shortcut(',')})`} data-test="open-settings">
         <Settings2 size={15} aria-hidden="true" />
         <span>{words.label.settings}</span>
       </button>

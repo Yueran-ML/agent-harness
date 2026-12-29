@@ -196,7 +196,18 @@ async def _string_work(caller: Caller, text: str, where: Where) -> None:
         await caller.work((min(4096, len(text) - start) + 255) // 256, where)
 
 
+def require_result(value: object, where: Where) -> None:
+    """A pending call must be awaited before its result is used."""
+    if isinstance(value, Pending | TaskValue):
+        raise ScriptError(
+            "TypeError",
+            f"{value.label} is a {type_name(value)} call. Use await to get its result.",
+            value.where if isinstance(value, Pending) else where,
+        )
+
+
 def _not_data(value: object, where: Where) -> ScriptError:
+    require_result(value, where)
     return ScriptError("TypeError", f"{type_name(value)} is not data that JSON can hold", where)
 
 
@@ -293,7 +304,11 @@ async def _data(caller: Caller, value: object, where: Where) -> JsonValue:
             if isinstance(target, dict):
                 await caller.work(1, where)
                 if type(item_key) is not str:
-                    raise _not_data(item_key, where)
+                    raise ScriptError(
+                        "TypeError",
+                        f"JSON object keys must be strings, got {type_name(item_key)}",
+                        where,
+                    )
                 key = item_key
                 caller.checked(key, where)
                 caller.charge(size_of(key), where)
@@ -399,6 +414,7 @@ async def _integer(output: _Text, value: int) -> None:
 
 
 async def _symbol(output: _Text, value: object) -> None:
+    require_result(value, output.where)
     if isinstance(value, Function):
         prefix, name = "<function ", value.name
     elif isinstance(value, Builtin):
@@ -407,10 +423,6 @@ async def _symbol(output: _Text, value: object) -> None:
         prefix, name = "<type ", value.name
     elif isinstance(value, BoundMethod):
         prefix, name = "<bound method ", value.name
-    elif isinstance(value, Pending):
-        prefix, name = "<pending ", value.label
-    elif isinstance(value, TaskValue):
-        prefix, name = "<task ", value.label
     elif isinstance(value, BudgetValue):
         await output.append("<budget>")
         return

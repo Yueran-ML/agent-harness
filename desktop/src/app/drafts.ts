@@ -15,7 +15,43 @@ export function samePlace(one: Place | null, other: Place | null): boolean {
   return one.project === other.project && one.task === other.task;
 }
 
+const draftKey = 'clavilux.drafts.v1';
+const draftLimit = 32;
+const textLimit = 65536;
+
 export class Drafts {
+  static restore(): Drafts {
+    const drafts = new Drafts();
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(draftKey) ?? '[]');
+      if (Array.isArray(saved)) {
+        for (const row of saved.slice(-draftLimit)) {
+          if (!Array.isArray(row)) continue;
+          const [key, value] = row;
+          if (typeof key === 'string' && typeof value?.text === 'string' && value.text.length <= textLimit) {
+            drafts.kept.set(key, { text: value.text, returned: value.returned === true });
+          }
+        }
+      }
+    } catch { /* Storage is optional. In-memory drafts remain available. */ }
+    return drafts;
+  }
+
+  /** Include the text in the active field, without duplicating it in memory. */
+  save(place: Place | null, text: string, returned: boolean): boolean {
+    const entries = new Map(this.kept);
+    if (place) {
+      entries.delete(nameOf(place));
+      if (text) entries.set(nameOf(place), { text, returned });
+    }
+    const bounded = [...entries].filter(([, value]) => value.text.length <= textLimit).slice(-draftLimit);
+    try {
+      if (bounded.length) localStorage.setItem(draftKey, JSON.stringify(bounded));
+      else localStorage.removeItem(draftKey);
+      return bounded.length === entries.size;
+    } catch { return entries.size === 0; }
+  }
+
   private readonly kept = new Map<string, { text: string; returned: boolean }>();
 
   /** How many tasks have a draft. */
@@ -41,8 +77,8 @@ export class Drafts {
    *   returned: Whether it holds what was sent from the task and never read.
    */
   keep(place: Place, text: string, returned = false): void {
-    if (text === '') this.kept.delete(nameOf(place));
-    else this.kept.set(nameOf(place), { text, returned });
+    this.kept.delete(nameOf(place));
+    if (text !== '') this.kept.set(nameOf(place), { text, returned });
   }
 
   /**

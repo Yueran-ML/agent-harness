@@ -225,7 +225,7 @@ async def test_the_requests_go_through_the_proxy_of_the_system(
         asked.append(url)
         return "http://127.0.0.1:7890"
 
-    monkeypatch.setattr(openai_chat, "proxy_for", proxy_for)
+    monkeypatch.setattr("clavilux.net.proxy_for", proxy_for)
     made = clients_made(monkeypatch)
 
     adapter = OpenAIChat(CONFIG)
@@ -239,7 +239,7 @@ async def test_a_transport_of_a_test_goes_through_no_proxy(monkeypatch: pytest.M
     def proxy_for(url: str, env: object) -> str:
         raise AssertionError("the system is not asked for a proxy")
 
-    monkeypatch.setattr(openai_chat, "proxy_for", proxy_for)
+    monkeypatch.setattr("clavilux.net.proxy_for", proxy_for)
     made = clients_made(monkeypatch)
 
     adapter = OpenAIChat(CONFIG, transport=httpx.MockTransport(Service(streamed(TEXT_REPLY))))
@@ -1054,6 +1054,31 @@ async def test_the_token_counts_do_not_overlap(
 
     assert call.usage == expected
     assert call.chunks[-2:] == [UsageChunk(usage=expected), Finish(reason="stop")]
+
+
+@pytest.mark.parametrize(
+    ("config", "model", "total", "output"),
+    [
+        (GEMINI, GEMINI_MODEL, 1150, 150),
+        (GEMINI, GEMINI_MODEL, 1050, 50),
+        (GEMINI, GEMINI_MODEL, 1030, 50),
+        (GEMINI, GEMINI_MODEL, None, 50),
+        (CONFIG, MODEL, 1150, 50),
+    ],
+)
+async def test_only_google_counts_a_surplus_in_the_total_as_output(
+    ctx: Context, llm: Llm, config: Config, model: CallConfig, total: int | None, output: int
+) -> None:
+    usage = {
+        "prompt_tokens": 1000,
+        "completion_tokens": 50,
+        "total_tokens": total,
+        "prompt_tokens_details": {"cached_tokens": 900},
+    }
+    body = sse(delta(content="Hi."), finish("stop"), {"choices": [], "usage": usage}, "[DONE]")
+    connect(ctx, llm, Service(streamed(body)), config)
+    call = await ask(llm, config=model)
+    assert call.usage == Usage(input_tokens=100, output_tokens=output, cache_read_tokens=900)
 
 
 async def test_the_stream_is_read_as_server_sent_events(ctx: Context, llm: Llm) -> None:

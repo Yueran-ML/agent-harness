@@ -526,7 +526,9 @@ async def test_a_reply_that_was_cut_off_while_the_model_was_still_thinking_is_ke
     # What it thought is a message like any other, and no attempt that failed.
     kept = [e.data for e in agent.session.events if isinstance(e.data, AssistantMessageEvent)]
     assert [message.finish_reason for message in kept] == ["max-tokens", "stop"]
-    assert harness.model.requests[1].messages[-1] == GO_ON
+    assert harness.model.requests[1].messages[-1] == context(
+        "cut-off", f"{CUT_OFF} Give a concise answer to the user's request."
+    )
     assert agent.session.events[-1].data == TurnEndEvent(turn=1, reason="completed")
 
 

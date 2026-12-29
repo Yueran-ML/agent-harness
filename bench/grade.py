@@ -41,6 +41,7 @@ __all__ = [
     "SUBMIT_ANSWER",
     "SUBMIT_SQL",
     "Call",
+    "GradingError",
     "Verdict",
     "code",
     "code_argv",
@@ -120,6 +121,10 @@ def code_argv(checks: Path, workspace: Path, image: str) -> list[str]:
     ]  # fmt: skip
 
 
+class GradingError(RuntimeError):
+    """The grading environment failed before it could give a verdict."""
+
+
 def code(loaded: Loaded, workspace: Path, *, container: str | None) -> Verdict:
     """Run the hidden tests of a task on a working directory.
 
@@ -149,6 +154,10 @@ def code(loaded: Loaded, workspace: Path, *, container: str | None) -> Verdict:
         )
     except subprocess.TimeoutExpired:
         return Verdict(False, f"the hidden tests ran for more than {_TESTS_SECONDS} seconds")
+    except OSError as error:
+        raise GradingError(f"Cannot start the code grader: {error}") from error
+    if container is not None and done.returncode in {125, 126, 127}:
+        raise GradingError(f"Docker failed to run the code grader: {done.stderr[-500:]}")
     said = "\n".join((done.stdout + done.stderr).strip().splitlines()[-_SAID_LINES:])
     return Verdict(done.returncode == 0, said)
 

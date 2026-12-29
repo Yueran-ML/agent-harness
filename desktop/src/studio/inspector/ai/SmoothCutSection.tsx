@@ -1,3 +1,4 @@
+import { useSetting } from './useSetting';
 import { useContext, useId } from 'react';
 import { useWords } from '../../../app/locale';
 import type { Op, Timeline, Transition } from '../../engine';
@@ -39,12 +40,13 @@ export function SmoothCutSection({ bridge, session, timeline, transition, onAppl
   const ctx = useAiContext();
   const id = useId();
   const locked = useContext(FieldsLocked);
-  const settings = smoothOf(transition);
+  const [smooth, give] = useSetting(session + '/' + transition.id, transition.smooth ?? null);
+  const settings = smoothOf({ smooth: smooth ?? undefined });
   const models = useAiModels(bridge, session, settings.speed_warp);
   const send = (change: { mode?: SmoothMode; speed_warp?: boolean }) => {
     const next = smoothWith(settings, change);
-    if (sameSmooth(transition.smooth, next)) return;
-    void onApply([{ op: 'set_transition', timeline: timeline.id, id: transition.id, smooth: next }]);
+    if (sameSmooth(smooth, next)) return;
+    give(next, onApply([{ op: 'set_transition', timeline: timeline.id, id: transition.id, smooth: next }]));
   };
   return <section className="inspector-ai picture-ai-section" aria-label={words.label.studio.timeline.smooth_cut} data-transition={transition.id}
     data-test="smooth-cut-section">

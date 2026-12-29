@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { pageState, usePageState } from '../../pageState';
 import { keyOf } from '../../../app/keys';
 import { useWords } from '../../../app/locale';
 import type { EngineBridge } from '../../../bridge';
@@ -41,8 +42,8 @@ export function sourceNodeOf(grade: Grade | undefined): string | null {
  * What the Qualifier palette of the Color page edits in the dialog: a corrector of the dialog's own, never sent to the engine. Its
  * qualifier is what the palette's tools, bars and numbers make of it; a drag is shown as it goes and kept as it is let go.
  */
-function useRangeEdit(): NodeEdit {
-  const [committed, setCommitted] = useState<Corrector>(() => fullCorrector(undefined));
+function useRangeEdit(initial: Corrector): NodeEdit {
+  const [committed, setCommitted] = useState<Corrector>(initial);
   const [live, setLive] = useState<Corrector | null>(null);
   const base = useRef(committed);
   base.current = committed;
@@ -86,8 +87,25 @@ export function ColorRangeDialog({ bridge, session, photo, control, onClose, onF
   const words = useWords();
   const labels = words.label.studio.photoTools;
   const hints = words.hint.studio.photoTools;
-  const edit = useRangeEdit();
-  const [mode, setMode] = useState<SelectMode>('replace');
+  const [last, setLast] = usePageState(pageState(bridge, session, 'photo-ranges'), photo.id + '/' + photo.version,
+    () => ({ mode: 'replace' as SelectMode, corrector: fullCorrector(undefined) }));
+  const edit = useRangeEdit(last.corrector);
+  const [mode, setMode] = useState<SelectMode>(last.mode);
+  const [mask, setMask] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      const qualifier = qualifierAt(edit.corrector.qualifier, 0);
+      void callEngine(bridge, 'photo.select.preview', {
+        photo: photo.id, shape: { kind: 'range', qualifier }, mode,
+      }, { expectedSession: session }).then(answer => {
+        if (active && answer?.png) setMask(answer.png);
+      }, failure => {
+        if (active) { setMask(null); now.current.onFailure(failure); }
+      });
+    }, 150);
+    return () => { active = false; clearTimeout(timer); };
+  }, [bridge, session, photo, edit.corrector, mode]);
   const [busy, setBusy] = useState(false);
   const grade = photo.versions[photo.version]?.grade;
   // What the handlers read when the pointer comes: this render's.
@@ -186,7 +204,7 @@ export function ColorRangeDialog({ bridge, session, photo, control, onClose, onF
     const qualifier = qualifierAt(edit.corrector.qualifier, 0);
     const selected = await control.select({ kind: 'range', qualifier }, mode === 'replace' ? {} : { mode });
     setBusy(false);
-    if (selected !== null) now.current.onClose();
+    if (selected !== null) { setLast({ mode, corrector: edit.corrector }); now.current.onClose(); }
   };
   return <div className="tool-range" role="dialog" aria-label={labels['Color Range']} data-test="color-range">
     <div className="tool-range-head">
@@ -207,6 +225,7 @@ export function ColorRangeDialog({ bridge, session, photo, control, onClose, onF
         <Check size={12} aria-hidden="true" />{words.label.apply}
       </button>
     </div>
+    {mask && <img className="tool-range-mask" alt={labels['Color Range']} src={'data:image/png;base64,' + mask} />}
     <PickerContext.Provider value={hub}>
       <QualifierPalette edit={edit} />
     </PickerContext.Provider>

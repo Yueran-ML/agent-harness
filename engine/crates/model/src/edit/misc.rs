@@ -319,7 +319,7 @@ pub(super) fn set_transition(
 
 /// As many frames at the new speed as show the same source span, the last before its end.
 fn length_at_speed(clip: &Clip, speed: Speed, rate: Rate) -> i64 {
-    if clip.speed == speed {
+    if clip.retime.is_none() && clip.speed == speed {
         return clip.length;
     }
     let scale = clip.source_in().map_or(1, |t| t.scale);
@@ -362,11 +362,6 @@ pub(super) fn set_speed(
     for id in work.group(&[clip.into()], linked)? {
         let (track, c) = work.owned(&id)?;
         if c.source_in().is_some() {
-            // The speed points of a clip say how it plays: it is given no one speed beside
-            // them, nor is a clip linked to it while it keeps them.
-            if c.retime.is_some() {
-                return Err(EditError::Op(OpError::OutOfRange { what: "retimed" }));
-            }
             group.push((track, c));
         }
     }
@@ -382,15 +377,10 @@ pub(super) fn set_speed(
     }
     let mut changed = vec![];
     let mut clamped = false;
-    for (track, c) in group {
-        let track = work.track(&track)?;
+    let limits = work.speed_limits(&group)?;
+    for (_, c) in group {
         let mut length = length_at_speed(&c, speed, rate);
-        let after = track
-            .clips
-            .iter()
-            .filter(|o| o.id != c.id && o.start >= c.end())
-            .map(|o| o.start)
-            .min();
+        let after = limits.get(&(c.start, c.end())).copied();
         // What stays where it is bounds the clip.
         if let Some(after) = after.filter(|&after| !ripple || after < place) {
             if c.start + length > after {
@@ -400,6 +390,7 @@ pub(super) fn set_speed(
         }
         let mut new = Clip {
             speed,
+            retime: None,
             reverse: reverse.unwrap_or(c.reverse),
             length,
             ..c.clone()
@@ -427,6 +418,10 @@ pub(super) fn set_speed(
     }
     let timeline = work.timeline_id();
     for (old, new) in changed {
+        if old.retime.is_some() {
+            work.replay(&new)?;
+            continue;
+        }
         let set = Op::SetClip {
             timeline: timeline.clone(),
             id: new.id.clone(),
@@ -522,7 +517,29 @@ pub(super) fn set_cue(
     (start, length, text): (Option<i64>, Option<i64>, Option<String>),
     words: Option<Vec<CueWord>>,
 ) -> Result<(), EditError> {
-    track_of_cue(work, id)?;
+    let track = track_of_cue(work, id)?;
+    let cue = subtitles(work, &track)?
+        .cues
+        .iter()
+        .find(|q| q.id == id)
+        .ok_or_else(|| super::work::missing("cue", id))?;
+    let words = words.or_else(|| {
+        if text.as_ref().is_some_and(|value| *value != cue.text) || cue.words.is_empty() {
+            return None;
+        }
+        let limit = length.unwrap_or(cue.length);
+        Some(
+            cue.words
+                .iter()
+                .filter(|w| w.at < limit)
+                .copied()
+                .map(|mut word| {
+                    word.length = word.length.min(limit - word.at);
+                    word
+                })
+                .collect(),
+        )
+    });
     work.op(Op::SetCue {
         timeline: work.timeline_id(),
         id: id.into(),
@@ -648,6 +665,35 @@ pub(super) fn add_track(
 pub(super) fn remove_track(work: &mut Work, track: &str) -> Result<(), EditError> {
     let track = work.open(track)?.clone();
     let timeline = work.timeline_id();
+    if let Some(mut multicam) = work.timeline().multicam.clone() {
+        let mut changed = false;
+        for angle in &mut multicam.angles {
+            for side in [&mut angle.video, &mut angle.audio] {
+                if side.as_ref() == Some(&track.id) {
+                    *side = None;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            multicam
+                .angles
+                .retain(|angle| angle.video.is_some() || angle.audio.is_some());
+            if multicam.angles.is_empty() {
+                return Err(OpError::OutOfRange { what: "last_angle" }.into());
+            }
+            work.op(Op::SetTimeline {
+                id: timeline.clone(),
+                name: None,
+                rate: None,
+                width: None,
+                height: None,
+                sample_rate: None,
+                start_timecode: None,
+                multicam: Some(multicam),
+            })?;
+        }
+    }
     // It leaves the groups of tracks that it is in, as DaVinci takes a deleted track out of
     // them; a sidechain or a Ducker that it drives still stands in the way.
     let groups: Vec<(Id, Vec<Id>)> = work
@@ -1534,14 +1580,29 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_with_speed_points_is_given_no_one_speed_beside_them() {
-        let retimed = EditError::Op(OpError::OutOfRange { what: "retimed" });
+    fn one_speed_replaces_speed_points_from_either_linked_clip_in_one_edit() {
         // c1, on V1, which c2 on A1 is linked to, slows to half its speed halfway through.
         let mut project = project();
         retime(&mut project, "c1", &[(0, 1, 1), (50, 1, 2)], 100);
-        assert_eq!(refused(project.clone(), speed("c1", 2, 1, false)), retimed);
-        // Nor is the clip linked to it, while the two go together.
-        assert_eq!(refused(project.clone(), speed("c2", 2, 1, false)), retimed);
+        // The picture spans 75 source frames. No intermediate 1x edit may
+        // change that span before the final speed is applied.
+        for selected in ["c1", "c2"] {
+            let mut together = project.clone();
+            let expansion = edit(&mut together, speed(selected, 2, 1, false));
+            let picture = the(&together, "c1");
+            assert_eq!(picture.length, 37);
+            assert_eq!(picture.mapping(), speed_points(&[(0, 2, 1)]));
+            assert_eq!(the(&together, "c2").length, 50);
+            assert_eq!(the(&together, "c2").speed, Speed { num: 2, den: 1 });
+            assert_eq!(
+                expansion
+                    .done
+                    .iter()
+                    .filter(|op| matches!(op, Op::SetRetime { .. }))
+                    .count(),
+                1
+            );
+        }
         let alone = Edit::SetSpeed {
             timeline: "t1".into(),
             clip: "c2".into(),

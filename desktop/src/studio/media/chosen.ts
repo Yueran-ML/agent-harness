@@ -1,6 +1,6 @@
 /**
  * What is chosen in the media pool, kept so that a bin of twenty thousand media costs no more than
- * one of twenty: the media chosen are a set (asking whether one is chosen is one look), and the
+ * one of twenty: the selected media are a set (asking whether one is chosen is one look), and the
  * order that the pool shows them in carries where each stands (a range of Shift is taken by places,
  * without looking for either of its ends). Nothing here goes through the media once for each one
  * chosen.

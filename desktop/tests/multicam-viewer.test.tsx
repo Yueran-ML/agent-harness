@@ -6,7 +6,8 @@
  * the playhead paused and cuts and switches while playing; the three-state switch chooses picture, sound or both; and the keys of
  * DaVinci Resolve choose what a click switches and the page, the keys 1–9 being left to the timeline.
  */
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { MulticamControls } from '../src/studio/multicam/MulticamControls';
+import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EngineEvent, MulticamGrid, Timeline, TimelineTransportState } from '../src/studio/engine';
 import { angleEdit, angleOfCell, cellAt, gridSides, multicamKey, readKept, stepAngle, turnPage } from '../src/studio/multicam/grid';
@@ -80,10 +81,10 @@ describe('the grid of the Multicam Viewer', () => {
   it('offers 4 × 4 only where it is allowed, and keeps what was chosen as far as it is whole', () => {
     expect(gridSides(false)).toEqual([1, 2, 3]);
     expect(gridSides(true)).toEqual([1, 2, 3, 4]);
-    expect(readKept(null)).toEqual({ side: 2, which: 'both', large: false });
+    expect(readKept(null)).toEqual({ side: 2, which: 'video', large: false });
     expect(readKept('{"side":4,"which":"audio","large":false}')).toEqual({ side: 2, which: 'audio', large: false });
-    expect(readKept('{"side":4,"which":"sideways","large":true}')).toEqual({ side: 4, which: 'both', large: true });
-    expect(readKept('not json')).toEqual({ side: 2, which: 'both', large: false });
+    expect(readKept('{"side":4,"which":"sideways","large":true}')).toEqual({ side: 4, which: 'video', large: true });
+    expect(readKept('not json')).toEqual({ side: 2, which: 'video', large: false });
   });
 
   it('turns pages within those there are, and steps from angle to angle going round', () => {
@@ -127,7 +128,7 @@ describe('the Multicam Viewer of a page', () => {
     // The cell at the bottom left is angle 2.
     tell(press(100, 900));
     await settle();
-    expect(applied(bridge)).toEqual([{ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 2, which: 'both', linked: true }] }]);
+    expect(applied(bridge)).toEqual([{ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 2, which: 'video', linked: true }] }]);
     // The angle that the clip shows already changes nothing, and sends nothing.
     tell(press(1500, 100));
     await settle();
@@ -140,10 +141,10 @@ describe('the Multicam Viewer of a page', () => {
     await settle();
     tell(press(100, 100));
     await settle();
-    expect(applied(bridge)).toEqual([{ ops: [{ edit: 'cut_angle', timeline: 't1', clips: ['c1'], at: 65, angle: 0, which: 'both', linked: true }] }]);
+    expect(applied(bridge)).toEqual([{ ops: [{ edit: 'cut_angle', timeline: 't1', clips: ['c1'], at: 65, angle: 0, which: 'video', linked: true }] }]);
     tell(press(1500, 900, true));
     await settle();
-    expect(applied(bridge)[1]).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 3, which: 'both', linked: true }] });
+    expect(applied(bridge)[1]).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 3, which: 'video', linked: true }] });
   });
 
   it('switches the picture, the sound or both as the three-state switch says, and its keys choose it', async () => {
@@ -167,7 +168,7 @@ describe('the Multicam Viewer of a page', () => {
     expect(JSON.parse(localStorage.getItem('clavilux.multicamViewer') ?? 'null')).toMatchObject({ which: 'both' });
   });
 
-  it('leaves the keys 1–9 to the timeline, which takes them as Multicam Cut and Multicam Switch, and pages with Alt+Shift and an arrow', async () => {
+  it('applies the visible angles with the number keys, and pages with Alt+Shift and an arrow', async () => {
     expect(multicamKey({ key: '3', code: 'Digit3', shift: false, ctrl: false, alt: false, meta: false })).toEqual({ kind: 'angle', cell: 2, switchOnly: false });
     expect(multicamKey({ key: '3', code: 'Numpad3', shift: false, ctrl: false, alt: true, meta: false })).toEqual({ kind: 'angle', cell: 2, switchOnly: true });
     expect(multicamKey({ key: '0', code: 'Digit0', shift: false, ctrl: false, alt: false, meta: false })).toBeNull();
@@ -176,15 +177,15 @@ describe('the Multicam Viewer of a page', () => {
     await settle();
     const three = key({ key: '3', code: 'Digit3' });
     await settle();
-    expect(three.defaultPrevented).toBe(false);
-    expect(applied(bridge)).toEqual([]);
+    expect(three.defaultPrevented).toBe(true);
+    expect(applied(bridge)).toEqual([{ ops: [{ edit: 'cut_angle', timeline: 't1', clips: ['c1'], at: 65, angle: 2, which: 'video', linked: true }] }]);
     key({ key: 'ArrowRight', code: 'ArrowRight', altKey: true, shiftKey: true });
     await settle();
     expect(bridge.call).toHaveBeenLastCalledWith('multicam.viewer', { on: true, side: 2, page: 1, large: false }, { expectedSession: 1 });
     // Ctrl+Shift+→: the angle after the one shown, switched without a cut.
     key({ key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, shiftKey: true });
     await settle();
-    expect(applied(bridge).at(-1)).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 2, which: 'both', linked: true }] });
+    expect(applied(bridge).at(-1)).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 2, which: 'video', linked: true }] });
   });
 
   it('switches to the angle before by ⇧⌘← on a Mac, which holds ⌘ in the place of Ctrl, but not with Ctrl besides', async () => {
@@ -197,7 +198,7 @@ describe('the Multicam Viewer of a page', () => {
     expect(applied(bridge)).toEqual([]);
     expect(key({ key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, shiftKey: true }).defaultPrevented).toBe(true);
     await settle();
-    expect(applied(bridge).at(-1)).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 0, which: 'both', linked: true }] });
+    expect(applied(bridge).at(-1)).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 0, which: 'video', linked: true }] });
   });
 
   it('switches no angle by Shift and an arrow with the Windows key held on Windows, with Ctrl or without', async () => {
@@ -220,4 +221,25 @@ describe('the Multicam Viewer of a page', () => {
     expect(applied(bridge)).toEqual([]);
     expect(angleEdit(grid({ clip: null }), 't1', 0, { which: 'both', playing: true, frame: 3, switchOnly: false })).toBeNull();
   });
+});
+
+it('changes the grid, page and active angle with the visible controls', async () => {
+  const { bridge, hook } = mount(state(false, grid()));
+  act(() => hook.result.current.setOn(true));
+  const panel = render(<MulticamControls viewer={hook.result.current} />);
+  const refresh = () => panel.rerender(<MulticamControls viewer={hook.result.current} />);
+  const element = (id: string) => panel.container.querySelector<HTMLElement>('[data-test="multicam-' + id + '"]')!;
+  fireEvent.change(element('side'), { target: { value: '1' } });
+  await settle();
+  expect(bridge.call).toHaveBeenLastCalledWith('multicam.viewer', { on: true, side: 1, page: 0, large: false }, { expectedSession: 1 });
+  hook.rerender({ shown: state(false, grid({ side: 1, cells: [0], pages: 5 })) });
+  refresh();
+  fireEvent.click(element('next'));
+  await settle();
+  expect(bridge.call).toHaveBeenLastCalledWith('multicam.viewer', { on: true, side: 1, page: 1, large: false }, { expectedSession: 1 });
+  hook.rerender({ shown: state(false, grid({ side: 1, page: 1, cells: [1], pages: 5, active: 0 })) });
+  refresh();
+  fireEvent.click(element('angle-1'));
+  await settle();
+  expect(applied(bridge).at(-1)).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 1, which: 'video', linked: true }] });
 });

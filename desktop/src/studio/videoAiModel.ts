@@ -298,6 +298,7 @@ export type SurfaceSource = 'internal' | 'depth';
 export type LightKind = 'directional' | 'point' | 'spot';
 /** The Relight effect: its surface map, its light and the light's reach and shape. */
 export interface Relight {
+  color_lighting?: boolean;
   quality: Quality; surface: SurfaceSource; output_surface_map: boolean; light: LightKind; preview: boolean;
   diffuse_brightness: number; diffuse_softness: number; falloff: number; brightness: number; reach: number; contrast: number;
   glossiness: number; specularity: number; shadow_softness: number; beam_angle: number; edge_softness: number;

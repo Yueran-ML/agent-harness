@@ -157,6 +157,9 @@ impl Compiled {
             .open(self.file.join(LOCK))?;
         let until = Instant::now() + within;
         loop {
+            if crate::session::Cancel::poll().is_err() {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
             match lock.try_lock() {
                 Ok(()) => break,
                 Err(TryLockError::WouldBlock) if Instant::now() < until => {

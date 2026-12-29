@@ -69,6 +69,8 @@ export function presetProblem(said: Said, failure: unknown): string {
   if (data.reason === 'name_taken') return said.nameTaken;
   if (data.reason === 'out_of_range' && data.what === 'name') return said.nameInvalid;
   if (data.reason === 'out_of_range' && data.what === 'look') return said.nothingToKeep;
+  if (data.reason === 'out_of_range' && data.what === 'look_nodes') return said.tooManyNodes;
+  if (data.reason === 'out_of_range' && data.what === 'look_incomplete') return said.incompleteGrade;
   if (data.reason === 'builtin') return said.builtin;
   if (data.reason === 'photo_presets') return said.library;
   if (data.reason === 'out_of_range' && data.what === 'preset_changed') return said.changed;

@@ -36,8 +36,8 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL,
-    VK_LBUTTON, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
+    EnableWindow, GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent,
+    TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_LBUTTON, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
 };
 use windows::Win32::UI::Input::Pointer::{
     GetPointerInfo, GetPointerInfoHistory, GetPointerPenInfo, GetPointerPenInfoHistory,
@@ -45,19 +45,20 @@ use windows::Win32::UI::Input::Pointer::{
     POINTER_PEN_INFO,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetSystemMetrics, GetWindowLongPtrW, IsWindow, LoadCursorW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SetCursor, SetWindowLongPtrW, SetWindowPos, TranslateMessage, CS_DBLCLKS,
-    GWL_EXSTYLE, HTCLIENT, HTTRANSPARENT, HWND_TOP, IDC_ARROW, IDC_CROSS, IDC_SIZEALL, IDC_SIZENS,
-    IDC_SIZEWE, MA_NOACTIVATE, MSG, PA_NOACTIVATE, PEN_FLAG_BARREL, PEN_FLAG_ERASER,
-    PEN_FLAG_INVERTED, PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y, POINTER_INPUT_TYPE,
-    PT_PEN, PT_TOUCH, SM_SWAPBUTTON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_APP,
-    WM_CAPTURECHANGED, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCHITTEST, WM_PAINT, WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
-    WM_POINTERENTER, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
-    WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_NOPARENTNOTIFY, WS_EX_TRANSPARENT, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetAncestor,
+    GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, IsWindow, LoadCursorW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, TranslateMessage, CS_DBLCLKS, GA_ROOT, GWL_EXSTYLE, HTCLIENT,
+    HTTRANSPARENT, HWND_TOP, IDC_ARROW, IDC_CROSS, IDC_SIZEALL, IDC_SIZENS, IDC_SIZEWE,
+    MA_NOACTIVATE, MSG, PA_NOACTIVATE, PEN_FLAG_BARREL, PEN_FLAG_ERASER, PEN_FLAG_INVERTED,
+    PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y, POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH,
+    SM_SWAPBUTTON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_APP, WM_CAPTURECHANGED,
+    WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST,
+    WM_PAINT, WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERENTER,
+    WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_DISABLED,
+    WS_EX_NOACTIVATE, WS_EX_NOPARENTNOTIFY, WS_EX_TRANSPARENT, WS_VISIBLE,
 };
 
 use crate::pointer::{Button, Pen, Pointer, PointerKind};
@@ -515,6 +516,16 @@ fn bit(button: Button) -> u8 {
 /// Report what a message of the mouse did, where the view takes the pointer: a press captures
 /// the mouse, and the release of the last button held lets it go.
 fn mouse(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) {
+    if message == WM_MOUSEMOVE {
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: u32::try_from(std::mem::size_of::<TRACKMOUSEEVENT>()).expect("a small struct"),
+            dwFlags: TME_LEAVE,
+            hwndTrack: window,
+            dwHoverTime: 0,
+        };
+        // SAFETY: the record stays valid for this call on the child window's thread.
+        let _ = unsafe { TrackMouseEvent(&raw mut track) };
+    }
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the coordinates are the two signed words of lparam"
@@ -551,6 +562,7 @@ fn mouse(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) {
         | u8::from(keys & MK_MBUTTON != 0) << 2;
     let (kind, button) = match button_of(message) {
         Some((button, true)) => {
+            activate_root(window);
             RELEASE_PENDING.with(|pending| pending.set(pending.get() & !bit(button)));
             if button == Button::Middle {
                 MIDDLE_ORIGIN.with(|origin| origin.set(Some(point)));
@@ -658,7 +670,7 @@ fn report_did(did: Did, point: (i32, i32), keys: u32) {
             middle_moved: MIDDLE_MOVED.with(Cell::get),
             picture: on.map(|(at, _)| at),
             presentation,
-            inside: on.is_some_and(|(_, inside)| inside),
+            inside: did.kind != PointerKind::Leave && on.is_some_and(|(_, inside)| inside),
             window: point,
             shift: keys & MK_SHIFT != 0,
             ctrl: keys & MK_CONTROL != 0,
@@ -843,12 +855,32 @@ fn pointer_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -
     if pointer_taken().is_some() {
         match message {
             WM_POINTERDOWN => stylus_down(window, id, stylus),
+            WM_POINTERLEAVE => pointer_left(),
             WM_POINTERUPDATE => stylus_moved(window, id, stylus),
             WM_POINTERUP => stylus_up(window, id, stylus),
             _ => {}
         }
     }
     true
+}
+
+// WM_MOUSELEAVE is in the Win32 Controls bindings, independent of the control library.
+const MOUSE_LEAVE: u32 = 0x02a3;
+
+fn pointer_left() {
+    if pointer_taken().is_some() && HELD.with(Cell::get) == 0 && CONTACT.with(Cell::get).is_none() {
+        report(PointerKind::Leave, None, 0, LAST.with(Cell::get), 0, 0, 0);
+    }
+}
+
+fn activate_root(window: HWND) {
+    // SAFETY: use the current child only to find its root. Keep the child itself non-activating.
+    unsafe {
+        let root = GetAncestor(window, GA_ROOT);
+        if !root.0.is_null() && root != GetForegroundWindow() {
+            let _ = SetForegroundWindow(root);
+        }
+    }
 }
 
 /// A pen or a finger touches the view: the left button is pressed. A second finger, while one
@@ -861,6 +893,10 @@ fn stylus_down(window: HWND, id: u32, stylus: Stylus) {
     let Some((place, at)) = newest_place(window, id, stylus) else {
         return;
     };
+    activate_root(window);
+    if held.is_some_and(|held| held.id != id) {
+        end_contact(PointerKind::Discard);
+    }
     CONTACT.with(|contact| {
         contact.set(Some(Contact {
             id,
@@ -953,6 +989,10 @@ fn stylus_up(window: HWND, id: u32, stylus: Stylus) {
 /// The pen or the finger that touched the view was taken by another window: the drag ends
 /// where it last was.
 fn lose_contact() {
+    end_contact(PointerKind::Cancel);
+}
+
+fn end_contact(kind: PointerKind) {
     let Some(held) = CONTACT.with(|contact| contact.replace(None)) else {
         return;
     };
@@ -961,7 +1001,7 @@ fn lose_contact() {
     }
     report_did(
         Did {
-            kind: PointerKind::Cancel,
+            kind,
             button: None,
             buttons: 0,
             delta: 0,
@@ -1029,6 +1069,10 @@ unsafe extern "system" fn window_procedure(
                 // SAFETY: the arguments are the system's, handed on as they came.
                 unsafe { DefWindowProcW(window, message, wparam, lparam) }
             }
+        }
+        MOUSE_LEAVE => {
+            pointer_left();
+            LRESULT(0)
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP
         | WM_MBUTTONDOWN | WM_MBUTTONUP | WM_MOUSEWHEEL | WM_LBUTTONDBLCLK | WM_RBUTTONDBLCLK

@@ -32,6 +32,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use clavilux_cache::Volume;
 use clavilux_infer::models::{esrgan, Run};
 use clavilux_infer::{Cancel, InferError, Input};
 use clavilux_model::grade::LONGEST_LABEL;
@@ -80,11 +81,34 @@ pub fn run(
     let factor = factor_of(params)?;
     let project = snapshot(&context.parts);
     let source = source_of(&project, photo)?;
+    if params
+        .get("_source_version")
+        .is_some_and(|value| *value != json!(source.photo.version))
+        || params
+            .get("_source_media")
+            .is_some_and(|value| *value != json!(source.media.id))
+    {
+        return Err(failure(
+            "stale",
+            "the version changed while the enlargement was queued",
+        ));
+    }
     let size = upright_of(source.media).size(picture_size(&context.parts.prober, &source)?);
     checked(size, factor)?;
     let (model, file) = model_of(factor);
     ready(&context.parts.ai, model, &[file])?;
     let folder = folder_of(&context.parts.project)?;
+    // The destination is a 16-bit RGB PNG. Use its uncompressed size for preflight.
+    let needed = u64::from(size.0) * u64::from(size.1) * u64::from(factor).pow(2) * 6;
+    if crate::volume::SystemVolume
+        .free_bytes(&folder)
+        .is_ok_and(|free| free < needed)
+    {
+        return Err(failure(
+            "disk_space",
+            format!("the enlarged picture may need {needed} bytes"),
+        ));
+    }
     (context.progress)("reading", 0.0);
     let picture = background_of(&context.parts, &source, size)?;
     if context.cancelled() {
@@ -112,8 +136,21 @@ pub fn run(
     drop(picture);
     (context.progress)("writing", 1.0);
     let media = taken_in(&made.path)?;
-    let look = version_of(source.look, made.size, factor);
-    outcome(&source, media, &look)
+    let current = snapshot(&context.parts);
+    let latest = source_of(&current, photo)?;
+    if latest.photo.version != source.photo.version
+        || latest.media.id != source.media.id
+        || latest.media.identity != source.media.identity
+        || latest.look.raw != source.look.raw
+        || latest.look.lens != source.look.lens
+    {
+        return Err(failure(
+            "stale",
+            "the source picture changed during enlargement",
+        ));
+    }
+    let look = version_of(latest.look, made.size, factor);
+    outcome(&latest, media, &look)
 }
 
 /// The factor that `params` ask for.
@@ -167,13 +204,13 @@ fn checked(size: (u32, u32), factor: u32) -> Result<(), JobFailure> {
 fn folder_of(project: &Path) -> Result<PathBuf, JobFailure> {
     if project.as_os_str().is_empty() {
         return Err(failure(
-            "failed",
+            "write",
             "the project has no folder to write the enlarged picture into",
         ));
     }
     let folder = project.join(FOLDER);
     std::fs::create_dir_all(&folder)
-        .map_err(|error| failure("failed", format!("{}: {error}", folder.display())))?;
+        .map_err(|error| failure("write", format!("{}: {error}", folder.display())))?;
     Ok(folder)
 }
 
@@ -368,15 +405,12 @@ fn sixteen(pixel: [f32; 3]) -> [u8; 6] {
 
 /// The failure of a job that could not write its file.
 fn io_failure(error: &std::io::Error) -> JobFailure {
-    failure("failed", format!("the enlarged picture: {error}"))
+    failure("write", format!("the enlarged picture: {error}"))
 }
 
 /// The failure of a job that could not write its PNG.
 fn png_failure(error: &png::EncodingError) -> JobFailure {
-    failure(
-        "failed",
-        format!("the PNG of the enlarged picture: {error}"),
-    )
+    failure("write", format!("the PNG of the enlarged picture: {error}"))
 }
 
 /// The still at `path` as media, read as `media.import` reads a still.
@@ -388,7 +422,7 @@ fn taken_in(path: &Path) -> Result<Media, JobFailure> {
         .to_str()
         .ok_or_else(|| failure("failed", "the path of the enlarged picture is not UTF-8"))?;
     crate::session::read_as(path, None, true)
-        .map_err(|error| failure("failed", format!("{path}: {error}")))
+        .map_err(|error| failure("unreadable", format!("{path}: {error}")))
 }
 
 /// The look of the new version: `old` (its grade, effects and live video) named after it with
@@ -469,7 +503,12 @@ fn outcome(source: &Source<'_>, media: Media, look: &Look) -> Result<JobOutcome,
             json!({ "op": "choose_version", "photo": photo, "index": versions }),
         ],
         check: Box::new(move |project: &Project| read.holds(project)),
-        result: json!({ "version": versions, "media": MEDIA }),
+        result: json!({
+            "version": versions, "media": MEDIA,
+            "omitted_layers": source.look.layers.iter()
+                .filter(|l| !matches!(l.content, clavilux_model::layers::LayerContent::Grade))
+                .count(),
+        }),
         unrecorded: false,
     })
 }
@@ -866,7 +905,10 @@ mod tests {
         let look = version_of(source.look, made.size, 2);
         let media = taken_in(&made.path).unwrap();
         let done = outcome(&source, media, &look).unwrap();
-        assert_eq!(done.result, json!({ "version": 1, "media": MEDIA }));
+        assert_eq!(
+            done.result,
+            json!({ "version": 1, "media": MEDIA, "omitted_layers": 0 })
+        );
         assert!((done.check)(&project), "the photo is as the job read it");
         let kinds: Vec<&str> = done
             .changes

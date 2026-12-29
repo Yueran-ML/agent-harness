@@ -154,9 +154,44 @@ impl CopiedFrame {
             flip_vertical: self.flip_vertical,
         };
         if let (Some(crop), Some(canvas)) = (self.crop, self.canvas) {
-            frame.crop = Some(crop_on(crop, canvas, frame.canvas(width, height)));
+            let size = frame.canvas(width, height);
+            let mapped = crop_on(crop, canvas, size);
+            frame.crop = Some(if self.angle != 0.0 && mapped != crop {
+                fitted_crop(mapped, size, self.angle)
+            } else {
+                mapped
+            });
         }
         frame
+    }
+}
+// Project the box onto the two rotated axes and reduce it until all four corners fit.
+fn fitted_crop(crop: Rect, (width, height): (f64, f64), angle: f64) -> Rect {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let x = crop.x + crop.width / 2.0;
+    let y = crop.y + crop.height / 2.0;
+    let fit = |x: f64, y: f64| {
+        let mut factor = 1.0_f64;
+        for (ax, ay, reach) in [(cos, sin, width / 2.0), (-sin, cos, height / 2.0)] {
+            let offset = ((x - width / 2.0) * ax + (y - height / 2.0) * ay).abs();
+            let radius = f64::midpoint(crop.width * ax.abs(), crop.height * ay.abs());
+            factor = factor.min((reach - offset) / radius);
+        }
+        factor
+    };
+    let scale = fit(x, y);
+    let (x, y, scale) = if scale * crop.width.min(crop.height) >= 1.0 {
+        (x, y, scale)
+    } else {
+        (width / 2.0, height / 2.0, fit(width / 2.0, height / 2.0))
+    };
+    let width = (crop.width * scale).max(1.0);
+    let height = (crop.height * scale).max(1.0);
+    Rect {
+        x: x - width / 2.0,
+        y: y - height / 2.0,
+        width,
+        height,
     }
 }
 
@@ -453,7 +488,23 @@ mod tests {
         assert_eq!(smaller.turns, 1);
         assert_eq!(smaller.angle.to_bits(), (-3.5f64).to_bits());
         assert!(smaller.flip_horizontal);
-        assert_eq!(smaller.crop, Some(rect(0.0, 0.0, 1000.0, 1500.0)));
+        // The crop keeps its centre and aspect. Its corners must remain
+        // within the straightened picture, touching at least one edge.
+        let crop = smaller.crop.unwrap();
+        assert!((crop.x + crop.width / 2.0 - 500.0).abs() < 1e-9);
+        assert!((crop.y + crop.height / 2.0 - 750.0).abs() < 1e-9);
+        assert!((crop.width / crop.height - 2.0 / 3.0).abs() < 1e-9);
+        let (sin, cos) = smaller.angle.to_radians().sin_cos();
+        let mut extent = 0.0_f64;
+        for x in [crop.x, crop.x + crop.width] {
+            for y in [crop.y, crop.y + crop.height] {
+                let (dx, dy) = (x - 1000.0, y - 1500.0);
+                extent = extent
+                    .max((dx * cos + dy * sin).abs() / 1000.0)
+                    .max((dy * cos - dx * sin).abs() / 1500.0);
+            }
+        }
+        assert!((extent - 1.0).abs() < 1e-9, "{extent}");
         smaller.check(3000, 2000).unwrap();
         // The whole picture stays the whole picture.
         let whole = CopiedFrame::of(&Frame::default(), 6000, 4000);

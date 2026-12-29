@@ -247,9 +247,10 @@ fn job(
     let parts = Arc::clone(&context.parts);
     let read = parts.state.blocking_lock().snapshot();
     let media = chosen(&read, &asked.media)?;
-    let analysed = {
+    let (mut analysed, unread) = {
         let mut steps = Steps::new(&mut *context.progress, &context.cancel);
-        analyse(&read, &media, open, models, &mut steps)?
+        let analysed = analyse(&read, &media, open, models, &mut steps)?;
+        (analysed, steps.unread)
     };
     (context.progress)(Progress {
         stage: COMMITTING,
@@ -258,7 +259,31 @@ fn job(
         eta: None,
     });
     let project = parts.state.blocking_lock().snapshot();
-    outcome_of(&parts.pixels, &project, analysed)
+    let mut skipped = Vec::new();
+    analysed.retain(|entry| {
+        if project
+            .media
+            .iter()
+            .any(|m| m.identity.digest == entry.media)
+        {
+            return true;
+        }
+        if let Some(old) = media.iter().find(|m| m.identity.digest == entry.media) {
+            skipped.push(old.id.clone());
+        }
+        false
+    });
+    if analysed.is_empty() {
+        return Err(JobFailure::new("stale", "all analysed sources changed"));
+    }
+    let mut outcome = outcome_of(&parts.pixels, &project, analysed)?;
+    if !unread.is_empty() {
+        outcome.result["unread"] = json!(unread);
+    }
+    if !skipped.is_empty() {
+        outcome.result["skipped"] = json!(skipped);
+    }
+    Ok(outcome)
 }
 
 /// What the job commits of the faces `analysed` on `project` (spec §7.5): the face library made of
@@ -339,6 +364,7 @@ struct Steps<'a> {
     total: usize,
     /// How many are read.
     done: usize,
+    unread: Vec<Id>,
     began: Instant,
 }
 
@@ -349,6 +375,7 @@ impl<'a> Steps<'a> {
             cancel,
             total: 1,
             done: 0,
+            unread: Vec::new(),
             began: Instant::now(),
         }
     }
@@ -405,7 +432,7 @@ fn failure_of(model: &'static str, error: &InferError) -> JobFailure {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -416,13 +443,19 @@ fn failure_of(model: &'static str, error: &InferError) -> JobFailure {
 /// # Errors
 /// `model` (`{"model": id}`) of the first that is not.
 fn ready(ai: &Runtime) -> Result<(), JobFailure> {
+    let mut missing = Vec::new();
     for model in [YUNET, SFACE] {
         let present = ai
             .status(model.id)
             .is_some_and(|status| status.state.is_present());
         if !present {
-            return Err(missing_model(model.id));
+            missing.push(model.id);
         }
+    }
+    if let Some(first) = missing.first() {
+        let mut problem = missing_model(first);
+        problem.result = Some(json!({ "model": first, "models": missing }));
+        return Err(problem);
     }
     Ok(())
 }
@@ -524,16 +557,39 @@ fn analyse(
         .sum::<usize>()
         .max(1);
     let mut analysed = Vec::with_capacity(chosen.len());
+    let mut first_error = None;
     for &media in chosen {
         steps.check()?;
-        let mut pictures = open(project, media)?;
+        let mut pictures = match open(project, media) {
+            Ok(reader) => reader,
+            Err(error) if error.reason == "cancelled" => return Err(error),
+            Err(error) => {
+                steps.unread.push(media.id.clone());
+                first_error.get_or_insert(error);
+                continue;
+            }
+        };
         let frames = sample_frames(pictures.frames(), pictures.rate());
-        let tracks = tracks_of(&mut *pictures, &frames, models, steps)?;
+        let Some(tracks) = tracks_of(&mut *pictures, &frames, models, steps)? else {
+            steps.unread.push(media.id.clone());
+            first_error.get_or_insert_with(|| {
+                JobFailure::new(
+                    "failed",
+                    format!("too many unreadable frames in {}", media.path),
+                )
+            });
+            continue;
+        };
         analysed.push(MediaFaces {
             media: media.identity.digest.clone(),
             rate: pictures.rate(),
             tracks,
         });
+    }
+    if analysed.is_empty() {
+        if let Some(error) = first_error {
+            return Err(error);
+        }
     }
     Ok(analysed)
 }
@@ -549,16 +605,20 @@ fn tracks_of(
     frames: &[i64],
     models: &Models<'_>,
     steps: &mut Steps<'_>,
-) -> Result<Vec<FaceTrack>, JobFailure> {
+) -> Result<Option<Vec<FaceTrack>>, JobFailure> {
     let mut tracker = Tracker::new();
+    let mut unread = 0;
     for (sample, &frame) in (0_i64..).zip(frames) {
         steps.check()?;
         if let Some(picture) = pictures.picture(frame) {
             tracker.push(sample, faces_in(&picture, frame, models)?);
+        } else {
+            unread += 1;
         }
         steps.advance();
     }
-    Ok(tracker.finish())
+    // Never replace the existing tracks by a spurious empty analysis.
+    Ok((unread * 2 < frames.len()).then(|| tracker.finish()))
 }
 
 /// The faces of `picture`, source frame `frame`, that score at least `faces::LOW` (the second
@@ -1063,16 +1123,38 @@ async fn face(engine: &Engine, params: Option<&RawValue>) -> Result<Value, Fault
     let project = session::snapshot(engine).await;
     blocking(move || {
         let media = media_in(&project, &asked.media)?;
-        let mut frames = Frames::open(&project, media, frames_wanted())?;
-        let picture = frames.picture(asked.frame).ok_or_else(|| {
-            refused(
-                "frame",
-                format!(
-                    "frame {} of media {} cannot be read",
-                    asked.frame, asked.media
-                ),
-            )
-        })?;
+        // Hold one decoder per blocking worker, never across projects or edits.
+        thread_local! {
+            static LAST: std::cell::RefCell<Option<(std::sync::Weak<Project>, Id, Frames)>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let picture = LAST
+            .with(|last| -> Result<_, Fault> {
+                let mut cached = last.borrow_mut();
+                if let Some((previous, id, frames)) = cached.as_mut() {
+                    if *id == media.id && previous.ptr_eq(&Arc::downgrade(&project)) {
+                        if let Some(frame) = frames.picture(asked.frame) {
+                            return Ok(Some(frame));
+                        }
+                    }
+                }
+                *cached = None;
+                let mut frames = Frames::open(&project, media, frames_wanted())?;
+                let picture = frames.picture(asked.frame);
+                if picture.is_some() {
+                    *cached = Some((Arc::downgrade(&project), media.id.clone(), frames));
+                }
+                Ok(picture)
+            })?
+            .ok_or_else(|| {
+                refused(
+                    "frame",
+                    format!(
+                        "frame {} of media {} cannot be read",
+                        asked.frame, asked.media
+                    ),
+                )
+            })?;
         let png = face_png(&picture, asked.rect, size)?;
         Ok(json!({"png": STANDARD.encode(png), "width": size, "height": size}))
     })

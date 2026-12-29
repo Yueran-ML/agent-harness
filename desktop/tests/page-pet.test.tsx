@@ -63,7 +63,7 @@ describe('the part of the settings for the pet', () => {
     await drawn();
     const names = [...one('pet-choices').querySelectorAll('label')].map(label => label.textContent);
     expect(names).toEqual(['Little Moon', 'Little Cat', 'Owl', 'Mochi · yours']);
-    expect([...one('pet-choices').querySelectorAll('label')].map(label => label.title)).toEqual(['A small moon.', 'A navy cat.', 'Not drawn here.', 'A round friend.']);
+    expect([...one('pet-choices').querySelectorAll('label')].map(label => label.title)).toEqual(['A little crescent moon.', 'A little cat to keep you company.', 'Not drawn here.', 'A round friend.']);
     await act(async () => { fireEvent.click(one('pet-on')); });
     expect(bridge.setPet).toHaveBeenLastCalledWith({ on: true });
     expect((one('pet-on') as HTMLInputElement).checked).toBe(true);
@@ -98,16 +98,16 @@ describe('the part of the settings for the pet', () => {
     expect((one('pet-on') as HTMLInputElement).disabled).toBe(true);
     bridge.openPetsFolder.mockRejectedValueOnce(new Error('No folder.'));
     await act(async () => { fireEvent.click(one('pet-folder')); });
-    expect(one('pet').querySelector('[role="alert"]')?.textContent).toBe('No folder.');
+    expect(one('pet').querySelector('[role="alert"]')?.textContent).toBe('That did not go through. No folder.');
     cleanup();
     const other = shell(choices());
     await drawn();
     other.bridge.setPet.mockRejectedValueOnce('no');
     await act(async () => { fireEvent.click(one('pet-on')); });
-    expect(one('pet').querySelector('[role="alert"]')?.textContent).toBe('no');
+    expect(one('pet').querySelector('[role="alert"]')?.textContent).toBe('That did not go through. no');
     other.bridge.setPet.mockRejectedValueOnce(new Error('The pet cannot be shown.'));
     await act(async () => { fireEvent.click(one('pet-on')); });
-    expect(one('pet').querySelector('[role="alert"]')?.textContent).toBe('The pet cannot be shown.');
+    expect(one('pet').querySelector('[role="alert"]')?.textContent).toBe('That did not go through. The pet cannot be shown.');
     await act(async () => { fireEvent.click(one('pet-on')); });
     expect(one('pet').querySelector('[role="alert"]')).toBeNull();
   });

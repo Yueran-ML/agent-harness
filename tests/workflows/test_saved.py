@@ -1056,7 +1056,7 @@ async def test_only_the_conversation_with_the_user_is_told_of_saved_workflows(
     assert await source.render(stand_in(1, False)) is None
     assert await source.render(stand_in(0, True)) is None
     told = cast(str, await source.render(agent))
-    assert told.startswith(INTRO + "\n- judge: A task with many good answers")
+    assert told.startswith(INTRO + "\n- judge: A design, text or patch proposal worth comparing")
     assert len(told.splitlines()) == 1 + len(BUILT_IN)
 
 
@@ -1199,14 +1199,16 @@ async def test_review_keeps_what_most_skeptics_uphold_and_logs_what_its_bounds_l
         ctx, tmp_path, "review", {"base": " main ", "dimensions": dimensions, "votes": 10}, value
     )
 
-    assert returned == [{"file": "a.py", "line": 1, "claim": "broken"}]
-    assert len(runtime.requests) == 12 + 2 * 9
+    assert returned == [
+        {"file": "a.py", "line": 1, "claim": claim} for claim in ("broken", "the same place again")
+    ]
+    assert len(runtime.requests) == 12 + 3 * 9
     assert runtime.requests[0].prompt.startswith("Review the diff of main..HEAD for problems of")
     for line in (
         "only the first 12 of 13 dimensions are reviewed; left out: d13",
         "10 votes were asked for; each finding gets 9 skeptics",
         "the finder of d2 gave no answer, so that dimension is not reviewed",
-        "2 findings to verify",
+        "3 findings to verify",
     ):
         assert line in runtime.logs
 

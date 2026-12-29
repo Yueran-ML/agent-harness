@@ -90,7 +90,11 @@ export const PATTERN_FIELDS: Record<PatternField, { neutral: number; low: number
 export const TRACKER_PLACE = PATTERN_FIELDS['pattern.x'];
 
 /** A number of a pattern. */
-export function patternValue(pattern: FusionTrackerPattern, field: PatternField): number {
+export function patternValue(pattern: FusionTrackerPattern, field: PatternField, frame?: number): number {
+  if (frame !== undefined && (field === 'pattern.x' || field === 'pattern.y')) {
+    const place = placeOnPath(pattern.path, frame);
+    if (place) return place[field === 'pattern.x' ? 0 : 1];
+  }
   switch (field) {
     case 'pattern.x': return pattern.pattern.x;
     case 'pattern.y': return pattern.pattern.y;
@@ -163,25 +167,33 @@ export function enablePattern(at: FusionAt, node: FusionNode, index: number, ena
 }
 
 /** Set a number of a pattern, kept within its range. Nothing where it is that already. */
-export function setPatternValue(at: FusionAt, node: FusionNode, index: number, field: PatternField, value: number): Op[] {
+export function setPatternValue(at: FusionAt, node: FusionNode, index: number, field: PatternField, value: number, frame?: number): Op[] {
   const list = patternsOf(node);
   if (list === null || !hasPattern(list, index) || !Number.isFinite(value)) return [];
   const { low, high } = PATTERN_FIELDS[field];
   const kept = Math.min(high, Math.max(low, value));
-  if (patternValue(list[index], field) === kept) return [];
+  if (patternValue(list[index], field, frame) === kept) return [];
+  if (field === 'pattern.x' || field === 'pattern.y') {
+    const x = field === 'pattern.x' ? kept : patternValue(list[index], 'pattern.x', frame);
+    const y = field === 'pattern.y' ? kept : patternValue(list[index], 'pattern.y', frame);
+    const op = placedPattern(at, node, index, x, y, frame);
+    return op ? [op] : [];
+  }
   return [setPatterns(at, node, replaced(list, index, withValue(list[index], field, kept)))];
 }
 
 /**
  * Put a pattern at a place, where a drag on the picture takes it (`pattern.x` and `pattern.y`): the
- * place where it was put, and not its path, which is the result of the tracking. One operation,
+ * placement also corrects the current frame of an existing track. One operation,
  * whatever it was before, as each move of a drag sends; null where the Tracker has no such pattern.
  */
-export function placedPattern(at: FusionAt, node: FusionNode, index: number, x: number, y: number): Op | null {
+export function placedPattern(at: FusionAt, node: FusionNode, index: number, x: number, y: number, frame?: number): Op | null {
   const list = patternsOf(node);
   if (list === null || !hasPattern(list, index)) return null;
   const pattern = list[index];
-  return setPatterns(at, node, replaced(list, index, { ...pattern, pattern: { ...pattern.pattern, x, y } }));
+  const path: FusionTrackerPattern['path'] = frame !== undefined && Object.keys(pattern.path).length
+    ? { ...pattern.path, [frame]: [x, y] } : pattern.path;
+  return setPatterns(at, node, replaced(list, index, { ...pattern, path, pattern: { ...pattern.pattern, x, y } }));
 }
 
 /** The patterns of a Tracker put back as they were: what a drag that is taken back sends. */

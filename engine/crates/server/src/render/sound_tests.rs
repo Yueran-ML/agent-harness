@@ -595,7 +595,10 @@ fn audio_normalization_of_a_film_without_sound_is_told_and_not_done() {
     .unwrap();
     let project = Arc::clone(&worker.plan.project);
     let mix = worker.mix(&project, &project.timelines[0]).unwrap();
-    assert!(mix.is_none());
+    assert!(
+        mix.is_some(),
+        "an explicitly requested audio track must be kept"
+    );
     let message = worker.message.clone().unwrap_or_default();
     assert!(message.contains("no sound to normalize"), "{message}");
     assert!(worker.normalization.is_none());

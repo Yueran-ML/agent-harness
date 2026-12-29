@@ -7,6 +7,7 @@ presets are the engine's: the fake engine reads the file that the engine's tests
 
 import json
 import os
+import sys
 from collections.abc import AsyncIterator
 from functools import partial
 from pathlib import Path
@@ -14,13 +15,20 @@ from typing import Any, cast
 
 import pytest
 
-from clavilux.fs import Access, Refuse
+import clavilux.approval
+import clavilux.fs
+import clavilux.sandbox
+import clavilux.video
+from clavilux.approval import APPROVAL_ASK, ApprovalRequest, Outcome
+from clavilux.fs import FS, Access, Refuse
 from clavilux.kernel import Context
+from clavilux.sandbox import SANDBOX
 from clavilux.tools import ToolOutcome, ToolRun
 from clavilux.video import VIDEO_PROGRESS, VIDEOS, Config, RenderProgress, Videos, edits, tools_of
 from clavilux.video.engine import Engine, EngineError
 from support.desk import Desk
 from support.fake_engine import Fake, served
+from support.loop import Harness
 from support.studio import clip_of, timeline_of, track_of
 from support.studio_tools import desk_of, result
 
@@ -105,7 +113,7 @@ def test_the_render_tools_are_given_and_say_what_they_take() -> None:
     assert queue.effect == "write"
     assert asked["action"]["enum"] == ["list", "add", "start", "stop", "retry", "remove", "wait"]
     assert {"jobs", "folder", "ids", "wait_seconds"} <= set(asked)
-    assert (asked["wait_seconds"]["default"], asked["wait_seconds"]["maximum"]) == (600, 3600)
+    assert (asked["wait_seconds"]["default"], asked["wait_seconds"]["maximum"]) == (60, 3600)
     for word in ("Deliver page", "wait_seconds", "timed_out", "replace", "busy"):
         assert word in queue.schema.description, word
     # A job that was taken out cannot be put back, and most that may not start are the user's.
@@ -149,6 +157,21 @@ async def test_the_render_presets_are_listed_in_short(studio: tuple[Desk, Fake])
     assert all("note" not in one and "settings" not in one for one in told["presets"])
     assert "render.presets.list" in fake.asked
     assert "project.get" not in fake.asked[fake.asked.index("render.presets.list") :]
+
+
+async def test_burning_a_subtitle_track_is_explicit_for_presets_and_custom_exports(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    await seeded(desk, fake)
+    result(await desk.call("video_render", burn_subtitles=True, path="out/burned.mp4"))
+    assert fake.rendered[-1]["subtitle_formats"] == ["srt", "burned"]
+    result(
+        await desk.call(
+            "video_render", preset="builtin:youtube_1080p", burn_subtitles=True, path="out/p.mp4"
+        )
+    )
+    assert fake.rendered[-1]["subtitle_formats"] == ["srt", "burned"]
 
 
 async def test_an_export_by_a_preset_is_rendered_with_its_settings(
@@ -823,6 +846,41 @@ async def test_an_export_asks_for_the_file_that_super_scale_made_of_its_media(
     assert refused == ("OUTSIDE_WORKING_DIRECTORY",) * 3
     assert asked == [0, 1, 0]
     assert (ran["started"], ran["summary"]) == (["job-1"], {"done": 1})
+
+
+async def test_only_timeline_inputs_receive_per_export_consent(
+    harness: Harness, tmp_path: Path
+) -> None:
+    ctx = harness.ctx
+    for plugin in (clavilux.fs, clavilux.sandbox, clavilux.approval):
+        await ctx.plugin(plugin)
+    await ctx.plugin(clavilux.video, {"enabled": True, "engine": sys.executable})
+    agent = await harness.agent()
+    desk = Desk(ctx, harness.tools, ctx.use(FS), ctx.use(SANDBOX), agent.session, harness.cwd)
+    external = tmp_path / "external.mov"
+    external.write_bytes(b"media")
+    granted: list[tuple[str, list[str]]] = []
+
+    async def approve(request: ApprovalRequest) -> Outcome:
+        assert request.target is not None
+        granted.append((request.tool, json.loads(request.target)))
+        return "allowed-once"
+
+    agent.ctx.on(APPROVAL_ASK, approve)
+    async with served(desk.work / ".clavilux" / "studio") as fake:
+        await angled(desk, fake, external)
+        result(await desk.call("video_render", timeline="t1", codec="prores", path="out/film.mov"))
+        jobs = [{"preset": "prores_master", "timeline": "t1"}]
+        result(await desk.call("video_render_queue", action="add", jobs=jobs))
+        result(await desk.call("video_render_queue", action="start"))
+        assert granted == [
+            ("video_render", [str(external.resolve())]),
+            ("video_render_queue", [str(external.resolve())]),
+            ("video_render_queue", [str(external.resolve())]),
+        ]
+        denied = await desk.call("video_import", paths=[str(external)])
+        assert code_of(denied) == "OUTSIDE_WORKING_DIRECTORY"
+        assert len(granted) == 3
 
 
 async def test_an_export_asks_for_the_media_of_the_angle_that_a_multicam_clip_shows_alone(

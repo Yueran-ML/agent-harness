@@ -4,8 +4,9 @@ import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import {
   analysedForAnother, DEFAULT_STABILIZE, STABILIZE_CONTROLS, STABILIZE_METHODS,
-  type Clip, type Op, type Stabilize, type StabilizeControl, type StabilizeSettings, type Timeline,
+  type Clip, type Media, type Op, type Stabilize, type StabilizeControl, type StabilizeSettings, type Timeline,
 } from '../engine';
+import { keyClockOf, shownKeyRange } from '../color/keyFrames';
 import { clipLocations } from '../timeline/selection';
 import { common } from './common';
 import { ChoiceField, FieldsLocked, NumberField } from './fields';
@@ -15,7 +16,7 @@ import { useStabilizing } from './useStabilizing';
 /** What a clip's stabilizer is, as the Inspector shows it: the one that a clip is given at first, where it has none. */
 const shownOf = (clip: Clip): Stabilize => clip.stabilize ?? DEFAULT_STABILIZE;
 
-/** The clips of `ids` that are still there and may have a stabilizer: not on a locked track, nor on a track of sound. */
+/** The clips of `ids` that are still there and may have a stabilizer: not on a locked track, nor on a audio track. */
 function stabilizable(timeline: Timeline, ids: readonly string[]): Clip[] {
   const locations = clipLocations(timeline);
   return ids.flatMap(id => {
@@ -29,7 +30,7 @@ function stabilizable(timeline: Timeline, ids: readonly string[]): Clip[] {
  * `set_stabilize_settings` of those controls alone for each: what was measured is kept by the engine and never sent back. A
  * clip that has no stabilizer is given the one that a clip has at first with them, as the engine gives it. A clip whose
  * stabilizer has them already is left out, as the engine makes no step of one, and so is a clip on a locked track or on a
- * track of sound, which has no stabilizer.
+ * audio track, which has no stabilizer.
  */
 export function setStabilizers(ids: readonly string[], settings: StabilizeSettings): Build {
   return timeline => {
@@ -66,9 +67,9 @@ export function resetStabilizers(ids: readonly string[]): Build {
  *   went and offers Stop, and its other controls are off, since a change of the project ends the measure.
  * - Reset takes the stabilizer away, the analysis with it.
  */
-export function ClipStabilize({ clips, timeline, commit, bridge, session, revision }: {
+export function ClipStabilize({ media = [], clips, timeline, commit, bridge, session, revision }: {
   /** The clips of moving pictures chosen: of media that is not a still. */
-  clips: readonly Clip[]; timeline: Timeline; commit: Commit;
+  media?: readonly Media[]; clips: readonly Clip[]; timeline: Timeline; commit: Commit;
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number; revision: number;
 }) {
   const words = useWords();
@@ -91,7 +92,21 @@ export function ClipStabilize({ clips, timeline, commit, bridge, session, revisi
   const zoom = value('zoom');
   const method = value('method');
   const status = stabilizing.status !== null && one !== null && stabilizing.status.clip === one.id ? stabilizing.status.text : null;
-  const again = one !== null && analysedForAnother(one.stabilize) ? said.again.replace('{method}', () => labels.stabilizeMethods[one.stabilize!.method]) : null;
+  const path = one?.stabilize?.analysis?.path;
+  const source = one?.source;
+  const footage = source?.kind === 'media' ? media.find(m => m.id === source.media) : undefined;
+  const needsMore = (() => {
+    if (!one || !path || !footage) return false;
+    const [first, last] = shownKeyRange(one, keyClockOf(one, timeline.rate, footage));
+    let min = Infinity, max = -Infinity;
+    for (const frame of Object.keys(path)) {
+      min = Math.min(min, Number(frame));
+      max = Math.max(max, Number(frame));
+    }
+    return min > first || max < last;
+  })();
+  const again = one !== null && analysedForAnother(one.stabilize) ? said.again.replace('{method}', () => labels.stabilizeMethods[one.stabilize!.method]) : one?.stabilize && !path ? words.hint.studio.edit.stabilize_needed
+    : needsMore ? words.hint.studio.edit.stabilize_more : null;
   /** A switch of the stabilizer: Camera Lock or Zoom. A mark where the clips differ. */
   const flag = (key: 'camera_lock' | 'zoom', name: string, label: string, checked: boolean | null) => <div className="inspector-row inspector-flag" data-field={name}
     data-mixed={checked === null || undefined}>
@@ -117,6 +132,7 @@ export function ClipStabilize({ clips, timeline, commit, bridge, session, revisi
       options={STABILIZE_METHODS.map(each => ({ value: each, label: labels.stabilizeMethods[each] }))}
       onCommit={chosen => set('method', chosen)} />
     {flag('camera_lock', 'stabilize-camera-lock', labels.cameraLock, cameraLock)}
+    {cameraLock && value('zoom') && <small>{labels.lockZoomLimit}</small>}
     {flag('zoom', 'stabilize-zoom', labels.zoom, zoom)}
     {number('cropping_ratio', 'stabilize-cropping-ratio', labels.croppingRatio, 0, cameraLock === true)}
     {number('smooth', 'stabilize-smooth', labels.smooth, 0, cameraLock === true)}

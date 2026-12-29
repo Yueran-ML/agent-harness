@@ -103,7 +103,7 @@ async function windowsBuild(first = `Columbina's build of FFmpeg ${FFMPEG_VERSIO
     'lib/avcodec.lib': 'import library',
     'include/libavcodec/avcodec.h': '/* header */',
     'LICENSE.txt': 'GNU LESSER GENERAL PUBLIC LICENSE Version 2.1',
-    'BUILD.txt': `${first}\n--disable-everything\n`,
+    'BUILD.txt': `${first}\nPins:     ${FFMPEG_PINS} (SHA-256 ${createHash('sha256').update(await readFile(path.join(repository, FFMPEG_PINS))).digest('hex')})\n--disable-everything\n`,
     'NOTICES.txt': 'notices',
     'changes.diff': '',
     ...Object.fromEntries(FFMPEG_OWN_LICENSES.map(file => [`share/licenses/FFmpeg/${file}`, `FFmpeg ${file}`])),

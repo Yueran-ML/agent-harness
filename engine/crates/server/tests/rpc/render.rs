@@ -599,8 +599,11 @@ fn reference(frame: i64, decoder: &mut VideoDecoder, style: &Value) -> Scene {
         ..Scene::default()
     };
     if (25..35).contains(&frame) {
+        // A ten-frame dissolve centred on cut 30 pairs layers 0 and 1. The compositor
+        // mixes their separately rendered canvases using the incoming opacity as weight.
         #[allow(clippy::cast_precision_loss)]
         let opacity = (frame - 24) as f32 / 11.0;
+        scene.dissolves.push((0, opacity));
         scene.layers.push(layer(frame + 30, opacity));
     }
     if (40..55).contains(&frame) {

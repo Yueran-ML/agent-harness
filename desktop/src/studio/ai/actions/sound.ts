@@ -1,7 +1,7 @@
 /**
  * The actions of sound of the AI tools (spec of the video AI round, §15.5, §15.6, §17.1, §17.5, §17.6): the AI Audio Assistant
  * (Timeline > AI Tools, Reference Manual 20, p. 3889), the Dialogue Matcher (pp. 982–983, 3806) and the Voiceover of Breeze TTS 2,
- * each of which opens its dialog through the context (`ctx.openWindow`), and the Track Category of a track of sound (p. 3890), which the items
+ * each of which opens its dialog through the context (`ctx.openWindow`), and the Track Category of a audio track (p. 3890), which the items
  * of its header's menu set as one step (`set_track_ai {category}`, `null` taking it away). What an action cannot work on it says
  * through `ctx.onProblem`, in the words of `messages/soundAi.ts`; the menus that call them are `ai/menus.ts`.
  */
@@ -61,7 +61,7 @@ export function dialogueMatcher(ctx: AiContext, timeline: string, clips: string[
 }
 
 /**
- * Voiceover (AI Tools > Voiceover… of the Fairlight page): its dialog, on a timeline and the track of sound that a take is placed on
+ * Voiceover (AI Tools > Voiceover… of the Fairlight page): its dialog, on a timeline and the audio track that a take is placed on
  * by default (none: a new track), where a text is spoken by Breeze TTS 2. A timeline without sound has a place for it all the same.
  */
 export function voiceover(ctx: AiContext, timeline: string, track: string | null = null): void {
@@ -69,7 +69,7 @@ export function voiceover(ctx: AiContext, timeline: string, track: string | null
 }
 
 /**
- * Track Category (the menu of the header of a track of sound, p. 3890): the category of the track set by hand, which the AI Audio
+ * Track Category (the menu of the header of a audio track, p. 3890): the category of the track set by hand, which the AI Audio
  * Assistant reads before the classes of its clips (spec §15.6), or taken away (`null`), as one step. Nothing is sent where the track
  * is so already (the engine would refuse a change of nothing as `empty`); a track that is not of sound has none, and says so.
  */
@@ -77,7 +77,7 @@ export function setTrackCategory(ctx: AiContext, timeline: string, track: string
   const shown = timelineOf(ctx, timeline);
   const found = shown === undefined ? undefined : soundTracks(shown).find(each => each.id === track);
   if (found === undefined) {
-    tell(ctx, 'Only a track of sound has a Track Category.');
+    tell(ctx, 'Only an audio track has a Track Category.');
     return;
   }
   if ((found.category ?? null) === category) return;

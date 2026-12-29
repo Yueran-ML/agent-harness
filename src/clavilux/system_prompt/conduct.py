@@ -29,7 +29,7 @@ from importlib import resources
 from pydantic import BaseModel, field_validator
 
 from clavilux.kernel import Context
-from clavilux.system_prompt import SYSTEM_PROMPT, Section
+from clavilux.system_prompt import SYSTEM_PROMPT, Section, review
 
 __all__ = ["SECTIONS", "Config", "apply", "cut", "inject", "name"]
 
@@ -106,3 +106,5 @@ def apply(ctx: Context, config: Config) -> None:
     for section, text in SECTIONS.items():
         if section not in config.leave_out:
             sections.add(ctx, f"conduct/{section}", text)
+    if "changes" not in config.leave_out:
+        review.listen(ctx)

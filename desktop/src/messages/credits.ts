@@ -15,7 +15,7 @@ const entries = {
   'Open its page': ['打开项目主页', 'ページを開く'],
   // What the list is, and where the whole notices are.
   'Clavilux is made with the software and the data of others, each under its own license.': [
-    'Clavilux 使用了第三方开源软件与数据，均遵循各自的许可证。',
+    'Clavilux 使用了他人的软件与数据，各自遵循自己的许可。',
     'Clavilux は他者のソフトウェアとデータを使っています。それぞれに固有のライセンスがあります。',
   ],
   'Their whole notices and the texts of their licenses come with the application, in its folder of licenses.': [
@@ -41,6 +41,7 @@ const entries = {
   'Draws the pages of the application inside Electron.': ['在 Electron 中绘制应用程序的页面。', 'Electron の中でアプリケーションのページを描画します。'],
   'Runs the agent and its tools.': ['运行 Agent 和它的工具。', 'エージェントとそのツールを実行します。'],
   // What each model does.
+  'Voice generation. Installed on request on Windows and Linux.': ['用于配音。仅在 Windows 和 Linux 上按需安装。', '音声の生成に使います。Windows と Linux でのみ、希望時にインストールします。'],
   'Fills what is removed from a photo.': ['填补从照片中移除的部分。', '写真から取り除いた部分を埋めます。'],
   'Selects an object that is clicked, and the sky.': ['选择点击的对象以及天空。', 'クリックした対象と空を選択します。'],
   'Selects the subject of a photo.': ['选择照片的主体。', '写真の被写体を選択します。'],

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useWords } from '../../app/locale';
 import { onMac } from '../../app/system';
 import type { Media, Photo } from '../engine';
@@ -7,7 +7,7 @@ import { draggedPhotos, PHOTO_DRAG, pictureOf } from './library';
 import { PhotoCard } from './PhotoCard';
 import type { PhotoThumbnails } from './PhotoPicture';
 
-/** How the filmstrip lays its photos out, as photo.css does: a card 120 px wide, the gap and the padding of `.photo-strip-list` (`--s2`). */
+/** How the videostrip lays its photos out, as photo.css does: a card 120 px wide, the gap and the padding of `.photo-strip-list` (`--s2`). */
 export const FILMSTRIP: StripSize = { item: 120, gap: 8, pad: 8 };
 
 /**
@@ -58,6 +58,7 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
   }, [current, reveal]);
   // The photo that photos dropped at the pointer go before: the one under it, or the one after it where the pointer is on its
   // right half; none beyond the last.
+  const [inserting, setInserting] = useState<string | null | undefined>(undefined);
   const beforeAt = (event: DragEvent): string | null => {
     const card = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-photo]') : null;
     const id = card?.dataset.photo;
@@ -70,20 +71,23 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
   return <section className="photo-strip" aria-label={labels.filmstrip}>
     <ol ref={list} className="photo-strip-list" role="listbox" aria-orientation="horizontal" aria-multiselectable="true"
       aria-label={labels.filmstrip} aria-describedby={describedBy} data-test="filmstrip" onScroll={strip.windowed.onScroll}
-      onDragOver={(event) => {
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setInserting(undefined); }}
+      onDragEnd={() => setInserting(undefined)} onDragOver={(event) => {
         if (onDropPhotos === undefined || !event.dataTransfer.types.includes(PHOTO_DRAG)) return;
         event.preventDefault();
+        setInserting(beforeAt(event));
         event.dataTransfer.dropEffect = 'move';
       }}
       onDrop={(event) => {
         if (onDropPhotos === undefined || !event.dataTransfer.types.includes(PHOTO_DRAG)) return;
         event.preventDefault();
+        setInserting(undefined);
         onDropPhotos(draggedPhotos(event.dataTransfer, session), beforeAt(event));
       }}>
       {strip.pieces.map(piece => {
         if (piece.kind === 'space') return <StripSpace key={piece.key} width={piece.width} />;
         const photo = photos[piece.at];
-        return <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} picture={media.get(pictureOf(photo))} thumbnails={thumbnails}
+        return <PhotoCard key={photo.id} insertion={inserting === photo.id ? 'before' : inserting === null && piece.at === photos.length - 1 ? 'after' : undefined} photo={photo} media={media.get(photo.media)} picture={media.get(pictureOf(photo))} thumbnails={thumbnails}
           chosen={chosen.has(photo.id)} current={photo.id === current} session={session} dragged={dragged} onPick={onPick} onOpen={onOpen} />;
       })}
     </ol>

@@ -444,7 +444,7 @@ async def test_a_job_whose_model_is_not_installed_fails_naming_the_model(
     refused = await desk.call("video_depth", clip="c1")
     assert refused.error is not None
     assert refused.error.code == "VIDEO_STALE"
-    assert "ask again" in refused.text
+    assert "retry only tracking or analysis" in refused.text
 
 
 async def test_the_progress_of_a_job_is_told_as_the_progress_of_a_render_of_the_call(
@@ -993,7 +993,8 @@ async def test_a_point_of_the_frame_is_followed_into_the_pan_of_a_track_of_sound
         }
     ]
     assert (told["points"], told["revision"]) == (0, fake.revision)
-    assert told["point"] == [0.25, 0.5]
+    assert told["point_shares"] == [0.25, 0.5]
+    assert told["point_pixels"] == [480, 540]
     cases: list[tuple[dict[str, Any], str]] = [
         ({"track": "V1", "range": {"from": 0, "to": 100}}, "not a track of sound"),
         ({"track": "A1", "range": {"from": 50, "to": 50}}, "holds no frame"),

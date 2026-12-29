@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sheet } from '../../app/Sheet';
+import { useWords } from '../../app/locale';
+import { refusalText } from './refusal';
 import type { EngineBridge } from '../../bridge';
 import type { MenuItem } from '../color/ColorMenu';
-import { callEngine, type Timeline } from '../engine';
+import { acceptsRevision, callEngine, type Timeline } from '../engine';
 import { useFairlightText } from '../fairlight/words';
 import type { ClipAttribute } from '../timeline/commands';
 import { normalizeTargets } from './NormalizeDialog';
@@ -55,11 +57,12 @@ function ClipAttributesDialog({ bridge, request, revision, onClose }: {
   bridge: Bridge; request: Request; revision: number; onClose: () => void;
 }) {
   const t = useFairlightText();
+  const words = useWords();
   const [items, setItems] = useState<ClipAttribute[]>(attributes.map(item => item.id));
   const [pending, setPending] = useState(false), [problem, setProblem] = useState<string | null>(null);
   const busy = useRef(false), live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const stale = request.revision !== revision;
+  const stale = !acceptsRevision(bridge, request.session, request.revision, revision);
   const apply = async () => {
     if (busy.current || stale || !items.length) return;
     busy.current = true; setPending(true); setProblem(null);
@@ -69,7 +72,7 @@ function ClipAttributesDialog({ bridge, request, revision, onClose }: {
     try {
       await callEngine(bridge, 'transaction.apply', { revision: request.revision, ops: [op] }, { expectedSession: request.session });
       if (live.current) onClose();
-    } catch (error) { if (live.current) setProblem(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { if (live.current) setProblem(refusalText(error, words.hint.studio)); }
     finally { busy.current = false; if (live.current) setPending(false); }
   };
   return <Sheet title={t(request.from ? 'Paste Attributes' : 'Remove Attributes')} onClose={() => { if (!pending) onClose(); }} foot={<>

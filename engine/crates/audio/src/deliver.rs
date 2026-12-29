@@ -464,7 +464,7 @@ pub struct Normalization {
     /// The bus with `finish` after it, measured; none where nothing was put after it but a gain
     /// (whose loudness and peaks are those of `before` raised by it).
     pub after: Option<Analysis>,
-    /// Whether it meets the target within [`NORMALIZE_LOUDNESS_TOLERANCE`] and the highest true
+    /// Whether it meets the target within the requested tolerance and the highest true
     /// peak; false too where the bus has no loudness (silence, or shorter than a block of
     /// 400 ms), which is left as it is.
     pub met: bool,
@@ -481,6 +481,21 @@ pub struct Normalization {
 pub fn normalization<E>(
     mode: Mode,
     aim: &Aim,
+    measure: impl FnMut(Finish) -> Result<Analysis, E>,
+) -> Result<Normalization, E> {
+    normalization_with_tolerance(mode, aim, NORMALIZE_LOUDNESS_TOLERANCE, measure)
+}
+
+/// Whether the final mix passes is judged by the standard. Optimize still aims at the exact
+/// target and stops adjusting once the error is smaller than a tenth of a loudness unit.
+///
+/// # Errors
+///
+/// Returns the error of any failed measurement.
+pub fn normalization_with_tolerance<E>(
+    mode: Mode,
+    aim: &Aim,
+    tolerance: f64,
     mut measure: impl FnMut(Finish) -> Result<Analysis, E>,
 ) -> Result<Normalization, E> {
     let before = measure(Finish::default())?;
@@ -495,10 +510,12 @@ pub fn normalization<E>(
         });
     };
     let mut gain = aim.target - level;
-    let peak = aim.true_peak;
+    let peak = aim.true_peak.or(match mode {
+        Mode::Optimize => Some(-1.0),
+        Mode::Normalize => Some(0.0),
+    });
     let within = |loudness: Option<f64>| {
-        loudness
-            .is_some_and(|loudness| (aim.target - loudness).abs() <= NORMALIZE_LOUDNESS_TOLERANCE)
+        loudness.is_some_and(|loudness| (aim.target - loudness).abs() <= tolerance)
     };
     let gain_only = |gain: f64| {
         let met =
@@ -535,7 +552,7 @@ pub fn normalization<E>(
         measured += 1;
         let loudness = aim.level.of_analysis(&after);
         if let Some(loudness) = loudness {
-            if !given_back && !within(Some(loudness)) {
+            if !given_back && (aim.target - loudness).abs() > NORMALIZE_LOUDNESS_TOLERANCE {
                 gain += aim.target - loudness;
                 given_back = true;
                 continue;

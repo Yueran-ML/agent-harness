@@ -20,7 +20,7 @@ _ON = (
     "Plan mode: the model looks and thinks, and changes nothing. Say what you want, and /plan "
     "again when the plan is right."
 )
-_OFF = "Plan mode is over: the model carries out the plan from the next turn."
+_OFF = "Plan mode is off. Tell the model what to do next."
 _USAGE = "Say /plan, /plan on or /plan off."
 
 

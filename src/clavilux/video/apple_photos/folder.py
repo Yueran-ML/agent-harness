@@ -76,7 +76,14 @@ class Reading:
     sidecar: Callable[[Path], Sidecar | None] = sidecar_of
 
 
-def plan_folder(root: Path, *, albums: bool = True, reading: Reading | None = None) -> Plan:
+def plan_folder(
+    root: Path,
+    *,
+    albums: bool = True,
+    reading: Reading | None = None,
+    language: str = "zh-CN",
+    scan: Callable[[int], None] | None = None,
+) -> Plan:
     """Plan the import of a folder and the folders within it.
 
     It reads the heads of the pictures and movies that may be live photos, and the sidecars,
@@ -86,6 +93,8 @@ def plan_folder(root: Path, *, albums: bool = True, reading: Reading | None = No
         root: The folder, a whole path.
         albums: Whether the folders become albums.
         reading: How the files are read.
+        language: Language of album labels.
+        scan: Reports the number of files scanned.
 
     Raises:
         NotADirectoryError: ``root`` is no folder.
@@ -97,8 +106,9 @@ def plan_folder(root: Path, *, albums: bool = True, reading: Reading | None = No
     videos: list[PlannedVideo] = []
     notes: list[str] = []
     held: dict[Path, list[str]] = {}
-    for folder, names in _folders(root):
-        made, moving = _plan(root, folder, names, read, notes)
+    label = {"en": "Apple edit", "ja": "Apple 編集"}.get(language, APPLE_EDIT)
+    for folder, names in _folders(root, notes, scan):
+        made, moving = _plan(root, folder, names, read, notes, label)
         photos += made
         videos += moving
         held[folder] = [photo.key for photo in made]
@@ -111,12 +121,34 @@ def plan_folder(root: Path, *, albums: bool = True, reading: Reading | None = No
     )
 
 
-def _folders(root: Path) -> list[tuple[Path, list[str]]]:
+def _folders(
+    root: Path, notes: list[str], scan: Callable[[int], None] | None = None
+) -> list[tuple[Path, list[str]]]:
     """Every folder from ``root`` down with the names of its files, in order of their names."""
     found: list[tuple[Path, list[str]]] = []
-    for at, folders, files in os.walk(root):
+    libraries = (".photoslibrary", ".photolibrary", ".aplibrary")
+    if any(part.lower().endswith(libraries) for part in root.parts):
+        raise NotADirectoryError("This is a Photos library. Import it with --library instead.")
+
+    def unreadable(error: OSError) -> None:
+        if error.filename is None or Path(error.filename) == root:
+            raise error
+        notes.append(f"Could not read {error.filename}: {error.strerror}")
+
+    count = 0
+    for at, folders, files in os.walk(root, onerror=unreadable):
+        last = count
+        count += len(files)
+        if scan and count // 100 > last // 100:
+            scan(count)
+        for one in list(folders):
+            if one.lower().endswith(libraries):
+                notes.append(f"Skipped Photos library {Path(at) / one}. Use --library to import.")
+                folders.remove(one)
         folders[:] = sorted((one for one in folders if not one.startswith(".")), key=str.casefold)
         found.append((Path(at), sorted(files, key=str.casefold)))
+    if scan:
+        scan(count)
     return found
 
 
@@ -149,7 +181,12 @@ def _edited_of(stem: str) -> str | None:
 
 
 def _plan(
-    root: Path, folder: Path, names: Sequence[str], read: Reading, notes: list[str]
+    root: Path,
+    folder: Path,
+    names: Sequence[str],
+    read: Reading,
+    notes: list[str],
+    label: str = APPLE_EDIT,
 ) -> tuple[list[PlannedPhoto], list[PlannedVideo]]:
     """The photos and videos of the files of one folder."""
     pictures: list[Path] = []
@@ -207,7 +244,7 @@ def _plan(
         edit = edit_of.get(picture)
         looks: tuple[PlannedLook, ...] = ()
         if edit is not None:
-            looks = (PlannedLook(APPLE_EDIT, edit, lives.get(edit)),)
+            looks = (PlannedLook(label, edit, lives.get(edit)),)
         sidecar = _sidecar(picture, sidecars, read) or (
             _sidecar(edit, sidecars, read) if edit is not None else None
         )

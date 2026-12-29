@@ -34,14 +34,17 @@ from clavilux.kernel import Context, EmitEvent, ServiceKey
 from clavilux.llm import CallConfig
 from clavilux.permissions import PERMISSIONS
 from clavilux.schedules.store import Schedule, Schedules, SchedulesError, changed, due, read
-from clavilux.session import TurnEndEvent
+from clavilux.session import ToolResultEvent, TurnEndEvent
+from clavilux.session.lock import FileLock, acquire
 
 __all__ = [
     "RUNNER",
     "SCHEDULE_DONE",
+    "SCHEDULE_STARTED",
     "Config",
     "Done",
     "Runner",
+    "Started",
     "TaskRunningError",
     "apply",
     "inject",
@@ -52,6 +55,18 @@ name = "schedules"
 inject = (AGENTS,)
 
 logger = logging.getLogger("clavilux.schedules")
+
+
+@dataclass(frozen=True, slots=True)
+class Started:
+    """A task opened its session and is about to begin work."""
+
+    id: str
+    name: str
+    session_id: str
+
+
+SCHEDULE_STARTED: EmitEvent[Started] = EmitEvent("schedules/started")
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +120,8 @@ class Runner:
         self._config = config
         self._agents = agents
         self._running: dict[str, asyncio.Task[None]] = {}
+        self._sessions: dict[str, str] = {}
+        self._stopping: set[str] = set()
         self.clock = _now
 
     async def look(self) -> None:
@@ -122,13 +139,47 @@ class Runner:
             if what == "skip":
                 await self._noted(schedule.id, now, None, "passed over: its time was missed")
             elif what == "run":
-                await self._noted(schedule.id, now, None, "running")
-                if schedule.id not in self._running:
-                    self._start(schedule, now)
+                try:
+                    lock = self._lock(schedule)
+                except TaskRunningError:
+                    continue
+                try:
+                    if not await self._noted(schedule.id, now, None, "running"):
+                        lock.release()
+                        continue
+                    self._start(schedule, now, lock)
+                except BaseException:
+                    lock.release()
+                    raise
+
+    def _lock(self, schedule: Schedule) -> FileLock:
+        path = self._config.home / f"schedule-{schedule.id}.lock"
+        try:
+            held = acquire(path)
+        except OSError as error:
+            raise TaskRunningError(f"Cannot lock task {schedule.id}: {error}") from error
+        if held is None:
+            raise TaskRunningError(f"the task {schedule.id} runs already")
+        return held
 
     def running(self, key: str) -> bool:
         """Tell whether a task runs now."""
         return key in self._running
+
+    def owns(self, session_id: str) -> bool:
+        """A live schedule's session cannot be opened by another agent."""
+        return session_id in self._sessions.values()
+
+    async def stop_one(self, key: str) -> bool:
+        """Stop a started task, waiting for its session and history to close."""
+        task = self._running.get(key)
+        if task is None or key not in self._sessions:
+            return False
+        if key not in self._stopping:
+            self._stopping.add(key)
+            task.cancel()
+        await asyncio.shield(asyncio.gather(task, return_exceptions=True))
+        return True
 
     async def run_now(self, key: str) -> str | None:
         """Run a task once now, whatever its times say and whether or not it is enabled.
@@ -150,20 +201,33 @@ class Runner:
             raise LookupError(f"there is no task {key}")
         if key in self._running:
             raise TaskRunningError(f"the task {key} runs already")
-        return await self._start(schedule, self.clock())
+        return await self._start(schedule, self.clock(), self._lock(schedule))
 
-    def _start(self, schedule: Schedule, at: int) -> "asyncio.Future[str | None]":
+    def _start(self, schedule: Schedule, at: int, lock: FileLock) -> "asyncio.Future[str | None]":
         """Begin a run, and return what gives its session once it has begun."""
         began: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
         task = asyncio.ensure_future(self._run(schedule, at, began))
         self._running[schedule.id] = task
-        task.add_done_callback(lambda done, key=schedule.id: self._running.pop(key, None))
+
+        def finished(done: asyncio.Task[None]) -> None:
+            lock.release()
+            self._running.pop(schedule.id, None)
+            if not began.done():
+                began.set_result(None)
+
+        task.add_done_callback(finished)
         return began
 
-    async def _noted(self, key: str, at: int, session_id: str | None, end: str) -> None:
+    async def _noted(self, key: str, at: int, session_id: str | None, end: str) -> bool:
+        recorded = False
+
         def note(schedules: Schedules) -> Schedules:
+            nonlocal recorded
             for schedule in schedules.schedules:
                 if schedule.id == key:
+                    if end == "running" and session_id is None and due(schedule, at) != "run":
+                        break
+                    recorded = True
                     schedule.last = at
                     schedule.last_session = session_id
                     schedule.last_end = end
@@ -173,6 +237,8 @@ class Runner:
             await asyncio.to_thread(changed, self._config.home, note)
         except SchedulesError as error:
             logger.warning("what became of the task %s cannot be written down: %s", key, error)
+            return False
+        return recorded
 
     async def _run(self, schedule: Schedule, at: int, began: "asyncio.Future[str | None]") -> None:
         """Run a task: an agent of its own is asked its prompt, and how that ended is noted.
@@ -192,7 +258,10 @@ class Runner:
                 permissions = self._ctx.get(PERMISSIONS)
                 if permissions is not None:
                     permissions.set_preset(agent.session, "workspace-write")
-                await self._noted(schedule.id, at, session_id, "running")
+                if not await self._noted(schedule.id, at, session_id, "running"):
+                    raise SchedulesError("the start of the task could not be recorded")
+                self._sessions[schedule.id] = session_id
+                self._ctx.emit(SCHEDULE_STARTED, Started(schedule.id, schedule.name, session_id))
                 began.set_result(session_id)
                 first = len(agent.session.events)
                 agent.followup(schedule.prompt)
@@ -205,13 +274,23 @@ class Runner:
                 if isinstance(event.data, TurnEndEvent)
             ]
             end = next(reversed(ended), end)
+            if end == "completed" and any(
+                isinstance(event.data, ToolResultEvent)
+                and event.data.error is not None
+                and event.data.error.code
+                in {"DENIED", "APPROVAL_UNAVAILABLE", "APPROVAL_REJECTED", "APPROVAL_CANCELLED"}
+                for event in agent.session.events[first:]
+            ):
+                end = "blocked"
         except asyncio.CancelledError:
-            end = "stopped: the program ended"
+            end = "stopped" if schedule.id in self._stopping else "stopped: the program ended"
             raise
         except Exception as error:
             logger.warning("the task %s could not run: %s", schedule.id, error)
             end = f"it could not run: {error}"
         finally:
+            self._sessions.pop(schedule.id, None)
+            self._stopping.discard(schedule.id)
             if not began.done():
                 began.set_result(None)
             with contextlib.suppress(Exception):

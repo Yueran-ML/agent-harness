@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, mergePatch, type Corrector, type GradeNode, type Param, type Target } from '../engine';
+import { acceptsRevision, callEngine, mergePatch, type Corrector, type GradeNode, type Param, type Target } from '../engine';
 import { fullCorrector, getAt, isKeyed, keyAt, patchOf, shownValue, withValue } from './corrector';
 import type { KeyClock } from './keyFrames';
 import type { GradeChange } from './nodeEdits';
@@ -160,6 +161,13 @@ let gestures = 0;
 /** Edits and replies belong to one owner; a gesture keeps its first revision until its end. */
 export function useNodeEdit(edited: EditedNode | null) {
   const [, redraw] = useState(0);
+  const stale = useWords().hint.studio.edit.stale_revision;
+  const conflict = useRef<EditedNode | null>(null);
+  useEffect(() => {
+    const context = conflict.current;
+    conflict.current = null;
+    context?.onFailure(new Error(stale));
+  });
   const alive = useRef(true);
   const serial = useRef(0);
   const active = useRef<Owner | null>(null);
@@ -184,7 +192,23 @@ export function useNodeEdit(edited: EditedNode | null) {
   const seek = previous && edited && (previous.timelineFrame ?? previous.frame) !== (edited.timelineFrame ?? edited.frame)
     && !(previous.playing && edited.playing);
   const changedKey = owner?.gesture && edited && owner.gesture.keys !== keysAt(edited, committed, edited.frame, owner.gesture.dependencies);
-  const external = owner && edited && !owner.sending && edited.revision > owner.confirmed;
+  // An unrelated recorded edit ends the server's undo group. Continue the drag in a
+  // new group only if its node is unchanged. Proxy updates keep the current group.
+  const advance = (who: Owner, context: EditedNode, unchanged: boolean) => {
+    if (context.revision <= who.confirmed) return true;
+    if (!acceptsRevision(context.bridge, context.session, who.confirmed, context.revision)) {
+      if (!unchanged) return false;
+      if (who.gesture && who.gesture.revision !== null) {
+        who.gesture.id = 'palette-' + renderer + '-' + ++gestures;
+        who.gesture.revision = context.revision;
+      }
+    }
+    who.confirmed = context.revision;
+    return true;
+  };
+  const external = owner && edited && previous && !owner.sending && edited.revision > owner.confirmed
+    && !advance(owner, edited, previous.node === edited.node || same(previous.node, edited.node));
+  if (external && owner && owner.identity === identityOf(edited) && (owner.gesture || owner.queue.length || owner.held.size)) conflict.current = edited;
   if (!owner || owner.identity !== identityOf(edited) || seek || (changedKey && !owner.gesture?.scope) || external) {
     if (owner) retire(owner, !external);
     owner = makeOwner();
@@ -210,7 +234,10 @@ export function useNodeEdit(edited: EditedNode | null) {
   const refresh = (who: Owner) => { if (current(who)) redraw(n => n + 1); };
   const discardExternal = (who: Owner) => {
     if (!current(who) || who.context === null || who.context.revision <= who.confirmed) return false;
-    // The response has now identified our progress; anything beyond it belongs to someone else.
+    const node = who.context.node;
+    const own = who.gesture && node.kind === 'corrector' && same(fullCorrector(node.params), who.gesture.params);
+    if (advance(who, who.context, !!own)) return false;
+    who.context.onFailure(new Error(stale));
     retire(who, false);
     active.current = null;
     redraw(n => n + 1);
@@ -325,6 +352,18 @@ export function useNodeEdit(edited: EditedNode | null) {
     retired.current = retired.current.filter(old => old.sending);
     drive(owner);
   });
+  const keepAlive = useRef(() => {});
+  keepAlive.current = () => {
+    const going = owner.gesture;
+    if (!going || !going.last.size || going.revision === null || going.ending || going.ended || going.failed || going.next ||
+        owner.sending || owner.retired || !current(owner)) return;
+    going.next = [...going.last].map(([path, whole]) => [path, { whole }] as const);
+    drive(owner);
+  };
+  useEffect(() => {
+    const timer = setInterval(() => keepAlive.current(), 5000);
+    return () => clearInterval(timer);
+  }, []);
   const heldStamp = JSON.stringify([...owner.held]);
   useEffect(() => {
     if (!owner.held.size) return;

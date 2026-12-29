@@ -35,7 +35,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from clavilux import former, process
+from clavilux import former, process, programs
 from clavilux.fs import bound
 from clavilux.project import root_of
 
@@ -81,7 +81,7 @@ _OURS = (BRANCHES, former.BRANCHES)
 INCLUDE = ".worktreeinclude"
 """The file of a project that lists what a worktree is given of what git passes over."""
 
-_SECONDS = 60.0
+_SECONDS = 300.0
 """How long one run of git may take."""
 
 _LONGEST = 40
@@ -121,7 +121,11 @@ class Worktree:
 
 def _unsafe_config(text: str) -> str | None:
     """Name an effective Git setting that could launch another host program."""
+    scope = ""
     for record in text.split("\0"):
+        if record in {"local", "worktree", "system", "global", "command", "unknown"}:
+            scope = record
+            continue
         key, _, value = record.partition("\n")
         key = key.casefold()
         if not value.strip():
@@ -134,6 +138,13 @@ def _unsafe_config(text: str) -> str | None:
             or (key.startswith("gpg.") and key.endswith(".program"))
             or (key == "core.fsmonitor" and value.casefold() not in {"true", "false", "0", "1"})
         )
+        if scope in {"system", "global"} and (key, value.strip()) in {
+            ("filter.lfs.process", "git-lfs filter-process"),
+            ("filter.lfs.clean", "git-lfs clean -- %f"),
+            ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+            ("diff.astextplain.textconv", "astextplain"),
+        }:
+            continue
         if external:
             return key
     return None
@@ -168,6 +179,8 @@ def _tried(git: str, where: Path, *arguments: str) -> tuple[bool, str, str]:
                 "merge.verifySignatures=false",
                 "-c",
                 "core.fsmonitor=false",
+                "-c",
+                "core.quotepath=false",
             ]
 
             def invoke(parts: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -186,7 +199,7 @@ def _tried(git: str, where: Path, *arguments: str) -> tuple[bool, str, str]:
 
             # Inspect the unmodified setting of fsmonitor too; the actual command above
             # disables it even while the inspection is taking place.
-            settings = invoke(("config", "--null", "--list", "--includes"))
+            settings = invoke(("config", "--null", "--show-scope", "--list", "--includes"))
             if settings.returncode != 0:
                 raise WorktreeError(
                     "Git configuration cannot be inspected. Check its config files."
@@ -258,6 +271,10 @@ def common_top(cwd: Path) -> Path:
     member = _absolute(top / pointer.removeprefix("gitdir: "))
     if not _plain(member):
         raise WorktreeError(f"{member} is reached through a link")
+    if not (member / "commondir").is_file():
+        raise WorktreeError(
+            f"{top} may be a Git submodule. Start the workflow in the main checkout."
+        )
     common, _ = _line(member / "commondir")
     shared = _absolute(member / common)
     if shared.name != ".git" or not _plain(shared) or not shared.is_dir():
@@ -1101,7 +1118,7 @@ def repaired(top: Path) -> None:
     knows them, and the log says so.
     """
     place = top / PLACE
-    git = shutil.which("git")
+    git = programs.found("git", os.environ.get("PATH", ""), outside=[top, Path.cwd()])
     try:
         paths = [str(path) for path in sorted(place.iterdir()) if _plain(path) and path.is_dir()]
         if git is None or not paths:
@@ -1136,6 +1153,12 @@ def merged(git: str, cwd: Path, name: str, *, target: Path | None = None) -> Wor
             worktree could not be taken away.
     """
     common_top, worktree = _one(git, cwd, name)
+    merged_marker = _parent_file(worktree.path).with_name("clavilux-merged")
+    if os.path.lexists(merged_marker):
+        raise WorktreeError(
+            f"{name} was merged. Check {worktree.path} before removing it. "
+            "Do not merge the partially cleaned checkout again."
+        )
     recorded = _parent(worktree.path)
     if recorded is None and target is None:
         raise WorktreeError(
@@ -1182,12 +1205,28 @@ def merged(git: str, cwd: Path, name: str, *, target: Path | None = None) -> Wor
     done, _, said = _tried(git, top, "merge", "--no-edit", worktree.branch)
     if not done:
         if _tried(git, top, "rev-parse", "-q", "--verify", "MERGE_HEAD")[0]:
-            _tried(git, top, "merge", "--abort")
+            _, conflicts, _ = _tried(git, top, "diff", "--name-only", "--diff-filter=U")
+            aborted = _tried(git, top, "merge", "--abort")[0]
             said = "it conflicts with the project"
+            if conflicts:
+                said += ": " + ", ".join(conflicts.splitlines()[:20])
+            said += (
+                ". Resolve the conflicts in the worktree before retrying"
+                if aborted
+                else ". Git could not abort. Check git status in the parent checkout"
+            )
         raise WorktreeError(
             f"the work of {name} was not merged: {said}. The worktree is still at {worktree.path}"
         )
-    removed(git, cwd, name)
+    try:
+        bound.replace(merged_marker, (branch + "\n").encode("utf-8"), None)
+        removed(git, cwd, name)
+    except (WorktreeError, OSError, bound.NotShownError) as error:
+        raise WorktreeError(
+            f"The work of {name} was merged into {branch}, but cleanup of {worktree.path} "
+            f"failed: {error}. Inspect the checkout before using clavilux worktrees remove "
+            f"{name}. Do not merge it again."
+        ) from error
     return worktree
 
 

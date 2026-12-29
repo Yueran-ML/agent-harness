@@ -4,12 +4,14 @@
   --clip-video: #284e74; --clip-video-edge: #608ab8; --clip-audio: #214e3c; --clip-audio-edge: #56937a; --clip-title: #514267; --clip-title-edge: #9275b3;
   --clip-color: #484c55; --clip-color-edge: #888b92; --clip-cue: #6b5632; --clip-cue-edge: #ad925d; --clip-chosen: #fff; --clip-mark: #eee; }
 .timeline-menu { position: absolute; z-index: 8; display: flex; flex-direction: column; width: max-content; min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r1, 6px); background: var(--ink-1, var(--ink-2)); box-shadow: 0 8px 24px #0006; }
-.timeline-menu button { all: unset; padding: 5px 10px; border-radius: 4px; font-size: 12px; cursor: default; }
+.timeline-menu button { all: unset; padding: 5px 10px; border-radius: 4px; font-size: calc(12px * var(--type, 1)); cursor: default; }
 .timeline-menu button:hover:not(:disabled), .timeline-menu button:focus-visible { background: var(--ink-3, #ffffff14); }
 .timeline-menu button:disabled { opacity: 0.45; }
 .timeline:focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.timeline-toolbar .timeline-menu-button { min-height: 24px; padding-inline: 8px; }
+.timeline-toolbar .timeline-menu-button::after { content: '▾'; margin-inline-start: 4px; }
 .timeline-toolbar { flex: none; min-height: 32px; display: flex; align-items: center; gap: 3px; padding: 2px 8px; border-bottom: 1px solid var(--line); }
-.timeline-toolbar strong { margin-right: auto; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline-toolbar strong { margin-right: auto; font-size: calc(12px * var(--type, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .timeline-toolbar [aria-pressed='true'] { color: var(--accent); }
 .timeline-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; position: relative; }
 .timeline-content { position: relative; min-height: 100%; }
@@ -21,12 +23,12 @@
 .timeline-tick[data-major='true'] { height: 11px; }
 /* The small ticks: a line at the start of each step, the step given by background-size. */
 .timeline-ruler-minor { position: absolute; bottom: 0; height: 5px; pointer-events: none; background-image: linear-gradient(to right, var(--moon-3) 1px, transparent 1px); background-repeat: repeat-x; }
-.timeline-tick[data-label]::after { content: attr(data-label); position: absolute; bottom: 10px; left: 4px; white-space: nowrap; font-size: 10px; color: var(--moon-2); font-family: var(--font-mono, monospace); }
+.timeline-tick[data-label]::after { content: attr(data-label); position: absolute; bottom: 10px; left: 4px; white-space: nowrap; font-size: calc(10px * var(--type, 1)); color: var(--moon-2); font-family: var(--font-mono, monospace); }
 .timeline-track { display: flex; position: relative; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 /* The name and the switches of a track share a row where the header is wide enough, as it is, and what a low track has no room
    for is cut at its edge: nothing of one track lies over the next. */
 .timeline-track-header { position: sticky; left: 0; width: 156px; flex: none; z-index: 3; background: var(--ink-2); border-right: 1px solid var(--line); padding: 2px 8px; box-sizing: border-box; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; column-gap: 4px; }
-.timeline-track-name { display: block; flex: 1 1 44px; min-width: 0; min-height: 24px; text-align: left; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-track-name { display: block; flex: 1 1 44px; min-width: 0; min-height: 24px; text-align: left; font-size: calc(11px * var(--type, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-track-switches { display: flex; gap: 2px; }
 .timeline-track-switches .icon-btn { width: 24px; min-height: 24px; }
 .timeline-track-switches [aria-pressed='true'] { color: var(--moon-0); }
@@ -42,32 +44,32 @@
 /* A clip that is cut from a track of another timeline: the accent of the theme, and an edge of dashes, so that it is told from media at a glance. */
 /* A clip of camera raw that cannot be read now: the edge and a few words in the colour of what failed, as its media is marked in the pool. */
 .timeline-clip[data-raw] { border-color: var(--bad); }
-.timeline-clip-raw { position: absolute; left: 4px; bottom: 3px; z-index: 1; font-size: 10px; color: var(--bad); white-space: nowrap; }
-.timeline-clip[data-kind='nested'] { border-color: var(--accent); border-style: dashed; background: var(--accent-soft); }
-.timeline-cue { background: var(--clip-cue); border-color: var(--clip-cue-edge); padding: 4px 6px; font-size: 11px; white-space: pre-wrap; }
+.timeline-clip-raw { position: absolute; left: 4px; bottom: 3px; z-index: 1; font-size: calc(10px * var(--type, 1)); color: var(--bad); white-space: nowrap; }
+.timeline-clip[data-kind='nested'] { color: var(--moon-0); --clip-chosen: var(--accent); border-color: var(--accent); border-style: dashed; background: var(--accent-soft); }
+.timeline-cue { background: var(--clip-cue); border-color: var(--clip-cue-edge); padding: 4px 6px; font-size: calc(11px * var(--type, 1)); white-space: pre-wrap; }
 .timeline-cue[data-selected='true'] { border-color: #f9d77b; box-shadow: inset 0 0 0 1px #f9d77b; }
-.timeline-track-language { color: var(--moon-3); }
+.timeline-track-language { color: var(--moon-2); }
 /* The "+" over the headers of the tracks, and what it offers. */
 .timeline-ruler-corner { display: flex; align-items: center; justify-content: flex-end; padding: 0 6px; box-sizing: border-box; z-index: 5; }
 .timeline-add-track { position: relative; }
 .timeline-add-track .icon-btn { width: 24px; min-height: 24px; }
 .timeline-add-track-menu { position: absolute; top: 28px; left: 0; z-index: 6; display: flex; flex-direction: column; gap: 8px; min-width: 200px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r1, 6px); background: var(--ink-1, var(--ink-2)); box-shadow: 0 8px 24px #0006; }
-.timeline-add-track-menu label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
+.timeline-add-track-menu label { display: flex; flex-direction: column; gap: 4px; font-size: calc(11px * var(--type, 1)); }
 .timeline-clip[data-enabled='false'], .timeline-track[data-enabled='false'] .timeline-lane { opacity: 0.4; }
 .timeline-track[data-locked='true'] .timeline-lane { background-image: repeating-linear-gradient(135deg, transparent, transparent 9px, #ffffff05 9px, #ffffff05 11px); }
-.timeline-clip-name { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 5px; font-size: 11px; z-index: 1; }
-.timeline-clip-speed { position: absolute; right: 4px; bottom: 3px; z-index: 1; font-size: 10px; background: #0007; padding: 0 2px; }
+.timeline-clip-name { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 5px; font-size: calc(11px * var(--type, 1)); z-index: 1; }
+.timeline-clip-speed { position: absolute; right: 4px; bottom: 3px; z-index: 1; font-size: calc(10px * var(--type, 1)); background: #0007; padding: 0 2px; }
 /* A low clip has its speed on the line of its name: the name ends before it. */
 .timeline-clip:has(> .timeline-clip-speed) > .timeline-clip-name { margin-right: 60px; }
 .timeline-transition { position: absolute; top: 26px; height: 22px; border: 1px solid #ccc9; background: linear-gradient(135deg, #ccc5 49%, #eee 50%, #0005 51%); z-index: 2; overflow: hidden; box-sizing: border-box; }
-.timeline-transition span { font-size: 9px; white-space: nowrap; padding: 2px; }
+.timeline-transition span { font-size: calc(9px * var(--type, 1)); white-space: nowrap; padding: 2px; }
 .timeline-wave-tiles { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; }
 .timeline-waveform { position: absolute; top: 22px; bottom: 2px; height: calc(100% - 24px); stroke: #a5dbc2; stroke-width: 1; fill: none; pointer-events: none; }
-.timeline-wave-status { display: block; font-size: 9px; padding: 0 5px; color: #d1e7dc; }
+.timeline-wave-status { display: block; font-size: calc(9px * var(--type, 1)); padding: 0 5px; color: #d1e7dc; }
 .timeline-playhead { position: absolute; top: 20px; bottom: 0; width: 1px; background: var(--accent); z-index: 4; touch-action: none; cursor: ew-resize; }
 .timeline-ruler-head { position: absolute; bottom: 0; margin-left: -5px; width: 11px; height: 12px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); }
 .timeline-empty { padding: 16px; }
-.timeline-problem { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; font-size: 12px; background: var(--warn-wash); }
+.timeline-problem { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; font-size: calc(12px * var(--type, 1)); background: var(--warn-wash); }
 .timeline-clip { touch-action: none; user-select: none; cursor: grab; }
 .audio-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 2; }
 .audio-volume, .audio-fades { outline: none; }
@@ -76,7 +78,7 @@
 .audio-gain-key { fill: transparent; pointer-events: all; cursor: move; }
 .audio-gain-dot { fill: #f5d99a; pointer-events: none; }
 .audio-gain-dot.selected { fill: #ff9e43; stroke: #fff8; }
-.audio-gain-tip { fill: #fff; font-size: 10px; paint-order: stroke; stroke: #15251c; stroke-width: 2; pointer-events: none; }
+.audio-gain-tip { fill: #fff; font-size: calc(10px * var(--type, 1)); paint-order: stroke; stroke: #15251c; stroke-width: 2; pointer-events: none; }
 .audio-fade-curve { fill: none; stroke: #d9f3e5; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .audio-fade-handle, .audio-fade-shape { fill: #d9f3e5; stroke: transparent; stroke-width: 2; pointer-events: all; cursor: ew-resize; opacity: 0; }
 .audio-fade-shape { cursor: move; opacity: 1; }
@@ -92,19 +94,20 @@
 .timeline-preview[data-clamped='true'] { border-style: dashed; }
 /* What a move would overwrite of the clips that stay. */
 .timeline-covered { position: absolute; z-index: 2; background: repeating-linear-gradient(135deg, #e0606055, #e0606055 4px, transparent 4px, transparent 8px); border: 1px solid #e06060; pointer-events: none; box-sizing: border-box; }
-.timeline-snap { position: absolute; top: 30px; bottom: 0; width: 1px; background: #f9d77b; pointer-events: none; z-index: 4; }
+:root[data-theme='moonwhite'] .timeline { --snap-ink: #8e4900; }
+.timeline-snap { position: absolute; top: 30px; bottom: 0; width: 1px; background: var(--snap-ink, #f9d77b); pointer-events: none; z-index: 4; }
 .timeline-mark, .timeline-mark-range { position: absolute; pointer-events: none; bottom: 0; height: 5px; background: var(--accent); }
 .timeline-mark { width: 2px; height: 13px; }
 .timeline-mark-range { opacity: 0.5; }
 .timeline-transition { cursor: pointer; }
 .timeline-transition[data-selected='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 /* Where Smart Insert would go in, as DaVinci Resolve's smart indicator: a mark on the edit point nearest the playhead. */
-.timeline-indicator { position: absolute; top: 30px; bottom: 0; width: 0; border-left: 2px dashed #f9d77b; pointer-events: none; z-index: 3; }
-.timeline-indicator::before { content: ''; position: absolute; top: 0; left: -7px; border: 6px solid transparent; border-top: 8px solid #f9d77b; }
+.timeline-indicator { position: absolute; top: 30px; bottom: 0; width: 0; border-left: 2px dashed var(--snap-ink, #f9d77b); pointer-events: none; z-index: 3; }
+.timeline-indicator::before { content: ''; position: absolute; top: 0; left: -7px; border: 6px solid transparent; border-top: 8px solid var(--snap-ink, #f9d77b); }
 /* In the upper timeline of the Cut page: the part that the lower one shows. */
 .timeline-window { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); background: var(--accent-soft); opacity: 0.5; pointer-events: none; z-index: 1; box-sizing: border-box; }
 .timeline[data-overview] .timeline-scroll { overflow-x: hidden; }
-.timeline[data-overview] .timeline-clip span { font-size: 10px; }
+.timeline[data-overview] .timeline-clip span { font-size: calc(10px * var(--type, 1)); }
 /* The markers. Their sixteen colours are not of the theme (MARKER_HEX): a marker is known by its colour in every theme. Each is drawn
    with an edge and a rim around it that are of the theme, so that it is told from the ruler on a light surface and on a dark one; on a
    clip, whose colours are not of the theme either, the edge is white and the rim dark. */

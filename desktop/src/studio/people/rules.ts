@@ -87,7 +87,7 @@ export function draftOf(bin: SmartBin | null, name: string): BinDraft {
 }
 
 /** Why the editor cannot save a smart bin: no name or no rule, or a rule of a number whose value is none. */
-export type DraftProblem = 'name' | 'number' | null;
+export type DraftProblem = 'name' | 'number' | 'text' | null;
 
 /** Whether the value of a rule is a number, as the engine reads one (`smart_bin::matches`): its blanks at the ends left out. */
 export function isNumber(value: string): boolean {
@@ -99,6 +99,7 @@ export function isNumber(value: string): boolean {
 export function draftProblem(draft: BinDraft): DraftProblem {
   const name = draft.name.trim();
   if (name === '' || [...name].length > LONGEST_BIN_NAME || draft.rules.length === 0 || draft.rules.length > MOST_RULES) return 'name';
+  if (draft.rules.some(rule => FIELD_KINDS[rule.field] === 'text' && !rule.value.trim())) return 'text';
   return draft.rules.some(rule => FIELD_KINDS[rule.field] === 'number' && !isNumber(rule.value)) ? 'number' : null;
 }
 

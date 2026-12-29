@@ -1,4 +1,5 @@
-import { useFairlightText } from './words';
+import { EngineError } from '../engine';
+import { useFairlightText, useFailureText } from './words';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import type { EngineBridge } from '../../bridge';
 import type { CapturedLevel, Media, Timeline } from '../engine';
@@ -22,6 +23,7 @@ export function LevelMatcher({ bridge, session, timeline, media = [], revision, 
   ref?: Ref<LevelMatcherHandle>;
 }) {
   const t = useFairlightText();
+  const failure = useFailureText();
   const jobs = useAudioAnalysis(bridge, session, timeline.id);
   const cancelled = useRef(false);
   const consumed = useRef<string | null>(null);
@@ -57,11 +59,11 @@ export function LevelMatcher({ bridge, session, timeline, media = [], revision, 
     {noLevel && <p role="alert">{t('No measurable level; the previous profile is unchanged')}</p>}
     {jobs.problem && <p role="alert">{jobs.problem}</p>}
     {jobs.analysis?.state === 'running' && <p role="status">{t('Analyzing')} {jobs.analysis.done.toFixed(1)} / {jobs.analysis.total.toFixed(1)} s</p>}
-    {jobs.analysis?.state === 'failed' && <p role="alert">{jobs.analysis.message}</p>}
-    {jobs.analysis?.state === 'cancelled' && <p role="status">{t('Cancelled')}</p>}
+    {jobs.analysis?.state === 'failed' && <p role="alert">{failure(new Error(jobs.analysis.message))}</p>}
+    {jobs.analysis?.state === 'cancelled' && <p role="status">{t('Canceled')}</p>}
     {jobs.analysis?.state === 'done' && jobs.analysis.method === 'audio.level_match' && <div role="status">
-      {jobs.analysis.refused && <p role="alert">{jobs.analysis.refused.message}</p>}
-      {jobs.analysis.clips.map(clip => <p key={clip.clip}>{clip.clip}: {reading(clip.gain_db, 'dB')}{clip.clamped ? ` (${t('clamped')})` : ''}</p>)}
+      {jobs.analysis.refused && <p role="alert">{failure(new EngineError(jobs.analysis.refused))}</p>}
+      {jobs.analysis.clips.map(clip => <p key={clip.clip}>{profileLabel(timeline, media, clip.clip)}: {reading(clip.gain_db, 'dB')}{clip.clamped ? ` (${t('clamped')})` : ''}</p>)}
     </div>}
   </section>;
 }

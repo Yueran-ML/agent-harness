@@ -149,7 +149,7 @@ async def test_the_conversation_begins_with_a_word_about_itself(harness: Harness
 
         await at.sees(
             f"Clavilux {clavilux.__version__}   {MODEL.model}   {harness.cwd}\n"
-            "/help lists the commands. Ctrl+D leaves.\n"
+            "/help lists the commands. Ctrl+J inserts a newline. Ctrl+D leaves.\n"
             "\n"
         )
         at.type(CTRL_D)
@@ -245,7 +245,10 @@ async def test_a_turn_that_fails_says_why_and_the_conversation_goes_on(harness: 
         running = asyncio.ensure_future((await frontend(harness, at)).run())
 
         at.enter("Hello?")
-        await at.sees("(the turn ended with an error: AUTH: the key is not valid)\n")
+        await at.sees(
+            "(the turn ended with an error: The service did not accept the key. "
+            "Check the provider and credentials. AUTH: the key is not valid)\n"
+        )
         at.enter("Again?")
         await at.sees("Now it works.\n")
         at.type(CTRL_D)
@@ -302,7 +305,7 @@ async def test_a_command_is_not_carried_out_while_a_turn_runs(harness: Harness) 
         await asyncio.wait_for(harness.model.held(), timeout=5)
 
         at.enter("/exit")
-        await at.sees("(a command waits until the agent is at rest. Escape stops the agent.)\n")
+        await at.sees("(Command not queued. Enter it again when idle. Escape stops the agent.)\n")
         assert not running.done()
         assert INBOX.of(agent_of(harness).session).next_step == ()
         harness.model.release()
@@ -604,7 +607,7 @@ async def test_escape_stops_what_a_command_has_the_agent_do(harness: Harness) ->
         at.enter("/compact")
         await asyncio.wait_for(summing.begun.wait(), timeout=5)
         # The line below the prompt says how it is stopped.
-        assert cli.status_line().split(" | ")[-1] == "esc stops"
+        assert cli.status_line().split(" | ")[0] == "working · esc stops"
         at.type(ESCAPE)
 
         await at.sees("It was stopped. The conversation is as it was.\n\n")
@@ -818,7 +821,7 @@ async def test_an_agent_at_rest_takes_a_command_although_the_one_before_it_was_i
         assert await left(running) == 0
     assert first.session.events[-1].data == TurnEndEvent(turn=1, reason="aborted", detail="user")
     assert other.session.closed
-    assert "a command waits" not in at.seen()
+    assert "Command not queued" not in at.seen()
 
 
 async def test_what_an_agent_writes_after_the_conversation_left_it_is_not_shown(
@@ -1291,7 +1294,7 @@ async def test_a_question_of_approval_is_put_to_the_person_at_the_terminal(
         answering = asyncio.ensure_future(harness.ctx.use(APPROVAL).ask(agent.ctx, asked))
         await at.sees("bash asks for a yes:\n    git status\nNo rule allows this command.\n")
         await at.draws("[y/n]")
-        at.type("y")
+        at.enter("y")
 
         assert await asyncio.wait_for(answering, 5) == "allowed-once"
         at.type(CTRL_D)
@@ -1317,7 +1320,7 @@ async def test_a_conversation_stands_on_the_screen_with_what_the_user_typed(
 
         assert at.window() == [
             f"Clavilux {clavilux.__version__}   {MODEL.model}   {harness.cwd}",
-            "/help lists the commands. Ctrl+D leaves.",
+            "/help lists the commands. Ctrl+J inserts a newline. Ctrl+D leaves.",
             "",
             "> Say hello.",
             "Hello!",
@@ -1433,7 +1436,10 @@ async def test_what_arrived_of_a_reply_that_broke_off_stands_on_the_screen_once(
         await stands(lambda: at.window()[7:8], [">"])
 
         assert at.window()[3:5] == ["> Go.", "Half a li"]
-        assert at.window()[5].startswith("(the turn ended with an error: STREAM_CLOSED")
+        assert at.window()[5].startswith(
+            "(the turn ended with an error: "
+            "The service disconnected before finishing its reply. STREAM_CLOSED"
+        )
         assert at.window()[6:9] == ["", ">", ""]
         at.type(CTRL_D)
         await left(running)
@@ -1455,3 +1461,29 @@ async def test_a_turn_that_was_not_begun_from_the_keys_can_be_stopped_from_them(
         await at.sees("(stopped)\n")
         at.type(CTRL_D)
         await left(running)
+
+
+async def test_a_terminal_hangup_does_not_authorize_a_waiting_operation(
+    harness: Harness,
+) -> None:
+    await harness.ctx.plugin(clavilux.approval)
+    with desk() as at:
+        running = asyncio.ensure_future((await frontend(harness, at)).run())
+        await at.sees("/help lists the commands.")
+        agent = agent_of(harness)
+        asked = ApprovalRequest(
+            session=agent.session,
+            call_id="c-1",
+            tool="bash",
+            summary="bash: git status",
+            reason="No rule allows this command.",
+            target="git status",
+        )
+
+        answering = asyncio.ensure_future(harness.ctx.use(APPROVAL).ask(agent.ctx, asked))
+        await at.sees("bash asks for a yes:\n    git status\nNo rule allows this command.\n")
+        await at.draws("[y/n]")
+        at.hang_up()
+        await left(running)
+        await asyncio.wait_for(asyncio.wait([answering]), 5)
+        assert answering.cancelled() or answering.result() in ("rejected", "cancelled")

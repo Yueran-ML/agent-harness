@@ -93,13 +93,41 @@ pub async fn call(
             blocking(move || configure(&runtime, asked.device)).await?
         }
         "ai.import" => {
+            struct Stop(clavilux_infer::Cancel);
+            impl Drop for Stop {
+                fn drop(&mut self) {
+                    self.0.cancel();
+                }
+            }
             only_the_desktop(kind, method)?;
             let asked: Import = rpc::params(
                 method,
                 r#"{"model": "migan", "path": "C:/Models/migan_pipeline_v2.onnx"}"#,
                 params,
             )?;
-            blocking(move || import(&runtime, &asked.model, &asked.path)).await?
+            let stop = Stop(clavilux_infer::Cancel::new());
+            let cancel = stop.0.clone();
+            let sender = connection.sender().clone();
+            blocking(move || {
+                let mut last = None::<std::time::Instant>;
+                import_with(
+                    &runtime,
+                    &asked.model,
+                    &asked.path,
+                    &cancel,
+                    &mut |done, total| {
+                        if done < total && last.is_some_and(|t| t.elapsed().as_millis() < 200) {
+                            return;
+                        }
+                        last = Some(std::time::Instant::now());
+                        let _ = sender.push(rpc::notification_line(
+                            "ai.import.progress",
+                            &json!({"model": asked.model, "done": done, "total": total}),
+                        ));
+                    },
+                )
+            })
+            .await?
         }
         "ai.remove" => {
             let asked: Named = rpc::params(method, r#"{"model": "migan"}"#, params)?;
@@ -118,6 +146,8 @@ pub async fn call(
         }
     };
     // Told before it is answered, as every change of the engine is.
+    let project = session::snapshot(engine).await;
+    engine.video_parts().jobs.filling().models_changed(&project);
     session::tell_everyone(engine, "ai.changed", &json!({})).await;
     Ok(answer(connection, id, &result))
 }
@@ -247,7 +277,24 @@ fn configure(runtime: &Runtime, device: Device) -> Result<Value, Fault> {
 /// kept in the same folder) are taken in first, from beside it, each by its own name. What is
 /// not a file of an entry that the registry knows, and a file whose companions are not beside
 /// it, are refused before anything is copied.
+#[cfg(test)]
 fn import(runtime: &Runtime, model: &str, path: &Path) -> Result<Value, Fault> {
+    import_with(
+        runtime,
+        model,
+        path,
+        &clavilux_infer::Cancel::new(),
+        &mut |_, _| {},
+    )
+}
+
+fn import_with(
+    runtime: &Runtime,
+    model: &str,
+    path: &Path,
+    cancel: &clavilux_infer::Cancel,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Value, Fault> {
     known(runtime, model)?;
     if !path.is_absolute() {
         return Err(
@@ -261,18 +308,29 @@ fn import(runtime: &Runtime, model: &str, path: &Path) -> Result<Value, Fault> {
     }
     let companions = beside(runtime, model, path)?;
     let _changing = changing();
+    let size = |file: &Path| file.metadata().map_or(0, |m| m.len());
+    let total = companions
+        .iter()
+        .fold(size(path), |n, p| n.saturating_add(size(p)));
+    let mut offset = 0;
+    progress(0, total);
     for companion in &companions {
         runtime
-            .import(model, companion)
+            .import_with(model, companion, cancel, &mut |n| {
+                progress(offset + n, total);
+            })
             .map_err(|error| refused_by(&error, model))?;
+        offset += size(companion);
     }
-    let status = runtime.import(model, path).map_err(|error| {
-        if matches!(error, InferError::Missing(_)) {
-            not_its_file(&error, model, path)
-        } else {
-            refused_by(&error, model)
-        }
-    })?;
+    let status = runtime
+        .import_with(model, path, cancel, &mut |n| progress(offset + n, total))
+        .map_err(|error| {
+            if matches!(error, InferError::Missing(_)) {
+                not_its_file(&error, model, path)
+            } else {
+                refused_by(&error, model)
+            }
+        })?;
     Ok(stood(&status))
 }
 

@@ -13,7 +13,7 @@
 //! - **Numbers** are decimal, with a sign, a point, an exponent (`1e-3`, `.75`, `2.`), as Rust
 //!   reads an `f32`; one that is not finite as an `f32` (`inf`, `nan`, `1e39`) is refused.
 //! - **Keywords**, before the data, in any order, each at most once:
-//!   - `TITLE "text"` (the quotes may be left out; an opening one needs its closing one);
+//!   - `TITLE "text"` (the quotes may be left out; an unmatched opening quote ends at the line break);
 //!   - `LUT_1D_SIZE n` (2 to 65536) and `LUT_3D_SIZE n` (2 to 256), either or both;
 //!   - `DOMAIN_MIN r g b` and `DOMAIN_MAX r g b` (Adobe; each defaults to 0 or 1);
 //!   - `LUT_1D_INPUT_RANGE min max` and `LUT_3D_INPUT_RANGE min max` (Resolve).
@@ -27,8 +27,7 @@
 //!   that comes first, in the file and in the evaluation, `LUT_1D_INPUT_RANGE` is its domain
 //!   and `LUT_3D_INPUT_RANGE` that of the cube; `DOMAIN_*`, which the spec gives for a file of
 //!   one table, is then taken as the domain of the file's input, that of the shaper. A table
-//!   that would get its domain from both `DOMAIN_*` and its input range is refused rather than
-//!   guessed. Each lower bound must be below its upper one.
+//!   that declares its domain twice must give identical bounds. Each lower bound must be below its upper one.
 //! - **Rows**: three numbers each, the 1D table first (first point to last), then the cube (red
 //!   changing fastest), exactly as many as the sizes say.
 //!
@@ -219,14 +218,11 @@ fn once<T>(slot: &mut Option<T>, keyword: &'static str, value: T) -> Result<(), 
 
 /// The title of a line `TITLE …`: what is between its quotes, or the rest of the line where
 /// there are none.
-fn title(rest: &str) -> Result<String, ErrorKind> {
+fn title(rest: &str) -> String {
     let rest = rest.trim_matches([' ', '\t']);
     match rest.strip_prefix('"') {
-        Some(inner) => match inner.find('"') {
-            Some(end) => Ok(inner[..end].to_owned()),
-            None => Err(ErrorKind::UnclosedTitle),
-        },
-        None => Ok(rest.split('#').next().unwrap_or("").trim_end().to_owned()),
+        Some(inner) => inner.split('"').next().unwrap_or("").to_owned(),
+        None => rest.split('#').next().unwrap_or("").trim_end().to_owned(),
     }
 }
 
@@ -247,7 +243,7 @@ impl Header {
                 }
                 self.title_seen = true;
                 let after = text.trim_start_matches([' ', '\t']);
-                self.title = Some(title(&after["TITLE".len()..])?);
+                self.title = Some(title(&after["TITLE".len()..]));
             }
             "LUT_1D_SIZE" => {
                 let n = size("LUT_1D_SIZE", values, MAX_1D_SIZE)?;
@@ -328,6 +324,16 @@ impl Header {
                     table: &'static str|
          -> Result<Domain, ParseError> {
             match (adobe, range) {
+                (Some((first, a)), Some((second, b))) if a == b => {
+                    if a.is_valid() {
+                        Ok(a)
+                    } else {
+                        Err(ParseError {
+                            line: first.max(second),
+                            kind: ErrorKind::DomainReversed,
+                        })
+                    }
+                }
                 (Some((first, _)), Some((second, _))) => Err(ParseError {
                     line: first.max(second),
                     kind: ErrorKind::DomainTwice {
@@ -476,12 +482,27 @@ pub fn parse_cube(bytes: &[u8]) -> Result<Lut, ParseError> {
             // Blank, or a comment, which need not be text.
             continue;
         }
-        let text = std::str::from_utf8(raw).map_err(|_| at(ErrorKind::NotText))?;
+        let title_text;
+        let text = if raw
+            .split(u8::is_ascii_whitespace)
+            .find(|part| !part.is_empty())
+            == Some(b"TITLE".as_slice())
+        {
+            title_text = String::from_utf8_lossy(raw);
+            title_text.as_ref()
+        } else {
+            let content = raw.split(|&b| b == b'#').next().unwrap_or_default();
+            std::str::from_utf8(content).map_err(|_| at(ErrorKind::NotText))?
+        };
         let words = words(text);
         let Some(first) = words.tokens.first() else {
             continue;
         };
-        if first.parse::<f32>().is_err() {
+        if !matches!(
+            first.as_bytes().first(),
+            Some(b'0'..=b'9' | b'+' | b'-' | b'.')
+        ) && first.parse::<f32>().is_err()
+        {
             if rows.is_some() {
                 return Err(at(ErrorKind::KeywordAfterData {
                     keyword: quoted(first),
@@ -799,10 +820,13 @@ mod tests {
             error("LUT_1D_SIZE 2\n0 0 0\nnan 0 0\n").1,
             ErrorKind::NotFinite { text: "nan".into() }
         );
-        assert_eq!(
-            error("TITLE \"open\nLUT_1D_SIZE 2\n"),
-            (1, ErrorKind::UnclosedTitle)
-        );
+        let tolerated =
+            parse_cube(b"TITLE \"open\xff\nLUT_1D_SIZE 2\n0 0 0 # \xff\n1 1 1\n").unwrap();
+        assert_eq!(tolerated.title(), Some("open\u{fffd}"));
+        assert!(matches!(
+            error("LUT_1D_SIZE 2\n0x 0 0\n1 1 1\n").1,
+            ErrorKind::BadNumber { .. }
+        ));
         assert_eq!(
             error("LUT_1D_SIZE 2\nDOMAIN_MIN 0 1 0\nDOMAIN_MAX 1 1 1\n0 0 0\n1 1 1\n"),
             (3, ErrorKind::DomainReversed)
@@ -812,7 +836,15 @@ mod tests {
             (2, ErrorKind::DomainReversed)
         );
         assert_eq!(
-            error("LUT_1D_SIZE 2\nDOMAIN_MAX 2 2 2\nLUT_1D_INPUT_RANGE 0 2\n0 0 0\n1 1 1\n"),
+            parse("LUT_1D_SIZE 2\nDOMAIN_MAX 2 2 2\nLUT_1D_INPUT_RANGE 0 2\n0 0 0\n1 1 1\n")
+                .unwrap()
+                .shaper()
+                .unwrap()
+                .domain(),
+            Domain::uniform(0.0, 2.0)
+        );
+        assert_eq!(
+            error("LUT_1D_SIZE 2\nDOMAIN_MAX 2 2 2\nLUT_1D_INPUT_RANGE 0 3\n0 0 0\n1 1 1\n"),
             (
                 3,
                 ErrorKind::DomainTwice {

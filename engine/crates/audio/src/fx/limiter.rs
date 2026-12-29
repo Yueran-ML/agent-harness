@@ -265,6 +265,7 @@ pub struct Limiter {
     cosine: [f64; ATTACK],
     meter: SeqWriter<Meter>,
     meter_reader: SeqReader<Meter>,
+    peaks: [super::PeakHold; 3],
 }
 
 impl Limiter {
@@ -310,6 +311,7 @@ impl Limiter {
             cosine: raised_cosine(),
             meter,
             meter_reader,
+            peaks: [super::PeakHold::default(); 3],
         }
     }
 
@@ -492,7 +494,7 @@ impl Node for Limiter {
             for (channel, detector) in self.detectors.iter_mut().enumerate() {
                 let x = finite(input[channel][n]);
                 peak = peak.max(detector.push(x * gain_in));
-                input_peak = input_peak.max((x * gain_in).abs());
+                input_peak = input_peak.max((x * mix(1.0, gain_in, wet)).abs());
             }
             let mut side_peak = 0.0_f64;
             for (channel, detector) in self.side_detectors.iter_mut().enumerate() {
@@ -509,7 +511,7 @@ impl Node for Limiter {
                 side,
             );
             let gain = self.gain(needed, self.factor.1, soft);
-            lowest_gain = lowest_gain.min(gain);
+            lowest_gain = lowest_gain.min(mix(1.0, gain, wet));
 
             // The sample that leaves, 64 after it came in.
             let leaving_gain = self.input_gains[at];
@@ -553,9 +555,9 @@ impl Node for Limiter {
         }
         if ctx.frames > 0 {
             self.meter.write((
-                meter_db(input_peak),
-                meter_db(lowest_gain),
-                meter_db(output_peak),
+                self.peaks[0].read(meter_db(input_peak), ctx.frames, self.rate),
+                -self.peaks[1].read(-meter_db(lowest_gain), ctx.frames, self.rate),
+                self.peaks[2].read(meter_db(output_peak), ctx.frames, self.rate),
             ));
         }
     }
@@ -571,6 +573,7 @@ impl Node for Limiter {
     }
 
     fn reset(&mut self) {
+        self.peaks = [super::PeakHold::default(); 3];
         let switch = |on: bool| f32::from(u8::from(on));
         self.wet.jump(switch(self.on));
         self.soft_weight.jump(switch(self.soft));

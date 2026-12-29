@@ -27,7 +27,7 @@
 //! - **The indicator** ([`bands`]): which frames of the timeline shown are cached and which the
 //!   cache wants and lacks, told as `cache.changed` when they change, at most every
 //!   [`BANDS_EVERY`].
-//! - **What no timeline asks for** ([`live_of`]): the keys of every frame that a timeline of the
+//! - **What no timeline asks for** ([`live_in`]): the keys of every frame that a timeline of the
 //!   project asks for, so that `cache.clean` (`render_unused`) and the room deletes what none
 //!   asks for.
 //! - **Asked for** ([`job`]): `cache.render`, the clips chosen or the frames between two, made
@@ -143,6 +143,8 @@ struct Shared {
     jobs: u64,
     /// Whether something was asked that the renderer is to look at now.
     poked: bool,
+    /// A new user job or a change to disk space invalidates the last full result.
+    refresh_room: bool,
     /// Whether the engine ends.
     closing: bool,
     /// The bands last told, as `cache.changed` told them.
@@ -151,6 +153,7 @@ struct Shared {
 
 /// What the renderer finds when it looks at the hub.
 struct Look {
+    refresh_room: bool,
     made: Option<Made>,
     generation: u64,
     job: Option<Job>,
@@ -237,9 +240,16 @@ impl Hub {
             .filter(|_| ask.span)
             .and_then(|made| made.project.timelines.get(made.table.timeline()))
             .map(|timeline| (timeline.id.clone(), ask.from, ask.to));
-        let job = Job::new(shared.jobs, ask);
+        let mut job = Job::new(shared.jobs, ask);
+        job.timeline = shared.made.as_ref().and_then(|made| {
+            made.project
+                .timelines
+                .get(made.table.timeline())
+                .map(|tl| tl.id.clone())
+        });
         let note = job.note();
         shared.job = Some(job);
+        shared.refresh_room = true;
         shared.poked = true;
         drop(shared);
         if let Some((timeline, from, to)) = spans {
@@ -247,6 +257,14 @@ impl Hub {
         }
         self.wake.notify_all();
         Ok(note)
+    }
+
+    pub(crate) fn room_changed(&self) {
+        let mut shared = lock(&self.shared);
+        shared.refresh_room = true;
+        shared.poked = true;
+        drop(shared);
+        self.wake.notify_all();
     }
 
     /// The job `id` cancelled: what `cache.cancel` answers.
@@ -304,6 +322,7 @@ impl Hub {
         }
         shared.poked = false;
         Look {
+            refresh_room: std::mem::take(&mut shared.refresh_room),
             made: shared.made.clone(),
             generation: shared.generation,
             job: shared.job.clone(),
@@ -322,11 +341,9 @@ impl Hub {
     /// to be unused).
     pub(crate) fn live(&self, project: &Project) -> Option<HashSet<Key>> {
         let made = self.latest()?;
-        let mut live = live_of(&made, &Arc::new(project.clone()));
+        let mut live = live_in(&made, &Arc::new(project.clone()), Some(self));
         let (runs, _) = self.slow_runs(&made.table);
         live.extend(span::keys_of_runs(&made.table, &runs));
-        let (asked, _) = self.asked_runs(&made.table, &made.project);
-        live.extend(span::keys_of_runs(&made.table, &asked));
         Some(live)
     }
 }
@@ -492,8 +509,13 @@ pub(crate) fn plan(
 /// The keys of every frame of the source sides of the clips that the cache can keep, of every
 /// timeline of `project`, as the card that `made` was made for draws them: what the timelines of
 /// the project ask of the cache.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn live_of(made: &Made, project: &Arc<Project>) -> HashSet<Key> {
+    live_in(made, project, None)
+}
+
+fn live_in(made: &Made, project: &Arc<Project>, hub: Option<&Hub>) -> HashSet<Key> {
     let mut live = HashSet::new();
     for at in 0..project.timelines.len() {
         let drawn_as = (made.engine, made.most);
@@ -508,6 +530,10 @@ pub(crate) fn live_of(made: &Made, project: &Arc<Project>) -> HashSet<Key> {
             }
         }
         live.extend(span::live(&table));
+        if let Some(hub) = hub {
+            let (asked, _) = hub.asked_runs(&table, project);
+            live.extend(span::keys_of_runs(&table, &asked));
+        }
     }
     live
 }
@@ -869,6 +895,8 @@ struct Worker {
     /// The keys that the timelines ask for, of the table and of the version of the slow runs
     /// that they were made for.
     live: Option<Live>,
+    // Including frames already present before the plan started.
+    wanted: HashSet<Key>,
     /// What the bands were last made of: the table, the bytes of the store, the verdicts.
     looked: Option<(u64, u64, u64)>,
     /// When the bands were last made.
@@ -958,6 +986,7 @@ impl Worker {
             planned: None,
             failed: (0, HashSet::new()),
             live: None,
+            wanted: HashSet::new(),
             looked: None,
             banded: None,
             told: None,
@@ -985,15 +1014,36 @@ impl Worker {
 
     /// Until the engine ends: what is to be done, done, a frame at a time.
     fn run(mut self) {
+        let mut last_flush = Instant::now();
+        let mut flushed = lock(&self.setup.store).access_clock();
         let mut seen = 0;
         let mut working = false;
         loop {
             let wait = if working { Duration::ZERO } else { POLL };
             let look = self.setup.hub.look(seen, wait);
+            if look.closing || last_flush.elapsed() >= Duration::from_secs(60) {
+                let store = lock(&self.setup.store);
+                last_flush = Instant::now();
+                if store.access_clock() != flushed {
+                    match store.flush() {
+                        Ok(()) => flushed = store.access_clock(),
+                        Err(error) => crate::log::log(
+                            "render_cache_flush",
+                            &serde_json::json!({"message": error.to_string()}),
+                        ),
+                    }
+                }
+            }
             if look.closing {
                 return;
             }
             seen = look.generation;
+            if look.refresh_room {
+                self.full = None;
+                self.planned = None;
+                self.failed.1.clear();
+                self.looked = None;
+            }
             let Some(made) = look.made else {
                 working = false;
                 continue;
@@ -1068,15 +1118,15 @@ impl Worker {
         if self.failed.0 != generation {
             self.failed = (generation, HashSet::new());
         }
+        let empty = Index::default();
         let mut due = {
             let heavy = self.setup.hub.verdicts();
             let wanting = ask.map_or(Wanting::Background(&heavy), Wanting::Asked);
-            let store = lock(&self.setup.store);
             plan(
                 &made.table,
                 &made.project,
                 &*self.setup.hub.marks,
-                store.index(),
+                &empty,
                 playhead,
                 &wanting,
             )
@@ -1086,9 +1136,8 @@ impl Worker {
         if !asked {
             let (runs, _) = self.setup.hub.slow_runs(&made.table);
             let (wanted, _) = self.setup.hub.asked_runs(&made.table, &made.project);
-            let store = lock(&self.setup.store);
             let marks = &*self.setup.hub.marks;
-            let index = store.index();
+            let index = &empty;
             span::add_slow(
                 &mut due,
                 &made.table,
@@ -1111,7 +1160,14 @@ impl Worker {
         let failed = &self.failed.1;
         // Of the work done unasked, the frames left aside, of a stand-in, wait too.
         let aside = &self.aside;
-        let skipped = |key: &Key| failed.contains(key) || (!asked && aside.holds(key));
+        self.wanted.clear();
+        let store = lock(&self.setup.store);
+        let mut skipped = |key: &Key| {
+            self.wanted.insert(*key);
+            failed.contains(key)
+                || (!asked && aside.holds(key))
+                || gate::cached(store.index(), *key, Reader::Player)
+        };
         for frame in &mut due {
             frame.layers.retain(|(_, key, _)| !skipped(key));
             frame.span = frame.span.filter(|key| !skipped(key));
@@ -1154,11 +1210,9 @@ impl Worker {
                 return Arc::clone(live);
             }
         }
-        let mut live = live_of(made, &made.project);
+        let mut live = live_in(made, &made.project, Some(hub));
         let (runs, _) = self.setup.hub.slow_runs(&made.table);
         live.extend(span::keys_of_runs(&made.table, &runs));
-        let (asked, _) = self.setup.hub.asked_runs(&made.table, &made.project);
-        live.extend(span::keys_of_runs(&made.table, &asked));
         let live = Arc::new(live);
         self.live = Some((made_for, Arc::clone(&live)));
         live
@@ -1193,8 +1247,16 @@ impl Worker {
                 }
             }
             let picture = picture_of(drawn.ready);
-            let Ok(payload) = payload::encode(&picture, format) else {
-                continue;
+            let payload = match payload::encode(&picture, format) {
+                Ok(payload) => payload,
+                Err(error) => {
+                    self.failed.1.insert(drawn.key);
+                    log(
+                        "cache_not_encoded",
+                        &json!({"key": drawn.key.hex(), "error": error.to_string()}),
+                    );
+                    continue;
+                }
             };
             let frames = [drawn.key];
             // What a job asked for is the user's, its spans too: deleted for room last.
@@ -1206,19 +1268,29 @@ impl Worker {
                 frames: &frames,
                 payload: &payload,
             };
-            let done = lock(&self.setup.store)
-                .write(&entry, &*self.setup.volume, &|key| live.contains(&key));
+            let done = lock(&self.setup.store).write_preserving(
+                &entry,
+                &*self.setup.volume,
+                &|key| live.contains(&key),
+                &|key| self.wanted.contains(&key),
+            );
             match done {
-                Ok(_) => written += 1,
+                Ok(_) => {
+                    written += 1;
+                    self.full = None;
+                }
                 Err(CacheError::Full { bytes }) => {
                     log("cache_full", &json!({ "bytes": bytes }));
                     self.full = Some(Instant::now());
                     break;
                 }
-                Err(error) => log(
-                    "cache_not_written",
-                    &json!({"key": drawn.key.hex(), "error": error.to_string()}),
-                ),
+                Err(error) => {
+                    self.failed.1.insert(drawn.key);
+                    log(
+                        "cache_not_written",
+                        &json!({"key": drawn.key.hex(), "error": error.to_string()}),
+                    );
+                }
             }
         }
         written
@@ -1313,11 +1385,84 @@ impl Worker {
         }
     }
 
+    fn note_skipped(&self, made: &Made, job: &mut Job) {
+        let clips = clips_of(&made.project, &made.table);
+        let skipped = job
+            .ask
+            .clips
+            .iter()
+            .flatten()
+            .filter_map(|id| {
+                let reason = match clips.get(id.as_str()) {
+                    None => "not on this timeline",
+                    Some(clip) if self.setup.hub.marks.mark(&made.project, clip) == Mark::Off => {
+                        "cache off"
+                    }
+                    Some(_) if !made.table.kept().any(|key| key == id.as_str()) => "not cacheable",
+                    Some(_)
+                        if !self
+                            .plan
+                            .iter()
+                            .any(|f| f.layers.iter().any(|(c, _, _)| c == id)) =>
+                    {
+                        let keys = made.table.keys();
+                        if keys.frames_of_clip(id).is_some_and(|(start, end)| {
+                            (start.max(0)..end).any(|at| {
+                                job.ask.covers(id, at)
+                                    && keys
+                                        .clip_frame(id, at)
+                                        .is_some_and(|k| self.wanted.contains(&k))
+                            })
+                        }) {
+                            return None;
+                        }
+                        "no eligible frames"
+                    }
+                    _ => return None,
+                };
+                Some(format!("{id}: {reason}"))
+            })
+            .collect::<Vec<_>>();
+        if !skipped.is_empty() {
+            job.message = Some(skipped.join(", "));
+        }
+        if self.plan.is_empty() && job.message.is_none() {
+            job.message = Some(
+                if self.wanted.is_empty() {
+                    "no cacheable frames in this range"
+                } else {
+                    "all requested frames are already cached"
+                }
+                .into(),
+            );
+        }
+    }
+
+    fn fail_frame(&mut self, job: &mut Job, due: &Due, message: String) {
+        log(
+            "cache_frame_failed",
+            &json!({"job": job.id, "frame": due.frame, "message": message}),
+        );
+        self.failed
+            .1
+            .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
+        job.failed += 1;
+        job.message.get_or_insert(message);
+    }
+
     /// The next frame of the job `job` made: whether one was. It waits while the window is
     /// not in front; it ends when it has no frame left, is cancelled, or the cache is full.
     fn step_job(&mut self, made: &Made, generation: u64, mut job: Job) -> bool {
         let allowed = self.setup.permit.allowed(Instant::now());
-        if !job::goes_on(allowed) {
+        let current = made
+            .project
+            .timelines
+            .get(made.table.timeline())
+            .map(|tl| &tl.id);
+        if job.timeline.is_none() {
+            job.timeline = current.cloned();
+        }
+        if job.timeline.as_ref() != current || !job::goes_on(allowed) {
             if job.state != JobState::Paused {
                 job.state = JobState::Paused;
                 self.tell_job(&job, true);
@@ -1331,11 +1476,18 @@ impl Worker {
         }
         let playhead = (self.setup.looks.playhead)().unwrap_or(0);
         self.replan(made, generation, playhead, Some(&job.ask));
-        let total = Some(job.done + self.plan.len());
+        if job.total.is_none() {
+            self.note_skipped(made, &mut job);
+        }
+        let total = Some(job.done + job.failed + self.plan.len());
         changed |= job.total != total;
         job.total = total;
         let Some(due) = self.plan.pop_front() else {
-            job.state = JobState::Done;
+            job.state = if job.failed > 0 {
+                JobState::Failed
+            } else {
+                JobState::Done
+            };
             self.planned = None;
             self.tell_job(&job, true);
             return false;
@@ -1348,8 +1500,27 @@ impl Worker {
         match self.maker.make_as(made, &due, &stop, job::WANTED) {
             Ok(drawn) => {
                 self.unmade(&due, &drawn);
-                self.store(made, generation, drawn, true);
-                job.done += 1;
+                let count = drawn.len();
+                let missing = due
+                    .layers
+                    .iter()
+                    .map(|(_, k, _)| *k)
+                    .chain(due.span)
+                    .any(|key| drawn.iter().all(|item| item.key != key));
+                self.full = None;
+                if self.store(made, generation, drawn, true) < count {
+                    job.failed += 1;
+                    job.state = JobState::Failed;
+                    job.message = Some("a render cache frame could not be written".into());
+                    self.planned = None;
+                    changed = true;
+                } else if missing {
+                    job.failed += 1;
+                    job.message
+                        .get_or_insert_with(|| "a requested cache layer was not drawn".into());
+                } else {
+                    job.done += 1;
+                }
             }
             Err(Halt::Stopped) => {
                 self.plan.push_front(due);
@@ -1361,28 +1532,11 @@ impl Worker {
             Err(Halt::Provisional) => {
                 let why = crate::video_ai::draw::failure()
                     .unwrap_or_else(|| "a result of a model is not made".to_owned());
-                log(
-                    "cache_frame_failed",
-                    &json!({"job": job.id, "frame": due.frame, "message": why}),
-                );
-                self.failed
-                    .1
-                    .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
-                job.done += 1;
+                self.fail_frame(&mut job, &due, why);
             }
-            Err(Halt::Failed(message)) => {
-                log(
-                    "cache_frame_failed",
-                    &json!({"job": job.id, "frame": due.frame, "message": message}),
-                );
-                self.failed
-                    .1
-                    .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
-                job.done += 1;
-            }
+            Err(Halt::Failed(message)) => self.fail_frame(&mut job, &due, message),
         }
-        if self.is_full() {
-            job.state = JobState::Failed;
+        if job.state == JobState::Failed && self.is_full() {
             job.message = Some("the render cache is full".into());
             changed = true;
         }

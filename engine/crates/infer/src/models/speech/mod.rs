@@ -82,6 +82,21 @@ pub(crate) fn pieces(text: &str) -> Vec<Piece> {
             open = Open::Closed;
             continue;
         }
+        // A Thai/Lao vowel sign or tone mark stays with its base. A leading
+        // vowel and its following consonant likewise form one timing unit.
+        if !spaced {
+            if let Some(last) = found.last_mut() {
+                let sign = matches!(character, '\u{0E30}'..='\u{0E3A}' | '\u{0E45}'..='\u{0E4E}'
+                    | '\u{0EB0}'..='\u{0EBD}' | '\u{0EC6}'..='\u{0ECD}');
+                let vowel = last
+                    .text
+                    .ends_with(|c| matches!(c, '\u{0E40}'..='\u{0E44}' | '\u{0EC0}'..='\u{0EC4}'));
+                if last.cjk && (sign || vowel) {
+                    last.text.push(character);
+                    continue;
+                }
+            }
+        }
         let cjk = is_cjk(character);
         let mark = !cjk && !character.is_alphanumeric();
         let goes_on = match open {

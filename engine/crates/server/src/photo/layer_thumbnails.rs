@@ -511,7 +511,7 @@ fn byte(value: f32) -> u8 {
 
 /// A PNG of grey of 8 bits, `width` × `height`, of the values `grey` row after row; none where it
 /// cannot be made.
-fn encode_grey(width: u32, height: u32, grey: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn encode_grey(width: u32, height: u32, grey: &[u8]) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(png::ColorType::Grayscale);

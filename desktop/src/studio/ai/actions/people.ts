@@ -2,10 +2,10 @@
  * The actions of people and of the classes of sound of the AI Tools menus (spec of the video AI round, §13.2, §13.4, §17.1 and
  * §17.6; Reference Manual 20, pp. 413–417), which the menus of `ai/menus.ts` call with the AI context of the moment:
  *
- * - Analyze clips for people asks the job `people` of the media chosen, only when asked (research Q5), and once it is done opens
+ * - Analyze clips for people asks the job `people` of the selected media, only when asked (research Q5), and once it is done opens
  *   the People Management window on what it found, as DaVinci Resolve does ("Afterwards, the People Management window appears").
  * - People opens the People Management window (Workspace > People).
- * - Audio Classification > Analyze asks the job `classify_sound` of the media chosen; a class set by hand is kept by it.
+ * - Audio Classification > Analyze asks the job `classify_sound` of the selected media; a class set by hand is kept by it.
  * - Audio Classification > Clear Classification asks first (Remove or Cancel), then takes the class of the sound of each media chosen
  *   that has one away, `set_media_ai {sound: null}`, as one step, which Undo brings back.
  */
@@ -39,7 +39,7 @@ function onceDone(ctx: AiContext, asked: Promise<string | null>, then: () => voi
   }, () => { stop(); });
 }
 
-/** Analyze clips for people: the job `people` of the media chosen; the People Management window once it is done. */
+/** Analyze clips for people: the job `people` of the selected media; the People Management window once it is done. */
 export function analyzePeople(ctx: AiContext, media: string[]): void {
   if (media.length === 0) return;
   onceDone(ctx, ctx.jobs.ask({ kind: 'people', media: [...media] }), () => ctx.openWindow('people'));
@@ -50,7 +50,7 @@ export function openPeople(ctx: AiContext): void {
   ctx.openWindow('people');
 }
 
-/** Audio Classification > Analyze: the job `classify_sound` of the media chosen. */
+/** Audio Classification > Analyze: the job `classify_sound` of the selected media. */
 export function classifySound(ctx: AiContext, media: string[]): void {
   if (media.length > 0) void ctx.jobs.ask({ kind: 'classify_sound', media: [...media] });
 }

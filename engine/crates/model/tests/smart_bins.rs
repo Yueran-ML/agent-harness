@@ -147,6 +147,22 @@ fn every_field_and_test_of_a_rule_reads_what_the_project_holds_of_media() {
 }
 
 #[test]
+fn approximate_frame_rate_matches_are_neither_above_nor_below() {
+    let mut project = project();
+    for (num, text) in [(24000, "23.976"), (30000, "29.97"), (60000, "59.94")] {
+        Shared::make_mut(&mut project.media[0])
+            .facts
+            .video
+            .as_mut()
+            .unwrap()
+            .rate = Rate { num, den: 1001 };
+        assert!(matched(&project, ["rate", "is", text])[0]);
+        assert!(!matched(&project, ["rate", "above", text])[0]);
+        assert!(!matched(&project, ["rate", "below", text])[0]);
+    }
+}
+
+#[test]
 fn a_rate_is_compared_as_a_number_within_five_thousandths_and_as_text_as_it_is_shown() {
     let mut project = project();
     if let Some(video) = Shared::make_mut(&mut project.media[0]).facts.video.as_mut() {

@@ -372,6 +372,10 @@ class Sandbox:
         provider = self.providers.get(self._provider)
         return None if provider is None else provider.workdir(session)
 
+    def permits_host_process(self, session: Session) -> bool:
+        """An unmanaged local process cannot run under a missing or remote provider."""
+        return self._provider == "none" and self.mode(session) != "read-only"
+
     def shell(self) -> str | None:
         """Return the shell of the place where commands run, if that is not this machine.
 

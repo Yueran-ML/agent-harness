@@ -52,6 +52,30 @@ pub fn fill(
     hole: &Plane<u8>,
     run: Run<'_>,
 ) -> Result<Plane<[u8; 3]>, InferError> {
+    let parts = components(hole);
+    fill_parts(
+        picture_u8,
+        hole,
+        parts.iter().map(|part| {
+            (
+                crop_of(part.bounds, hole.width, hole.height),
+                part.pixels.as_slice(),
+            )
+        }),
+        run,
+    )
+}
+
+/// Inpaint the very crops for which the caller has prepared image data.
+///
+/// # Errors
+/// As for [`fill`].
+pub fn fill_parts<'a>(
+    picture_u8: &Plane<[u8; 3]>,
+    hole: &Plane<u8>,
+    parts: impl Iterator<Item = ([u32; 4], &'a [usize])>,
+    run: Run<'_>,
+) -> Result<Plane<[u8; 3]>, InferError> {
     let (width, height) = (picture_u8.width, picture_u8.height);
     if hole.width != width || hole.height != height {
         return Err(broken(format!(
@@ -60,11 +84,25 @@ pub fn fill(
         )));
     }
     let mut filled = picture_u8.clone();
-    for part in components(hole) {
-        let crop = crop_of(part.bounds, width, height);
+    for (crop, pixels) in parts {
+        if crop[2] == 0
+            || crop[3] == 0
+            || crop[0].saturating_add(crop[2]) > width
+            || crop[1].saturating_add(crop[3]) > height
+        {
+            return Err(broken("invalid inpainting crop".into()));
+        }
         let (result, factor) = made(picture_u8, hole, crop, run)?;
-        for &index in &part.pixels {
+        for &index in pixels {
             let (x, y) = pixel_at(index, width);
+            if index >= filled.data.len()
+                || x < crop[0]
+                || y < crop[1]
+                || x - crop[0] >= crop[2]
+                || y - crop[1] >= crop[3]
+            {
+                return Err(broken("pixel outside inpainting crop".into()));
+            }
             filled.data[index] = sample_of(&result, factor, x - crop[0], y - crop[1]);
         }
     }
@@ -76,13 +114,61 @@ pub fn fill(
 /// in the order of their first pixels.
 #[must_use]
 pub fn components(hole: &Plane<u8>) -> Vec<Component> {
-    let alone = connected(hole);
+    planned(hole, &crate::Cancel::new()).unwrap_or_default()
+}
+
+/// Group nearby components, returning none on cancellation.
+#[must_use]
+pub fn planned(hole: &Plane<u8>, cancel: &crate::Cancel) -> Option<Vec<Component>> {
+    // A cell diagonal is strictly less than APART. All boxes touching it
+    // belong together, so only one witness is needed per pair of cells.
+    const CELL: u32 = APART / 2;
+    let alone = connected(hole, cancel)?;
     let count = alone.len();
     let mut parent: Vec<usize> = (0..count).collect();
-    for (first, one) in alone.iter().enumerate() {
-        for (second, other) in alone.iter().enumerate().skip(first + 1) {
-            if gap(one.bounds, other.bounds) <= APART as f32 {
-                join(&mut parent, first, second);
+    let mut grid = std::collections::BTreeMap::<(u32, u32), Vec<usize>>::new();
+    for (i, part) in alone.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let [x0, y0, x1, y1] = part.bounds;
+        for y in y0 / CELL..=(y1 - 1) / CELL {
+            for x in x0 / CELL..=(x1 - 1) / CELL {
+                let cell = grid.entry((x, y)).or_default();
+                if let Some(&first) = cell.first() {
+                    join(&mut parent, i, first);
+                }
+                cell.push(i);
+            }
+        }
+    }
+    for (&(x, y), cell) in &grid {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        for yy in y.saturating_sub(3)..=y + 3 {
+            for xx in x.saturating_sub(3)..=x + 3 {
+                if (xx, yy) <= (x, y) {
+                    continue;
+                }
+                let Some(other) = grid.get(&(xx, yy)) else {
+                    continue;
+                };
+                if root(&mut parent, cell[0]) == root(&mut parent, other[0]) {
+                    continue;
+                }
+                for &a in cell {
+                    if cancel.is_cancelled() {
+                        return None;
+                    }
+                    if other
+                        .iter()
+                        .any(|&b| gap(alone[a].bounds, alone[b].bounds) <= APART as f32)
+                    {
+                        join(&mut parent, a, other[0]);
+                        break;
+                    }
+                }
             }
         }
     }
@@ -91,7 +177,7 @@ pub fn components(hole: &Plane<u8>) -> Vec<Component> {
         let group = root(&mut parent, index);
         members[group].push(component);
     }
-    members.into_iter().filter_map(merged).collect()
+    Some(members.into_iter().filter_map(merged).collect())
 }
 
 /// The crop that a part whose box is `bounds` is filled in (§12.6.5): the box grown by
@@ -118,11 +204,14 @@ pub fn shrink_of(width: u32, height: u32) -> u32 {
 
 /// The 8-connected components of the pixels of `hole` that are not 0, in the order of their
 /// first pixels.
-fn connected(hole: &Plane<u8>) -> Vec<Component> {
+fn connected(hole: &Plane<u8>, cancel: &crate::Cancel) -> Option<Vec<Component>> {
     let (width, height) = (hole.width, hole.height);
     let mut seen = vec![false; hole.data.len()];
     let mut found = Vec::new();
     for (start, &value) in hole.data.iter().enumerate() {
+        if start % 8192 == 0 && cancel.is_cancelled() {
+            return None;
+        }
         if value == 0 || seen[start] {
             continue;
         }
@@ -131,6 +220,9 @@ fn connected(hole: &Plane<u8>) -> Vec<Component> {
         let mut pixels = Vec::new();
         let mut bounds = [u32::MAX, u32::MAX, 0, 0];
         while let Some(index) = stack.pop() {
+            if pixels.len() % 8192 == 0 && cancel.is_cancelled() {
+                return None;
+            }
             pixels.push(index);
             let (x, y) = pixel_at(index, width);
             bounds = [
@@ -150,7 +242,7 @@ fn connected(hole: &Plane<u8>) -> Vec<Component> {
         pixels.sort_unstable();
         found.push(Component { bounds, pixels });
     }
-    found
+    Some(found)
 }
 
 /// The eight neighbours of (x, y) inside a plane of `width` × `height`.

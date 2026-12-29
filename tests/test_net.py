@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from clavilux.net import proxy_for
+from clavilux.net import http_options, proxy_for
 
 CLASH = {"https": "http://127.0.0.1:7890", "http": "http://127.0.0.1:7891"}
 """What a tool such as Clash leaves in the settings of the system."""
@@ -41,9 +41,34 @@ def test_a_proxy_for_every_scheme_is_taken_where_there_is_none_for_this_one() ->
     assert through(OPENAI, {"all": "http://127.0.0.1:7892"}) == "http://127.0.0.1:7892"
 
 
-@pytest.mark.parametrize("proxy", ["socks5://127.0.0.1:7892", "socks://127.0.0.1:1080"])
+@pytest.mark.parametrize("proxy", ["ftp://127.0.0.1:7892", "socks4://127.0.0.1:1080"])
 def test_a_proxy_that_httpx_does_not_speak_here_is_not_taken(proxy: str) -> None:
     assert through(OPENAI, {"https": proxy}) is None
+
+
+@pytest.mark.parametrize("scheme", ["socks", "socks5", "socks5h"])
+def test_socks_proxy_initializes_without_any_network_request(
+    scheme: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    address = f"{scheme}://127.0.0.1:1080"
+    monkeypatch.setenv("ALL_PROXY", address)
+    expected = address.replace("socks://", "socks5://")
+    assert through(OPENAI, {"all": address}) == expected
+    with httpx.Client(**http_options(OPENAI, {"ALL_PROXY": address})):
+        pass
+
+
+def test_socks_shorthand_respects_no_proxy_and_local_addresses() -> None:
+    env = {"ALL_PROXY": "socks://127.0.0.1:1080", "NO_PROXY": ".openai.com"}
+    options = http_options("https://example.org", env)
+    assert "verify" in options
+    context = options["verify"]
+    for url in (OPENAI, "http://localhost:8080"):
+        assert http_options(url, env) == {"trust_env": False, "proxy": None, "verify": context}
+    assert "proxy" in options
+    assert options["proxy"] == "socks5://127.0.0.1:1080"
 
 
 def test_a_proxy_without_a_scheme_is_taken_for_one_of_http() -> None:

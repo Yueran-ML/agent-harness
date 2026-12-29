@@ -19,7 +19,7 @@ import { ColorMenu, type Menu, type MenuItem } from './ColorMenu';
 export type PresetBridge = Pick<EngineBridge, 'call' | 'onEvent'>;
 
 /** This user's presets, listed as they are first shown, again whenever the engine says `window_presets.changed`, and when another engine is opened. */
-export function useWindowPresets(bridge: PresetBridge | null, session: number) {
+export function useWindowPresets(bridge: PresetBridge | null, session: number, report?: (error: unknown) => void, attempt = 0) {
   const [presets, setPresets] = useState<WindowPreset[]>([]);
   const asking = useRef(0);
   const list = useCallback(async () => {
@@ -27,18 +27,21 @@ export function useWindowPresets(bridge: PresetBridge | null, session: number) {
     const asked = ++asking.current;
     try {
       const answer = await callEngine(bridge, 'window_presets.list');
-      if (asked === asking.current) setPresets(Array.isArray(answer?.presets) ? answer.presets : []);
-    } catch {
-      if (asked === asking.current) setPresets([]);
+      if (asked === asking.current) {
+        setPresets(Array.isArray(answer?.presets) ? answer.presets : []);
+        report?.(null);
+      }
+    } catch (error) {
+      if (asked === asking.current) report?.(error);
     }
-  }, [bridge]);
+  }, [bridge, report]);
   useEffect(() => {
     if (!bridge) return undefined;
     void list();
     return bridge.onEvent((event) => {
       if ((event.kind === 'notification' && event.method === 'window_presets.changed') || event.kind === 'opened') void list();
     });
-  }, [bridge, session, list]);
+  }, [bridge, session, list, attempt]);
   return presets;
 }
 
@@ -97,7 +100,11 @@ export function WindowPresets({ place, onRecalled }: {
   const messages = useWords();
   const words = messages.label.studio.colorPage.windowPresets;
   const said = messages.hint.studio.colorPage.windowPresets;
-  const presets = useWindowPresets(place.bridge, place.session);
+  const [attempt, setAttempt] = useState(0);
+  const [readFailure, setReadFailure] = useState<string | null>(null);
+  const report = useCallback((error: unknown) => setReadFailure(error === null ? null :
+    presetProblem(said, error) + (error instanceof Error ? ' · ' + error.message : '')), [said]);
+  const presets = useWindowPresets(place.bridge, place.session, report, attempt);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -141,13 +148,20 @@ export function WindowPresets({ place, onRecalled }: {
         }, fail);
     },
   };
-  const open = (box: DOMRect) => setMenu({ x: box.left, y: box.bottom, label: words.options, items: presetItems(words, presets, place, act) });
+  const open = (box: DOMRect, anchor: HTMLElement) => {
+    setAttempt(value => value + 1);
+    setMenu({ anchor, x: box.left, y: box.bottom, label: words.options, items: [] });
+  };
   const name = naming?.trim() ?? '';
   return <>
     <button type="button" className="icon-btn" aria-label={words.options} title={words.options} aria-haspopup="menu" aria-expanded={menu !== null}
       disabled={!place.bridge || !place.target || !place.node} data-test="window-options"
-      onClick={event => (menu ? close() : open(event.currentTarget.getBoundingClientRect()))}><Ellipsis size={14} /></button>
-    {menu && <ColorMenu menu={menu} onClose={close} />}
+      onClick={event => (menu ? close() : open(event.currentTarget.getBoundingClientRect(), event.currentTarget))}><Ellipsis size={14} /></button>
+    {menu && <ColorMenu menu={{ ...menu, items: readFailure === null
+      ? presetItems(words, presets, place, act)
+      : [{ id: 'window-preset-read-failed', label: messages.hint.studio.edit.window_read_failed, disabled: true }] }} onClose={close} />}
+    {readFailure !== null && <div role="alert">{readFailure} <button type="button" className="btn"
+      onClick={() => { setReadFailure(null); setAttempt(value => value + 1); }}>{messages.label.studio.retry}</button></div>}
     {problem !== null && naming === null && <p role="alert" data-test="window-preset-problem">{problem}</p>}
     {naming !== null && <Sheet title={words.saveNew} onClose={() => setNaming(null)} foot={<>
       <button type="button" className="btn" onClick={() => setNaming(null)}>{messages.label.cancel}</button>

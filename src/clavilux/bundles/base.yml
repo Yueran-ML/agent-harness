@@ -103,6 +103,8 @@ patch:
         plugin: clavilux.checkpoints
         config:
           home: ${CLAVILUX_HOME}/checkpoints
+          # Only orphaned private repositories are eligible. Set to 0 to keep them indefinitely.
+          orphan_days: 90
       # Plan mode, which /plan goes into: nothing is written or run until the user says so.
       # CLAVILUX_PLAN_MODEL names another model of the service for the plan.
       - id: plan

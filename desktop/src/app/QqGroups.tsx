@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useReturnFocus } from './useReturnFocus';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import type { OnUnsaved } from './AssistantPanel';
 import { Eraser, Eye, EyeOff } from 'lucide-react';
 import { useWords } from './locale';
 import { failureOf, groupsOf, type Group } from './work';
@@ -8,7 +10,7 @@ import { failureOf, groupsOf, type Group } from './work';
  * known by, and its memory, which can be read and forgotten. Without the shell, as in a replay,
  * and before the bot was asked in any group, there is no list.
  */
-export function QqGroups() {
+export function QqGroups({ onUnsaved }: { onUnsaved?: OnUnsaved } = {}) {
   const words = useWords();
   const said = words.label.work.groups;
   const told = words.hint.work.groups;
@@ -18,6 +20,7 @@ export function QqGroups() {
   // The memory that is shown, of one group at a time.
   const [shown, setShown] = useState<{ id: string; memory: string } | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
+  const returnTo = useReturnFocus(asking);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -29,8 +32,10 @@ export function QqGroups() {
       const answer = await what();
       const listed = groupsOf(await bridge.qqGroups({ what: 'list' }));
       setGroups(listed);
-      setNames(Object.fromEntries(listed.map(group => [group.id, group.name ?? ''])));
-      return answer;
+      setNames(current => Object.fromEntries(listed.map(group => [
+        group.id, current[group.id] ?? group.name ?? '',
+      ])));
+      return answer ?? true;
     } catch (problem) {
       setFailed(`${told.failed} ${failureOf(problem)}`);
       return null;
@@ -46,6 +51,20 @@ export function QqGroups() {
       setNames(Object.fromEntries(listed.map(group => [group.id, group.name ?? ''])));
     }).catch(() => {});
   }, []);
+  const changed = groups?.filter(group => (names[group.id] ?? '').trim() !== (group.name ?? '')) ?? [];
+  useLayoutEffect(() => {
+    if (!bridge || !onUnsaved) return;
+    onUnsaved(changed.length || busy ? async () => {
+      if (busy) return false;
+      return await asked(async () => {
+        for (const group of changed) {
+          await bridge.qqGroups({ what: 'name', id: group.id, name: names[group.id].trim() });
+        }
+        return true;
+      }) === true;
+    } : null);
+    return () => onUnsaved(null);
+  });
   if (!bridge || groups === null) return null;
 
   const show = async (group: Group) => {
@@ -55,8 +74,8 @@ export function QqGroups() {
   };
   const forget = async (id: string) => {
     setAsking(null);
-    await asked(() => bridge.qqGroups({ what: 'forget', id }));
-    if (shown?.id === id) setShown({ id, memory: '' });
+    const answer = await asked(() => bridge.qqGroups({ what: 'forget', id }));
+    if (answer !== null && shown?.id === id) setShown({ id, memory: '' });
   };
 
   return <div className="qq-groups" data-test="qq-groups">
@@ -71,7 +90,14 @@ export function QqGroups() {
             <input
               className="field setting-grow"
               value={typed}
-              maxLength={64}
+              maxLength={60}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (!busy && typed.trim() !== (group.name ?? '')) {
+                  void asked(() => bridge.qqGroups({ what: 'name', id: group.id, name: typed.trim() }));
+                }
+              }}
               placeholder={said.unnamed}
               aria-label={said.name}
               disabled={busy}
@@ -90,10 +116,10 @@ export function QqGroups() {
           </div>
           <span className="caption"><span className="mono">{group.id}</span> · {said.memory(group.memory, group.most)}</span>
           {shown?.id === group.id && <pre className="block" tabIndex={0} data-test="qq-group-memory">{shown.memory || told.empty}</pre>}
-          {asking === group.id && <div className="turn-ask" role="group">
+          {asking === group.id && <div className="turn-ask" role="alert">
             <p className="caption">{told.forgetAsk(named)}</p>
-            <button type="button" className="btn" disabled={busy} onClick={() => void forget(group.id)} data-test="qq-group-forget-yes">{said.forget}</button>
-            <button type="button" className="btn btn-quiet" onClick={() => setAsking(null)}>{words.label.work.keep}</button>
+            <button type="button" className="btn btn-quiet" autoFocus onClick={() => setAsking(null)}>{words.hint.cancelEdit}</button>
+            <button type="button" className="btn btn-bad" disabled={busy} onClick={() => void forget(group.id)} data-test="qq-group-forget-yes">{said.forget}</button>
           </div>}
         </div>
         <button
@@ -113,7 +139,7 @@ export function QqGroups() {
           disabled={busy || group.memory === 0}
           aria-label={said.forget}
           title={said.forget}
-          onClick={() => setAsking(group.id)}
+          ref={returnTo(group.id)} onClick={() => setAsking(group.id)}
           data-test="qq-group-forget"
         >
           <Eraser size={14} />

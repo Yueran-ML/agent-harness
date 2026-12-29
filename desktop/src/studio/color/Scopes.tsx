@@ -157,7 +157,7 @@ function CustomControls({ pane, onPane, onClose }: { pane: PaneSettings; onPane:
           <select className="field" aria-label={labels.extraGamut} value={pane.chromaticity.extra ?? ''} data-test="scope-extra-gamut"
             onChange={event => set('chromaticity', { extra: event.target.value === '' ? null : event.target.value as Gamut })}>
             <option value="">{labels.none}</option>
-            {GAMUTS.filter(each => each !== 'rec709').map(each => <option key={each} value={each}>{GAMUT_NAMES[each]}</option>)}
+            {GAMUTS.map(each => <option key={each} value={each}>{GAMUT_NAMES[each]}</option>)}
           </select>
         </label>
         <Check label={labels.showGraticule} checked={pane.chromaticity.showGraticule} test="scope-show-graticule"
@@ -201,6 +201,7 @@ export function ScopePane({ context, active, pane, options, onPane, index, extra
   const message = !context.native ? said.browser
     : scope.status === 'tooMany' ? said.tooMany
       : scope.status === 'unavailable' ? said.unavailable
+        : scope.status === 'empty' ? said.empty
         : scope.status === 'failed' ? said.failed
           : scope.status === 'preparing' || (scope.status === 'idle' && active && context.session !== null) ? (context.loaded ? said.preparing : said.empty)
             : null;
@@ -222,7 +223,7 @@ export function ScopePane({ context, active, pane, options, onPane, index, extra
     });
   };
   const pan = (event: ReactPointerEvent) => {
-    if (event.button !== 1) return;
+    if (event.button !== 1 && !(event.button === 0 && (event.altKey || lens.zoom > 1))) return;
     event.preventDefault();
     const start = { x: event.clientX, y: event.clientY, lens };
     const target = event.currentTarget as HTMLElement;
@@ -255,7 +256,9 @@ export function ScopePane({ context, active, pane, options, onPane, index, extra
           <g opacity={opacity}>
             {overlay.lines.filter(line => !line.dashed).map((line, at) => <line key={at} x1={fit.x + line.x1 * fit.scale} y1={fit.y + line.y1 * fit.scale}
               x2={fit.x + line.x2 * fit.scale} y2={fit.y + line.y2 * fit.scale} stroke={`rgb(${line.colour})`} />)}
-            {overlay.labels.map((label, at) => <text key={at} x={fit.x + label.x * fit.scale} y={fit.y + label.y * fit.scale}
+            {overlay.labels.map((label, at) => <text key={at}
+              x={Math.max(0, Math.min(fit.x + label.x * fit.scale, box!.width - label.text.length * 7 - 2))}
+              y={Math.max(6, Math.min(fit.y + label.y * fit.scale, box!.height - 6))}
               fill={`rgb(${label.colour})`}>{label.text}</text>)}
           </g>
           {overlay.lines.filter(line => line.dashed).map((line, at) => <line key={`r${at}`} className="scope-reference" data-test="scope-reference-line"
@@ -275,9 +278,10 @@ function OptionsButton({ options, onOptions }: { options: ScopeOptions; onOption
   const [menu, setMenu] = useState<Menu | null>(null);
   const set = (change: Partial<ScopeOptions>) => onOptions({ ...options, ...change });
   const open = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (menu) { setMenu(null); return; }
     const at = event.currentTarget.getBoundingClientRect();
     setMenu({
-      x: at.left, y: at.bottom, label: labels.menu,
+      anchor: event.currentTarget, x: at.left, y: at.bottom, label: labels.menu,
       items: [
         { id: 'waveform-scale', label: labels.waveformScale, items: [
           { id: 'scale-10-bit', label: labels.tenBit, checked: options.scale === '10-bit', run: () => set({ scale: '10-bit' }) },

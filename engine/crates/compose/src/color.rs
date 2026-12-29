@@ -203,6 +203,8 @@ pub enum Filter {
     Gaussian { sigma: [f32; 2] },
     /// The mean of the pixels whose centres are within these distances of the pixel's.
     Box { radius: [f32; 2] },
+    /// Arithmetic mean of the whole picture, with no replicated border pixels.
+    Whole,
 }
 
 /// What an operation reads of the pixels about each one: the colour that `body` makes of the

@@ -214,20 +214,32 @@ function leftToTheInputMethod(read: ts.Node, handler: Handler): boolean {
 function keysOfFields(module: ts.SourceFile): { handlers: number; taken: string[] } {
   let handlers = 0;
   const taken: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && writtenIn(node)) {
-      for (const [name, attribute] of attributesOf(node)) {
-        const given = HANDLERS.has(name) ? givenTo(attribute) : undefined;
-        if (given === undefined || typeof given === 'string') continue;
-        handlers++;
-        const handler = handlerOf(given);
-        for (const each of handler === null ? [] : [handler, ...handedOnTo(handler)]) {
-          for (const read of keyReads(each)) {
-            if (findsAKeyOfTheInputMethod(read) && !leftToTheInputMethod(read, each)) {
-              taken.push(`${module.fileName}:${module.getLineAndCharacterOfPosition(read.getStart()).line + 1}`);
-            }
-          }
+  const inspect = (expression: ts.Expression) => {
+    handlers++;
+    const handler = handlerOf(expression);
+    for (const each of handler === null ? [] : [handler, ...handedOnTo(handler)]) {
+      for (const read of keyReads(each)) {
+        if (findsAKeyOfTheInputMethod(read) && !leftToTheInputMethod(read, each)) {
+          taken.push(`${module.fileName}:${module.getLineAndCharacterOfPosition(read.getStart()).line + 1}`);
         }
+      }
+    }
+  };
+  const containsField = (node: ts.Node): boolean =>
+    ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && writtenIn(node))
+    || ts.forEachChild(node, child => containsField(child) || undefined) === true;
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && node.expression.name.text === 'addEventListener' && node.arguments.length >= 2
+      && ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text === 'keydown') {
+      inspect(node.arguments[1]);
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      for (const [name, attribute] of attributesOf(node)) {
+        if (!HANDLERS.has(name)) continue;
+        if (!writtenIn(node) && !(ts.isJsxOpeningElement(node) && containsField(node.parent))) continue;
+        const given = givenTo(attribute);
+        if (given !== undefined && typeof given !== 'string') inspect(given);
       }
     }
     ts.forEachChild(node, visit);
@@ -240,14 +252,8 @@ const parsed = (file: string, text: string) => ts.createSourceFile(file, text, t
 
 describe('the fields of the page', () => {
   it('leave the keys that an input method takes to it while it puts characters together', () => {
-    // A field is an input of a type that is written in, a text area, or an element whose content can be edited, and its handlers
-    // are those of its keys. A handler is followed where it is written in the attribute or named there, and into the functions
-    // it hands its event on to by name. What is not seen: a handler given by an expression of another kind, as props.onKeyDown
-    // is, a handler that takes the key apart from its event, a component that passes its handlers on to a field within it, as
-    // the TextField of fields.tsx does, and a handler of keys of the window or of an element around a field. The tests of the
-    // pages try those, as photo-toolbar.test.tsx does for Color Range and audio-effects-panels.test.tsx does for the window of
-    // an effect.
-    const modules = modulesOfThePage().filter(({ text }) => /onKey(?:Down|Up|Press)/.test(text))
+    // Include named document/window listeners and containers of editable fields.
+    const modules = modulesOfThePage().filter(({ text }) => /onKey(?:Down|Up|Press)|addEventListener/.test(text))
       .map(({ file, text }) => keysOfFields(parsed(file, text)));
     expect(modules.reduce((sum, { handlers }) => sum + handlers, 0)).toBeGreaterThan(30);
     expect(modules.flatMap(({ taken }) => taken)).toEqual([]);
@@ -256,6 +262,9 @@ describe('the fields of the page', () => {
   it('are told apart by whether they leave those keys to the input method', () => {
     const field = (handler: string, element = '<input') => `export const Field = () => ${element} onKeyDown={${handler}} />;`;
     const taken = (text: string) => keysOfFields(parsed('Field.tsx', text)).taken;
+    expect(taken("window.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });")).toHaveLength(1);
+    expect(taken("<section onKeyDown={e => { if (e.key === 'Enter') send(); }}><textarea /></section>")).toHaveLength(1);
+    expect(taken("window.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Escape') close(); });")).toEqual([]);
     expect([
       field("event => { if (event.key === 'Enter') commit(); }"),
       field("event => { if (event.key === 'Escape') cancel(); if (event.nativeEvent.isComposing) return; }"),

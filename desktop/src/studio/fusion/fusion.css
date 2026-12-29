@@ -236,7 +236,7 @@
 
 .fusion-select-tool-group {
   font-size: var(--text-caption);
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .fusion-page .fusion-curves {
@@ -485,7 +485,7 @@
 
 /* A pattern that is off counts for nothing: its name is said dimmer. */
 .fusion-pattern:not([data-enabled]) .fusion-point-name {
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .fusion-page .fusion-pattern-path {

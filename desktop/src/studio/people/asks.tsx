@@ -1,5 +1,5 @@
 /**
- * The question that Clear Classification asks before it removes the classes of the media chosen (Reference Manual 20, p. 415:
+ * The question that Clear Classification asks before it removes the classes of the selected media (Reference Manual 20, p. 415:
  * "click on Remove in the warning dialog box that appears"). The action of the AI Tools menu is a plain function of the AI context
  * (`ai/actions/people.ts`), so it asks through this one place, and the question is drawn by the first host that is mounted: the
  * Collections of the media pool mount one, and the pool is where the menu is. Remove applies the change with the AI context as it
@@ -70,7 +70,7 @@ export function ClearClassificationAsk() {
     settle();
     if (ctx !== null) shown.remove(ctx);
   };
-  const said = hints['The audio category and subcategories of {n} media items will be removed. Undo brings them back.'].replace('{n}', String(shown.count));
+  const said = hints['The audio category and subcategories of {n} media items will be removed. Undo brings them back.'].replace('{n}', String(shown.count)).replace('of 1 media items', 'of 1 media item');
   return <Sheet title={labels['Clear Classification']} onClose={settle} foot={<>
     <button type="button" className="btn" onClick={settle} data-first data-test="clear-classification-cancel">{labels.Cancel}</button>
     <button type="button" className="btn btn-main" onClick={remove} data-test="clear-classification-remove">{labels.Remove}</button>

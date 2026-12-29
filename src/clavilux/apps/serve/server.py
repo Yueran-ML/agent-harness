@@ -110,14 +110,22 @@ from clavilux.apps.serve.rpc import (
     told,
 )
 from clavilux.apps.serve.wire import WIRE, Wire
-from clavilux.commands import Commands, is_command
+from clavilux.checkpoints import CHECKPOINTS, CheckpointError, checkpoints_of
+from clavilux.commands import CommandReply, Commands, is_command
 from clavilux.kernel import Context
 from clavilux.llm import CallConfig
-from clavilux.permissions import PERMISSIONS
+from clavilux.permissions import PERMISSIONS, Preset
 from clavilux.plan import planning
 from clavilux.prices import SPENDING
 from clavilux.sandbox import SANDBOX
-from clavilux.schedules import RUNNER, SCHEDULE_DONE, Done, TaskRunningError
+from clavilux.schedules import (
+    RUNNER,
+    SCHEDULE_DONE,
+    SCHEDULE_STARTED,
+    Done,
+    Started,
+    TaskRunningError,
+)
 from clavilux.schedules.store import SchedulesError
 from clavilux.session import (
     SESSION_EVENT,
@@ -135,6 +143,8 @@ from clavilux.session import (
 from clavilux.session.marks import Mark, titled
 from clavilux.session.store import SESSION_FILE
 from clavilux.skills import SKILLS, one_line
+from clavilux.spill import SPILL
+from clavilux.video import VIDEO_PROGRESS, RenderProgress
 from clavilux.workflows.events import (
     WORKFLOW_ASK,
     WORKFLOW_ASKABLE,
@@ -213,6 +223,7 @@ class Config(BaseModel):
 
     model: CallConfig
     cwd: Path
+    explicit_permission: Preset | None = None
     system_prompt: str = DEFAULT_PROMPT
 
 
@@ -242,6 +253,10 @@ class _Listing(_Params):
 
 class _Stored(_Params):
     session_id: str
+
+
+class _RewindPreview(_Stored):
+    turn: Annotated[int, Field(ge=1)] | Literal["back"]
 
 
 class _Rename(_Stored):
@@ -301,10 +316,15 @@ _RunId = Annotated[str, AfterValidator(_run_id)]
 
 class _Runs(_Params):
     all: bool = False
+    archived: bool = False
 
 
 class _Run(_Params):
     run_id: _RunId
+
+
+class _WorkflowArchive(_Run):
+    archived: bool = True
 
 
 class _Watch(_Params):
@@ -313,6 +333,8 @@ class _Watch(_Params):
 
 class _Continue(_Run):
     caps: dict[str, FiniteFloat] | None = None
+    fallback_tokens: int | None = Field(default=None, ge=1, strict=True)
+    acknowledge_unknown: bool = Field(default=False, strict=True)
 
 
 class _Edit(_Params):
@@ -484,9 +506,13 @@ class Server:
             "session/unqueue": (_Queued, self._unqueue),
             "session/requeue": (_Requeued, self._requeue),
             "session/command": (_Line, self._command),
+            "session/revokeGrants": (_Stored, self._revoke_grants),
+            "session/rewindPreview": (_RewindPreview, self._rewind_preview),
             "session/skills": (_Nothing, self._skills),
             "schedule/run": (_Task, self._schedule_run),
+            "schedule/stop": (_Task, self._schedule_stop),
             "workflow/list": (_Runs, self._workflow_list),
+            "workflow/archive": (_WorkflowArchive, self._workflow_archive),
             "workflow/get": (_Run, self._workflow_get),
             "workflow/watch": (_Watch, self._workflow_watch),
             "workflow/stop": (_Run, self._workflow_stop),
@@ -511,7 +537,9 @@ class Server:
             0 when the other side left, 1 if a session of this run could not
             be written to its end, and 2 if there is no wire to speak over.
         """
+        self._ctx.on(VIDEO_PROGRESS, self._video_progress)
         self._ctx.on(SCHEDULE_DONE, self._scheduled)
+        self._ctx.on(SCHEDULE_STARTED, self._schedule_started)
         self._ctx.on(WORKFLOW_UPDATE, self._workflow_update)
         self._ctx.on(WORKFLOW_ENDED, self._workflow_done)
         self._ctx.on(WORKFLOW_ASK, self._workflow_ask)
@@ -646,6 +674,8 @@ class Server:
             return
         if request.method.startswith("workflow/") or request.method in (
             "session/command",
+            "session/revokeGrants",
+            "session/rewindPreview",
             "session/list",
             "session/skills",
         ):
@@ -691,13 +721,26 @@ class Server:
         if self._greeted:
             raise RpcError(NOT_INITIALIZED, _GREETED)
         self._greeted = True
+        notices = self._ctx.get(wires.NOTICES)
+        if notices is not None:
+            asyncio.get_running_loop().call_soon(notices.start, self._send)
         client = params.client
         who = f"{client.name} {client.version}".strip() or "an interface that gives no name"
         logger.info(
             "the interface is %s. It speaks version %d of the protocol", who, params.protocol
         )
         registry = self._commands.registry
-        commands = [{"name": name, "summary": registry[name].summary} for name in sorted(registry)]
+        commands = [
+            {
+                "name": name,
+                "summary": (
+                    "Restore files only: /rewind N files, /rewind back to undo."
+                    if name == "rewind"
+                    else registry[name].summary
+                ),
+            }
+            for name in sorted(registry)
+        ]
         return text(
             {
                 "protocol": min(PROTOCOL, params.protocol),
@@ -758,6 +801,8 @@ class Server:
             raise _unusable(error) from None
         except UnreadableSessionError:
             raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
+        except (SessionError, OSError) as error:
+            raise RpcError(INTERNAL_ERROR, f"Cannot save session details: {error}") from None
         return text({"session_id": named, **self._marked(mark)})
 
     async def _delete(self, params: _Stored, id: Id) -> str:
@@ -769,7 +814,12 @@ class Server:
         """
         named = params.session_id
         live = self._agent is not None and self._agent.id == named
-        if live or named in self._kept or named in self._ending.values():
+        runner = self._ctx.get(RUNNER)
+        if runner is not None and runner.owns(named):
+            raise RpcError(SESSION_BUSY, "Stop the scheduled task before deleting this session.")
+        if named in self._kept:
+            raise RpcError(SESSION_BUSY, "Wait for the workflow to finish or stop it first.")
+        if live or named in self._ending.values():
             raise RpcError(SESSION_BUSY, "The session is open in a conversation.")
         try:
             gone = await asyncio.to_thread(self._sessions.delete, self._config.cwd, named)
@@ -779,6 +829,27 @@ class Server:
             raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
         except SessionLockedError:
             raise RpcError(SESSION_BUSY, "The session is open in another window.") from None
+        except (SessionError, OSError) as error:
+            raise RpcError(INTERNAL_ERROR, f"Cannot delete session: {error}") from None
+        forget = getattr(self._ctx.get(SPILL), "forget_session", None)
+        if forget:
+            for removed in gone:
+                try:
+                    await asyncio.to_thread(forget, self._config.cwd, removed)
+                except (ValueError, OSError) as error:
+                    self._send(
+                        told(
+                            "service.notice",
+                            text(
+                                {
+                                    "message": (
+                                        "Session deleted."
+                                        f" Could not remove saved tool output: {error}"
+                                    )
+                                }
+                            ),
+                        )
+                    )
         return text({"deleted": list(gone)})
 
     def _workflows(self) -> Workflows:
@@ -789,8 +860,14 @@ class Server:
         return workflows
 
     async def _workflow_list(self, params: _Runs, id: Id) -> str:
-        runs = await self._workflows().listed(self._config.cwd, superseded=params.all)
+        runs = await self._workflows().listed(
+            self._config.cwd, superseded=params.all, archived=params.archived
+        )
         return text({"runs": [run.to_json() for run in runs]})
+
+    async def _workflow_archive(self, params: _WorkflowArchive, id: Id) -> str:
+        await self._workflows().archive(self._config.cwd, params.run_id, params.archived)
+        return text({"run_id": params.run_id, "archived": params.archived})
 
     async def _workflow_get(self, params: _Run, id: Id) -> str:
         run, agents, log, script, args = await self._workflows().detail(
@@ -803,6 +880,9 @@ class Server:
                 "log": list(log),
                 "script": script,
                 "args": args,
+                "result_preview": await self._workflows().result_preview(
+                    self._config.cwd, params.run_id
+                ),
             }
         )
 
@@ -853,7 +933,12 @@ class Server:
     async def _workflow_continue(self, params: _Continue, id: Id) -> str:
         workflows = self._workflows()
         await self._local_run(workflows, params.run_id)
-        workflows.proceed(params.run_id, params.caps)
+        if params.acknowledge_unknown:
+            await workflows.acknowledge_unknown(params.run_id)
+        if params.fallback_tokens is None:
+            workflows.proceed(params.run_id, params.caps)
+        else:
+            workflows.proceed(params.run_id, params.caps, fallback_tokens=params.fallback_tokens)
         return "{}"
 
     def _workflow_resume(self, params: _Resume, id: Id) -> Work:
@@ -927,7 +1012,8 @@ class Server:
         found = await self._workflows().saved.found(self._config.cwd)
         listed = [one.to_json() for one in found.workflows.values()]
         listed += [one.to_json(shadowed=True) for one in found.shadowed]
-        return text({"workflows": listed})
+        invalid = [{"file": str(one.file), "reason": one.reason} for one in found.invalid]
+        return text({"workflows": listed, **({"invalid": invalid} if invalid else {})})
 
     def _is_stored(self, session_id: str | None) -> bool:
         """Tell whether an id names a session that is stored.
@@ -953,6 +1039,9 @@ class Server:
         is held by one agent at a time.
         """
         named = params.session_id
+        runner = self._ctx.get(RUNNER)
+        if named and runner is not None and runner.owns(named):
+            raise RpcError(NOT_IDLE, "Stop this scheduled task before opening its session.")
         if holding := [ending for ending, held in self._ending.items() if held == named]:
             # An agent that is still ending may hold the session that is asked for. One that
             # was put away to make room for one that is kept may hold it too. Those that hold
@@ -972,7 +1061,12 @@ class Server:
             resumed = self._is_stored(named)
             kept = again or self._take_back(named)
             agent = kept or await open_agent(
-                self._ctx, self._agents, self._sessions, self._spec(), named
+                self._ctx,
+                self._agents,
+                self._sessions,
+                self._spec(),
+                named,
+                self._config.explicit_permission,
             )
         except ValueError as error:
             raise RpcError(INVALID_PARAMS, f"{error}.") from None
@@ -985,7 +1079,8 @@ class Server:
             self._watching = asyncio.ensure_future(self._rest(agent))
         # A model or a level that was named while the agent was made holds for it too.
         self._hand_down(agent)
-        self._grant_again(agent)
+        if self._config.explicit_permission is None:
+            self._grant_again(agent)
         opened = {
             "session_id": agent.id,
             "resumed": resumed,
@@ -1132,7 +1227,7 @@ class Server:
         position = start
         most = min(limit, PAGE_EVENTS)
         while position < len(events) and len(page) < most:
-            line = encode_event(events[position])
+            line = encode_event(events[position], preview=True)
             if page and size + len(line) > PAGE_BYTES:
                 break
             page.append(line)
@@ -1253,6 +1348,55 @@ class Server:
             self._carrying.cancel()
         return "{}"
 
+    async def _revoke_grants(self, params: _Stored, id: Id) -> str:
+        agent = self._working_agent()
+        if agent.id != params.session_id:
+            raise RpcError(NO_SESSION, "The conversation changed. Open it again.")
+        permissions = self._ctx.get(PERMISSIONS)
+        if permissions is not None:
+            permissions.revoke_grants(agent.session)
+        self._look()
+        return "null"
+
+    def _concurrent_sessions(self, agent: Agent) -> list[str]:
+        other = {
+            task.id
+            for task in self._agents.live.values()
+            if task.id != agent.id and not task.at_rest and task.spec.cwd == agent.spec.cwd
+        }
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows:
+            other.update(
+                run.parent_session_id
+                for run in workflows.live()
+                if run.parent.cwd == agent.spec.cwd and run.parent_session_id != agent.id
+            )
+        return sorted(other)
+
+    async def _rewind_preview(self, params: _RewindPreview, id: Id) -> str:
+        agent = self._working_agent()
+        if agent.id != params.session_id:
+            raise RpcError(NO_SESSION, "The conversation changed. Open it again.")
+        if not agent.at_rest or self._commanding is agent:
+            raise RpcError(NOT_IDLE, "Wait for this turn to finish before restoring files.")
+        if self._live_runs(agent) or self._concurrent_sessions(agent):
+            raise RpcError(NOT_IDLE, "Wait until other work in this folder has finished.")
+        service = self._ctx.get(CHECKPOINTS)
+        kept = checkpoints_of(agent.session)
+        if params.turn == "back":
+            target = next((c for c in reversed(kept) if c.before_going_back), None)
+        else:
+            target = next(
+                (c for c in kept if c.turn == params.turn and not c.before_going_back), None
+            )
+        if service is None or target is None:
+            raise RpcError(INVALID_PARAMS, "No checkpoint is available for this turn.")
+        try:
+            files = await service.preview(agent.session, agent.spec.cwd, target.commit)
+        except CheckpointError as error:
+            raise RpcError(INVALID_PARAMS, str(error)) from error
+        return text({"files": files})
+
     def _command(self, params: _Line, id: Id) -> Work:
         """Take a command that is to be carried out, and return the carrying out of it."""
         agent = self._working_agent()
@@ -1262,7 +1406,7 @@ class Server:
         if not agent.at_rest or self._commanding is agent:
             raise RpcError(
                 NOT_IDLE,
-                "The agent is not at rest, and a command waits until it is. "
+                "Command not queued. Enter it again when the agent is idle. "
                 "session/cancel stops the agent.",
             )
         # From this moment the agent is spoken for, whatever comes in next. The command is
@@ -1288,6 +1432,8 @@ class Server:
                 self._carrying = None
         if mine:
             self._release()
+        if isinstance(said, CommandReply):
+            return text({"text": str(said), "result": said.result})
         return text({"text": said})
 
     async def _shutdown(self, params: _Nothing, id: Id) -> str:
@@ -1366,7 +1512,7 @@ class Server:
         agent.ctx.on(APPROVAL_ASK, self._asker(agent))
 
     def _event(self, committed: Committed) -> None:
-        event = encode_event(committed.event)
+        event = encode_event(committed.event, preview=True)
         session = text(committed.session.id)
         self._send(told("session.event", f'{{"session_id":{session},"event":{event}}}'))
         self._look()
@@ -1456,6 +1602,11 @@ class Server:
                     "efforts": list(self._levels()),
                 },
                 "sandbox": held,
+                "grants": [
+                    {"tool": tool, "target": target}
+                    for tool, target in (permissions.granted(session) if permissions else ())
+                ],
+                "concurrent_sessions": self._concurrent_sessions(agent),
                 "approval": None if approval is None else policy or approval.policy(session),
                 "spent": self._spent(session),
                 "unpriced": self._unpriced(session),
@@ -1508,8 +1659,41 @@ class Server:
             raise RpcError(INTERNAL_ERROR, f"The tasks cannot be read: {error}.") from None
         return text({"session_id": session_id})
 
+    async def _schedule_stop(self, params: _Task, id: Id) -> str:
+        runner = self._ctx.get(RUNNER)
+        if runner is None:
+            raise RpcError(METHOD_NOT_FOUND, _NO_SCHEDULES)
+        if not await runner.stop_one(params.id):
+            raise RpcError(INVALID_PARAMS, "The scheduled task is not running.")
+        return "null"
+
+    def _video_progress(self, event: RenderProgress) -> None:
+        item = event.progress
+        self._send(
+            told(
+                "video.progress",
+                text(
+                    {
+                        "call_id": event.call_id,
+                        "project": str(event.project),
+                        "job": item.job,
+                        "state": item.state,
+                        "frame": item.frame,
+                        "frames": item.frames,
+                        "stage": item.stage,
+                    }
+                ),
+            )
+        )
+
+    def _schedule_started(self, started: Started) -> None:
+        data = {"id": started.id, "name": started.name, "session_id": started.session_id}
+        self._send(told("schedule.started", text(data)))
+        self._look()
+
     def _scheduled(self, done: Done) -> None:
         """Tell the interface that a task that runs at set times has run."""
+        self._look()
         self._send(
             told(
                 "schedule.done",
@@ -1601,7 +1785,9 @@ class Server:
             "tool": request.tool,
             "summary": request.summary,
             "reason": request.reason,
+            "risks": request.risks(),
             "target": request.target,
+            **({"arguments": request.arguments} if request.arguments is not None else {}),
             "standing": None,
             "run_id": asked_run.run_id,
             "run_name": asked_run.run_name,
@@ -1645,7 +1831,9 @@ class Server:
                 "tool": request.tool,
                 "summary": request.summary,
                 "reason": request.reason,
+                "risks": request.risks(),
                 "target": request.target,
+                **({"arguments": request.arguments} if request.arguments is not None else {}),
                 "standing": standing,
             }
             self._send(asked(question, "approval/ask", text(about)))

@@ -27,6 +27,7 @@ export const FIRST_UI: Readonly<MaskUi> = { tool: 'click_add', choice: null, pla
 
 /** The Color page as the Magic Mask palette sees it. */
 export interface MaskPage {
+  suspended?: boolean;
   /** The node that the palettes edit and where its grade is; none where there is no node. */
   edited: EditedNode | null;
   /** The timeline shown and its current clip, and the clip's media where it is cut from one; none where the page grades photos. */

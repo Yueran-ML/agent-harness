@@ -142,9 +142,10 @@ impl KeyClock {
         let k = frame.saturating_sub(self.start);
         match &self.picture {
             Some(picture) => {
-                let tick = picture
-                    .reading
-                    .tick(k, self.timeline, picture.duration.scale);
+                let tick =
+                    picture
+                        .reading
+                        .picture_tick(k, self.timeline, picture.rate, picture.duration);
                 span::media_frame(tick, picture.rate, picture.duration)
             }
             None => k,

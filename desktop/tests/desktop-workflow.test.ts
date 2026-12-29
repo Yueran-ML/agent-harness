@@ -8,10 +8,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { ORT_VERSION } from '../electron/engine-bundle.mjs';
-import { FFMPEG_SOURCE } from '../scripts/package-licences.mjs';
+import { FFMPEG_WINDOWS_RELEASE, FFMPEG_WINDOWS_SOURCE as FFMPEG_SOURCE } from '../scripts/engine-notices.mjs';
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
-const read = (...parts: string[]) => readFile(path.join(repository, ...parts), 'utf8');
+const read = (...parts: string[]) => readFile(path.join(repository, ...parts), 'utf8').then(text => text.replace(/\r\n/g, '\n'));
 
 /** The steps of a job of the workflow, each from its name (or its `uses`) to the next. */
 function stepsOf(workflow: string, job: string): string[] {
@@ -67,7 +67,7 @@ it('publishes only a release that the author allows, with the source of its FFmp
   expect(steps[0]).toContain('"$ALLOWED" != "$GITHUB_REF_NAME"');
   expect(release).toContain(`FFMPEG_SOURCE: ${FFMPEG_SOURCE}`);
   expect(release).toMatch(/FFMPEG_SOURCE_SHA256: \S+/);
-  expect(release).toContain('gh release download ffmpeg-build-1');
+  expect(release).toContain(`gh release download ${FFMPEG_WINDOWS_RELEASE}`);
   expect(release).toContain('sha256sum --check --strict');
   const publish = steps[named(steps, 'Publish')];
   expect(publish.match(/"packages\/\$FFMPEG_SOURCE"/g)).toHaveLength(2);
@@ -82,5 +82,5 @@ it('publishes only a release that the author allows, with the source of its FFmp
   expect(publish).not.toMatch(/\b(licensed|authori[sz]ed|patent-free|compliant)\b/i);
   // The release is ready: FFmpeg is built from pinned sources, and the warning against tagging is gone.
   expect(workflow).not.toContain('DO NOT TAG');
-  expect(workflow).toContain('The packages bring FFmpeg built from pinned sources (the release ffmpeg-build-1)');
+  expect(workflow).toContain(`The packages bring FFmpeg built from pinned sources (the release ${FFMPEG_WINDOWS_RELEASE})`);
 });

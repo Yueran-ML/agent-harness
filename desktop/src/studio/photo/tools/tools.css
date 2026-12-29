@@ -33,7 +33,7 @@
 
 .tool-bar-button[aria-pressed='true'] {
   background: var(--accent-wash);
-  color: var(--accent-text);
+  color: var(--accent);
 }
 
 .tool-bar-button:disabled {
@@ -84,7 +84,7 @@
 }
 
 .tool-option-unit {
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .tool-option-choice {
@@ -113,7 +113,7 @@
 .tool-segment > button[aria-checked='true'] {
   border-color: var(--accent);
   background: var(--accent-wash);
-  color: var(--accent-text);
+  color: var(--accent);
 }
 
 .tool-segment {
@@ -170,7 +170,7 @@
 
 .tool-brush[aria-checked='true'] {
   background: var(--accent-wash);
-  color: var(--accent-text);
+  color: var(--accent);
 }
 
 .tool-actions {
@@ -200,7 +200,7 @@
 
 .tool-ai-button[aria-pressed='true'] {
   background: var(--accent-wash);
-  color: var(--accent-text);
+  color: var(--accent);
 }
 
 .tool-separator {
@@ -241,6 +241,15 @@
   background: var(--ink-1);
   font-size: var(--text-caption);
   color: var(--moon-1);
+}
+
+.tool-range-mask {
+  align-self: center;
+  width: min(100%, 240px);
+  height: 112px;
+  flex: none;
+  object-fit: contain;
+  background: var(--ink-0);
 }
 
 .tool-range-head {

@@ -1,3 +1,4 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { Download, FileText, RotateCw, Square, Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
@@ -24,12 +25,13 @@ export const STEP_LABELS: Readonly<Record<VoiceStep, VoiceLabel>> = {
 const ERRORS: Readonly<Record<string, VoiceSentence>> = {
   licence: 'Accept the license first.',
   clone_unconfirmed: "Confirm that this is your own voice, or that you have the speaker's permission.",
+  voice_busy: 'Wait for voice jobs to finish or cancel them before unloading.',
   running: 'This is running already.',
   timeout: 'It did not finish in time.',
 };
 
 /** The problems that stop an install before it begins: without WSL or a distribution of it nothing can be installed. */
-const BLOCKING: ReadonlySet<string> = new Set(['no_wsl', 'no_distro', 'unsupported']);
+const BLOCKING: ReadonlySet<string> = new Set(['no_wsl', 'no_distro', 'missing_distro', 'unsupported']);
 
 /**
  * The sentence of a problem that the program tells by its code (`status`, or the error of a command), which says what to do: on
@@ -38,6 +40,9 @@ const BLOCKING: ReadonlySet<string> = new Set(['no_wsl', 'no_distro', 'unsupport
 export function problemSentence(code: string, platform: VoicePlatform): VoiceSentence | null {
   switch (code) {
     case 'no_wsl': return 'WSL is not installed. Open PowerShell as administrator, run wsl --install, restart the computer, then come back here.';
+    case 'port_busy': return 'The server port is busy. Choose a different port.';
+    case 'probe': return 'Could not check the voice environment. Check WSL or the configured server.';
+    case 'missing_distro': return 'The selected WSL distribution is unavailable. Choose another distribution.';
     case 'no_distro': return 'WSL has no Linux distribution yet. Run wsl --install -d Ubuntu in PowerShell, create its user, then come back here.';
     case 'no_gpu': return platform === 'linux'
       ? 'No NVIDIA graphics card was found. Install the NVIDIA driver and check that nvidia-smi works.'
@@ -51,6 +56,13 @@ export function problemSentence(code: string, platform: VoicePlatform): VoiceSen
 }
 
 /** What an error of the voice says: the page's sentence of its code where it has one, else the program's own message. */
+export function voiceFailure(error: unknown, hints: VoiceHints): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/address of a server/i.test(message)) return hints['Enter an HTTP or HTTPS server address.'];
+  if (/voice is named by/i.test(message)) return hints['Use a valid file name of 1 to 64 characters.'];
+  return /ipc|clavilux:voice-|remote method/i.test(message) ? hints['Check the voice settings and try again.'] : message;
+}
+
 export function errorText(error: VoiceError, hints: VoiceHints, platform: VoicePlatform = 'wsl'): string {
   const sentence = Object.hasOwn(ERRORS, error.code) ? ERRORS[error.code] : problemSentence(error.code, platform);
   return sentence === null ? error.message : hints[sentence];
@@ -104,7 +116,7 @@ function Fact({ label, test, children }: { label: string; test: string; children
 }
 
 /** An install as the section follows it: not asked, running with how far it has come, or how it ended. */
-type Install = { state: 'idle' } | { state: 'running'; progress: VoiceProgress | null } | { state: 'done' } | { state: 'cancelled' }
+export type Install = { state: 'idle' } | { state: 'running'; progress: VoiceProgress | null } | { state: 'done' } | { state: 'cancelled' }
   | { state: 'failed'; error: VoiceError };
 
 /**
@@ -114,19 +126,10 @@ type Install = { state: 'idle' } | { state: 'running'; progress: VoiceProgress |
  * of the weights is shown with its address, and accepted before Install, which shows its step and its bytes with Cancel (a run again
  * goes on where it stopped). Uninstall asks first, saying what it deletes. The minutes after which an idle server stops, and the
  * address of a server that the user runs instead: with one, nothing is installed, started or stopped, and the status is of that
- * server. On macOS it says, in one line, that voice is not available. Without the voice of the shell (a page in a browser) there is
- * no section.
+ * server. Systems without local support can still connect to an external server.
  */
 export function VoiceSettings({ voice }: { voice: VoiceBridge | undefined }) {
-  const words = useWords();
-  if (voice === undefined) return null;
-  if (onMac()) {
-    return <section aria-label={words.label.studio.voice['Voice (Breeze TTS 2)']} data-test="ai-voice" data-state="unsupported">
-      <h3 className="overline">{words.label.studio.voice['Voice (Breeze TTS 2)']}</h3>
-      <p className="caption" data-test="voice-unsupported">{words.hint.studio.voice['Voice generation is not available on this system.']}</p>
-    </section>;
-  }
-  return <VoicePanel voice={voice} />;
+  return voice ? <VoicePanel voice={voice} /> : null;
 }
 
 function VoicePanel({ voice }: { voice: VoiceBridge }) {
@@ -138,14 +141,15 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
   const [asking, setAsking] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [install, setInstall] = useState<Install>({ state: 'idle' });
+  const [install, setInstall] = usePageState<Install>(pageState({ call: voice.install }, 0, 'voice-install'), 'state', { state: 'idle' });
   const [confirming, setConfirming] = useState(false);
   const [own, setOwn] = useState(false);
+  const [port, setPort] = useState<string | null>(null);
   const [address, setAddress] = useState('');
   const [idle, setIdle] = useState('');
   const platform = status?.platform ?? 'wsl';
   const failed = useCallback((error: VoiceError) => setProblem(errorText(error, words.hint.studio.voice, platform)), [words, platform]);
-  const thrown = useCallback((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)), []);
+  const thrown = useCallback((error: unknown) => setProblem(voiceFailure(error, words.hint.studio.voice)), [words]);
 
   /** Take a status that the program answered, and what the settings show of it. */
   const took = useCallback((value: unknown) => {
@@ -157,6 +161,7 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
     setIdle(String(read.idle_minutes));
   }, []);
   const refresh = useCallback(() => {
+    setProblem(null);
     setAsking(true);
     voice.status().then((answer) => {
       setAsking(false);
@@ -267,37 +272,34 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
   if (status === null) {
     return <section aria-label={title} data-test="ai-voice" data-state="unknown">
       {head}
-      <p className="caption" data-test="voice-unknown" data-asking={asking ? '' : undefined}>{words.label.studio.photoAi['Not known']}</p>
+      <p className="caption" data-test="voice-unknown" data-asking={asking ? '' : undefined}>{asking ? labels['Checking the system'] : words.label.studio.photoAi['Not known']}</p>
       <div className="project-settings-actions">
         <button type="button" className="btn" onClick={refresh} disabled={asking} data-test="voice-refresh"><RotateCw size={13} aria-hidden="true" />{labels.Refresh}</button>
       </div>
     </section>;
   }
-  if (status.platform === 'unsupported') {
-    return <section aria-label={title} data-test="ai-voice" data-state="unsupported">
-      {head}
-      <p className="caption" data-test="voice-unsupported">{said['Voice generation is not available on this system.']}</p>
-    </section>;
-  }
+  const unsupported = status.platform === 'unsupported';
 
   const external = status.external;
   const running = install.state === 'running';
   const accepted = status.licence_accepted;
+  const selectDistro = (status.distros?.length ?? 0) > 1 || status.problems.some(each => each.code === 'missing_distro')
+    || (!!status.distro && !!status.distros && !status.distros.includes(status.distro));
   const blocked = status.problems.some(each => BLOCKING.has(each.code));
-  const shownProblems = status.problems.filter(each => each.code !== 'not_installed');
-  const state = external ? 'external' : running ? 'installing' : status.installed ? 'installed' : accepted === undefined ? 'licence' : 'not-installed';
+  const shownProblems = status.problems.filter(each => each.code !== 'not_installed' && !(unsupported && each.code === 'unsupported'));
+  const state = external ? 'external' : unsupported ? 'unsupported' : running ? 'installing' : status.installed ? 'installed' : accepted === undefined ? 'licence' : 'not-installed';
   return <section aria-label={title} data-test="ai-voice" data-state={state}>
     {head}
-    <p className="caption">{said['Breeze TTS 2 makes speech in Chinese and English on an NVIDIA graphics card with at least 8 GB of free memory, in WSL or on Linux. None of it comes with Clavilux: installing downloads about 7 GB of model files and 3 to 4 GB of packages from their publishers.']}</p>
+    {!unsupported && <p className="caption">{said['Breeze TTS 2 makes speech in Chinese and English on an NVIDIA graphics card with at least 8 GB of free memory, in WSL or on Linux. None of it comes with Clavilux: installing downloads about 7 GB of model files and 3 to 4 GB of packages from their publishers.']}</p>}
     <dl className="project-settings-used" data-test="voice-facts">
-      <Fact label={labels.Platform} test="voice-platform">{status.platform === 'wsl' ? labels['WSL on this computer'] : labels['Linux on this computer']}</Fact>
+      {!unsupported && <Fact label={labels.Platform} test="voice-platform">{status.platform === 'wsl' ? labels['WSL on this computer'] : labels['Linux on this computer']}</Fact>}
       {status.gpu !== undefined && <Fact label={labels['Graphics card']} test="voice-gpu">
         <span lang="en">{status.gpu.name}</span>
         <span className="caption" data-test="voice-gpu-memory">{filled(labels['{free} free of {total}'], {
           free: bytesText(status.gpu.free_mib * 1024 * 1024), total: bytesText(status.gpu.total_mib * 1024 * 1024),
         })}</span>
       </Fact>}
-      {!external && <Fact label={labels.Model} test="voice-installed">
+      {!external && !unsupported && <Fact label={labels.Model} test="voice-installed">
         <span data-test="voice-installed-state">{status.installed ? labels.Installed : labels['Not installed']}</span>
         {status.installed && status.install !== undefined && status.install.weights !== ''
           && <span className="caption" lang="en" data-test="voice-revision">{status.install.weights.slice(0, 12)}</span>}
@@ -307,18 +309,40 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
           : <span data-test="voice-running">{status.running ? labels.Running : labels.Stopped}</span>}
       </Fact>
     </dl>
-    {!external && status.platform === 'wsl' && status.distros !== undefined && status.distros.length > 1
+    {!external && !unsupported && <div className="project-setting">
+        <label className="setting-name" htmlFor={id + '-port'}>{labels.Port}</label>
+        <div className="project-setting-value">
+          <input className="field" type="number" id={id + '-port'} min={1024} max={65535} step={1}
+            value={port ?? String(status.port)} disabled={busy || running || status.running}
+            onChange={event => setPort(event.target.value)}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Escape') { event.stopPropagation(); setPort(null); }
+              else if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+            }}
+            onBlur={() => {
+              if (port === null) return;
+              const next = Number(port);
+              if (!Number.isInteger(next) || next < 1024 || next > 65535) { setProblem(labels.Port + ' 1024–65535'); return; }
+              setPort(null);
+              if (status.port !== next) change({ port: next });
+            }} />
+          <span className="caption">1024–65535</span>
+        </div>
+      </div>}
+      {!external && status.platform === 'wsl' && selectDistro
       && <div className="project-setting" data-test="voice-distro-row">
         <label className="setting-name" htmlFor={`${id}-distro`}>{labels['WSL distribution']}</label>
         <div className="project-setting-value">
           <select id={`${id}-distro`} className="field" value={status.distro ?? ''} disabled={busy || running} data-test="voice-distro"
-            onChange={(event) => { if (event.target.value !== '' && event.target.value !== status.distro) change({ distro: event.target.value }); }}>
-            {status.distro === undefined && <option value="" />}
-            {status.distros.map(each => <option key={each} value={each}>{each}</option>)}
+            onChange={(event) => { if (event.target.value !== status.distro) change({ distro: event.target.value || null }); }}>
+            <option value="">{labels['Default distribution']}</option>
+              {status.distro && !status.distros?.includes(status.distro) && <option disabled value={status.distro}>{status.distro}</option>}
+            {status.distros?.map(each => <option key={each} value={each}>{each}</option>)}
           </select>
         </div>
       </div>}
-    {!external && status.platform === 'wsl' && (status.distros?.length ?? 0) <= 1 && status.distro !== undefined
+    {!external && status.platform === 'wsl' && !selectDistro && status.distro !== undefined
       && <dl className="project-settings-used"><Fact label={labels['WSL distribution']} test="voice-distro-name"><span lang="en">{status.distro}</span></Fact></dl>}
     {shownProblems.length > 0 && <div className="project-setting" data-test="voice-problems">
       <span className="setting-name">{labels.Problem}</span>
@@ -331,7 +355,8 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
       </div>
     </div>}
 
-    {!external && <>
+    {!external && unsupported && <p className="caption" data-test="voice-unsupported">{said['To generate speech on this system, connect to your own server.']}</p>}
+    {!external && !unsupported && <>
       <div className="project-setting" data-test="voice-licence">
         <span className="setting-name">{labels.License}</span>
         <div className="project-setting-value">
@@ -342,7 +367,7 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
       <p className="caption">{said['The model is published under the BreezeBlue Research and Non-Commercial License: the model and the speech that it makes may be used for research and non-commercial purposes only.']}</p>
       {accepted === undefined
         ? <p className="caption" data-test="voice-licence-ask">{said['Read the license and accept it before installing.']}</p>
-        : <p className="caption" data-test="voice-licence-accepted">{filled(labels['Accepted on {date}'], { date: accepted.slice(0, 10) })}</p>}
+        : <p className="caption" data-test="voice-licence-accepted">{filled(labels['Accepted on {date}'], { date: Number.isNaN(Date.parse(accepted)) ? accepted : new Intl.DateTimeFormat(document.documentElement.lang || navigator.language, { dateStyle: 'medium' }).format(new Date(accepted)) })}</p>}
       <div className="project-settings-actions">
         <button type="button" className="btn btn-quiet" onClick={() => { void voice.openLicence().catch(thrown); }} data-test="voice-read-licence">
           <FileText size={13} aria-hidden="true" />{labels['Read the license']}</button>
@@ -352,7 +377,7 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
 
       {running && <VoiceProgressLine progress={install.progress} test="voice-progress" />}
       {install.state === 'cancelled' && <p className="caption" role="status" data-test="voice-install-cancelled">
-        {said['Installing was cancelled. Install again to continue where it left off.']}</p>}
+        {said['Installing was canceled. Install again to continue where it left off.']}</p>}
       {install.state === 'failed' && <p className="project-settings-problem" role="alert" data-test="voice-install-failed" data-code={install.error.code}>
         {errorText(install.error, said, status.platform)}</p>}
       {install.state === 'done' && status.installed && <p className="caption" role="status" data-test="voice-install-done">{said['Breeze TTS 2 is installed.']}</p>}
@@ -396,7 +421,13 @@ function VoicePanel({ voice }: { voice: VoiceBridge }) {
         <input className="field" type="url" aria-label={labels['Server address']} placeholder="http://127.0.0.1:7860" value={address}
           disabled={busy} onChange={(event) => setAddress(event.target.value)} data-test="voice-url" />
         <button type="button" className="btn" disabled={busy || address.trim() === '' || (external && address.trim() === status.url)}
-          onClick={() => change({ url: address.trim() })} data-test="voice-url-save">{labels.Save}</button>
+          onClick={() => {
+            if (!/^https?:\/\//i.test(address.trim())) {
+              setProblem(words.hint.studio.voice['Enter an HTTP or HTTPS server address.']);
+              return;
+            }
+            change({ url: address.trim() });
+          }} data-test="voice-url-save">{labels.Save}</button>
       </div>}
       <p className="caption project-setting-hint">{said['With your own address set, Clavilux uses the server that you run there, and installs, starts or stops nothing.']}</p>
     </div>

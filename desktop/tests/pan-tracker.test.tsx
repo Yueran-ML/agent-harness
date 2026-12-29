@@ -251,7 +251,7 @@ describe('the Tracker Controls of the Fairlight viewer', () => {
     const quiet = contextOf(projectOf(timelineWith(soundTrack())));
     render(<PanTracker ctx={quiet.ctx} timeline="t1" track={null} frame={10} range={[10, 60]} />);
     await settle();
-    expect(one('pan-tracker-said').textContent).toBe(panAiHintsEn['Choose a track of sound to write its pan.']);
+    expect(one('pan-tracker-said').textContent).toBe(panAiHintsEn['Choose an audio track to write its pan.']);
     expect(button('pan-tracker-track').disabled).toBe(true);
     expect(calls(quiet.call, 'view.overlay')).toEqual([]);
     expect(calls(quiet.call, 'view.pointer')).toEqual([]);

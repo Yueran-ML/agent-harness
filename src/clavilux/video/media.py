@@ -336,6 +336,10 @@ def _rate(stream: dict[str, Any]) -> tuple[str, bool]:
     """Return the rate of the frames of a stream, and whether they come at changing times."""
     real = _fraction(stream.get("r_frame_rate"))
     mean = _fraction(stream.get("avg_frame_rate"))
+    if real is not None and real > 240:
+        real = None
+    if mean is not None and mean > 240:
+        mean = None
     if real is None and mean is None:
         raise UnreadableMediaError("ffprobe says no rate of its frames")
     if real is not None and (mean is None or abs(mean - real) <= real / 100):

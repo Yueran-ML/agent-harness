@@ -186,6 +186,53 @@ struct MonitorFrames {
     tap: Option<Tap>,
 }
 
+impl MonitorFrames {
+    /// Return retired tap state to drop once the monitor lock is released.
+    fn update_tap(&mut self, input: &Input) -> (Option<Tap>, Option<TapFrame>) {
+        use clavilux_view::{Button, PointerKind};
+        let pointer = input.pointer;
+        let mut panned = None;
+        let replaced_tap = match (pointer.kind, pointer.button) {
+            (PointerKind::Down, Some(Button::Middle)) => self.tap.replace(Tap::begin(input)),
+            (PointerKind::Down, Some(Button::Left)) if pointer.alt => {
+                self.tap.replace(Tap::begin(input))
+            }
+            (PointerKind::Move, _) => {
+                if let Some(tap) = self.tap.as_mut().filter(|tap| {
+                    tap.down.owner == input.owner
+                        && tap.up.is_none()
+                        && tap.down.pointer.button == Some(Button::Left)
+                }) {
+                    let (x, y) = tap.down.pointer.window;
+                    if x.abs_diff(pointer.window.0) > 2 || y.abs_diff(pointer.window.1) > 2 {
+                        panned = tap.shown.take();
+                    }
+                }
+                None
+            }
+            (PointerKind::Up, Some(Button::Middle | Button::Left)) => {
+                if let Some(tap) = self.tap.as_mut().filter(|tap| {
+                    tap.down.owner == input.owner
+                        && tap.up.is_none()
+                        && tap.down.pointer.button == pointer.button
+                }) {
+                    tap.up = Some(Input {
+                        frame: None,
+                        ..input.clone()
+                    });
+                    if pointer.middle_moved {
+                        panned = tap.shown.take();
+                    }
+                }
+                None
+            }
+            (PointerKind::Cancel | PointerKind::Discard, _) => self.tap.take(),
+            _ => None,
+        };
+        (replaced_tap, panned)
+    }
+}
+
 /// The last native middle down and its release, kept apart from a left capture's pin. Only an
 /// unmoved release (the native latch, not client coordinates) can be claimed, once. Neither
 /// input keeps its frame: a tap waiting to be claimed holds no Project, only what the down's
@@ -375,29 +422,7 @@ impl Registry {
             frame,
             rotation: None,
         };
-        // A replaced tap's controls, and those of a pan's end, are dropped after the lock.
-        let mut panned = None;
-        let replaced_tap = match (pointer.kind, pointer.button) {
-            (PointerKind::Down, Some(Button::Middle)) => slot.tap.replace(Tap::begin(&input)),
-            (PointerKind::Up, Some(Button::Middle)) => {
-                if let Some(tap) = slot
-                    .tap
-                    .as_mut()
-                    .filter(|tap| tap.down.owner == owner && tap.up.is_none())
-                {
-                    tap.up = Some(Input {
-                        frame: None,
-                        ..input.clone()
-                    });
-                    if pointer.middle_moved {
-                        panned = tap.shown.take();
-                    }
-                }
-                None
-            }
-            (PointerKind::Cancel, _) => slot.tap.take(),
-            _ => None,
-        };
+        let (replaced_tap, panned) = slot.update_tap(&input);
         if pointer.kind == PointerKind::Down && pointer.button == Some(Button::Left) {
             let rotation = RotationTrace::begin(&input);
             slot.input = Some(NativeInput {
@@ -412,7 +437,7 @@ impl Registry {
             });
         } else if let Some(active) = &mut slot.input {
             if active.pin.down.owner == owner && active.pin.live.load(Ordering::Acquire) {
-                let terminal = pointer.kind == PointerKind::Cancel
+                let terminal = matches!(pointer.kind, PointerKind::Cancel | PointerKind::Discard)
                     || (pointer.kind == PointerKind::Up && pointer.button == Some(Button::Left));
                 if pointer.kind == PointerKind::Move || terminal {
                     if pointer.kind == PointerKind::Move {
@@ -518,6 +543,10 @@ impl Registry {
         {
             *input = None;
         }
+    }
+
+    pub fn active_view(&self, monitor: Monitor, instance: u64) -> bool {
+        self.lock().monitors[monitor.index()].instance == Some(instance)
     }
 
     pub fn stop_input(&self, monitor: Monitor) {

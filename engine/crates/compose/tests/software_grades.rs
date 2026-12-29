@@ -8,8 +8,7 @@
 //! on each or none, and a compiler of the shaders:
 //!
 //! - `layer`: a colour graded (`layer.wgsl`, as titles and colours are);
-//! - `yuv`: a picture of 4:2:0 graded (`yuv.wgsl`, as footage and photos are), whose colour is
-//!   done at two places of the shader;
+//! - `yuv`: a picture of 4:2:0 graded (`yuv.wgsl`, as footage and photos are);
 //! - `stage`: the timeline grade over the canvas (`stage.wgsl`).
 //!
 //! Each corrector raises red by a hundredth; each Magic Mask is given a whole matte, so that its

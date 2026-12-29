@@ -131,24 +131,56 @@ def checked(schema: object) -> Mapping[str, Any]:
     return root
 
 
-def _look(schema: object, root: Mapping[str, Any], where: str) -> None:
+def _look(
+    schema: object,
+    root: Mapping[str, Any],
+    where: str,
+    chain: tuple[int, ...] = (),
+    reference: bool = False,
+) -> None:
     """Make sure that every word of a part of a schema is known, and look into its parts."""
     if isinstance(schema, bool):
         return
     if not isinstance(schema, dict):
         raise SchemaError(f"{where} is no schema: it is {_shown(schema)}")
     part = cast("dict[str, Any]", schema)
+    if id(part) in chain:
+        raise SchemaError(f"{where} has a reference cycle that consumes no input")
+    chain = (*chain, id(part))
     for word, value in part.items():
         if word not in _CHECKED and word not in _DESCRIBING:
             raise SchemaError(f"{where} has {word!r}, which is not checked here")
         if word == "type":
             kinds = cast("list[object]", value) if isinstance(value, list) else [value]
             for kind in kinds:
-                if kind not in _TYPES:
+                if not isinstance(kind, str) or kind not in _TYPES:
                     raise SchemaError(f"{where} names {_shown(kind)} as a type")
         elif word == "$ref":
-            _referred(root, value, where)
+            _look(_referred(root, value, where), root, where, chain, reference=True)
+        elif word == "required":
+            if not isinstance(value, list) or not all(
+                isinstance(item, str) for item in cast("list[object]", value)
+            ):
+                raise SchemaError(f"{where} required must be a list of names")
+        elif word == "enum":
+            if not isinstance(value, list) or not value:
+                raise SchemaError(f"{where} enum must be a nonempty list")
+        elif word == "uniqueItems":
+            if not isinstance(value, bool):
+                raise SchemaError(f"{where} uniqueItems must be a boolean")
+        elif word in {"minLength", "maxLength", "minItems", "maxItems"}:
+            if type(value) is not int or value < 0:
+                raise SchemaError(f"{where} {word} must be a nonnegative integer")
+        elif word in {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"}:
+            if isinstance(value, bool) or not isinstance(value, (float, int)):
+                raise SchemaError(f"{where} {word} must be a number")
+            if word == "multipleOf" and value <= 0:
+                raise SchemaError(f"{where} multipleOf must be positive")
         elif word in ("properties", "$defs", "definitions"):
+            if reference:
+                # Referenced definitions are checked in their own right at the root. A property
+                # consumes a value and can legally refer back to a parent schema.
+                continue
             if not isinstance(value, dict):
                 raise SchemaError(f"{where} has {word!r} that is no object")
             for key, sub in cast("dict[str, object]", value).items():
@@ -157,10 +189,13 @@ def _look(schema: object, root: Mapping[str, Any], where: str) -> None:
             if not isinstance(value, list) or not value:
                 raise SchemaError(f"{where} has {word!r} that is no list of schemas")
             for number, sub in enumerate(cast("list[object]", value)):
-                _look(sub, root, f"{where}/{word}/{number}")
+                _look(sub, root, f"{where}/{word}/{number}", chain, reference)
         elif word in ("items", "additionalProperties", "not"):
-            _look(value, root, f"{where}/{word}")
+            if word == "not" or not reference:
+                _look(value, root, f"{where}/{word}", chain if word == "not" else (), reference)
         elif word == "pattern":
+            if not isinstance(value, str):
+                raise SchemaError(f"{where} has a pattern that is no regular expression")
             try:
                 re.compile(value)
             except (re.error, TypeError):

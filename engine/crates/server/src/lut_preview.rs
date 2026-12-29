@@ -243,6 +243,7 @@ pub fn preview(
                     probe,
                     &previewed,
                     &crate::thumbnail::Request {
+                        subtitles: false,
                         timeline: on.timeline.clone(),
                         frame: on.frame,
                         clip: on.clip.clone(),

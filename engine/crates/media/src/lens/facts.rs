@@ -135,7 +135,7 @@ pub fn facts_of_exif(read: &exif::Exif) -> Facts {
 }
 
 /// The EXIF of `bytes`, the head of a file, as the kinds of files above hold it.
-fn exif_of(bytes: &[u8]) -> Option<exif::Exif> {
+pub fn exif_of(bytes: &[u8]) -> Option<exif::Exif> {
     let reader = exif::Reader::new();
     let head: Option<[u8; 4]> = bytes.get(..4).and_then(|head| head.try_into().ok());
     match head.as_ref() {
@@ -160,6 +160,47 @@ fn exif_of(bytes: &[u8]) -> Option<exif::Exif> {
             let jpeg = bytes.get(start..start.checked_add(length)?)?;
             reader.read_from_container(&mut Cursor::new(jpeg)).ok()
         }
+        _ if bytes.get(4..8) == Some(b"ftyp") && bytes.get(8..12) == Some(b"crx ") => {
+            // Canon stores the primary TIFF and EXIF/GPS directories as
+            // independent BMFF boxes. Reject bad box lengths before slicing.
+            let directory = |name: &[u8; 4]| {
+                let at = bytes.windows(4).position(|tag| tag == name)?;
+                let first = at.checked_sub(4)?;
+                let length = u32::from_be_bytes(bytes.get(first..at)?.try_into().ok()?) as usize;
+                let body = bytes.get(at + 4..first.checked_add(length)?)?;
+                exif::Reader::new().read_raw(body.to_vec()).ok()
+            };
+            let primary = directory(b"CMT1")?;
+            if !crate::photo::exif_bounded(&primary) {
+                return None;
+            }
+            let mut fields: Vec<_> = primary
+                .fields()
+                .filter(|f| f.ifd_num == In::PRIMARY)
+                .cloned()
+                .collect();
+            for (name, context) in [
+                (b"CMT2", exif::Context::Exif),
+                (b"CMT4", exif::Context::Gps),
+            ] {
+                if let Some(extra) = directory(name).filter(crate::photo::exif_bounded) {
+                    for source in extra.fields().filter(|f| f.ifd_num == In::PRIMARY) {
+                        let mut field = source.clone();
+                        field.tag = Tag(context, field.tag.number());
+                        if !fields.iter().any(|old| old.tag == field.tag) {
+                            fields.push(field);
+                        }
+                    }
+                }
+            }
+            let mut writer = exif::experimental::Writer::new();
+            for field in &fields {
+                writer.push_field(field);
+            }
+            let mut out = Cursor::new(Vec::new());
+            writer.write(&mut out, primary.little_endian()).ok()?;
+            reader.read_raw(out.into_inner()).ok()
+        }
         _ => reader.read_from_container(&mut Cursor::new(bytes)).ok(),
     }
 }
@@ -177,6 +218,16 @@ pub fn facts_of_file(path: &Path) -> Facts {
         return Facts::default();
     }
     facts_of_bytes(path, bytes, |bytes| clavilux_libraw::metadata(bytes).ok())
+}
+
+/// RAW formats whose metadata is outside standard TIFF containers.
+#[must_use]
+pub fn raw_exif(path: &Path) -> Option<exif::Exif> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(extension.as_str(), "orf" | "rw2" | "raf" | "cr3") {
+        return None;
+    }
+    exif_of(&std::fs::read(path).ok()?)
 }
 
 /// What `bytes`, the whole of the file at `path`, say of its camera and its lens: their EXIF,

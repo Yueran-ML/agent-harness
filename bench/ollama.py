@@ -1,6 +1,6 @@
 """An Ollama of its own, for the local models of the benchmark.
 
-The models are kept in ``D:/ollama-models``, beside an Ollama that serves
+The models are kept under OLLAMA_MODELS or ~/.ollama/models. An Ollama may serve
 other work and whose settings are not to be changed. So the benchmark starts
 another server: the same program, the models of that directory, a port of
 its own, the length of context that the attempts need, and room for one
@@ -23,7 +23,7 @@ import httpx
 
 __all__ = ["MODELS", "Ollama"]
 
-MODELS = Path("D:/ollama-models")
+MODELS = Path(os.getenv("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
 """Where the local models are kept."""
 
 
@@ -77,17 +77,24 @@ class Ollama:
             if sys.platform == "win32"
             else {"start_new_session": True}  # pragma: posix only
         )
-        self._process = await asyncio.create_subprocess_exec(
+        process = await asyncio.create_subprocess_exec(
             *self.command,
             env=env,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=None,
             **options,
         )
+        self._process = process
         loop = asyncio.get_running_loop()
         until = loop.time() + self.seconds
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             while loop.time() < until:
+                if process.returncode is not None:
+                    code = process.returncode
+                    self._process = None
+                    raise OSError(
+                        f"Ollama exited on port {self.port} with status {code}. See stderr."
+                    )
                 try:
                     answer = await client.get(f"http://127.0.0.1:{self.port}/api/version")
                 except httpx.HTTPError:

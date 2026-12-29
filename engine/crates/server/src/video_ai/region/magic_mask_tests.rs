@@ -496,7 +496,7 @@ fn items_hold_every_object_by_its_id_in_the_mask_s_order() {
 }
 
 #[test]
-fn a_frame_that_cannot_be_read_is_kept_empty_and_tracking_goes_on() {
+fn an_unreadable_frame_leaves_a_gap_for_the_next_tracking_attempt() {
     let clicks = vec![clicks_at(&[5])];
     let passes = vec![written(&[5, 6, 7])];
     let tracks = Tracks {
@@ -509,9 +509,39 @@ fn a_frame_that_cannot_be_read_is_kept_empty_and_tracking_goes_on() {
         unreadable: vec![6],
         ..FakeIo::default()
     };
+    let failure = track(&mut Fake::default(), &tracks, &TWO, &mut io).unwrap_err();
+    assert_eq!(failure.reason, "unreadable");
+    assert_eq!(failure.message, "cannot read mask frame 6");
+    assert_eq!(io.read, [5, 6]);
+    assert_eq!(io.kept.keys().copied().collect::<Vec<_>>(), [5]);
+    io.unreadable.clear();
     track(&mut Fake::default(), &tracks, &TWO, &mut io).unwrap();
-    assert_eq!(io.kept[&6], [] as [u8; 0]);
-    assert_ne!(io.kept[&7], [] as [u8; 0]);
+    for frame in [6, 7] {
+        let objects = objects_of(&io.kept[&frame]).expect("a readable mask");
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0].0, "o1");
+    }
+}
+
+#[test]
+fn an_unreadable_click_outside_the_pass_cannot_be_silently_ignored() {
+    let clicks = vec![clicks_at(&[4]), clicks_at(&[5])];
+    let passes = vec![written(&[5, 6])];
+    let tracks = Tracks {
+        clicked: &clicks,
+        start: 5,
+        alone: false,
+        passes: &passes,
+    };
+    let mut io = FakeIo {
+        unreadable: vec![4],
+        ..FakeIo::default()
+    };
+    let failure = track(&mut Fake::default(), &tracks, &TWO, &mut io).unwrap_err();
+    assert_eq!(failure.reason, "unreadable");
+    assert_eq!(failure.message, "cannot read mask frame 4");
+    assert_eq!(io.read, [5, 4]);
+    assert!(io.kept.is_empty());
 }
 
 #[test]
@@ -795,6 +825,7 @@ pub(crate) fn nested_masked(parts: &VideoParts, path: &std::path::Path) -> Proje
     let mask = mask_of(901);
     let mut project = project_with(mask.clone());
     project.media[0].path = path.to_string_lossy().into_owned();
+    project.media[0].identity = clavilux_media::identity(path).unwrap();
     project.media[0].facts = clavilux_media::probe(path).unwrap();
     let rate = project.media[0].facts.video.as_ref().unwrap().rate;
     // A clip of media counts its source in the media's scale; a nested clip in the container's

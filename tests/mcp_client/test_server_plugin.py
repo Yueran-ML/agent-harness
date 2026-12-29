@@ -139,7 +139,7 @@ async def test_the_tools_of_a_server_are_tools_of_the_program_once_it_is_connect
     add = harness.tools.registry["mcp__notes__add"]
     peek = harness.tools.registry["mcp__notes__peek"]
     assert (add.description, add.effect, add.concurrency_safe) == ("Add two numbers.", "run", False)
-    assert (peek.effect, peek.concurrency_safe) == ("read", True)
+    assert (peek.effect, peek.concurrency_safe) == ("run", True)
     assert add.schema.parameters["required"] == ["a", "b"]
     # As long as a connection and an answer may take, and a little more.
     assert add.timeout_seconds == 30 + 60 + 5
@@ -560,7 +560,7 @@ async def test_where_the_sdk_is_not_installed_a_server_says_what_to_install(
 
     assert str(refused.value) == (
         "the MCP server notes needs the SDK of the Model Context Protocol, which is not "
-        "installed. Install it with: pip install clavilux[mcp]"
+        'installed. Install it with: pip install "clavilux[mcp]" or uv tool install "clavilux[mcp]"'
     )
     assert refused.value.__cause__ is None
     assert "notes" not in mcp.servers
@@ -644,7 +644,11 @@ async def test_the_command_says_so_where_no_server_is_set_up(harness: Harness) -
     await harness.ctx.plugin(mcp_command)
     agent = await harness.agent()
 
-    assert await harness.ctx.use(COMMANDS).run(agent, "/mcp") == "No MCP server is set up."
+    assert await harness.ctx.use(COMMANDS).run(agent, "/mcp") == (
+        "No MCP server is set up. Add a server under patch "
+        "in ~/.clavilux/config.yml "
+        "(or CLAVILUX_HOME/config.yml). See README: Connect an MCP server."
+    )
 
 
 # What a server that is started writes to its standard error
@@ -663,6 +667,14 @@ def writing(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         errlog.flush()
         yield ("what it says", "what it is told")
 
+    def find_program(name: str, search: str, **kwargs: object) -> str:
+        assert name == "uvx"
+        outside = kwargs["outside"]
+        assert isinstance(outside, list)
+        assert Path.cwd() in outside
+        return sys.executable
+
+    monkeypatch.setattr("clavilux.programs.found", find_program)
     monkeypatch.setattr(reach, "stdio_client", stdio_client)
     return begun
 
@@ -681,7 +693,7 @@ async def test_what_a_server_writes_to_its_standard_error_goes_into_its_file(
     assert log.read_text(encoding="utf-8") == "the server is up\nthe server is up\n"
     ((first, file), (_, again)) = writing
     assert (first.command, first.args, first.env, first.cwd) == (
-        "uvx",
+        sys.executable,
         ["notes-mcp"],
         {"A": "1"},
         tmp_path,

@@ -89,7 +89,7 @@ _REFUSED = (-32001, -32602)
 OmissionKind = Literal[
     "icloud", "referenced", "missing", "unreadable", "not_still", "refused", "apple"
 ]
-Phase = Literal["albums", "photos", "videos", "order"]
+Phase = Literal["scan", "albums", "photos", "videos", "order"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,10 +353,26 @@ async def import_plan(
     albums = await _albums(studio, project, plan.albums, report, told)
     total = len(todo)
     told(Progress("photos", 0, total))
-    for start in range(0, total, batch):
-        await _photos(studio, todo[start : start + batch], media, placed, report, keys)
-        told(Progress("photos", min(start + batch, total), total))
-    await _videos(studio, plan.videos, media, batch, report, told, keys)
+    try:
+        for start in range(0, total, batch):
+            await _photos(studio, todo[start : start + batch], media, placed, report, keys)
+            told(Progress("photos", min(start + batch, total), total))
+        await _videos(studio, plan.videos, media, batch, report, told, keys)
+    except (OSError, EngineError) as error:
+        pending = [photo.name for photo in todo if photo.key not in placed]
+        pending.extend(video.name for video in plan.videos if keys(video.path) not in media)
+        note = ""
+        try:
+            await _order(studio, albums, placed, report, told)
+        except (OSError, EngineError) as ordering:
+            note = f" Album ordering also failed: {ordering}."
+        raise EngineError(
+            f"Import interrupted: {error}. Added {report.photos} photos, {report.videos} videos. "
+            f"Not confirmed ({len(pending)}): {', '.join(pending[:20])}.{note} "
+            "Retry the same import to continue.",
+            code=error.code if isinstance(error, EngineError) else -32603,
+            data={"report": report.document(), "pending": pending},
+        ) from error
     await _order(studio, albums, placed, report, told)
     return report
 
@@ -628,8 +644,12 @@ def _photo(photo: PlannedPhoto, built: _Ops, report: Report) -> dict[str, Any] |
         made["keywords"] = keywords
     if photo.title:
         made["title"] = photo.title[:_TITLE_MOST]
+        if len(photo.title) > _TITLE_MOST:
+            report.notes.append(f"{photo.name}: title shortened to {_TITLE_MOST} characters")
     if photo.caption:
         made["caption"] = photo.caption[:_CAPTION_MOST]
+        if len(photo.caption) > _CAPTION_MOST:
+            report.notes.append(f"{photo.name}: caption shortened to {_CAPTION_MOST} characters")
     if photo.taken is not None:
         made["time"] = edits.taken(*photo.taken)
     if photo.place is not None:
@@ -813,6 +833,8 @@ def _bounded(album: PlannedAlbum, level: int, report: Report) -> PlannedAlbum:
     The albums below the 16th level are not made: their photos go into the album at that level.
     """
     name = album.name[:_ALBUM_NAME_MOST]
+    if name != album.name:
+        report.notes.append(f"Album name shortened to {name}")
     if level < _ALBUM_DEPTH:
         inner = tuple(_bounded(one, level + 1, report) for one in album.albums)
         return PlannedAlbum(name, album.photos, inner)

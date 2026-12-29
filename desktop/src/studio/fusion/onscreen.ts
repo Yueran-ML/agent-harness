@@ -410,7 +410,7 @@ export function hitHandle(controls: Controls, at: OverlayPoint, reach: number): 
 /** How far from a handle the pointer may be to press it, in pixels of the frame drawn, as the picture is shown: `HIT_PX` pixels of the screen. */
 export function reachOf(pointer: Pick<ViewPointer, 'presentation'>): number {
   const map = pointer.presentation?.map;
-  return map && map.dest[2] > 0 ? (HIT_PX * map.picture[0]) / map.dest[2] : HIT_PX;
+  return map && map.dest[2] > 0 ? (HIT_PX * (globalThis.devicePixelRatio || 1) * map.picture[0]) / map.dest[2] : HIT_PX;
 }
 
 /**

@@ -326,7 +326,7 @@ describe('the Layers panel', () => {
     const panel = mountPanel(P1, { selected: 'y5' });
     fireEvent.click(one('layers-paint-mask'));
     expect(panel.onSelected).toHaveBeenLastCalledWith('y5');
-    expect(panel.pick).toHaveBeenLastCalledWith('brush', { target: 'mask' });
+    expect(panel.pick).toHaveBeenLastCalledWith('brush', { target: 'mask', options: { colour: [0, 0, 0] } });
     fireEvent.click(inRow('y6', 'layer-eye'));
     await settle();
     expect(panel.onApply).toHaveBeenLastCalledWith([{ op: 'set_layer', photo: 'p1', layer: 'y6', visible: false }]);
@@ -548,7 +548,7 @@ describe('the Photo tab on an adjustment layer', () => {
     expect((one('basic-value-exposure') as HTMLInputElement).value).toBe('+0.50');
     expect(all('basic-chosen')).toEqual([]);
     const field = one('basic-value-exposure') as HTMLInputElement;
-    fireEvent.focus(field);
+    field.focus();
     fireEvent.change(field, { target: { value: '1.25' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     await settle();

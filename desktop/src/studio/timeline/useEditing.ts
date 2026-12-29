@@ -1,9 +1,10 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent, type RefObject } from 'react';
 import type { Key } from '../../app/keys';
 import { overlayOpen } from '../../app/overlay';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, EngineError, type Applied, type Media, type Monitor, type Op, type SubtitleTrack, type Timeline } from '../engine';
+import { dragRevision, callEngine, EngineError, type Applied, type Media, type Monitor, type Op, type SubtitleTrack, type Timeline } from '../engine';
 import { editCommand, editKey, placedEnd, shortened, type EditAction, type EditContext } from './editKeys';
 import type { Targets, Transaction } from './commands';
 import { frameAt, HEADER_WIDTH, RULER_HEIGHT } from './geometry';
@@ -12,8 +13,8 @@ import { bandClips, COARSE, trackAtY, type Band, type TimelineLayout } from './c
 import { beginDrag, dragTo, finishDrag, hitClip, type Dragged, type Gesture, type Hit, type Preview, type Tool } from './interact';
 import { editingSelection, clipLocations, EMPTY_SELECTION, linkedClips, primaryTrack, selectClips, type Selection } from './selection';
 import { snap, snapCandidates, type Marks } from './snap';
-import { draggedMedia, MEDIA_DRAG } from '../media/drag';
-import { dropEffectOf, dropMedia, dropMode } from './drop';
+import { previewMedia, draggedMedia, draggedTimeline, MEDIA_DRAG } from '../media/drag';
+import { materialLength, dropEffectOf, dropMedia, dropMode } from './drop';
 import { contextClick } from '../clicks';
 import { droppedEffect, effectOfTypes } from '../effects/drag';
 import { effectTarget, effectTransaction } from '../effects/drop';
@@ -22,6 +23,7 @@ import { useClipClipboard } from './useClipClipboard';
 import { transcriptMarks } from '../transcript/marks';
 
 interface Options {
+  page?: string;
   timeline: Timeline | null; revision: number; session: number; media: readonly Media[];
   bridge: Pick<EngineBridge, 'call'>; frame: number; focus: Monitor; source: EditContext['source'];
   root: RefObject<HTMLElement | null>; scroll: RefObject<HTMLDivElement | null>; view: { scale: number; left: number };
@@ -93,17 +95,18 @@ export function useEditing(options: Options) {
   const words = all.hint.studio.edit;
   const studioWords = all.hint.studio;
   const titleText = all.label.studio.inspector.titleText;
-  const [tool, setTool] = useState<Tool>('select');
-  const [snapping, setSnapping] = useState(true);
-  const [linked, setLinked] = useState(true);
-  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
-  const [transition, setTransition] = useState<string | null>(null);
-  const [cue, setCue] = useState<string | null>(null);
+  const keptPage = pageState(options.bridge, options.session, options.page ?? 'edit', options.timeline?.id);
+  const [tool, setTool] = usePageState<Tool>(keptPage, 'tool', 'select');
+  const [snapping, setSnapping] = usePageState(keptPage, 'snapping', true);
+  const [linked, setLinked] = usePageState(keptPage, 'linked', true);
+  const [selection, setSelection] = usePageState<Selection>(keptPage, 'selection', EMPTY_SELECTION);
+  const [transition, setTransition] = usePageState<string | null>(keptPage, 'transition', null);
+  const [cue, setCue] = usePageState<string | null>(keptPage, 'cue', null);
   // A subtitle being dragged, and where it would go: clamped at its neighbours, as the engine refuses overlaps.
   const cueDrag = useRef<CueDrag | null>(null);
   const [cuePreview, setCuePreview] = useState<(Preview & { clamped: boolean }) | null>(null);
-  const [targets, setTargets] = useState<Targets>(() => defaultTargets(options.timeline));
-  const [marks, setMarks] = useState<Marks>({ in: null, out: null });
+  const [targets, setTargets] = usePageState<Targets>(keptPage, 'targets', () => defaultTargets(options.timeline));
+  const [marks, setMarks] = usePageState<Marks>(keptPage, 'marks', { in: null, out: null });
   const [preview, setPreview] = useState<Dragged | null>(null);
   // A rubber band being drawn, as the timeline shows it; and the clip that the keyboard went to last, with a count that tells one move from the next.
   const lasso = useRef<Lasso | null>(null);
@@ -116,10 +119,23 @@ export function useEditing(options: Options) {
   // A title or a solid colour dragged over a track: where it would go, and what of the clips there it would overwrite.
   const [effectDrop, setEffectDrop] = useState<{ preview: Preview[]; covered: Preview[] } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (!pending) setProblem(old => old === words.pending ? null : old);
+  }, [pending, words.pending]);
   const busy = useRef(false);
-  // Undo and redo asked for while an edit is under way, done after it in turn.
-  const queued = useRef<('history.undo' | 'history.redo')[]>([]);
+  // Store key intentions, not transactions calculated from an obsolete project. Drain only
+  // after the local timeline has received the revision acknowledged by the preceding command.
+  const queued = useRef<EditAction[]>([]);
+  const cutting = useRef(false);
+  const awaiting = useRef(0);
+  useEffect(() => {
+    cutting.current = false;
+    awaiting.current = 0;
+    queued.current = [];
+    setPending(busy.current);
+  }, [options.timeline?.id, options.session]);
   const active = useRef<PointerDrag | null>(null);
   const live = useRef(true);
   const cueText = all.label.studio.timeline.newCue;
@@ -145,17 +161,31 @@ export function useEditing(options: Options) {
     };
   }, [cancel]);
   useEffect(() => {
-    cancel(); setSelection(EMPTY_SELECTION); setTransition(null); setCue(null); setMarks({ in: null, out: null });
-    setTargets(defaultTargets(now.current.timeline)); setProblem(null); setSpoken(null);
+    cancel(); setProblem(null); setSpoken(null); setNotice(null);
   }, [options.timeline?.id, options.session, cancel]);
   useEffect(() => transcriptMarks.subscribe(() => {
     const selected = transcriptMarks.get();
-    if (selected === null) setMarks({ in: null, out: null });
-    else if (selected.timeline === now.current.timeline?.id) setMarks({ in: selected.in, out: selected.out });
+    if (selected !== null && selected.timeline === now.current.timeline?.id) setMarks({ in: selected.in, out: selected.out });
   }), []);
+  const canContinue = () => {
+    const context = now.current;
+    const gesture = active.current?.gesture;
+    const cue = cueDrag.current;
+    const drag = gesture ?? cue;
+    if (!drag) return true;
+    const ids = gesture ? [...gesture.ids, ...gesture.lockedPartners] : [cue!.id];
+    const tracks = gesture ? ids.map(id => gesture.locations.get(id)!.track.id) : [cue!.track];
+    const target = { timeline: context.timeline?.id ?? '', ids, tracks };
+    const outcome = dragRevision(context.bridge, context.session, drag.revision, context.revision, target);
+    if (outcome !== 'ok') {
+      setProblem(outcome === 'agent' ? all.label.studio.dragAgent : context.words.stale_revision);
+      return false;
+    }
+    drag.revision = context.revision;
+    return true;
+  };
   useEffect(() => {
-    const revision = active.current?.gesture.revision ?? cueDrag.current?.revision;
-    if (revision !== undefined && revision !== options.revision) { cancel(); setProblem(now.current.words.stale_revision); }
+    if (!canContinue()) cancel();
   }, [options.revision, cancel]);
   useEffect(() => {
     const timeline = options.timeline;
@@ -166,7 +196,7 @@ export function useEditing(options: Options) {
     setCue(old => old !== null && timeline.tracks.some(track => track.kind === 'subtitle' && track.cues.some(each => each.id === old)) ? old : null);
     setTargets(old => {
       const next = { ...old };
-      for (const key of ['video_track', 'audio_track'] as const) if (old[key] && !timeline.tracks.some(t => t.id === old[key])) next[key] = null;
+      for (const key of ['video_track', 'audio_track'] as const) if (old[key] && !timeline.tracks.some(t => t.id === old[key])) next[key] = defaultTargets(timeline)[key];
       return next.video_track === old.video_track && next.audio_track === old.audio_track ? old : next;
     });
   }, [options.timeline]);
@@ -184,26 +214,38 @@ export function useEditing(options: Options) {
    */
   const run = useCallback(async (method: 'transaction.apply' | 'history.undo' | 'history.redo', transaction?: Transaction, then?: (applied: unknown) => void,
     retry?: (refusal: unknown, sent: Transaction) => Transaction | null, expectedSession?: number): Promise<boolean> => {
-    if (busy.current) {
+    if (busy.current || (cutting.current && expectedSession === undefined)) {
       // Ctrl+Z pressed again while an edit is applied: it is not lost, but done after it.
-      if (method !== 'transaction.apply') queued.current.push(method);
+      if (method !== 'transaction.apply') queued.current.push({ kind: 'history', method });
       // Another edit was worked out from the project before the one under way: it says so, and is not sent.
       else if (live.current) setProblem(now.current.words.pending);
       return false;
     }
     const context = now.current;
-    busy.current = true; setPending(true); setProblem(null);
+    busy.current = true; setPending(true); setProblem(null); setNotice(null);
     let done = false;
     let sent = transaction;
     try {
       for (;;) {
         try {
           const applied = await callEngine(context.bridge, method, sent ? { ...sent } : undefined,
-            expectedSession === undefined ? undefined : { expectedSession }); done = true;
-          if (then && live.current && context.session === now.current.session) then(applied);
+            { expectedSession: expectedSession ?? context.session }); done = true;
+          if (live.current && context.session === now.current.session && context.timeline?.id === now.current.timeline?.id) {
+            const revision = (applied as { revision?: number } | null)?.revision;
+            if (typeof revision === 'number') awaiting.current = revision;
+            const clamped = (applied as { clamped?: number[] } | null)?.clamped;
+            if (clamped?.length) {
+              const speed = clamped.some(index => {
+                const op = sent?.ops[index];
+                return op && 'edit' in op && ['set_speed', 'freeze_frame', 'set_segment_speed', 'reset_speed'].includes(op.edit);
+              });
+              setNotice(speed ? context.words.speed_limited : context.words.edit_limited);
+            }
+            then?.(applied);
+          }
           break;
         } catch (error) {
-          const again = retry && sent && error instanceof EngineError && live.current && context.session === now.current.session ? retry(error.data, sent) : null;
+          const again = retry && sent && error instanceof EngineError && live.current && context.session === now.current.session && context.timeline?.id === now.current.timeline?.id ? retry(error.data, sent) : null;
           if (!again) throw error;
           sent = again;
         }
@@ -214,15 +256,21 @@ export function useEditing(options: Options) {
       if (live.current && context.session === now.current.session && context.timeline?.id === now.current.timeline?.id) {
         setProblem(refusalText(error, now.current.studioWords));
       }
-    } finally { busy.current = false; if (live.current) setPending(false); }
-    const next = queued.current.shift();
-    if (next && live.current && context.session === now.current.session) void run(next);
+    } finally { busy.current = false; if (live.current) setPending(cutting.current); }
     return done;
   }, []);
   const apply = useCallback((transaction: Transaction) => run('transaction.apply', transaction), [run]);
   const applyClipboard = useCallback((transaction: Transaction) => run('transaction.apply', transaction, undefined, undefined, now.current.session), [run]);
   const clipboard = useClipClipboard({ bridge: options.bridge, session: options.session, revision: options.revision,
     timeline: options.timeline, frame: options.frame, selected: selection.ids, linked, marks, targets, pending,
+    fairlight: options.page === 'fairlight', nonClip: cue !== null || transition !== null,
+    empty: () => setProblem(studioWords.inspectorEmpty),
+    waiting: () => setProblem(now.current.words.pending),
+    cutting: (underway, done) => {
+      cutting.current = underway;
+      if (!underway && !done) queued.current = [];
+      setPending(underway || busy.current);
+    },
     apply: applyClipboard, copied: options.onCopyClips, problem: error => setProblem(refusalText(error, now.current.studioWords)) });
   const edit = useCallback((ops: Op[]) => apply({ revision: now.current.revision, ops }), [apply]);
   const target = useCallback((id: string) => {
@@ -284,12 +332,24 @@ export function useEditing(options: Options) {
   const keyDown = (key: Key): boolean => {
     if (overlayOpen() || document.querySelector('dialog[open]')) return false;
     if (now.current.focus === 'timeline' && (key.key !== 'Escape' || (!active.current && !cueDrag.current)) && clipboard.keyDown(key)) return true;
+    if (!key.composing && (key.ctrl || key.meta) && !key.alt && !key.shift && key.key.toLowerCase() === 'a'
+        && now.current.timeline && now.current.focus === 'timeline') {
+      const ids = now.current.timeline.tracks.flatMap(track => track.kind === 'subtitle' || track.locked ? [] : track.clips.map(clip => clip.id));
+      setSelection({ ids, anchor: ids[0] ?? null });
+      setTransition(null); setCue(null);
+      return true;
+    }
     const action = editKey(key);
     if (!action) return false;
     return perform(action);
   };
   /** Do what a key, or a button of the page, asks: the same edit, whichever asked for it. */
   const canPerform = (action: EditAction): boolean => editCommand(action, { ...now.current, selected: now.current.selection.ids })?.kind === 'transaction';
+  useEffect(() => {
+    while (queued.current.length && !busy.current && !cutting.current && awaiting.current <= now.current.revision) {
+      perform(queued.current.shift()!);
+    }
+  }, [pending, options.revision]);
   const perform = (action: EditAction): boolean => {
     if ((active.current || cueDrag.current || lasso.current) && action.kind !== 'cancel' && action.kind !== 'snap') return true;
     // N while a clip or a subtitle is dragged turns snapping on or off for that drag alone, as in
@@ -334,17 +394,28 @@ export function useEditing(options: Options) {
       ] });
       return true;
     }
+    if (busy.current || cutting.current || awaiting.current > context.revision) {
+      if (action.kind === 'history' || action.kind === 'delete' || editCommand(action, { ...context, selected: context.selection.ids })?.kind === 'transaction') {
+        queued.current.push(action);
+        return true;
+      }
+    }
     const result = editCommand(action, { ...context, selected: context.selection.ids });
-    // A quick transition with no two clips meeting on a track of picture: it says so.
-    if (!result) { if (action.kind === 'quick' || (action.kind === 'transition' && context.cut)) setProblem(context.words.no_edit_point); return true; }
+    // A quick transition with no two clips meeting on a video track: it says so.
+    if (!result) {
+      if (action.kind === 'quick' || (action.kind === 'transition' && context.cut)) setProblem(context.words.no_edit_point);
+      else if (action.kind === 'place') setProblem(context.source ? context.words.no_track : studioWords.cutPage.noSource);
+      else if (action.kind === 'speed' || action.kind === 'delete') setProblem(studioWords.inspectorEmpty);
+      return true;
+    }
     switch (result.kind) {
       // Ctrl+T, and the transitions of the Cut page, take as many frames as the clips have where
       // they have too few for the standard length, as DaVinci Resolve does (Reference Manual 20,
       // p. 1020): the engine's refusal names the longest, and the transition is sent again so.
       case 'transaction': void (action.kind === 'transition' || action.kind === 'audio-transition' || action.kind === 'quick'
         ? run('transaction.apply', result.transaction, undefined, (refusal, sent) => shortened(sent, context.timeline!, refusal))
-        // After Source Overwrite the playhead goes to the Out point of what it put on (Reference Manual 20, p. 574).
-        : action.kind === 'place' && action.edit === 'source_overwrite'
+        // Consecutive source edits start after the preceding material.
+        : action.kind === 'place'
           ? run('transaction.apply', result.transaction, applied => { const end = placedEnd(applied); if (end !== null) context.onSeek(end, false); })
           : apply(result.transaction)); break;
       case 'history': void run(result.method); break;
@@ -506,7 +577,11 @@ export function useEditing(options: Options) {
     if (cueElement) { cueDown(event, cueElement); return; }
     const element = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-clip]') : null;
     if (!element) {
-      if (event.target instanceof Element && event.target.classList.contains('timeline-lane') && !event.ctrlKey && !event.metaKey && !event.shiftKey) { setSelection(EMPTY_SELECTION); setTransition(null); setCue(null); }
+      if (event.target instanceof Element && event.target.classList.contains('timeline-lane')) {
+        const row = event.target.closest<HTMLElement>('[data-track]')?.dataset.track;
+        const track = context.timeline.tracks.find(each => each.id === row);
+        if (track) coarseDown(event, { track, item: null });
+      }
       return;
     }
     const id = element.dataset.clip!;
@@ -518,7 +593,9 @@ export function useEditing(options: Options) {
     let selection = !event.ctrlKey && !event.metaKey && !event.shiftKey && context.selection.ids.includes(id) ? context.selection
       : selectClips(context.timeline, context.selection, id, { linked: context.linked, toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
     // Ctrl-click toggles; Ctrl+Shift-drag shuffles in. Decide whether to deselect only on release.
-    const clickSelection = !selection.ids.includes(id) ? selection : undefined;
+    const clickSelection = !selection.ids.includes(id) ? selection
+      : selection === context.selection && selection.ids.length > 1
+        ? selectClips(context.timeline, EMPTY_SELECTION, id, { linked: context.linked }) : undefined;
     if (clickSelection) selection = context.selection;
     setSelection(selection);
     if (!selection.ids.includes(id)) return;
@@ -630,23 +707,23 @@ export function useEditing(options: Options) {
     if (drag) {
       if (drag.pointer !== event.pointerId) return;
       const timeline = now.current.timeline;
-      const next = drag.moved && drag.revision === now.current.revision ? cueAt(drag, event.clientX) : null;
+      const next = drag.moved && canContinue() ? cueAt(drag, event.clientX) : null;
       cancel();
       if (!next || !timeline) return;
       // One gesture, one step to undo: where it starts and how long it is, as one change.
       const change = { ...(next.start !== drag.start ? { start: next.start } : {}), ...(next.length !== drag.length ? { length: next.length } : {}) };
-      if (Object.keys(change).length > 0) void apply({ revision: drag.revision, ops: [{ edit: 'set_cue', timeline: timeline.id, id: drag.id, ...change }] });
+      if (Object.keys(change).length > 0) void apply({ revision: now.current.revision, ops: [{ edit: 'set_cue', timeline: timeline.id, id: drag.id, ...change }] });
       return;
     }
     // A rubber band let go: the clips that it took stay chosen.
     if (lasso.current) { if (lasso.current.pointer === event.pointerId) cancel(); return; }
     const pointer = active.current;
     if (!pointer || pointer.pointer !== event.pointerId) return;
-    const dragged = pointer.moved && pointer.gesture.revision === now.current.revision ? calculate(event, pointer) : null;
+    const dragged = pointer.moved && canContinue() ? calculate(event, pointer) : null;
     const transaction = dragged ? finishDrag(dragged) : null;
     if (!pointer.moved && pointer.clickSelection) setSelection(pointer.clickSelection);
     cancel();
-    if (transaction) void apply(transaction);
+    if (transaction) void apply({ ...transaction, revision: now.current.revision });
     // A copy with Alt that cannot be made says why, rather than doing nothing.
     else if (dragged?.refused) setProblem(now.current.words[dragged.refused]);
   };
@@ -668,6 +745,18 @@ export function useEditing(options: Options) {
     dropPoints.current = { timeline: context.timeline!, frame: context.frame, marks: context.marks, points };
     return snap(frame, [0], points, context.view.scale).delta;
   };
+  const applyEffect = (effect: import('../effects/drag').Effect) => {
+    const context = now.current;
+    const timeline = context.timeline;
+    const kind = effect === 'crossfade' ? 'audio' : 'video';
+    const id = kind === 'audio' ? context.targets.audio_track : context.targets.video_track;
+    const track = timeline?.tracks.find(each => each.kind === kind && (id === undefined ? !each.locked : each.id === id));
+    const target = timeline && track && effectTarget(timeline, effect, track.id, context.frame, context.frame, context.view.scale);
+    if (!timeline || !target) { setProblem(all.label.studio.studioNoEffectTarget); return; }
+    if (target.kind === 'place' && target.covered.length && !window.confirm(all.label.studio.studioReplaceCovered + ' · ' + track?.name + ' (' + target.covered.length + ')?')) return;
+    const transaction = effectTransaction(timeline, context.revision, effect, target, context.titleText);
+    if (transaction.ops.length) void run('transaction.apply', transaction, undefined, (reason, sent) => shortened(sent, timeline, reason));
+  };
   /** Where an effect from the library goes on the track under the pointer: at a cut, or in an empty place. */
   const effectAt = (event: DragEvent, track: string) => {
     const effect = effectOfTypes([...event.dataTransfer.types]);
@@ -688,11 +777,40 @@ export function useEditing(options: Options) {
       setDropAt(target.kind === 'cut' ? target.cut : target.at);
       if (target.kind === 'cut') { setEffectDrop(null); return; }
       // Drawn again only where it would go somewhere else: a drag tells of itself many times a second.
-      setEffectDrop(old => old && old.preview[0].track === target.track && old.preview[0].start === target.at && old.preview[0].length === target.length ? old
+      setEffectDrop(old => old && old.preview[0]?.track === target.track && old.preview[0].start === target.at && old.preview[0].length === target.length ? old
         : { preview: [{ id: 'effect', track: target.track, start: target.at, length: target.length }], covered: target.covered });
       return;
     }
-    event.preventDefault(); event.dataTransfer.dropEffect = dropEffectOf(event.dataTransfer.effectAllowed); setDropAt(dropFrame(event));
+    event.preventDefault(); event.dataTransfer.dropEffect = dropEffectOf(event.dataTransfer.effectAllowed);
+    const context = now.current;
+    const at = dropFrame(event);
+    setDropAt(at);
+    const timeline = context.timeline!;
+    const ids = previewMedia(context.session);
+    const mode = dropMode(event);
+    const transaction = dropMedia(timeline, context.revision, context.media, ids, track, context.targets, at,
+      context.audioOnlyDrop ? { ...mode, picture: false, sound: true } : mode);
+    if (!transaction) { setEffectDrop(null); return; }
+    const preview: Preview[] = [], covered: Preview[] = [];
+    let start = at;
+    for (const [i, id] of ids.entries()) {
+      const item = context.media.find(each => each.id === id);
+      const op = transaction.ops[i];
+      if (!item || !op || !('edit' in op) || (op.edit !== 'insert' && op.edit !== 'overwrite')) break;
+      const length = materialLength(item, timeline.rate);
+      for (const lane of timeline.tracks) {
+        if (lane.kind === 'subtitle' || lane.locked) continue;
+        const destination = lane.kind === 'video' ? op.video_track : op.audio_track;
+        if (destination !== lane.id || (lane.kind === 'video' ? !item.facts.video : !item.facts.audio)) continue;
+        preview.push({ id: 'drop-' + id + '-' + lane.id, track: lane.id, start, length });
+        if (!mode.insert) for (const clip of lane.clips) {
+          const from = Math.max(start, clip.start), to = Math.min(start + length, clip.start + clip.length);
+          if (from < to) covered.push({ id: clip.id + '-' + id, track: lane.id, start: from, length: to - from });
+        }
+      }
+      start += length;
+    }
+    setEffectDrop({ preview, covered });
   };
   const drop = (event: DragEvent) => {
     setDropAt(null); setEffectDrop(null);
@@ -705,19 +823,19 @@ export function useEditing(options: Options) {
       event.preventDefault();
       if (droppedEffect(event.dataTransfer, context.session) !== found.effect) return;
       const transaction = effectTransaction(context.timeline!, context.revision, found.effect, found.target, context.titleText);
-      if (transaction.ops.length > 0) void apply(transaction);
+      if (transaction.ops.length > 0) void run('transaction.apply', transaction, undefined, (reason, sent) => shortened(sent, context.timeline!, reason));
       return;
     }
     event.preventDefault();
     const ids = draggedMedia(event.dataTransfer, context.session);
     const mode = dropMode(event);
-    const transaction = dropMedia(context.timeline!, context.revision, context.media, ids, track, context.targets, dropFrame(event), context.audioOnlyDrop ? { ...mode, picture: false, sound: true } : mode);
+    const transaction = dropMedia(context.timeline!, context.revision, context.media, ids, track, context.targets, dropFrame(event), context.audioOnlyDrop ? { ...mode, picture: false, sound: true } : mode, draggedTimeline(event.dataTransfer, context.session));
     if (transaction) void apply(transaction);
   };
   const dragLeave = (event: DragEvent) => {
     if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) { setDropAt(null); setEffectDrop(null); }
   };
-  return { tool, chooseTool, snapping, setSnapping, linked, setLinked, selected, transition, targets, target, marks, preview, dropAt, effectDrop, cue, cuePreview, chooseCue, addSubtitleTrack, addCue, doubleClick, problem, setProblem, pending: pending || clipboard.reading, clipboard,
+  return { applyEffect, dragging: () => Boolean(active.current || cueDrag.current || lasso.current), tool, chooseTool, snapping, setSnapping, linked, setLinked, selected, transition, targets, target, marks, preview, dropAt, effectDrop, cue, cuePreview, chooseCue, addSubtitleTrack, addCue, doubleClick, problem, setProblem, notice, setNotice, pending: pending || clipboard.reading, clipboard,
     band, spoken, anchor: selection.anchor, coarseClip, coarseEmpty,
     edit, apply, keyDown, perform, canPerform, clearTransition, pointerDown, pointerMove, pointerUp, cancel, dragOver, drop, dragLeave };
 }

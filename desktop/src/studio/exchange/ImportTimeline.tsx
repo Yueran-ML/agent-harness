@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import type { EngineBridge } from '../../bridge';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EngineAnswer, Timeline } from '../engine';
@@ -33,7 +34,8 @@ const SOURCES: Readonly<Record<ExchangeSource, string>> = {
  *   onImport: Ask the shell for the import; it answers as the engine did.
  *   onImported: Told what was imported, as soon as it is.
  */
-export function ImportTimeline({ chosen, timelines, onImport, onImported, onClose }: {
+export function ImportTimeline({ bridge, session, chosen, timelines, onImport, onImported, onClose }: {
+  bridge?: Partial<Pick<EngineBridge, 'call' | 'onEvent'>>; session?: number;
   chosen: TimelineChosen;
   timelines: readonly Timeline[];
   onImport: (asked: TimelineImportAsked) => Promise<EngineAnswer<TimelineImported>>;
@@ -59,12 +61,23 @@ export function ImportTimeline({ chosen, timelines, onImport, onImported, onClos
   const startCode = edl && typed ? enteredStart(start, chosenRate, drop && canDrop) : null;
   const badStart = edl && typed && startCode === null;
   const [pending, setPending] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  useEffect(() => bridge?.onEvent?.(event => {
+    if (event.kind === 'notification' && event.method === 'timeline.import.progress' && event.session === session)
+      setProgress(event.params as { done: number; total: number });
+  }), [bridge, session]);
+  const close = () => {
+    if (!pending) { onClose(); return; }
+    if (bridge?.call && session !== undefined) void bridge.call('timeline.import.cancel', {}, { expectedSession: session })
+      .then(answer => { if (!answer.ok) setProblem(answer.error.message); }, error => setProblem(String(error)));
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const [imported, setImported] = useState<TimelineImported | null>(null);
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (pending || badStart) return;
+    setProgress(null);
     setPending(true);
     setProblem(null);
     const named = name.trim();
@@ -100,6 +113,7 @@ export function ImportTimeline({ chosen, timelines, onImport, onImported, onClos
           <span className="caption">{t(imported.cdls.every(each => each.applied) ? 'Applied as a node' : 'Not applied')}</span>
         </p>}
         {offline.length > 0 && <section className="exchange-notes" aria-label={t('Offline media')} data-test="import-offline">
+          <p role="note">{t('Missing files leave gaps. Restore the original paths, undo the import and import again.')}</p>
           <h3 className="overline">{t('Offline media')}<span className="caption exchange-count">{offline.length}</span></h3>
           <ul>
             {offline.map(media => <li key={media.id}>
@@ -122,8 +136,9 @@ export function ImportTimeline({ chosen, timelines, onImport, onImported, onClos
     </Sheet>;
   }
 
-  return <Sheet title={t('Import Timeline')} onClose={onClose} foot={<>
-    <button type="button" className="btn" onClick={onClose}>{words.label.cancel}</button>
+  return <Sheet title={t('Import Timeline')} onClose={close} foot={<>
+    {pending && <progress max={progress?.total || 1} value={progress?.done} aria-label={t('Import')} />}
+    <button type="button" className="btn" onClick={close}>{words.label.cancel}</button>
     <button type="button" className="btn btn-main" disabled={pending || badStart} onClick={() => void submit()} data-test="import-timeline-go">{t('Import')}</button>
   </>}>
     <form className="exchange-dialog" onSubmit={event => void submit(event)} data-test="import-timeline">

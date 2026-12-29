@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 from clavilux.fs import FS, Access
 from clavilux.kernel import Context
 from clavilux.session import Session
-from clavilux.session.store import workspace_key
+from clavilux.session.store import workspaces
 from clavilux.spelling import real
 from clavilux.spill import SPILL, Saved
 
@@ -184,7 +184,8 @@ class Local:
 
     def directory(self, cwd: Path) -> Path:
         """Return the directory that holds what was saved for a working directory."""
-        return self.root / workspace_key(cwd)
+        places = workspaces(self.root, cwd)
+        return places[0] if places[0].exists() else places[-1]
 
     def save_text(self, session: Session, cwd: Path, name: str, text: str) -> Saved:
         """Save a text, with its long lines broken. This blocks."""
@@ -199,6 +200,22 @@ class Local:
             with contextlib.suppress(OSError):
                 Path(file.locator).unlink()
             raise
+
+    def forget_session(self, cwd: Path, session_id: str) -> None:
+        """Delete regular spill files for a session that was explicitly deleted."""
+        workspace = self.directory(cwd)
+        directory = workspace / session_id
+        if directory.parent != workspace or session_id in {"", ".", ".."}:
+            raise ValueError("Invalid spill directory")
+        if not directory.exists():
+            return
+        if real(directory) != directory.absolute():
+            raise OSError("Refusing to follow a linked spill directory.")
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_file(follow_symlinks=False):
+                    Path(entry.path).unlink()
+        directory.rmdir()
 
     def open(self, session: Session, cwd: Path, name: str) -> _File:
         """Make a file for something that comes in pieces. Its long lines are broken too."""

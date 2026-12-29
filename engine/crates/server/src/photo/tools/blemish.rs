@@ -113,13 +113,28 @@ impl Blemish {
         at: [f64; 2],
         alt: bool,
     ) -> Result<Changed, ToolRefusal> {
+        let Some(after) = clicked(
+            beauty_of(context.look).map(|(_, beauty)| beauty),
+            at,
+            self.size / 2.0,
+            alt,
+        ) else {
+            return Ok(Changed::Nothing);
+        };
+        self.replace(context, after)
+    }
+
+    fn replace(&self, context: &ToolContext<'_>, after: Beauty) -> Result<Changed, ToolRefusal> {
         let found = beauty_of(context.look);
+        if found.is_some_and(|(layer, _)| !layer.visible) {
+            return Err(refusal(
+                "layer_hidden",
+                "show the beauty layer before editing it",
+            ));
+        }
         if found.is_some_and(|(layer, _)| layer.locked) {
             return Err(refusal("layer_locked", "the beauty layer is locked"));
         }
-        let Some(after) = clicked(found.map(|(_, beauty)| beauty), at, self.size / 2.0, alt) else {
-            return Ok(Changed::Nothing);
-        };
         let op = changed_op(
             context.photo,
             found.map(|(layer, _)| layer.id.as_str()),
@@ -143,6 +158,10 @@ impl Tool for Blemish {
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
         match event.kind {
+            PointerKind::Leave => {
+                self.hover = None;
+                Ok(Changed::Marks)
+            }
             PointerKind::Move => {
                 self.hover = Some(event.at);
                 // The rings follow the warps as they are now, where they changed since the
@@ -151,6 +170,12 @@ impl Tool for Blemish {
                 Ok(Changed::Marks)
             }
             PointerKind::Down if event.button == Some(Button::Left) => {
+                let (width, height) = context.framing.output;
+                if !(0.0..f64::from(width)).contains(&event.output[0])
+                    || !(0.0..f64::from(height)).contains(&event.output[1])
+                {
+                    return Ok(Changed::Nothing);
+                }
                 self.hover = Some(event.at);
                 self.warps.refresh(context);
                 let at = self.warps.beneath(context.store, event.at);
@@ -171,9 +196,18 @@ impl Tool for Blemish {
 
     fn action(
         &mut self,
-        _context: &mut ToolContext<'_>,
-        _action: Action,
+        context: &mut ToolContext<'_>,
+        action: Action,
     ) -> Result<Changed, ToolRefusal> {
+        if action == Action::Reset {
+            if let Some((_, beauty)) = beauty_of(context.look) {
+                if !beauty.rejected.is_empty() {
+                    let mut after = beauty.clone();
+                    after.rejected.clear();
+                    return self.replace(context, after);
+                }
+            }
+        }
         Ok(Changed::Nothing)
     }
 
@@ -238,6 +272,10 @@ fn clicked(before: Option<&Beauty>, at: [f64; 2], radius: f64, alt: bool) -> Opt
     let mut after = before.cloned().unwrap_or_else(plain);
     if after.spots.len() >= MOST_SPOTS {
         return None;
+    }
+    if let Some(index) = nearest(&after.rejected, at, radius) {
+        after.spots.push(after.rejected.remove(index));
+        return Some(after);
     }
     after.spots.push(Spot {
         x: at[0],
@@ -315,7 +353,7 @@ fn refusal(reason: &'static str, message: impl Into<String>) -> ToolRefusal {
 /// The warp layers shown above the beauty layer (above the background, where there is none) and
 /// below the grade layer, top down, as a click is taken through them.
 #[derive(Default)]
-struct Warps {
+pub(super) struct Warps {
     /// The layers that they were read from, as they were.
     read: Vec<Layer>,
     warps: Vec<Warp>,
@@ -386,19 +424,19 @@ impl Warps {
     }
 
     /// Read again where the warp layers of the look of `context` changed.
-    fn refresh(&mut self, context: &mut ToolContext<'_>) {
+    pub(super) fn refresh(&mut self, context: &mut ToolContext<'_>) {
         if warps_above(context.look) != self.read {
             *self = Warps::of(context);
         }
     }
 
     /// The point of the picture below every warp that point `at` (seen) shows.
-    fn beneath(&self, store: &Store, at: [f64; 2]) -> [f64; 2] {
+    pub(super) fn beneath(&self, store: &Store, at: [f64; 2]) -> [f64; 2] {
         self.warps.iter().fold(at, |at, warp| warp.taken(store, at))
     }
 
     /// Where point `at` of the picture below every warp is seen.
-    fn above(&self, store: &Store, at: [f64; 2]) -> [f64; 2] {
+    pub(super) fn above(&self, store: &Store, at: [f64; 2]) -> [f64; 2] {
         self.warps
             .iter()
             .rev()

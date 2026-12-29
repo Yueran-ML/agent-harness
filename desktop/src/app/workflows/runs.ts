@@ -69,9 +69,10 @@ export function grouped(run: WorkflowRun, rows: WorkflowAgent[]): { phase: Workf
 }
 
 export function moneyText(spent: Record<string, number>): string {
-  const symbols: Record<string, string> = { USD: '$', CNY: '¥', EUR: '€' };
+  const symbols: Record<string, string> = { USD: '$', CNY: 'CNY ', EUR: '€' };
   return Object.keys(spent).sort().map(currency => {
-    const number = spent[currency].toFixed(2);
+    const amount = spent[currency];
+    const number = amount !== 0 && Math.abs(amount) < 0.01 ? String(Number(amount.toPrecision(3))) : amount.toFixed(2);
     return Object.hasOwn(symbols, currency) ? `${symbols[currency]}${number}` : `${number} ${currency}`;
   }).join(' + ');
 }
@@ -89,6 +90,9 @@ const states: Record<WorkflowAgentState, WorkflowsLabel> = {
 export function statusKey(status: WorkflowStatus): WorkflowsLabel { return statuses[status]; }
 export function stateKey(state: WorkflowAgentState): WorkflowsLabel { return states[state]; }
 export function heldKey(held: WorkflowHeld): WorkflowsSentence {
+  if (held.code === 'SPEND_RECORDS') return 'Restore the usage records, then stop and resume this run.';
+  if (held.code === 'SPEND_UNKNOWN') return 'Some requests have no usage report. Continuing may exceed the budget for this task.';
+  if (held.code === 'SPEND_TOKENS') return 'The token ceiling was reached. Raise it to continue.';
   if (held.why === 'spend') return 'The run has spent its cap. Continue it with a higher cap, or stop it.';
   if (held.why === 'rate') return 'The model service keeps refusing requests as too many. The run goes on when you continue it.';
   return held.code === 'QUOTA'
@@ -103,7 +107,7 @@ export type PendingRunQuestion = PendingApproval & { run_id: string };
 export interface RunActions {
   onStop(id: string): void;
   onPause(id: string): void;
-  onContinue(id: string, caps?: Record<string, number>): void;
+  onContinue(id: string, caps?: Record<string, number>, options?: { fallback_tokens?: number; acknowledge_unknown?: boolean }): void;
   onResume(id: string): void;
   onSkip(id: string, key: string): void;
 }
@@ -118,11 +122,14 @@ export interface RunQuestionsProps {
   onSkip(runId: string, key: string): void;
 }
 export interface WorkflowsViewProps extends RunActions {
+  pendingRun?: string | null;
   state: RunsState; detail: WorkflowDetail | null; questions: PendingRunQuestion[];
   tasks: Readonly<Record<string, string>>; onOpen(id: string): void;
   onAnswer(id: RpcId, outcome: 'allowed-once' | 'rejected', forRun: boolean): void;
 }
 export interface CloseRunsProps {
-  runs: WorkflowRun[]; reason: 'close' | 'project' | 'chat';
+  work?: { agent: boolean; jobs?: string[]; exports: string[]; unsent: boolean; schedules: string[]; saveFailed: boolean } | null;
+  runs: WorkflowRun[]; reason: 'close' | 'project' | 'chat' | 'restart';
+  stopping?: boolean; error?: string | null;
   onCancel(): void; onStopAndContinue(): void;
 }

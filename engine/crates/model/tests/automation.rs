@@ -1078,6 +1078,34 @@ fn a_lane_drawn_may_jump_and_has_no_point_out_of_its_range_nor_a_tolerance_under
 // Clearing.
 
 #[test]
+fn resetting_a_frequency_lane_preserves_the_selected_eq_range() {
+    use clavilux_model::audio::fx::EqRange;
+    let mut project = project();
+    // Only the four inner bands have a selectable frequency range.
+    let band = &mut project.timelines[0].tracks[1].audio.strip.eq.bands[1];
+    band.range = Some(EqRange::High);
+    band.freq = 3500.0;
+    let mut points = lane(&[(0, 4000.0)], "continuous");
+    points["scale"] = json!("log");
+    op(
+        &mut project,
+        set_lane(json!({"track": "A1"}), "eq.1.freq", points),
+    );
+    edit(
+        &mut project,
+        json!({
+            "edit": "clear_lanes", "timeline": "t1", "of": {"track": "A1"},
+            "then": "reset", "at": ms(0)
+        }),
+    );
+    let audio = &project.timelines[0].tracks[1].audio;
+    assert!(audio.lanes.is_empty());
+    assert_eq!(audio.strip.eq.bands[1].range, Some(EqRange::High));
+    assert_eq!(audio.strip.eq.bands[1].freq, EqRange::High.bounds().0);
+    project.validate().unwrap();
+}
+
+#[test]
 fn lanes_cleared_leave_their_settings_as_set_reset_or_held() {
     let mut project = project();
     op(

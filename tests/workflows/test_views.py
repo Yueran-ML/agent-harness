@@ -49,6 +49,8 @@ def test_summary_has_exact_protocol_fields_currency_maps_and_json_arrays(tmp_pat
     data = view.to_json()
     assert set(data) == {
         "run_id",
+        "archived",
+        "cause",
         "session_id",
         "call_id",
         "name",
@@ -121,7 +123,7 @@ def test_phases_follow_meta_then_first_use_then_unphased(tmp_path: Path) -> None
         PhaseView("Empty", "", 0, 0, 0, 0, 0),
         PhaseView("Dynamic", "", 3, 3, 0, 0, 0),
         PhaseView("Next", "", 1, 0, 0, 0, 1),
-        PhaseView("Agents", "", 1, 0, 0, 1, 0),
+        PhaseView("Agents", "", 1, 0, 0, 0, 0, interrupted=1),
     )
     assert view.counts.interrupted == 1
     assert view.to_json()["status"] == "interrupted"

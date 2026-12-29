@@ -89,17 +89,23 @@ pub(super) fn run(
     let vectors = vectors(context, found.media, &music)?;
     let jumps = music::jumps(&music, &vectors);
     let target = seconds(length, found.timeline.rate);
-    let plans = music::plans(&music, &jumps, target, music::MOST_PLANS * 2);
+    let plans = music::planned(&music, &jumps, target, music::MOST_PLANS * 2, &mut || {
+        !context.cancelled()
+    })
+    .ok_or_else(cancelled)?;
     (context.progress)(progress(WRITING, 0.0));
     let options = options(&project, &found, &plans);
     (context.progress)(progress(WRITING, 1.0));
-    let result = json!({
+    let mut result = json!({
         "options": options,
         "revision": revision,
         "bpm": reference.bpm,
         "meter": reference.meter,
         "made": made.is_some(),
     });
+    if options.is_empty() && !plans.is_empty() {
+        result["reason"] = json!("no_room");
+    }
     Ok(JobOutcome {
         changes: made.into_iter().collect(),
         check: found.check(&project),

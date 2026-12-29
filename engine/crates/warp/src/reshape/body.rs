@@ -197,7 +197,14 @@ pub fn warp(
         .collect();
     let weights = protect::weights(&own, &others, window, cell, reach);
     let mut part = slimmed(&bones, &weights, value, caps);
-    let height = f64::from(bounds.rows()) * cell;
+    let [dx, dy] = [
+        shoulders.1[0] - shoulders.0[0],
+        shoulders.1[1] - shoulders.0[1],
+    ];
+    // Project the stored mask window onto the normal to the shoulder line.
+    let height = (dy.abs() * f64::from(bounds.columns()) + dx.abs() * f64::from(bounds.rows()))
+        / dx.hypot(dy)
+        * cell;
     let lines = lines_about(&weights, height, pictures);
     if settings.protect >= protect::LINES {
         protect::straighten(&mut part.field, window, cell, &lines, NEAR_LINE * reach);

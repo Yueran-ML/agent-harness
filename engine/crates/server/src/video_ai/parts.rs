@@ -9,8 +9,9 @@
 //! (video spec §2). Nothing reaches the parts through a global: the server's tests run several
 //! engines in one process.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// What of the engine the video jobs, the draw paths and the mixer hold, so that they hold no
 /// `&Engine`: made once by `Engine::video_parts`, within the runtime of the engine.
@@ -53,20 +54,56 @@ pub struct VideoParts {
 /// through it answers that the hooks are off (none) until [`Hooks::attach`], and again once the
 /// engine is gone. Its clones share what it is attached to.
 #[derive(Clone, Default)]
-pub struct Hooks(Arc<OnceLock<Weak<VideoParts>>>);
+pub struct Hooks {
+    parts: Arc<OnceLock<Weak<VideoParts>>>,
+    missing: Option<Arc<Mutex<BTreeSet<String>>>>,
+    pub(crate) cancelled: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
 
 impl Hooks {
+    /// Each export collects its own warnings, shared only with its frame readers.
+    pub(crate) fn for_export(&self, cancelled: Arc<std::sync::atomic::AtomicBool>) -> Self {
+        Self {
+            parts: Arc::clone(&self.parts),
+            missing: Some(Arc::default()),
+            cancelled: Some(cancelled),
+        }
+    }
+
+    pub(crate) fn missing_fill(&self, clip: &str) {
+        if let Some(missing) = &self.missing {
+            missing
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(clip.to_owned());
+        }
+    }
+
+    pub(crate) fn missing_fills(&self) -> Vec<String> {
+        self.missing
+            .as_ref()
+            .map(|missing| {
+                missing
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .iter()
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Attach the parts: every clone of the hooks reaches them from now on. Once; later it does
     /// nothing.
     pub fn attach(&self, parts: &Arc<VideoParts>) {
-        let _ = self.0.set(Arc::downgrade(parts));
+        let _ = self.parts.set(Arc::downgrade(parts));
     }
 
     /// The parts, where they are attached and the engine is still there; none while the hooks
     /// are off.
     #[must_use]
     pub fn parts(&self) -> Option<Arc<VideoParts>> {
-        self.0.get().and_then(Weak::upgrade)
+        self.parts.get().and_then(Weak::upgrade)
     }
 }
 

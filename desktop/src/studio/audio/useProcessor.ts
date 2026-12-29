@@ -52,12 +52,17 @@ export function useProcessor<M extends ProcessorModule>(props: ProcessorProps, m
   const start = (paths?:string|string[]) => {
     if(disabled)return false;
     if(recording){const wanted=typeof paths==='string'?[paths]:paths??parameters.filter(p=>p.path.startsWith(`${module}.`)).map(p=>p.path);touched.current=wanted.filter(path=>parameters.some(p=>p.path===path));snapshot.current=playback();if(!automation!.startBatch(values(snapshot.current,touched.current))){touched.current=[];return false;}setPreview(snapshot.current);return true;}
-    if(!gesture.start(changes(model)))return false;snapshot.current=model;setPreview(model);return true;
+    const base = gesture.busy() ? snapshot.current : model;
+    if (!gesture.start(changes(base))) return false;
+    snapshot.current = base;
+    setPreview(base);
+    return true;
   };
   const end=()=>{if(ownsTouch())automation!.end();else if(!recording)gesture.end();setPreview(null);touched.current=[];};
   const commit=(value:Settings,modifiers:Modifiers={})=>{
     if(disabled)return;
     if(recording){const paths=changed(value);if(paths.length)automation!.instantBatch(values(value,paths));return;}
+    snapshot.current = value;
     gesture.commit(changes(value,modifiers));
   };
   // A preset or a pasted setting (p. 121): written as automation while recording only under Write
@@ -65,6 +70,7 @@ export function useProcessor<M extends ProcessorModule>(props: ProcessorProps, m
   const paste=(value:Settings,modifiers:Modifiers={})=>{
     if(disabled)return;
     if(recording&&automation?.writeOnPaste){commit(value,modifiers);return;}
+    snapshot.current = value;
     gesture.commit(changes(value,modifiers));
   };
   return { paste, value: recording&&ownsTouch()?preview??playback():gesture.active()?preview??model:playback(), model, disabled, recording, problem: problem ?? parameterProblem,

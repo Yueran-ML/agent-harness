@@ -124,14 +124,52 @@ impl CardOps {
     /// # Errors
     /// OCIO's, where its shader cannot be made nor a cube baked of it.
     pub fn op(&self, processor: &Processor) -> Result<Option<ColorOp>, Error> {
-        let key = processor.cache_id();
+        self.op_from(processor, None, |why| {
+            eprintln!("OCIO shader fallback: {why}");
+        })
+    }
+
+    /// Make the fallback cube in the source encoding and report why it was needed.
+    ///
+    /// # Errors
+    /// OCIO could not translate or bake the requested transform.
+    pub fn op_from(
+        &self,
+        processor: &Processor,
+        source: Option<(&Config, &str)>,
+        report: impl FnOnce(&str),
+    ) -> Result<Option<ColorOp>, Error> {
+        let key = format!(
+            "{:?}:{}",
+            source.map(|(_, space)| space),
+            processor.cache_id()
+        );
         if let Some(made) = self.made().get(&key) {
             return Ok(made.clone());
         }
         let op = if processor.is_noop() {
             None
         } else {
-            Some(op_of(&self.gpu, &processor.gpu(&options())?))
+            let mut settings = options();
+            let op = match processor.translated(settings.format)? {
+                Ok(op) => op,
+                Err(why) => {
+                    report(&format!("{why:?}"));
+                    if let Some((config, name)) = source {
+                        if config.color_spaces()?.iter().any(|space| {
+                            (space.name == name || space.aliases.iter().any(|alias| alias == name))
+                                && matches!(
+                                    space.encoding.as_str(),
+                                    "scene-linear" | "display-linear"
+                                )
+                        }) {
+                            settings.bake.shaper = clavilux_ocio::gpu::Shaper::Log;
+                        }
+                    }
+                    processor.baked(&settings.bake, settings.format)?
+                }
+            };
+            Some(op_of(&self.gpu, &op))
         };
         Ok(self.made().entry(key).or_insert(op).clone())
     }

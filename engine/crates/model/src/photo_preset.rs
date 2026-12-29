@@ -46,8 +46,8 @@
 //! preset left them ([`is_live`]): each slider that it sets at its value for the amount, and each
 //! of its nodes in the grade with the settings that it gave it (or, at 0, none of them there).
 //! Everything else of the grade may change meanwhile: another slider, a node of the Color page.
-//! Once a part of the preset is changed by hand, the amount stays as it is, and the next preset
-//! is put over the look as it is then.
+//! A manual slider change becomes the base for the next preset. The old nodes are
+//! removed if they are unchanged. Manually edited nodes stay in the grade.
 //!
 //! A preset applied while the last one is so is put in its place: the last one's sliders go back
 //! to what they were and its nodes are taken away before the new one is applied, so that trying
@@ -154,7 +154,7 @@ impl PresetLook {
     ///
     /// # Errors
     /// It sets nothing, sets no slider while it has `basic`, or has a grade of no node, of more
-    /// than [`MOST_NODES`] or not complete (`out_of_range`, `look`); a slider is out of its bounds
+    /// than [`MOST_NODES`] (`look_nodes`) or not complete (`look_incomplete`); a slider is out of its bounds
     /// (`out_of_range`, named as it is written); a node of its grade is not one (as a grade
     /// refuses it), is of the Photo tab (`photo_node`), has keys (`photo_keys`) or a tracked
     /// window (`photo_tracking`).
@@ -170,14 +170,19 @@ impl PresetLook {
             basic.applied_to(&Basic::default()).check()?;
         }
         if let Some(grade) = &self.grade {
-            if grade.nodes.is_empty() || grade.nodes.len() > MOST_NODES {
+            if grade.nodes.is_empty() {
                 return Err(wrong());
+            }
+            if grade.nodes.len() > MOST_NODES {
+                return Err(OpError::OutOfRange { what: "look_nodes" });
             }
             grade.check()?;
             check_off_photos(grade)?;
             crate::photo::check_grade(grade)?;
             if !grade.is_complete() {
-                return Err(wrong());
+                return Err(OpError::OutOfRange {
+                    what: "look_incomplete",
+                });
             }
         }
         Ok(())
@@ -460,14 +465,20 @@ pub fn is_live(grade: &Grade, applied: &AppliedPreset) -> bool {
             }
         }
     }
+    nodes_live(grade, applied)
+}
+
+fn nodes_live(grade: &Grade, applied: &AppliedPreset) -> bool {
     let Some(nodes) = &applied.look.grade else {
         return true;
     };
-    if applied.amount <= 0.0 {
-        return nodes
+    if applied.amount <= 0.0
+        && nodes
             .nodes
             .iter()
-            .all(|node| grade.node(&node.id).is_none());
+            .all(|node| grade.node(&node.id).is_none())
+    {
+        return true;
     }
     nodes.nodes.iter().all(|node| {
         grade
@@ -484,11 +495,7 @@ pub fn stripped(grade: &Grade, applied: &AppliedPreset, id: &str) -> Grade {
         Some(_) => with_sliders(grade, &applied.base, id),
         None => grade.clone(),
     };
-    if applied.amount > 0.0 {
-        without_nodes(&grade, &applied.look.node_ids())
-    } else {
-        grade
-    }
+    without_nodes(&grade, &applied.look.node_ids())
 }
 
 /// What a version whose grade is `grade` and whose last preset is `last` becomes as the preset
@@ -505,6 +512,7 @@ pub fn applied(
 ) -> (Grade, AppliedPreset) {
     let start = match last {
         Some(last) if is_live(grade, last) => stripped(grade, last, id),
+        Some(last) if nodes_live(grade, last) => without_nodes(grade, &last.look.node_ids()),
         _ => grade.clone(),
     };
     let base = base_of(&start, look);
@@ -524,8 +532,8 @@ pub fn applied(
 }
 
 /// `grade`, in which the preset `applied` [`is_live`], with the preset at `amount` in place of
-/// its own: its sliders at their values for `amount`, and its nodes at `amount`; taken away at 0,
-/// put after the grade's nodes again from 0. A node of the Photo tab that is to be made is `id`.
+/// its own: its sliders at their values for `amount`, and its nodes at `amount`; muted at 0,
+/// keeping the existing node order. A node of the Photo tab that is to be made is `id`.
 #[must_use]
 pub fn retuned(grade: &Grade, applied: &AppliedPreset, amount: f64, id: &str) -> Grade {
     let mut made = match &applied.look.basic {
@@ -535,19 +543,19 @@ pub fn retuned(grade: &Grade, applied: &AppliedPreset, amount: f64, id: &str) ->
     let Some(nodes) = &applied.look.grade else {
         return made;
     };
-    match (applied.amount > 0.0, amount > 0.0) {
-        (true, true) => {
-            for node in &nodes.nodes {
-                if let Some(at) = made.position(&node.id) {
-                    made.nodes[at].kind = at_amount(node, amount).kind;
-                }
-            }
-            made
-        }
-        (true, false) => without_nodes(&made, &applied.look.node_ids()),
-        (false, true) => with_nodes(made, &applied.look, amount),
-        (false, false) => made,
+    if nodes
+        .nodes
+        .iter()
+        .all(|node| made.position(&node.id).is_none())
+    {
+        return with_nodes(made, &applied.look, amount);
     }
+    for node in &nodes.nodes {
+        if let Some(at) = made.position(&node.id) {
+            made.nodes[at].kind = at_amount(node, amount).kind;
+        }
+    }
+    made
 }
 
 /// The node of `before` whose settings `after` changes while it is locked, where there is one: a

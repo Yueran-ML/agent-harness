@@ -147,7 +147,8 @@ pub fn read(path: &Path) -> Option<Original> {
         .continue_on_error(true)
         .read_from_container(&mut reader)
         .or_else(|error| error.distill_partial_result(|_| {}))
-        .ok()?;
+        .ok()
+        .or_else(|| clavilux_media::lens::facts::raw_exif(path))?;
     if !clavilux_media::photo::exif_bounded(&exif) {
         return None;
     }
@@ -203,7 +204,7 @@ pub fn tree(
     for field in original.map_or(&[][..], |original| original.fields.as_slice()) {
         let number = field.tag.number();
         let kept = match field.tag.context() {
-            Context::Tiff => !NOT_KEPT_MAIN.contains(&number),
+            Context::Tiff => !NOT_KEPT_MAIN.contains(&number) && !(50706..=52000).contains(&number),
             Context::Exif => !NOT_KEPT_EXIF.contains(&number) && (maker_note || number != 37500),
             Context::Interop => !NOT_KEPT_INTEROP.contains(&number),
             Context::Gps => !gps_replaced,

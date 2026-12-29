@@ -1,4 +1,5 @@
 import type { ChannelMap, Clip, Media, Rate, Track } from '../engine';
+import { NestedSound } from './NestedSound';
 import { Waveform } from './Waveform';
 import { binsOf, type Waveforms } from './waveforms';
 
@@ -31,6 +32,8 @@ export function ChannelWaveform({ clip, track, media, index, rate, from, to, sca
 }) {
   const drawing = channelWaveform(clip, track, media, index);
   if (drawing.silent) return null;
+  if (clip.source.kind === 'nested') return <NestedSound clip={clip} rate={rate} from={from} to={to} waves={waves}
+    scale={scale} channel={drawing.channel} gain={gain * drawing.gain} />;
   return media && clip.source.kind === 'media' ? <Waveform cache={waves} media={media.id} clip={clip} rate={rate}
     scale={scale} from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)}
     channel={drawing.channel} gain={gain * drawing.gain} stream={drawing.stream} mix={drawing.mix} remix={drawing.remix} length={binsOf(media)} /> : null;

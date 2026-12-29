@@ -90,9 +90,21 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
 /// # Errors
 /// As [`probe`].
 pub fn probe_in(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
+    probe_reporting(registry, path, &mut Vec::new())
+}
+
+/// Probe once, collecting import warnings without changing the saved project schema.
+///
+/// # Errors
+/// As for [`probe_in`].
+pub fn probe_reporting(
+    registry: &Registry,
+    path: &Path,
+    warnings: &mut Vec<String>,
+) -> Result<Facts, MediaError> {
     let route = registry.route(path);
     if matches!(route, Route::Libav) {
-        return probe_libav(registry, path);
+        return probe_libav(registry, path, warnings);
     }
     // What is not there is not there, whatever would read it.
     checked(path)?;
@@ -102,14 +114,18 @@ pub fn probe_in(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
     match route {
         Route::Raw(source) => Ok(source.probe(path)?.facts),
         Route::Needs(known, problem) => Err(raw::needed(known, problem)),
-        Route::Libav => probe_libav(registry, path),
+        Route::Libav => probe_libav(registry, path, warnings),
     }
 }
 
 /// What a file that libav opens holds: of `ProRes` RAW ([`crate::prores_raw`]), what its source
 /// says, or the refusal of `registry` where that source cannot be used (switched off, or a libav
 /// before FFmpeg 9, whose decoder cannot be developed from); of any other, as libav finds it.
-fn probe_libav(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
+fn probe_libav(
+    registry: &Registry,
+    path: &Path,
+    warnings: &mut Vec<String>,
+) -> Result<Facts, MediaError> {
     let input = open(path)?;
     let codec = video_stream(&input)?
         .and_then(|index| input.stream(index))
@@ -122,7 +138,88 @@ fn probe_libav(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
             Route::Libav => libav_facts(path),
         };
     }
-    facts_of(input, path)
+    if let Some(video) = video_stream(&input)?.and_then(|index| input.stream(index)) {
+        let info = ffi::parameters(&video);
+        let (width, height) = info.pixel_aspect;
+        if width > 0 && height > 0 && width != height {
+            warnings.push(format!("pixel_aspect:{width}/{height}"));
+        }
+        if info.interlaced {
+            warnings.push("interlaced".into());
+        }
+    }
+    if let Some(stream) = input.streams().find(|stream| {
+        stream.parameters().medium() == Type::Audio
+            && ff::decoder::find(stream.parameters().id()).is_none()
+    }) {
+        let codec = stream.parameters().id().name();
+        if codec != "none" {
+            warnings.push(format!("audio_codec:{codec}"));
+        }
+    }
+    let still_profile = if crate::photo::still_heif(path).is_some() {
+        let grid = crate::photo::heif_shown(&input)?;
+        if input.streams().any(|stream| {
+            stream.parameters().medium() == Type::Video
+                && !grid.tiles.iter().any(|tile| tile.0 == stream.index())
+                && !stream
+                    .disposition()
+                    .contains(ff::format::stream::Disposition::ATTACHED_PIC)
+        }) {
+            warnings.push("heif_auxiliary".into());
+        }
+        grid.attached.icc
+    } else if is_still(&input) {
+        raster_profile(path)
+    } else {
+        None
+    };
+    let mut facts = facts_of(input, path)?;
+    if let Some(profile) = still_profile {
+        if let Some((color, primaries)) = facts
+            .video
+            .as_mut()
+            .and_then(|video| video.color.as_mut())
+            .zip(profile_primaries(&profile))
+        {
+            color.primaries = primaries;
+            color.transfer = 13;
+        } else {
+            warnings.push("still_icc".into());
+        }
+    }
+    Ok(facts)
+}
+
+// Read metadata without allocating a second decoded image at import.
+fn raster_profile(path: &Path) -> Option<Vec<u8>> {
+    use image::ImageDecoder as _;
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
+    decoder
+        .icc_profile()
+        .ok()?
+        .filter(|bytes| !bytes.is_empty())
+}
+
+// Only label profiles with a matching transfer and gamut in the timeline model.
+// Adobe RGB and custom profiles are still honoured in the photo editor.
+fn profile_primaries(bytes: &[u8]) -> Option<u8> {
+    use moxcms::{ColorProfile, ProfileText};
+    let profile = ColorProfile::new_from_slice(bytes).ok()?;
+    let name = match profile.description? {
+        ProfileText::PlainString(name) => name,
+        ProfileText::Localizable(names) => names.into_iter().next()?.value,
+        ProfileText::Description(name) => name.ascii_string,
+    };
+    match name.trim_matches([' ', '\0']).to_ascii_lowercase().as_str() {
+        "display p3" | "display-p3" => Some(12),
+        "srgb" | "srgb iec61966-2.1" | "srgb iec61966-2-1" => Some(1),
+        _ => None,
+    }
 }
 
 /// What a file holds, as libav finds it, whatever reads its picture: the facts that the source of
@@ -134,15 +231,23 @@ pub(crate) fn libav_facts(path: &Path) -> Result<Facts, MediaError> {
 /// What a file that libav opened (`input`, of the file at `path`) holds, as libav finds it.
 fn facts_of(mut input: Input, path: &Path) -> Result<Facts, MediaError> {
     let video = video_stream(&input)?;
-    let audio = input
-        .streams()
-        .best(Type::Audio)
-        .filter(|stream| ff::decoder::find(stream.parameters().id()).is_some())
-        .map(|stream| stream.index());
-    let timed = video.or(audio).ok_or(MediaError::NoStreams)?;
+    let audio = sound_stream(&input);
+    let timed = video.or(audio).ok_or_else(|| {
+        input
+            .streams()
+            .find(|stream| stream.parameters().medium() == Type::Audio)
+            .map_or(MediaError::NoStreams, |stream| {
+                MediaError::Unsupported(format!(
+                    "no decoder for audio codec {}",
+                    stream.parameters().id().name()
+                ))
+            })
+    })?;
     let stream_of = |index: usize| input.stream(index).ok_or(MediaError::NoStreams);
     let picture_at = video;
-    let mut video = video.map(|index| picture(&stream_of(index)?)).transpose()?;
+    let mut video = video
+        .map(|index| picture(&stream_of(index)?, path))
+        .transpose()?;
     if let Some(video) = &mut video {
         video.still = is_still(&input);
         if let Some(orientation) = still_orientation(&input, path) {
@@ -374,8 +479,11 @@ pub(crate) fn sound_stream(input: &Input) -> Option<usize> {
     input
         .streams()
         .best(Type::Audio)
-        .filter(|stream| ff::decoder::find(stream.parameters().id()).is_some())
+        .filter(|stream| {
+            ff::decoder::find(stream.parameters().id()).is_some() && sound(stream).is_ok()
+        })
         .map(|stream| stream.index())
+        .or_else(|| sound_streams(input).first().map(|stream| stream.index))
 }
 
 /// `index`, if it is the index of a stream of sound of a file that this build of libav can
@@ -682,9 +790,41 @@ pub(crate) fn video_stream(input: &Input) -> Result<Option<usize>, MediaError> {
 }
 
 /// The rate of the frames of a picture (see the crate's doc).
-pub(crate) fn rate(stream: &Stream) -> Option<Rate> {
+pub(crate) fn rate(stream: &Stream, path: &Path) -> Option<Rate> {
     let pair = |rational: ff::Rational| (rational.numerator(), rational.denominator());
-    timing::rate_of(pair(stream.rate()), pair(stream.avg_frame_rate()))
+    let declared = timing::rate_of(pair(stream.rate()), pair(stream.avg_frame_rate()));
+    let rate = declared?;
+    if u64::from(rate.num) <= 240 * u64::from(rate.den) {
+        return Some(rate);
+    }
+    // Some WebM files give the timestamp clock as r_frame_rate. Measure the
+    // presentation cadence on a separate input to leave the decoder at the start.
+    let mut input = open(path).ok()?;
+    let (num, den) = base(stream).ok()?;
+    let mut times = Vec::new();
+    for _ in 0..512 {
+        let mut packet = ff::Packet::empty();
+        if packet.read(&mut input).is_err() {
+            break;
+        }
+        if packet.stream() == stream.index() {
+            if let Some(pts) = packet.pts() {
+                times.push(pts);
+            }
+            if times.len() == 48 {
+                break;
+            }
+        }
+    }
+    times.sort_unstable();
+    times.dedup();
+    let span = times.last()?.checked_sub(*times.first()?)?;
+    let count = i64::try_from(times.len()).ok()? - 1;
+    let measured = (
+        i32::try_from(count.checked_mul(den)?).ok()?,
+        i32::try_from(span.checked_mul(num)?).ok()?,
+    );
+    timing::rate_of((0, 1), measured)
 }
 
 /// The time base of a stream as `(num, den)`, both above 0.
@@ -714,6 +854,19 @@ fn duration(input: &mut Input, index: usize, rate: Option<Rate>) -> Result<Time,
     };
     let ticks = i64::try_from(i128::from(ticks) * i128::from(num))
         .map_err(|_| MediaError::Unsupported("it lasts too long".into()))?;
+    // The last packet's timestamp and duration are separately rounded to stream ticks.
+    // Restore one missing tick at a frame boundary without rounding a partial frame up.
+    let ticks = rate.map_or(ticks, |fps| {
+        let frame_units = i128::from(scale) * i128::from(fps.den);
+        let places = i128::from(ticks) * i128::from(fps.num);
+        let frames = (places + frame_units / 2) / frame_units;
+        let end = fps.ticks_of(i64::try_from(frames).unwrap_or(i64::MAX), scale);
+        if end > ticks && end - ticks <= num {
+            end
+        } else {
+            ticks
+        }
+    });
     Ok(Time { ticks, scale })
 }
 
@@ -777,7 +930,7 @@ fn end_of(input: &mut Input, index: usize, rate: Option<Rate>) -> Result<i64, Me
 }
 
 /// The picture of a file.
-fn picture(stream: &Stream) -> Result<VideoFacts, MediaError> {
+fn picture(stream: &Stream, path: &Path) -> Result<VideoFacts, MediaError> {
     let parameters = ffi::parameters(stream);
     let (Ok(width), Ok(height)) = (
         u32::try_from(parameters.width),
@@ -788,7 +941,7 @@ fn picture(stream: &Stream) -> Result<VideoFacts, MediaError> {
     if width == 0 || height == 0 {
         return Err(MediaError::Unsupported("its picture has no size".into()));
     }
-    let rate = rate(stream)
+    let rate = rate(stream, path)
         .ok_or_else(|| MediaError::Unsupported("its picture has no rate of frames".into()))?;
     let bits = ffi::depth_of_number(parameters.format)
         .or_else(|| {

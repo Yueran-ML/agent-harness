@@ -57,7 +57,7 @@ _IN_ICLOUD = (
 )
 
 
-def plan_library(library: AppleLibrary) -> Plan:
+def plan_library(library: AppleLibrary, *, language: str = "zh-CN") -> Plan:
     """Plan the import of what was read of a library.
 
     It looks for the RAW of a pair on disk where the name that the database gives is not there,
@@ -65,6 +65,10 @@ def plan_library(library: AppleLibrary) -> Plan:
     RAWs of their pairs, so it is best run off the loop.
     """
     photos: list[PlannedPhoto] = []
+    label, hidden_album, people = {
+        "en": ("Apple edit", "Hidden (Apple)", "People/"),
+        "ja": ("Apple 編集", "非表示 (Apple)", "人物/"),
+    }.get(language, (APPLE_EDIT, HIDDEN_ALBUM, PEOPLE))
     videos: list[PlannedVideo] = []
     left_out = [Omitted(one.uuid, one.reason, "apple") for one in library.left_out]
     notes: list[str] = []
@@ -84,15 +88,19 @@ def plan_library(library: AppleLibrary) -> Plan:
         else:
             original = library.located(asset.original)
         if asset.kind == "video":
+            notes.append(
+                f"{name}: original video only. Apple edits, favourites, titles, keywords "
+                "and video album membership are not imported."
+            )
             videos.append(PlannedVideo(asset.uuid, name, original))
             continue
-        photos.append(_photo(library, asset, name, original, listings, notes))
+        photos.append(_photo(library, asset, name, original, listings, notes, label, people))
         if asset.hidden:
             hidden.append(asset.uuid)
     planned = {photo.key for photo in photos}
     albums = [_album(item, planned) for item in library.albums]
     if hidden:
-        albums.append(PlannedAlbum(HIDDEN_ALBUM, tuple(hidden)))
+        albums.append(PlannedAlbum(hidden_album, tuple(hidden)))
     return Plan(
         photos=tuple(photos),
         videos=tuple(videos),
@@ -109,11 +117,13 @@ def _photo(
     original: Path,
     listings: dict[Path, list[str]],
     notes: list[str],
+    label: str = APPLE_EDIT,
+    people: str = PEOPLE,
 ) -> PlannedPhoto:
     looks: tuple[PlannedLook, ...] = ()
     if asset.edited is not None:
         live = _located(library, asset.edited_live_video)
-        looks = (PlannedLook(APPLE_EDIT, library.located(asset.edited), live),)
+        looks = (PlannedLook(label, library.located(asset.edited), live),)
     elif asset.adjusted:
         notes.append(f"{name}: Apple's render of its edit is not in the library; it is left out")
     live_video = _live_video(library, asset)
@@ -142,7 +152,7 @@ def _photo(
         raw=raw,
         raw_original=asset.raw_original and raw is not None,
         flag="pick" if asset.favorite else "none",
-        keywords=(*asset.keywords, *(PEOPLE + person for person in asset.people)),
+        keywords=(*asset.keywords, *(people + person for person in asset.people)),
         title=asset.title,
         caption=asset.description,
         taken=None if captured is None else taken_of(captured.timestamp(), asset.utc_offset),

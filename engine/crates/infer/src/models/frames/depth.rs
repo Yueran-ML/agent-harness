@@ -8,7 +8,7 @@
 //! DA2-S takes `pixel_values` `[1, 3, h, w]`, the picture normalised by the means and the
 //! deviations of `ImageNet` at the size of [`da2_size`] (its short side 518 and each side a
 //! multiple of 14, as the model's own `image2tensor` sizes it), and gives `predicted_depth`
-//! `[1, h, w]`. VDA-S's encoder takes `image` `[1, 3, 518, 910]`, the picture stretched over it
+//! `[1, h, w]`. VDA-S's encoder takes `image` `[1, 3, 518, 910]`, the picture (padded for portrait)
 //! and normalised alike, and gives four features `f0` to `f3` `[1, 2405, 384]`; its head takes
 //! those of 32 pictures at once (`[32, 2405, 384]` each) and gives `depth` `[32, 1, 518, 910]`.
 //! Every depth is resized back to the size of its picture.
@@ -224,11 +224,26 @@ pub(crate) fn vda_with(
                 height,
                 data: depth.to_vec(),
             };
+            let (x, active) = portrait_width(picture, graphs.size);
+            let depth = if active < width {
+                crate::models::letterbox::cut(&depth, [x, 0, active, height])
+            } else {
+                depth
+            };
             resized(&depth, picture.width, picture.height)
         })
         .collect();
     agree(&mut depths, overlap);
     Ok(depths)
+}
+
+fn portrait_width<T>(picture: &Plane<T>, (width, height): (u32, u32)) -> (u32, u32) {
+    if picture.width >= picture.height || width <= height {
+        return (0, width);
+    }
+    let scaled = (f64::from(picture.width) * f64::from(height) / f64::from(picture.height)).round();
+    let active = (scaled as u32).clamp(1, width);
+    ((width - active) / 2, active)
 }
 
 /// The four features of each of `pictures` by the encoder of VDA-S (`run`), each feature of
@@ -242,7 +257,19 @@ fn encoded(
     let mut features: [Vec<f32>; 4] =
         std::array::from_fn(|_| Vec::with_capacity(graphs.window * count));
     for picture in pictures {
-        let stretched = resized(picture, graphs.size.0, graphs.size.1);
+        let (x, active) = portrait_width(picture, graphs.size);
+        let mut stretched = resized(picture, active, graphs.size.1);
+        if active < graphs.size.0 {
+            let mut padded = Plane::new(graphs.size.0, graphs.size.1, IMAGENET_MEAN);
+            for (from, to) in stretched
+                .data
+                .chunks_exact(active as usize)
+                .zip(padded.data.chunks_exact_mut(graphs.size.0 as usize))
+            {
+                to[x as usize..][..from.len()].copy_from_slice(from);
+            }
+            stretched = padded;
+        }
         let outputs = run(vec![nchw(&stretched, IMAGENET_MEAN, IMAGENET_DEVIATION)])?;
         for (nth, (feature, name)) in features.iter_mut().zip(FEATURES).enumerate() {
             let values = named(

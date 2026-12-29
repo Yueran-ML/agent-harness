@@ -308,6 +308,15 @@ async def test_ffmpeg_that_cannot_read_a_file_is_told(tmp_path: Path) -> None:
 # Saved voices
 
 
+def test_replacing_a_voice_requires_consent(tmp_path: Path) -> None:
+    original = voices.saved(tmp_path, "Calm", instruction="First")
+    with pytest.raises(VoiceError, match="already exists"):
+        voices.saved(tmp_path, "Calm", instruction="Second")
+    assert voices.voice_of(tmp_path, "Calm") == original
+    voices.saved(tmp_path, "Calm", instruction="Second", replace=True)
+    assert voices.voice_of(tmp_path, "Calm").instruction == "Second"
+
+
 def test_voices_are_saved_listed_and_deleted(tmp_path: Path) -> None:
     voice = Voice(tmp_path, runner=FakeRunner(), platform="wsl")
     assert voice.voices() == {"voices": []}

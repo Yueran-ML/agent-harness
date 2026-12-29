@@ -33,7 +33,7 @@ function common<T>(values: readonly T[]): T | undefined {
 }
 
 /**
- * The colour items of the menu of the media chosen, or none where the project is gone. `run` sends
+ * The colour items of the menu of the selected media, or none where the project is gone. `run` sends
  * the operations of one transaction; a choice that changes nothing sends nothing.
  */
 export function mediaColorItems(chosen: readonly Media[], settings: ColorSettings, labels: Messages['label']['studio']['media'],
@@ -41,6 +41,8 @@ export function mediaColorItems(chosen: readonly Media[], settings: ColorSetting
   // Media without a picture has no colour to set (the engine refuses it, `no_stream`).
   const pictures = chosen.filter(media => media.facts.video != null);
   const none = pictures.length === 0;
+  const cameraRaw = new Set(['prores_raw', 'braw', 'r3d', 'arriraw', 'cinemadng', 'camera_raw']);
+  const fixedInput = none || pictures.some(media => cameraRaw.has(media.facts.video?.codec ?? ''));
   const overrides = pictures.map(media => keptOverride(media));
   const sendTo = (each: (media: Media, index: number) => Partial<{ input: string | null; levels: DataLevels; lut: LutPair; inverse_drt: boolean }> | null) => {
     const ops: Op[] = [];
@@ -74,12 +76,12 @@ export function mediaColorItems(chosen: readonly Media[], settings: ColorSetting
       const gammaOf = common(pictures.map((_media, index) => (overrides[index].input === null || overrides[index].input === BYPASS
         ? null : splitSpace(base(index)).gamma)));
       const shownGamut = splitSpace(base(0)).gamut;
-      items.push({ id: 'input-space', label: labels.inputColorSpace, disabled: none, items: [
+      items.push({ id: 'input-space', label: labels.inputColorSpace, disabled: fixedInput, items: [
         ...top,
         ...SPLIT_GAMUTS.map(each => ({ id: `input-gamut-${each}`, label: each, checked: gamut === each,
           run: () => sendTo((_media, index) => ({ input: withGamut(base(index), each) })) })),
       ] });
-      items.push({ id: 'input-gamma', label: labels.inputGamma, disabled: none, items: gammasOf(shownGamut).map(each => ({
+      items.push({ id: 'input-gamma', label: labels.inputGamma, disabled: fixedInput, items: gammasOf(shownGamut).map(each => ({
         id: `input-gamma-${each}`, label: each, checked: gammaOf === each,
         run: () => sendTo((_media, index) => {
           const space = joinSpace(splitSpace(base(index)).gamut, each);
@@ -87,7 +89,7 @@ export function mediaColorItems(chosen: readonly Media[], settings: ColorSetting
         }),
       })) });
     } else {
-      items.push({ id: 'input-space', label: aces ? labels.acesInput : labels.inputColorSpace, disabled: none, items: [
+      items.push({ id: 'input-space', label: aces ? labels.acesInput : labels.inputColorSpace, disabled: fixedInput, items: [
         ...top,
         ...SPACES.map(space => ({ id: `input-${space}`, label: space, checked: input === space, run: () => sendTo(() => ({ input: space })) })),
       ] });

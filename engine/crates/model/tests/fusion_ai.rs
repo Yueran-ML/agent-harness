@@ -311,15 +311,19 @@ fn a_new_node_of_models_is_set_as_a_new_one_is_written_whole_and_read_back_the_s
             },
         })
     );
-    // A Depth Map, a Relight and an Object Removal are set as the effects of a corrector are, to
-    // the byte: one job and one maker of planes serve both pages.
+    // New nodes use the Color page lighting convention. The saved flag
+    // distinguishes them from older nodes read with their original lighting.
+    let relight = Relight {
+        color_lighting: true,
+        ..Relight::default()
+    };
     assert_eq!(
         NodeKind::new(Kind::DepthMap),
         NodeKind::DepthMap(Box::default())
     );
     assert_eq!(
         NodeKind::new(Kind::Relight),
-        NodeKind::Relight(Box::default())
+        NodeKind::Relight(Box::new(relight.clone()))
     );
     assert_eq!(
         NodeKind::new(Kind::ObjectRemoval),
@@ -327,7 +331,7 @@ fn a_new_node_of_models_is_set_as_a_new_one_is_written_whole_and_read_back_the_s
     );
     for (kind, effect) in [
         (Kind::DepthMap, NodeEffect::DepthMap(DepthMap::default())),
-        (Kind::Relight, NodeEffect::Relight(Box::default())),
+        (Kind::Relight, NodeEffect::Relight(Box::new(relight))),
         (
             Kind::ObjectRemoval,
             NodeEffect::ObjectRemoval(ObjectRemoval::default()),
@@ -343,11 +347,14 @@ fn a_new_node_of_models_is_set_as_a_new_one_is_written_whole_and_read_back_the_s
         let written = serde_json::to_value(&node).unwrap();
         assert_eq!(written["kind"], json!(kind.name()));
         assert_eq!(serde_json::from_value::<Node>(written).unwrap(), node);
-        // A setting that is left out is read as a new one has it; one that the kind has not is
-        // refused.
+        let expected = if kind == Kind::Relight {
+            NodeKind::Relight(Box::default())
+        } else {
+            node.kind.clone()
+        };
         assert_eq!(
             NodeKind::from_params(kind, json!({})).unwrap(),
-            node.kind,
+            expected,
             "{kind:?}"
         );
         assert!(
@@ -494,6 +501,7 @@ fn nodes_of_models_are_added_and_set_by_the_operations_and_read_back() {
     assert_eq!(
         **relight,
         Relight {
+            color_lighting: true,
             light: LightKind::Spot,
             position: [0.25, 0.25, 1.0],
             target: [0.5, 0.75],
@@ -796,7 +804,10 @@ fn a_frame_has_the_nodes_of_models_as_they_are_set_after_what_they_read() {
             input: Some(3),
             normals: Some(4),
             mask: None,
-            settings: Box::default(),
+            settings: Box::new(Relight {
+                color_lighting: true,
+                ..Relight::default()
+            }),
         }
     );
     assert_eq!(

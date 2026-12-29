@@ -43,6 +43,8 @@ class PhaseView:
     running: int
     failed: int
     queued: int
+    stopped: int = 0
+    interrupted: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +107,8 @@ class RunSummary:
     resumed_from: str | None
     resumed_by: str | None
     script: str
+    archived: bool = False
+    cause: str | None = None
 
     def to_json(self) -> dict[str, JsonValue]:
         """Use currency maps and JSON arrays, preserving every protocol field."""
@@ -171,8 +175,10 @@ def summary_of(record: RunRecord, *, here: bool) -> RunSummary:
                 len(states),
                 sum(state in {"done", "cached", "skipped"} for state in states),
                 sum(state in {"starting", "running", "waiting", "held"} for state in states),
-                sum(state in {"failed", "interrupted"} for state in states),
+                states.count("failed"),
                 states.count("queued"),
+                states.count("stopped"),
+                states.count("interrupted"),
             )
         )
     held = record.held
@@ -187,6 +193,7 @@ def summary_of(record: RunRecord, *, here: bool) -> RunSummary:
         if held is None
         else HeldView(held.why, held.service, held.said, held.resets_at, held.code),
         detail=record.detail,
+        cause=record.stop_cause,
         started_at=record.created_at if record.started_at is None else record.started_at,
         ended_at=record.ended_at,
         phases=tuple(phases),
@@ -210,5 +217,6 @@ def summary_of(record: RunRecord, *, here: bool) -> RunSummary:
         here=here,
         resumed_from=record.resumed_from,
         resumed_by=record.resumed_by,
+        archived=record.archived,
         script=record.script,
     )

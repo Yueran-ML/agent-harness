@@ -531,7 +531,7 @@ describe('the list of tasks', () => {
       const sheet = document.querySelector('dialog')!;
       expect(sheet.getAttribute('aria-label')).toBe('Delete the task');
       expect(one('task-delete-name').textContent).toBe('Release notes');
-      expect(sheet.textContent).toContain('Deleting it cannot be undone.');
+      expect(sheet.textContent).toContain('You cannot undo deletion. Attachments, long tool outputs, exported pages and file checkpoints may remain on disk.');
       // It begins at the answer that changes nothing.
       expect(document.activeElement?.textContent).toBe('Cancel');
       fireEvent.click(button('Cancel', sheet));
@@ -549,7 +549,7 @@ describe('the list of tasks', () => {
         deleteSession: vi.fn(async () => { throw new Error('The session is open in a conversation.'); }),
       });
       drawn(workspace);
-      menuOf(1);
+      menuOf(0);
       fireEvent.click(one('task-menu-delete'));
       await act(async () => { fireEvent.click(one('task-delete-yes')); });
       expect([...one('task-refused').querySelectorAll('p')].map(line => line.textContent))
@@ -1163,7 +1163,7 @@ describe('the settings', () => {
   });
 
   it('say where services are set up, in a window that can set up none', () => {
-    render(sheet(workspaceWith()));
+    render(sheet(workspaceWith({ mode: 'mock' })));
     expect(marked('services')).toEqual([]);
     expect(one('set-up-service').hasAttribute('disabled')).toBe(true);
     expect(document.body.textContent).toContain(unavailable);
@@ -1179,7 +1179,9 @@ describe('the settings', () => {
     render(sheet(workspace));
     await act(async () => { fireEvent.click(one('set-up-service')); });
     expect(vi.mocked(workspace.setUpService).mock.calls).toEqual([['deepseek', 'ja']]);
-    expect(one('set-up-service').hasAttribute('disabled')).toBe(true);
+    expect(one('set-up-service').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(one('set-up-service'));
+    expect(workspace.setUpService).toHaveBeenCalledTimes(1);
     // The window was closed and nothing was stored: nothing is asked for.
     await act(async () => { closeIt(null); });
     expect(one('set-up-service').hasAttribute('disabled')).toBe(false);
@@ -1189,7 +1191,7 @@ describe('the settings', () => {
   it('ask for a new start for as long as another service is chosen than the process talks to', () => {
     const workspace = workspaceWith({ services: listed('my-own') });
     const { rerender } = render(sheet(workspace));
-    expect(one('stored-note').querySelector('p')?.textContent).toBe('What was stored is used once Clavilux is started again.');
+    expect(one('stored-note').querySelector('p')?.textContent).toBe('New connections use these settings. An idle task reconnects automatically.');
     expect(services()).toContain('my-own | In use | http://10.0.0.5:8000/v1 | Key stored');
     // The model is still that of the service that the process talks to.
     expect(one('model-service').textContent).toBe('DeepSeek');
@@ -1243,7 +1245,7 @@ describe('the settings', () => {
     await act(async () => { closeIt({ listed: after }); });
     rerender(sheet({ ...atWorkNow, services: after }));
     expect(before.reconnect).not.toHaveBeenCalled();
-    expect(one('stored-note').textContent).toContain('started again');
+    expect(one('stored-note').textContent).toContain('An idle task reconnects automatically.');
     // A process that was started later greets anew, and knows what was stored.
     rerender(sheet({ ...before, services: after, hello: { ...before.hello! } }));
     expect(marked('stored-note')).toEqual([]);
@@ -1354,7 +1356,7 @@ describe('the settings', () => {
     expect(one('about-licences').textContent).toBe('Open the licenses');
     fireEvent.click(one('about-licences'));
     expect(openLicences).toHaveBeenCalledTimes(1);
-    expect(one('about').lastElementChild?.textContent).toBe('The licenses and notices of all that Clavilux brings are in this folder.');
+    expect(one('about').lastElementChild?.textContent).toBe('This folder contains the application licenses. Engine notices are in the adjacent engine/licenses folder.');
     // What the shell cannot open is said as the settings say what failed.
     const failing = { ...workspaceWith(), fail: vi.fn() };
     openLicences.mockRejectedValueOnce(new Error('No application opens it.'));

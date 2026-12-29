@@ -44,7 +44,7 @@ async def test_a_page_is_told_with_its_title_its_address_and_that_it_is_material
     said = await fetch.execute(FetchArgs(url=" https://example.com/ "), run(tmp_path))
 
     assert said == "\n".join(
-        ["Title: Moon", "Address: https://example.com/", MATERIAL, "", ("word " * 60).strip()]
+        [MATERIAL, "Address: https://example.com/", "Title: Moon", "", ("word " * 60).strip()]
     )
 
 
@@ -63,7 +63,7 @@ async def test_a_page_without_a_title_is_told_without_one(tmp_path: Path) -> Non
 
     said = await fetch.execute(FetchArgs(url="https://example.com/a.txt"), run(tmp_path))
 
-    assert said == "\n".join(["Address: https://example.com/a.txt", MATERIAL, "", "short"])
+    assert said == "\n".join([MATERIAL, "Address: https://example.com/a.txt", "", "short"])
 
 
 async def test_a_page_that_was_cut_says_so(tmp_path: Path) -> None:
@@ -102,11 +102,21 @@ async def test_results_are_numbered_with_their_addresses_and_lines(tmp_path: Pat
 
 
 async def test_a_search_that_finds_nothing_says_so(tmp_path: Path) -> None:
-    _, search = tools(tmp_path, httpx.MockTransport(responding(200, text="<p></p>")))
+    _, search = tools(
+        tmp_path, httpx.MockTransport(responding(200, text="<p>No results found</p>"))
+    )
 
     said = await search.execute(SearchArgs(query="nothing"), run(tmp_path))
 
     assert said == "The search for 'nothing' found nothing."
+
+
+async def test_a_search_page_without_recognizable_results_is_not_an_empty_result(
+    tmp_path: Path,
+) -> None:
+    _, search = tools(tmp_path, httpx.MockTransport(responding(200, text="<p></p>")))
+    with pytest.raises(ToolFailure, match="DuckDuckGo returned"):
+        await search.execute(SearchArgs(query="nothing"), run(tmp_path))
 
 
 async def test_a_kept_key_has_its_service_search(tmp_path: Path) -> None:

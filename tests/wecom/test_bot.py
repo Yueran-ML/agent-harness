@@ -5,7 +5,7 @@ import importlib.util
 import json
 import logging
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +65,7 @@ class Pauses:
 
     async def __call__(self, seconds: float) -> None:
         self.taken.append(seconds)
-        if seconds == 540.0:
+        if seconds == 510.0:
             await self.ends.wait()
         else:
             await asyncio.sleep(0)
@@ -245,7 +245,7 @@ async def test_the_packages_that_it_needs_are_named_where_one_is_missing(
     await rig.start()
 
     assert ended(rig) == 2
-    assert "'pip install clavilux[wecom]'" in capsys.readouterr().err
+    assert 'pip install "clavilux[wecom]"' in capsys.readouterr().err
 
 
 async def test_a_directory_of_what_the_program_keeps_that_cannot_be_made_ends_the_run(
@@ -465,11 +465,12 @@ async def test_the_one_who_sends_the_code_becomes_the_owner(rig: Rig) -> None:
     rig.say("hello", "m1", sender=STRANGER)
     rig.say("hello again", "m2", sender=STRANGER)
     rig.say(code, "m3", sender=OWNER)
-    await until(lambda: len(rig.replies()) == 2)
+    await until(lambda: len(rig.replies()) == 3)
 
     words = rig.assistant._words  # pyright: ignore[reportPrivateUsage,reportOptionalMemberAccess]
     assert rig.replies() == [
         ("req-m1", words.pair_please),
+        ("req-m2", words.pair_retry),
         ("req-m3", f"{words.paired}\n\n{words.help}"),
     ]
     kept = store.settings(rig.home)
@@ -496,7 +497,8 @@ async def test_the_code_is_given_up_after_too_many_wrong_tries(
     assert told.code is None
     rig.say("123456", "m9", sender=OWNER)
     await asyncio.sleep(0.05)
-    assert len(rig.replies()) == 1
+    assert len(rig.replies()) == 6
+    assert rig.replies()[-1][1].startswith("输入错误次数过多")
     assert "given up on after too many wrong tries" in capsys.readouterr().err
     await rig.stop()
 
@@ -699,12 +701,23 @@ async def test_a_turn_that_failed_says_so(rig: Rig) -> None:
 async def test_what_is_no_message_of_the_owner_to_the_bot_is_passed_over(
     rig: Rig, heard: dict[str, Any]
 ) -> None:
+    rig.harness.model.add(Reply(text="ok"))
     await paired(rig)
 
     rig.socket.tell(heard)
-    await asyncio.sleep(0.05)
+    rig.say("mine", "control")
+    await until(lambda: ("req-control", "ok") in rig.replies())
 
-    assert rig.answers() == []
+    if heard.get("headers", {}).get("req_id") == "req-m-blank":
+        assert rig.replies() == [
+            ("req-m-blank", "我现在只看得懂文字、语音和文本文件。"),
+            ("req-control", "ok"),
+        ]
+    else:
+        assert rig.replies() == [("req-control", "ok")]
+        assert all(request == "req-control" for request, *_ in rig.answers())
+    assert len(rig.harness.model.requests) == 1
+    assert asked_of(rig.harness.model.requests[0]) == "mine"
     await rig.stop()
 
 
@@ -741,7 +754,7 @@ async def test_messages_that_were_taken_cannot_be_written_down_is_said(
     await rig.stop()
 
 
-async def test_what_waited_when_the_program_ended_is_answered_in_a_message_of_its_own(
+async def test_what_waited_when_the_program_ended_requires_a_fresh_message(
     rig: Rig, harness: Harness
 ) -> None:
     rig.set_up(owner=OWNER, session_id="s-left")
@@ -753,10 +766,11 @@ async def test_what_waited_when_the_program_ended_is_answered_in_a_message_of_it
     harness.model.add(Reply(text="I am"))
 
     await rig.start()
-    await until(lambda: bool(rig.pushed()))
-
-    assert rig.pushed() == ["I am"]
-    assert rig.answers() == []
+    assert harness.model.requests == []
+    rig.say("are you online?", "new")
+    await until(lambda: len(rig.answers()) == 2)
+    assert rig.pushed() == []
+    assert rig.replies() == [("req-new", "I am")]
     await rig.stop()
 
 
@@ -841,8 +855,8 @@ async def test_an_answer_that_cannot_be_sent_at_all_is_said_in_the_status(
     await paired(rig)
 
     rig.say("hi", "m1")
-    await until(lambda: len(rig.socket.of(SEND)) == 4)
-    await asyncio.sleep(0.05)
+    await until(lambda: "an answer could not be sent to WeCom (message)" in caplog.text)
+    assert len(rig.socket.of(SEND)) == 4
 
     told = store.status(rig.home)
     assert told is not None
@@ -861,12 +875,15 @@ async def test_what_waits_on_the_side_when_the_assistant_stops_is_broken_off(
     rig.say("hi", "m1")
     await asyncio.wait_for(rig.harness.model.held(), timeout=5)
     # The answer was begun, and what ends it after nine minutes waits.
-    await until(lambda: 540.0 in rig.pauses.taken)
+    await until(lambda: 510.0 in rig.pauses.taken)
 
     stopped = await asyncio.wait_for(rig.stop(), timeout=5)
 
     assert isinstance(stopped, asyncio.CancelledError)
-    assert rig.answers() == [("req-m1", "stream", THINKING, False)]
+    assert rig.answers() == [
+        ("req-m1", "stream", THINKING, False),
+        ("req-m1", "stream", "（Clavilux 中途退出了，这次的回答没写完。）", True),
+    ]
 
 
 async def test_files_are_downloaded_by_a_client_of_their_own() -> None:
@@ -1035,7 +1052,7 @@ async def test_stop_with_one_answer_under_way_says_so_plainly(rig: Rig) -> None:
     await rig.stop()
 
 
-async def test_a_turn_from_before_a_new_start_that_is_stopped_says_nothing_more(
+async def test_a_turn_from_before_a_new_start_is_no_longer_running(
     rig: Rig, harness: Harness
 ) -> None:
     rig.set_up(owner=OWNER, session_id="s-left")
@@ -1046,13 +1063,13 @@ async def test_a_turn_from_before_a_new_start_that_is_stopped_says_nothing_more(
     await left.close()
     harness.model.add(Reply(text="never", hold=True))
     await rig.start()
-    await asyncio.wait_for(harness.model.held(), timeout=5)
+    assert harness.model.requests == []
 
     rig.say("/stop", "m1")
     await until(lambda: bool(rig.replies()))
     await asyncio.sleep(0.05)
 
-    assert rig.replies() == [("req-m1", "已停下。")]
+    assert rig.replies() == [("req-m1", "现在没有在写的回答。")]
     assert rig.pushed() == []
     await rig.stop()
 
@@ -1087,9 +1104,11 @@ async def test_skills_are_listed_and_one_is_deleted(rig: Rig) -> None:
     rig.say("/skills", "m5")
     await until(lambda: len(rig.replies()) == 5)
 
+    (backup,) = (rig.cwd / "skill-backups").iterdir()
+    assert (backup / "SKILL.md").read_bytes() == SKILL
     assert rig.replies() == [
         ("req-m1", "我有这些技能：\n\n- greet: Greets the user warmly."),
-        ("req-m2", "已删掉技能 greet。"),
+        ("req-m2", f"已删掉技能 greet。 已备份到 {backup}。"),
         ("req-m3", "我自己的技能目录里没有叫 greet 的技能。"),
         ("req-m4", "我自己的技能目录里没有叫 ? 的技能。"),
         ("req-m5", "还没有技能。把 SKILL.md 当文件发给我就能装上。"),
@@ -1151,7 +1170,9 @@ async def test_what_the_system_left_beside_a_skill_is_deleted_with_it(rig: Rig) 
     rig.say("/skills rm greet", "m1")
     await until(lambda: bool(rig.replies()))
 
-    assert rig.replies() == [("req-m1", "已删掉技能 greet。")]
+    (backup,) = (rig.cwd / "skill-backups").iterdir()
+    assert (backup / "SKILL.md").read_bytes() == SKILL
+    assert rig.replies() == [("req-m1", f"已删掉技能 greet。 已备份到 {backup}。")]
     assert not (skills / "greet").exists()
     await rig.stop()
 
@@ -1159,28 +1180,23 @@ async def test_what_the_system_left_beside_a_skill_is_deleted_with_it(rig: Rig) 
 async def test_a_skill_beside_which_the_system_left_what_cannot_be_deleted_is_kept(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.ERROR)
+    caplog.set_level(logging.WARNING)
     skills = await skilled(rig)
     (skills / "greet").mkdir(parents=True)
     (skills / "greet" / "SKILL.md").write_bytes(SKILL)
     left_by_the_system(skills / "greet")
-    really_list, really_unlink = Path.iterdir, Path.unlink
+    original = Path.rename
 
-    def iterdir(path: Path) -> Iterator[Path]:
-        # A disk may list the file of the skill before the ones that the system left beside it.
-        return iter(sorted(really_list(path), key=lambda entry: entry.name != "SKILL.md"))
+    def fail_backup(path: Path, target: str | Path) -> Path:
+        if path == skills / "greet":
+            raise PermissionError("Cannot move the skill directory")
+        return original(path, target)
 
-    def unlink(path: Path, missing_ok: bool = False) -> None:
-        if path.name == ".DS_Store":
-            raise PermissionError(13, "Permission denied", str(path))
-        really_unlink(path, missing_ok)
-
-    monkeypatch.setattr(Path, "iterdir", iterdir)
-    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(Path, "rename", fail_backup)
     await paired(rig)
 
     rig.say("/skills rm greet", "m1")
-    await until(lambda: "a message from WeCom could not be taken" in caplog.text)
+    await until(lambda: "Cannot back up skill greet" in caplog.text)
 
     assert (skills / "greet" / "SKILL.md").read_bytes() == SKILL
     await rig.stop()
@@ -1282,7 +1298,14 @@ async def test_a_file_that_is_no_text_is_not_read(
     file_message(rig, "m1")
     await until(lambda: bool(rig.replies()))
 
-    assert rig.replies() == [("req-m1", "我现在只看得懂文字、语音和文本文件。")]
+    assert rig.replies() == [
+        (
+            "req-m1",
+            "无法读取此编码，请另存为 UTF-8 后再发送。"
+            if content == b"\xff\xfe"
+            else "我现在只看得懂文字、语音和文本文件。",
+        )
+    ]
     assert not (rig.cwd / "uploads").exists()
     await rig.stop()
 
@@ -1641,13 +1664,13 @@ async def test_a_message_in_a_group_that_holds_no_words_is_said_to_be_unread(rig
     await rig.stop()
 
 
-async def test_a_mention_alone_is_passed_over(rig: Rig) -> None:
+async def test_a_mention_alone_explains_what_the_group_can_send(rig: Rig) -> None:
     await paired(rig)
 
     in_group(rig, "@Clavilux", "g1")
-    await asyncio.sleep(0.05)
-
-    assert rig.answers() == []
+    await until(lambda: bool(rig.replies()))
+    assert rig.replies() == [("req-g1", "在群里我只看得懂文字和语音。")]
+    assert rig.harness.model.requests == []
     await rig.stop()
 
 
@@ -1677,7 +1700,8 @@ async def test_a_command_in_a_group_is_only_words(rig: Rig) -> None:
     in_group(rig, "@Clavilux /new", "g1")
     await until(lambda: len(rig.replies()) == 1)
 
-    assert asked_of(rig.harness.model.requests[0]) == f"[{STRANGER} wrote:]\n/new"
+    assert rig.harness.model.requests == []
+    assert rig.replies() == [("req-g1", "只有助手主人可以使用此命令。")]
     assert assistant._owner.agent is owner  # pyright: ignore[reportPrivateUsage]
     await rig.stop()
 
@@ -1703,7 +1727,7 @@ async def test_a_group_whose_conversation_cannot_be_opened_says_so_and_tries_aga
     await until(lambda: len(rig.replies()) == 2)
 
     assert rig.replies() == [
-        ("req-g1", "这个群的对话没能打开：the disk is full。"),
+        ("req-g1", "暂时无法回答，请稍后重试或联系助手主人。"),
         ("req-g2", "好了"),
     ]
     await rig.stop()

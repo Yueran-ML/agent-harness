@@ -30,6 +30,15 @@ class Native:
 
     def __call__(self, *arguments: Any) -> Any:
         self.library.called.append(self.name)
+        if self.name == "AXUIElementCopyAttributeValue":
+            arguments[2]._obj.value = 7
+            return 0
+        if self.name == "AXUIElementGetPid":
+            arguments[1]._obj.value = 42
+            return 0
+        if self.name == "proc_pidpath":
+            arguments[1].value = b"/Applications/Editor.app/Editor"
+            return len(arguments[1].value)
         return self.library.answers.get(self.name, 1)
 
 

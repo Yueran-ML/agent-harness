@@ -82,6 +82,7 @@ export interface MaskJobsGiven {
 
 /** The jobs of a mask as the palette uses them. */
 export interface MaskJobs {
+  known: boolean;
   /** The source frames tracked: what `video.series` holds and what the jobs that run have made since. */
   runs: Run[];
   /** The tracking of the node that waits or runs, if one does. */
@@ -110,6 +111,8 @@ export function useMaskJobs({ ctx, bridge, session, target, subject, frame, key,
   const now = useRef({ jobs, target, subject, frame, parts });
   now.current = { jobs, target, subject, frame, parts };
   const [series, setSeries] = useState<Run[]>([]);
+  const [knownKey, setKnownKey] = useState('');
+  const identity = JSON.stringify([session, targetKey, key]);
   const [asked, setAsked] = useState(0);
   const [failure, setFailure] = useState<MaskFailure | null>(null);
 
@@ -118,11 +121,13 @@ export function useMaskJobs({ ctx, bridge, session, target, subject, frame, key,
     const at = now.current;
     if (at.target === null || key === '' || session <= 0) { setSeries(old => (old.length === 0 ? old : [])); return undefined; }
     let gone = false;
+    setKnownKey('');
     const job = { kind: 'magic_mask', target: at.target, direction: 'both', frame: at.frame ?? 0 };
     callEngine(bridge, 'video.series', { job }, { expectedSession: session }).then((answer) => {
       if (gone) return;
       const found = Array.isArray(answer?.series) ? answer.series : [];
       setSeries(mergeRuns(...found.map(each => each.done)));
+      setKnownKey(identity);
     }, () => { if (!gone) setSeries([]); });
     return () => { gone = true; };
   }, [bridge, session, targetKey, key, asked]);
@@ -169,5 +174,5 @@ export function useMaskJobs({ ctx, bridge, session, target, subject, frame, key,
     for (const job of at.jobs.of(at.subject)) if (isTracking(job) && job.outcome === null && !job.cancelling) at.jobs.cancel(job.job);
   }, []);
   const dismiss = useCallback(() => setFailure(null), []);
-  return { runs, running, track, askFrame, askParts, stop, failure, dismiss };
+  return { known: knownKey === identity, runs, running, track, askFrame, askParts, stop, failure, dismiss };
 }

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { FieldsLocked, MIXED, useHeld } from './fields';
+import { useWords } from '../../app/locale';
 
 /**
  * The families offered for the font of a title where the page cannot read those of the system: some that Windows, macOS and
@@ -25,7 +26,7 @@ let asking: Promise<readonly string[]> | null = null;
  * refusal is asked again at the next gesture.
  */
 export function systemFonts(): Promise<readonly string[]> {
-  if (read) return Promise.resolve(read);
+  // Refresh on demand so newly installed fonts can be selected.
   if (asking) return asking;
   const query = (globalThis as { queryLocalFonts?: () => Promise<readonly { family: string }[]> }).queryLocalFonts;
   if (typeof query !== 'function') return Promise.resolve(TITLE_FONTS);
@@ -46,7 +47,7 @@ export function useFontFamilies(): { families: readonly string[]; load: () => vo
     return () => { live.current = false; };
   }, []);
   const load = () => {
-    if (read) { setFamilies(read); return; }
+
     void systemFonts().then((found) => { if (live.current) setFamilies(found); });
   };
   return { families, load };
@@ -67,6 +68,7 @@ export function FontInput({ id, value, label, placeholder, disabled = false, cla
   disabled?: boolean; className?: string; test?: string;
   onCommit: (family: string) => void;
 }) {
+  const words = useWords();
   const locked = useContext(FieldsLocked);
   const list = useId();
   const { families, load } = useFontFamilies();
@@ -82,15 +84,24 @@ export function FontInput({ id, value, label, placeholder, disabled = false, cla
   };
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Enter') { event.preventDefault(); send(); }
+    if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
     else if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
   };
   const shown = held?.value ?? value;
   return <>
     <input id={id} className={className} type="text" autoComplete="off" spellCheck={false} list={list} aria-label={label} title={label}
       value={draft ?? shown ?? ''} placeholder={shown === null ? MIXED : placeholder} disabled={locked || disabled} data-test={test}
-      onPointerDown={load} onChange={event => setDraft(event.target.value)} onKeyDown={key} onBlur={send} />
+      onPointerDown={load} onChange={event => {
+        const next = event.target.value;
+        const input = event.nativeEvent as InputEvent;
+        if (!input.isComposing && (!input.inputType || input.inputType === 'insertReplacementText') && families.includes(next)) {
+          setDraft(null);
+          if (next !== shown) { hold(next); onCommit(next); }
+        } else setDraft(next);
+      }} onKeyDown={key} onBlur={send} />
     <datalist id={list}>{families.map(family => <option key={family} value={family} />)}</datalist>
+    {shown && read && !read.some(family => family.toLowerCase() === shown.toLowerCase()) &&
+      <small role="status" data-tone="warn">{words.hint.studio.edit.font_fallback} {shown}</small>}
   </>;
 }
 

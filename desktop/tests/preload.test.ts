@@ -107,13 +107,13 @@ describe('the bridge of the main window', () => {
     const { asked, said, heard } = reached('electron/preload.cjs', 'clavilux');
     expect([...asked].sort()).toEqual(answered.filter(channel => channel.startsWith('clavilux:')).sort());
     // A line for the service is said and not asked: the shell gives no answer to it.
-    expect(said).toEqual(taken);
-    expect(taken).toEqual(['clavilux:send', 'clavilux:studio-room']);
+    expect(said).toEqual(taken.filter(channel => channel.startsWith('clavilux:')));
+    expect(said).toEqual(['clavilux:send', 'clavilux:edit-native', 'clavilux:studio-room']);
     // And it listens to everything that the shell tells of.
     expect([...heard].sort()).toEqual([...told].sort());
     // Among them, that the folder of the themes changed.
     expect(told).toContain('clavilux:themes');
-    expect(told.length).toBe(12);
+    expect(told.length).toBe(16);
   });
 
   it('hands on what a call names, and nothing else that came with it', () => {
@@ -217,7 +217,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.clavilux.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(39);
+    expect(Object.keys(engine)).toHaveLength(44);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -269,6 +269,9 @@ describe('the bridge of the main window', () => {
     expect(handed('call', 'transaction.apply', { ops: [] }, { expectedSession: 7, ...more }))
       .toEqual(['clavilux:engine-call', { method: 'transaction.apply', params: { ops: [] }, expectedSession: 7 }]);
     expect(handed('migrationDuck', {session:7,timeline:'t3',accept:true,path:'C:/secret',workspace:'C:/elsewhere'})).toEqual(['clavilux:migration-duck',{session:7,timeline:'t3',accept:true}]);
+    expect(handed('missingMedia', 4)).toEqual(['clavilux:engine-missing-media', 4]);
+    expect(handed('relinkMedia', { session: 4, ids: ['m1'], folder: true, language: 'ja', path: 'C:/secret.mov' }))
+      .toEqual(['clavilux:engine-relink-media', { session: 4, ids: ['m1'], folder: true, language: 'ja' }]);
     expect(handed('importFiles', more)).toEqual(['clavilux:engine-import', { language: 'ja' }]);
     expect(handed('importFiles', { ...more, bin: 'b3', paths: ['secret.mp4'] }))
       .toEqual(['clavilux:engine-import', { language: 'ja', bin: 'b3' }]);
@@ -610,7 +613,7 @@ describe('the bridge of the window of the pet', () => {
   it('asks the shell for what it answers to the pet, and hears what it tells the pet', () => {
     const { asked, said, heard } = reached('electron/pet-preload.cjs', 'claviluxPet');
     expect([...asked].sort()).toEqual(answered.filter(channel => channel.startsWith('clavilux-pet:')).sort());
-    expect(said).toEqual([]);
+    expect(said).toEqual(['clavilux-pet:pass-through']);
     expect([...heard].sort()).toEqual(['clavilux-pet:sheet', 'clavilux-pet:shown']);
     const told = [...shell.matchAll(/\btellPet\((['`])([^'`]+)\1/g)].map(found => found[2]);
     expect([...new Set(told)].sort()).toEqual(['clavilux-pet:sheet', 'clavilux-pet:shown']);
@@ -634,7 +637,7 @@ describe('the seven bridges', () => {
     const scopes = reached('electron/scopes-preload.cjs', 'claviluxScopes');
     const all = [main, key, feishu, wecom, qq, pet, scopes];
     expect(all.flatMap(bridge => bridge.asked).sort()).toEqual([...answered].sort());
-    expect(all.flatMap(bridge => bridge.said)).toEqual(taken);
+    expect(all.flatMap(bridge => bridge.said).sort()).toEqual([...taken].sort());
     // No channel is asked by two of them.
     const asked = all.flatMap(bridge => [...new Set(bridge.asked)]);
     expect(asked.filter((channel, index) => asked.indexOf(channel) !== index)).toEqual([]);

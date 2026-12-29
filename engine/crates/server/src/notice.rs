@@ -94,6 +94,8 @@ pub struct Plate {
 #[derive(Debug, Default)]
 pub struct Plates {
     kept: Option<((String, u32, u32), Arc<Plate>)>,
+    // Reuse a shortened label without rasterizing the original path on every frame.
+    shortened: Option<(String, (u32, u32))>,
     /// How many plates were drawn, for the tests.
     #[cfg(test)]
     made: u64,
@@ -119,6 +121,7 @@ impl Plates {
         {
             self.made += 1;
         }
+        self.shortened = None;
         self.kept = Some((key, Arc::clone(&made)));
         made
     }
@@ -151,7 +154,39 @@ pub fn write(
 ) -> Result<(), String> {
     let frame = shown.size();
     let size = (frame.1 as f32 * SIZE).max(LEAST);
-    let drawn = plates.plate(words, size, white);
+    let cached = plates
+        .shortened
+        .as_ref()
+        .is_some_and(|(original, dimensions)| original == words && *dimensions == frame);
+    let mut drawn = if cached {
+        plates.kept.as_ref().and_then(|((_, _, level), plate)| {
+            (*level == white.to_bits()).then(|| Arc::clone(plate))
+        })
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        plates.shortened = None;
+        plates.plate(words, size, white)
+    });
+    if place(frame, drawn.width, drawn.height).is_none()
+        && (words.starts_with("Missing LUT: ") || words == "Multiple LUTs missing")
+    {
+        if let Some(path) = words.strip_prefix("Missing LUT: ") {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            if name != path {
+                drawn = plates.plate(&format!("Missing LUT: {name}"), size, white);
+            }
+        }
+        if place(frame, drawn.width, drawn.height).is_none() {
+            drawn = plates.plate(
+                "LUT missing",
+                size.min((frame.0 as f32 / 12.0).max(LEAST)),
+                white,
+            );
+        }
+        plates.shortened = Some((words.to_owned(), frame));
+    }
     let at = place(frame, drawn.width, drawn.height)
         .filter(|_| drawn.width > 0 && drawn.height > 0)
         .ok_or_else(|| {
@@ -322,7 +357,16 @@ mod tests {
             .iter()
             .any(|p| p.iter().all(|v| (v - 0.9).abs() < 1e-2)));
         assert!(corner.iter().any(|p| p.iter().all(|v| v.abs() < 1e-3)));
-        // Words too long for the frame are refused, and nothing is written.
+        // Keep the basename if it fits, and use a short warning for a long basename.
+        let path = format!("Missing LUT: {}day.cube", "looks/".repeat(80));
+        write(&mut plates, &gpu, &shown, &into, &path, 0.9).unwrap();
+        assert_eq!(into.read_floats().unwrap(), read);
+        let long = format!("Missing LUT: {}.cube", "x".repeat(400));
+        write(&mut plates, &gpu, &shown, &into, &long, 0.9).unwrap();
+        let count = plates.made();
+        write(&mut plates, &gpu, &shown, &into, &long, 0.9).unwrap();
+        assert_eq!(plates.made(), count);
+        // Unrelated text must never be relabelled as a missing LUT.
         assert!(write(&mut plates, &gpu, &shown, &into, &"x".repeat(400), 0.9).is_err());
     }
 }

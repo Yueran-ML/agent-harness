@@ -84,7 +84,7 @@ pub fn retouch_layer(look: &Look, spec: &ToolSpec) -> TargetLayer {
 #[must_use]
 pub fn retouch_layer_of(look: &Look, given: Option<&str>) -> TargetLayer {
     if let Some((index, layer)) = given.and_then(|id| layers::find(&look.layers, id)) {
-        if is_pixels(layer) && !layer.locked {
+        if is_pixels(layer) && layer.visible && !layer.locked {
             return TargetLayer {
                 layer: Some(layer.clone()),
                 index,
@@ -97,7 +97,9 @@ pub fn retouch_layer_of(look: &Look, given: Option<&str>) -> TargetLayer {
         .enumerate()
         .rev()
         .find(|(_, layer)| {
-            !layer.locked && matches!(layer.content, LayerContent::Pixel { retouch: true, .. })
+            layer.visible
+                && !layer.locked
+                && matches!(layer.content, LayerContent::Pixel { retouch: true, .. })
         });
     if let Some((index, layer)) = marked {
         return TargetLayer {
@@ -237,7 +239,12 @@ fn given<'a>(look: &'a Look, layer: Option<&str>) -> Result<(usize, &'a Layer), 
 
 /// `layer`, refused where it is locked.
 fn unlocked(layer: &Layer) -> Result<(), ToolRefusal> {
-    if layer.locked {
+    if !layer.visible {
+        Err(ToolRefusal::new(
+            "layer_hidden",
+            format!("show layer {} before painting it", layer.id),
+        ))
+    } else if layer.locked {
         Err(ToolRefusal::new(
             "layer_locked",
             format!("layer {} is locked: unlock it to paint it", layer.id),

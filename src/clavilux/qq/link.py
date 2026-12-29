@@ -163,7 +163,9 @@ class Link:
                     await self._kept(socket, messages)
                 why = "the connection was closed"
             except QqError as error:
-                if error.code != "UNREACHABLE":
+                if error.status == 401 and failed == 0:
+                    self.api.forget_token()
+                elif error.code != "UNREACHABLE" and error.status not in {408, 429}:
                     raise
                 why = str(error)
             except Exception as error:

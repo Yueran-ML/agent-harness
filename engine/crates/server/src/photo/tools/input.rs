@@ -232,6 +232,7 @@ pub fn mapped(pointer: &Pointer, mapping: &Mapping<'_>, target: Option<&str>) ->
         on_layer,
         pressure: pen.map_or(1.0, |pen| pen.pressure.clamp(0.0, 1.0)),
         tilt: pen.map_or([0.0; 2], |pen| pen.tilt),
+        eraser: pen.is_some_and(|pen| pen.eraser),
         button: pointer.button,
         shift: pointer.shift,
         ctrl: pointer.ctrl,

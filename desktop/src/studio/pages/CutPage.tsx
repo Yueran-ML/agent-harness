@@ -1,9 +1,12 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Brain, Clapperboard, PanelLeft, PanelRight, Upload } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
-import type { Bin, Media, Monitor, Timeline as TimelineModel } from '../engine';
+import { RenameTimeline } from './RenameTimeline';
+import { NewTimeline } from './NewTimeline';
+import { callEngine, type Bin, type Media, type Monitor, type Timeline as TimelineModel } from '../engine';
 import { editingAllowed, inStudio, useStudioKeys } from '../keys';
 import { MonitorPane } from '../MonitorPane';
 import { BypassButton, useBypassColor } from '../BypassColor';
@@ -92,30 +95,44 @@ export function CutPage({
   onExport?: (marks: Marks | null) => void;
   /** Told whether the viewer shows the source tape: the medium under its playhead is then chosen in the pool (Reference Manual 20, p. 546). */
   onTape?: (shown: boolean) => void;
-  /** Told the clips chosen on the timeline whenever they change: the Fusion page opens on the one clip of picture among them. */
+  /** Told the selected clips on the timeline whenever they change: the Fusion page opens on the one clip of picture among them. */
   onChosenClips?: (clips: readonly string[]) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.cutPage;
   const page = useRef<HTMLDivElement>(null);
   const detail = useRef<TimelineHandle>(null);
-  const [poolOpen, setPoolOpen] = useState(true);
-  const [syncBinOpen, setSyncBinOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const keptPage = pageState(bridge, session, 'cut-panels', selected?.id);
+  const [poolOpen, setPoolOpen] = usePageState(keptPage, 'poolOpen', true);
+  const [syncBinOpen, setSyncBinOpen] = usePageState(keptPage, 'syncBinOpen', false);
+  const [inspectorOpen, setInspectorOpen] = usePageState(keptPage, 'inspectorOpen', false);
   const [chosenClips, setChosenClips] = useState<string[]>([]);
   const [chosenTransition, setChosenTransition] = useState<string | null>(null);
   const [chosenCue, setChosenCue] = useState<string | null>(null);
   const [speedClips, setSpeedClips] = useState<string[] | null>(null);
-  // The AI items of Timeline Actions (spec of the video AI round, §17.5), on the timeline and the clips chosen on it; none where the
+  // The AI items of Timeline Actions (spec of the video AI round, §17.5), on the timeline and the selected clips on it; none where the
   // studio has no AI context.
   const ai = useAiContext();
   const aiLabels = words.label.studio.videoAi;
   const [aiMenu, setAiMenu] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => { setChosenClips([]); setChosenTransition(null); setChosenCue(null); setSpeedClips(null); }, [session, selected?.id]);
+  useEffect(() => { setSpeedClips(null); }, [session, selected?.id]);
   const [narrow, setNarrow] = useState(false);
   // Whether the source monitor shows the tape, kept while the viewer shows the timeline, to go back to.
   const [tape, setTape] = useState(false);
   const [view, setView] = useState<TimelineView | null>(null);
+  const [creating, setCreating] = useState(false);
+  const create = useCallback(async (made: TimelineModel): Promise<string | null> => {
+    try {
+      const applied = await callEngine(bridge, 'transaction.apply', { ops: [{ op: 'add_timeline', timeline: made }] }, { expectedSession: session });
+      const added = applied.names[made.id] ?? applied.done.find(op => op.op === 'add_timeline')?.timeline.id;
+      if (added) onSelect(added);
+      onFocus('timeline');
+      setCreating(false);
+      return null;
+    } catch (failure) {
+      return failure instanceof Error ? failure.message : String(failure);
+    }
+  }, [bridge, session, onSelect, onFocus]);
   const [multicamOn, setMulticamOn] = useState(false);
   // The Multicam Viewer stays while the timeline beneath is worked on, which takes the focus.
   const mode: ViewerMode = multicamOn ? 'multicam' : focus === 'timeline' ? 'timeline' : tape ? 'tape' : 'source';
@@ -164,7 +181,7 @@ export function CutPage({
   useEffect(() => { onTape?.(mode === 'tape'); }, [mode, onTape]);
   useEffect(() => () => onTape?.(false), [onTape]);
   const reel = useMemo(() => tapeOf(binMedia, timelines), [binMedia, timelines]);
-  const go = useTapeGo(bridge, sourceState?.media ?? null, failed);
+  const go = useTapeGo(bridge, sourceState?.media ?? null, failed, session);
   // The Multicam Viewer: shown in the place of the source viewer, its transport the timeline monitor's.
   const multicam = useMulticamViewer({ bridge, session, timeline: timelineState === null ? null : selected,
     state: timelineState?.monitor === 'timeline' ? timelineState : null, frame, onFailure: failed });
@@ -216,9 +233,9 @@ export function CutPage({
     {(['source', 'tape', 'timeline'] as const).map(each => <button key={each} type="button" aria-pressed={mode === each} onClick={() => choose(each)}
       data-test={`viewer-${each}`}>{labels[each]}</button>)}
     <button type="button" aria-pressed={mode === 'multicam'} disabled={timelineState === null && mode !== 'multicam'} onClick={() => choose('multicam')}
-      title={sayMulticam('Show the angles of the multicam clip under the playhead')} data-test="viewer-multicam">{sayMulticam('Multicam')}</button>
+      title={timelineState === null && mode !== 'multicam' ? words.label.studio.openTimelineHint : sayMulticam('Show the angles of the multicam clip under the playhead')} data-test="viewer-multicam">{sayMulticam('Multicam')}</button>
   </div>;
-  const pane = (controls: MonitorControls, name: string | undefined, hint: string) => <MonitorPane controls={controls} bridge={bridge} native={native}
+  const pane = (controls: MonitorControls, name: string | undefined, hint: string) => <MonitorPane controls={controls} sourceMedia={sourceMedia} bridge={bridge} native={native}
     active notice={noticeOf(controls.monitor)} onRetry={onRetry} focused={focus === controls.monitor}
     hidden={(mode === 'multicam' ? controls.monitor !== 'source' : focus !== controls.monitor) || speedClips !== null}
     onFocus={onFocus} name={name} hint={hint} switcher={switcher}
@@ -246,9 +263,20 @@ export function CutPage({
         {timelines.length === 0 && <option value="">{words.label.studio.editPage.noTimeline}</option>}
         {timelines.map(each => <option key={each.id} value={each.id}>{each.name}</option>)}
       </select>
-      {timelines.length === 0 && <span className="caption" data-test="cut-no-timeline">{words.hint.studio.cutPage.noTimeline}</span>}
+      {selected && playing !== selected.id && <button type="button" className="btn btn-quiet" onClick={() => {
+          void callEngine(bridge, 'transport.load', { monitor: 'timeline', timeline: selected.id }, { expectedSession: session })
+            .catch(failure => now.current.onProblem(now.current.words.hint.studio.failed, failure));
+        }}>{words.label.studio.reloadMonitor}</button>}
+        <button type="button" className="btn btn-quiet" onClick={() => setCreating(true)} data-test="new-timeline">{words.label.studio.editPage.newTimeline}</button>
+      {selected && <RenameTimeline key={selected.id} timeline={selected} bridge={bridge} session={session} revision={revision} />}
+      {selected && <button type="button" className="btn btn-quiet" onClick={() => {
+        if (window.confirm(selected.name + '\n' + words.label.studio.media.confirmTimeline)) void callEngine(bridge, 'transaction.apply', {
+          revision, ops: [{ op: 'remove_timeline', id: selected.id }],
+        }, { expectedSession: session }).catch(failed);
+      }}>{words.label.studio.media.removeTimeline}</button>}
+      {creating && <NewTimeline media={media} names={timelines.map(each => each.name)} onCreate={create} onClose={() => setCreating(false)} />}
       {ai !== null && <button type="button" className="btn btn-quiet ai-menu-button" aria-haspopup="menu" aria-expanded={aiMenu !== null}
-        disabled={selected === null} onClick={(event) => {
+        disabled={selected === null} title={selected ? undefined : words.label.studio.editPage.newTimeline} onClick={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           setAiMenu(open => (open ? null : { x: box.left, y: box.bottom }));
         }} data-test="timeline-ai-tools"><Brain size={14} aria-hidden="true" />{aiLabels['AI Tools']}</button>}
@@ -256,12 +284,12 @@ export function CutPage({
       <button type="button" className="icon-btn" aria-label={words.label.studio.editPage.inspector} aria-pressed={inspectorOpen}
         onClick={() => setInspectorOpen(open => !open)} data-test="toggle-inspector"><PanelRight size={15} /></button>
       {onExport && <button type="button" className="icon-btn" aria-label={words.label.studio.render.quickExport}
-        title={words.label.studio.render.quickExport} disabled={selected === null} onClick={exportNow} data-test="quick-export">
+        title={selected ? words.label.studio.render.quickExport : words.label.studio.editPage.newTimeline} disabled={selected === null} onClick={exportNow} data-test="quick-export">
         <Upload size={15} />
       </button>}
     </div>
     {poolOpen && <div className="cut-left">{syncBinOpen
-      ? <SyncBin bridge={bridge} session={session} revision={revision} timeline={selected?.id ?? null} frame={frame} media={media}
+      ? <SyncBin key={selected?.id ?? session} onBack={() => setSyncBinOpen(false)} bridge={bridge} session={session} revision={revision} timeline={selected?.id ?? null} frame={frame} media={media}
         loaded={sourceState?.media ?? null} onLoad={loadSynced} onFailure={failed} />
       : pool}</div>}
     <div className="cut-viewer">
@@ -272,8 +300,8 @@ export function CutPage({
     </div>
     <div className="cut-timelines" onPointerDownCapture={() => onFocus('timeline')} onFocusCapture={() => onFocus('timeline')}>
       <MulticamClipActions.Provider value={angleActions}>
-      <Timeline {...common} overview trackHeight={OVERVIEW_TRACK_PX} detail={shown} label={labels.overview} />
-      <Timeline {...common} ref={detail} center indicator={indicator} onView={setView} label={labels.detail} />
+      <Timeline {...common} waitingForMonitor={!!selected && playing !== null && playing !== selected.id} overview trackHeight={OVERVIEW_TRACK_PX} detail={shown} label={labels.overview} />
+      <Timeline {...common} waitingForMonitor={!!selected && playing !== null && playing !== selected.id} onNewTimeline={() => setCreating(true)} ref={detail} center indicator={indicator} onView={setView} label={labels.detail} />
       </MulticamClipActions.Provider>
     </div>
     {inspectorOpen && <aside className="edit-inspector cut-inspector" aria-label={words.label.studio.editPage.inspector}>

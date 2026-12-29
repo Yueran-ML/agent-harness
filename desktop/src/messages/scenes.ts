@@ -86,15 +86,15 @@ const entries = {
   // What Detect Scene Cuts tells.
   'This timeline is not in the project.': ['项目里没有这条时间线。', 'このタイムラインはプロジェクトにありません。'],
   'This timeline has no video clips to cut.': ['当前时间线上没有可分割的视频片段。', 'このタイムラインには、カットできる動画のクリップがありません。'],
-  'Each clip of the tracks chosen is cut where a new shot begins, at the frames whose probability of a cut is the threshold or more.': [
+  'Each clip of the selected tracks is cut where a new shot begins, at the frames whose probability of a cut is the threshold or more.': [
     '将在所选轨道上切点概率达到阈值的镜头切换帧处自动分割片段。',
     '選んだトラックの各クリップを、新しいショットが始まる位置、つまりカットの確率がしきい値以上のフレームでカットします。',
   ],
   'Clips on locked tracks are left as they are.': ['锁定轨道上的片段保持不变。', 'ロックされたトラックのクリップはそのままです。'],
   'The timeline has no In and Out points, so the whole timeline is used.': ['时间线未标记入点和出点，将处理整条时间线。', 'タイムラインにイン点とアウト点がないため、タイムライン全体を使います。'],
-  'Choose at least one track of picture.': ['请至少选择一条视频轨道。', 'ビデオトラックを 1 つ以上選んでください。'],
+  'Choose at least one video track.': ['请至少选择一条视频轨道。', 'ビデオトラックを 1 つ以上選んでください。'],
   '{n} cuts were made.': ['已分割 {n} 处切点。', '{n} か所をカットしました。'],
-  'No cuts were made.': ['未检测到需要分割的切点。', 'カットした箇所はありませんでした。'],
+  'No cuts were made.': ['没有切分片段。请检查素材能否读取、所选轨道和检测阈值。', 'カットした箇所はありませんでした。'],
   'The files of some media could not be read, so their clips were left as they are.': [
     '部分素材文件无法读取，对应片段保持原样。', '一部のメディアのファイルを読み込めなかったため、そのクリップはそのままです。',
   ],

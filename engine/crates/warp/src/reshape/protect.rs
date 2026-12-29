@@ -201,11 +201,23 @@ pub fn weights(
 #[must_use]
 pub fn crosses(line: &Segment, weights: &Weights, cell: f64) -> bool {
     let steps = (line.length() / cell).ceil().max(1.0) as u32;
-    (0..=steps).any(|step| {
+    let mut band = 0;
+    let mut clear = 0;
+    for step in 0..=steps {
         let point = line.point(f64::from(step) / f64::from(steps));
         let (column, row) = ((point[0] / cell).round(), (point[1] / cell).round());
-        column >= 0.0 && row >= 0.0 && weights.in_band(column as u32, row as u32)
-    })
+        if column < 0.0 || row < 0.0 {
+            continue;
+        }
+        let (x, y) = (column as u32, row as u32);
+        if weights.in_band(x, y) {
+            band += 1;
+            if weights.outside[weights.window.index(x, y)] > 2.0 * cell {
+                clear += 1;
+            }
+        }
+    }
+    band > 0 && clear * 4 >= band
 }
 
 /// The second level: the displacements of `part` (the samples of `window` of a plane of cells of

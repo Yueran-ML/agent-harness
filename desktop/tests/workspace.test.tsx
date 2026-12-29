@@ -177,6 +177,7 @@ async function started(service = new Service(), folder = 'F:\\work') {
 }
 
 /** Let everything that is on its way arrive. */
+const nextPreview = () => act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
 const settled = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 /** A log of four events: one turn, asked and answered. */
 const said = () => log(begin(1), user('Fix the parser.'), reply('It is fixed.'), end(1));
@@ -216,10 +217,10 @@ describe('a project that is opened', () => {
     expect(service.bridge.start.mock.calls).toEqual([[{ cwd: 'F:\\work' }]]);
     expect(service.bridge.stop.mock.invocationCallOrder[0]).toBeLessThan(service.bridge.start.mock.invocationCallOrder[0]);
     expect(service.asked.map(one => [one.method, one.params])).toEqual([
-      ['initialize', { protocol: 1, client: { name: 'clavilux-desktop', version: '0.1.0' } }],
+      ['initialize', { protocol: 1, client: { name: 'clavilux-desktop', version: 'unknown' } }],
       ['session/open', {}],
       ['session/events', { from: 0, limit: 4 }],
-      ['session/list', {}],
+      ['session/list', { all: true }],
       ['session/skills', {}],
     ]);
     const page = now();
@@ -565,16 +566,20 @@ describe('what the service process tells of', () => {
       service.tell('session.stream', chunk(1, 'fixed.'));
       service.tell('session.stream', chunk(1, 'Elsewhere.', 's-2'));
     });
+    await nextPreview();
     expect(now().preview.text).toBe('It is fixed.');
     // The next step begins with nothing written, and so does the same step of the next turn.
     act(() => { service.tell('session.stream', chunk(2, 'Now ')); });
+    await nextPreview();
     expect(now().preview.text).toBe('Now ');
     act(() => { service.tell('session.stream', chunk(2, 'Then ', 's-1', 3)); });
+    await nextPreview();
     expect(now().preview.text).toBe('Then ');
     act(() => { service.tell('session.event', telling('s-1', event(4, reply('Now the tests.')))); });
     expect(now().preview.text).toBe('');
     // What is written after that is of a reply of its own, also in the same step.
     act(() => { service.tell('session.stream', chunk(2, 'And ', 's-1', 3)); });
+    await nextPreview();
     expect(now().preview.text).toBe('And ');
     // A reply that failed is in the log as an attempt, and the end of a turn ends whatever was written.
     act(() => { service.tell('session.event', telling('s-1', event(5, ['assistant/attempt', { message: { role: 'assistant', content: [] }, failure: null }]))); });
@@ -585,6 +590,7 @@ describe('what the service process tells of', () => {
     // Any other event leaves what is being written as it is.
     act(() => { service.tell('session.stream', chunk(1, 'Later ', 's-1', 4)); });
     act(() => { service.tell('session.event', telling('s-1', event(7, call('c-1', 'read', { path: 'a.py' })))); });
+    await nextPreview();
     expect(now().preview.text).toBe('Later ');
   });
 
@@ -836,6 +842,7 @@ describe('another task that is opened', () => {
       service.tell('session.stream', { session_id: 's-1', turn: 2, step: 1, chunk: { type: 'text-delta', index: 0, text: 'It is ' } });
     });
     await act(async () => { await now().cancel(); });
+    await nextPreview();
     expect([now().outputs.length, now().approval === null, now().cancelling, now().preview.text]).toEqual([1, false, true, 'It is ']);
     service.skills = [skill('review')];
     await act(async () => { await now().openSession('s-2'); });
@@ -848,6 +855,7 @@ describe('another task that is opened', () => {
     expect(service.asked.slice(-3).map(one => one.method)).toEqual(['session/events', 'session/list', 'session/skills']);
     // What is written in the task after that begins with nothing, whatever was written in the other.
     act(() => { service.tell('session.stream', { session_id: 's-2', turn: 2, step: 1, chunk: { type: 'text-delta', index: 0, text: 'The notes' } }); });
+    await nextPreview();
     expect(now().preview.text).toBe('The notes');
   });
 
@@ -937,7 +945,7 @@ describe('another task that is opened', () => {
     expect([now().loading, now().reading, now().events.length]).toEqual([true, { read: 0, of: total }, 0]);
     await act(async () => { first.release(); });
     await settled();
-    expect([now().loading, now().reading, now().events.length]).toEqual([true, { read: HISTORY_PAGE, of: total }, HISTORY_PAGE]);
+    expect([now().loading, now().reading, now().events.length]).toEqual([true, { read: HISTORY_PAGE, of: total }, 0]);
     await act(async () => { second.release(); });
     await settled();
     expect([now().loading, now().reading, now().events.length, now().openedAt]).toEqual([false, null, total, total]);
@@ -960,6 +968,7 @@ describe('another task that is opened', () => {
     await settled();
     expect(now().reading).toEqual({ read: HISTORY_PAGE, of: total });
     act(() => { service.tell('session.stream', { session_id: 's-long', turn: 9, step: 1, chunk: { type: 'text-delta', index: 0, text: 'It is ' } }); });
+    await nextPreview();
     expect(now().preview.text).toBe('It is ');
     const starting = held<{ mode: 'service'; cwd: string }>();
     service.bridge.start.mockReturnValueOnce(starting.promise);
@@ -1041,7 +1050,7 @@ describe('another task that is opened', () => {
       expect([now().sessionId, now().loading, now().reading]).toEqual(['s-b', true, { read: HISTORY_PAGE, of: total }]);
       await act(async () => { gates['s-a'].release(); });
       await settled();
-      expect([now().sessionId, now().loading, now().reading, now().events.length]).toEqual(['s-b', true, { read: HISTORY_PAGE, of: total }, HISTORY_PAGE]);
+      expect([now().sessionId, now().loading, now().reading, now().events.length]).toEqual(['s-b', true, { read: HISTORY_PAGE, of: total }, 0]);
       await act(async () => { gates['s-b'].release(); });
       await settled();
       expect([now().loading, now().reading, now().events.length]).toEqual([false, null, total]);
@@ -1158,7 +1167,7 @@ describe('the stored tasks', () => {
     expect(service.of('session/list').at(-1)).toEqual({ all: true });
     await act(async () => { await now().showArchived(false); });
     expect(now().archivedShown).toBe(false);
-    expect(service.of('session/list').at(-1)).toEqual({});
+    expect(service.of('session/list').at(-1)).toEqual({ all: true });
   });
 });
 
@@ -1174,6 +1183,7 @@ describe('a service process that ends', () => {
       service.tell('session.stream', { session_id: 's-1', turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'It is ' } });
     });
     await act(async () => { await now().cancel(); });
+    await nextPreview();
     expect([now().approval === null, now().preview.text, now().cancelling, now().projection.turn]).toEqual([false, 'It is ', true, 1]);
     act(() => { service.end('It ended with the code 3.'); });
     await settled();

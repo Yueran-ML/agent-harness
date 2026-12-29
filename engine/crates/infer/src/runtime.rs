@@ -105,6 +105,8 @@ pub mod problem {
     pub const GPU_MISSING: &str = "gpu_missing";
     /// The GPU is wanted, but its runtime or `DirectML` failed: models run on the CPU.
     pub const GPU_FAILED: &str = "gpu_failed";
+    /// A single model failed on a working graphics runtime.
+    pub const MODEL_GPU_FAILED: &str = "model_gpu_failed";
     /// The device wanted is not the one loaded: it takes the next start of the engine.
     pub const RESTART: &str = "restart";
     /// The graphics card's memory is full: a model runs on the processor.
@@ -221,16 +223,15 @@ pub struct Runtime {
     paths: Paths,
     registry: Registry,
     wanted: Mutex<Device>,
-    sessions: Sessions,
+    sessions: Arc<Sessions>,
     checks: Checks,
     probes: Mutex<BTreeMap<PathBuf, Probed>>,
     /// Why the GPU wanted is not what models run on.
     fallback: Mutex<Option<Trouble>>,
     /// Why the last loading failed, where it did and none succeeded since.
     failure: Mutex<Option<Trouble>>,
-    /// The model that the card's memory last sent to the processor, and what to say of it: told
-    /// while its sessions are there.
-    crowded: Mutex<Option<(String, String)>>,
+    crowded: Mutex<BTreeMap<String, String>>,
+    model_failures: Mutex<BTreeMap<String, String>>,
     notes: Mutex<VecDeque<String>>,
     /// The folders of what `CoreML` compiles that no session could be made with, where one was
     /// then made without: the sessions of each are made without it until the engine starts
@@ -268,12 +269,13 @@ impl Runtime {
             paths,
             registry,
             wanted: Mutex::new(wanted),
-            sessions: Sessions::default(),
+            sessions: Arc::default(),
             checks,
             probes: Mutex::default(),
             fallback: Mutex::default(),
             failure: Mutex::default(),
             crowded: Mutex::default(),
+            model_failures: Mutex::default(),
             notes: Mutex::default(),
             #[cfg(target_os = "macos")]
             unkept: Mutex::default(),
@@ -411,6 +413,14 @@ impl Runtime {
             }
             if let Some(detail) = self.crowded_now() {
                 return Some((problem::VRAM, detail));
+            }
+            if let Some(detail) = lock(&self.model_failures)
+                .iter()
+                .find_map(|(model, detail)| {
+                    (self.sessions.device_of(model) == Some(Device::Cpu)).then(|| detail.clone())
+                })
+            {
+                return Some((problem::MODEL_GPU_FAILED, detail));
             }
             return (loaded.device != wanted).then(|| {
                 let detail = format!(
@@ -704,7 +714,7 @@ impl Runtime {
         if cancel.is_cancelled() {
             return Err(InferError::Cancelled);
         }
-        let made = self.session_of(model, graph, dims)?;
+        let made = cancel.during(|| self.session_of(model, graph, dims))?;
         let spec = made.file;
         if !spec.inputs.is_empty() && spec.inputs.len() != inputs.len() {
             self.note(format!(
@@ -718,10 +728,14 @@ impl Runtime {
             return Err(InferError::Cancelled);
         }
         let mut held = lock(&made.session);
-        caught(
+        let result = caught(
             || session::run(&mut held, inputs, &spec.outputs, cancel),
             InferError::Run,
-        )
+        );
+        if let Err(error) = &result {
+            self.sessions.failed(&made.session, error);
+        }
+        result
     }
 
     /// The path of the file `name` of `model` that does not run (data, a vocabulary, a
@@ -757,6 +771,7 @@ impl Runtime {
         Stepper::new(
             format!("{model}/{}", made.file.name),
             made.session,
+            Arc::clone(&self.sessions),
             made.device,
             made.file,
             cache,
@@ -784,6 +799,28 @@ impl Runtime {
         } else {
             Device::Cpu
         }
+    }
+
+    /// Predict admission without evicting a resident session or changing runtime state.
+    #[must_use]
+    pub fn fits_card(&self, model: &str) -> bool {
+        if self.device_of(model) != Device::Gpu {
+            return false;
+        }
+        if self.sessions.device_of(model) == Some(Device::Gpu) {
+            return true;
+        }
+        let Some(entry) = self.registry.model(model) else {
+            return false;
+        };
+        let residents = self.sessions.on_card(model, |name| {
+            self.registry.model(name).map_or(DEFAULT_VRAM, vram_of)
+        });
+        let need = vram_of(entry).saturating_add(VRAM_MARGIN);
+        !matches!(
+            admit(need, memory::card(), &residents, SHARED_MEMORY),
+            Admission::Processor
+        )
     }
 
     /// Whether `model` can be run as it is: its files for the device that it runs on
@@ -814,6 +851,8 @@ impl Runtime {
     /// that hold them end).
     pub fn unload(&self, model: Option<&str>) {
         self.sessions.unload(model);
+        lock(&self.crowded).retain(|id, _| model.is_some_and(|name| id != name));
+        lock(&self.model_failures).retain(|id, _| model.is_some_and(|name| id != name));
     }
 
     /// Whether a session of `model` is made.
@@ -887,6 +926,20 @@ impl Runtime {
     /// one pinned; [`InferError::Load`] where it would replace the library loaded in this
     /// process; [`InferError::Io`] where it cannot be read or written.
     pub fn import(&self, id: &str, source: &Path) -> Result<EntryStatus, InferError> {
+        self.import_with(id, source, &Cancel::new(), &mut |_| {})
+    }
+
+    /// Import one registered file with byte progress and cooperative cancellation.
+    ///
+    /// # Errors
+    /// As with `import`, or `Cancelled` before the staged file is installed.
+    pub fn import_with(
+        &self,
+        id: &str,
+        source: &Path,
+        cancel: &Cancel,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<EntryStatus, InferError> {
         let (kind, entry) = self.known(id)?;
         if !source.is_file() {
             return Err(InferError::Missing(format!(
@@ -900,8 +953,7 @@ impl Runtime {
         std::fs::create_dir_all(&folder)?;
         let path = folder.join(&file.name);
         let part = Paths::part(&path);
-        std::fs::copy(source, &part)?;
-        let found = session::sha256_file(&part).inspect_err(|_| {
+        let found = session::copy_verified(source, &part, cancel, progress).inspect_err(|_| {
             let _ = std::fs::remove_file(&part);
         })?;
         if let Some(pinned) = file
@@ -999,14 +1051,14 @@ impl Runtime {
     fn known(&self, id: &str) -> Result<(Kind, &Entry), InferError> {
         self.registry
             .entry(id)
-            .ok_or_else(|| InferError::Missing(format!("{id}, which the registry does not know")))
+            .ok_or_else(|| InferError::Missing(format!("the registry has no entry for {id}")))
     }
 
     /// A model of the registry.
     fn model_entry(&self, model: &str) -> Result<&Entry, InferError> {
         self.registry
             .model(model)
-            .ok_or_else(|| InferError::Missing(format!("the model {model}")))
+            .ok_or_else(|| InferError::Missing(format!("the registry has no model named {model}")))
     }
 
     /// The device that models would run on: that of the library loaded (or taken), else the GPU
@@ -1054,6 +1106,7 @@ impl Runtime {
         graph: &str,
         dims: &[(&str, i64)],
     ) -> Result<Made<'_>, InferError> {
+        Cancel::poll()?;
         self.trim();
         let entry = self.model_entry(model)?;
         let wanted = self.device_of(model);
@@ -1063,7 +1116,9 @@ impl Runtime {
         }
         let path = self.paths.file(Kind::Model, entry, &file.name);
         self.check(entry, file, &path)?;
+        Cancel::poll()?;
         let environment = self.environment()?;
+        Cancel::poll()?;
         // The library loaded decides first (a GPU wanted may have fallen back to the CPU's),
         // then the card's memory.
         let on_library = if loaded_device() == Some(Device::Gpu) {
@@ -1075,12 +1130,24 @@ impl Runtime {
         if device == wanted {
             return self.made(&environment, entry, graph, file, device, dims);
         }
-        let processor = file_of(entry, graph, device)?;
+        let fallback = |error| {
+            if on_library == Device::Gpu && matches!(&error, InferError::Missing(_)) {
+                let detail = format!(
+                    "out of memory on the graphics card ({} bytes needed including margin), processor fallback unavailable: {error}",
+                    vram_of(entry).saturating_add(VRAM_MARGIN)
+                );
+                lock(&self.crowded).insert(entry.id.clone(), detail.clone());
+                InferError::Run(detail)
+            } else {
+                error
+            }
+        };
+        let processor = file_of(entry, graph, device).map_err(fallback)?;
         if let Some(found) = self.kept(entry, processor, dims) {
             return Ok(found);
         }
         let path = self.paths.file(Kind::Model, entry, &processor.name);
-        self.check(entry, processor, &path)?;
+        self.check(entry, processor, &path).map_err(fallback)?;
         self.made(&environment, entry, graph, processor, device, dims)
     }
 
@@ -1113,13 +1180,15 @@ impl Runtime {
         let (made, device, file, key) =
             match guarded(|| self.make(environment, entry, file, device, &path, &key.2)) {
                 Ok(made) => (made, device, file, key),
+                Err(InferError::Cancelled) => return Err(InferError::Cancelled),
                 Err(error) if device == Device::Gpu => {
+                    Cancel::poll()?;
                     let detail = format!(
                         "{} could not run {} ({error}): it runs on the CPU",
                         session::CARD_PROVIDER,
                         entry.id
                     );
-                    *lock(&self.fallback) = Some((problem::GPU_FAILED, detail));
+                    lock(&self.model_failures).insert(entry.id.clone(), detail);
                     allowed(entry, Device::Cpu)?;
                     let file = file_of(entry, graph, Device::Cpu)?;
                     let path = self.paths.file(Kind::Model, entry, &file.name);
@@ -1134,7 +1203,12 @@ impl Runtime {
         if let Some(note) = session::names_differ(&made, file) {
             self.note(format!("{}/{}: {note}", entry.id, file.name));
         }
+        Cancel::poll()?;
         let (session, device) = self.sessions.keep(key, made, device);
+        if device == Device::Gpu {
+            lock(&self.model_failures).remove(&entry.id);
+            lock(&self.crowded).remove(&entry.id);
+        }
         Ok(Made {
             session,
             device,
@@ -1158,6 +1232,7 @@ impl Runtime {
         if device == Device::Gpu {
             if let Some(compiled) = self.compiled(entry, file, path, dims) {
                 let (made, unkept) = made_compiled(&compiled, &self.unkept, |folder| {
+                    Cancel::poll()?;
                     session::make(environment, Device::Gpu, path, dims, folder)
                 })?;
                 if let Some(error) = unkept {
@@ -1252,7 +1327,7 @@ impl Runtime {
                     "the graphics card's memory is full: {} runs on the processor",
                     entry.id
                 );
-                *lock(&self.crowded) = Some((entry.id.clone(), detail));
+                lock(&self.crowded).insert(entry.id.clone(), detail);
                 Device::Cpu
             }
         }
@@ -1261,8 +1336,32 @@ impl Runtime {
     /// What the state says of the model that the card's memory sent to the processor, while its
     /// sessions are there.
     fn crowded_now(&self) -> Option<String> {
-        let (model, detail) = lock(&self.crowded).clone()?;
-        (self.sessions.device_of(&model) == Some(Device::Cpu)).then_some(detail)
+        lock(&self.crowded).iter().find_map(|(model, detail)| {
+            (self.sessions.device_of(model) != Some(Device::Gpu)).then(|| detail.clone())
+        })
+    }
+
+    /// At job boundaries only, let idle CPU fallbacks try the card again.
+    pub fn retry_crowded(&self) {
+        let crowded: Vec<_> = lock(&self.crowded).keys().cloned().collect();
+        for model in crowded {
+            if self.runtime_device() != Device::Gpu {
+                break;
+            }
+            let Some(entry) = self.registry.model(&model) else {
+                continue;
+            };
+            let residents = self.sessions.on_card(&model, |name| {
+                self.registry.model(name).map_or(DEFAULT_VRAM, vram_of)
+            });
+            let need = vram_of(entry).saturating_add(VRAM_MARGIN);
+            if !matches!(
+                admit(need, memory::card(), &residents, SHARED_MEMORY),
+                Admission::Processor
+            ) {
+                self.sessions.retry_idle_cpu(&model);
+            }
+        }
     }
 
     /// Whether the file `file` of `entry`, kept at `path`, and every external file that it
@@ -1283,7 +1382,10 @@ impl Runtime {
     fn check_file(&self, entry: &Entry, file: &File, path: &Path) -> Result<(), InferError> {
         let imported = Imported::read(&self.paths.imported(Kind::Model, entry));
         let what = format!("{} of {}", file.name, entry.id);
-        match session::file_state(&self.checks, path, file, &imported) {
+        Cancel::poll()?;
+        let state = session::file_state(&self.checks, path, file, &imported);
+        Cancel::poll()?;
+        match state {
             State::Installed | State::Imported => Ok(()),
             State::Corrupt => Err(InferError::Corrupt(what)),
             State::Unpinned => Err(InferError::Unpinned(what)),
@@ -1326,7 +1428,7 @@ impl Runtime {
             Kind::Model => self.is_loaded(&entry.id),
             Kind::Runtime => self.runtime_loaded(entry),
         };
-        let in_force = loaded_device().unwrap_or_else(|| self.wanted());
+        let in_force = self.runtime_device();
         let by_device = entry.names_devices().then(|| ByDevice {
             cpu: session::entry_state(entry, &states, Device::Cpu),
             gpu: session::entry_state(entry, &states, Device::Gpu),
@@ -1393,8 +1495,9 @@ fn allowed(entry: &Entry, device: Device) -> Result<(), InferError> {
         Ok(())
     } else {
         Err(InferError::Missing(format!(
-            "the graphics card, which {} runs on alone",
-            entry.id
+            "{} cannot run on the {}",
+            entry.id,
+            device_name(device)
         )))
     }
 }
@@ -1522,6 +1625,7 @@ fn made_compiled<T>(
     let folder = compiled.folder();
     let given = folder.to_str().is_some() && !lock(unkept).contains(&folder);
     let prepared = given.then(|| compiled.prepare().ok()).flatten();
+    Cancel::poll()?;
     let Some(mut prepared) = prepared else {
         return make(None).map(|session| (session, None));
     };

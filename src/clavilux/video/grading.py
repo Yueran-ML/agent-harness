@@ -20,7 +20,6 @@ What is here:
 """
 
 import asyncio
-import contextlib
 import copy
 import difflib
 import math
@@ -765,6 +764,18 @@ def _node_summary(
         settings: dict[str, Any] = {}
         _changed(CORRECTOR, params, "", settings)
         item["settings"] = settings
+        if windows := _items(params.get("windows")):
+            item["windows"] = [
+                {key: _object(window).get(key) for key in ("id", "kind", "enabled")}
+                for window in windows
+            ]
+        for field in ("effect", "magic_mask", "motion"):
+            if info := _object(params.get(field)):
+                item[field] = {
+                    key: info[key] for key in ("kind", "enabled", "mode", "preview") if key in info
+                } or True
+        if node.get("locked"):
+            item["locked"] = True
         lut = params.get("lut")
         if isinstance(lut, str):
             item["lut"] = lut
@@ -2195,6 +2206,10 @@ class Grader:
                     )
             else:
                 id = _last_corrector(grade)
+            if id is not None:
+                corrector = _node(grade, id)
+                if corrector.get("locked") or corrector.get("enabled") is False:
+                    raise GradeError(f"Corrector {id} on clip {clip} is locked or disabled")
             _, placed = _picture_clip(on, clip)
             plans.append(_Plan(clip, target, id, _middle(placed), _graded(grade)))
         if not plans:
@@ -2242,36 +2257,59 @@ class Grader:
             for plan in adding
         ]
         ended = None if gesture is None else {**gesture, "end": True}
-        try:
-            ops, told = await self._worked(timeline_id, plans, probe, still, auto)
-        except Exception:
-            if ended is not None:
-                # Back to the project as it was: a gesture that ends so leaves no step.
-                with contextlib.suppress(EngineError):
-                    await self.engine.apply(
-                        originals, revision=at_revision, session=session, gesture=ended
-                    )
-            raise
-        if skipped:
-            told["skipped"] = skipped + told.get("skipped", [])
-        if probe is not None and probe.added:
-            ops.append(originals[-1])
-        if not ops:
-            if ended is not None:
+
+        async def restore() -> None:
+            if ended is None:
+                return
+            async with asyncio.timeout(5):
                 await self.engine.apply(
                     originals, revision=at_revision, session=session, gesture=ended
                 )
-            return {"operations": 0, **told}
+
         try:
+            work = asyncio.create_task(self._worked(timeline_id, plans, probe, still, auto))
+            try:
+                if gesture and adding:
+                    anchor = adding[0]
+                    assert anchor.node is not None
+                    while not (await asyncio.wait({work}, timeout=4))[0]:
+                        step = await self.engine.apply(
+                            [_set_node(anchor.target, anchor.node, enabled=True)],
+                            revision=revision,
+                            session=session,
+                            gesture=gesture,
+                        )
+                        at_revision = step.revision
+                ops, told = await work
+            finally:
+                if not work.done():
+                    work.cancel()
+                    await asyncio.gather(work, return_exceptions=True)
+            skipped.extend(told.get("skipped", []))
+            if skipped:
+                told["skipped"] = skipped
+            skipped_clips = {entry["clip"] for entry in skipped}
+            for added_plan, original in zip(adding, originals, strict=True):
+                if added_plan is probe or added_plan.clip in skipped_clips:
+                    ops.append(original)
+            if not ops:
+                await restore()
+                return {"operations": 0, **told}
             done = await self.engine.apply(
                 ops, revision=at_revision, session=session, gesture=ended
             )
-        except EngineError as error:
-            if not _stale(error):
-                raise
-            if probe is not None and probe.added:
-                await self._probe_taken_away(probe, originals[-1])
-            return None
+        except BaseException as error:
+            try:
+                await asyncio.shield(restore())
+            except (TimeoutError, EngineError) as cleanup:
+                if not isinstance(error, asyncio.CancelledError):
+                    raise GradeError(
+                        f"{error}. Could not restore temporary nodes: {cleanup}. "
+                        "Inspect the grade before retrying."
+                    ) from error
+            if isinstance(error, EngineError) and _stale(error):
+                return None
+            raise
         told = {"revision": done.revision, "operations": len(done.done), **told}
         return told
 
@@ -2346,6 +2384,9 @@ class Grader:
                 results.append({**item, "settings": _flat(patch)})
                 continue
             assert wanted is not None
+            if not shotmatch.comparable(figures, wanted):
+                skipped.append({"clip": plan.clip, "why": "no comparable unclipped levels"})
+                continue
             solved = shotmatch.solve(figures, wanted)
             match = solved.match
             values = {
@@ -2488,6 +2529,7 @@ def hint_of(error: EngineError) -> str | None:
         spec = _spec_at(what)
         return f"{what} is {spec.told()}" if isinstance(spec, Number) else None
     hints = {
+        "node_locked": "This node is locked. Choose another node or ask the user to unlock it.",
         "missing": "video_grade_info lists the nodes of a grade and the groups",
         "wrong_node": (
             "video_grade_info shows the kind of each node: add_parallel, add_layer and "
@@ -2611,7 +2653,10 @@ def _last_corrector(grade: Mapping[str, Any]) -> str | None:
     node.
     """
     into = _links_into(grade)
-    kinds = {str(one.get("id")): one.get("kind") for one in _nodes(grade)}
+    kinds = {
+        str(one.get("id")): one.get("kind") if one.get("enabled") is not False else None
+        for one in _nodes(grade)
+    }
     at = into.get(("output", "rgb", 0))
     seen: set[str] = set()
     while at is not None and at in kinds and at not in seen:

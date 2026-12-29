@@ -5,12 +5,12 @@
  */
 
 /** What the user chose: a language, the one of the interface, or none at all. */
-export type ReasoningChoice = 'interface' | 'zh' | 'en' | 'none';
+export type ReasoningChoice = 'interface' | 'zh' | 'en' | 'ja' | 'none';
 
 /** What the program is told: a code that it knows, or none. */
 export type ReasoningLanguage = 'zh' | 'en' | 'ja' | 'none';
 
-export const reasoningChoices: readonly ReasoningChoice[] = ['interface', 'zh', 'en', 'none'];
+export const reasoningChoices: readonly ReasoningChoice[] = ['interface', 'zh', 'en', 'ja', 'none'];
 
 const choiceKey = 'clavilux-reasoning-language';
 const toldKey = 'clavilux-reasoning-language-told';
@@ -33,6 +33,10 @@ function write(key: string, value: string): void {
 }
 
 /** What was chosen before. Nothing is asked for where nothing was chosen. */
+export function choseReasoning(): boolean {
+  return reasoningChoices.some(choice => choice === read(choiceKey));
+}
+
 export function storedReasoning(): ReasoningChoice {
   const stored = read(choiceKey);
   return reasoningChoices.find(choice => choice === stored) ?? 'none';

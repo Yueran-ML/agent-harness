@@ -40,6 +40,10 @@ export function useFloating(panel: RefObject<HTMLElement | null>): void {
     if (element === null) return undefined;
     panels.add(element);
     tell();
-    return () => { panels.delete(element); tell(); };
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(tell) : null;
+    resize?.observe(element);
+    const move = typeof MutationObserver === 'function' ? new MutationObserver(tell) : null;
+    move?.observe(element, { attributes: true, attributeFilter: ['style'] });
+    return () => { move?.disconnect(); resize?.disconnect(); panels.delete(element); tell(); };
   }, [panel]);
 }

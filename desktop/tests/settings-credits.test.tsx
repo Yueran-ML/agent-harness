@@ -117,6 +117,7 @@ describe('the credits and licences', () => {
     expect(one('credits').querySelector('.credits-title')?.textContent).toBe('Models that are downloaded when they are first used');
     const models = rows('credits-models');
     expect(models.map(row => [row.name, row.licence])).toEqual([
+      ['Breeze TTS 2', 'BreezeBlue Research and Non-Commercial License'],
       ['MI-GAN', 'MIT'],
       ['EfficientSAM', 'Apache-2.0'],
       ['BiRefNet', 'MIT'],
@@ -133,13 +134,17 @@ describe('the credits and licences', () => {
     expect(licence.split(/\r?\n/)).toContain(CLAVILUX_COPYRIGHT);
   });
 
-  it('name the models of the registry that can be downloaded, and no other', () => {
+  it('name downloadable registry models and the separately installed voice model', () => {
     // A model can be downloaded only where every one of its files is pinned by its SHA-256.
     type Entry = { id: string; licence: string; files: { sha256: string | null }[] };
     const registry: { models: Entry[] } = JSON.parse(readFileSync('../engine/crates/infer/src/models.json', 'utf8'));
     const pinned = registry.models.filter(model => model.files.every(file => typeof file.sha256 === 'string'));
-    expect(MODELS.map(credit => credit.id)).toEqual(pinned.map(model => model.id));
-    for (const credit of MODELS) {
+    expect(MODELS.filter(credit => !credit.id)).toMatchObject([
+      { name: 'Breeze TTS 2', licence: 'BreezeBlue Research and Non-Commercial License' },
+    ]);
+    const downloads = MODELS.filter(credit => credit.id);
+    expect(downloads.map(credit => credit.id)).toEqual(pinned.map(model => model.id));
+    for (const credit of downloads) {
       expect(pinned.find(model => model.id === credit.id)!.licence.startsWith(credit.licence)).toBe(true);
     }
   });

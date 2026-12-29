@@ -575,11 +575,11 @@ describe('the account in the settings', () => {
     expect(github.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('asks nothing when the user comes back while the repositories are known', () => {
+  it('refreshes access on focus even if a list was cached', () => {
     const github = gitHubWith({ account: signedIn() });
     account(github);
     window.dispatchEvent(new Event('focus'));
-    expect(github.refresh).not.toHaveBeenCalled();
+    expect(github.refresh).toHaveBeenCalledOnce();
   });
 
   it('says where GitHub could not be asked which repositories it may reach, and asks again', () => {

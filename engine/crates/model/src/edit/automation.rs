@@ -18,7 +18,7 @@ use super::EditError;
 use crate::audio::automation::{
     defaults_like, fits, fixed_value, held, kind_of, lanes_of_changed_inserts, no_lane, offset_by,
     paths, point, range_of, replaced, shifted, switched, thinned, ticks_in, tolerance_of, value_at,
-    view, with_value, Owner, Set, Shape, LANE_RAMP_PER_SECOND,
+    value_before, view, with_value, Owner, Set, Shape, LANE_RAMP_PER_SECOND,
 };
 use crate::audio::{
     AutomationArm, GroupControl, Insert, Lane, LaneKind, LanePoint, LaneScale, Lanes,
@@ -899,11 +899,19 @@ pub fn copy_lanes(
                             .filter(|p| p.at.ticks > start && p.at.ticks < end)
                             .map(|p| point(p.at.ticks - start, scale, p.value)),
                     );
-                    points.push(point(
-                        end - start,
-                        scale,
-                        lane.value_at(point(end, scale, 0.0).at),
-                    ));
+                    let right = lane.value_at(point(end, scale, 0.0).at);
+                    if lane.kind == LaneKind::Continuous {
+                        let shape = Shape {
+                            kind: lane.kind,
+                            scale: lane.scale.unwrap_or(LaneScale::Linear),
+                        };
+                        let left = value_before(&lane.points, shape, right, end);
+                        #[allow(clippy::float_cmp, reason = "keep both sides of every stored jump")]
+                        if left != right {
+                            points.push(point(end - start, scale, left));
+                        }
+                    }
+                    points.push(point(end - start, scale, right));
                     (Some(points), None)
                 }
                 (None, Some(at)) => (None, Some(lane.value_at(at))),
@@ -942,6 +950,25 @@ pub fn copy_lanes(
     Ok(copied)
 }
 
+fn check_paste_range(at: Time, to: Option<Time>) -> Result<(), EditError> {
+    if at.scale == 0 || at.ticks < 0 {
+        return Err(range("at"));
+    }
+    if let Some(to) = to {
+        if to.scale == 0 || to.ticks < 0 {
+            return Err(range("to"));
+        }
+        // Compare actual times here; rounding to the timeline grid can collapse a valid
+        // range on a finer destination lane. Its tick bounds and precision are checked below.
+        if i128::from(to.ticks) * i128::from(at.scale)
+            <= i128::from(at.ticks) * i128::from(to.scale)
+        {
+            return Err(EditError::EmptyRange);
+        }
+    }
+    Ok(())
+}
+
 /// Paste of automation (pp. 3913–3914): each lane of `lanes` (to any track, bus or VCA, and a
 /// level to another level: a fader to a send and back) put at `at`. With `to`, it fills the range
 /// from `at` to `to`: a snapshot's value over all of it, points as far as they go (cut at `to`,
@@ -958,27 +985,15 @@ pub(super) fn automation_paste(
     if lanes.is_empty() {
         return Err(range("lanes"));
     }
-    if at.scale == 0 || at.ticks < 0 {
-        return Err(range("at"));
-    }
-    if let Some(to) = to {
-        if to.scale == 0 || to.ticks < 0 {
-            return Err(range("to"));
-        }
-        // Compare actual times here; rounding to the timeline grid can collapse a valid
-        // range on a finer destination lane. Its tick bounds and precision are checked below.
-        if i128::from(to.ticks) * i128::from(at.scale)
-            <= i128::from(at.ticks) * i128::from(to.scale)
-        {
-            return Err(EditError::EmptyRange);
-        }
-    }
+    check_paste_range(at, to)?;
     let categories = work.timeline().audio.record.categories;
     let mut done = false;
+    let mut eligible = false;
     for lane in lanes {
         if !arm_of(work.timeline(), &lane.of)?.pastes() || !categories.covers(&lane.path) {
             continue;
         }
+        eligible = true;
         let target = target(work, &lane.of, &lane.path)?;
         let rate = target.scale;
         let start = target.ticks(at, "at")?;
@@ -1055,6 +1070,8 @@ pub(super) fn automation_paste(
     }
     if done {
         Ok(())
+    } else if !eligible && !lanes.is_empty() {
+        Err(EditError::AutomationProtected)
     } else {
         Err(EditError::EmptyRange)
     }
@@ -1073,8 +1090,11 @@ pub(super) fn automation_erase(
     }
     let categories = work.timeline().audio.record.categories;
     let mut done = false;
+    let mut protected = false;
+    let mut eligible = false;
     for owner in of {
         if !arm_of(work.timeline(), owner)?.pastes() {
+            protected = true;
             continue;
         }
         let (_, lanes) = open_owner(work, owner)?;
@@ -1083,6 +1103,8 @@ pub(super) fn automation_erase(
             .filter(|path| categories.covers(path))
             .cloned()
             .collect();
+        protected |= paths.len() < lanes.len();
+        eligible |= !paths.is_empty();
         for path in paths {
             let one = lane_range(
                 work,
@@ -1098,6 +1120,8 @@ pub(super) fn automation_erase(
     }
     if done {
         Ok(())
+    } else if protected && !eligible {
+        Err(EditError::AutomationProtected)
     } else {
         Err(EditError::EmptyRange)
     }

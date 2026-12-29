@@ -300,14 +300,20 @@ fn ai_light(colour: vec3<f32>, at: vec2<f32>, flags: u32) -> f32 {
     var specular = 0.0;
     let halfway = towards + vec3<f32>(0.0, 0.0, 1.0);
     let across = length(halfway);
-    if params.two.w > 0.0 && across > AI_LEAST {
+    let match_color = (flags & 512u) != 0u;
+    if params.two.w > 0.0 && across > AI_LEAST &&
+        (!match_color || (dot(normal, towards) > 0.0 && across > 1e-4)) {
         let facing = max(dot(normal, halfway / across), 0.0);
         if facing > 0.0 {
             specular = pow(facing, params.three.z);
         }
     }
-    var lit = clamp((params.one.w * diffuse + params.two.w * specular) * reached, 0.0, 1.0);
+    let raw = (params.one.w * diffuse + params.two.w * specular) * reached;
     let contrast = params.four.z;
+    if match_color {
+        return clamp((raw - 0.5) * contrast + 0.5, 0.0, 1.0);
+    }
+    var lit = clamp(raw, 0.0, 1.0);
     if contrast != 1.0 && lit > 0.0 {
         lit = pow(lit, contrast);
     }

@@ -638,19 +638,30 @@ fn optimize_limits_where_the_gain_takes_the_true_peak_over_gives_the_loudness_ba
     .unwrap();
     assert!(found.met);
     assert_eq!(found.measured, 2);
-    // A standard without a highest true peak (BS.1770-4): a gain only.
+    // BS.1770-4 has no ceiling of its own. Optimize uses the default −1 dBTP ceiling.
     let standard = standards::by_id("bs1770-4").unwrap();
     let aim = Aim {
         level: Level::Loudness(Measure::Gated),
         target: -16.0,
         true_peak: standard.true_peak.map(f64::from),
     };
+    let mut answers = [reading(Some(-30.0), -1.0), reading(Some(-16.0), -1.0)].into_iter();
     let found = normalization(Mode::Optimize, &aim, |_| {
+        Ok::<_, ()>(answers.next().unwrap())
+    })
+    .unwrap();
+    assert!(found.met);
+    assert_eq!(found.measured, 2);
+    assert_eq!(found.finish.ceiling_db, Some(-1.0));
+    assert!((found.finish.gain_db - 14.0).abs() < 1e-9);
+    // Ordinary normalization can add only one dB before reaching digital full scale.
+    let plain = normalization(Mode::Normalize, &aim, |_| {
         Ok::<_, ()>(reading(Some(-30.0), -1.0))
     })
     .unwrap();
-    assert_eq!(found.finish.ceiling_db, None);
-    assert!((found.finish.gain_db - 14.0).abs() < 1e-9);
+    assert_eq!(plain.finish.ceiling_db, None);
+    assert!((plain.finish.gain_db - 1.0).abs() < 1e-9);
+    assert!(!plain.met);
 }
 
 // --- Normalized for real, beside ffmpeg --------------------------------------------------------

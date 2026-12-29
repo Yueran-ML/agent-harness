@@ -101,8 +101,10 @@ const listing = {
 /** The window over a fake engine, of `subject`, with what each part of it was asked. */
 function windowOf(subject: { media: string[] } | { timeline: string }) {
   const listeners: ((event: EngineEvent) => void)[] = [];
+  const refusals = new Set<string>();
   const call = vi.fn(async (method: string, params?: Record<string, unknown>, _context?: unknown) => {
     const asked = params ?? {};
+    if (refusals.has(method)) return { ok: false, error: { code: -32001, message: 'Stale', data: { reason: 'stale_revision' } } };
     if (method === 'media.transcript') {
       const id = String(asked.media);
       if (id === 'm1') return { ok: true, result: { media: id, transcript: talkWords, digest: DIGEST.talk } };
@@ -114,7 +116,7 @@ function windowOf(subject: { media: string[] } | { timeline: string }) {
     if (method === 'timeline.text_edit') return { ok: true, result: { revision: 8, removed: 10 } };
     if (method === 'transcript.export') return { ok: true, result: { text: SRT } };
     if (method === 'transaction.apply') return { ok: true, result: { revision: 8, done: [], next_id: 10, names: {}, clamped: [] } };
-    if (method === 'scene.add_to_pool') return { ok: true, result: { revision: 8, added: ['m7', 'm8', 'm9'] } };
+    if (method === 'scene.add_to_pool') return { ok: true, result: { revision: 8, added: ['m8'] } };
     if (method === 'transport.state' || method === 'transport.load') {
       return { ok: true, result: { monitor: asked.monitor, media: null, timeline: null, frame: null, playing: false, speed: 0 } };
     }
@@ -141,7 +143,7 @@ function windowOf(subject: { media: string[] } | { timeline: string }) {
   render(<TranscriptWindow ctx={ctx} onClose={onClose} subject={subject} />);
   /** The params of every call of `method`, in their order. */
   const sent = (method: string) => call.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
-  return { call, sent, chooseTextFile, saveTextFile, jobs, openWindow, openSettings, onClose };
+  return { call, sent, refusals, chooseTextFile, saveTextFile, jobs, openWindow, openSettings, onClose };
 }
 
 const words = () => screen.getAllByTestId('transcript-word');
@@ -249,6 +251,7 @@ describe('the Transcription window of media', () => {
     fireEvent.click(screen.getByTestId('transcript-options'));
     fireEvent.click(screen.getByTestId('menu-export-subtitles'));
     fireEvent.change(screen.getByTestId('transcript-max-line'), { target: { value: '42' } });
+    fireEvent.blur(screen.getByTestId('transcript-max-line'));
     fireEvent.change(screen.getByTestId('transcript-lines'), { target: { value: '2' } });
     fireEvent.click(screen.getByTestId('transcript-export-run'));
     await settle();
@@ -261,7 +264,7 @@ describe('the Transcription window of media', () => {
     await settle();
     fireEvent.click(screen.getByTestId('transcript-export-text'));
     await settle();
-    expect(sent('transcript.export')).toEqual([{ media: 'm1', format: 'text', speakers: true, timecodes: true }]);
+    expect(sent('transcript.export')).toEqual([{ media: 'm1', format: 'text', speakers: true, speaker_label: 'Speaker', timecodes: true }]);
     expect(saveTextFile).toHaveBeenCalledWith(expect.objectContaining({ kind: 'transcript', name: 'Interview.txt' }));
   });
 
@@ -270,7 +273,7 @@ describe('the Transcription window of media', () => {
     await settle();
     expect(screen.getByTestId('transcript-not-transcribed').textContent).toContain('This clip has no transcript yet.');
     fireEvent.click(screen.getByTestId('transcript-transcribe'));
-    expect(jobs.ask).toHaveBeenCalledWith({ kind: 'transcribe', media: 'm3' });
+    expect(jobs.ask).toHaveBeenCalledWith({ kind: 'transcribe', media: 'm3', again: false });
   });
 
   it('makes a subclip of the words chosen by the shots of the media, keeping the shot of the words under the name given', async () => {
@@ -281,11 +284,11 @@ describe('the Transcription window of media', () => {
     fireEvent.change(screen.getByTestId('transcript-subclip-name'), { target: { value: 'World' } });
     fireEvent.click(screen.getByTestId('transcript-subclip-create'));
     await settle();
-    // The cuts are at frame 10 and frame 20: the engine made three shots, of which the second is the words'.
-    expect(sent('scene.add_to_pool')).toEqual([expect.objectContaining({ media: 'm1', cuts: [10, 20] })]);
-    expect(sent('transaction.apply').at(-1)).toEqual(expect.objectContaining({
-      ops: [{ op: 'remove_media', id: 'm7' }, { op: 'remove_media', id: 'm9' }, { op: 'set_media', id: 'm8', name: 'World' }],
-    }));
+    // The engine keeps just the selected shot in one edit. No temporary siblings are removed afterwards.
+    expect(sent('scene.add_to_pool')).toEqual([{ media: 'm1', cuts: [10, 20], revision: 8, subclip: { from: 10, name: 'World' } }]);
+    expect(sent('transaction.apply')).toEqual([expect.objectContaining({
+      ops: [{ op: 'set_media', id: 'm1', mark_in: { ticks: 10, scale: 25 }, mark_out: { ticks: 20, scale: 25 } }],
+    })]);
   });
 });
 
@@ -302,6 +305,11 @@ describe('Search and Replace', () => {
     fireEvent.click(screen.getByTestId('transcript-next'));
     expect(screen.getByTestId('transcript-subject').textContent).toBe('Other.mov');
     fireEvent.change(screen.getByTestId('transcript-replacement'), { target: { value: 'Hi' } });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByTestId('transcript-replace'));
+    await settle();
+    expect(sent('transcript.edit')).toEqual([]);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Other.mov'));
     fireEvent.click(screen.getByTestId('transcript-replace'));
     await settle();
     const change = { kind: 'replace', find: 'Hello', with: 'Hi', whole: false };
@@ -507,5 +515,69 @@ describe('the rules of the window', () => {
       { kind: 'beats', subject: { media: 'm3' }, share: 0.5, outcome: null },
     ];
     expect(transcribingOf(jobs)).toEqual(new Map([['m1', 0.25]]));
+  });
+});
+
+describe('edits from the transcription dialogs', () => {
+  const click = (id: string) => fireEvent.click(screen.getByTestId(id));
+  const cancel = () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  const open = async (speaker: boolean) => {
+    fireEvent.contextMenu(wordAtPlace(1), { clientX: 20, clientY: 20 });
+    click(speaker ? 'menu-assign' : 'menu-edit');
+    if (speaker) fireEvent.click(await screen.findByTestId('menu-new-speaker'));
+    fireEvent.change(screen.getByTestId(speaker ? 'transcript-speaker-name' : 'transcript-edit-word'),
+      { target: { value: speaker ? 'June' : 'Earth.' } });
+  };
+
+  it.each([false, true])('cancels, refuses and applies edits (new speaker = %s)', async speaker => {
+    const { sent, refusals } = windowOf({ media: ['m1'] });
+    const action = speaker ? 'transcript-speaker-add' : 'transcript-edit-apply';
+    const method = speaker ? 'transaction.apply' : 'transcript.edit';
+    await settle();
+    doubleClick(1);
+    await settle();
+    const marked = speaker ? 1 : 0;
+    await open(speaker);
+    cancel();
+    await settle();
+    expect(sent(method)).toHaveLength(marked + 0);
+    refusals.add(method);
+    await open(speaker);
+    click(action);
+    await settle();
+    expect(screen.getByTestId('transcript-problem').textContent).toContain('The project changed');
+    expect(sent(method)).toHaveLength(marked + 1);
+    refusals.clear();
+    await open(speaker);
+    click(action);
+    await settle();
+    expect(sent(method)).toHaveLength(marked + 2);
+    if (speaker) {
+      expect(sent(method).at(-1)).toMatchObject({ ops: [{ op: 'set_project_ai', speakers: expect.arrayContaining([expect.objectContaining({ name: 'June' })]) }] });
+      expect(sent('transcript.edit')).toEqual([expect.objectContaining({ revision: 8, media: 'm1',
+        changes: [{ kind: 'speaker', from: 1, to: 2, speaker: expect.any(String) }] })]);
+    } else {
+      expect(sent(method).at(-1)).toMatchObject({ media: 'm1', changes: [{ kind: 'text', word: 1, text: 'Earth.' }] });
+    }
+  });
+
+  it('requires explicit confirmation for speaker reset and shows a refused job', async () => {
+    const { jobs } = windowOf({ media: ['m1'] });
+    await settle();
+    const show = () => { click('transcript-options'); click('menu-reset-speakers'); };
+    show();
+    cancel();
+    expect(jobs.ask).not.toHaveBeenCalled();
+    show();
+    jobs.ask.mockRejectedValueOnce(new Error('The project changed'));
+    click('transcript-reset-run');
+    await settle();
+    expect(screen.getByTestId('transcript-problem').textContent).toContain('The project changed');
+    show();
+    click('transcript-reset-run');
+    await settle();
+    expect(jobs.ask).toHaveBeenCalledTimes(2);
+    expect(jobs.ask).toHaveBeenLastCalledWith({ kind: 'speakers', reset: true });
+    expect(screen.queryByTestId('transcript-reset-said')).toBeNull();
   });
 });

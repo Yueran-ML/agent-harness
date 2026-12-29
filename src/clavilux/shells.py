@@ -36,7 +36,13 @@ if sys.platform == "win32":  # pragma: windows only
     writes is left as it is: in this PowerShell UTF-8 is written with a mark.
     """
 
-    AFTER = "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }\n"
+    # Windows PowerShell marks redirected native stderr as a failure even on exit 0.
+    AFTER = (
+        "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } "
+        "elseif ($LASTEXITCODE -eq 0 -and ($Error.Count -eq 0 -or "
+        "$Error[0].FullyQualifiedErrorId -like 'NativeCommandError*')) { exit 0 } "
+        "else { exit 1 } }\n"
+    )
     """What a script ends with, so that the shell ends with the exit code of its last command."""
 
     def find() -> str | None:

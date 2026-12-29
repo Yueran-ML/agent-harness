@@ -1,10 +1,11 @@
 import { useAutomationTouch } from './AutomationTouch';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type Timeline } from '../engine';
 import type { MeterSource } from './audioReadings';
 import type { Change } from '../timeline/commands';
 import { useAudioGesture } from '../timeline/useAudioGesture';
+import { PortalMenu } from '../audio/PortalMenu';
 import { contextClick } from '../clicks';
 import { ctrlHeld, faderChanges, faderPlan, mixerStrips, operationTargets, stripChange, switchChanges, type FaderPlan, type MixerStrip, type Modifiers } from '../audio/mixerModel';
 import { mixerTrackMoves } from './IndexTracks';
@@ -12,7 +13,7 @@ import { ChannelStrip } from './ChannelStrip';
 import { useFailureText, useFairlightText } from './words';
 import './mixer.css';
 import { keyOf } from '../../app/keys';
-import { writing } from '../keys';
+import { controlPasses, writing } from '../keys';
 import { editKey } from '../timeline/editKeys';
 import { processorChanges, targetOf, type ProcessorModule } from '../audio/processorModel';
 import { ProcessorWindow } from './ProcessorWindow';
@@ -28,7 +29,7 @@ import type { FairlightText } from '../../messages/fairlight';
 /** Keep text/local edits here; ordinary transport and global history keep their existing route. */
 export function isolateMixerKeys(event: KeyboardEvent<HTMLElement>) {
   const key = keyOf(event), action = editKey(key);
-  if (key.composing || writing(event.target) || (action && action.kind !== 'history') || ['[', ']'].includes(key.key)
+  if (key.composing || (writing(event.target) && !controlPasses(event.target, key)) || (action && action.kind !== 'history') || ['[', ']'].includes(key.key)
     || ((key.ctrl || key.meta) && ['c', 'x', 'v'].includes(key.key.toLowerCase()))) event.stopPropagation();
 }
 
@@ -37,6 +38,36 @@ export interface MixerProps {
   bridge: Pick<EngineBridge, 'call'>; session: number; revision: number; timeline: Timeline; frame: number; meters: MeterSource;
   selected: readonly string[]; onSelect: (keys: string[]) => void; compact?: boolean;
 }
+const MeteredStrip = memo(ChannelStrip);
+
+// Meter updates arrive through each strip's own subscription. Keep the event
+// handlers stable when the only parent change is the playhead position.
+function StripSlot(props: ComponentProps<typeof ChannelStrip>) {
+  const latest = useRef(props);
+  latest.current = props;
+  const actions = useMemo(() => ({
+    onSelect: m => latest.current.onSelect(m),
+    onReorder: (keys, before) => latest.current.onReorder?.(keys, before),
+    onRename: name => latest.current.onRename(name),
+    onStart: m => latest.current.onStart(m),
+    onChange: v => latest.current.onChange(v),
+    onEnd: () => latest.current.onEnd(),
+    onCancel: () => latest.current.onCancel(),
+    onCommit: (v, m) => latest.current.onCommit(v, m),
+    isActive: () => latest.current.isActive(),
+    onToggle: (field, m) => latest.current.onToggle(field, m),
+    onSweep: (field, e) => latest.current.onSweep(field, e),
+    onArm: (arm, m) => latest.current.onArm?.(arm, m),
+    onEnter: (field, e) => latest.current.onEnter(field, e),
+    onProcessor: module => latest.current.onProcessor(module),
+    onStripSetting: (path, value, m, pasted) => latest.current.onStripSetting(path, value, m, pasted),
+  } satisfies Partial<ComponentProps<typeof ChannelStrip>>), []);
+  const { bridge, session, revision, timeline, automation, selected, seconds } = props.processorContext;
+  const context = useMemo(() => ({ bridge, session, revision, timeline, automation, selected, seconds,
+    target: targetOf(props.strip) }), [bridge, session, revision, timeline, automation, selected, seconds, props.strip]);
+  return <MeteredStrip {...props} {...actions} processorContext={context} />;
+}
+
 export function Mixer({ bridge, session, revision, timeline, frame, meters, selected, onSelect, compact = false }: MixerProps) {
   const automation=useAutomationTouch();
   const [routing, setRouting] = useState<'format' | 'assign' | null>(null);
@@ -46,8 +77,14 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
   const box = useRef<{ x:number; y:number; selected:readonly string[] } | null>(null);
   const [boxRect, setBoxRect] = useState<{left:number;top:number;width:number;height:number}|null>(null);
   const [layout, setLayout] = useMixerLayout(bridge, session, timeline.id);
-  const order = mixerOrder(timeline, layout), unsorted = mixerStrips(timeline);
-  const strips = order.flatMap(key => unsorted.filter(strip => strip.key === key)), plan = useRef<FaderPlan | null>(null);
+  const order = useMemo(() => mixerOrder(timeline, layout), [timeline, layout]);
+  const unsorted = useMemo(() => mixerStrips(timeline), [timeline]);
+  const strips = useMemo(() => {
+    const byKey = new Map(unsorted.map(strip => [strip.key, strip]));
+    return order.flatMap(key => byKey.get(key) ?? []);
+  }, [order, unsorted]);
+  const plan = useRef<FaderPlan | null>(null);
+  const layoutButton = useRef<HTMLButtonElement>(null);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const sectionLabels = ['Input', 'Track FX', 'Order', 'Effects', 'Effects In', 'Dynamics', 'EQ', 'Sends', 'Pan', 'Outputs', 'VCA'];
   const reorder = (keys: string[], before: string) => {
@@ -134,9 +171,11 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
     gesture.commit(processorChanges(timeline.id,targets.map(s=>automation?.enabled===false?{...s,arm:'off' as const}:s),path,value));
   };
   const draw = (strip: MixerStrip) => {
-    return <ChannelStrip onArm={(arm,modifiers)=>{const targets=operationTargets(strips,strip.key,selected,modifiers);gesture.commit(targets.map(s=>stripChange(timeline.id,s,{automation_arm:arm})));}} key={strip.key} strip={strip} compact={compact} seconds={frame * timeline.rate.den / timeline.rate.num} selected={selected.includes(strip.key)}
+    const seconds = strip.strip?.vcas?.length || Object.keys(strip.lanes ?? {}).length
+      ? frame * timeline.rate.den / timeline.rate.num : 0;
+    return <StripSlot onArm={(arm,modifiers)=>{const targets=operationTargets(strips,strip.key,selected,modifiers);gesture.commit(targets.map(s=>stripChange(timeline.id,s,{automation_arm:arm})));}} key={strip.key} strip={strip} compact={compact} seconds={seconds} selected={selected.includes(strip.key)}
       onReorder={reorder} selectedKeys={selected}
-      processorContext={{ bridge, session, revision, timeline, target: targetOf(strip), selected, seconds: frame * timeline.rate.den / timeline.rate.num, automation }}
+      processorContext={{ bridge, session, revision, timeline, target: targetOf(strip), selected, seconds, automation }}
       onProcessor={module => setProcessors(old => [...(compact ? [] : old.filter(p => p.key !== strip.key || p.module !== module)), { key: strip.key, module }])}
       onStripSetting={(path, value, modifiers, pasted) => void stripSetting(strip,path,value,modifiers,pasted)}
       value={gesture.active() ? preview[strip.key] : undefined} meters={meters} prefader={Boolean(timeline.audio?.prefader_metering)}
@@ -168,15 +207,15 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
   }}>
     <header className="mixer-toolbar"><button type="button" onClick={() => setRouting('format')}>{t('Bus Format')}</button><button type="button" onClick={() => setRouting('assign')}>{t('Bus Assign')}</button><label><input type="checkbox" checked={timeline.audio?.exclusive_solo ?? false}
       onChange={event => gesture.commit([{ op: 'set_timeline_audio', timeline: timeline.id, patch: { exclusive_solo: event.target.checked } }])} />{t('Exclusive Solo')}</label>
-      <button type="button" aria-label={t('Mixer options')} aria-expanded={layoutOpen} onClick={() => setLayoutOpen(old => !old)}>…</button>
-      {layoutOpen && <div className="mixer-layout-menu" role="menu" aria-label={t('Mixer options')}>
+      <button ref={layoutButton} type="button" aria-label={t('Mixer options')} title={t('Mixer options')} aria-expanded={layoutOpen} onClick={() => setLayoutOpen(old => !old)}>…</button>
+      {layoutOpen && <PortalMenu anchor={layoutButton} className="mixer-layout-menu" label={t('Mixer options')} onClose={() => setLayoutOpen(false)}>
         <button type="button" role="menuitemradio" aria-checked={!layout.small} onClick={() => setLayout({ small: false })}>{t('Full Track Mixer')}</button><button type="button" role="menuitemradio" aria-checked={layout.small} onClick={() => setLayout({ small: true })}>{t('Small Track Mixer')}</button>
         <label><input type="checkbox" checked={layout.labels} onChange={event => setLayout({ labels: event.target.checked })} />{t('Show Labels')}</label>
         <label><input type="checkbox" checked={layout.single} onChange={event => setLayout({ single: event.target.checked })} />{t('Single Mixer')}</label>
         <button type="button" onClick={() => setLayout({ order: resetBusOrder(timeline, layout) })}>{t('Reset Bus Order')}</button>
         <fieldset><legend>{t('Channel Strip Control Visibility')}</legend>{MIXER_SECTIONS.map((section, i) => <label key={section}><input type="checkbox" checked={!layout.hidden.includes(section)} onChange={event => setLayout({ hidden: event.target.checked ? layout.hidden.filter(s => s !== section) : [...layout.hidden, section] })} />{sectionLabels[i] === 'EQ' || sectionLabels[i] === 'VCA' ? sectionLabels[i] : t(sectionLabels[i] as FairlightText)}</label>)}</fieldset>
         <label><input type="checkbox" checked={!layout.hidden.includes('trackfx')} onChange={event => setLayout({ hidden: event.target.checked ? layout.hidden.filter(s => s !== 'trackfx') : [...layout.hidden, 'trackfx'] })} />{t('Visible Track FX')}: {t('Ducker')}</label>
-      </div>}
+      </PortalMenu>}
     </header>
     {problem && <p role="alert">{problem}<button type="button" onClick={() => setProblem(null)}>{t('Dismiss')}</button></p>}
     <div className="mixer-regions" onPointerDown={event => {

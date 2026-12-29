@@ -155,7 +155,7 @@ impl Transform {
                     other => other,
                 })
             }
-            PointerKind::Wheel => Ok(Step::Nothing),
+            PointerKind::Wheel | PointerKind::Leave | PointerKind::Discard => Ok(Step::Nothing),
         }
     }
 

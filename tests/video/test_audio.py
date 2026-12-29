@@ -758,6 +758,9 @@ async def test_latest_analysis_follows_wire_completion_order_not_reader_wake_ord
     engine._wire = wire  # pyright: ignore[reportPrivateUsage]
 
     class MemoryTransport(asyncio.Transport):
+        def is_closing(self) -> bool:
+            return False
+
         def write(self, data: Any) -> None:
             request = json.loads(data)
             response = {

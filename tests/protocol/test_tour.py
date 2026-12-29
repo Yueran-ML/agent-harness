@@ -257,7 +257,13 @@ async def toured(
 
     # The files are kept before each turn. git is not run: what it would answer depends on
     # the moment, and the sample is the same at every moment.
+    calls = 0
+
     async def kept(checkpoints: Checkpoints, cwd: Path) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 5:
+            raise clavilux.checkpoints.CheckpointError("Storage full")
         return "c0ffee" * 6 + "c0ff"
 
     monkeypatch.setattr(Checkpoints, "keep", kept)

@@ -80,7 +80,7 @@ export function documentOf(form: Form): { domain: Platform; app_id: string; app_
  */
 export type Stored =
   | { kind: 'stored'; appId: string; secretIn: 'keyring' | 'file' | null }
-  | { kind: 'refused'; said: string; elsewhere: boolean };
+  | { kind: 'refused'; code?: string; said: string; elsewhere: boolean };
 
 /** Read what `clavilux feishu --from-stdin` answered. It never holds the App Secret. */
 export function storedOf(answer: unknown): Stored {
@@ -92,7 +92,7 @@ export function storedOf(answer: unknown): Stored {
   }
   return {
     kind: 'refused',
-    said: typeof given.error === 'string' ? given.error : '',
+    ...(typeof given.code === 'string' ? { code: given.code } : {}), said: typeof given.error === 'string' ? given.error : '',
     elsewhere: given.code === 'WRONG_PLATFORM',
   };
 }

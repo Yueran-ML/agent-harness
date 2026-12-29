@@ -65,6 +65,7 @@ from clavilux.session import (
     EventData,
     Session,
     SessionClosedError,
+    ToolResultEvent,
     TurnEndReason,
 )
 from clavilux.subagents import types
@@ -449,7 +450,11 @@ class Subagents:
             kind,
             every=self._tools.visible(),
             steps=self._config.max_steps,
-            left_out=NOT_HANDED_ON,
+            left_out=(
+                NOT_HANDED_ON
+                if parent.session.delegation_depth + 1 >= self._config.max_depth
+                else NOT_HANDED_ON - {TOOL}
+            ),
             on_project_model=self._say_of_the_model,
         )
 
@@ -465,7 +470,7 @@ class Subagents:
                 kind.model,
             )
 
-    async def run(self, parent: Agent, task: Task) -> str:
+    async def run(self, parent: Agent, task: Task, *, seconds: float | None = None) -> str:
         """Hand a task to a subagent of ``parent``, and return what it gives back.
 
         This waits until the turn of the subagent is over. If whoever waits is
@@ -497,6 +502,10 @@ class Subagents:
             if kind is None:
                 names = ", ".join(found.types)
                 listed = f"The kinds are: {names}." if names else "There are no kinds."
+                if found.invalid:
+                    listed += " Invalid definitions: " + "; ".join(
+                        f"{one.file}: {one.reason}" for one in found.invalid[:8]
+                    )
                 raise SubagentFailed(
                     f"There is no kind of subagent named {task.kind!r}. {listed} "
                     "Leave `type` out for a subagent that is like you.",
@@ -504,10 +513,16 @@ class Subagents:
                 )
         order = Order(task, self._spec(parent, kind), depth + 1)
         # The place is taken before anything of the subagent is made.
+        if depth > 0 and self._places.locked():
+            raise SubagentFailed(
+                "No free subagent slot for nested delegation.", code="SUBAGENT_BUSY"
+            )
         async with self._places:
-            return await self._run(provider, parent, order)
+            return await self._run(provider, parent, order, seconds)
 
-    async def _run(self, provider: Provider, parent: Agent, order: Order) -> str:
+    async def _run(
+        self, provider: Provider, parent: Agent, order: Order, seconds: float | None
+    ) -> str:
         task = order.task
         try:
             child = await provider.start(parent, order)
@@ -532,7 +547,26 @@ class Subagents:
             )
             told = True
             try:
-                outcome = await child.ended()
+                async with asyncio.timeout(seconds):
+                    outcome = await child.ended()
+            except TimeoutError:
+                child.stop("parent")
+                outcome = await _stopped(child)
+                log = self._log_of(child.session_id)
+                changed = {
+                    str(path)
+                    for event in (log.events if log is not None else ())
+                    if isinstance(event.data, ToolResultEvent)
+                    and (path := (event.data.meta or {}).get("wrote"))
+                }
+                partial = "" if outcome is None else outcome.text
+                raise SubagentFailed(
+                    "Subagent timed out. Check partial work before continuing. Files written: "
+                    + (", ".join(sorted(changed)) or "none recorded")
+                    + (f"\\nPartial text: {partial[-3000:]}" if partial else ""),
+                    code="TIMEOUT",
+                    partial=partial,
+                ) from None
             except asyncio.CancelledError:
                 # Whoever asked no longer waits. The subagent stops, and how far it came is
                 # written down before the cancellation goes on its way.

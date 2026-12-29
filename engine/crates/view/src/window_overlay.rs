@@ -110,7 +110,7 @@ pub const CORNERS: [[f64; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0
 pub const AXES: [[f64; 2]; 4] = [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]];
 pub const SOFT_NORMAL: [f64; 2] = [0.866_025_403_784_438_6, 0.5];
 
-/// SDR UI colours and stroke width in device pixels, independent of content colour space.
+/// SDR UI colours and stroke width in UI pixels, independent of content colour space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub selected: [f32; 3],
@@ -201,7 +201,7 @@ impl WindowOverlay {
                     .filter(|p| {
                         p.control.is_some()
                             && p.edge == edge
-                            && p.alpha(device, self.style.width) > 0.0
+                            && p.alpha(device, self.style.width * map.ui_scale) > 0.0
                     })
                     .min_by(|a, b| a.distance(device).total_cmp(&b.distance(device)))
                     .and_then(|p| p.control);
@@ -215,8 +215,8 @@ impl WindowOverlay {
             if shape.contains(map, device)
                 || primitives
                     .iter()
-                    .any(|p| !p.guide && p.alpha(device, self.style.width) > 0.0)
-                || shape.grips(&primitives, device)
+                    .any(|p| !p.guide && p.alpha(device, self.style.width * map.ui_scale) > 0.0)
+                || shape.grips(&primitives, device, map.ui_scale)
             {
                 return Some(Hit {
                     id: &shape.id,
@@ -242,7 +242,7 @@ impl WindowOverlay {
         }
         self.ordered().rev().find_map(|shape| {
             self.primitives(shape, map).iter().rev().find_map(|p| {
-                let a = p.alpha(device, self.style.width);
+                let a = p.alpha(device, self.style.width * map.ui_scale);
                 (a > 0.0).then_some((shape.id.as_str(), a))
             })
         })
@@ -345,6 +345,7 @@ impl Shape {
 /// The same quantized primitive is consumed by pointer hit and the GPU. Kind: ellipse,
 /// infinite line, filled device disk, device segment, or device rectangle shaded by a share of
 /// its colour. Every fragment uses A coverage.
+#[derive(Clone, Copy)]
 pub(crate) struct Primitive {
     pub geometry: DeviceCircle,
     pub kind: f32,
@@ -702,7 +703,7 @@ impl Shape {
                 geometry: DeviceCircle {
                     inverse: [0.0; 4],
                     centre,
-                    scale: 4.0,
+                    scale: 4.0 * map.ui_scale,
                 },
                 kind: 2.0,
                 colour,
@@ -946,7 +947,7 @@ impl Shape {
             geometry: DeviceCircle {
                 inverse: [0.0; 4],
                 centre,
-                scale: 4.0,
+                scale: 4.0 * map.ui_scale,
             },
             kind: 2.0,
             colour,
@@ -1208,12 +1209,12 @@ impl Shape {
     /// Whether a closed Curve's body grips a down just outside it: within `CURVE_GRIP` of its
     /// drawn outline segments (`primitives` as made for a hit; handle lines are guides). Ranked
     /// by the caller below every control and above the windows underneath.
-    fn grips(&self, primitives: &[Primitive], p: [f32; 2]) -> bool {
+    fn grips(&self, primitives: &[Primitive], p: [f32; 2], scale: f32) -> bool {
         self.kind == ShapeKind::Curve
             && self.curve.as_ref().is_some_and(|c| c.closed)
             && primitives
                 .iter()
-                .any(|s| s.kind > 2.5 && !s.guide && s.along(p) <= CURVE_GRIP)
+                .any(|s| s.kind > 2.5 && !s.guide && s.along(p) <= CURVE_GRIP * scale)
     }
 
     /// The largest local-to-device column scale.
@@ -1432,7 +1433,7 @@ impl Shape {
                 );
                 out.extend(
                     Self::disk(map, self.at(map, end), style.selected, control).map(|mut p| {
-                        p.geometry.scale = HANDLE_RADIUS;
+                        p.geometry.scale = HANDLE_RADIUS * map.ui_scale;
                         p
                     }),
                 );
@@ -1534,10 +1535,10 @@ impl WindowOverlay {
             canvas_device(map, [b[2], b[3]]),
         );
         let d = [
-            low[0] - BOX_PAD,
-            low[1] - BOX_PAD,
-            high[0] + BOX_PAD,
-            high[1] + BOX_PAD,
+            low[0] - BOX_PAD * f64::from(map.ui_scale),
+            low[1] - BOX_PAD * f64::from(map.ui_scale),
+            high[0] + BOX_PAD * f64::from(map.ui_scale),
+            high[1] + BOX_PAD * f64::from(map.ui_scale),
         ];
         d.iter().all(|v| v.is_finite()).then_some(d)
     }
@@ -1585,7 +1586,7 @@ impl WindowOverlay {
         let handle = self
             .box_handles(shape, map)
             .into_iter()
-            .filter(|h| h.alpha(p, self.style.width) > 0.0)
+            .filter(|h| h.alpha(p, self.style.width * map.ui_scale) > 0.0)
             .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
             .and_then(|h| h.control);
         if handle.is_some() {
@@ -1600,7 +1601,7 @@ impl WindowOverlay {
             .iter()
             .enumerate()
             .map(|(k, c)| (k, (x - c[0]).hypot(y - c[1])))
-            .filter(|(_, d)| *d <= BOX_ROTATE)
+            .filter(|(_, d)| *d <= BOX_ROTATE * f64::from(map.ui_scale))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(k, _)| Control::BoxRotate(k as u8))
     }
@@ -1632,6 +1633,24 @@ impl WindowOverlay {
         if let Some(b) = self.selection_box(shape, map) {
             rectangle(b, out);
             out.extend(self.box_handles(shape, map));
+            // Show the quarter-circle outside each corner where a drag rotates the box.
+            // Guides do not compete with the existing exact corner/rotation hit tests.
+            for (corner, direction) in Self::box_points(b).0.into_iter().zip(CORNERS) {
+                let radius = (BOX_ROTATE - 3.0) * f64::from(map.ui_scale);
+                let arc = |step: i32| {
+                    let angle = std::f64::consts::FRAC_PI_2 * f64::from(step) / 8.0;
+                    [
+                        corner[0] + direction[0] * radius * angle.cos(),
+                        corner[1] + direction[1] * radius * angle.sin(),
+                    ]
+                };
+                for step in 0..8 {
+                    out.extend(
+                        Shape::segment(map, arc(step), arc(step + 1), BOX_COLOUR, None)
+                            .map(Primitive::into_guide),
+                    );
+                }
+            }
         }
         if let Some(band) = self.band {
             let (low, high) = (

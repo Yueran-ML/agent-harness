@@ -68,7 +68,7 @@ async def test_parameter_binding(source: str, expected: object) -> None:
         ("def f(**kw): pass", "f(**{1: 2})"),
         ("def f(**kw): pass", "f(**[])"),
         ("def f(*args): pass", "f(*1)"),
-        ("async def f(a): pass", "f()"),
+        ("async def f(a): pass", "await f()"),
     ],
 )
 async def test_bad_arguments_fail_at_call_time(definition: str, call: str) -> None:
@@ -189,8 +189,8 @@ async def test_pending_is_cold_binds_now_and_can_be_awaited_only_once() -> None:
 
 
 async def test_async_function_returned_pending_can_be_started_by_the_host() -> None:
-    run = interpreter("async def f():\n    return 9\nreturn f()")
-    pending = await run.run()
+    run = interpreter("async def f():\n    return 9\nreturn f")
+    pending = await run.call(await run.run(), (), {}, HERE)
     assert isinstance(pending, Pending)
     assert pending.label == "f"
     assert not pending.started
@@ -407,9 +407,9 @@ async def test_async_body_native_exhaustion_is_a_limit_even_when_started_by_host
         raise error()
 
     run = interpreter(
-        "async def f():\n    return len([])\nreturn f()", values={"len": Builtin("len", native)}
+        "async def f():\n    return len([])\nreturn f", values={"len": Builtin("len", native)}
     )
-    result = await run.run()
+    result = await run.call(await run.run(), (), {}, HERE)
     assert isinstance(result, Pending)
     with pytest.raises(ScriptLimit):
         await result.begin()

@@ -429,7 +429,11 @@ fn plan(
         .find(|w| w.id == request.window)
         .ok_or_else(|| refused("window", "no such window"))?;
     if !window.enabled || window.shape.is_draft() {
-        return Err(untrackable("the window is off or an unfinished Curve"));
+        return Err(if window.enabled {
+            refused("draft", "finish the window curve before tracking")
+        } else {
+            refused("window_off", "enable the window before tracking")
+        });
     }
     let Shown { map, first, last } = shown_frames(
         project,
@@ -477,7 +481,10 @@ fn plan(
             data = untracked(window, request.frame, size)
                 .ok_or_else(|| untrackable("its transform collapses it"))?;
         } else {
-            return Err(untrackable("it was tracked on frames of another size"));
+            return Err(refused(
+                "frame_size",
+                "reset tracking data made at a different frame size",
+            ));
         }
     }
     let perspective = request.components.perspective;
@@ -792,7 +799,13 @@ impl Frames {
         let (width, height) = self.decoded;
         let rgba = match &mut self.reader {
             Reader::Libav(decoder, converter) => {
-                let picture = decoder.decoded_at(frame).ok()?;
+                let picture = match decoder.decoded_at(frame) {
+                    Ok(picture) => picture,
+                    Err(MediaError::OutOfRange {
+                        last: Some(last), ..
+                    }) if last >= 0 && frame > last => decoder.decoded_at(last).ok()?,
+                    Err(_) => return None,
+                };
                 converter.rgba_scaled(&picture, width, height).ok()?
             }
             Reader::Raw(frames) => frames.rgba(frame, width, height).ok()?,
@@ -853,10 +866,17 @@ impl Frames {
 
 impl State {
     fn track_tell(&self, owner: u64, method: &str, value: &Value) {
-        if let Some(peer) = self.peers.get(&owner) {
+        for (&id, peer) in &self.peers {
+            if id != owner && peer.kind != Kind::Desktop {
+                continue;
+            }
+            let mut told = value.clone();
+            if id != owner {
+                told["external"] = json!(true);
+            }
             if peer
                 .queue
-                .push(rpc::notification_line(method, value))
+                .push(rpc::notification_line(method, &told))
                 .is_err()
             {
                 let _ = peer.stop.send(true);
@@ -900,7 +920,7 @@ impl State {
         // Only a gesture that is still the track's own is kept from going idle by its write (a
         // frame may take long to decode); a refused write refreshes no one's.
         self.check_owned_gesture(owner, gesture)?;
-        if self.history.gesture() == Some((gesture.key.as_str(), gesture.base)) {
+        if gesture.matches_open(self.history.gesture()) {
             self.gesture_last = Some(now);
         }
         let result = self
@@ -921,7 +941,7 @@ impl State {
     fn track_finish(&mut self, owner: u64, gesture: OwnedGesture) {
         if self.check_owned_gesture(owner, &gesture).is_ok() {
             let _ = self.finish_owned_gesture(owner, gesture);
-        } else if self.history.gesture() == Some((gesture.key.as_str(), gesture.base)) {
+        } else if gesture.matches_open(self.history.gesture()) {
             self.finish_gesture();
         }
     }
@@ -1047,7 +1067,7 @@ fn run(state: &Arc<Mutex<State>>, plan: &Plan, mut gesture: OwnedGesture, stop: 
             plan.owner,
             "track.progress",
             &json!({"job":plan.job,"frame":reached,"timeline_frame":timeline,"done":done,
-                "total":total,"lost":lost,"revision":revision}),
+                "total":total,"lost":lost,"revision":revision, "track_kind":"window", "grade":plan.target, "node":plan.node, "window":plan.window}),
         );
         Ok((revision, bytes))
     };
@@ -1202,21 +1222,11 @@ pub(super) async fn call(
             });
             drop(state);
             let shared = Arc::clone(&engine.state);
-            match launch {
-                Launch::Window(plan) => {
-                    tokio::task::spawn_blocking(move || run(&shared, &plan, gesture, &stop));
-                }
-                Launch::Fusion(plan) => {
-                    tokio::task::spawn_blocking(move || {
-                        fusion::run(&shared, &plan, gesture, &stop);
-                    });
-                }
-                Launch::Planar(plan) => {
-                    tokio::task::spawn_blocking(move || {
-                        planar::run(&shared, &plan, gesture, &stop);
-                    });
-                }
-            }
+            spawn_guarded(shared, job, gesture, move |state, gesture| match launch {
+                Launch::Window(plan) => run(state, &plan, gesture, &stop),
+                Launch::Fusion(plan) => fusion::run(state, &plan, gesture, &stop),
+                Launch::Planar(plan) => planar::run(state, &plan, gesture, &stop),
+            });
             answer
         }
         "track.stabilize" => {
@@ -1237,13 +1247,15 @@ pub(super) async fn call(
             let gesture = state.begin_owned_gesture(connection.id, request.revision)?;
             let stop = Arc::new(AtomicBool::new(false));
             state.tracks.running = Some(Running {
-                job,
+                job: job.clone(),
                 owner: connection.id,
                 stop: Arc::clone(&stop),
             });
             drop(state);
             let shared = Arc::clone(&engine.state);
-            tokio::task::spawn_blocking(move || stabilize::run(&shared, &plan, gesture, &stop));
+            spawn_guarded(shared, job, gesture, move |state, gesture| {
+                stabilize::run(state, &plan, gesture, &stop);
+            });
             answer
         }
         "track.stop" => {
@@ -1253,7 +1265,9 @@ pub(super) async fn call(
                 .tracks
                 .running
                 .as_ref()
-                .filter(|r| r.job == request.job && r.owner == connection.id)
+                .filter(|r| {
+                    r.job == request.job && (r.owner == connection.id || kind == Kind::Desktop)
+                })
                 .ok_or_else(|| refused("job", "no such track is going on"))?;
             running.stop.store(true, Ordering::Relaxed);
             json!({})
@@ -1287,6 +1301,47 @@ pub(super) async fn call(
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
     })
+}
+
+fn spawn_guarded(
+    state: Arc<Mutex<State>>,
+    job: String,
+    gesture: OwnedGesture,
+    task: impl FnOnce(&Arc<Mutex<State>>, OwnedGesture) + Send + 'static,
+) {
+    tokio::task::spawn_blocking(move || {
+        let owner = gesture.owner;
+        let key = gesture.key.clone();
+        let base = gesture.base;
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task(&state, gesture))).is_err()
+        {
+            let mut state = state.blocking_lock();
+            if state
+                .tracks
+                .running
+                .as_ref()
+                .is_some_and(|running| running.job == job)
+            {
+                state.tracks.running = None;
+                if state
+                    .history
+                    .gesture()
+                    .is_some_and(|(active, opened)| active == key && opened >= base)
+                {
+                    state.finish_gesture();
+                }
+                state.track_tell(
+                    owner,
+                    "track.state",
+                    &json!({
+                        "job": job, "phase": "failed", "reason": "failed",
+                        "frames": 0, "lost": 0, "frame": 0, "revision": state.history.revision(),
+                        "message": "tracking ended unexpectedly"
+                    }),
+                );
+            }
+        }
+    });
 }
 
 fn components(which: Option<&Vec<Component>>) -> Vec<Component> {
@@ -1341,7 +1396,10 @@ fn edit(project: &clavilux_model::Project, request: &EditRequest) -> Result<Valu
                 Edit::DeleteKey { frame } => {
                     data.delete_key(*frame);
                 }
-                Edit::Crosshairs { points } => tracking.crosshairs.clone_from(points),
+                Edit::Crosshairs { points } => {
+                    data.remap_points(&tracking.crosshairs, points);
+                    tracking.crosshairs.clone_from(points);
+                }
                 Edit::Paste { from } => {
                     let source = windows
                         .iter()
@@ -1351,7 +1409,11 @@ fn edit(project: &clavilux_model::Project, request: &EditRequest) -> Result<Valu
                         .ok_or_else(|| refused("nothing_to_paste", "that window has no track"))?;
                     if data.frame_size.contains(&0) {
                         // A window never tracked takes the source's frames and its own centre.
-                        *data = TrackData::new(source.data.anchor, source.data.frame_size);
+                        let frame = source.data.tracked_range().map_or(0, |(first, _)| first);
+                        *data =
+                            untracked(&shaped, frame, source.data.frame_size).ok_or_else(|| {
+                                refused("untracked", "the target window has no centre")
+                            })?;
                     }
                     data.paste(&source.data);
                 }

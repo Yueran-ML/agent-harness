@@ -591,8 +591,8 @@ describe('the Magic Mask palette', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Better' }));
     await palette.sync();
     expect(byTest('magic-mask-model')!.textContent).toContain('The model of this quality is not installed.');
-    fireEvent.click(screen.getAllByRole('button', { name: 'AI Models' })[0]);
-    expect(palette.openSettings).toHaveBeenCalledWith('ai');
+    fireEvent.click(byTest('magic-mask-model')!.querySelector('button[data-model="sam21_tiny_video"]')!);
+    expect(palette.openSettings).toHaveBeenCalledWith('ai', 'sam21_tiny_video');
     await palette.finish({ job: 'vj7', kind: 'magic_mask', subject: { timeline: 't1', clip: 'c1', node: 'n1' }, outcome: 'failed', reason: 'model',
       result: { model: 'sam21_tiny_video' } });
     expect(byTest('magic-mask-failure')!.textContent).toContain('A model that this needs is not installed.');

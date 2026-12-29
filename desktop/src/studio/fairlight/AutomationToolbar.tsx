@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type Timeline } from '../engine';
 import type { Change, CopiedLane } from '../timeline/commands';
@@ -27,6 +28,7 @@ export function AutomationToolbar({ bridge, session, timeline, view, update, rec
     out: number | null;
   };
 }) {
+  const clipboardHint = useWords().hint.studio.edit.fair_auto_clipboard;
   const t = useFairlightText(), record = timeline.audio?.record ?? defaultRecord();
   const [glide, setGlide] = useState(readGlide);
   // What is typed is a draft: the Glide time is set (and sent while recording) on Enter or on leaving the field.
@@ -119,6 +121,10 @@ export function AutomationToolbar({ bridge, session, timeline, view, update, rec
       return;
     }
     const r = range();
+    if (!r && lanes.some(lane => lane.value !== undefined)) {
+      onFailure(new Error(t('Set timeline In and Out points first.')));
+      return;
+    }
     onEdit([{
       edit: 'automation_paste', timeline: timeline.id, at: r?.from ?? at(), ...(r ? { to: r.to } : {}), lanes
     }]);
@@ -279,10 +285,11 @@ export function AutomationToolbar({ bridge, session, timeline, view, update, rec
         </select>
       </label>
 
-      <button disabled={!clipboard.length} onClick={paste}>{t('Paste automation')}</button>
+      <button disabled={!clipboard.length} title={clipboardHint} onClick={paste}>{t('Paste automation')}</button>
 
       <button onClick={() => {
         const r = range();
+        if (r && !selected.length && !window.confirm(t('Erase automation on every channel between In and Out?'))) return;
         if (r)
           onEdit([{
             edit: 'automation_erase', timeline: timeline.id, of: owners, ...r

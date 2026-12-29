@@ -165,7 +165,7 @@ pub(super) fn inferred(model: &str, error: &InferError) -> JobFailure {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -490,7 +490,20 @@ pub(super) fn original_want(media: &Media) -> FramesWant {
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
     let asked = asked_of(params)?;
     let project = context.parts.state.blocking_lock().snapshot();
-    let (timeline, clip, media) = clip_of(&project, &asked.timeline, &asked.clip)?;
+    let found = clip_of(&project, &asked.timeline, &asked.clip);
+    if context.asker.is_none()
+        && found.as_ref().map_or(true, |(_, clip, media)| {
+            source_nr(clip).is_none() || of_camera_raw(media)
+        })
+    {
+        return Ok(JobOutcome {
+            changes: Vec::new(),
+            check: Box::new(|_: &Project| true),
+            result: json!({ "done": [] }),
+            unrecorded: false,
+        });
+    }
+    let (timeline, clip, media) = found?;
     if source_nr(clip).is_none() {
         return Err(JobFailure::new(
             "params",
@@ -554,8 +567,13 @@ fn make_all(
         let began = Instant::now();
         let bytes = match frames.native(frame) {
             Some(native) => made_of(context, &native, &timing, &mut teller)?.to_bytes(),
-            // A picture that cannot be read is shown as it is read: nothing is made of it.
-            None => Vec::new(),
+            // A failed read must not become a permanent successful cache entry.
+            None => {
+                return Err(JobFailure::new(
+                    "failed",
+                    format!("UltraNR could not read source frame {frame}"),
+                ))
+            }
         };
         series.put(frame, &bytes).map_err(|e| kept_failure(&e))?;
         held.add(frame, frame);
@@ -915,7 +933,19 @@ fn mixed_picture(read: &Read, denoised: &Picture, nr: &SpatialNr) -> Arc<NativeP
         height: shown.height,
         halves,
     };
-    Arc::new(made.native(&read.picture))
+    let mut result = made.native(&read.picture);
+    if read.picture.alpha != clavilux_media::Alpha::Opaque {
+        result.alpha = read.picture.alpha;
+        for y in 0..result.height {
+            for x in 0..result.width {
+                let offset = y as usize * result.luma_stride + x as usize * 8 + 6;
+                #[allow(clippy::cast_possible_truncation)]
+                let alpha = half(read.picture.alpha_at(x, y) as f32);
+                result.luma[offset..offset + 2].copy_from_slice(&alpha.to_le_bytes());
+            }
+        }
+    }
+    Arc::new(result)
 }
 
 /// What a mix is told apart by: the series and item of its denoised picture, the node's weights
@@ -1100,8 +1130,15 @@ fn made_now(
             &json!({"media": media.id, "frame": item, "message": what}),
         );
     };
+    let failed = |reason: &str| {
+        told(reason);
+        crate::video_ai::draw::record_failure(format!(
+            "UltraNR media {} frame {item}: {reason}",
+            media.id
+        ));
+    };
     let Some(original) = original_of(project, media, read, item) else {
-        told("the picture cannot be read");
+        failed("the picture cannot be read");
         return None;
     };
     let cancel = Cancel::new();
@@ -1110,7 +1147,7 @@ fn made_now(
     let made = match denoised_of(&original, &run, &cancel, &mut |_| {}) {
         Ok(made) => made,
         Err(error) => {
-            told(&error.to_string());
+            failed(&error.to_string());
             return None;
         }
     };

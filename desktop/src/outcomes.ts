@@ -33,6 +33,7 @@ export type ModelFailureKind =
   | 'rateLimit'
   | 'contextTooLong'
   | 'contentFilter'
+  | 'requestRefused'
   | 'invalidRequest'
   | 'thinkingRefused'
   | 'server'
@@ -108,8 +109,13 @@ export function classifyModelFailure(given: FailureGiven): ModelFailure {
     // The code covers two things that a person has to tell apart. A key that is
     // missing, or that cannot be sent, fails before any request: no status. A key
     // that the service turns down comes back with HTTP 401 or 403.
-    const kind = given.status === undefined ? 'keyProblem' : given.status === null ? 'noKey' : 'keyRefused';
+    const kind = given.status === undefined ? 'keyProblem' : given.status === null
+      ? (/cannot (?:read|send)|could not (?:be )?(?:read|sent)|unreadable|keyring|invalid character|not sendable/i.test(given.message ?? '') ? 'keyProblem' : 'noKey')
+      : 'keyRefused';
     return { kind, next: 'openModelSettings', ...told };
+  }
+  if (given.code === 'INVALID_REQUEST' && given.status !== 404 && !/\bmodel\b/i.test(given.message ?? '')) {
+    return { kind: 'requestRefused', next: 'none', ...told };
   }
   const known = lookup(MODEL_FAILURES, given.code);
   return known ? { ...known, ...told } : { kind: 'unknown', next: 'retry', ...told };
@@ -507,7 +513,10 @@ export function classifyTurnEnd(
     case 'aborted':
       return tell({ kind: 'stopped', by: lookup(STOPPED_BY, detail ?? '') ?? 'unknown' });
     case 'blocked':
-      return tell(blockedBy(detail, code));
+      {
+        const reason = blockedBy(detail, code);
+        return reason.kind === 'limit' ? tell(reason, 'retry') : tell(reason);
+      }
     case 'error': {
       const said = detail ?? '';
       if (code === null) {
@@ -526,7 +535,7 @@ export function classifyTurnEnd(
     case 'max-tokens':
       return tell({ kind: 'outputLimit' });
     case 'interrupted':
-      return tell({ kind: 'interrupted' });
+      return tell({ kind: 'interrupted' }, 'retry');
     case 'forked':
       return tell({ kind: 'forked' });
     default:

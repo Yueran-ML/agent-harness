@@ -32,7 +32,8 @@ class Host:
         raise AssertionError("a generated pure program cannot await a task")
 
     def log(self, text: str) -> None:
-        raise AssertionError("a generated pure program cannot log")
+        assert text.startswith("Caught line ")
+        assert "ZeroDivisionError" in text
 
 
 async def _assert_same(source: str) -> None:

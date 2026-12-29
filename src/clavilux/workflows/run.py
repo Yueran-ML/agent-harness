@@ -62,10 +62,10 @@ from .records import (
     WorktreeLine,
 )
 from .scheduler import Scheduler
-from .script import NOWHERE, Script, ScriptError, ScriptLimit, Where
+from .script import Script, ScriptError, ScriptLimit, Where
 from .script.interpret import Counters, Interpreter
 from .script.values import to_data
-from .spending import SpendHeld, SpendPermit, SpendScope, SpendSnapshot
+from .spending import SpendHeld, SpendPermit, SpendScope, SpendSnapshot, refused_before_generation
 from .types import (
     LIVE,
     AgentOrder,
@@ -208,6 +208,8 @@ class Run:
         self._elapsed_ms = 0
         self._clock_at = deps.clock()
         self._resting = False
+        self._timed = False
+        self._asking_merge = 0
         """Whether nothing but the end of the quiet hours keeps the agents of the run waiting.
 
         The clock of the run does not count that time, as it counts no paused or held time:
@@ -334,6 +336,7 @@ class Run:
         return tuple(self._logs if last is None else self._logs[-last:])
 
     def _changed(self) -> None:
+        self._account_time()
         self._control.set()
         self._time_changed.set()
         self._deps.changed(self)
@@ -345,10 +348,6 @@ class Run:
     def _state(
         self, status: RunStatus, *, detail: str | None = None, held: HeldRecord | None = None
     ) -> None:
-        now = self._deps.clock()
-        if self._counting():
-            self._elapsed_ms += max(0, now - self._clock_at)
-        self._clock_at = now
         self._record = self._record.model_copy(
             update={"status": status, "detail": detail, "held": held}
         )
@@ -357,17 +356,27 @@ class Run:
 
     def _counting(self) -> bool:
         """Tell whether the clock of the run counts the time now."""
-        return self.status == "running" and not self._resting
+        if self.status != "running" or self._resting:
+            return False
+        if not self._asking_merge and not any(self._waiting.values()):
+            return True
+        return any(row.state in {"running", "starting"} for row in self._rows.values())
+
+    def _account_time(self) -> None:
+        now = self._deps.clock()
+        delta = now - self._clock_at
+        # The timer samples every two seconds. Ignore long gaps during system sleep.
+        if self._timed and 0 < delta <= 10_000:
+            self._elapsed_ms += delta
+        self._clock_at = now
+        self._timed = self._counting()
 
     def _rests(self, resting: bool) -> None:
         """Stop the clock of the run while only the quiet hours keep it waiting, and go on after."""
         if resting == self._resting:
             return
-        now = self._deps.clock()
-        if self._counting():
-            self._elapsed_ms += max(0, now - self._clock_at)
-        self._clock_at = now
         self._resting = resting
+        self._account_time()
         self._time_changed.set()
 
     def _row(self, key: str, **changes: object) -> None:
@@ -418,13 +427,20 @@ class Run:
                 where,
             )
 
+    def _checkout_error(self) -> str:
+        if self.parent.top is None:
+            return f"{self.parent.cwd} is no repository of git; cannot create a worktree"
+        if self.parent.common_top is not None:
+            return "Git is unavailable. Install Git on PATH before creating a worktree."
+        return "Cannot read Git HEAD. Make an initial commit and check repository access."
+
     def _checkouts(self, where: Where) -> tuple[Isolation, Path]:
         """The run's own checkout manager, for worktrees that its script owns."""
         top = self.parent.top
         if top is None or self.parent.base is None:
             raise ScriptError(
                 "WorkflowError",
-                f"{self.parent.cwd} is no repository of git, so the script cannot have a worktree",
+                self._checkout_error(),
                 where,
             )
         # Only a runner bound to this run's durable allowances has one (agents.for_run).
@@ -446,8 +462,7 @@ class Run:
         if request.isolation is not None and (self.parent.top is None or self.parent.base is None):
             raise ScriptError(
                 "WorkflowError",
-                f"{self.parent.cwd} is no repository of git, "
-                "so an agent cannot have a worktree of its own",
+                self._checkout_error(),
                 where,
             )
         if request.agent_type is not None:
@@ -696,7 +711,13 @@ class Run:
         """
         self.log(f"[{label}] asks the user before it merges into the parent checkout {top}")
         ask = self._deps.merging
-        answer = None if ask is None else await ask(self, worktree, top)
+        self._asking_merge += 1
+        self._changed()
+        try:
+            answer = None if ask is None else await ask(self, worktree, top)
+        finally:
+            self._asking_merge -= 1
+            self._changed()
         if answer not in ("allowed-once", "allowed-for-run"):
             said = "nobody answered" if answer is None else "the user said no"
             raise IsolationError(
@@ -961,6 +982,7 @@ class Run:
         if key is not None and self._rows[key].state in _ACTIVE:
             self._row(key, state="held", why=held.said)
         if self.status != "held":
+            paused = self.status == "paused"
             recorded = HeldRecord(
                 why=held.why,
                 service=held.service,
@@ -971,7 +993,7 @@ class Run:
             self._state("held", held=recorded)
             if not self._deps.config.background:
                 self.stop(f"held: {held.said}", cause="spend" if held.why == "spend" else "failure")
-            else:
+            elif not paused:
                 self._auto = asyncio.create_task(
                     self._continue_automatically(recorded), name=f"continue:{self.id}"
                 )
@@ -984,9 +1006,29 @@ class Run:
             raise RunError("RUN_STATE", "only a running workflow can be paused")
         self._state("paused", detail=self._phase)
 
-    def _ceiling(self, caps: Mapping[str, float], task_caps: Mapping[str, float]) -> str | None:
+    async def acknowledge_unknown(self) -> None:
+        """Let the person continuing a held run accept its unreported usage explicitly."""
+        held = self._record.held
+        if self.status != "held" or held is None or held.code != "SPEND_UNKNOWN":
+            raise RunError("RUN_STATE", "the run is not waiting for usage confirmation")
+        await self._accounted()
+        if self.status != "held" or self._record.held != held:
+            raise RunError("RUN_STATE", "the run changed while recording usage")
+        await self._deps.spending.acknowledge(self._spend)
+        await self._refresh_allowance()
+
+    def _ceiling(
+        self, caps: Mapping[str, float], task_caps: Mapping[str, float], token_limit: int
+    ) -> HeldRecord | None:
+        damaged = self._chain.damaged or self._task_spend.damaged
+        if damaged:
+            return HeldRecord(why="spend", said=damaged, code="SPEND_RECORDS")
         if self._chain.unknown or self._task_spend.unknown:
-            return "the run has unreconciled request usage; reconcile it before continuing"
+            return HeldRecord(
+                why="spend",
+                said="the run has unreconciled request usage; confirm it before continuing",
+                code="SPEND_UNKNOWN",
+            )
         for label, totals, limits in (
             ("chain", self._chain.money, caps),
             ("task", self._task_spend.money, task_caps),
@@ -994,43 +1036,97 @@ class Run:
             for currency, cap in limits.items():
                 spent = totals.get(currency, 0.0)
                 if spent >= cap:
-                    return (
-                        f"the {label} spent its cap of {currency} {cap:g}: {spent:g} so far; "
-                        "continue it with a higher cap"
+                    return HeldRecord(
+                        why="spend",
+                        said=(
+                            f"the {label} spent its cap of {currency} {cap:g}: {spent:g} so far; "
+                            "continue it with a higher cap"
+                        ),
+                        code="SPEND_HELD",
                     )
         # Adding a priced currency may move its tokens out of the fallback bucket.
         # Its authoritative recount is asynchronous, in the next request permit.
-        recounted = caps.keys() - self._record.caps.keys() or (
-            task_caps.keys() - self._record.task_caps.keys()
-        )
-        if not recounted and any(value >= self._record.fallback_tokens for value in self._fallback):
-            return "the chain or task has spent its fallback token allowance"
+        if any(
+            used >= token_limit and not ((limits.keys() - current.keys()) & spent.keys())
+            for used, limits, current, spent in (
+                (self._fallback[0], caps, self._record.caps, self._chain.money),
+                (self._fallback[1], task_caps, self._record.task_caps, self._task_spend.money),
+            )
+        ):
+            return HeldRecord(
+                why="spend",
+                said=f"the chain or task has spent its fallback token allowance of {token_limit}",
+                code="SPEND_TOKENS",
+            )
         return None
 
-    def proceed(self, caps: Mapping[str, float] | None = None) -> None:
+    def proceed(
+        self, caps: Mapping[str, float] | None = None, *, fallback_tokens: int | None = None
+    ) -> None:
         """Resume from the frontend, optionally raising both applicable currency ceilings."""
         if self.status not in {"paused", "held"}:
             raise RunError("RUN_STATE", "only a paused or held workflow can continue")
         chain, task = dict(self._record.caps), dict(self._record.task_caps)
         raised = dict(self._record.raised_task_caps)
         if caps is not None:
+            caps = {key.strip().upper(): value for key, value in caps.items()}
             for currency, cap in caps.items():
                 if not currency or not math.isfinite(cap) or cap < 0:
                     raise RunError(
                         "RUN_STATE", "a cap needs a currency and a finite nonnegative amount"
                     )
-                if cap < chain.get(currency, 0) or cap < task.get(currency, 0):
-                    raise RunError("RUN_STATE", "continuing a run cannot lower a spending ceiling")
-                chain[currency] = task[currency] = raised[currency] = cap
+                if cap <= min(chain.get(currency, 0), task.get(currency, 0)):
+                    raise RunError("RUN_STATE", "continuing a run must raise a spending ceiling")
+                chain[currency] = max(chain.get(currency, 0), cap)
+                if cap > task.get(currency, 0):
+                    task[currency] = raised[currency] = cap
         if self._charges or (self._charging is not None and not self._charging.done()):
             raise RunError("RUN_STATE", "the latest request usage is still being recorded")
-        reason = self._ceiling(chain, task)
+        limit = self._record.fallback_tokens
+        if fallback_tokens is not None:
+            if type(fallback_tokens) is not int or fallback_tokens <= limit:
+                raise RunError("RUN_STATE", "the new token ceiling must be higher")
+            limit = fallback_tokens
+        reason = self._ceiling(chain, task, limit)
         if reason is not None:
-            raise RunError("RUN_STATE", reason)
+            # A frontend can present only one limit at a time. Commit a partial
+            # raise only for exhausted ceilings that this request actually clears.
+            for currency, cap in (caps or {}).items():
+                for spent, limits, attr in (
+                    (self._chain.money, self._record.caps, "caps"),
+                    (self._task_spend.money, self._record.task_caps, "task_caps"),
+                ):
+                    if (
+                        currency in limits
+                        and limits[currency] <= spent.get(currency, 0) < cap
+                        and reason.code in {"SPEND_HELD", "SPEND_TOKENS"}
+                    ):
+                        changes: dict[str, object] = {attr: {**limits, currency: cap}}
+                        if attr == "task_caps":
+                            changes["raised_task_caps"] = {
+                                **self._record.raised_task_caps,
+                                currency: cap,
+                            }
+                        self._record = self._record.model_copy(update=changes)
+            held = self._ceiling(
+                self._record.caps, self._record.task_caps, self._record.fallback_tokens
+            )
+            if held is not None:
+                for key, row in tuple(self._rows.items()):
+                    if row.state == "held":
+                        self._row(key, why=held.said)
+                self._state("held", held=held)
+            raise RunError("RUN_STATE", reason.said)
         # What a person raised is recorded apart, so a resume in the same task keeps it and
         # nothing else of this run's ceilings (service.ceilings).
         self._record = self._record.model_copy(
-            update={"caps": chain, "task_caps": task, "raised_task_caps": raised}
+            update={
+                "caps": chain,
+                "task_caps": task,
+                "raised_task_caps": raised,
+                "fallback_tokens": limit,
+                "raised_fallback_tokens": fallback_tokens or self._record.raised_fallback_tokens,
+            }
         )
         if self._auto is not None and self._auto is not asyncio.current_task():
             self._auto.cancel()
@@ -1234,7 +1330,7 @@ class Run:
             await globals_for(self, interpreter, self._args, host=self._host)
         )
         value = await interpreter.run()
-        return await to_data(interpreter, value, NOWHERE)
+        return await to_data(interpreter, value, interpreter.return_where)
 
     async def _execute(self) -> None:
         self._execution_began = True
@@ -1245,7 +1341,21 @@ class Run:
             await self._refresh_allowance()
             if self.status != "stopping":
                 self._timer = asyncio.create_task(self._watch_time(), name=f"clock:{self.id}")
+                if (
+                    self._script.worktrees
+                    or self._script.isolates
+                    or self._script.dynamic_isolation
+                ):
+                    self.log(
+                        "New Git worktrees exclude uncommitted changes in the parent checkout."
+                    )
+                if self._record.resumed_from is not None:
+                    self.log(
+                        f"Resume keeps stricter tool and permission limits. "
+                        f"Sandbox: {self.parent.sandbox}. Plan mode: {self.parent.plan}."
+                    )
                 result = cast(JsonValue, await self.scheduler.run(self._main()))
+                self._host.report_unobserved()
                 returned = True
                 unfinished = len(self._host.unfinished())
                 if unfinished:
@@ -1445,10 +1555,8 @@ class Run:
     async def _watch_time(self) -> None:
         while self.status in {"running", "paused", "held"}:
             self._time_changed.clear()
-            elapsed = self._elapsed_ms + (
-                max(0, self._deps.clock() - self._clock_at) if self._counting() else 0
-            )
-            remaining = self.limits.run_seconds - elapsed / 1000
+            self._account_time()
+            remaining = self.limits.run_seconds - self._elapsed_ms / 1000
             if remaining <= 0:
                 self._fatal(
                     RuntimeError(
@@ -1460,7 +1568,7 @@ class Run:
             try:
                 await asyncio.wait_for(
                     self._time_changed.wait(),
-                    timeout=remaining if self._counting() else None,
+                    timeout=min(2, remaining) if self._timed else None,
                 )
             except TimeoutError:
                 continue
@@ -1498,8 +1606,7 @@ class Run:
             self.log(f"the service's allowance could not be checked: {error}")
 
     async def _refresh_allowance(self) -> None:
-        chain, task = await self._deps.spending.snapshot(self._spend)
-        fallback = await self._deps.spending.fallback_used(
+        chain, task, fallback = await self._deps.spending.allowance(
             self._spend, self._record.caps, self._record.task_caps
         )
         # Taken together, so no reader sees new totals while their charge is still running.
@@ -1537,7 +1644,10 @@ class Run:
                 self._enter_hold(key, refused.held)
                 continue
             try:
-                await self._refresh_allowance()
+                if permit.allowance is None:
+                    await self._refresh_allowance()
+                else:
+                    self._chain, self._task_spend, self._fallback = permit.allowance
             except (Exception, ScriptLimit, asyncio.CancelledError):
                 await permit.release()
                 raise
@@ -1642,7 +1752,12 @@ class Run:
                 self._reported.discard(session)
             self._queue_charge(
                 _Charge(
-                    session, event.seq, usage, money, unpriced, not reported and _tokens(usage) == 0
+                    session,
+                    event.seq,
+                    usage,
+                    money,
+                    unpriced,
+                    not reported and _tokens(usage) == 0 and not refused_before_generation(data),
                 )
             )
         row = self._rows[key]

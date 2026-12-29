@@ -231,6 +231,71 @@ async def test_a_turn_that_has_run_for_its_time_takes_no_further_step(
     assert len(harness.model.requests) == 2
 
 
+async def test_time_notices_use_the_clock_and_skip_missed_thresholds(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [0.0]
+    monkeypatch.setattr(budget, "_now", lambda: now[0])
+    await loaded(harness, max_seconds=100)
+    clock = harness.ctx.use(budget.REMAINING)
+    agent = await harness.agent(works(), works(), works(), works(), Reply(text="Ready."))
+    observed: list[float | None] = []
+
+    async def advance(info: StepInfo, proceed: Next[StepInfo, StepDecision]) -> StepDecision:
+        observed.append(clock(info.agent.session))
+        now[0] = [4, 61, 96, 97, 99][info.step - 1]
+        return await proceed(info)
+
+    agent.ctx.on(PRE_STEP, advance)
+    await turn(agent)
+
+    assert observed == [100, 96, 39, 4, 3]
+    assert clock(agent.session) is None
+    notices = [
+        e.data.message.content[0].text
+        for e in agent.session.events
+        if isinstance(e.data, UserMessageEvent) and e.data.source == budget.TIME_LEFT
+    ]
+    assert len(notices) == 3
+    for seconds, notice in zip([100, 39, 4], notices, strict=True):
+        assert notice.startswith('<context source="time-left">')
+        assert f"{seconds} of 100 seconds" in notice
+    assert "Save usable results now" in notices[-1]
+    assert len(harness.model.requests) == 5
+
+
+async def test_a_fractional_time_limit_is_not_rounded_up_to_a_second(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(budget, "_now", lambda: 0.0)
+    await loaded(harness, max_seconds=0.25)
+    agent = await harness.agent(Reply(text="Ready."))
+    await turn(agent)
+    assert "0.25 of 0.25 seconds" in said_last(harness.model.requests[-1])
+
+
+async def test_unlimited_turns_need_no_clock_or_time_messages(harness: Harness) -> None:
+    await loaded(harness)
+    agent = await harness.agent(works(), Reply(text="Ready."))
+    await turn(agent)
+    assert harness.ctx.get(budget.REMAINING) is None
+    assert "time-left" not in said(harness.model.requests[-1])
+
+
+async def test_a_turn_does_not_inherit_old_time_notices(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [10.0]
+    monkeypatch.setattr(budget, "_now", lambda: now[0])
+    await loaded(harness, max_seconds=20, max_steps=1)
+    agent = await harness.agent(Reply(text="One."), Reply(text="Two."))
+    await turn(agent)
+    now[0] += 80
+    await turn(agent)
+    assert said(harness.model.requests[-1]).count("20 of 20 seconds") == 2
+    assert "last step" in said_last(harness.model.requests[-1])
+
+
 async def test_the_time_of_a_turn_begins_with_its_first_step(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

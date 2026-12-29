@@ -665,6 +665,9 @@ fn clip_colour(c: &Constants, x: Rgb) -> Rgb {
     let l = luma(c, x);
     let least = x[0].min(x[1].min(x[2]));
     let most = x[0].max(x[1].max(x[2]));
+    if !(0.0..=1.0).contains(&l) {
+        return splat(l);
+    }
     let mut o = x;
     if least < 0.0 && l - least > 0.0 {
         o = add(splat(l), scale(sub(o, splat(l)), l / (l - least)));

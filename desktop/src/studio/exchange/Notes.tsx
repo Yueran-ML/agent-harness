@@ -1,3 +1,4 @@
+import { LocalNote } from './LocalNote';
 import { NOTE_KINDS } from '../../messages/exchange';
 import { groupedNotes, placeOf, type ExchangeNote } from './exchange';
 import { useExchangeText } from './words';
@@ -33,7 +34,7 @@ export function NoteList({ title, notes, nameOf, test }: {
                   : place.item === undefined ? `${t('Track')} ${place.track}` : `${place.track} · ${place.item}`}
               {name !== null && <span className="exchange-name">{name}</span>}
             </span>
-            <span className="exchange-reason" lang="en">{note.reason}</span>
+            <div className="exchange-reason"><LocalNote reason={note.reason} code={note.code} /></div>
           </li>;
         })}
       </ul>

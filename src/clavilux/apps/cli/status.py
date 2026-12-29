@@ -111,7 +111,7 @@ def status(
         parts.append(f"cache {round(100 * total.cache_read_tokens / everything)}%")
     money = "" if spending is None else spending.of(session).told()
     if money:
-        parts.append(f"~{money}")
+        parts.insert(0 if busy else len(parts), f"~{money}")
     if len(runs) == 1:
         run = runs[0]
         done = run.counts.done + run.counts.cached + run.counts.skipped
@@ -122,5 +122,5 @@ def status(
     elif runs:
         parts.append(f"{len(runs)} workflows running")
     if busy:
-        parts.append("esc stops")
+        parts.insert(0, "working · esc stops")
     return _BETWEEN.join(parts)

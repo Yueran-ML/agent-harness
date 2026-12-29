@@ -103,6 +103,7 @@ struct Event {
     channels: String,
     cut: Join,
     source: (i64, i64),
+    source_labels: (Timecode, Timecode),
     record: (i64, i64),
     /// The reel of the line of the same number before it, which a dissolve comes from.
     from_reel: Option<String>,
@@ -145,7 +146,13 @@ fn word(text: &str) -> (&str, &str) {
 
 /// The line of an event of these words, if they are one: a number, a reel, channels, a
 /// transition and four timecodes.
-fn event_of(words: &[&str], counting: Counting, line: usize) -> Option<Result<Event, EdlError>> {
+fn event_of(
+    words: &[&str],
+    counting: Counting,
+    non_drop: Counting,
+    dropping: Option<Counting>,
+    line: usize,
+) -> Option<Result<Event, EdlError>> {
     let digits = |word: &str| !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit());
     if words.len() < 8 || !digits(words[0]) {
         return None;
@@ -153,10 +160,30 @@ fn event_of(words: &[&str], counting: Counting, line: usize) -> Option<Result<Ev
     let malformed = |reason: String| Some(Err(EdlError::Malformed { line, reason }));
     let times = words.len() - 4;
     let mut frames = [0_i64; 4];
-    for (frame, word) in frames.iter_mut().zip(&words[times..]) {
-        let read = word
-            .parse::<Timecode>()
-            .and_then(|timecode| counting.frame(timecode));
+    let mut source_labels = Vec::with_capacity(2);
+    for (index, (frame, word)) in frames.iter_mut().zip(&words[times..]).enumerate() {
+        let read = word.parse::<Timecode>().and_then(|timecode| {
+            if index < 2 {
+                source_labels.push(timecode);
+                let counting = if timecode.drop_frame {
+                    dropping.unwrap_or(non_drop)
+                } else {
+                    non_drop
+                };
+                // A 60 fps source can have FF >= 24 in a 24 fps sequence.
+                // Use this count only for the rate-unknown IR preview.
+                if timecode.frames >= counting.base() && timecode.frames < 240 {
+                    return counting
+                        .frame(Timecode {
+                            frames: 0,
+                            ..timecode
+                        })
+                        .map(|start| start + i64::from(timecode.frames));
+                }
+                return counting.frame(timecode);
+            }
+            counting.frame(timecode)
+        });
         match read {
             Ok(read) => *frame = read,
             Err(error) => return malformed(error.to_string()),
@@ -193,6 +220,7 @@ fn event_of(words: &[&str], counting: Counting, line: usize) -> Option<Result<Ev
         channels: words[at - 1].to_ascii_uppercase(),
         cut,
         source: (frames[0], frames[1]),
+        source_labels: (source_labels[0], source_labels[1]),
         record: (frames[2], frames[3]),
         from_reel: None,
         name: None,
@@ -288,6 +316,10 @@ pub fn import(text: &str, options: &Options) -> Result<Read, EdlError> {
         let Some(first) = words.first() else {
             continue;
         };
+        if let Some((event, marker)) = events.last_mut().zip(marker_of(row)) {
+            event.marker = Some(marker);
+            continue;
+        }
         if let Some(name) = said(row, "TITLE") {
             name.clone_into(&mut title);
         } else if let Some(mode) = said(row, "FCM") {
@@ -310,8 +342,21 @@ pub fn import(text: &str, options: &Options) -> Result<Read, EdlError> {
                 (false, _) => non_drop,
             };
             drop_frame.get_or_insert(counting.is_drop_frame());
-        } else if let Some(read) = event_of(&words, counting, line) {
+        } else if let Some(read) = event_of(&words, counting, non_drop, dropping, line) {
             let mut event = read?;
+            if counting.is_drop_frame()
+                && [event.source_labels.0, event.source_labels.1]
+                    .iter()
+                    .any(|label| !label.drop_frame && counting.frame(*label).is_err())
+            {
+                notes.push(Note {
+                    kind: NoteKind::Rate,
+                    place: Place::Timeline,
+                    reason: format!(
+                        "line {line}: the source uses non-drop labels on a drop-frame record"
+                    ),
+                });
+            }
             // The second line of a number is the clip that a dissolve goes to: the first is
             // the clip that it comes from, which the event before has already.
             let dissolves = matches!(event.cut, Join::Dissolve(_) | Join::Wipe(..));
@@ -327,18 +372,42 @@ pub fn import(text: &str, options: &Options) -> Result<Read, EdlError> {
             // What a line that is no event says of the event before it.
             let comment = row.trim_start_matches('*').trim();
             if first.eq_ignore_ascii_case("M2") && words.len() >= 3 {
-                event.motion = words[words.len() - 2].parse().ok();
-            } else if let Some(marker) = marker_of(row) {
-                event.marker = Some(marker);
+                let reel = words[1..words.len() - 2].join(" ");
+                if reel.is_empty() || reel.eq_ignore_ascii_case(&event.reel) {
+                    event.motion = words[words.len() - 2].parse().ok();
+                } else if !event
+                    .from_reel
+                    .as_ref()
+                    .is_some_and(|source| reel.eq_ignore_ascii_case(source))
+                {
+                    notes.push(Note {
+                        kind: NoteKind::Rate,
+                        place: Place::Timeline,
+                        reason: format!(
+                            "line {line}: M2 names reel {reel}, unrelated to the preceding event"
+                        ),
+                    });
+                }
             } else if first.eq_ignore_ascii_case("AUD") {
                 event.more_sound = true;
             } else if let Some(name) = said(comment, "FROM CLIP NAME") {
                 event.name = Some(name.to_owned());
             } else if let Some(name) = said(comment, "TO CLIP NAME") {
                 event.to_name = Some(name.to_owned());
-            } else if let Some(file) = ["SOURCE FILE", "FROM CLIP", "FROM FILE"]
-                .iter()
-                .find_map(|key| said(comment, key))
+            } else if let Some(file) =
+                ["SOURCE FILE", "FROM CLIP", "FROM FILE"]
+                    .iter()
+                    .find_map(|key| {
+                        if event.file.is_some() && *key != "SOURCE FILE" {
+                            return None;
+                        }
+                        let head = comment.get(..key.len())?;
+                        if !head.eq_ignore_ascii_case(key) {
+                            return None;
+                        }
+                        let file = comment[key.len()..].strip_prefix(':')?.trim();
+                        (!file.is_empty()).then_some(file)
+                    })
             {
                 event.file = Some(file.to_owned());
             } else if let Some(locator) = said(comment, "LOC") {
@@ -352,8 +421,11 @@ pub fn import(text: &str, options: &Options) -> Result<Read, EdlError> {
                         event.locators.push((at, color, name.trim().to_owned()));
                     }
                     Err(error) => {
-                        let reason = error.to_string();
-                        return Err(EdlError::Malformed { line, reason });
+                        notes.push(Note {
+                            kind: NoteKind::Marker,
+                            place: Place::Timeline,
+                            reason: format!("line {line}: skipped locator {row}: {error}"),
+                        });
                     }
                 }
             } else if said(comment, "ASC_SOP").is_some() || said(comment, "ASC_SAT").is_some() {
@@ -378,6 +450,20 @@ pub fn import(text: &str, options: &Options) -> Result<Read, EdlError> {
         .chain(&of_markers)
         .map(|event| event.record.0)
         .min();
+    if let Some((start, first)) = options
+        .start
+        .zip(first)
+        .filter(|(start, first)| start > first)
+    {
+        let line = clips
+            .iter()
+            .chain(&of_markers)
+            .find(|event| event.record.0 == first)
+            .map_or(1, |event| event.line);
+        return Err(EdlError::Malformed { line,
+            reason: format!("timeline starts at {}, after the first event at {}. Choose an earlier start or automatic timing",
+                counting.format(start), counting.format(first)) });
+    }
     let start = options.start.unwrap_or_else(|| {
         let first = first.unwrap_or(0);
         let at = counting_of(drop_frame, non_drop, dropping).timecode(first);
@@ -522,6 +608,7 @@ impl Reader {
         let id = format!("m{}", self.media.len() + 1);
         self.media.push(Media {
             video: picture.then_some(unknown),
+            drop_frame: event.source_labels.0.drop_frame,
             audio: (!picture).then_some(silent),
             reel: reel.map(str::to_owned),
             ..Media::named(id.clone(), name, path)
@@ -567,6 +654,12 @@ impl Reader {
             _ => None,
         };
         let length = event.record.1 - event.record.0;
+        if event.reel.eq_ignore_ascii_case("BL")
+            && matches!(event.cut, Join::Dissolve(n) | Join::Wipe(_, n) if n > 0)
+        {
+            self.note(NoteKind::Transition, Place::Timeline, format!(
+                "line {line}: transition to black was not imported. The preceding picture cuts at record frame {}", event.record.0));
+        }
         // Black takes its frames as a gap, and so does what lasts none.
         if key == Some(false) || length <= 0 || event.reel.eq_ignore_ascii_case("BL") {
             return Ok(());
@@ -680,6 +773,7 @@ impl Reader {
             let first = index == 0;
             let clip = Clip {
                 timing: timing.clone(),
+                edl_source: Some((event.source_labels.0, event.source_labels.1, event.motion)),
                 link: group.clone(),
                 markers: if first { markers.clone() } else { vec![] },
                 ..Clip::new(
@@ -1102,6 +1196,17 @@ FCM: DROP FRAME
     }
 
     #[test]
+    fn marker_notes_are_not_event_or_title_lines() {
+        for note in ["Title: opener", "123 a b c d e f g"] {
+            let edited = MARKERS.replace("check the cut", note);
+            let timeline = read(&edited).timeline;
+            assert_eq!(timeline.markers[1].note, note);
+            let exported = export_markers(&timeline).unwrap();
+            assert_eq!(read(&exported.text).timeline.markers, timeline.markers);
+        }
+    }
+
+    #[test]
     fn what_is_wrong_with_an_edl_is_told_with_its_line() {
         let options = Options {
             rate: PAL,
@@ -1119,9 +1224,13 @@ TITLE: Overlap
         // The same record on another track is no overlap.
         let apart = overlap.replace("002  B  V", "002  B  A");
         assert_eq!(read(&apart).timeline.tracks.len(), 2);
-        // A timecode that the rate does not count.
+        // Source timecodes may use a higher rate than this sequence. Keep the label
+        // intact for the eventual match, but still reject invalid record labels.
         let fast = "001  A  V  C  00:00:00:00 00:00:02:29 01:00:00:00 01:00:02:00\n";
-        let EdlError::Malformed { line, reason } = refused(fast) else {
+        let timeline = import(fast, &options).unwrap().timeline;
+        assert_eq!(clip(&timeline, "c1").edl_source.unwrap().1.frames, 29);
+        let invalid = fast.replace("01:00:02:00", "00:00:02:29");
+        let EdlError::Malformed { line, reason } = refused(&invalid) else {
             panic!("a malformed line");
         };
         assert_eq!(line, 1);

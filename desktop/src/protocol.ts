@@ -122,6 +122,8 @@ export interface SessionMarks {
 }
 
 export interface SessionStatus {
+  grants?: { tool: string; target: string | null }[];
+  concurrent_sessions?: string[];
   session_id: string;
   status: string;
   detail: string | null;
@@ -158,6 +160,8 @@ export interface ScheduleDone {
 }
 
 export interface ApprovalRequest {
+  risks?: ('delete' | 'network' | 'outside_workspace')[];
+  arguments?: string | null;
   session_id: string;
   call_id: string;
   tool: string;
@@ -198,10 +202,12 @@ export type WorkflowStatus = 'starting' | 'running' | 'paused' | 'held' | 'stopp
   | 'completed-with-failures' | 'failed' | 'stopped' | 'interrupted';
 export type WorkflowAgentState = 'queued' | 'starting' | 'running' | 'waiting' | 'held' | 'done'
   | 'failed' | 'skipped' | 'stopped' | 'cached' | 'interrupted';
-export interface WorkflowPhase { title: string; detail: string; total: number; done: number; running: number; failed: number; queued: number }
+export interface WorkflowPhase { title: string; detail: string; total: number; done: number; running: number; failed: number; queued: number; stopped?: number; interrupted?: number }
 export interface WorkflowCounts { queued: number; running: number; waiting: number; held: number; done: number; failed: number; skipped: number; stopped: number; cached: number; interrupted: number }
 export interface WorkflowHeld { why: 'limit' | 'spend' | 'rate'; service: string | null; said: string; resets_at: number | null; code: string | null }
 export interface WorkflowRun {
+  cause?: 'user' | 'process' | 'spend' | 'failure' | 'crash' | null;
+  archived?: boolean;
   run_id: string; session_id: string; call_id: string | null; name: string; description: string;
   status: WorkflowStatus; held: WorkflowHeld | null; detail: string | null;
   started_at: number; ended_at: number | null; phases: WorkflowPhase[]; counts: WorkflowCounts;
@@ -220,7 +226,7 @@ export interface WorkflowAgent {
 }
 export interface WorkflowUpdate { run: WorkflowRun; agents?: WorkflowAgent[] }
 export interface WorkflowDone { run_id: string; session_id: string; name: string; status: WorkflowStatus; detail: string | null }
-export interface WorkflowDetail { run: WorkflowRun; agents: WorkflowAgent[]; log: string[]; script: string; args: unknown }
+export interface WorkflowDetail { run: WorkflowRun; agents: WorkflowAgent[]; log: string[]; script: string; args: unknown; result_preview?: string | null }
 /** A page of the events of one agent of a run, read only; `next` is where the next page begins. */
 export interface WorkflowAgentEvents { events: SessionEvent[]; next: number | null }
 /** Where a saved workflow lies: the project, the user's own directory, or the program. */

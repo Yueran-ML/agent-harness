@@ -93,7 +93,7 @@ dialog.sheet:has(.scene-detect) {
   overflow: hidden;
   border-radius: var(--r1);
   background: var(--ink-0);
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .scene-viewer-main .scene-viewer-picture {
@@ -335,6 +335,8 @@ dialog.sheet:has(.scene-detect) {
 }
 
 .scene-cuts .scene-cut-row {
+  box-sizing: border-box;
+  height: 24px;
   cursor: pointer;
 }
 
@@ -388,8 +390,9 @@ dialog.sheet:has(.scene-detect) {
 
 .scene-options-menu button:hover:not(:disabled),
 .scene-options-menu button:focus-visible {
-  background: var(--hover);
-  outline: none;
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .scene-options-menu button:disabled {

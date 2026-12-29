@@ -1,18 +1,17 @@
 """Where Breeze stands, and its server started and stopped, against a fake WSL and a fake server."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from clavilux.voice import settings
+from clavilux.voice import service, settings
 from clavilux.voice.breeze import CODE_COMMIT, WEIGHTS_REVISION
 from clavilux.voice.host import Platform, Ran
 from clavilux.voice.service import Voice
 from clavilux.voice.settings import Settings, VoiceError
-from support.breeze import Breeze, Call, FakeRunner, listed, served, silent_port
+from support.breeze import Breeze, Call, FakeRunner, listed, silent_port
 
 WSL_LIST = "wsl.exe -l -v"
 PROBE = "--query-gpu"
@@ -53,11 +52,22 @@ def wsl_with(runner: FakeRunner, *probe: str) -> None:
 
 
 @pytest.fixture
-def quiet() -> Iterator[int]:
-    """The port of a server that is not ready: it answers at once, and not 200."""
-    with served() as server:
-        server.docs = 503
-        yield int(server.url.rsplit(":", 1)[1])
+def quiet() -> int:
+    """A port with no listener before the voice server starts."""
+    return silent_port()
+
+
+@pytest.fixture
+def starting(breeze: Breeze, monkeypatch: pytest.MonkeyPatch) -> Breeze:
+    """Model the free port just before launch, then use the stand-in for readiness polls."""
+
+    def before_launch(port: int) -> bool:
+        assert port == int(breeze.url.rsplit(":", 1)[1])
+        return False
+
+    monkeypatch.setattr(service, "_port_busy", before_launch)
+    breeze.docs = 503
+    return breeze
 
 
 def codes(status: dict[str, Any]) -> list[str]:
@@ -174,11 +184,31 @@ def test_without_wsl_its_install_is_explained(
     assert "distros" not in status
 
 
-def test_wsl_without_a_distribution_is_explained(
+def test_a_failed_wsl_list_is_not_an_empty_distribution_list(
     quiet: int, tmp_path: Path, runner: FakeRunner
 ) -> None:
-    said = "Windows Subsystem for Linux has no installed distributions.".encode("utf-16-le")
-    runner.on(WSL_LIST, Ran(1, said))
+    runner.on(WSL_LIST, Ran(1, b"", b"Access denied"))
+    status = voice_of(tmp_path, runner, port=quiet).status()
+    assert codes(status) == ["probe"]
+    assert "Access denied" in status["problems"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        Ran(1, "Windows Subsystem for Linux has no installed distributions.".encode("utf-16-le")),
+        Ran(
+            1,
+            b"",
+            "适用于 Linux 的 Windows 子系统没有已安装的分发。\n请安装发行版。".encode("utf-16-le"),
+        ),
+        Ran(0, b""),
+    ],
+)
+def test_wsl_without_a_distribution_is_explained(
+    quiet: int, tmp_path: Path, runner: FakeRunner, result: Ran
+) -> None:
+    runner.on(WSL_LIST, result)
 
     status = voice_of(tmp_path, runner, port=quiet).status()
 
@@ -196,7 +226,8 @@ def test_the_distribution_chosen_is_used_and_one_not_installed_is_a_problem(
 
     gone = voice_of(tmp_path, runner, port=quiet, distro="Arch").status()
     assert gone["distro"] == "Arch"
-    assert codes(gone) == ["no_distro"]
+    assert codes(gone) == ["missing_distro"]
+    assert "Arch" in gone["problems"][0]["message"]
 
 
 def test_a_distribution_of_wsl_1_cannot_reach_the_card(
@@ -218,7 +249,7 @@ def test_a_distribution_that_cannot_be_asked_is_a_problem(
 
     status = voice_of(tmp_path, runner, port=quiet).status()
 
-    assert codes(status) == ["no_distro"]
+    assert codes(status) == ["probe"]
     assert "virtual machine" in status["problems"][0]["message"]
 
 
@@ -231,7 +262,9 @@ def test_a_distribution_whose_asking_times_out_is_a_problem(
     runner.on(WSL_LIST, Ran(0, listed("* Ubuntu   Stopped   2")))
     runner.on(PROBE, slow)
 
-    assert codes(voice_of(tmp_path, runner, port=quiet).status()) == ["no_distro"]
+    status = voice_of(tmp_path, runner, port=quiet).status()
+    assert codes(status) == ["probe"]
+    assert "30 seconds" in status["problems"][0]["message"]
 
 
 def test_on_linux_breeze_is_asked_on_the_machine_itself(
@@ -287,12 +320,25 @@ def test_the_settings_are_changed_and_the_status_answered(
 # Starting and stopping
 
 
-def test_the_server_is_started_detached_and_waited_for_until_it_answers(
+def test_an_unrelated_listener_prevents_startup(
     tmp_path: Path, runner: FakeRunner, breeze: Breeze
 ) -> None:
     wsl_with(runner, GPU, f"@@install {INSTALLED}")
     breeze.docs = 503
     port = int(breeze.url.rsplit(":", 1)[1])
+    voice = voice_of(tmp_path, runner, port=port)
+    assert codes(voice.status()) == ["port_busy"]
+    with pytest.raises(VoiceError, match=f"Port {port} is already in use") as raised:
+        voice.start(lambda told: None)
+    assert raised.value.code == "port_busy"
+    assert runner.scripts("detached") == []
+
+
+def test_the_server_is_started_detached_and_waited_for_until_it_answers(
+    tmp_path: Path, runner: FakeRunner, starting: Breeze
+) -> None:
+    wsl_with(runner, GPU, f"@@install {INSTALLED}")
+    port = int(starting.url.rsplit(":", 1)[1])
     voice = voice_of(tmp_path, runner, port=port, idle_minutes=7)
     waited = [0]
 
@@ -300,7 +346,7 @@ def test_the_server_is_started_detached_and_waited_for_until_it_answers(
         waited[0] += 1
         # No launcher runs before the start; then it loads, and is ready after a while.
         if waited[0] > 2:
-            breeze.docs = 200
+            starting.docs = 200
         return Ran(0, b"@@launcher\n" if waited[0] > 1 else b"")
 
     runner.on(ALIVE, loading)
@@ -328,12 +374,11 @@ def test_a_server_that_runs_is_not_started_again(
 
 
 def test_a_server_that_stops_as_it_loads_is_told_with_its_log(
-    tmp_path: Path, runner: FakeRunner, breeze: Breeze
+    tmp_path: Path, runner: FakeRunner, starting: Breeze
 ) -> None:
     wsl_with(runner, GPU, f"@@install {INSTALLED}")
-    breeze.docs = 503
     runner.on(ALIVE, Ran(0, b"@@log Loading weights\n@@log torch.OutOfMemoryError: CUDA\n"))
-    voice = voice_of(tmp_path, runner, port=int(breeze.url.rsplit(":", 1)[1]))
+    voice = voice_of(tmp_path, runner, port=int(starting.url.rsplit(":", 1)[1]))
 
     with pytest.raises(VoiceError, match="OutOfMemoryError") as raised:
         voice.start(lambda told: None)
@@ -342,13 +387,12 @@ def test_a_server_that_stops_as_it_loads_is_told_with_its_log(
 
 
 def test_a_server_that_never_becomes_ready_is_given_up(
-    tmp_path: Path, runner: FakeRunner, breeze: Breeze
+    tmp_path: Path, runner: FakeRunner, starting: Breeze
 ) -> None:
     wsl_with(runner, GPU, f"@@install {INSTALLED}")
-    breeze.docs = 503
     runner.on(ALIVE, Ran(0, b"@@launcher\n"))
     told: list[dict[str, Any]] = []
-    voice = voice_of(tmp_path, runner, port=int(breeze.url.rsplit(":", 1)[1]))
+    voice = voice_of(tmp_path, runner, port=int(starting.url.rsplit(":", 1)[1]))
 
     with pytest.raises(VoiceError, match="180 seconds") as raised:
         voice.start(told.append)

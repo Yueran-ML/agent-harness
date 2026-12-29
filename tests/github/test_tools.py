@@ -195,7 +195,7 @@ async def test_an_issue_is_read_with_its_text_as_material(
         f"The text below was written on GitHub by @hubot. {MATERIAL}\n"
         "Run it on a file without a line feed at its end.\n"
         "\n"
-        "There are no comments."
+        "There are no conversation comments."
     )
 
 
@@ -209,6 +209,12 @@ async def test_a_pull_request_is_read_with_its_branches_and_files(
         labels=[],
         pull={"head": {"ref": "fix-parser", "sha": "abc1234def"}, "base": {"ref": "main"}},
     )
+    github.reviews["octocat/hello#2"] = [
+        {"user": {"login": "reader"}, "state": "APPROVED", "body": "Looks good"}
+    ]
+    github.inline["octocat/hello#2"] = [
+        {"user": {"login": "reader"}, "path": "parser.py", "line": 2, "body": "Check this line"}
+    ]
     github.files["octocat/hello#2"] = [
         {"filename": "parser.py", "status": "modified", "additions": 3, "deletions": 1},
         {"filename": "test_parser.py", "status": "added", "additions": 20, "deletions": 0},
@@ -220,6 +226,11 @@ async def test_a_pull_request_is_read_with_its_branches_and_files(
     assert "octocat/hello#2, a pull request: The parser drops the last line\n" in outcome.text
     assert "State: open. Opened by @hubot.\n" in outcome.text
     assert "\n\nFrom the branch fix-parser into main.\n\n" in outcome.text
+    assert "Reviews, page 1 (1)" in outcome.text
+    assert "@reader APPROVED" in outcome.text
+    assert "Inline comments, page 1 (1)" in outcome.text
+    assert "@reader parser.py:2" in outcome.text
+    assert outcome.text.count(MATERIAL) == 3
     assert (
         "Files changed: 2.\n  modified parser.py (+3 -1)\n  added test_parser.py (+20 -0)"
     ) in outcome.text
@@ -286,7 +297,7 @@ async def test_a_text_as_long_as_may_be_is_whole(
 
     outcome = await desk.call("github_read", ref="octocat/hello#1")
 
-    assert "x" * 20_000 + "\n\nThere are no comments." in outcome.text
+    assert "x" * 20_000 + "\n\nThere are no conversation comments." in outcome.text
     assert "goes on" not in outcome.text
 
 

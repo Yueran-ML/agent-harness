@@ -167,6 +167,13 @@ pub(crate) fn failure() -> Option<String> {
     FAILED.with(|failed| failed.borrow_mut().take())
 }
 
+/// Preserve the original export failure across stand-in decisions.
+pub(crate) fn record_failure(message: String) {
+    FAILED.with(|failed| {
+        failed.borrow_mut().get_or_insert(message);
+    });
+}
+
 /// What a layer of media shows of what was read, as it always did: the picture, or the two that
 /// a clip retimed by Frame Blend or Optical Flow mixes, as `render::picture_source` makes them.
 fn plain(first: &Read, second: Option<(&Read, Blend)>) -> Drawn {
@@ -182,6 +189,8 @@ fn plain(first: &Read, second: Option<(&Read, Blend)>) -> Drawn {
 /// `second` (§10.2): it mixes them along the motion between them, and they follow one another.
 fn warps(project: &Project, clip: &Clip, first: &Read, second: &Read, blend: Blend) -> bool {
     blend.flow
+        && first.picture.alpha == clavilux_media::Alpha::Opaque
+        && second.picture.alpha == clavilux_media::Alpha::Opaque
         && first.provenance.decoded_frame + 1 == second.provenance.decoded_frame
         && motion::speed_warp(project, clip)
 }
@@ -221,7 +230,7 @@ impl Drawing<'_> {
         match ultra_nr::denoised(self.hooks, self.project, clip, media, read, self.wanted) {
             Found::Ready(picture) => picture,
             Found::Pending => {
-                self.stand_in = true;
+                self.unmade(&clip.id, "UltraNR cannot prepare the requested frame");
                 Arc::clone(&read.picture)
             }
             Found::Off => Arc::clone(&read.picture),
@@ -272,7 +281,9 @@ impl Drawing<'_> {
     fn unmade(&mut self, clip: &str, message: &str) {
         self.stand_in = true;
         told_once(clip, message);
-        FAILED.with(|failed| *failed.borrow_mut() = Some(format!("clip {clip}: {message}")));
+        if self.wanted == Wanted::Export {
+            record_failure(format!("clip {clip}: {message}"));
+        }
     }
 
     /// The layer of a clip drawn by Speed Warp at a frame between `first` and `second` (§10.2):
@@ -361,7 +372,10 @@ impl Drawing<'_> {
         };
         let flowed = sides.flowed(morph.weight, first.rotation);
         let color = render::layer_color(&first_of(&sides, morph.left));
-        if !morph.settings.speed_warp {
+        if !morph.settings.speed_warp
+            || first.picture.alpha != clavilux_media::Alpha::Opaque
+            || partner.picture.alpha != clavilux_media::Alpha::Opaque
+        {
             return self.flowing(flowed, color);
         }
         let Some(parts) = self.parts else {
@@ -378,7 +392,7 @@ impl Drawing<'_> {
         let device = parts.ai.device_of(speed_warp::MODEL);
         let Some((cut, frames, item)) = smooth_cut_of(self.project, ids, morph.weight, pictures)
         else {
-            self.stand_in = true;
+            self.unmade(&clip.id, "Smooth Cut cannot resolve its source frame pair");
             return self.flowing(flowed, color);
         };
         let made = speed_warp::smooth_id(self.project, &cut, &frames, device).zip(
@@ -386,7 +400,10 @@ impl Drawing<'_> {
                 .map(|left| speed_warp::scale_of(self.project, cut.left, left)),
         );
         let Some((id, scale)) = made else {
-            self.stand_in = true;
+            self.unmade(
+                &clip.id,
+                "Smooth Cut has no source or scale for this transition",
+            );
             return self.flowing(flowed, color);
         };
         match found(parts, &id, item) {

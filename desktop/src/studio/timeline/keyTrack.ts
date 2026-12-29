@@ -165,7 +165,7 @@ export function pasteCopied(clip: Clip, copied: readonly CopiedSetting[], at: nu
   return { changes, chosen };
 }
 
-/** Whether a clip may have a keyframe track open: it is there, on a track of picture, and has keys. */
+/** Whether a clip may have a keyframe track open: it is there, on a video track, and has keys. */
 const tracked = (timeline: Timeline, id: string): Clip | null => {
   const found = clipLocations(timeline).get(id);
   return found && found.track.kind === 'video' && hasKeys(found.clip) ? found.clip : null;

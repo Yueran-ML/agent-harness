@@ -116,6 +116,8 @@ def _parts(events: Sequence[SessionEvent[EventData]]) -> tuple[list[_Part], str 
                 elif isinstance(block, ToolCallBlock):
                     parts.append(_Part("call", _arguments(block.arguments), block.name))
         elif isinstance(data, ToolResultEvent):
+            if event.replaces:
+                continue
             text = "\n".join(block.text for block in data.message.content)
             parts.append(_Part("result", _cut(text), failed=data.error is not None))
         elif isinstance(data, TurnEndEvent) and data.reason != "completed":

@@ -54,7 +54,35 @@ pub(crate) type SharedSession = Arc<Mutex<Session>>;
 #[derive(Clone, Debug, Default)]
 pub struct Cancel(Arc<AtomicBool>);
 
+// Session creation also happens deep inside tokenizers and lazy model loaders.
+// Scope the job's cancellation to this worker, restoring an outer job on unwind.
+thread_local! {
+    static ACTIVE: std::cell::RefCell<Vec<Cancel>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl Cancel {
+    /// Make nested synchronous model loads interruptible by this job.
+    pub fn during<T>(&self, work: impl FnOnce() -> T) -> T {
+        struct Pop;
+        impl Drop for Pop {
+            fn drop(&mut self) {
+                ACTIVE.with_borrow_mut(|stack| {
+                    stack.pop();
+                });
+            }
+        }
+        ACTIVE.with_borrow_mut(|stack| stack.push(self.clone()));
+        let _pop = Pop;
+        work()
+    }
+
+    pub(crate) fn poll() -> Result<(), InferError> {
+        if ACTIVE.with_borrow(|stack| stack.iter().any(Self::is_cancelled)) {
+            return Err(InferError::Cancelled);
+        }
+        Ok(())
+    }
+
     /// A cancel that is not set.
     #[must_use]
     pub fn new() -> Cancel {
@@ -227,12 +255,49 @@ pub fn sha256_file(path: &Path) -> Result<String, InferError> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; HASHED_AT_A_TIME];
     loop {
+        Cancel::poll()?;
         match file.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => hasher.update(&buffer[..read]),
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
             Err(error) => return Err(error.into()),
         }
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+/// Compute the registry checksum over the exact bytes copied into the
+/// staging file, avoiding a second full pass over a large model.
+pub(crate) fn copy_verified(
+    source: &Path,
+    part: &Path,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64),
+) -> Result<String, InferError> {
+    use std::io::Write as _;
+    let mut file = std::fs::File::open(source)?;
+    let mut output = std::fs::File::create(part)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; HASHED_AT_A_TIME];
+    let mut copied = 0_u64;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(InferError::Cancelled);
+        }
+        let read = match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        output.write_all(&buffer[..read])?;
+        hasher.update(&buffer[..read]);
+        copied += read as u64;
+        progress(copied);
+    }
+    output.sync_all()?;
+    if cancel.is_cancelled() {
+        return Err(InferError::Cancelled);
     }
     Ok(hex(&hasher.finalize()))
 }
@@ -534,7 +599,38 @@ impl Sessions {
         (Arc::clone(&kept.session), kept.device)
     }
 
+    /// Invalidate only the failed card session, never a newer replacement.
+    pub(crate) fn failed(&self, session: &SharedSession, error: &InferError) {
+        if matches!(error, InferError::Cancelled) {
+            return;
+        }
+        let text = error.to_string().to_ascii_lowercase();
+        let lost = [
+            "device removed",
+            "device lost",
+            "device_removed",
+            "device_hung",
+            "device_reset",
+        ]
+        .iter()
+        .any(|&term| text.contains(term));
+        lock(&self.made).retain(|_, kept| {
+            kept.device != Device::Gpu || (!lost && !Arc::ptr_eq(&kept.session, session))
+        });
+    }
+
     /// Let go of the sessions of `model`, or of every model.
+    pub(crate) fn retry_idle_cpu(&self, model: &str) {
+        let mut made = lock(&self.made);
+        if made
+            .iter()
+            .any(|((id, ..), kept)| id == model && Arc::strong_count(&kept.session) > 1)
+        {
+            return;
+        }
+        made.retain(|(id, ..), kept| id != model || kept.device != Device::Cpu);
+    }
+
     pub(crate) fn unload(&self, model: Option<&str>) {
         let mut made = lock(&self.made);
         if let Some(model) = model {

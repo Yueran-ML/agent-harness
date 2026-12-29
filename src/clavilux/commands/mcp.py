@@ -25,12 +25,17 @@ inject = (COMMANDS, MCP)
 def _listed(mcp: Mcp) -> str:
     """List the servers for a person."""
     if not mcp.servers:
-        return "No MCP server is set up."
+        return (
+            "No MCP server is set up. Add a server under patch in ~/.clavilux/config.yml "
+            "(or CLAVILUX_HOME/config.yml). See README: Connect an MCP server."
+        )
     width = max(len(named) for named in mcp.servers)
     lines: list[str] = []
     for named, server in sorted(mcp.servers.items()):
         tools = "1 tool" if server.offered == 1 else f"{server.offered} tools"
         line = f"{named.ljust(width)}  {server.state}  {tools}"
+        if server.state == "gave up":
+            line += " (will retry automatically within five minutes)"
         lines.append(line if server.failure is None else f"{line}  ({server.failure})")
     return "\n".join(lines)
 

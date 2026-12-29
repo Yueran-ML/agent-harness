@@ -254,7 +254,7 @@ Before `hello`, every other request is refused with `-32600`.
 | method | params | result |
 |---|---|---|
 | `hello` | `{"client": "desktop" \| "agent" \| "cli", "protocol": 2}` | `{"engine": "0.2.0", "protocol": 2, "features": 1, "revision": n, "project": "<dir>", "pid": 1234, "headless": false}` |
-| `engine.yield` | none | `{}` (desktop only, to a `--headless` engine; see below) |
+| `engine.yield` | none or `{"force": true}` with confirmation | `{}` (desktop only, to a `--headless` engine; see below) |
 | `project.get` | none | `{"revision": n, "next_id": k, "project": {...}}` |
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
 | `project.summary` | none | `{"revision": n, "counts": {"timelines", "tracks": {"video", "audio", "subtitle"}, "clips", "cues", "media", "bins", "markers", "groups"}, "timelines": [{"id", "name", "rate", "width", "height", "frames", "start_timecode"?, "markers", "multicam"?: {"bin", "angles": [names]}, "tracks": [{"id", "kind", "name", "clips" \| "cues", "from"?, "to"?, "enabled"?: false, "locked"?: true}, ...]}, ...], "bins": [{"id", "name", "parent", "media", "bins"}, ...], "media_outside_bins": n}` (see below) |
@@ -267,19 +267,22 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.auto_align` | `{"timeline": "t1", "clips": ["c1", "c2", ...], "by": "timecode" \| "waveform", "revision"?: n}` | as `transaction.apply`, and `"reference": "c1", "aligned": [{"clip", "delta", "confidence"}, ...], "unsynced": [{"clip", "reason"}, ...]`: Auto Align Clips, the clips moved onto the one of the first track; one step to undo. By `waveform`, `{"job": "sync-2"}` at once, then `sync.analysis` (see Sync by sound as a job) |
 | `media.auto_sync_audio` | `{"media": ["m1", "m2", ...], "by": "timecode" \| "waveform", "audio"?: "append" \| "replace", "bin"?: "b1", "revision"?: n}` | as `transaction.apply`, and `"synced": [{"media", "audio", "timeline", "offset": {"ticks", "scale"}, "confidence"}, ...], "unsynced": [{"media", "reason"}, ...]`: Auto Sync Audio, a synced clip of each picture and the recording that it was synced with; one step to undo. By `waveform`, `{"job": "sync-3"}` at once, then `sync.analysis` (see Sync by sound as a job) |
 | `sync.cancel` | `{"job": "sync-1"}` | `{}`; the job ends `cancelled`, and nothing is made |
-| `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
-| `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
+| `timeline.import.cancel` | Same connection, `{}` | `{"cancelled": boolean}` |
+| `sound.measure.cancel` | Same connection, `{}` | `{"cancelled": boolean}` for the current dialogue analysis. |
+| `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false, "approved_offline"?: [media, ...]}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
+| `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...], "sidecars_kept"?: [media_id, ...]}` (RAW edits kept only in the project) |
 | `history.undo` | `{"revision"?: n}` (or none) | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
 | `history.redo` | `{"revision"?: n}` (or none) | as `history.undo` |
 | `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>", "rate"?: {"num": 24, "den": 1}, "stills"?: true}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}`, and `"gaps": [{"media": "m3", "name": "A001_[000001-000240].dng", "missing": 4, "ranges": [[5, 7], [20, 20]]}, ...]` where a sequence of `CinemaDNG` taken in has frames missing (see Camera raw) |
+| `media.import.cancel` | Desktop, same connection, `{}` | `{"cancelled": boolean}` indicates whether the cancellation request reached an active import |
 | `media.inspect` | `{"paths": ["<file>", ...], "rate"?: {"num": 24, "den": 1}, "stills"?: true}` | `{"media": [media, ...]}` (empty ids; no project change) |
-| `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001", ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
+| `media.refresh` | `{"ids": ["m1", ...], "use_changed"?: true}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001", ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
 | `media.metadata` | `{"id": "m9"}` | `{"id": "m9", "exif": true, "orientation": 6, "taken": {"date": "2026-11-18T21:30:05.25", "offset": 480, "utc": 1795008605}, "make": "...", "model": "...", "lens": "...", "iso": 400, "exposure": [1, 250], "aperture": 2.8, "focal_length": 35.0, "gps": {"latitude": 31.24, "longitude": 121.47, "altitude": -12.5}}` |
 | `media.make_proxy` | `{"media": "m1"}` | `{}` (see Proxies) |
 | `media.thumbnail` | `{"media": "m1", "frame": 50, "height": 90}` (`frame` optional) | `{"width": 160, "height": 90, "png": "<base64>"}` |
 | `media.waveform` | `{"media": "m1", "stream"?: 1}`, or `{"media":"m1","mix":[{"stream":1,"channel":0},{"stream":1,"channel":1}]}`, or `{"media":"m1","remix":2}`; each with `"from"?: 0, "to"?: 6000` (bins, both or neither) | `{"rate": 100, "channels": 2, "peaks": "<base64>"}`, with `"from"` and `"to"` where they were asked, or `{"pending": true}`; `mix` returns 1 channel |
-| `view.attach` | `{"monitor":"source" \| "timeline", "parent": "<handle>", "x": x, "y": y, "width": w, "height": h}` | `{"adapter": "<name>", "backend": "Dx12" \| "Metal", "compiler": "dxc" \| "fxc" \| "auto" \| null}`, and on macOS `"ca_context": n`, the number of the context of Core Animation that the desktop hosts (The view, On macOS) |
-| `view.place` | `{"monitor":"source" \| "timeline", "x": x, "y": y, "width": w, "height": h}` | `{}` |
+| `view.attach` | `{"monitor":"source" \| "timeline", "parent": "<handle>", "x": x, "y": y, "width": w, "height": h, "scale"?: devicePixelRatio}` | `{"adapter": "<name>", "backend": "Dx12" \| "Metal", "compiler": "dxc" \| "fxc" \| "auto" \| null}`, and on macOS `"ca_context": n`, the number of the context of Core Animation that the desktop hosts (The view, On macOS) |
+| `view.place` | `{"monitor":"source" \| "timeline", "x": x, "y": y, "width": w, "height": h, "scale"?: devicePixelRatio}` | `{}` |
 | `view.viewport` | `{"monitor": m}` to query; `{"monitor": m, "mode": "fit"}` or `{"monitor": m, "mode": "scale", "scale": 1.0, "center": {"x": 0.5, "y": 0.5}}` to set | The requested setting: `{"monitor", "mode"}` or `{"monitor", "mode", "scale", "center"}` |
 | `view.show` | `{"monitor":"source" \| "timeline", "shown": true \| false}` | `{}` |
 | `view.detach` | `{"monitor":"source" \| "timeline"}` | `{"detached": true \| false}` |
@@ -293,23 +296,24 @@ Before `hello`, every other request is refused with `-32600`.
 | `window.input` | `{binding,kind:"down"\|"move"\|"up"\|"cancel"\|"delete"\|"clear_points"\|"delete_points",event?,capture?}` | Down returns `arming` immediately; `window.state` reports the asynchronous result. `delete` names a native middle-button down and answers `{binding,phase:"deleted",selected,point,revision}`; `clear_points` and `delete_points` (Esc and Backspace on a Curve's point selection) answer `{binding,phase:"cleared",cleared}` and `{binding,phase:"deleted",selected,points,revision}` (see Curve Window controls) |
 | `window.unbind` | `{binding}` | Ends capture and clears this connection's Window selection, or releases its still-owned retired binding's pointer |
 | `track.start` | `{grade,node,window,revision,frame,direction,tracker?,components?}`, or for the patterns of a Tracker of a composition `{fusion:{timeline,clip,node,trackers?},revision,frame,direction}`, or for the region of a Planar Tracker `{planar:{timeline,clip,node},revision,frame,direction}` | `{job,first,last,frame_size,direction}` (and `trackers` with `fusion`) at once, then `track.progress` and `track.state` (see Window tracking, and The patterns of a Tracker and The region of a Planar Tracker there) |
-| `track.stop` | `{job}` | `{}`; the track ends between frames, keeping what it tracked (a measure of `track.stabilize` keeps nothing) |
+| `track.stop` | `{job}` | `{}` for the requesting connection or the desktop; the track ends between frames, keeping what it tracked (a measure of `track.stabilize` keeps nothing) |
 | `track.edit` | `{grade,node,window,revision?,edit:{kind,...}}` | `{revision}`; one step to undo (see Window tracking) |
 | `track.stabilize` | `{timeline,clip,revision,method?}` | `{job,first,last,frame_size,method}` at once, then `track.progress` and `track.state`; the motion of the whole picture of the clip measured over every frame that it shows, and written as the analysis of its stabilizer at the end, one step to undo (see The stabilizer) |
 | `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "use_render_cache"?:false, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest", "mode"?:"single", "clips"?:{"tracks"?, "handles"?, "name"?}, "hdr"?:{"light"?, "vivid"?}}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, The sound of an export, and The HDR of an export) |
 | `render.files` | the parameters of `render.start` | `{"files": ["<path>", …], "revision": n}`: every file that `render.start` with the same parameters would write, were it started (the film, or with `mode: "clips"` the film of each clip, in the order that they are written, and then the SRT and WebVTT beside it), by the project at `revision`. Nothing is written, started or taken away, and where the files would lie is not looked at: no file that is there, no folder that is not and no path that is not absolute is refused; what `render.start` refuses of the settings themselves is refused alike. A film that falls back to ProRes is written to the `.mov` of its name, which is not among them. |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
 | `render.hdr.preview` | `{"timeline": "t1", "frame": 0, "height"?: 270, "scene"?: false, "targets"?: [500], "points"?: 65, "hdr"?: {"vivid"?: {...}}}` | `{"timeline", "frame", "width", "height", "mastering_nits", "light": {"max", "average"}, "statistics": {...}, "scene": {"index", "from", "to", "statistics"?, "drawn"?}, "basis": "frame" \| "scene", "axis": [...], "references": [...], "sets": [...], "faults": [...], "valid"}` (see The HDR of an export, The preview of HDR Vivid) |
-| `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}` (see The render queue) |
+| `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "run"?: [job_id, ...], "serial": n, "set_aside"?: "<file>"}` (see The render queue) |
 | `render.queue.add` | `{"jobs": [{"settings": {...}, "kind"?: "timeline" \| "photos", "name"?: "...", "preset"?: "..."}, ...], "utc_offset"?: 480}` | `{"jobs": [job, ...]}`: the jobs added, each waiting |
 | `render.queue.name` | `{"settings": {...}, "preset"?: "...", "utc_offset"?: 480, "job"?: "job-1"}` | `{"name", "path", "output", "files": ["<path>", …], "variables": ["timeline", …], "exists": ["<path>", …], "duplicate": "job-1" \| null, "clips_name"?}`: what a job of these settings would write, were it added now |
-| `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job, changed |
+| `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job, changed. Replacing settings without a preset clears the old preset name. |
+| `render.hdr.preview.cancel` | `{}` | `{"cancelled":true}` if a preview on this connection was stopped |
 | `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}` |
 | `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}`: every job of the queue, in its new order | `{}` |
 | `render.queue.clear` | `{"which": "finished" \| "all"}` | `{"removed": ["job-1", ...]}` |
-| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...], "serial": n}` |
+| `render.queue.start` | none, `{}`, or `{"jobs"?: ["job-1", ...], "revision"?: n}` | `{"started": ["job-1", ...], "serial": n}` |
 | `render.queue.stop` | none, or `{}` | `{"stopped": "job-1" \| null}` |
-| `render.queue.retry` | `{"jobs": ["job-1", ...]}` | `{"jobs": [job, ...]}`: the jobs, each waiting again |
+| `render.queue.retry` | `{"jobs": ["job-1", ...], "replace"?: true}` | `{"jobs": [job, ...]}`: the jobs, each waiting again |
 | `render.presets.list` | none, or `{}` | `{"presets": [preset, ...], "unusable": [{"id", "file", "message"}, ...]}` (see Render presets) |
 | `render.presets.get` | `{"preset": "builtin:youtube_1080p"}` | the preset |
 | `render.presets.save` | `{"name", "extension", "settings": {...}, "note"?, "high_rate_bitrate"?: {"average", "max"?}, "keyframe_seconds"?: 0.5, "quick_export"?: false, "preset"?: id}` | the preset |
@@ -366,7 +370,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `still.copy` | `{"stills": ["s1", ...], "album": "a3"}` | `{"copied": {"s1": "s9", ...}}` |
 | `still.move` | `{"stills": ["s1", ...], "album": "pa1"}` | `{"moved": {"s1": "ps4", ...}}` |
 | `still.export` | `{"stills": ["s1", ...], "dir": "<folder>", "prefix"?: "Show", "replace"?: false}` | `{"written": [{"image", "json"}, ...]}` |
-| `still.import` | `{"paths": ["<file>", ...], "album"?: "a1"}` | `{"added": [still, ...]}` |
+| `still.import` | `{"paths": ["<file>", ...], "album"?: "a1"}` | `{"added": [still, ...], "cancelled"?: true}` |
+| `still.import.cancel` | Desktop, same connection, `{}` | `{"cancelled": boolean}` |
 | `gallery.list` | none, or `{"album"?: "a1"}` | `{"albums": [{"id", "name", "kind", "stills": [still, ...]}, ...], "memories": album \| null}` |
 | `gallery.thumbnail` | `{"still": "s1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>"}` |
 | `gallery.album.create` | none, or `{"kind"?: "stills" \| "powergrade" \| "memories", "name"?: "Looks"}` | `{"id", "name", "kind"}` |
@@ -378,8 +383,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.bypass` | `{"on": true, "monitor"?: "timeline"}` | `{"monitor": "timeline", "on"}` (see Bypass Color) |
 | `viewer.preview` | `{"grade": target, "node": "n1", "lut": "Film/Look.cube", "frame"?: n, "monitor"?: "timeline"}`, or `{"on": false}` | `{"monitor": "timeline", "preview": {...} \| null}` (see Live Preview and the Color Viewer LUT) |
 | `viewer.lut` | `{"on": true \| false, "monitor"?: "timeline"}` | `{"monitor": "timeline", "on"}` (see Live Preview and the Color Viewer LUT) |
-| `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>", "frame"}` (see Thumbnails of the Color page) |
-| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?, "missing_pixels"?}` (see Drawing photos, Presets of the Photo page; `"missing_pixels": true` where a tile or a set of the layers of the photo shown could not be read and is drawn empty, see Layers of photos) |
+| `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90, "subtitles"?: false}` | `{"width": 160, "height": 90, "png": "<base64>", "frame", "transfer"?: "pq" or "hlg"}` (see Thumbnails of the Color page) |
+| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"ants"?: false` hides selection outlines, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?, "missing_pixels"?}` (see Drawing photos, Presets of the Photo page; `"missing_pixels": true` where a tile or a set of the layers of the photo shown could not be read and is drawn empty, see Layers of photos) |
 | `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
 | `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png"} \| {"preset", "error"}, ...]}` (see Presets of the Photo page) |
 | `photo.lens` | `{"photo": "p1"}` | `{"photo", "database", "camera": {"maker", "model"} \| null, "lens": "…" \| null, "focal_length", "aperture", "distance" (each a number or `null`), "missing": [...], "found": {"maker", "model"} \| null, "embedded": {"distortion", "tca", "vignetting"} \| null, "profiles": [{"maker", "model", "distortion", "tca", "vignetting"}, ...]}` (see Lens corrections) |
@@ -396,6 +401,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `photo.tool.set` | `{"binding": n, "options": {...}}` (desktop only) | `{}`: the options given changed, the others kept |
 | `photo.tool.action` | `{"binding": n, "action": "cancel" \| "commit" \| "clear_source" \| "reset"}` (desktop only) | `{"phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended"}` |
 | `photo.select` | `{"photo": "p1", "shape": {"kind": "rect" \| "ellipse" \| "polygon" \| "wand" \| "range" \| "all" \| "none" \| "invert" \| "layer" \| "modify", ...}, "mode"?: "replace" \| "add" \| "subtract" \| "intersect", "feather"?: 0, "antialias"?: true, "revision"?: n}` | `{"revision": n, "empty": true \| false, "bounds": [x, y, width, height] \| null}`: the selection of the current version made of a shape and the selection that it had, one step (see Selections of photos) |
+| `photo.select.preview` | Same parameters as `photo.select`, range only | `{"png": "<base64>", "width": w, "height": h}` A grayscale draft selection matte at up to 512 pixels, without changing the project. |
 | `photo.selection.copy` | `{"photo": "p1", "layer"?: "y20", "merged"?: false, "cut"?: false, "revision"?: n}` | `{"layer": layer, "revision"?: n}`: the pixels selected as a new pixel layer, not added (see Selections of photos) |
 | `photo.empty` | `{"photo": "p1", "format": "rgba16f" \| "r8" \| "rg16f", "cell"?: 1 \| 4, "fill"?: 0 \| 255}` | `{"hash", "width", "height", "cell"}`: the empty set that a new pixel or liquify layer, or a mask, starts from (see The pixel store of a project) |
 | `photo.job` | `{"photo": "p1", "job": {"kind": "subject", ...}, "revision"?: n, "name"?: "Layer"}` | `{"job": "pj3"}` at once, then `photo.job.progress` and `photo.job.finished` (see Jobs on photos) |
@@ -407,6 +413,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `ai.models` | none, or `{}` | `{"runtime": {"available", "device", "wanted", "loaded", "cpu", "gpu", "adapter"?, "problem"?, "memory"}, "runtimes": [...], "models": [...]}`: the runtime of inference and the models, each with its state, and by device where its files name devices (see Inference) |
 | `ai.configure` | `{"device": "cpu" \| "gpu"}` | `{"device", "restart": true \| false}`: the device wanted, which takes the next start where another is loaded |
 | `ai.import` | `{"model": "migan", "path": "<file>"}` (the main process only) | `{"state"}`: a model's files taken in by hand from where the system's dialog chose |
+| `ai.import.cancel` | `{}` | `{"cancelled": true}` if the import on this connection was asked to stop. The same connection receives `ai.import.progress` with `{model, done, total}` in bytes during import. |
 | `ai.remove` | `{"model": "migan"}` | `{"state"}`: a model's files deleted, its sessions let go |
 | `ai.verify` | `{"model": "migan"}` | `{"state"}`: a download that the main process put in place checked |
 | `window_presets.list` | none, or `{}` | `{"presets": [{"id": "wp1", "name": "Face", "windows": [window, ...]}, ...]}` (see Window presets) |
@@ -432,7 +439,9 @@ Before `hello`, every other request is refused with `-32600`.
   newer client can still greet an older engine; it then compares `features` with the least that
   it needs and, if the engine is older, says so with both versions instead of failing later on
   an unknown method or field. A change that breaks an existing method raises `protocol` instead.
-- `engine.yield` hands the project over from a headless engine to the desktop. When the desktop
+- `engine.yield` hands the project over from a headless engine to the desktop. An active export or
+  queue refuses the handoff with `{"reason":"busy","render":true}`. The desktop can retry with
+  `{"force":true}` after the user agrees to interrupt the export. When the desktop
   opens a project and finds it held by an engine whose `hello` says `"headless": true` (an
   agent's), it calls `engine.yield` on it, waits for that engine's process (`pid` of `hello`, or
   of `engine.lock`) to end, and starts its own engine on the project. The headless engine tells
@@ -538,7 +547,8 @@ Before `hello`, every other request is refused with `-32600`.
   no step (nor a revision, where none changed). `failed` lists each that was not refreshed, in
   the order given, with a `reason`: `missing` (no such media), a reason of a file that cannot be
   read (`not_found`, `unreadable`, `not_media`, `unsupported` and the others of `media.import`),
-  `other_file` (the file at its path is another one now: its identity is not that of the media),
+  `other_file` (the file at its path is another one now: its identity is not that of the media,
+  unless `use_changed: true` was supplied to accept the changed files in this request),
   `no_picture` (the media or its file has no picture) or `refused` (the change is refused, with
   the refusal as `error`: a still with photos whose frames would not fit, a picture made no
   still while photos are of it). `ids` must name one media at least, each once (`-32602`
@@ -577,8 +587,16 @@ Before `hello`, every other request is refused with `-32600`.
   could not be read; once one cannot be read, no other is begun. If the media that was read is
   refused as an operation (`-32001`, as `transaction.apply` is refused: `too_large` for a file
   whose size or duration is beyond 2^53 − 1), nothing is added either. At most 8 files are read
-  at once, of all the calls together. Other connections are answered while the files are read
-  (requests on the same connection are answered in order, after it). A file that is taken in
+  at once, of all the calls together. Other connections are answered while the files are read.
+  On a desktop connection, the engine also answers requests on that connection during import.
+  A second import there returns `-32602` with reason `busy`. The importing desktop receives
+  `media.import.progress` when reads are scheduled. The first and last paths scheduled for a
+  complete batch are reported, and intermediate updates may be omitted. `current` counts paths
+  starting at 1 after grouping sequences. Even `current == total` can precede a read failure.
+  To stop the import, send `media.import.cancel` on that connection. Wait for the original
+  request's reply to determine whether the import committed or returned `-32602` with reason
+  `cancelled`. Cancellation cannot undo a committed batch. For other clients the connection
+  processes requests in order and import runs synchronously. A file that is taken in
   twice is two media, as in an editor. A DNG, or a folder of DNGs, is taken in as the sequence
   of `CinemaDNG` that it is a frame of (see Camera raw): the media's `path` is its first frame,
   its `name` the sequence's (`A001_[000001-000240].dng`), and several paths of one sequence in
@@ -648,11 +666,14 @@ back (pp. 3061–3062). A client sends such a drag as transactions of one **gest
 - **Each is applied and drawn at once.** It is a transaction as any other: applied whole or
   refused, with its own revision and answer, saved, and drawn by the monitors as soon as they
   draw again. So every client's copy and the picture follow the drag as it goes.
-- **They are one step to undo.** The first transaction of a gesture is a step of its own, and
-  lets go of what could be redone, as any transaction does; each next one of the same gesture is
-  put into that step (its operations after the step's, its inverses after the step's inverses).
-  `history.undo` takes the whole gesture back, last first, to the project as it was before it,
-  whoever asks; `history.redo` does it again, as one step. A gesture that ends with the project
+- **They are one step to undo.** The first transaction starts a step and clears the redo history.
+  Later transactions of the gesture append their operations and inverses to that step.
+  When the step and the incoming transaction each contain just one `set_node` changing only
+  `params` on the same grade and node, with the same nested fields, the step keeps the first
+  inverse and the latest patch. Each change still has its own revision and appears in
+  `project.changed`. The `done` of `history.undo` and `history.redo` lists the operations used
+  to restore the initial or final state, so a drag can produce a single patch on undo or redo.
+  A gesture that ends with the project
   as it was before it (a drag let go where it began, or put back by Escape) leaves no step at
   all, though each of its changes was told; `next_id` does not go back.
 - **What ends a gesture.** A transaction with `"end": true` (the release of the control: it is
@@ -1122,6 +1143,8 @@ of schema 5 that has one is refused, as one with `photos` is.
   `set_timeline` with `multicam` sets the table of a timeline that is one: angles renamed,
   ordered, or taken out (then their tracks may go), and its bin (`out_of_range` `multicam` on
   a timeline that is not one).
+- Matching audio and picture clips from each source share a link. The `isolated` list in the
+  result names sources with no overlap on a different angle.
 - Making a multicam clip (`multicam.create`): the media are laid on one clock, the earliest at
   frame 0 of the new timeline, at the rate of the first that moves (else that of the first
   timeline). `timecode` lays each by the timecode of its first frame, or the time reference of
@@ -1176,7 +1199,10 @@ of schema 5 that has one is refused, as one with `photos` is.
 - Auto Sync Audio (`media.auto_sync_audio`, pp. 438–443): of the media given, those with
   moving pictures are synced with those of sound alone (recordings), each picture with the
   recording that overlaps it most by `timecode` (the timecode of the picture, the time
-  reference of a Broadcast Wave file) or that its sound matches surest by `waveform`. Each
+  reference of a Broadcast Wave file) or that its sound matches surest by `waveform`.
+  Additional matching recordings covering disjoint intervals join the same audio track.
+  Each result's `segments` lists them in chronological order, including the primary match,
+  as `{audio, offset, confidence}`. A positive offset means the recording starts later. Each
   synced picture becomes a synced clip: a timeline at the rate and size of the picture, named
   as it, with `multicam` of one angle (named as the picture) whose `video` is the picture on
   `V1` from frame 0 and whose `audio` is the recording, laid where it was found, what of it
@@ -1189,7 +1215,7 @@ of schema 5 that has one is refused, as one with `photos` is.
   `silent` or `cannot_read`; recordings that no picture took are not listed. Without a
   picture or a recording among the media the call is refused (`media`); where none is synced,
   the call (or the job) is refused with `unsynced`. Not done (Resolve does): channels chosen
-  for the match (Use channel number), several recordings joined to one picture, the picture's
+  for the match (Use channel number), the picture's
   own sound replaced inside its media (here a synced clip is made beside it), the offset
   nudged by tenths of a frame, and the Synced Audio column of the media pool.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
@@ -1596,6 +1622,15 @@ colour). `set_clip` sets it with `name`, and takes it away with `name: null`; an
 one too long, is `out_of_range` (`what: "clip_name"`). Both halves of a clip that is cut have
 it, and so has a copy.
 
+### Media import warnings
+
+`media.import` can return `warnings: [{path, warning}, ...]`. A warning of
+`pixel_aspect:W/H` identifies non-square pixels, `interlaced` identifies footage
+that may need deinterlacing, and `audio_codec:NAME` identifies unavailable audio decoding.
+For stills, `still_icc` means the timeline could not represent the embedded profile.
+`heif_auxiliary` warns about extra picture streams in a HEIF or AVIF image.
+The RGB decoder does not apply auxiliary transparency.
+
 ### The timecode and the reel of media
 
 `media.facts` has two more fields, read-only as the rest of the facts, each written only where
@@ -1761,6 +1796,12 @@ be written (`write`), as one whose path holds a NUL cannot.
 
 ### `timeline.import`
 
+Send `approved_offline: []` to refuse an import with missing media before applying any edit.
+The refusal includes `reason: "offline_media"`, the checked project `revision` and the
+`offline` entries as in `beside`. To accept the gaps, resend those entries in
+`approved_offline` along with that revision. A different nonempty list requires new approval.
+Omit the option to allow gaps as before. This check is part of importing, not a dry read.
+
 A timeline of a file is added to the project, with the files that it is cut from that the
 project has not, in one transaction: one step to undo, told to every client as any other.
 
@@ -1916,6 +1957,10 @@ picture.
   in the same or another parent. Both share the engine's GPU. The view is the engine's, not the connection's: it stays when the
   connection that made it closes, until `view.detach`, another `view.attach`, or the end of the
   engine. A desktop that reconnects attaches again.
+- **`view.status`** notifies the attaching connection of a display failure with
+  `{"monitor": m, "instance": n, "kind": "failed" | "stalled" | "recovered", "message": string | null}`.
+  Repeated failures are suppressed until the active instance presents a picture successfully.
+  A black clear with no uploaded picture does not signal recovery.
 - **A connection of its own.** `view.attach` takes about 100–300 ms, and up to some 20 s when
   the graphics card is slow to answer (a driver that is resetting); requests on the same
   connection are answered in order, so they wait behind it. The Electron main process should
@@ -2133,7 +2178,11 @@ picture.
 A `parent` that is not a window, or not a handle in decimal, is refused with `-32602` and
 `data: {"reason": "parent"}`; a rectangle wider or higher than 16384 with `{"reason": "rect"}`.
 
+A window track refused with `window_off` requires an enabled window. Finish drawing a `draft` curve before tracking. Reset a track made at another `frame_size` before trying again.
+
 ### Samples and the pointer
+
+`view.sample` refuses a centre outside the frame with reason `outside` and an invalid sample size with reason `size`.
 
 The pickers of the Color page (the black and white points of Lift and Gain, the samples of the
 curves and of the HSL curves, p. 3122), the line of a wipe dragged on the viewer, and the windows
@@ -2214,7 +2263,9 @@ frame is drawn), `inside` whether that is on the picture (not on the black about
 where it is in the view's window in device pixels, and the keys held. A button pressed over the
 view captures the mouse until the last button is released, so a drag goes on beyond the view
 (`inside` false, `x` and `y` beyond the frame); if another window takes the mouse meanwhile, the
-drag ends with `cancel`. Presses and releases are each told; moves as fast as the connection
+drag ends with `cancel`. A pen replacing a touch also sends `cancel`, discarding the pending
+touch stroke. On leaving a view with no drag in progress, `leave` clears the brush preview.
+Presses and releases are each told; moves as fast as the connection
 reads them (the next once the one before was written, those between dropped), and the last place
 the pointer stopped at is always told, before the next press, wheel, or release. Each wheel is
 told; `delta` is its signed native high-resolution delta (120 per detent, zero otherwise).
@@ -2728,7 +2779,7 @@ clicked spot, through the displayed transform's inverse, for the whole animation
 which the desktop uses when Esc leaves a draft): then a down on any window's body or a draft's
 outline selects it and moves, and any other down is `hit`.
 
-**Drafting and closing.** A drag that travels at least 4 device pixels (an anchor's radius, at
+**Drafting and closing.** A drag that travels at least 4 UI pixels (an anchor's radius, at
 any viewer zoom) from the down pulls symmetric Bezier handles out of the new point (out = the
 local displacement, in = its negative); a shorter wobble keeps a corner. With two or more points, the draft's first point closes it: a
 click closes it with a corner there (its handles' left keys go to 0), a drag closes it with the
@@ -4156,8 +4207,9 @@ its pixels were stored (size, samples, strips, tiles, compression), its thumbnai
 and its XMP. Its `Orientation` is 1, as the pixels are written upright; `PixelXDimension` and
 `PixelYDimension` are the size written; `ColorSpace` is 1 of sRGB and 65535 of the others, and
 the index of interoperability `R98` of sRGB and `R03` of Adobe RGB (none of Display P3);
-`Software` is `Clavilux`. The maker's note is kept as it is (a note whose places count from the
-start of the original's EXIF may not be read rightly where it is now). What the photo was given
+`Software` is `Clavilux`. Cropped versions, generated images and versions with visible non-grade layers
+omit the maker's note because its private fields can contain an unedited preview.
+Other versions keep the note as written, whose internal offsets may become invalid. What the photo was given
 by hand is written over what its file says: its caption (else its title) as `ImageDescription`;
 its time as `DateTimeOriginal` (the clock of the place; UTC where its offset is not known) and
 `OffsetTimeOriginal`, with `SubSecTimeOriginal` left out; its place as the fields of GPS
@@ -4249,8 +4301,8 @@ A layer that `add_layer` is given no `index` for goes, in a stack that has layer
 |---|---|
 | `pixel` with `retouch` (the Retouch layer) | right below the lowest liquify or reshape layer below the grade layer, so that what it repairs is warped with the picture; right below the grade layer where there is none |
 | `pixel`, `adjust`, `smooth`, `liquify` | right below the grade layer |
-| `beauty` | at the bottom (0, right above the picture) |
-| `reshape` | right above the beauty layer, or at the bottom where there is none |
+| `beauty` | above the highest visible unmasked pixel layer below the grade that has full opacity, normal blending, no transform and no retouch, or at the bottom if none qualifies |
+| `reshape` | at the same position as beauty, or above the beauty layer if that is higher |
 
 Added to a version with no layer, a layer comes with the grade layer: `[layer, grade]`, or
 `[grade, layer]` with `index` 1, which only a pixel layer may be. Taking away the last layer
@@ -4482,7 +4534,7 @@ photo.tool {"photo", "tool": {"kind", "layer"?, "target"?: "pixels" | "mask", "n
 photo.tool.set {"binding", "options"}                 → {}       (the options given changed, the others kept)
 photo.tool.action {"binding", "action": "cancel" | "commit" | "clear_source" | "reset"}  → {"phase"}
 notification photo.tool.state {"binding", "photo", "kind", "phase": "idle" | "stroke" | "committing" | "done" | "refused" | "ended",
-  "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true | false, "face"?: id | null, "job"?: id}
+  "revision"?, "reason"?, "layer"?, "source"?: [x, y] | null, "selection"?: true | false, "face"?: id | null, "job"?: id}
 ```
 
 The faces tool tells `face` when a face is clicked, and `null` when the selection is cleared
@@ -4548,7 +4600,7 @@ or out of its bounds; `missing_pixels`); a kind that is no tool is `-32602`, rea
 engine tells `committing` as a stroke's commit begins; `done` with `revision` once its transaction
 is applied (the revision as it was, where the stroke changed nothing); `refused` with `reason`
 and `message` where nothing is applied (`stale`, `missing_pixels`, `pixels_format`,
-`pixels_size`, `layer_locked`, `layer_media`, `apply` for any other refusal of the transaction,
+`pixels_size`, `layer_locked`, `layer_media`, `source` (Alt-click to set a source), `apply` for any other refusal of the transaction,
 `failed`); and `idle` with `job` once a job that a tool asks for is queued for the connection
 (`refused`, its reason, where it is not). The commits of a binding are applied one after another,
 in the order of their strokes.
@@ -4598,7 +4650,7 @@ fails with the reason `stale`, and nothing is applied.
 ```
 photo.job {"photo", "job": {"kind", ...}, "revision"?, "name"?} → {"job": "pj3"}
 photo.job.cancel {"job"} → {}
-notification photo.job.progress {"job", "photo", "kind", "stage", "share"}
+notification photo.job.progress {"job", "photo", "kind", "stage", "share", "ahead"?: n, "running"?: {"kind", "asker"}}
 notification photo.job.finished {"job", "photo", "kind", "outcome": "done" | "cancelled" | "failed", "revision"?, "reason"?, "message"?, "result"?}
 ```
 
@@ -5058,7 +5110,7 @@ corrector of a clip's grade (a grade target as Grades names one), or
 | `subtitles` | `timeline`, `from?`, `to?` (frames), `track?` (a track of subtitles to replace; none: the highest, or a new one), `language?`, `max_line?`, `lines?`, `gap_frames?` | as `transcribe` | the transcripts of the media that lack them, then `add_track` where a track is made and `cues_from`, one step | `{track, cues}` |
 | `intelliscript` | `media: [ids]`, `script` (the text), `name?` | cpu | `add_timeline`, `insert_clip`s, `add_track`s, one step | `{timeline}` |
 | `remove_silence` | `timeline`, `clips?: [ids]` (else `tracks?`, `from?`, `to?`), `by: "level" or "speech"`, `threshold_db?` (-40), `pre_head_ms?` (100), `post_tail_ms?` (100), `minimum_ms?` (500), `fades?` (true), `ripple?` (false) | cpu | `blade`s and `remove_clip`s (`ripple_delete_range`s where `ripple`), fades, one step | `{removed: frames}` |
-| `checkerboard` | `timeline`, `clips: [ids]`, or `track`, `from`, `to`: clips of sound, or a range of them | as `transcribe` | `add_track`s, `insert_clip`s, `set_clip {enabled: false}` of the clips it was made of, one step | `{tracks}` |
+| `checkerboard` | `timeline`, `clips: [ids]`, or `track`, `from`, `to`: clips of sound, or a range of them. Optional `speaker_label` names unnamed speakers | as `transcribe` | `add_track`s, `insert_clip`s, `set_clip {enabled: false}` of the clips it was made of, one step | `{tracks}` |
 | `scene_cuts` | `media`, `frames?`, `method?: "model" or "classic"` (the model where it is installed) | cpu | none: a series | `{done}` |
 | `detect_cuts` | `timeline`, `tracks?`, `from?`, `to?`, `threshold?` (0.5), `method?` | cpu | `blade`s, one step (the series of scene cuts made first where it is missing) | `{cuts}` |
 | `people` | `media: [ids]` | cpu | `set_project_ai {people, faces}` and `set_media_ai {people}`, one step | `{people, tracks}` |
@@ -5297,7 +5349,7 @@ cover the words in order, each `[first, end)`.
 | method | params | result |
 |---|---|---|
 | `media.transcript` | `{"media": "m1"}` | `{"media", "transcript": {...} \| null, "digest"?, "stale"?: true}`: the transcript of media as the pixel store holds it, and its digest; none where it has none; `stale` where it was made of another file than the media's (its `of` is not the media's identity digest) |
-| `transcript.export` | `{"media": "m1"}` or `{"timeline": "t1", "tracks"?: ["A1", ...]}`, with `"format"?: "text" \| "srt" \| "vtt"`, `"speakers"?: true`, `"timecodes"?: true`, `"deleted"?: false`, `"max_line"?`, `"lines"?`, `"gap_frames"?` | `{"text"}`; nothing of the project changes |
+| `transcript.export` | `{"media": "m1"}` or `{"timeline": "t1", "tracks"?: ["A1", ...]}`, with `"format"?: "text" \| "srt" \| "vtt"`, `"speakers"?: true`, `"speaker_label"?: "Speaker"`, `"timecodes"?: true`, `"deleted"?: false`, `"max_line"?`, `"lines"?`, `"gap_frames"?` | `{"text"}`; nothing of the project changes |
 
 `transcript.export` of the `text` format (the default) writes a line for each run of the words of
 one sentence of one clip said by one speaker, `[timecode] Speaker: text`: the timecode of its
@@ -5675,8 +5727,8 @@ in the list of media. `added` are their ids, in the order of their shots.
 
 | method | params | result |
 |---|---|---|
-| `scene.probabilities` | `{"media": "m1", "from"?: 0, "to"?: 1000}` | `{"media", "method", "from", "values", "done"}`: `values` the base64 of `f32` LE likelihoods from source frame `from`, `done` the runs held |
-| `scene.add_to_pool` | `{"media": "m1", "cuts": [frames], "bin"?: "b1", "revision"?: n}` | `{"revision", "added": [media ids]}`: Add Cuts to Media Pool, a media of each shot, one step |
+| `scene.probabilities` | `{"media": "m1", "from"?: 0, "to"?: 1000, "method"?: "classic" \| "model"}` | `{"media", "method", "from", "values", "done"}`: `values` the base64 of `f32` LE likelihoods from source frame `from`, `done` the runs held |
+| `scene.add_to_pool` | `{"media": "m1", "cuts": [frames], "bin"?: "b1", "revision"?: n, "subclip"?: {"from": frame, "name": "shot"}}` | `{"revision", "added": [media ids]}`: Add Cuts to Media Pool, a media of each shot or only the named shot beginning at subclip.from, one step |
 
 ### People
 
@@ -5799,7 +5851,9 @@ answers `{"series": []}`), and commit what they found as `set_media_ai`, one ste
   picture that moves), `duration` (seconds), `width` and `height` (pixels of the picture held
   upright, turned by its rotation). Media that has no transcript, or no such number (the rate of
   sound alone or of a still, the width of sound alone), fails a rule of it whatever its test.
-  The `value` is taken without the white space at its ends, and text is compared without case.
+  The `value` is taken without surrounding whitespace. Both sides of a comparison are
+  normalized with Unicode NFKC, converted to lowercase, and have `×` replaced with
+  `x`, as in the desktop media search.
   Of texts, `is`, `contains` and `starts_with` hold where one of them is the value, holds it or
   begins with it, `is_not` and `excludes` where none is or holds it, and `above` and `below`
   where one of them is a number above or below the value. Of a number, `is`, `is_not`, `above`
@@ -6585,7 +6639,10 @@ toward its input as the effect mask of any node does:
   is given.
 - Relight: the light on the surface map, the map's alpha the surface, multiplied into the input;
   with Relighting Map Preview the light in grey, opaque, and with Output Surface Map the map itself,
-  opaque. A directional light comes from its Azimuth (0 from the top of the picture, 90 from its
+  opaque. New Fusion nodes use `color_lighting: true` to share Color's direction, diffuse
+  softness, reach and contrast parameters. The Inspector can switch conventions. With
+  `color_lighting` false or absent, older projects keep the following conventions.
+  A directional light comes from its Azimuth (0 from the top of the picture, 90 from its
   right) and its Elevation (90 straight from before the picture); a point source and a spotlight
   from `position` (x and y shares of the picture, y down, z in widths of the picture before it),
   each pixel lying as far behind the picture as its depth is far, the farthest a width behind, and
@@ -6603,6 +6660,10 @@ toward its input as the effect mask of any node does:
   the hole tinted red by half of its alpha instead.
 
 ### Object Removal
+
+Scene Analysis needs the completed picture and key. When either depends on an effect still
+being prepared, the job reports `outcome: "failed"`, `reason: "failed"` and
+`result: {"reason": "provisional"}`. Retry analysis after the effect is ready.
 
 The effect of the kind `object_removal` (pp. 3567–3569):
 
@@ -7057,6 +7118,9 @@ hello: at once after each method that does something (even one that changes noth
 sender hears back), when playing stops (at an end, or paused), when a scrub settles, and when the
 media is unloaded; while playing, as the playhead moves, **at most 30 times a second**.
 
+- When consecutive source loads are pending in one command batch, each displaced
+  `transport.load` receives `-32602` with `data: {"reason":"superseded","media":"m1"}`,
+  naming the media it requested. The last load receives its own reply.
 - **`transport.load`** loads the media in place of the one loaded (which stops playing) and shows
   its frame 0, paused. The picture is decoded on the graphics card where it can, else on the
   processor. Media that is not in the project is refused (`-32602`, `data: {"reason": "missing",
@@ -7188,6 +7252,8 @@ An operation is an object that names itself in `op` (unknown fields are refused,
 |---|---|
 | `add_media` | `media`, `index?` |
 | `remove_media` | `id` |
+| `relink_media` | `id`, `media` from `media.inspect`. The original size and digest must match. Replaces only the file path and identity. |
+| `replace_media` | `id`, `media`. Emitted by `media.refresh` with `use_changed: true` and by history only. Updates the same source's facts, clears its proxy and prior analysis and reports `changed.identity`. Undo restores the project entry, without changing the source file. |
 | `add_timeline` | `timeline` (with its tracks and clips), `index?` |
 | `remove_timeline` | `id` |
 | `add_track` | `timeline`, `track` (with its clips), `index?` |
@@ -7413,7 +7479,7 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `ripple_delete_range` | `from`, `to`, `tracks?`, `grouped?` | Cut out `[from,to)` and close it, on all unlocked tracks or the given tracks. |
 | `close_gap` | `track`, `at`, `straddling?:"refuse"\|"stay"` | Close the gap at `at` and ripple unlocked tracks. With `straddling:"stay"`, clips of other tracks across the gap stay where they are instead of refusing (see below). |
 | `blade` | `at`, `tracks?`, `linked?`, `grouped?` | Split crossing clips and subtitle cues; original ids stay with first halves, second halves get new ids (and clips get new link groups). |
-| `switch_angle` | `clips`, `angle`, `which?`, `linked?` | Give clips of a multicam clip (and, with `linked`, the clips linked to them) angle `angle`, its place in the table from 0: each clip that `which` takes (`both`, the default, `video` or `audio`) is given the track of that angle of its kind, from the same place (`set_clip` of its `source`); one whose angle has no track of its kind stays. A clip not of a multicam clip is `source`, an angle not there `out_of_range` `angle`, and nothing changed `empty_range`. |
+| `switch_angle` | `clips`, `angle`, `which?`, `linked?` | Give clips of a multicam clip (and, with `linked`, the clips linked to them) angle `angle`, its place in the table from 0: each clip that `which` takes (`both`, the default, `video` or `audio`) is given the track of that angle of its kind, from the same place (`set_clip` of its `source`); one whose angle has no track of its kind stays. A clip not of a multicam clip is `source`, a missing angle is `out_of_range` `angle`, no matching track is `out_of_range` `angle_track`, and no change to matching tracks is `out_of_range` `angle_unchanged`. |
 | `cut_angle` | `clips`, `at`, `angle`, `which?`, `linked?` | A click on an angle of the Multicam Viewer: cut the clips (and those linked) at `at` as `blade` does, unless they start there, and switch the parts from `at` on as `switch_angle` does. A clip that `at` is not in is `nothing_at`. |
 | `flatten_multicam` | `clips`, `linked?` | Put in place of each clip of a multicam clip (and of those linked) the clips of media that its angle shows where it lies, each as long as it shows it, with the settings and the link of the clip but not its markers; what shows nothing is left empty. A clip with a speed other than 1, reversed or with speed points, or of a multicam clip of another rate, is `out_of_range` `flatten`. |
 | `move` | `clips`, `delta`, `to_track?`, `overwrite?`, `linked?`, `grouped?` | Move clips; default refuses occupied destinations, `overwrite:true` clears them. With `to_track`, every clip that moves, the linked ones too, goes as many tracks up or down among the tracks of its own kind as `to_track` is from the track of the first clip (see below). |
@@ -7428,7 +7494,7 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `add_transition` | `left`, `right`, `length`, `kind?`, `align?`, `linked?` | Default dissolve on video or crossfade on audio, centered; with `linked`, a transition of picture brings the crossfade of its linked sound (see Edits of sound). |
 | `remove_transition` | `id` | Remove the transition. |
 | `set_transition` | `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?`, `smooth?` | Change given transition settings; the levels of a crossfade and the settings of a Smooth Cut (or `null`) as the operation sets them. |
-| `set_speed` | `clip`, `speed`, `reverse?`, `ripple?`, `linked?` | Preserve source span; optional ripple uses the linked group's change in maximum end, including J/L cuts. |
+| `set_speed` | `clip`, `speed`, `reverse?`, `ripple?`, `linked?` | Preserve source span, replacing speed points in one step. Optional ripple uses the linked group's change in maximum end, including J/L cuts. |
 | `add_speed_point` | `clip`, `at`, `linked?` | Add Speed Point of the Retime Controls: a speed point at frame `at` of the clip. The segment there becomes two of its speed, and no picture moves; no operation is done where a speed point is there already (see below). |
 | `set_segment_speed` | `clip`, `at`, `speed`, `ripple?`, `linked?` | Change Speed of one segment: the segment that frame `at` is in plays at `speed` (`{num, den}`, from 1/100 to 100, taken as it is given) the way that it went and shows what it showed, so it and the clip last more frames or fewer (rounded down, one at least). `ripple` as for `set_speed`, false by default (see below). |
 | `freeze_frame` | `clip`, `at`, `hold`, `ripple?`, `linked?` | Freeze Frame of the Retime Controls: the picture of frame `at` is held for `hold` frames more (one at least), between two speed points, and the clip lasts `hold` frames more and shows all that it showed. `ripple` as for `set_speed`, false by default (see below). |
@@ -8009,8 +8075,10 @@ under way and what Preview kept unwritten, and lets go of what is held.
   the destination lane's timebase. A Safe
   owner, and a lane of a category that is off, is skipped. **`automation_erase`** `{of: [owners],
   from, to}` (Erase, p. 3914) takes away the points from `from` to `to` of every lane of the
-  categories that are on of each owner, not Safe, as `lane_range` `delete` does. Nothing changed
-  is `empty_range`; a lane that is not there, or a point out of order, is `out_of_range`
+  categories that are on of each owner, not Safe, as `lane_range` `delete` does. If protection
+  skips owners or lanes and leaves no eligible lane, paste and erase return
+  `automation_protected`. An eligible edit that changes nothing returns `empty_range`.
+  A lane that is not there, or a point out of order, is `out_of_range`
   (`points`).
 - **`automation.written`** (a notification to every connection) tells each pass written, and a
   Punch In (and a Fill Range or Glide Range, `punch: false`): `{"timeline", "punch": false, "lanes": n, "revision": r | null, "failed": [{"track" |
@@ -8848,7 +8916,9 @@ history; a headless engine has it too.
   ever below 100), named after `qualifier`, `windows` and `midtone_detail` where several apply;
   a Blur palette at rest in any mode is baked as the rest of its node. The node of the Photo tab
   of a photo is left out so where Highlights, Shadows, Texture or Clarity is not 0, or Dehaze is
-  above 0 (`"why": "photo_detail"`); with only its other sliders moved it is baked, alone too. The project's Input, Output
+  above 0 (`"why": "photo_detail"`). Other sliders can be baked on their own. A Magic Mask
+  (`"why": "magic_mask"`), spatial noise reduction (`"why": "motion"`) or a spatial AI effect
+  (`"why": "effect"`) also prevents baking the node. The project's Input, Output
   and Viewer LUTs and the transforms of colour management are not of the grade, and are not
   baked.
 - **The cube**: a `TITLE`, `LUT_3D_SIZE` and `size`³ rows, red fastest (Adobe's form, as
@@ -10388,6 +10458,7 @@ those of the `set_grade` worked out.
   where it has none; without `prefix`, the name alone). A file there is `-32001` `{"reason":
   "exists", "path"}` unless `replace`. No `.drx` is made: the JSON holds the grades instead.
   Export With Display LUT is not done.
+- Desktop imports send `still.import.progress` with `done` and `total` on the requesting connection. Each file has a preflight and a write step. Cancellation stops between files and returns the stills already saved.
 - `still.import` (p. 3270): each file (absolute) a still, read as media reads a still (PNG,
   TIFF, OpenEXR; not Y'CbCr, as JPEG), kept as a PNG of 16 bits or an OpenEXR as above; with the
   grades, label and source of a still's JSON of the same name beside it (as an export leaves
@@ -10446,6 +10517,10 @@ a hand-edited library that are not valid). `-32002` `{"reason": "window_presets"
 "message"}` where the library cannot be made, read or written, or is of another format.
 
 ## The library of LUTs
+
+An accepted file can include `ignored: [{line, keyword}, ...]` in `luts.list`.
+This lists the first 32 declarations the parser skipped, with one-based line numbers.
+A repeated domain is valid if the two declarations give identical bounds.
 
 **`luts.list`** (no params, or `{"folder"}`) lists the folders that a corrector's `lut` is
 looked for in (see Grades in the picture), and the LUTs in them by the names that a node gives
@@ -10903,13 +10978,16 @@ real ids. For example:
 | method | params |
 |---|---|
 | `project.changed` | `{"revision": n, "base"?: b, "by": "<kind>", "made_by": "<kind>", "done": [op, ...], "next_id": k}` (`base` where several changes of a gesture are told together, see Gestures) |
+| `engine.saved` | `{}` after a failed project save succeeds on retry |
 | `engine.error` | `{"message": "...", "kind": "save"}`, `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw), or `{"message", "kind": "journal", "reason": "refused" | "schema", "path": "<preserved journal>"}`, or `{"message", "kind": "software_grade", "drawn": "layer" \| "picture" \| "timeline", "correctors": n, "most": m}` (see The view) |
 | `transport.state` | the state of the transport (see The transport) |
+| `view.status` | `{"monitor": m, "instance": n, "kind": "failed" \| "stalled" \| "recovered", "message": string \| null}` to the attaching connection for the active view instance (see The view) |
+| `media.import.progress` | `{"current": i, "total": n, "path": "<file>"}` to the importing desktop connection as file reads are scheduled (see `media.import`) |
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present, and `from` and `to` of the bins of the chunk that is done where bins were asked for (background analysis finished; query again for data or error) |
 | `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "stage"?: "super_scale" \| "stems", "encoder"?, "fallback"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?, "light_pass"?, "light"?, "vivid"?, "clips"?, "written"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Each clip as a file of its own, Grades in the picture, The sound of an export, and Exporting photos) |
-| `render.queue.changed` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}`: the render queue as `render.queue.list` answers it, each time its table or whether it runs changes; a client keeps the one of the greatest `serial` (see The render queue) |
+| `render.queue.changed` | `{"jobs": [job, ...], "running": true \| false, "run"?: [job_id, ...], "serial": n, "set_aside"?: "<file>"}`: the render queue as `render.queue.list` answers it, each time its table or whether it runs changes; a client keeps the one of the greatest `serial` (see The render queue) |
 | `render.queue.progress` | as `render.progress`, of a job of the render queue: `job` is the job of the queue (`job-1`) and `render` its export (`render-7`) |
 | `render.presets.changed` | `{}`: the user's render presets were changed; call `render.presets.list` again (see Render presets) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
@@ -10922,12 +11000,16 @@ real ids. For example:
 | `window.state` | `{binding,capture,sequence,phase,reason,selected,event,revision,keys,selected_points}`: owner-only arming, armed, refused and ended states (see Circular and Gradient Window controls) |
 | `window.unbound` | `{binding,sequence,revision,reason:"project_changed"}`: original-owner-only retirement when a project change invalidates the binding, even without capture |
 | `window.points` | `{binding,sequence,revision,selected_points:[]}`: owner-only, when a project change drops the selected Curve's point selection (see Curve Window controls) |
-| `track.progress` | `{job,frame,timeline_frame,done,total,lost,revision}`, and `following` of a track of a Tracker: to the connection that started the track, each time the track so far is written (see Window tracking), and about every 150 ms of a measure of `track.stabilize`, which writes nothing while it goes on (see The stabilizer) |
+| `track.progress` | `{job,frame,timeline_frame,done,total,lost,revision}`, and `following` of a track of a Tracker: to the connection that started the track and to the desktop (`external: true` for another connection’s job, `track_kind` of `window`, `fusion`, `planar` or `stabilize`), each time the track so far is written (see Window tracking), and about every 150 ms of a measure of `track.stabilize`, which writes nothing while it goes on (see The stabilizer) |
 | `track.state` | `{job,phase,reason,frames,lost,frame,revision,tracked,message?}`, and `trackers` of a track of a Tracker; of a measure of `track.stabilize`, `{job,phase,reason,frames,lost,frame,revision,analysed,method,message?}`: how the track ended (`done`, `stopped`, `failed`), to the connection that started it |
 | `automation.written` | `{"timeline", "punch", "lanes", "revision", "failed": [...]}`: a pass of the recording of automation, or a Punch In, written, to every connection (see Recording automation) |
 | `audio.analysis` | `{job, state: "running", done, total}` (seconds of sound measured, at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message}` or `{job, state: "cancelled"}`: how an `audio.analyze`, `audio.normalize`, `audio.level_profile`, `audio.level_match` or `audio.noise_learn` goes and ends, to every connection (see Meters, loudness and the analysis of sound) |
 | `sync.analysis` | `{job, state: "running", read, files, matched, pairs, done, total}` (at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message, ...}` or `{job, state: "cancelled"}`: how a sync by sound of `multicam.create`, `timeline.auto_align` or `media.auto_sync_audio` goes and ends, to every connection (see Sync by sound as a job) |
-| `photo.tool.state` | `{"binding", "photo", "kind", "phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended", "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true \| false, "face"?: "f1" \| null, "job"?: "pj3"}`: how a tool of the Photo page that is bound stands, to the connection that bound it only (see Tools on photos) |
+| `photo.tool.state` | `{"binding", "photo", "kind", "phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended", "revision"?, "reason"?, "layer"?, "source"?: [x, y] \| null, "selection"?: true \| false, "face"?: "f1" \| null, "job"?: "pj3"}`: how a tool of the Photo page that is bound stands, to the connection that bound it only (see Tools on photos) |
+| `timeline.import.progress` | `{"done", "total"}` on the importing connection. |
+| `still.import.progress` | `{"done", "total"}` on the importing connection. |
+| `ai.import.progress` | `{"model", "done", "total"}` on the importing connection. |
+| `media.sidecarsKept` | `{"revision", "by", "sidecars_kept": [media_id, ...]}` when a coalesced gesture leaves RAW corrections in the project only. |
 | `photo.job.progress` | `{"job", "photo", "kind", "stage", "share"}`: how a job on a photo goes, from its stage `queued`, `share` 0 to 1, to the connection that asked it (see Jobs on photos) |
 | `photo.job.finished` | `{"job", "photo", "kind", "outcome": "done" \| "cancelled" \| "failed", "revision"?, "reason"?, "message"?, "result"?}`: how a job on a photo ended, to the connection that asked it (see Jobs on photos) |
 | `ai.changed` | `{}`: what `ai.models` answers has changed; call it again (see Inference) |
@@ -11140,8 +11222,9 @@ number), `lane_not_wired` (of a setting that the graph does not move as a lane w
 `wrong_track` with `what: "lanes"`; `empty_range` of a range or a move of nothing. Of
 `record_pass` (T16): `out_of_range` with `lanes`, `runs`, `points`, `value`, `to`, `glide` or
 `trim` (see Recording automation). Of `lane_fill`, `automation_paste` and `automation_erase`
-(T16b): `out_of_range` with `lanes`, `of`, `value`, `points`, `at` or `to`; `empty_range` where
-nothing would change (every owner Safe, every category off).
+(T16b): `out_of_range` with `lanes`, `of`, `value`, `points`, `at` or `to`, and `empty_range` where
+nothing would change. Paste and erase return `automation_protected` if a Safe owner or
+disabled category prevents every requested change and no eligible lane remains.
 
 A track that a group, a sidechain or a ducker names is refused as `missing` (`what: "track"`)
 where it is not there; `remove_track` of it while it is named is refused as `in_use`. `out_of_range` also
@@ -11162,6 +11245,19 @@ its timeline is refused as `taken` (`what: "track"`). A project read with one of
 refused with `what` of `bus`, `vca` or `track_group` where the thing at fault is one.
 
 ## Rendering a timeline
+
+Both `render.files` and `render.start` check the sources required for the requested range.
+Either can return `-32002` before an export starts.
+
+- `{"reason":"missing_media","path":"…","missing_media":[{"clip":"c1","media":"m1","path":"…","reason":"…"}]}`
+  lists each affected source once with a clip that uses it. The outer `path` is the first
+  affected file. Restore the original file or refresh changed media before retrying.
+- `{"reason":"unplayable_audio","clips":["c1",...]}` identifies nested audio that cannot be
+  rendered at the requested speed or sample rate. This check applies when exporting sound.
+
+On Windows, when `replace` is true and an existing output cannot be opened for replacement,
+`render.start` returns `-32001` with `{"reason":"output_busy","path":"…"}`. Close programs
+holding the file open and check permissions. `render.files` skips destination checks.
 
 `render.start` is available to every greeted client, including a headless engine:
 
@@ -11235,7 +11331,9 @@ The export uses a snapshot taken at start, independent original-media decoders, 
 scene compositor as preview, and the same graph of the sound (see The sound of an export). It
 never uses proxies.
 Edits, undo, or deletion of that timeline after start do not change the export. Titles are
-composited into the picture. Subtitle tracks are **not burned into the picture**.
+composited into the picture. Subtitle tracks are burned into it when `subtitle_formats`
+includes `burned`. The name preview and render progress report `missing_fonts` for
+unavailable families on the selected timeline and enabled nested timelines.
 The GPU is shared with preview: a waiting preview composition takes the next turn; export
 submits and reads back one frame at a time. If the graphics device is lost during an export
 (a driver reset), the export waits up to 30 s for a new device, draws the frame it was at
@@ -11457,8 +11555,9 @@ rendered as it always was.
   frame of the timeline that the frame of the film shows, a track at a time in their order:
   drawn as the viewer draws the subtitles of a timeline, white with a black outline, in the
   middle, their bottom a twentieth of the height above the bottom, letters a twentieth of the
-  height of the picture of the file high. (The model has no style of a track or of a cue;
-  where it has one, it is read where these are drawn.)
+  height of the picture of the file high. A track with `caption_style` uses its style
+  and animation (see Animated subtitles). Long captions wrap, and colliding caption
+  blocks move to a free row where one fits.
 - **`burn_in.watermark`**: `{"image": "<absolute path>"}` (a still, as media of stills is read:
   PNG, TIFF, OpenEXR, with its alpha) or `{"text": "…"}` (one line of 1 to 256 characters,
   white), one of the two, with where it is put (below).
@@ -11489,6 +11588,12 @@ refused with `-32602` and `{"reason": "burn_in"}` before anything is written; un
 are refused.
 
 ### The HDR of an export
+
+The final steps of an HDR Vivid export report `stage: "vivid_patch"` while moving
+bytes to add metadata and `stage: "vivid_check"` while reading back video samples.
+`stage_done` and `stage_total` count bytes and samples respectively in these stages.
+Cancellation is checked between blocks of up to 4 MiB and between samples. The
+destination is published after both steps succeed.
 
 Plan T5 of phase 5. `hdr` of `render.start` is optional, every field of it too; unknown fields
 are refused. **Without it a request is rendered as it always was.** It is of a film whose output
@@ -11787,16 +11892,16 @@ and stay in the table once they have ended, until they are taken away.
 
 | method | params | result |
 |---|---|---|
-| `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}`: the jobs in the order they are rendered, whether a run goes on, and how many times the queue changed since the engine started |
+| `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "run"?: [job_id, ...], "serial": n, "set_aside"?: "<file>"}`: the jobs in the order they are rendered, whether a run goes on, its active and waiting job IDs in `run` while running, and how many times the queue changed since the engine started |
 | `render.queue.add` | `{"jobs": [{"settings": {...}, "kind"?: "timeline" \| "photos", "name"?: "...", "preset"?: "..."}, ...], "utc_offset"?: 480}` | `{"jobs": [job, ...]}`: 1 to 64 jobs added after those of the table, all of them or none, each `queued` |
 | `render.queue.name` | `{"settings": {...}, "preset"?: "...", "utc_offset"?: 480, "job"?: "job-1"}` | `{"name", "path", "output", "files": ["<path>", …], "variables": ["timeline", …], "exists": ["<path>", …], "duplicate": "job-1" \| null, "clips_name"?}`: the name of the file of a job of a timeline with these settings worked out, as `render.queue.add` works it out, and what is in its way; nothing is kept (see The name of the file) |
 | `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job: what is given of a job that waits is changed (its `settings` whole), what is not is left |
 | `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}`: all of them or none; never the one that renders |
 | `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}` | `{}`: the table in that order, which names every job once |
 | `render.queue.clear` | `{"which": "finished" \| "all"}` | `{"removed": ["job-1", ...]}`: the jobs that ended (`finished`), or all but the one that renders (`all`) |
-| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...], "serial": n}`: a run of every job that waits, or of the jobs named alone (Render Selected); `serial` is that of the queue once the run is made |
+| `render.queue.start` | none, `{}`, or `{"jobs"?: ["job-1", ...], "revision"?: n}` | `{"started": ["job-1", ...], "serial": n}`: a run of every job that waits, or of the jobs named alone (Render Selected); `serial` is that of the queue once the run is made |
 | `render.queue.stop` | none, or `{}` | `{"stopped": "job-1" \| null}`: the run ended; the job that renders is cancelled, the others go on waiting |
-| `render.queue.retry` | `{"jobs": ["job-1", ...]}` | `{"jobs": [job, ...]}`: jobs that ended wait again, with nothing kept of their last rendering |
+| `render.queue.retry` | `{"jobs": ["job-1", ...], "replace"?: true}` | `{"jobs": [job, ...]}`: jobs that ended wait again, with nothing kept of their last rendering |
 
 **A job.**
 
@@ -12154,10 +12259,10 @@ monitor after the change, `{"mute": false, "level": 0, "dim": false}` at first.
 `audio.loudness {timeline, action?}`: `start` (or resume), `pause` (what plays is not heard, what
 was measured is kept), `reset` (nothing measured), `reset_peak` (phase 3, T20b: the true and sample
 peaks start again, all else measured kept, as a click on the TP readout does, p. 3983); without
-`action`, only what it reads. Only
-playing switches the meters to a timeline: for another timeline than the one that played last,
-a read is of nothing measured, and an action is `-32001` with `{"reason": "not_metered",
-"timeline"}`. With Lock
+`action`, only what it reads. Only playback switches the meters to a timeline.
+Before that timeline plays, reads and resets return empty measurements. `pause` and `start`
+set its pending `running` state, which takes effect on playback. These actions leave the
+currently metered timeline unchanged. With Lock
 Metering to Transport on (the default), each start of playing where the playhead was put (a play,
 a seek) resets it as it is first heard. It answers `{"running", "standard", "target",
 "momentary", "short_term", "momentary_max", "short_term_max", "integrated", "range",
@@ -12257,7 +12362,7 @@ for all) or `independent` (each clip by its own level). Done: `{job, state: "don
 "audio.normalize", level, target, mode, measured, clips: [{clip, gain_db, clamped, measured},
 ...], applied}`: `measured` the level of the clips together (`relative`; `null` for
 `independent`) and of each clip; `gain_db` what is added to the clip's Volume (the target less the level measured after it),
-`null` for a clip that has no level (silence, or shorter than 400 ms for a loudness), which is left as it is;
+`null` for silence or when the requested level is unavailable. In relative mode even clips too short or quiet for a loudness reading share the group gain when audible;
 `clamped` where the Volume, or a key of it, moved by the gain would go out of −96…24 dB, so that
 the clip does not come to the target.
 
@@ -12644,7 +12749,7 @@ space is that of the white that the gains make neutral (its `ForwardMatrix` wher
 Frames are decoded ahead of the one asked for, on threads of their own.
 
 **Raw stills.** The raw files of cameras (`.3fr .arw .cr2 .cr3 .crw .dcr .erf .iiq .kdc .mef
-.mos .mrw .nef .nrw .orf .pef .raf .raw .rw2 .rwl .sr2 .srf .srw .x3f`, and a `.dng` taken in
+.mos .mrw .nef .nrw .orf .pef .raf .raw .rw2 .rwl .sr2 .srf .srw`, and a `.dng` taken in
 with `stills`) are read with the same LibRaw by a source of the id `camera-raw`: a still of the
 codec `camera_raw`, of the size of the picture that is developed (its default crop), turned as
 its camera says, developed on the graphics card on a timeline with the settings of its clip as

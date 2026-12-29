@@ -14,7 +14,7 @@ import {
 } from './tools';
 
 /** Why the tool was refused or let go, as the engine said: shown until another tool is chosen or a stroke begins. */
-export interface ToolStopped { phase: 'refused' | 'ended'; reason: string }
+export interface ToolStopped { phase: 'refused' | 'ended'; reason: string; message?: string }
 
 /** The tool of the Photo page, as the page and its tool bar drive it (see {@link usePhotoTool}). */
 export interface PhotoTool {
@@ -62,7 +62,7 @@ export function chosenLayerOf(layers: readonly PhotoLayer[], id: string | null):
 
 /**
  * Where a widget takes a key of the tools itself: the arrows go along tabs, trees, lists, grids, groups of choices, menus and sliders
- * (the filmstrip among them); Escape closes a menu and puts back what a slider is being dragged or typed to; Enter presses a button
+ * (the videostrip among them); Escape closes a menu and puts back what a slider is being dragged or typed to; Enter presses a button
  * or a link, takes a menu's item or a slider's value, and adds the stills chosen in their list.
  */
 const OWNERS: Readonly<Partial<Record<ToolKeyCommand['kind'], string>>> = {
@@ -248,8 +248,9 @@ export function usePhotoTool({ bridge, session, photo, enabled, layers, layer, w
       return;
     }
     setState(told);
-    if (told.phase === 'refused') setStopped({ phase: 'refused', reason: told.reason ?? '' });
-    else if (told.phase === 'stroke') setStopped(null);
+    if (told.phase === 'refused') setStopped({ phase: 'refused', reason: told.reason ?? '', ...(told.message ? { message: told.message } : {}) });
+    else if (['stroke', 'committing', 'done'].includes(told.phase) || told.job) setStopped(null);
+    else if (told.source) setStopped(old => old?.reason === 'source' ? null : old);
   }), [bridge]);
 
   const pick = useCallback((kind: ToolKind | null, given: { options?: ToolOptionsPatch; target?: ToolTarget } = {}) => {
@@ -282,7 +283,14 @@ export function usePhotoTool({ bridge, session, photo, enabled, layers, layer, w
     setChosen(next);
     const mine = held.current;
     if (mine !== null && pending.current === null) {
-      void callEngine(now.current.bridge, 'photo.tool.set', { binding: mine.binding, options: changed }, asked()).catch(now.current.onFailure);
+      void callEngine(now.current.bridge, 'photo.tool.set', { binding: mine.binding, options: changed }, asked()).catch((error: unknown) => {
+        if (now.current.chosen === next && held.current === mine) {
+          kept.current.set(tool.kind, tool.options);
+          now.current.chosen = tool;
+          setChosen(tool);
+        }
+        now.current.onFailure(error);
+      });
     }
   }, []);
 
@@ -325,8 +333,9 @@ export function usePhotoTool({ bridge, session, photo, enabled, layers, layer, w
     if ((how === 'cut' && source === null) || (how === 'merged' && at.onCopied === undefined)) return false;
     try {
       const copied = await callEngine(at.bridge, 'photo.selection.copy', {
-        photo: on, ...(source === null ? {} : { layer: source }), ...(how === 'merged' ? { merged: true } : {}), ...(how === 'cut' ? { cut: true } : {}),
+        photo: on, ...(source === null ? {} : { layer: source }), ...(source === null ? { merged: true } : {}), ...(how === 'cut' ? { cut: true, add_layer: true } : {}),
       }, asked());
+      if (how === 'cut') return true;
       if (how === 'merged') {
         now.current.onCopied?.(copied.layer, on);
         return true;
@@ -378,7 +387,7 @@ export function usePhotoTool({ bridge, session, photo, enabled, layers, layer, w
       }
       case 'cancel':
         // Esc cancels a stroke under way; with none, it puts the tool away.
-        if (inStroke(at.state)) void action('cancel');
+        if (inStroke(at.state) || at.state?.phase === 'committing') void action('cancel');
         else pick(null);
         return true;
       case 'commit':

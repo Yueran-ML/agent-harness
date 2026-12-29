@@ -69,9 +69,10 @@ export function TrackerPalette({ edited, window: id, run }: {
   const edit = useCallback((change: TrackEdit, target: PowerWindow | null = now.current.window) => {
     const context = now.current.edited;
     if (context === null || target === null || context.node.kind !== 'corrector') return;
+    if (context.node.locked) { setStatus(words.label.studio.trackLocked); return; }
     void callEngine(context.bridge, 'track.edit', { grade: context.target, node: context.node.id, window: target.id, revision: context.revision, edit: change },
       context.session === undefined ? undefined : { expectedSession: context.session }).catch(refused);
-  }, [refused]);
+  }, [refused, setStatus, words]);
 
   // A box drawn over the graph, in frames and its own y.
   const svg = useRef<SVGSVGElement>(null);
@@ -114,6 +115,8 @@ export function TrackerPalette({ edited, window: id, run }: {
         aria-label={said.graph} data-test="tracker-graph"
         onPointerDown={event => { const p = at(event); drag.current = { x: p.frame, y: p.y }; setBox(null); event.currentTarget.setPointerCapture?.(event.pointerId); }}
         onPointerMove={event => { if (drag.current === null) return; const p = at(event); setBox({ from: drag.current.x, to: p.frame, top: drag.current.y, bottom: p.y }); }}
+        onPointerCancel={() => { drag.current = null; setBox(null); }}
+        onLostPointerCapture={() => { if (drag.current) { drag.current = null; setBox(null); } }}
         onPointerUp={() => { drag.current = null; setBox(old => (old !== null && Math.abs(old.to - old.from) < 0.5 ? null : old)); }}>
         <line x1={0} x2={VIEW.width} y1={toY(0)} y2={toY(0)} className="tracker-axis" />
         {drawn.lines.map(line => <polyline key={line.component} data-curve={line.component} fill="none" stroke={line.color} strokeWidth={1.2}
@@ -140,11 +143,8 @@ export function TrackerPalette({ edited, window: id, run }: {
         {crosshairs.map((point, i) => <span key={i} className="tracker-crosshair" data-selected={i === pick || undefined}>
           <button type="button" aria-pressed={i === pick} onClick={() => setCrosshair(i)}>{said.crosshair(i + 1)}</button>
           {i === pick && (['x', 'y'] as const).map((axis, a) => <label key={axis}>{said[axis]}
-            <input type="number" step={0.1} min={0} max={100} value={Number((point[a] * 100).toFixed(2))} data-test={`tracker-point-${axis}`}
-              onChange={event => {
-                const value = Number(event.currentTarget.value) / 100;
-                if (!Number.isFinite(value)) return;
-                edit({ kind: 'crosshairs', points: crosshairs.map((p, j) => (j === i ? (a === 0 ? [value, p[1]] : [p[0], value]) : p)) });
+  <CrosshairField axis={axis} value={point[a]} onSet={value => {
+                            edit({ kind: 'crosshairs', points: crosshairs.map((p, j) => (j === i ? (a === 0 ? [value, p[1]] : [p[0], value]) : p)) });
               }} /></label>)}
         </span>)}
       </div>}
@@ -170,4 +170,21 @@ export function TrackerPalette({ edited, window: id, run }: {
     </div>
     {status !== null && <p className="caption tracker-status" role="status" data-test="tracker-status">{status}</p>}
   </div>;
+}
+
+function CrosshairField({ axis, value, onSet }: { axis: string; value: number; onSet: (value: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return <input type="number" step={0.1} min={0} max={100} value={draft ?? Number((value * 100).toFixed(2))} data-test={`tracker-point-${axis}`}
+    onChange={event => setDraft(event.currentTarget.value)}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(null); }
+      if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+    }}
+    onBlur={() => {
+      setDraft(null);
+      if (draft === null || !draft.trim()) return;
+      const next = Number(draft) / 100;
+      if (Number.isFinite(next) && next >= 0 && next <= 1 && next !== value) onSet(next);
+    }} />;
 }

@@ -166,8 +166,11 @@ function filesIn(folder) {
 
 /** The themes of the folder, by the names of their files, each as it is read: at most 200. Any other file is left alone. */
 function listThemes(folder) {
-  const ids = filesIn(folder).map((file) => FILE.exec(file)?.[1]).filter((id) => id !== undefined).sort();
-  return ids.slice(0, THEMES_MOST).map((id) => readTheme(folder, id)).filter((found) => found !== null);
+  const files = filesIn(folder);
+  const invalid = files.filter(file => /\.json$/i.test(file) && !FILE.test(file)).sort();
+  const ids = files.map((file) => FILE.exec(file)?.[1]).filter((id) => id !== undefined).sort();
+  const usable = ids.slice(0, THEMES_MOST).map((id) => readTheme(folder, id)).filter((found) => found !== null);
+  return usable.concat(invalid.slice(0, THEMES_MOST).map(id => ({ id, usable: false, why: 'filename' })));
 }
 
 /**

@@ -31,6 +31,8 @@ ALLOWED = ("--allow", f"run({CHECK})")
 def fresh(to: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Copy the repository for a run in which running Python leaves nothing behind."""
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    # The recorded conversation has no installed language servers or startup prompts.
+    monkeypatch.setattr("clavilux.lsp._search_path", lambda: "")
     return copy_of(REPOSITORY, to)
 
 

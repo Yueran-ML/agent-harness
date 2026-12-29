@@ -205,13 +205,15 @@ describe('a turn that has ended', () => {
     expect(workspace.send).toHaveBeenCalledWith('/verdict wrong #2', true);
   });
 
-  it('puts the files back as they were before it, once that is confirmed, where they were kept', () => {
+  it('puts the files back as they were before it, once that is confirmed, where they were kept', async () => {
     const workspace = workspaceWith({ events: turns });
     expect(projectEvents(turns).kept).toEqual([1]);
     render(<Conversation workspace={workspace} onLink={() => {}} onAction={vi.fn()} />);
     // Only before the first turn were the files kept.
     expect(marked('rewind')).toHaveLength(1);
-    fireEvent.click(one('rewind'));
+    await act(async () => { fireEvent.click(one('rewind')); });
+    expect(workspace.rewindPreview).toHaveBeenCalledWith('s-1', 1);
+    expect(one('rewind-ask').textContent).toContain('a.txt');
     expect(one('rewind-ask').textContent).toContain('before turn 1');
     expect(workspace.send).not.toHaveBeenCalled();
     fireEvent.click(one('rewind-yes'));

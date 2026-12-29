@@ -66,5 +66,11 @@ export function useAudioQuery<T extends { revision: number }>(
     };
   }, [bridge, identity, revision, enabled]);
   const valid = enabled && state?.bridge === bridge && state.identity === identity;
-  return { data: valid ? state.data : undefined, problem: valid ? state.problem ?? null : null };
+  const owner = (obj: unknown) => {
+    const fields = obj as { kind?: string; session?: number; timeline?: string; target?: unknown; of?: unknown; slot?: number } | null;
+    return fields && [fields.kind, fields.session, fields.timeline, fields.target ?? fields.of, fields.slot];
+  };
+  const next = owner(identity);
+  const retain = enabled && state?.bridge === bridge && Array.isArray(next) && typeof next[0] === 'string' && ['audio.soft_clip_curve', 'eq', 'dynamics'].includes(next[0]) && sameInputs(next, owner(state.identity));
+  return { data: valid || retain ? state?.data : undefined, problem: valid ? state.problem ?? null : null };
 }

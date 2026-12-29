@@ -138,7 +138,9 @@ impl Cursor {
                         let curve = |share: f64| {
                             let value = low + rise * share;
                             if log {
-                                value.exp()
+                                value
+                                    .exp()
+                                    .clamp(from.value.min(to.value), from.value.max(to.value))
                             } else {
                                 value
                             }
@@ -277,7 +279,9 @@ impl Held {
                         *value
                     } else if log && *value > 0.0 && held > 0.0 {
                         let low = value.ln();
-                        (low + (held.ln() - low) * weight).exp()
+                        (low + (held.ln() - low) * weight)
+                            .exp()
+                            .clamp((*value).min(held), (*value).max(held))
                     } else {
                         *value + (held - *value) * weight
                     };

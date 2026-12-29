@@ -262,13 +262,38 @@ fn analysis_of(measured: &Measured, size: [usize; 2], method: Method) -> Analysi
     let middle = [width / 2.0, height / 2.0];
     let (to_edges, to_middles) = (Mat3::translation(0.5, 0.5), Mat3::translation(-0.5, -0.5));
     let mut held = Motion::IDENTITY;
+    let mut origin = Mat3::IDENTITY;
+    let mut offset = Motion::IDENTITY;
+    let mut previous = Mat3::IDENTITY;
     let path = measured
         .path
         .iter()
         .map(|(&frame, motion)| {
             let moved = to_edges.mul(motion).mul(&to_middles);
-            if let Some(found) = Motion::from_matrix(&moved, middle) {
-                held = found;
+            // Rebase before a long pan carries the first anchor past the
+            // horizon. Keep the old offset so the smoothing path stays continuous.
+            let mut relative = Motion::from_matrix(&moved.mul(&origin), middle);
+            if relative.as_ref().is_none_or(|m| {
+                m.pan.abs() > width || m.tilt.abs() > height || !(0.25..=4.0).contains(&m.zoom)
+            }) {
+                if let Some(inverse) = previous.inverse() {
+                    origin = inverse;
+                    offset = held;
+                    relative = Motion::from_matrix(&moved.mul(&origin), middle);
+                }
+            }
+            if let Some(found) = relative {
+                held = Motion {
+                    pan: offset.pan + found.pan,
+                    tilt: offset.tilt + found.tilt,
+                    rotate: offset.rotate + found.rotate,
+                    zoom: offset.zoom * found.zoom,
+                    aspect: offset.aspect * found.aspect,
+                    shear: offset.shear + found.shear,
+                    yaw: offset.yaw + found.yaw,
+                    pitch: offset.pitch + found.pitch,
+                };
+                previous = moved;
             }
             (frame, written(&held))
         })
@@ -304,7 +329,7 @@ fn progress(plan: &Plan, frame: i64, done: i64, lost: usize, revision: u64) -> V
         .or_else(|| plan.shown.range(frame..).next())
         .map(|(_, &at)| at);
     json!({"job": plan.job, "frame": frame, "timeline_frame": timeline, "done": done,
-        "total": plan.last - plan.first + 1, "lost": lost, "revision": revision})
+        "total": plan.last - plan.first + 1, "lost": lost, "revision": revision, "track_kind":"stabilize", "clip":plan.clip})
 }
 
 /// Measure `plan` with `gesture` until it ends or `stop` is set, and write what it measured:

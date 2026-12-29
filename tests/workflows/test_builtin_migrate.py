@@ -120,8 +120,18 @@ async def test_migrate_changes_each_place_in_a_worktree_and_checks_it(
             "summary": "renamed",
             "worktree": str(first),
             "branch": f"clavilux/{SHORT}-m-1",
+            "changed": True,
+            "next": "Review and commit the working copy at this path before merging its branch.",
             "ok": True,
-        }
+        },
+        {
+            "file": "f2.py",
+            "summary": "nothing to do",
+            "worktree": str(second),
+            "branch": f"clavilux/{SHORT}-m-2",
+            "changed": False,
+            "ok": False,
+        },
     ]
     assert "1 places are left for a later run: only the first 2 are changed" in (
         run.record.log_tail
@@ -165,6 +175,8 @@ async def test_migrate_marks_a_change_whose_check_gave_nothing_as_not_ok(
             "summary": "renamed",
             "worktree": str(place(project, "m-1")),
             "branch": f"clavilux/{SHORT}-m-1",
+            "changed": True,
+            "next": "Review and commit the working copy at this path before merging its branch.",
             "ok": False,
         }
     ]

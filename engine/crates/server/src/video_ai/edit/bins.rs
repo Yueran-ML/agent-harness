@@ -180,7 +180,28 @@ pub fn run_classify_sound(
     }
     (context.progress)(progress(WRITING, 1.0));
     let unread: Vec<Id> = unread.into_iter().map(|(id, _)| id).collect();
-    Ok(classified(told, &unread))
+    let latest = context.parts.state.blocking_lock().snapshot();
+    let mut skipped = Vec::new();
+    told.retain(|entry| {
+        let valid = latest.media.iter().any(|m| {
+            m.id == entry.media && m.identity.digest == entry.identity && m.ai.sound == entry.before
+        });
+        if !valid {
+            skipped.push(entry.media.clone());
+        }
+        valid
+    });
+    if told.is_empty() {
+        return Err(JobFailure::new(
+            "stale",
+            "all analysed sources or labels changed",
+        ));
+    }
+    let mut outcome = classified(told, &unread);
+    if !skipped.is_empty() {
+        outcome.result["skipped"] = json!(skipped);
+    }
+    Ok(outcome)
 }
 
 /// `beats {media}` (see the head of this module).
@@ -201,11 +222,12 @@ pub fn run_beats(
     let Some(mut heard) = Heard::open(found, pulse::RATE)? else {
         return Err(no_beats(&media, "it has no sound"));
     };
-    let (seconds, downbeats, model) = if installed(&context.parts.ai, BEAT_THIS) {
+    let (seconds, downbeats, model, confidence) = if installed(&context.parts.ai, BEAT_THIS) {
         let (seconds, downbeats) = by_model(context, &mut heard)?;
-        (seconds, downbeats, BY_BEAT_THIS)
+        (seconds, downbeats, BY_BEAT_THIS, None)
     } else {
-        (by_dsp(context, &mut heard)?, Vec::new(), BY_DSP)
+        let (beats, confidence) = by_dsp(context, &mut heard)?;
+        (beats, Vec::new(), BY_DSP, Some(confidence))
     };
     let Some(bpm) = pulse::tempo(&seconds) else {
         return Err(no_beats(&media, "none were found in its sound"));
@@ -228,7 +250,14 @@ pub fn run_beats(
         model: model.to_owned(),
     };
     (context.progress)(progress(WRITING, 1.0));
-    let result = json!({"bpm": beats.bpm, "meter": beats.meter, "beats": seconds.len()});
+    let mut result =
+        json!({"bpm": beats.bpm, "meter": beats.meter, "beats": seconds.len(), "model": model});
+    if let Some(peak) = confidence {
+        result["confidence"] = json!(peak);
+        if peak < 0.1 {
+            result["reason"] = json!("weak_beat");
+        }
+    }
     let change = json!({"op": "set_media_ai", "id": found.id, "beats": beats});
     let (id, identity) = (found.id.clone(), found.identity.digest.clone());
     Ok(JobOutcome {
@@ -687,7 +716,13 @@ fn classified(told: Vec<Told>, unread: &[Id]) -> JobOutcome {
         .iter()
         .map(|one| (one.media.clone(), json!(one.class.category)))
         .collect();
-    let mut result = json!({ "classes": classes });
+    // A manual label can be first without being the classifier used for the rest.
+    let model = told
+        .iter()
+        .find(|one| one.class.model != MANUAL)
+        .or_else(|| told.first())
+        .map(|one| &one.class.model);
+    let mut result = json!({ "classes": classes, "model": model });
     if !unread.is_empty() {
         result["unread"] = json!(unread);
     }
@@ -999,7 +1034,10 @@ impl Windows {
 ///
 /// # Errors
 /// The sound cannot be read (`failed`), or the job was cancelled.
-fn by_dsp(context: &mut VideoJobContext<'_>, heard: &mut Heard) -> Result<Vec<f64>, JobFailure> {
+fn by_dsp(
+    context: &mut VideoJobContext<'_>,
+    heard: &mut Heard,
+) -> Result<(Vec<f64>, f64), JobFailure> {
     let mut envelope = pulse::Envelope::new();
     while let Some(block) = heard.block()? {
         if context.cancelled() {
@@ -1008,7 +1046,7 @@ fn by_dsp(context: &mut VideoJobContext<'_>, heard: &mut Heard) -> Result<Vec<f6
         envelope.push(&block);
         (context.progress)(progress(READING, heard.share()));
     }
-    Ok(pulse::track(&envelope.finish()))
+    Ok(pulse::with_confidence(&envelope.finish()))
 }
 
 /// The beats of the sound by Beat This, in seconds, and its downbeats (indices of the beats),
@@ -1258,14 +1296,13 @@ fn no_beats(id: &str, why: &str) -> JobFailure {
 }
 
 /// The failure of a job whose run of `model` met `error`: `cancelled` where the run was
-/// cancelled, else `model`, the model named in its result so that the page can show where to
-/// get it.
+/// cancelled, else the inference error's reason, with the model named in the result.
 fn failure(model: &str, error: &InferError) -> JobFailure {
     if matches!(error, InferError::Cancelled) {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -1639,7 +1676,7 @@ mod tests {
         let failed = tally
             .window(&tone(1, 0.5), Some(&broken), &Cancel::new())
             .unwrap_err();
-        assert_eq!(failed.reason, "model");
+        assert_eq!(failed.reason, "model_run");
         assert_eq!(failed.result, Some(json!({"model": "yamnet"})));
         let cancel = Cancel::new();
         cancel.cancel();
@@ -1736,16 +1773,16 @@ mod tests {
         assert_eq!(kept(&song), Some(manual.clone()));
         let told = vec![
             Told {
-                media: "m1".to_owned(),
-                identity: "0".repeat(64),
-                before: project.media[0].ai.sound.clone(),
-                class: class("music", &["Music"], "yamnet/1"),
-            },
-            Told {
                 media: "m2".to_owned(),
                 identity: "0".repeat(64),
                 before: Some(manual.clone()),
                 class: manual,
+            },
+            Told {
+                media: "m1".to_owned(),
+                identity: "0".repeat(64),
+                before: project.media[0].ai.sound.clone(),
+                class: class("music", &["Music"], "yamnet/1"),
             },
         ];
         let outcome = classified(told, &[]);
@@ -1757,7 +1794,7 @@ mod tests {
         );
         assert_eq!(
             outcome.result,
-            json!({"classes": {"m1": "music", "m2": "effect"}})
+            json!({"classes": {"m1": "music", "m2": "effect"}, "model": "yamnet/1"})
         );
         // m2's class as read is not the one that the project holds: the project changed.
         assert!(!(outcome.check)(&project));
@@ -1775,7 +1812,7 @@ mod tests {
         let outcome = classified(told, &["m2".to_owned()]);
         assert_eq!(
             outcome.result,
-            json!({"classes": {"m1": "music"}, "unread": ["m2"]})
+            json!({"classes": {"m1": "music"}, "model": "yamnet/1", "unread": ["m2"]})
         );
         assert_eq!(outcome.changes.len(), 1);
         assert!((outcome.check)(&project));

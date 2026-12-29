@@ -134,9 +134,9 @@ describe('a job of the voice', () => {
     expect(jobs.jobs()).toEqual([]);
   });
 
-  it('waits as long as each command may take: an install as long as it takes, a take some twenty minutes, a start four', () => {
+  it('waits as long as each command may take: installs and synthesis can be cancelled, startup has a four-minute limit', () => {
     expect(voice.TIMEOUTS.install).toBeNull();
-    expect(voice.TIMEOUTS.say).toBe(20 * 60 * 1000);
+    expect(voice.TIMEOUTS.say).toBeNull();
     expect(voice.TIMEOUTS.start).toBe(4 * 60 * 1000);
   });
 });

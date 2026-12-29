@@ -19,6 +19,7 @@ from typing import BinaryIO, cast
 
 from pydantic import ValidationError
 
+from clavilux import former
 from clavilux.files import synced
 from clavilux.session import lock
 from clavilux.session.codec import (
@@ -35,7 +36,7 @@ from clavilux.session.errors import (
     SessionStoreError,
     UnreadableSessionError,
 )
-from clavilux.session.events import EventData, SessionEvent, UserMessageEvent
+from clavilux.session.events import EndSeedEvent, EventData, SessionEvent, UserMessageEvent
 from clavilux.session.surface import Surface
 
 logger = logging.getLogger("clavilux.session")
@@ -68,6 +69,26 @@ def new_session_id(now_ms: int) -> str:
     """Return a fresh session id. Ids sort by the second in which they were made."""
     stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime(now_ms / 1000))
     return f"{stamp}-{secrets.token_hex(4)}"
+
+
+def workspaces(root: Path, cwd: str | Path) -> tuple[Path, ...]:
+    """Locate app-owned chat and assistant histories after the Columbina rename."""
+    current = root / workspace_key(cwd)
+    path = Path(cwd)
+    for parent in path.parents:
+        if parent.name != former.NEW_BESIDE:
+            continue
+        relative = path.relative_to(parent)
+        if relative.parts[0] not in {"chat", "feishu", "qq", "wecom"}:
+            break
+        before = parent.with_name(former.BESIDE)
+        if os.path.lexists(before):
+            break  # both directories exist, so they are independent workspaces
+        legacy = root / workspace_key(before / relative)
+        if legacy.is_dir() and not legacy.is_symlink():
+            return current, legacy
+        break
+    return (current,)
 
 
 def workspace_key(cwd: str | Path) -> str:
@@ -316,7 +337,7 @@ class SessionFile:
         header: The first line of the file.
     """
 
-    __slots__ = ("_closed", "_directory", "_failure", "_file", "_lock", "header")
+    __slots__ = ("_closed", "_directory", "_failure", "_file", "_lock", "_seed", "header")
 
     def __init__(
         self,
@@ -329,6 +350,7 @@ class SessionFile:
         self._directory = directory
         self._file = file
         self._lock = held
+        self._seed = b""
         self._failure: Exception | None = None
         self._closed = False
 
@@ -385,8 +407,14 @@ class SessionFile:
         """
         self._check()
         try:
+            line = encode_event(event).encode() + b"\n"
+            if isinstance(event.data, EndSeedEvent) and not event.data.inherited:
+                # Merely opening a session must not change its last activity or disk log.
+                self._seed += line
+                return
             file = self._file or self._begin()
-            file.write(encode_event(event).encode() + b"\n")
+            file.write(self._seed + line)
+            self._seed = b""
             file.flush()
         except SessionStoreError as error:
             self._fail(error)
@@ -430,7 +458,8 @@ class SessionFile:
 
     def _begin(self) -> BinaryIO:
         """Put a new session on the disk: its directory, its lock and its header."""
-        self._directory.mkdir(parents=True, exist_ok=True)
+        for directory in (self._directory.parent.parent, self._directory.parent, self._directory):
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._lock = lock.acquire(self._directory / LOCK_FILE)
         if self._lock is None:
             raise SessionLockedError(
@@ -439,7 +468,10 @@ class SessionFile:
         path = self._directory / SESSION_FILE
         if path.exists():
             raise SessionStoreError(f"a session {self.header.id!r} is stored already")
-        self._file = file = path.open("xb")
+        # The session owns the handle across appends and closes it in _release.
+        self._file = file = open(  # noqa: SIM115
+            path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)
+        )
         file.write(encode_header(self.header).encode() + b"\n")
         return file
 

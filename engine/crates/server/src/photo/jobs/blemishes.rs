@@ -51,6 +51,9 @@ pub fn run(
     let project = snapshot(context);
     let look = look_of(&project, photo)?.clone();
     let found = beauty_layer(&look);
+    if found.is_some_and(|(_, layer, _)| !layer.visible) {
+        return Err(failure("layer_hidden", "show the beauty layer first"));
+    }
     if found.is_some_and(|(_, layer, _)| layer.locked) {
         return Err(locked("beauty"));
     }

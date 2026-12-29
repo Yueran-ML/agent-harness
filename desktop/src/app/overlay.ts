@@ -1,5 +1,5 @@
 /**
- * What lies over the page: a sheet, a menu, a picker, the film of the opening. The view of the
+ * What lies over the page: a sheet, a menu, a picker, the video of the opening. The view of the
  * studio's engine is a window of the system laid over the viewer, which covers whatever of the
  * page is drawn there; so it is hidden while anything lies over the page, and shown again after.
  *

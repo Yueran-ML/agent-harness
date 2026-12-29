@@ -1,10 +1,11 @@
+import { pageState, usePageState } from '../pageState';
 import { useState } from 'react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import { JobState, MissingModels, SpeechRow } from '../subtitles/SubtitlesDialog';
 import {
   currentTranscript, mediaOfClips, NEEDS_VAD, removeSilenceJob, SILENCE_BOUNDS, SILENCE_DEFAULTS, soundClips, timelineOf, typedNumber,
-  useModels, useSpeechJob, type SilenceBy,
+  unmetNeeds, useModels, useSpeechJob, type SilenceBy,
 } from './actions/speech';
 import type { AiWindowProps } from './context';
 import '../settings/settings.css';
@@ -30,7 +31,7 @@ function NumberField({ id, value, bounds, step, disabled, onChange, test }: {
  */
 export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: AiWindowProps & {
   timeline?: string;
-  /** The clips chosen on the timeline. */
+  /** The selected clips on the timeline. */
   clips?: string[];
   media?: string[];
   track?: string;
@@ -40,15 +41,27 @@ export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: AiWindowP
   const said = words.hint.studio.subtitles;
   const shown = timelineOf(ctx.project, timeline);
   const targets = soundClips(shown, clips ?? []);
-  const [by, setBy] = useState<SilenceBy>(SILENCE_DEFAULTS.by);
-  const [threshold, setThreshold] = useState(String(SILENCE_DEFAULTS.thresholdDb));
-  const [preHead, setPreHead] = useState(String(SILENCE_DEFAULTS.preHeadMs));
-  const [postTail, setPostTail] = useState(String(SILENCE_DEFAULTS.postTailMs));
-  const [minimum, setMinimum] = useState(String(SILENCE_DEFAULTS.minimumMs));
-  const [fades, setFades] = useState(SILENCE_DEFAULTS.fades);
-  const [ripple, setRipple] = useState(SILENCE_DEFAULTS.ripple);
+  const saved = pageState(ctx.bridge, ctx.session, 'remove-silence', timeline);
+  const [empty, setEmpty] = useState(false);
+  const [by, setBy] = usePageState<SilenceBy>(saved, 'by', SILENCE_DEFAULTS.by);
+  const [threshold, setThreshold] = usePageState(saved, 'thresholdDb', String(SILENCE_DEFAULTS.thresholdDb));
+  const [preHead, setPreHead] = usePageState(saved, 'preHeadMs', String(SILENCE_DEFAULTS.preHeadMs));
+  const [postTail, setPostTail] = usePageState(saved, 'postTailMs', String(SILENCE_DEFAULTS.postTailMs));
+  const [minimum, setMinimum] = usePageState(saved, 'minimumMs', String(SILENCE_DEFAULTS.minimumMs));
+  const [fades, setFades] = usePageState(saved, 'fades', SILENCE_DEFAULTS.fades);
+  const [ripple, setRipple] = usePageState(saved, 'ripple', SILENCE_DEFAULTS.ripple);
   const listed = useModels(ctx);
-  const job = useSpeechJob(ctx, (ended) => { if (ended.outcome === 'done') onClose(); });
+  const reset = () => {
+    setEmpty(false);
+    setBy(SILENCE_DEFAULTS.by);
+    setThreshold(String(SILENCE_DEFAULTS.thresholdDb));
+    setPreHead(String(SILENCE_DEFAULTS.preHeadMs));
+    setPostTail(String(SILENCE_DEFAULTS.postTailMs));
+    setMinimum(String(SILENCE_DEFAULTS.minimumMs));
+    setFades(SILENCE_DEFAULTS.fades);
+    setRipple(SILENCE_DEFAULTS.ripple);
+  };
+  const job = useSpeechJob(ctx, (ended) => { if (ended.outcome === 'done') { if (ended.result?.removed === 0) setEmpty(true); else onClose(); } });
   const thresholdDb = typedNumber(threshold, SILENCE_BOUNDS.thresholdDb, false);
   const preHeadMs = typedNumber(preHead, SILENCE_BOUNDS.preHeadMs);
   const postTailMs = typedNumber(postTail, SILENCE_BOUNDS.postTailMs);
@@ -57,11 +70,12 @@ export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: AiWindowP
     && minimumMs !== null;
   const needs = by === 'speech' && mediaOfClips(ctx.project, targets).some(each => currentTranscript(each) === null) ? [NEEDS_VAD] : [];
   const ended = !job.running && job.job !== null && job.job.outcome !== 'done' ? job.job : null;
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = (id?: string) => ctx.openSettings('ai', id);
 
   const remove = () => {
     if (shown === null || targets.length === 0 || preHeadMs === null || postTailMs === null || minimumMs === null || job.running) return;
     if (by === 'level' && thresholdDb === null) return;
+    setEmpty(false);
     void job.ask(removeSilenceJob(shown.id, targets.map(clip => clip.id), {
       by, thresholdDb: thresholdDb ?? SILENCE_DEFAULTS.thresholdDb, preHeadMs, postTailMs, minimumMs, fades, ripple,
     }));
@@ -69,18 +83,20 @@ export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: AiWindowP
 
   return <Sheet title={words.label.studio.videoAi['Remove Silence']} onClose={onClose} foot={!job.running ? <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="remove-silence-cancel">{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" disabled={!valid} onClick={remove} data-test="remove-silence-remove">{labels.Remove}</button>
+    <button type="button" className="btn btn-main" disabled={unmetNeeds(listed, needs).length > 0 || !valid} onClick={remove} data-test="remove-silence-remove">{labels.Remove}</button>
   </> : <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="remove-silence-close">{words.label.close}</button>
     <button type="button" className="btn" disabled={job.id === null || job.job?.cancelling === true} onClick={job.cancel}
       data-test="remove-silence-stop">{words.label.cancel}</button>
   </>}>
     <div className="project-settings-panel" data-test="remove-silence-dialog">
+      {empty && <p role="status">{words.hint.studio.videoAi['No silence met the current settings.']}</p>}
       {job.running ? <JobState job={job.job} onDownload={openModels} /> : <>
         {ended !== null && <JobState job={ended} onDownload={openModels} />}
         {targets.length === 0 && <p className="project-settings-problem" role="alert" data-test="remove-silence-no-clips">
           {said['Choose one or more clips of sound on the timeline.']}</p>}
         <MissingModels listed={listed} needs={needs} onDownload={openModels} />
+        <button type="button" className="btn" onClick={reset} data-test="remove-silence-reset">{labels['Reset to defaults']}</button>
         <SpeechRow label={labels.Clips} test="clips"><span data-test="remove-silence-count">{targets.length}</span></SpeechRow>
         <SpeechRow label={labels['Find silence by']} test="by">
           <div role="radiogroup" aria-label={labels['Find silence by']}>
@@ -116,7 +132,7 @@ export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: AiWindowP
           <input type="checkbox" checked={ripple} onChange={event => setRipple(event.target.checked)} data-test="remove-silence-ripple" />
           <span>{labels.Ripple}</span>
         </label>
-        <p className="caption">{said['The silences are cut out of the clips chosen and leave gaps, which Ripple closes. Every piece can be trimmed back.']}</p>
+        <p className="caption">{said['The silences are cut out of the selected clips and leave gaps, which Ripple closes. Every piece can be trimmed back.']}</p>
       </>}
     </div>
   </Sheet>;

@@ -244,6 +244,11 @@ fn wrong_pattern(at: usize, why: &str) -> Fault {
 /// has no path.
 #[allow(clippy::cast_precision_loss, reason = "frames are within 2^53")]
 fn start_of(pattern: &Pattern, frame: i64) -> [f64; 2] {
+    if pattern.path.range(..=frame).next_back().is_none()
+        || pattern.path.range(frame..).next().is_none()
+    {
+        return [pattern.pattern.x, pattern.pattern.y];
+    }
     pattern
         .place_at(frame as f64)
         .unwrap_or([pattern.pattern.x, pattern.pattern.y])
@@ -467,6 +472,7 @@ fn follow(
         Direction::OneForward => &[(1, Some(1))],
         Direction::OneReverse => &[(-1, Some(1))],
     };
+    let mut missed = None;
     for &(way, most) in ways {
         let end = if way > 0 { plan.last } else { plan.first };
         let at_start = read(plan.start).ok_or(TrackError::MissingFrame(plan.start))?;
@@ -487,7 +493,10 @@ fn follow(
                 return Ok(());
             }
             frame += way;
-            let luma = read(frame).ok_or(TrackError::MissingFrame(frame))?;
+            let Some(luma) = read(frame) else {
+                missed = Some(TrackError::MissingFrame(frame));
+                break;
+            };
             let told = coarse
                 .as_deref_mut()
                 .and_then(|ask| ask(frame, &thought))
@@ -509,7 +518,7 @@ fn follow(
             each_frame(frame, found);
         }
     }
-    Ok(())
+    missed.map_or(Ok(()), Err)
 }
 
 /// The points near which each pattern is looked for, of what `IntelliTrack`'s model says: where it
@@ -586,7 +595,7 @@ pub(super) fn run(
             "track.progress",
             &json!({"job":plan.job,"frame":reached,"timeline_frame":timeline,"done":done,
                 "total":total,"lost":found.lost_count,"revision":revision,
-                "following":found.following_of(&plan.followed)}),
+                "following":found.following_of(&plan.followed), "track_kind":"fusion", "clip":plan.clip, "node":plan.node}),
         );
         Ok((revision, bytes))
     };

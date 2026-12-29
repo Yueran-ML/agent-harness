@@ -149,6 +149,10 @@ struct Inner {
     stopped: bool,
     /// Who waits for the end of a job, by its id.
     waiters: HashMap<String, Vec<Waiter>>,
+    /// Demand temporarily promoting an engine-owned job, counted per wait.
+    borrowed: HashMap<String, usize>,
+    /// Explicit cancellations and terminal model errors await changed settings.
+    paused: Vec<Value>,
 }
 
 impl Inner {
@@ -319,6 +323,8 @@ impl VideoJobs {
                 Err(RecvTimeoutError::Timeout) if cancel.is_cancelled() => {
                     if made {
                         let _ = self.cancel(&job);
+                    } else {
+                        self.release_wait(&job);
                     }
                     return Err(JobFailure::new(
                         "cancelled",
@@ -334,6 +340,37 @@ impl VideoJobs {
                 }
             }
         }
+    }
+
+    fn release_wait(&self, id: &str) {
+        let mut inner = self.inner();
+        let Some(count) = inner.borrowed.get_mut(id) else {
+            return;
+        };
+        *count -= 1;
+        if *count > 0 {
+            return;
+        }
+        inner.borrowed.remove(id);
+        for lane in [Lane::Gpu, Lane::Cpu] {
+            let waiting = inner.lane(lane);
+            if let Some(job) = waiting.running.as_ref().filter(|j| j.id == id) {
+                *job.owner.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                return;
+            }
+            if let Some(job) = take_waiting(waiting, id) {
+                *job.owner.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                self.tell_queued(&job);
+                waiting.own.push_back(job);
+                self.wake.notify_all();
+                return;
+            }
+        }
+    }
+
+    /// Retry when the fill notices that inputs changed, or a model was installed.
+    pub(crate) fn changed_inputs(&self, params: &Value) {
+        self.inner().paused.retain(|paused| paused != params);
     }
 
     /// Put the job of `params` in its lane as `asker`'s (none: the engine's own), unless one of the
@@ -354,7 +391,24 @@ impl VideoJobs {
         if inner.stopped {
             return Err(Refusal::stopping());
         }
+        if asker.is_none() && inner.paused.contains(&params) {
+            return Ok((String::new(), false));
+        }
+        if asker.is_some() {
+            inner.paused.retain(|p| *p != params);
+        }
+        let promoting = waiter.is_some()
+            && [&inner.gpu, &inner.cpu].iter().any(|lane| {
+                lane.running.iter().chain(lane.own.iter()).any(|job| {
+                    job.owner.get().is_none() && job.params == params && !job.cancel.is_cancelled()
+                })
+            });
         let (job, made) = if let Some(job) = self.same(&mut inner, &params, asker) {
+            if waiter.is_some() && (promoting || inner.borrowed.contains_key(&job)) {
+                *inner.borrowed.entry(job.clone()).or_default() += 1;
+            } else if asker.is_some() && waiter.is_none() {
+                inner.borrowed.remove(&job);
+            }
             (job, false)
         } else {
             let job = Queued {
@@ -392,7 +446,11 @@ impl VideoJobs {
     fn same(&self, inner: &mut Inner, params: &Value, asker: Option<Kind>) -> Option<String> {
         for lane in [Lane::Gpu, Lane::Cpu] {
             let waiting = inner.lane(lane);
-            if let Some(running) = waiting.running.as_ref().filter(|job| job.params == *params) {
+            // A second click edits the mask while its earlier series is being
+            // computed. A queued mask will read the latest project at start.
+            if let Some(running) = waiting.running.as_ref().filter(|job| {
+                !job.cancel.is_cancelled() && job.kind != "magic_mask" && job.params == *params
+            }) {
                 if let (Some(asker), None) = (asker, running.owner.get()) {
                     running.owner.set(asker);
                 }
@@ -444,12 +502,20 @@ impl VideoJobs {
             let waiting = inner.lane(lane);
             if let Some(running) = waiting.running.as_ref().filter(|running| running.id == job) {
                 running.cancel.cancel();
+                let paused = running.params.clone();
+                if !inner.paused.contains(&paused) {
+                    inner.paused.push(paused);
+                }
                 return Ok(());
             }
             let Some(gone) = take_waiting(waiting, job) else {
                 continue;
             };
             gone.cancel.cancel();
+            inner.borrowed.remove(&gone.id);
+            if !inner.paused.contains(&gone.params) {
+                inner.paused.push(gone.params.clone());
+            }
             let waiters = inner.waiters.remove(&gone.id);
             drop(inner);
             self.ended(&gone, &Ended::Cancelled, waiters);
@@ -534,7 +600,7 @@ impl VideoJobs {
             if ended == Ended::Yielded {
                 self.requeue(job);
             } else {
-                let waiters = self.ran(&job);
+                let waiters = self.ran(&job, &ended);
                 self.ended(&job, &ended, waiters);
             }
             (self.trim)(&held);
@@ -545,7 +611,12 @@ impl VideoJobs {
     /// The next job of `lane`, once one waits and may start: a client's first, then one of the
     /// engine's own while it may start; none once the engine is ending or gone.
     fn next(&self, lane: Lane, parts: &Weak<VideoParts>) -> Option<Queued> {
+        let mut last_trim = Instant::now();
         loop {
+            if lane == Lane::Cpu && last_trim.elapsed() >= Duration::from_secs(30) {
+                (self.trim)(parts.upgrade()?.as_ref());
+                last_trim = Instant::now();
+            }
             // Asked with the queue let go: whether a monitor plays is asked of the monitors.
             let allowed = parts.upgrade().map(|held| may_start(&held))?;
             let mut inner = self.inner();
@@ -580,7 +651,10 @@ impl VideoJobs {
         let mut throttle = Throttle::default();
         let mut progress = |progress: Progress| self.progressed(job, &mut throttle, &progress);
         // A client's job never gives way, one taken over as it runs included.
-        let yielding = || job.owner.get().is_none() && must_give_way(parts);
+        let yielding = || {
+            job.owner.get().is_none()
+                && (must_give_way(parts) || !self.inner().lane(job.lane).asked.is_empty())
+        };
         let mut context = VideoJobContext {
             job: &job.id,
             kind: &job.kind,
@@ -590,8 +664,10 @@ impl VideoJobs {
             cancel: job.cancel.clone(),
             should_yield: &yielding,
         };
-        let returned =
-            std::panic::catch_unwind(AssertUnwindSafe(|| (self.run)(&mut context, &job.params)));
+        let returned = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            parts.ai.retry_crowded();
+            job.cancel.during(|| (self.run)(&mut context, &job.params))
+        }));
         let cancelled = context.cancelled();
         drop(context);
         if cancelled {
@@ -604,7 +680,12 @@ impl VideoJobs {
             )),
             Ok(Err(failure)) if failure.reason == "cancelled" => Ended::Cancelled,
             Ok(Err(failure)) if failure.reason == "yielded" => Ended::Yielded,
-            Ok(Err(failure)) => Ended::Failed(failure),
+            Ok(Err(mut failure)) => {
+                if failure.reason == "disk_space" && failure.result.is_none() {
+                    failure.result = Some(parts.stores.space_failure());
+                }
+                Ended::Failed(failure)
+            }
             Ok(Ok(outcome)) => commit(parts, job, outcome),
         }
     }
@@ -660,8 +741,14 @@ impl VideoJobs {
     }
 
     /// The job `job` no longer runs: whoever waits for its end.
-    fn ran(&self, job: &Queued) -> Option<Vec<Waiter>> {
+    fn ran(&self, job: &Queued, ended: &Ended) -> Option<Vec<Waiter>> {
         let mut inner = self.inner();
+        inner.borrowed.remove(&job.id);
+        if matches!(ended, Ended::Failed(f) if f.reason.starts_with("model"))
+            && !inner.paused.contains(&job.params)
+        {
+            inner.paused.push(job.params.clone());
+        }
         let waiting = inner.lane(job.lane);
         if waiting
             .running

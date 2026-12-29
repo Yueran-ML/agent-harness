@@ -196,7 +196,26 @@ pub(super) fn answer(
         .jobs
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // A later error must not strand pending names without a job, nor consume earlier peaks.
+    for (&chunk, piece) in chunks.iter().zip(&pieces) {
+        if piece.is_some() {
+            continue;
+        }
+        let name = chunk_key(&key, chunk);
+        if let Some(index) = jobs
+            .chunks
+            .iter()
+            .position(|(found, made)| found == &name && made.is_err())
+        {
+            let (_, failed) = jobs
+                .chunks
+                .remove(index)
+                .expect("the failed chunk just found");
+            failed?;
+        }
+    }
     let mut fresh = Vec::new();
+    let mut used = Vec::new();
     for (&chunk, piece) in chunks.iter().zip(&mut pieces) {
         if piece.is_some() {
             continue;
@@ -204,17 +223,20 @@ pub(super) fn answer(
         let name = chunk_key(&key, chunk);
         // A chunk that was made but could not be kept is answered once, as the whole waveform
         // is.
-        if let Some(index) = jobs.chunks.iter().position(|(found, _)| found == &name) {
-            let (_, made) = jobs.chunks.remove(index).expect("the chunk just found");
-            let wave = made?;
+        if let Some((_, Ok(wave))) = jobs.chunks.iter().find(|(found, _)| found == &name) {
             if channels == Some(wave.channels) {
-                *piece = Some(wave.peaks);
+                *piece = Some(wave.peaks.clone());
+                used.push(name);
                 continue;
             }
+            jobs.chunks.retain(|(found, _)| found != &name);
         }
         if jobs.pending.insert(name) {
             fresh.push(chunk);
         }
+    }
+    if pieces.iter().all(Option::is_some) {
+        jobs.chunks.retain(|(name, _)| !used.contains(name));
     }
     drop(jobs);
     if let Some(channels) = channels.filter(|_| pieces.iter().all(Option::is_some)) {

@@ -5,6 +5,24 @@
  * and its settings (Reference Manual 20, pp. 890–891: Multicam Clip Name, Angle Sync, Angle Name).
  */
 const entries = {
+  'End drift in frames': ['末尾漂移（帧）', '終端のずれ（フレーム）'],
+  'Pair discrepancy in frames': ['配对最大偏差（帧）', 'ペアの最大誤差（フレーム）'],
+  'Clips aligned': ['已对齐片段数', '整列したクリップ数'],
+  'Group clips from the same camera': ['合并同一台摄影机的片段', '同じカメラのクリップをまとめる'],
+  'Match reel': ['按卷号匹配', 'リールで一致'],
+  'Match camera': ['按摄影机匹配', 'カメラで一致'],
+  'Match folder': ['按文件夹匹配', 'フォルダーで一致'],
+  'Paused clicks switch the whole clip. Number keys cut here. Hold ⌥ to switch without cutting.': ['暂停时点击切换整段，数字键在此切开，按住 ⌥ 只切换机位。', '一時停止中にクリックするとクリップ全体が切り替わります。数字キーはここでカットし、⌥ でカットせず切り替えます。'],
+  'Paused clicks switch the whole clip. Number keys cut here. Hold Alt to switch without cutting.': ['暂停时点击切换整段，数字键在此切开，按住 Alt 只切换机位。', '一時停止中にクリックするとクリップ全体が切り替わります。数字キーはここでカットし、Alt でカットせず切り替えます。'],
+  'Edit angles': ['编辑机位', 'アングルを編集'],
+  'Add angle': ['添加机位', 'アングルを追加'],
+  'Video track': ['视频轨道', 'ビデオトラック'],
+  'Audio track': ['音频轨道', 'オーディオトラック'],
+  'New angle from media': ['从素材添加机位', 'メディアからアングルを追加'],
+  'Append clip': ['追加片段', 'クリップを追加'],
+  'Move up': ['上移', '上へ'],
+  'Move down': ['下移', '下へ'],
+  'New angles start at frame zero. Additional clips follow the last clip in their angle.': ['新机位从第 0 帧开始，追加片段接在该机位末尾。', '新しいアングルはフレーム 0 で始まり、追加クリップはそのアングルの末尾に配置されます。'],
   // The item of the menu of media, and the dialog.
   'Create New Multicam Clip Using Selected Clips': ['使用所选片段新建多机位片段', '選択したクリップで新規マルチカムクリップを作成'],
   'New Multicam Clip': ['新建多机位片段', '新規マルチカムクリップ'],
@@ -30,6 +48,7 @@ const entries = {
   'The multicam clip could not be created': ['无法创建多机位片段', 'マルチカムクリップを作成できませんでした'],
   'Media not synced': ['未同步的素材', '同期できなかったメディア'],
   // Why a media was not synced.
+  'Before the start of the timeline': ['对齐后会越过时间线开头', '同期するとタイムラインの開始位置より前になります'],
   'No timecode': ['没有时间码', 'タイムコードなし'],
   'No In or Out point': ['没有入点或出点', 'イン点またはアウト点なし'],
   'No sound': ['没有声音', 'サウンドなし'],
@@ -55,7 +74,6 @@ const entries = {
   'Angles of the multicam clip': ['多机位片段的机位', 'マルチカムクリップのアングル'],
   'No multicam clip under the playhead': ['播放头下没有多机位片段', '再生ヘッド位置にマルチカムクリップなし'],
   'Some angles are shown late': ['部分机位显示滞后', '一部のアングルの表示が遅延'],
-  'The angle could not be switched': ['无法切换机位', 'アングルを切り替えられませんでした'],
   // A sync by sound, which reads every file first: how far it is, and stopping it (nothing is made then).
   'Reading sound': ['正在读取声音', 'サウンドを読み込み中'],
   'Files read': ['已读取的文件', '読み込んだファイル'],

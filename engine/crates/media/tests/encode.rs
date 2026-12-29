@@ -1581,18 +1581,35 @@ fn what_cannot_be_written_is_refused() {
 fn measure_the_encoders() {
     let _one = one_at_a_time();
     let directory = tempfile::tempdir().unwrap();
-    for (codec, bits) in [(Codec::H264, 8), (Codec::Hevc, 10), (Codec::ProRes, 10)] {
-        for encoder in encoders_for(codec) {
-            for (width, height) in [(1920, 1080), (3840, 2160)] {
+    for (codec, bits) in [
+        (Codec::H264, 8),
+        (Codec::Hevc, 8),
+        (Codec::Hevc, 10),
+        (Codec::ProRes, 10),
+    ] {
+        for (width, height) in [(1920, 1080), (3840, 2160)] {
+            let settings = VideoSettings {
+                codec,
+                width,
+                height,
+                rate: Rate { num: 30, den: 1 },
+                bits,
+                quality: Quality::Medium,
+            };
+            // A 720p 8-bit probe can succeed even when the requested picture is refused.
+            let found = clavilux_media::encoders_for_picture(&settings, &VideoOptions::default());
+            if codec == Codec::ProRes {
+                assert!(!found.is_empty(), "No encoder for {settings:?}");
+            } else if gpu_required() {
+                assert!(
+                    found.contains(&REQUIRED),
+                    "{REQUIRED:?} unavailable for {settings:?}"
+                );
+            } else if found.is_empty() {
+                eprintln!("No encoder for {settings:?}");
+            }
+            for encoder in found {
                 let file = directory.path().join(format!("{encoder:?}-{width}.mov"));
-                let settings = VideoSettings {
-                    codec,
-                    width,
-                    height,
-                    rate: Rate { num: 30, den: 1 },
-                    bits,
-                    quality: Quality::Medium,
-                };
                 let mut writer = Writer::create_on(&file, encoder, settings, None).unwrap();
                 let mut picture = coloured(width, height, bits);
                 let started = Instant::now();

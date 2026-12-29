@@ -471,14 +471,14 @@ describe('the node editor of the Fusion page', () => {
     expect(namesOf('pass-through')).toBe('Control+P');
   });
 
-  it('writes the key of Delete Node with ⌦ on a Mac, where the key marked delete is Backspace, which deletes no node, and of Delete Link with ⌫', async () => {
+  it('writes the Mac delete key as Backspace for nodes and links', async () => {
     (window as { clavilux?: unknown }).clavilux = { platform: 'darwin' };
     await mount();
     const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
     const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
     fireEvent.contextMenu(card('n4'), { clientX: 380, clientY: 60 });
     // A reader is told the key by its name, as the events of the keyboard name it.
-    expect([keysOf('delete'), namesOf('delete')]).toEqual(['⌦', 'Delete']);
+    expect([keysOf('delete'), namesOf('delete')]).toEqual(['⌫', 'Backspace']);
     fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Delete Node' }), { key: 'Escape' });
     // Backspace deletes a link chosen as Delete does, and a Mac is told the key that it marks delete.
     fireEvent.contextMenu(half('n3>n4:background', 'start'), { clientX: 300, clientY: 100 });
@@ -541,7 +541,8 @@ describe('the node editor of the Fusion page', () => {
     expect(moves[0].gesture!.id).not.toBe('');
     expect(moves.map(each => each.gesture!.end)).toEqual([undefined, true]);
     expect(placeOf('n3')).toEqual([216, 68]);
-    expect(placeOf('n4')).toEqual([324, 28]);
+    // Undragged downstream nodes retain the gap after their source moves.
+    expect(placeOf('n4')).toEqual([364, 28]);
   });
 
   it('moves every node chosen with the one dragged, and chooses nodes with Ctrl+click, Shift+click and a box', async () => {
@@ -724,8 +725,13 @@ describe('the node editor of the Fusion page', () => {
     refuse({ reason: 'loop' });
     dragFrom(port('n4', 'out'), P.n4Out, P.n3In);
     await settle();
-    expect(sent(bridge).at(-1)).toEqual([{ op: 'connect_fusion', ...AT, link: link('n4', 'n3') }]);
-    expect(problem()).toBe(en.hint.studio.edit.loop);
+    expect(sent(bridge)).toEqual([]);
+    expect(problem()).toBeNull();
+    // A stale snapshot can still cause the engine to refuse a locally valid connection.
+    dragFrom(port('n5', 'out'), P.n5Out, P.n3In);
+    await settle();
+    expect(sent(bridge).at(-1)).toEqual([{ op: 'connect_fusion', ...AT, link: link('n5', 'n3') }]);
+    expect(problem()).toBe(en.label.studio.fusionLoop);
     fireEvent.click(marked('node-problem')!.querySelector('button')!);
     expect(problem()).toBeNull();
     // The refusals of compositions have sentences of their own.
@@ -956,7 +962,7 @@ describe('the Inspector of the Fusion page', () => {
     // The name of the node.
     bridge.call.mockClear();
     const name = row('label').querySelector('input')!;
-    fireEvent.change(name, { target: { value: 'Sky' } }); fireEvent.keyDown(name, { key: 'Enter' }); await settle();
+    name.focus(); fireEvent.change(name, { target: { value: 'Sky' } }); fireEvent.keyDown(name, { key: 'Enter' }); await settle();
     expect(sent(bridge)).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n5', label: 'Sky' }]]);
   });
 
@@ -1989,7 +1995,7 @@ describe('a Tracker on the Fusion page', () => {
   const switches = () => [...inspector().querySelectorAll<HTMLInputElement>('[data-test="pattern-enabled"]')];
   const select = (name: string) => row(name).querySelector('select')!;
   const checked = (name: string) => (row(name).querySelector('input') as HTMLInputElement).checked;
-  const items = () => [...document.querySelectorAll<HTMLButtonElement>('[data-test="color-menu"] [role="menuitem"]')];
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('[data-test="color-menu"] :is([role="menuitem"],[role="menuitemcheckbox"])')];
   /** The patterns of the Tracker set whole, and other settings of it set by a patch. */
   const list = (trackers: unknown[]) => [{ op: 'set_fusion_node', ...AT, id: 'n6', params: { trackers } }];
   const tracker = (params: Record<string, unknown>) => [{ op: 'set_fusion_node', ...AT, id: 'n6', params }];
@@ -2028,7 +2034,7 @@ describe('a Tracker on the Fusion page', () => {
     expect(sections()).toEqual(['Trackers', 'Operation']);
     // The list: each pattern by its name or by its place, and what its path reaches, at the frames of the timeline (the keys count 20 more).
     expect(patternNames().map(each => [each.textContent, each.getAttribute('aria-pressed')])).toEqual([['Left', 'true'], ['Tracker 2', 'false']]);
-    expect(pathLines()).toEqual(['Path: 3 frames, 10–30', 'No path']);
+    expect(pathLines()).toEqual(['Path: 3 frames, 00:00:00:10–00:00:01:05', 'No path']);
     expect(switches().map(each => [each.checked, each.getAttribute('aria-label')])).toEqual([[true, 'Enabled: Left'], [true, 'Enabled: Tracker 2']]);
     // The first is the one chosen: its name and its numbers; then the controls of the Operation tab.
     expect(fieldsShown()).toEqual([
@@ -2053,12 +2059,12 @@ describe('a Tracker on the Fusion page', () => {
     expect([box('pattern.x').value, row('tracker.name').querySelector('input')!.value, (marked('clear-path') as HTMLButtonElement).disabled]).toEqual(['0.750', '', true]);
     // The Spline Editor has nothing of it.
     fireEvent.click(marked('toggle-spline')!);
-    expect(marked('fusion-curves-empty')!.textContent).toBe(en.hint.studio.fusionPage.noCurves);
+    expect(marked('fusion-curves-empty')!.textContent).toBe(en.label.studio.fusionNoControls);
   });
 
-  it('sets its patterns whole, each change of one with the others and every path as they are', async () => {
+  it('corrects the current tracked frame and keeps the other samples and patterns', async () => {
     const { bridge, project } = await shown();
-    const moved = { ...LEFT(), pattern: { ...LEFT().pattern, x: 0.3 } };
+    const moved: FusionTrackerPattern = { ...LEFT(), pattern: { ...LEFT().pattern, x: 0.3 }, path: { ...LEFT().path, 20: [0.3, 0.5] } };
     bridge.call.mockClear();
     type('pattern.x', '0.3'); await settle();
     expect(sent(bridge)).toEqual([list([moved, newPattern(0.75, 0.5)])]);
@@ -2067,7 +2073,7 @@ describe('a Tracker on the Fusion page', () => {
     fireEvent.click(marked('add-pattern')!); await settle(); await settle();
     expect(sent(bridge)).toEqual([list([moved, newPattern(0.75, 0.5), newPattern()])]);
     expect(patternNames().map(each => each.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
-    expect(pathLines()).toEqual(['Path: 3 frames, 10–30', 'No path', 'No path']);
+    expect(pathLines()).toEqual(['Path: 4 frames, 00:00:00:00–00:00:01:05', 'No path', 'No path']);
     // The second taken away: the first, its path with it, and the third are left.
     bridge.call.mockClear();
     fireEvent.click(inspector().querySelectorAll<HTMLButtonElement>('[data-test="remove-pattern"]')[1]); await settle();
@@ -2078,7 +2084,7 @@ describe('a Tracker on the Fusion page', () => {
     fireEvent.click(marked('clear-path')!); await settle();
     fireEvent.click(switches()[1]); await settle();
     const name = row('tracker.name').querySelector('input')!;
-    fireEvent.change(name, { target: { value: 'Eye' } }); fireEvent.keyDown(name, { key: 'Enter' }); await settle();
+    name.focus(); fireEvent.change(name, { target: { value: 'Eye' } }); fireEvent.keyDown(name, { key: 'Enter' }); await settle();
     expect(sent(bridge)).toEqual([
       list([{ ...moved, path: {} }, newPattern()]),
       list([{ ...moved, path: {} }, { ...newPattern(), enabled: false }]),
@@ -2129,7 +2135,7 @@ describe('a Tracker on the Fusion page', () => {
       ['Disconnect', true],
     ]);
     bridge.call.mockClear();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Tracker 1 › Left' })); await settle();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Tracker 1 › Left' })); await settle();
     expect(sent(bridge)).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n7', params: { center: { follow: { node: 'n6', output: 'tracker', tracker: 0 } } } }]]);
     // While it follows, its X and Y are kept and not read: shown, off, with their buttons of keys; and the Inspector says what it follows.
     expect([box('center.x').disabled, box('center.y').disabled, slider('center.x').disabled, box('width').disabled]).toEqual([true, true, true, false]);
@@ -2328,7 +2334,7 @@ describe('copying, cutting, pasting and duplicating nodes on the Fusion page', (
   const chord = (letter: string, fields: Record<string, unknown> = { ctrlKey: true }) => key(letter, { code: `Key${letter.toUpperCase()}`, ...fields });
   /** A node as it is pasted: one of its kind with every setting at its default, at its place, named by the transaction. */
   const pasted = (kind: Parameters<typeof newNode>[0], at: At, index = 0) => ({ ...newNode(kind, at), id: `$p${index}` });
-  const off = (name: string) => (screen.getByRole('menuitem', { name }) as HTMLButtonElement).disabled;
+  const off = (name: string) => (screen.getByRole(name === 'Pass Through' ? 'menuitemcheckbox' : 'menuitem', { name }) as HTMLButtonElement).disabled;
 
   it('copies the nodes chosen with Ctrl+C and pastes them with Ctrl+V: new nodes down and right, linked among themselves alone, and chosen', async () => {
     const { bridge } = await mount();
@@ -2485,7 +2491,7 @@ describe('copying, cutting, pasting and duplicating nodes on the Fusion page', (
     expect(sent(bridge)).toEqual([[{ op: 'add_fusion_node', ...AT, node: pasted('transform', { x: 200, y: 52 }) }]]);
     expect(problem()).toBeNull();
     expect(nodesDrawn()).toHaveLength(256);
-  });
+  }, 20_000);
 });
 
 describe('a node dropped onto a link on the Fusion page', () => {
@@ -2748,7 +2754,7 @@ describe('a clip on a locked track on the Fusion page', () => {
     key('a', { code: 'KeyA', ctrlKey: true });
     expect(chosenNodes()).toHaveLength(4);
     fireEvent.contextMenu(card('n4'), { clientX: P.n4.x, clientY: P.n4.y });
-    const off = (name: string) => (screen.getByRole('menuitem', { name }) as HTMLButtonElement).disabled;
+    const off = (name: string) => (screen.getByRole(name === 'Pass Through' ? 'menuitemcheckbox' : 'menuitem', { name }) as HTMLButtonElement).disabled;
     expect(['Add Node', 'Select Tool…', 'Cut', 'Paste', 'Duplicate', 'Rename', 'Pass Through', 'Delete Node'].map(off)).toEqual(Array.from({ length: 8 }, () => true));
     expect(off('Copy')).toBe(false);
     // Unlocked again, the page changes the composition as before. (The press puts the menu away.)

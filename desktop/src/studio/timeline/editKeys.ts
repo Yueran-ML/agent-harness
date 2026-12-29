@@ -40,6 +40,9 @@ export type EditAction =
   | { kind: 'zoom'; direction: -1 | 1 };
 
 /** Classify first so modified shortcuts cannot fall through to their unmodified tool or fit key. */
+export const clipShortcuts = {
+  cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', lift: 'Backspace', ripple: 'Delete',
+} as const;
 export function editKey(key: Key): EditAction | null {
   if (key.composing || key.repeat && !key.key.startsWith('Arrow')) return null;
   // With Option a Mac types another sign for a letter (⌥X types ≈, and ⌥⌘L types ¬), so there a letter held with Option is known
@@ -55,7 +58,7 @@ export function editKey(key: Key): EditAction | null {
     if (!control && key.shift) return { kind: 'gain', delta: direction > 0 ? 3 : -3 };
   }
   if (control) {
-    // Ctrl+Alt+L links the clips chosen, or unlinks them (Linked Clips, Reference Manual 20, pp. 771, 1097).
+    // Ctrl+Alt+L links the selected clips, or unlinks them (Linked Clips, Reference Manual 20, pp. 771, 1097).
     if (value === 'l' && key.alt && !key.shift) return { kind: 'link' };
     if (key.alt) return null;
     // Ctrl with an arrow key moves the choice from clip to clip, whatever the playhead does; a key held down goes on.
@@ -70,7 +73,7 @@ export function editKey(key: Key): EditAction | null {
     if (key.shift) return null;
     if (value === 'b' || value === '\\') return { kind: 'blade' };
     if (value === 't') return { kind: 'transition' };
-    // Ctrl+R shows the Retime Controls of the clips chosen, or puts them away (Clip › Retime Controls, Reference Manual 20, p. 1074).
+    // Ctrl+R shows the Retime Controls of the selected clips, or puts them away (Clip › Retime Controls, Reference Manual 20, p. 1074).
     if (value === 'r') return { kind: 'retime' };
     return null;
   }
@@ -104,8 +107,8 @@ export function editKey(key: Key): EditAction | null {
     case 'Escape': return { kind: 'cancel' };
     // As DaVinci Resolve has them: Backspace (Delete on a Mac) lifts and leaves a gap; Delete
     // (Forward Delete on a Mac), like Shift with either, ripple deletes.
-    case 'Backspace': return { kind: 'delete', ripple: false };
-    case 'Delete': return { kind: 'delete', ripple: true };
+    case clipShortcuts.lift: return { kind: 'delete', ripple: false };
+    case clipShortcuts.ripple: return { kind: 'delete', ripple: true };
     case 'F9': return { kind: 'place', edit: 'insert' };
     case 'F10': return { kind: 'place', edit: 'overwrite' };
     case 'F11': return { kind: 'place', edit: 'replace' };
@@ -166,7 +169,7 @@ export type EditResult =
   /** The key was for this page, and there is nothing to do: a transition of that kind and length is there already. */
   | { kind: 'none' }
   /**
-   * Nothing is sent, and the page says why: the clips chosen are all on locked tracks, or Ctrl+T
+   * Nothing is sent, and the page says why: the selected clips are all on locked tracks, or Ctrl+T
    * finds no two clips that meet at the playhead (on the target tracks) or at a clip chosen.
    */
   | { kind: 'refused'; reason: 'locked' | 'no_edit_at_playhead' | 'no_edit_chosen' };
@@ -210,16 +213,25 @@ export function threePoint(timeline: Timeline, source: NonNullable<EditContext['
     return { at: marks.in ?? frame, material };
   }
   const end = media.mark_out?.ticks ?? media.facts.duration.ticks;
+  // Subtract absolute frame numbers when the source Out lies on a frame boundary.
+  // Otherwise keep sub-frame offsets (notably for sound).
+  const backtime = (frames: number): Time => {
+    const unit = BigInt(scale) * BigInt(timeline.rate.den);
+    const num = BigInt(timeline.rate.num);
+    const last = ((BigInt(end) + 1n) * num - 1n) / unit;
+    if (last * unit / num === BigInt(end)) return sourceTime(Number(last) - frames, timeline.rate, scale);
+    return { ticks: Math.max(0, end - sourceSpan(frames, timeline.rate, scale)), scale };
+  };
   if (marks.in !== null && marks.out !== null && marks.out > marks.in) {
     material.length = marks.out - marks.in;
-    if (!media.mark_in && media.mark_out && !still) material.from = { ticks: Math.max(0, end - sourceSpan(material.length, timeline.rate, scale)), scale };
+    if (!media.mark_in && media.mark_out && !still) material.from = backtime(material.length);
     return { at: marks.in, material };
   }
   if (marks.in === null && marks.out !== null) {
     const length = materialLength(media, timeline.rate);
     if (length <= marks.out) return { at: marks.out - length, material };
     material.length = marks.out;
-    if (!still) material.from = { ticks: Math.max(0, end - sourceSpan(marks.out, timeline.rate, scale)), scale };
+    if (!still) material.from = backtime(marks.out);
     return { at: 0, material };
   }
   return { at: marks.in ?? frame, material };
@@ -240,11 +252,11 @@ export function nearestCut(timeline: Timeline, frame: number): number {
   return nearestClipEdge(timeline, frame);
 }
 
-/** Two clips that meet at an edit point on a track of picture, and the transition already there. */
+/** Two clips that meet at an edit point on a video track, and the transition already there. */
 export interface Meeting { track: string; left: string; right: string; existing: Transition | null }
 
 /**
- * The edit point nearest `frame` where two clips meet on a track of picture that is not locked (of
+ * The edit point nearest `frame` where two clips meet on a video track that is not locked (of
  * two as near, the earlier), and the clips that meet there on each such track; null where none do.
  */
 export function nearestEditPoint(timeline: Timeline, frame: number): { at: number; meetings: Meeting[] } | null {
@@ -302,6 +314,23 @@ export function liftRange(timeline: Timeline, from: number, to: number): Edit[] 
   return timeline.tracks.flatMap(track => track.kind === 'subtitle' || track.locked ? [] : clearing(timeline.id, track.clips, [[from, to]], track.id));
 }
 
+export function sourceMark(action: Extract<EditAction, { kind: 'mark' }>, source: NonNullable<EditContext['source']>): Op | null {
+  const { media } = source;
+  const op: Extract<Op, { op: 'set_media' }> = { op: 'set_media', id: media.id };
+  if (action.edge === 'clear') { op.mark_in = null; op.mark_out = null; }
+  else {
+    const time = sourceTime(source.frame + (action.edge === 'out' ? 1 : 0), source.rate, media.facts.duration.scale);
+    time.ticks = Math.min(time.ticks, media.facts.duration.ticks);
+    if (action.edge === 'in') { op.mark_in = time; if (media.mark_out && compare(time, media.mark_out) >= 0n) op.mark_out = null; }
+    else { op.mark_out = time; if (media.mark_in && compare(time, media.mark_in) <= 0n) op.mark_in = null; }
+  }
+  // A mark set where it is already is no change; the engine refuses a step that changes nothing.
+  const same = (a: Time | null | undefined, b: Time | null) => (a ?? null) === null ? b === null : b !== null && compare(a!, b) === 0n;
+  if (op.mark_in !== undefined && same(op.mark_in, media.mark_in)) delete op.mark_in;
+  if (op.mark_out !== undefined && same(op.mark_out, media.mark_out)) delete op.mark_out;
+  return op.mark_in === undefined && op.mark_out === undefined ? null : op;
+}
+
 export function editCommand(action: EditAction | null, context: EditContext): EditResult | null {
   if (!action) return null;
   const { timeline, source, revision, linked, marks, frame, targets } = context;
@@ -310,20 +339,8 @@ export function editCommand(action: EditAction | null, context: EditContext): Ed
   if (action.kind === 'mark') {
     if (context.focus === 'source') {
       if (!source) return null;
-      const { media } = source;
-      const op: Extract<Op, { op: 'set_media' }> = { op: 'set_media', id: media.id };
-      if (action.edge === 'clear') { op.mark_in = null; op.mark_out = null; }
-      else {
-        const time = sourceTime(source.frame + (action.edge === 'out' ? 1 : 0), source.rate, media.facts.duration.scale);
-        time.ticks = Math.min(time.ticks, media.facts.duration.ticks);
-        if (action.edge === 'in') { op.mark_in = time; if (media.mark_out && compare(time, media.mark_out) >= 0n) op.mark_out = null; }
-        else { op.mark_out = time; if (media.mark_in && compare(time, media.mark_in) <= 0n) op.mark_in = null; }
-      }
-      // A mark set where it is already is no change; the engine refuses a step that changes nothing.
-      const same = (a: Time | null | undefined, b: Time | null) => (a ?? null) === null ? b === null : b !== null && compare(a!, b) === 0n;
-      if (op.mark_in !== undefined && same(op.mark_in, media.mark_in)) delete op.mark_in;
-      if (op.mark_out !== undefined && same(op.mark_out, media.mark_out)) delete op.mark_out;
-      return op.mark_in === undefined && op.mark_out === undefined ? null : transaction([op]);
+      const op = sourceMark(action, source);
+      return op ? transaction([op]) : null;
     }
     if (!timeline) return null;
     const next = { ...marks };
@@ -334,7 +351,7 @@ export function editCommand(action: EditAction | null, context: EditContext): Ed
   }
   if (!timeline) return null;
   const locations = clipLocations(timeline);
-  // The clips chosen, with those linked to them, that an edit may change: not those on locked
+  // The selected clips, with those linked to them, that an edit may change: not those on locked
   // tracks, which stay as they are while the rest of their group changes (Reference Manual 20,
   // pp. 762, 769). The engine refuses an edit that names one (`locked`), and basic operations would
   // change them all the same, so none is named.
@@ -344,13 +361,13 @@ export function editCommand(action: EditAction | null, context: EditContext): Ed
     return clips.length ? transaction([{ edit: 'nudge_clip_gain', timeline: timeline.id, clips, delta_db: action.delta, linked: false }]) : null;
   }
   const chosenTracks = [...new Set(selected.map(id => locations.get(id)!.track.id))];
-  // Clips chosen, all of them on locked tracks: an edit of the clips chosen does nothing, and says why.
+  // Clips chosen, all of them on locked tracks: an edit of the selected clips does nothing, and says why.
   const bySelection = ['delete', 'blade', 'speed', 'retime', 'enabled', 'link'].includes(action.kind) || (action.kind === 'transition' && !context.cut);
   if (bySelection && selected.length === 0 && lockedPartners.length > 0) return { kind: 'refused', reason: 'locked' };
   const activeTracks = Object.values(targets).filter((id): id is string => typeof id === 'string');
   if (action.kind === 'quick') {
     // One transition of the length and alignment that DaVinci Resolve gives a standard one, on each
-    // track of picture where clips meet at that edit point; one there already becomes of this kind.
+    // video track where clips meet at that edit point; one there already becomes of this kind.
     const point = nearestEditPoint(timeline, frame);
     if (!point) return null;
     return transaction(point.meetings.flatMap(meeting => effectTransaction(timeline, revision, action.transition,
@@ -419,7 +436,7 @@ export function editCommand(action: EditAction | null, context: EditContext): Ed
   if (action.kind === 'cut') {
     // The edit points are kept for the timeline: a key held down does not gather and order them at each repeat.
     const next = action.direction < 0 ? editPointBefore(timeline, frame) ?? 0 : editPointAfter(timeline, frame) ?? duration(timeline);
-    return { kind: 'seek', monitor: 'timeline', frame: Math.max(0, Math.min(duration(timeline) - 1, next)) };
+    return { kind: 'seek', monitor: 'timeline', frame: Math.max(0, Math.min(duration(timeline), next)) };
   }
   if (action.kind === 'speed') return selected.length ? { kind: 'speed', clips: selected } : null;
   if (action.kind === 'retime') return selected.length ? { kind: 'retime', clips: selected } : null;

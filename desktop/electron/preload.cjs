@@ -79,6 +79,11 @@ contextBridge.exposeInMainWorld('clavilux', {
   onLine: (callback) => subscribe('clavilux:line', callback),
   onClose: (callback) => subscribe('clavilux:closed', callback),
   onShutdown: (callback) => subscribe('clavilux:shutdown', callback),
+  zoom: (change) => ipcRenderer.invoke('clavilux:zoom', change),
+  onEditMenu: (callback) => subscribe('clavilux:edit-menu', callback),
+  editNative: (method) => ipcRenderer.send('clavilux:edit-native', method),
+  onOpenSettings: (callback) => subscribe('clavilux:open-settings', callback),
+  onStudioKey: (callback) => subscribe('clavilux:studio-key', callback),
   onFullScreen: (callback) => subscribe('clavilux:full-screen', callback),
   // A key that the page left, of those that the menu had: the shell does what the menu did.
   leftKey: (key) => ipcRenderer.invoke('clavilux:left-key', {
@@ -112,7 +117,8 @@ contextBridge.exposeInMainWorld('clavilux', {
   setLoginItem: (on) => ipcRenderer.invoke('clavilux:set-login-item', on === true),
   serviceTail: () => ipcRenderer.invoke('clavilux:service-tail'),
   showLog: () => ipcRenderer.invoke('clavilux:show-log'),
-  notify: (message) => ipcRenderer.invoke('clavilux:notify', { title: message?.title, body: message?.body }),
+  notify: (message) => ipcRenderer.invoke('clavilux:notify', { title: message?.title, body: message?.body, target: message?.target, id: message?.id }),
+  onNoticeOpen: (callback) => subscribe('clavilux:notice-open', callback),
   recentProjects: () => ipcRenderer.invoke('clavilux:recent-projects'),
   openRecent: (folder) => ipcRenderer.invoke('clavilux:open-recent', folder),
   forgetRecent: (folder) => ipcRenderer.invoke('clavilux:forget-recent', typeof folder === 'string' ? folder : ''),
@@ -121,6 +127,8 @@ contextBridge.exposeInMainWorld('clavilux', {
   services: () => ipcRenderer.invoke('clavilux:services'),
   listModels: (service) => ipcRenderer.invoke('clavilux:models', service),
   balance: (service) => ipcRenderer.invoke('clavilux:balance', service),
+  revealExport: (file) => ipcRenderer.invoke('clavilux:reveal-export', file),
+  readReasoning: () => ipcRenderer.invoke('clavilux:read-reasoning'),
   setReasoningLanguage: (language) => ipcRenderer.invoke('clavilux:reasoning-language', language),
   chooseModel: (asked) => ipcRenderer.invoke('clavilux:choose-model', { service: asked?.service, model: asked?.model }),
   chooseEffort: (asked) => ipcRenderer.invoke('clavilux:choose-effort', { service: asked?.service, effort: asked?.effort }),
@@ -211,7 +219,15 @@ contextBridge.exposeInMainWorld('clavilux', {
     call: (method, params, context) => ipcRenderer.invoke('clavilux:engine-call', {
       method, params, ...(context?.expectedSession === undefined ? {} : { expectedSession: context.expectedSession }),
     }),
+    missingMedia: (session) => ipcRenderer.invoke('clavilux:engine-missing-media', session),
+    relinkMedia: (asked) => ipcRenderer.invoke('clavilux:engine-relink-media', {
+      session: asked?.session, ids: asked?.ids, folder: asked?.folder, language: asked?.language,
+    }),
+    cancelImport: (session) => ipcRenderer.invoke('clavilux:engine-import-cancel', session),
     importFiles: (asked) => ipcRenderer.invoke('clavilux:engine-import', {
+      ...(asked?.folder === true ? { folder: true } : {}),
+      // Resolve native File handles here. A path string supplied by the renderer is never accepted.
+      ...(asked?.files ? { dropped: Array.from(asked.files, file => webUtils.getPathForFile(file)).filter(Boolean), session: asked.session } : {}),
       language: asked?.language, ...(asked?.bin === undefined ? {} : { bin: asked.bin }),
       ...(asked?.stills === true ? { stills: true } : {}), ...(asked?.rate === undefined ? {} : { rate: asked.rate }),
     }),
@@ -289,6 +305,7 @@ contextBridge.exposeInMainWorld('clavilux', {
     chooseWatermark: (asked) => ipcRenderer.invoke('clavilux:engine-watermark', { language: asked?.language }),
     reveal: (job) => ipcRenderer.invoke('clavilux:engine-reveal', { job }),
     // A root of LUTs that `luts.list` gave, which the shell opens only if the engine lists it.
+    openPluginFolder: () => ipcRenderer.invoke('clavilux:engine-open-plugin-folder'),
     openLutFolder: (folder) => ipcRenderer.invoke('clavilux:engine-open-lut-folder', { path: folder }),
     // The text files of the AI tools: read from a file chosen in the dialog of the system, and written where Save As says. The page
     // names the kind, and to write the name that Save As offers and the text; no path either way.
@@ -302,6 +319,7 @@ contextBridge.exposeInMainWorld('clavilux', {
     downloadModel: (model, options) => ipcRenderer.invoke('clavilux:models-download', {
       model, ...(options?.device === undefined ? {} : { device: options.device }),
     }),
+    activeDownloads: () => ipcRenderer.invoke('clavilux:models-active'),
     cancelModelDownload: (model) => ipcRenderer.invoke('clavilux:models-cancel', { model }),
     importModel: (model) => ipcRenderer.invoke('clavilux:models-import', { model }),
     openModelLicence: (model) => ipcRenderer.invoke('clavilux:models-licence', { model }),
@@ -315,7 +333,7 @@ contextBridge.exposeInMainWorld('clavilux', {
       stop: () => ipcRenderer.invoke('clavilux:voice-stop'),
       uninstall: () => ipcRenderer.invoke('clavilux:voice-uninstall'),
       voices: () => ipcRenderer.invoke('clavilux:voice-voices'),
-      saveVoice: (asked) => ipcRenderer.invoke('clavilux:voice-save', voiceAskedOf(asked, ['name', 'instruction', 'seed', 'reference', 'confirmed_clone'])),
+      saveVoice: (asked) => ipcRenderer.invoke('clavilux:voice-save', voiceAskedOf(asked, ['name', 'instruction', 'seed', 'reference', 'confirmed_clone', 'replace'])),
       deleteVoice: (name) => ipcRenderer.invoke('clavilux:voice-delete', { name }),
       say: (asked) => ipcRenderer.invoke('clavilux:voice-say', voiceAskedOf(asked, ['text', 'voice', 'instruction', 'reference', 'seed', 'confirmed_clone'])),
       cancel: (job) => ipcRenderer.invoke('clavilux:voice-cancel', { job }),
@@ -326,7 +344,7 @@ contextBridge.exposeInMainWorld('clavilux', {
       onEvent: (callback) => subscribe('clavilux:voice-event', callback),
     },
     viewRect: (rect, monitor) => ipcRenderer.invoke('clavilux:engine-view-rect', {
-      monitor, x: rect?.x, y: rect?.y, width: rect?.width, height: rect?.height,
+      monitor, x: rect?.x, y: rect?.y, width: rect?.width, height: rect?.height, ...(rect?.scale !== undefined ? { scale: rect.scale } : {}),
     }),
     viewShow: (shown, monitor) => ipcRenderer.invoke('clavilux:engine-view-show', { monitor, shown: shown === true }),
     // The floating window of the video scopes: opened, told whether the viewer has something loaded, and closed.

@@ -1,5 +1,6 @@
+import { ModelSetup } from '../ai/ModelSetup';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, Download } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { jobStageLabel, outcomeLabel, reasonHint, timeLeft } from '../ai/reasons';
 import type { VideoJob } from '../ai/useVideoJobs';
 import type { SceneWords } from './words';
@@ -39,9 +40,8 @@ export function JobEnded({ job, words, onDownload, test }: { job: VideoJob; word
     <p title={job.message} data-test={`${test}-ended-text`}>
       {`${jobLabels[outcomeLabel(job.outcome)]} · ${jobHints[reasonHint(failed ? job.reason : 'cancelled')]}`}
     </p>
-    {failed && job.reason === 'model' && <button type="button" className="btn" onClick={onDownload} data-test={`${test}-ended-download`}>
-      <Download size={13} aria-hidden="true" />{words.download}
-    </button>}
+    {failed && job?.reason?.startsWith('model_') && job.message && <p className="caption" lang="en">{job.message}</p>}
+    {failed && job.reason === 'model' && <ModelSetup ids={['transnetv2']} open={onDownload} test={`${test}-ended-download`} />}
   </div>;
 }
 
@@ -53,9 +53,7 @@ export function ModelNote({ installed, words, onDownload, test }: { installed: b
   if (installed !== false) return null;
   return <div className="scene-note" role="note" data-test={`${test}-model`}>
     <p>{words.hints['TransNetV2 is not installed, so the cuts are found by the classic method, which needs no model.']}</p>
-    <button type="button" className="btn" onClick={onDownload} data-test={`${test}-model-download`}>
-      <Download size={13} aria-hidden="true" />{words.download}
-    </button>
+    <ModelSetup ids={['transnetv2']} open={onDownload} test={`${test}-model-download`} />
   </div>;
 }
 

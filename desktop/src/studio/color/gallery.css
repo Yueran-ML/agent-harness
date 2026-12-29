@@ -106,7 +106,7 @@
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  font-size: 10px;
+  font-size: calc(10px * var(--type, 1));
   color: var(--moon-2);
 }
 
@@ -184,7 +184,7 @@
   position: absolute;
   left: 2px;
   top: 0;
-  font-size: 9px;
+  font-size: calc(9px * var(--type, 1));
   font-weight: 600;
   color: var(--moon-1);
   text-shadow: 0 0 2px var(--ink-0);
@@ -199,7 +199,7 @@
   margin: 0;
   padding: var(--s1) var(--s2);
   font-size: var(--text-caption);
-  color: var(--danger, var(--accent));
+  color: var(--bad);
 }
 
 .gallery-notice {
@@ -266,5 +266,5 @@
 
 /* The clip of a timeline wipe: outlined in blue (p. 3261), the current one in orange. */
 .color-thumb[data-reference] .color-thumb-frame {
-  border-color: var(--info, #4a90e2);
+  border-color: var(--accent);
 }

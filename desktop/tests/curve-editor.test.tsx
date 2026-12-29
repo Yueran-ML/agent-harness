@@ -62,7 +62,7 @@ describe('the curve editor', () => {
   it('lists the settings, those with keys first and shown, and draws the curve and the keys of each one shown', () => {
     const param: Param = { keys: three };
     mount([curveOf(Y, 'Position Y', 0.5), curveOf(X, 'Position X', param)]);
-    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    const boxes = screen.getAllByRole('checkbox').filter(box => box.hasAttribute('aria-label')) as HTMLInputElement[];
     expect(boxes.map(box => [box.getAttribute('aria-label'), box.checked])).toEqual([['Position X', true], ['Position Y', false]]);
     // The one curve shown is fitted to its keys, and is the path of the setting.
     expect(lineOf(X)!.getAttribute('d')).toBe(curvePath(param, fitView([param]), rect));
@@ -71,10 +71,10 @@ describe('the curve editor', () => {
     expect(document.querySelectorAll(`.curve-key[data-curve="${X}"]`)).toHaveLength(3);
     expect(chosen()).toEqual([]);
     expect(document.querySelector('.curve-editor-playhead')!.getAttribute('data-frame')).toBe('20');
-    // A setting of one number is level, once its box is ticked; the curve with keys stays the one edited.
+    // A setting of one number is level, once its box is ticked; the new curve becomes active.
     fireEvent.click(boxes[1]);
     expect(lineOf(Y)!.getAttribute('d')).toBe(curvePath(0.5, { ...fitView([param, 0.5]), ...{ low: fitView([0.5]).low, high: fitView([0.5]).high } }, rect));
-    expect(lineOf(Y)!.getAttribute('data-active')).toBe('false');
+    expect(lineOf(Y)!.getAttribute('data-active')).toBe('true');
     fireEvent.click(boxes[0]);
     expect(lineOf(X)).toBeNull();
   });
@@ -384,10 +384,10 @@ describe('the curve editor', () => {
     const { onSeek } = mount([curveOf(X, 'Position X', { keys: three })]);
     const second = at(X, 1);
     fireEvent.pointerDown(graph(), pointer({ clientX: second.clientX, clientY: 6 }));
-    expect(onSeek.mock.calls).toEqual([[40]]);
+    expect(onSeek.mock.calls).toEqual([[40, true]]);
     fireEvent.pointerMove(graph(), pointer({ clientX: at(X, 2).clientX, clientY: 90 }));
-    expect(onSeek.mock.calls).toEqual([[40], [80]]);
     fireEvent.pointerUp(graph(), pointer({ clientX: at(X, 2).clientX, clientY: 90 }));
+    expect(onSeek.mock.calls).toEqual([[40, true], [80, false]]);
     expect(chosen()).toEqual([]);
     // No playhead is drawn where there is none.
     cleanup();
@@ -423,10 +423,10 @@ describe('the curve editor', () => {
     rerender(<CurveEditor curves={[curveOf(X, 'Position X', { keys: [key(0, 0), key(80, 0)] })]} {...props} />);
     expect(chosen()).toEqual([]);
     expect((screen.getByRole('button', { name: 'Hold' }) as HTMLButtonElement).disabled).toBe(true);
-    // And where the setting has no keys any more, nothing of it is drawn.
+    // The selected curve stays visible as a constant when its last key is removed.
     rerender(<CurveEditor curves={[curveOf(X, 'Position X', 0.25)]} {...props} />);
     expect(document.querySelectorAll('.curve-key')).toHaveLength(0);
-    expect(lineOf(X)).toBeNull();
+    expect(lineOf(X)).not.toBeNull();
   });
 
   it('changes nothing where it may not, though keys can be chosen and copied', () => {
@@ -479,7 +479,7 @@ describe('the Curve Editor of the Edit page', () => {
     expect(screen.getByRole('group', { name: 'Curve Editor · Interview' })).toBeDefined();
     // The ten settings of the transform and the crop, the one with keys first and shown; and after them the two Retime curves of a clip of
     // media, hidden while the clip has no speed points (`retime-curves.test.tsx`).
-    const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    const boxes = screen.getAllByRole('checkbox').filter(box => box.hasAttribute('aria-label')) as HTMLInputElement[];
     expect(boxes.map(box => box.getAttribute('aria-label'))).toEqual(['Position X', 'Zoom', 'Position Y', 'Rotation angle', 'Opacity',
       'Crop left', 'Crop right', 'Crop top', 'Crop bottom', 'Softness', 'Retime Frame', 'Retime Speed']);
     expect(boxes.map(box => box.checked)).toEqual([true, ...Array.from({ length: 11 }, () => false)]);
@@ -606,12 +606,13 @@ describe('the Curve Editor of the Edit page', () => {
     fireEvent.pointerDown(graph(), pointer({ clientX: at(X, 1).clientX, clientY: 6 }));
     fireEvent.pointerUp(graph(), pointer({ clientX: at(X, 1).clientX, clientY: 6 }));
     // The picture 40 is shown at frame 50 of the timeline.
-    expect(onSeek.mock.calls).toEqual([[50, false]]);
+    expect(onSeek.mock.calls).toEqual([[50, true], [50, false]]);
     cleanup();
     // Backward, it is shown at frame 29.
     const back = wire([keyed(quarter, { reverse: true })]);
     fireEvent.pointerDown(graph(), pointer({ clientX: at(X, 1).clientX, clientY: 6 }));
-    expect(back.onSeek.mock.calls).toEqual([[29, false]]);
+    fireEvent.pointerUp(graph(), pointer({ clientX: at(X, 1).clientX, clientY: 6 }));
+    expect(back.onSeek.mock.calls).toEqual([[29, true], [29, false]]);
   });
 
   it('shows a clip on a locked track and changes nothing of it', async () => {

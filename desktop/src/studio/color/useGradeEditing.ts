@@ -29,7 +29,8 @@ export interface GradeEditing {
   setProblem: (problem: string | null) => void;
 }
 
-export function useGradeEditing({ bridge, revision, session, defaultNode = null, grade = null, target = null }: {
+export function useGradeEditing({ bridge, revision, session, defaultNode = null, grade = null, target = null, overrides }: {
+  overrides?: Partial<Record<string, string>>;
   bridge: Pick<EngineBridge, 'call'>;
   revision: number;
   session: number;
@@ -41,37 +42,23 @@ export function useGradeEditing({ bridge, revision, session, defaultNode = null,
 }): GradeEditing {
   const words = useWords().hint.studio;
   const [problem, setProblem] = useState<string | null>(null);
-  const now = useRef({ bridge, revision, session, words, defaultNode, grade, target });
-  now.current = { bridge, revision, session, words, defaultNode, grade, target };
-  const busy = useRef(false);
-  const queued = useRef<HistoryMethod[]>([]);
+  const now = useRef({ bridge, revision, session, words, defaultNode, grade, target, overrides });
+  now.current = { bridge, revision, session, words, defaultNode, grade, target, overrides };
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  useEffect(() => { setProblem(null); queued.current = []; }, [session]);
+  useEffect(() => { setProblem(null);  }, [session]);
 
   const send = useCallback(async (method: 'transaction.apply' | HistoryMethod, params?: Record<string, unknown>, then?: (applied: Applied) => void,
     failed?: () => void) => {
-    if (busy.current) {
-      if (method !== 'transaction.apply') queued.current.push(method);
-      else if (live.current) setProblem(now.current.words.edit.pending);
-      failed?.();
-      return;
-    }
     const asked = now.current;
-    busy.current = true;
     setProblem(null);
     try {
       const answer = await callEngine(asked.bridge, method, params, { expectedSession: asked.session });
       if (then && live.current && asked.session === now.current.session) then(answer as Applied);
     } catch (error) {
-      queued.current = [];
       failed?.();
-      if (live.current && asked.session === now.current.session) setProblem(refusalText(error, now.current.words));
-    } finally {
-      busy.current = false;
+      if (live.current && asked.session === now.current.session) setProblem(refusalText(error, now.current.words, now.current.overrides));
     }
-    const next = queued.current.shift();
-    if (next && live.current && asked.session === now.current.session) void send(next);
   }, []);
 
   const run = useCallback((asked: Worked, then?: (applied: Applied) => void, failed?: () => void) => {

@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 
 import clavilux
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 from clavilux.tools import ToolFailure
 
 __all__ = ["DUCKDUCKGO", "ENGINES", "Engine", "Result", "search"]
@@ -140,12 +140,14 @@ async def search(
     Raises:
         ToolFailure: The search could not be made, and the text says why.
     """
+    if engine != "duckduckgo" and not (key and key.strip()):
+        raise ToolFailure(f"Configure a {engine} API key before searching.", code="NO_KEY")
     address = ENGINES[engine]
     async with httpx.AsyncClient(
         timeout=seconds,
         headers={"User-Agent": f"Mozilla/5.0 (compatible; Clavilux/{clavilux.__version__})"},
         transport=transport,
-        proxy=None if transport is not None else proxy_for(address, env),
+        **http_options(address, env, transport),
     ) as client:
         try:
             if engine == "duckduckgo":
@@ -181,7 +183,16 @@ async def search(
             code="HTTP_ERROR",
         )
     if engine == "duckduckgo":
-        return _of_duckduckgo(response.text, most)
+        results = _of_duckduckgo(response.text, most)
+        if not results and not any(
+            marker in response.text.lower() for marker in ("no-results", "no results found")
+        ):
+            raise ToolFailure(
+                "DuckDuckGo returned an unreadable page or a verification prompt. "
+                "Retry later or use another search provider.",
+                code="SEARCH_UNAVAILABLE",
+            )
+        return results
     try:
         said: object = response.json()
     except ValueError:

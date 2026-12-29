@@ -10,12 +10,14 @@ Another program, such as the desktop application, changes the choice with a docu
 that holds ``model`` and ``effort`` and nothing else. ``null`` follows what holds for all.
 """
 
+import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Literal, get_args
 
 from clavilux.llm.credentials import sendable
 
-__all__ = ["EFFORTS", "Effort", "chosen", "is_a_choice"]
+__all__ = ["EFFORTS", "Effort", "chosen", "is_a_choice", "provider"]
 
 Effort = Literal["default", "off", "low", "high", "max"]
 """How hard the model thinks: as the service has it by default, not at all, or so much."""
@@ -25,6 +27,13 @@ EFFORTS: tuple[Effort, ...] = get_args(Effort)
 
 _LONGEST_MODEL = 200
 """How long the id of a model may be, and more than any is."""
+
+
+def provider(home: Path) -> str | None:
+    """Keep the assistant model bound to its service. None selects the bundled default."""
+    from clavilux.apps import setup
+
+    return os.getenv("CLAVILUX_PROVIDER") or setup.chosen(home).use
 
 
 def is_a_choice(given: Mapping[str, object]) -> bool:

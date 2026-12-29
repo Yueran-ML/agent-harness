@@ -200,6 +200,7 @@ impl Highlight {
         if alone {
             let mut kept = shown.iter();
             scene.layers.retain(|_| *kept.next().unwrap_or(&false));
+            scene.dissolves.clear();
             let mut kept = shown.iter();
             clips.retain(|_| *kept.next().unwrap_or(&false));
             for layer in &mut scene.layers {

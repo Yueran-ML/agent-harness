@@ -167,6 +167,8 @@ struct State {
     last: Option<Instant>,
     /// How many saves in a row have failed.
     failures: u32,
+    /// Snapshot retries back off independently of the journal's regular writes.
+    failed_at: Option<Instant>,
     /// How many times the project was written whole.
     saves: u64,
     /// Cost of the last successful whole write; unknown until this saver has made one.
@@ -189,6 +191,8 @@ struct Work {
     entries: Vec<Vec<u8>>,
     /// Whether it is to be written whole.
     whole: bool,
+    /// A snapshot may be of a revision that is already safe in the journal.
+    journaled: bool,
 }
 
 /// What came of a save, as far as it went.
@@ -226,12 +230,14 @@ impl State {
                 project,
                 entries,
                 whole,
+                journaled: false,
             });
         }
         Some(Work {
             project: self.journaled.take()?,
             entries: Vec::new(),
             whole: true,
+            journaled: true,
         })
     }
 }
@@ -255,6 +261,7 @@ impl Shared {
             project,
             entries,
             whole,
+            journaled,
         } = work;
         let mut saving = Saving {
             shared: self,
@@ -262,7 +269,10 @@ impl Shared {
             outcome: Outcome::default(),
             failed: true,
         };
-        let mut outcome = Outcome::default();
+        let mut outcome = Outcome {
+            journaled,
+            ..Outcome::default()
+        };
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
             self.keep(&saving.project, &entries, whole, &mut outcome)
         }))
@@ -289,10 +299,15 @@ impl Shared {
         whole: bool,
         outcome: &mut Outcome,
     ) -> Result<(), StoreError> {
-        if !whole {
+        // Even a forced snapshot may fail to replace the project file. Keep any pending
+        // operations first, so that a failure there does not lose this revision.
+        if !entries.is_empty() {
             let appended = self.append(entries);
             outcome.journaled = appended != Appended::Not;
-            if appended == Appended::Kept {
+            if !whole
+                && (appended == Appended::Kept
+                    || (appended == Appended::Full && self.lock().snapshot_due))
+            {
                 return Ok(());
             }
         }
@@ -368,13 +383,24 @@ impl Drop for Saving<'_> {
         }
         if self.failed {
             state.failures = state.failures.saturating_add(1);
-            state.whole = true;
-            state.entries.clear();
-            if state.pending.is_none() && !state.stop {
-                state.pending = Some(Arc::clone(&self.project));
+            state.failed_at = Some(Instant::now());
+            if self.outcome.journaled {
+                // Subsequent records still start at the revision on disk. Keep any that
+                // arrived while the snapshot was being written, in order.
+                state.snapshot_due = true;
+            } else {
+                state.whole = true;
+                state.entries.clear();
+                if state.pending.is_none() && !state.stop {
+                    state.pending = Some(Arc::clone(&self.project));
+                }
             }
-        } else {
+            if state.stop {
+                state.journaled = None;
+            }
+        } else if self.outcome.whole {
             state.failures = 0;
+            state.failed_at = None;
         }
         drop(state);
         self.shared.changed.notify_all();
@@ -464,6 +490,45 @@ impl Saver {
         report: impl FnMut(StoreError) + Send + 'static,
         write: Box<Writer>,
     ) -> io::Result<Saver> {
+        let mut report = report;
+        Self::with_events(
+            store,
+            (period, quick),
+            limits,
+            move |status| {
+                if let Err(error) = status {
+                    report(error);
+                }
+            },
+            write,
+        )
+    }
+
+    /// Report each background save failure, and a single success when a snapshot
+    /// subsequently succeeds.
+    ///
+    /// # Errors
+    /// The saving thread could not be started.
+    pub fn reporting(
+        store: Store,
+        report: impl FnMut(Result<(), StoreError>) + Send + 'static,
+    ) -> io::Result<Saver> {
+        Self::with_events(
+            store,
+            (SAVE_PERIOD, QUICK_SNAPSHOT_IDLE),
+            Limits::default(),
+            report,
+            Box::new(Store::save),
+        )
+    }
+
+    fn with_events(
+        store: Store,
+        (period, quick): (Duration, Duration),
+        limits: Limits,
+        report: impl FnMut(Result<(), StoreError>) + Send + 'static,
+        write: Box<Writer>,
+    ) -> io::Result<Saver> {
         let shared = Arc::new(Shared {
             store,
             write,
@@ -478,6 +543,7 @@ impl Saver {
                 saving: false,
                 last: None,
                 failures: 0,
+                failed_at: None,
                 saves: 0,
                 whole_took: None,
                 snapshot_due: false,
@@ -592,7 +658,6 @@ impl Saver {
             .is_some_and(|took| took < Duration::from_secs(1))
             && (state.pending.is_some() || state.journaled.is_some())
         {
-            state.whole = true;
             state.snapshot_due = true;
             drop(state);
             self.shared.changed.notify_all();
@@ -641,20 +706,26 @@ impl Drop for Saver {
 /// then keep the latest project; write whole the project that only the journal holds once
 /// nothing has changed for a while; until the saver is dropped and there is nothing left to
 /// save.
-fn run(shared: &Shared, period: Duration, mut report: impl FnMut(StoreError)) {
+fn run(shared: &Shared, period: Duration, mut report: impl FnMut(Result<(), StoreError>)) {
     let mut state = shared.lock();
     loop {
         if state.saving {
             state = shared.wait(state);
             continue;
         }
+        let retry = state
+            .failed_at
+            .map(|last| last + period.saturating_mul(1 << state.failures.min(MOST_DOUBLINGS)));
         if !state.stop {
             // When what there is to keep is due: a project that has not been kept, a period
             // after the last save, or later where saving keeps failing; the one that only the
             // journal holds, a while after the last change.
             let due = if state.pending.is_some() {
-                let wait = period.saturating_mul(1 << state.failures.min(MOST_DOUBLINGS));
-                state.last.map(|last| last + wait)
+                if state.whole && retry.is_some() {
+                    retry
+                } else {
+                    state.last.map(|last| last + period)
+                }
             } else if state.journaled.is_some() {
                 let idle = if shared.limits == Limits::default()
                     && state
@@ -666,7 +737,7 @@ fn run(shared: &Shared, period: Duration, mut report: impl FnMut(StoreError)) {
                     shared.limits.idle
                 };
                 if state.snapshot_due {
-                    None
+                    retry
                 } else {
                     state.told.map(|told| told + idle)
                 }
@@ -689,15 +760,18 @@ fn run(shared: &Shared, period: Duration, mut report: impl FnMut(StoreError)) {
             return;
         };
         // As the saver ends, what is left is written whole.
-        work.whole |= state.stop;
+        let recovering = state.failures != 0;
+        work.whole |=
+            state.stop || (state.snapshot_due && retry.is_none_or(|time| time <= Instant::now()));
         state.saving = true;
         state.last = Some(Instant::now());
         drop(state);
         // A panic of `report` must not end the thread, or what is left would not be saved when
         // the saver is dropped; the hook of panics has already written it out. A panic of the
         // save is made an error by `save`.
-        if let Err(error) = shared.save(work) {
-            let _ = panic::catch_unwind(AssertUnwindSafe(|| report(error)));
+        let result = shared.save(work);
+        if result.is_err() || (recovering && shared.lock().failures == 0) {
+            let _ = panic::catch_unwind(AssertUnwindSafe(|| report(result)));
         }
         state = shared.lock();
     }
@@ -1010,6 +1084,45 @@ mod tests {
         assert_eq!(Arc::strong_count(&third), 1);
         assert_eq!(saved(dir.path()), *third);
         assert_eq!(third.timelines[0].name, "Third");
+    }
+
+    #[test]
+    fn a_failed_snapshot_preserves_the_journal_and_following_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        let mut history = clavilux_model::History::new(Project::sample());
+        store.save(history.project()).unwrap();
+        let saver = Saver::with_write(
+            store,
+            Duration::from_secs(3600),
+            |_| {},
+            Box::new(|store, _| {
+                Err(StoreError::Panicked {
+                    path: store.project_path(),
+                    message: "snapshot locked".into(),
+                })
+            }),
+        )
+        .unwrap();
+        for id in ["c1", "c2"] {
+            let change = history
+                .apply(
+                    vec![Op::RemoveClip {
+                        timeline: "t1".into(),
+                        id: id.into(),
+                    }],
+                    "desktop",
+                )
+                .unwrap();
+            saver.committed(history.snapshot(), change.next_id, &change.done);
+            assert!(saver.flush().is_err());
+            // Retry the same journaled snapshot without appending the same edit twice.
+            assert!(saver.flush().is_err());
+            assert_eq!(Store::open(dir.path()).unwrap().1, *history.project());
+        }
+        assert_eq!(saver.appends(), 2);
+        drop(saver);
+        assert_eq!(Store::open(dir.path()).unwrap().1, *history.project());
     }
 
     #[test]

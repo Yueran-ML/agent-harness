@@ -27,7 +27,7 @@ import {
   type Monitor, type PointerButton, type PointerCursor, type ViewInputEvent,
 } from './engine';
 import { viewShownOver } from './useViewerRect';
-import { WHEEL_UNITS } from './wheel';
+import { pinchZoom, WHEEL_UNITS } from './wheel';
 
 /** What of the engine the pointer over the viewer needs. */
 export type PointerBridge = Pick<EngineBridge, 'call' | 'onEvent'>;
@@ -394,6 +394,11 @@ export function useViewerPointer(viewer: RefObject<HTMLElement | null>, bridge: 
       contact = null;
       tell({ kind: 'cancel', buttons: [], ...where(event), ...NO_KEYS, pen: penOf(event) });
     };
+    const pointerLeave = (event: PointerEvent) => {
+      if (taken !== null && pressed === 0 && contact === null) {
+        tell({ kind: 'leave', buttons: [], ...where(event), ...keys(event) });
+      }
+    };
     const pointerCancel = (event: PointerEvent) => {
       lastType = event.pointerType || 'mouse';
       cancel(event);
@@ -412,7 +417,8 @@ export function useViewerPointer(viewer: RefObject<HTMLElement | null>, bridge: 
       keep(event);
       // Shift turns a wheel sideways on macOS; on Windows it is told as the wheel with Shift held.
       const turned = event.deltaY === 0 && event.shiftKey ? event.deltaX : event.deltaY;
-      wheelRest += -turned * (WHEEL_UNITS[event.deltaMode] ?? WHEEL_UNITS[0]);
+      const pinch = pinchZoom(event);
+    wheelRest += pinch === null ? -turned * (WHEEL_UNITS[event.deltaMode] ?? WHEEL_UNITS[0]) : 120 * Math.log(pinch) / Math.log(1.1);
       const delta = Math.trunc(wheelRest);
       if (delta === 0) return;
       wheelRest -= delta;
@@ -449,6 +455,8 @@ export function useViewerPointer(viewer: RefObject<HTMLElement | null>, bridge: 
         if (on) window.addEventListener(type, listener, options);
         else window.removeEventListener(type, listener, options);
       }
+      if (on) element.addEventListener('pointerleave', pointerLeave);
+      else element.removeEventListener('pointerleave', pointerLeave);
       if (on) element.addEventListener('lostpointercapture', lostCapture as EventListener);
       else element.removeEventListener('lostpointercapture', lostCapture as EventListener);
     };

@@ -590,9 +590,14 @@ impl ScopeSettings {
 
 fn check_signal(signal: &Signal) -> Result<(), String> {
     let [kr, kg, kb] = signal.luma;
-    if !(kr > 0.0 && kr <= 0.5 && kb > 0.0 && kb <= 0.5 && kg.is_finite() && 1.0 - kr - kb >= 0.0) {
+    if !(kr > 0.0
+        && kr <= 0.5
+        && (-0.5..=0.5).contains(&kb)
+        && kg.is_finite()
+        && 1.0 - kr - kb >= 0.0)
+    {
         return Err(format!(
-            "luma coefficients {:?}: red and blue are from 0 to 0.5, and leave green some",
+            "invalid working-space luma coefficients {:?}",
             signal.luma
         ));
     }

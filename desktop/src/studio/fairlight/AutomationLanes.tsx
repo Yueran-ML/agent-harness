@@ -1,4 +1,6 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { automationDescription } from './words';
+import { AudioProblem } from '../fairlight/AudioProblem';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import type { EngineBridge } from '../../bridge';
 import {
   callEngine, type AutomationArm, type AutomationParameter, type Lane, type LanePoint, type Lanes, type LanesOf, type Timeline,
@@ -209,7 +211,7 @@ export function AutomationLane(props: Props) {
   const [selectedAt, setSelectedAt] = useState<number[]>([]), [range, setRange] = useState<[
     number,
     number
-  ] | null>(null), [preview, setPreview] = useState<Lane | null>(null), [clear, setClear] = useState(false), [pointMenu, setPointMenu] = useState<{ index: number; x: number; y: number } | null>(null), [hint, setHint] = useState<string | null>(null), [temporaryPencil, setTemporaryPencil] = useState(false);
+  ] | null>(null), [preview, setPreview] = useState<Lane | null>(null), [clear, setClear] = useState<{x: number; y: number} | null>(null), [pointMenu, setPointMenu] = useState<{ index: number; x: number; y: number } | null>(null), [hint, setHint] = useState<string | null>(null), [temporaryPencil, setTemporaryPencil] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
   const [parameterMenuAt, setParameterMenuAt] = useState<Menu | null>(null);
   const [armMenu, setArmMenu] = useState<{ x: number; y: number } | null>(null);
@@ -226,9 +228,12 @@ export function AutomationLane(props: Props) {
   };
   const drag = useRef<{
     kind: 'point' | 'range' | 'line' | 'pencil';
+    x?: number; moved?: boolean;
     sample: number;
     y: number;
     points: number[];
+    moving?: Set<number>;
+    limit?: [number, number];
     lane?: Lane;
     delta: number;
     by: number;
@@ -250,8 +255,11 @@ export function AutomationLane(props: Props) {
   // Points are selected by where they are, so that the selection outlasts an edit (of another
   // lane, or its own nudge) for as long as the points it holds are still there.
   const tickAt = (index: number) => tickOf(lane!.points[index].at, timeline.sample_rate);
-  const selected = selectedAt.map(at => lane?.points.findIndex(p => tickOf(p.at, timeline.sample_rate) === at) ?? -1)
-    .filter(index => index >= 0);
+  const selected = useMemo(() => {
+    const byTick = new Map(lane?.points.map((point, index) => [tickOf(point.at, timeline.sample_rate), index] as const));
+    return selectedAt.map(at => byTick.get(at) ?? -1).filter(index => index >= 0);
+  }, [lane, timeline.sample_rate, selectedAt]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
   const setSelected = (indices: number[]) => setSelectedAt(indices.filter(i => lane?.points[i]).map(tickAt));
   useEffect(() => {
     const present = new Set((lane?.points ?? []).map(p => tickOf(p.at, timeline.sample_rate)));
@@ -342,8 +350,20 @@ export function AutomationLane(props: Props) {
       setSelected([]);
       setRange([at, at]);
     }
+    const moving = new Set(chosen);
+    let lo = -Number.MAX_SAFE_INTEGER, hi = Number.MAX_SAFE_INTEGER;
+    let previous = -1, next = Number.MAX_SAFE_INTEGER;
+    const ticks = points.map(point => tickOf(point.at, timeline.sample_rate));
+    for (let i = 0; i < ticks.length; i++) {
+      if (moving.has(i)) lo = Math.max(lo, previous + 1 - ticks[i]);
+      else previous = ticks[i];
+    }
+    for (let i = ticks.length - 1; i >= 0; i--) {
+      if (moving.has(i)) hi = Math.min(hi, next - 1 - ticks[i]);
+      else next = ticks[i];
+    }
     drag.current = {
-      kind, sample: at, y: event.clientY, points: chosen, lane, delta: 0, by: 0
+      kind, sample: at, y: event.clientY, x: event.clientX, points: chosen, lane, delta: 0, by: 0, moving, limit: [lo, hi]
     };
   };
   const move = (event: PointerEvent<SVGSVGElement>) => {
@@ -352,6 +372,8 @@ export function AutomationLane(props: Props) {
       return;
     event.stopPropagation();
     const at = sample(event), dy = d.y - event.clientY;
+    if (!d.moved && d.x !== undefined && Math.hypot(d.x - event.clientX, dy) < 3) return;
+    d.moved = true;
     if (d.kind === 'range') {
       const r: [
         number,
@@ -375,16 +397,11 @@ export function AutomationLane(props: Props) {
     if (path === 'fader_db')
       delta = Math.round(delta * 10) / 10;
     let by = d.kind === 'point' && d.axis !== 'y' ? at - d.sample : 0;
-    const positions = original.map(p => tickOf(p.at, timeline.sample_rate));
-    for (const i of d.points) {
-      const previous = positions.slice(0, i).map((s, j) => ({ s, j })).filter(p => !d.points.includes(p.j)).at(-1)?.s ?? -1;
-      const next = positions.map((s, j) => ({ s, j })).find(p => p.j > i && !d.points.includes(p.j))?.s ?? Number.MAX_SAFE_INTEGER;
-      by = Math.max(previous + 1 - positions[i], Math.min(next - 1 - positions[i], by));
-    }
+    if (d.limit) by = Math.max(d.limit[0], Math.min(d.limit[1], by));
     d.delta = delta;
     d.by = by;
     setHint(`${(base + delta).toFixed(2)} (${delta >= 0 ? '+' : ''}${delta.toFixed(2)})`);
-    const previewPoints = original.map((p, i) => d.points.includes(i) ? { at: sampleTime(tickOf(p.at, timeline.sample_rate) + by, timeline.sample_rate), value: positionValue(valuePosition(p.value + delta, parameter), parameter) } : p);
+    const previewPoints = original.map((p, i) => d.moving?.has(i) ? { at: sampleTime(tickOf(p.at, timeline.sample_rate) + by, timeline.sample_rate), value: positionValue(valuePosition(p.value + delta, parameter), parameter) } : p);
     if (!original.length)
       previewPoints.push({ at: sampleTime(d.sample, timeline.sample_rate), value: positionValue(valuePosition(base + delta, parameter), parameter) });
     setPreview({
@@ -439,7 +456,7 @@ export function AutomationLane(props: Props) {
     if ((command && ['a', 'x', 'c', 'v'].includes(char)) || ['delete', 'backspace', ',', '.'].includes(char)) {
       if (locked)
         return true;
-      const chosen = selected.map(i => points[i]).filter(Boolean).sort((a, b) => tickOf(a.at, timeline.sample_rate) - tickOf(b.at, timeline.sample_rate)), a = range?.[0] ?? (chosen.length ? tickOf(chosen[0].at, timeline.sample_rate) : null), b = range?.[1] ?? (chosen.length ? tickOf(chosen.at(-1)!.at, timeline.sample_rate) : null);
+      const chosen = selected.map(i => points[i]).filter(Boolean).sort((a, b) => tickOf(a.at, timeline.sample_rate) - tickOf(b.at, timeline.sample_rate)), a = range && range[1] > range[0] ? range[0] : (chosen.length ? tickOf(chosen[0].at, timeline.sample_rate) : null), b = range && range[1] > range[0] ? range[1] : (chosen.length ? tickOf(chosen.at(-1)!.at, timeline.sample_rate) : null);
       if (command && char === 'a') {
         setSelected(points.map((_, i) => i));
         return true;
@@ -460,7 +477,7 @@ export function AutomationLane(props: Props) {
         const source = laneClipboard;
         if (!source?.points.length || !parameter)
           return true;
-        const at = range?.[0] ?? Math.round(playhead.current * timeline.rate.den / timeline.rate.num * timeline.sample_rate);
+        const at = range && range[1] > range[0] ? range[0] : Math.round(playhead.current * timeline.rate.den / timeline.rate.num * timeline.sample_rate);
         // Pasted on this lane, from another lane too: its times in this timeline's samples.
         const pasted = source.points.map(p => ({
           at: sampleTime(p.at.ticks * timeline.sample_rate / source.rate + at, timeline.sample_rate),
@@ -535,14 +552,14 @@ export function AutomationLane(props: Props) {
       onContextMenu={e => {
         e.preventDefault();
         e.stopPropagation();
-        setClear(true);
+        setClear({x: e.clientX, y: e.clientY});
       }}
     >
 
       <button
         type="button"
         className="automation-parameter"
-        aria-label={`${t('Automation parameter')} ${name}`}
+        aria-label={`${t('Automation parameter')} ${name}`} title={`${t('Automation parameter')} ${name}`}
         aria-haspopup="menu"
         aria-expanded={Boolean(parameterMenuAt)}
         onClick={event => {
@@ -593,7 +610,8 @@ export function AutomationLane(props: Props) {
         <button type="button" role="menuitem" onClick={() => setArmMenu(null)}>{t('Cancel')}</button>
       </PortalMenu>}
 
-      {clear && <div role="dialog" aria-label={t('Clear Track Automation')}>
+      {clear && <PortalMenu anchor={clear} label={t('Clear Track Automation') + ' · ' + name} onClose={() => setClear(null)}>
+        <strong>{t('Clear Track Automation')} · {name}</strong>
         {(['reset', 'hold'] as const).map(then => <button
           disabled={locked}
           key={then}
@@ -601,13 +619,13 @@ export function AutomationLane(props: Props) {
             onEdit([{
               edit: 'clear_lanes', timeline: timeline.id, of, then, at: sampleTime(playhead.current * timeline.rate.den / timeline.rate.num * timeline.sample_rate, timeline.sample_rate)
             }]);
-            setClear(false);
+            setClear(null);
           }}
         >
-          {t(then === 'reset' ? 'Reset' : 'Hold')}
+          {t(then === 'reset' ? 'Clear all lanes and reset values' : 'Clear all lanes and keep current values')}
         </button>)}
-        <button onClick={() => setClear(false)}>{t('Cancel')}</button>
-      </div>}
+        <button onClick={() => setClear(null)}>{t('Cancel')}</button>
+      </PortalMenu>}
 
       {pointMenu !== null && <PortalMenu anchor={pointMenu} label={`${name} ${parameterLabel(timeline, of, path, t)}`}
         onClose={() => setPointMenu(null)}>
@@ -626,6 +644,7 @@ export function AutomationLane(props: Props) {
     {path && parameter && <svg
       ref={svg}
       tabIndex={0}
+      aria-description={automationDescription(t, live ? 'write' : preview ? 'preview' : lane?.points.length ? 'read' : null)}
       aria-label={`${name} ${parameterLabel(timeline, of, path, t)}`}
       className="automation-lane"
       style={{ left: HEADER_WIDTH + from * scale, width: (to - from) * scale, height }}
@@ -659,7 +678,8 @@ export function AutomationLane(props: Props) {
       <polyline
         points={poly(drawn)}
         fill="none"
-        stroke={live ? '#f66' : preview || lane?.points.length ? '#6ddd92' : '#aaa'}
+        strokeDasharray={live ? '8 3' : preview ? '2 2' : undefined}
+          stroke={live ? '#f66' : preview || lane?.points.length ? '#6ddd92' : '#aaa'}
         strokeWidth={2}
         pointerEvents="none"
       />
@@ -677,8 +697,8 @@ export function AutomationLane(props: Props) {
         key={i}
         cx={x(tickOf(p.at, timeline.sample_rate))}
         cy={y(p.value)}
-        r={selected.includes(i) ? 5 : 3.5}
-        fill={selected.includes(i) ? '#fff' : '#6ddd92'}
+        r={selectedSet.has(i) ? 5 : 3.5}
+        fill={selectedSet.has(i) ? '#fff' : '#6ddd92'}
         pointerEvents="all"
         onPointerDown={e => down(e, 'point', i)}
         onContextMenu={e => {
@@ -716,6 +736,6 @@ export function AutomationLane(props: Props) {
 
     {hint && <output className="automation-drag-value">{hint}</output>}
 
-    {(problem || parameterProblem) && <span role="alert" className="automation-problem">{problem || parameterProblem}</span>}
+    {(problem || parameterProblem) && <AudioProblem className="automation-problem" message={problem || parameterProblem} />}
   </div>;
 }

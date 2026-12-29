@@ -9,6 +9,7 @@ user set up would open a window of its own.
 """
 
 import base64
+import os
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-__all__ = ["Push", "described", "git_env", "remote_of"]
+__all__ = ["Push", "described", "git_env", "push_source", "remote_of", "track_push"]
 
 _ASKING = ("GIT_ASKPASS", "SSH_ASKPASS")
 """The variables that name a program for git to ask a password of."""
@@ -44,7 +45,12 @@ def git_env(base: Mapping[str, str], token: str, web: str, proxy: str | None) ->
         proxy: The proxy of the system for GitHub, or ``None``.
     """
     pair = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    env = {name: value for name, value in base.items() if name not in _ASKING}
+    env = {
+        name: value
+        for name, value in base.items()
+        if name.upper() not in _ASKING and not name.upper().startswith("GIT_")
+    }
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     settings = (
         (f"http.{web}/.extraheader", f"Authorization: Basic {pair}"),
         # No helper of the user is asked for a password that the header did not give.
@@ -135,7 +141,17 @@ def _git(git: str, where: Path, arguments: Sequence[str], env: Mapping[str, str]
     """Run git in a repository and return what it wrote, or ``None`` if it failed."""
     try:
         done = subprocess.run(
-            [git, *arguments],
+            [
+                git,
+                "--no-pager",
+                "-c",
+                "log.showSignature=false",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                f"core.hooksPath={os.devnull}",
+                *arguments,
+            ],
             cwd=where,
             env=dict(env),
             capture_output=True,
@@ -149,6 +165,35 @@ def _git(git: str, where: Path, arguments: Sequence[str], env: Mapping[str, str]
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.strip() if done.returncode == 0 else None
+
+
+def push_source(
+    git: str, where: Path, branch: str, env: Mapping[str, str], scratch: Path
+) -> tuple[str, str]:
+    """Prepare a read-only view of the objects without carrying repository settings to GitHub."""
+    tip = _git(git, where, ["rev-parse", "--verify", f"refs/heads/{branch}"], env)
+    objects = _git(
+        git, where, ["rev-parse", "--path-format=absolute", "--git-path", "objects"], env
+    )
+    if not tip or not objects or not Path(objects).is_absolute() or len(objects.splitlines()) != 1:
+        raise OSError("Cannot identify the branch tip and Git object store.")
+    tracking = _git(git, where, ["rev-parse", "--verify", f"refs/remotes/origin/{branch}"], env)
+    scratch.mkdir()
+    fmt = "sha256" if len(tip) == 64 else "sha1"
+    if _git(git, scratch, ["init", "--bare", "--template=", f"--object-format={fmt}"], env) is None:
+        raise OSError("Cannot prepare an isolated Git directory for the push.")
+    alternates = scratch / "objects" / "info" / "alternates"
+    alternates.parent.mkdir(exist_ok=True)
+    alternates.write_text(Path(objects).as_posix() + "\n", encoding="utf-8", newline="\n")
+    return tip, tracking or "0" * len(tip)
+
+
+def track_push(
+    git: str, where: Path, branch: str, tip: str, previous: str, env: Mapping[str, str]
+) -> bool:
+    """Update the remote-tracking reference only if a concurrent fetch has not changed it."""
+    args = ["update-ref", "--no-deref", f"refs/remotes/origin/{branch}", tip, previous]
+    return _git(git, where, args, env) is not None
 
 
 def described(git: str, where: Path, branch: str | None, web: str, env: Mapping[str, str]) -> Push:

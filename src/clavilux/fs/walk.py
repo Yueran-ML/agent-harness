@@ -23,7 +23,7 @@ directories, and it never asks a restriction from another thread.
 import asyncio
 from collections import deque
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from clavilux import former
@@ -34,7 +34,21 @@ from clavilux.tools import ToolFailure
 
 __all__ = ["SKIPPED", "Found", "Tally", "counted", "remarks", "walk"]
 
-SKIPPED = frozenset({".git"})
+SKIPPED = frozenset(
+    {
+        ".git",
+        "node_modules",
+        ".venv",
+        "venv",
+        "target",
+        "dist",
+        "build",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+    }
+)
 """The names of directories that a walk does not go into."""
 
 
@@ -74,6 +88,7 @@ class Tally:
     refused: int = 0
     unreadable: int = 0
     cut_short: bool = False
+    skipped: set[str] = field(default_factory=set[str])
 
 
 def counted(number: int, one: str, many: str) -> str:
@@ -88,6 +103,11 @@ def remarks(tally: Tally) -> list[str]:
     search says what it did not look at, one remark to a line.
     """
     said: list[str] = []
+    if tally.skipped:
+        said.append(
+            f"[Skipped {', '.join(sorted(tally.skipped))}. Set path to a skipped directory "
+            "to search it directly.]"
+        )
     if tally.cut_short:
         said.append(
             f"[The search stopped after {tally.entries} files and directories, so there may "
@@ -142,6 +162,8 @@ async def walk(
                 entry.name in SKIPPED
                 or (entry.name == "worktrees" and directory.path.name in former.FOLDERS)
             ):
+                if entry.name != ".git" and entry.name in SKIPPED:
+                    tally.skipped.add(entry.name)
                 continue
             if tally.entries >= limit:
                 tally.cut_short = True

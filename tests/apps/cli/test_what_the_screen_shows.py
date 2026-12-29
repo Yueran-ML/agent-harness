@@ -164,14 +164,15 @@ async def test_a_question_takes_the_place_of_the_mark_and_gives_the_typing_back(
         asking = asyncio.ensure_future(
             prompt.ask("yan", "[y/a/n]", [Text("May I?"), Text("  y  yes")])
         )
-        await stands(lambda: at.window()[:4], ["May I?", "  y  yes", "[y/a/n]", ""])
+        await stands(lambda: at.window()[:4], ["May I?", "  y  yes", "[y/a/n] + Enter", ""])
         asked_at = at.cursor()
-        at.type("x")
-        at.type("y")
+        await typed(prompt, at, "y")
+        assert not asking.done()
+        at.enter()
 
         assert await asyncio.wait_for(asking, 5) == "y"
         await stands(lambda: at.window()[:4], ["May I?", "  y  yes", "> half a thought", ""])
-        assert asked_at == (2, 8)
+        assert asked_at == (2, 16)
         assert at.window()[-1] == "the status"
         at.enter()
         assert await asyncio.wait_for(waiting, 5) == "half a thought"

@@ -475,6 +475,10 @@ class _Asked:
             # A keyring that showed nothing may hold something all the same, so it was asked.
             if there:
                 raise
+        for old_name in self._former:
+            self._still_wanted()
+            with contextlib.suppress(self._nothing_there):
+                self._vault.delete_password(old_name, provider)
         if value is not None:
             self._still_wanted()
             self._vault.set_password(self._name, provider, value)

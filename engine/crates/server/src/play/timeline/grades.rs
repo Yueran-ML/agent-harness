@@ -23,6 +23,7 @@ pub(super) fn monitor(dir: &Path) -> Worker {
         revision: 0,
         window: crate::window::Update::default(),
         frozen: 0,
+        underruns_before: 0,
         graphics: Graphics::new(),
         sources: Sources::new(Hardware::Off, Arc::new(|_, _| {})),
         grading: Grading::new(LutPlaces::with_library(dir, vec![])),
@@ -182,7 +183,7 @@ fn presentation_of_a_missing_source_frame_is_not_editable() {
 }
 
 #[test]
-fn presentation_fallback_keeps_the_original_clip_and_source_clock_across_two_cuts() {
+fn presentation_fallback_keeps_the_source_clock_within_a_clip_and_never_crosses_a_cut() {
     let Some(media) = crate::play::sources::tests::sample() else {
         return;
     };
@@ -217,18 +218,30 @@ fn presentation_fallback_keeps_the_original_clip_and_source_clock_across_two_cut
     let actual = first.layers[0].origin.media.as_ref().unwrap();
     assert_eq!(actual.decoded_frame, 14);
     assert_eq!(first.layers[0].origin.key_frame, 14);
-    // With no available readers both cuts must take the existing fallback path.
+    // Without readers, later frames of c1 may reuse its picture and original clock.
     monitor.readers.clear();
-    for (frame, destination) in [(10, "c2"), (20, "c3")] {
+    for frame in [5, 9] {
         monitor.status.frame = Some(frame);
         let snapshot = monitor.draw_inner(false, false).unwrap().unwrap();
+        assert_eq!(snapshot.timeline_frame, frame);
+        assert_eq!(snapshot.layers.len(), 1);
         let layer = &snapshot.layers[0];
-        assert_eq!(layer.clip, destination);
+        assert_eq!(layer.clip, "c1");
         assert_eq!(layer.origin.clip, "c1");
         assert_eq!(layer.origin.timeline_frame, 4);
         assert_eq!(layer.origin.key_frame, 14);
         assert_eq!(layer.origin.media.as_ref().unwrap(), actual);
         assert!(!layer.editable);
+        assert!(!snapshot.editable());
+    }
+    // Even on the same track and media, neither c2 nor c3 can show c1's picture.
+    for frame in [10, 20] {
+        monitor.status.frame = Some(frame);
+        let snapshot = monitor.draw_inner(false, false).unwrap().unwrap();
+        assert_eq!(snapshot.timeline_frame, frame);
+        assert!(snapshot.layers.is_empty());
+        assert!(!monitor.status.exact);
+        assert!(!snapshot.ready);
         assert!(!snapshot.editable());
     }
 }

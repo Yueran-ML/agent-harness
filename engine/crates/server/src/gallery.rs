@@ -234,6 +234,7 @@ pub struct Opened {
     root: PathBuf,
     index: Index,
     _lock: Lock,
+    delete_after_save: Vec<String>,
 }
 
 /// The lock folder of a gallery, taken away when it is dropped.
@@ -291,18 +292,7 @@ fn own_dir(dir: &Path) -> Result<(), Fault> {
 
 /// Write `bytes` to `path` whole: to a file beside it, then put in its place.
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), Fault> {
-    let part = path.with_extension(format!(
-        "{}.part",
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .unwrap_or_default()
-    ));
-    fs::write(&part, bytes)
-        .and_then(|()| fs::rename(&part, path))
-        .map_err(|error| {
-            let _ = fs::remove_file(&part);
-            io_fault("cannot write", path, &error)
-        })
+    crate::durable::write(path, bytes).map_err(|error| io_fault("cannot write", path, &error))
 }
 
 /// Delete `path` if it is a plain file (not a link); whether it was.
@@ -361,7 +351,7 @@ impl Opened {
         let lock = take_lock(&root)?;
         let path = root.join("gallery.json");
         let index = match read_file(&path) {
-            Some(bytes) => read_index(&bytes, &path)?,
+            Some(bytes) => read_index(&crate::durable::recover_json(&path, bytes), &path)?,
             None if path.exists() => {
                 return Err(gallery_fault(
                     &format!("{} is not a plain file", path.display()),
@@ -380,6 +370,7 @@ impl Opened {
             root,
             index,
             _lock: lock,
+            delete_after_save: Vec::new(),
         };
         let settled = opened.settle();
         if opened.first_album().is_none() {
@@ -406,7 +397,14 @@ impl Opened {
             INDEX_FORMAT_LEAST
         };
         let bytes = serde_json::to_vec_pretty(&self.index).expect("an index is written as JSON");
-        write_whole(&self.root.join("gallery.json"), &bytes)
+        let path = self.root.join("gallery.json");
+        crate::durable::write_index(&path, &bytes)
+            .map_err(|error| io_fault("cannot write", &path, &error))?;
+        // Never remove the last copy while the on-disk index still names it.
+        for id in std::mem::take(&mut self.delete_after_save) {
+            self.delete_files(&id);
+        }
+        Ok(())
     }
 
     pub fn albums(&self) -> &[Album] {
@@ -497,9 +495,7 @@ impl Opened {
             .with_data(json!({"reason": "last_album", "album": id})));
         }
         let album = self.index.albums.remove(at);
-        for still in &album.stills {
-            self.delete_files(still);
-        }
+        self.delete_after_save.extend(album.stills.iter().cloned());
         Ok(album.stills)
     }
 
@@ -592,7 +588,7 @@ impl Opened {
             .find(|album| album.stills.iter().any(|s| s == id))
             .ok_or_else(|| missing("still", id))?;
         album.stills.retain(|s| s != id);
-        self.delete_files(id);
+        self.delete_after_save.push(id.to_owned());
         Ok(())
     }
 
@@ -982,8 +978,9 @@ fn take_lock(root: &Path) -> Result<Lock, Fault> {
                         "gallery_lock_stale",
                         &json!({"path": path.to_string_lossy()}),
                     );
-                    let _ = fs::remove_dir(&path);
-                    continue;
+                    if fs::remove_dir(&path).is_ok() {
+                        continue;
+                    }
                 }
                 if start.elapsed() > LOCK_WITHIN {
                     return Err(gallery_fault(
@@ -1071,8 +1068,9 @@ pub fn list(places: &Places, album: Option<&str>) -> Result<Value, Fault> {
     };
     let mut albums = Vec::new();
     let mut memories = Value::Null;
+    let mut power_error = None;
     for kind in kinds {
-        with(places, kind, |opened| {
+        let listed = with(places, kind, |opened| {
             if let Some(album) = album {
                 opened.album_mut(album)?;
             }
@@ -1088,9 +1086,19 @@ pub fn list(places: &Places, album: Option<&str>) -> Result<Value, Fault> {
                 }
             }
             Ok(())
-        })?;
+        });
+        if let Err(fault) = listed {
+            if album.is_some() || kind != Kind::Powergrade {
+                return Err(fault);
+            }
+            power_error = Some(fault.message);
+        }
     }
-    Ok(json!({"albums": albums, "memories": memories}))
+    let mut result = json!({"albums": albums, "memories": memories});
+    if let Some(message) = power_error {
+        result["power_error"] = json!(message);
+    }
+    Ok(result)
 }
 
 /// An album as `gallery.list` tells it, with its stills.
@@ -1098,14 +1106,17 @@ fn album_json(opened: &Opened, album: &Album) -> Value {
     let stills: Vec<Value> = album
         .stills
         .iter()
-        .filter_map(|id| match opened.still(id) {
-            Ok(still) => Some(summary(&still, &album.id)),
+        .map(|id| match opened.still(id) {
+            Ok(still) => summary(&still, &album.id),
             Err(fault) => {
                 log(
                     "gallery_still_unread",
                     &json!({"still": id, "message": fault.message}),
                 );
-                None
+                json!({"id": id, "album": album.id, "unreadable": true, "message": fault.message,
+                    "name": id, "label": "", "created": "", "source": null, "level": "clip",
+                    "grades": {"clip": false, "timeline": false},
+                    "image": {"file": "", "format": "png", "width": 0, "height": 0}})
             }
         })
         .collect();

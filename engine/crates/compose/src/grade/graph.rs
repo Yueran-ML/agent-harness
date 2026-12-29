@@ -1162,6 +1162,10 @@ impl Plan {
         let Some(ai) = effect else {
             return "grade_in";
         };
+        let fill = ai.code.planes.as_slice() == [PlaneKind::Fill];
+        if fill {
+            code.push_str("    var effect_fill = 0.0;\n");
+        }
         code.push_str(
             "    var effect_key = 1.0;\n    var effect_shown = false;\n    \
              var effect_rgb = grade_in;\n",
@@ -1170,7 +1174,11 @@ impl Plan {
             ai,
             ai.code.body,
             "var rgb = grade_in;",
-            "effect_rgb = rgb;",
+            if fill {
+                "effect_rgb = rgb; effect_fill = removal_in;"
+            } else {
+                "effect_rgb = rgb;"
+            },
             code,
         );
         "effect_rgb"
@@ -1263,6 +1271,14 @@ impl Plan {
                     // effect that shows its map gives it, the corrections not done.
                     let mut first = String::new();
                     let picture = self.ai_code(s, &mut first);
+                    let key_in = if effect
+                        .as_ref()
+                        .is_some_and(|ai| ai.code.planes.as_slice() == [PlaneKind::Fill])
+                    {
+                        format!("max({key_in}, effect_fill)")
+                    } else {
+                        key_in
+                    };
                     let shown = if effect.is_some() {
                         format!(
                             "    if (effect_shown) {{\n        o{s} = effect_rgb;\n        \

@@ -23,6 +23,7 @@ import clavilux.spill.policy
 import clavilux.tools
 from clavilux import process, shells
 from clavilux.builtin_tools import read, shell
+from clavilux.guard.budget import REMAINING
 from clavilux.kernel import Context, EffectHandle
 from clavilux.llm import ToolCallBlock
 from clavilux.permissions import PERMISSIONS, Permissions
@@ -147,6 +148,25 @@ async def test_the_output_of_a_command_comes_back_with_its_exit_code(bench: Benc
 
 async def test_a_command_that_says_nothing_has_its_exit_code_alone(bench: Bench) -> None:
     assert await bench.said("exit 0") == "[exit code 0]"
+
+
+async def test_expectations_use_process_output_only(bench: Bench) -> None:
+    result = await bench.said("echo ready", expect={"equals": "ready\n"})
+    assert "specified output checks passed" in result
+    # Neither a success status nor the program's own status line counts as evidence.
+    result = await bench.said("echo ready", expect={"contains": ["[exit code 0]"]})
+    assert "[exit code 0]" in result
+    assert "[check failed: required fragment 1 missing]" in result
+
+
+async def test_invalid_check_prevents_execution(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = watched(monkeypatch)
+    result = await bench.call("echo no", expect={"typo": ["no"]})
+    assert result.error is not None
+    assert result.error.code == "INVALID_ARGS"
+    assert runs == []
 
 
 async def test_another_exit_code_than_zero_is_no_failure_of_the_call(bench: Bench) -> None:
@@ -621,6 +641,39 @@ async def test_a_command_may_run_as_long_as_the_call_says_up_to_a_limit(
     await bench.said("echo hi", **more)
 
     assert [run["timeout_seconds"] for run in runs] == [given]
+
+
+async def test_the_budget_is_read_at_execution_and_again_after_the_call(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = watched(monkeypatch)
+    seconds = iter([90, 84, 60, 55, 43, 42])
+
+    def clock(session: Session) -> float:
+        assert session is bench.session
+        return next(seconds)
+
+    bench.ctx.provide(REMAINING, clock)
+    assert "turn time left: 84.0 seconds" in await bench.said("echo a")
+    assert "turn time left: 55.0 seconds" in await bench.said("echo b", timeout_seconds=120)
+    assert "turn time left: 42.0 seconds" in await bench.said("echo c", timeout_seconds=8)
+    assert [run["timeout_seconds"] for run in runs] == [30, 60, 8]
+
+
+async def test_a_command_cannot_start_after_waiting_out_the_clock(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = watched(monkeypatch)
+    now = [9.0]
+    bench.ctx.provide(REMAINING, lambda _: now[0])
+    call = ToolCallBlock(call_id="late", name=bench.tool, arguments='{"command":"echo late"}')
+    pending = bench.tools.begin(bench.ctx, call, ToolRun("late", bench.work, bench.session))
+    await pending.authorize()
+    now[0] = 0
+    result = await pending.execute()
+    assert result.error is not None
+    assert result.error.code == "TIME_BUDGET"
+    assert not runs
 
 
 def test_the_call_is_given_longer_than_its_command_so_that_it_can_stop_what_was_started(

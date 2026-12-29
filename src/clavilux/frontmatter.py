@@ -106,8 +106,16 @@ def read(content: bytes, file: str) -> tuple[dict[object, object], str]:
     try:
         loaded = plain_yaml.load(front)
     except PlainYamlError as error:
-        why = _NOT_READ[error.kind].format(said=error.said)
-        raise FrontMatterError(f"the lines at the beginning of {file} {why}") from None
+        said = re.sub(r' in "<unicode string>", line \d+, column \d+:?', "", error.said)
+        why = _NOT_READ[error.kind].format(said=said)
+        where = f"{file}, line {error.line + 1}" if error.line is not None else str(file)
+        if error.line is not None:
+            columns = re.findall(
+                rf' in "<unicode string>", line {error.line}, column (\d+)', error.said
+            )
+            if columns:
+                where += f", column {columns[-1]}"
+        raise FrontMatterError(f"the lines at the beginning of {where} {why}") from None
     if loaded is None:
         loaded = {}
     if not isinstance(loaded, dict):

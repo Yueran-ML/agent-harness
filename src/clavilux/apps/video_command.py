@@ -22,6 +22,7 @@ from clavilux.video.apple_photos import AppleLibraryError, read_library
 from clavilux.video.apple_photos.folder import plan_folder
 from clavilux.video.apple_photos.mapping import plan_library
 from clavilux.video.editing import Editor, Subtitles, chosen_subtitles, safe_name
+from clavilux.video.edits import Rate
 from clavilux.video.engine import Engine, EngineError, not_found, program_of, unsupported
 from clavilux.video.media import MediaUnavailableError, UnreadableMediaError, located
 from clavilux.video.photo_import import BATCH, Plan, Progress, Report, import_plan
@@ -60,6 +61,16 @@ def _positive(value: str) -> int:
     return parsed
 
 
+def _import_rate(value: str) -> Rate:
+    numerator, _, denominator = value.partition("/")
+    try:
+        return Rate(num=int(numerator), den=int(denominator) if "/" in value else 1)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "use a positive frame rate such as 25 or 24000/1001"
+        ) from error
+
+
 def arguments(parser: argparse.ArgumentParser) -> None:
     """The operations of Studio, using engine ids returned by import, edit and info."""
     whats = parser.add_subparsers(dest="what", metavar="WHAT", required=True)
@@ -73,6 +84,9 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 
     imported = what("import", "import files into the media pool, without placing clips")
     imported.add_argument("paths", nargs="+", metavar="FILE")
+    imported.add_argument(
+        "--rate", type=_import_rate, help="frame rate for untagged CinemaDNG, e.g. 24000/1001"
+    )
     imported.add_argument("--bin", help="destination media bin id")
     editing = what("edit", "apply a JSON array of edits as one undo step", timeline=True)
     operations = editing.add_mutually_exclusive_group(required=True)
@@ -130,6 +144,7 @@ def arguments(parser: argparse.ArgumentParser) -> None:
         "import-photos", help="import an Apple Photos library or a folder of photos"
     )
     photos.add_argument("--workspace", metavar="DIR", required=True)
+    photos.add_argument("--language", choices=("en", "ja", "zh-CN"), default="en")
     source = photos.add_mutually_exclusive_group(required=True)
     source.add_argument("--library", metavar="DIR", help="a .photoslibrary of macOS 10.15 or later")
     source.add_argument("--folder", metavar="DIR", help="a folder, read with Apple's file rules")
@@ -155,7 +170,7 @@ async def _done(args: argparse.Namespace, cwd: Path, directory: Path) -> str:
         editor = Editor(engine)
         if args.what == "import":
             paths = await asyncio.to_thread(lambda: [Path(p).resolve() for p in args.paths])
-            return await editor.imported(paths, args.bin)
+            return await editor.imported(paths, args.bin, args.rate)
         if args.what == "edit":
             raw = (
                 await asyncio.to_thread(Path(args.file).read_text, encoding="utf-8")
@@ -173,6 +188,7 @@ async def _done(args: argparse.Namespace, cwd: Path, directory: Path) -> str:
         if args.what == "story" or (args.what == "apply" and args.fresh):
             return await editor.told(args.timeline, getattr(args, "track", None))
         if args.what == "transcribe":
+            print(f"Transcribing {args.media}…", file=sys.stderr, flush=True)
             editor.transcriber = _transcriber(args)
             _, project = await engine.project()
             item = next((m for m in project["media"] if m["id"] == args.media), None)
@@ -221,6 +237,9 @@ async def _done(args: argparse.Namespace, cwd: Path, directory: Path) -> str:
                 codec=args.codec,
                 quality=args.quality,
                 subtitle_tracks=chosen_subtitles(target, chosen),
+                told=lambda p: print(
+                    f"{p.stage or p.state} {p.frame}/{p.frames}", file=sys.stderr, flush=True
+                ),
                 replace=args.replace,
             )
         if args.what == "undo":
@@ -247,15 +266,24 @@ async def _answered(directory: Path, program: str) -> dict[str, object]:
     }
 
 
+def _failed(args: argparse.Namespace, say: Callable[[str], None], error: object) -> None:
+    if getattr(args, "json", False):
+        say(json.dumps({"error": str(error)}, ensure_ascii=False))
+    else:
+        from clavilux.apps.terminal_text import harmless
+
+        print(harmless(f"clavilux: {error}"), file=sys.stderr)
+
+
 def _engine(args: argparse.Namespace, say: Callable[[str], None]) -> int:
     program = program_of(None, os.environ.get("PATH", ""), [Path.cwd()])
     if program is None:
-        say(f"clavilux: {not_found(None)}")
+        _failed(args, say, not_found(None))
         return 2
     try:
         told = asyncio.run(_answered(Path(args.project).resolve(), program))
     except EngineError as error:
-        say(f"clavilux: {error}")
+        _failed(args, say, error)
         return 2
     if args.json:
         say(json.dumps(told, ensure_ascii=False))
@@ -308,9 +336,12 @@ def _migration_duck(args: argparse.Namespace, say: Callable[[str], None]) -> int
             raise ProjectError(not_found(None))
         result = asyncio.run(_duck_answer(workspace, program, args.timeline, args.answer == "yes"))
     except _FAILURES as error:
-        say(json.dumps({"error": str(error)}, ensure_ascii=False))
+        _failed(args, say, error)
         return 2
-    say(json.dumps(result, ensure_ascii=False))
+    if args.json:
+        say(json.dumps(result, ensure_ascii=False))
+    else:
+        say("\n".join(f"{key}: {value}" for key, value in result.items()))
     return 0
 
 
@@ -319,13 +350,21 @@ async def _photos_imported(
 ) -> Report:
     """Plan an import of photos, and take it into the project of the folder."""
     plan: Plan
+    language = getattr(args, "language", "en")
+
+    def scan(count: int) -> None:
+        told(Progress("scan", count, 0))
+
+    scan(0)
     if args.library is not None:
         library = await asyncio.to_thread(
-            read_library, args.library, include_hidden=args.hidden, people=args.people
+            read_library, args.library, include_hidden=args.hidden, people=args.people, scan=scan
         )
-        plan = await asyncio.to_thread(plan_library, library)
+        plan = await asyncio.to_thread(plan_library, library, language=language)
     else:
-        plan = await asyncio.to_thread(plan_folder, args.folder, albums=not args.no_albums)
+        plan = await asyncio.to_thread(
+            plan_folder, args.folder, albums=not args.no_albums, language=language, scan=scan
+        )
     async with await Engine.attach(
         workspace / former.folder(workspace) / "studio", program=program, client="cli"
     ) as engine:
@@ -361,11 +400,7 @@ def _import_photos(args: argparse.Namespace, say: Callable[[str], None]) -> int:
             raise ProjectError(not_found(None))
         report = asyncio.run(_photos_imported(args, workspace, program, told))
     except (*_FAILURES, AppleLibraryError) as error:
-        say(
-            json.dumps({"error": str(error)}, ensure_ascii=False)
-            if args.json
-            else f"clavilux: {error}"
-        )
+        _failed(args, say, error)
         return 2
     document = report.document()
     if args.json:
@@ -395,7 +430,7 @@ def _migrate(args: argparse.Namespace, say: Callable[[str], None]) -> int:
         if args.json:
             say(json.dumps({"error": str(error)}, ensure_ascii=False))
         else:
-            say(f"clavilux: {error}")
+            _failed(args, say, error)
         return 2
     failed = any("error" in report for report in reports)
     if args.json:
@@ -422,11 +457,7 @@ def run(args: argparse.Namespace, say: Callable[[str], None]) -> int:
     missing = unsupported()
     if missing is not None:
         # Before any engine is looked for: on this platform there is none to find.
-        say(
-            json.dumps({"error": missing})
-            if getattr(args, "json", False)
-            else f"clavilux: {missing}"
-        )
+        _failed(args, say, missing)
         return 2
     if args.what == ENGINE:
         return _engine(args, say)
@@ -439,7 +470,7 @@ def run(args: argparse.Namespace, say: Callable[[str], None]) -> int:
     try:
         said = asyncio.run(_done(args, Path.cwd(), Path(args.project).resolve()))
     except _FAILURES as error:
-        say(f"clavilux: {error}")
+        _failed(args, say, error)
         return 2
     say(said)
     return 0

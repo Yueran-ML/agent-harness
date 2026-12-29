@@ -57,7 +57,7 @@ export function PhotoInspector({
   const id = useId();
   const tabs = useRef<HTMLDivElement>(null);
   const named = (each: InspectorTab) => (each === 'beauty' ? toolWords.Beauty : labels.tabs[each]);
-  // The tabs as a keyboard knows them: the arrows go from one to the other, and are not the filmstrip's then.
+  // The tabs as a keyboard knows them: the arrows go from one to the other, and are not the videostrip's then.
   const tabKey = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
     event.preventDefault();
@@ -75,13 +75,15 @@ export function PhotoInspector({
       </button>)}
     </div>
     <div className="photo-tab-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} data-test={`inspector-panel-${tab}`}>
+      {chosen.length > 1 && (tab === 'raw' || tab === 'beauty') &&
+        <p role="note">{words.label.studio.currentPhotoOnly} · {media?.name}</p>}
       {tab === 'file'
         ? <FileTab photo={photo} media={media} picture={picture} mediaById={mediaById} chosen={chosen} reader={reader} onEdit={onEdit}
           onApply={onApply} />
         : tab === 'photo'
           ? <><PhotoTab bridge={bridge} session={session} revision={revision} photo={photo} look={look} chosen={chosen} onApply={onApply}
             onProblem={onProblem} layer={layer} onOpenInColor={onOpenInColor} />
-            <LensSection bridge={bridge} session={session} revision={revision} photo={photo} chosen={chosen} onProblem={onProblem} /></>
+            <LensSection jobs={jobs} bridge={bridge} session={session} revision={revision} photo={photo} chosen={chosen} onProblem={onProblem} /></>
           : tab === 'raw'
             ? <RawTab bridge={bridge} session={session} revision={revision} photo={photo} media={mediaById} onProblem={onProblem} />
             : tab === 'beauty'

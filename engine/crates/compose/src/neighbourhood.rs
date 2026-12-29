@@ -118,6 +118,25 @@ pub(crate) fn passes(filter: Filter, units: f32, size: (u32, u32)) -> [Pass; 2] 
     let (gaussian, [across, down]) = match filter {
         Filter::Gaussian { sigma } => (true, sigma),
         Filter::Box { radius } => (false, radius),
+        Filter::Whole => {
+            // A single output pixel centred on the source, reaching exactly as
+            // far as the first and last texel centres, in each direction.
+            let pass = |across: bool, source: (u32, u32), target| {
+                let count = if across { source.0 } else { source.1 };
+                #[allow(clippy::cast_precision_loss, reason = "texture dimensions")]
+                let reach = count.saturating_sub(1) as f32 * 0.5;
+                Pass {
+                    across,
+                    gaussian: false,
+                    reach,
+                    taps: reach.ceil(),
+                    source,
+                    target,
+                }
+            };
+            let row = (1, size.1);
+            return [pass(true, size, row), pass(false, row, (1, 1))];
+        }
     };
     let reach = |value: f32| {
         let value = if value.is_finite() {

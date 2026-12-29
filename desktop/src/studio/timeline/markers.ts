@@ -183,7 +183,7 @@ export const markerOps = {
 };
 
 /**
- * The clips chosen that the playhead is on, in the order of the tracks: those that M marks. With
+ * The selected clips that the playhead is on, in the order of the tracks: those that M marks. With
  * none, M marks the timeline (Reference Manual 20, pp. 866–867).
  */
 export function markedClips(timeline: Timeline, selected: ReadonlySet<string>, frame: number): Clip[] {

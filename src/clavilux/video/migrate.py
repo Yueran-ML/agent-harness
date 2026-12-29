@@ -132,6 +132,9 @@ async def _read(
     for asset in manifest.assets:
         paths[asset.id] = await asyncio.to_thread(_where, asset.path, directory, workspace)
         check(paths[asset.id], "read")
+        if asset.id not in main and not paths[asset.id].is_file():
+            dropped.append(f"{asset.id}: missing optional file {paths.pop(asset.id)}")
+            continue
         path = directory / "transcripts" / f"{asset.id}.json"
         if path.parent != directory / "transcripts":
             raise ProjectError(f"invalid legacy media id: {asset.id}")
@@ -258,8 +261,6 @@ def _transform(layer: Layer, asset: Asset, canvas: Canvas) -> dict[str, float]:
     if picture is None:
         raise ProjectError(f"{asset.id} has no picture")
     width, height = picture.width, picture.height
-    if abs(picture.rotation) % 180 == 90:
-        width, height = height, width
     fit = min(canvas.width / width, canvas.height / height)
     if layer.position == "full":
         scale = max(canvas.width / width, canvas.height / height) / fit
@@ -404,8 +405,10 @@ def _timeline(
                 source = {"kind": "title", "text": layer.text or "", "style": style.model_dump()}
             else:
                 asset = next((a for a in old.manifest.assets if a.id == layer.asset), None)
-                if asset is None or (
-                    asset.video is None if kind == "picture" else asset.audio is None
+                if (
+                    asset is None
+                    or asset.id not in media_by_asset
+                    or (asset.video is None if kind == "picture" else asset.audio is None)
                 ):
                     dropped.append(f"{layer.id}: its {kind} source is unavailable")
                     continue
@@ -453,7 +456,7 @@ def _timeline(
             for one in edits.untangled(cues)
         ]
         tracks.append(subtitles)
-    if old.timeline.duck and any(layer.kind == "sound" for layer in old.timeline.layers):
+    if old.timeline.duck and len(audio_tracks) > 1:
         dropped.append(
             "duck: automatic music ducking is deferred to the Fairlight phase; "
             "static music gain is retained"
@@ -531,6 +534,8 @@ async def _one(
             ops.append({"op": "add_media", "media": item})
     media_by_asset = {id: prepared[path] for id, path in asset_paths.items()}
     for asset in old.manifest.assets:
+        if asset.id not in media_by_asset:
+            continue
         if media_by_asset[asset.id]["identity"]["digest"] != asset.identity.digest:
             raise ProjectError(
                 f"legacy source {asset.id} changed since import; "
@@ -584,6 +589,8 @@ async def _one(
         "media": mapping,
         "dropped": dropped,
     }
+    for placeholder, actual in sorted(applied.names.items(), key=lambda pair: -len(pair[0])):
+        dropped[:] = [line.replace(placeholder, actual) for line in dropped]
     result = {"source": str(directory), **report}
     warnings = _marked(directory, engine.directory, result, pending)
     if again is not None:
@@ -747,31 +754,6 @@ def _analysis(old: _Legacy, studio: Path, dropped: list[str]) -> None:
         words.keep_silences(studio, digest, noise, shortest, silences)
 
 
-async def _undone(workspace: Path, engine: Engine) -> dict[Path, str]:
-    """The old projects whose receipt names a timeline that is no longer in the project."""
-    marked = [
-        directory
-        for directory in await asyncio.to_thread(discover, workspace, marked=True)
-        if (directory / "migrated.json").exists()
-    ]
-    if not marked:
-        return {}
-    _, project = await engine.project()
-    there = {timeline["id"] for timeline in project["timelines"]}
-    gone: dict[Path, str] = {}
-    for directory in marked:
-        try:
-            said: object = json.loads(
-                await asyncio.to_thread((directory / "migrated.json").read_text, "utf-8")
-            )
-        except (OSError, ValueError):
-            continue
-        timeline = cast("dict[str, Any]", said).get("timeline") if isinstance(said, dict) else None
-        if isinstance(timeline, str) and timeline not in there:
-            gone[directory] = timeline
-    return gone
-
-
 async def migrate(
     workspace: Path,
     engine: Engine,
@@ -802,7 +784,7 @@ async def migrate(
         ProjectError: Another client is migrating, and did not finish in time.
     """
     check = check or (lambda path, kind: None)
-    if not await asyncio.to_thread(discover, workspace) and not await _undone(workspace, engine):
+    if not await asyncio.to_thread(discover, workspace):
         return []
     # Desktop startup and the first agent call may arrive together. Only migration takes this
     # lock; ordinary edits still use the engine's revision check and remain available.
@@ -813,9 +795,9 @@ async def migrate(
         await asyncio.sleep(0.1)
     reports: list[dict[str, Any]] = []
     try:
-        undone = await _undone(workspace, engine)
+        # A receipt remains authoritative if the user undoes or removes a timeline.
         found = await asyncio.to_thread(discover, workspace)
-        for directory in sorted({*found, *undone}):
+        for directory in sorted(found):
             try:
                 report = await _one(
                     directory,
@@ -824,7 +806,7 @@ async def migrate(
                     check,
                     workspace,
                     analysis_seconds=analysis_seconds,
-                    again=undone.get(directory),
+                    again=None,
                 )
             except Exception as error:  # One project never stops the others.
                 report = {"source": str(directory), "error": _why(directory, error)}

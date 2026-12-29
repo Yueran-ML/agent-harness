@@ -96,7 +96,12 @@ const KEPT = 512;
 const kept = new Map<string, string[]>();
 function tileShapes(data: Peaks, clip: WaveClip, rate: Rate, scale: number, index: number, width: number): string[] {
   const left = index * TILE;
-  const key = `${peaksKey(data, clip, rate, clip.start + left / scale, clip.start + (left + width) / scale)}:${numberOf(clip)}:${rate.num}/${rate.den}:${scale}:${index}`;
+  // Repeated edits can share the same waveform. A simple clip reads exactly the
+  // same source interval after a move or a copy. A speed curve has its own path.
+  const source = clip.source.kind === 'media' ? clip.source.in : null;
+  const mapping = clip.retime ? numberOf(clip)
+    : [source?.ticks ?? 0, source?.scale ?? 1, clip.speed.num, clip.speed.den, clip.reverse, clip.length].join('/');
+  const key = `${peaksKey(data, clip, rate, clip.start + left / scale, clip.start + (left + width) / scale)}:${mapping}:${rate.num}/${rate.den}:${scale}:${index}`;
   let shapes = kept.get(key);
   if (shapes) kept.delete(key);
   else {

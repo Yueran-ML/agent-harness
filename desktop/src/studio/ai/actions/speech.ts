@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { storedLanguage, useWords, wordsFor } from '../../../app/locale';
 import type { Messages } from '../../../messages/en';
 import type { SubtitlesSentence } from '../../../messages/subtitles';
+import { sourceMediaIds } from '../../timeline/NestedSound';
 import { callEngine, type Clip, type ClipTrack, type Media, type Project, type Timeline } from '../../engine';
 import { refusalText } from '../../inspector/refusal';
 import type { AiModels } from '../../photoEngine';
@@ -93,7 +94,7 @@ function clipIn(clip: Clip, range: InOutRange | null): boolean {
  */
 export function mediaOfTimeline(project: Project | null, timeline: Timeline, range: InOutRange | null = null): Media[] {
   const ids = audioTracks(timeline).filter(track => track.enabled)
-    .flatMap(track => track.clips.filter(clip => clipIn(clip, range)).flatMap(clip => (clip.source.kind === 'media' ? [clip.source.media] : [])));
+    .flatMap(track => track.clips.filter(clip => clipIn(clip, range)).flatMap(clip => sourceMediaIds(project, clip, timeline.rate, range)));
   return soundMedia(project, ids);
 }
 
@@ -115,7 +116,7 @@ export function soundClips(timeline: Timeline | null, chosen: readonly string[])
   const links = new Set(timeline.tracks.flatMap(track => (track.kind === 'subtitle' ? [] : track.clips))
     .filter(clip => wanted.has(clip.id) && clip.link !== null).map(clip => clip.link));
   return audioTracks(timeline).filter(track => !track.locked)
-    .flatMap(track => track.clips.filter(clip => clip.source.kind === 'media' && (wanted.has(clip.id) || (clip.link !== null && links.has(clip.link)))));
+    .flatMap(track => track.clips.filter(clip => (clip.source.kind === 'media' || clip.source.kind === 'nested') && (wanted.has(clip.id) || (clip.link !== null && links.has(clip.link)))));
 }
 
 /** The audio track that holds every one of `clips`, where one does; else null. */
@@ -128,7 +129,7 @@ export function trackOfClips(timeline: Timeline | null, clips: readonly Clip[]):
 
 /** The media of some clips, in the order of the clips, each once. */
 export function mediaOfClips(project: Project | null, clips: readonly Clip[]): Media[] {
-  return mediaOf(project, clips.flatMap(clip => (clip.source.kind === 'media' ? [clip.source.media] : [])));
+  return mediaOf(project, clips.flatMap(clip => sourceMediaIds(project, clip)));
 }
 
 /** A range of frames of a timeline: `from` is in it, `to` is the frame after it. */
@@ -294,6 +295,11 @@ export function needTitles(listed: AiModels | null, need: ModelNeed): string[][]
 export function useModels(ctx: AiContext): AiModels | null {
   const [listed, setListed] = useState<AiModels | null>(null);
   const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    const refresh = () => setChanges(count => count + 1);
+    window.addEventListener('studio-models-updated', refresh);
+    return () => window.removeEventListener('studio-models-updated', refresh);
+  }, []);
   const { bridge, session } = ctx;
   useEffect(() => bridge.onEvent((event) => {
     if (event.kind === 'notification' && event.session === session && event.method === 'ai.changed') setChanges(count => count + 1);
@@ -380,8 +386,9 @@ export type CheckerboardTarget = { clips: readonly string[] } | { track: string;
 
 /** The job `checkerboard` of a timeline (§12.7). */
 export function checkerboardJob(timeline: string, target: CheckerboardTarget): VideoJobAsk {
-  if ('clips' in target) return { kind: 'checkerboard', timeline, clips: [...target.clips] };
-  return { kind: 'checkerboard', timeline, track: target.track, from: target.range.from, to: target.range.to };
+  const speaker_label = wordsNow().label.studio.transcript.Speaker;
+  if ('clips' in target) return { kind: 'checkerboard', timeline, speaker_label, clips: [...target.clips] };
+  return { kind: 'checkerboard', timeline, speaker_label, track: target.track, from: target.range.from, to: target.range.to };
 }
 
 /** The one job that a dialog asked (see {@link useSpeechJob}). */
@@ -491,7 +498,7 @@ function askJob(ctx: AiContext, job: VideoJobAsk): void {
  */
 export function transcribe(ctx: AiContext, media: string[]): void {
   const found = soundMedia(ctx.project, media);
-  if (found.length === 0) { tell(ctx, 'None of the media chosen has sound to transcribe.'); return; }
+  if (found.length === 0) { tell(ctx, 'None of the selected media has sound to transcribe.'); return; }
   const missing = found.filter(each => currentTranscript(each) === null);
   if (missing.length === 0) { openTranscript(ctx, { media: found.map(each => each.id) }); return; }
   for (const each of missing) askJob(ctx, { kind: 'transcribe', media: each.id });
@@ -512,16 +519,18 @@ export function transcribeMissing(ctx: AiContext, timeline: string): void {
  */
 export function clearTranscription(ctx: AiContext, media: string[]): void {
   const found = mediaOf(ctx.project, media).filter(hasTranscript);
-  if (found.length === 0) { tell(ctx, 'None of the media chosen has a transcription.'); return; }
+  if (found.length === 0) { tell(ctx, 'None of the selected media has a transcription.'); return; }
   const ops = found.map(each => ({ op: 'set_media_ai', id: each.id, transcript: null }));
   callEngine(ctx.bridge, 'transaction.apply', { ops }, { expectedSession: ctx.session })
     .catch((error: unknown) => ctx.onProblem(refusalText(error, wordsNow().hint.studio)));
 }
 
-/** Speaker Detection of media (p. 853): one job `speakers` of the media chosen that are transcribed (§12.2). */
+/** Speaker Detection of media (p. 853): one job `speakers` of the selected media that are transcribed (§12.2). */
 export function detectSpeakers(ctx: AiContext, media: string[]): void {
   const found = transcribedMedia(ctx.project, media);
   if (found.length === 0) { tell(ctx, 'Transcribe the media first: speakers are found in its transcription.'); return; }
+  if (found.some(item => item.ai?.transcript?.speakers)
+      && !window.confirm(wordsNow().label.studio.videoAi['Replace existing speaker assignments on the selected media?'])) return;
   askJob(ctx, { kind: 'speakers', media: found.map(each => each.id) });
 }
 
@@ -544,7 +553,7 @@ export function importSubtitles(ctx: AiContext, timeline: string): void {
   ctx.openWindow('import_subtitles', { timeline });
 }
 
-/** Create New Timeline Using IntelliScript (pp. 856–857): its dialog, of the media chosen that hold sound. */
+/** Create New Timeline Using IntelliScript (pp. 856–857): its dialog, of the selected media that hold sound. */
 export function intelliScript(ctx: AiContext, media: string[]): void {
   const found = soundMedia(ctx.project, media);
   if (found.length === 0) { tell(ctx, 'Choose media with sound in the media pool.'); return; }

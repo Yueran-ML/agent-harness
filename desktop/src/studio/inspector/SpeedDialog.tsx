@@ -5,7 +5,7 @@ import type { EngineBridge } from '../../bridge';
 import type { Clip, Speed, Timeline } from '../engine';
 import type { Edit } from '../timeline/commands';
 import { clipLocations } from '../timeline/selection';
-import { timecode } from '../timecode';
+import { clockOf, durationCode } from '../timecode';
 import { common } from './common';
 import { useCommit } from './useCommit';
 import { useFairlightText } from '../fairlight/words';
@@ -25,13 +25,11 @@ export function speedOf(percent: number): Speed {
 export const percentOf = (speed: Speed) => Number(((speed.num / speed.den) * 100).toFixed(2));
 
 /**
- * The edits that change the speed of the clips chosen, in one transaction: a group of linked clips
+ * The edits that change the speed of the selected clips, in one transaction: a group of linked clips
  * all chosen changes as one (`linked`), a clip chosen without its partners alone. Titles and solid
  * colours have no speed, and are left out.
  *
- * A clip with speed points has no one speed, and the engine refuses `set_speed` for it and for the
- * clips linked to it (`retimed`): it is put back to the speed of its source first (`reset_speed`),
- * its speed points cleared, and then given the speed, in the same transaction.
+ * The engine flattens speed points at the requested rate in one edit, retaining the source span.
  */
 export function speedEdits(timeline: Timeline, ids: readonly string[], speed: Speed, reverse: boolean | undefined, ripple: boolean): Edit[] {
   const locations = clipLocations(timeline);
@@ -46,8 +44,6 @@ export function speedEdits(timeline: Timeline, ids: readonly string[], speed: Sp
     const whole = clip.link !== null && (groups.get(clip.link) ?? []).every(member => chosen.has(member));
     if (whole && done.has(clip.link!)) continue;
     if (whole) done.add(clip.link!);
-    const members = whole ? groups.get(clip.link!) ?? [id] : [id];
-    if (members.some(member => locations.get(member)?.clip.retime)) edits.push({ edit: 'reset_speed', timeline: timeline.id, clip: id, ripple, linked: whole });
     edits.push({ edit: 'set_speed', timeline: timeline.id, clip: id, speed, ...(reverse === undefined ? {} : { reverse }), ripple, linked: whole });
   }
   return edits;
@@ -87,7 +83,7 @@ export function SpeedDialog({ clips: ids, timeline, bridge, session, revision, o
   const { commit, refusal, pending } = useCommit({ bridge, revision, session, timeline });
   useEffect(() => { if (box.current) box.current.indeterminate = reverse === null; }, [reverse]);
   useEffect(() => { if (correctionBox.current) correctionBox.current.indeterminate = correction === null; }, [correction]);
-  const value = Number(percent.trim().replace(',', '.'));
+  const value = Number(percent.normalize('NFKC').trim().replace('−', '-').replace(/[,。、]/g, '.'));
   const validPercent = percent.trim() !== '' && Number.isFinite(value) && value >= SLOWEST && value <= FASTEST;
   const valid = !speedChanged || validPercent;
   const first = clips[0];
@@ -122,7 +118,7 @@ export function SpeedDialog({ clips: ids, timeline, bridge, session, revision, o
         </span>
         {percent.trim() !== '' && !valid && <p className="caption" role="alert">{hints.speedRange}</p>}
         {retimed && <p className="caption" role="note" data-test="speed-retimed">{t('This clip has speed points. Changing its speed here clears them.')}</p>}
-        {length !== null && clips.length === 1 && <p className="mono caption" data-test="speed-duration">{labels.duration} {timecode(length, timeline.rate)}</p>}
+        {length !== null && clips.length === 1 && <p className="mono caption" data-test="speed-duration">{labels.duration} {durationCode(length, clockOf(timeline))}</p>}
         <label className="speed-check"><input ref={box} type="checkbox" checked={reverse === true} onChange={event => { setReverse(event.target.checked); setReverseChanged(true); }} />{labels.reverse}</label>
         <label className="speed-check"><input type="checkbox" checked={ripple} onChange={event => setRipple(event.target.checked)} />{labels.ripple}</label>
         <label className="speed-check"><input ref={correctionBox} type="checkbox" checked={correction === true} onChange={event => { setCorrection(event.target.checked); setCorrectionChanged(true); }} />{t('Pitch Correction')}</label>

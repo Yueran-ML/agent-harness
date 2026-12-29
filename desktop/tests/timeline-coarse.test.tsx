@@ -101,7 +101,7 @@ describe('a lane drawn coarsely', () => {
     fireEvent.keyDown(root(), { key: 'b' });
     fireEvent.pointerDown(canvas('v1')!, over(404, V1)); fireEvent.pointerUp(root(), over(404, V1));
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 404, tracks: ['v1'], linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 404, tracks: ['v1'], linked: true }] }, { expectedSession: 1 });
   });
 
   it('cuts subtitle cues drawn coarsely, with Shift for all tracks and no cut on a locked track', async () => {
@@ -113,10 +113,10 @@ describe('a lane drawn coarsely', () => {
     fireEvent.keyDown(root(), { key: 'b' });
     fireEvent.pointerDown(canvas('S1')!, over(404, 60)); fireEvent.pointerUp(root(), over(404, 60));
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 404, tracks: ['S1'], linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 404, tracks: ['S1'], linked: true }] }, { expectedSession: 1 });
     fireEvent.pointerDown(canvas('S1')!, over(414, 60, { shiftKey: true })); fireEvent.pointerUp(root(), over(414, 60));
     await settle();
-    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 414, linked: true }] });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 414, linked: true }] }, { expectedSession: 1 });
     cleanup();
     t.tracks[0].locked = true;
     const locked = mount(t);

@@ -79,7 +79,7 @@ it('patches Dynamics modules, precise values, sidechain and reset through actual
   expect((screen.getByRole('spinbutton', { name: 'Expander Ratio value' }) as HTMLInputElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Expander' })); await settle(); expect(s.model().dynamics.expander.mode).toBe('expander');
   const ratio = screen.getByRole('spinbutton', { name: 'Compressor Ratio value' });
-  fireEvent.change(ratio, { target: { value: '3.7' } }); fireEvent.keyDown(ratio, { key: 'Enter' }); await settle(); expect(s.model().dynamics.compressor.ratio).toBe(3.7);
+  ratio.focus(); fireEvent.change(ratio, { target: { value: '3.7' } }); fireEvent.keyDown(ratio, { key: 'Enter' }); await settle(); expect(s.model().dynamics.compressor.ratio).toBe(3.7);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Sidechain On' })); await settle(); expect(s.model().dynamics.compressor.sidechain.on).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Reset' })); await settle(); expect(s.model().dynamics).toEqual(defaultDynamics());
   expect(s.writes().every(p => p.ops.every((op: any) => Object.keys(op.patch.strip).join() === 'dynamics'))).toBe(true);

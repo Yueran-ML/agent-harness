@@ -648,7 +648,7 @@ _LOOP = (
     mutant(
         "an agent can call a tool that its spec leaves out",
         LOOP,
-        "        return self._tools.begin(self.ctx, call, run, self.spec.tools)\n",
+        "        return self._tools.begin(self.ctx, call, run, allowed)\n",
         "        return self._tools.begin(self.ctx, call, run)\n",
     ),
     mutant(
@@ -3298,7 +3298,13 @@ _BENCH_RUN = (
     mutant(
         "an attempt is not held to the steps of its task",
         BENCH_RUN,
-        '        {"id": "turn-budget", "config": {"max_steps": loaded.task.max_steps}},\n',
+        '                "max_steps": loaded.task.max_steps,\n',
+        "",
+    ),
+    mutant(
+        "the agent cannot see the time limit of its task",
+        BENCH_RUN,
+        '                "max_seconds": loaded.task.timeout_seconds,\n',
         "",
     ),
     mutant(
@@ -3382,8 +3388,14 @@ _BENCH_RUN = (
     mutant(
         "the hidden tests run on this machine where a container was asked for",
         BENCH_RUN,
-        '    calls = calls_of(said)\n    verdict = judged(\n        loaded, place / "workspace", calls, container=container, private=place / "private"\n',
-        '    calls = calls_of(said)\n    verdict = judged(\n        loaded, place / "workspace", calls, container=None, private=place / "private"\n',
+        "    verdict = judged(\n"
+        '        loaded, place / "workspace", calls, container=container, private=place / "private"\n'
+        "    )\n"
+        "    result = {\n",
+        "    verdict = judged(\n"
+        '        loaded, place / "workspace", calls, container=None, private=place / "private"\n'
+        "    )\n"
+        "    result = {\n",
     ),
     mutant(
         "the hidden tests of an attempt judged again run on this machine",
@@ -3406,8 +3418,8 @@ _BENCH_RUN = (
     mutant(
         "a run is made inside a repository",
         BENCH_RUN,
-        '    outside_repositories(root)\n    results = root / "results.jsonl"\n',
-        '    results = root / "results.jsonl"\n',
+        "    outside_repositories(root)\n",
+        "",
     ),
     mutant(
         "the repository of a work tree is not seen",
@@ -3656,8 +3668,8 @@ _BENCH_RUN = (
     mutant(
         "an empty patch is no list of changes",
         BENCH_CLI,
-        '        extra = yaml.safe_load(arguments.patch.read_text(encoding="utf-8")) or []\n',
-        '        extra = yaml.safe_load(arguments.patch.read_text(encoding="utf-8"))\n',
+        '        listed: object = yaml.safe_load(arguments.patch.read_text(encoding="utf-8")) or []\n',
+        '        listed: object = yaml.safe_load(arguments.patch.read_text(encoding="utf-8"))\n',
     ),
     mutant(
         "a run inside a repository is begun",
@@ -4984,8 +4996,10 @@ _DOCKER_KEPT = (
     mutant(
         "what keeps a container is given the secrets of this program",
         DOCKER,
-        "                env=process.cleaned(os.environ),\n",
-        "",
+        "                cwd=tempfile.gettempdir(),\n"
+        "                env=process.cleaned(os.environ),\n"
+        "                **_APART,\n",
+        "                cwd=tempfile.gettempdir(),\n                **_APART,\n",
     ),
     mutant(
         "a container that shows another token is taken",
@@ -5115,15 +5129,15 @@ _DOCKER_KEPT = (
     mutant(
         "what an engine wrote as it failed is read as its answer",
         DOCKER,
-        '        self._engine = supported(answer.output if answer.exit_code == 0 else "")\n',
-        "        self._engine = supported(answer.output)\n",
+        "        answer = await self._docker(asked(program), _ASK_SECONDS)\n"
+        "        if answer.exit_code != 0:\n",
+        "        answer = await self._docker(asked(program), _ASK_SECONDS)\n        if False:\n",
     ),
     mutant(
         "an engine that was not known to hold commands is remembered as one that does",
         DOCKER,
-        '        self._engine = supported(answer.output if answer.exit_code == 0 else "")\n',
-        '        self._engine = Engine("", "")\n'
-        '        supported(answer.output if answer.exit_code == 0 else "")\n',
+        "        self._engine = supported(answer.output)\n",
+        '        self._engine = Engine("", "")\n        supported(answer.output)\n',
     ),
     mutant(
         "a command whose time is up is not stopped in its container",
@@ -5636,8 +5650,10 @@ _DOCKER_KEPT = (
         "a container that could not be made is remembered for what nobody looked for in it",
         DOCKER,
         "                del self._kept[container.session]\n"
-        "                self._found[container.session] = container.doubt\n",
+        "                self._found[container.session] = container.doubt\n"
+        "                self._replaced[container.session] = why\n",
         "                del self._kept[container.session]\n"
+        "                self._replaced[container.session] = why\n"
         "            self._found[container.session] = container.doubt\n",
     ),
     mutant(
@@ -6608,8 +6624,8 @@ _GREP = (
     mutant(
         "a search that shows nothing says nothing",
         GREP,
-        "    if not lines:",
-        "    if False:",
+        "elif not lines:",
+        "elif False:",
     ),
     mutant(
         "files that are too large are not mentioned",
@@ -6692,8 +6708,8 @@ _GREP = (
     mutant(
         "a long line is answered whole",
         GREP_WORKER,
-        '                        "text": line[:width],',
-        '                        "text": line,',
+        '                        "text": piece,\n',
+        '                        "text": line,\n',
     ),
     mutant(
         "what was cut off a long line is not counted",
@@ -6870,14 +6886,16 @@ _PERMISSIONS = (
     mutant(
         "the sandbox is not told that a call went ahead for the hold",
         PERMISSIONS,
+        "                # the command, and does not run it if it holds less well by then.\n"
         "                self._sandbox.expect(session, run.call_id)\n",
+        "                # the command, and does not run it if it holds less well by then.\n"
         "                pass\n",
     ),
     mutant(
         "the sandbox is told of every call that goes ahead",
         PERMISSIONS,
-        "            if decided.held:\n",
-        "            if True:\n",
+        '        if decided.verdict == "allow":\n            if decided.held:\n',
+        '        if decided.verdict == "allow":\n            if True:\n',
     ),
     mutant(
         "a rule named after what tools do speaks about the tool of that name only",
@@ -7077,8 +7095,8 @@ _PERMISSIONS = (
     mutant(
         "the rules of a project are read anew for every call",
         PERMISSIONS,
-        "        if session not in self._ready:",
-        "        if True:",
+        "if not isinstance(self._ready.get(session), RuleSet):",
+        "if True:",
     ),
     mutant(
         "rules of a project that lead out of it are read",
@@ -7329,8 +7347,8 @@ _SHELL = (
     mutant(
         "the place is the one that was there when the tool was made",
         SHELL,
-        "shell_tool(sandbox, shell, lambda: ctx.get(SPILL), elsewhere)",
-        "shell_tool(sandbox, shell, lambda found=ctx.get(SPILL): found, elsewhere)",
+        "lambda: ctx.get(SPILL), elsewhere, remaining=remaining",
+        "lambda found=ctx.get(SPILL): found, elsewhere, remaining=remaining",
     ),
     mutant(
         "a fault of a place fails the call that it was saving for",
@@ -7413,8 +7431,8 @@ _SHELL = (
     mutant(
         "the tool is not told that it was made for another place",
         SHELL,
-        "shell_tool(sandbox, shell, lambda: ctx.get(SPILL), elsewhere)",
-        "shell_tool(sandbox, shell, lambda: ctx.get(SPILL))",
+        "lambda: ctx.get(SPILL), elsewhere, remaining=remaining",
+        "lambda: ctx.get(SPILL), remaining=remaining",
     ),
     on_windows(
         mutant(
@@ -8315,7 +8333,7 @@ _BASE = (
     mutant(
         "the wire that was taken is not handed to the program",
         LAUNCHER,
-        "        if wire is not None:\n            root.provide(WIRE, wire)\n",
+        "            root.provide(WIRE, wire)\n",
         "",
     ),
     mutant(
@@ -9112,20 +9130,20 @@ _TERMINAL = (
     mutant(
         "a terminal that goes away is an error",
         CLI_PROMPT,
-        "        except EOFError:\n            return None\n",
-        "        except EOFError:\n            raise\n",
+        "                self._answered(self._keys[-1])\n            return None\n",
+        "                self._answered(self._keys[-1])\n            raise\n",
     ),
     mutant(
         "a key that is no answer is taken for one",
         CLI_PROMPT,
-        "            if len(key) == 1 and key in self._keys:\n",
-        "            if key:\n",
+        "if self._counting and len(key) == 1 and key in self._keys:",
+        "if self._counting and key:",
     ),
     mutant(
         "an answer in capitals is no answer",
         CLI_PROMPT,
-        "            key = event.data.lower()\n",
-        "            key = event.data\n",
+        'key = unicodedata.normalize("NFKC", line).lower()',
+        'key = unicodedata.normalize("NFKC", line)',
     ),
     mutant(
         "a line that is submitted while a question is asked is handed over",
@@ -9154,14 +9172,23 @@ _TERMINAL = (
     mutant(
         "ctrl+c answers a question with the first of its keys",
         CLI_PROMPT,
-        "            if self._answer is not None:\n                self._answered(self._keys[-1])\n",
-        "            if self._answer is not None:\n                self._answered(self._keys[0])\n",
+        "        def interrupt(event: KeyPressEvent) -> None:\n"
+        "            if self._answer is not None:\n"
+        "                self._answered(self._keys[-1])\n",
+        "        def interrupt(event: KeyPressEvent) -> None:\n"
+        "            if self._answer is not None:\n"
+        "                self._answered(self._keys[0])\n",
     ),
     mutant(
         "ctrl+c stops what is running although a question is asked",
         CLI_PROMPT,
-        "            if self._answer is not None:\n                self._answered(self._keys[-1])\n",
-        "            if self._answer is not None:\n                self._answered(self._keys[-1])\n                self._cancel()\n",
+        "        def interrupt(event: KeyPressEvent) -> None:\n"
+        "            if self._answer is not None:\n"
+        "                self._answered(self._keys[-1])\n",
+        "        def interrupt(event: KeyPressEvent) -> None:\n"
+        "            if self._answer is not None:\n"
+        "                self._answered(self._keys[-1])\n"
+        "                self._cancel()\n",
     ),
     mutant(
         "a second key changes the answer that was given",
@@ -9184,14 +9211,14 @@ _TERMINAL = (
     mutant(
         "two questions are asked at the same time",
         CLI_PROMPT,
-        "        async with self._asking:\n            app = self._session.app\n",
-        "        if True:\n            app = self._session.app\n",
+        "        async with self._asking:\n",
+        "        if True:\n",
     ),
     mutant(
         "the words of a question are shown before its turn has come",
         CLI_PROMPT,
-        "        async with self._asking:\n            app = self._session.app\n",
-        "        self.show(about)\n        async with self._asking:\n            app = self._session.app\n",
+        "        async with self._asking:\n",
+        "        self.show(about)\n        async with self._asking:\n",
         (
             "            self.show(about)\n            self._redraw()\n",
             "            self._redraw()\n",
@@ -9206,8 +9233,8 @@ _TERMINAL = (
     mutant(
         "a question does not take the place of the mark",
         CLI_PROMPT,
-        '            parts.append(("", f"{self._choices} " if self._counting else _WAIT))\n',
-        '            parts.append(("", _MARK))\n',
+        '            parts.append(("", f"{self._choices} + Enter " if self._counting else _WAIT))',
+        '            parts.append(("", _MARK))',
     ),
     mutant(
         "the mark stays when a question has been answered",
@@ -9297,14 +9324,14 @@ _TERMINAL = (
     mutant(
         "the question shows only the first line of what is asked about",
         CLI_APPROVAL,
-        '            lines = request.target.split("\\n")\n',
-        '            lines = request.target.split("\\n")[:1]\n',
+        'lines = detail.split("\\n")\n',
+        'lines = detail.split("\\n")[:1]\n',
     ),
     mutant(
         "a line break that is no line feed breaks a line of the question",
         CLI_APPROVAL,
-        '            lines = request.target.split("\\n")\n',
-        "            lines = request.target.splitlines()\n",
+        'lines = detail.split("\\n")\n',
+        "lines = detail.splitlines()\n",
     ),
     mutant(
         "what cannot be seen is not named in the question",
@@ -9345,20 +9372,20 @@ _TERMINAL = (
     mutant(
         "a key that brings no letter is an answer",
         CLI_PROMPT,
-        "            if len(key) == 1 and key in self._keys:\n",
-        "            if key in self._keys:\n",
+        "if self._counting and len(key) == 1 and key in self._keys:",
+        "if self._counting and key in self._keys:",
     ),
     mutant(
         "a key that was under way when a question came answers it",
         CLI_PROMPT,
-        "            if not self._counting:\n",
-        "            if False:\n",
+        "if self._counting and len(key) == 1 and key in self._keys:",
+        "if len(key) == 1 and key in self._keys:",
     ),
     mutant(
         "typing on does not make the wait for the keys begin anew",
         CLI_PROMPT,
-        "                self._last_key = asyncio.get_running_loop().time()\n",
-        "                pass\n",
+        "self._last_key = asyncio.get_running_loop().time()",
+        "pass",
     ),
     mutant(
         "the keys of a question count as soon as it is asked",
@@ -9375,8 +9402,8 @@ _TERMINAL = (
     mutant(
         "the keys of a question are shown before they count",
         CLI_PROMPT,
-        '            parts.append(("", f"{self._choices} " if self._counting else _WAIT))\n',
-        '            parts.append(("", f"{self._choices} "))\n',
+        '            parts.append(("", f"{self._choices} + Enter " if self._counting else _WAIT))',
+        '            parts.append(("", f"{self._choices} + Enter "))',
     ),
     mutant(
         "a line that was submitted is put aside like one that is being typed",
@@ -9564,8 +9591,8 @@ _CLI = (
     mutant(
         "the line below the prompt does not say that escape stops a turn",
         CLI_STATUS,
-        '    if busy:\n        parts.append("esc stops")\n',
-        '    if not busy:\n        parts.append("esc stops")\n',
+        '    if busy:\n        parts.insert(0, "working · esc stops")\n',
+        '    if not busy:\n        parts.insert(0, "working · esc stops")\n',
     ),
     mutant(
         "the line below the prompt does not say how well commands are held",
@@ -9624,8 +9651,8 @@ _CLI = (
     mutant(
         "a command with spaces before it goes to the model",
         CLI_FRONTEND,
-        "        if is_command(line):\n            if self._turning:",
-        "        if is_command(typed):\n            if self._turning:",
+        "        if is_command(line) and not literal:\n",
+        "        if is_command(typed) and not literal:\n",
         (
             "        line = line.strip()\n        if not line:\n            return\n",
             "        typed, line = line, line.strip()\n        if not line:\n            return\n",
@@ -9652,14 +9679,14 @@ _CLI = (
     mutant(
         "escape does not stop the turn of the agent",
         CLI_FRONTEND,
-        '        prompt.on_cancel = lambda: agent.cancel("user")\n',
-        "        prompt.on_cancel = None\n",
+        "prompt.on_cancel = cancel",
+        "prompt.on_cancel = None",
     ),
     mutant(
         "a turn that is stopped from the keys throws away what waits for the agent",
         CLI_FRONTEND,
-        '        prompt.on_cancel = lambda: agent.cancel("user")\n',
-        '        prompt.on_cancel = lambda: agent.cancel("budget")\n',
+        'agent.cancel("user")\n            if omitted:',
+        'agent.cancel("budget")\n            if omitted:',
     ),
     mutant(
         "a question of approval is not put to the person at the terminal",
@@ -9737,20 +9764,22 @@ _CLI = (
     mutant(
         "the session that is taken up again is the oldest and not the one used last",
         CLI_FRONTEND,
-        "            return stored[0].id\n",
-        "            return stored[-1].id\n",
+        "        for one in stored:\n"
+        "            if one.id not in marks or not marks[one.id].archived:\n",
+        "        for one in reversed(stored):\n"
+        "            if one.id not in marks or not marks[one.id].archived:\n",
     ),
     mutant(
         "a session that is named is passed over for the one that was used last",
         CLI_FRONTEND,
-        "        if config.session_id is not None or not config.resume:\n",
-        "        if not config.resume:\n",
+        "        if config.session_id is not None:\n",
+        "        if False:\n",
     ),
     mutant(
         "the session that was used last is taken up although nobody asked for it",
         CLI_FRONTEND,
-        "        if config.session_id is not None or not config.resume:\n",
-        "        if config.session_id is not None:\n",
+        "        if not config.resume:\n",
+        "        if False:\n",
     ),
     mutant(
         "nothing says that no session is stored yet",
@@ -10136,14 +10165,14 @@ _SLASH = (
     mutant(
         "the list of the tools does not say what a call of each does",
         COMMAND_TOOLS,
-        '        lines.append(f"{tool.name.ljust(width)}  ({_DOES[tool.effect]})  {told}")\n',
+        '        lines.append(f"{tool.name.ljust(width)}  ({effect})  {told}")\n',
         '        lines.append(f"{tool.name.ljust(width)}  {told}")\n',
     ),
     mutant(
         "the list of the tools is not set in columns",
         COMMAND_TOOLS,
-        '        lines.append(f"{tool.name.ljust(width)}  ({_DOES[tool.effect]})  {told}")\n',
-        '        lines.append(f"{tool.name}  ({_DOES[tool.effect]})  {told}")\n',
+        '        lines.append(f"{tool.name.ljust(width)}  ({effect})  {told}")\n',
+        '        lines.append(f"{tool.name}  ({effect})  {told}")\n',
     ),
     mutant(
         "a program without tools cannot list them",
@@ -10172,8 +10201,8 @@ _SLASH = (
     mutant(
         "a session in which nothing was said shows nothing in its place",
         COMMAND_SESSIONS,
-        '        said = session.first_input or "(nothing said yet)"\n',
-        '        said = session.first_input or ""\n',
+        '        said = label.title or session.first_input or "(nothing said yet)"\n',
+        '        said = label.title or session.first_input or ""\n',
     ),
     mutant(
         "a directory without sessions gives an empty list and no word about it",
@@ -10190,8 +10219,8 @@ _SLASH = (
     mutant(
         "the list of the sessions does not say how another one is taken up",
         COMMAND_SESSIONS,
-        '    lines.append("The one with the star is open. Another one is taken up with --session-id.")\n',
-        "    pass\n",
+        '        lines.append("A session is taken up with --session-id.")\n',
+        "        pass\n",
     ),
     mutant(
         "a preset that does not exist is given to the session",
@@ -10743,14 +10772,14 @@ _STORED = (
     mutant(
         "sessions that are kept in memory are looked for in a store that is not there",
         SESSION_SERVICE,
-        "        if self.root is None:\n            return []\n        return stored_sessions(",
-        "        return stored_sessions(",
+        "        if self.root is None:\n            return []\n        found: dict[str, Listed]",
+        "        found: dict[str, Listed]",
     ),
     mutant(
         "the sessions of every working directory are looked for in one place",
         SESSION_SERVICE,
-        "        return stored_sessions(self.root / workspace_key(cwd), delegated=delegated)\n",
-        '        return stored_sessions(self.root / workspace_key("."), delegated=delegated)\n',
+        "for place in workspaces(self.root, cwd):",
+        'for place in workspaces(self.root, "."):',
     ),
     mutant(
         "the sessions of subagents are listed among the conversations",
@@ -10785,8 +10814,8 @@ _STORED = (
     mutant(
         "whoever lists the sessions of a directory gets those of subagents as well",
         SESSION_SERVICE,
-        "        return stored_sessions(self.root / workspace_key(cwd), delegated=delegated)\n",
-        "        return stored_sessions(self.root / workspace_key(cwd), delegated=True)\n",
+        "stored_sessions(place, delegated=delegated)",
+        "stored_sessions(place, delegated=True)",
     ),
     mutant(
         "an open session does not know who it comes from",
@@ -10896,8 +10925,8 @@ _GRANTS = (
     mutant(
         "a question does not say what a yes for the session would cover",
         PERMISSIONS,
-        "                standing=self.standing(session, tool.name, invocation.target),\n",
-        "                standing=None,\n",
+        "                    else self.standing(session, tool.name, invocation.target)\n",
+        "                    else None\n",
     ),
     mutant(
         "the mode of the preset does not count before it is written down",
@@ -11484,8 +11513,8 @@ _SPILL = (
     mutant(
         "the files of all working directories lie in one directory",
         SPILL_LOCAL,
-        "        return self.root / workspace_key(cwd)\n",
-        '        return self.root / "all"\n',
+        "places = workspaces(self.root, cwd)",
+        'places = workspaces(self.root, ".")',
     ),
     mutant(
         "what was saved may be written by the model",
@@ -13624,8 +13653,8 @@ _BUDGET = (
     mutant(
         "the budget is asked after those that were there before it",
         BUDGET,
-        "    ctx.on(PRE_STEP, _Budget(config).before_a_step, prepend=True)\n",
-        "    ctx.on(PRE_STEP, _Budget(config).before_a_step)\n",
+        "    ctx.on(PRE_STEP, budget.before_a_step, prepend=True)\n",
+        "    ctx.on(PRE_STEP, budget.before_a_step)\n",
     ),
 )
 
@@ -14455,8 +14484,8 @@ _SKILLS = (
     mutant(
         "why first lines cannot be read is told as bad syntax, whatever it is",
         FRONT_MATTER,
-        "        why = _NOT_READ[error.kind].format(said=error.said)\n",
-        '        why = _NOT_READ["syntax"].format(said=error.said)\n',
+        "        why = _NOT_READ[error.kind].format(said=said)\n",
+        '        why = _NOT_READ["syntax"].format(said=said)\n',
     ),
     mutant(
         "first lines that cannot be read stop whoever reads the file",
@@ -15533,20 +15562,20 @@ _HOOKS = (
     mutant(
         "trust that is taken back stays in the record",
         HOOK_FILES,
-        "    del files[str(file)]\n    return _kept(files)\n",
-        "    return _kept(files)\n",
+        "        files.pop(str(location), None)\n",
+        "        pass\n",
     ),
     mutant(
         "taking back the trust in one file takes back the trust in all",
         HOOK_FILES,
-        "    del files[str(file)]\n    return _kept(files)\n",
-        "    del files[str(file)]\n    return _kept({})\n",
+        "    if len(files) == before:\n        return None\n    return _kept(files)\n",
+        "    if len(files) == before:\n        return None\n    return _kept({})\n",
     ),
     mutant(
         "a record is written anew for a file that it never held",
         HOOK_FILES,
-        "    if str(file) not in files:\n        return None\n",
-        "    if str(file) not in files:\n        return _kept(files)\n",
+        "    if len(files) == before:\n        return None\n",
+        "    if len(files) == before:\n        return _kept(files)\n",
     ),
     mutant(
         "the hook file of a project lies under another name",
@@ -17033,8 +17062,8 @@ _SUBAGENTS = (
     mutant(
         "a subagent is started without a place",
         SUBAGENTS_SEAM,
-        "        async with self._places:\n            return await self._run(provider, parent, order)\n",
-        "        if True:\n            return await self._run(provider, parent, order)\n",
+        "        async with self._places:\n",
+        "        if True:\n",
     ),
     mutant(
         "what a provider says of its own refusal is put in other words",
@@ -17075,14 +17104,20 @@ _SUBAGENTS = (
     mutant(
         "a subagent whose parent no longer waits is stopped for the user",
         SUBAGENTS_SEAM,
-        '                child.stop("parent")\n',
-        '                child.stop("user")\n',
+        '                child.stop("parent")\n'
+        "                outcome = await _stopped(child)\n"
+        "                raise\n",
+        '                child.stop("user")\n'
+        "                outcome = await _stopped(child)\n"
+        "                raise\n",
     ),
     mutant(
         "a subagent whose parent no longer waits is not stopped",
         SUBAGENTS_SEAM,
-        '                child.stop("parent")\n',
-        "",
+        '                child.stop("parent")\n'
+        "                outcome = await _stopped(child)\n"
+        "                raise\n",
+        "                outcome = await _stopped(child)\n                raise\n",
     ),
     mutant(
         "a cancellation ends at the subagent",
@@ -17417,7 +17452,7 @@ _SUBAGENTS = (
     mutant(
         "a call that hands a task over has as long as any other call",
         TOOL_SUBAGENT,
-        "        timeout_seconds=seconds,\n",
+        "        timeout_seconds=seconds + 30,\n",
         "        timeout_seconds=None,\n",
     ),
     mutant(
@@ -19004,7 +19039,7 @@ _SERVICES = (
     mutant(
         "what was not said is written down as nothing",
         SETUP_APP,
-        "    data = chosen.model_dump(exclude_none=True)\n",
+        "    data = chosen.model_dump(exclude_none=True, exclude_defaults=True)\n",
         "    data = chosen.model_dump()\n",
     ),
     mutant(
@@ -19022,8 +19057,12 @@ _SERVICES = (
     mutant(
         "keys that cannot be read are an error of another kind",
         SETUP_APP,
-        "        return credentials.stored(home / KEYS)\n    except CredentialsError as error:\n        raise SetupError(str(error)) from None\n",
-        "        return credentials.stored(home / KEYS)\n    except CredentialsError:\n        raise\n",
+        "        return credentials.stored(home / KEYS)\n"
+        "    except CredentialsError as error:\n"
+        '        raise SetupError(str(error), "keyring_refused") from None\n',
+        "        return credentials.stored(home / KEYS)\n"
+        "    except CredentialsError as error:\n"
+        "        raise\n",
     ),
     # What a person is told
     mutant(
@@ -19302,8 +19341,8 @@ _SERVICES = (
     mutant(
         "the blanks around a number of tokens make it no number",
         SETUP_APP,
-        '        typed = ask("How many tokens the model takes, if you know (Enter if not): ").strip()\n',
-        '        typed = ask("How many tokens the model takes, if you know (Enter if not): ")\n',
+        '        typed = ask(f"How many tokens the model takes{hint}: ").strip()\n',
+        '        typed = ask(f"How many tokens the model takes{hint}: ")\n',
     ),
     mutant(
         "a number with commas in it is no number",
@@ -19320,26 +19359,26 @@ _SERVICES = (
     mutant(
         "a window of no tokens is taken",
         SETUP_APP,
-        "        if digits.isdecimal() and int(digits) > 0:\n",
-        "        if digits.isdecimal():\n",
+        "        if len(digits) <= 18 and digits.isdecimal() and int(digits) > 0:\n",
+        "        if len(digits) <= 18 and digits.isdecimal():\n",
     ),
     mutant(
         "what is no number crashes the program",
         SETUP_APP,
-        "        if digits.isdecimal() and int(digits) > 0:\n",
-        "        if int(digits) > 0:\n",
+        "        if len(digits) <= 18 and digits.isdecimal() and int(digits) > 0:\n",
+        "        if len(digits) <= 18 and int(digits) > 0:\n",
     ),
     mutant(
         "the size of the window is not asked for where another model has none that is known",
         SETUP_APP,
-        "    if model == service.model and service.context_window is not None:\n",
-        "    if model == service.model:\n",
+        "    elif model == service.model and service.context_window is not None:\n",
+        "    elif model == service.model:\n",
     ),
     mutant(
         "the size of the window of the model before is taken for the one of another model",
         SETUP_APP,
-        "    if model == service.model and service.context_window is not None:\n",
-        "    if service.context_window is not None:\n",
+        "    elif model == service.model and service.context_window is not None:\n",
+        "    elif service.context_window is not None:\n",
     ),
     mutant(
         "what was said of the size of a window is lost where it is not asked for again",
@@ -19388,14 +19427,18 @@ _SERVICES = (
     mutant(
         "a key that was typed is not stored",
         SETUP_APP,
-        "    if answers.key is not None:\n        try:\n",
-        "    if False:\n        try:\n",
+        "        if answers.key is not None:\n",
+        "        if False:\n",
     ),
     mutant(
         "a key that cannot be stored is an error of another kind",
         SETUP_APP,
-        "            kept = credentials.keep(home / KEYS, service.name, answers.key, place)\n        except CredentialsError as error:\n            raise SetupError(str(error)) from None\n",
-        "            kept = credentials.keep(home / KEYS, service.name, answers.key, place)\n        except CredentialsError:\n            raise\n",
+        "                kept = credentials.keep(home / KEYS, service.name, answers.key, place)\n"
+        "            except CredentialsError as error:\n"
+        '                raise SetupError(str(error), "keyring_refused") from None\n',
+        "                kept = credentials.keep(home / KEYS, service.name, answers.key, place)\n"
+        "            except CredentialsError as error:\n"
+        "                raise\n",
     ),
     mutant(
         "the address of a listed service is written down though nobody changed it",
@@ -19473,8 +19516,12 @@ _SERVICES = (
     mutant(
         "keys that cannot be read while one is forgotten are an error of another kind",
         SETUP_APP,
-        "        forgotten = credentials.forget(home / KEYS, name)\n    except CredentialsError as error:\n        raise SetupError(str(error)) from None\n",
-        "        forgotten = credentials.forget(home / KEYS, name)\n    except CredentialsError:\n        raise\n",
+        "            forgotten = credentials.forget(home / KEYS, name)\n"
+        "        except CredentialsError as error:\n"
+        '            raise SetupError(str(error), "keyring_refused") from None\n',
+        "            forgotten = credentials.forget(home / KEYS, name)\n"
+        "        except CredentialsError as error:\n"
+        "            raise\n",
     ),
     mutant(
         "a service that is only in use is not forgotten",
@@ -19497,14 +19544,14 @@ _SERVICES = (
     mutant(
         "forgetting one service takes every service out of use",
         SETUP_APP,
-        "        _written(home, Chosen(use=None if before.use == name else before.use, services=services))\n",
-        "        _written(home, Chosen(use=None, services=services))\n",
+        "                home, Chosen(use=None if before.use == name else before.use, services=services)\n",
+        "                home, Chosen(use=None, services=services)\n",
     ),
     mutant(
         "a service that is forgotten stays in use",
         SETUP_APP,
-        "        _written(home, Chosen(use=None if before.use == name else before.use, services=services))\n",
-        "        _written(home, Chosen(use=before.use, services=services))\n",
+        "                home, Chosen(use=None if before.use == name else before.use, services=services)\n",
+        "                home, Chosen(use=before.use, services=services)\n",
     ),
     mutant(
         "what was said of a service that is forgotten stays",
@@ -19515,8 +19562,8 @@ _SERVICES = (
     mutant(
         "a key is said to be deleted where there was none",
         SETUP_APP,
-        '    if forgotten.was_there:\n        show(f"The key of {name} is deleted.")\n',
-        '    if True:\n        show(f"The key of {name} is deleted.")\n',
+        '        if forgotten.was_there:\n            show(f"The key of {name} is deleted.")\n',
+        '        if True:\n            show(f"The key of {name} is deleted.")\n',
     ),
     mutant(
         "whoever forgets a key is not told that the keyring could not be asked",
@@ -19527,14 +19574,17 @@ _SERVICES = (
     mutant(
         "what was said of a service is said to be deleted where nothing was said",
         SETUP_APP,
-        '    if name in before.services:\n        show(f"What was said of {name} is deleted.")\n',
-        '    if True:\n        show(f"What was said of {name} is deleted.")\n',
+        "        if name in before.services:\n"
+        '            show(f"What was said of {name} is deleted.")\n',
+        '        if True:\n            show(f"What was said of {name} is deleted.")\n',
     ),
     mutant(
         "a service is said to be out of use that was not in use",
         SETUP_APP,
-        "    if before.use == name:\n        show(",
-        "    if True:\n        show(",
+        "        if before.use == name:\n"
+        '            show(f"{name} is no longer in use. The profile says again where the model comes from.")\n',
+        "        if True:\n"
+        '            show(f"{name} is no longer in use. The profile says again where the model comes from.")\n',
     ),
     # The command line
     mutant(
@@ -19630,8 +19680,8 @@ _SERVICES = (
     mutant(
         "a profile is pointed at a service though none was stored",
         LAUNCHER,
-        "        if stored.use is not None:\n",
-        "        if True:\n",
+        "if selected is not None and not named:",
+        "if not named:",
     ),
     mutant(
         "the variable that names a service goes before the option",
@@ -19648,8 +19698,8 @@ _SERVICES = (
     mutant(
         "a service is named for a profile without the adapter and nothing is said",
         LAUNCHER,
-        "        if not _served(entries, service, env, args.model, thinks=args.command != _QQ):\n",
-        "        if not _served(entries, service, env, args.model, thinks=args.command != _QQ) and False:\n",
+        "        if not _served(entries, service, env, args.model, thinks=True):\n",
+        "        if not _served(entries, service, env, args.model, thinks=True) and False:\n",
     ),
     mutant(
         "a dollar sign in the name of a model on the command line is the beginning of a variable",
@@ -19707,7 +19757,7 @@ _SERVICES = (
     mutant(
         "forgetting a service asks the questions of setup",
         LAUNCHER,
-        "    if args.forget is not None:\n        chosen_service.forget(home, args.forget, show)\n        return 0\n",
+        "    if args.forget is not None:\n        chosen_service.forget(home, args.forget, show, key_only=args.key_only)\n        return 0\n",
         "",
     ),
     # What a review found
@@ -19738,8 +19788,9 @@ _SERVICES = (
     mutant(
         "a key is said to be stored though none was typed and the choice was not written",
         SETUP_APP,
-        "        if kept is None:\n            raise\n",
-        "",
+        "            if kept is None:\n                raise\n",
+        "            if kept is None:\n"
+        '                raise SetupError("The key was stored all the same") from None\n',
     ),
     mutant(
         "a variable that leads to the same place is named as one that leads elsewhere",
@@ -19961,8 +20012,8 @@ _SERVICES = (
     mutant(
         "what is no address is taken from a document",
         SETUP_APP,
-        "    if place is None:\n        raise SetupError(\n",
-        "    if False:\n        raise SetupError(\n",
+        "if place is None:\n        try:\n            parts = urlsplit(address)",
+        "if False:\n        try:\n            parts = urlsplit(address)",
     ),
     mutant(
         "an open address in a document is not named as one",
@@ -20005,26 +20056,26 @@ _SERVICES = (
         "what cannot be a key is taken from a document",
         SETUP_APP,
         "    if key is not None and not sendable(key):\n"
-        "        raise SetupError(_NOT_A_KEY)\n"
+        '        raise SetupError(_NOT_A_KEY, "not_a_key")\n'
         "    before = chosen(home)\n",
         "    before = chosen(home)\n",
     ),
     mutant(
         "the window that a document gives is lost where one was said before",
         SETUP_APP,
-        "    if window is None and earlier is not None and model == service.model:\n",
+        '    if "context_window" not in said and earlier is not None and model == service.model:\n',
         "    if earlier is not None and model == service.model:\n",
     ),
     mutant(
         "what was said of a window stays for another model",
         SETUP_APP,
-        "    if window is None and earlier is not None and model == service.model:\n",
-        "    if window is None and earlier is not None:\n",
+        '    if "context_window" not in said and earlier is not None and model == service.model:\n',
+        '    if "context_window" not in said and earlier is not None:\n',
     ),
     mutant(
         "what was said of a window is lost where a document does not say it",
         SETUP_APP,
-        "    if window is None and earlier is not None and model == service.model:\n",
+        '    if "context_window" not in said and earlier is not None and model == service.model:\n',
         "    if False:\n",
     ),
     mutant(
@@ -20162,16 +20213,14 @@ _SERVICES = (
     mutant(
         "what is wrong is not answered",
         LAUNCHER,
-        '    except chosen_service.SetupError as error:\n        _answer({"error": str(error)})\n',
-        "    except chosen_service.SetupError as error:\n",
+        '        _answer({"error": str(error), "kind": error.kind})\n',
+        "",
     ),
     mutant(
         "what is wrong is answered, and the program ends as if nothing were",
         LAUNCHER,
-        '    except chosen_service.SetupError as error:\n        _answer({"error": str(error)})\n'
-        "        return 2\n",
-        '    except chosen_service.SetupError as error:\n        _answer({"error": str(error)})\n'
-        "        return 0\n",
+        '        _answer({"error": str(error), "kind": error.kind})\n        return 2\n',
+        '        _answer({"error": str(error), "kind": error.kind})\n        return 0\n',
     ),
     mutant(
         "what was asked for is not answered",
@@ -20726,8 +20775,8 @@ _MCP = (
     mutant(
         "the tools stay when their server was given up",
         MCP_CONNECTION,
-        "                await self._offer(())\n                return\n",
-        "                return\n",
+        "                await self._offer(())\n",
+        "",
     ),
     mutant(
         "nobody is told that a connection was lost",
@@ -21314,7 +21363,7 @@ _MCP = (
     mutant(
         "every tool of a server is taken for one that reads",
         MCP_OFFER,
-        '                effect="read" if reads else "run",\n',
+        '                effect="run",  # readOnlyHint comes from the server; it cannot grant authority.\n',
         '                effect="read",\n',
     ),
     mutant(
@@ -21860,29 +21909,20 @@ _SERVE = (
     mutant(
         "a command is carried out before the next request is read",
         SERVE_SERVER,
-        '        if request.method.startswith("workflow/") or request.method in (\n'
-        '            "session/command",\n            "session/list",\n            "session/skills",\n'
-        "        ):\n",
-        '        if request.method.startswith("workflow/") or request.method in (\n'
-        '            "session/list",\n            "session/skills",\n        ):\n',
+        '            "session/command",\n',
+        "",
     ),
     mutant(
         "the sessions are listed before the next request is read",
         SERVE_SERVER,
-        '        if request.method.startswith("workflow/") or request.method in (\n'
-        '            "session/command",\n            "session/list",\n            "session/skills",\n'
-        "        ):\n",
-        '        if request.method.startswith("workflow/") or request.method in (\n'
-        '            "session/command",\n            "session/skills",\n        ):\n',
+        '            "session/list",\n',
+        "",
     ),
     mutant(
         "the skills are looked for before the next request is read",
         SERVE_SERVER,
-        '        if request.method.startswith("workflow/") or request.method in (\n'
-        '            "session/command",\n            "session/list",\n            "session/skills",\n'
-        "        ):\n",
-        '        if request.method.startswith("workflow/") or request.method in (\n'
-        '            "session/command",\n            "session/list",\n        ):\n',
+        '            "session/skills",\n',
+        "",
     ),
     mutant(
         "the skills are looked for in the directory that the program was started in",
@@ -21955,8 +21995,8 @@ _SERVE = (
     mutant(
         "the commands are told in the order in which they were registered",
         SERVE_SERVER,
-        "for name in sorted(registry)]\n",
-        "for name in registry]\n",
+        "            for name in sorted(registry)\n",
+        "            for name in registry\n",
     ),
     mutant(
         "who the interface is does not go into the log",
@@ -22124,14 +22164,14 @@ _SERVE = (
     mutant(
         "a command is carried out while the agent is at work",
         SERVE_SERVER,
-        "        if not agent.at_rest or self._commanding is agent:\n",
-        "        if self._commanding is agent:\n",
+        "if not agent.at_rest or self._commanding is agent:\n            raise RpcError(\n                NOT_IDLE,",
+        "if self._commanding is agent:\n            raise RpcError(\n                NOT_IDLE,",
     ),
     mutant(
         "a second command is carried out beside the first",
         SERVE_SERVER,
-        "        if not agent.at_rest or self._commanding is agent:\n",
-        "        if not agent.at_rest:\n",
+        "if not agent.at_rest or self._commanding is agent:\n            raise RpcError(\n                NOT_IDLE,",
+        "if not agent.at_rest:\n            raise RpcError(\n                NOT_IDLE,",
     ),
     mutant(
         "a command that has ended still counts as one that is carried out",
@@ -22515,8 +22555,8 @@ _SERVE = (
     mutant(
         "a command of a session that was left keeps the one that is open from its own",
         SERVE_SERVER,
-        "        if not agent.at_rest or self._commanding is agent:\n",
-        "        if not agent.at_rest or self._commanding is not None:\n",
+        "if not agent.at_rest or self._commanding is agent:\n            raise RpcError(\n                NOT_IDLE,",
+        "if not agent.at_rest or self._commanding is not None:\n            raise RpcError(\n                NOT_IDLE,",
     ),
     mutant(
         "what was kept back for a session is given to the one that is opened next",
@@ -22539,8 +22579,8 @@ _SERVE = (
     mutant(
         "a longer yes is gone when its session is opened again",
         SERVE_SERVER,
-        "        self._hand_down(agent)\n        self._grant_again(agent)\n",
-        "        self._hand_down(agent)\n",
+        "        if self._config.explicit_permission is None:\n            self._grant_again(agent)\n",
+        "",
     ),
     mutant(
         "a longer yes for one session is given to every session that is opened",
@@ -24110,8 +24150,8 @@ _KEY_CHECK = (
     mutant(
         "a proxy without a scheme is taken for one of https",
         NET,
-        '    proxy = proxy if "://" in proxy else f"http://{proxy}"\n',
-        '    proxy = proxy if "://" in proxy else f"https://{proxy}"\n',
+        'return proxy if "://" in proxy else f"http://{proxy}"',
+        'return proxy if "://" in proxy else f"https://{proxy}"',
     ),
     mutant(
         "a SOCKS proxy is handed to httpx",
@@ -24122,14 +24162,14 @@ _KEY_CHECK = (
     mutant(
         "the HTTP client of the adapter goes through no proxy",
         OPENAI_CHAT,
-        "            proxy=None if transport is not None else proxy_for(config.base_url, os.environ),\n",
-        "            proxy=None,\n",
+        "**http_options(config.base_url, os.environ, transport),",
+        "proxy=None, trust_env=False,",
     ),
     mutant(
         "a transport of a test goes through the proxy of the system",
         OPENAI_CHAT,
-        "            proxy=None if transport is not None else proxy_for(config.base_url, os.environ),\n",
-        "            proxy=proxy_for(config.base_url, os.environ),\n",
+        "**http_options(config.base_url, os.environ, transport),",
+        "**http_options(config.base_url, os.environ),",
     ),
     mutant(
         "the blanks around a key that is given are sent",
@@ -24183,7 +24223,7 @@ _KEY_CHECK = (
         "a key that cannot be one is sent to the service to be refused",
         SETUP_APP,
         "    if key is not None and not sendable(key):\n"
-        "        raise SetupError(_NOT_A_KEY)\n"
+        '        raise SetupError(_NOT_A_KEY, "not_a_key")\n'
         "    service = _meant(name, address, chosen(home), show)\n",
         "    service = _meant(name, address, chosen(home), show)\n",
     ),
@@ -24621,8 +24661,8 @@ _GITHUB_TOOLS = (
     mutant(
         "a program that asks for a password is kept",
         GITHUB_GIT,
-        "if name not in _ASKING}",
-        "if True}",
+        '        if name.upper() not in _ASKING and not name.upper().startswith("GIT_")\n',
+        '        if not name.upper().startswith("GIT_")\n',
     ),
     mutant(
         "git may ask at a terminal",
@@ -24687,8 +24727,8 @@ _GITHUB_TOOLS = (
     mutant(
         "the comments are asked for without their page",
         GITHUB_TOOLS,
-        '{"per_page": str(_COMMENTS), "page": str(page)}',
-        '{"per_page": str(_COMMENTS)}',
+        '        f"{where}/issues/{number}/comments", {"per_page": str(_COMMENTS), "page": str(page)}\n',
+        '        f"{where}/issues/{number}/comments", {"per_page": str(_COMMENTS)}\n',
     ),
     mutant(
         "the next page of the comments is not named",
@@ -24773,8 +24813,8 @@ _GITHUB_TOOLS = (
     mutant(
         "a push is forced",
         GITHUB_TOOLS,
-        '        spec = f"refs/heads/{now.branch}:refs/heads/{now.branch}"\n',
-        '        spec = f"+refs/heads/{now.branch}:refs/heads/{now.branch}"\n',
+        '                spec = f"{tip}:refs/heads/{now.branch}"\n',
+        '                spec = f"+{tip}:refs/heads/{now.branch}"\n',
     ),
     mutant(
         "a push that GitHub turned down is said to be a failure of git",
@@ -25185,8 +25225,8 @@ _EFFORT = (
     mutant(
         "a level is stored for a service that there is not",
         SETUP_APP,
-        "    service_named(name, before)\n    earlier =",
-        "    earlier =",
+        "        service_named(name, before)\n",
+        "",
     ),
     mutant(
         "the default leaves what the profile asks for",
@@ -25203,20 +25243,20 @@ _EFFORT = (
     mutant(
         "a level that is kept where no service is chosen holds for nothing",
         LAUNCHER,
-        "        elif not named and not quick:\n            _thinks_as_kept(profile, stored)\n",
+        "        elif not named:\n            _thinks_as_kept(profile, stored)\n",
         "",
     ),
     mutant(
         "the level of the service in use is asked of the one that the command line names",
         LAUNCHER,
-        "            _served(profile, service, env, args.model, thinks=not named and not quick)\n",
-        "            _served(profile, service, env, args.model, thinks=not quick)\n",
+        "        if selected is not None and not named:\n",
+        "        if selected is not None:\n",
     ),
     mutant(
         "the level of the service of the profile is asked of the one that the command line names",
         LAUNCHER,
-        "        elif not named and not quick:\n",
-        "        elif not quick:\n",
+        "        elif not named:\n            _thinks_as_kept(profile, stored)\n",
+        "        else:\n            _thinks_as_kept(profile, stored)\n",
     ),
     mutant(
         "a level is asked of a service that another is served after",
@@ -25233,8 +25273,8 @@ _EFFORT = (
     mutant(
         "a service that is named in a way that cannot be read is looked up",
         LAUNCHER,
-        "if isinstance(provider, str) else None",
-        "if provider else None",
+        "said = stored.services.get(provider) if isinstance(provider, str) else None",
+        "said = stored.services.get(provider) if provider else None",
     ),
 )
 
@@ -26028,7 +26068,7 @@ _FEISHU = (
     mutant(
         "a sheet that was read in part does not say so",
         FEISHU_DOCUMENTS,
-        "        if rows > _ROWS or columns > _COLUMNS:\n",
+        "        if start > 1 or rows > _ROWS or columns > _COLUMNS:\n",
         "        if False:\n",
     ),
     mutant(
@@ -26110,10 +26150,10 @@ _FEISHU = (
         "        if False:\n",
     ),
     mutant(
-        "what waited when the program ended is not taken up",
+        "a pending message from another connection is replayed to the next user",
         FEISHU_BOT,
+        "        clear_inbox(agent.session)\n",
         "        agent.wake()\n",
-        "        pass\n",
     ),
     mutant(
         "a stop keeps the messages that wait",
@@ -26128,27 +26168,22 @@ _FEISHU = (
         "        if not (directory / FILE).is_file():\n",
     ),
     mutant(
-        "a skill with files of the user's is deleted",
+        "a skill with extra user files is moved out of the user's directory",
         FEISHU_BOT,
-        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
-        "        if False:\n",
+        "            if files_here != [FILE] or directory.is_symlink():\n",
+        "            if directory.is_symlink():\n",
     ),
     mutant(
         "what the system left beside a skill keeps it from being deleted",
         FEISHU_BOT,
-        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
-        "        if [entry.name for entry in listed] != [FILE]:\n",
+        "            files_here = [entry.name for entry in listed if not left_by_the_system(entry)]\n",
+        "            files_here = [entry.name for entry in listed]\n",
     ),
     mutant(
-        "a skill is deleted before what the system left beside it",
+        "a skill is reported as backed up without moving it to the backup directory",
         FEISHU_BOT,
-        "            if entry.name != FILE:\n"
-        "                # What the system left there for itself goes with the skill, and before its"
-        " file,\n"
-        "                # so that a skill that cannot be deleted is left whole.\n"
-        "                entry.unlink()\n"
-        "        (directory / FILE).unlink()\n",
-        "            entry.unlink()\n",
+        "            directory.rename(target)\n",
+        "            pass\n",
     ),
     mutant(
         "what the system left beside a skill is told of as files of the user's",
@@ -26211,10 +26246,10 @@ _FEISHU = (
         "            pass\n",
     ),
     mutant(
-        "the bot keeps trying to show that it writes where the app may not",
+        "a refused typing reaction is never logged",
         FEISHU_BOT,
-        "                self._reacting = False\n",
-        "                pass\n",
+        '            logger.warning("the bot cannot show that it is writing: %s", error)\n',
+        "",
     ),
     mutant(
         "a part that is sent again is sent under another key",
@@ -26225,8 +26260,8 @@ _FEISHU = (
     mutant(
         "an answer that waited goes to nobody",
         FEISHU_BOT,
-        '                    body["receive_id"] = settings.owner\n',
-        '                    body["receive_id"] = ""\n',
+        'body["receive_id"] = settings.owner',
+        'body["receive_id"] = ""',
     ),
     mutant(
         "how the assistant is doing is written for a terminal too",
@@ -26788,8 +26823,8 @@ _ANTHROPIC = (
     mutant(
         "the counts are not given at the end",
         ANTHROPIC_MESSAGES,
-        "        yield UsageChunk(usage=self._usage)\n",
-        "",
+        '            self._count(given.get("usage"))\n            yield UsageChunk(usage=self._usage)\n',
+        '            self._count(given.get("usage"))\n',
     ),
     mutant(
         "a refusal of the model is a reply that stopped",
@@ -27046,8 +27081,8 @@ _ANTHROPIC = (
     mutant(
         "the words of a refusal are read as they are written",
         ANTHROPIC_MESSAGES,
-        "    if _TOO_LONG in lowered:\n",
-        "    if _TOO_LONG in message:\n",
+        '    if _TOO_LONG in lowered or status == 413 or kind == "request_too_large":\n',
+        '    if _TOO_LONG in message or status == 413 or kind == "request_too_large":\n',
     ),
     mutant(
         "a conversation that is too long is a request that is refused",
@@ -27250,8 +27285,8 @@ _ANTHROPIC = (
     mutant(
         "the requests go through no proxy",
         ANTHROPIC_MESSAGES,
-        "            proxy=None if transport is not None else proxy_for(config.base_url, os.environ),\n",
-        "            proxy=None,\n",
+        "**http_options(config.base_url, os.environ, transport),",
+        "proxy=None, trust_env=False,",
     ),
     mutant(
         "the service is told how much to reason as DeepSeek is",
@@ -27577,9 +27612,8 @@ _ANTHROPIC_APPS = (
     mutant(
         "the doctor asks Claude as it asks OpenAI",
         DOCTOR,
-        "    if isinstance(config, AnthropicConfig):\n        adapter = AnthropicMessages(config)\n"
-        "    elif isinstance(config, ResponsesConfig):\n",
-        "    if isinstance(config, ResponsesConfig):\n",
+        "        if isinstance(config, AnthropicConfig):\n            adapter = AnthropicMessages(config)\n        elif isinstance(config, ResponsesConfig):",
+        "        if isinstance(config, ResponsesConfig):",
     ),
     mutant(
         "the doctor says that Claude keeps its list where OpenAI does",
@@ -27596,8 +27630,8 @@ _ANTHROPIC_APPS = (
     mutant(
         "a key for Claude is checked as one for OpenAI",
         SETUP_APP,
-        '    if protocol == "anthropic":\n        adapter = AnthropicMessages(',
-        '    if protocol == "openai":\n        adapter = AnthropicMessages(',
+        'if protocol == "anthropic":\n            adapter = AnthropicMessages(',
+        'if protocol == "openai":\n            adapter = AnthropicMessages(',
     ),
 )
 
@@ -27983,7 +28017,7 @@ _WECOM = (
     mutant(
         "what a message quotes is not kept",
         WECOM_MESSAGES,
-        '    return Text(words, _words(_object(body.get("quote"))) or None)\n',
+        "    return Text(words, quoted or None)\n",
         "    return Text(words)\n",
     ),
     mutant(
@@ -28007,7 +28041,12 @@ _WECOM = (
     mutant(
         "an answer is written for ever",
         WECOM_BOT,
-        "        if asked.began is not None and self._clock() - asked.began >= _STREAM_SECONDS:\n            return False\n",
+        "        if (\n"
+        "            not expiring\n"
+        "            and asked.began is not None\n"
+        "            and self._clock() - asked.began >= _STREAM_SECONDS\n"
+        "        ):\n"
+        "            return False\n",
         "",
     ),
     mutant(
@@ -28097,8 +28136,8 @@ _WECOM = (
     mutant(
         "the answers being written are left thinking when the assistant stops",
         WECOM_BOT,
-        "                await self._leave()\n",
-        "                pass\n",
+        "            await self._leave()\n",
+        "",
     ),
     mutant(
         "what a message quotes is not given to the agent",
@@ -28119,27 +28158,22 @@ _WECOM = (
         "",
     ),
     mutant(
-        "a skill with files of the user's is deleted",
+        "a skill with extra user files is moved out of the user's directory",
         WECOM_BOT,
-        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
-        "        if False:\n",
+        "            if files_here != [FILE] or directory.is_symlink():\n",
+        "            if directory.is_symlink():\n",
     ),
     mutant(
         "what the system left beside a skill keeps it from being deleted",
         WECOM_BOT,
-        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
-        "        if [entry.name for entry in listed] != [FILE]:\n",
+        "            files_here = [entry.name for entry in listed if not left_by_the_system(entry)]\n",
+        "            files_here = [entry.name for entry in listed]\n",
     ),
     mutant(
-        "a skill is deleted before what the system left beside it",
+        "a skill is reported as backed up without moving it to the backup directory",
         WECOM_BOT,
-        "            if entry.name != FILE:\n"
-        "                # What the system left there for itself goes with the skill, and before its"
-        " file,\n"
-        "                # so that a skill that cannot be deleted is left whole.\n"
-        "                entry.unlink()\n"
-        "        (directory / FILE).unlink()\n",
-        "            entry.unlink()\n",
+        "            directory.rename(target)\n",
+        "            pass\n",
     ),
     mutant(
         "what the system left beside a skill is told of as files of the user's",
@@ -28162,8 +28196,8 @@ _WECOM = (
     mutant(
         "an answer that WeCom takes no more of for now is not sent again",
         WECOM_BOT,
-        '                passing = error.code == "UNREACHABLE" or error.number == _TOO_OFTEN\n',
-        '                passing = error.code == "UNREACHABLE"\n',
+        "error.number == _TOO_OFTEN and attempt < len(_PAUSES)",
+        "False",
     ),
     mutant(
         "an answer that went out leaves the trouble of the last one",
@@ -28174,8 +28208,8 @@ _WECOM = (
     mutant(
         "an answer that could not be sent is not said in the status",
         WECOM_BOT,
-        '                self._error = f"{_SEND_FAILED}: {error}"\n',
-        "                pass\n",
+        '\n                self._error = f"{_SEND_FAILED}: {error}"\n                self._status()\n                return False',
+        "\n                self._status()\n                return False",
     ),
     mutant(
         "the preset of the program holds for the assistant",
@@ -28330,8 +28364,8 @@ _BATCH_10 = (
     mutant(
         "the service in use is not the one asked by default",
         SETUP_APP,
-        "    named = name or before.use or _BY_DEFAULT\n",
-        "    named = name or _BY_DEFAULT\n",
+        '    named = name or env.get("CLAVILUX_PROVIDER") or before.use or _BY_DEFAULT\n',
+        '    named = name or env.get("CLAVILUX_PROVIDER") or _BY_DEFAULT\n',
     ),
     mutant(
         "a service that cannot be reached is not said to be so",
@@ -28535,8 +28569,10 @@ _GROUPS = (
     mutant(
         "a message in a group that holds no words is passed over without a word",
         WECOM_BOT,
-        "            self._say(req_id, words.group_unread)\n",
-        "            pass\n",
+        "        if not isinstance(said, messages.Text):\n"
+        "            self._say(req_id, words.group_unread)\n"
+        "            return\n",
+        "        if not isinstance(said, messages.Text):\n            pass\n            return\n",
     ),
     mutant(
         "the mention of the bot is given to the agent",
@@ -28547,8 +28583,10 @@ _GROUPS = (
     mutant(
         "a mention alone is given to the agent",
         WECOM_BOT,
-        "        if not text:\n            return\n        talk = self._groups.get(chat)\n",
-        "        talk = self._groups.get(chat)\n",
+        "        if not text:\n"
+        "            self._say(req_id, words.group_unread)\n"
+        "            return\n",
+        "",
     ),
     mutant(
         "the session of a group is not taken up after a new start",
@@ -28559,8 +28597,8 @@ _GROUPS = (
     mutant(
         "a conversation of a group that could not be opened is not said to be so",
         WECOM_BOT,
-        "                self._say(req_id, words.group_failed.format(reason=error))\n",
-        "                pass\n",
+        "                self._say(req_id, words.group_unavailable)\n",
+        "",
     ),
     mutant(
         "the agent of a group is not told who wrote",
@@ -28684,7 +28722,9 @@ _QQ = (
     mutant(
         "a busy service is said to refuse",
         QQ_APP,
-        '                code="UNREACHABLE" if response.status_code >= 500 else "REFUSED",\n',
+        '                code="UNREACHABLE"\n'
+        "                if (response.status_code >= 500 or response.status_code in {408, 429})\n"
+        '                else "REFUSED",\n',
         '                code="REFUSED",\n',
     ),
     mutant(
@@ -28751,8 +28791,9 @@ _QQ = (
     mutant(
         "a bot that QQ refuses is tried again",
         QQ_LINK,
-        '                if error.code != "UNREACHABLE":\n                    raise\n',
-        "                pass\n",
+        '                elif error.code != "UNREACHABLE" and error.status not in {408, 429}:\n'
+        "                    raise\n",
+        "",
     ),
     mutant(
         "a bot that QQ closes for good is tried again",
@@ -28860,8 +28901,8 @@ _QQ = (
     mutant(
         "the session of a group is not taken up after a new start",
         QQ_BOT,
-        "            known = None if self._settings is None else self._settings.groups.get(group)\n",
-        "            known = None\n",
+        "        known = current.groups.get(group) if current is not None else None\n",
+        "        known = None\n",
     ),
     mutant(
         "a code that ran out still pairs",
@@ -28890,8 +28931,8 @@ _QQ = (
     mutant(
         "a message is answered twice",
         QQ_BOT,
-        "        if asked.closed:\n            return\n",
-        "        if False:\n            return\n",
+        "        if asked.closed:\n            return\n        asked.closed = True\n",
+        "        asked.closed = True\n",
     ),
     mutant(
         "an answer goes on in more messages than QQ takes",
@@ -28908,8 +28949,8 @@ _QQ = (
     mutant(
         "an answer that comes too late is sent all the same",
         QQ_BOT,
-        "        if self._clock() - asked.at > _WINDOW[in_group]:\n",
-        "        if False:\n",
+        "while self._clock() < deadline:",
+        "while self._clock() < deadline + 300:",
     ),
     mutant(
         "every answer to a message has the same number",
@@ -28925,16 +28966,16 @@ _QQ = (
     ),
     # The command, and its profile.
     mutant(
-        "the assistant in QQ thinks as hard as was chosen for the service",
+        "the QQ assistant ignores the chosen effort of the active service",
         LAUNCHER,
-        "        quick = args.command == _QQ\n",
-        "        quick = False\n",
+        "            _served(profile, service, env, args.model, thinks=True)\n",
+        "            _served(profile, service, env, args.model, thinks=args.command != _QQ)\n",
     ),
     mutant(
-        "the assistant in QQ thinks as hard as was chosen for a service that is named",
+        "the QQ assistant ignores the effort of an explicitly named service",
         LAUNCHER,
+        "        if not _served(entries, service, env, args.model, thinks=True):\n",
         "        if not _served(entries, service, env, args.model, thinks=args.command != _QQ):\n",
-        "        if not _served(entries, service, env, args.model):\n",
     ),
     mutant(
         "the assistant in QQ is given no lines of JSON",
@@ -28943,10 +28984,10 @@ _QQ = (
         "            elif args.command in (_FEISHU, _WECOM):\n",
     ),
     mutant(
-        "the model of the assistant in QQ thinks",
+        "the QQ profile forces reasoning off regardless of the chosen service",
         QQ_BUNDLE,
-        '            reasoning: "off"\n',
-        "",
+        "            provider: deepseek\n",
+        '            provider: deepseek\n            reasoning: "off"\n',
     ),
     mutant(
         "the assistant in QQ changes files",
@@ -28997,19 +29038,19 @@ _THINKING = (
     mutant(
         "the level kept for the assistant in Feishu is not heeded",
         LAUNCHER,
-        "    args = _as_kept_for_the_assistant(args, lambda: feishu_store.settings(home))\n",
+        "    args = _as_kept_for_the_assistant(args, lambda: feishu_store.settings(home), home, env)\n",
         "",
     ),
     mutant(
         "the level kept for the assistant in WeCom is not heeded",
         LAUNCHER,
-        "    args = _as_kept_for_the_assistant(args, lambda: wecom_store.settings(home))\n",
+        "    args = _as_kept_for_the_assistant(args, lambda: wecom_store.settings(home), home, env)\n",
         "",
     ),
     mutant(
         "the level kept for the assistant in QQ is not heeded",
         LAUNCHER,
-        "    args = _as_kept_for_the_assistant(args, lambda: qq_store.settings(home))\n",
+        "    args = _as_kept_for_the_assistant(args, lambda: qq_store.settings(home), home, env)\n",
         "",
     ),
     mutant(
@@ -29051,7 +29092,7 @@ _THINKING = (
     mutant(
         "the assistant in QQ keeps no model nor level",
         QQ_SETUP,
-        '        store.save(home, chosen.model_copy(update={"model": model, "effort": effort}))\n',
+        "        store.save(home, chosen.model_copy(update=update))\n",
         "        store.save(home, chosen)\n",
     ),
     mutant(
@@ -29243,7 +29284,7 @@ _PETS = (
     mutant(
         "the tool of a question is not kept",
         PETS,
-        "            self._asked[data.call_id] = data.tool\n",
+        "            self._asked[session, data.call_id] = data.tool\n",
         "",
     ),
     mutant(
@@ -29273,7 +29314,9 @@ _PETS = (
     mutant(
         "the questions of a turn outlive it",
         PETS,
-        "            self._asked.clear()\n",
+        "            for key in tuple(self._asked):\n"
+        "                if key[0] == session:\n"
+        "                    del self._asked[key]\n",
         "",
     ),
     mutant(
@@ -29423,16 +29466,14 @@ _MACHINE = (
     mutant(
         "the clock of a run counts the quiet hours",
         WORKFLOW_RUN,
-        '        return self.status == "running" and not self._resting\n',
-        '        return self.status == "running"\n',
+        '        if self.status != "running" or self._resting:\n',
+        '        if self.status != "running":\n',
     ),
     mutant(
         "the time before a run rests is not counted",
         WORKFLOW_RUN,
-        "            self._elapsed_ms += max(0, now - self._clock_at)\n"
-        "        self._clock_at = now\n"
-        "        self._resting = resting\n",
-        "            pass\n        self._clock_at = now\n        self._resting = resting\n",
+        "            self._elapsed_ms += delta\n",
+        "            pass\n",
     ),
     # What a row says of a wait on the machine
     mutant(

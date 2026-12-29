@@ -6,7 +6,7 @@
  * Nothing here draws.
  */
 import type { SessionEvent, Usage } from '../protocol';
-import { messageOf, messageText, usageOf, type Projection, type ToolItem } from '../state';
+import { messageOf, messageText, usageOf, type NoticeCause, type Projection, type ToolItem } from '../state';
 
 /** A number of milliseconds that the log gives, or none where it gives no such number. */
 const millisecondsOf = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
@@ -154,7 +154,7 @@ const total = (usage: Usage) => usage.input_tokens + usage.cache_read_tokens + u
  *   events: The log.
  *   projection: What the conversation makes of the same log, which gives the rows.
  */
-export function traceOf(events: readonly SessionEvent[], projection: Projection): Trace {
+export function traceOf(events: readonly SessionEvent[], projection: Projection, notice?: (cause: NoticeCause) => string | undefined): Trace {
   const answers = new Map(answeredOf(events).map(answer => [answer.seq, answer]));
   const steps: TraceStep[] = [];
   // The step that each event came in, by its place among the steps.
@@ -228,7 +228,7 @@ export function traceOf(events: readonly SessionEvent[], projection: Projection)
         rows.push({ ...base, id: item.id, kind: 'tool', item, state: callStateOf(item) });
         break;
       case 'notice':
-        rows.push({ ...base, id: item.id, kind: 'notice', text: item.text, tone: item.tone });
+        rows.push({ ...base, id: item.id, kind: 'notice', text: notice?.(item.cause) ?? item.text, tone: item.tone });
         break;
       case 'compaction':
         rows.push({ ...base, id: item.id, kind: 'notice', text: item.text, tone: 'info' });

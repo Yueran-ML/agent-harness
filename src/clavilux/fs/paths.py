@@ -211,7 +211,10 @@ def locate(cwd: Path, written: str) -> Located:
         raise _refused(written, "it contains a character that no path can contain.")
     _check_spelling(written)
     root = str(real(cwd))
-    joined = os.path.join(root, written)
+    expanded = os.path.expanduser(written)
+    if (written == "~" or written.startswith(("~/", "~\\"))) and expanded == written:
+        raise _refused(written, "the home directory could not be resolved.")
+    joined = os.path.join(root, expanded)
     _check_links(root, joined, written)
     return _placed(Path(root), real(joined), written)
 

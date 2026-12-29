@@ -27,29 +27,58 @@ const STAGES: Readonly<Partial<Record<string, JobLabel>>> = {
 };
 
 /** The name of each outcome. */
-const OUTCOMES: Readonly<Record<PhotoJobOutcome, JobLabel>> = { done: 'Done', cancelled: 'Cancelled', failed: 'Failed' };
+const OUTCOMES: Readonly<Record<PhotoJobOutcome, JobLabel>> = { done: 'Done', cancelled: 'Canceled', failed: 'Failed' };
 
 /**
  * The sentence of each reason of a job that failed or of a tool that was refused or let go (spec §5.5, §7, §11 and §12), by the
  * reason that the engine gives.
  */
 export const REASON_HINTS: Readonly<Partial<Record<string, JobHint>>> = {
+  source: 'Hold {key} and click the photo to set a sample source first.',
+  selection: 'Make a selection before filling.',
+  empty: 'Select the area to remove first.',
+  red_eye: 'No red pupil found. Draw a box around the red pupil.',
+  picture: 'The source picture could not be read.',
+  missing: 'The selected photo or layer no longer exists.',
+  no_skin: 'No skin was detected in this photo.',
+  layer_kind: 'This operation requires a different type of layer.',
+  refused: 'The photo cannot be edited with the current settings.',
+  pixels: 'Unable to read or write the layer pixels.',
+  layer: 'Choose an available layer.',
+  options: 'Check the tool settings and try again.',
+  target: 'Choose an editable layer or mask.',
+  draw: 'The photo could not be drawn.',
+  apply: 'The edit could not be applied.',
+  params: 'Check the tool settings and try again.',
   stale: 'The photo changed while this ran, so nothing was applied.',
+  model_memory: 'Not enough memory to run this model. Close other applications or use a smaller model.',
+  model_runtime: 'The inference runtime could not load. Check its installation and version.',
+  model_invalid: 'The model file is invalid. Import a valid model file.',
+  model_corrupt: 'The model file is damaged. Replace it with a verified copy.',
+  model_unpinned: 'This model cannot be downloaded yet. Import the original files manually.',
+  model_io: 'Unable to read or write the model files. Check access and disk space.',
+  model_run: 'The model failed during inference. Check the error details.',
   model: 'A model that this needs is not installed.',
-  cancelled: 'It was cancelled.',
-  missing_pixels: 'Some pixels that this names are not in the project.',
-  pixels_format: "A layer's pixels are not of the kind that their place needs.",
+  cancelled: 'It was canceled.',
+  missing_pixels: 'Some image data is missing. Undo the last change and retry.',
+  pixels_format: "The layer has an incompatible pixel format. Undo the last change and retry.",
   pixels_size: 'A mask, a selection or a field is not of the size of the photo.',
+  no_subject: 'No matching region was detected.',
+  no_lines: 'No lines found. Manual settings are unchanged.',
+  unreadable: 'The source picture could not be read.',
+  disk_space: 'Free up disk space before enlarging the picture.',
+  write: 'Cannot save the picture. Check storage space and permissions.',
+  layer_hidden: 'Show the layer before editing it.',
   layer_locked: 'The layer is locked.',
   layer_media: 'A version with layers or a selection keeps the picture that it starts from.',
   too_large: 'The result would be larger than 16384 pixels on a side.',
-  not_yet: 'This is not built yet.',
-  pointer: 'The tool was let go: another took the pointer.',
+  not_yet: 'This feature is unavailable in this version.',
+  pointer: 'Another tool took control of the pointer. Select your tool and try again.',
   photo: 'The tool was let go: another photo is shown.',
   licence_missing: 'The license of this model is not with it.',
 };
 /** The sentence of a reason that has none of its own. */
-export const OTHER_REASON: JobHint = 'It failed.';
+export const OTHER_REASON: JobHint = 'Try again. If the problem persists, check the log for details.';
 
 /** The name of a kind of job, or null where it is not one of §11. */
 export function jobKindLabel(kind: string | null): JobLabel | null {

@@ -9,7 +9,7 @@
  * No bound below is a guess: every number that a test expects is one that it gave (a count of media or of faces, a revision that
  * the bridge answered).
  */
-import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Words } from '../src/app/locale';
@@ -290,7 +290,7 @@ describe('the badges of a medium and its Audio Category cell', () => {
     expect(screen.getByTestId('pool-sound').textContent).toBe('Effect');
     expect(screen.getByTestId('pool-sound').getAttribute('title')).toBe('Effect · Siren');
     fireEvent.click(screen.getByTestId('pool-sound-choose'));
-    const items = screen.getAllByRole('menuitem');
+    const items = screen.getAllByRole('menuitemcheckbox');
     expect(items.map(item => item.textContent)).toEqual(['Dialogue', '✓Effect', 'Music', 'Silence', 'Uncategorized']);
     fireEvent.click(screen.getByTestId('menu-sound-music'));
     await settle();
@@ -442,7 +442,7 @@ describe('People Management', () => {
       { media: 'm1', frame: 0, rect: box, size: 96 }, { media: 'm2', frame: 10, rect: box, size: 96 }, { media: 'm2', frame: 20, rect: box, size: 96 },
     ]));
     expect(screen.getByTestId('people-bin-all').textContent).toBe('People3');
-    expect(named('people-bin').map(bin => bin.textContent)).toEqual(['Ada2', 'Unnamed1', 'Cy1']);
+    expect(named('people-bin').map(bin => bin.textContent)).toEqual(['Ada2', 'Unnamed 21', 'Cy1']);
     expect(screen.getByTestId('people-bin-others').textContent).toBe('Other People2');
     expect(screen.queryByTestId('people-models')).toBeNull();
   });
@@ -563,7 +563,7 @@ describe('People Management', () => {
     await settle();
     fireEvent.click(screen.getByTestId('people-download'));
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(openSettings.mock.calls).toEqual([['ai']]);
+    expect(openSettings.mock.calls).toEqual([['ai', 'sface']]);
   });
 
   it('says that no faces were analysed where the project has none, and offers no reset then', async () => {
@@ -584,7 +584,7 @@ describe('People Management', () => {
     fireEvent.click(tileOf('m1#0'));
     fireEvent.click(screen.getByTestId('faces-untag'));
     await settle();
-    expect(screen.getByTestId('people-problem').textContent).toBe('The faces could not be tagged.the person given tracks is an id');
+    expect(screen.getByTestId('people-problem').textContent).toBe('The faces could not be tagged.The edit could not be completed. the person given tracks is an id');
   });
 });
 
@@ -642,7 +642,7 @@ describe('the Collections of the pool', () => {
     </Words.Provider>);
     await settle();
     expect(collection('sound:dialogue').querySelector('.pool-bin-name')!.textContent).toBe('对白');
-    expect(collection('sound_label:Siren').querySelector('.pool-bin-name')!.textContent).toBe('Siren');
+    expect(collection('sound_label:Siren').querySelector('.pool-bin-name')!.textContent).toBe('警笛');
   });
 
   it('choose a collection with its media, and put it away once it is chosen again', async () => {
@@ -667,11 +667,11 @@ describe('the Collections of the pool', () => {
     told.members = { ...MEMBERS, auto: MEMBERS.auto.map(each => (each.id === 'sound:effect' ? { ...each, media: ['m2', 'm3'] } : each)) };
     again('sound:effect', 6);
     await settle();
-    expect(onChoose.mock.calls[1]).toEqual(['sound:effect', new Set(['m2', 'm3'])]);
+    await waitFor(() => expect(onChoose.mock.calls[1]).toEqual(['sound:effect', new Set(['m2', 'm3'])]));
     told.members = { ...MEMBERS, auto: MEMBERS.auto.filter(each => each.id !== 'sound:effect') };
     again('sound:effect', 7);
     await settle();
-    expect(onChoose.mock.calls[2]).toEqual([null, null]);
+    await waitFor(() => expect(onChoose.mock.calls[2]).toEqual([null, null]));
     expect(membersOf(told.members, 'sound:effect')).toBeNull();
   });
 

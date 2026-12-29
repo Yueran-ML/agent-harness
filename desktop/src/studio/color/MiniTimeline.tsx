@@ -106,6 +106,16 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
   };
   const ticks = useMemo(() => rulerTicks(0, end + 1, scale, timeline.rate).filter(tick => tick.major), [end, scale, timeline.rate]);
   const markers = useMemo(() => shownMarkers(timeline), [timeline]);
+  const choose = useRef(onClip);
+  choose.current = onClip;
+  const rulerMarks = useMemo(() => <>{ticks.map(tick => <span key={tick.frame} className="color-mini-tick" style={{ left: tick.frame * scale }} data-label={timecode(tick.frame, clockOf(timeline))} />)}
+          {markers.map(each => <span key={each.key} className="color-mini-marker" data-marker={each.key} data-color={each.marker.color} aria-hidden="true"
+            style={{ left: each.from * scale, '--marker': MARKER_HEX[each.marker.color] } as CSSProperties} />)}</>, [ticks, markers, scale, timeline]);
+  const lanesDrawn = useMemo(() => tracks.map(track => <div key={track.id} className="color-mini-track" data-track={track.id} data-state={trackState(track, skipped)}>
+          {track.clips.map(clip => <button key={clip.id} type="button" className="color-mini-clip" data-clip={clip.id} data-current={clip.id === current || undefined}
+            data-enabled={clip.enabled} tabIndex={-1} aria-label={numberText(numbers.get(clip.id) ?? 0)} style={{ left: clip.start * scale, width: Math.max(2, clip.length * scale) }}
+            onClick={() => choose.current(clip.id)} />)}
+        </div>), [tracks, current, skipped, numbers, scale]);
   const content = Math.max(width, end * scale + 24);
   const pressed = (event: MouseEvent, track: ClipTrack) => (event.altKey ? onSkip(track) : onEnable(track));
 
@@ -138,15 +148,9 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
             scrub.finish(frameAt(event));
           }}
           onPointerCancel={() => { dragging.current = false; scrub.cancel(); }}>
-          {ticks.map(tick => <span key={tick.frame} className="color-mini-tick" style={{ left: tick.frame * scale }} data-label={timecode(tick.frame, clockOf(timeline))} />)}
-          {markers.map(each => <span key={each.key} className="color-mini-marker" data-marker={each.key} data-color={each.marker.color} aria-hidden="true"
-            style={{ left: each.from * scale, '--marker': MARKER_HEX[each.marker.color] } as CSSProperties} />)}
+          {rulerMarks}
         </div>
-        {tracks.map(track => <div key={track.id} className="color-mini-track" data-track={track.id} data-state={trackState(track, skipped)}>
-          {track.clips.map(clip => <button key={clip.id} type="button" className="color-mini-clip" data-clip={clip.id} data-current={clip.id === current || undefined}
-            data-enabled={clip.enabled} tabIndex={-1} aria-label={numberText(numbers.get(clip.id) ?? 0)} style={{ left: clip.start * scale, width: Math.max(2, clip.length * scale) }}
-            onClick={() => onClip(clip.id)} />)}
-        </div>)}
+        {lanesDrawn}
         <span className="color-mini-playhead" style={{ left: frame * scale }} aria-hidden="true" />
       </div>
     </div>

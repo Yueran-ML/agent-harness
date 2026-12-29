@@ -1,3 +1,4 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { effectClipboard } from './audioClipboard';
 import { cleanAudioPreset } from './audioPresets';
 import type { Effect } from '../engine';
@@ -24,7 +25,10 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
   const insert = editor.value;
   if (!insert)
     return null;
-  const effect = insert.effect, mono = effect.kind === 'stereo_width' && editor.owner.channels === 1;
+  const effect = insert.effect, noPair = effect.kind === 'stereo_width' && (editor.owner.channels === 1 ||
+    props.timeline.tracks.some(track => track.kind === 'audio' && track.format === 'adaptive' &&
+      (('track' in props.target && track.id === props.target.track) ||
+        ('clip' in props.target && track.clips.some(clip => 'clip' in props.target && clip.id === props.target.clip)))));
   const voice = effect.kind === 'noise_reduction' && effect.mode === 'voice';
   const text = (key: string) => t(key as FairlightText);
   const toggle = (field: string, label: string, value: boolean, disabled = false) => <label data-automation-state={editor.status(field) ?? undefined}>
@@ -39,7 +43,7 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
   const choices = (field: string, label: string, value: string, values: string[]) => <label>
     {text(label)}
     <select
-      aria-label={text(label)}
+      aria-label={text(label)} title={text(label)}
       value={value}
       disabled={editor.recording || !editor.writable(field)}
       onChange={event => editor.field(field, event.target.value)}
@@ -64,13 +68,13 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
       {onMove && <>
         <button
           type="button"
-          aria-label={text('Move effect up')}
+          aria-label={text('Move effect up')} title={text('Move effect up')}
           disabled={index === 0 || editor.owner.locked}
           onClick={() => onMove(-1)}
         >↑</button>
         <button
           type="button"
-          aria-label={text('Move effect down')}
+          aria-label={text('Move effect down')} title={text('Move effect down')}
           disabled={index === editor.owner.inserts.length - 1 || editor.owner.locked}
           onClick={() => onMove(1)}
         >↓</button>
@@ -78,13 +82,13 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
 
       {onDelete && <button
         type="button"
-        aria-label={text('Delete effect')}
+        aria-label={text('Delete effect')} title={text('Delete effect')}
         disabled={editor.owner.locked}
         onClick={onDelete}
       >×</button>}
     </header>
 
-    {editor.problem && <p role="alert">{editor.problem}</p>}
+    {editor.problem && <AudioProblem message={editor.problem} />}
 
     {expanded && <>
       <div className="processor-toolbar">
@@ -127,7 +131,7 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
 
       {['soft_clipper', 'de_hummer', 'de_esser'].includes(effect.kind) && <EffectDiagram context={props} slot={index} effect={effect} />}
 
-      {['limiter', 'de_esser', 'noise_reduction', 'stereo_width'].includes(effect.kind) && !mono && <FxMeter
+      {['limiter', 'de_esser', 'noise_reduction', 'stereo_width'].includes(effect.kind) && !noPair && <FxMeter
         context={props}
         kind={effect.kind as 'limiter' | 'de_esser' | 'noise_reduction' | 'stereo_width'}
         insert={insert.id}
@@ -142,11 +146,11 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
         disabled={voice || !editor.writable() || Boolean(editor.recording)}
       />}
 
-      {mono && <p>{text('Unavailable on mono')}</p>}
+      {noPair && <p>{text('Needs left and right channels')}</p>}
 
       <div className="processor-knobs">
         {EFFECT_NUMBERS[effect.kind].map(parameter => {
-          const { field, label, ...bounds } = parameter, disabled = mono || (voice && !['dry_wet', 'level_db'].includes(field)) || !editor.writable(field);
+          const { field, label, ...bounds } = parameter, disabled = noPair || (voice && !['dry_wet', 'level_db'].includes(field)) || !editor.writable(field);
           const normalize = (value: number) => parameter.integer ? Math.round(value) : value;
           return <div key={field} data-automation-state={editor.status(field) ?? undefined}>
             <Knob
@@ -165,13 +169,13 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
 
             {editor.automation?.enabled && editor.supported(field) && !('clip' in props.target) && <button
               type="button"
-              aria-label={`${text('Automation')} ${text(label)}`}
+              aria-label={`${text('Automation')} ${text(label)}`} title={`${text('Automation')} ${text(label)}`}
               onClick={() => editor.show(field)}
             >◇</button>}
 
             <button
               type="button"
-              aria-label={`${t('Reset')} ${text(label)}`}
+              aria-label={`${t('Reset')} ${text(label)}`} title={`${t('Reset')} ${text(label)}`}
               disabled={disabled}
               onClick={() => editor.field(field, parameter.fallback)}
             >↺</button>
@@ -187,7 +191,7 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
         {!('clip' in props.target) && <label>
           {t('Source')}
           <select
-            aria-label={t('Sidechain Source')}
+            aria-label={t('Sidechain Source')} title={t('Sidechain Source')}
             value={effect.sidechain.source ? targetKey(effect.sidechain.source) : ''}
             disabled={!editor.writable('sidechain.source')}
             onChange={event => editor.field('sidechain.source', sidechainSources(props.timeline, props.target as never).find(s => s.key === event.target.value)?.source ?? null)}
@@ -219,7 +223,7 @@ export function EffectPanel({ index, expanded = true, onExpand, onMove, onDelete
       {effect.kind === 'noise_reduction' && <>
         {choices('mode', 'Mode', effect.mode, ['auto_speech', 'manual', 'voice'])}
         {toggle('time_smoothing', 'Time Smoothing', effect.time_smoothing, voice)}
-        {toggle('listen', 'Listen', effect.listen, voice)}
+        {toggle('listen', 'Listen', effect.listen)}
       </>}
     </>}
   </section>;

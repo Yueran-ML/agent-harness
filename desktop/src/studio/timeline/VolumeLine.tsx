@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useWords } from '../../app/locale';
 import { useOverlay } from '../../app/overlay';
 import { onMac } from '../../app/system';
 import { contextClick } from '../clicks';
@@ -17,7 +18,7 @@ export interface AudioClipboard { keys: CopiedAudioKey[] }
 interface Props {
   clip: Clip; timeline: string; rate: Rate; scale: number; height: number; sampleRate: number; snapping: boolean;
   frame: number; session: number; from: number; to: number; marks: Marks; locked: boolean; gesture: AudioGesture; clipboard: AudioClipboard;
-  onSeek: (frame: number, scrubbing: boolean) => void; children?: ReactNode;
+  onFailure?: (error: unknown) => void; onSeek: (frame: number, scrubbing: boolean) => void; children?: ReactNode;
 }
 interface Drag {
   x: number; y: number; height: number; width: number; initial: AudioParam; value: number;
@@ -27,7 +28,8 @@ interface Drag {
 }
 const keyId = (key: AudioKey) => seconds(key.at);
 const mirrored = (interp: KeyInterp): KeyInterp => interp === 'ease_in' ? 'ease_out' : interp === 'ease_out' ? 'ease_in' : interp;
-export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, snapping, frame, session, from, to, marks, locked, gesture, clipboard, onSeek, children }: Props) {
+export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, snapping, frame, session, from, to, marks, locked, gesture, clipboard, onFailure, onSeek, children }: Props) {
+  const pasteRange = useWords().label.studio.studioPasteRange;
   const t = useFairlightText();
   const group = useRef<SVGGElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -157,6 +159,8 @@ export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, sn
     const key = event.key.toLowerCase();
     // Ctrl with C, X or V copies, cuts or pastes the keys, ⌘ on a Mac.
     const ctrl = event.ctrlKey || (event.metaKey && onMac());
+    const chosen = keys.filter(each => selected.includes(keyId(each)));
+    if (ctrl && ((key === 'c' || key === 'x') && !chosen.length || key === 'v' && !clipboard.keys.length)) return;
     const handled = key === 'escape' || key === '[' || key === ']' || key === 'backspace' || key === 'delete' || (ctrl && ['c', 'x', 'v'].includes(key));
     if (!handled) return;
     event.preventDefault(); event.stopPropagation();
@@ -176,7 +180,6 @@ export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, sn
       }
       return;
     }
-    const chosen = keys.filter(each => selected.includes(keyId(each)));
     if (ctrl && (key === 'c' || key === 'x') && chosen.length) {
       const ordered = chosen.map(each => ({ ...each, frame: frameAtSource(clip, rate, seconds(each.at)) })).sort((a, b) => a.frame - b.frame);
       // Where the clip plays backward the keys are passed the other way: with speed points, where the segment that a key is in does.
@@ -188,7 +191,7 @@ export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, sn
       gesture.commit(chosen.map(each => ({ edit: 'clip_gain_keys', timeline, clip: clip.id, action: 'remove', at: each.at }))); setSelected([]);
     } else if (ctrl && key === 'v' && clipboard.keys.length) {
       const pasted = clipboard.keys.map(each => ({ ...each, frame: frame + each.offset * rate.num / rate.den }));
-      if (pasted.some(each => each.frame < clip.start || each.frame > clip.start + clip.length)) return;
+      if (frame >= clip.start + clip.length || pasted.some(each => each.frame < clip.start || each.frame > clip.start + clip.length)) { onFailure?.(new Error(pasteRange)); return; }
       const additions = pasted.map(each => ({ edit: 'clip_gain_keys' as const, timeline, clip: clip.id, action: 'add' as const,
         at: keyTime(clip, rate, each.frame, sampleRate, false), value: each.value,
         interp: backwardAt(clip, each.frame - clip.start) ? mirrored(each.interp ?? 'linear') : each.interp }));
@@ -211,8 +214,10 @@ export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, sn
     onPointerDown={event => { if (event.target === event.currentTarget) down(event, null, null); }}>
     {segments.map((segment, i) => {
       const count = Math.max(1, Math.ceil((segment.to - segment.from) / 8));
-      const path = Array.from({ length: count + 1 }, (_, n) => { const x = segment.from + (segment.to - segment.from) * n / count;
-        return `${n === 0 ? 'M' : 'L'}${x},${yOf(audioValue(param, sourceAtFrame(clip, rate, clip.start + x / scale)))}`; }).join(' ');
+      // A constant gain is a straight line, including on reversed and retimed clips.
+      const path = typeof param === 'number' ? `M${segment.from},${yOf(param)}H${segment.to}`
+        : Array.from({ length: count + 1 }, (_, n) => { const x = segment.from + (segment.to - segment.from) * n / count;
+          return `${n === 0 ? 'M' : 'L'}${x},${yOf(audioValue(param, sourceAtFrame(clip, rate, clip.start + x / scale)))}`; }).join(' ');
       return <g key={i} onPointerDown={event => down(event, null, segment.indices)} onDoubleClick={event => { event.stopPropagation(); if (!locked) gesture.commit([setGain(0)]); }}>
         <path d={path} className="audio-gain-visible" /><path d={path} className="audio-gain-hit" />
       </g>;

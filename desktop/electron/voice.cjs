@@ -23,7 +23,7 @@ const JOBS = ['install', 'start', 'say'];
  */
 const TIMEOUTS = {
   status: 45_000, settings: 45_000, voices: 45_000, save: 120_000, delete: 45_000, stop: 60_000, uninstall: 600_000,
-  install: null, start: 240_000, say: 1_200_000,
+  install: null, start: 240_000, say: null,
 };
 /** How long a line may be, and how much of what the command says besides its lines is kept for an answer that it did not give. */
 const LINE_MOST = 64 * 1024;
@@ -41,7 +41,7 @@ const NAME_MOST = 64;
 const SEED_MOST = 2 ** 32 - 1;
 
 /** The licence of the weights of Breeze TTS 2, which the shell opens and no other page. */
-const LICENCE_URL = 'https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE';
+const LICENCE_URL = 'https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/3e28c5151381a722f1d8661b4118c298caa77aa4/LICENSE';
 /** The folder of the takes beside the project, and the most bytes of a take that the page is given to listen to. */
 const TAKES_FOLDER = 'Voiceover';
 const TAKE_MOST = 256 * 1024 * 1024;
@@ -61,7 +61,8 @@ const refusal = (code, message) => ({ ok: false, error: { code, message } });
 function settingsOf(asked) {
   if (!isObject(asked)) throw new Error('The settings of the voice are an object.');
   const settings = {};
-  if (asked.distro !== undefined) {
+  if (asked.distro === null) settings.distro = null;
+  else if (asked.distro !== undefined) {
     if (!plain(asked.distro, 128) || asked.distro.trim() === '') throw new Error('A WSL distribution is named by its name.');
     settings.distro = asked.distro;
   }
@@ -164,6 +165,7 @@ function saveAskedOf(asked) {
   if (instruction === undefined && reference === undefined) throw new Error('A voice is saved from a description or from a recording.');
   return {
     name,
+    ...(asked.replace === true ? { replace: true } : {}),
     ...(instruction === undefined ? {} : { instruction }),
     ...(reference === undefined ? {} : { reference }),
     ...(seed === undefined ? {} : { seed }),

@@ -217,9 +217,11 @@ async def test_an_overview_tells_only_so_many_timelines_tracks_and_bins_and_how_
     assert rows[0]["tracks_by_kind"] == {"audio": overview.TRACKS_TOLD + 3}
     found = result(await desk.call("video_info", items="timelines", search="reel 1"))
     assert [row["name"] for row in found["items"]] == ["Reel 1", "Reel 10", "Reel 11", "Reel 12"]
-    bins = await _every(desk, 20, items="bins")
+    bins = await _every(desk, 9, items="bins")
     assert [row["id"] for row in bins] == [f"b{n}" for n in range(1, overview.BINS_TOLD + 6)]
-    named = result(await desk.call("video_info", items="bins", search="DAY 4"))
+    named = result(
+        await desk.call("video_info", limit=overview.PAGE_MOST, items="bins", search="DAY 4")
+    )
     assert [row["name"] for row in named["items"]] == [
         "Day 4",
         *(f"Day {n}" for n in range(40, overview.BINS_TOLD + 6)),
@@ -239,7 +241,7 @@ async def test_the_pages_of_the_clips_of_a_timeline_give_each_clip_exactly_once(
     assert first["remaining"] == 300 - overview.PAGE
     assert first["next"] == {"offset": overview.PAGE}
 
-    items = await _every(desk, 35, items="clips")
+    items = await _every(desk, 8, items="clips")
     # In the order of the tracks, and on a track as the project holds them.
     assert [one["id"] for one in items] == [f"c{n}" for n in range(1, 301)]
     assert [one["track"] for one in items[::50]] == ["V1", "A1", "V2", "A2", "V3", "A3"]
@@ -273,13 +275,17 @@ async def test_clips_are_found_by_their_track_by_frames_and_by_names(
         }
     )
 
-    on_track = await _every(desk, 30, items="clips", track="A2")
+    on_track = await _every(desk, 7, items="clips", track="A2")
     assert [one["id"] for one in on_track] == [f"c{n}" for n in range(151, 201)]
     assert {one["track"] for one in on_track} == {"A2"}
 
     # Frames 100 to 120 are touched by the clips at 100 and at 110 of each track, and by the
     # cue at 100: not by the clip that ends at 100, nor by the one that starts at 120.
-    touched = result(await desk.call("video_info", items="clips", range={"from": 100, "to": 120}))
+    touched = result(
+        await desk.call(
+            "video_info", limit=overview.PAGE_MOST, items="clips", range={"from": 100, "to": 120}
+        )
+    )
     assert [(one["track"], one["start"]) for one in touched["items"]] == [
         *((track, start) for track in ("V1", "A1", "V2", "A2") for start in (100, 110)),
         ("S1", 100),
@@ -334,7 +340,7 @@ async def test_media_are_paged_and_found_by_their_bin_and_by_names(
     fake.project["media"] = _media(250, 2)
     fake.project["media"][4]["name"] = "Drone over the bay"
 
-    items = await _every(desk, 45, items="media")
+    items = await _every(desk, 6, items="media")
     assert [one["id"] for one in items] == [f"m{n}" for n in range(1, 251)]
     # Each is as the whole listing tells it.
     assert items[0] == {**fake.project["media"][0], "transcribed": False}
@@ -367,18 +373,29 @@ async def test_a_large_project_is_paged_with_no_project_get_after_the_summary(
     since = fake.asked.index("project.summary")
     clips = await _every(desk, overview.PAGE_MOST, items="clips", track="V2")
     assert [one["id"] for one in clips] == [f"c{n}" for n in range(101, 151)]
-    media = await _every(desk, 40, items="media", bin="b1")
+    media = await _every(desk, 5, items="media", bin="b1")
     assert {one["bin"] for one in media} == {"b1"}
     result(await desk.call("video_info", items="timelines"))
     result(await desk.call("video_info", items="bins", search="day"))
     assert "project.get" not in fake.asked[since:]
-    # The engine is asked for as many as the page holds, and no more: of 50 clips, one page.
+    # Each page only requests the clips that it can hold.
     pages = [params for method, params in fake.paged if method == "timeline.clips"]
-    assert pages == [{"timeline": "t1", "track": "V2", "limit": overview.PAGE_MOST}]
+    assert pages == [
+        {
+            "timeline": "t1",
+            "track": "V2",
+            "limit": overview.PAGE_MOST,
+            **({"offset": i} if i else {}),
+        }
+        for i in range(0, 50, overview.PAGE_MOST)
+    ]
     first = next(params for method, params in fake.paged if method == "media.list")
-    assert first == {"bin": "b1", "limit": 40}
+    assert first == {"bin": "b1", "limit": 5}
     result(await desk.call("video_info", items="clips", offset=3))
-    assert fake.paged[-1] == ("timeline.clips", {"timeline": "t1", "offset": 3, "limit": 25})
+    assert fake.paged[-1] == (
+        "timeline.clips",
+        {"timeline": "t1", "offset": 3, "limit": overview.PAGE},
+    )
 
 
 async def test_the_tracks_are_counted_in_the_order_of_the_project_whatever_the_engine_sorts(

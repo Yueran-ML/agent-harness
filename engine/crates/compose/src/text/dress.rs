@@ -50,6 +50,8 @@ use super::{
 /// the looks of its words.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Dress {
+    /// The safe line width of a subtitle, in raster pixels.
+    pub max_width: Option<f32>,
     /// The stroke about its letters.
     pub stroke: Option<Stroke>,
     /// The shadow of its letters and of their stroke.
@@ -155,6 +157,7 @@ impl Dress {
             })
             .collect();
         Dress {
+            max_width: None,
             stroke: style.stroke.as_ref().map(|stroke| Stroke {
                 color: stroke.color.0,
                 width: drawn(stroke.width),
@@ -244,6 +247,9 @@ impl Dress {
     /// What it is known by.
     pub(crate) fn key(&self) -> DressKey {
         let mut lengths = Vec::new();
+        if let Some(width) = self.max_width {
+            lengths.extend([6, width.to_bits()]);
+        }
         if let Some(stroke) = self.stroke {
             let color = u32::from_be_bytes(stroke.color);
             lengths.extend([1, color, stroke.width.to_bits()]);

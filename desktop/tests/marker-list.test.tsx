@@ -26,7 +26,7 @@ type Call = ReturnType<typeof vi.fn>;
 const applied = (call: Call) => call.mock.calls.filter(([method]) => method === 'transaction.apply').map(([, params]) => params);
 const sent = (...ops: object[]) => ({ revision: 17, ops });
 const field = (name: string) => document.querySelector<HTMLInputElement>(`[data-test="${name}"]`)!;
-const type = (input: HTMLElement, value: string, key = 'Enter') => { fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key }); };
+const type = (input: HTMLElement, value: string, key = 'Enter') => { input.focus(); fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key }); };
 
 describe('the list of markers', () => {
   /** c1 from frame 10: the place 5 of its media is shown at frame 15, and the place 500 is not shown. */

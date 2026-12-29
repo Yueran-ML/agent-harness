@@ -36,6 +36,38 @@ use crate::proxy;
 use crate::video_ai::made::super_scale;
 use crate::video_ai::scaled_file;
 
+/// Classify paths lexically before any proxy, media probe or thumbnail can
+/// contact a remote share. Consent belongs to the launcher, never the project.
+pub fn check_media_shares(project: &Project) -> Result<(), String> {
+    use crate::session::interchange::{reach, Reach};
+    use std::collections::BTreeSet;
+
+    let allowed = std::env::var("CLAVILUX_ALLOWED_MEDIA_SHARES")
+        .ok()
+        .and_then(|raw| serde_json::from_str::<BTreeSet<String>>(&raw).ok())
+        .unwrap_or_default();
+    let mut needed = BTreeSet::new();
+    for media in &project.media {
+        match reach(&media.path) {
+            Reach::Here => {}
+            Reach::Share(share) => {
+                if !allowed.contains(&share) {
+                    needed.insert(share);
+                }
+            }
+            Reach::Elsewhere => return Err("Unsafe device path in project media".to_owned()),
+        }
+    }
+    if needed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Media share permission required: {}",
+            json!(needed)
+        ))
+    }
+}
+
 /// Take away from the JSON of a project, before it is read as a project, every proxy
 /// ([`proxy::owned_only`]) and every scaled file ([`scaled_file`]) that is not where the engine
 /// keeps them, in `dir`, the directory of the project; and log each. One that names no path, or

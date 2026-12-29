@@ -16,6 +16,7 @@ clavilux-ocio = { path = "../ocio" }
 cosmic-text.workspace = true
 pollster.workspace = true
 thiserror.workspace = true
+unicode-segmentation = "1.13"
 wgpu.workspace = true
 
 [dev-dependencies]

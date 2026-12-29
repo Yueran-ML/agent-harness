@@ -234,14 +234,29 @@ fn write_each_plainly(result: &mut Value) {
 /// it was no table: empty where there is no file, every job that was rendering interrupted,
 /// and the paths of every job of photos as other programs write them.
 #[must_use]
+#[cfg(test)]
 pub fn read(dir: &Path) -> (Table, Option<PathBuf>) {
+    let (table, aside, _) = open_table(dir);
+    (table, aside)
+}
+
+pub(super) fn open_table(dir: &Path) -> (Table, Option<PathBuf>, Option<String>) {
     let path = dir.join(FILE);
-    let read = match fs::read(&path) {
-        Ok(bytes) => parse(&bytes),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return (Table::default(), None)
+    let mut attempts = 0;
+    let read = loop {
+        match fs::read(&path) {
+            Ok(bytes) => break parse(&bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return (Table::default(), None, None)
+            }
+            Err(error) if attempts >= 2 => {
+                return (Table::default(), None, Some(error.to_string()))
+            }
+            Err(_) => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
         }
-        Err(error) => Err(error.to_string()),
     };
     match read {
         Ok(mut table) => {
@@ -262,7 +277,7 @@ pub fn read(dir: &Path) -> (Table, Option<PathBuf>) {
                     }
                 }
             }
-            (table, None)
+            (table, None, None)
         }
         Err(why) => {
             let aside = beside(&path, ".unreadable");
@@ -275,7 +290,14 @@ pub fn read(dir: &Path) -> (Table, Option<PathBuf>) {
                     "set_aside": kept.is_ok(),
                 }),
             );
-            (Table::default(), kept.is_ok().then_some(aside))
+            match kept {
+                Ok(()) => (Table::default(), Some(aside), None),
+                Err(error) => (
+                    Table::default(),
+                    None,
+                    Some(format!("{why}. Cannot preserve queue: {error}")),
+                ),
+            }
         }
     }
 }
@@ -288,10 +310,5 @@ pub fn read(dir: &Path) -> (Table, Option<PathBuf>) {
 pub fn write(dir: &Path, table: &Table) -> std::io::Result<()> {
     let path = dir.join(FILE);
     let bytes = serde_json::to_vec_pretty(table).map_err(std::io::Error::other)?;
-    let part = beside(&path, ".part");
-    fs::write(&part, bytes)
-        .and_then(|()| fs::rename(&part, &path))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&part);
-        })
+    crate::durable::write(&path, &bytes)
 }

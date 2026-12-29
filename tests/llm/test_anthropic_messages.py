@@ -690,6 +690,11 @@ async def test_text_arrives_with_the_token_counts(ctx: Context, llm: Llm) -> Non
     call = await ask(llm)
 
     assert call.chunks == [
+        UsageChunk(
+            usage=Usage(
+                input_tokens=12, output_tokens=1, cache_read_tokens=300, cache_write_tokens=40
+            )
+        ),
         BlockStart(index=0, kind="text"),
         TextDelta(index=0, text="He"),
         TextDelta(index=0, text="llo"),
@@ -728,7 +733,8 @@ async def test_thinking_arrives_with_its_signature_and_goes_back_with_it(
     first = await ask(llm)
     await ask(llm, (*HELLO, first.message, said("more")))
 
-    assert first.chunks[:7] == [
+    assert first.chunks[:8] == [
+        UsageChunk(usage=Usage(input_tokens=10, output_tokens=1)),
         BlockStart(index=0, kind="reasoning"),
         ReasoningDelta(index=0, text="Think "),
         ReasoningDelta(index=0, text="first."),
@@ -785,7 +791,8 @@ async def test_thinking_that_arrives_whole_at_its_start_goes_back_whole(
     first = await ask(llm)
     await ask(llm, (*HELLO, first.message, said("more")))
 
-    assert first.chunks[:2] == [
+    assert first.chunks[:3] == [
+        UsageChunk(usage=Usage(input_tokens=10, output_tokens=1)),
         BlockStart(index=0, kind="reasoning"),
         ReasoningDelta(index=0, text="All at once."),
     ]
@@ -811,7 +818,7 @@ async def test_a_signature_that_a_block_begins_with_gives_way_to_the_one_of_a_de
 
     call = await ask(llm)
 
-    assert call.chunks[1] == BlockEnd(
+    assert call.chunks[2] == BlockEnd(
         index=0, replay_state={"adapter": "anthropic", "signature": "sig-final"}
     )
 
@@ -874,7 +881,8 @@ async def test_a_tool_call_arrives_in_pieces(ctx: Context, llm: Llm) -> None:
 
     call = await ask(llm, tools=(READ,))
 
-    assert call.chunks[:4] == [
+    assert call.chunks[:5] == [
+        UsageChunk(usage=Usage(input_tokens=10, output_tokens=1)),
         BlockStart(index=0, kind="tool-call", call_id="toolu_9", name="read"),
         ToolCallDelta(index=0, arguments='{"path": '),
         ToolCallDelta(index=0, arguments='"a.txt"}'),
@@ -993,7 +1001,7 @@ async def test_a_reply_that_stops_without_saying_why_is_cut_off(ctx: Context, ll
 
     assert call.failure is not None
     assert call.failure.code == "STREAM_CLOSED"
-    assert UsageChunk(usage=Usage(input_tokens=10, output_tokens=1)) not in call.chunks
+    assert UsageChunk(usage=Usage(input_tokens=10, output_tokens=1)) in call.chunks
 
 
 @pytest.mark.parametrize(
@@ -1023,7 +1031,7 @@ async def test_a_reply_that_stops_without_saying_why_is_cut_off(ctx: Context, ll
         ),
         (
             {"type": "request_too_large", "message": "too large"},
-            LlmFailure(message="too large", code="INVALID_REQUEST"),
+            LlmFailure(message="too large", code="CONTEXT_WINDOW_EXCEEDED"),
         ),
         (
             {"type": "brand_new_error", "message": "What is this"},
@@ -1144,7 +1152,7 @@ async def test_a_message_start_without_its_message_counts_nothing(ctx: Context, 
             "INVALID_REQUEST",
         ),
         (404, {"type": "not_found_error", "message": "model: claude-none"}, "INVALID_REQUEST"),
-        (413, {"type": "request_too_large", "message": "too large"}, "INVALID_REQUEST"),
+        (413, {"type": "request_too_large", "message": "too large"}, "CONTEXT_WINDOW_EXCEEDED"),
         (429, {"type": "rate_limit_error", "message": "Rate limited"}, "RATE_LIMIT"),
         (500, {"type": "api_error", "message": "Internal"}, "SERVER"),
         (529, {"type": "overloaded_error", "message": "Overloaded"}, "SERVER"),
@@ -1184,7 +1192,7 @@ async def test_a_refusal_that_is_no_json_keeps_its_text(ctx: Context, llm: Llm) 
         (403, "AUTH"),
         (404, "INVALID_REQUEST"),
         (408, "TIMEOUT"),
-        (413, "INVALID_REQUEST"),
+        (413, "CONTEXT_WINDOW_EXCEEDED"),
         (422, "INVALID_REQUEST"),
         (429, "RATE_LIMIT"),
     ],
@@ -1561,7 +1569,7 @@ def test_the_requests_go_through_the_proxy_of_the_system(monkeypatch: pytest.Mon
         asked.append(url)
         return "http://proxy.test:8080"
 
-    monkeypatch.setattr(anthropic_messages, "proxy_for", proxy_for)
+    monkeypatch.setattr("clavilux.net.proxy_for", proxy_for)
     made = clients_made(monkeypatch)
 
     AnthropicMessages(CONFIG)

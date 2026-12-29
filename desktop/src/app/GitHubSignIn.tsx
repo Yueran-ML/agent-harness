@@ -1,5 +1,7 @@
+import { Details } from './Details';
+import { useReturnFocus } from './useReturnFocus';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronRight, Copy, ExternalLink, LogIn, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Check, Copy, ExternalLink, LogIn, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useRefreshOnFocus, type GitHub } from '../useGitHub';
 import {
   clockOf, failureOf, initialOf, repositoriesToShow, secondsLeft, type Person, type SignIn,
@@ -8,16 +10,6 @@ import { useWords } from './locale';
 
 /** Open a page of GitHub in the browser of the system. */
 type Open = (url: string) => void;
-
-/** What a program said, where a person may want to see it: under the words of the page, folded away. */
-export function Details({ said }: { said: string }) {
-  const words = useWords();
-  if (said === '') return null;
-  return <details className="aside">
-    <summary><ChevronRight size={13} aria-hidden="true" />{words.label.details}</summary>
-    <p className="tool-code mono">{said}</p>
-  </details>;
-}
 
 /**
  * Give the keyboard to what is done next, where the button that had it is gone: unless the user
@@ -171,10 +163,11 @@ export function GitHubAccount({ github, onOpen }: { github: GitHub; onOpen: Open
   const words = useWords();
   const { account, signIn } = github;
   const [asking, setAsking] = useState(false);
+  const returnTo = useReturnFocus(asking ? 'sign-out' : null);
   const [leaving, setLeaving] = useState(false);
   const stay = useRef<HTMLButtonElement>(null);
   // Repositories are chosen on GitHub. When the user comes back from there, what was chosen is asked for.
-  const waitsForGitHub = account.kind === 'signedIn' && (account.repositories === null || account.repositories.length === 0);
+  const waitsForGitHub = account.kind === 'signedIn';
   useRefreshOnFocus(github.refresh, waitsForGitHub);
   useEffect(() => { if (asking) stay.current?.focus(); }, [asking]);
 
@@ -244,7 +237,7 @@ export function GitHubAccount({ github, onOpen }: { github: GitHub; onOpen: Open
         {person.name && <span className="github-name">{person.name}</span>}
         <span className="github-login mono">@{person.login}</span>
       </div>
-      {!asking && <button type="button" className="btn btn-quiet" onClick={() => setAsking(true)} data-test="github-sign-out">
+      {!asking && <button type="button" className="btn btn-quiet" ref={returnTo('sign-out')} onClick={() => setAsking(true)} data-test="github-sign-out">
         {words.label.github.signOut}
       </button>}
     </div>
@@ -284,7 +277,7 @@ export function GitHubAccount({ github, onOpen }: { github: GitHub; onOpen: Open
       </ul>
       {more > 0 && <p className="caption">{words.hint.github.moreRepositories(more)}</p>}
     </>}
-    {(installUrl !== '' || repositories === null) && <div className="setting-row">
+    <div className="setting-row">
       {installUrl !== '' && <button
         type="button"
         className={repositories !== null && repositories.length === 0 ? 'btn btn-main' : 'btn'}
@@ -294,9 +287,9 @@ export function GitHubAccount({ github, onOpen }: { github: GitHub; onOpen: Open
         <ExternalLink size={14} aria-hidden="true" />
         {repositories !== null && repositories.length === 0 ? words.label.github.chooseRepositories : words.label.github.manageRepositories}
       </button>}
-      {repositories === null && <button type="button" className="btn btn-quiet" disabled={github.checking} onClick={() => void github.refresh()}>
+      <button type="button" className="btn btn-quiet" disabled={github.checking} onClick={() => void github.refresh()}>
         <RefreshCw size={14} aria-hidden="true" />{words.label.github.checkAgain}
-      </button>}
-    </div>}
+      </button>
+    </div>
   </>;
 }

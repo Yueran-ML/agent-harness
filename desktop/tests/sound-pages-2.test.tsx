@@ -246,6 +246,21 @@ describe('the dialog of the AI Audio Assistant', () => {
     expect([none('audio-assistant-done'), none('audio-assistant-undo')]).toEqual([true, true]);
   });
 
+  it('undoes the original mix across an engine-only background update', async () => {
+    const { call, again } = assistantOf(projectOf([mixable()]), {
+      answers: { 'history.undo': () => ({ ok: true, result: { revision: 10, done: [] } }) },
+    });
+    fireEvent.click(one('audio-assistant-mix'));
+    await settle();
+    again({ revision: 9 }, [ended('vj1', 'audio_assistant', { timeline: 't1' }, { revision: 8 })]);
+    await settle();
+    expect(button('audio-assistant-undo').disabled).toBe(false);
+    fireEvent.click(one('audio-assistant-undo'));
+    await settle();
+    expect(calls(call, 'history.undo')).toEqual([{ revision: 8 }]);
+    expect(one('audio-assistant-undone').textContent).toBe('The mix is undone.');
+  });
+
   it('follows a mix of its timeline that waits or runs when it opens, whoever asked it, and none of another timeline', async () => {
     const jobs = [
       job('vj7', 'audio_assistant', { timeline: 't9' }, { share: 0.9 }),
@@ -271,15 +286,19 @@ describe('the dialog of the AI Audio Assistant', () => {
     expect(handle.ask).not.toHaveBeenCalled();
     expect(one('audio-assistant-models-missing').textContent).toBe('Title of yamnet');
     fireEvent.click(one('audio-assistant-models-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'yamnet');
   });
 
-  it('keeps Undo Mix off once the project changed after the mix, and says why a mix failed, with Download where a model is missing', async () => {
-    const { ctx, handle, again } = assistantOf(projectOf([mixable()]));
+  it('keeps Undo Mix off after the engine reports a newer history step, and offers Download when a mix needs a missing model', async () => {
+    const { ctx, call, handle, again } = assistantOf(projectOf([mixable()]), { answers: { 'history.undo': () => staleAt(8) } });
     fireEvent.click(one('audio-assistant-mix'));
     await settle();
     again({ revision: 9 }, [ended('vj1', 'audio_assistant', { timeline: 't1' }, { revision: 8 })]);
     await settle();
+    fireEvent.click(one('audio-assistant-undo'));
+    await settle();
+    expect(calls(call, 'history.undo')).toEqual([{ revision: 8 }]);
+    expect(ctx.onProblem).toHaveBeenCalledWith('The project changed after the mix, so Undo Mix would take back another change.');
     expect([button('audio-assistant-undo').disabled, button('audio-assistant-undo').title])
       .toEqual([true, 'The project changed after the mix, so Undo Mix would take back another change.']);
     fireEvent.click(one('audio-assistant-mix'));
@@ -290,7 +309,7 @@ describe('the dialog of the AI Audio Assistant', () => {
     expect(one('audio-assistant-job-why').textContent).toBe('AI Audio Assistant · Failed · A model that this needs is not installed.');
     expect(none('audio-assistant-done')).toBe(true);
     fireEvent.click(one('audio-assistant-job-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'yamnet');
   });
 });
 
@@ -451,7 +470,7 @@ describe('the dialog of the Dialogue Matcher', () => {
     expect([targetBox('c3').disabled, targetBox('c3').checked, targetBox('c1').checked]).toEqual([true, false, true]);
     expect(document.querySelector('[data-clip="c3"]')?.textContent).toContain('Locked');
     expect([button('dialogue-matcher-remove').disabled, button('dialogue-matcher-remove').title])
-      .toEqual([true, 'There is nothing to remove from the clips chosen.']);
+      .toEqual([true, 'There is nothing to remove from the selected clips.']);
     expect(button('dialogue-matcher-apply').disabled).toBe(true);
   });
 
@@ -469,7 +488,7 @@ describe('the dialog of the Dialogue Matcher', () => {
     expect(one('dialogue-matcher-problem').querySelector('p')?.textContent).toBe('A model that this needs is not installed.');
     expect(none('dialogue-matcher-said')).toBe(true);
     fireEvent.click(one('dialogue-matcher-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'silero_vad');
     cleanup();
     matcherOf(projectOf([talk()]), undefined);
     expect(one('dialogue-matcher-no-clips').textContent).toBe('Choose one or more clips of sound on the timeline.');
@@ -593,7 +612,7 @@ describe('the AI Music Editor of the inspector', () => {
   it('puts another version in the place of the one applied by taking its step back while it is the latest, and none once the project changed', async () => {
     const answers: Answers = {
       'transaction.apply': inTurn(appliedAt(9), appliedAt(11)),
-      'history.undo': () => ({ ok: true, result: { revision: 10, done: [] } }),
+      'history.undo': inTurn({ ok: true, result: { revision: 10, done: [] } }, staleAt(11)),
     };
     const { handle, call, again } = editorOf(projectOf([music()]), 'c1', { answers });
     fireEvent.click(one('music-editor-adjust'));
@@ -615,7 +634,10 @@ describe('the AI Music Editor of the inspector', () => {
     again({ revision: 12 }, [ended('vj2', 'music_edit', MUSIC_JOB, { result: optionsOf(500, 499, 501, 498) })]);
     fireEvent.click(versionButtons()[1]);
     await settle();
-    expect(calls(call, 'history.undo')).toHaveLength(1);
+    expect(calls(call, 'history.undo')).toEqual([{ revision: 9 }, { revision: 11 }]);
+    expect(calls(call, 'transaction.apply')).toEqual([{ revision: 7, ops: editsOf(0) }, { revision: 10, ops: editsOf(2) }]);
+    expect(handle.ask).toHaveBeenCalledTimes(2);
+    expect(pressed()).toEqual(['false', 'false', 'true', 'false']);
     expect(one('music-editor-note').textContent).toBe('The project changed after this version was applied, so another version cannot take its place.');
   });
 
@@ -710,7 +732,7 @@ describe('the AI Music Editor of the inspector', () => {
       .toBe('The model that finds beats is not installed, so the beats are found from the sound alone and the bars are guessed.');
     expect(one('music-editor-models-missing').textContent).toBe('Title of beat_this');
     fireEvent.click(one('music-editor-models-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'beat_this');
     cleanup();
     // Media whose beats are found needs no model; a locked track, or fields the inspector holds locked, keep every control off.
     editorOf(projectOf([music('m2', 500, { locked: true })]), 'c1', { answers: models });

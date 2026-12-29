@@ -41,6 +41,7 @@ from rich.text import Text
 import clavilux
 from clavilux.agent import (
     AGENTS,
+    INBOX,
     STREAM,
     Agent,
     Agents,
@@ -68,10 +69,11 @@ from clavilux.apps.effort import (
     told_by,
 )
 from clavilux.apps.terminal_text import harmless
+from clavilux.checkpoints import CHECKPOINTS, CheckpointError, checkpoints_of
 from clavilux.commands import COMMANDS, SWITCH, Command, Commands, Opener, is_command
 from clavilux.kernel import Context
 from clavilux.llm import CallConfig
-from clavilux.permissions import PERMISSIONS
+from clavilux.permissions import PERMISSIONS, Preset
 from clavilux.prices import SPENDING
 from clavilux.sandbox import SANDBOX
 from clavilux.session import (
@@ -136,6 +138,7 @@ class Config(BaseModel):
 
     model: CallConfig
     cwd: Path
+    explicit_permission: Preset | None = None
     system_prompt: str = DEFAULT_PROMPT
     session_id: str | None = None
     resume: bool = False
@@ -454,6 +457,8 @@ class Cli:
                     continue
                 line, typed = typed.result(), None
                 if line is None:
+                    if prompt.disconnected:
+                        return 0
                     workflows = self._ctx.get(WORKFLOWS)
                     if workflows is None or not _running(workflows):
                         self._leaving = True
@@ -483,11 +488,26 @@ class Cli:
     async def _first_session(self, prompt: Prompt) -> str | None:
         """Return the id of the session that the conversation begins on, if one is named."""
         config = self._config
-        if config.session_id is not None or not config.resume:
+        if config.session_id is not None:
+            stored = await asyncio.to_thread(self._sessions.stored, config.cwd)
+            if not any(one.id == config.session_id for one in stored):
+                prompt.show(
+                    [
+                        fit(
+                            f"No session {config.session_id} in {config.cwd}. Starting a new "
+                            "session with that ID. Use /sessions to see existing conversations.",
+                            _NOTE,
+                        )
+                    ]
+                )
             return config.session_id
+        if not config.resume:
+            return None
         stored = await asyncio.to_thread(self._sessions.stored, config.cwd)
-        if stored:
-            return stored[0].id
+        marks = await asyncio.to_thread(self._sessions.marks, config.cwd)
+        for one in stored:
+            if one.id not in marks or not marks[one.id].archived:
+                return one.id
         note = "(no session of this directory is stored yet. A new one begins.)"
         prompt.show([Text(note, style=_NOTE)])
         return None
@@ -499,7 +519,14 @@ class Cli:
 
     async def _open(self, session_id: str | None, prompt: Prompt) -> Agent:
         """Create the agent that the conversation begins with."""
-        agent = await open_agent(self._ctx, self._agents, self._sessions, self._spec(), session_id)
+        agent = await open_agent(
+            self._ctx,
+            self._agents,
+            self._sessions,
+            self._spec(),
+            session_id,
+            self._config.explicit_permission,
+        )
         self._adopt(agent, prompt)
         return agent
 
@@ -515,7 +542,19 @@ class Cli:
         agent.ctx.on(SESSION_EVENT, self._heard(agent, self._event))
         agent.ctx.on(STREAM, self._heard(agent, self._chunk))
         agent.ctx.on(APPROVAL_ASK, Responder(prompt, self._ctx.get(PERMISSIONS)))
-        prompt.on_cancel = lambda: agent.cancel("user")
+
+        def cancel() -> None:
+            inbox = INBOX.of(agent.session)
+            omitted = [
+                "".join(getattr(part, "text", "") for part in item.message.content)
+                for item in (*inbox.next_step, *inbox.next_turn)
+                if item.source in {"user", "steer"}
+            ]
+            agent.cancel("user")
+            if omitted:
+                prompt.show([fit("Unsent messages removed on stop:"), *(fit(m) for m in omitted)])
+
+        prompt.on_cancel = cancel
         # The agent may be in a turn already. Whoever waits for it to come to rest finds out.
         self._turning = True
         self._mark(prompt)
@@ -543,7 +582,9 @@ class Cli:
         head = Text()
         head.append("Clavilux", style=_NAME)
         head.append(harmless(f" {clavilux.__version__}   {self._model.model}   {agent.cwd}"))
-        hint = Text("/help lists the commands. Ctrl+D leaves.", style=_NOTE)
+        hint = Text(
+            "/help lists the commands. Ctrl+J inserts a newline. Ctrl+D leaves.", style=_NOTE
+        )
         prompt.show([head, hint, Text()])
 
     def _take(self, prompt: Prompt, line: str) -> None:
@@ -558,9 +599,16 @@ class Cli:
         line = line.strip()
         if not line:
             return
-        if is_command(line):
+        if line.startswith("\uff0f"):
+            line = "/" + line[1:]
+        if line.lower() in {"quit", "exit", "/quit"}:
+            line = "/exit"
+        literal = line.startswith(("\\/", "//")) or "/" in line.split()[0][1:]
+        if line.startswith("\\/"):
+            line = line[1:]
+        if is_command(line) and not literal:
             if self._turning:
-                waits = "(a command waits until the agent is at rest. Escape stops the agent.)"
+                waits = "(Command not queued. Enter it again when idle. Escape stops the agent.)"
                 prompt.show([Text(waits, style=_NOTE)])
                 return
             self._command = asyncio.ensure_future(self._carry_out(prompt, agent, line))
@@ -575,6 +623,30 @@ class Cli:
 
     async def _carry_out(self, prompt: Prompt, agent: Agent, line: str) -> None:
         """Carry out a command, and show what it says."""
+        words = line.split()
+        if words[0].lower() == "/rewind" and len(words) >= 2 and words[2:] in ([], ["files"]):
+            service = self._ctx.get(CHECKPOINTS)
+            kept = checkpoints_of(agent.session)
+            target = None
+            if words[1:] == ["back"]:
+                target = next((c for c in reversed(kept) if c.before_going_back), None)
+            elif words[1].isdecimal() and len(words[1]) < 20:
+                turn = int(words[1])
+                target = next((c for c in kept if c.turn == turn and not c.before_going_back), None)
+            if service is not None and target is not None:
+                try:
+                    files = await service.preview(agent.session, agent.spec.cwd, target.commit)
+                except CheckpointError as error:
+                    prompt.show([fit(f"Cannot preview the restore: {error}", _BAD)])
+                    return
+                if files:
+                    about = [
+                        Text("Restore these files, including your edits and those of other tasks?"),
+                        *(fit(path) for path in files),
+                        Text("Ignored files, nested repos and common audio/video are excluded."),
+                    ]
+                    if await prompt.ask("yn", "[y/n]", about) != "y":
+                        return
         said = await self._commands.run(agent, line)
         if said:
             # An empty line sets the answer apart from what comes after it.
@@ -686,9 +758,15 @@ async def _stopped(workflows: Workflows, prompt: Prompt) -> None:
                 logger.exception("The workflow %s could not be stopped", run.id)
     prompt.refresh()
     prompt.show([Text("(stopping the workflows. They are putting their work away.)", style=_NOTE)])
-    ended = await asyncio.gather(
+    waiting = asyncio.gather(
         *(workflows.wait_cleaned(run.id) for run in runs), return_exceptions=True
     )
+    try:
+        ended = await asyncio.wait_for(waiting, timeout=15.0)
+    except TimeoutError:
+        names = ", ".join(run.id for run in runs)
+        prompt.show([fit(f"Cleanup still pending for {names}. Check /workflows after restart.")])
+        return
     for run, outcome in zip(runs, ended, strict=True):
         if isinstance(outcome, BaseException):
             logger.error("The workflow %s did not end properly: %s", run.id, outcome)

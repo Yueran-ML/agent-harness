@@ -469,7 +469,13 @@ fn write(
             more_than_a_place |= locator(&mut text, sourced.counting, shown, marker);
         }
         // The CDL of the clip, where one is given.
-        let of_clip = grades.and_then(|(cdls, form)| Some((cdls.get(&clip.id)?, form)));
+        let of_clip = grades.and_then(|(cdls, form)| {
+            let cdl = cdls.get(&clip.id).or_else(|| {
+                let (outer, inner) = clip.id.split_once('.')?;
+                cdls.get(outer).or_else(|| cdls.get(inner))
+            })?;
+            Some((cdl, form))
+        });
         if let Some((cdl, form)) = of_clip {
             let id = format!("{collection}.{number:03}");
             match form {
@@ -741,7 +747,7 @@ fn source_of(timeline: &Timeline, clip: &Clip, first: i64, end: i64, record: Cou
         };
     };
     let (rate, counting) =
-        match Counting::of(rate, record.is_drop_frame()).or_else(|_| Counting::of(rate, false)) {
+        match Counting::of(rate, found.drop_frame).or_else(|_| Counting::of(rate, false)) {
             Ok(counting) => (rate, counting),
             Err(_) => (timeline.rate, record),
         };
@@ -1090,7 +1096,12 @@ M2   talk           050.0                00:00:00:00
     #[test]
     fn drop_frame_timecode_is_said_and_written_with_semicolons() {
         let project = at_29_97(vec![of_media("c1", 1790, 20)]);
-        let timeline = from_model::tests::starting(&project, 107_892, true);
+        let mut timeline = from_model::tests::starting(&project, 107_892, true);
+        let mixed = export(&timeline, "V1").unwrap();
+        assert!(mixed
+            .text
+            .contains("00:00:00:00 00:00:00:20 01:00:59;20 01:01:00;12"));
+        timeline.media[0].drop_frame = true;
         let exported = export(&timeline, "V1").unwrap();
         // The record goes over the minute, where two numbers are left out.
         assert_eq!(

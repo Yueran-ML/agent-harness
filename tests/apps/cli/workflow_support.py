@@ -149,7 +149,9 @@ class FrontendWorkflows(Workflows):
     def adopted(self, agent: Agent) -> None:
         self.adoptions.append(agent)
 
-    async def listed(self, cwd: Path, *, superseded: bool = False) -> tuple[RunSummary, ...]:
+    async def listed(
+        self, cwd: Path, *, superseded: bool = False, archived: bool = False
+    ) -> tuple[RunSummary, ...]:
         self.calls.append(("list", cwd, superseded))
         if self.error is not None:
             raise self.error
@@ -186,7 +188,13 @@ class FrontendWorkflows(Workflows):
     def pause(self, run_id: str) -> None:
         self.calls.append(("pause", run_id))
 
-    def proceed(self, run_id: str, caps: Mapping[str, float] | None = None) -> None:
+    def proceed(
+        self,
+        run_id: str,
+        caps: Mapping[str, float] | None = None,
+        *,
+        fallback_tokens: int | None = None,
+    ) -> None:
         self.calls.append(("continue", run_id, caps))
 
     def skip(self, run_id: str, key: str) -> None:

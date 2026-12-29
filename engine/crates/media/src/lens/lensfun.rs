@@ -240,13 +240,13 @@ impl Database {
     #[must_use]
     pub fn camera(&self, maker: &str, model: &str) -> Option<&Camera> {
         let (maker, model) = (spaced(maker), spaced(model));
-        let whole = self.cameras.iter().find(|camera| {
+        let whole = self.cameras.iter().rev().find(|camera| {
             camera.makers.iter().any(|known| spaced(known) == maker)
                 && camera.models.iter().any(|known| spaced(known) == model)
         });
         whole.or_else(|| {
             let (makers, models) = (word_set(&maker), word_set(&model));
-            self.cameras.iter().find(|camera| {
+            self.cameras.iter().rev().find(|camera| {
                 camera.makers.iter().any(|known| word_set(known) == makers)
                     && camera.models.iter().any(|known| word_set(known) == models)
             })
@@ -318,13 +318,47 @@ impl Database {
                 None => Vec::new(),
             },
         };
+        if found.is_empty() && name.is_some() {
+            if let Some(body) = camera.filter(|body| {
+                body.mount.starts_with(|ch: char| ch.is_ascii_lowercase())
+                    && self
+                        .mounts
+                        .iter()
+                        .find(|mount| mount.name == body.mount)
+                        .is_some_and(|mount| mount.compat.is_empty())
+            }) {
+                let fixed: Vec<_> = self
+                    .lenses
+                    .iter()
+                    .filter(|lens| lens.mounts.contains(&body.mount))
+                    .collect();
+                if fixed.iter().all(|lens| {
+                    lens.mounts
+                        .iter()
+                        .all(|mount| mount.starts_with(|ch: char| ch.is_ascii_lowercase()))
+                }) {
+                    found.extend(fixed.into_iter().map(|lens| (lens, 1.0)));
+                }
+            }
+        }
         let crop = camera.map(|camera| camera.crop_factor);
         let distance = |lens: &Lens| match (crop, lens.crop_factor) {
             (Some(crop), Some(of)) => (crop - of).abs(),
             _ => 0.0,
         };
+        let native = |lens: &Lens| {
+            camera.map(|body| {
+                (
+                    body.makers
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case(&lens.maker)),
+                    lens.mounts.contains(&body.mount),
+                )
+            })
+        };
         found.sort_by(|a, b| {
             b.1.total_cmp(&a.1)
+                .then_with(|| native(b.0).cmp(&native(a.0)))
                 .then(distance(a.0).total_cmp(&distance(b.0)))
         });
         found

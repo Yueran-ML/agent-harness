@@ -141,6 +141,10 @@ export function MotionEffectsPalette({ edit, bridge, session, edited = null }: M
     if (!analyzable || where === null || frame === null) return;
     setAnalyzing(true);
     callEngine(bridge, 'video.nr_analyze', { timeline: where.timeline.id, clip: where.clip.id, frame }, { expectedSession: session }).then((found) => {
+      if (!live.current || !now.current.edit.enabled || !now.current.edit.corrector.motion?.spatial) {
+        edited?.onFailure(new Error(words.label.studio.nodeMoved));
+        return;
+      }
       const measured = patchOf(found.patch);
       const edits: Edits = [[at('luma'), percentKept(found.luma)], [at('chroma'), percentKept(found.chroma)],
         ...(measured === null ? [] : [[at('patch'), { whole: measured }] as const])];

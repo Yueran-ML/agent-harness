@@ -629,23 +629,29 @@ fn a_layer_added_without_a_place_goes_where_its_kind_goes() {
             GRADE_LAYER
         ]
     );
-    // Without a warp, the Retouch layer goes directly below the grade layer; a reshape layer
-    // without a beauty layer at the bottom, and a beauty layer below it.
+    // Without a warp the retouch goes below the grade. Beauty and reshape go
+    // above the untransformed photo pixels but below the retouch.
     let lone_pixel = added(&mut project, "p12", pixels(1));
     let lone_retouch = added(&mut project, "p12", retouch(2));
     assert_eq!(
         ids(&project, "p12"),
         [lone_pixel.as_str(), &lone_retouch, GRADE_LAYER]
     );
-    added(&mut project, "p12", reshape(None));
+    let reshape_id = added(&mut project, "p12", reshape(None));
     assert_eq!(
-        kinds(&project, "p12"),
-        ["reshape", "pixel", "pixel", "grade"]
+        ids(&project, "p12"),
+        [lone_pixel.as_str(), &reshape_id, &lone_retouch, GRADE_LAYER]
     );
-    added(&mut project, "p12", beauty(None));
+    let beauty_id = added(&mut project, "p12", beauty(None));
     assert_eq!(
-        kinds(&project, "p12"),
-        ["beauty", "reshape", "pixel", "pixel", "grade"]
+        ids(&project, "p12"),
+        [
+            lone_pixel.as_str(),
+            &beauty_id,
+            &reshape_id,
+            &lone_retouch,
+            GRADE_LAYER
+        ]
     );
 }
 

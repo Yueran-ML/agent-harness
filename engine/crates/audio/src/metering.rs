@@ -161,12 +161,16 @@ impl Board {
                 post: Ballistics::new(self.meter, meter.channels, seconds),
             }));
         }
+        let bus_changed = self
+            .current
+            .as_ref()
+            .is_some_and(|old| old.monitor != taps.monitor);
         self.room = match (&taps.room, self.room.take()) {
-            (Some(_), Some(kept)) => Some(kept),
-            (Some(reader), None) => Some(Ballistics::new(self.meter, 1, reader.cell_seconds())),
+            (Some(_), Some(kept)) if !bus_changed => Some(kept),
+            (Some(reader), _) => Some(Ballistics::new(self.meter, 1, reader.cell_seconds())),
             (None, _) => None,
         };
-        if restart && self.lock {
+        if bus_changed || (restart && self.lock) {
             self.loudness.reset();
         }
         self.current = Some(taps);

@@ -2,6 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Mixer } from '../src/studio/fairlight/Mixer';
+import { floatingCovers } from '../src/studio/floating';
+
+function expectPanelCoverage(panel = screen.getByRole('dialog')) {
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 200, 150));
+  expect(floatingCovers({ left: 0, right: 100, top: 0, bottom: 100 })).toBe(true);
+  expect(floatingCovers({ left: 400, right: 600, top: 0, bottom: 100 })).toBe(false);
+  expect(document.body.dataset.overlay).toBeUndefined();
+}
 import { defaultDynamics, defaultEq } from '../src/studio/audio/processorModel';
 import { likeABrowser } from './mounted';
 import { timeline } from './timeline-fixture';
@@ -23,7 +31,7 @@ it('opens EQ with a double click without toggles, and single click toggles once'
   fireEvent.click(button, { detail: 1 }); await act(async () => vi.advanceTimersByTimeAsync(400));
   fireEvent.click(button, { detail: 2 }); fireEvent.doubleClick(button); await act(async () => vi.advanceTimersByTimeAsync(550));
   expect(s.writes()).toHaveLength(0); expect(screen.getByRole('dialog', { name: 'EQ · Voice' })).toBeTruthy();
-  expect(document.body.dataset.overlay).toBe('1');
+  expectPanelCoverage();
   fireEvent.click(button, { detail: 1 }); await act(async () => vi.advanceTimersByTimeAsync(550)); expect(s.writes()).toHaveLength(1);
   expect(s.writes()[0].ops[0].patch.strip).toEqual({ eq: { on: true } });
 });
@@ -36,7 +44,7 @@ it('provides reachable Edit processor contents, Path Settings and exact Order tr
   expect(s.writes()[0].ops[0].patch.strip.order).toEqual(['eq', 'dynamics', 'fx']);
   s.rerender(<Mixer {...s.props} revision={5} />); fireEvent.click(screen.getByRole('button', { name: 'Path Settings Voice' }));
   expect(screen.getByRole('spinbutton', { name: 'Trim value' })).toBeTruthy();
-  expect(document.body.dataset.overlay).toBe('1');
+  expectPanelCoverage(screen.getByRole('region', { name: 'Path Settings' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Insert' })); await settle();
   expect(s.writes().at(-1).ops[0].patch.strip).toEqual({ inserts_on: false });
 });

@@ -212,7 +212,9 @@ fn reasons_of_the_server() -> BTreeMap<String, String> {
                 continue;
             }
             let source = std::fs::read_to_string(&path).unwrap();
-            for rest in source.split("\"reason\":").skip(1) {
+            let messages = source.split("\"reason\":").skip(1);
+            let missing = source.split("missing(").skip(1);
+            for rest in messages.chain(missing) {
                 let Some(rest) = rest.trim_start().strip_prefix('"') else {
                     continue;
                 };

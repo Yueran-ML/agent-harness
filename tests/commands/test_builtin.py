@@ -290,7 +290,7 @@ async def test_the_sessions_of_the_directory_are_listed_and_the_open_one_is_mark
         f"* now     {clock(1_700_007_200)}  Say hello.\n"
         f"  silent  {clock(1_700_003_600)}  (nothing said yet)\n"
         f"  older   {clock(1_700_000_000)}  Fix the parser.\n"
-        "The one with the star is open. Another one is taken up with --session-id."
+        "The star marks the current session."
     )
 
 

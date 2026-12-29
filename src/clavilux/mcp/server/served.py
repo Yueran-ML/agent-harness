@@ -85,6 +85,7 @@ class Served:
         instruction_bytes: int,
         mode: Literal["auto", "legacy"],
         kept_out: tuple[str, ...],
+        log_path: str | None = None,
     ) -> None:
         self._ctx = ctx
         self._server = server
@@ -101,6 +102,7 @@ class Served:
             mode=mode,
             on_tools=self._took,
             kept_out=kept_out,
+            log_path=log_path,
         )
 
     @property

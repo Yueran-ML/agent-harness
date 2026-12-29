@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LocalNote } from './exchange/LocalNote';
 import { X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { sentenceOf } from '../key/form';
@@ -24,14 +25,17 @@ export function MigrationBanner({ migrated, timelines, onDismiss, onAnswer }: {
   const labels = words.label.studio.migration;
   const hints = words.hint.studio.migration;
   const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<Record<string,boolean>>({});
+  const [answered, setAnswered] = useState<Record<string,boolean>>({});
   const [pending, setPending] = useState<string[]>([]), [errors, setErrors] = useState<Record<string,string>>({});
   const mounted = useRef(true), inFlight = useRef(new Set<string>());
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const prompts = migrated.done.filter((report, index, all) => report.timeline && report.duck_pending && !report.duck_prompted && all.findIndex(other => other.timeline === report.timeline) === index);
   const answer = async (timeline: string, accept: boolean) => {
     if (!onAnswer || inFlight.current.has(timeline)) return;
+    setPicked(old => ({ ...old, [timeline]: accept }));
     inFlight.current.add(timeline); setPending([...inFlight.current]); setErrors(old => ({...old,[timeline]:''}));
-    try { await onAnswer(timeline, accept); }
+    try { await onAnswer(timeline, accept); if (mounted.current) setAnswered(old => ({ ...old, [timeline]: accept })); }
     catch (error) { if (mounted.current) setErrors(old => ({...old,[timeline]:error instanceof Error ? error.message : String(error)})); }
     finally { inFlight.current.delete(timeline); if (mounted.current) setPending([...inFlight.current]); }
   };
@@ -48,10 +52,12 @@ export function MigrationBanner({ migrated, timelines, onDismiss, onAnswer }: {
         <p data-test="migration-error">{hints.checkFailed}</p>
         <p className="caption" lang="en" title={migrated.error}>{sentenceOf(migrated.error)}</p>
       </>}
-      {prompts.map(report => <div className="studio-migration-duck" key={report.timeline} data-duck-timeline={report.timeline}>
+      {Object.entries(answered).map(([id, accepted]) => <p key={id}>
+        {timelines.find(each => each.id === id)?.name ?? id} · {accepted ? words.label.studio.duckApplied : words.label.studio.duckDeclined}</p>)}
+      {prompts.filter(report => !Object.hasOwn(answered, report.timeline!)).map(report => <div className="studio-migration-duck" key={report.timeline} data-duck-timeline={report.timeline}>
         <p><strong>{nameOf(report.timeline, report.source)}</strong> {hints.duck}</p>
-        <button type="button" className="btn btn-quiet" disabled={!onAnswer || pending.includes(report.timeline!)} onClick={() => void answer(report.timeline!, true)}>{pending.includes(report.timeline!) ? labels.duckPending : labels.duckYes}</button>
-        <button type="button" className="btn btn-quiet" disabled={!onAnswer || pending.includes(report.timeline!)} onClick={() => void answer(report.timeline!, false)}>{labels.duckNo}</button>
+        <button type="button" className="btn btn-quiet" disabled={!onAnswer || pending.includes(report.timeline!)} onClick={() => void answer(report.timeline!, true)}>{pending.includes(report.timeline!) && picked[report.timeline!] ? labels.duckPending : labels.duckYes}</button>
+        <button type="button" className="btn btn-quiet" disabled={!onAnswer || pending.includes(report.timeline!)} onClick={() => void answer(report.timeline!, false)}>{pending.includes(report.timeline!) && !picked[report.timeline!] ? labels.duckPending : labels.duckNo}</button>
         {errors[report.timeline!] && <p role="alert">{hints.duckFailed} <span lang="en">{sentenceOf(errors[report.timeline!])}</span></p>}
       </div>)}
       {open && <ul className="studio-migration-details" data-test="migration-details">
@@ -60,11 +66,11 @@ export function MigrationBanner({ migrated, timelines, onDismiss, onAnswer }: {
             <span className="caption" title={report.source}> {report.source}</span></p>
           {(report.dropped ?? []).length > 0 && <>
             <p className="setting-name">{labels.dropped}</p>
-            <ul>{report.dropped!.map((line, at) => <li key={at} className="caption" lang="en">{line}</li>)}</ul>
+            <ul>{report.dropped!.map((line, at) => <li key={at} className="caption"><LocalNote reason={line} migration /></li>)}</ul>
           </>}
           {(report.warnings ?? []).length > 0 && <>
             <p className="setting-name">{labels.notes}</p>
-            <ul>{report.warnings!.map((line, at) => <li key={at} className="caption" lang="en">{line}</li>)}</ul>
+            <ul>{report.warnings!.map((line, at) => <li key={at} className="caption"><LocalNote reason={line} migration /></li>)}</ul>
           </>}
         </li>)}
         {migrated.failed.map((report, at) => <li key={`${at} ${report.source}`} data-source={report.source} data-failed="true">

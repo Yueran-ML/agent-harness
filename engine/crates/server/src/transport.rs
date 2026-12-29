@@ -252,6 +252,8 @@ pub struct Status {
     /// The last frame of the media.
     pub last: Option<i64>,
     pub sound: Sound,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode_error: Option<(i64, String)>,
     /// Where the picture is read from: the proxy of the media, or the media itself (as for sound
     /// alone); none when nothing is loaded.
     pub source: Option<Source>,
@@ -270,6 +272,7 @@ impl Status {
             shown: None,
             last: None,
             sound: Sound::None,
+            decode_error: None,
             source: None,
             proxies: true,
         }
@@ -561,6 +564,7 @@ impl Transport {
                                 gone: false,
                             },
                             world: World {
+                                content: clavilux_view::Content::Sdr,
                                 shared,
                                 notify,
                                 view,
@@ -1172,6 +1176,7 @@ impl Pipe {
 
 /// What the transport's thread tells and shows.
 struct World {
+    content: clavilux_view::Content,
     shared: Arc<Mutex<Shared>>,
     notify: Notify,
     view: ViewSlot,
@@ -1195,6 +1200,7 @@ impl World {
     fn present(&self, picture: &Arc<NativePicture>, rotation: i16) {
         let held = self.held.load(Ordering::SeqCst);
         if let Some(view) = lock(&self.view).as_ref().filter(|_| !held) {
+            view.set_content(self.content);
             view.present(Arc::clone(picture), rotation);
         }
         self.scopes.shown(
@@ -1346,6 +1352,7 @@ struct Loaded {
     raw: RawLoad,
     /// Whether the proxy read from failed to decode, and is to be let go for the media itself.
     broken: bool,
+    decode_error: Option<(i64, String)>,
     /// Its picture; none for sound alone.
     video: Option<Video>,
     /// The rate of its frames: of its picture, or of the grid of sound alone.
@@ -1525,7 +1532,20 @@ impl Worker {
             if self.pipe.gone {
                 return;
             }
-            for command in coalesce(commands) {
+            let mut commands = coalesce(commands).into_iter().peekable();
+            while let Some(command) = commands.next() {
+                if matches!(commands.peek(), Some(Command::Load { .. })) {
+                    if let Command::Load { media, reply, .. } = command {
+                        let mut shared = lock(&self.world.shared);
+                        if let Some(index) = shared.loading.iter().position(|id| *id == media) {
+                            shared.loading.remove(index);
+                        }
+                        drop(shared);
+                        let _ = reply.send(Err(Fault::params("a newer load replaced this one")
+                            .with_data(json!({"reason":"superseded","media":media}))));
+                        continue;
+                    }
+                }
                 self.apply(command);
             }
             self.work();
@@ -1595,11 +1615,7 @@ impl Worker {
         let shown = loaded.picture.as_ref().map(|picture| picture.frame);
         Status {
             media: Some(loaded.media.clone()),
-            frame: Some(if playing {
-                shown.unwrap_or(loaded.playhead)
-            } else {
-                loaded.playhead
-            }),
+            frame: Some(loaded.playhead),
             playing,
             speed: loaded.speed,
             exact: loaded.exact,
@@ -1614,6 +1630,7 @@ impl Worker {
             } else {
                 Sound::Off
             },
+            decode_error: loaded.decode_error.clone(),
             source: Some(loaded.source),
             proxies: self.proxies,
         }
@@ -1639,9 +1656,7 @@ impl Worker {
             } => {
                 self.unload();
                 // The view shows HDR media as HDR, as its file says it is.
-                if let Some(view) = lock(&self.world.view).as_ref() {
-                    view.set_content(crate::managed::content_of_media(&facts));
-                }
+                self.world.content = crate::managed::content_of_media(&facts);
                 let opened = self.open(media.clone(), path, proxy, &facts, grid, raw);
                 if let Some(loaded) = &mut self.loaded {
                     loaded.sound_media = sound_media;
@@ -1930,9 +1945,21 @@ impl Worker {
                 self.pipe.flush();
                 loaded.recent.clear();
                 self.pipe.trim(opened.video.limits.pool);
-                loaded.video = Some(opened.video);
-                loaded.source = opened.source;
-                loaded.reading = opened.path;
+                let video = loaded.video.replace(opened.video);
+                let source = std::mem::replace(&mut loaded.source, opened.source);
+                let reading = std::mem::replace(&mut loaded.reading, opened.path);
+                let picture = loaded.picture.take();
+                let exact = loaded.exact;
+                if let Err(error) = loaded.show_exact(loaded.playhead, &mut self.pipe, &self.world)
+                {
+                    loaded.video = video;
+                    loaded.source = source;
+                    loaded.reading = reading;
+                    loaded.picture = picture;
+                    loaded.exact = exact;
+                    loaded.decode_error = Some((loaded.playhead, error.to_string()));
+                    return false;
+                }
                 log(
                     "transport_source",
                     &json!({ "media": loaded.media, "source": opened.source.name() }),
@@ -2032,6 +2059,7 @@ impl Worker {
             reading,
             raw,
             broken: false,
+            decode_error: None,
             video,
             rate,
             start,
@@ -2171,14 +2199,8 @@ impl Worker {
         };
         let mut playing = *playing;
         self.pipe.flush();
-        match &loaded.picture {
-            Some(picture) => loaded.playhead = picture.frame,
-            None if loaded.video.is_none() => {
-                let now = clock_time(&playing, &self.world);
-                loaded.playhead = clock::clamped(playing.clock.frame(now), loaded.last);
-            }
-            None => {}
-        }
+        let now = clock_time(&playing, &self.world);
+        loaded.playhead = clock::clamped(playing.clock.frame(now), loaded.last);
         loaded.exact = true;
         // The pictures just shown are kept; those ready after them as there is room.
         let room = loaded
@@ -2453,7 +2475,7 @@ impl Worker {
             playing.shown_at = Instant::now();
             self.world.present(&picture, video.rotation);
             loaded.exact = true;
-            loaded.playhead = picture.frame;
+            loaded.decode_error = None;
             if let Some(old) = loaded.picture.replace(picture) {
                 loaded.recent.push_back(old);
                 while loaded.recent.len() > video.limits.recent_playing {
@@ -2461,6 +2483,8 @@ impl Worker {
                 }
             }
         }
+        // One VFR picture can span many ticks. Its timestamp remains in shown.
+        loaded.playhead = clock::clamped(target, loaded.last);
         if target >= loaded.last && playing.in_flight == 0 && playing.ready.is_empty() {
             let shown = loaded.picture.as_ref().map(|picture| picture.frame);
             if shown != Some(loaded.last) {
@@ -2513,6 +2537,7 @@ impl Worker {
             Err(error) => {
                 playing.decoded_all = true;
                 loaded.failed(&error);
+                return loaded.source != Source::Proxy;
             }
         }
         false
@@ -2719,6 +2744,7 @@ fn start_sound(
             Ok(source) => source,
             Err(message) => {
                 log("sound_failed", &json!({ "message": message }));
+                slot.output = Some(Err(message));
                 return false;
             }
         },
@@ -2727,6 +2753,7 @@ fn start_sound(
         Ok(()) => true,
         Err(message) => {
             log("sound_failed", &json!({ "message": message }));
+            slot.output = Some(Err(message));
             false
         }
     }
@@ -2823,6 +2850,10 @@ impl Loaded {
     /// ([`Worker::recover`]).
     fn failed(&mut self, error: &MediaError) {
         failed(&self.media, error);
+        if self.source != Source::Proxy {
+            self.decode_error
+                .get_or_insert_with(|| (self.playhead, error.to_string()));
+        }
         if self.source == Source::Proxy
             && matches!(
                 error,
@@ -2862,6 +2893,9 @@ impl Loaded {
     fn show_exact(&mut self, frame: i64, pipe: &mut Pipe, world: &World) -> Result<(), MediaError> {
         let shown = self.show(frame, pipe, world);
         self.exact = shown.is_ok();
+        if self.exact {
+            self.decode_error = None;
+        }
         shown
     }
 
@@ -2917,6 +2951,7 @@ impl Loaded {
     }
 
     fn present(&mut self, picture: Arc<NativePicture>, world: &World) {
+        self.decode_error = None;
         if let Some(video) = &self.video {
             world.present(&picture, video.rotation);
         }
@@ -2968,6 +3003,7 @@ mod tests {
                     gone: false,
                 },
                 world: World {
+                    content: clavilux_view::Content::Sdr,
                     shared,
                     notify: Arc::new(|_| {}),
                     view: Arc::new(Mutex::new(None)),
@@ -2990,6 +3026,7 @@ mod tests {
                     reading: made.path,
                     raw: RawLoad::default(),
                     broken: false,
+                    decode_error: None,
                     video: Some(Video {
                         decoder: Reader::Libav(decoder),
                         rotation: 0,

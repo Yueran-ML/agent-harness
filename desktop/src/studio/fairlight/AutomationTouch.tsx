@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useFairlightText } from './words';
 import type { EngineBridge } from '../../bridge';
 import {
   callEngine, type AutomationTouch as TouchMessage, type AutomationParameter, type Lanes, type LanesOf, type Timeline,
@@ -294,13 +295,27 @@ export function AutomationTouchProvider({ bridge, session, timeline, revision = 
       return Boolean(t.audio?.record?.preview);
     return (t.audio?.record?.touch ?? 'off') !== 'off' || ('automation_arm' in owner && owner.automation_arm === true);
   };
+  const t = useFairlightText();
+  const [blocked, setBlocked] = useState<string | null>(null);
+  useEffect(() => setBlocked(null), [recording, playing, timeline.id, revision]);
   const startBatch = (values: {
     target: AutomationTarget;
     value: number;
   }[], previewing = false) => {
+    const first = values[0]?.target;
     values = values.filter(v => eligible(v.target, v.value, previewing));
-    if (!values.length)
+    if (!values.length) {
+      const of = first?.of;
+      const owner = of && ('track' in of ? timeline.tracks.find(item => item.kind === 'audio' && item.id === of.track)
+        : 'bus' in of ? timeline.buses?.find(item => item.id === of.bus) : timeline.vcas?.find(item => item.id === of.vca));
+      const protectedOwner = owner && (('locked' in owner && owner.locked)
+        || ('automation_arm' in owner && (owner.automation_arm === 'safe' || owner.automation_arm === 'off')));
+      setBlocked(!playing && !timeline.audio?.record?.preview ? t('Start playback or enable Preview to write automation')
+        : protectedOwner || !first || timeline.audio?.record?.categories?.[categoryOfPath(first.path)] === false
+          ? t('Unlock the channel and enable this automation parameter') : t('Arm the channel or enable Touch to write automation'));
       return false;
+    }
+    setBlocked(null);
     end();
     for (const { target, value } of values) {
       const id = targetId(target);
@@ -445,6 +460,9 @@ export function AutomationTouchProvider({ bridge, session, timeline, revision = 
       return value.value;
     }
   };
-  return <Context.Provider value={control}>{children}</Context.Provider>;
+  return <Context.Provider value={control}>
+    {children}
+    {recording && <div className="fairlight-record-status caption" role="status">● {t('Record automation')}{blocked && ' · ' + blocked}</div>}
+  </Context.Provider>;
 }
 export const sameTarget = (a: AutomationTarget, b: AutomationTarget) => ownerKey(a.of) === ownerKey(b.of) && a.path === b.path;

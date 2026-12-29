@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight, Download, FileDiff, FileOutput, FileText, ListTree, MessageSquare, Network, NotebookPen, PanelLeft, Settings2,
   SlidersHorizontal, X,
@@ -37,7 +37,7 @@ import { StatusLine } from './StatusLine';
 import { TraceView } from './TraceView';
 import { WorkflowsView } from './workflows/WorkflowsView';
 import { CloseRuns } from './workflows/CloseRuns';
-import { isLive } from './workflows/runs';
+import { isLive, statusKey } from './workflows/runs';
 import { WorkflowsAvailable } from './EffortPicker';
 import type { RpcId } from '../protocol';
 import {
@@ -46,7 +46,7 @@ import {
 import { Drafts, samePlace, Unread, type Place } from './drafts';
 import { effortStoredOf, keptLevel, type Effort } from './effort';
 import { shownLanguage, storedLanguage, storeLanguage, useWords, Words, wordsFor, type LanguageChoice } from './locale';
-import { reasoningLanguage, rememberTold, shellSkipped, storedReasoning, storeReasoning, toldReasoning, type ReasoningChoice } from './reasoning';
+import { choseReasoning, reasoningLanguage, rememberTold, shellSkipped, storedReasoning, storeReasoning, toldReasoning, type ReasoningChoice } from './reasoning';
 import { storedOpening, storeOpening } from './opening';
 import { onMac, shortcut, studioSupported } from './system';
 import {
@@ -125,11 +125,17 @@ interface PendingPermission {
 /** How a task is shown: as its conversation, or as its trace. */
 type TaskView = 'conversation' | 'trace' | 'workflows';
 
+/** Stable handlers for long-lived panes, always using the most recent committed state. */
+function usePaneAction<T extends unknown[]>(action: (...args: T) => void) {
+  const current = useRef(action);
+  useLayoutEffect(() => { current.current = action; });
+  return useCallback((...args: T) => current.current(...args), []);
+}
+
 export default function App() {
   const workspace = useWorkspace();
   const github = useGitHub();
   const models = useModels();
-  const music = useBackgroundMusic();
   const { projection, status } = workspace;
 
   const [theme, setTheme] = useState<ThemeChoice>(initialTheme);
@@ -152,7 +158,13 @@ export default function App() {
   const updates = useUpdates(checkingUpdates);
   const told = toldOf(updates.found, skipped);
 
-  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState(() => {
+    try { return localStorage.getItem('clavilux-sidebar') === 'hidden'; } catch { return false; }
+  });
+  const [crowdedStudio, setCrowdedStudio] = useState(false);
+  useEffect(() => {
+    try { localStorage.setItem('clavilux-sidebar', sidebarHidden ? 'hidden' : 'shown'); } catch { /* Session only. */ }
+  }, [sidebarHidden]);
   // On macOS the buttons of the window are hidden in full screen, and the bar gives their room back.
   const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => (onMac() ? window.clavilux!.onFullScreen(setFullScreen) : undefined), []);
@@ -186,6 +198,40 @@ export default function App() {
   const projectFolder = workspace.chat ? null : workspace.hello?.cwd ?? null;
   const studioFolder = workspace.chat || !workspace.hasProject ? null : projectFolder ?? studioFor;
   const studioShown = studioFor !== null && !workspace.chat && workspace.hasProject;
+  const music = useBackgroundMusic(studioShown);
+  useEffect(() => window.clavilux?.onEditMenu?.(action => {
+    const focused = document.activeElement;
+    if (studioShown && !document.querySelector('dialog[open]') &&
+        !focused?.closest('textarea,input,select,[contenteditable=true]')) {
+      const key = { cut: 'x', copy: 'c', paste: 'v', selectAll: 'a', delete: 'Delete', undo: 'z', redo: 'z' }[action];
+      const event = new KeyboardEvent('keydown', {
+        bubbles: true, cancelable: true, key, metaKey: action !== 'delete', shiftKey: action === 'redo',
+        code: action === 'delete' ? 'Delete' : 'Key' + key.toUpperCase(),
+      });
+      if (!(focused ?? window).dispatchEvent(event)) return;
+    }
+    window.clavilux?.editNative?.(action);
+  }), [studioShown]);
+  useEffect(() => window.clavilux?.onOpenSettings?.(() => {
+    if (!showOpening && !document.querySelector('dialog[open]')) setSettings('appearance');
+  }), [showOpening]);
+  useEffect(() => window.clavilux?.onStudioKey?.(key => {
+    if (!studioShown || document.querySelector('dialog[open]')) return;
+    document.querySelector('.studio')?.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }));
+  }), [studioShown]);
+  useEffect(() => {
+    const notified = new Set<string>();
+    return window.clavilux?.engine?.onEvent?.(event => {
+      if (event.kind !== 'notification' || !/^render\.(queue\.)?progress$/.test(event.method)) return;
+      const { job, state, path } = event.params as { job: string; state: string; path?: string };
+      if (state === 'running') { notified.delete(job); return; }
+      if (notified.has(job) || (state !== 'done' && state !== 'failed')) return;
+      notified.add(job);
+      if (notified.size > 100) notified.delete(notified.values().next().value!);
+      void window.clavilux?.notify({ title: state === 'done' ? words.hint.exportDone : words.hint.exportFailed,
+        body: path ?? job }).catch(() => {});
+    });
+  }, [words]);
   // The folder whose project the engine of the studio has open, since the studio was opened on it.
   const engineFor = useRef<string | null>(null);
   useEffect(() => {
@@ -212,13 +258,13 @@ export default function App() {
     setStudioFor(folder);
   };
   useEffect(() => {
-    if (!studioShown || conversationHidden) return undefined;
-    const crowded = () => { if (window.innerWidth < STUDIO_CROWDED_PX) setSidebarHidden(true); };
+    if (!studioShown || conversationHidden) { setCrowdedStudio(false); return; }
+    const crowded = () => setCrowdedStudio(Math.min(window.innerWidth, window.outerWidth || Infinity) < STUDIO_CROWDED_PX);
     crowded();
     window.addEventListener('resize', crowded);
     return () => window.removeEventListener('resize', crowded);
   }, [studioShown, conversationHidden]);
-  const toggleConversation = () => {
+  const toggleConversation = useCallback(() => {
     const hidden = !conversationHidden;
     setConversationHidden(hidden);
     try {
@@ -226,7 +272,7 @@ export default function App() {
     } catch {
       // Without storage the choice holds for this window.
     }
-  };
+  }, [conversationHidden]);
 
   // --- What the window looks like, and the language it speaks.
   // What the page wears: before the shell has listed the themes of the user's own, the one that was
@@ -275,8 +321,20 @@ export default function App() {
     storeLanguage(language);
   }, [language]);
   // The language that the model reasons in. The program is told of it where it was told another.
+  useEffect(() => {
+    if (choseReasoning()) return;
+    let current = true;
+    void window.clavilux?.readReasoning?.().then(code => {
+      if (current && code && !choseReasoning()) {
+        rememberTold(code);
+        setReasoning(code);
+      }
+    }).catch(workspace.fail);
+    return () => { current = false; };
+  }, [workspace.fail]);
   const reasoningIn = reasoningLanguage(reasoning, shownLanguage(language));
   useEffect(() => {
+    if (reasoning === 'none' && !choseReasoning()) return;
     storeReasoning(reasoning);
     // A replay has no program to tell.
     const bridge = window.clavilux;
@@ -308,7 +366,8 @@ export default function App() {
   // --- What is written and not sent. Every task of every project keeps its own.
   const [draft, setDraft] = useState('');
   const [returned, setReturned] = useState(false);
-  const drafts = useRef(new Drafts());
+  const [savedDrafts] = useState(Drafts.restore);
+  const drafts = useRef(savedDrafts);
   const draftNow = useRef(draft);
   draftNow.current = draft;
   const returnedNow = useRef(returned);
@@ -326,6 +385,8 @@ export default function App() {
     [project, workspace.sessionId],
   );
   const placeNow = useRef<Place | null>(null);
+  // Empty sessions never appear in the task list. Share one unsent draft per project.
+  const blankTask = useRef(false);
   // What waits unread in the task that is shown. The service drops it without a word when a
   // task is left while its turn is under way, so it is kept with the task as a part of its draft.
   const unread = useRef(new Unread());
@@ -333,20 +394,33 @@ export default function App() {
     .filter(entry => entry.source === 'user' || entry.source === 'steer')
     .map(entry => messageText(entry.message));
   unread.current.see(place, running, waiting);
+  // Run before the switch effect so the old field cannot be saved under the new task.
+  useEffect(() => {
+    if (!samePlace(placeNow.current, place)) return;
+    const target = place && !workspace.openedAt && workspace.events.length === 0 && !running ? { ...place, task: '' } : place;
+    const saved = drafts.current.save(target, draft, returned);
+    workspace.unsent.current = !saved || attached.length > 0 || attachmentsKept.current.size > 0;
+  }, [place, draft, returned, attached, running, workspace.openedAt, workspace.events.length, workspace.unsent]);
   useEffect(() => {
     const left = unread.current.take(place, running, waiting);
     if (placeNow.current !== null) {
-      drafts.current.keep(placeNow.current, joined([...left, draftNow.current]), returnedNow.current || left.length > 0);
-      attachmentsKept.current.keep(placeNow.current, attachedNow.current);
+      const previous = blankTask.current ? { ...placeNow.current, task: '' } : placeNow.current;
+      drafts.current.keep(previous, joined([...left, draftNow.current]), returnedNow.current || left.length > 0);
+      attachmentsKept.current.keep(previous, attachedNow.current);
     }
     placeNow.current = place;
-    setDraft(place === null ? '' : drafts.current.of(place));
-    setAttached(place === null ? [] : attachmentsKept.current.of(place));
+    const from = place && !workspace.openedAt && workspace.events.length === 0 ? { ...place, task: '' } : place;
+    setDraft(from === null ? '' : drafts.current.of(from));
+    setAttached(from === null ? [] : attachmentsKept.current.of(from));
     setRefused([]);
     // What came back unread is still what the field holds, and the field goes on saying so.
-    setReturned(place !== null && drafts.current.returned(place));
+    setReturned(from !== null && drafts.current.returned(from));
+    if (from) { drafts.current.keep(from, ''); attachmentsKept.current.keep(from, []); }
     setPendingPermission(null);
   }, [place]);
+  useEffect(() => {
+    blankTask.current = !workspace.openedAt && workspace.events.length === 0 && !running;
+  }, [place, workspace.openedAt, workspace.events.length, running]);
   // Whether the user has just said no to what the agent asked for. The field says then what can be done.
   const [declined, setDeclined] = useState(false);
   // Whether something said earlier has just been put into the field, to be changed and said anew.
@@ -384,6 +458,20 @@ export default function App() {
   const state = { unavailable, sending: workspace.sending, running };
   const send = async (line: string, quiet = false, now = false): Promise<boolean> => {
     if (!canSubmitInput(line, state)) return false;
+    const restore = /^\/rewind\s+(back|\d+)(?:\s+files)?$/i.exec(line.trim());
+    if (restore && workspace.sessionId) {
+      const turn = restore[1]?.toLowerCase() === 'back' ? 'back' : Number(restore[1]);
+      try {
+        const from = placeNow.current;
+        const files = await workspace.rewindPreview(workspace.sessionId, turn);
+        if (placeNow.current !== from) return false;
+        const ask = turn === 'back' ? words.hint.work.rewindBackAsk : words.hint.work.rewindAsk(turn);
+        if (files.length && !window.confirm([ask, words.hint.work.rewindScope, ...files].join('\n'))) return false;
+      } catch (problem) {
+        workspace.fail(problem);
+        return false;
+      }
+    }
     const preset = permissionPresetFromCommand(line);
     if (preset && permissionNeedsConfirmation(preset, status)) {
       setPendingPermission({ preset, line, sessionId: workspace.sessionId, quiet });
@@ -395,6 +483,7 @@ export default function App() {
   const forget = (from: Place | null, line: string) => {
     if (from === null) return;
     if (samePlace(from, placeNow.current)) {
+      if (view === 'workflows') showView('conversation');
       setDraft(current => (current === line ? '' : current));
       // Whatever came back unread has been sent again, or was written over before this.
       setReturned(false);
@@ -422,12 +511,16 @@ export default function App() {
       workspace.fail(`${words.hint.attachments.notKept} ${sentenceOf(said)}`.trim());
       return false;
     }
+    if (!samePlace(from, placeNow.current)) {
+      workspace.fail(words.hint.attachments.notKept);
+      return false;
+    }
     const taken = await send(withAttachments(line, words.label.attachments.heading, kept), false, now);
     if (!taken) return false;
     forget(from, line);
     // The files went with the message. The shell lets go of them, and the task has them no more.
     void window.clavilux.forgetAttachments(files.map(file => file.id)).catch(() => {});
-    if (samePlace(from, placeNow.current)) setAttached([]);
+    if (samePlace(from, placeNow.current)) setAttached(current => current.filter(item => !files.some(sent => sent.id === item.id)));
     else if (from !== null) attachmentsKept.current.keep(from, []);
     setRefused([]);
     return taken;
@@ -453,7 +546,10 @@ export default function App() {
   };
   const dropAttachments = async (files: File[]) => {
     try {
-      takeAttached(await window.clavilux!.attachDropped(files));
+      const answer = await window.clavilux!.attachDropped(files);
+      const { attached: accepted, refused: rejected } = attachedOf(answer);
+      if (accepted.length + rejected.length < files.length) workspace.fail(words.hint.unavailableFile);
+      takeAttached(answer);
     } catch (problem) {
       workspace.fail(problem);
     }
@@ -551,6 +647,7 @@ export default function App() {
   // settings offer the new start for when it has ended.
   const videoTools = useVideoTools(workspace.hello);
   const chooseVideoTools = async (on: boolean) => {
+    if (workspace.serviceBusy || running || workspace.loading || workspace.approval) return;
     const atRest = workspace.hasProject && !workspace.chat && !running && !workspace.loading && !workspace.sending
       && workspace.approval === null;
     const told = await videoTools.choose(on).catch((problem: unknown) => { workspace.fail(problem); return null; });
@@ -587,7 +684,7 @@ export default function App() {
     setNotKept(null);
     const open = (here: boolean) => {
       if (here) openTask(session);
-      else leave(() => void workspace.openFolder(cwd, session));
+      else void workspace.openFolder(cwd, session);
     };
     const project = workspace.hasProject && !workspace.chat ? workspace.folder : null;
     if (project === null) open(false);
@@ -598,9 +695,9 @@ export default function App() {
     const folder = await chosen;
     if (folder !== null) await workspace.openFolder(folder);
   };
-  const openProject = () => leave(() => void leaveProject(workspace.pickFolder(shownLanguage(language))));
-  const openRecent = (kept: string) => leave(() => void leaveProject(workspace.pickRecent(kept)));
-  const openChat = () => leave(() => void workspace.openChat());
+  const openProject = () => void leaveProject(workspace.pickFolder(shownLanguage(language)));
+  const openRecent = (kept: string) => void leaveProject(workspace.pickRecent(kept));
+  const openChat = () => void workspace.openChat();
 
   // A page that the application itself leads to, such as one of GitHub. It is opened without a question.
   const openPage = (url: string) => {
@@ -635,8 +732,8 @@ export default function App() {
     (item): item is UserItem => item.type === 'user' && item.source === 'user')?.text ?? null);
   const asked = workspace.approval;
   useEffect(() => {
-    if (asked === null || !tellMe || document.hasFocus()) return;
-    void window.clavilux?.notify({ title: words.label.notice.consent, body: asked.target ?? asked.summary }).catch(() => {});
+    if (asked === null || !tellMe || (document.hasFocus() && !(studioShown && conversationHidden))) return;
+    void window.clavilux?.notify({ target: 'conversation', id: workspace.sessionId ?? undefined, title: words.label.notice.consent, body: asked.target ?? asked.summary }).catch(() => {});
     // Told once for each question. The words are those of the moment it came.
   }, [asked?.requestId]);
   const priorQuestions = useRef(new Set<RpcId>());
@@ -646,17 +743,19 @@ export default function App() {
     if (tellMe && !document.hasFocus()) for (const notice of workspace.runNotices) {
       const key = notice.status === 'held' ? 'A workflow waits for you'
         : notice.status === 'stopped' || notice.status === 'interrupted' ? 'A workflow has stopped' : 'A workflow has finished';
-      void window.clavilux?.notify({ title: words.label.workflows[key], body: notice.name }).catch(() => {});
+      const failed = notice.status === 'failed' || notice.status === 'completed-with-failures';
+      void window.clavilux?.notify({ target: 'workflows', id: notice.runId,
+        title: words.label.workflows[failed ? statusKey(notice.status) : key], body: notice.name }).catch(() => {});
     }
     workspace.consumeRunNotices(last.id);
   }, [workspace.runNotices, workspace.consumeRunNotices]);
   useEffect(() => {
     const before = priorQuestions.current;
     priorQuestions.current = new Set(workspace.runQuestions.map(question => question.requestId));
-    if (!tellMe || document.hasFocus()) return;
+    if (!tellMe || (document.hasFocus() && !(studioShown && conversationHidden))) return;
     for (const question of workspace.runQuestions) {
       if (!before.has(question.requestId)) void window.clavilux?.notify({
-        title: words.label.workflows['A workflow agent needs your consent'], body: question.target ?? question.summary,
+        target: 'workflows', id: question.run_id, title: words.label.workflows['A workflow agent needs your consent'], body: question.target ?? question.summary,
       }).catch(() => {});
     }
   }, [workspace.runQuestions]);
@@ -667,14 +766,19 @@ export default function App() {
     if (!ended || !tellMe || document.hasFocus()) return;
     const last = projection.turns.at(-1)?.end;
     const well = last?.reason === 'completed';
-    void window.clavilux?.notify({ title: well ? words.label.notice.finished : words.label.notice.stopped, body: title })
+    void window.clavilux?.notify({ target: 'conversation', id: workspace.sessionId ?? undefined, title: well ? words.label.notice.finished : words.label.notice.stopped, body: title })
       .catch(() => {});
   }, [running]);
+  const [noticed, setNoticed] = useState(0);
+  const done = workspace.scheduled;
+  const outcome = done?.end === 'completed' ? words.label.workflows.Completed
+    : done?.end === 'blocked' ? words.hint.work.blockedTask
+      : done?.end === 'max-tokens' ? words.hint.work.tokenLimit
+        : done?.end === 'aborted' ? words.label.workflows.Stopped : words.hint.work.incomplete;
   useEffect(() => {
-    const done = workspace.scheduled;
-    if (!done || !tellMe) return;
-    void window.clavilux?.notify({ title: words.hint.work.scheduled(done.name), body: done.end }).catch(() => {});
-  }, [workspace.scheduled?.told]);
+    if (!done || !tellMe || document.hasFocus()) return;
+    void window.clavilux?.notify({ target: 'schedules', title: done.name, body: outcome }).catch(() => {});
+  }, [done?.told]);
   useEffect(() => {
     if (workspace.closed === null || !tellMe || document.hasFocus()) return;
     void window.clavilux?.notify({ title: words.label.notice.stopped, body: goneWords(words, workspace.hello !== null) })
@@ -684,27 +788,29 @@ export default function App() {
   // --- The keyboard.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (showOpening || document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented || event.isComposing || showOpening || document.querySelector('dialog[open]')) return;
+      const key = /^Key[A-Z]$/.test(event.code) && !/^[a-z]$/i.test(event.key)
+        ? event.code.slice(-1).toLowerCase() : event.key.toLowerCase();
+      if (studioShown && conversationHidden && ['j', 'k', 'n'].includes(key)) return;
       // On macOS the Control key edits text: Control+B goes back a character, Control+N down a line, Control+K deletes to
       // the end of the paragraph. Where the keyboard types text, the window leaves a key pressed with Control alone to it.
       // Elsewhere, as in a list, a check box or a field that is read only, Control does what ⌘ does, as Ctrl does on Windows.
       if (onMac() && event.ctrlKey && !event.metaKey && typingInto(event.target)) return;
       if (workspace.hasProject && workflowsOffered && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
-        && event.key.toLowerCase() === 'j') {
+        && key === 'j') {
         event.preventDefault();
         showView(view === 'workflows' ? 'conversation' : 'workflows');
         return;
       }
       // The conversation beside the studio is put away, or brought back.
       if (studioShown && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
-        && event.key.toLowerCase() === 'b') {
+        && key === 'b') {
         event.preventDefault();
         toggleConversation();
         return;
       }
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.repeat) return;
-      const key = event.key.toLowerCase();
-      if (key === 'b') {
+      if (key === 'b' && !studioShown) {
         event.preventDefault();
         setSidebarHidden(hidden => !hidden);
       } else if (key === 'n' && workspace.connected && !workspace.loading) {
@@ -778,12 +884,23 @@ export default function App() {
     <NotebookPen size={15} aria-hidden="true" />{words.label.work.plan}
   </button>;
   const showView = (next: TaskView) => {
+    if (studioShown && conversationHidden) setConversationHidden(false);
     setViews(current => ({ ...current, [viewId]: next }));
   };
   const openRun = (id: string) => {
     showView('workflows');
     void workspace.getRun(id).catch(workspace.fail);
   };
+  useEffect(() => window.clavilux?.onNoticeOpen?.(({ target, id }) => {
+    if (target === 'schedules') {
+      setNoticed(done?.told ?? 0);
+      setSettings('schedules');
+    } else if (target === 'workflows' && id) openRun(id);
+    else {
+      showView('conversation');
+      if (id && id !== workspace.sessionId) openTask(id);
+    }
+  }), [done, studioShown, conversationHidden, viewId, workspace.sessionId, running]);
   const selectedRun = view === 'workflows' ? workspace.runDetail?.run.run_id : undefined;
   useEffect(() => {
     void workspace.watchRuns(selectedRun ? [selectedRun] : []).catch(workspace.fail);
@@ -792,16 +909,70 @@ export default function App() {
   useEffect(() => {
     if (view === 'workflows') void workspace.listSaved().catch(workspace.fail);
   }, [view, workspace.hello, workspace.listSaved, workspace.fail]);
+  const waitingRuns = workspace.runQuestions.length + Object.values(workspace.runs.runs)
+    .filter(run => run.status === 'held' && !workspace.runQuestions.some(q => q.run_id === run.run_id)).length;
   const workflowTasks = useMemo(() => new Set(Object.values(workspace.runs.runs).filter(isLive).map(run => run.session_id)), [workspace.runs]);
   const runTasks = useMemo(() => Object.fromEntries(workspace.sessions.map(task => [task.id, sessionTitle(words, task)])), [workspace.sessions, words]);
   // Without a project there are no tasks to list.
-  const noSidebar = sidebarHidden || !workspace.hasProject;
+  const noSidebar = sidebarHidden || crowdedStudio || !workspace.hasProject;
   const showInspector = (tab: InspectorTab) => setInspector(current => (current === tab ? null : tab));
   // The name of the window, as the system shows it where windows are listed.
   useEffect(() => {
     document.title = folder ? `${folder} · Clavilux` : 'Clavilux';
   }, [folder]);
 
+  const takeAction = usePaneAction(onAction);
+  const showRun = usePaneAction(openRun);
+  const reword = usePaneAction(editFrom);
+  const startNew = usePaneAction(newTask);
+  const showTask = usePaneAction(openTask);
+  const chooseProject = usePaneAction(openProject);
+  const chooseRecent = usePaneAction(openRecent);
+  const startChat = usePaneAction(openChat);
+  const tracePane = useMemo(() => <TraceView workspace={workspace} locale={shownLanguage(language)} />,
+    [workspace.events, workspace.projection, workspace.sessionId, language]);
+  const conversationPane = useMemo(() => <Conversation workspace={workspace} onLink={setLink}
+    onAction={takeAction} onOpenRun={showRun} onEditFrom={workspace.hasProject ? reword : undefined} />,
+  [workspace.hasProject, workspace.videoProgress, workspace.projection, workspace.preview, workspace.outputs, workspace.status,
+    workspace.events, workspace.sessionId, workspace.services, workspace.connected, workspace.sending, workspace.chat,
+    workspace.approval, workspace.runs, workspace.send, workspace.rewindPreview, workspace.getRun, workspace.fail,
+    workspace.stopRun, workspace.continueRun, takeAction, showRun, reword]);
+  const sidebarPane = useMemo(() => !noSidebar && <Sidebar
+          workspace={workspace}
+          running={workflowTasks}
+          title={title}
+          onNewTask={startNew}
+          onOpenTask={showTask}
+          onOpenProject={chooseProject}
+          onOpenRecent={chooseRecent}
+          onOpenChat={startChat}
+          onSettings={() => setSettings('appearance')}
+          onHide={() => setSidebarHidden(true)}
+          studio={studioFolder === null ? undefined : {
+            open: studioShown,
+            onToggle: () => (studioShown ? setStudioFor(null) : openStudio(studioFolder)),
+          }}
+        />, [
+    noSidebar, workflowTasks, title, workspace.recent, chooseRecent, studioFolder, studioShown, startNew, showTask, chooseProject, startChat,
+    workspace.sessions, workspace.sessionId, workspace.hello, workspace.status, workspace.cancelling,
+    workspace.loading, workspace.connected, workspace.reading, workspace.mode, workspace.archivedShown,
+    workspace.renameSession, workspace.pinSession, workspace.archiveSession, workspace.deleteSession,
+    workspace.showArchived, workspace.chat, workspace.folder, workspace.openFolder,
+  ]);
+  const studioPane = useMemo(() => studioShown && <Studio
+          cwd={studioFor}
+          engine={studioEngine()}
+          conversationHidden={conversationHidden}
+          awaitingConsent={!!workspace.approval || waitingRuns > 0}
+          onToggleConversation={toggleConversation}
+          // With the conversation put away, its button for the list of tasks is gone, and the studio has one.
+          onShowTasks={sidebarHidden && workspace.hasProject && conversationHidden ? () => setSidebarHidden(false) : undefined}
+          language={shownLanguage(language)}
+          onClose={() => setStudioFor(null)}
+        />, [
+    studioShown, studioFor, conversationHidden, workspace.approval, waitingRuns, toggleConversation,
+    sidebarHidden, workspace.hasProject, language,
+  ]);
   return <Words.Provider value={words}><WorkflowsAvailable.Provider value={workflowsOffered}>
     <div
       className="window"
@@ -829,13 +1000,24 @@ export default function App() {
             onClick={() => showView(view === 'workflows' ? 'conversation' : 'workflows')} data-test="view-workflows">
             <Network size={13} aria-hidden="true" /><span>{words.label.workflows.Workflows}</span>
             {/* What the agents of the runs wait for the user to allow. */}
-            {workspace.runQuestions.length > 0 && <span
+            {waitingRuns > 0 && <span
               className="count"
-              title={`${words.label.workflows['Waiting for you']} ${workspace.runQuestions.length}`}
+              title={`${words.label.workflows['Waiting for you']} ${waitingRuns}`}
               data-test="workflows-waiting"
-            >{workspace.runQuestions.length}</span>}
+            >{waitingRuns}</span>}
           </button>}
         </div>}
+        {studioShown && conversationHidden && (workspace.error || workspace.closed !== null) &&
+          <button type="button" className="titlebar-update" onClick={() => setConversationHidden(false)}
+            title={workspace.closed ?? workspace.error ?? ''} role="alert">{words.hint.requestFailed}</button>}
+        {done && done.told !== noticed && <button type="button" className="titlebar-update"
+          onClick={() => { setNoticed(done.told); setSettings('schedules'); }} title={done.name} data-test="scheduled-result">
+          {done.name.slice(0, 18)} · {outcome}
+        </button>}
+        {workspace.scheduleCount > 0 && <button type="button" className="titlebar-update"
+          onClick={() => setSettings('schedules')} data-test="running-schedules">
+          {words.label.work.schedules.title} · {workspace.scheduleCount}
+        </button>}
         {/* A newer version, at the end of the bar: a click opens the page of its release. Not over the opening. */}
         {told && !showOpening && <button
           type="button"
@@ -867,39 +1049,15 @@ export default function App() {
       >
         <a href="#composer" className="skip">{words.label.skipToInput}</a>
 
-        {!noSidebar && <Sidebar
-          workspace={workspace}
-          running={workflowTasks}
-          title={title}
-          onNewTask={newTask}
-          onOpenTask={openTask}
-          onOpenProject={openProject}
-          onOpenChat={openChat}
-          onSettings={() => setSettings('appearance')}
-          onHide={() => setSidebarHidden(true)}
-          studio={studioFolder === null ? undefined : {
-            open: studioShown,
-            onToggle: () => (studioShown ? setStudioFor(null) : openStudio(studioFolder)),
-          }}
-        />}
-
-        {studioShown && <Studio
-          cwd={studioFor}
-          engine={studioEngine()}
-          conversationHidden={conversationHidden}
-          onToggleConversation={toggleConversation}
-          // With the conversation put away, its button for the list of tasks is gone, and the studio has one.
-          onShowTasks={sidebarHidden && workspace.hasProject && conversationHidden ? () => setSidebarHidden(false) : undefined}
-          language={shownLanguage(language)}
-          onClose={() => setStudioFor(null)}
-        />}
+        {sidebarPane}
+        {studioPane}
 
         <main className="main">
           <header className="topbar">
-            {sidebarHidden && workspace.hasProject && <button
+            {noSidebar && workspace.hasProject && <button
               type="button"
               className="icon-btn"
-              onClick={() => setSidebarHidden(false)}
+              onClick={() => { setCrowdedStudio(false); setSidebarHidden(false); }}
               aria-label={words.label.showTasks}
               title={`${words.label.showTasks} (${shortcut('B')})`}
               data-test="show-tasks"
@@ -911,15 +1069,18 @@ export default function App() {
             {/* Beside the studio, the conversation of a project says whether its agent may use the tools of video. */}
             {studioShown && !workspace.chat && videoTools.tools && <button
               type="button"
-              className="icon-btn"
-              aria-pressed={videoTools.tools.on}
+              className="btn btn-quiet"
+              disabled={workspace.serviceBusy || running || workspace.loading || !!workspace.approval}
+              aria-pressed={videoTools.tools.now ?? videoTools.tools.on}
               aria-label={words.label.work.videoTools.allow}
-              title={videoToolsWaiting(videoTools.tools)
-                ? `${words.label.work.videoTools.allow}\n${words.hint.work.videoTools.restart}` : words.label.work.videoTools.allow}
+              title={[words.label.work.videoTools.allow, words.hint.work.videoContext,
+                videoToolsWaiting(videoTools.tools) ? words.hint.work.videoTools.restart : ''].filter(Boolean).join('\n')}
               onClick={() => void chooseVideoTools(!videoTools.tools!.on)}
               data-test="video-tools"
             >
               <Clapperboard size={16} />
+              {(videoTools.tools.now ?? videoTools.tools.on) ? words.hint.videoOn : words.hint.videoOff}
+              {videoToolsWaiting(videoTools.tools) && <span className="count" role="status">!</span>}
             </button>}
             {!workspace.hasProject && <button
               type="button"
@@ -966,6 +1127,9 @@ export default function App() {
             </div>}
           </header>
 
+          {!!status?.concurrent_sessions?.length && <p className="caption" role="status">
+            {words.hint.concurrent} · {status.concurrent_sessions.map(id => runTasks[id] ?? id).join(', ')}
+          </p>}
           {workspace.closed !== null && <div className="banner" data-tone="bad" role="alert" data-test="banner-closed">
             <div className="banner-words">
               <p data-test="closed-what">{goneWords(words, workspace.hello !== null)}</p>
@@ -1003,8 +1167,11 @@ export default function App() {
           {/* What failed because the service is gone is said by the line above. */}
           {workspace.error && workspace.closed === null && <div className="banner" data-tone="warn" role="alert" data-test="banner-error">
             <div className="banner-words">
-              <p>{words.hint.requestFailed}</p>
+              <p>{workspace.errorCode === 1002 || workspace.errorCode === 1009
+                ? words.hint.sessionBusy : workspace.errorCode === -32603 ? words.hint.serviceFault : words.hint.requestFailed}</p>
               <p className="caption">{workspace.error}</p>
+              {workspace.errorCode === -32603 && window.clavilux && <button type="button" className="btn btn-quiet"
+                onClick={workspace.showLog} data-test="show-log">{words.label.showLog}</button>}
             </div>
             <button type="button" className="icon-btn" onClick={workspace.clearError} aria-label={words.label.close} title={words.label.close}>
               <X size={15} />
@@ -1014,22 +1181,23 @@ export default function App() {
           {/* The field keeps its place among these, so that it keeps the keyboard when the page changes. */}
           <div className="stage" data-empty={bare ? '' : undefined}>
             {view === 'workflows'
-              ? <WorkflowsView state={workspace.runs} detail={workspace.runDetail} questions={workspace.runQuestions}
-                  tasks={runTasks} onOpen={openRun}
+              ? <WorkflowsView state={workspace.runs} pendingRun={workspace.pendingRun} detail={workspace.runDetail} questions={workspace.runQuestions}
+                  tasks={runTasks} onOpen={openRun} activeSession={workspace.sessionId} onOpenTask={openTask}
                   onStop={id => void workspace.stopRun(id).catch(workspace.fail)}
                   onPause={id => void workspace.pauseRun(id).catch(workspace.fail)}
-                  onContinue={(id, caps) => void workspace.continueRun(id, caps).catch(workspace.fail)}
+                  onContinue={(id, caps, options) => void workspace.continueRun(id, caps, options).catch(workspace.fail)}
                   onResume={id => void workspace.resumeRun(id).catch(workspace.fail)}
-                  onSkip={(id, key) => void workspace.skipAgent(id, key).catch(workspace.fail)}
-                  onSteer={(id, key, text) => void workspace.steerAgent(id, key, text).catch(workspace.fail)}
-                  onReprompt={(id, key, prompt) => void workspace.repromptAgent(id, key, prompt).catch(workspace.fail)}
+                  onSkip={(id, key) => workspace.skipAgent(id, key).catch(workspace.fail)}
+                  onSteer={workspace.steerAgent}
+                  onReprompt={workspace.repromptAgent}
                   onResumeAll={id => void workspace.resumeRun(id, true).catch(workspace.fail)}
                   agentEvents={workspace.agentEvents} locale={shownLanguage(language)}
                   onAnswer={workspace.answerRunQuestion}
-                  saved={workspace.savedWorkflows}
+                  onArchive={(id, archived) => void workspace.archiveRun(id, archived).catch(workspace.fail)}
+                  saved={workspace.savedWorkflows} invalid={workspace.invalidWorkflows}
                   onSave={(id, name, home, replace) => workspace.saveRun(id, name, home, replace)
                     .then(() => true, (problem: unknown) => { workspace.fail(problem); return false; })}
-                  onRunSaved={name => { showView('conversation'); void workspace.runSaved(name).catch(workspace.fail); }} />
+                  onRunSaved={name => { showView('conversation'); editFrom(`${words.hint.work.runSaved} ${name}`); }} />
               : starting
               ? <Starting workspace={workspace} />
               : gone ? null
@@ -1046,13 +1214,17 @@ export default function App() {
                       firstButton={firstButton}
                     />
                   : view === 'trace'
-                    ? <TraceView workspace={workspace} locale={shownLanguage(language)} />
-                    : <Conversation workspace={workspace} onLink={setLink} onAction={onAction} onOpenRun={openRun} onEditFrom={workspace.hasProject ? editFrom : undefined} />}
+                    ? tracePane : null}
+            {!starting && !gone && !bare && <div style={{ display: view === 'conversation' ? 'contents' : 'none' }}>
+              {conversationPane}
+            </div>}
             <div className="dock" hidden={!workspace.hasProject || starting || gone}>
               {/* A card of its own for every question, so that nothing of one question is left for the next. */}
               {workspace.approval && <ApprovalCard
                 key={`${typeof workspace.approval.requestId}:${workspace.approval.requestId}`}
                 approval={workspace.approval}
+                keys={!starting && !gone && !showOpening && !(studioShown && conversationHidden)
+                  && !draft && attached.length === 0 && workspace.runQuestions.length === 0}
                 cancelling={workspace.cancelling}
                 onAnswer={(outcome, remember) => {
                   workspace.answer(workspace.approval!.requestId, outcome, remember);
@@ -1089,7 +1261,7 @@ export default function App() {
                 workspace={workspace}
                 onUse={(name) => {
                   // The command that hands the skill over, with the field ready for the task to do by it.
-                  write(skillLine(name));
+                  write(skillLine(name) + draftNow.current);
                   field.current?.focus();
                 }}
               />
@@ -1127,7 +1299,7 @@ export default function App() {
         onLanguage={setLanguage}
         shownLanguage={shownLanguage(language)}
         reasoning={reasoning}
-        onReasoning={setReasoning}
+        onReasoning={choice => { storeReasoning(choice); setReasoning(choice); }}
         playOpening={playOpening}
         onPlayOpening={setPlayOpening}
         tellMe={tellMe}
@@ -1154,7 +1326,7 @@ export default function App() {
       />}
 
       {/* The terms of the DirectX Shader Compiler that the engine brings, asked once nothing was chosen, after the opening. */}
-      {!showOpening && <DxcPrompt onLink={setLink} />}
+      {studioShown && !showOpening && <DxcPrompt onLink={setLink} />}
 
       {pendingPermission && <Sheet
         title={pendingPermission.preset === 'full-access' ? words.label.confirmFullAccess : words.label.confirmWrite}
@@ -1176,7 +1348,8 @@ export default function App() {
       </Sheet>}
 
       {workspace.askingToClose && <CloseRuns
-        runs={Object.values(workspace.runs.runs)} reason={workspace.askingToClose}
+        runs={Object.values(workspace.runs.runs)} reason={workspace.askingToClose} work={workspace.leavingWork}
+        stopping={workspace.stoppingRuns} error={workspace.error}
         onCancel={workspace.cancelClosing} onStopAndContinue={() => void workspace.stopAndContinue()}
       />}
 

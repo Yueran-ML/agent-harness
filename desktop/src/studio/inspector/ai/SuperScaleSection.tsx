@@ -1,3 +1,4 @@
+import { useSetting } from './useSetting';
 import { useContext, useId, type ReactNode } from 'react';
 import { useWords } from '../../../app/locale';
 import { useAiContext, type AiClipProps } from '../../ai/context';
@@ -40,7 +41,7 @@ export function ClipAttributesSuperScale({ bridge, session, project, media, clip
   const locked = useContext(FieldsLocked);
   const shown = media !== null && moving(media);
   const raw = media !== null && isCameraRaw(media);
-  const scale = media?.ai?.super_scale ?? null;
+  const [scale, give] = useSetting(session + '/' + media.id, media.ai?.super_scale ?? null);
   const models = useAiModels(bridge, session, shown && !raw && scale !== null);
   if (media === null || !shown) return null;
 
@@ -54,7 +55,7 @@ export function ClipAttributesSuperScale({ bridge, session, project, media, clip
   const send = (change: ScaleChange) => {
     const next = superScaleWith(scale, change);
     if (sameSuperScale(scale, next)) return;
-    void onApply([{ op: 'set_media_ai', id: media.id, super_scale: next }]);
+    give(next, onApply([{ op: 'set_media_ai', id: media.id, super_scale: next }]));
   };
   const factors: { value: FactorChoice; label: string }[] = [
     { value: NONE, label: labels.None }, ...FACTORS.map(factor => ({ value: String(factor) as FactorChoice, label: labels[FACTOR_WORDS[factor]] })),
@@ -96,6 +97,8 @@ export function ClipAttributesSuperScale({ bridge, session, project, media, clip
       </p>}
       <ModelNotice standing={standingOf(models, SUPER_SCALE_MODEL)} ctx={ctx} />
       <ProcessorWarning standing={standingOf(models, SUPER_SCALE_MODEL)} />
+      {ctx && scale !== null && <button type="button" className="btn" disabled={locked || jobs.some(job => !job.own && job.outcome === null)}
+        onClick={() => { void ctx.jobs.ask({ kind: 'super_scale', media: media.id }); }}>{labels['Generate now']}</button>}
       <JobLines jobs={jobs} ctx={ctx} />
     </>}
   </>);

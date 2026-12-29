@@ -537,6 +537,74 @@ impl Default for Library {
     }
 }
 
+/// A single full-size develop per monitor. While one runs the worker
+/// continues showing the draft, and samples the latest request on its next
+/// sharp tick. No queue of obsolete raw settings builds up.
+#[derive(Default)]
+pub(super) struct FullPreview {
+    running: Option<(Key, std::thread::JoinHandle<Result<(), Fault>>)>,
+}
+
+impl FullPreview {
+    pub(super) fn ready(
+        &mut self,
+        library: &Library,
+        media: &Media,
+        raw: Option<&CameraRaw>,
+    ) -> Result<bool, Fault> {
+        let path = PathBuf::from(&media.path);
+        if !raw_still::is_raw(&path, true) {
+            return Ok(true);
+        }
+        let key = Key {
+            media: media.id.clone(),
+            stamp: Stamp::of(&path)
+                .map_err(|error| unreadable(&media.path, &clavilux_media::MediaError::Io(error)))?,
+            path,
+            raw: raw.cloned().unwrap_or_default(),
+        };
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|(_, worker)| worker.is_finished())
+        {
+            if let Some((was, worker)) = self.running.take() {
+                let result = worker.join();
+                if was == key {
+                    result
+                        .map_err(|_| Fault::new(rpc::CANNOT_READ, "raw preview worker failed"))??;
+                }
+            }
+        }
+        if library
+            .kept()
+            .exact(
+                &key,
+                &Wanted {
+                    media,
+                    raw,
+                    level: 0,
+                    draft: false,
+                },
+            )
+            .is_some()
+        {
+            return Ok(true);
+        }
+        if self.running.is_none() {
+            let file = media.clone();
+            let target = key.clone();
+            let cache = library.clone();
+            let worker = std::thread::Builder::new()
+                .name("clavilux-raw-preview".into())
+                .spawn(move || cache.develop(&file, target, Size::Full).map(drop))
+                .map_err(|e| Fault::new(rpc::CANNOT_READ, e.to_string()))?;
+            self.running = Some((key, worker));
+        }
+        Ok(false)
+    }
+}
+
 impl Library {
     /// A library that keeps `budget` bytes of pictures.
     #[must_use]

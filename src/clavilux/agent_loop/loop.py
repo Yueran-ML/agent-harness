@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from typing import Literal, TypeVar, cast
@@ -103,15 +104,18 @@ _PLAIN_NAME = re.compile("[A-Za-z0-9_.-]{1,64}")
 """What the name of a tool may look like where it is repeated to a model."""
 
 
-def _cut_off(unfinished: tuple[str, ...]) -> str:
+def _cut_off(unfinished: tuple[str, ...], visible: bool) -> str:
     """Return what a model is told when its reply was cut off by the limit on its length.
 
     Args:
         unfinished: The names of the tool calls that the reply was writing.
             None of them was carried out.
+        visible: Whether the model sent text it can continue.
     """
-    if not unfinished:
+    if not unfinished and visible:
         return f"{_CUT_OFF} Go on from where it stopped, and do not repeat what is already written."
+    if not unfinished:
+        return f"{_CUT_OFF} Give a concise answer to the user's request."
     # A name is whatever the model sent, and here it goes into a message. One that no tool
     # could have is not repeated.
     plain = dict.fromkeys(f"`{name}`" for name in unfinished if _PLAIN_NAME.fullmatch(name))
@@ -234,7 +238,20 @@ class _RequestError(Exception):
     """A call to the model failed for good."""
 
     def __init__(self, failure: LlmFailure) -> None:
-        super().__init__(f"{failure.code}: {failure.message}")
+        hint = ""
+        if failure.resets_at_ms:
+            try:
+                reset = time.strftime(
+                    "%Y-%m-%d %H:%M:%S %Z", time.localtime(failure.resets_at_ms / 1000)
+                )
+                hint = f" Retry after {reset}."
+            except (OSError, OverflowError, ValueError):
+                pass
+        if not hint and failure.retry_after_ms:
+            seconds = (failure.retry_after_ms + 999) // 1000
+            unit = "second" if seconds == 1 else "seconds"
+            hint = f" Retry in {seconds} {unit}."
+        super().__init__(f"{failure.code}: {failure.message}{hint}")
         self.failure = failure
 
 
@@ -266,6 +283,7 @@ class LoopAgent(Agent):
         self._continuations = continuations
         # The tool calls that the last reply was writing when it was cut off.
         self._unfinished: tuple[str, ...] = ()
+        self._visible = False
         # The step that runs, and whether it is being cut short for what the user said.
         self._step_task: asyncio.Task[_StepEnd] | None = None
         self._cutting = False
@@ -402,7 +420,7 @@ class LoopAgent(Agent):
                 if work is not None:
                     await self._do(work)
                 # A wake that a cancellation has taken back since is not acted on.
-                if not self._halted:
+                if not self._halted and (work is None or INBOX.of(self.session).next_turn):
                     try:
                         await self._run_turns()
                     except Exception as error:
@@ -547,7 +565,9 @@ class LoopAgent(Agent):
                 # The model is told what happened and goes on, a few times in a turn at
                 # most. What it does next is a step like any other.
                 taken_up += 1
-                note = _framed(CUT_OFF.removeprefix(_CONTEXT), _cut_off(self._unfinished))
+                note = _framed(
+                    CUT_OFF.removeprefix(_CONTEXT), _cut_off(self._unfinished, self._visible)
+                )
                 session.append(UserMessageEvent(message=note, source=CUT_OFF))
                 continue
             # The turn would end here, as its last reply did. A listener that steers the
@@ -750,6 +770,7 @@ class LoopAgent(Agent):
         message = call.message
         if finish.reason == "max-tokens":
             self._unfinished = call.unfinished
+            self._visible = bool(message.text.strip())
             if not message.content:
                 # Nothing arrived that can be kept, and a message that says nothing is put
                 # before no model. What the request cost is written down all the same.
@@ -782,6 +803,11 @@ class LoopAgent(Agent):
         draft = RequestDraft(self, turn, step, attempt, self.spec.model)
         config = await self._heard(REQUEST, self.ctx.waterfall(REQUEST, draft, _as_drafted))
         schemas = self._tools.schemas(self.spec.tools, self.spec.tool_schemas)
+        if any(schema.name == "computer" for schema in schemas):
+            adapter = self._llm.adapters.get(config.provider)
+            accepts = getattr(adapter, "takes_pictures", None)
+            if accepts is None or not accepts(config.model):
+                schemas = tuple(schema for schema in schemas if schema.name != "computer")
         header = _HEADER.of(session)
         if header is None or header.config != config or header.tools != schemas:
             session.append(RequestHeaderEvent(config=config, tools=schemas))
@@ -812,7 +838,12 @@ class LoopAgent(Agent):
             ToolCallEvent(call_id=call.call_id, name=call.name, arguments=call.arguments)
         )
         run = ToolRun(call.call_id, self.cwd, session)
-        return self._tools.begin(self.ctx, call, run, self.spec.tools)
+        allowed = self.spec.tools
+        if call.name == "computer":
+            header = _HEADER.of(session)
+            if header is None or not any(tool.name == "computer" for tool in header.tools):
+                allowed = frozenset[str]()
+        return self._tools.begin(self.ctx, call, run, allowed)
 
     def _not_run(self, call: ToolCallBlock) -> ToolOutcome:
         """Write down a tool call that will not be carried out, and return its result."""

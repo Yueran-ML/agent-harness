@@ -280,10 +280,21 @@ def _items(mapping: dict[object, object], where: Where) -> Iterator[tuple[object
         raise ScriptError("ValueError", str(error), where) from error
 
 
+def _scalar_key(key: object) -> bool:
+    # Only exact native strings and small integers take this path. Large numbers
+    # with adversarial collisions and composite keys stay on the metered path.
+    return type(key) is str or (type(key) is int and key.bit_length() <= 53)
+
+
 async def _find(
     caller: Caller, mapping: dict[object, object], key: object, where: Where
 ) -> tuple[bool, object, object]:
     await keyed(caller, key, where)
+    if _scalar_key(key):
+        try:
+            return True, key, mapping[key]
+        except KeyError:
+            return False, None, None
     for old, value in _items(mapping, where):
         await caller.work(1, where)
         if await _equal(caller, old, key, where, member=True):
@@ -295,6 +306,8 @@ async def _native_key(
     caller: Caller, mapping: dict[object, object], key: object, where: Where
 ) -> None:
     cost = await _key(caller, key, where)
+    if _scalar_key(key):
+        return
     code = hash(key)
     entries, characters = cost.entries, cost.characters
     for old, _ in _items(mapping, where):
@@ -533,14 +546,25 @@ async def _repeated(caller: Caller, value: object, count: int, where: Where) -> 
     kind: Literal["string", "items"] = "string" if type(value) is str else "items"
     _bound(caller, length, kind, where)
     if type(value) is str:
-        text = value
         output = _Output(caller, where)
-        done = 0
-        while done < length:
-            start = done % len(text)
-            size = min(4096, len(text) - start, length - done)
-            await output.add(text[start : start + size])
-            done += size
+        if not length:
+            return await output.finish()
+        if source_length > 4096:
+            for _ in range(count):
+                for offset in range(0, source_length, 4096):
+                    await output.add(value[offset : offset + 4096])
+        else:
+            # Keep the per-copy step charge, but reserve and materialize up to 4096
+            # characters together. work() yields at each scheduler boundary.
+            batch = 4096 // source_length
+            per_copy = (source_length + 255) // 256
+            for start in range(0, count, batch):
+                copies = min(batch, count - start)
+                size = source_length * copies
+                caller.charge(4 * size, where)
+                await caller.work(copies * per_copy, where)
+                output.parts.append(value * copies)
+                output.length += size
         return await output.finish()
     caller.charge(64 + 8 * length, where)
     result: list[object] = []

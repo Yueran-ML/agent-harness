@@ -28,7 +28,7 @@
 //!   tracks: every clip of sound has the one role.
 //! - **A track of subtitles** is written as captions (`caption`), each connected to the item
 //!   of the primary storyline that lies where it begins, on a lane above the picture, with
-//!   the language of the track in its role (`SRT?captions=SRT.en`).
+//!   the language of the track in its role (`Subtitles?captionFormat=ITT.en`).
 //!
 //! # What is written of a clip
 //!
@@ -1301,7 +1301,15 @@ impl<'a> Writer<'a> {
                                   from one speed point to the next";
                     self.note(NoteKind::SpeedPoints, &place, reason);
                 }
-                (element, timed.start, timed.local)
+                (
+                    element,
+                    timed.start,
+                    if source.video.is_some_and(|v| v.still) {
+                        Local::Own(timed.start)
+                    } else {
+                        timed.local
+                    },
+                )
             }
             Content::Multicam {
                 multicam,
@@ -1572,11 +1580,14 @@ impl<'a> Writer<'a> {
         // Subtitles are captions, each connected to the item that lies where it begins.
         let highest = i64::try_from(pictures.len()).unwrap_or(1).max(1);
         for (track, lane) in of(TrackKind::Subtitle).zip(highest..) {
-            let language = if track.language.is_empty() {
-                "en"
-            } else {
-                track.language.as_str()
-            };
+            let language =
+                if track.language.is_empty() {
+                    self.note(NoteKind::Subtitle, &Place::Track(track.id.clone()),
+                    "The subtitle language is unspecified. English is used for the caption role.");
+                    "en"
+                } else {
+                    track.language.as_str()
+                };
             for (at, item) in track.placed() {
                 let Item::Clip(cue) = item else {
                     continue;
@@ -1599,7 +1610,10 @@ impl<'a> Writer<'a> {
                     .with("name", cue.name.clone())
                     .with("start", HOUR.text())
                     .with("duration", Seconds::of_frames(cue.length, rate).text())
-                    .with("role", format!("SRT?captions=SRT.{language}"));
+                    .with("role", format!("Subtitles?captionFormat=ITT.{language}"));
+                if !(track.enabled && cue.enabled) {
+                    caption = caption.with("enabled", "0");
+                }
                 caption.children.extend(text);
                 spot.anchored.push(caption);
             }
@@ -2034,7 +2048,7 @@ pub(crate) mod tests {
                 "Good evening.",
                 "3600s",
                 "6/5s",
-                "SRT?captions=SRT.en"
+                "Subtitles?captionFormat=ITT.en"
             ]
         );
         assert_eq!(

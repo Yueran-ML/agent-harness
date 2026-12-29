@@ -40,10 +40,11 @@ from pydantic import BaseModel, Field, JsonValue
 from clavilux import json_schema
 from clavilux.agent import AGENTS, Agent, Agents, AgentSpec, replies
 from clavilux.apps import FRONTEND
-from clavilux.apps.common import DEFAULT_PROMPT, open_agent
+from clavilux.apps.common import DEFAULT_PROMPT, open_agent, service_error
 from clavilux.apps.terminal_text import escaped, harmless
 from clavilux.kernel import Context
 from clavilux.llm.types import CallConfig, ReasoningBlock, TextBlock
+from clavilux.permissions import Preset
 from clavilux.session import (
     SESSION_EVENT,
     SESSIONS,
@@ -95,6 +96,7 @@ class Config(BaseModel):
 
     model: CallConfig
     cwd: Path
+    explicit_permission: Preset | None = None
     task: str = ""
     system_prompt: str = DEFAULT_PROMPT
     json_lines: bool = False
@@ -289,19 +291,25 @@ class Headless:
         that cannot be used ends the run before it begins, with 2.
         """
         config = self._config
+
+        def failed(code: str, message: str) -> None:
+            if config.json_lines:
+                _emit({"type": "final", "reason": "error", "code": code, "detail": message})
+            _tell(message)
+
         schema = None
         task = config.task
         if config.output_schema is not None:
             try:
                 schema = _schema(config.output_schema)
             except ValueError as error:
-                _tell(str(error))
+                failed("INVALID_SCHEMA", str(error))
                 return 2
             task = _asked_with(task, schema)
         try:
             agent = await self._agent()
         except (SessionError, ValueError) as error:
-            _tell(str(error))
+            failed("CANNOT_OPEN", str(error))
             return 1
         session = agent.session
         before = len(session)
@@ -337,7 +345,7 @@ class Headless:
                 await asyncio.shield(agent.close())
                 raise
             except Exception as error:
-                _tell(f"the agent has stopped: {error}")
+                failed("STOPPED", f"the agent has stopped: {error}")
                 return 1
             events = _task_turn([event.data for event in session.events[asked_from:]])
             ends = [data for data in events if isinstance(data, TurnEndEvent)]
@@ -354,12 +362,26 @@ class Headless:
             task = _sent_back(wrong)
         total = USAGE.of(session)
         calls = tools_used(session.events[before:]).tools
+        denied = sum(
+            1
+            for event in session.events[before:]
+            if isinstance(event.data, ToolResultEvent)
+            and event.data.error is not None
+            and event.data.error.code == "APPROVAL_UNAVAILABLE"
+        )
+        if denied:
+            _tell(
+                f"{denied} tool call{'s' if denied != 1 else ''} needed approval. "
+                "Review --allow RULE or --permission "
+                "before running this task again."
+            )
         await agent.close()
         if config.json_lines:
             _emit(
                 {
                     "type": "final",
                     "reason": end.reason,
+                    **({"approval_unavailable": denied} if denied else {}),
                     "detail": end.detail,
                     "code": end.code,
                     "text": answer,
@@ -384,7 +406,7 @@ class Headless:
             if schema is not None and end.reason == "completed" and wrong:
                 _tell(f"the answer does not fit the schema: {'; '.join(wrong)}")
             if end.reason == "error":
-                _tell(f"the turn ended with an error: {end.detail}")
+                _tell(f"the turn ended with an error: {service_error(end.code, end.detail)}")
             elif end.reason != "completed":
                 detail = end.reason if end.detail is None else f"{end.reason} ({end.detail})"
                 _tell(f"the turn ended early: {detail}")
@@ -394,7 +416,14 @@ class Headless:
         """Create the agent, on a stored session if the config names one that exists."""
         config = self._config
         spec = AgentSpec(cwd=config.cwd, model=config.model, system_prompt=config.system_prompt)
-        return await open_agent(self._ctx, self._agents, self._sessions, spec, config.session_id)
+        return await open_agent(
+            self._ctx,
+            self._agents,
+            self._sessions,
+            spec,
+            config.session_id,
+            config.explicit_permission,
+        )
 
     def _progress(self, update: RunUpdate) -> None:
         """Tell how a run of this task is getting on, at most once in a while for each run."""

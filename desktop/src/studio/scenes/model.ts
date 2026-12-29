@@ -431,7 +431,7 @@ export function readCutFile(text: string, media: Media, count: number): CutFileR
 
 // --- Detect Scene Cuts.
 
-/** A track of picture of a timeline, as the dialog of Detect Scene Cuts offers it: whether it is locked, and its clips of moving pictures. */
+/** A video track of a timeline, as the dialog of Detect Scene Cuts offers it: whether it is locked, and its clips of moving pictures. */
 export interface PictureTrack { id: string; name: string; locked: boolean; clips: number }
 
 /** How many clips of a track show media of a moving picture. */
@@ -452,12 +452,12 @@ export function pictureTracks(project: Project, timeline: Timeline): PictureTrac
     ? [{ id: track.id, name: track.name, locked: track.locked, clips: movingClips(project, track) }] : []));
 }
 
-/** The tracks that the Auto Track Selector of the dialog has on at first: every track of picture that is not locked. */
+/** The tracks that the Auto Track Selector of the dialog has on at first: every video track that is not locked. */
 export function tracksOnAtFirst(tracks: readonly PictureTrack[]): string[] {
   return tracks.filter(track => !track.locked).map(track => track.id);
 }
 
-/** How many clips of moving pictures the tracks chosen hold, locked ones left out as the job leaves them. */
+/** How many clips of moving pictures the selected tracks hold, locked ones left out as the job leaves them. */
 export function clipsToCut(tracks: readonly PictureTrack[], chosen: ReadonlySet<string>): number {
   return tracks.reduce((sum, track) => sum + (chosen.has(track.id) && !track.locked ? track.clips : 0), 0);
 }

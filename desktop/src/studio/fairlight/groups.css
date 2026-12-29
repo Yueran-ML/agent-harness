@@ -1,7 +1,7 @@
 .track-groups-context { display: contents; }
 .track-groups { padding: 8px; }
 .track-groups header, .track-group-row, .track-group-dialog footer { display: flex; gap: 6px; align-items: center; }
-.track-groups h2 { flex: 1; font-size: 12px; }
+.track-groups h2 { flex: 1; font-size: calc(12px * var(--type, 1)); }
 .track-group-row { margin-top: 5px; }
 .track-group-row > button:first-of-type { flex: 1; text-align: left; }
 .track-group-row > button[aria-label] { opacity: 0; }

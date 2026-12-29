@@ -59,7 +59,9 @@ def transcript() -> Transcript:
     )
 
 
-def setup(tmp_path: Path, *, words: bool = True, margin: float = 12) -> AsyncMock:
+def setup(
+    tmp_path: Path, *, words: bool = True, margin: float = 12, initial_margin: float | None = None
+) -> AsyncMock:
     wire = AsyncMock(spec=Engine)
     wire.session = 3
     wire.project.return_value = (7, project())
@@ -68,10 +70,17 @@ def setup(tmp_path: Path, *, words: bool = True, margin: float = 12) -> AsyncMoc
         keep_words(tmp_path, Words.of(transcript()))
 
     async def measure(_method: str, params: dict[str, Any], **_kwargs: Any) -> dict[str, Any]:
+        gap = (
+            initial_margin
+            if initial_margin is not None
+            and "candidate" not in params
+            and params.get("range") == {"from": 50, "to": 100}
+            else margin
+        )
         return {
             "results": [
                 {"target": {"sum": ["A1"]}, "integrated": -18, "sample_peak": -12},
-                {"target": {"sum": ["A2"]}, "integrated": -18 - margin, "sample_peak": -20},
+                {"target": {"sum": ["A2"]}, "integrated": -18 - gap, "sample_peak": -20},
             ]
         }
 
@@ -307,10 +316,19 @@ async def test_two_backgrounds_each_twelve_lu_lower_are_judged_by_real_sum(tmp_p
     wire.apply.assert_awaited_once()
 
 
-async def test_keyframes_keep_existing_keys_and_track_fx_with_one_transaction(
+async def test_keyframes_already_meeting_the_target_leave_the_track_untouched(
     tmp_path: Path,
 ) -> None:
     wire = setup(tmp_path)
+    result = await Duck(wire, tmp_path, Path).run(music=["A2"], mode="keyframes")
+    assert result["met"] is True
+    wire.apply.assert_not_awaited()
+
+
+async def test_keyframes_keep_existing_keys_and_track_fx_with_one_transaction(
+    tmp_path: Path,
+) -> None:
+    wire = setup(tmp_path, initial_margin=6)
     track = wire.project.return_value[1]["timelines"][0]["tracks"][1]
     track["lanes"] = {"track_fx.amount_db": {"points": [{"value": 3}]}}
     track["clips"][0]["gain_db"] = {
@@ -377,7 +395,9 @@ async def test_maximum_backgrounds_split_analysis_jobs_but_apply_once(tmp_path: 
     assert any(
         call.args[1]["targets"] == [{"sum": ids}] for call in wire.analyze_sound.call_args_list
     )
-    assert len(result["ops"]) == 255
+    assert result["operation_count"] == 255
+    assert len(result["ops"]) == 24
+    assert len(wire.apply.await_args.args[0]) == 255
     wire.apply.assert_awaited_once()
 
 

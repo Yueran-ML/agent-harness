@@ -48,7 +48,7 @@ export function ofTransform(name: LensSetting): name is TransformSetting {
 
 /** The lens of a version as the section starts from it: its own, or the one that a first change makes. */
 export function lensOf(look: PhotoLook | undefined): PhotoLens {
-  return look?.lens ?? newPhotoLens();
+  return look?.lens ?? { ...newPhotoLens(), profile: { kind: 'none' } };
 }
 
 /** A value kept to the bounds of slider `name` and to its places; never −0, which is not 0 to the engine's bits. */
@@ -143,7 +143,7 @@ export type LensStatus =
 export function lensStatus(info: PhotoLensInfo | null | 'failed', profile: PhotoLensProfile): LensStatus {
   if (info === 'failed') return { kind: 'failed' };
   if (info === null || profile.kind === 'none') return { kind: 'none' };
-  if (profile.kind === 'named') return info.database ? { kind: 'none' } : { kind: 'no-database' };
+  if (profile.kind === 'named') return !info.database ? { kind: 'no-database' } : info.selected_available === false ? { kind: 'not-found' } : { kind: 'none' };
   if (info.found !== null) return { kind: 'found', maker: info.found.maker, model: info.found.model };
   if (info.embedded !== null && (info.embedded.distortion || info.embedded.tca || info.embedded.vignetting)) return { kind: 'embedded' };
   return info.database ? { kind: 'not-found' } : { kind: 'no-database' };

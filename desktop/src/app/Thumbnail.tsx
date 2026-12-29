@@ -62,5 +62,5 @@ export function Thumbnail({ source, alt, className, fallback = null }: {
     // The key says all that the source does.
   }, [key]);
   if (address === null) return <>{fallback}</>;
-  return <img className={className} src={address} alt={alt} draggable={false} data-test="thumbnail" />;
+  return <img decoding="async" className={className} src={address} alt={alt} draggable={false} data-test="thumbnail" />;
 }

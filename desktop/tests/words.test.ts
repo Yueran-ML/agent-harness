@@ -28,6 +28,11 @@ const catalogues: [name: string, messages: Messages][] = [['English', en], ['Chi
 // is 12.4K in English and 1.2万 in Chinese and Japanese.
 const samples: Record<string, unknown[][]> = {
   'hint.studio.journalBackup': [['C:\\film\\project.journal.refused'], ['D:/项目/project.journal.schema']],
+  'hint.stillCancelled': [[0], [1], [3]],
+  'hint.keyError': [['not_a_key'], ['choice_unreadable'], ['keyring_refused'], ['setup_busy'], ['write_failed'], ['unknown']],
+  'hint.setupFailure': [['REFUSED'], ['NOT_LONG'], ['UNREACHABLE'], ['TIMEOUT'], ['RUNNING'], ['STORE'], ['unknown']],
+  'hint.studio.importWarning': [['audio_codec:ac3'], ['pixel_aspect:4/3'], ['heif_auxiliary'], ['still_icc'], ['interlaced']],
+  'hint.studio.mediaProblem': [['not_found'], ['read'], ['unreadable'], ['not_media'], ['unsupported'], ['no_streams'], ['no_video'], ['decode'], ['needs_plugin'], ['plugin']],
   'hint.studio.softwareGrade': [[8, 7], [14, 13], [1, 0]],
   'duration': [[0.5], [1], [42], [60], [125], [3600], [3725]],
   'tool.exited': [[1], [137]],
@@ -160,6 +165,7 @@ const samples: Record<string, unknown[][]> = {
   'label.studio.media.selected': [[1], [3], [1000]],
   'label.studio.timeline.items': [[1, 0], [375, 0], [8000, 12]],
   'label.studio.media.refreshed': [[0], [1], [3]],
+  'label.studio.media.unreadable': [[0], [1], [3]],
   'label.studio.media.refreshFailed': [['clip.mov'], ['a.jpg, b.heic']],
   'label.studio.inspector.useLongest': [[1], [24]],
   'hint.studio.inspector.longest': [[1], [24]],
@@ -193,11 +199,12 @@ type Said = { path: string; text: string };
 const NAMES = new Set([
   'Feishu', 'Lark', 'WeCom', 'QQ', 'App ID', 'App Secret', 'Bot ID', 'Secret', 'AppID', 'AppSecret', 'Fairlight', 'Fusion',
   'Mitchell', 'Lanczos', 'UltraNR', 'Upright', 'Ultra', '2x', '3x', '4x',
-  'EBU R128 (−23 LUFS)', 'ATSC A/85 (−24 LUFS)', 'Alpha', 'ISO',
+  'EBU R128（−23 LUFS）', 'EBU R128 (−23 LUFS)', 'ATSC A/85 (−24 LUFS)', 'Alpha', 'ISO',
   'IntelliScript', 'IntelliTrack', 'IntelliCut', 'Ultracode',
 ]);
 // What is written with the units of an editor, as editors write them in every language: 29.97 fps, 10 bit.
-const UNITS = new Set(['label.studio.fps', 'label.studio.bits']);
+const UNITS = new Set(['label.studio.fps', 'label.studio.bits', 'label.studio.cameraRaw.tiers.half',
+  'label.studio.cameraRaw.tiers.quarter', 'label.studio.cameraRaw.tiers.eighth']);
 // What the Chinese one keeps in English, as the terms of the trade are said there: a label that is
 // only such a term, Context, Skills, Worktrees, Proxy, or such a term and a name (Skill：review),
 // is written so and has nothing Chinese in it.
@@ -208,6 +215,7 @@ const KEPT_IN_ENGLISH = new Set([
 // The words of Windows in the tables that are keyed by their English, each with the words that a Mac says in their place.
 // Elsewhere the words of a Mac are at a key that ends in Mac, beside the key of the words of Windows.
 const MAC_SENTENCES: readonly (readonly [windows: string, mac: string])[] = [
+  ['label.studio.multicam.Paused clicks switch the whole clip. Number keys cut here. Hold Alt to switch without cutting.', 'label.studio.multicam.Paused clicks switch the whole clip. Number keys cut here. Hold ⌥ to switch without cutting.'],
   ['label.workflows.Keep running in the tray', 'label.workflows.Keep running in the menu bar'],
   [
     'label.studio.fairlightPage.Ctrl or Shift-click channels to set their level together.',
@@ -444,7 +452,7 @@ describe('the catalogues', () => {
       // A code is written in capitals. Most have an underscore, and the others are listed.
       const withUnderscore = /[A-Z][A-Z0-9]*_[A-Z0-9_]+/;
       const listed = new RegExp(`\\b(${[...modelFailureCodes, ...toolCodes].join('|')})\\b`);
-      expect(said.filter(({ text }) => withUnderscore.test(text) || listed.test(text))).toEqual([]);
+      expect(said.filter(({ text }) => withUnderscore.test(text.replace(/\bCLAVILUX_HOME\b/g, '')) || listed.test(text))).toEqual([]);
     });
 
     it('hold no value of the protocol and no name of an event', () => {
@@ -456,7 +464,8 @@ describe('the catalogues', () => {
       // of its own and names no event, and neither does the unit of how fast a model writes.
       const event = /[a-z]+\/[a-z]+/;
       const address = /https?:\/\/[^\s，。]+/g;
-      const found = said.filter(({ text }) => event.test(text.replace(address, '').replace(/\btok\/s\b/g, ''))
+      const found = said.filter(({ text }) => event.test(text.replace(address, '').replace(/\b(?:tok|kb)\/s\b/g, '')
+        .replace(/~\/\.clavilux\/config\.yml|engine\/licenses|huggingface\.co\/Xenova\/modnet/g, ''))
         || values.some(value => text.includes(value)));
       expect(found).toEqual([]);
     });
@@ -491,6 +500,8 @@ describe('the catalogues', () => {
     // of a grade, which are shapes and not the system. A sentence that is given the name of a key is tried with the keys of a Mac.
     // The credit of the DirectX Shader Compiler is shown only where the package brings it, which is on Windows alone.
     const kept = new Set([
+      // These descriptions identify the platforms on which the runtime or voice feature is available.
+      'hint.vcRuntime', 'hint.app.credits.Voice generation. Installed on request on Windows and Linux.',
       'hint.studio.notHere', 'label.studio.colorPage.windowControls.list',
       'hint.app.credits.It comes from the Windows SDK of Microsoft, whose terms for it are in the notices of the engine.',
     ]);
@@ -538,16 +549,50 @@ describe('the catalogues', () => {
     // face of a button, and so is a label. A duration and the time that a turn took
     // are parts of a line.
     // Fairlight shares labels and hints in one catalogue; its sentence keys are full English sentences.
-    const isSentence = (path: string) => path.endsWith('.why')
-      || (path.startsWith('label.studio.fairlightPage.') && path.endsWith('.')) || !(
-      path.startsWith('tool.') || path.startsWith('actions.') || path.startsWith('label.')
+    // Action captions, status fragments and field labels live under hint as well.
+    const fragments = new Set([
+      'work.incomplete', 'work.tokenLimit', 'work.servicesFailed', 'work.loadingServices', 'work.runSaved',
+      'saveEdit', 'cancelEdit', 'zoomWindow', 'exportDone', 'exportFailed', 'invalidWorkflow',
+      'localOllama', 'localLmStudio', 'invalidPet', 'showExport', 'undoFiles', 'compacted', 'notCompacted',
+      'omittedMessages', 'videoOn', 'videoOff', 'taskGrants', 'revokeGrants', 'concurrent', 'risks.delete',
+      'risks.network', 'risks.outside_workspace', 'resumeInTask', 'key.overrides', 'key.saving',
+      'studio.edit.finishing', 'studio.edit.silent_audio', 'studio.edit.mix_failed', 'studio.edit.angle_failed',
+      'studio.edit.scope_failed', 'studio.edit.no_picture', 'studio.edit.window_read_failed', 'studio.edit.fair_no_copy',
+      'studio.edit.fair_eq_bands', 'studio.edit.fair_fx_copied', 'studio.edit.match_color_lighting',
+      'studio.colorPage.ignoredLutKeywords', 'studio.transportFeedback.preparing', 'studio.transportFeedback.dropping',
+      'studio.transportFeedback.buffering', 'studio.transportFeedback.decode', 'studio.externalRender',
+      'studio.measurePass.audio', 'studio.measurePass.light',
+    ].map(key => 'hint.' + key));
+    // Full instructions and warnings shared by Studio panels with their field labels.
+    const instructions = new Set([
+      'inspector.lockZoomLimit', 'historyEmpty', 'nestedSoundTools', 'addPixelsFirst', 'ruleTextRequired',
+      'isolatedAngles', 'audioDropBlocked', 'trackLocked', 'autoPause', 'wipeChoose', 'wipeClip', 'gradeNothing',
+      'invalidStudioNumber', 'invalidStudioStart', 'studioNumberReset', 'studioPowerRemove', 'studioApplyEffect',
+      'studioNoEffectTarget', 'studioDeleteVertex', 'studioDeleteVertexMac', 'studioNoClipMatch',
+      'studioPasteRange', 'studioEmptyExport', 'studioVoiceReady', 'studioVoiceText', 'studioVoiceSource',
+      'studioVoiceConfirm', 'studioVoiceSeed', 'studioNeedAudioTarget', 'studioCaptureVoice', 'syncBeforeMulti',
+      'angleGradeHint', 'dragAgent', 'normalizeCount', 'noteEdlGap', 'noteDip', 'noteSpeed', 'noteSourceCode',
+      'noteEdlTrack', 'noteNoMarkers', 'noteCrop', 'noteCropSoft', 'notePan', 'noteSpeedLinear', 'noteColorGap',
+      'noteChapter', 'noteMarkerColor', 'noteMusic', 'noteSilence', 'noteAnchor', 'noteAgain', 'noteTranscript',
+      'noteCommitted', 'syncBinStart', 'syncReadError', 'automaticSaveNote', 'clipboardUnsent', 'cancelNotSent',
+      'voiceAtStart', 'panSeekFail', 'audioExited', 'nodeMoved', 'queueUnavailable', 'standardsUnavailable',
+      'scienceHint', 'drtHint', 'rolloffHint', 'rateControlHint', 'profileHint', 'busUsedBy', 'curveWheels',
+      'curveWheelsMac', 'sceneThresholdRange', 'fusionNoControls', 'fusionDisconnected', 'fusionLoop',
+      'clipPanStereoOnly', 'soundUnderrun', 'soundShort', 'viewerOutputError', 'viewerStalled', 'immediatePanel',
+    ].map(key => 'label.studio.' + key));
+    const isSentence = (path: string, text: string) => instructions.has(path) || path.endsWith('.why')
+      // English uses preset notes supplied by the engine. The other two catalogues hold translated sentences.
+      || (/^label\.studio\.deliver\..+ (upload|master) settings$/.test(path) && text !== path.slice('label.studio.deliver.'.length))
+      || (path.startsWith('label.studio.') && path.endsWith('.')) || !(
+      fragments.has(path) || (path === 'hint.studio.importWarning' && text.includes(' · '))
+      || path.startsWith('tool.') || path.startsWith('actions.') || path.startsWith('label.')
       || path === 'duration' || path === 'turn.took'
     );
     for (const [, messages] of catalogues) {
       const stop = messages === en ? '.' : '。';
       const said = everythingSaid(messages);
-      expect(said.filter(({ path, text }) => isSentence(path) && !text.endsWith(stop))).toEqual([]);
-      expect(said.filter(({ path, text }) => !isSentence(path) && /[.。]$/.test(text))).toEqual([]);
+      expect(said.filter(({ path, text }) => isSentence(path, text) && !text.endsWith(stop) && !text.endsWith(messages === en ? '?' : '？'))).toEqual([]);
+      expect(said.filter(({ path, text }) => !isSentence(path, text) && /[.。]$/.test(text))).toEqual([]);
     }
   });
 
@@ -635,19 +680,19 @@ describe('a sentence that names a key', () => {
   it('names the keys of Windows as it did before', () => {
     expect(sentences(en, 'Shift+Enter', 'Ctrl+Enter', 'Alt')).toEqual([
       'Enter sends. Shift+Enter starts a new line. A slash opens the commands.',
-      'What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.',
+      'What you send with Ctrl+Enter is read as soon as running commands finish, and with Enter at the next step. Esc, pressed twice, stops the turn.',
       'Changes are made when you click Save, as one step that can be undone. Alt+click Save to keep this window open.',
       'Drag the points of the region in the viewer. Click a side of it to add a point there, and Alt+click a point to remove it.',
     ]);
     expect(sentences(zhCN, 'Shift+Enter', 'Ctrl+Enter', 'Alt')).toEqual([
       '回车发送，Shift+回车换行，输入斜杠打开命令。',
-      'Ctrl+回车发送的内容会立即生效，回车发送的在下一步生效。连按两次 Esc 停止本轮回复。',
-      '点击「保存」后改动才会生效，并作为一步撤销。按住 Alt 点击「保存」可以不关闭此窗口。',
+      'Ctrl+回车发送的内容会尽快生效，正在运行的命令会先做完，回车发送的在下一步生效。连按两次 Esc 停止本轮回复。',
+      '点击“保存”后改动才会生效，并作为一步撤销。按住 Alt 点击“保存”可以不关闭此窗口。',
       '在检视器里拖动区域的点。点击区域的一条边，会在那里添加一个点；按住 Alt 点击一个点，会把它移除。',
     ]);
     expect(sentences(ja, 'Shift+Enter', 'Ctrl+Enter', 'Alt')).toEqual([
       'Enter で送信、Shift+Enter で改行、スラッシュでコマンドを開きます。',
-      'Ctrl+Enter で送った内容はすぐに、Enter で送った内容は次のステップで読まれます。Esc を 2 回押すと、ターンが止まります。',
+      'Ctrl+Enter で送った内容は実行中のコマンドが終わり次第、Enter で送った内容は次のステップで読まれます。Esc を 2 回押すと、ターンが止まります。',
       '変更は「保存」をクリックしたときに反映され、1 ステップで取り消せます。Alt キーを押しながら「保存」をクリックすると、このウィンドウは開いたままになります。',
       'ビューアで領域のポイントをドラッグします。辺をクリックするとそこにポイントが加わり、Alt キーを押しながらポイントをクリックすると削除されます。',
     ]);
@@ -656,19 +701,19 @@ describe('a sentence that names a key', () => {
   it('names the keys of a Mac by their signs, with no plus between them and a hyphen before a click', () => {
     expect(sentences(en, '⇧Enter', '⌘Enter', '⌥')).toEqual([
       'Enter sends. ⇧Enter starts a new line. A slash opens the commands.',
-      'What you send with ⌘Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.',
+      'What you send with ⌘Enter is read as soon as running commands finish, and with Enter at the next step. Esc, pressed twice, stops the turn.',
       'Changes are made when you click Save, as one step that can be undone. ⌥-click Save to keep this window open.',
       'Drag the points of the region in the viewer. Click a side of it to add a point there, and ⌥-click a point to remove it.',
     ]);
     expect(sentences(zhCN, '⇧Enter', '⌘Enter', '⌥')).toEqual([
       '回车发送，⇧回车换行，输入斜杠打开命令。',
-      '⌘回车发送的内容会立即生效，回车发送的在下一步生效。连按两次 Esc 停止本轮回复。',
-      '点击「保存」后改动才会生效，并作为一步撤销。按住 ⌥ 点击「保存」可以不关闭此窗口。',
+      '⌘回车发送的内容会尽快生效，正在运行的命令会先做完，回车发送的在下一步生效。连按两次 Esc 停止本轮回复。',
+      '点击“保存”后改动才会生效，并作为一步撤销。按住 ⌥ 点击“保存”可以不关闭此窗口。',
       '在检视器里拖动区域的点。点击区域的一条边，会在那里添加一个点；按住 ⌥ 点击一个点，会把它移除。',
     ]);
     expect(sentences(ja, '⇧Enter', '⌘Enter', '⌥')).toEqual([
       'Enter で送信、⇧Enter で改行、スラッシュでコマンドを開きます。',
-      '⌘Enter で送った内容はすぐに、Enter で送った内容は次のステップで読まれます。Esc を 2 回押すと、ターンが止まります。',
+      '⌘Enter で送った内容は実行中のコマンドが終わり次第、Enter で送った内容は次のステップで読まれます。Esc を 2 回押すと、ターンが止まります。',
       '変更は「保存」をクリックしたときに反映され、1 ステップで取り消せます。⌥ キーを押しながら「保存」をクリックすると、このウィンドウは開いたままになります。',
       'ビューアで領域のポイントをドラッグします。辺をクリックするとそこにポイントが加わり、⌥ キーを押しながらポイントをクリックすると削除されます。',
     ]);

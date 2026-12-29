@@ -20,7 +20,7 @@ import httpx
 
 import clavilux
 from clavilux.llm.credentials import spellings
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 
 __all__ = ["API", "API_ENV", "TOKEN_ENV", "TOKEN_URL", "Api", "QqError", "token_url"]
 
@@ -51,10 +51,13 @@ class QqError(Exception):
         number: The code of the error that QQ gave, where it gave one.
     """
 
-    def __init__(self, message: str, *, code: str, number: int | None = None) -> None:
+    def __init__(
+        self, message: str, *, code: str, number: int | None = None, status: int | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.number = number
+        self.status = status
 
 
 def token_url(env: Mapping[str, str]) -> str:
@@ -102,7 +105,7 @@ class Api:
             timeout=httpx.Timeout(10.0, read=_ANSWER_SECONDS),
             headers={"User-Agent": f"Clavilux/{clavilux.__version__}"},
             transport=transport,
-            proxy=None if transport is not None else proxy_for(self._api, env),
+            **http_options(self._api, env, transport),
         )
 
     async def aclose(self) -> None:
@@ -127,9 +130,8 @@ class Api:
             seconds = -1.0
         if not isinstance(value, str) or not value or seconds <= 0:
             raise QqError(
-                "QQ does not take this AppID with this AppSecret: it gave no access token. See "
-                "that both are those that the page of the bot on the open platform shows",
-                code="REFUSED",
+                "QQ returned no usable access token. Check platform status and bot settings.",
+                code="REFUSED" if answer.get("code") else "UNREACHABLE",
             )
         self._token = _Token(value, self._clock() + seconds)
         return value
@@ -190,14 +192,18 @@ class Api:
         if response.status_code >= 300:
             said = answer.get("message") or answer.get("msg") or response.reason_phrase
             number = answer.get("code") if isinstance(answer.get("code"), int) else None
+            reason = self._said(str(said))
             if response.status_code == 401 and signed:
                 # A token that QQ no longer takes is asked for anew next time.
                 self._token = None
             raise QqError(
-                f"QQ refused it: {self._said(str(said))} (HTTP {response.status_code}"
+                f"QQ refused it: {reason} (HTTP {response.status_code}"
                 + (f", code {number})" if number is not None else ")"),
-                code="UNREACHABLE" if response.status_code >= 500 else "REFUSED",
+                code="UNREACHABLE"
+                if (response.status_code >= 500 or response.status_code in {408, 429})
+                else "REFUSED",
                 number=number,
+                status=response.status_code,
             )
         return answer
 

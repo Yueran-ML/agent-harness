@@ -290,6 +290,7 @@ describe('the status of the export in the bar', () => {
     fireEvent.click(the('export-details'));
     expect(the('export-summary-said').textContent).toBe(en.hint.studio.photoPage.export.someFailed);
     expect(all('export-failure').map(each => [each.dataset.reason, each.querySelector('dd')!.textContent])).toEqual([['read', 'harbour.jpg'], ['exists', 'dunes.jpg']]);
+    fireEvent.click(document.querySelector<HTMLElement>('dialog [data-first]')!);
     fireEvent.click(the('export-reveal'));
     await settle();
     expect(given.bridge.reveal).toHaveBeenCalledWith('render-3');

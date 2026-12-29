@@ -54,7 +54,7 @@ export function storeOpening(always: boolean): void {
   }
 }
 
-/** Where the opening stands when a key comes: before the film, during it, or on the page after it. */
+/** Where the opening stands when a key comes: before the video, during it, or on the page after it. */
 export type OpeningPlace = 'waiting' | 'film' | 'end';
 
 /** `leave` goes on into the application, and `play` starts a film that waits to be started. */

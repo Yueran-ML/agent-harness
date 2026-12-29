@@ -233,8 +233,12 @@ fn stored(error: &StoreError) -> JobFailure {
 }
 
 /// The failure of a job whose model could not run: `cancelled`, or `model`.
-fn inferred(error: &InferError) -> JobFailure {
-    JobFailure::new(error.reason(), error.to_string())
+fn inferred(model: &str, error: &InferError) -> JobFailure {
+    JobFailure {
+        reason: error.reason(),
+        message: format!("{model}: {error}"),
+        result: Some(json!({"model":model})),
+    }
 }
 
 /// The failure of a job that needs `model`, or one of `or`, none of which is installed: the page
@@ -493,6 +497,12 @@ fn targets<'p>(
             continue;
         }
         let (track, clip) = clip_in(timeline, id).ok_or_else(|| gone("clip", id))?;
+        if track.locked {
+            return Err(JobFailure::new(
+                "locked",
+                format!("clip {id} is on locked track {}", track.id),
+            ));
+        }
         if track.kind != TrackKind::Video {
             return Err(unusable(format!(
                 "clip {id} is not on a track of picture, whose place Smart Reframe keys"
@@ -618,17 +628,19 @@ impl Detectors<'_> {
     ///
     /// # Errors
     /// A model could not run.
-    fn found(&self, picture: &Plane<[f32; 3]>) -> Result<Vec<Found>, InferError> {
+    fn found(&self, picture: &Plane<[f32; 3]>) -> Result<Vec<Found>, JobFailure> {
         let size = (f64::from(picture.width), f64::from(picture.height));
         let mut found: Vec<Found> = match self.things {
-            Things::Objects(run) => dfine::detect(picture, dfine::LEAST, run)?
+            Things::Objects(run) => dfine::detect(picture, dfine::LEAST, run)
+                .map_err(|e| inferred(OBJECTS.id, &e))?
                 .iter()
                 .map(object_found)
                 .collect(),
             Things::People {
                 detector,
                 landmarks,
-            } => pose::people(picture, detector, landmarks)?
+            } => pose::people(picture, detector, landmarks)
+                .map_err(|e| inferred(POSE_DETECTOR.id, &e))?
                 .iter()
                 .map(|person| Found {
                     class: Class::Person,
@@ -637,7 +649,8 @@ impl Detectors<'_> {
                 })
                 .collect(),
             Things::Salient(run) => {
-                let mask = birefnet::subject(picture, run)?;
+                let mask =
+                    birefnet::subject(picture, run).map_err(|e| inferred(SALIENCY.id, &e))?;
                 let width = usize::try_from(mask.width).unwrap_or(0);
                 let height = usize::try_from(mask.height).unwrap_or(0);
                 reframe::salient(&mask.data, width, height)
@@ -651,11 +664,16 @@ impl Detectors<'_> {
             }
         };
         if let Some(run) = self.faces {
-            found.extend(blazeface::detect(picture, run)?.iter().map(|face| Found {
-                class: Class::Face,
-                rect: in_shares(face.rect, size),
-                score: f64::from(face.score),
-            }));
+            found.extend(
+                blazeface::detect(picture, run)
+                    .map_err(|e| inferred(FACES.id, &e))?
+                    .iter()
+                    .map(|face| Found {
+                        class: Class::Face,
+                        rect: in_shares(face.rect, size),
+                        score: f64::from(face.score),
+                    }),
+            );
         }
         Ok(found)
     }
@@ -690,8 +708,8 @@ fn follower_of<'r>(
     if installed(PREDICTOR) {
         let constants = ai
             .data_file(PREDICTOR, PREDICTOR_CONSTANTS)
-            .map_err(|error| inferred(&error))?;
-        let geometry = Geometry::read(&constants).map_err(|error| inferred(&error))?;
+            .map_err(|error| inferred(PREDICTOR, &error))?;
+        let geometry = Geometry::read(&constants).map_err(|error| inferred(PREDICTOR, &error))?;
         return Ok(Follower::Predictor(runs.predictor, geometry));
     }
     Ok(Follower::Corners)
@@ -746,10 +764,10 @@ impl<'r> Follower<'r> {
             }),
             Follower::Predictor(graphs, geometry) => {
                 let mut track = Box::new(video_seg::Track::new("subject"));
-                let encoded =
-                    video_seg::encode(picture, &graphs).map_err(|error| inferred(&error))?;
+                let encoded = video_seg::encode(picture, &graphs)
+                    .map_err(|error| inferred(PREDICTOR, &error))?;
                 video_seg::step_box(&encoded, &mut track, frame, narrow, &graphs, &geometry)
-                    .map_err(|error| inferred(&error))?;
+                    .map_err(|error| inferred(PREDICTOR, &error))?;
                 Ok(Following::Predictor {
                     graphs,
                     geometry,
@@ -791,7 +809,7 @@ impl Following<'_> {
                 previous,
             } => {
                 let (found, score) = vittrack::track(picture, template, *previous, *run)
-                    .map_err(|error| inferred(&error))?;
+                    .map_err(|error| inferred(BOX_TRACKER.id, &error))?;
                 if score >= vittrack::THRESHOLD {
                     *previous = found;
                     Ok(Some(found.map(f64::from)))
@@ -804,10 +822,10 @@ impl Following<'_> {
                 geometry,
                 track,
             } => {
-                let encoded =
-                    video_seg::encode(picture, graphs).map_err(|error| inferred(&error))?;
+                let encoded = video_seg::encode(picture, graphs)
+                    .map_err(|error| inferred(PREDICTOR, &error))?;
                 let (mask, seen) = video_seg::step(&encoded, track, frame, &[], graphs, geometry)
-                    .map_err(|error| inferred(&error))?;
+                    .map_err(|error| inferred(PREDICTOR, &error))?;
                 Ok(if seen {
                     reframe::extent(&mask, video_seg::MASK, video_seg::MASK, 0.0)
                 } else {
@@ -943,9 +961,7 @@ fn auto_plans(
         for &frame in frames {
             watch.check()?;
             let found = if let Some(picture) = pictures(frame) {
-                detectors
-                    .found(&picture)
-                    .map_err(|error| inferred(&error))?
+                detectors.found(&picture)?
             } else {
                 Vec::new()
             };
@@ -1105,16 +1121,31 @@ fn planned_of(
         reframe::CUT,
     );
     let mut frames = Frames::open(project, target.media, wanted_frames())
-        .map_err(|fault| failed(fault.message))?;
-    let mut pictures = |frame: i64| frames.picture(frame);
-    match means {
+        .map_err(|fault| JobFailure::new("unreadable", fault.message))?;
+    let mut tried = false;
+    let mut read = false;
+    let mut pictures = |frame: i64| {
+        tried = true;
+        let picture = frames.picture(frame);
+        read |= picture.is_some();
+        picture
+    };
+    let result = match means {
         Means::Auto(detectors) => auto_plans(target, &shots, detectors, &mut pictures, job),
         Means::Reference {
             follower,
             rect,
             frame,
         } => reference_plans(target, &shots, follower, (rect, frame), &mut pictures, job),
+    };
+    if tried && !read {
+        job.check()?;
+        return Err(JobFailure::new(
+            "unreadable",
+            format!("clip {}: cannot read {}", target.clip.id, target.media.path),
+        ));
     }
+    result
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1190,8 +1221,9 @@ fn still_as_read(project: &Project, timeline: &str, size: (u32, u32), read: &[Re
     timeline_in(project, timeline).is_some_and(|found| {
         (found.width, found.height) == size
             && read.iter().all(|(id, source, transform)| {
-                clip_in(found, id)
-                    .is_some_and(|(_, clip)| clip.source == *source && clip.transform == *transform)
+                clip_in(found, id).is_some_and(|(track, clip)| {
+                    !track.locked && clip.source == *source && clip.transform == *transform
+                })
             })
     })
 }
@@ -1285,8 +1317,16 @@ pub fn run_reframe(
     let mut job = Job { context };
     let mut changes = Vec::new();
     let mut keyed = Vec::new();
+    let mut unread = Vec::new();
     for target in &targets {
-        let plans = planned_of(&mut job, &project, target, means)?;
+        let plans = match planned_of(&mut job, &project, target, means) {
+            Ok(plans) => plans,
+            Err(error) if error.reason == "unreadable" => {
+                unread.push(target.clip.id.clone());
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         let keys = reframe::keys(&target.window, &plans);
         changes.extend(keyed_changes(
             &asked.timeline,
@@ -1296,8 +1336,15 @@ pub fn run_reframe(
         )?);
         keyed.push(target.clip.id.clone());
     }
+    if keyed.is_empty() && !unread.is_empty() {
+        return Err(JobFailure::new(
+            "unreadable",
+            format!("no readable clip in {unread:?}"),
+        ));
+    }
     let read: Vec<ReadClip> = targets
         .iter()
+        .filter(|target| !unread.contains(&target.clip.id))
         .map(|target| {
             (
                 target.clip.id.clone(),
@@ -1311,7 +1358,7 @@ pub fn run_reframe(
     Ok(JobOutcome {
         changes,
         check: Box::new(move |now: &Project| still_as_read(now, &timeline_id, size, &read)),
-        result: json!({ "clips": keyed }),
+        result: json!({ "clips": keyed, "unread": unread }),
         unrecorded: false,
     })
 }
@@ -1385,6 +1432,12 @@ fn switched<'p>(
             ))
         })?
     };
+    if track.locked {
+        return Err(JobFailure::new(
+            "locked",
+            format!("multicam picture track {} is locked", track.id),
+        ));
+    }
     let (other, _) = clip.nested().ok_or_else(|| not_multicam(&clip.id))?;
     let container = timeline_in(project, other).ok_or_else(|| gone("timeline", other))?;
     let multicam = container
@@ -1603,8 +1656,12 @@ trait Hearing {
 
 impl Hearing for Sound {
     fn samples(&mut self, from_us: i64, to_us: i64) -> Result<Vec<f32>, JobFailure> {
-        self.read(from_us, to_us)
-            .map_err(|fault| failed(format!("the sound of an angle: {}", fault.message)))
+        self.read(from_us, to_us).map_err(|fault| {
+            JobFailure::new(
+                "unreadable",
+                format!("the sound of an angle: {}", fault.message),
+            )
+        })
     }
 }
 
@@ -1638,13 +1695,24 @@ fn samples_between(from_us: i64, to_us: i64) -> usize {
 ///
 /// # Errors
 /// The sound cannot be read.
+#[cfg(test)]
 fn levels_of(
     sound: &mut dyn Hearing,
     starts: &[i64],
     span_us: i64,
 ) -> Result<Vec<f64>, JobFailure> {
+    levels_checked(sound, starts, span_us, || Ok(()))
+}
+
+fn levels_checked(
+    sound: &mut dyn Hearing,
+    starts: &[i64],
+    span_us: i64,
+    check: impl Fn() -> Result<(), JobFailure>,
+) -> Result<Vec<f64>, JobFailure> {
     let mut levels = Vec::with_capacity(starts.len());
     for piece in starts.chunks(READ_BLOCKS) {
+        check()?;
         let (Some(&from), Some(&last)) = (piece.first(), piece.last()) else {
             continue;
         };
@@ -1743,12 +1811,16 @@ fn heard_of(
             .collect::<Result<Vec<f64>, JobFailure>>()?;
         let sound = match readers.sounds.entry(media.id.clone()) {
             Entry::Occupied(found) => found.into_mut(),
-            Entry::Vacant(slot) => slot
-                .insert(Sound::open(media, HEARD_RATE, 1).map_err(|fault| {
-                    failed(format!("the sound of an angle: {}", fault.message))
-                })?),
+            Entry::Vacant(slot) => {
+                slot.insert(Sound::open(media, HEARD_RATE, 1).map_err(|fault| {
+                    JobFailure::new(
+                        "unreadable",
+                        format!("the sound of an angle: {}", fault.message),
+                    )
+                })?)
+            }
         };
-        let levels = levels_of(sound, &starts, span_us)?;
+        let levels = levels_checked(sound, &starts, span_us, || job.check())?;
         for (offset, (speech, level_db)) in speech.into_iter().zip(levels).enumerate() {
             heard[first + offset] = Heard { speech, level_db };
         }
@@ -1786,10 +1858,10 @@ fn seen_of(height: u32, faces: &[FaceBox], mesh: Option<&Mesh>) -> Seen {
 /// # Errors
 /// A model could not run.
 fn look(picture: &Plane<[f32; 3]>, (faces, mesh): (Run<'_>, Run<'_>)) -> Result<Seen, JobFailure> {
-    let found = blazeface::detect(picture, faces).map_err(|error| inferred(&error))?;
+    let found = blazeface::detect(picture, faces).map_err(|error| inferred(FACES.id, &error))?;
     let largest = found.iter().max_by(|a, b| a.rect[3].total_cmp(&b.rect[3]));
     let lips = if let Some(face) = largest {
-        face_mesh::landmarks(picture, face, mesh).map_err(|error| inferred(&error))?
+        face_mesh::landmarks(picture, face, mesh).map_err(|error| inferred(MESH.id, &error))?
     } else {
         None
     };
@@ -1803,17 +1875,24 @@ fn look(picture: &Plane<[f32; 3]>, (faces, mesh): (Run<'_>, Run<'_>)) -> Result<
 /// The job was cancelled, the pictures cannot be read, or a model could not run.
 fn seen_by(
     job: &mut Job<'_, '_>,
-    project: &Project,
-    track: &Track,
+    (project, track): (&Project, &Track),
     blocks: &Blocks,
     readers: &mut Readers,
     runs: (Run<'_>, Run<'_>),
     seen: &mut [Option<Seen>],
+    (angle_index, angles): (usize, usize),
 ) -> Result<(), JobFailure> {
     let looked: Vec<usize> = (0..blocks.times.len()).step_by(LOOK_EVERY).collect();
     let at: Vec<i64> = looked.iter().map(|&block| blocks.times[block]).collect();
     for (&block, place) in looked.iter().zip(places(track, blocks.rate, &at)) {
         job.check()?;
+        job.tell(
+            RUNNING,
+            share(
+                angle_index * blocks.times.len() + block,
+                angles * blocks.times.len(),
+            ),
+        );
         let Some((index, _)) = place else {
             continue;
         };
@@ -1827,7 +1906,10 @@ fn seen_by(
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => slot.insert(
                 Frames::open(project, media, wanted_frames()).map_err(|fault| {
-                    failed(format!("the picture of an angle: {}", fault.message))
+                    JobFailure::new(
+                        "unreadable",
+                        format!("the picture of an angle: {}", fault.message),
+                    )
                 })?,
             ),
         };
@@ -1874,12 +1956,12 @@ fn measured_of(
             if let Some(track) = angle.picture {
                 seen_by(
                     job,
-                    project,
-                    track,
+                    (project, track),
                     blocks,
                     &mut readers,
                     runs,
                     &mut one.seen,
+                    (done, tracks.len()),
                 )?;
             }
             job.tell(RUNNING, share(done + 1, tracks.len()));
@@ -2022,8 +2104,8 @@ fn clip_across(project: &Project, timeline: &str, track: &str, at: i64) -> Optio
         .map(|clip| clip.id.clone())
 }
 
-/// `edit` worked out on `project` and kept in `edits`: one that changes nothing
-/// (`empty_range`: a switch to the angle shown already) is left out, the project as it was.
+/// Keep the edit unless the selected angle is already active. Other refusals, including
+/// an unavailable track for that angle, must still stop the job.
 ///
 /// # Errors
 /// The edit is refused (`failed`).
@@ -2033,7 +2115,9 @@ fn made(project: &mut Project, edit: Edit, edits: &mut Vec<Edit>) -> Result<(), 
             edits.push(edit);
             Ok(())
         }
-        Err(EditError::EmptyRange) => Ok(()),
+        Err(EditError::Op(clavilux_model::OpError::OutOfRange {
+            what: "angle_unchanged",
+        })) => Ok(()),
         Err(error) => Err(failed(format!("the cut could not be made: {error}"))),
     }
 }
@@ -2109,17 +2193,25 @@ pub fn run_smart_switch(
     let project = context.parts.state.blocking_lock().snapshot();
     let timeline =
         timeline_in(&project, &asked.timeline).ok_or_else(|| gone("timeline", &asked.timeline))?;
-    let switched = switched(&project, timeline, &asked.clip)?;
+    let switched = switched(&project, timeline, &asked.clip).map_err(|mut failure| {
+        if failure.reason == "failed" {
+            failure.reason = "retimed";
+        }
+        failure
+    })?;
     asked
         .settings
         .check(switched.multicam.angles.len())
         .map_err(refused_fields)?;
     let table = picture_angles(switched.multicam);
     if table.len() < 2 {
-        return Err(unusable(format!(
-            "the multicam clip of clip {} has fewer than two angles of picture to cut between",
-            switched.clip.id
-        )));
+        return Err(JobFailure::new(
+            "angles",
+            format!(
+                "the multicam clip of clip {} has fewer than two angles of picture to cut between",
+                switched.clip.id
+            ),
+        ));
     }
     let settings = for_table(&asked.settings, &table);
     let ai = Arc::clone(&context.parts.ai);
@@ -2147,9 +2239,11 @@ pub fn run_smart_switch(
     let (faces_run, mesh_run): (Run<'_>, Run<'_>) = (&faces, &mesh);
     let looks = (!settings.fast).then_some((faces_run, mesh_run));
     let mut job = Job { context };
-    let measured = measured_of(&mut job, &project, &tracks, &blocks, looks)?;
+    let mut measured = measured_of(&mut job, &project, &tracks, &blocks, looks)?;
+    share_speech(&mut job, &project, &switched, &blocks, &mut measured)?;
     let speakers = speakers_of(&pixels, &project, &tracks, &blocks);
-    let segments = switch::plan(&measured, &speakers, &settings);
+    let pictures = available_pictures(&tracks, &blocks);
+    let segments = switch::plan_available(&measured, &speakers, &settings, &pictures);
     let pieces = pieces_of(&segments, &table, switched.clip, timeline.rate);
     let which = match settings.switch {
         switch::Which::Video => Which::Video,
@@ -2170,14 +2264,83 @@ pub fn run_smart_switch(
     let cuts: Vec<i64> = pieces.iter().skip(1).map(|piece| piece.0).collect();
     let angles: Vec<usize> = pieces.iter().map(|piece| piece.1).collect();
     let read = Arc::clone(&project);
+    let affected = [asked.timeline.clone(), switched.container.id.clone()];
     Ok(JobOutcome {
         changes,
         check: Box::new(move |now: &Project| {
-            std::ptr::eq(now, Arc::as_ptr(&read)) || *now == *read
+            now.next_id == read.next_id
+                && affected.iter().all(|id| {
+                    now.timelines.iter().find(|t| t.id == *id)
+                        == read.timelines.iter().find(|t| t.id == *id)
+                })
         }),
         result: json!({ "cuts": cuts, "angles": angles }),
         unrecorded: false,
     })
+}
+
+fn share_speech(
+    job: &mut Job<'_, '_>,
+    project: &Project,
+    switched: &Switched<'_>,
+    blocks: &Blocks,
+    measured: &mut [Measured],
+) -> Result<(), JobFailure> {
+    // Share a time-aligned speech bed only with cameras without usable audio.
+    let mut shared = vec![Heard::default(); blocks.times.len()];
+    let mut combine = |heard: &[Heard]| {
+        for (best, item) in shared.iter_mut().zip(heard) {
+            if item.speech > best.speech {
+                *best = *item;
+            }
+        }
+    };
+    for camera in measured.iter() {
+        combine(&camera.heard);
+    }
+    if measured
+        .iter()
+        .any(|camera| !camera.heard.iter().any(|h| h.speech >= switch::SURE))
+    {
+        let mut readers = Readers::default();
+        for angle in &switched.multicam.angles {
+            if angle.video.is_some() {
+                continue;
+            }
+            if let Some(track) = track_in(switched.container, angle.audio.as_ref()) {
+                combine(&heard_of(job, project, track, blocks, &mut readers)?);
+            }
+        }
+    }
+    if !shared.iter().any(|item| item.speech >= switch::SURE) {
+        return Err(JobFailure::new(
+            "no_speech",
+            "No usable speech was found on any multicam track.",
+        ));
+    }
+    for camera in measured {
+        if !camera.heard.iter().any(|h| h.speech >= switch::SURE) {
+            camera.heard.clone_from(&shared);
+        }
+    }
+    Ok(())
+}
+
+fn available_pictures(tracks: &[AngleTracks<'_>], blocks: &Blocks) -> Vec<Vec<bool>> {
+    tracks
+        .iter()
+        .map(|angle| {
+            angle.picture.map_or_else(
+                || vec![false; blocks.times.len()],
+                |track| {
+                    places(track, blocks.rate, &blocks.times)
+                        .iter()
+                        .map(Option::is_some)
+                        .collect()
+                },
+            )
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2829,6 +2992,9 @@ mod tests {
         ));
         let none = worked_out(&project, "t1", "V1", "c1", &[(0, 0)], Which::Video).expect("edits");
         assert_eq!(none, [] as [Edit; 0]);
+        // Angle 2 has sound only. Its refusal must not be mistaken for an active angle.
+        let failure = worked_out(&project, "t1", "V1", "c1", &[(0, 2)], Which::Video).unwrap_err();
+        assert_eq!(failure.reason, "failed");
     }
 
     /// The reason that `result` failed with, if it did.

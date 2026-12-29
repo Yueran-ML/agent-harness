@@ -57,6 +57,8 @@ def test_a_folder_is_imported_and_told_line_by_line(
     told = lines(capsys)
 
     assert told[:-1] == [
+        {"progress": {"phase": "scan", "done": 0, "total": 0}},
+        {"progress": {"phase": "scan", "done": 4, "total": 0}},
         {"progress": {"phase": "albums", "done": 1, "total": 1}},
         {"progress": {"phase": "photos", "done": 0, "total": 3}},
         {"progress": {"phase": "photos", "done": 1, "total": 3}},
@@ -92,7 +94,7 @@ def test_a_library_is_imported_with_its_hidden_photos_and_people_when_asked(
     workspace = str(tmp_path / "film")
 
     assert main(["video", "import-photos", "--workspace", workspace, "--library", str(root),
-                 "--hidden", "--people", "--json"]) == 0  # fmt: skip
+                 "--language","zh-CN","--hidden", "--people", "--json"]) == 0  # fmt: skip
 
     imported = lines(capsys)[-1]["imported"]
     assert imported["photos"] == 2
@@ -117,7 +119,7 @@ def test_what_cannot_be_imported_is_said(
     assert "not a Photos library" in lines(capsys)[-1]["error"]
     assert main(["video", "import-photos", "--workspace", str(tmp_path / "nowhere"),
                  "--folder", str(plain)]) == 2  # fmt: skip
-    assert capsys.readouterr().out.startswith("clavilux: workspace does not exist")
+    assert capsys.readouterr().err.startswith("clavilux: workspace does not exist")
     with pytest.raises(SystemExit):
         main(["video", "import-photos", "--workspace", workspace, "--library", str(plain),
               "--folder", str(plain)])  # fmt: skip

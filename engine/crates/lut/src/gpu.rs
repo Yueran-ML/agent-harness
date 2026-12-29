@@ -237,25 +237,45 @@ impl Lut {
     /// The operation that applies it on the card.
     #[must_use]
     pub fn gpu(&self, interpolation: Interpolation, format: TexelFormat) -> GpuLut {
+        let (body, params) = self.gpu_program(interpolation);
+        GpuLut {
+            body,
+            params,
+            textures: self.gpu_textures(format),
+        }
+    }
+
+    /// Shader and uniforms without allocating or converting the texture payloads.
+    #[must_use]
+    pub fn gpu_program(&self, interpolation: Interpolation) -> (String, Vec<[f32; 4]>) {
         let mut params = Vec::new();
-        let mut textures = Vec::new();
         if let Some(shaper) = self.shaper() {
             params.extend(params_of(&shaper.domain(), shaper.size()));
-            textures.push(shaper_texture(shaper.table(), format));
         }
         if let Some(cube) = self.cube() {
             params.extend(params_of(&cube.domain(), cube.size()));
-            textures.push(cube_texture(cube.size(), cube.table(), format));
         }
-        GpuLut {
-            body: body(
+        (
+            body(
                 self.shaper().is_some(),
                 self.cube().is_some(),
                 interpolation,
             ),
             params,
-            textures,
+        )
+    }
+
+    /// Convert tables on a texture cache miss.
+    #[must_use]
+    pub fn gpu_textures(&self, format: TexelFormat) -> Vec<TextureData> {
+        let mut textures = Vec::new();
+        if let Some(shaper) = self.shaper() {
+            textures.push(shaper_texture(shaper.table(), format));
         }
+        if let Some(cube) = self.cube() {
+            textures.push(cube_texture(cube.size(), cube.table(), format));
+        }
+        textures
     }
 }
 

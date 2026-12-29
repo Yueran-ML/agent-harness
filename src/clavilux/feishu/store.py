@@ -97,6 +97,7 @@ class Settings(BaseModel):
     session_id: str | None = None
     writable: bool = False
     model: str | None = None
+    model_provider: str | None = None
     effort: Effort | None = None
 
 
@@ -191,6 +192,7 @@ def keep(home: Path, chosen: Settings, secret: str, host: Host) -> Kept:
             "session_id": before.session_id,
             "writable": before.writable,
             "model": before.model,
+            "model_provider": before.model_provider,
             "effort": before.effort,
         }
         chosen = chosen.model_copy(update=kept_of_it)

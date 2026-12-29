@@ -101,7 +101,11 @@ impl Loud {
 
     /// Hears the first `frames` samples of `buffer`, if it hears. Does not allocate.
     pub(crate) fn take(&mut self, buffer: &Planar, frames: usize) {
-        if !self.on || frames == 0 {
+        if frames == 0 {
+            return;
+        }
+        if !self.on {
+            buffer.read(frames, |sound| self.tap.warm(sound));
             return;
         }
         let (tap, sum) = (&mut self.tap, &mut self.sum[..frames]);
@@ -131,6 +135,8 @@ impl Loud {
 pub struct Taps {
     /// The levels of each track and bus, in the order of the graph.
     pub meters: Vec<Meter>,
+    /// The bus heard in the Control Room and loudness meters.
+    pub monitor: Option<String>, // rt-ok: cloned by Graph::taps only when offering a graph off the mix thread
     /// The loudness of the bus that is monitored.
     pub loudness: Option<LoudnessReader>,
     /// The level of the sum of the channels of the bus that is monitored: the Control Room meter
@@ -203,6 +209,7 @@ impl Graph {
     pub fn taps(&self) -> Taps {
         Taps {
             meters: self.meters(),
+            monitor: self.monitor.map(|output| self.outputs[output].bus.clone()),
             loudness: self.loudness(),
             room: self
                 .loudness

@@ -19,7 +19,7 @@ pub const MOST_SIDE: u32 = 65_535;
 pub const MOST_PERCENT: f64 = 1000.0;
 
 /// The size that a photo is exported at.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, serde::Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Size {
     /// Its own.
@@ -56,7 +56,8 @@ impl Size {
         } else {
             Err(Fault::params(format!(
                 "a photo is exported at sides of 1 to {MOST_SIDE} pixels, or at more than 0 and \
-                 at most {MOST_PERCENT} %, not {self:?}"
+                 at most {MOST_PERCENT} %, not {}",
+                json!(self)
             ))
             .with_data(json!({"reason": "size"})))
         }

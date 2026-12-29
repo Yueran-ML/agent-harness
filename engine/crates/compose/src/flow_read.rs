@@ -196,17 +196,37 @@ impl FlowReader {
         first: &NativePicture,
         second: &NativePicture,
     ) -> Option<FlowField> {
-        let layout = yuv::check(first).ok()?;
-        if yuv::check(second).ok()? != layout {
-            return None;
+        self.read_checked(gpu, first, second).ok().flatten()
+    }
+
+    /// Like `read`, distinguishing device, upload and readback errors from unequal layouts.
+    ///
+    /// # Errors
+    /// Returns the device or readback failure, including a lost device.
+    pub fn read_checked(
+        &mut self,
+        gpu: &Gpu,
+        first: &NativePicture,
+        second: &NativePicture,
+    ) -> Result<Option<FlowField>, String> {
+        if let Some(error) = gpu.lost_reason() {
+            return Err(error);
+        }
+        let layout = yuv::check(first)?;
+        if yuv::check(second)? != layout {
+            return Ok(None);
         }
         let most = gpu.device().limits().max_texture_dimension_2d;
         if first.width > most || first.height > most {
-            return None;
+            return Err(format!("optical flow texture exceeds device limit {most}"));
         }
         let texel = layout.texel(gpu.has_sixteen_norm());
-        let one = self.planes_of(gpu, layout, texel, first)?;
-        let other = self.planes_of(gpu, layout, texel, second)?;
+        let one = self
+            .planes_of(gpu, layout, texel, first)
+            .ok_or("first optical flow upload failed")?;
+        let other = self
+            .planes_of(gpu, layout, texel, second)
+            .ok_or("second optical flow upload failed")?;
         let decoded = yuv::picture_params([0.0; 4], layout, texel, YuvCoding::of_native(first), 0);
         let size = (first.width, first.height);
         let (scale, pyramid) = levels(size.0, size.1);
@@ -224,7 +244,8 @@ impl FlowReader {
         };
         let job = self
             .card
-            .job(gpu, &pictures, self.reads, &view, self.reads)?;
+            .job(gpu, &pictures, self.reads, &view, self.reads)
+            .ok_or("cannot prepare optical flow job")?;
         let row = (finest.0 * TEXEL_BYTES).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("clavilux flows read back"),
@@ -250,13 +271,16 @@ impl FlowReader {
         );
         gpu.queue().submit([encoder.finish()]);
         self.card.forget(self.reads);
-        wait_mapped(gpu, &[&buffer]).ok()?;
+        wait_mapped(gpu, &[&buffer]).map_err(|error| error.to_string())?;
         let field = {
-            let mapped = buffer.slice(..).get_mapped_range().ok()?;
+            let mapped = buffer
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| e.to_string())?;
             field_of(&mapped, row as usize, finest, scale, size)
         };
         buffer.unmap();
-        Some(field)
+        Ok(Some(field))
     }
 
     /// Planes of `layout` read as `texel`s, with `picture` in them: its planes uploaded, or its

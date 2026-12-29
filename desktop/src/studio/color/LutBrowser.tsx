@@ -39,7 +39,7 @@ export interface RevealedLut { name: string; asked: number }
  */
 export function LutBrowser({ bridge, session, native = false, canApply, onApply, missing, timeline, groups, numbers, revealed, place = null,
   interpolation = 'trilinear' }: {
-  bridge: Pick<EngineBridge, 'call' | 'onEvent'>;
+  bridge: Pick<EngineBridge, 'call' | 'onEvent'> & Partial<Pick<EngineBridge, 'openLutFolder'>>;
   session: number;
   /** Whether an engine draws: thumbnails and Live Preview are its. */
   native?: boolean;
@@ -62,7 +62,10 @@ export function LutBrowser({ bridge, session, native = false, canApply, onApply,
   const labels = words.label.studio.colorPage;
   const lutWords = labels.lutPanel;
   const said = words.hint.studio.colorPage;
-  const { library, error, loading, refresh } = useLutLibrary(bridge);
+  const [folderProblem, setFolderProblem] = useState(false);
+  const { library, error, loading, refresh: reload } = useLutLibrary(bridge);
+  const [refreshId, setRefreshId] = useState(0);
+  const refresh = () => { setRefreshId(current => current + 1); reload(); };
   const favorites = useFavoriteLuts();
   const folders = useMemo(() => (library === null ? [] : lutFolders(library)), [library]);
   const [category, setCategory] = useState<string | null>(null);
@@ -120,14 +123,15 @@ export function LutBrowser({ bridge, session, native = false, canApply, onApply,
   // The option menu (…): Live Preview, and Hover Scrub Preview ▸ (pp. 3259, 3411).
   const optionMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    setMenu({ x: box.left, y: box.bottom, label: lutWords.options, items: [
+    if (menu?.anchor === event.currentTarget) { setMenu(null); return; }
+    setMenu({ anchor: event.currentTarget, x: box.left, y: box.bottom, label: lutWords.options, items: [
       { id: 'lut-live-preview', label: lutWords.livePreview, checked: options.live, run: () => choose({ live: !options.live }) },
       { id: 'lut-hover-scrub', label: lutWords.hoverScrub, items: HOVER_SCRUBS.map(scrub => ({
         id: `lut-scrub-${scrub}`, label: lutWords.scrubs[scrub], checked: options.scrub === scrub, run: () => choose({ scrub }),
       })) },
     ] });
   };
-  const thumbnails = useLutThumbnails({ bridge, session, native, luts, interpolation });
+  const thumbnails = useLutThumbnails({ bridge, session, native, luts, interpolation, refreshId });
   const live = useLivePreview({ bridge, session, native, place, options });
   const across = (event: ReactMouseEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -144,6 +148,40 @@ export function LutBrowser({ bridge, session, native = false, canApply, onApply,
     </button>
   </li>;
 
+  const handlers = useRef({ onApply, lutMenu, live });
+  handlers.current = { onApply, lutMenu, live };
+  const items = useMemo(() => luts.map((lut) => {
+                const liked = favorites.has(lut.name);
+                const broken = lutBroken(lut);
+                const why = lut.shadowed ? said.lutShadowed : broken ? [said.lutBroken, ...(lut.message ? [lut.message] : [])].join('\n') : null;
+                const usable = lutUsable(lut);
+                // The current clip with the LUT under the pointer, in Live Preview; else the test image.
+                const picture = live.picture?.lut === lut.name ? live.picture.url : thumbnails.get(thumbnailKey(session, interpolation, lut)) ?? null;
+                return <li key={keyOf(lut)} className="color-lut" data-key={keyOf(lut)} data-lut={lut.name} tabIndex={0} role="option"
+            onKeyDown={event => {
+              if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+              event.preventDefault(); event.stopPropagation(); setChosen(keyOf(lut));
+              if (event.key === 'Enter' && canApply && usable) handlers.current.onApply(lut.name);
+            }} aria-selected={chosen === keyOf(lut)}
+                  data-shadowed={lut.shadowed || undefined} data-broken={broken || undefined} data-kind={lutDimension(lut)}
+                  title={[lut.name, why, lut.ignored?.length ? `${said.ignoredLutKeywords} ${lut.ignored.map(item => `${item.keyword} (${item.line})`).join(', ')}` : null].filter(Boolean).join('\n')}
+                  draggable={usable} onDragStart={event => drag(lut, event)} onClick={() => setChosen(keyOf(lut))}
+                  onContextMenu={event => handlers.current.lutMenu(lut, event)} data-test="lut">
+                  <span className="color-lut-picture" aria-hidden="true" data-live={(live.on && usable) || undefined}
+                    onPointerEnter={usable && live.on ? event => handlers.current.live.enter(lut.name, across(event)) : undefined}
+                    onPointerMove={usable && live.on ? event => handlers.current.live.move(lut.name, across(event)) : undefined}
+                    onPointerLeave={live.on ? () => handlers.current.live.leave() : undefined} data-test="lut-picture">
+                    {broken ? <TriangleAlert size={22} /> : picture !== null
+                      ? <img src={picture} alt="" draggable={false} data-test="lut-thumbnail" /> : <Layers3 size={22} />}
+                  </span>
+                  <span className="color-lut-kind" lang="en" data-test="lut-kind">{lutDimension(lut) === '1d' ? '1D' : '3D'}</span>
+                  <span className="color-lut-name">{lutTitle(lut.name)}</span>
+                  {!lut.shadowed && <button type="button" className="color-lut-star" aria-pressed={liked} data-liked={liked || undefined}
+                    aria-label={liked ? lutWords.removeFavorite : lutWords.addFavorite} title={liked ? lutWords.removeFavorite : lutWords.addFavorite}
+                    onClick={(event) => { event.stopPropagation(); toggleFavorite(lut.name); }} data-test="lut-star">
+                    <Star size={12} fill={liked ? 'currentColor' : 'none'} /></button>}
+                </li>;
+              }), [luts, favorites, thumbnails, interpolation, session, live.picture, live.on, chosen, canApply, lutWords, said, drag]);
   return <div className="color-luts" data-test="lut-browser">
     <header className="color-luts-head">
       <h2 className="overline">{labels.lutBrowser}</h2>
@@ -162,9 +200,16 @@ export function LutBrowser({ bridge, session, native = false, canApply, onApply,
         if (event.key === 'Escape') { event.stopPropagation(); setSearching(false); setQuery(''); }
       }} data-test="lut-search" />}
     {error !== null && <p className="caption color-lut-problem" role="alert" data-test="lut-error">{said.lutsFailed}<span lang="en"> {error}</span></p>}
+    {folderProblem && <p role="alert">{words.hint.studio.settings.folderFailed}</p>}
     {library?.truncated && <p className="caption" role="status">{said.lutsTruncated}</p>}
     <div className="color-luts-body">
       <nav className="color-lut-folders" aria-label={lutWords.folders}>
+        {library?.roots?.map(root => <div key={root.path}>
+          <button className="btn" type="button" title={root.path} disabled={!bridge.openLutFolder} onClick={async () => {
+            try { setFolderProblem(!await bridge.openLutFolder?.(root.path)); } catch { setFolderProblem(true); }
+          }}>{words.label.studio.settings.openLutFolder}</button>
+          {!library.luts.length && <p className="caption" style={{ overflowWrap: 'anywhere' }}>{root.path}</p>}
+        </div>)}
         <ul>
           <li><button type="button" className="color-lut-folder" aria-pressed={shownCategory === FAVORITES} onClick={() => setCategory(FAVORITES)}
             data-test="lut-favorites"><Star size={12} aria-hidden="true" /><span>{lutWords.favorites}</span></button></li>
@@ -181,33 +226,7 @@ export function LutBrowser({ bridge, session, native = false, canApply, onApply,
               : library.luts.length === 0 ? said.noLuts : said.noLutsHere}
           </p>
             : <ul ref={list} className="color-lut-list" aria-label={lutWords.list} data-test="lut-list">
-              {luts.map((lut) => {
-                const liked = favorites.has(lut.name);
-                const broken = lutBroken(lut);
-                const why = lut.shadowed ? said.lutShadowed : broken ? [said.lutBroken, ...(lut.message ? [lut.message] : [])].join('\n') : null;
-                const usable = lutUsable(lut);
-                // The current clip with the LUT under the pointer, in Live Preview; else the test image.
-                const picture = live.picture?.lut === lut.name ? live.picture.url : thumbnails.get(thumbnailKey(session, interpolation, lut)) ?? null;
-                return <li key={keyOf(lut)} className="color-lut" data-key={keyOf(lut)} data-lut={lut.name} aria-selected={chosen === keyOf(lut)}
-                  data-shadowed={lut.shadowed || undefined} data-broken={broken || undefined} data-kind={lutDimension(lut)}
-                  title={why === null ? lut.name : `${lut.name}\n${why}`}
-                  draggable={usable} onDragStart={event => drag(lut, event)} onClick={() => setChosen(keyOf(lut))}
-                  onContextMenu={event => lutMenu(lut, event)} data-test="lut">
-                  <span className="color-lut-picture" aria-hidden="true" data-live={(live.on && usable) || undefined}
-                    onPointerEnter={usable && live.on ? event => live.enter(lut.name, across(event)) : undefined}
-                    onPointerMove={usable && live.on ? event => live.move(lut.name, across(event)) : undefined}
-                    onPointerLeave={live.on ? live.leave : undefined} data-test="lut-picture">
-                    {broken ? <TriangleAlert size={22} /> : picture !== null
-                      ? <img src={picture} alt="" draggable={false} data-test="lut-thumbnail" /> : <Layers3 size={22} />}
-                  </span>
-                  <span className="color-lut-kind" lang="en" data-test="lut-kind">{lutDimension(lut) === '1d' ? '1D' : '3D'}</span>
-                  <span className="color-lut-name">{lutTitle(lut.name)}</span>
-                  {!lut.shadowed && <button type="button" className="color-lut-star" aria-pressed={liked} data-liked={liked || undefined}
-                    aria-label={liked ? lutWords.removeFavorite : lutWords.addFavorite} title={liked ? lutWords.removeFavorite : lutWords.addFavorite}
-                    onClick={(event) => { event.stopPropagation(); toggleFavorite(lut.name); }} data-test="lut-star">
-                    <Star size={12} fill={liked ? 'currentColor' : 'none'} /></button>}
-                </li>;
-              })}
+              {items}
             </ul>}
       </div>
     </div>

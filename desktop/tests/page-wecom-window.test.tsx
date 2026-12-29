@@ -144,16 +144,16 @@ describe('the window for the bot of WeCom', () => {
     write('wecom-bot-id', 'aibTestBot0123');
     write('wecom-secret', SECRET);
     await store();
-    expect(one('wecom-refused').textContent).toBe('WeCom does not take the Bot ID or the Secret: invalid secret (errcode 853000).');
+    expect(one('wecom-refused').querySelector('details')?.textContent).toContain('WeCom does not take the Bot ID or the Secret: invalid secret (errcode 853000)');
     expect(field('wecom-bot-id').value).toBe('aibTestBot0123');
     write('wecom-secret', `${SECRET}x`);
     expect(marked('wecom-refused')).toEqual([]);
     shell.store.mockRejectedValueOnce(new Error('The setup program did not end in time.'));
     await store();
-    expect(one('wecom-refused').textContent).toBe('The setup program did not end in time.');
+    expect(one('wecom-refused').querySelector('details')?.textContent).toContain('The setup program did not end in time.');
     shell.store.mockResolvedValueOnce(null);
     await store();
-    expect(one('wecom-refused').textContent).toBe('That did not go through.');
+    expect(one('wecom-refused').querySelector('p')?.textContent).toBe('Cannot save assistant settings. Check the details and try again.');
   });
 
   it('stores nothing while it stores, nor what is not complete', async () => {
@@ -195,7 +195,7 @@ describe('the window for the bot of WeCom', () => {
 
   it('says what is wrong where what is set up cannot be read, or the shell does not answer, and only closes', async () => {
     const shell = await opened({ status: { error: 'the file of the bot cannot be read', code: 'STORE' } });
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The file of the bot cannot be read.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The file of the bot cannot be read.');
     expect(marked('wecom-store')).toEqual([]);
     expect(one('wecom-close').textContent).toBe('Close');
     fireEvent.click(one('wecom-close'));
@@ -210,7 +210,7 @@ describe('the window for the bot of WeCom', () => {
     });
     render(<WecomApp />);
     await settled();
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The setup program did not end in time.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The setup program did not end in time.');
   });
 
   it('closes with Escape and with Cancel', async () => {

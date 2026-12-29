@@ -48,7 +48,7 @@ export function SearchBar({ find, mode, replacement, count, at, text, onFind, on
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (leave(event.key)) { event.preventDefault(); event.stopPropagation(); onClose(); }
       }} />
-    <button type="button" className="btn" disabled={count === 0 || replacement.trim() === ''} onClick={onReplace} data-test="transcript-replace">{labels.Replace}</button>
+    <button type="button" className="btn" disabled={count === 0 || replacement.trim() === ''} onClick={onReplace} data-test="transcript-replace">{labels['Replace all']}</button>
     <button type="button" className="icon-btn" aria-label={text.close} title={text.close} onClick={onClose} data-test="transcript-search-close"><X size={14} aria-hidden="true" /></button>
     {find !== '' && count === 0 && <p className="caption transcript-hint" role="status" data-test="transcript-none-found">{hints['Nothing was found.']}</p>}
   </div>;

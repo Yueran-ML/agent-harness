@@ -416,7 +416,30 @@ impl Stores {
     /// # Errors
     /// The folder of the series cannot be listed.
     pub fn clear(&self, kind: Option<&str>, media_digest: Option<&str>) -> Result<u64, StoreError> {
-        self.inner.clear(kind, media_digest)
+        self.clear_available(kind, media_digest)
+            .map(|(bytes, _)| bytes)
+    }
+
+    pub(crate) fn clear_available(
+        &self,
+        kind: Option<&str>,
+        media: Option<&str>,
+    ) -> Result<(u64, usize), StoreError> {
+        self.inner.clear(kind, media)
+    }
+
+    pub(crate) fn space_failure(&self) -> serde_json::Value {
+        let keep = self.inner.limits.keep_free();
+        let free = self
+            .inner
+            .root(false)
+            .and_then(|root| self.inner.free_of(&root));
+        let reason = match free {
+            None if keep > 0 => "unknown",
+            Some(bytes) if keep > 0 && bytes < keep => "reserved",
+            _ => "limit",
+        };
+        json!({"reason": reason, "free": free, "keep_free": keep, "room": self.inner.limits.room})
     }
 
     /// Bumped whenever a chunk is written: the draw paths wait on it to draw provisional frames
@@ -1156,8 +1179,13 @@ impl Inner {
             }
         }
         chunks.sort_by_key(|chunk| chunk.read);
+        let target = if to_write {
+            within.saturating_sub(within / 40).max(more)
+        } else {
+            within
+        };
         for chunk in chunks {
-            if !self.over(bytes, free, more, within) {
+            if !self.over(bytes, free, more, target) {
                 break;
             }
             if self.delete_chunk(&chunk.path) {
@@ -1246,9 +1274,9 @@ impl Inner {
 
     /// The series of `kind` (every kind where none) deleted, of the media whose identity digest
     /// is `media` where given; the bytes deleted.
-    fn clear(&self, kind: Option<&str>, media: Option<&str>) -> Result<u64, StoreError> {
+    fn clear(&self, kind: Option<&str>, media: Option<&str>) -> Result<(u64, usize), StoreError> {
         let Some(root) = self.root(false) else {
-            return Ok(0);
+            return Ok((0, 0));
         };
         let base = root.join(SERIES);
         let kinds = match kind {
@@ -1260,7 +1288,7 @@ impl Inner {
                     Vec::new()
                 }
             }
-            Some(_) => return Ok(0),
+            Some(_) => return Ok((0, 0)),
             None => {
                 if fs::symlink_metadata(&base).is_ok_and(|meta| !meta.is_dir()) {
                     return Err(StoreError::Io(format!(
@@ -1272,10 +1300,22 @@ impl Inner {
             }
         };
         let mut deleted = 0;
+        let mut skipped = 0;
         for kind in kinds {
             for prefix in folders(&kind) {
                 for dir in folders(&prefix) {
                     if media.is_some_and(|media| media_of(&dir).as_deref() != Some(media)) {
+                        continue;
+                    }
+                    let _one = lock(&self.writes);
+                    let writing = lock(&self.writing);
+                    if dir
+                        .file_name()
+                        .and_then(OsStr::to_str)
+                        .and_then(SeriesKey::parse)
+                        .is_some_and(|key| writing.contains_key(&key))
+                    {
+                        skipped += 1;
                         continue;
                     }
                     deleted += self.delete_series(&dir).0;
@@ -1283,11 +1323,12 @@ impl Inner {
                 let _ = fs::remove_dir(&prefix);
             }
         }
-        Ok(deleted)
+        Ok((deleted, skipped))
     }
 
     /// Every chunk of the series of `id` deleted, and its folder.
     pub(super) fn clear_series(&self, id: &SeriesId) -> Result<(), StoreError> {
+        let _one = lock(&self.writes);
         lock(&self.memory).forget_series(id.key);
         let Some(dir) = self.series_dir(id, false) else {
             return Ok(());

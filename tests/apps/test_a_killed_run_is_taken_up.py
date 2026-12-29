@@ -16,6 +16,7 @@ so the test ends it.
 """
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -78,9 +79,18 @@ def test_a_run_that_is_killed_in_the_middle_of_a_command_is_taken_up(
     first = profile(tmp_path, runs, {"text": "This is never said."})
     where = ["--profile", first, "--cwd", str(work), "--session-id", "s-1"]
     allowed = ["--allow", f"run({COMMAND})"]
+    interpreter = sys.executable
+    env = os.environ.copy()
+    if sys.platform == "win32":
+        # The venv redirector can leave its child alive when killed. Start the actual
+        # owner of the job so process.kill() tests loss of that owner. Resolve the
+        # scripted command through the same interpreter instead of a Store alias.
+        interpreter = getattr(sys, "_base_executable", sys.executable)
+        env["PYTHONPATH"] = os.pathsep.join(path for path in sys.path if path)
+        env["PATH"] = os.pathsep.join((str(Path(interpreter).parent), env.get("PATH", "")))
     process = subprocess.Popen(
-        [sys.executable, "-m", "clavilux", "run", "Wait for it.", *where, *allowed],
-        env=os.environ.copy(),
+        [interpreter, "-m", "clavilux", "run", "Wait for it.", *where, *allowed],
+        env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -140,3 +150,69 @@ def test_a_run_that_is_killed_in_the_middle_of_a_command_is_taken_up(
     )
     assert said["user"] == "What came of it?"
     assert events[-1].data == TurnEndEvent(turn=2, reason="completed")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX SIGINT delivery")
+@pytest.mark.timeout(100)
+@pytest.mark.parametrize("command", ["run", "chat", "feishu", "wecom", "qq"])
+def test_sigint_during_startup(home: Path, work: Path, command: str) -> None:
+    # Synchronize at the point where the launcher starts loading this command.
+    # A real signal interrupts the child, no mocked KeyboardInterrupt or network.
+    script = """
+import os, pathlib, runpy, signal, sys
+target = "_entries" if sys.argv[1] in ("run", "chat") else "_" + sys.argv[1]
+marker = pathlib.Path(os.environ["STARTED"])
+
+def loading(frame, event, arg):
+    if (event == "call" and frame.f_code.co_name == target
+            and frame.f_globals.get("__name__") == "clavilux.apps.launcher"):
+        sys.setprofile(None)
+        marker.write_text(str(os.getpid()), encoding="utf-8")
+        signal.pause()
+
+sys.setprofile(loading)
+runpy.run_module("clavilux", run_name="__main__")
+"""
+    args = [command, "Wait"] if command == "run" else [command]
+    with subprocess.Popen(
+        [sys.executable, "-c", script, *args],
+        env={**os.environ, "STARTED": str(work / "begun.txt")},
+        stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
+    ) as process:
+        try:
+            assert begun(work, process) == process.pid
+            process.send_signal(signal.SIGINT)
+            _, error = process.communicate(timeout=30)
+            assert process.returncode == 130, error
+            assert b"Traceback" not in error
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX SIGINT delivery")
+@pytest.mark.timeout(120)
+def test_sigint_ends_a_running_command(home: Path, work: Path, tmp_path: Path) -> None:
+    (work / "waits.py").write_text(WAITS, encoding="utf-8")
+    calls = [{"name": shell.NAME, "arguments": {"command": COMMAND}}]
+    first = profile(tmp_path, {"calls": calls}, {"text": "Never said."})
+    where = ["--profile", first, "--cwd", str(work), "--allow", f"run({COMMAND})"]
+    with subprocess.Popen(
+        [sys.executable, "-m", "clavilux", "run", "Wait.", *where],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    ) as process:
+        command = None
+        try:
+            command = begun(work, process)
+            process.send_signal(signal.SIGINT)
+            _, error = process.communicate(timeout=30)
+            assert process.returncode == 130, error
+            assert b"Traceback" not in error
+            assert ended(command, within=10)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            if command is not None and alive(command):
+                end(command)

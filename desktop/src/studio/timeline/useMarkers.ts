@@ -11,7 +11,7 @@ interface Options {
   frame: number;
   /** The monitor that the keys of the page go to: the keys of markers are those of the timeline. */
   focus: Monitor;
-  /** The clips chosen on the timeline: those of them under the playhead are what M marks. */
+  /** The selected clips on the timeline: those of them under the playhead are what M marks. */
   selected: ReadonlySet<string>;
   /** Send operations as one edit of the timeline, as every edit goes: one step to undo. */
   edit: (ops: Op[]) => Promise<boolean>;
@@ -56,7 +56,7 @@ export function useMarkers(options: Options) {
   const clips = useMemo(() => [...options.selected].join(' '), [options.selected]);
   useEffect(() => { setChosen(null); }, [clips]);
 
-  /** The markers at the playhead that a key means: the one chosen, else those of the clips chosen that the playhead is on, else that of the timeline. */
+  /** The markers at the playhead that a key means: the one chosen, else those of the selected clips that the playhead is on, else that of the timeline. */
   const atPlayhead = (): ShownMarker[] => {
     const { timeline, frame, selected, shown, chosen } = now.current;
     if (!timeline) return [];
@@ -90,8 +90,8 @@ export function useMarkers(options: Options) {
   const remove = useCallback((keys: readonly string[]) => {
     const { timeline, shown, edit } = now.current;
     const gone = shown.filter(each => keys.includes(each.key));
-    if (!timeline || gone.length === 0) return;
-    void edit(gone.map(each => markerOps.remove(timeline.id, each.clip, each.marker.id)));
+    if (!timeline || gone.length === 0) return Promise.resolve(true);
+    return edit(gone.map(each => markerOps.remove(timeline.id, each.clip, each.marker.id)));
   }, []);
   const keyDown = (key: Key): boolean => {
     const { timeline, frame, shown, chosen, focus, onSeek } = now.current;
@@ -121,7 +121,7 @@ export function useMarkers(options: Options) {
    * with a name, a note and a colour where they are given. What is said where it cannot be there
    * is given back, and nothing is sent; null where it was sent, or nothing of it changes.
    */
-  const place = useCallback((key: string, from: number, span: number, more: Partial<Pick<MarkerChange, 'name' | 'note' | 'color'>> = {}): string | null => {
+  const place = useCallback(async (key: string, from: number, span: number, more: Partial<Pick<MarkerChange, 'name' | 'note' | 'color'>> = {}): Promise<string | null | false> => {
     const { timeline, shown, edit, t } = now.current;
     const moved = shown.find(each => each.key === key);
     if (!timeline || !moved) return null;
@@ -136,16 +136,15 @@ export function useMarkers(options: Options) {
       if (to.at !== moved.marker.at) change.at = to.at;
       if (to.length !== moved.marker.length) change.length = to.length;
     }
-    if (Object.keys(change).length > 0) void edit([markerOps.set(timeline.id, moved.clip, moved.marker.id, change)]);
+    if (Object.keys(change).length > 0 && !await edit([markerOps.set(timeline.id, moved.clip, moved.marker.id, change)])) return false;
     return null;
   }, []);
   /** A marker dragged on the timeline: what cannot be is said where the timeline says such things. */
   const move = useCallback((key: string, from: number, span: number) => {
-    const problem = place(key, from, span);
-    if (problem !== null) now.current.setProblem(problem);
+    void place(key, from, span).then(problem => { if (problem) now.current.setProblem(problem); });
   }, [place]);
   /** What the dialog of a marker asks for, as one edit; its colour is that of the next new marker. */
-  const change = useCallback((key: string, asked: MarkerChange): string | null => {
+  const change = useCallback(async (key: string, asked: MarkerChange): Promise<string | null | false> => {
     const moved = now.current.shown.find(each => each.key === key);
     if (!moved) return null;
     color.current = asked.color;
@@ -153,5 +152,5 @@ export function useMarkers(options: Options) {
   }, [place]);
   const choose = useCallback((key: string | null) => setChosen(key), []);
   const show = useCallback((key: string | null) => setOpen(key), []);
-  return { shown, chosen, choose, open, show, keyDown, move, change, remove };
+  return { shown, chosen, choose, open, show, keyDown, move, change, remove, mark };
 }

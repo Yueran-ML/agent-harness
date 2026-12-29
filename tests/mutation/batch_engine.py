@@ -148,8 +148,8 @@ _PROTOCOL = (
     mutant(
         "a gap in the revisions is not fetched again",
         ENGINE,
-        "            if revision > self._revision + 1:",
-        "            if False:",
+        "            if type(base) is not int or base != self._revision:\n",
+        "            if type(base) is not int:\n",
     ),
     mutant(
         "a change that the project being fetched holds is told as well",
@@ -223,8 +223,8 @@ _LIFECYCLE = (
     mutant(
         "engine.lock is not read again after a held engine named nothing that answers",
         ENGINE,
-        '                if wire is None and kind == "held":',
-        "                if False:",
+        '                if wire is None and kind in {"held", "contended"}:\n',
+        '                if wire is None and kind == "contended":\n',
     ),
     mutant(
         "an engine that refused is tried again",

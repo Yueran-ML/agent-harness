@@ -22,7 +22,7 @@ const entries = {
   'Statistics': ['统计量', '統計量'],
   'Per frame': ['逐帧', 'フレームごと'],
   'Per scene': ['按场景', 'シーンごと'],
-  'Per scene draws the film once more before it is written.': ['按场景统计会在写入前先把全片多渲染一遍。', 'シーンごとの統計では、書き出しの前に全体をもう一度レンダリングします。'],
+  'Per scene draws the video once more before it is written.': ['按场景统计会在写入前先把全片多渲染一遍。', 'シーンごとの統計では、書き出しの前に全体をもう一度レンダリングします。'],
   'Curve': ['曲线', 'カーブ'],
   "Display's own": ['由显示设备决定', 'ディスプレイに任せる'],
   'Base': ['基础曲线', 'ベースカーブ'],

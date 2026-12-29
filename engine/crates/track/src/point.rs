@@ -165,7 +165,7 @@ impl PointTracker {
             self.options.radius,
         );
         self.prev = next;
-        let fitted = fit_crosshairs(&self.options, &self.start, &self.now);
+        let fitted = fit_crosshairs(&self.options, &self.start, &self.now, &self.motion);
         let Some((matrix, count, rms)) = fitted else {
             self.before = self.motion;
             return Ok(PointStep {
@@ -205,6 +205,7 @@ pub(crate) fn fit_crosshairs(
     options: &PointOptions,
     start: &[Point],
     now: &[Option<Point>],
+    previous: &Mat3,
 ) -> Option<(Mat3, usize, f64)> {
     let (src, dst): (Vec<Point>, Vec<Point>) = start
         .iter()
@@ -213,6 +214,20 @@ pub(crate) fn fit_crosshairs(
         .unzip();
     let n = src.len();
     Model::for_points(options.perspective, n).and_then(|model| {
+        if Model::for_points(options.perspective, start.len()) != Some(model) {
+            // Fit only the remaining degrees of freedom around the last
+            // projection so a missing feature cannot erase zoom or rotation.
+            let predicted: Vec<_> = src.iter().map(|p| previous.apply(*p)).collect();
+            let delta = least_squares(model, &predicted, &dst, &vec![1.0; n])?;
+            let h = delta.mul(previous);
+            let error: f64 = src
+                .iter()
+                .zip(&dst)
+                .map(|(&p, &q)| crate::fit::residual(&h, p, q).powi(2))
+                .sum();
+            let count = f64::from(u32::try_from(n).ok()?);
+            return Some((h, n, (error / count).sqrt()));
+        }
         if n >= model.min_points() + 3 {
             let settings = Robust {
                 threshold: options.threshold,

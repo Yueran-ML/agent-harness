@@ -110,7 +110,26 @@ use crate::ir::{
     Clip, Content, Item, Keyed, Marker, Media, Multicam, Note, NoteKind, Place, SourceRange,
     Timeline, Timing, Track, TrackKind, Transition, TransitionKind,
 };
-use crate::otio::path_of_url;
+/// Imported IR paths are already decoded. Accept file URLs from other producers too.
+fn path_of_url(path: &str) -> String {
+    if path.starts_with("file:") {
+        crate::otio::path_of_url(path)
+    } else if cfg!(windows) || path.as_bytes().get(1) == Some(&b':') {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// Whether an imported media path names one of the files returned by [`wanted`].
+/// Use the same URL decoding and path comparison as inspection and deduplication.
+#[must_use]
+pub fn among_files(path: &str, files: &[String]) -> bool {
+    let named = path_of_url(path);
+    files
+        .iter()
+        .any(|file| *file == named || same_path(&named, file))
+}
 
 /// The name of the timeline in the transaction.
 pub const TIMELINE: &str = "$timeline";
@@ -157,6 +176,18 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+fn same_path(a: &str, b: &str) -> bool {
+    let (a, b) = (a.replace('\\', "/"), b.replace('\\', "/"));
+    if a.is_empty() || !(a.starts_with('/') || a.as_bytes().get(1) == Some(&b':')) {
+        return false;
+    }
+    if cfg!(windows) || a.as_bytes().get(1) == Some(&b':') {
+        a.eq_ignore_ascii_case(&b)
+    } else {
+        a == b
+    }
+}
+
 /// The rate that the frames of `media` are counted at: that of its picture, where it has
 /// pictures that follow one another, else that of the timeline.
 fn frames_of(media: &Media, timeline: Rate) -> Rate {
@@ -168,8 +199,11 @@ fn frames_of(media: &Media, timeline: Rate) -> Rate {
 
 /// The first frame of `media` that a clip of `timeline` shows and the frame after the last,
 /// as its timecode numbers them; none where no clip shows it.
-fn shown_of(timeline: &Timeline, media: &Media) -> Option<(i64, i64)> {
-    let rate = frames_of(media, timeline.rate);
+fn shown_of(
+    timeline: &Timeline,
+    media: &Media,
+    rate: Rate,
+) -> Result<Option<(i64, i64)>, crate::timecode::TimecodeError> {
     let first = media.start.unwrap_or(0);
     timeline
         .tracks
@@ -177,18 +211,28 @@ fn shown_of(timeline: &Timeline, media: &Media) -> Option<(i64, i64)> {
         .flat_map(|track| &track.items)
         .filter_map(|item| match item {
             Item::Clip(clip) => match &clip.content {
-                Content::Media { media: id, range } if *id == media.id => Some(range),
+                Content::Media { media: id, range } if *id == media.id => {
+                    if let Some((start, end, _)) = clip.edl_source {
+                        use crate::timecode::Counting;
+                        let count = Counting::of(rate, start.drop_frame)
+                            .or_else(|_| Counting::of(rate, false));
+                        return Some(count.and_then(|c| Ok((c.frame(start)?, c.frame(end)?))));
+                    }
+                    Some(Ok((
+                        first.saturating_add(range.first_frame(rate)),
+                        first.saturating_add(range.end_frame(rate)),
+                    )))
+                }
                 _ => None,
             },
             _ => None,
         })
-        .map(|range| {
-            (
-                first.saturating_add(range.first_frame(rate)),
-                first.saturating_add(range.end_frame(rate)),
-            )
+        .try_fold(None, |span: Option<(i64, i64)>, pair| {
+            let (from, to) = pair?;
+            Ok(Some(span.map_or((from, to), |(begin, end)| {
+                (from.min(begin), to.max(end))
+            })))
         })
-        .reduce(|(from, to), (first, end)| (from.min(first), to.max(end)))
 }
 
 /// The candidate that `media` of `timeline` is, and how it was found: the first whose reel is
@@ -202,8 +246,7 @@ pub fn match_media(
     candidates: &[Candidate],
 ) -> Option<(usize, MatchedBy)> {
     let same = |a: &str, b: &str| !a.is_empty() && a.eq_ignore_ascii_case(b);
-    let shown = shown_of(timeline, media);
-    let rate = frames_of(media, timeline.rate);
+    let reported = frames_of(media, timeline.rate);
     let by_reel = |candidate: &Candidate| {
         let (Some(reel), Some(theirs), Some(start)) =
             (&media.reel, &candidate.reel, candidate.start)
@@ -213,8 +256,16 @@ pub fn match_media(
         if !same(reel, theirs) {
             return false;
         }
-        let Some((first, end)) = shown else {
-            return true;
+        let rate = candidate
+            .media
+            .facts
+            .video
+            .as_ref()
+            .map_or(reported, |v| v.rate);
+        let (first, end) = match shown_of(timeline, media, rate) {
+            Err(_) => return false,
+            Ok(None) => return true,
+            Ok(Some(span)) => span,
         };
         let lasts = SourceRange {
             start: Time {
@@ -231,7 +282,8 @@ pub fn match_media(
     let found = |rule: &dyn Fn(&Candidate) -> bool, by: MatchedBy| {
         candidates.iter().position(rule).map(|index| (index, by))
     };
-    found(&by_reel, MatchedBy::ReelAndTimecode)
+    found(&|c| same_path(&path, &c.media.path), MatchedBy::FileName)
+        .or_else(|| found(&by_reel, MatchedBy::ReelAndTimecode))
         .or_else(|| found(&by_name, MatchedBy::ClipName))
         .or_else(|| found(&by_file, MatchedBy::FileName))
 }
@@ -252,8 +304,7 @@ pub struct Matched {
 pub struct Wanted {
     /// The media of the timeline that the project has.
     pub matched: Vec<Matched>,
-    /// The paths of the files to inspect (`media.inspect`), each once: those of the media
-    /// that the project has not.
+    /// Files to inspect once, including original paths with only a name match in the project.
     pub inspect: Vec<String>,
 }
 
@@ -281,7 +332,19 @@ fn every_media(timeline: &Timeline) -> Vec<(&Timeline, &Media)> {
 pub fn wanted(timeline: &Timeline, project: &[Candidate]) -> Wanted {
     let mut wanted = Wanted::default();
     for (owner, media) in every_media(timeline) {
+        let named = path_of_url(&media.path);
+        let pending = !wanted
+            .inspect
+            .iter()
+            .any(|path| *path == named || same_path(&named, path));
         if let Some((index, by)) = match_media(owner, media, project) {
+            if by != MatchedBy::ReelAndTimecode
+                && !same_path(&named, &project[index].media.path)
+                && std::path::Path::new(&named).is_absolute()
+                && pending
+            {
+                wanted.inspect.push(named);
+            }
             wanted.matched.push(Matched {
                 media: media.id.clone(),
                 with: project[index].media.id.clone(),
@@ -289,9 +352,11 @@ pub fn wanted(timeline: &Timeline, project: &[Candidate]) -> Wanted {
             });
             continue;
         }
-        let path = path_of_url(&media.path);
-        if !path.is_empty() && !wanted.inspect.contains(&path) {
-            wanted.inspect.push(path);
+        if pending
+            && !named.is_empty()
+            && !(media.offline && std::path::Path::new(&named).is_relative())
+        {
+            wanted.inspect.push(named);
         }
     }
     wanted
@@ -432,6 +497,16 @@ pub fn import_graded(
 ) -> Result<Import, ToModelError> {
     let mut ops = vec![];
     let mut notes = timeline.notes.clone();
+    if let Some(schema) = timeline
+        .native
+        .as_ref()
+        .and_then(|native| native.get("schema")?.as_u64())
+    {
+        if schema > u64::from(clavilux_model::SCHEMA) {
+            notes.push(Note { kind: NoteKind::Unknown, place: Place::Timeline,
+                reason: format!("This timeline was exported by a newer version (schema {schema}). Unsupported settings are omitted.") });
+        }
+    }
     let mut beside = Beside::default();
     let mut resolved = BTreeMap::new();
     let mut scratch = Project::new();
@@ -439,15 +514,35 @@ pub fn import_graded(
     let mut added: BTreeMap<String, String> = BTreeMap::new();
     for (owner, media) in every_media(timeline) {
         let path = path_of_url(&media.path);
-        let (id, candidate) = if let Some((index, _)) = match_media(owner, media, project) {
-            (project[index].media.id.clone(), &project[index])
-        } else if let Some(candidate) = inspected
+        let inspection = inspected
             .iter()
-            .find(|file| file.path == path)
-            .and_then(|file| file.found.as_ref())
-        {
+            .find(|file| file.path == path || same_path(&path, &file.path));
+        let found = inspection.and_then(|file| file.found.as_ref());
+        let matched = match_media(owner, media, project).filter(|(index, by)| {
+            found.is_none()
+                || *by == MatchedBy::ReelAndTimecode
+                || same_path(&path, &project[*index].media.path)
+        });
+        let (id, candidate) = if let Some((index, by)) = matched {
+            let chosen = &project[index].media;
+            if !path.is_empty()
+                && by != MatchedBy::ReelAndTimecode
+                && !same_path(&path, &chosen.path)
+            {
+                notes.push(Note {
+                    kind: NoteKind::Reel,
+                    place: Place::Media(media.id.clone()),
+                    reason: format!(
+                        "{} matched by name to {} (requested path: {})",
+                        media.name, chosen.path, path
+                    ),
+                });
+            }
+            (chosen.id.clone(), &project[index])
+        } else if let Some(candidate) = found {
             let fresh = format!("$media{}", added.len() + 1);
-            let id = added.entry(path).or_insert(fresh).clone();
+            let inspected_path = inspection.map_or(path, |file| file.path.clone());
+            let id = added.entry(inspected_path).or_insert(fresh).clone();
             (id, candidate)
         } else {
             notes.push(Note {
@@ -522,7 +617,40 @@ pub fn import_graded(
     for (number, multicam) in timeline.multicams.iter().enumerate() {
         builder.container(multicam, number, &mut ops)?;
     }
-    let mut made = builder.settings()?;
+    let mut made = builder.settings();
+    if timeline
+        .notes
+        .iter()
+        .any(|note| note.reason == crate::otio::INFERRED_FORMAT)
+    {
+        if let Some(video) = timeline.media.iter().find_map(|media| {
+            builder
+                .resolved
+                .get(media.id.as_str())?
+                .candidate
+                .media
+                .facts
+                .video
+                .as_ref()
+        }) {
+            let even = |size: u32| (size.clamp(16, 16384) + 1) & !1;
+            let (width, height) = (even(video.width), even(video.height));
+            (made.width, made.height) = if video.rotation.rem_euclid(180) == 90 {
+                (height, width)
+            } else {
+                (width, height)
+            };
+        }
+    }
+    let original = |track: &Track| {
+        track
+            .native
+            .as_ref()
+            .and_then(|value| value["id"].as_str())
+            .map(str::to_owned)
+    };
+    let mut reserved: BTreeSet<String> = timeline.tracks.iter().filter_map(original).collect();
+    let mut used = BTreeSet::new();
     let mut counts = [0_usize; 3];
     for track in &timeline.tracks {
         let (letter, count, kind) = match track.kind {
@@ -531,7 +659,19 @@ pub fn import_graded(
             TrackKind::Subtitle => ('S', &mut counts[2], ModelTrackKind::Subtitle),
         };
         *count += 1;
-        let id = format!("{letter}{count}");
+        let id = if let Some(id) = original(track).filter(|id| {
+            !id.is_empty() && !id.starts_with('$') && !engine_made(id) && used.insert(id.clone())
+        }) {
+            id
+        } else {
+            loop {
+                let id = format!("{letter}{count}");
+                if reserved.insert(id.clone()) && used.insert(id.clone()) {
+                    break id;
+                }
+                *count += 1;
+            }
+        };
         made.tracks
             .push(Shared::new(builder.track(track, id, kind)?));
     }
@@ -954,17 +1094,15 @@ impl<'a> Builder<'a> {
     fn clip_markers(&mut self, track: &Track, clip: &Clip, model: &ModelClip) -> Vec<ModelMarker> {
         let rate = self.timeline.rate;
         let last = clip.length.saturating_sub(1).max(0);
-        let place = |frame: i64| {
-            let frame = frame.clamp(0, last);
-            match model.source_in() {
-                Some(begins) => span::source_tick(model, frame, rate, begins.scale),
-                None => frame,
-            }
+        let place = |frame: i64| match model.source_in() {
+            Some(begins) => span::source_tick(model, frame, rate, begins.scale),
+            None => frame.clamp(0, last),
         };
+        let mut invalid = 0;
         let placed = clip
             .markers
             .iter()
-            .map(|marker| {
+            .filter_map(|marker| {
                 let at = place(marker.at);
                 let end = place(marker.at.saturating_add(marker.length.max(0)));
                 // One that lasts, lasts a tick at the least, whichever way the clip plays.
@@ -973,7 +1111,11 @@ impl<'a> Builder<'a> {
                 } else {
                     0
                 };
-                (at, lasts, marker)
+                if at < 0 || end < 0 {
+                    invalid += 1;
+                    return None;
+                }
+                Some((at.min(end), lasts, marker))
             })
             .collect();
         let (markers, moved, left_out) = model_markers(placed);
@@ -981,7 +1123,7 @@ impl<'a> Builder<'a> {
             track: track.id.clone(),
             item: clip.id.clone(),
         };
-        self.note_markers(&of, moved, left_out);
+        self.note_markers(&of, moved, left_out + invalid);
         markers
     }
 
@@ -1011,12 +1153,19 @@ impl<'a> Builder<'a> {
     /// The timeline without its tracks: as the project keeps it, where that is carried, else
     /// with its rate, the size of its picture and the rate of its sound; starting at the
     /// timecode that is exchanged, with the markers that are.
-    fn settings(&mut self) -> Result<ModelTimeline, ToModelError> {
+    fn settings(&mut self) -> ModelTimeline {
         let timeline = self.timeline;
         let kept = timeline
             .native
             .as_ref()
             .and_then(|native| native.get("timeline"));
+        let plain = || {
+            let mut made = ModelTimeline::new(TIMELINE, timeline.name.clone(), timeline.rate);
+            made.width = timeline.width;
+            made.height = timeline.height;
+            made.sample_rate = timeline.sample_rate;
+            made
+        };
         let mut made = if let Some(kept) = kept {
             let mut kept = kept.clone();
             if let Some(fields) = kept.as_object_mut() {
@@ -1026,7 +1175,15 @@ impl<'a> Builder<'a> {
             if let Some(grade) = kept.get_mut("grade") {
                 nodes_anew(grade);
             }
-            serde_json::from_value(kept)?
+            serde_json::from_value(kept).unwrap_or_else(|_| {
+                self.notes.push(Note {
+                    kind: NoteKind::Unknown,
+                    place: Place::Timeline,
+                    reason: "Unsupported timeline settings. Using the standard timeline fields."
+                        .into(),
+                });
+                plain()
+            })
         } else {
             let mut made = ModelTimeline::new(TIMELINE, timeline.name.clone(), timeline.rate);
             made.width = timeline.width;
@@ -1038,7 +1195,7 @@ impl<'a> Builder<'a> {
         made.name.clone_from(&timeline.name);
         made.start_timecode = self.start_timecode();
         made.markers = self.timeline_markers();
-        Ok(made)
+        made
     }
 
     /// A timeline of the settings of this one with nothing on it, to try a thing on.
@@ -1069,7 +1226,15 @@ impl<'a> Builder<'a> {
                         fields.insert((*list).to_owned(), json!([]));
                     }
                 }
-                serde_json::from_value(kept)?
+                serde_json::from_value(kept).unwrap_or_else(|_| {
+                    self.notes.push(Note {
+                        kind: NoteKind::Track,
+                        place: Place::Track(track.id.clone()),
+                        reason: "Unsupported track metadata. Imported the standard track fields."
+                            .into(),
+                    });
+                    ModelTrack::new(id.clone(), kind)
+                })
             }
             None => ModelTrack::new(id.clone(), kind),
         };
@@ -1085,7 +1250,7 @@ impl<'a> Builder<'a> {
         for (start, item) in track.placed() {
             let name = match item {
                 Item::Clip(clip) if kind == ModelTrackKind::Subtitle => {
-                    self.cue(track, clip, start, &mut made)?
+                    self.cue(track, clip, start, &mut made)
                 }
                 Item::Clip(clip) => self.clip(track, clip, start, kind, &mut made)?,
                 Item::Gap(_) | Item::Transition(_) => None,
@@ -1110,7 +1275,7 @@ impl<'a> Builder<'a> {
         clip: &Clip,
         start: i64,
         made: &mut ModelTrack,
-    ) -> Result<Option<String>, ToModelError> {
+    ) -> Option<String> {
         let text = match &clip.content {
             Content::Subtitle { text } | Content::Title { text } => text.clone(),
             _ => clip.name.clone(),
@@ -1118,24 +1283,35 @@ impl<'a> Builder<'a> {
         if text.trim().is_empty() {
             let reason = "a subtitle that says nothing is left out".to_owned();
             self.note(NoteKind::Subtitle, track, &clip.id, reason);
-            return Ok(None);
+            return None;
         }
         self.named[2] += 1;
         let name = format!("$cue{}", self.named[2]);
-        let mut cue = match &clip.native {
-            Some(native) => serde_json::from_value(native.clone())?,
-            None => Cue {
-                id: String::new(),
-                start,
-                length: clip.length,
-                text,
-                words: Vec::new(),
-            },
-        };
+        let mut cue = clip
+            .native
+            .clone()
+            .and_then(|value| serde_json::from_value::<Cue>(value).ok())
+            .unwrap_or_else(|| {
+                if clip.native.is_some() {
+                    self.note(
+                        NoteKind::Subtitle,
+                        track,
+                        &clip.id,
+                        "Unsupported subtitle metadata. Imported its text and times.".into(),
+                    );
+                }
+                Cue {
+                    id: String::new(),
+                    start,
+                    length: clip.length,
+                    text,
+                    words: Vec::new(),
+                }
+            });
         cue.id.clone_from(&name);
         (cue.start, cue.length) = (start, clip.length);
         made.cues.push(cue);
-        Ok(Some(name))
+        Some(name)
     }
 
     /// A clip left out of its track, with why.
@@ -1165,6 +1341,7 @@ impl<'a> Builder<'a> {
         // What it shows: its media as the timeline names it and where it begins in it, or
         // what the engine makes.
         let mut clock = rate;
+        let mut edl_timing = None;
         let source = match &clip.content {
             Content::Media { media, range } => {
                 let Some(resolved) = self.resolved.get(media.as_str()) else {
@@ -1179,15 +1356,62 @@ impl<'a> Builder<'a> {
                 }
                 // The frames from the first of the file to the first of what the file that
                 // is imported counts the source from.
-                let theirs = resolved.media.start;
+                let theirs = resolved
+                    .media
+                    .start
+                    .filter(|start| *start != 0)
+                    .map(|frames| {
+                        let source = frames_of(resolved.media, rate);
+                        let scaled =
+                            i128::from(frames) * i128::from(source.den) * i128::from(clock.num);
+                        let divisor = i128::from(source.num.max(1)) * i128::from(clock.den.max(1));
+                        i64::try_from((scaled + divisor / 2) / divisor).unwrap_or(i64::MAX)
+                    });
                 let ours = resolved.candidate.start.or(theirs);
-                let apart = theirs.unwrap_or(0).saturating_sub(ours.unwrap_or(0));
+                let apart = theirs
+                    .zip(ours)
+                    .map_or(0, |(first, other)| first.saturating_sub(other));
                 let scale = facts.duration.scale;
                 let within = i128::from(range.start.ticks) * i128::from(scale);
                 let within = within.div_euclid(i128::from(range.start.scale.max(1)));
                 let ticks = i64::try_from(within)
                     .unwrap_or(i64::MAX)
                     .saturating_add(clock.ticks_of(apart, scale));
+                let mut ticks = ticks;
+                if let Some((first, end, played)) = clip.edl_source {
+                    use crate::timecode::Counting;
+                    let counting = Counting::of(clock, first.drop_frame)
+                        .or_else(|_| Counting::of(clock, false));
+                    if let Ok(counting) = counting {
+                        let labels = (counting.frame(first), counting.frame(end));
+                        if let (Ok(a), Ok(b)) = labels {
+                            ticks = clock.ticks_of(a.saturating_sub(ours.unwrap_or(0)), scale);
+                            let record_base =
+                                Counting::of(rate, false).map_or(1.0, |c| f64::from(c.base()));
+                            let ratio = f64::from(clock.num) * f64::from(rate.den)
+                                / (f64::from(clock.den) * f64::from(rate.num));
+                            #[allow(
+                                clippy::cast_precision_loss,
+                                reason = "EDL and clip lengths in frames are bounded by the timeline"
+                            )]
+                            let speed = played.map_or_else(
+                                || {
+                                    if b > a {
+                                        (b - a) as f64 / clip.length.max(1) as f64 / ratio
+                                    } else {
+                                        1.0
+                                    }
+                                },
+                                |fps| fps / record_base / ratio,
+                            );
+                            edl_timing = Some(Timing::of_scalar(speed));
+                        } else if pictures.is_some() {
+                            let why = format!("source timecodes {first} to {end} are invalid at {}/{} fps: the clip is left out", clock.num, clock.den);
+                            self.leave_out(NoteKind::SourceTimecode, track, clip, start, why);
+                            return Ok(None);
+                        }
+                    }
+                }
                 Source::Media {
                     media: resolved.id.clone(),
                     source_in: Time { ticks, scale },
@@ -1238,18 +1462,22 @@ impl<'a> Builder<'a> {
         };
         self.named[0] += 1;
         let name = format!("$clip{}", self.named[0]);
-        let mut model = match &clip.native {
-            // As the project keeps it, on the media of this project.
-            Some(native) => {
-                // The nodes of its grade and of its composition were named by the project
-                // that it was written from.
-                let mut written = native.clone();
-                for graph in ["grade", "fusion"] {
-                    if let Some(graph) = written.get_mut(graph) {
-                        nodes_anew(graph);
-                    }
+        let native = clip.native.as_ref().and_then(|value| {
+            let mut written = value.clone();
+            for graph in ["grade", "fusion"] {
+                if let Some(graph) = written.get_mut(graph) {
+                    nodes_anew(graph);
                 }
-                let mut kept: ModelClip = serde_json::from_value(written)?;
+            }
+            serde_json::from_value::<ModelClip>(written).ok()
+        });
+        let kept_native = native.is_some();
+        if !kept_native && clip.native.is_some() {
+            self.note(NoteKind::Unknown, track, &clip.id,
+                "Unsupported clip metadata. Used standard clip settings without the native grade or composition.".into());
+        }
+        let mut model = match native {
+            Some(mut kept) => {
                 let nested = matches!(source, Source::Nested { .. });
                 if let (Source::Media { media, .. }, Source::Media { media: here, .. }) =
                     (&mut kept.source, &source)
@@ -1268,7 +1496,21 @@ impl<'a> Builder<'a> {
                 }
                 kept
             }
-            None => self.plain(track, clip, source, clock),
+            None => {
+                if let Some(timing) = edl_timing {
+                    self.plain(
+                        track,
+                        &Clip {
+                            timing,
+                            ..clip.clone()
+                        },
+                        source,
+                        clock,
+                    )
+                } else {
+                    self.plain(track, clip, source, clock)
+                }
+            }
         };
         model.id.clone_from(&name);
         (model.start, model.length, model.link) = (start, clip.length, None);
@@ -1286,7 +1528,7 @@ impl<'a> Builder<'a> {
                 self.note(NoteKind::Grade, track, &clip.id, why);
             }
         }
-        if clip.native.is_some() {
+        if kept_native {
             // Its name and its markers are as its project kept them, but for the ids of the
             // markers, which were of that project: the engine gives them new ones.
             for marker in &mut model.markers {
@@ -1397,8 +1639,21 @@ impl<'a> Builder<'a> {
         made: &mut ModelTrack,
     ) -> Result<(), ToModelError> {
         let (Some(left), Some(right)) = sides else {
-            let why = "a clip that the transition is at is left out, and the transition with \
-                       it"
+            let gap = track
+                .items
+                .iter()
+                .position(|item| matches!(item, Item::Transition(t) if t.id == transition.id))
+                .is_some_and(|at| {
+                    at == 0
+                        || at + 1 >= track.items.len()
+                        || matches!(track.items[at - 1], Item::Gap(_))
+                        || matches!(track.items[at + 1], Item::Gap(_))
+                });
+            let why = if gap {
+                "A fade at the end of a clip or next to a gap was not imported."
+            } else {
+                "The transition was omitted because an adjacent clip was not imported."
+            }
             .to_owned();
             self.note(NoteKind::Transition, track, &transition.id, why);
             return Ok(());
@@ -1429,8 +1684,20 @@ impl<'a> Builder<'a> {
         };
         self.named[1] += 1;
         let name = format!("$transition{}", self.named[1]);
-        let mut model: ModelTransition = match &transition.native {
-            Some(native) => serde_json::from_value(native.clone())?,
+        let native = transition
+            .native
+            .clone()
+            .and_then(|value| serde_json::from_value::<ModelTransition>(value).ok());
+        if native.is_none() && transition.native.is_some() {
+            self.note(
+                NoteKind::Transition,
+                track,
+                &transition.id,
+                "Unsupported transition metadata. Imported the standard transition fields.".into(),
+            );
+        }
+        let mut model: ModelTransition = match native {
+            Some(native) => native,
             None => serde_json::from_value(json!({
                 "id": "", "kind": kind, "left": "", "right": "", "length": length,
                 "align": align,
@@ -1660,6 +1927,24 @@ mod tests {
     }
 
     #[test]
+    fn source_frame_numbers_are_checked_when_the_actual_picture_rate_is_known() {
+        let mut shot = clip("p1", "x1", 0, 25);
+        shot.edl_source = Some((
+            "00:00:00:00".parse().unwrap(),
+            "00:00:00:29".parse().unwrap(),
+            None,
+        ));
+        let cut = timeline(
+            vec![media("x1", "talk.mp4", "")],
+            vec![track("V1", TrackKind::Video, vec![boxed(shot)])],
+        );
+        let imported = import(&cut, &candidates(&project()), &[]).unwrap();
+        assert_eq!(noted(&imported), [("source_timecode", "V1/p1".to_owned())]);
+        assert!(imported.notes[0].reason.contains("00:00:00:29"));
+        assert_eq!(imported.beside.left_out[0].clip.id, "p1");
+    }
+
+    #[test]
     fn what_the_project_has_is_matched_and_the_rest_is_to_be_inspected_once() {
         let project = project();
         let cut = timeline(
@@ -1680,7 +1965,20 @@ mod tests {
                 by: MatchedBy::FileName
             }]
         );
-        assert_eq!(wanted.inspect, ["D:/new/b roll.mov"]);
+        // On Windows, try the explicit path before falling back to the file of
+        // the same name. The two spellings of b roll need just one inspection.
+        if cfg!(windows) {
+            assert_eq!(
+                wanted.inspect,
+                ["Z:/elsewhere/TALK.MP4", "D:/new/b roll.mov"]
+            );
+        } else {
+            assert_eq!(wanted.inspect, ["D:/new/b roll.mov"]);
+        }
+        let imported = import(&cut, &candidates(&project), &[]).unwrap();
+        assert_eq!(imported.notes[0].kind, NoteKind::Reel);
+        assert!(imported.notes[0].reason.contains("Z:/elsewhere/TALK.MP4"));
+        assert!(imported.notes[0].reason.contains(&project.media[0].path));
     }
 
     #[test]

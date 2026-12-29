@@ -82,7 +82,7 @@ export function PortalMenu({ anchor, label, onClose, children, className = 'rout
     return () => document.removeEventListener('pointerdown', away);
   }, []);
   return createPortal(<div ref={menu} className={className} data-studio-portal="" role="menu" aria-label={label} data-test={test}
-    style={{ ...position, maxHeight: 'min(250px, calc(100vh - 8px))', maxWidth: 'calc(100vw - 8px)' }}
+    style={{ ...position, zIndex: 10000, maxHeight: 'min(250px, calc(100vh - 8px))', maxWidth: 'calc(100vw - 8px)' }}
     onPointerDown={stop} onMouseDown={stop} onClick={stop} onDoubleClick={stop}
     onContextMenu={event => { event.preventDefault(); stop(event); }}
     onKeyDown={event => {
@@ -105,5 +105,5 @@ export function PortalMenu({ anchor, label, onClose, children, className = 'rout
       }
       event.preventDefault();
       event.stopPropagation();
-    }}>{children}</div>, document.body);
+    }}>{children}</div>, opener?.closest('dialog[open]') ?? [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body);
 }

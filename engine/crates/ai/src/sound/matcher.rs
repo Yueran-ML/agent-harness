@@ -1038,13 +1038,15 @@ pub fn matched(
     let eq = fit(&wanted, &importance);
     let added = loudness_change(&spectrum, &response(&eq), weights);
     let gain_db = rounded(profile.loudness - (loudness + added), 100.0);
-    let now = if ambience_db.is_finite() {
-        ambience_db
-    } else {
-        0.0
-    };
+    // RT60 is measured from the source, before any separator attenuation.
     let ambience_db = drier(profile.rt60, clip.rt60)
-        .map(|lowered| rounded((now + lowered).clamp(OFF_DB, AMBIENCE_MOST_DB), 10.0));
+        .map(|lowered| rounded(lowered.clamp(OFF_DB, AMBIENCE_MOST_DB), 10.0))
+        .or(match (profile.rt60, clip.rt60) {
+            (Some(target), Some(source)) if target > 0.0 && source > 0.0 && ambience_db < 0.0 => {
+                Some(0.0)
+            }
+            _ => None,
+        });
     Some(Matched {
         gain_db,
         eq,
@@ -1401,8 +1403,9 @@ mod tests {
             .ambience_db
         };
         assert_eq!(ambience(Some(0.4), Some(0.8), 0.0), Some(-6.0));
-        assert_eq!(ambience(Some(0.4), Some(0.8), -10.0), Some(-16.0));
-        assert_eq!(ambience(Some(0.4), Some(0.8), -58.0), Some(OFF_DB));
+        assert_eq!(ambience(Some(0.4), Some(0.8), -10.0), Some(-6.0));
+        assert_eq!(ambience(Some(0.4), Some(0.8), -58.0), Some(-6.0));
+        assert_eq!(ambience(Some(0.9), Some(0.8), -6.0), Some(0.0));
         // Not drier by a tenth of a second, wetter, or untold: nothing.
         assert_eq!(ambience(Some(0.4), Some(0.45), 0.0), None);
         assert_eq!(ambience(Some(0.9), Some(0.8), 0.0), None);

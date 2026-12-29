@@ -71,12 +71,13 @@ import secrets
 import socket
 import sys
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, cast, get_args
 from urllib.parse import urlsplit
 
+import httpx
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -100,6 +101,7 @@ from clavilux.llm.services import (
 from clavilux.llm.types import LlmFailure
 from clavilux.net import proxy_for
 from clavilux.plain_yaml import PlainYamlError
+from clavilux.session import lock
 
 __all__ = [
     "CHOICE",
@@ -113,6 +115,7 @@ __all__ = [
     "SetupError",
     "Show",
     "asked",
+    "check_address",
     "chosen",
     "forget",
     "given",
@@ -180,7 +183,7 @@ _ONCE_FREE = frozenset({"google"})
 _NOT_ENCRYPTED = (
     "This address is not encrypted. The key and the conversation cross the network as they are."
 )
-_AGAIN = "Run 'clavilux setup' again, or delete the file"
+_AGAIN = "Fix this file or move it aside before running 'clavilux setup'"
 _NOT_READ: dict[plain_yaml.Kind, str] = {
     "syntax": "is not YAML",
     "depth": "is nested too deeply",
@@ -192,6 +195,25 @@ _NOT_READ: dict[plain_yaml.Kind, str] = {
 
 class SetupError(Exception):
     """What was asked for cannot be done. The text says why, and begins without a capital."""
+
+    def __init__(self, message: str, kind: str = "invalid_setup") -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+@contextlib.contextmanager
+def _exclusive(home: Path) -> Generator[None, None, None]:
+    try:
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        held = lock.acquire(home / ".setup.lock")
+    except OSError as error:
+        raise SetupError(f"Cannot write to {home}: {error.strerror}", "write_failed") from error
+    if held is None:
+        raise SetupError("Another setup is saving changes. Try again.", "setup_busy")
+    try:
+        yield
+    finally:
+        held.release()
 
 
 class Own(BaseModel):
@@ -213,6 +235,7 @@ class Own(BaseModel):
     base_url: str | None = None
     model: str | None = None
     context_window: int | None = Field(default=None, gt=0)
+    windows: dict[str, int] = Field(default_factory=dict[str, int])
     effort: Kept | None = None
 
 
@@ -249,20 +272,21 @@ def chosen(home: Path) -> Chosen:
     except FileNotFoundError:
         return Chosen()
     except (OSError, UnicodeDecodeError) as error:
-        raise SetupError(f"{path} cannot be read: {_reason(error)}") from error
+        raise SetupError(f"{path} cannot be read: {_reason(error)}", "choice_unreadable") from error
     try:
         # Read plainly: a file that this program wrote builds no values out of values.
         data = plain_yaml.load(text)
     except PlainYamlError as error:
         why = _NOT_READ[error.kind].format(said=error.said)
-        raise SetupError(f"{path} {why}. {_AGAIN}") from None
+        raise SetupError(f"{path} {why}. {_AGAIN}", "choice_unreadable") from None
     try:
         return Chosen.model_validate({} if data is None else data)
     except ValidationError as error:
         first = error.errors()[0]
         place = ".".join(str(part) for part in first["loc"]) or "the whole of it"
         raise SetupError(
-            f"{path} is not what 'clavilux setup' writes: {place}: {first['msg']}. {_AGAIN}"
+            f"{path} is not what 'clavilux setup' writes: {place}: {first['msg']}. {_AGAIN}",
+            "choice_unreadable",
         ) from error
 
 
@@ -357,11 +381,11 @@ def _kept(path: Path, text: str) -> None:
         finally:
             beside.unlink(missing_ok=True)
     except OSError as error:
-        raise SetupError(f"{path} cannot be written: {error.strerror}") from error
+        raise SetupError(f"{path} cannot be written: {error.strerror}", "write_failed") from error
 
 
 def _written(home: Path, chosen: Chosen) -> None:
-    data = chosen.model_dump(exclude_none=True)
+    data = chosen.model_dump(exclude_none=True, exclude_defaults=True)
     text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
     _kept(home / CHOICE, f"# Written by 'clavilux setup'. It holds no key.\n{text}")
 
@@ -370,7 +394,7 @@ def _keys(home: Path) -> dict[str, str]:
     try:
         return credentials.stored(home / KEYS)
     except CredentialsError as error:
-        raise SetupError(str(error)) from None
+        raise SetupError(str(error), "keyring_refused") from None
 
 
 def _in_its_variable(service: Service, env: Mapping[str, str]) -> bool:
@@ -415,6 +439,8 @@ def _listed(chosen: Chosen, keys: Mapping[str, str], env: Mapping[str, str]) -> 
     else:
         model = "no model" if in_use.model is None else f"the model {in_use.model}"
         lines.append(f"In use: {in_use.name}, with {model}.")
+    if env.get("CLAVILUX_PROVIDER"):
+        lines.append(f"CLAVILUX_PROVIDER overrides this choice: {env['CLAVILUX_PROVIDER']}.")
     lines.append(
         "A service that is not listed is added under a name of your own, if it speaks the "
         "OpenAI Chat Completions protocol."
@@ -502,6 +528,8 @@ def _address(typed: str) -> str | None:
     try:
         parts = urlsplit(typed)
         named = parts.hostname
+        if parts.port == 0 or parts.netloc.endswith(":"):
+            return None
     except ValueError:
         return None
     # A name and a password in an address would be written down with it. The key is asked for.
@@ -510,6 +538,20 @@ def _address(typed: str) -> str | None:
     if parts.query or parts.fragment:
         return None
     return typed.rstrip("/").removesuffix(_ENDPOINT)
+
+
+def check_address(service: Service, env: Mapping[str, str]) -> None:
+    """Report invalid saved addresses without blocking the editor used to correct them."""
+    variable = service.base_url_env
+    override = env.get(variable) if variable else None
+    if _address(override or service.base_url) is None:
+        fix = (
+            f"correct {variable}" if override else "edit the address in Settings or clavilux setup"
+        )
+        raise SetupError(
+            f"Invalid base_url for {service.name}. Use an HTTP(S) address with a port "
+            f"from 1 to 65535, or omit the port. To continue, {fix}."
+        )
 
 
 def _encrypted(address: str) -> bool:
@@ -576,14 +618,15 @@ def _model(service: Service, ask: Ask, show: Show) -> str:
             show(f"{service.name} has no model that is used by default, so one has to be named.")
 
 
-def _window(ask: Ask, show: Show) -> int | None:
+def _window(ask: Ask, show: Show, default: int | None = None) -> int | None:
     """Ask how many tokens the model takes. ``None`` if the person does not say."""
     while True:
-        typed = ask("How many tokens the model takes, if you know (Enter if not): ").strip()
+        hint = f" [{default}]" if default is not None else ", if you know (Enter if not)"
+        typed = ask(f"How many tokens the model takes{hint}: ").strip()
         if not typed:
-            return None
+            return default
         digits = typed.replace(",", "").replace("_", "")
-        if digits.isdecimal() and int(digits) > 0:
+        if len(digits) <= 18 and digits.isdecimal() and int(digits) > 0:
             return int(digits)
         show("A number of tokens is a number, such as 128000.")
 
@@ -609,6 +652,8 @@ def _key(
         question = "A key, if yours asks for one, or Enter for none: "
     else:
         question = f"The API key of {service.name}, or Enter to store none: "
+    if service.key_page and not _is_stored(service, keys) and not _in_its_variable(service, env):
+        show(f"Get a key at {service.key_page}")
     show("A key is not shown while it is typed.")
     while True:
         typed = trimmed(ask(question))
@@ -675,8 +720,14 @@ def _answers(
         address = None if said is None else said.base_url
     if effort is None and said is not None:
         effort = said.effort
+    windows = {} if said is None else dict(said.windows)
+    if said is not None and said.model and said.context_window:
+        windows[said.model] = said.context_window
+    windows.pop(model, None)
     services = before.services | {
-        service.name: Own(base_url=address, model=model, context_window=window, effort=effort)
+        service.name: Own(
+            base_url=address, model=model, context_window=window, effort=effort, windows=windows
+        )
     }
     there = _in_its_variable(service, env) or _is_stored(service, keys)
     return Answers(
@@ -707,9 +758,24 @@ def asked(home: Path, env: Mapping[str, str], ask: Ask, ask_unseen: Ask, show: S
     show(_listed(before, keys, env))
     show("")
     service = _service(before, ask, show)
-    model = _model(service, ask, show)
     said = before.services.get(service.name)
-    if model == service.model and service.context_window is not None:
+    if said is not None and _known(service.name, before) is None:
+        while address := ask(f"Its address [{service.base_url}]: ").strip():
+            try:
+                service = _meant(service.name, address, before, show)
+            except SetupError as error:
+                show(str(error))
+            else:
+                break
+    model = _model(service, ask, show)
+    prior = (
+        None
+        if said is None
+        else (said.context_window if model == said.model else said.windows.get(model))
+    )
+    if prior:
+        window = _window(ask, show, prior)
+    elif model == service.model and service.context_window is not None:
         # The size is known already, and stays as it was said.
         window = None if said is None else said.context_window
     else:
@@ -835,6 +901,17 @@ def _meant(name: str, address: str | None, before: Chosen, show: Show) -> Servic
         )
     place = _address(address)
     if place is None:
+        try:
+            parts = urlsplit(address)
+        except ValueError:
+            parts = None
+        if parts is not None and parts.hostname and "@" not in parts.netloc:
+            try:
+                bad_port = parts.port == 0 or parts.netloc.endswith(":")
+            except ValueError:
+                bad_port = True
+            if bad_port:
+                raise SetupError("Invalid base_url. A port must be a number from 1 to 65535.")
         raise SetupError(
             "what the document says under 'base_url' is no address. An address begins with "
             "http:// or https:// and names a machine, such as https://api.example.com/v1"
@@ -899,12 +976,14 @@ def given(home: Path, env: Mapping[str, str], document: bytes, show: Show) -> An
             "be seen"
         )
     if key is not None and not sendable(key):
-        raise SetupError(_NOT_A_KEY)
+        raise SetupError(_NOT_A_KEY, "not_a_key")
     before = chosen(home)
     keys = _keys(home)
     service = _meant(name, address, before, show)
     earlier = before.services.get(name)
-    if window is None and earlier is not None and model == service.model:
+    if "context_window" not in said and earlier is not None and model != service.model:
+        window = earlier.windows.get(model)
+    if "context_window" not in said and earlier is not None and model == service.model:
         # The document does not say the size, so what was said of it for this model stays.
         window = earlier.context_window
     return _answers(before, keys, env, service, model, window, key, effort)
@@ -940,12 +1019,13 @@ def effort_stored(home: Path, document: bytes) -> dict[str, object] | None:
         raise SetupError("the document names no service")
     if effort is None:
         raise SetupError("the document names no level of effort")
-    before = chosen(home)
-    service_named(name, before)
-    earlier = before.services.get(name) or Own()
-    services = before.services | {name: earlier.model_copy(update={"effort": effort})}
-    _written(home, Chosen(use=before.use, services=services))
-    return {"effort": {"name": name, "effort": effort}}
+    with _exclusive(home):
+        before = chosen(home)
+        service_named(name, before)
+        earlier = before.services.get(name) or Own()
+        services = before.services | {name: earlier.model_copy(update={"effort": effort})}
+        _written(home, Chosen(use=before.use, services=services))
+        return {"effort": {"name": name, "effort": effort}}
 
 
 def _why(failure: LlmFailure, address: str) -> str:
@@ -1065,17 +1145,28 @@ async def checked(
     if name is None:
         raise SetupError("the document names no service")
     if key is not None and not sendable(key):
-        raise SetupError(_NOT_A_KEY)
+        raise SetupError(_NOT_A_KEY, "not_a_key")
     service = _meant(name, address, chosen(home), show)
+    if (
+        service.key_required
+        and not key
+        and not _in_its_variable(service, env)
+        and service.name not in _keys(home)
+    ):
+        return {"error": "No API key is configured.", "kind": "missing_key"}
+    check_address(service, env)
     config = adapter_config(service, str(home / KEYS), env)
     adapter: OpenAIChat | OpenAIResponses | AnthropicMessages
     protocol = protocol_at(service, env)
-    if protocol == "anthropic":
-        adapter = AnthropicMessages(AnthropicConfig.model_validate(config), secret=key)
-    elif protocol == "openai-responses":
-        adapter = OpenAIResponses(ResponsesConfig.model_validate(config), secret=key)
-    else:
-        adapter = OpenAIChat(AdapterConfig.model_validate(config), secret=key)
+    try:
+        if protocol == "anthropic":
+            adapter = AnthropicMessages(AnthropicConfig.model_validate(config), secret=key)
+        elif protocol == "openai-responses":
+            adapter = OpenAIResponses(ResponsesConfig.model_validate(config), secret=key)
+        else:
+            adapter = OpenAIChat(AdapterConfig.model_validate(config), secret=key)
+    except (ImportError, ValueError, httpx.InvalidURL) as error:
+        raise SetupError("Check base_url, HTTPS_PROXY, HTTP_PROXY and ALL_PROXY.") from error
     try:
         models = await adapter.models()
     except LlmError as error:
@@ -1112,15 +1203,19 @@ async def balance(home: Path, env: Mapping[str, str], name: str | None) -> dict[
             cannot be read.
     """
     before = chosen(home)
-    named = name or before.use or _BY_DEFAULT
+    named = name or env.get("CLAVILUX_PROVIDER") or before.use or _BY_DEFAULT
     service = next((one for one in _all(before) if one.name == named), None)
     if service is None:
         raise SetupError(f"there is no service named {named!r}")
     said: dict[str, object] = {"service": service.name, "title": service.title}
     if service.balance is None:
         return {**said, "supported": False}
+    check_address(service, env)
     config = adapter_config(service, str(home / KEYS), env)
-    adapter = OpenAIChat(AdapterConfig.model_validate(config))
+    try:
+        adapter = OpenAIChat(AdapterConfig.model_validate(config))
+    except (ImportError, ValueError, httpx.InvalidURL) as error:
+        raise SetupError("Check base_url, HTTPS_PROXY, HTTP_PROXY and ALL_PROXY.") from error
     try:
         kept = await adapter.balance()
     except LlmError as error:
@@ -1169,50 +1264,60 @@ def store(
         SetupError: The answers cannot be stored. Where the key was stored
             and what was chosen was not, the text says so.
     """
-    service = answers.service
-    kept: credentials.Kept | None = None
-    if answers.key is not None:
+    with _exclusive(home):
+        service = answers.service
+        check_address(service, {})
+        kept: credentials.Kept | None = None
+        if answers.key is not None:
+            try:
+                place = origin_of(service.base_url)
+                kept = credentials.keep(home / KEYS, service.name, answers.key, place)
+            except CredentialsError as error:
+                raise SetupError(str(error), "keyring_refused") from None
         try:
-            place = origin_of(service.base_url)
-            kept = credentials.keep(home / KEYS, service.name, answers.key, place)
-        except CredentialsError as error:
-            raise SetupError(str(error)) from None
-    try:
-        _written(home, answers.chosen)
-    except SetupError as error:
-        if kept is None:
-            raise
-        where = home / KEYS if kept.keyring is None else kept.keyring
-        raise SetupError(f"{error}. The key was stored all the same, in {where}") from None
-    show("")
-    show(f"Stored. Clavilux talks to {service.name} now, with the model {answers.model}.")
-    show(f"What was chosen is in {home / CHOICE}.")
-    if kept is not None and kept.keyring is not None:
-        show(f"The key is in {kept.keyring}. No file of Clavilux holds it.")
-    elif kept is not None:
-        show(
-            f"No keyring of this system took the key: {kept.said}. It is in {home / KEYS}, "
-            "as it is and not encrypted. Keep that file to yourself."
-        )
-    elif answers.without_a_key:
-        show(
-            f"No key is stored for {service.name}. Set the variable {service.key_env} before "
-            "the program is started, or run this again."
-        )
-    for variable in IN_THE_WAY:
-        if variable in env:
-            show(f"The variable {variable} is set, and it goes before what is stored here.")
-    named = service.base_url_env
-    elsewhere = "" if named is None else env.get(named, "")
-    if elsewhere and origin_of(elsewhere) != origin_of(service.base_url):
-        show(
-            f"The variable {named} is set, and it sends the requests for "
-            f"{service.name} to another address. A stored key is not sent there."
-        )
-    return kept
+            current = chosen(home)
+            selected = answers.chosen.services[service.name]
+            services = current.services | {service.name: selected}
+            _written(home, Chosen(use=service.name, services=services))
+        except SetupError as error:
+            if kept is None:
+                raise
+            where = home / KEYS if kept.keyring is None else kept.keyring
+            raise SetupError(
+                f"{error}. The key was stored all the same, in {where}", "write_failed"
+            ) from None
+        show("")
+        show(f"Stored {service.name} with the model {answers.model}.")
+        show("Run 'clavilux doctor' to check whether the service answers.")
+        show(f"What was chosen is in {home / CHOICE}.")
+        if kept is not None and kept.keyring is not None:
+            show(f"The key is in {kept.keyring}. No file of Clavilux holds it.")
+        elif kept is not None:
+            show(
+                f"No keyring of this system took the key: {kept.said}. It is in {home / KEYS}, "
+                "as it is and not encrypted. Keep that file to yourself."
+            )
+        elif answers.without_a_key:
+            show(
+                f"No key is stored for {service.name}. Set the variable {service.key_env} before "
+                "the program is started, or run this again."
+            )
+        for variable in IN_THE_WAY:
+            if variable in env:
+                show(f"The variable {variable} is set, and it goes before what is stored here.")
+        named = service.base_url_env
+        elsewhere = "" if named is None else env.get(named, "")
+        if elsewhere and origin_of(elsewhere) != origin_of(service.base_url):
+            show(
+                f"The variable {named} is set, and it sends the requests for "
+                f"{service.name} to another address. A stored key is not sent there."
+            )
+        return kept
 
 
-def stored(answers: Answers, kept: credentials.Kept | None) -> dict[str, object]:
+def stored(
+    answers: Answers, kept: credentials.Kept | None, env: Mapping[str, str] | None = None
+) -> dict[str, object]:
     """Say what was stored, for a program to read.
 
     What is returned is written out as one document of JSON::
@@ -1231,12 +1336,13 @@ def stored(answers: Answers, kept: credentials.Kept | None) -> dict[str, object]
     Args:
         answers: What was stored.
         kept: Where its key was kept, as :func:`store` returned it.
+        env: When supplied, include warnings for a graphical caller.
     """
     service = service_named(answers.service.name, answers.chosen)
     key_in = None
     if kept is not None:
         key_in = "file" if kept.keyring is None else "keyring"
-    return {
+    result: dict[str, object] = {
         "stored": {
             "name": service.name,
             "base_url": service.base_url,
@@ -1245,6 +1351,16 @@ def stored(answers: Answers, kept: credentials.Kept | None) -> dict[str, object]
         },
         "key_in": key_in,
     }
+    if env is not None:
+        variables = (*IN_THE_WAY, service.base_url_env, service.key_env)
+        overrides = [key for key in variables if key and env.get(key)]
+        if answers.without_a_key:
+            result["missing_key"] = True
+        if not _encrypted(service.base_url):
+            result["insecure"] = True
+        if overrides:
+            result["overrides"] = overrides
+    return result
 
 
 def run(home: Path, env: Mapping[str, str], ask: Ask, ask_unseen: Ask, show: Show) -> None:
@@ -1276,13 +1392,14 @@ class Forgot:
     unasked: str | None = None
 
 
-def forget(home: Path, name: str, show: Show) -> Forgot:
+def forget(home: Path, name: str, show: Show, *, key_only: bool = False) -> Forgot:
     """Delete what is stored for a service: its key, and what was said of it.
 
     Args:
         home: The home of the program.
         name: The name of the service.
         show: Shows a text.
+        key_only: Keep the selected service and its settings.
 
     Returns:
         What was deleted.
@@ -1291,28 +1408,33 @@ def forget(home: Path, name: str, show: Show) -> Forgot:
         SetupError: Nothing is stored for the service, or what is stored
             cannot be read or written.
     """
-    before = chosen(home)
-    try:
-        forgotten = credentials.forget(home / KEYS, name)
-    except CredentialsError as error:
-        raise SetupError(str(error)) from None
-    was_set_up = name in before.services or before.use == name
-    if not forgotten.was_there and not was_set_up:
-        raise SetupError(f"nothing is stored for {name!r}")
-    if was_set_up:
-        services = {other: said for other, said in before.services.items() if other != name}
-        _written(home, Chosen(use=None if before.use == name else before.use, services=services))
-    if forgotten.was_there:
-        show(f"The key of {name} is deleted.")
-    if forgotten.unasked is not None:
-        # A key that went into the file once the keyring took none may have one before it
-        # that lies in the keyring still.
-        show(
-            f"The keyring of this system could not be asked whether it holds an earlier key "
-            f"of {name}: {forgotten.unasked}. Run this again once it can be asked."
-        )
-    if name in before.services:
-        show(f"What was said of {name} is deleted.")
-    if before.use == name:
-        show(f"{name} is no longer in use. The profile says again where the model comes from.")
-    return Forgot(key=forgotten.was_there, chosen=was_set_up, unasked=forgotten.unasked)
+    with _exclusive(home):
+        before = chosen(home)
+        try:
+            forgotten = credentials.forget(home / KEYS, name)
+        except CredentialsError as error:
+            raise SetupError(str(error), "keyring_refused") from None
+        if key_only:
+            return Forgot(key=forgotten.was_there, chosen=False, unasked=forgotten.unasked)
+        was_set_up = name in before.services or before.use == name
+        if not forgotten.was_there and not was_set_up:
+            raise SetupError(f"nothing is stored for {name!r}")
+        if was_set_up:
+            services = {other: said for other, said in before.services.items() if other != name}
+            _written(
+                home, Chosen(use=None if before.use == name else before.use, services=services)
+            )
+        if forgotten.was_there:
+            show(f"The key of {name} is deleted.")
+        if forgotten.unasked is not None:
+            # A key that went into the file once the keyring took none may have one before it
+            # that lies in the keyring still.
+            show(
+                f"The keyring of this system could not be asked whether it holds an earlier key "
+                f"of {name}: {forgotten.unasked}. Run this again once it can be asked."
+            )
+        if name in before.services:
+            show(f"What was said of {name} is deleted.")
+        if before.use == name:
+            show(f"{name} is no longer in use. The profile says again where the model comes from.")
+        return Forgot(key=forgotten.was_there, chosen=was_set_up, unasked=forgotten.unasked)

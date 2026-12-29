@@ -4,6 +4,7 @@ import { useWords } from '../../app/locale';
 import { contextClick } from '../clicks';
 import type { Media, Rate } from '../engine';
 import { StripSpace, useStrip, type StripSize } from '../strip';
+import { clipAngle } from '../timeline/multicamClip';
 import { NestedTimelines, nestedName } from '../timeline/nested';
 import type { Thumbnails } from '../media/Thumbnails';
 import { rateOf, timecode } from '../timecode';
@@ -102,8 +103,9 @@ const Thumbnail = memo(function Thumbnail({ entry, media, rate, cache, current, 
   const press = useRef<{ x: number; scrubbing: boolean } | null>(null);
   const [scrubbed, setScrubbed] = useState<number | null>(null);
   const nested = useContext(NestedTimelines);
+  const angle = clipAngle(clip, nested);
   // A clip that is cut from another timeline is called by that timeline, and has no codec to say.
-  const name = clip.source.kind === 'media' ? media?.name ?? '' : clip.source.kind === 'nested' ? nestedName(clip.source, nested)
+  const name = clip.source.kind === 'media' ? media?.name ?? '' : clip.source.kind === 'nested' ? nestedName(clip.source, nested) + (angle ? ' · ' + angle.name : '')
     : clip.source.kind === 'title' ? clip.source.text : labels.solidColor;
   const codec = clip.source.kind === 'media' ? media?.facts.video?.codec ?? '' : clip.source.kind === 'nested' ? ''
     : clip.source.kind === 'title' ? labels.title : labels.solidColor;

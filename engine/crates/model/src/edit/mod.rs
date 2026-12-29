@@ -1675,6 +1675,15 @@ pub enum EditError {
     /// starts, or a gap that is not there.
     #[error("the edit covers no frame")]
     EmptyRange,
+    /// No selected lane can be changed with the current Safe and category settings.
+    #[error("automation is protected")]
+    AutomationProtected,
+    /// A clip with speed points cannot take a source-time gain envelope.
+    #[error("volume keyframes cannot be copied to or from retimed clip {clip}")]
+    RetimedVolume {
+        /// The clip with speed points.
+        clip: Id,
+    },
     /// There is no clip at the frame.
     #[error("there is no clip at frame {frame}")]
     NothingAt {
@@ -1767,6 +1776,10 @@ impl Serialize for EditError {
                 value
             }
             Self::EmptyRange => serde_json::json!({ "reason": "empty_range" }),
+            Self::AutomationProtected => serde_json::json!({ "reason": "automation_protected" }),
+            Self::RetimedVolume { clip } => serde_json::json!({
+                "reason": "out_of_range", "what": "retimed", "clip": clip
+            }),
             Self::NothingAt { track, frame } => {
                 serde_json::json!({ "reason": "nothing_at", "track": track, "frame": frame })
             }

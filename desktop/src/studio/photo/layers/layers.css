@@ -131,11 +131,11 @@
 }
 
 .photo-layer-toggle[aria-pressed='false'] {
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .photo-layer-row[data-locked] .photo-layer-lock {
-  color: var(--accent-text);
+  color: var(--accent);
 }
 
 /* The thumbnail of a layer, the icon of its kind where the engine draws none, and that of its mask. */

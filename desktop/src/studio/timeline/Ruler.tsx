@@ -18,9 +18,7 @@ export const Ruler = memo(function Ruler({ rate, scale, from, to, frame, last, o
     aria-valuemin={0} aria-valuemax={last} aria-valuenow={frame} aria-valuetext={timecode(frame, rate)} onPointerDown={onDown}
     onKeyDown={event => {
       let next: number;
-      if (event.key === 'ArrowLeft') next = frame - 1;
-      else if (event.key === 'ArrowRight') next = frame + 1;
-      else if (event.key === 'Home') next = 0;
+    if (event.key === 'Home') next = 0;
       else if (event.key === 'End') next = last;
       else return;
       event.preventDefault(); event.stopPropagation(); onSeek(Math.max(0, Math.min(last, next)), false);

@@ -112,7 +112,11 @@ async def test_refused_changed_call_does_not_end_the_reusable_prefix(factory: Fa
     assert end.result == "same"
     assert runner.orders == []
     assert run.record.counts.cached == 1
-    assert run.log_lines() == ("refused",)
+    notice, caught, refusal = run.log_lines()
+    assert notice.startswith("Resume keeps stricter tool and permission limits.")
+    assert "Caught line 3" in caught
+    assert "BudgetExceeded" in caught
+    assert refusal == "refused"
     assert tuple(read_journal(factory.files(run).journal, run.id).calls) == tuple(replay.calls)
 
 

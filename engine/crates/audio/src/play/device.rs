@@ -103,9 +103,22 @@ pub struct Shared {
     period: AtomicUsize,
     /// The frames of sound that a capture could not take (its ring was full).
     dropped: AtomicU64,
+    fade_request: AtomicU64,
+    fade_end: AtomicU64,
 }
 
 impl Shared {
+    /// Request a short fade on the active physical output generation.
+    pub fn fade(&self, generation: u64) {
+        self.fade_request.store(generation, Ordering::Release);
+    }
+
+    /// The callback has handed the final faded frames to the device.
+    #[must_use]
+    pub fn faded(&self, generation: u64) -> bool {
+        self.fade_end.load(Ordering::Acquire) == generation
+    }
+
     /// The runs short of sound so far.
     #[must_use]
     pub fn short(&self) -> u64 {
@@ -160,6 +173,8 @@ pub struct Player {
     /// is given ([`Player::monitored`]), and the gain applied to the last frame.
     monitor: Option<Arc<AtomicU32>>,
     level: f32,
+    fade_step: f32,
+    fade_gain: f32,
 }
 
 /// How long the gain of the monitor takes to go from silence to full, or back: 10 ms, so that a
@@ -264,6 +279,8 @@ pub fn player(
             captured: (0, false),
             monitor: None,
             level: 1.0,
+            fade_step: 0.0,
+            fade_gain: 1.0,
         },
         Control {
             orders,
@@ -275,6 +292,15 @@ pub fn player(
 }
 
 impl Player {
+    /// De-click the physical output at start, seek and stop. Captures remain sample exact.
+    #[must_use]
+    pub fn with_fades(mut self) -> Self {
+        #[allow(clippy::cast_precision_loss, reason = "a device sample rate")]
+        let frames = self.rate as f32 * 0.005;
+        self.fade_step = 1.0 / frames.max(1.0);
+        self
+    }
+
     /// What it gives is heard at the gain held in `gain` (its `f32` bits, from 0 to 1): the
     /// monitor's level, mute and DIM, which never reach a render. The gain moves to a new value
     /// over [`MONITOR_RAMP_SECONDS`] at most; at 1, the sound is given as it is.
@@ -308,6 +334,9 @@ impl Player {
             }
             if let Order::Play(feeding) = order {
                 self.current = Some(feeding);
+                if self.fade_step > 0.0 {
+                    self.fade_gain = 0.0;
+                }
                 self.primed = false;
                 self.played = 0;
                 self.fed = None;
@@ -336,18 +365,14 @@ impl Player {
         self.shared.period.store(frames, Ordering::Relaxed);
         let run = u64::try_from(frames).unwrap_or(0) * 1_000_000_000 / u64::from(self.rate);
         let Some(feeding) = &mut self.current else {
-            for slot in data.iter_mut() {
-                *slot = silence;
-            }
+            data.fill(silence);
             return;
         };
         let generation = feeding.generation;
         if self.prime && !self.primed {
             // The first run: silence, not counted, since it is told as heard too early.
             self.primed = true;
-            for slot in data.iter_mut() {
-                *slot = silence;
-            }
+            data.fill(silence);
             self.mark.write(Mark {
                 generation,
                 before: 0,
@@ -358,6 +383,13 @@ impl Player {
                 run,
                 fed: self.fed,
             });
+            return;
+        }
+        let fading =
+            self.fade_step > 0.0 && self.shared.fade_request.load(Ordering::Acquire) == generation;
+        if fading && self.fade_gain <= 0.0 {
+            self.shared.fade_end.store(generation, Ordering::Release);
+            data.fill(silence);
             return;
         }
         let available = feeding.ring.available();
@@ -376,11 +408,21 @@ impl Player {
                 (self.rate, channels),
                 &mut self.scratch[..got * channels],
             );
+            if self.fade_step > 0.0 && (fading || self.fade_gain < 1.0) {
+                for frame in self.scratch[..got * channels].chunks_exact_mut(channels) {
+                    self.fade_gain = if fading {
+                        (self.fade_gain - self.fade_step).max(0.0)
+                    } else {
+                        (self.fade_gain + self.fade_step).min(1.0)
+                    };
+                    for value in frame {
+                        *value *= self.fade_gain;
+                    }
+                }
+            }
             let samples = &self.scratch[..got * channels];
-            for (slot, &sample) in data[done * channels..(done + got) * channels]
-                .iter_mut()
-                .zip(samples)
-            {
+            let target = &mut data[done * channels..(done + got) * channels];
+            for (slot, &sample) in target.iter_mut().zip(samples) {
                 *slot = convert(if self.mute { 0.0 } else { sample });
             }
             if let Some(capture) = &mut self.capture {
@@ -396,13 +438,14 @@ impl Player {
                 break;
             }
         }
-        for slot in &mut data[done * channels..] {
-            *slot = silence;
-        }
+        data[done * channels..].fill(silence);
         let before = self.played;
         let sound = u64::try_from(done).unwrap_or(0);
         let full = done == frames;
-        if before > 0 && !full {
+        if fading && !full {
+            self.fade_gain = 0.0;
+        }
+        if before > 0 && !full && !fading {
             self.shared.short.fetch_add(1, Ordering::Relaxed);
         }
         self.played += sound;

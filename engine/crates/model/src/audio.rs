@@ -469,6 +469,10 @@ impl<'de> Deserialize<'de> for AutomationArm {
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
                 f.write_str("an Automation Arm: true, false, \"safe\" or \"off\"")
             }
+            // Older inverse patches used null for the omitted, unarmed bus or VCA field.
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(AutomationArm::Unarmed)
+            }
             fn visit_bool<E: serde::de::Error>(self, armed: bool) -> Result<Self::Value, E> {
                 Ok(if armed {
                     AutomationArm::Armed
@@ -1616,6 +1620,7 @@ mod tests {
         for (written, arm) in [
             (json!(true), Armed),
             (json!(false), Unarmed),
+            (json!(null), Unarmed),
             (json!("armed"), Armed),
             (json!("unarmed"), Unarmed),
             (json!("safe"), Safe),

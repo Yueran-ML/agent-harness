@@ -18,3 +18,7 @@ export function useFailureText() {
     return refusalText(error, words);
   }, [words]);
 }
+
+export function automationDescription(t: ReturnType<typeof useFairlightText>, status?: string | null) {
+  return !status ? undefined : t(status === 'write' ? 'Automation write' : status === 'read' ? 'Automation read' : 'Preview');
+}

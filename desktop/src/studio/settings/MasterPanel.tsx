@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useWords } from '../../app/locale';
 import type { AiSettingsPanelProps } from '../ai/context';
 import { callEngine, type Op } from '../engine';
@@ -37,6 +37,8 @@ function ShareSetting({ id, label, value, onCommit, test }: {
           if (event.key === 'Enter') { event.preventDefault(); commit(); }
           else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTyped(null); }
         }} data-test={test} />
+      {typed !== null && (!typed.trim() || Number(typed) < 0 || Number(typed) > 1) &&
+        <span role="alert" className="caption">{0} – {1}</span>}
     </div>
   </div>;
 }
@@ -77,19 +79,24 @@ function CheckSetting({ label, checked, onChange, test, disabled = false }: {
  * project has shown the one before it is made on top of that one; what is the same as the project's is not sent, as the engine
  * refuses a change that changes nothing. What the engine refuses is said through `onProblem`.
  */
-export function MasterPanel({ bridge, session, project, onProblem }: AiSettingsPanelProps) {
+export function MasterPanel({ bridge, session, project, onProblem }: Omit<AiSettingsPanelProps, 'onProblem'> & { onProblem: (problem: string | null) => void }) {
   const words = useWords();
   const labels = words.label.studio.pictureAi;
   const said = words.hint.studio.pictureAi;
   // What was sent last, shown until the project shows the settings again.
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, [session]);
   const [sent, setSent] = useState<MasterSetup | null>(null);
   const kept = project.ai;
   useEffect(() => { setSent(null); }, [kept]);
   const setup = sent ?? masterOf(project);
 
   const apply = (next: MasterSetup, op: Op) => {
+    const asked = ++request.current;
+    onProblem(null);
     setSent(next);
     callEngine(bridge, 'transaction.apply', { ops: [op] }, { expectedSession: session }).catch((error: unknown) => {
+      if (asked !== request.current) return;
       setSent(null);
       onProblem(refusalText(error, words.hint.studio));
     });

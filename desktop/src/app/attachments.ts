@@ -122,6 +122,8 @@ export function keptPicturesOf(said: string, headings: readonly string[]): strin
 export class Attachments {
   private readonly kept = new Map<string, Attachment[]>();
 
+  get size(): number { return this.kept.size; }
+
   of(place: Place): Attachment[] {
     return this.kept.get(nameOf(place)) ?? [];
   }

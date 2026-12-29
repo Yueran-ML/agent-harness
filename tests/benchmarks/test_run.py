@@ -91,7 +91,10 @@ def test_an_attempt_is_held_to_the_steps_of_its_task_and_runs_commands_in_a_cont
     operations = patch_of(Attempt(CODE, MODEL, "all", 1), tmp_path, sandbox="docker")
 
     assert operations == [
-        {"id": "turn-budget", "config": {"max_steps": CODE.task.max_steps}},
+        {
+            "id": "turn-budget",
+            "config": {"max_steps": CODE.task.max_steps, "max_seconds": CODE.task.timeout_seconds},
+        },
         {
             "id": "sandbox",
             "config": {"provider": "docker", "docker": {"image": "python:3.12-slim"}},
@@ -103,7 +106,10 @@ def test_without_a_container_nothing_is_said_of_the_sandbox(tmp_path: Path) -> N
     operations = patch_of(Attempt(CODE, MODEL, "no-todo", 1), tmp_path, sandbox="none")
 
     assert operations == [
-        {"id": "turn-budget", "config": {"max_steps": CODE.task.max_steps}},
+        {
+            "id": "turn-budget",
+            "config": {"max_steps": CODE.task.max_steps, "max_seconds": CODE.task.timeout_seconds},
+        },
         {"id": "todo", "disabled": True},
     ]
 
@@ -210,6 +216,8 @@ async def test_no_more_attempts_are_made_at_a_time_than_there_are_jobs(
         return {**key, "passed": True, "reason": "completed"}
 
     monkeypatch.setattr(run, "attempted", attempted)
+    preflight: list[bool] = []
+    monkeypatch.setattr(run, "_check_docker", lambda: preflight.append(True))
     attempts = [Attempt(CODE, MODEL, "all", repeat) for repeat in range(1, 6)]
     extra = [{"id": "todo", "disabled": True}]
     told: list[str] = []
@@ -218,6 +226,7 @@ async def test_no_more_attempts_are_made_at_a_time_than_there_are_jobs(
         attempts, tmp_path, jobs=2, sandbox="none", container="image", extra=extra, told=told.append
     )
 
+    assert preflight == [True]
     assert most == 2
     assert sorted(line["repeat"] for line in lines) == [1, 2, 3, 4, 5]
     assert handed == [{"sandbox": "none", "container": "image", "extra": extra}] * 5
@@ -351,7 +360,9 @@ async def test_an_attempt_that_takes_too_long_is_stopped_and_fails(tmp_path: Pat
 async def test_attempts_that_are_done_already_are_not_made_again(tmp_path: Path) -> None:
     first = Attempt(CODE, MODEL, "all", 1)
     second = Attempt(CODE, MODEL, "all", 2)
-    line = {"task": CODE.task.id, "model": MODEL.label, "variant": "all", "repeat": 1}
+    line = await attempted(first, tmp_path, sandbox="none", container=None, extra=scripted())
+    original = tmp_path / first.place / "result.json"
+    saved = original.stat().st_mtime_ns, original.read_bytes()
     (tmp_path / "results.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
     told: list[str] = []
 
@@ -370,4 +381,4 @@ async def test_attempts_that_are_done_already_are_not_made_again(tmp_path: Path)
     assert told[1].startswith("1/1 code-lru-cache-eviction #2: failed")
     written = (tmp_path / "results.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(written) == 2
-    assert not (tmp_path / first.place).exists()
+    assert (original.stat().st_mtime_ns, original.read_bytes()) == saved

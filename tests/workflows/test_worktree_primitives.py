@@ -342,7 +342,7 @@ async def test_a_parent_without_git_has_no_worktrees(factory: Factory, call: str
     runner = Checkouts()
     end = await finished(factory, f"return await {call}", runner)
     assert end.status == "failed"
-    assert "no repository of git, so the script cannot have a worktree" in (end.detail or "")
+    assert "no repository of git; cannot create a worktree" in (end.detail or "")
     assert runner.orders == []
 
 
@@ -1098,8 +1098,9 @@ async def test_a_merge_into_the_parent_checkout_is_in_the_runs_log_and_summary(
     again = await ended(second)
     assert again.result == end.result
     assert [line for line in again.summary.log if "parent checkout" in line] == [
+        "New Git worktrees exclude uncommitted changes in the parent checkout.",
         f"[merge:{SHORT}-integration] merged into the parent checkout {project} "
-        f"by an earlier run: {head}"
+        f"by an earlier run: {head}",
     ]
 
 
@@ -1149,7 +1150,8 @@ async def test_a_resume_merges_the_work_of_an_agent_that_failed_before_the_recor
     assert git(project, "show", "HEAD:two.py") == "new"
     assert value == {"merged": True, "head": head, "conflicts": []}
     assert [line for line in again.summary.log if "parent checkout" in line] == [
-        f"[merge:{SHORT}-pkg] merged into the branch main of the parent checkout {project}: {head}"
+        "New Git worktrees exclude uncommitted changes in the parent checkout.",
+        f"[merge:{SHORT}-pkg] merged into the branch main of the parent checkout {project}: {head}",
     ]
     assert taken_from(factory, second) == {"agent": None, "worktree": first.id, "merge": None}
 
@@ -1173,7 +1175,8 @@ async def test_a_resume_with_reuse_of_all_merges_again_without_a_second_merge_co
     assert again.result == end.result
     assert git(project, "rev-parse", "HEAD") == head
     assert [line for line in again.summary.log if "parent checkout" in line] == [
-        f"[merge:{SHORT}-pkg] merged into the branch main of the parent checkout {project}: {head}"
+        "New Git worktrees exclude uncommitted changes in the parent checkout.",
+        f"[merge:{SHORT}-pkg] merged into the branch main of the parent checkout {project}: {head}",
     ]
     # Only the merge was done again; the agent's call and the worktree came from the record.
     assert taken_from(factory, second) == {"agent": first.id, "worktree": first.id, "merge": None}
@@ -1204,9 +1207,12 @@ async def test_a_conflicting_merge_into_the_parent_checkout_tells_nothing_landed
     run = started(factory, body, Checkouts(work))
     end = await ended(run)
     assert cast(dict[str, JsonValue], end.result)["merged"] is False
-    assert not any("parent checkout" in line for line in run.log_lines())
+    warning = "New Git worktrees exclude uncommitted changes in the parent checkout."
+    assert [line for line in run.log_lines() if "parent checkout" in line] == [warning]
     second = started(factory, body, Checkouts(), usage=usage_of(run), replay=journal(factory, run))
-    assert not any("parent checkout" in line for line in (await ended(second)).summary.log)
+    assert [line for line in (await ended(second)).summary.log if "parent checkout" in line] == [
+        warning
+    ]
 
 
 def orphan(project: Path, name: str = "pkg") -> Path:

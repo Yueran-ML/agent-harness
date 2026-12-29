@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useFailureText } from './words';
+import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, EngineError, type AudioAnalysis, type LoudnessAction, type LoudnessReading, type MeterChannel, type Meters } from '../engine';
 
@@ -68,6 +69,7 @@ export function stripChannels(meters: Meters | null, owner: { track: string } | 
 
 /** Analysis events are broadcast; only the job acknowledged to this page belongs to it. */
 export function useAudioAnalysis(bridge: Bridge, session: number, timeline: string | null, identity = timeline) {
+  const interrupted = useWords().label.studio.audioExited;
   const [analysis, setAnalysis] = useState<AudioAnalysis | null>(null);
   const failure = useFailureText();
   const [problem, setProblem] = useState<string | null>(null);
@@ -85,6 +87,12 @@ export function useAudioAnalysis(bridge: Bridge, session: number, timeline: stri
     const current: JobOwner = { live: true, waiting: false, running: false, cancelled: false, job: null, early: new Map() };
     owner.current = current; setAnalysis(null); setProblem(null); setPending(false);
     const off = bridge.onEvent?.(event => {
+      if (current.live && event.kind === 'exited' && event.session === session) {
+        current.live = false;
+        if (current.running || current.waiting) { setProblem(interrupted); setPending(false); setAnalysis(null); }
+        current.running = false; current.waiting = false; current.early.clear();
+        return;
+      }
       if (!current.live || event.kind !== 'notification' || event.session !== session || event.method !== 'audio.analysis') return;
       const update = event.params as AudioAnalysis;
       if (current.job === update.job && current.running) {
@@ -118,7 +126,7 @@ export function useAudioAnalysis(bridge: Bridge, session: number, timeline: stri
     if (current.job) cancelJob(current.job, current);
     // A request to cancel is not a terminal event: completion may already have won.
   };
-  return { analysis, problem, pending, start, cancel };
+  return { analysis, problem, pending, start, cancel, dismiss: () => setProblem(null) };
 }
 
 /** The protocol polls meters; no subscribe RPC exists. One in-flight read, at most 30Hz. */
@@ -133,13 +141,15 @@ export function useAudioReadings(bridge: Bridge, session: number, timeline: stri
     return true;
   };
   const [problem, setProblem] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const ignored = useRef<string | null>(null);
   const lifecycle = useRef<{ live: boolean; action: number }>({ live: false, action: 0 });
   const jobs = useAudioAnalysis(bridge, session, timeline);
   useEffect(() => {
     const current = { live: true, action: 0 }; lifecycle.current = current;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polling = false;
-    readings.set(null); setProblem(null);
+    readings.set(null); setProblem(null); setPollError(null); ignored.current = null;
     const read = async () => {
       if (!current.live || !visible || !timeline || document.hidden || polling) return;
       polling = true;
@@ -150,9 +160,15 @@ export function useAudioReadings(bridge: Bridge, session: number, timeline: stri
         if (current.live && action === current.action && next.timeline === timeline) {
           const changed = publish(next);
           delay = next.playing || changed ? 34 : 100;
-          setProblem(null);
+          setPollError(null); ignored.current = null;
         }
-      } catch (error) { if (current.live) setProblem(failure(error)); }
+      } catch (error) {
+        if (current.live) {
+          const message = failure(error);
+          if (message !== ignored.current) setPollError(message);
+          delay = 1000;
+        }
+      }
       finally {
         polling = false;
         if (current.live && visible && !document.hidden) timer = setTimeout(() => void read(), delay);
@@ -165,6 +181,7 @@ export function useAudioReadings(bridge: Bridge, session: number, timeline: stri
   const action = async (which: LoudnessAction) => {
     const current = lifecycle.current;
     if (!timeline || !current.live) return;
+    setProblem(null);
     const sequence = ++current.action;
     try {
       const loudness: LoudnessReading = await callEngine(bridge, 'audio.loudness', { timeline, action: which }, { expectedSession: session });
@@ -175,12 +192,13 @@ export function useAudioReadings(bridge: Bridge, session: number, timeline: stri
   const resetPeaks = async () => {
     const current = lifecycle.current;
     if (!timeline || !current.live) return;
+    setProblem(null);
     const sequence = ++current.action;
     try {
       const next = await callEngine(bridge, 'audio.meters', { timeline, reset: true }, { expectedSession: session });
       if (current.live && sequence === current.action && next.timeline === timeline) publish(next);
     } catch (error) { if (current.live) setProblem(failure(error)); }
   };
-  return { readings, problem: problem ?? jobs.problem, analysis: jobs.analysis, pending: jobs.pending, action, resetPeaks,
+  return { readings, dismiss: () => { if (problem) setProblem(null); else if (jobs.problem) jobs.dismiss(); else { ignored.current = pollError; setPollError(null); } }, problem: problem ?? jobs.problem ?? pollError, analysis: jobs.analysis, pending: jobs.pending, action, resetPeaks,
     cancel: jobs.cancel, analyze: (clips: string[], standard: string) => jobs.start('audio.analyze', { targets: clips.map(clip => ({ clip })), standard }) };
 }

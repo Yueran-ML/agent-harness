@@ -190,7 +190,7 @@ describe('the Lens section', () => {
 
   it('says that no profile database is installed, what the file does not say, and shows the lens that a first change makes', async () => {
     const given = engine(NOTHING);
-    mount(given, photoWith('p1'));
+    mount(given, photoWith('p1', newPhotoLens()));
     await settle();
     expect(given.calls('photo.lens')).toEqual([{ photo: 'p1' }]);
     expect(the('lens-status').dataset.status).toBe('no-database');
@@ -205,12 +205,12 @@ describe('the Lens section', () => {
     expect(field('rotate').value).toBe('0.0');
     expect(field('scale').value).toBe('100');
     expect(the('lens-distortion').dataset.changed).toBeUndefined();
-    expect((the('lens-reset') as HTMLButtonElement).disabled).toBe(true);
+    expect((the('lens-reset') as HTMLButtonElement).disabled).toBe(false);
     expect(given.calls('transaction.apply')).toEqual([]);
   });
 
   it('names the profile found and the lenses to choose from, and says what the file says', async () => {
-    mount(engine(FOUND), photoWith('p1'), [], zhCN);
+    mount(engine(FOUND), photoWith('p1', newPhotoLens()), [], zhCN);
     await settle();
     expect(the('lens-status').dataset.status).toBe('found');
     expect(the('lens-status').querySelector('.photo-lens-found')!.textContent).toBe(CANON);
@@ -227,12 +227,12 @@ describe('the Lens section', () => {
   });
 
   it('says that the corrections of the DNG are used where no profile is found, and that the file could not be read where it could not', async () => {
-    const view = mount(engine(EMBEDDED), photoWith('p1'));
+    const view = mount(engine(EMBEDDED), photoWith('p1', newPhotoLens()));
     await settle();
     expect(the('lens-status').dataset.status).toBe('embedded');
     expect(the('lens-status').textContent).toBe(en.hint.studio.lens['The corrections that the DNG file holds are used.']);
     view.unmount();
-    mount(engine('refused'), photoWith('p1'));
+    mount(engine('refused'), photoWith('p1', newPhotoLens()));
     await settle();
     expect(the('lens-status').dataset.status).toBe('failed');
     expect(all('lens-file')).toEqual([]);
@@ -287,7 +287,7 @@ describe('the Lens section', () => {
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...lens, vignetting: 1 } }]);
     view.catchUp();
-    fireEvent.focus(field('scale'));
+    field('scale').focus();
     fireEvent.change(field('scale'), { target: { value: '400' } });
     fireEvent.keyDown(field('scale'), { key: 'Enter' });
     await settle();
@@ -305,7 +305,7 @@ describe('the Lens section', () => {
     const lens: PhotoLens = { ...newPhotoLens(), vignetting: 1.5 };
     mount(given, photoWith('p1', lens));
     await settle();
-    fireEvent.focus(field('scale'));
+    field('scale').focus();
     fireEvent.change(field('scale'), { target: { value: '120' } });
     fireEvent.keyDown(field('scale'), composing('Enter'));
     await settle();
@@ -327,6 +327,7 @@ describe('the Lens section', () => {
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...lens, profile: sigma } }]);
     view.catchUp();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(the('lens-reset'));
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: null }]);
@@ -342,10 +343,11 @@ describe('the Lens section', () => {
     await settle();
     expect(last(given)).toEqual([
       { op: 'set_photo_lens', photo: 'p1', lens: { ...newPhotoLens(), tca: 1, manual_distortion: 0.25 } },
-      { op: 'set_photo_lens', photo: 'p2', lens: newPhotoLens() },
+      { op: 'set_photo_lens', photo: 'p2', lens: { ...newPhotoLens(), profile: { kind: 'none' } } },
     ]);
     // Reset takes it away from those that have one.
     view.catchUp();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(the('lens-reset'));
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: null }]);
@@ -426,7 +428,7 @@ describe('Constrain crop, Upright and what a change of the lens moves', () => {
     await settle();
     fireEvent.click(the('lens-constrain'));
     await settle();
-    expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...newPhotoLens(), constrain: true } }]);
+    expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...newPhotoLens(), profile: { kind: 'none' }, constrain: true } }]);
   });
 
   it('asks for Upright as a job of each photo chosen, and shows the mode that set the Transform last', async () => {

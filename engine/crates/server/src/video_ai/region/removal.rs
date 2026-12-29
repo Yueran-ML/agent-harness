@@ -92,7 +92,7 @@ use clavilux_infer::models::migan;
 use clavilux_infer::{InferError, Input};
 use clavilux_media::photo::{float_of_half, half};
 use clavilux_media::NativePicture;
-use clavilux_model::fusion::{Node as FusionNode, NodeKind as FusionKind};
+use clavilux_model::fusion::{Input as FusionInput, NodeKind as FusionKind};
 use clavilux_model::grade::ai::{CleanPlate, NodeEffect, ObjectRemoval, SceneMode};
 use clavilux_model::grade::{Port, Target as GradeTarget};
 use clavilux_model::resolve::Content;
@@ -272,12 +272,38 @@ fn holder_of<'c>(clip: &'c Clip, node: &str, fusion: bool) -> Option<Holder<'c>>
             return None;
         };
         let settings: &ObjectRemoval = boxed;
-        let others: Vec<&FusionNode> = composition
+        // Only the Matte branch defines the hole. Layout and names do not change pixels.
+        let mut upstream = std::collections::BTreeSet::new();
+        let mut pending = vec![node];
+        while let Some(to) = pending.pop() {
+            for link in composition.links.iter().filter(|link| link.to == to) {
+                if (to != node || link.input == FusionInput::Matte)
+                    && upstream.insert(link.from.as_str())
+                {
+                    pending.push(&link.from);
+                }
+            }
+        }
+        let links: Vec<_> = composition
+            .links
+            .iter()
+            .filter(|link| {
+                (link.to == node && link.input == FusionInput::Matte)
+                    || upstream.contains(link.to.as_str())
+            })
+            .collect();
+        let inputs: Vec<_> = composition
             .nodes
             .iter()
-            .filter(|each| each.id != node)
+            .filter(|each| upstream.contains(each.id.as_str()))
+            .cloned()
+            .map(|mut each| {
+                each.label.clear();
+                each.pos = None;
+                each
+            })
             .collect();
-        let written = serde_json::to_vec(&(&composition.links, &others)).unwrap_or_default();
+        let written = serde_json::to_vec(&(links, inputs)).unwrap_or_default();
         return Some(Holder {
             settings,
             key: digest_of(&written),
@@ -287,11 +313,26 @@ fn holder_of<'c>(clip: &'c Clip, node: &str, fusion: bool) -> Option<Holder<'c>>
     let Some(NodeEffect::ObjectRemoval(settings)) = &corrector.effect else {
         return None;
     };
+    let mut upstream = std::collections::BTreeSet::new();
+    let mut pending = vec![node];
+    while let Some(to) = pending.pop() {
+        for link in &clip.grade.links {
+            if link.to == to && link.kind == Port::Key && upstream.insert(link.from.as_str()) {
+                pending.push(link.from.as_str());
+            }
+        }
+    }
     let keys: Vec<_> = clip
         .grade
         .links
         .iter()
-        .filter(|link| link.to == node && link.kind == Port::Key)
+        .filter(|link| {
+            link.kind == Port::Key && (link.to == node || upstream.contains(link.to.as_str()))
+        })
+        .collect();
+    let inputs: Vec<_> = upstream
+        .iter()
+        .filter_map(|id| clip.grade.node(id))
         .collect();
     let written = serde_json::to_vec(&(
         &corrector.key,
@@ -299,6 +340,7 @@ fn holder_of<'c>(clip: &'c Clip, node: &str, fusion: bool) -> Option<Holder<'c>>
         &corrector.windows,
         &corrector.magic_mask,
         &keys,
+        &inputs,
     ))
     .unwrap_or_default();
     Some(Holder {
@@ -346,16 +388,21 @@ fn series_of(
     inference: &Value,
 ) -> SeriesId {
     let mut settings = settings_of(holder, grid, fusion);
-    settings["inference"] = inference.clone();
+    if holder.settings.clean_plate == CleanPlate::Internal
+        && !holder.settings.assume_no_motion
+        && media.facts.video.as_ref().is_some_and(|video| !video.still)
+    {
+        settings["inference"] = inference.clone();
+    }
     SeriesId::new(SERIES, &media.identity.digest, settings)
 }
 
-/// The model identity and device of a fill, including whether inpainting is available.
+/// MI-GAN content and availability for a moving internal plate. Devices may change mid-job.
 fn model_key(ai: &clavilux_infer::Runtime) -> Value {
     json!({
         "model": MIGAN,
         "version": ai.registry().model(MIGAN).map(|entry| &entry.version),
-        "device": ai.device_of(MIGAN),
+
         "available": ai.ready(MIGAN),
     })
 }
@@ -592,7 +639,14 @@ fn failed(fault: Fault) -> JobFailure {
 
 /// The failure of a job whose series could not be kept.
 fn kept_failure(error: &StoreError) -> JobFailure {
-    JobFailure::new("failed", error.to_string())
+    JobFailure::new(
+        if matches!(error, StoreError::Full) {
+            "disk_space"
+        } else {
+            "failed"
+        },
+        error.to_string(),
+    )
 }
 
 /// The failure of a job whose run of MI-GAN met `error`.
@@ -601,7 +655,7 @@ fn inferred(error: &InferError) -> JobFailure {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{MIGAN}: {error}"),
         result: Some(json!({ "model": MIGAN })),
     }
@@ -638,15 +692,26 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
     let missing: Vec<usize> = (0..shown.len())
         .filter(|&index| !held.contains(shown[index].source))
         .collect();
-    let mut inpainted = true;
+    let mut inpainted = removing.settings.clean_plate != CleanPlate::Internal
+        || removing.settings.assume_no_motion
+        || removing.video.still
+        || context.parts.ai.ready(MIGAN);
+    let mut flow_failures = 0;
+    let mut flow_error = None;
     if !missing.is_empty() {
         let mut filling = Filling::new(context, &project, &removing, &target, &shown, &series)?;
         inpainted = filling.inpaint || !filling.wants_inpainting();
         filling.all(context, &missing)?;
+        flow_failures = filling.flow_failures;
+        flow_error = filling.flow_error;
     }
     series.flush().map_err(|error| kept_failure(&error))?;
     let (done, unfilled) = told_of(&series, &shown);
     let mut result = json!({ "done": done, "unfilled": unfilled });
+    if flow_failures > 0 {
+        result["flow_failures"] = json!(flow_failures);
+        result["flow_error"] = json!(flow_error);
+    }
     if !inpainted {
         result["inpainted"] = json!(false);
         result["model"] = json!(MIGAN);
@@ -853,6 +918,8 @@ struct Filling<'a> {
     outside: Option<Outside>,
     /// Whether the reader of flows could not be made, told once.
     flows_told: bool,
+    flow_failures: usize,
+    flow_error: Option<String>,
     teller: Teller,
     total: usize,
     finished: usize,
@@ -907,6 +974,8 @@ impl<'a> Filling<'a> {
             plate: None,
             outside: None,
             flows_told: false,
+            flow_failures: 0,
+            flow_error: None,
             teller: Teller::default(),
             total: 0,
             finished: 0,
@@ -1041,6 +1110,31 @@ impl<'a> Filling<'a> {
         parts: &VideoParts,
         (first, second): (usize, usize),
         masks: (&[bool], &[bool]),
+    ) -> Result<Option<FlowPair>, JobFailure> {
+        let pair = self.try_flows(parts, (first, second), masks);
+        if let Some(lost) = self.gpu.as_ref().and_then(|gpu| gpu.lost_reason()) {
+            return Err(JobFailure::new(
+                "failed",
+                format!("optical flow device lost: {lost}"),
+            ));
+        }
+        if pair.is_none() {
+            self.flow_failures += 1;
+            self.flow_error.get_or_insert_with(|| {
+                format!(
+                    "Could not read motion between frames {} and {}",
+                    self.shown[first].source, self.shown[second].source
+                )
+            });
+        }
+        Ok(pair)
+    }
+
+    fn try_flows(
+        &mut self,
+        parts: &VideoParts,
+        (first, second): (usize, usize),
+        masks: (&[bool], &[bool]),
     ) -> Option<FlowPair> {
         let grid = self.removing.grid;
         if self.still {
@@ -1057,6 +1151,7 @@ impl<'a> Filling<'a> {
                 Ok(reader) => self.reader = Some(reader),
                 Err(message) => {
                     self.flows_told = true;
+                    self.flow_error.get_or_insert_with(|| message.clone());
                     crate::log::log(
                         "removal_flows",
                         &json!({ "message": format!("no flows are found: {message}") }),
@@ -1070,7 +1165,13 @@ impl<'a> Filling<'a> {
         let reader = self.reader.as_mut()?;
         let field = {
             let _turn = parts.graphics.draw_turn(false);
-            reader.read(&gpu, &one, &other)?
+            match reader.read_checked(&gpu, &one, &other) {
+                Ok(value) => value?,
+                Err(error) => {
+                    self.flow_error.get_or_insert(error);
+                    return None;
+                }
+            }
         };
         let (forward, backward) = field.upright(
             self.removing.video.rotation,
@@ -1136,7 +1237,7 @@ impl<'a> Filling<'a> {
             let read = self.read(context, index)?;
             let flows = match &before {
                 Some((at, earlier)) => {
-                    self.flows(&parts, (*at, index), (&earlier.hole, &read.hole))
+                    self.flows(&parts, (*at, index), (&earlier.hole, &read.hole))?
                 }
                 None => None,
             };
@@ -1160,7 +1261,7 @@ impl<'a> Filling<'a> {
             Self::going_on(context)?;
             let read = self.read(context, index)?;
             let flows = match &after {
-                Some((at, later)) => self.flows(&parts, (index, *at), (&read.hole, &later.hole)),
+                Some((at, later)) => self.flows(&parts, (index, *at), (&read.hole, &later.hole))?,
                 None => None,
             };
             let between = flows.as_ref().map(|(forward, backward)| Between {
@@ -1639,9 +1740,11 @@ fn item_of_fill(grid: Grid, read: &Read, rect: Rect, fill: &[Option<Seen>]) -> I
 #[must_use]
 pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, _removal: &ObjectRemoval) -> Found<Arc<CardPlane>> {
     let Some(parts) = hooks.parts() else {
+        hooks.missing_fill(&ask.clip.id);
         return Found::Pending;
     };
     let Some(id) = series_at(ask, &model_key(&parts.ai)) else {
+        hooks.missing_fill(&ask.clip.id);
         return Found::Off;
     };
     let plane_id = planes::plane_id(id.key, ask.frame, &json!({ "fusion": ask.fusion }));
@@ -1649,6 +1752,7 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, _removal: &ObjectRemoval) -> Fou
         return Found::Ready(kept);
     }
     let Ok(series) = Series::open(&parts.stores, &id, CHUNK, ENCODING) else {
+        hooks.missing_fill(&ask.clip.id);
         return Found::Off;
     };
     let Some(item) = series
@@ -1657,9 +1761,11 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, _removal: &ObjectRemoval) -> Fou
         .flatten()
         .and_then(|bytes| Item::of(&bytes))
     else {
+        hooks.missing_fill(&ask.clip.id);
         return Found::Off;
     };
     if item.rect.is_empty() {
+        // A completed analysis can legitimately find no hole on this frame.
         return Found::Off;
     }
     let made = Arc::new(if ask.fusion {
@@ -1697,15 +1803,15 @@ fn grade_plane(item: &Item, id: u64) -> CardPlane {
     })
 }
 
-/// The plane of the fill of a composition's node of `item`, its id `id`: the fill within the hole,
-/// nothing elsewhere.
+/// A composition samples straight RGB with bilinear filtering. Keep the patch colours
+/// beside the hole at zero alpha so that filtered edges do not pick up black.
 fn fusion_plane(item: &Item, id: u64) -> CardPlane {
     laid_plane(item, id, [0.0; 4], |pixel, inside| {
         let [r, g, b, _] = pixel;
         if inside {
             [r, g, b, 1.0]
         } else {
-            [0.0; 4]
+            [r, g, b, 0.0]
         }
     })
 }

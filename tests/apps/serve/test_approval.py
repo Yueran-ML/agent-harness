@@ -84,6 +84,17 @@ def kinds(served: Served) -> list[str]:
 # The question
 
 
+async def test_a_call_without_a_target_shows_its_complete_arguments(served: Served) -> None:
+    await approving(served)
+    arguments = '{"value": "the whole request"}'
+    request = question(served.agent(), target=None, arguments=arguments)
+    answering = await put(served, request)
+    (asked,) = served.far.asked()
+    assert asked["params"]["arguments"] == arguments
+    served.far.reply(asked["id"], {"outcome": "rejected"})
+    assert await asyncio.wait_for(answering, 5) == "rejected"
+
+
 async def test_a_question_is_put_to_the_interface_with_all_that_is_needed_to_answer_it(
     served: Served,
 ) -> None:
@@ -106,6 +117,7 @@ async def test_a_question_is_put_to_the_interface_with_all_that_is_needed_to_ans
             "reason": "No rule allows this command, and nothing holds it here.",
             # The whole of it: nobody can say yes to a command of which a part is seen.
             "target": "git push origin main",
+            "risks": ["network"],
             "standing": None,
         },
     }
@@ -314,7 +326,7 @@ async def test_nobody_is_asked_where_the_session_is_set_to_ask_nobody(served: Se
 
     answering = await put(served, question(agent))
 
-    assert await asyncio.wait_for(answering, 5) == "rejected"
+    assert await asyncio.wait_for(answering, 5) == "unavailable"
     assert served.far.asked() == []
     # The log has both all the same.
     assert kinds(served)[-2:] == ["approval/asked", "approval/decided"]

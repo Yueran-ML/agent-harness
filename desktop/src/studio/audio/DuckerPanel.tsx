@@ -1,3 +1,4 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useEffectAutomation } from './useEffectAutomation';
 import { FxMeter } from './FxMeter';
 import { useEffect, useRef, useState } from 'react';
@@ -79,7 +80,7 @@ export function DuckerPanel(props: ProcessorProps) {
   >
 
     <h3>{t('Ducker')}</h3>
-    {(problem || control.problem) && <p role="alert">{problem || control.problem}</p>}
+    {(problem || control.problem) && <AudioProblem message={problem || control.problem} />}
 
     <FxMeter context={props} kind="ducker" />
 
@@ -105,7 +106,7 @@ export function DuckerPanel(props: ProcessorProps) {
       {t('Source')}
       <select
         multiple
-        aria-label={text('Ducker Sources')}
+        aria-label={text('Ducker Sources')} title={text('Ducker Sources')}
         value={value.sources.map(targetKey)}
         disabled={!writable('sources')}
         onChange={event => {
@@ -184,7 +185,7 @@ export function DuckerPanel(props: ProcessorProps) {
 
         {automation?.enabled && control.supported(path(field)) && <button
           type="button"
-          aria-label={`${text('Automation')} ${text(label)}`}
+          aria-label={`${text('Automation')} ${text(label)}`} title={`${text('Automation')} ${text(label)}`}
           onClick={() => automation.show({ of: target, path: path(field) })}
         >◇</button>}
       </div>)}

@@ -331,6 +331,7 @@ fn sample_of(plan: &Plan, step: &Mat3) -> Option<Homography> {
 struct Found {
     /// The homographies found, by the frame, as they are written.
     path: BTreeMap<i64, Homography>,
+    cleared: std::collections::BTreeSet<i64>,
     /// At how many frames the plane was found, the frame that it started from not counted.
     frames: usize,
     /// At how many frames it was lost.
@@ -351,15 +352,15 @@ impl Found {
 
     /// The plane at `frame`: what the path has there, or none where it was lost.
     fn found(&mut self, frame: i64, sample: Option<Homography>) {
-        match sample {
-            Some(sample) => {
-                self.path.insert(frame, sample);
-                self.frames += 1;
-                self.stepped = true;
-                self.changes += 1;
-            }
-            None => self.lost += 1,
+        if let Some(sample) = sample {
+            self.path.insert(frame, sample);
+            self.frames += 1;
+        } else {
+            self.lost += 1;
+            self.cleared.insert(frame);
         }
+        self.stepped = true;
+        self.changes += 1;
     }
 
     /// The first and the last frame written into the path, or none.
@@ -395,6 +396,7 @@ fn follow(
         perspective: plan.perspective,
         ..CloudOptions::default()
     };
+    let mut missed = None;
     for &(way, most) in ways {
         let end = if way > 0 { plan.last } else { plan.first };
         let at_start = read(plan.start).ok_or(TrackError::MissingFrame(plan.start))?;
@@ -407,7 +409,10 @@ fn follow(
                 return Ok(());
             }
             frame += way;
-            let luma = read(frame).ok_or(TrackError::MissingFrame(frame))?;
+            let Some(luma) = read(frame) else {
+                missed = Some(TrackError::MissingFrame(frame));
+                break;
+            };
             let stepped = tracker.step_owned(luma)?;
             done += 1;
             let sample = (!stepped.lost)
@@ -417,7 +422,7 @@ fn follow(
             each_frame(frame, found);
         }
     }
-    Ok(())
+    missed.map_or(Ok(()), Err)
 }
 
 /// The operation that writes the frames of `found` that the path of the node of `plan`, as
@@ -432,13 +437,26 @@ fn write(project: &Project, plan: &Plan, found: &Found) -> Result<Option<Value>,
         .iter()
         .filter(|(frame, sample)| planar.path.get(frame) != Some(sample))
         .map(|(frame, sample)| (frame.to_string(), json!(sample)))
+        .chain(
+            found
+                .cleared
+                .iter()
+                .filter(|frame| {
+                    planar.path.contains_key(*frame) && !found.path.contains_key(*frame)
+                })
+                .map(|frame| (frame.to_string(), Value::Null)),
+        )
         .collect();
     if patch.is_empty() {
         return Ok(None);
     }
+    let mut params = json!({"path": patch});
+    if planar.path.is_empty() {
+        params["reference"] = json!(plan.start);
+    }
     Ok(Some(
         json!({"op": "set_fusion_node", "timeline": plan.timeline, "clip": plan.clip,
-            "id": plan.node, "params": {"path": patch}}),
+            "id": plan.node, "params": params}),
     ))
 }
 
@@ -452,7 +470,7 @@ fn progress(plan: &Plan, frame: i64, done: (i64, i64), lost: usize, revision: u6
         .or_else(|| plan.shown.range(frame..).next())
         .map(|(_, &at)| at);
     json!({"job": plan.job, "frame": frame, "timeline_frame": timeline, "done": done.0,
-        "total": done.1, "lost": lost, "revision": revision})
+        "total": done.1, "lost": lost, "revision": revision, "track_kind":"planar", "clip":plan.clip, "node":plan.node})
 }
 
 /// What `track.start` with `planar` answers at once of `plan`: the job, the first and the last

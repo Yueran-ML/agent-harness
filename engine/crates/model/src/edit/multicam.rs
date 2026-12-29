@@ -93,8 +93,9 @@ fn of_multicam(work: &Work, clips: &[Id], linked: bool) -> Result<Vec<OfMulticam
 
 /// Give each of `clips` that `which` takes the track of angle `angle` (by its place in the
 /// table, from 0) of its kind, from the place in the multicam clip that it is at: a clip whose
-/// angle has no track of its kind stays as it is. Refused as `out_of_range` (`angle`) where
-/// the angle is not there, and with `empty_range` where no clip changes.
+/// angle has no track of its kind stays as it is. Refused as `out_of_range` for a missing
+/// angle (`angle`), no track of the requested kind (`angle_track`), or no change
+/// to the selected tracks (`angle_unchanged`).
 fn switch_each(
     work: &mut Work,
     clips: &[OfMulticam],
@@ -102,6 +103,7 @@ fn switch_each(
     which: Which,
 ) -> Result<(), EditError> {
     let mut changed = false;
+    let mut available = false;
     for one in clips.iter().filter(|one| which.takes(one.kind)) {
         let to = one
             .multicam
@@ -125,6 +127,7 @@ fn switch_each(
         else {
             continue;
         };
+        available = true;
         if *was == track {
             continue;
         }
@@ -142,7 +145,13 @@ fn switch_each(
     if changed {
         Ok(())
     } else {
-        Err(EditError::EmptyRange)
+        Err(EditError::Op(OpError::OutOfRange {
+            what: if available {
+                "angle_unchanged"
+            } else {
+                "angle_track"
+            },
+        }))
     }
 }
 
@@ -171,10 +180,14 @@ pub(super) fn cut_angle(
     (which, linked): (Which, bool),
 ) -> Result<(), EditError> {
     let found = of_multicam(work, clips, linked)?;
+    let mut active = Vec::new();
     let mut cut: Vec<Id> = Vec::new();
-    for one in &found {
+    for one in found {
         let (_, clip) = work.owned(&one.id)?;
         if !(clip.start <= at && at < clip.end()) {
+            if !clips.contains(&one.id) {
+                continue;
+            }
             return Err(EditError::NothingAt {
                 track: Some(one.track.clone()),
                 frame: at,
@@ -183,11 +196,12 @@ pub(super) fn cut_angle(
         if clip.start < at {
             cut.push(one.id.clone());
         }
+        active.push(one);
     }
     work.blade(&cut, at)?;
     // The parts from `at` on: each clip that started there, and the second half of each cut.
-    let mut after = Vec::with_capacity(found.len());
-    for one in found {
+    let mut after = Vec::with_capacity(active.len());
+    for one in active {
         let track = work.track(&one.track)?;
         let Some(part) = track.clips.iter().find(|c| c.start == at) else {
             continue;
@@ -213,15 +227,18 @@ pub(super) fn flatten(work: &mut Work, clips: &[Id], linked: bool) -> Result<(),
         let (track, clip) = work.owned(&one.id)?;
         let pieces = pieces_of(work, &clip, &one)?;
         work.remove_alone(&clip.id)?;
+        let mut added = Vec::with_capacity(pieces.len());
         for piece in pieces {
-            work.insert(&track, piece)?;
+            added.push(work.insert(&track, piece)?);
         }
+        work.reattach_pieces(&clip, added.first(), added.last());
     }
     Ok(())
 }
 
 /// The clips of media that `clip`, a clip of a multicam clip, shows on its timeline.
 fn pieces_of(work: &Work, clip: &Clip, of: &OfMulticam) -> Result<Vec<Clip>, EditError> {
+    use crate::keyframes::{self, Align, KeyBase};
     let refused = || EditError::Op(OpError::OutOfRange { what: "flatten" });
     let (Some((_, angle)), Some(begins)) = (clip.nested(), clip.source_in()) else {
         return Err(refused());
@@ -253,11 +270,14 @@ fn pieces_of(work: &Work, clip: &Clip, of: &OfMulticam) -> Result<Vec<Clip>, Edi
             continue;
         }
         let Some(within) = shown.source_in() else {
-            continue;
+            return Err(refused());
         };
         let Source::Media { media, .. } = &shown.source else {
-            continue;
+            return Err(refused());
         };
+        if shown.speed != Speed::ONE || shown.reverse || shown.retime.is_some() {
+            return Err(refused());
+        }
         let tick = source_tick(shown, from - shown.start, rate, within.scale);
         let source = Source::Media {
             media: media.clone(),
@@ -266,14 +286,57 @@ fn pieces_of(work: &Work, clip: &Clip, of: &OfMulticam) -> Result<Vec<Clip>, Edi
                 scale: within.scale,
             },
         };
-        pieces.push(Clip {
+        let mut piece = Clip {
             id: Id::new(),
             source,
             start: clip.start + (from - first),
             length: to - from,
             markers: Vec::new(),
             ..clip.clone()
-        });
+        };
+        let old = KeyBase::of_clip(clip, work.project(), work.timeline());
+        let new = KeyBase::of_clip(&piece, work.project(), work.timeline());
+        piece.shift_keys(first - from);
+        let align = Align::StartFrame;
+        piece.transform = keyframes::aligned_transform(&piece.transform, old, new, align);
+        piece.crop = keyframes::aligned_crop(&piece.crop, old, new, align);
+        piece.grade = keyframes::aligned(&piece.grade, Some(old), Some(new), align);
+        piece.fusion = piece
+            .fusion
+            .as_ref()
+            .map(|f| keyframes::aligned_fusion(f, old, new, align));
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "timeline offsets fit within 53 bits"
+        )]
+        let shift = crate::audio::param::seconds(Time {
+            ticks: tick,
+            scale: within.scale,
+        }) - crate::audio::param::seconds(begins)
+            - (from - first) as f64 * f64::from(rate.den) / f64::from(rate.num);
+        for param in [&mut piece.gain_db, &mut piece.pan] {
+            if let crate::audio::AudioParam::Keys(keys) = param {
+                for key in keys {
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        reason = "round to a whole key tick and saturate like the addition below"
+                    )]
+                    let delta = (shift * f64::from(key.at.scale)).round() as i64;
+                    key.at.ticks = key.at.ticks.saturating_add(delta);
+                }
+            }
+        }
+        if from != first {
+            piece.fade_in = 0;
+            piece.audio_fade_in = None;
+        }
+        if to != last {
+            piece.fade_out = 0;
+            piece.audio_fade_out = None;
+        }
+        piece.fade_in = piece.fade_in.min(piece.length);
+        piece.fade_out = piece.fade_out.min(piece.length - piece.fade_in);
+        pieces.push(piece);
     }
     Ok(pieces)
 }

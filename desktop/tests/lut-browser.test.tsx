@@ -124,7 +124,7 @@ describe('the LUT browser', () => {
     await openBrowser();
     const browser = screen.getByRole('region', { name: 'LUT browser' });
     expect(within(within(browser).getByRole('navigation', { name: 'LUT folders' })).getAllByRole('button').map(each => each.textContent))
-      .toEqual(['Favorites', 'Project LUTs', 'Looks', 'LUT library', 'Film']);
+      .toEqual(['Open LUT Folder', 'Open LUT Folder', 'Favorites', 'Project LUTs', 'Looks', 'LUT library', 'Film']);
     // The first folder that holds LUTs is shown at first.
     expect(tiles()).toEqual(['shaper.cube']);
     fireEvent.click(folder('library:Film'));
@@ -272,17 +272,17 @@ describe('a LUT on a node', () => {
     const nodeMenu = () => { fireEvent.contextMenu(document.querySelector('[data-node="n1"]')!, { clientX: 200, clientY: 60 }); fireEvent.click(screen.getByRole('menuitem', { name: 'LUT' })); };
     nodeMenu();
     const lutMenu = screen.getByRole('menu', { name: 'LUT' });
-    expect(within(lutMenu).getAllByRole('menuitem').map(each => each.getAttribute('aria-label'))).toEqual(['None', '1D LUT', '3D LUT', 'Favorites']);
+    expect([...lutMenu.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"]')].map(each => each.getAttribute('aria-label'))).toEqual(['None', '1D LUT', '3D LUT', 'Favorites']);
     // The library has no 1D LUT: its submenu is greyed.
     expect((within(lutMenu).getByRole('menuitem', { name: '1D LUT' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(lutMenu).getByRole('menuitem', { name: '3D LUT' }));
     const cubes = screen.getByRole('menu', { name: '3D LUT' });
-    expect(within(cubes).getAllByRole('menuitem').map(each => each.getAttribute('aria-label'))).toEqual(['shaper', 'Film', 'Looks']);
+    expect([...cubes.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"]')].map(each => each.getAttribute('aria-label'))).toEqual(['shaper', 'Film', 'Looks']);
     fireEvent.click(within(cubes).getByRole('menuitem', { name: 'Looks' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Teal' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Teal' }));
     await settle();
     nodeMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'None' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'None' }));
     await settle();
     expect(sent(bridge)).toEqual([
       [{ op: 'set_node', grade: C1, id: 'n1', params: { lut: 'Looks/Teal.cube' } }],

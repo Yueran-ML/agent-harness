@@ -175,6 +175,7 @@ export const newDepthMap = (): ParamsOf<'depth_map'> => ({
 });
 /** The settings of a Relight as the engine makes a new one: Better, a directional light from above the picture, its map shown. */
 export const newRelight = (): ParamsOf<'relight'> => ({
+  color_lighting: true,
   quality: 'better', surface: 'internal', output_surface_map: false, light: 'directional', preview: true,
   diffuse_brightness: 1, diffuse_softness: 0.5, falloff: 0.5, brightness: 1, reach: 0.5, contrast: 1, glossiness: 0, specularity: 0.5,
   shadow_softness: 0, beam_angle: 45, edge_softness: 0.5, azimuth: 0, elevation: 45, position: [0.5, 0.5, 0.5], target: [0.5, 0.5],
@@ -285,6 +286,8 @@ export function addNode(at: FusionAt, composition: Composition, kind: FusionKind
   const before = after === null ? undefined : composition.nodes.find(each => each.id === after);
   if (isMaskKind(kind)) {
     const into = before === undefined ? null : before.id;
+    if (before?.kind === 'object_removal' && !composition.links.some(link => link.to === before.id && link.input === 'matte'))
+      return [{ op: 'add_fusion_node', ...at, node, links: [{ from: '', to: before.id, input: 'matte' }] }];
     const free = before !== undefined && hasMaskInput(before.kind) && !composition.links.some(link => link.to === into && link.input === 'mask');
     if (into === null || !free) return [{ op: 'add_fusion_node', ...at, node }];
     return [{ op: 'add_fusion_node', ...at, node, links: [{ from: '', to: into, input: 'mask' }] }];
@@ -474,8 +477,8 @@ export function removeNodes(at: FusionAt, composition: Composition, ids: readonl
     const node = now.nodes.find(each => each.id === id);
     if (!node || node.kind === 'media_out') continue;
     const passed = handedOn(node.kind);
-    const into = now.links.filter(link => link.to === id && !isMatteInput(link.input) && (link.input !== 'mask' || passed === 'mask')
-      && !((node.kind === 'tracker' || node.kind === 'planar_tracker') && link.input === 'foreground'));
+    const into = now.links.filter(link => link.to === id && (node.kind === 'merge'
+      ? link.input !== 'mask' && !isMatteInput(link.input) : link.input === passed));
     const fed = now.links.filter(link => link.from === id);
     const links: FusionLink[] = into.length === 1 ? fed.map(link => ({ from: into[0].from, to: link.to, input: link.input })) : [];
     ops.push(links.length > 0 ? { op: 'remove_fusion_node', ...at, id, links } : { op: 'remove_fusion_node', ...at, id });

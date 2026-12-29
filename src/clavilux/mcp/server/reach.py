@@ -40,6 +40,7 @@ import httpx2
 from mcp import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import MCP_SESSION_ID, streamable_http_client
 
+from clavilux import programs
 from clavilux.mcp.server.connection import Target, turned_away
 
 __all__ = ["kept_out", "reached", "started"]
@@ -105,6 +106,24 @@ def started(
         log: The file for what it writes to its standard error, or ``None``
             if that is thrown away.
     """
+    if not Path(command).is_absolute():
+        if Path(command).name != command:
+            raise ValueError("An MCP program needs an absolute path or a name on PATH.")
+        outside = [Path.cwd()]
+        if cwd is not None:
+            outside.append(cwd)
+        name, ending = Path(command).stem, Path(command).suffix
+        windows: tuple[str, ...]
+        if os.name == "nt" and ending.lower() in (".exe", ".cmd", ".bat"):
+            windows = (ending,)
+        else:
+            name, windows = command, (".exe", ".cmd", ".bat")
+        located = programs.found(
+            name, env.get("PATH", os.environ.get("PATH", "")), outside=outside, windows=windows
+        )
+        if located is None:
+            raise FileNotFoundError(f"Cannot find {command} on PATH outside the project.")
+        command = located
     parameters = StdioServerParameters(
         command=command, args=list(args), env=dict(env) or None, cwd=cwd
     )

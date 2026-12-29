@@ -97,22 +97,40 @@ export function tapeStep(tape: Tape, media: string | null, direction: -1 | 1): s
 
 /**
  * Takes the source monitor to a frame of a medium of the tape: the medium is loaded first where the
- * monitor has another, and the frame sought after it, in the order asked.
+ * monitor has another. While it loads, replace any queued scrub with the latest position.
  */
-export function useTapeGo(bridge: Pick<EngineBridge, 'call'>, loaded: string | null, onFailure: (failure: unknown) => void) {
-  const current = useRef<{ media: string | null; pending: Promise<unknown> }>({ media: loaded, pending: Promise.resolve() });
+export function useTapeGo(bridge: Pick<EngineBridge, 'call'>, loaded: string | null, onFailure: (failure: unknown) => void, session?: number) {
+  type Target = { media: string; frame: number; scrubbing: boolean };
+  const state = useMemo(() => ({ media: loaded, next: null as Target | null, busy: false, live: true }), [bridge, session]);
   const failed = useRef(onFailure);
   failed.current = onFailure;
-  useEffect(() => { current.current.media = loaded; }, [loaded]);
-  return useCallback((media: string, frame: number, scrubbing: boolean) => {
-    const state = current.current;
-    const seek = () => callEngine(bridge, 'transport.seek', { monitor: 'source', frame, scrubbing });
-    if (state.media !== media) {
-      state.media = media;
-      const load = callEngine(bridge, 'transport.load', { monitor: 'source', media });
-      state.pending = (frame > 0 || !scrubbing ? load.then(seek) : load).catch(failure => failed.current(failure));
-    } else state.pending = state.pending.then(seek).catch(failure => failed.current(failure));
-  }, [bridge]);
+  useEffect(() => { state.media = loaded; }, [state, loaded]);
+  useEffect(() => {
+    state.live = true;
+    return () => { state.live = false; state.next = null; };
+  }, [state]);
+  return useCallback(async (media: string, frame: number, scrubbing: boolean) => {
+    state.next = { media, frame, scrubbing };
+    if (state.busy) return;
+    state.busy = true;
+    const context = session == null ? undefined : { expectedSession: session };
+    try {
+      while (state.live && state.next) {
+        const target: Target = state.next;
+        state.next = null;
+        try {
+          if (state.media !== target.media) {
+            await callEngine(bridge, 'transport.load', { monitor: 'source', media: target.media }, context);
+            state.media = target.media;
+            if (!state.live || state.next || (target.frame === 0 && target.scrubbing)) continue;
+          }
+          await callEngine(bridge, 'transport.seek', { monitor: 'source', frame: target.frame, scrubbing: target.scrubbing }, context);
+        } catch (error) {
+          if (state.live && !state.next) failed.current(error);
+        }
+      }
+    } finally { state.busy = false; }
+  }, [bridge, session, state]);
 }
 
 const percent = (value: number, whole: number) => `${whole > 0 ? value / whole * 100 : 0}%`;

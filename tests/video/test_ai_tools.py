@@ -651,7 +651,7 @@ async def test_the_words_of_media_are_read_by_pages_with_their_sentences_silence
     assert told["next"] is None
     refused = await desk.call("video_transcript", media="m2")
     assert refused.error is not None
-    assert "has no transcript" in refused.text
+    assert "has no engine transcript" in refused.text
     refused = await desk.call("video_transcript", media="m1", timeline="t1")
     assert refused.error is not None
     assert "not both" in refused.text
@@ -699,7 +699,7 @@ async def test_the_transcript_of_media_is_changed_as_one_step_unless_it_changed_
         assert said in refused.text, (given, refused.text)
     refused = await desk.call("video_transcript_edit", media="m2", changes=changes)
     assert refused.error is not None
-    assert "has no transcript" in refused.text
+    assert "has no engine transcript" in refused.text
     assert len(calls_of(fake, "transcript.edit")) == 1
 
 
@@ -1102,7 +1102,7 @@ async def test_ultra_nr_is_set_on_the_first_node_of_a_clip_s_grade_measured_and_
         "mode": "ultra",
         "radius": "medium",
         "luma": 20.0,
-        "chroma": 0.0,
+        "chroma": 20.0,
         "linked": True,
         "blend": 10.0,
     }

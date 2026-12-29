@@ -214,6 +214,17 @@ class MacOS:
         g.CGEventSetIntegerValueField.argtypes = (event, ctypes.c_uint32, ctypes.c_int64)
         g.CGEventPost.argtypes = (ctypes.c_uint32, event)
         g.CFRelease.argtypes = (ctypes.c_void_p,)
+        g.AXUIElementCreateSystemWide.restype = event
+        g.AXUIElementCopyAttributeValue.argtypes = (event, event, ctypes.POINTER(event))
+        g.AXUIElementCopyElementAtPosition.argtypes = (
+            event,
+            ctypes.c_float,
+            ctypes.c_float,
+            ctypes.POINTER(event),
+        )
+        g.AXUIElementGetPid.argtypes = (event, ctypes.POINTER(ctypes.c_int))
+        g.CFStringCreateWithCString.argtypes = (event, ctypes.c_char_p, ctypes.c_uint32)
+        g.CFStringCreateWithCString.restype = event
         g.AXIsProcessTrusted.restype = ctypes.c_bool
         g.AXIsProcessTrustedWithOptions.argtypes = (ctypes.c_void_p,)
         g.AXIsProcessTrustedWithOptions.restype = ctypes.c_bool
@@ -304,6 +315,40 @@ class MacOS:
         self._graphics.CFRelease(event)
         return (int(at.x), int(at.y))
 
+    def _check_window(self, at: tuple[int, int] | None = None) -> None:
+        """Refuse input to the assistant's own app, including its approval sheets."""
+        g = self._graphics
+        system = g.AXUIElementCreateSystemWide()
+        target = ctypes.c_void_p()
+        if not system:
+            raise DesktopError("Cannot determine the target application")
+        try:
+            if at is None:
+                attribute = g.CFStringCreateWithCString(None, b"AXFocusedApplication", 0x08000100)
+                if not attribute:
+                    raise DesktopError("Cannot determine the focused application")
+                try:
+                    result = g.AXUIElementCopyAttributeValue(
+                        system, attribute, ctypes.byref(target)
+                    )
+                finally:
+                    g.CFRelease(attribute)
+            else:
+                result = g.AXUIElementCopyElementAtPosition(system, *at, ctypes.byref(target))
+            pid = ctypes.c_int()
+            if result or not target or g.AXUIElementGetPid(target, ctypes.byref(pid)):
+                raise DesktopError("Cannot determine the target application")
+            path = ctypes.create_string_buffer(4096)
+            proc = ctypes.CDLL("/usr/lib/libproc.dylib")
+            if proc.proc_pidpath(pid, path, len(path)) <= 0:
+                raise DesktopError("Cannot identify the target application")
+            if any(name in path.value.lower() for name in (b"/clavilux.app/", b"/columbina.app/")):
+                raise DesktopError("Computer actions on Clavilux windows are disabled.")
+        finally:
+            if target:
+                g.CFRelease(target)
+            g.CFRelease(system)
+
     def _mouse(self, kind: int, at: tuple[int, int], button: Button, clicks: int = 0) -> None:
         event = self._graphics.CGEventCreateMouseEvent(
             None, kind, _Point(float(at[0]), float(at[1])), _NUMBER[button]
@@ -329,6 +374,7 @@ class MacOS:
             return
         # A program takes two clicks for a double click only where the second one says that
         # it is the second: of the same button, at the same place, soon after the first.
+        self._check_window(at)
         now, clicks = time.monotonic(), 1
         last = self._clicked
         if last is not None and last[:2] == (button, at) and now - last[2] <= _AGAIN_WITHIN:
@@ -340,6 +386,7 @@ class MacOS:
     def scroll(self, right: int, down: int) -> None:
         """Turn the wheel by so many lines. The system counts up and left as positive."""
         self._allowed_to_act()
+        self._check_window(self.pointer())
         self._posted(
             self._graphics.CGEventCreateScrollWheelEvent2(None, _IN_LINES, 2, -down, -right, 0)
         )
@@ -347,6 +394,8 @@ class MacOS:
     def key(self, key: str, down: bool) -> None:
         """Press a key, or let it go."""
         self._allowed_to_act()
+        if down:
+            self._check_window()
         if key in MODIFIERS:
             # An event says which of these are held, its own among them.
             (self._held.add if down else self._held.discard)(key)
@@ -383,6 +432,7 @@ class MacOS:
                 self.key(named[piece], True)
                 self.key(named[piece], False)
             elif piece:
+                self._check_window()
                 self._typed(piece, True)
                 self._typed(piece, False)
 

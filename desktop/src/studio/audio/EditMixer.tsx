@@ -1,3 +1,4 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useState } from 'react';
 import { Mixer, isolateMixerKeys, type MixerProps } from '../fairlight/Mixer';
 import {
@@ -23,7 +24,7 @@ export function EditMixer({ bridge, ...props }: Omit<MixerProps, 'meters' | 'com
   const monitor = mixerStrips(props.timeline).find(s => s.kind === 'bus' && s.id === props.timeline.audio?.monitor);
   return <aside className="edit-mixer" aria-label={t('Mixer')} onKeyDown={isolateMixerKeys}>
     <div className="edit-mixer-mode"><button type="button" aria-pressed={metersOnly} onClick={() => setMetersOnly(value => !value)}>{t('Meters')}</button></div>
-    {audio.problem && <p role="alert">{audio.problem}</p>}
+    {audio.problem && <AudioProblem message={audio.problem} />}
     {metersOnly ? <div className="edit-meters" aria-label={t('Control Room')}>
       {monitor ? <><p>{monitor.name}</p><MonitorMeter source={audio.readings} bus={monitor.id}
         label={`${t('Control Room')} ${monitor.name}`} channels={monitor.channels} /></> : <p>{t('No monitored bus')}</p>}

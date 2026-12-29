@@ -415,6 +415,21 @@ struct CopySpans {
     spans: Vec<(i64, i64)>,
 }
 
+type PlacedCopy = (Id, i64, Id, Clip);
+
+fn copied_links(made: &[PlacedCopy]) -> HashMap<(Id, i64), HashSet<Id>> {
+    let mut linked: HashMap<(Id, i64), HashSet<Id>> = HashMap::new();
+    for (_, start, _, clip) in made {
+        if let Some(link) = &clip.link {
+            linked
+                .entry((link.clone(), start - clip.start))
+                .or_default()
+                .insert(clip.id.clone());
+        }
+    }
+    linked
+}
+
 pub(super) fn place_copies(
     work: &mut Work,
     copies: &[CopyOf],
@@ -424,7 +439,7 @@ pub(super) fn place_copies(
         return Err(EditError::EmptyRange);
     }
     // Capture every source before clearing any destination, including overlapping copies.
-    let mut made: Vec<(Id, i64, Id, Clip)> = vec![];
+    let mut made: Vec<PlacedCopy> = vec![];
     let mut ranges: Vec<CopySpans> = vec![];
     for copy in copies {
         let (from, clip) = work.owned(&copy.clip)?;
@@ -486,6 +501,7 @@ pub(super) fn place_copies(
             }
         }
     }
+    let linked = copied_links(&made);
     // Internal keys distinguish several slices of the same source in the lane-copy cache.
     // They never become project IDs or operations.
     for (index, (_, _, from, clip)) in made.iter_mut().enumerate() {
@@ -498,19 +514,16 @@ pub(super) fn place_copies(
         }
         work.clear_clips(std::slice::from_ref(track), *start, *start + clip.length)?;
     }
-    let mut linked: HashMap<Id, usize> = HashMap::new();
-    for (_, _, _, clip) in &made {
-        if let Some(link) = &clip.link {
-            *linked.entry(link.clone()).or_default() += 1;
-        }
-    }
-    let mut groups: HashMap<Id, Id> = HashMap::new();
+    let mut groups: HashMap<(Id, i64), Id> = HashMap::new();
     for (track, start, _, clip) in made {
-        let link = clip
+        let group = clip
             .link
             .as_ref()
-            .filter(|link| linked[*link] > 1)
-            .map(|link| groups.get(link).cloned().unwrap_or_default());
+            .map(|link| (link.clone(), start - clip.start));
+        let link = group
+            .as_ref()
+            .filter(|key| linked[*key].len() > 1)
+            .map(|key| groups.get(key).cloned().unwrap_or_default());
         let new = Clip {
             id: String::new(),
             start,
@@ -518,8 +531,8 @@ pub(super) fn place_copies(
             ..clip.clone()
         };
         let put = work.insert_copy(&track, new, &clip.id)?;
-        if let (Some(old), Some(new)) = (&clip.link, put.link) {
-            groups.insert(old.clone(), new);
+        if let (Some(old), Some(new)) = (group, put.link) {
+            groups.insert(old, new);
         }
     }
     Ok(())

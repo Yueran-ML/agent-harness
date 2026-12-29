@@ -33,6 +33,7 @@ it.each([
   </Words.Provider>);
   fireEvent.click(screen.getByRole('button', { name: 'VCA Voice' }));
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'VCA 1' })); await settle();
-  expect(screen.getByRole('alert').textContent).toBe(said);
+  expect(screen.getByRole('alert').textContent).toBe(said + '关闭提示');
+  expect(screen.getByRole('button', { name: '关闭提示' })).toBeTruthy();
   expect(console.warn).toHaveBeenCalled();
 });

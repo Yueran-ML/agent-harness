@@ -210,8 +210,8 @@ removing, super resolution and the analysis of faces) run with ONNX Runtime
   package `Microsoft.ML.OnnxRuntime` 1.32.0 (`runtimes/win-x64/native/`) brings it,
   unmodified, where the package brings it: *This build of ONNX Runtime* below says whether it
   does. The engine loads it when a model first runs. ONNX Runtime with DirectML, for the graphics
-  card, is not in the package: it is downloaded when the graphics card is chosen, with its own
-  licence files.
+  card, requires manual import of the runtime and its licence files. Automatic download
+  is unavailable until the registry includes verified release files.
 <!-- /win32 -->
 <!-- darwin -->
 - **Which build.** `onnxruntime/libonnxruntime.dylib` is ONNX Runtime 1.32.0, Microsoft's build

@@ -1302,19 +1302,20 @@ pub fn from_edl_comments<'a>(
 ) -> Result<Option<Cdl>, CdlError> {
     let (mut sop, mut saturation) = (None, None);
     for line in lines {
-        let Some(comment) = line.trim().strip_prefix('*') else {
+        let comment = line.trim().trim_start_matches('*').trim_start();
+        let Some((key, rest)) = comment.split_at_checked(7) else {
             continue;
         };
-        let comment = comment.trim_start();
-        if let Some(lists) = comment.strip_prefix("ASC_SOP") {
+        if key.eq_ignore_ascii_case("ASC_SOP") {
+            let lists = rest;
             let numbers = numbers_in::<9>(
                 "slope, offset and power",
                 &lists.replace(['(', ')', ':'], " "),
             )?;
             let three = |from: usize| [numbers[from], numbers[from + 1], numbers[from + 2]];
             sop = Some((three(0), three(3), three(6)));
-        } else if let Some(value) = comment.strip_prefix("ASC_SAT") {
-            let value = value.trim_start().trim_start_matches(':');
+        } else if key.eq_ignore_ascii_case("ASC_SAT") {
+            let value = rest.trim_start().trim_start_matches(':');
             saturation = Some(numbers_in::<1>("saturation", value)?[0]);
         }
     }
@@ -2026,6 +2027,11 @@ mod tests {
             "*  ASC_SAT 0.5",
         ];
         let read = from_edl_comments(spaced).unwrap().unwrap();
+        let alternate = [
+            "asc_sop (1.2 1.0 1.0) (0.0 0.1 0.0) (1.0 1.0 0.9)",
+            "* Asc_Sat 0.5",
+        ];
+        assert_eq!(from_edl_comments(alternate).unwrap().unwrap(), read);
         assert_eq!(
             read,
             Cdl {

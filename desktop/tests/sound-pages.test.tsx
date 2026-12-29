@@ -270,7 +270,7 @@ describe('the sound actions of the AI Tools menus', () => {
     setTrackCategory(ctx, 't9', 'a1', 'effects');
     await settle();
     expect(applied(call)).toHaveLength(2);
-    expect(vi.mocked(ctx.onProblem).mock.calls).toEqual(Array(3).fill(['Only a track of sound has a Track Category.']));
+    expect(vi.mocked(ctx.onProblem).mock.calls).toEqual(Array(3).fill(['Only an audio track has a Track Category.']));
   });
 
   it('open the AI Audio Assistant on a timeline with sound, and say that one without sound has nothing to mix', () => {
@@ -389,7 +389,7 @@ describe('the Track FX of a strip', () => {
     await settle();
     expect(one('sound-ai-voice_isolation-missing').textContent).toBe('Title of deepfilternet3');
     fireEvent.click(one('sound-ai-voice_isolation-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'deepfilternet3');
     // An item that is off says nothing of its models.
     fireEvent.click(one('track-ai-fx-dialogue_separator'));
     await settle();

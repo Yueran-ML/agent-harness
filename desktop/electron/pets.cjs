@@ -107,7 +107,7 @@ function readPet(folder, origin) {
 }
 
 /** The packages in folders, those that hold together, in the order of the folders and then of their names. */
-function listPets(places) {
+function listPets(places, rejected = []) {
   const found = [];
   for (const { folder, origin } of places) {
     let names = [];
@@ -116,7 +116,10 @@ function listPets(places) {
       names = readdirSync(folder).sort();
     } catch { continue; /* A folder that is not there holds no pet. */ }
     for (const name of names.slice(0, PETS_MOST)) {
-      try { found.push(readPet(path.join(folder, name), origin)); } catch { /* It is not offered. */ }
+      try { found.push(readPet(path.join(folder, name), origin)); }
+      catch (error) {
+        if (origin === 'user') rejected.push({ name, reason: String(error.message ?? error) });
+      }
     }
   }
   return found;

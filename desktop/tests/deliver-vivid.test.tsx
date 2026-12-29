@@ -44,6 +44,7 @@ function mount(start: Mounted = {}) {
   const held: (() => void)[] = [];
   let holding = false;
   const call = vi.fn((_method: string, params?: Record<string, unknown>) => {
+    if (_method === 'render.hdr.preview.cancel') return Promise.resolve({ ok: true, result: null });
     const preview: HdrPreview = { ...cannedPreview(params ?? {}), faults: start.faults ?? [], valid: !start.faults?.length };
     const answer = { ok: true as const, result: preview };
     return holding ? new Promise<typeof answer>(resolve => held.push(() => resolve(answer))) : Promise.resolve(answer);
@@ -164,9 +165,13 @@ describe('the panel of HDR Vivid', () => {
     panel.to(20); await wait();
     panel.to(21); await wait();
     panel.to(22); await wait();
-    expect(panel.asked().map(([, params]) => params!.frame)).toEqual([13, 20]);
+    expect(panel.asked()).toEqual([
+      ['render.hdr.preview', expect.objectContaining({ frame: 13 })],
+      ['render.hdr.preview', expect.objectContaining({ frame: 20 })],
+      ['render.hdr.preview.cancel', {}], ['render.hdr.preview.cancel', {}],
+    ]);
     await panel.answer();
-    expect(panel.asked().map(([, params]) => params!.frame)).toEqual([13, 20, 22]);
+    expect(panel.asked().filter(([method]) => method === 'render.hdr.preview').map(([, params]) => params!.frame)).toEqual([13, 20, 22]);
     // The answer to what is no longer asked was not shown; the one to what is asked is.
     expect(document.querySelector('[data-statistic="scene"] dd')!.textContent).toBe('1 · 0–119');
     panel.to(130);
@@ -180,7 +185,7 @@ describe('the panel of HDR Vivid', () => {
     const panel = mount({ value: { enabled: true } });
     fireEvent.click(radio('Per scene'));
     expect(panel.last()).toEqual({ enabled: true, statistics: 'scene' });
-    expect(screen.getByText('Per scene draws the film once more before it is written.')).toBeTruthy();
+    expect(screen.getByText('Per scene draws the video once more before it is written.')).toBeTruthy();
     await wait();
     // The scene is measured where the statistics are of scenes, and told with how many frames of it were drawn.
     expect(panel.asked().at(-1)![1]).toMatchObject({ scene: true, hdr: { vivid: { statistics: 'scene' } } });

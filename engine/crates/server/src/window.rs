@@ -908,8 +908,8 @@ impl Movement {
     #[must_use]
     pub fn device_per_canvas(map: clavilux_view::ViewportMap) -> [f64; 2] {
         [
-            f64::from(map.dest[2]) / f64::from(map.picture.0),
-            f64::from(map.dest[3]) / f64::from(map.picture.1),
+            f64::from(map.dest[2]) / f64::from(map.picture.0) / f64::from(map.ui_scale),
+            f64::from(map.dest[3]) / f64::from(map.picture.1) / f64::from(map.ui_scale),
         ]
     }
     /// Capture one control. A Polygon/Curve `Insert` also inserts its point into `base` for the
@@ -1341,8 +1341,9 @@ impl Movement {
             (u.0 * self.device[0], u.1 * self.device[1]),
             (v.0 * self.device[0], v.1 * self.device[1]),
         );
-        let share =
-            |from: f64, to: f64, inset: f64| (1.0 + (to - from) / (from - inset).max(1.0)).max(0.0);
+        let share = |from: f64, to: f64, inset: f64| {
+            (1.0 + (to - from) / (from - inset).max(1.0)).max(0.01)
+        };
         // [a, b, c, d]: x' = a x + b y, y' = c x + d y about the centre, in canvas pixels.
         let a = match self.control {
             // Uniform: the pointer's progress along its down offset.
@@ -1485,7 +1486,7 @@ impl Movement {
                     + (delta[0] * corner[0] + delta[1] * corner[1])
                         / (corner[0] * corner[0] + corner[1] * corner[1]))
                     .max(0.0);
-                self.size * (stretch - 1.0)
+                (self.size * stretch).max(1.0) - self.size
             }
             Control::Aspect(i) => {
                 let axis = AXES[usize::from(i)];

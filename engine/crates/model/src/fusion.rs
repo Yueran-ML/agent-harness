@@ -2212,7 +2212,10 @@ impl NodeKind {
             Kind::TextPlus => Self::TextPlus(Box::default()),
             Kind::MagicMask => Self::MagicMask(Box::default()),
             Kind::DepthMap => Self::DepthMap(Box::default()),
-            Kind::Relight => Self::Relight(Box::default()),
+            Kind::Relight => Self::Relight(Box::new(Relight {
+                color_lighting: true,
+                ..Relight::default()
+            })),
             Kind::ObjectRemoval => Self::ObjectRemoval(Box::default()),
         }
     }
@@ -2446,6 +2449,8 @@ impl NodeKind {
         match self {
             Self::Tracker(tracker) => return tracker.has_paths(),
             Self::PlanarTracker(planar) => return planar.has_path(),
+            Self::MagicMask(magic) => return magic.reference.is_some() || magic.mask.has_frames(),
+            Self::ObjectRemoval(removal) => return removal.plate_frame.is_some(),
             _ => {}
         }
         self.keyed()
@@ -2461,6 +2466,17 @@ impl NodeKind {
     pub fn with_key_frames(&self, to: &impl Fn(i64) -> i64) -> NodeKind {
         match self {
             Self::Tracker(tracker) => return Self::Tracker(tracker.with_key_frames(to)),
+            Self::MagicMask(magic) => {
+                let mut moved = magic.clone();
+                moved.mask.map_frames(to);
+                moved.reference = moved.reference.map(|f| to(f).max(0));
+                return Self::MagicMask(moved);
+            }
+            Self::ObjectRemoval(removal) => {
+                let mut moved = removal.clone();
+                moved.plate_frame = moved.plate_frame.map(|f| to(f).max(0));
+                return Self::ObjectRemoval(moved);
+            }
             Self::PlanarTracker(planar) => {
                 return Self::PlanarTracker(planar.with_key_frames(to));
             }
@@ -4356,7 +4372,7 @@ mod tests {
                     transform.angle = keys(&[(10, 0.0), (10, 90.0)]);
                 }
             },
-            "transform.angle",
+            "keys",
         );
         for (channel, what) in [
             "background.color.r",

@@ -316,7 +316,17 @@ fn solo(
                     .retain(|other| clip.link.is_some() && other.link == clip.link);
                 for other in &mut each.clips {
                     let (before, after) = handles_of(other, project, rate, handles);
-                    lengthen(other, rate, front.min(before), back.min(after));
+                    let before = if other.start <= clip.start {
+                        front.min(before)
+                    } else {
+                        0
+                    };
+                    let after = if other.end() >= clip.end() {
+                        back.min(after)
+                    } else {
+                        0
+                    };
+                    lengthen(other, rate, before, after);
                 }
             }
             TrackKind::Subtitle => each.cues.clear(),

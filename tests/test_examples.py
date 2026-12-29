@@ -54,9 +54,21 @@ def _bare(drawing: str) -> str:
     return re.sub(r'"[^"]*"', '""', drawing)
 
 
-def _targets(prose: str) -> list[str]:
+def _targets(prose: str, name: str = "README.md") -> list[str]:
     """Return what a text points at, in Markdown and in HTML."""
-    return re.findall(r"\]\(([^)\s]+)\)", prose) + re.findall(r'(?:href|src)="([^"]+)"', prose)
+    links = re.findall(r"\]\(([^)\s]+)\)", prose) + re.findall(r'(?:href|src)="([^"]+)"', prose)
+    if name not in READMES:
+        return links
+    # The English README is also published outside GitHub as package metadata.
+    # Only this repo's default branch maps back to checked-out paths and anchors.
+    roots = (
+        "https://github.com/Yueran-ML/agent-harness/blob/main/",
+        "https://raw.githubusercontent.com/Yueran-ML/agent-harness/main/",
+        "https://github.com/Yueran-ML/agent-harness/tree/main/",
+    )
+    return [
+        next((url[len(root) :] for root in roots if url.startswith(root)), url) for url in links
+    ]
 
 
 def _reached(name: str, target: str) -> str:
@@ -67,7 +79,7 @@ def _reached(name: str, target: str) -> str:
 
 def _files(name: str) -> list[str]:
     """Return the files of the repository that a document points at."""
-    targets = [target for target in _targets(_prose(name)) if not target.startswith("#")]
+    targets = [target for target in _targets(_prose(name), name) if not target.startswith("#")]
     return [_reached(name, target) for target in targets if not target.startswith(ADDRESS)]
 
 
@@ -82,7 +94,9 @@ def _elsewhere(name: str) -> list[str]:
         if target.startswith(ADDRESS):
             found.append(target)
         elif not target.startswith("#") and _reached(name, target) not in READMES:
-            found.append(re.sub(r"\.(zh-CN|ja)\.md$", ".md", _reached(name, target)))
+            path = re.sub(r"\.(zh-CN|ja)\.md$", ".md", _reached(name, target))
+            _, marker, anchor = target.partition("#")
+            found.append(path + marker + anchor)
     return found
 
 
@@ -253,7 +267,7 @@ def test_a_link_to_a_heading_leads_to_one() -> None:
     astray: list[str] = []
     followed = 0
     for name in DOCUMENTS:
-        for target in _targets(_prose(name)):
+        for target in _targets(_prose(name), name):
             path, sign, heading = target.partition("#")
             if sign and not target.startswith(ADDRESS):
                 followed += 1

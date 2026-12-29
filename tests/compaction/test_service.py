@@ -1051,7 +1051,10 @@ async def test_after_two_failures_in_a_row_it_is_not_tried_again_until_one_succe
     # Each of the two failures left the turn to go on. The fifth turn tries nothing.
     assert [(why, o.error) for why, o in attempts(agent) if o is not None] == [
         ("pressure", "AUTH: no such key"),
-        ("pressure", "AUTH: no such key"),
+        (
+            "pressure",
+            "AUTH: no such key. Automatic compaction is paused. Use /compact to try again.",
+        ),
     ]
     assert harness.model.remaining == 0
     assert agent.session.messages[-1] == assistant("Five.")
@@ -1082,7 +1085,11 @@ async def test_a_conversation_of_which_nothing_can_go_is_left_alone_after_two_tr
     # One message is nearly all there is, and it is what the model is asked about.
     assert [(why, o.error) for why, o in attempts(agent) if o is not None] == [
         ("pressure", "nothing of this conversation can go"),
-        ("pressure", "nothing of this conversation can go"),
+        (
+            "pressure",
+            "nothing of this conversation can go. Automatic "
+            "compaction is paused. Use /compact to try again.",
+        ),
     ]
     assert sums(harness) == []
     assert agent.session.messages[-1] == assistant("Three.")
@@ -1262,8 +1269,8 @@ async def test_a_conversation_that_the_model_refuses_as_too_long_is_made_shorter
 @pytest.mark.parametrize(
     ("failure", "summed_up"),
     [
-        # Of sixty thousand tokens, 9600 stay: nine of the twelve turns, as the service counts.
-        (TOO_LONG, 4),
+        # With no sizing details a refusal retains at most one quarter of the request.
+        (TOO_LONG, 18),
         # The service says that the request was four thousand too many, most of them room for
         # the reply. That and the headroom is more than the whole conversation, so all of it
         # goes but what the model is asked about.
@@ -1402,7 +1409,10 @@ async def test_a_refusal_is_followed_by_an_attempt_also_after_two_failures(
 
     assert [(why, o.error) for why, o in attempts(agent) if o is not None] == [
         ("pressure", "AUTH: no such key"),
-        ("pressure", "AUTH: no such key"),
+        (
+            "pressure",
+            "AUTH: no such key. Automatic compaction is paused. Use /compact to try again.",
+        ),
         ("overflow", None),
     ]
     assert agent.session.messages[-1] == assistant("Four.")

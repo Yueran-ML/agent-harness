@@ -1,6 +1,6 @@
 /**
  * The Tracker Controls of the Fairlight viewer: Audio Panning to Video (Reference Manual 20, pp. 3893, 3900–3903; spec of the video AI
- * round, §14.7, §17.1), where a person or an object followed in the viewer writes the pan automation of the track of sound chosen.
+ * round, §14.7, §17.1), where a person or an object followed in the viewer writes the pan automation of the audio track chosen.
  *
  * - **The controls** lie along the lower edge of the viewer, where the page mounts them while Show Tracker Controls of the viewer's
  *   tools menu is on: Auto; L–R and F–B, the pans written (F–B only while Auto is off: Front–Back is written by hand, p. 3902); Track,
@@ -9,7 +9,7 @@
  * - **The Tracker Object** is drawn on the picture by the engine (`view.overlay`), as the page can draw nothing over the viewer, which
  *   is the engine's own window: a crosshair, in a box while Auto is on (the Auto Tracker Object, p. 3902). While it shows, the view
  *   takes the pointer (`view.pointer`): a press on it, or anywhere with Alt (Option-click, p. 3903), puts it where the pointer is, and a
- *   drag moves it. It shows only while a track of sound is chosen (the note of p. 3903); else the controls say why.
+ *   drag moves it. It shows only while a audio track is chosen (the note of p. 3903); else the controls say why.
  * - **Auto** asks the job `audio_pan` (PROTOCOL.md, "Audio Panning to Video"): the chosen track over the timeline's In to Out, the
  *   Tracker Object's place at In in shares of the picture. Where the playhead is not at In, Track puts it there first, for the object to
  *   be put on what it is to follow at that frame, and asks nothing. Without In and Out nothing is tracked, and the controls say so.
@@ -37,7 +37,7 @@ export interface PanTrackerProps {
   ctx: AiContext;
   /** The timeline that the viewer shows. */
   timeline: string;
-  /** The track of sound whose pan is written: the one chosen, or null where none of sound is (the controls then say why). */
+  /** The audio track whose pan is written: the one chosen, or null where none of sound is (the controls then say why). */
   track: string | null;
   /** The frame of the timeline at the playhead. */
   frame: number;
@@ -93,7 +93,7 @@ export function sampleOfFrame(frame: number, rate: Rate, scale: number): number 
   return Math.floor((frame * scale * rate.den) / rate.num);
 }
 
-/** The track of sound `track` of `timeline`, where it is one. */
+/** The audio track `track` of `timeline`, where it is one. */
 export function soundTrackOf(timeline: Timeline, track: string | null): ClipTrack | null {
   if (track === null) return null;
   const found = timeline.tracks.find(each => each.id === track);
@@ -101,7 +101,7 @@ export function soundTrackOf(timeline: Timeline, track: string | null): ClipTrac
 }
 
 /**
- * The operation that writes a point of `value` at frame `frame` on the lane `path` of the track of sound `track` of `timeline`: the lane
+ * The operation that writes a point of `value` at frame `frame` on the lane `path` of the audio track `track` of `timeline`: the lane
  * set where the track has none, a lane of the one point; else a splice that puts the point among the others by its time, in place of the
  * last one at that time. The point is at the sample where the frame starts, of the lane's scale (the timeline's sample rate for a new
  * lane), as the engine's own points are.
@@ -202,6 +202,7 @@ export function PanTracker({ ctx, timeline, track, frame, range }: PanTrackerPro
   const [dragged, setDragged] = useState(false);
   const [coordinates, setCoordinates] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
   const [ending, setEnding] = useState<Ending>(null);
   /** A sentence said of what was just done (the playhead put at In; a point that could not be written), until the next change. */
@@ -333,11 +334,12 @@ export function PanTracker({ ctx, timeline, track, frame, range }: PanTrackerPro
     && (each.job === asked || (each.kind === 'audio_pan' && timelineOfJob(each) === timeline)));
 
   const trackIt = () => {
-    if (shown === null || sound === null || range === null) return;
+    if (starting || running || shown === null || sound === null || range === null) return;
+    setStarting(true);
     setEnding(null);
     if (frame !== range[0]) {
       callEngine(ctx.bridge, 'transport.seek', { monitor: 'timeline', frame: range[0] }, { expectedSession: ctx.session })
-        .then(() => setSaid('The playhead is at In now: put the Tracker Object on what it is to follow, then press Track.'), () => {});
+        .then(() => setSaid('The playhead is at In now: put the Tracker Object on what it is to follow, then press Track.'), () => ctx.onProblem(words.label.studio.panSeekFail)).finally(() => setStarting(false));
       return;
     }
     setSaid(null);
@@ -345,7 +347,7 @@ export function PanTracker({ ctx, timeline, track, frame, range }: PanTrackerPro
       if (id === null) return;
       mine.current = id;
       setAsked(id);
-    });
+    }).finally(() => setStarting(false));
   };
 
   const turnAuto = () => {
@@ -355,7 +357,7 @@ export function PanTracker({ ctx, timeline, track, frame, range }: PanTrackerPro
   };
 
   const sentence = ((): string => {
-    if (!showing) return hints['Choose a track of sound to write its pan.'];
+    if (!showing) return hints['Choose an audio track to write its pan.'];
     if (said !== null) return hints[said];
     if (ending !== null) return 'pan' in ending ? hints[ending.pan] : videoHints[reasonHint(ending.reason)];
     if (!auto) return hints['Each move of the Tracker Object writes a point at the playhead.'];
@@ -374,7 +376,7 @@ export function PanTracker({ ctx, timeline, track, frame, range }: PanTrackerPro
     <button type="button" aria-pressed={!auto && axes.frontBack} disabled={auto} title={auto ? fbNote : labels['Front–Back pan']}
       onClick={() => { setAxes(old => ({ ...old, frontBack: !old.frontBack })); setSaid(null); }} data-test="pan-tracker-fb">{labels['F–B']}</button>
     {auto && (running === undefined
-      ? <button type="button" disabled={!showing || range === null} onClick={trackIt} data-test="pan-tracker-track">{labels.Track}</button>
+      ? <button type="button" disabled={starting || !showing || range === null} onClick={trackIt} data-test="pan-tracker-track">{starting ? words.label.studio.jobStarting : labels.Track}</button>
       : <>
         <span className="caption" data-test="pan-tracker-share">{labels.Tracking} {Math.round(running.share * 100)} %</span>
         <button type="button" disabled={running.cancelling} onClick={() => ctx.jobs.cancel(running.job)} data-test="pan-tracker-stop">{labels.Stop}</button>

@@ -932,6 +932,7 @@ def attribute(value: object, name: str, where: Where) -> object:
     available = ", ".join(sorted((*methods, *attributes))) or "none"
     raise ScriptError(
         "AttributeError",
-        f"{type_name(value)} has no method {name[:64]}. It has: {available}",
+        f"{type_name(value)} has no method {name[:64]}. It has: {available}. "
+        f'Use value["{name[:64]}"] for a dict key.',
         where,
     )

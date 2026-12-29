@@ -32,6 +32,7 @@ __all__ = [
     "COMMANDS",
     "SWITCH",
     "Command",
+    "CommandReply",
     "Commands",
     "Opener",
     "Switch",
@@ -45,6 +46,18 @@ name = "commands"
 logger = logging.getLogger(__name__)
 
 _MARK = "/"
+
+
+class CommandReply(str):
+    """A terminal message with optional fields for graphical clients."""
+
+    result: dict[str, object]
+
+    def __new__(cls, message: str, **fields: object) -> "CommandReply":
+        """Attach structured fields to a command response."""
+        reply = super().__new__(cls, message)
+        reply.result = fields
+        return reply
 
 
 @dataclass(frozen=True, slots=True)

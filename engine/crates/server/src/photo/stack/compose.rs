@@ -88,6 +88,8 @@ pub(super) struct Run<'s> {
     pub shape: Shape,
     /// Whether a tile, a set or an analysis could not be read.
     pub missing: bool,
+    pub problem: Option<Fault>,
+    requested: Option<(&'static str, Hash)>,
     /// Whether the key of the picture now was asked for, and what it was.
     asked: bool,
     key: Option<String>,
@@ -100,6 +102,8 @@ impl<'s> Run<'s> {
             cache,
             shape,
             missing: false,
+            problem: None,
+            requested: None,
             asked: false,
             key: None,
         }
@@ -107,6 +111,16 @@ impl<'s> Run<'s> {
 
     /// The set of `hash`, of `format`, where it can be read.
     pub(super) fn set(&mut self, hash: &Hash, format: Format) -> Option<Arc<TileSet>> {
+        if !self.missing {
+            self.requested = Some((
+                if format == Format::R8 {
+                    "mask"
+                } else {
+                    "pixels"
+                },
+                hash.clone(),
+            ));
+        }
         self.cache.set(self.store, hash, format, &mut self.missing)
     }
 
@@ -124,6 +138,9 @@ impl<'s> Run<'s> {
 
     /// The field of a liquify layer, where it can be read.
     pub(super) fn field(&mut self, hash: &Hash) -> Option<Arc<Field>> {
+        if !self.missing {
+            self.requested = Some(("warp field", hash.clone()));
+        }
         self.cache.field(self.store, hash, &mut self.missing)
     }
 
@@ -133,6 +150,9 @@ impl<'s> Run<'s> {
         let Some(hash) = analysis else {
             return false;
         };
+        if !self.missing {
+            self.requested = Some(("analysis", hash.clone()));
+        }
         let Some(key) = self.cache.analysis_key(self.store, hash, &mut self.missing) else {
             return false;
         };
@@ -296,7 +316,17 @@ pub(super) fn layers(
     place: Place,
 ) -> Result<Plane<[f32; 4]>, Fault> {
     for layer in layers {
+        run.requested = None;
         c = done(run, doing, layer, c, place)?;
+        if run.missing && run.problem.is_none() {
+            run.problem = Some(
+                run.requested
+                    .take()
+                    .map_or_else(super::unread, |(what, hash)| {
+                        super::unread_of(layer, what, &hash)
+                    }),
+            );
+        }
     }
     Ok(c)
 }

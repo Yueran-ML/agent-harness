@@ -325,23 +325,20 @@ async def test_a_migration_given_up_after_the_engine_took_it_is_not_made_twice(
         assert await migrate(workspace, engine, tools=tools) == []
 
 
-async def test_a_migration_that_was_undone_is_made_again_and_says_so(
+async def test_a_migration_that_was_undone_stays_undone(
     old_project: tuple[Path, Tools],
 ) -> None:
     workspace, tools = old_project
     async with await Engine.attach(workspace / ".clavilux/studio", program=real_engine()) as engine:
         (first,) = await migrate(workspace, engine, tools=tools)
         await engine.undo()
-        (second,) = await migrate(workspace, engine, tools=tools)
+        assert await migrate(workspace, engine, tools=tools) == []
         _, project = await engine.project()
         marker = json.loads((workspace / "Old Film/migrated.json").read_text(encoding="utf-8"))
 
-        assert [timeline["id"] for timeline in project["timelines"]] == [second["timeline"]]
-        assert marker["timeline"] == second["timeline"]
-        assert any(
-            f"timeline {first['timeline']}" in warning and "no longer" in warning
-            for warning in second["warnings"]
-        )
+        assert project["timelines"] == []
+        assert marker["timeline"] == first["timeline"]
+        assert (workspace / "Old Film").is_dir()
         assert await migrate(workspace, engine, tools=tools) == []
 
 

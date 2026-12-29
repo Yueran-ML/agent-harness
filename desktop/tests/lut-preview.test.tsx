@@ -60,7 +60,7 @@ async function studio(project = projectOf()) {
 async function choose(option: 'Live Preview' | 'Thumbnail and Viewer' | 'Thumbnail Only' | 'Off') {
   fireEvent.click(screen.getByRole('button', { name: 'LUT browser options' }));
   if (option !== 'Live Preview') fireEvent.click(screen.getByRole('menuitem', { name: 'Hover Scrub Preview' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: option }));
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: option }));
   await settle();
 }
 

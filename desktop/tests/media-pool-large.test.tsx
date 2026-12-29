@@ -14,12 +14,13 @@ import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import type { Messages } from '../src/messages/en';
 import { MediaPool } from '../src/studio/MediaPool';
-import { applyOp, type Bin, type EngineAnswer, type Media, type Op, type Project } from '../src/studio/engine';
+import { applyOp, type Bin, type EngineAnswer, type EngineEvent, type Media, type Op, type Project } from '../src/studio/engine';
 import { kindOf } from '../src/studio/media/columns';
 import { MEDIA_DRAG } from '../src/studio/media/drag';
 import { largeBin } from '../src/studio/media/largeBin';
 import { SEARCH_DELAY_MS } from '../src/studio/media/search';
 import { likeABrowser } from './mounted';
+import { expectRendererRequest } from './rendererRequests';
 
 const ROW = 28;
 const HEADS = 26;
@@ -31,6 +32,8 @@ function pool(items: Media[], bins: Bin[] = [], given: { grid?: boolean; words?:
   const call = vi.fn<(...args: any[]) => Promise<EngineAnswer>>();
   // The pictures asked for and not yet answered: each is answered when the test says so.
   const pictures: (() => void)[] = [];
+  const listeners = new Set<(event: EngineEvent) => void>();
+  const onEvent = (listener: (event: EngineEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
   function Harness() {
     const [project, setProject] = useState<Project>({ schema: 6, groups: [], next_id: 100_000, media: items, bins, timelines: [] });
     call.mockImplementation(async (method, params) => {
@@ -45,11 +48,11 @@ function pool(items: Media[], bins: Bin[] = [], given: { grid?: boolean; words?:
       throw new Error(method);
     });
     const drawn = <MediaPool media={project.media} bins={project.bins} timelines={project.timelines} proxies={{}} loaded={null}
-      bridge={{ call, onEvent: () => () => {} }} session={1} onImport={() => {}} onLoad={() => {}} onMakeAgain={() => {}} initialGrid={given.grid} />;
+      bridge={{ call, onEvent }} session={1} onImport={() => {}} onLoad={() => {}} onMakeAgain={() => {}} initialGrid={given.grid} />;
     return given.words ? <Words.Provider value={given.words}>{drawn}</Words.Provider> : drawn;
   }
   render(<Harness />);
-  return { call, pictures };
+  return { call, pictures, tell: (event: EngineEvent) => act(() => { for (const listener of listeners) listener(event); }) };
 }
 
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-test="pool-item"]')];
@@ -84,6 +87,28 @@ beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('the rows of a large bin', () => {
+  it('keeps a shared icon for each media type when a search replaces the visible rows', () => {
+    vi.useFakeTimers();
+    const media = largeBin({ count: 5000 });
+    pool(media);
+    const defs = scroller().querySelector('defs')!;
+    const check = () => {
+      expect(rows().length).toBeGreaterThan(0);
+      for (const item of rows()) {
+        const source = media.find(each => each.id === item.dataset.media)!;
+        const kind = source.facts.video?.still ? 'still' : source.facts.video ? 'video' : 'audio';
+        const href = item.querySelector('.pool-cell-name > svg > use')!.getAttribute('href')!;
+        expect(href.endsWith(`-${kind}`)).toBe(true);
+        expect(defs.contains(document.getElementById(href.slice(1)))).toBe(true);
+      }
+    };
+    check();
+    openSearch();
+    type(media[3000].name);
+    expect(row(media[3000].id)).not.toBeNull();
+    check();
+  });
+
   it.each([5000, 20_000])('are drawn only in and near the view, of a bin of %i media, as a list and as cards', (count) => {
     pool(largeBin({ count }));
     expect(rows().length).toBeGreaterThan(0);
@@ -110,6 +135,23 @@ describe('the rows of a large bin', () => {
     scrollTo(end(20_000));
     expect(row('m20000').style.top).toBe(`${19_999 * ROW}px`);
     expect(rows().length).toBeLessThanOrEqual(50);
+  });
+
+  it('keeps the category control anchored as metadata columns scroll into view', () => {
+    pool(largeBin({ count: 5000 }));
+    const category = row('m1').querySelector('[data-column="sound"]')!;
+    const last = () => row('m1').querySelector('[data-column="file"]');
+    expect(category).not.toBeNull();
+    expect(last()).toBeNull();
+    const scroll = scroller();
+    scroll.scrollLeft = Number.parseInt(scroll.style.getPropertyValue('--pool-table'), 10) - VIEW / 2;
+    fireEvent.scroll(scroll);
+    expect(last()).not.toBeNull();
+    expect(row('m1').querySelector('[data-column="sound"]')).toBe(category);
+    scroll.scrollLeft = 0;
+    fireEvent.scroll(scroll);
+    expect(last()).toBeNull();
+    expect(row('m1').querySelector('[data-column="duration"]')).not.toBeNull();
   });
 
   it('tell where each stands among all, for a reader that sees only those drawn', () => {
@@ -259,7 +301,7 @@ describe('what is chosen in a large bin', () => {
     const { call } = pool(largeBin({ count: 5000 }));
     fireEvent.keyDown(row('m1'), { key: 'a', ctrlKey: true });
     fireEvent.contextMenu(row('m3'), { clientX: 40, clientY: 40 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh media info' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Media Info' }));
     await settle();
     const asked: string[] = call.mock.calls.find(([method]) => method === 'media.refresh')![1].ids;
     expect(asked).toHaveLength(5000);
@@ -531,5 +573,58 @@ describe('the pictures of a large bin', () => {
     expect(document.querySelectorAll('[data-test="pool-item"] img').length).toBeGreaterThan(0);
     expect(heights().slice(0, before.length)).toEqual(before);
     expect(list().style.height).toBe(`${2500 * 163}px`);
+  });
+});
+
+describe.each([
+  { label: 'make-multicam', rpc: 'multicam.create', start: 'multicam-create', kind: 'multicam', cancel: 'multicam-sync-cancel' },
+  { label: 'auto-sync-audio', rpc: 'media.auto_sync_audio', start: 'auto-sync-run', kind: 'auto-sync', cancel: 'auto-sync-cancel' },
+])('syncing from the media pool ($rpc)', ({ label, rpc, start, kind, cancel }) => {
+  const button = (name: string) => document.querySelector<HTMLButtonElement>('[data-test="' + name + '"]')!;
+  const open = () => {
+    const state = pool(few());
+    fireEvent.keyDown(row('m1'), { key: 'a', ctrlKey: true });
+    fireEvent.contextMenu(row('m1'), { clientX: 20, clientY: 20 });
+    fireEvent.click(button('menu-' + label));
+    return state;
+  };
+  it('reports unsynced sources by name and reason', async () => {
+    const { call } = open();
+    if (kind === 'multicam') fireEvent.click(screen.getByRole('checkbox', { name: 'Match camera' }));
+    call.mockResolvedValueOnce({ ok: true, result: { synced: [], unsynced: [{ media: 'm2', reason: 'no_timecode' }] } });
+    fireEvent.click(button(start));
+    await settle();
+    const params = call.mock.calls.find(([method]) => method === rpc)![1];
+    expectRendererRequest(rpc, params);
+    expect(params).toMatchObject({ media: expect.arrayContaining(['m1', 'm2', 'm3', 'm4']),
+      ...(kind === 'multicam' ? { sync: 'timecode', angle_names: 'sequential', name: 'Multicam 1', bin: null } : { by: 'timecode', audio: 'append' }) });
+    expect(button(kind + '-unsynced').textContent).toContain('Street');
+    expect(button(kind + '-unsynced').textContent).toContain('No timecode');
+    fireEvent.click(button(kind + '-done'));
+    expect(button(kind + '-unsynced')).toBeNull();
+  });
+  it('leaves the dialog editable after a refusal', async () => {
+    const { call } = open();
+    call.mockResolvedValueOnce({ ok: false, error: { code: -32001, message: 'Unreadable recording', data: null } });
+    fireEvent.click(button(start));
+    await settle();
+    expect(button(kind + '-refused').textContent).toContain('Unreadable recording');
+    expect(button(start).disabled).toBe(false);
+  });
+  it('keeps the action disabled until the engine acknowledges cancellation', async () => {
+    const { call, tell } = open();
+    fireEvent.change(button(kind === 'multicam' ? 'multicam-sync' : 'auto-sync-by'), { target: { value: kind === 'multicam' ? 'sound' : 'waveform' } });
+    call.mockResolvedValueOnce({ ok: true, result: { job: 'job-7' } });
+    fireEvent.click(button(start));
+    await settle();
+    expect(button(start).disabled).toBe(true);
+    call.mockResolvedValueOnce({ ok: true, result: {} });
+    fireEvent.click(button(cancel));
+    expect(call).toHaveBeenCalledWith('sync.cancel', { job: 'job-7' }, { expectedSession: 1 });
+    expect(button(start).disabled).toBe(true);
+    tell({ kind: 'notification', session: 1, method: 'sync.analysis', params: { job: 'job-7', state: 'cancelled' } });
+    await settle();
+    expect(button(start).disabled).toBe(false);
+    expect(button(cancel)).toBeNull();
   });
 });

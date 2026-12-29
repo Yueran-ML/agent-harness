@@ -49,7 +49,7 @@ describe('the balance in the settings', () => {
     await drawn();
     expect(balance.mock.calls).toEqual([['deepseek']]);
     expect(one('balance').dataset.kind).toBe('known');
-    expect(one('balance-amount').textContent).toBe('DeepSeek: ¥110.00 left, of which ¥100.00 paid in and ¥10.00 given.');
+    expect(one('balance-amount').textContent).toBe('DeepSeek: CNY 110.00 left, of which CNY 100.00 paid in and CNY 10.00 given.');
     expect(marked('balance-cannot-pay')).toEqual([]);
   });
 
@@ -81,7 +81,7 @@ describe('the balance in the settings', () => {
     rerender(<Words.Provider value={messagesFor('en')}><BalanceLine service="moonshot" /></Words.Provider>);
     await act(async () => {});
     await act(async () => first.release({ ...KNOWN, balances: [{ currency: 'CNY', total: '1.00' }] }));
-    expect(one('balance-amount').textContent).toContain('¥110.00');
+    expect(one('balance-amount').textContent).toContain('CNY 110.00');
   });
 
   it('says that an account cannot pay, or names no money', async () => {
@@ -121,7 +121,7 @@ describe('the balance in the settings', () => {
   it('speaks Chinese', async () => {
     shell();
     await drawn('deepseek', 'zh-CN');
-    expect(one('balance-amount').textContent).toBe('DeepSeek 账户余额 ¥110.00，其中充值 ¥100.00，赠送 ¥10.00。');
+    expect(one('balance-amount').textContent).toBe('DeepSeek 账户余额 CNY 110.00，其中充值 CNY 100.00，赠送 CNY 10.00。');
     expect(one('balance-again').textContent).toBe('查询余额');
   });
 });

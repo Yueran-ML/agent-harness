@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useWords } from '../../app/locale';
+import { clipShortcuts } from './editKeys';
 import type { Key } from '../../app/keys';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type Timeline } from '../engine';
@@ -50,6 +52,11 @@ interface Options {
   marks: Marks;
   targets: Targets;
   pending: boolean;
+  fairlight?: boolean;
+  nonClip?: boolean;
+  empty?: () => void;
+  waiting?: () => void;
+  cutting?: (busy: boolean, done?: boolean) => void;
   apply: (transaction: Transaction) => Promise<boolean>;
   problem: (error: unknown) => void;
   copied?: (ids: readonly string[]) => boolean;
@@ -59,6 +66,7 @@ const NO_GHOSTS: ClipboardPlacement[] = [];
 /** Shared by Edit/Cut/Fairlight. Every mutation still goes through the timeline's edit queue. */
 export function useClipClipboard(options: Options) {
   const t = useFairlightText();
+  const labels = useWords().label.studio;
   const store = useMemo(() => storeFor(options.bridge), [options.bridge]);
   const saved = useSyncExternalStore(store.subscribe, store.read);
   const [reading, setReading] = useState(false);
@@ -91,7 +99,7 @@ export function useClipClipboard(options: Options) {
     const state = now.current;
     const ids = context && !state.selected.includes(context) ? [context] : [...state.selected];
     const all = state.timeline?.tracks.flatMap(track => track.kind === 'subtitle' ? [] : track.clips.map(clip => ({ track, clip }))) ?? [];
-    const range = !side && state.marks.in !== null && state.marks.out !== null && state.marks.in < state.marks.out
+    const range = !side && ids.length === 0 && !state.nonClip && state.marks.in !== null && state.marks.out !== null && state.marks.in < state.marks.out
       ? { from: state.marks.in, to: state.marks.out } : undefined;
     const target = new Set([state.targets.audio_track, state.targets.video_track]);
     let chosen = all.filter(({ track, clip }) => ids.length ? ids.includes(clip.id) : Boolean((side || range) && target.has(track.id) && !track.locked));
@@ -102,6 +110,7 @@ export function useClipClipboard(options: Options) {
     if (range)
       chosen = chosen.filter(({ clip }) => clip.start < range.to && clip.start + clip.length > range.from);
     return {
+      start: chosen.reduce((first, { clip }) => Math.min(first, Math.max(clip.start, range?.from ?? 0)), Infinity),
       clips: chosen.map(({ clip }) => clip.id), range: side && chosen.length
         ? {
           from: side === 'head' ? Math.min(...chosen.map(({ clip }) => clip.start)) : state.frame,
@@ -116,11 +125,13 @@ export function useClipClipboard(options: Options) {
     const ticket = ++request.current;
     const valid = () => live.current && ticket === request.current && state.session === now.current.session && state.timeline?.id === now.current.timeline?.id;
     active.current = true;
+    let done = false;
+    if (cut) state.cutting?.(true);
     setReading(true);
     try {
       const result = await callEngine(state.bridge, 'clips.copy', {
         timeline: state.timeline.id, revision: state.revision,
-        clips: chosen.clips, at: state.frame, ...chosen.range, linked: state.linked, grouped: true
+        clips: chosen.clips, at: state.fairlight || side ? state.frame : chosen.start, ...chosen.range, linked: state.linked, grouped: true
       }, { expectedSession: state.session });
       if (!valid())
         return;
@@ -136,8 +147,8 @@ export function useClipClipboard(options: Options) {
       store.write({
         session: state.session, clipboard: result.clipboard, shift: 0, visible: true
       });
-      if (!cut)
-        state.copied?.(chosen.clips);
+      done = true;
+      state.copied?.(cut ? [] : chosen.clips);
     }
     catch (error) {
       if (valid())
@@ -145,6 +156,7 @@ export function useClipClipboard(options: Options) {
     }
     finally {
       if (ticket === request.current) {
+        if (cut) state.cutting?.(false, done);
         active.current = false;
         if (live.current)
           setReading(false);
@@ -186,14 +198,22 @@ export function useClipClipboard(options: Options) {
     }
     if (key.alt)
       return false;
+    if ((active.current || options.pending) && ['c', 'x', 'v'].includes(key.key.toLowerCase())) {
+      options.waiting?.();
+      return true;
+    }
     switch (key.key.toLowerCase()) {
       case 'c':
       case 'x':
-        if (!selection().clips.length)
-          return false;
+        if (!selection().clips.length) {
+          store.write(null);
+          options.empty?.();
+          return true;
+        }
         void copy(key.key.toLowerCase() === 'x');
         return true;
       case 'v':
+        if (options.nonClip) { options.empty?.(); return true; }
         if (!current)
           return false;
         void paste();
@@ -203,16 +223,28 @@ export function useClipClipboard(options: Options) {
   };
   const items = (context?: string): TrackMenu['items'] => {
     const blocked = reading || options.pending;
+    const { clips, range } = selection(context);
+    const remove = (ripple: boolean) => {
+      const state = now.current;
+      if (!state.timeline || state.timeline.id !== options.timeline?.id || state.revision !== options.revision
+        || state.pending || active.current || !clips.length || range) return;
+      void state.apply({ revision: state.revision, ops: [{
+        edit: ripple ? 'ripple_delete' : 'lift', timeline: state.timeline.id, clips,
+        linked: state.linked, ...(state.timeline.track_groups?.length ? { grouped: true } : {}),
+      }] });
+    };
     return [
       {
-        id: 'cut-clips', label: t('Cut'), disabled: blocked || !selection(context).clips.length, run: () => void copy(true, context)
+        id: 'cut-clips', keys: clipShortcuts.cut, label: t('Cut'), disabled: blocked || !selection(context).clips.length, run: () => void copy(true, context)
       },
       {
-        id: 'copy-clips', label: t('Copy'), disabled: blocked || !selection(context).clips.length, run: () => void copy(false, context)
+        id: 'copy-clips', keys: clipShortcuts.copy, label: t('Copy'), disabled: blocked || !selection(context).clips.length, run: () => void copy(false, context)
       },
       {
-        id: 'paste-clips', label: t('Paste'), disabled: blocked || !current || !placement, run: () => void paste()
+        id: 'paste-clips', keys: clipShortcuts.paste, label: t('Paste'), disabled: blocked || !current || !placement, run: () => void paste()
       },
+      { id: 'lift-clips', keys: clipShortcuts.lift, label: labels.keepGap, disabled: blocked || !!range || !clips.length, run: () => remove(false) },
+      { id: 'ripple-clips', keys: clipShortcuts.ripple, label: labels.closeGap, disabled: blocked || !!range || !clips.length, run: () => remove(true) },
       ...(['head', 'tail'] as const).flatMap(side => [
         {
           id: `cut-${side}`, label: t(side === 'head' ? 'Cut Head' : 'Cut Tail'), disabled: blocked || !selection(context, side).clips.length, run: () => void copy(true, context, side)

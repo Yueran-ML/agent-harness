@@ -999,7 +999,7 @@ impl Node for Eq {
                 *mix = self.advance(index, n, eq_on, &lanes[index]);
             }
             for ((output, input), past) in output.iter_mut().zip(input).zip(&mut self.past) {
-                let mut x = f64::from(input[n]);
+                let mut x = super::common::finite(input[n]);
                 for ((band, past), mix) in self.bands[..count].iter().zip(past).zip(&mixes) {
                     x = band.tick(past, x, *mix);
                 }

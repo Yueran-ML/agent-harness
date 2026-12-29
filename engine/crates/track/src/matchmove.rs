@@ -489,10 +489,12 @@ pub fn solve(trackers: &[Tracker<'_>], settings: &Settings) -> Vec<Option<Soluti
     .unwrap_or(mean);
     let enabled = settings.components();
     let mut turn = 0.0_f64;
+    let mut zoom = 1.0_f64;
     // Forwards from the reference frame, then backwards from it.
     for frame in (reference..count).chain((0..reference).rev()) {
         if frame + 1 == reference {
             turn = 0.0;
+            zoom = 1.0;
         }
         let Some((mut motion, used)) = fitted(trackers, &start, frame, pivot) else {
             continue;
@@ -506,6 +508,24 @@ pub fn solve(trackers: &[Tracker<'_>], settings: &Settings) -> Vec<Option<Soluti
             let turns = ((turn - motion.rotate) / TAU).round();
             motion.rotate += turns * TAU;
             turn = motion.rotate;
+            zoom = motion.zoom;
+        } else if let Some((from, to)) = trackers
+            .iter()
+            .zip(&start)
+            .find_map(|(tracker, &origin)| Some((origin?, tracker.at(frame)?)))
+        {
+            // With just one surviving point only translation is measurable.
+            // Hold the last orientation and scale around the original pivot.
+            let held = Motion {
+                rotate: turn,
+                zoom,
+                ..Motion::IDENTITY
+            };
+            let predicted = held.matrix(pivot).apply(from);
+            motion.rotate = turn;
+            motion.zoom = zoom;
+            motion.pan = to[0] - predicted[0];
+            motion.tilt = to[1] - predicted[1];
         }
         out[frame] = Some(Solution {
             motion: motion.masked(enabled),

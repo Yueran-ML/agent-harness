@@ -163,6 +163,29 @@ async def test_event_identity_survives_restart_and_never_moves_to_a_new_task(
     assert task.money == {"USD": 4}
 
 
+async def test_compaction_retains_identity_price_basis_and_owner(tmp_path: Path) -> None:
+    store = TaskSpendStore(tmp_path)
+    for index in range(32):
+        await charge(store, 0.25, seq=index)
+    await charge(store, 0, seq=32, unknown=True)
+    state = tmp_path / "workflow-spending" / "state.json"
+    data = json.loads(state.read_text(encoding="utf-8"))
+    assert len(data["events"]["child"]) == 2
+    assert len(data["compacted"]["child"]) == 31
+    restarted = TaskSpendStore(tmp_path)
+    later = SpendScope("parent", 5, "chain-a")
+    await charge(restarted, 100, scope=later, seq=19)
+    assert (await restarted.snapshot(later))[1].money == {}
+    assert (await restarted.snapshot(SCOPE))[0].unknown
+    await charge(restarted, 1, scope=later, seq=32)
+    chain, task, fallback = await restarted.allowance(SCOPE, CAPS, {})
+    assert not chain.unknown
+    assert chain.money == task.money == {"USD": 9.0}
+    assert fallback == (0, 33)
+    async with await restarted.claim(SCOPE, CAPS, {}, 100) as permit:
+        assert permit.allowance == (chain, task, fallback)
+
+
 async def test_task_caps_span_new_runs_and_chains_while_chain_caps_span_new_tasks(
     tmp_path: Path,
 ) -> None:

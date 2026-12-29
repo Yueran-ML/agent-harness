@@ -71,9 +71,10 @@ describe('the words of the jobs', () => {
       'Queued', 'Reading the picture', 'Running the model', 'Faces', 'People', 'Parts', 'Filling', 'Writing',
     ]);
     expect([jobStageLabel('tiling'), jobStageLabel('constructor')]).toEqual([null, null]);
-    expect([outcomeLabel('done'), outcomeLabel('cancelled'), outcomeLabel('failed')]).toEqual(['Done', 'Cancelled', 'Failed']);
+    expect([outcomeLabel('done'), outcomeLabel('cancelled'), outcomeLabel('failed')]).toEqual(['Done', 'Canceled', 'Failed']);
     const reasons = ['stale', 'model', 'cancelled', 'missing_pixels', 'pixels_format', 'pixels_size', 'layer_locked', 'layer_media', 'too_large',
-      'not_yet', 'pointer', 'photo', 'licence_missing'];
+      'not_yet', 'pointer', 'photo', 'licence_missing', 'red_eye', 'source', 'selection', 'empty', 'no_skin',
+      'model_runtime', 'model_memory', 'model_invalid', 'model_io', 'model_run'];
     const said = reasons.map(reasonHint);
     expect(said.filter(each => each === OTHER_REASON)).toEqual([]);
     expect(new Set(said).size).toBe(reasons.length);
@@ -82,7 +83,7 @@ describe('the words of the jobs', () => {
     for (const catalogue of [en, zhCN, ja]) {
       const hints = catalogue.hint.studio.photoJobs;
       for (const hint of [...Object.values(REASON_HINTS), OTHER_REASON] as JobHint[]) expect(hints[hint], hint).toBeTruthy();
-      for (const label of [...kinds.map(jobKindLabel), 'Queued', 'Cancel', 'Done', 'Cancelled', 'Failed'] as (keyof typeof catalogue.label.studio.photoJobs)[]) {
+      for (const label of [...kinds.map(jobKindLabel), 'Queued', 'Cancel', 'Done', 'Canceled', 'Failed'] as (keyof typeof catalogue.label.studio.photoJobs)[]) {
         expect(catalogue.label.studio.photoJobs[label], label).toBeTruthy();
       }
     }
@@ -244,7 +245,7 @@ describe('a job that a tool started', () => {
     expect((one('photo-job-cancel') as HTMLButtonElement).disabled).toBe(true);
     given.tell(finished('pj3', 'cancelled', { kind: 'remove', reason: 'cancelled' }));
     expect(one('photo-job').dataset.outcome).toBe('cancelled');
-    expect(one('photo-job-outcome').textContent).toBe(en.label.studio.photoJobs.Cancelled);
+    expect(one('photo-job-outcome').textContent).toBe(en.label.studio.photoJobs.Canceled);
     expect(marked('photo-job-why')).toEqual([]);
   });
 });

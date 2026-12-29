@@ -399,11 +399,15 @@ pub fn coarse(
     if a.len().min(b.len()) < FEWEST_FEATURES {
         return Err(SyncError::TooShort);
     }
+    let block = options.block.max(FEWEST_FEATURES);
+    // Leave no gap wide enough to hide a recording of the shorter length.
+    let stride = a.len().saturating_sub(FEWEST_FEATURES).max(block);
+    let needed = b.len().saturating_sub(block).div_ceil(stride) + 1;
     let ranges = blocks(
         b.len(),
         a.len(),
         options.block.max(FEWEST_FEATURES),
-        options.most_blocks,
+        options.most_blocks.max(needed),
     );
     let longest = ranges.iter().map(ExactSizeIterator::len).max().unwrap_or(0);
     let mut correlator = Correlator::new(a, longest);

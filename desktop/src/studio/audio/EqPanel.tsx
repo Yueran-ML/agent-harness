@@ -1,3 +1,4 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useEffect, useRef } from 'react';
 import type { EqBand, EqKind, EqRange, Equalizer } from '../engine';
 import { useFairlightText } from '../fairlight/words';
@@ -24,14 +25,14 @@ export function EqPanel(props: ProcessorProps) {
   // A switch of a track's or bus's EQ, whose automation shows on the timeline (not a clip's).
   const owned = (path: string) => 'clip' in props.target ? null : { of: props.target, path };
   const state = (path: string) => { const target = owned(path); return target ? automation?.status(target) ?? undefined : undefined; };
-  return <section className="processor-panel eq-panel" aria-label="EQ" data-audio-owner={targetKey(props.target)} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); control.cancel(); } }}>
+  return <section className="processor-panel eq-panel" aria-label="EQ" data-audio-owner={targetKey(props.target)} onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Escape') { event.stopPropagation(); control.cancel(); } }}>
     <ProcessorToolbar module="eq" value={eq} disabled={control.disabled} reset={defaults} commit={control.commit} enable={control.enable}
       paste={control.paste} enableTarget={owned('eq.on')} />
     {showMenu.menu}
     <EffectPresets context={props} identity="eq" value={{ kind: clip ? 'clip_eq' : 'eq', settings: eq }} disabled={control.disabled}
       apply={payload => { if (payload.kind === 'eq' || payload.kind === 'clip_eq') control.paste(payload.settings); }} />
     <p className="processor-note">{t('Static model curve')}</p>
-    {(control.problem || problem) && <p role="alert">{control.problem ?? problem}</p>}
+    {(control.problem || problem) && <AudioProblem message={control.problem ?? problem} />}
     {control.disabled && <p>{t('Locked or automated')}</p>}
     <svg className="processor-curve" viewBox="-32 -20 540 245" preserveAspectRatio="xMidYMid meet" aria-label={t('EQ response')}>
       {[-20, 0, 20].map(db => <g key={db}><line x1="0" x2="500" y1={100 - db * 5} y2={100 - db * 5} className="processor-grid" /><text x="-5" y={104 - db * 5} textAnchor="end">{db}</text></g>)}
@@ -50,16 +51,16 @@ export function EqPanel(props: ProcessorProps) {
         <label data-automation-state={state(`eq.${index}.on`)} onContextMenu={showMenu.open(owned(`eq.${index}.on`))}>
           <input type="checkbox" checked={band.on} onChange={event => control.commit(change(index, { on: event.target.checked }, eq))} />{t('On')}
         </label>
-        <select disabled={control.recording} aria-label={joinWords(name, t('Type'))} value={band.kind} onChange={event => control.commit(change(index, { kind: event.target.value as EqKind }, eq))}>
+        <select disabled={control.recording} aria-label={joinWords(name, t('Type'))} title={joinWords(name, t('Type'))} value={band.kind} onChange={event => control.commit(change(index, { kind: event.target.value as EqKind }, eq))}>
           {eqBandKinds(index, eq.bands.length).map(kind => <option key={kind} value={kind}>{t(kind === 'bell' ? 'Bell' : kind === 'notch' ? 'Notch' : kind === 'high_pass' ? 'High Pass' : kind === 'low_pass' ? 'Low Pass' : kind === 'low_shelf' ? 'Low Shelf' : 'High Shelf')}</option>)}
         </select>
-        {!clip && index > 0 && index < 5 && <select disabled={control.recording} aria-label={joinWords(name, t('Range'))} value={band.range ?? 'low'} onChange={event => control.commit(change(index, { range: event.target.value as EqRange }, eq))}>
+        {!clip && index > 0 && index < 5 && <select disabled={control.recording} aria-label={joinWords(name, t('Range'))} title={joinWords(name, t('Range'))} value={band.range ?? 'low'} onChange={event => control.commit(change(index, { range: event.target.value as EqRange }, eq))}>
           {Object.keys(EQ_ZONES).map((zone, i) => <option key={zone} value={zone}>{['L', 'ML', 'MH', 'H'][i]}</option>)}
         </select>}
         {knob('freq', t('Frequency'), min, max, 1, false, 'Hz')}
         {knob('gain_db', t('Gain'), -20, 20, .1, !eqHasGain(band.kind), 'dB')}
         {knob('q', 'Q', .3, 10.3, .1, !eqHasQ(band.kind))}
-        {pass && !clip && <label>{t('Slope')}<select disabled={control.recording} aria-label={joinWords(name, t('Slope'))} value={band.slope} onChange={event => control.commit(change(index, { slope: Number(event.target.value) as EqBand['slope'] }, eq))}>
+        {pass && !clip && <label>{t('Slope')}<select disabled={control.recording} aria-label={joinWords(name, t('Slope'))} title={joinWords(name, t('Slope'))} value={band.slope} onChange={event => control.commit(change(index, { slope: Number(event.target.value) as EqBand['slope'] }, eq))}>
           {[6, 12, 18, 24].map(slope => <option key={slope} value={slope}>{slope} dB/oct</option>)}
         </select></label>}
         {pass && clip && <small>12 dB/oct</small>}
@@ -76,7 +77,7 @@ function EqHandle(props: {
   end: () => void; cancel: () => void; commit: (value: Equalizer) => void;
 }) {
   const t = useFairlightText(), { band, index, disabled } = props, ref = useRef<SVGCircleElement>(null), now = useRef(props); now.current = props;
-  const drag = useRef<{ x: number; y: number; scale: number; base: Equalizer } | null>(null);
+  const drag = useRef<{ moved: boolean; x: number; y: number; scale: number; base: Equalizer } | null>(null);
   const burst = useRef<{ q: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   // What the wheel has turned that is no step yet, on macOS (`wheelSteps`).
   const wheelRest = useRef(0);
@@ -118,15 +119,17 @@ function EqHandle(props: {
         // xMidYMid meet uses one scale for both axes. At max-height the SVG's outer width
         // includes horizontal letterboxing; translation cancels for these pointer deltas.
         const scale = box.width && box.height ? Math.min(box.width / 540, box.height / 245) : 1;
-        drag.current = { x: event.clientX, y: event.clientY, scale,
+        drag.current = { x: event.clientX, y: event.clientY, scale, moved: continuing,
           base: continuing ? props.update({ q: wheel.q }, props.snapshot()) : props.snapshot() };
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }} onPointerMove={event => {
-        const d = drag.current; if (!d || !props.active()) return; const base = d.base, original = base.bands[index];
+        const d = drag.current; if (!d || !props.active()) return; if (!d.moved && Math.hypot(d.x - event.clientX, d.y - event.clientY) < 3) return;
+        d.moved = true;
+        const base = d.base, original = base.bands[index];
         props.change(props.update({ freq: frequencyAt(frequencyPosition(original.freq) + (event.clientX - d.x) / (500 * d.scale)),
           ...(eqHasGain(original.kind) ? { gain_db: original.gain_db + (d.y - event.clientY) / (5 * d.scale) } : {}) }, base));
-      }} onPointerUp={event => { if (drag.current) { drag.current = null; props.end(); } event.currentTarget.releasePointerCapture?.(event.pointerId); }}
+      }} onPointerUp={event => { if (drag.current) { const moved = drag.current.moved; drag.current = null; if (moved) props.end(); else props.cancel(); } event.currentTarget.releasePointerCapture?.(event.pointerId); }}
       onPointerCancel={cancel} onLostPointerCapture={() => { if (drag.current) cancel(); }}
-      onKeyDown={event => { if (event.key === 'Escape') cancel(); }} />
+      onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Escape') cancel(); }} />
   </g>;
 }

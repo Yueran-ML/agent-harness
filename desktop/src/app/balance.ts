@@ -40,7 +40,7 @@ export function balanceOf(answer: unknown): Balance {
   return { kind: 'known', title, available: given.available === true, amounts };
 }
 
-const SIGNS: Record<string, string> = { CNY: '¥', USD: '$' };
+const SIGNS: Record<string, string> = { CNY: 'CNY ', USD: '$' };
 
 /** An amount of money as the page shows it: with the sign of its currency, or with the name of one that has none here. */
 export function money(amount: string, currency: string): string {

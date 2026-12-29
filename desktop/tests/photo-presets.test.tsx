@@ -277,6 +277,7 @@ const cards = () => all('preset-card');
 describe('the Presets panel', () => {
   it('shows the studio\'s presets in their groups and the user\'s, each a card of the photo drawn with it', async () => {
     const engine = presetEngine();
+    vi.useFakeTimers();
     panel(engine, photoWith('p1', emptyGrade()), undefined, zhCN);
     await settle();
     expect(cards().map(card => card.dataset.preset)).toEqual(['builtin:portrait_soft', 'builtin:film_warm', 'builtin:bw_classic', 'pp1']);
@@ -284,7 +285,7 @@ describe('the Presets panel', () => {
     expect([...document.querySelectorAll('.photo-preset-group-name')].map(name => name.textContent)).toEqual(['人像', '风景', '胶片', '日系', '黑白', '复古', '我的预设']);
     // Asked for once they rest.
     expect(engine.calls('photo.preset_thumbnails')).toEqual([]);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PresetPreviews.SETTLE_MS); });
     await settle();
     expect(engine.calls('photo.preset_thumbnails')[0]).toMatchObject({ photo: 'p1', presets: ['builtin:portrait_soft', 'builtin:film_warm', 'builtin:bw_classic', 'pp1'] });
     expect(cards()[1].querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,builtin:film_warm');

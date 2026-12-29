@@ -620,7 +620,10 @@ async def test_a_request_that_is_made_again_is_told(log: Session) -> None:
     )
 
     assert soon == ["(the request failed: SERVER. Trying again in 800 ms)"]
-    assert later == ["(the request failed: RATE_LIMIT. Trying again in 4.0 s)"]
+    assert later == [
+        "(the request failed: RATE_LIMIT. The service is limiting requests. "
+        "Wait before trying again. Trying again in 4.0 s)"
+    ]
 
 
 async def test_a_conversation_that_is_made_shorter_says_why_and_what_came_of_it(

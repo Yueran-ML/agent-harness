@@ -1,9 +1,10 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import { onMac } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, type AudioStandard, type ColorSettings, type Media, type Timeline as TimelineModel, type Track } from '../engine';
+import { callEngine, EngineError, type AudioStandard, type ColorSettings, type Media, type Timeline as TimelineModel, type Track } from '../engine';
 import { editingAllowed, inStudio, useStudioKeys } from '../keys';
 import { MonitorPane } from '../MonitorPane';
 import { shownSubtitleTracks } from '../render/RenderDialog';
@@ -77,23 +78,25 @@ export function DeliverPage({ bridge, native, session, revision, language, media
   const frame = state === null ? 0 : timelineMonitor.frame ?? 0;
   useStudioKeys(timelineMonitor.loaded, timelineMonitor.context, timelineMonitor.run);
 
-  const [form, setForm] = useState<DeliverForm>(firstForm);
-  const update = useCallback((make: (old: DeliverForm) => DeliverForm) => setForm(make), []);
-  const [preset, setPreset] = useState<string | null>(null);
+  const keptPage = pageState(bridge, session, 'deliver-settings', selected?.id);
+  const [form, setForm] = usePageState<DeliverForm>(keptPage, 'form', () => ({ ...firstForm(), subtitleTracks: shownSubtitleTracks(selected) }));
+
+  const [preset, setPreset] = usePageState<string | null>(keptPage, 'preset', null);
   // The name of the preset that the form was filled by, which a job made of it says to read.
-  const [presetName, setPresetName] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<RenderPresetWarning[]>([]);
-  const [folder, setFolder] = useState<DeliverFolder | null>(null);
-  const [jobName, setJobName] = useState('');
+  const [presetName, setPresetName] = usePageState<string | null>(keptPage, 'presetName', null);
+  const [warnings, setWarnings] = usePageState<RenderPresetWarning[]>(keptPage, 'warnings', []);
+  const [folder, setFolder] = usePageState<DeliverFolder | null>(keptPage, 'folder', null);
+  const [jobName, setJobName] = usePageState(keptPage, 'jobName', '');
   // The job of the queue that is being changed, and whether another folder was chosen for it meanwhile.
-  const [editing, setEditing] = useState<RenderJob | null>(null);
-  const [browsed, setBrowsed] = useState(false);
-  const [several, setSeveral] = useState<string[] | null>(null);
+  const [editing, setEditing] = usePageState<RenderJob | null>(keptPage, 'editing', null);
+  const [browsed, setBrowsed] = usePageState(keptPage, 'browsed', false);
+  const [several, setSeveral] = usePageState<string[] | null>(keptPage, 'several', null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [standardError, setStandardError] = useState(false);
   const [standards, setStandards] = useState<AudioStandard[]>([]);
-  const [whole, setWhole] = useState(true);
-  const [range, setRange] = useState<RenderRange | null>(null);
+  const [whole, setWhole] = usePageState(keptPage, 'whole', true);
+  const [range, setRange] = usePageState<RenderRange | null>(keptPage, 'range', null);
   const timeline = useRef<TimelineHandle>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -110,13 +113,20 @@ export function DeliverPage({ bridge, native, session, revision, language, media
 
   // Another engine has another queue, other folders and other loudness standards; the form stays.
   useEffect(() => {
-    setFolder(null); setEditing(null); setProblem(null); setStandards([]);
+    setProblem(null); setStandards([]); setStandardError(false);
     let gone = false;
-    callEngine(bridge, 'audio.standards', {}, { expectedSession: session }).then((result) => { if (!gone) setStandards(Array.isArray(result?.standards) ? result.standards : []); }, () => {});
+    callEngine(bridge, 'audio.standards', {}, { expectedSession: session }).then((result) => { if (!gone) setStandards(Array.isArray(result?.standards) ? result.standards : []); }, () => { if (!gone) setStandardError(true); });
     return () => { gone = true; };
   }, [bridge, session]);
-  // Another timeline is rendered whole at first, with the subtitle track that it shows; a preset is applied to it anew.
+  // A preset response belongs only to the timeline that requested it.
   const applied = useRef(0);
+  const update = useCallback((make: (old: DeliverForm) => DeliverForm) => {
+    applied.current++;
+    setPreset(null);
+    setPresetName(null);
+    setWarnings([]);
+    setForm(make);
+  }, [setForm, setPreset, setPresetName, setWarnings]);
   const apply = useCallback(async (id: string | null, to: TimelineModel | null) => {
     const asked = ++applied.current;
     if (id === null) { setPreset(null); setPresetName(null); setWarnings([]); return; }
@@ -139,8 +149,6 @@ export function DeliverPage({ bridge, native, session, revision, language, media
       if (live.current && asked === applied.current) { setPreset(null); setPresetName(null); setWarnings([]); setProblem(refusalWords(failure, t)); }
     }
   }, [bridge, session, store]);
-  const chosenPreset = useRef(preset);
-  chosenPreset.current = preset;
   /** Load a job into the Render Settings: its settings whole, its name, the name of its preset and its range. */
   const load = useCallback((job: RenderJob) => {
     const settings = job.settings as FormSettings;
@@ -157,9 +165,7 @@ export function DeliverPage({ bridge, native, session, revision, language, media
     const job = pending.current;
     pending.current = null;
     if (job !== null && (job.settings as FormSettings).timeline === now.current.selected?.id) { load(job); return; }
-    setWhole(true); setRange(null); setEditing(null);
-    setForm(old => ({ ...old, subtitleTracks: shownSubtitleTracks(now.current.selected), clipTracks: [], buses: [] }));
-    if (chosenPreset.current !== null) void apply(chosenPreset.current, now.current.selected);
+    applied.current++;
   }, [selected?.id, session, apply, load]);
 
   const said = (answer: { ok: false; error: { code: number | null; message: string; data: unknown } }) => refusalWords(answer.error, t);
@@ -235,7 +241,7 @@ export function DeliverPage({ bridge, native, session, revision, language, media
       const answer = await bridge.chooseWatermark({ language });
       if (!live.current) return;
       if (!answer.ok) setProblem(said(answer));
-      else if (answer.result !== null) { const image = answer.result; setForm(old => ({ ...old, watermark: { ...old.watermark, kind: 'image', image } })); }
+      else if (answer.result !== null) { const image = answer.result; update(old => ({ ...old, watermark: { ...old.watermark, kind: 'image', image } })); }
     } catch (failure) { if (live.current) setProblem(refusalWords(failure, t)); }
   };
 
@@ -259,12 +265,29 @@ export function DeliverPage({ bridge, native, session, revision, language, media
         jobs = [];
         for (const id of several) {
           const made = await callEngine(bridge, 'render.presets.apply', { preset: id, timeline: selected.id }, { expectedSession: session });
-          jobs.push(jobOf(formOf(made.settings, made.extension, form, false), made.preset, fileForSeveral(form.file)));
+          const filled = formOf(made.settings, made.extension, form, false);
+          // Explicit preset choices win. Optional settings left out of a preset come from the form.
+          if (!made.settings.bitrate) filled.bitrate = form.bitrate;
+          if (!made.settings.audio?.normalize) filled.normalize = form.normalize;
+          if (!made.settings.burn_in?.data) filled.data = form.data;
+          if (!made.settings.burn_in?.watermark) filled.watermark = form.watermark;
+          if (!made.settings.keyframe_interval) filled.keyframes = form.keyframes;
+          if (made.settings.b_frames === undefined) filled.bFrames = form.bFrames;
+          jobs.push(jobOf(filled, made.preset, fileForSeveral(form.file)));
         }
       }
       // A new job made of one that is being changed goes where the shell asks, unless a folder was chosen meanwhile: the folder
       // that is shown is that of the job, which the page cannot name.
-      const into = editing !== null && !browsed ? null : folder?.folder ?? null;
+      let into = editing !== null && !browsed ? null : folder?.folder ?? null;
+      if (into === null && bridge.chooseDeliverFolder) {
+        const choice = await bridge.chooseDeliverFolder({ language });
+        if (!live.current || now.current.selected?.id !== selected.id) return;
+        if (!choice.ok) { setProblem(said(choice)); return; }
+        if (choice.result === null) return;
+        setFolder(choice.result);
+        setBrowsed(true);
+        into = choice.result.folder;
+      }
       const answer = await bridge.addToQueue({ language, folder: into, utc_offset: utcOffset(), jobs });
       if (!live.current) return;
       if (!answer.ok) setProblem(said(answer));
@@ -297,7 +320,17 @@ export function DeliverPage({ bridge, native, session, revision, language, media
 
   const ask = (method: 'render.queue.start' | 'render.queue.stop' | 'render.queue.retry' | 'render.queue.remove' | 'render.queue.clear' | 'render.queue.reorder', params: Record<string, unknown>) => {
     setProblem(null);
-    callEngine(bridge, method, params, { expectedSession: session }).catch((failure: unknown) => { if (live.current) setProblem(refusalWords(failure, t)); });
+    const call = (options: Record<string, unknown>) => callEngine(bridge, method, options, { expectedSession: session });
+    void call(params).catch(async (failure: unknown) => {
+      if (!live.current) return;
+      const detail = failure instanceof EngineError ? failure.data as { reason?: string; path?: string } | undefined : undefined;
+      if (method === 'render.queue.retry' && (detail?.reason === 'exists' || detail?.reason === 'part_exists')) {
+        if (!window.confirm(words.hint.work.replaceExports + '\n' + (detail.path ?? ''))) return;
+        try { await call({ ...params, replace: true }); return; }
+        catch (problem) { failure = problem; }
+      }
+      if (live.current) setProblem(refusalWords(failure, t));
+    });
   };
   const reveal = async (job: RenderJob) => {
     const shown = bridge.revealQueueJob ? await bridge.revealQueueJob(job.id).catch(() => false) : false;
@@ -310,6 +343,7 @@ export function DeliverPage({ bridge, native, session, revision, language, media
   keys.current = { frame, frames, held };
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.defaultPrevented || !inStudio(event.target)) return;
       const key = keyOf(event);
       if (!editingAllowed(event.target, key) || key.repeat) return;
@@ -337,7 +371,7 @@ export function DeliverPage({ bridge, native, session, revision, language, media
   const headerDetail = useCallback((track: Track): ReactNode => (track.kind !== 'subtitle' ? null
     : <label className="deliver-track-out" title={t('Render this subtitle track')}>
       <input type="checkbox" aria-label={`${t('Render this subtitle track')}: ${track.name}`} checked={out.includes(track.id)} disabled={clips}
-        onChange={event => setForm(old => ({ ...old, subtitleTracks: event.target.checked ? [...old.subtitleTracks.filter(each => each !== track.id), track.id] : old.subtitleTracks.filter(each => each !== track.id) }))}
+        onChange={event => update(old => ({ ...old, subtitleTracks: event.target.checked ? [...old.subtitleTracks.filter(each => each !== track.id), track.id] : old.subtitleTracks.filter(each => each !== track.id) }))}
         data-test="deliver-track-out" />
     </label>), [out, clips]);
   const shown = useMemo(() => (whole || frames === 0 ? null : { from: held.in, to: held.out }), [whole, frames, held.in, held.out]);
@@ -356,16 +390,16 @@ export function DeliverPage({ bridge, native, session, revision, language, media
     <RenderSettings timeline={selected} form={form} update={update} presets={snapshot.presets} unusable={snapshot.unusable} preset={preset}
       onPreset={id => void apply(id, selected)} presetActions={presetActions} warnings={warnings}
       folder={jobFolder !== null ? { folder: '', path: jobFolder } : folder} onBrowse={() => void browse()} jobName={jobName} onJobName={setJobName} editing={editing}
-      problems={problems} startTimecode={{ placeholder: selected ? timecodeText(startTimecode(selected), selected.rate) : '', invalid: !startOk }}
-      pq={pq} platform={window.clavilux?.platform ?? 'win32'} standards={standards} busy={busy} several={editing === null ? several : null} onSeveral={setSeveral}
+      problems={problems} startTimecode={{ placeholder: selected ? timecodeText({ ...startTimecode(selected), frame: startTimecode(selected).frame + (whole ? 0 : held.in) }, selected.rate) : '', invalid: !startOk }}
+      pq={pq} platform={window.clavilux?.platform ?? 'win32'} standards={standards} standardError={standardError} busy={busy} several={editing === null ? several : null} onSeveral={setSeveral}
       onChooseWatermark={() => void chooseWatermark()} onAdd={() => void add()} onUpdate={() => void updateJob()} onCancelEdit={() => { setEditing(null); setBrowsed(false); }}
       named={named} bridge={bridge} frame={frame} session={session} revision={revision} />
     <div className="deliver-viewer">
       <MonitorPane controls={timelineMonitor} bridge={bridge} native={native} active notice={noticeOf('timeline')} onRetry={onRetry} name={selected?.name}
         hint={words.hint.studio.timeline.empty} />
     </div>
-    <RenderQueue queue={snapshot.queue} progress={snapshot.progress} editing={editing?.id ?? null} problem={problem} onDismiss={() => setProblem(null)}
-      onStart={jobs => ask('render.queue.start', jobs ? { jobs } : {})} onStop={() => ask('render.queue.stop', {})} onRetry={jobs => ask('render.queue.retry', { jobs })}
+    <RenderQueue queue={snapshot.queue} reload={snapshot.problem ? () => void store.refresh(session) : undefined} progress={snapshot.progress} following={snapshot.following} onFollow={jobs => store.follow(jobs)} editing={editing?.id ?? null} problem={problem} onDismiss={() => setProblem(null)}
+      onStart={jobs => ask('render.queue.start', jobs ? { jobs } : {})} onStop={() => { store.follow([]); ask('render.queue.stop', {}); }} onRetry={jobs => ask('render.queue.retry', { jobs })}
       onRemove={jobs => ask('render.queue.remove', { jobs })} onClear={which => ask('render.queue.clear', { which })} onReorder={jobs => ask('render.queue.reorder', { jobs })}
       onEdit={edit} onReveal={job => void reveal(job)} />
     <div className="deliver-timeline">

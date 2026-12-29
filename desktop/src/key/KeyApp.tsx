@@ -1,10 +1,13 @@
+import { useReturnFocus } from '../app/useReturnFocus';
+import { Details } from '../app/Details';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, ExternalLink, KeyRound, TriangleAlert } from 'lucide-react';
 import { Words } from '../app/locale';
 import { messagesFor } from '../i18n';
+import { shownLanguage, storedLanguage } from '../app/locale';
 import { applyTheme, lookOf } from '../themes';
 import {
-  blankInside, called, checkable, checkedOf, checkOf, chosen, complete, documentOf, forgottenOf, formFor, hostOf, keyKept, listedOf,
+  called, checkable, checkedOf, checkOf, chosen, complete, documentOf, forgottenOf, formFor, hostOf, keyKept, listedOf,
   looksLikeAKey, nameFits, onlyTheKey, sentenceOf, serviceCalled, serviceOf, storedOf, takesKey, tokensOf,
   type Checked, type Forgotten, type Form, type Listed, type ListedService, type Stored,
 } from './form';
@@ -22,8 +25,9 @@ function sayChecked(words: Messages, checked: Checked, service: ListedService | 
     const known = service.name === 'ollama' || service.name === 'lmstudio' ? service.name : 'other';
     return words.hint.key.notRunning[known];
   }
+  if (checked.missingKey) return words.hint.key.missingKey;
   const said = words.hint.key.failed[checked.failure];
-  return checked.failure === 'unknown' && checked.said ? `${said} ${sentenceOf(checked.said)}` : said;
+  return checked.failure === 'unknown' && checked.said ? `${said} ${sentenceOf(checked.said, words.hint.key)}` : said;
 }
 
 /** The value that the list of services has for "add one of your own". No service can be at that place. */
@@ -37,7 +41,8 @@ const ADD = 'add';
  * hands it to the program that stores it, and the answer holds no key.
  */
 export function KeyApp() {
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState(() => shownLanguage(storedLanguage()));
+  const dirty = useRef(false);
   const words = useMemo(() => messagesFor(language), [language]);
   const [listed, setListed] = useState<Listed | null>(null);
   // What went wrong before there was a form: a sentence, or an empty text for nothing known.
@@ -56,6 +61,7 @@ export function KeyApp() {
   const checks = useRef(0);
   // The deletion of a stored key: asked about, under way, and what it did, for which service.
   const [forgetting, setForgetting] = useState<'asking' | 'working' | null>(null);
+  const returnTo = useReturnFocus(forgetting === 'asking' ? 'forget' : null);
   const [forgot, setForgot] = useState<{ name: string; told: Forgotten } | null>(null);
   const first = useRef<HTMLSelectElement>(null);
   const keyField = useRef<HTMLInputElement>(null);
@@ -108,18 +114,23 @@ export function KeyApp() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !storing) {
+      if (event.key === 'Escape' && !event.repeat && !event.isComposing && !storing) {
         event.preventDefault();
         // Esc while the deletion of a key is asked about goes back to the form, as its button does.
         if (forgetting === 'asking') setForgetting(null);
-        else void window.claviluxKey?.close();
+        else close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [storing, forgetting]);
+  }, [storing, answer, words, forgetting]);
 
-  const close = () => void window.claviluxKey?.close();
+  const close = () => {
+    if (!dirty.current || answer?.kind === 'stored' || window.confirm(words.hint.key.discard)) {
+      dirty.current = false;
+      void window.claviluxKey?.close();
+    }
+  };
   /** Have what was checked, and a check that is under way, say nothing any more. */
   const unchecked = () => {
     checks.current += 1;
@@ -131,7 +142,9 @@ export function KeyApp() {
     setForgot(null);
     // A check was of a service, an address and a key. A model or a size that is written changes none of them.
     if ('key' in given || 'address' in given || 'name' in given) unchecked();
-    setForm(current => (current === null ? current : { ...current, ...given }));
+    setForm(current => current === null ? current : {
+      ...current, ...(given.model !== undefined && given.model !== current.model && { window: '' }), ...given,
+    });
   };
   const check = useCallback(async (asking: Form, list: Listed) => {
     checks.current += 1;
@@ -164,8 +177,12 @@ export function KeyApp() {
       told = forgottenOf(await window.claviluxKey!.forget(service.name));
       if (told.kind === 'forgotten') {
         // The list says anew where the key of each service comes from.
-        const read = listedOf((await window.claviluxKey!.context()).list);
-        if (read !== null) setListed(read);
+        setListed(previous => previous && ({ ...previous, services: previous.services.map(row =>
+          row.name === service.name ? { ...row, key: 'none' } : row) }));
+        try {
+          const read = listedOf((await window.claviluxKey!.context()).list);
+          if (read !== null) setListed(read);
+        } catch { /* Deletion succeeded. Keep its result even if refreshing the list failed. */ }
       }
     } catch (problem) {
       told = { kind: 'refused', said: problem instanceof Error ? problem.message : String(problem) };
@@ -175,7 +192,7 @@ export function KeyApp() {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (form === null || listed === null || storing || !complete(form) || blankInside(form.key)) return;
+    if (form === null || listed === null || storing || !complete(form) || (chosenHere?.own && !form.address.trim()) || /[^\x21-\x7e]/.test(form.key.trim())) return;
     setStoring(true);
     setAnswer(null);
     try {
@@ -204,8 +221,10 @@ export function KeyApp() {
   // The models that the service listed when it was checked, which the field of the model offers.
   const models = checked?.kind === 'models' ? checked.models : [];
   const model = form?.model.trim() ?? '';
-  const named = service !== null ? called(service) : form?.name.trim() || words.label.key.ownService;
-  const blank = form !== null && blankInside(form.key);
+  const display = (name: string, fallback: string) => name === 'ollama' ? words.hint.localOllama
+    : name === 'lmstudio' ? words.hint.localLmStudio : fallback;
+  const named = service !== null ? display(service.name, called(service)) : form?.name.trim() || words.label.key.ownService;
+  const blank = form !== null && /[^\x21-\x7e]/.test(form.key.trim());
 
   return <Words.Provider value={words}>
     <main className="key-page" data-test="key-page">
@@ -217,17 +236,21 @@ export function KeyApp() {
 
       {failed !== null && <div className="key-said" data-tone="bad" role="alert">
         <TriangleAlert size={15} aria-hidden="true" />
-        <p>{sentenceOf(failed) || words.hint.requestFailed}</p>
+        <p>{words.hint.requestFailed}</p><Details said={sentenceOf(failed, words.hint.key)} />
       </div>}
       {failed === null && form === null && <p className="working" role="status">
         <span className="moon" aria-hidden="true" />{words.hint.key.reading}
       </p>}
 
       {answer?.kind === 'stored' && <div className="key-done" role="status" data-test="key-done">
-        <div className="key-said" data-tone="ok">
-          <Check size={15} aria-hidden="true" />
-          <p>{words.hint.key.done(serviceCalled(answer.name, listed), answer.model)}</p>
+        <div className="key-said" data-tone={answer.missing || answer.insecure || answer.overrides?.length ? 'warn' : 'ok'}>
+          {answer.missing || answer.insecure || answer.overrides?.length
+            ? <TriangleAlert size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
+          <p>{words.hint.key.done(display(answer.name, serviceCalled(answer.name, listed)), answer.model)}</p>
         </div>
+        {answer.missing && <p role="alert">{words.hint.key.missingKey}</p>}
+        {answer.insecure && <p role="alert">{words.hint.key.insecure}</p>}
+        {!!answer.overrides?.length && <p role="alert">{words.hint.key.overrides} · {answer.overrides.join(', ')}</p>}
         {answer.keyIn === 'keyring' && <p className="caption">{words.hint.key.inKeyring}</p>}
         {answer.keyIn === 'file' && <div className="key-said" data-tone="warn">
           <TriangleAlert size={15} aria-hidden="true" />
@@ -236,7 +259,7 @@ export function KeyApp() {
         <p className="caption" data-test="key-when">{keyAlone ? words.hint.key.atOnce : words.hint.key.restart}</p>
       </div>}
 
-      {form !== null && listed !== null && answer?.kind !== 'stored' && <form className="key-form" onSubmit={event => void submit(event)}>
+      {form !== null && listed !== null && answer?.kind !== 'stored' && <form className="key-form" onInput={() => { dirty.current = true; }} onSubmit={event => void submit(event)}>
         <label className="key-row">
           <span className="key-name">{words.label.key.service}</span>
           <select
@@ -255,7 +278,7 @@ export function KeyApp() {
             data-test="key-service"
           >
             {listed.services.map((candidate, index) => <option key={candidate.name} value={String(index)}>
-              {called(candidate)}
+              {display(candidate.name, called(candidate))}
             </option>)}
             <option value={ADD}>{words.label.key.ownService}</option>
           </select>
@@ -270,6 +293,8 @@ export function KeyApp() {
           </label>
           {/* What a name may be stands here from the beginning. It is marked once a name breaks it. */}
           <p className="caption key-under" id="key-own-name" data-tone={badName ? 'bad' : undefined}>{words.hint.key.ownName}</p>
+        </>}
+        {(form.adding || service?.own) && <>
           <label className="key-row">
             <span className="key-name">{words.label.key.address}</span>
             <input className="field mono" value={form.address} disabled={storing} spellCheck={false} autoComplete="off"
@@ -277,7 +302,7 @@ export function KeyApp() {
           </label>
           <p className="caption key-under" id="key-own-address">{words.hint.key.ownAddress}</p>
         </>}
-        {service !== null && <p className="caption key-under mono" title={service.base_url}>{service.base_url}</p>}
+        {service !== null && !service.own && <p className="caption key-under mono" title={service.base_url}>{service.base_url}</p>}
         {service?.key_page && <div className="key-under key-link">
           {/* Where the browser goes stands beside the button: the machine, and the whole address when it is pointed at. */}
           <button type="button" className="btn btn-quiet" onClick={() => void window.claviluxKey?.openPage(service.key_page!)}
@@ -296,11 +321,16 @@ export function KeyApp() {
         {models.length > 0 && <datalist id="key-models" data-test="key-models">
           {models.map(each => <option key={each} value={each} />)}
         </datalist>}
+        {models.length > 0 && <select className="field key-under" disabled={storing} aria-label={words.label.key.model}
+          value={models.includes(model) ? model : ''} onChange={event => change({ model: event.target.value })}>
+          <option disabled value="">{words.label.key.model} ({models.length})</option>
+          {models.map(each => <option key={each} value={each}>{each}</option>)}
+        </select>}
         {looksLikeAKey(form.model)
           ? <p className="caption key-under" data-tone="warn" data-test="key-like-a-key">{words.hint.key.likeAKey}</p>
           : models.length > 0 && model !== '' && !models.includes(model)
             ? <p className="caption key-under" data-tone="warn" data-test="key-not-listed">{words.hint.key.notListed(model)}</p>
-            : <p className="caption key-under" id="key-model">{words.hint.key.modelName}</p>}
+            : <p className="caption key-under" id="key-model">{model === '' ? words.hint.needModel : words.hint.key.modelName}</p>}
 
         <label className="key-row">
           <span className="key-name">{words.label.key.contextWindow}</span>
@@ -327,16 +357,16 @@ export function KeyApp() {
         {takesKey(form, listed) && <p className="caption key-under">{words.hint.key.whereItGoes}</p>}
         {service !== null && keyKept(service) && forgetting !== 'asking' && <div className="key-under">
           <button type="button" className="btn btn-quiet" disabled={storing || forgetting === 'working'}
-            onClick={() => setForgetting('asking')} data-test="key-forget">
+            onClick={() => setForgetting('asking')} ref={returnTo('forget')} data-test="key-forget">
             {words.label.key.forget}
           </button>
         </div>}
         {service !== null && forgetting === 'asking' && <div className="key-said" data-tone="warn" role="alert" data-test="key-forget-ask">
           <TriangleAlert size={15} aria-hidden="true" />
           <div className="key-ask">
-            <p>{words.hint.key.forgetAsk(called(service))}</p>
+            <p>{words.hint.key.forgetAsk(display(service.name, called(service)))}</p>
             <div className="key-ask-actions">
-              <button type="button" className="btn" onClick={() => setForgetting(null)} data-test="key-forget-keep">
+              <button type="button" className="btn" onClick={() => setForgetting(null)} autoFocus data-test="key-forget-keep">
                 {words.label.key.keep}
               </button>
               <button type="button" className="btn btn-bad" onClick={() => void forget(service)} data-test="key-forget-sure">
@@ -348,9 +378,9 @@ export function KeyApp() {
         {forgot !== null && <div className="key-said" data-tone={forgot.told.kind === 'forgotten' ? 'ok' : 'bad'} role="status"
           data-test="key-forgot">
           {forgot.told.kind === 'forgotten' ? <Check size={15} aria-hidden="true" /> : <TriangleAlert size={15} aria-hidden="true" />}
-          <p>{forgot.told.kind === 'refused' ? sentenceOf(forgot.told.said) || words.hint.requestFailed
-            : forgot.told.key ? words.hint.key.forgotten(serviceCalled(forgot.name, listed))
-              : words.hint.key.noneToForget(serviceCalled(forgot.name, listed))}</p>
+          <p>{forgot.told.kind === 'refused' ? words.hint.requestFailed + ' ' + sentenceOf(forgot.told.said, words.hint.key)
+            : forgot.told.key ? words.hint.key.forgotten(display(forgot.name, serviceCalled(forgot.name, listed)))
+              : words.hint.key.noneToForget(display(forgot.name, serviceCalled(forgot.name, listed)))}</p>
         </div>}
 
         {checking && <p className="working" role="status" data-test="key-checking">
@@ -364,16 +394,17 @@ export function KeyApp() {
 
         {answer?.kind === 'refused' && <div className="key-said" data-tone="bad" role="alert" data-test="key-refused">
           <TriangleAlert size={15} aria-hidden="true" />
-          <p>{sentenceOf(answer.said) || words.hint.requestFailed}</p>
+          <p>{words.hint.keyError(answer.reason ?? '')}</p>
+          <Details said={answer.said} />
         </div>}
 
         <div className="key-foot">
           <button type="button" className="btn" disabled={storing} onClick={close}>{words.label.cancel}</button>
-          <button type="button" className="btn" disabled={storing || checking || !checkable(form)}
+          <button type="button" className="btn" disabled={storing || checking || !checkable(form) || (chosenHere?.own && !form.address.trim())}
             onClick={() => void check(form, listed)} data-test="key-check">
             {checking ? words.label.key.checking : words.label.key.check}
           </button>
-          <button type="submit" className="btn btn-main" disabled={storing || !complete(form) || blank} data-test="key-store">
+          <button type="submit" className="btn btn-main" disabled={storing || !complete(form) || (chosenHere?.own && !form.address.trim()) || blank} data-test="key-store">
             {storing ? words.label.key.storing : words.label.key.store}
           </button>
         </div>

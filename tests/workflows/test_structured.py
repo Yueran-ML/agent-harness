@@ -742,13 +742,16 @@ async def test_excessive_acyclic_reference_depth_never_accepts_an_unchecked_answ
     for index in range(1, 1200):
         definitions[f"n{index}"] = {"$ref": f"#/$defs/n{index - 1}"}
     schema = shape(properties={"n": {"$ref": "#/$defs/n1199"}}, **{"$defs": definitions})
-    assert schema_problems(schema) == []
+    assert schema_problems(schema) == ["the schema is too deeply nested for the local validator"]
     answers = StructuredAnswers()
-    answers.expect("child", schema)
+    with pytest.raises(ScriptError, match="too deeply nested") as invalid:
+        answers.expect("child", schema)
+    assert invalid.value.kind == "WorkflowError"
+    assert answers.schema_of("child") is None
     run = invocation(ctx, tmp_path)
-    with pytest.raises(ToolFailure, match="too deeply nested") as caught:
+    with pytest.raises(ToolFailure) as caught:
         await answers.tool().execute(JsonArguments({"n": 2}), run)
-    assert caught.value.code == "WRONG_SHAPE"
+    assert caught.value.code == "NOT_A_WORKFLOW_AGENT"
     assert not run.concludes_turn
     assert answers.answer("child") == (False, None)
 

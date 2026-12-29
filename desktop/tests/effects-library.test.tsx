@@ -207,7 +207,7 @@ describe('a transition chosen on the timeline', () => {
     expect(transition.dataset.selected).toBe('true');
     fireEvent.keyDown(screen.getByRole('region', { name: 'Timeline' }), { key: 'Delete' });
     await settle();
-    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'remove_transition', timeline: 't1', id: 'x1' }] });
+    expect(call).toHaveBeenCalledWith('transaction.apply', { revision: 17, ops: [{ edit: 'remove_transition', timeline: 't1', id: 'x1' }] }, { expectedSession: 1 });
     // A clip chosen leaves the transition.
     fireEvent.pointerDown(document.querySelector('[data-clip="c3"]')!, { button: 0, pointerId: 2, ...at(170) });
     fireEvent.pointerUp(screen.getByRole('region', { name: 'Timeline' }), { button: 0, pointerId: 2, ...at(170) });

@@ -327,7 +327,7 @@ interface BoxDrag {
 /** How far from a corner the pointer may be to press it, in pixels of the timeline, as the picture is shown: `HIT_PX` pixels of the screen. */
 function reachOf(pointer: ViewPointer): number {
   const map = pointer.presentation?.map;
-  return map && map.dest[2] > 0 ? (HIT_PX * map.picture[0]) / map.dest[2] : HIT_PX;
+  return map && map.dest[2] > 0 ? (HIT_PX * (globalThis.devicePixelRatio || 1) * map.picture[0]) / map.dest[2] : HIT_PX;
 }
 
 /** The corner that a grip moves, or none. */
@@ -484,6 +484,7 @@ export function useReframeBox({ bridge, session, native, loaded, covered, timeli
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const dragged = drag.current;
       if (event.key !== 'Escape' || !dragged || dragged.cancelled) return;
       event.preventDefault();

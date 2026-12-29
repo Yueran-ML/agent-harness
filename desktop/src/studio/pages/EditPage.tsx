@@ -1,5 +1,6 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, Brain, PanelLeft, Plus, SlidersHorizontal, Sparkles, Upload } from 'lucide-react';
+import { Bookmark, Brain, PanelLeft, Plus, SlidersHorizontal, Sparkles, Trash2, Upload } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -13,6 +14,7 @@ import { useKeyTracks } from '../timeline/useKeyTracks';
 import { useRetimeControls } from '../timeline/useRetimeControls';
 import type { MonitorControls } from '../useMonitor';
 import type { ViewerNotice } from '../Viewer';
+import { RenameTimeline } from './RenameTimeline';
 import { NewTimeline } from './NewTimeline';
 import { useTimelineLoad } from './useTimelineLoad';
 import { Inspector } from '../inspector/Inspector';
@@ -84,7 +86,7 @@ export const TWO_MONITORS_PX = 1280;
  * shown, with its In and Out points.
  *
  * The timeline has markers, of its own and of its clips (`useMarkers`; Reference Manual 20, pp. 866–871): M puts
- * one at the playhead, on the clips chosen that the playhead is on or else on the timeline, and opens the one that
+ * one at the playhead, on the selected clips that the playhead is on or else on the timeline, and opens the one that
  * is there; Shift+M opens the marker at the playhead, Alt+M takes it away, and Shift+Up and Shift+Down go to the
  * marker before and after. Ctrl+M, which in DaVinci Resolve adds a marker and opens its dialog at once (p. 869),
  * is left unbound, for the Deliver page: M pressed twice does the same. The list of markers, opened by its button
@@ -116,10 +118,10 @@ export function EditPage({
   onProblem: (said: string, failure: unknown) => void;
   /** Open the export of the timeline shown, with its In and Out points. */
   onExport?: (marks: Marks | null) => void;
-  /** Told the clips chosen on the timeline whenever they change: the Fusion page opens on the one clip of picture among them. */
+  /** Told the selected clips on the timeline whenever they change: the Fusion page opens on the one clip of picture among them. */
   onChosenClips?: (clips: readonly string[]) => void;
   /** Go to the Fusion page, which opens on the one clip of picture chosen: Open in Fusion, in the Effects tab of the inspector. */
-  onOpenFusion?: () => void;
+  onOpenFusion?: (clip: string) => void;
 }) {
   const words = useWords();
   const audioText = useFairlightText();
@@ -127,16 +129,17 @@ export function EditPage({
   const page = useRef<HTMLDivElement>(null);
   const monitors = useRef<HTMLDivElement>(null);
   const timeline = useRef<TimelineHandle>(null);
-  const [poolOpen, setPoolOpen] = useState(true);
-  const [effectsOpen, setEffectsOpen] = useState(false);
+  const keptPage = pageState(bridge, session, 'edit-panels', selected?.id);
+  const [poolOpen, setPoolOpen] = usePageState(keptPage, 'poolOpen', true);
+  const [effectsOpen, setEffectsOpen] = usePageState(keptPage, 'effectsOpen', false);
   // The list of markers, beside the pool and the effects.
-  const [markersOpen, setMarkersOpen] = useState(false);
+  const [markersOpen, setMarkersOpen] = usePageState(keptPage, 'markersOpen', false);
   const markerText = useMarkerText();
   const [chosenTransition, setChosenTransition] = useState<string | null>(null);
   const [speedClips, setSpeedClips] = useState<string[] | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [mixerOpen, setMixerOpen] = useState(false);
-  const [curvesOpen, setCurvesOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = usePageState(keptPage, 'inspectorOpen', false);
+  const [mixerOpen, setMixerOpen] = usePageState(keptPage, 'mixerOpen', false);
+  const [curvesOpen, setCurvesOpen] = usePageState(keptPage, 'curvesOpen', false);
   // The tool bar of the timeline is drawn again only when what it is given changes: these stay the same calls.
   const toggleCurves = useCallback(() => setCurvesOpen(open => !open), []);
   const openCurves = useCallback(() => setCurvesOpen(true), []);
@@ -149,12 +152,12 @@ export function EditPage({
   const [creating, setCreating] = useState(false);
   const [chosenClips, setChosenClips] = useState<string[]>([]);
   const [audioContext, setAudioContext] = useState<AudioClipContext | null>(null);
-  const normalize = useNormalizeAudio({ bridge, session, revision, timeline: selected, selection: chosenClips, commands: () => timeline.current });
+  const normalize = useNormalizeAudio({ bridge, session, media, revision, timeline: selected, selection: chosenClips, commands: () => timeline.current });
   const attributes = useClipAttributes({ bridge, session, revision, timeline: selected, selection: chosenClips });
   const channelSources = useChannelSourceMenu({ bridge, session, revision, timeline: selected, media });
-  useEffect(() => { setAudioContext(null); setChosenClips([]); setSpeedClips(null); }, [session, selected?.id]);
-  // Timeline > AI Tools (spec of the video AI round, §17.5), on the timeline shown and the clips chosen on it, and the Track Category
-  // of the header of a track of sound; neither where the studio has no AI context.
+  useEffect(() => { setAudioContext(null); setSpeedClips(null); }, [session, selected?.id]);
+  // Timeline > AI Tools (spec of the video AI round, §17.5), on the timeline shown and the selected clips on it, and the Track Category
+  // of the header of a audio track; neither where the studio has no AI context.
   const ai = useAiContext();
   const aiLabels = labels.videoAi;
   const [aiMenu, setAiMenu] = useState<{ x: number; y: number } | null>(null);
@@ -195,6 +198,11 @@ export function EditPage({
   const multicamTimeline = timelineMonitor.state?.monitor === 'timeline' && selected !== null && playing === selected.id ? timelineMonitor.state : null;
   const multicam = useMulticamViewer({ bridge, session, timeline: multicamTimeline === null ? null : selected, state: multicamTimeline,
     frame: multicamTimeline === null ? 0 : timelineMonitor.frame ?? 0, onFailure: failure => now.current.onProblem(now.current.words.hint.studio.failed, failure) });
+  useEffect(() => {
+    const showLoadedSource = () => multicam.setOn(false);
+    window.addEventListener('studio-open-source', showLoadedSource);
+    return () => window.removeEventListener('studio-open-source', showLoadedSource);
+  }, [multicam.setOn]);
   const multicamControls = useMemo((): MonitorControls => ({ ...timelineMonitor, monitor: 'source' }), [timelineMonitor]);
   // Open in Timeline and Match Frame of a clip of the timeline, in its right-click menu and by F; the keys of Multicam Cut and
   // Multicam Switch change what the Multicam Viewer is set to change.
@@ -262,7 +270,7 @@ export function EditPage({
     {(['source', 'timeline'] as const).map(each => <button key={each} type="button" aria-pressed={focus === each} onClick={() => onFocus(each)}
       data-test={`show-${each}`}>{monitorWords[each]}</button>)}
   </div> : undefined;
-  const pane = (controls: MonitorControls, name: string | undefined, hint: string) => <MonitorPane controls={controls} bridge={bridge} native={native}
+  const pane = (controls: MonitorControls, name: string | undefined, hint: string) => <MonitorPane controls={controls} sourceMedia={sourceMedia} bridge={bridge} native={native}
     active notice={noticeOf(controls.monitor)} onRetry={onRetry} hidden={narrow && focus !== controls.monitor} focused={focus === controls.monitor}
     onFocus={onFocus} name={name} hint={hint} switcher={switcher}
     tools={controls.monitor === 'timeline' ? <>
@@ -293,28 +301,39 @@ export function EditPage({
           page.current?.querySelector<HTMLElement>('.timeline')?.focus();
         }} data-test="timeline-picker">
         {timelines.length === 0 && <option value="">{labels.editPage.noTimeline}</option>}
-        {timelines.map(each => <option key={each.id} value={each.id}>{each.name}</option>)}
+        {timelines.map(each => <option key={each.id} value={each.id}>{each.multicam ? labels.multicamTimeline + ' · ' : ''}{each.name}</option>)}
       </select>
-      <button type="button" className="btn btn-quiet" onClick={() => setCreating(true)} data-test="new-timeline">
+      {selected && playing !== selected.id && <button type="button" className="btn btn-quiet" onClick={() => {
+          void callEngine(bridge, 'transport.load', { monitor: 'timeline', timeline: selected.id }, { expectedSession: session })
+            .catch(failure => now.current.onProblem(now.current.words.hint.studio.failed, failure));
+        }}>{words.label.studio.reloadMonitor}</button>}
+        <button type="button" className="btn btn-quiet" onClick={() => setCreating(true)} data-test="new-timeline">
         <Plus size={14} aria-hidden="true" />{labels.editPage.newTimeline}
       </button>
+      {selected && <RenameTimeline key={selected.id} timeline={selected} bridge={bridge} session={session} revision={revision} />}
+      {selected && <button type="button" className="icon-btn" aria-label={labels.media.removeTimeline} title={labels.media.removeTimeline}
+        onClick={() => {
+          if (!window.confirm(selected.name + '\n' + labels.media.confirmTimeline)) return;
+          void callEngine(bridge, 'transaction.apply', { revision, ops: [{ op: 'remove_timeline', id: selected.id }] }, { expectedSession: session })
+            .catch(error => onProblem(words.hint.studio.failed, error));
+        }}><Trash2 size={14} /></button>}
       <ExchangeButton />
       {ai !== null && <button type="button" className="btn btn-quiet ai-menu-button" aria-haspopup="menu" aria-expanded={aiMenu !== null}
-        disabled={selected === null} onClick={(event) => {
+        disabled={selected === null} title={selected ? undefined : words.label.studio.editPage.newTimeline} onClick={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           setAiMenu(open => (open ? null : { x: box.left, y: box.bottom }));
         }} data-test="timeline-ai-tools"><Brain size={14} aria-hidden="true" />{aiLabels['AI Tools']}</button>}
       <span className="edit-bar-gap" />
       {normalize.menu}
       <button type="button" className="btn btn-quiet" aria-pressed={mixerOpen} onClick={() => setMixerOpen(open => !open)}>{audioText('Mixer')}</button>
-      {onExport && <button type="button" className="icon-btn" aria-label={labels.render.quickExport} title={labels.render.quickExport}
+      {onExport && <button type="button" className="icon-btn" aria-label={labels.render.quickExport} title={selected ? words.label.studio.render.quickExport : words.label.studio.editPage.newTimeline}
         disabled={selected === null} onClick={exportNow} data-test="quick-export"><Upload size={15} /></button>}
       <button type="button" className="icon-btn" aria-label={labels.editPage.inspector} title={labels.editPage.inspector} aria-pressed={inspectorOpen}
         onClick={() => setInspectorOpen(open => !open)} data-test="toggle-inspector"><SlidersHorizontal size={15} /></button>
     </div>
     {(poolOpen || effectsOpen || markersOpen) && <div className="edit-left">
       {poolOpen && pool}
-      {effectsOpen && <Library session={session} />}
+      {effectsOpen && <Library session={session} onApply={effect => timeline.current?.applyEffect(effect)} />}
       {markersOpen && <MarkerList bridge={bridge} session={session} revision={revision} timeline={selected} media={media} onSeek={timelineMonitor.seek} />}
     </div>}
     <div ref={monitors} className="edit-monitors" data-motion-path={motionPath.shown || undefined}>
@@ -329,7 +348,7 @@ export function EditPage({
     </aside>}
     <div className="edit-timeline" onPointerDownCapture={() => onFocus('timeline')} onFocusCapture={() => onFocus('timeline')}>
       <div className="edit-audio-bottom">
-      <MulticamClipActions.Provider value={angleActions}><Timeline
+      <MulticamClipActions.Provider value={angleActions}><Timeline waitingForMonitor={!!selected && playing !== null && playing !== selected.id} onNewTimeline={() => setCreating(true)}
         ref={timeline}
         timeline={selected}
         media={media}
@@ -339,8 +358,8 @@ export function EditPage({
         frame={timelineState === null ? 0 : timelineMonitor.frame ?? 0}
         playing={timelineState?.playing ?? false}
         onSeek={timelineMonitor.seek}
-        source={sourceContext}
-        focus={focus}
+        source={multicam.on ? null : sourceContext}
+        focus={multicam.on ? 'timeline' : focus}
         onSelection={setChosenClips}
         onCopyClips={attributes.copy}
         onClipContext={(id, x, y, channel) => { if (selected?.tracks.some(track => track.kind === 'audio' && track.clips.some(clip => clip.id === id))) setAudioContext({ clip: id, x, y, ...channel }); }}

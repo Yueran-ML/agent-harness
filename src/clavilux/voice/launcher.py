@@ -218,7 +218,15 @@ def running_elsewhere(pid_file: Path, alive: Callable[[int], bool] = _alive) -> 
         pid = int(pid_file.read_text(encoding="ascii").strip())
     except (OSError, ValueError):
         return False
-    return pid != os.getpid() and alive(pid)
+    if pid <= 1 or pid == os.getpid() or not alive(pid):
+        return False
+    if alive is _alive and sys.platform.startswith("linux"):
+        try:
+            args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\x00")
+        except OSError:
+            return False
+        return os.fsencode(pid_file.parent / "launcher.py") in args
+    return True
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:

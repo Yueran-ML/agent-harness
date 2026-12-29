@@ -334,8 +334,8 @@ def test_crash_marking_requires_lock_and_preserves_lineage(tmp_path: Path) -> No
     stopped = store.interrupted(files, record)
     assert stopped.status == "interrupted"
     assert stopped.stop_cause == "crash"
-    assert [row.state for row in stopped.agents] == ["interrupted"] * 4 + ["queued", "done"]
-    assert stopped.counts == CountsRecord(interrupted=4, queued=1, done=1)
+    assert [row.state for row in stopped.agents] == ["interrupted"] * 5 + ["done"]
+    assert stopped.counts == CountsRecord(interrupted=5, done=1)
     assert stopped.chain_id == "chain"
     assert stopped.task_seq == 7
     assert stopped.resumed_from == "previous"

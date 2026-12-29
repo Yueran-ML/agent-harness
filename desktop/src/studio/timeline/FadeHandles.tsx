@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { AudioFade, Clip, Rate } from '../engine';
 import { clamp } from '../audio/taper';
 import { contextClick } from '../clicks';
@@ -7,7 +7,7 @@ import type { AudioGesture } from './useAudioGesture';
 import { useFairlightText } from '../fairlight/words';
 
 interface Props { clip: Clip; timeline: string; rate: Rate; sampleRate: number; scale: number; height: number; locked: boolean; edges: { in: boolean; out: boolean }; gesture: AudioGesture }
-interface Drag { side: 'in' | 'out'; shape: boolean; x: number; y: number; width: number; height: number; initial: AudioFade; limit: number }
+interface Drag { moved?: boolean; side: 'in' | 'out'; shape: boolean; x: number; y: number; width: number; height: number; initial: AudioFade; limit: number }
 export function FadeHandles({ clip, timeline, rate, sampleRate, scale, height, locked, edges, gesture }: Props) {
   const t = useFairlightText();
   const drag = useRef<Drag | null>(null);
@@ -38,6 +38,8 @@ export function FadeHandles({ clip, timeline, rate, sampleRate, scale, height, l
     event.stopPropagation();
     if (!gesture.active()) { drag.current = null; setPreview(null); return; }
     const dx = event.clientX - d.x, dy = event.clientY - d.y;
+    if (!d.moved && (d.shape ? Math.hypot(dx, dy) : Math.abs(dx)) < 3) return;
+    d.moved = true;
     const value: AudioFade = d.shape ? { ...d.initial,
       curve: clamp((d.initial.curve ?? 0) - 2 * dy / d.height, -1, 1), skew: clamp((d.initial.skew ?? 0) + 2 * dx / d.width, -1, 1) }
       : { ...d.initial, length: { ticks: Math.min(Math.floor(d.limit * sampleRate), Math.round(clamp(seconds(d.initial.length) + (d.side === 'in' ? dx : -dx) / d.width * duration, 0, d.limit) * sampleRate)), scale: sampleRate } };
@@ -45,15 +47,15 @@ export function FadeHandles({ clip, timeline, rate, sampleRate, scale, height, l
   };
   const finish = (cancel: boolean) => { drag.current = null; setPreview(null); if (cancel) gesture.cancel(); else gesture.end(); };
   return <g ref={group} tabIndex={0} role="group" aria-label={t('Clip fades')} className="audio-fades"
-    onPointerMove={move} onPointerUp={event => { event.stopPropagation(); if (drag.current) finish(false); }}
+    onPointerMove={move} onPointerUp={event => { event.stopPropagation(); if (drag.current) finish(!drag.current.moved); }}
     onPointerCancel={event => { event.stopPropagation(); finish(true); }} onLostPointerCapture={() => { if (drag.current) finish(true); }}
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); } }}>
+    onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); } }}>
     {(['in', 'out'] as const).map(side => {
       const value = fade(side), length = seconds(value.length), pixels = length / duration * width;
       const x = side === 'in' ? pixels : width - pixels;
-      const curve = Array.from({ length: 25 }, (_, i) => { const fraction = i / 24;
+      const curve = length <= 0 ? undefined : Array.from({ length: 25 }, (_, i) => { const fraction = i / 24;
         return `${i === 0 ? 'M' : 'L'}${side === 'in' ? fraction * pixels : width - fraction * pixels},${88 - 76 * fadeValue(fraction, value.curve, value.skew)}`; }).join(' ');
-      return <g key={side}>
+      return <Fragment key={side}>
         {length > 0 && <><path d={curve} className="audio-fade-curve" />
           <ellipse data-testid={`fade-curve-${side}-${clip.id}`} cx={side === 'in' ? pixels / 2 : width - pixels / 2} cy={88 - 76 * fadeValue(.5, value.curve, value.skew)} rx={4} ry={4 * 100 / height}
             className="audio-fade-shape" onPointerDown={event => down(event, side, true)}
@@ -65,7 +67,7 @@ export function FadeHandles({ clip, timeline, rate, sampleRate, scale, height, l
           <title>{t(side === 'in' ? 'Fade In' : 'Fade Out')}</title>
         </rect>
         {drag.current?.side === side && gesture.active() && <rect className="audio-fade-shadow" x={x - scale / 2} width={scale} height={100} />}
-      </g>;
+      </Fragment>;
     })}
   </g>;
 }

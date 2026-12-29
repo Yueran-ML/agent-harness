@@ -53,7 +53,7 @@ export function PhotoViewer({
    * Whether the picture shown is a draft, the LUTs that it lacks, and whether some pixels of its layers cannot be read (and are
    * drawn empty), as the engine last said.
    */
-  status: { draft: boolean; missing: MissingLut[]; missingPixels?: boolean } | null;
+  status: { draft: boolean; missing: MissingLut[]; missingPixels?: boolean; error?: string | undefined } | null;
   /** The tool bar, at the left of the view, and the options of the tool, above it, while the photo is edited. */
   toolBar?: ReactNode;
   toolOptions?: ReactNode;
@@ -115,6 +115,7 @@ export function PhotoViewer({
   return <div className="photo-viewer" data-test="photo-viewer" data-drawn={drawn ? '' : undefined} data-cropping={cropping || undefined}>
     {tools}
     {drawn && toolOptions}
+    {drawn && status?.error && <p className="caption photo-viewer-note" role="alert" title={status.error}>{said.notDrawn}</p>}
     {drawn && status?.missingPixels === true && <p className="caption photo-viewer-pixels" role="status" data-test="viewer-missing-pixels">
       {toolHints["Some pixels of this photo's layers cannot be read: they are drawn empty."]}
     </p>}

@@ -22,6 +22,8 @@ serde.workspace = true
 # Exact doubles, so that a transform or a gain is read back as it was written.
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
+unicode-normalization = "0.1"
+unicode-segmentation = "1.13"
 
 [dev-dependencies]
 # The crate itself with Project::sample, for the tests in tests/.

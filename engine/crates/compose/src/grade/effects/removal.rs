@@ -64,7 +64,9 @@ if (param($P + 0u).y > 0.5) {
 /// The first neighbourhood of Adaptive: the difference between what comes into the node and the
 /// picture that the fill was made of, weighed by how much of the pixel lies about the hole.
 const DIFFERENCE: &str = "let removal_near = textureSampleLevel($U0, $S, pos, 0.0);
-rgb = (rgb - removal_near.rgb) * removal_about(removal_near.a);";
+let removal_weight = removal_about(removal_near.a);
+let removal_base = removal_near.rgb / max(1e-6, 1.0 + min(removal_near.a, 0.0));
+rgb = (rgb - removal_base) * removal_weight;";
 
 /// The second: that weight alone.
 const WEIGHT: &str = "let removal_near = textureSampleLevel($U0, $S, pos, 0.0);
@@ -73,9 +75,7 @@ rgb = vec3<f32>(removal_about(removal_near.a));";
 /// The filter of the two neighbourhoods of Adaptive: a box wider than any picture (in pixels of a
 /// frame 1080 high), so that each is the mean of what it filters over the picture as seen from any
 /// pixel, and their quotient the mean difference over what lies about the holes of the frame.
-pub const AROUND: Filter = Filter::Box {
-    radius: [2048.0, 2048.0],
-};
+pub const AROUND: Filter = Filter::Whole;
 
 /// How many parameters it has: `[adaptive, show_mask, 0, 0]`.
 pub const PARAMS: usize = 1;

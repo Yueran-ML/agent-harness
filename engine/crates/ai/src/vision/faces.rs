@@ -285,6 +285,23 @@ impl Tracker {
             for track in open.iter().copied() {
                 let (expected, last) = self.tracks[track].fit(sample, found.rect);
                 if expected.max(last) >= IOU {
+                    let mut recent = self.tracks[track]
+                        .faces
+                        .iter()
+                        .rev()
+                        .filter(|prior| {
+                            !prior.embedding.is_empty()
+                                && prior.embedding.len() == found.embedding.len()
+                        })
+                        .take(3)
+                        .peekable();
+                    if recent.peek().is_some()
+                        && recent.all(|prior| {
+                            cosine(&prior.embedding, &found.embedding) < SAME_PERSON * 0.5
+                        })
+                    {
+                        continue;
+                    }
                     pairs.push(Pair {
                         expected,
                         last,

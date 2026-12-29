@@ -24,9 +24,9 @@ const entries = {
   'Clone stamp': ['仿制图章', 'コピースタンプ'],
   'Patch': ['修补', 'パッチ'],
   'Red eye': ['红眼', '赤目'],
-  'Remove': ['移除', '削除'],
+  'Remove': ['移除', '削除ツール'],
   'Liquify': ['液化', 'ゆがみ'],
-  'Blemish removal': ['祛斑', 'シミ除去'],
+  'Blemish removal': ['祛瑕', 'シミ・ニキビ除去'],
   'AI select': ['AI 选择', 'AI 選択'],
   'Faces': ['人脸', '顔'],
   // Where the tools and their options are, the side panel of the layers and the tab of the beauty items; the names of the layers
@@ -121,6 +121,7 @@ const entries = {
   'Paint into': ['绘制到', '描画先'],
   'Width': ['宽度', '幅'],
   'Height': ['高度', '高さ'],
+  'Clear ignored spots': ['清除忽略记录', '除外したスポットをクリア'],
   'Clear source': ['清除源', 'ソースをクリア'],
   // The Select menu of the Photo page's bar, as Photoshop names its items.
   'Select': ['选择', '選択範囲'],

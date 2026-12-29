@@ -17,7 +17,8 @@ import { MonitorPane } from '../MonitorPane';
 import { clipName } from '../timecode';
 import { clipOf } from '../timeline/markers';
 import type { MonitorControls } from '../useMonitor';
-import type { ViewerNotice } from '../Viewer';
+import { parameterLabel } from '../fairlight/parameterLabel';
+import { Viewer, type ViewerNotice } from '../Viewer';
 import { useTimelineLoad } from './useTimelineLoad';
 import type { TimelineHandle } from '../timeline/Timeline';
 import { useAudioScrubbing } from '../timeline/scrub';
@@ -27,7 +28,9 @@ import { useClipAttributes } from '../inspector/ClipAttributes';
 import { useChannelSourceMenu, type AudioClipContext } from '../inspector/ChannelSourceMenu';
 import { Toolbar } from '../fairlight/Toolbar';
 import { Monitoring, STANDARDS, reading, standardLabel } from '../fairlight/Monitoring';
-import { FairlightTimeline } from '../fairlight/FairlightTimeline';
+import { FairlightTimeline, queuedEdit } from '../fairlight/FairlightTimeline';
+import { useCommit } from '../inspector/useCommit';
+import type { Change as FairlightChange } from '../timeline/commands';
 import { IndexTracks } from '../fairlight/IndexTracks';
 import { Inspector } from '../fairlight/Inspector';
 import { EffectsLibrary, AUDIO_EFFECT_DRAG, AUDIO_EFFECTS } from '../fairlight/EffectsLibrary';
@@ -74,7 +77,7 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
   const [transition, setTransition] = useState<string | null>(null);
   // The In and Out of the timeline, which Range In and Range Out set and show.
   const [marks, setMarks] = useState<Marks>({ in: null, out: null });
-  const normalize = useNormalizeAudio({ bridge, session, revision, timeline: selected, selection: clips, commands: () => timeline.current });
+  const normalize = useNormalizeAudio({ bridge, session, media, revision, timeline: selected, selection: clips, commands: () => timeline.current });
   const attributes = useClipAttributes({ bridge, session, revision, timeline: selected, selection: clips });
   const channelSources = useChannelSourceMenu({ bridge, session, revision, timeline: selected, media });
   const [stripSelection, setStripSelection] = useState<string[]>([]);
@@ -82,17 +85,41 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
   const chooseTrack = (id: string) => chooseStrips([`track:${id}`]);
   const [speed, setSpeed] = useState<string[] | null>(null);
   const [cinema, setCinema] = useState(false);
+  useEffect(() => {
+    if (!cinema) return;
+    const leave = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setCinema(false);
+    };
+    window.addEventListener('keydown', leave, true);
+    return () => window.removeEventListener('keydown', leave, true);
+  }, [cinema]);
   const [context, setContext] = useState<AudioClipContext | null>(null);
   const [analysisClips, setAnalysisClips] = useState<string[] | null>(null);
   const [analysisStandard, setAnalysisStandard] = useState('ebu_r128');
   const [problem, setProblem] = useState<string | null>(null);
-  const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => bridge.onEvent?.(event => {
+    if (event.kind !== 'notification' || event.session !== session || event.method !== 'automation.written') return;
+    const pass = event.params as import('../engine').AutomationWritten;
+    if (!selected || pass.timeline !== selected.id || !pass.failed?.length) return;
+    const failures = pass.failed.map(item => {
+      const owner = 'track' in item ? selected.tracks.find(x => x.id === item.track) : 'bus' in item
+        ? selected.buses?.find(x => x.id === item.bus) : 'vca' in item ? selected.vcas?.find(x => x.id === item.vca) : null;
+      const path = owner && item.path ? parameterLabel(selected, item as import('../engine').LanesOf, item.path, t) : item.path;
+      return [owner?.name, path, item.reason].filter(Boolean).join(' · ');
+    });
+    setProblem(t('Automation could not be written') + ' · ' + failures.join(', '));
+  }), [bridge, session, selected, t]);
   const now = useRef({ revision, selected, onProblem }); now.current = { revision, selected, onProblem };
-  const edit = useCallback(async (ops: Op[] | Record<string, unknown>[]) => {
-    if (!ops.length || !live.current) return;
-    try { await callEngine(bridge, 'transaction.apply', { revision: now.current.revision, ops }, { expectedSession: session }); }
-    catch (error) { if (live.current) setProblem(failure(error)); }
-  }, [bridge, session]);
+  const { commit, refusal } = useCommit({ bridge, revision, session, timeline: selected });
+  useEffect(() => { if (refusal) setProblem(refusal.text); }, [refusal]);
+  const edit = useCallback((ops: Op[] | Record<string, unknown>[]) => {
+    if (!ops.length || !selected) return;
+    return commit(queuedEdit(selected, ops as FairlightChange[]));
+  }, [commit, selected]);
   const playing = useTimelineLoad(bridge, selected, timelineMonitor, session, failure => now.current.onProblem(t('Could not load the Fairlight timeline.'), failure));
   const state = selected && playing === selected.id && timelineMonitor.state?.monitor === 'timeline' ? timelineMonitor.state : null;
   const audio = useAudioReadings(bridge, session, selected?.id ?? null, view.meters || view.mixer);
@@ -100,6 +127,7 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
   useAudioScrubbing({ bridge, session, loaded: Boolean(state && timelineMonitor.loaded), state, onFailure: failure => now.current.onProblem(t('Could not change audio scrubbing.'), failure) });
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.defaultPrevented || !inStudio(event.target)) return;
       const key = keyOf(event); if (!editingAllowed(event.target, key)) return;
       if (event.key === 'F4' && view.automation && selected) { event.preventDefault();
@@ -129,7 +157,7 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
   const showAutomation=(target:AutomationTarget)=>{const key=ownerKey(target.of);update({automation:true,lanePaths:{...view.lanePaths,[key]:target.path},lastLanePaths:{...view.lastLanePaths,[key]:target.path}});};
   /**
    * Track Waveform Zoom of a clip's right-click menu (Reference Manual 20, p. 3671): the waveform of
-   * its track, or of the tracks chosen where its track is one, made higher, lower or as it was.
+   * its track, or of the selected tracks where its track is one, made higher, lower or as it was.
    */
   const trackWaveformMenu = (clip: string) => {
     const owner = selected?.tracks.find(each => each.kind !== 'subtitle' && each.clips.some(item => item.id === clip))?.id;
@@ -146,7 +174,7 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
   const soundClips = clips.filter(id => selected?.tracks.some(track => track.kind === 'audio' && track.clips.some(clip => clip.id === id)));
   // The AI tools of the page (spec of the video AI round, §17.5 and §14.7): IntelliCut and the AI items of the timeline, in the footer
   // and in a clip's right click; and the Tracker Controls of Audio Panning to Video along the lower edge of the viewer, shown by Show
-  // Tracker Controls of the viewer's tools menu, on the track of sound chosen. None where the studio has no AI context.
+  // Tracker Controls of the viewer's tools menu, on the audio track chosen. None where the studio has no AI context.
   const ai = useAiContext();
   const words = useWords();
   const aiLabels = words.label.studio.videoAi;
@@ -173,10 +201,11 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
     const found = selected ? clipOf(selected, id) : null;
     return (found && clipName(found.clip, media)) ?? t('Audio clip');
   };
+  const unavailable = noticeOf('timeline');
   const content = <div className="studio-body fairlight-page" data-test="fairlight-page" style={{ '--fairlight-left': `${showLeft ? view.leftWidth : 0}px`, '--fairlight-right': `${view.inspector ? view.rightWidth : 0}px` } as CSSProperties}>
     <Toolbar view={view} update={update} reset={reset} timelines={timelines} selected={selected?.id ?? null} onSelect={onSelect} />
     {selected && <AutomationToolbar bridge={bridge} session={session} timeline={selected} view={view} update={update} recording={state?.recording??false} selected={stripSelection} frame={state?timelineMonitor.frame??0:0} onEdit={ops=>void edit(ops as Record<string,unknown>[])} onFailure={e=>setProblem(failure(e))} onToggle={()=>update({automation:!view.automation})} marks={()=>timeline.current?.marks()??{in:null,out:null}}/>}
-    {(problem || audio.problem) && <p role="alert">{problem ?? audio.problem}<button type="button" onClick={() => setProblem(null)}>{t('Dismiss')}</button></p>}
+    {(problem || audio.problem) && <p role="alert">{problem ?? audio.problem}<button type="button" onClick={() => { if (problem) setProblem(null); else audio.dismiss(); }}>{t('Dismiss')}</button></p>}
     {view.meters && selected && <div className="fairlight-monitoring-wrap" style={{ height: view.monitoringHeight }}>
       <Monitoring timeline={selected} meters={audio.readings} layout={mixerLayout} view={view.monitoring} onView={monitoring=>update({monitoring})} onAction={action => void audio.action(action)} onResetPeaks={() => void audio.resetPeaks()}
         onPatch={patch => void edit([{ op: 'set_timeline_audio', timeline: selected.id, patch }])} viewer={view.viewer && !cinema ? viewer : undefined} />
@@ -189,26 +218,37 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
         {view.groups && (groups ?? <TrackGroups />)}
       </aside>}
       {showLeft && <Separator label={t('Left panel width')} vertical value={view.leftWidth} min={220} max={700} onChange={leftWidth => update({ leftWidth })} />}
-      <div className="fairlight-center" onDragOverCapture={event => { if (event.dataTransfer.types.includes(AUDIO_EFFECT_DRAG)) { event.preventDefault(); event.stopPropagation(); } }}
+      <div className="fairlight-center" onDragOverCapture={event => {
+        if (!event.dataTransfer.types.includes(AUDIO_EFFECT_DRAG) || !(event.target instanceof Element) || event.target.closest('.audio-mixer')) return;
+        const id = event.target.closest<HTMLElement>('[data-track]')?.dataset.track;
+        const track = selected?.tracks.find(each => each.id === id);
+        const allowed = track?.kind === 'audio' && !track.locked && (!!event.target.closest('[data-clip]') || (track.strip?.inserts.length ?? 0) < 6);
+        event.preventDefault(); event.stopPropagation();
+        event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+        if (!allowed) setProblem(words.label.studio.audioDropBlocked);
+      }}
         onDropCapture={event => {
           const effect = event.dataTransfer.getData(AUDIO_EFFECT_DRAG); if (!AUDIO_EFFECTS.some(([id]) => id === effect) || !selected) return;
           const target = event.target instanceof Element ? event.target : null;
           if (target?.closest('.audio-mixer')) return;
           event.preventDefault(); event.stopPropagation();
           const trackId = target?.closest<HTMLElement>('[data-track]')?.dataset.track; const targetTrack = selected.tracks.find(each => each.id === trackId);
-          if (targetTrack?.kind !== 'audio' || targetTrack.locked) return;
+          if (targetTrack?.kind !== 'audio' || targetTrack.locked) { setProblem(words.label.studio.audioDropBlocked); return; }
           const clip = target?.closest<HTMLElement>('[data-clip]')?.dataset.clip;
           const targets = clip ? (clips.includes(clip) ? clips : [clip]).filter(id => selected.tracks.some(track => track.kind === 'audio' && !track.locked && track.clips.some(c => c.id === id))).map(clip => ({ clip })) : [{ track: trackId }];
-          if (!clip && (targetTrack.strip?.inserts.length ?? 0) >= 6) return;
+          if (!clip && (targetTrack.strip?.inserts.length ?? 0) >= 6) { setProblem(words.label.studio.audioDropBlocked); return; }
           void edit(targets.map(of => ({ op: 'add_insert', timeline: selected.id, of, insert: { on: true, effect: { kind: effect } } })));
         }}>
         {selected && <FairlightTransport bridge={bridge} session={session} monitor={timelineMonitor} marks={marks}
           onMark={edge => { timeline.current?.perform({ kind: 'mark', edge }); }} onFailure={error => setProblem(failure(error))} />}
-        <FairlightTimeline ref={timeline} onMarks={setMarks} timeline={selected} bridge={bridge} session={session} revision={revision} media={media}
+        {!selected && (unavailable && unavailable.kind !== 'browser'
+          ? <Viewer bridge={bridge} native={false} active={false} notice={unavailable} onRetry={onRetry} monitor="timeline" />
+          : <p role="status">{t('Create a timeline on the Edit page to start working with audio.')}</p>)}
+        {selected && <FairlightTimeline submit={commit} ref={timeline} onMarks={setMarks} timeline={selected} bridge={bridge} session={session} revision={revision} media={media}
           frame={state ? timelineMonitor.frame ?? 0 : 0} playing={state?.playing ?? false} onSeek={timelineMonitor.seek}
           onSelection={setClips} onTransition={setTransition} onTrackSelect={chooseTrack} onTracksSelect={ids => chooseStrips(ids.map(id => `track:${id}`))} meters={audio.readings} selectedTracks={stripSelection.filter(key => key.startsWith('track:')).map(key => key.slice(6))} onSpeed={setSpeed} view={view} update={update}
-          onCopyClips={attributes.copy} onClipContext={(id, x, y, channel) => { if (selected?.tracks.some(track => track.kind === 'audio' && track.clips.some(clip => clip.id === id))) setContext({ clip: id, x, y, ...channel }); }} />
-        {view.mixer && <><Separator label={t('Mixer height')} direction={-1} value={view.mixerHeight} min={180} max={500} onChange={mixerHeight => update({ mixerHeight })} />
+          onCopyClips={attributes.copy} onClipContext={(id, x, y, channel) => { if (selected?.tracks.some(track => track.kind === 'audio' && track.clips.some(clip => clip.id === id))) setContext({ clip: id, x, y, ...channel }); }} />}
+        {view.mixer && selected && <><Separator label={t('Mixer height')} direction={-1} value={view.mixerHeight} min={180} max={500} onChange={mixerHeight => update({ mixerHeight })} />
           <section className="fairlight-mixer-slot" aria-label={t('Mixer')} style={{ height: view.mixerHeight }}>{mixer ?? (selected && <Mixer bridge={bridge} session={session} revision={revision}
             timeline={selected} frame={state ? timelineMonitor.frame ?? 0 : 0} meters={audio.readings} selected={stripSelection} onSelect={chooseStrips} />)}</section></>}
       </div>
@@ -216,7 +256,7 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
         <Inspector bridge={bridge} session={session} revision={revision} timeline={selected} media={media} clips={clips} track={track} transition={transition} onEdit={ops => void edit(ops as Record<string, unknown>[])}
           frame={state ? timelineMonitor.frame ?? 0 : 0} onSeek={timelineMonitor.seek} onSpeed={setSpeed} /></>}
     </main>
-    <footer className="fairlight-footer"><button type="button" aria-pressed={view.viewer} disabled={!view.meters} onClick={() => update({ viewer: !view.viewer })}>{t('Viewer')}</button>
+    <footer className="fairlight-footer"><button type="button" aria-pressed={view.viewer} disabled={!view.meters} title={!view.meters ? words.label.studio.openMetersHint : undefined} onClick={() => update({ viewer: !view.viewer })}>{t('Viewer')}</button>
       {normalize.menu}
       <button type="button" onClick={() => setCinema(old => !old)}>{t('Cinema viewer')}</button>
       {ai !== null && selected && <button type="button" className="ai-menu-button" aria-haspopup="menu" aria-expanded={aiMenu !== null} onClick={(event) => {
@@ -250,9 +290,10 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
       <button type="button" disabled={audio.pending} onClick={() => void audio.analyze(analysisClips, analysisStandardId(analysisStandard))}>{t('Analyze')}</button>
       {audio.pending && <button type="button" onClick={audio.cancel}>{t('Cancel analysis')}</button>}
       <button type="button" data-first onClick={() => { audio.cancel(); setAnalysisClips(null); }}>{t('Close analysis')}</button>
+      {audio.problem && <p role="alert">{audio.problem}</p>}
       {audio.analysis?.state === 'running' && <p role="status">{audio.analysis.done.toFixed(1)} / {audio.analysis.total.toFixed(1)} s</p>}
       {audio.analysis?.state === 'failed' && <p role="alert">{audio.analysis.message}</p>}
-      {audio.analysis?.state === 'cancelled' && <p role="status">{t('Cancelled')}</p>}
+      {audio.analysis?.state === 'cancelled' && <p role="status">{t('Canceled')}</p>}
       {audio.analysis?.state === 'done' && audio.analysis.method === 'audio.analyze' && <table><caption>{t('Target')}: {reading(audio.analysis.level, 'LUFS')}</caption><tbody>{audio.analysis.results.map((result, index) => <tr key={index} data-verdict={result.verdict ?? undefined}>
         <th>{'clip' in result.target ? nameOfClip(result.target.clip) : ''}</th><td>I {reading(result.integrated, 'LUFS')}</td><td>LRA {reading(result.range, 'LU')}</td><td>TP {reading(result.true_peak, 'dBTP')}</td>
       </tr>)}</tbody></table>}

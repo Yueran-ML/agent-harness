@@ -324,6 +324,8 @@ def test_the_rules_of_a_project_refuse_and_never_allow(program: Program) -> None
     assert ran.errors == (
         "clavilux: the rules of the project in .clavilux/permissions.yml hold rules under "
         "allow, which a project cannot give, so they were passed over\n"
+        "clavilux: 1 tool call needed approval. Review --allow RULE or --permission "
+        "before running this task again.\n"
     )
 
 
@@ -446,12 +448,16 @@ def test_the_model_is_told_where_it_runs_and_what_it_may_do(program: Program) ->
         "in .git and .clavilux. Studio video tools may manage .clavilux/studio, and edit/write "
         "may change its story/t<N>.md files. Outside the working directory no file can be read or "
         "written.\n"
+        "video editing: Studio tools are off. To edit with the agent, open a desktop project "
+        "and enable Video tools in Settings, or start "
+        "with CLAVILUX_VIDEO=1 and a compatible engine.\n"
         f"working directory: {program.work}"
     ]
 
 
-HELD_FULLY = (
-    "commands are held: fully. A command can do no more than the mode of the sandbox allows."
+HELD_IN_PART = (
+    "commands are held: in part. A command may "
+    "still reach more than the mode of the sandbox allows."
 )
 NOT_HELD = (
     "commands are held: not at all. A command can do whatever the user of this machine can do."
@@ -465,7 +471,7 @@ def test_the_command_line_names_a_container_as_the_place_of_the_commands(
     program.run(flags=("--sandbox", "docker"))
 
     told = program.told("context/runtime")[0].split("\n")
-    assert HELD_FULLY in told
+    assert HELD_IN_PART in told
     assert "commands are run by: the tool bash" in told
     assert any(
         line.startswith("commands run in: a Linux container of the image python:3.12, ")
@@ -483,7 +489,7 @@ def test_the_environment_names_what_runs_the_commands(
 
     program.run()
 
-    assert HELD_FULLY in program.told("context/runtime")[0].split("\n")
+    assert HELD_IN_PART in program.told("context/runtime")[0].split("\n")
 
 
 def test_the_command_line_counts_for_more_than_the_environment(

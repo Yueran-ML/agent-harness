@@ -166,7 +166,8 @@ async def test_a_running_turn_says_how_it_is_stopped(ctx: Context, session: Sess
     session.append(reply(input_tokens=1000))
 
     assert status(session, MODEL, sandbox, busy=True) == (
-        "deepseek-flash | workspace-write, commands not held | 1.0k tokens | cache 0% | esc stops"
+        "working · esc stops | deepseek-flash | workspace-write, commands not held | "
+        "1.0k tokens | cache 0%"
     )
 
 

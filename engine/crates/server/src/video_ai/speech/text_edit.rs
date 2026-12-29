@@ -490,16 +490,30 @@ pub fn run_intelliscript(
         .map(|transcript| Said::of(transcript))
         .collect();
     let takes = script::takes(&sentences, &said);
+    let missing: Vec<_> = sentences
+        .iter()
+        .zip(&takes)
+        .filter(|(_, group)| group.is_empty())
+        .map(|(sentence, _)| &sentence.text)
+        .collect();
+    if missing.len() == sentences.len() {
+        return Err(JobFailure::new(
+            "no_speech",
+            "no sentence in the script matched a take",
+        ));
+    }
     let name = asked
         .name
         .as_deref()
         .filter(|name| !name.trim().is_empty())
         .unwrap_or(SCRIPT_NAME);
-    let laid = script_worked(&project, &media, &transcripts, first, &takes, name)?;
+    let latest = for_edit(context, &project, &media, None, false)?;
+    let laid = script_worked(&latest, &media, &transcripts, first, &takes, name)?;
     Ok(outcome(
-        &project,
+        &latest,
         laid.worked.changes,
-        json!({"timeline": laid.timeline}),
+        json!({"timeline": laid.timeline, "sentences": sentences.len(),
+            "laid": sentences.len() - missing.len(), "missing": missing}),
     ))
 }
 
@@ -561,7 +575,11 @@ fn transcripts_of(
             continue;
         }
         tell(context, TRANSCRIBING, share(index, media.len()));
-        let (transcript, reference, _) = transcribe::transcript_of(context, one, None, false)?;
+        let (transcript, reference, _) = context.portion(
+            share(index, media.len()),
+            share(index + 1, media.len()),
+            |job| transcribe::transcript_of(job, one, None, false),
+        )?;
         changes.push(json!({"op": "set_media_ai", "id": one.id, "transcript": reference}));
         found.push(Arc::new(transcript));
     }
@@ -656,7 +674,43 @@ impl Laying<'_> {
         let media = self.media.get(take.of)?;
         let transcript = self.transcripts.get(take.of)?;
         let (from_us, to_us) = script::span_us(transcript, take, textcut::LEAD_US)?;
-        let source = source_of(media, from_us, to_us)?;
+        let mut ranges = Vec::new();
+        let mut begin = from_us;
+        let words = transcript
+            .words
+            .get(take.first as usize..=take.last as usize)?;
+        for word in words.iter().filter(|word| word.deleted) {
+            if word.start_us > begin {
+                ranges.push((begin, word.start_us));
+            }
+            begin = begin.max(word.end_us);
+        }
+        if begin < to_us {
+            ranges.push((begin, to_us));
+        }
+        let mut tried = Worked::on(&worked.project);
+        let mut next = at;
+        for (start, end) in ranges {
+            let source = source_of(media, start, end)?;
+            let length = self.place(&mut tried, media, &source, next, level)?;
+            next = next.checked_add(length)?;
+        }
+        if next <= at {
+            return None;
+        }
+        worked.project = tried.project;
+        worked.changes.extend(tried.changes);
+        Some(next - at)
+    }
+
+    fn place(
+        &self,
+        worked: &mut Worked,
+        media: &Media,
+        source: &Value,
+        at: i64,
+        level: usize,
+    ) -> Option<i64> {
         let (picture, sound) = (format!("V{}", level + 1), format!("A{}", level + 1));
         let video = media.facts.video.is_some();
         let edit = json!({
@@ -770,7 +824,9 @@ pub fn run_remove_silence(
         for clip in group {
             stop(context)?;
             tell(context, LISTENING, share(done, count));
-            let sound = sound_of(context, &project, timeline.rate, clip, &asked)?;
+            let sound = context.portion(share(done, count), share(done + 1, count), |job| {
+                sound_of(job, &project, timeline.rate, clip, &asked)
+            })?;
             members.push(Sounding {
                 clip: clip.id.clone(),
                 sound,
@@ -780,9 +836,15 @@ pub fn run_remove_silence(
         heard.push(members);
     }
     tell(context, CUTTING, 0.0);
-    let removed = silence_worked(&project, timeline, &heard, asked.cutting());
+    let media: Vec<_> = groups
+        .iter()
+        .flatten()
+        .filter_map(|clip| media_of(&project, clip))
+        .collect();
+    let latest = for_edit(context, &project, &media, Some(timeline), false)?;
+    let removed = silence_worked(&latest, timeline, &heard, asked.cutting());
     Ok(outcome(
-        &project,
+        &latest,
         removed.worked.changes,
         json!({"removed": removed.removed}),
     ))
@@ -1076,7 +1138,7 @@ fn loud_in(
     (from_us, to_us): (i64, i64),
     threshold_db: f64,
 ) -> Result<Vec<(i64, i64)>, JobFailure> {
-    let mut sound = media_io::Sound::open(media, LEVEL_RATE, 1).map_err(|fault| faulted(&fault))?;
+    let mut sound = media_io::Sound::speech(media, LEVEL_RATE).map_err(|fault| faulted(&fault))?;
     let mut levels = Vec::new();
     let mut at = from_us;
     while at < to_us {
@@ -1198,11 +1260,21 @@ fn silence_worked(
 ) -> Silenced {
     let decided: Vec<Vec<Decided<'_>>> = groups
         .iter()
-        .map(|group| decide(timeline, group, cutting.trim))
+        .map(|group| {
+            decide(
+                timeline,
+                group,
+                Trim {
+                    minimum_ms: 0,
+                    pre_head_ms: 0,
+                    post_tail_ms: 0,
+                },
+            )
+        })
         .collect();
     if cutting.ripple {
         let all: Vec<Decided<'_>> = decided.into_iter().flatten().collect();
-        let ranges = ranges_of(&all, cutting.window);
+        let ranges = ranges_of(&all, cutting.window, timeline, cutting.trim);
         return rippled_silence(project, timeline, &all, &ranges, cutting);
     }
     gaps_of_silence(project, timeline, &decided, cutting)
@@ -1229,9 +1301,18 @@ fn decide<'t>(timeline: &'t Timeline, group: &[Sounding], trim: Trim) -> Vec<Dec
 }
 
 /// The frames cut of clips cut together, within `window`: where each that has them is silent.
-fn ranges_of(decided: &[Decided<'_>], window: (i64, i64)) -> Vec<(i64, i64)> {
+fn ranges_of(
+    decided: &[Decided<'_>],
+    window: (i64, i64),
+    timeline: &Timeline,
+    trim: Trim,
+) -> Vec<(i64, i64)> {
     let members: Vec<Member> = decided.iter().map(|one| one.member.clone()).collect();
-    silence::within(&silence::common(&members), window.0, window.1)
+    silence::within(
+        &silence::common_trimmed(&members, timeline.rate, trim),
+        window.0,
+        window.1,
+    )
 }
 
 /// Remove Silence leaving gaps: each group's ranges cut out of its clips ([`cut_gap`]), then its
@@ -1249,7 +1330,7 @@ fn gaps_of_silence(
         let clips: Vec<&Clip> = group.iter().map(|one| one.clip).collect();
         let mut ids = group_ids(timeline, &clips);
         let mut cut = Vec::new();
-        for range in ranges_of(group, cutting.window) {
+        for range in ranges_of(group, cutting.window, timeline, cutting.trim) {
             if cut_gap(&mut worked, &timeline.id, &mut ids, range).is_ok() {
                 removed += range.1 - range.0;
                 cut.push(range);
@@ -1521,9 +1602,17 @@ pub fn run_checkerboard(
             "no speaker is heard in the clips of the checkerboard",
         ));
     }
-    let laid = checkerboard_worked(&project, timeline, heard.changes, &splits, &heard.speakers)?;
+    let latest = for_edit(context, &project, &media, Some(timeline), true)?;
+    let laid = checkerboard_worked(
+        &latest,
+        timeline,
+        heard.changes,
+        &splits,
+        &heard.speakers,
+        asked.speaker_label.as_deref().unwrap_or("Speaker"),
+    )?;
     Ok(outcome(
-        &project,
+        &latest,
         laid.worked.changes,
         json!({"tracks": laid.tracks}),
     ))
@@ -1534,6 +1623,8 @@ pub fn run_checkerboard(
 #[serde(deny_unknown_fields)]
 struct Checker {
     timeline: Id,
+    #[serde(default)]
+    speaker_label: Option<String>,
     /// The clips of sound split; else the clips of `track` within `from..to`.
     #[serde(default)]
     clips: Option<Vec<Id>>,
@@ -1680,11 +1771,16 @@ fn heard_with_speakers(
                 continue;
             }
         }
+        let start = share(index, media.len());
+        let end = share(index + 1, media.len());
+        let middle = f64::midpoint(start, end);
         let (transcript, reference) = if let Some(found) = held {
             found
         } else {
-            tell(context, TRANSCRIBING, share(index, media.len()));
-            let (transcript, reference, _) = transcribe::transcript_of(context, one, None, false)?;
+            tell(context, TRANSCRIBING, start);
+            let (transcript, reference, _) = context.portion(start, middle, |job| {
+                transcribe::transcript_of(job, one, None, false)
+            })?;
             (transcript, reference)
         };
         if !voices_read {
@@ -1697,15 +1793,17 @@ fn heard_with_speakers(
                 .map_err(|fault| faulted(&fault))?;
             voices_read = true;
         }
-        tell(context, SPEAKERS, share(index, media.len()));
-        let assigned = speakers::assign(
-            context,
-            one,
-            &transcript,
-            &heard.speakers,
-            voices.as_ref(),
-            None,
-        )?;
+        tell(context, SPEAKERS, middle);
+        let assigned = context.portion(middle, end, |job| {
+            speakers::assign(
+                job,
+                one,
+                &transcript,
+                &heard.speakers,
+                voices.as_ref(),
+                None,
+            )
+        })?;
         heard.speakers = assigned.speakers;
         voices = Some(assigned.voices);
         let digest =
@@ -1762,6 +1860,7 @@ fn checkerboard_worked(
     first: Vec<Value>,
     splits: &[Split],
     speakers: &[Speaker],
+    label: &str,
 ) -> Result<Laid, JobFailure> {
     let mut worked = Worked::on(project);
     worked.take(first).map_err(refused)?;
@@ -1783,7 +1882,7 @@ fn checkerboard_worked(
         let id = new_track(
             &mut worked,
             &timeline.id,
-            &speaker_name(place, speaker),
+            &speaker_name(place, speaker, label),
             &format,
         )
         .map_err(refused)?;
@@ -1814,11 +1913,36 @@ fn checkerboard_worked(
                 })])
                 .map_err(refused)?;
         }
+        // The turns of silence::parts cover exactly the selected range, including
+        // silence before the first and after the last spoken word.
+        let (Some(first), Some(last)) = (split.parts.first(), split.parts.last()) else {
+            continue;
+        };
+        let (_, original) = clip_in(timeline, &split.clip).ok_or_else(|| no_clip(&split.clip))?;
+        for at in [first.from, last.to] {
+            if original.start < at && at < original.end() {
+                worked
+                    .take(vec![json!({
+                        "edit": "blade", "timeline": timeline.id, "at": at,
+                        "tracks": [split.track], "linked": false,
+                    })])
+                    .map_err(refused)?;
+            }
+        }
+        let middle = track_in(&worked.project, &timeline.id, &split.track)
+            .and_then(|track| {
+                track
+                    .clips
+                    .iter()
+                    .find(|c| c.start == first.from && c.end() == last.to)
+            })
+            .map(|clip| clip.id.clone())
+            .ok_or_else(|| no_clip(&split.clip))?;
         worked
             .take(vec![json!({
                 "op": "set_clip",
                 "timeline": timeline.id,
-                "id": split.clip,
+                "id": middle,
                 "enabled": false,
             })])
             .map_err(refused)?;
@@ -1831,9 +1955,9 @@ fn checkerboard_worked(
 
 /// The name of the track of `speaker`, at `place` among the project's: its name, else "Speaker"
 /// and its place from 1, as the page shows it.
-fn speaker_name(place: usize, speaker: &Speaker) -> String {
+fn speaker_name(place: usize, speaker: &Speaker, label: &str) -> String {
     if speaker.name.is_empty() {
-        format!("Speaker {}", place + 1)
+        format!("{label} {}", place + 1)
     } else {
         speaker.name.clone()
     }
@@ -1928,7 +2052,9 @@ fn pieces_of(project: &Project, timeline: &str, split: &Split) -> Result<Vec<Cli
 #[must_use]
 pub fn lane(parts: &VideoParts, params: &Value) -> Lane {
     match params.get("kind").and_then(Value::as_str) {
-        Some("checkerboard") => transcribe::lane(parts, &json!({"kind": "transcribe"})),
+        Some("checkerboard" | "intelliscript") => {
+            transcribe::lane(parts, &json!({"kind": "transcribe"}))
+        }
         _ => Lane::Cpu,
     }
 }
@@ -2022,6 +2148,33 @@ fn fields_of<T: DeserializeOwned>(params: &Value, kind: &str) -> Result<T, JobFa
     asked.remove("kind");
     serde_json::from_value(Value::Object(asked))
         .map_err(|error| fields(&format!("the fields of the job {kind}: {error}")))
+}
+
+/// Allocate edit IDs against the latest snapshot, provided all analysis inputs remain current.
+fn for_edit(
+    context: &VideoJobContext<'_>,
+    read: &Project,
+    media: &[&Media],
+    timeline: Option<&Timeline>,
+    speakers: bool,
+) -> Result<Arc<Project>, JobFailure> {
+    let now = snapshot(context);
+    if !media.iter().all(|source| {
+        media_in(&now, &source.id).is_some_and(|current| {
+            current.identity == source.identity
+                && current.facts == source.facts
+                && current.ai.transcript == source.ai.transcript
+                && current.audio_config == source.audio_config
+        })
+    }) || timeline.is_some_and(|t| timeline_of(&now, &t.id).ok() != Some(t))
+        || (speakers && (now.ai.speakers != read.ai.speakers || now.ai.voices != read.ai.voices))
+    {
+        return Err(JobFailure::new(
+            "stale",
+            "source media, transcript or target timeline changed",
+        ));
+    }
+    Ok(now)
 }
 
 /// The project as a job reads it.
@@ -2642,6 +2795,36 @@ mod tests {
     }
 
     #[test]
+    fn checkerboard_mutes_only_the_selected_section_and_keeps_the_linked_picture() {
+        let project = linked();
+        let timeline = &project.timelines[0];
+        let split = Split {
+            track: "A1".to_owned(),
+            clip: "c2".to_owned(),
+            parts: vec![part("sp-a", 20, 60)],
+        };
+        let laid = checkerboard_worked(
+            &project,
+            timeline,
+            Vec::new(),
+            &[split],
+            &[speaker("sp-a", "Ann")],
+            "Speaker",
+        )
+        .expect("the checkerboard");
+        let after = &laid.worked.project;
+        let source: Vec<_> = clips_of(after, "t1", "A1")
+            .into_iter()
+            .map(|clip| (clip.start, clip.end(), clip.enabled))
+            .collect();
+        assert_eq!(source, [(0, 20, true), (20, 60, false), (60, 100, true)]);
+        assert_eq!(clips_of(after, "t1", "V1").len(), 1);
+        let copies = clips_of(after, "t1", "A2");
+        assert_eq!(copies.len(), 1);
+        assert_eq!((copies[0].start, copies[0].end()), (20, 60));
+    }
+
+    #[test]
     fn the_checkerboard_copies_each_speakers_parts_to_a_track_of_its_own_and_mutes_the_source() {
         let project = linked();
         let timeline = &project.timelines[0];
@@ -2659,8 +2842,15 @@ mod tests {
             speaker("sp-b", ""),
             speaker("sp-c", "Cy"),
         ];
-        let laid = checkerboard_worked(&project, timeline, Vec::new(), &splits, &speakers)
-            .expect("the checkerboard");
+        let laid = checkerboard_worked(
+            &project,
+            timeline,
+            Vec::new(),
+            &splits,
+            &speakers,
+            "Speaker",
+        )
+        .expect("the checkerboard");
         assert_eq!(laid.tracks, ["A2", "A3"]);
         let after = &laid.worked.project;
         let names: Vec<(String, bool)> = after.timelines[0]

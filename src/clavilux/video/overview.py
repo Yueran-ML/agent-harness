@@ -49,13 +49,13 @@ __all__ = [
     "written",
 ]
 
-SMALL_CLIPS = 60
+SMALL_CLIPS = 8
 """The clips and cues, of the timelines asked for, up to which a project is told whole."""
-SMALL_MEDIA = 30
+SMALL_MEDIA = 10
 """The media up to which a project is told whole."""
-PAGE = 25
+PAGE = 6
 """The items of a page where the call says no limit."""
-PAGE_MOST = 50
+PAGE_MOST = 10
 """The items of a page at most: as many clips or media, each told whole, as a result holds."""
 TIMELINES_TOLD = 8
 """The timelines that an overview tells with their tracks; the others come by pages."""

@@ -44,7 +44,7 @@ const entries = {
   'Opacity': ['不透明度', '不透明度'],
   'Blend mode': ['混合模式', '描画モード'],
   'Copy layers': ['拷贝图层', 'レイヤーをコピー'],
-  'Paste layers': ['粘贴图层', 'レイヤーを貼り付け'],
+  'Paste layers': ['粘贴图层', 'レイヤーをペースト'],
   'Layer via copy': ['通过拷贝的图层', 'コピーしたレイヤー'],
   'Load selection from layer': ['从图层载入选区', 'レイヤーから選択範囲を読み込む'],
   'Transparency': ['透明度', '透明部分'],
@@ -83,11 +83,11 @@ const entries = {
     '调整图层有自己的调色，作用于它下面的图层。', '調整レイヤーには独自のグレードがあり、その下のレイヤーに適用されます。',
   ],
   'Highlight, Live Preview and the pickers work on the grade of a photo, not on that of an adjustment layer.': [
-    '高亮、实时预览和取色器只能用于照片的调色，不能用于调整图层的调色。',
+    '突出显示、实时预览和取色器只能用于照片的调色，不能用于调整图层的调色。',
     'ハイライト、ライブプレビュー、ピッカーは写真のグレードで使えますが、調整レイヤーのグレードでは使えません。',
   ],
   'Some layers or masks were left out, as they cannot go into this photo.': [
-    '有些图层或蒙版不能放进这张照片，所以没有粘贴。', 'この写真に入れられないレイヤーやマスクは貼り付けませんでした。',
+    '有些图层或蒙版不能放进这张照片，所以没有粘贴。', 'この写真に入れられないレイヤーやマスクはペーストできませんでした。',
   ],
   // Why the engine refused a change of the layers.
   'A version holds at most 100 layers besides the grade layer.': [

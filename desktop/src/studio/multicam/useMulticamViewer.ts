@@ -94,10 +94,10 @@ export function useMulticamViewer({ bridge, session, timeline, state, frame, onF
     return () => { void callEngine(bridge, 'multicam.viewer', { on: false }, { expectedSession: session }).catch(() => {}); };
   }, [bridge, session, on, loaded]);
 
-  const choose = useCallback((angle: number, switchOnly: boolean) => {
+  const choose = useCallback((angle: number, switchOnly: boolean, cut = false) => {
     const { grid: shown, timeline: of, state: told, frame: at, which, onFailure: failed, session: opened } = now.current;
     if (shown === null || of === null) return;
-    const edit = angleEdit(shown, of.id, angle, { which, playing: told?.playing ?? false, frame: at, switchOnly });
+    const edit = angleEdit(shown, of.id, angle, { which, playing: cut || (told?.playing ?? false), frame: at, switchOnly });
     if (edit === null) return;
     void callEngine(bridge, 'transaction.apply', { ops: [edit] }, { expectedSession: opened }).catch(failed);
   }, [bridge]);
@@ -134,12 +134,15 @@ export function useMulticamViewer({ bridge, session, timeline, state, frame, onF
       if (!editingAllowed(event.target, key)) return;
       const asked = multicamKey(key);
       const shown = now.current.grid;
-      // 1–9 and Alt+1–9 are the timeline's keys (Multicam Cut and Multicam Switch): one press sends one edit.
-      if (asked === null || asked.kind === 'angle' || shown === null) return;
+      // While the grid is open the numbers address cells of the visible page.
+      if (asked === null || shown === null) return;
       event.preventDefault();
       event.stopPropagation();
       if (key.repeat) return;
-      if (asked.kind === 'which') setWhich(asked.which);
+      if (asked.kind === 'angle') {
+        const angle = angleOfCell(shown, asked.cell);
+        if (angle !== null) choose(angle, asked.switchOnly, !asked.switchOnly);
+      } else if (asked.kind === 'which') setWhich(asked.which);
       else if (asked.kind === 'page') turn(asked.by);
       else {
         const angle = stepAngle(shown, asked.by);

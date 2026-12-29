@@ -749,15 +749,28 @@ impl Retime {
         let shared = i128::try_from(gcd_wide(rise.unsigned_abs(), over.unsigned_abs()))
             .unwrap_or(1)
             .max(1);
-        let speed = SignedSpeed {
-            num: i64::try_from(rise / shared).map_err(|_| out("speed"))?,
-            den: u32::try_from(over / shared).map_err(|_| out("retime_unit"))?,
-        };
-        speed.check()?;
+        let exact = i64::try_from(rise / shared)
+            .ok()
+            .zip(u32::try_from(over / shared).ok());
         let mut points = self.points.clone();
-        points[index - 1].speed = speed;
         points.remove(index);
-        let retime = Retime { points };
+        let mut retime = Retime { points };
+        if let Some((num, den)) = exact {
+            retime.points[index - 1].speed = SignedSpeed { num, den };
+            if retime.unit().is_some() {
+                retime.check(length)?;
+                return Ok(retime);
+            }
+        }
+        // When the exact common unit overflows, retain the precision offered by
+        // the percentage editor, with a reduced denominator.
+        let rounded = (rise.abs() * 100 + over / 2) / over * rise.signum();
+        let num = i64::try_from(rounded).map_err(|_| out("speed"))?;
+        let shared = gcd(num.unsigned_abs(), 100);
+        retime.points[index - 1].speed = SignedSpeed {
+            num: num / i64::try_from(shared).unwrap_or(1),
+            den: u32::try_from(100 / shared).unwrap_or(1),
+        };
         retime.check(length)?;
         Ok(retime)
     }

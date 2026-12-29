@@ -72,7 +72,7 @@ export function keptChoices(): ExportChoices {
     if (PHOTO_SPACES.includes(kept.space as PhotoSpace)) choices.space = kept.space as PhotoSpace;
     if (SIZE_MODES.includes(kept.mode as SizeMode)) choices.mode = kept.mode as SizeMode;
     if (kept.bits === 8 || kept.bits === 16) choices.bits = kept.bits;
-    for (const key of ['enlarge', 'strip_gps', 'overwrite', 'retouched_flag'] as const) if (typeof kept[key] === 'boolean') choices[key] = kept[key] as boolean;
+    for (const key of ['enlarge', 'strip_gps', 'retouched_flag'] as const) if (typeof kept[key] === 'boolean') choices[key] = kept[key] as boolean;
     for (const key of ['name', 'suffix'] as const) if (typeof kept[key] === 'string') choices[key] = kept[key] as string;
     return choices;
   } catch {
@@ -83,7 +83,7 @@ export function keptChoices(): ExportChoices {
 /** Keep the choices of the dialog for the next time; nothing where the window keeps nothing. */
 export function keepChoices(choices: ExportChoices): void {
   try {
-    localStorage.setItem(CHOICES_KEPT, JSON.stringify(choices));
+    localStorage.setItem(CHOICES_KEPT, JSON.stringify({ ...choices, overwrite: false }));
   } catch {
     // The next export begins as at first.
   }
@@ -251,13 +251,13 @@ export class PhotoExports {
   async cancel(): Promise<void> {
     const job = this.job;
     if (!job || job.state !== 'running') return;
-    this.job = { ...job, state: 'cancelling' };
+    this.job = { ...job, state: 'cancelling', message: null };
     this.changed();
     try {
       await callEngine(this.bridge, 'render.cancel', { job: job.job }, { expectedSession: job.session });
-    } catch {
+    } catch (error) {
       // It ended meanwhile, or its engine did: what it was told last stands.
-      if (this.job?.job === job.job && this.job.state === 'cancelling') this.job = { ...this.job, state: 'running' };
+      if (this.job?.job === job.job && this.job.state === 'cancelling') this.job = { ...this.job, state: 'running', message: error instanceof Error ? error.message : String(error) };
       this.changed();
     }
   }

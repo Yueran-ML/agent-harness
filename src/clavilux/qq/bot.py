@@ -36,6 +36,7 @@ instructions that the user keeps for their own work, nor their skills.
 """
 
 import asyncio
+import contextlib
 import importlib.util
 import json
 import logging
@@ -51,7 +52,16 @@ from typing import Any, cast
 
 from pydantic import BaseModel, Field
 
-from clavilux.agent import AGENTS, Agent, AgentError, Agents, AgentSpec, ContextSource, replies
+from clavilux.agent import (
+    AGENTS,
+    Agent,
+    AgentError,
+    Agents,
+    AgentSpec,
+    ContextSource,
+    clear_inbox,
+    replies,
+)
 from clavilux.apps import FRONTEND
 from clavilux.apps.common import open_agent, when_the_input_closes
 from clavilux.apps.terminal_text import harmless
@@ -330,6 +340,7 @@ class Assistant:
         self._doing: set[asyncio.Future[Any]] = set()
         self._state: store.State = "connecting"
         self._error: str | None = None
+        self._connected = asyncio.Event()
 
     # Starting and ending
 
@@ -344,7 +355,7 @@ class Assistant:
         if importlib.util.find_spec("websockets") is None:
             _tell(
                 "the assistant in QQ needs the package websockets, which comes with "
-                "'pip install clavilux[qq]'"
+                'pip install "clavilux[qq]" or uv tool install "clavilux[qq]"'
             )
             return 2
         folder = config.home / store.FOLDER
@@ -415,15 +426,14 @@ class Assistant:
         Raises:
             QqError: QQ refused the bot.
         """
-        if not self._config.json_lines:
-            return await link.run()
         linked = asyncio.ensure_future(link.run())
-        closed = asyncio.ensure_future(when_the_input_closes().wait())
+        closed = asyncio.ensure_future(
+            when_the_input_closes().wait() if self._config.json_lines else asyncio.Event().wait()
+        )
         try:
             await asyncio.wait({linked, closed}, return_when=asyncio.FIRST_COMPLETED)
-            if closed.done() and not linked.done():
-                await self._leave()
         finally:
+            await self._leave()
             closed.cancel()
             if not linked.done():
                 linked.cancel()
@@ -456,7 +466,7 @@ class Assistant:
                 continue
             try:
                 if not agent.at_rest:
-                    agent.cancel("user", keep_inbox=True)
+                    agent.cancel("user")
                 await asyncio.shield(agent.close())
             except Exception as error:
                 logger.error("the agent of the assistant stopped badly: %s", error)
@@ -518,12 +528,16 @@ class Assistant:
             self._settings = settings.model_copy(update={"session_id": agent.id})
             self._save()
         elif settings is not None and group is not None and settings.groups.get(group) != agent.id:
-            groups = {**settings.groups, group: agent.id}
+            saved = store.settings(self._config.home)
+            known = saved.groups if saved is not None else settings.groups
+            groups = {**known, group: agent.id}
             self._settings = settings.model_copy(update={"groups": groups})
             self._save()
         # A message that was taken and not answered before the program ended is answered now,
         # where QQ still takes an answer to it.
-        agent.wake()
+        # Reply IDs and stream handles belong to this connection, not the saved session.
+        # Retrying old input here would pair its answer with a different user's message.
+        clear_inbox(agent.session)
         return agent
 
     def _save(self) -> str | None:
@@ -575,8 +589,21 @@ class Assistant:
         if connected and self._state != "connected":
             _tell("connected to QQ")
         self._state = "connected" if connected else "connecting"
-        self._error = why
+        if connected:
+            self._connected.set()
+        else:
+            self._connected.clear()
+        if not (self._error or "").startswith(_SEND_FAILED):
+            self._error = why
         self._status()
+
+    async def _retry(self, delay: float) -> None:
+        """Keep the outbound task until the link returns or its backoff expires."""
+        if self._connected.is_set():
+            await asyncio.sleep(delay)
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._connected.wait(), timeout=delay)
 
     def _pair_anew(self) -> None:
         minutes = self._config.pairing_minutes
@@ -619,6 +646,8 @@ class Assistant:
         author = _object(data.get("author"))
         text = _text(data.get("content")).strip()
         message_id = _text(data.get("id"))
+        if text and data.get("attachments") and not text.startswith("/"):
+            text += "\n[Attached media is unavailable. Tell the user you can only read the text.]"
         if kind == GROUP:
             group, who = _text(data.get("group_openid")), _text(author.get("member_openid"))
             if group and who:
@@ -653,13 +682,34 @@ class Assistant:
         talk = self._groups.get(group)
         if talk is None:
             talk = self._groups[group] = _Talk(group)
+        command = text.split(maxsplit=1)[0].lower()
+        if command in {"/new", "/stop"}:
+            if self._settings is None or self._settings.owner != who:
+                self._say(asked, words.owner_only)
+            elif command == "/new":
+                prompt = text[len(command) :].strip()
+                await self._new(asked, talk=talk, prompt=prompt)
+            else:
+                await self._stop(asked, talk=talk)
+            return
+        current = store.settings(self._config.home)
+        known = current.groups.get(group) if current is not None else None
+        if talk.agent is not None and current is not None and known != talk.agent.id:
+            # The owner cleared the memory and detached the previous conversation.
+            previous, talk.agent = talk.agent, None
+            dropped = talk.undone()
+            talk.waiting.clear()
+            talk.turns.clear()
+            previous.cancel("user")
+            await previous.close()
+            for item in dropped:
+                self._later(self._closed(item, words.dropped_here))
         if talk.agent is None:
-            known = None if self._settings is None else self._settings.groups.get(group)
             try:
                 talk.agent = await self._opened(talk, known)
             except (SessionError, AgentError, ValueError, OSError) as error:
                 logger.error("the conversation of a group cannot be opened: %s", error)
-                self._say(asked, words.group_failed.format(reason=error))
+                self._say(asked, words.group_unavailable)
                 return
         self._ask(talk, f"[{who} wrote:]\n{text}", asked)
 
@@ -667,12 +717,12 @@ class Assistant:
         pairing = self._pairing
         who = cast("str", asked.user)
         if pairing is None:
+            self._say(asked, self._words.pair_locked)
             return
         if pairing.until < self._now():
             self._pair_anew()
-            pairing = self._pairing
-            if pairing is None:  # pragma: no cover - set a moment ago
-                return
+            self._say(asked, self._words.pair_expired)
+            return
         settings = self._settings
         if given == pairing.code and settings is not None:
             self._settings = settings.model_copy(update={"owner": who})
@@ -696,8 +746,11 @@ class Assistant:
             )
             self._status()
             _tell(self._error)
+            self._say(asked, self._words.pair_locked)
         elif tries == 1:
             self._say(asked, self._words.pair_please)
+        else:
+            self._say(asked, self._words.pair_retry)
 
     def _ask(self, talk: _Talk, text: str, asked: _Asked) -> None:
         """Give the agent of a conversation a message, which it answers in a turn of its own."""
@@ -706,15 +759,63 @@ class Assistant:
             self._say(asked, self._words.no_session)
             return
         talk.waiting.append(asked)
-        agent.followup(text)
+        try:
+            agent.followup(text)
+        except Exception as error:
+            self._broken(talk, agent, error)
+            return
+        self._later(self._monitor(talk, agent))
+        self._later(self._progress(asked))
 
     # The commands
 
+    async def _progress(self, asked: _Asked) -> None:
+        # Reserve the last reply slot for the answer or a notice before QQ closes the window.
+        await asyncio.sleep(15)
+        if asked.closed:
+            return
+        await self._sent(asked, self._words.received)
+        remaining = asked.at + _WINDOW[asked.group is not None] - self._clock() - 30
+        await asyncio.sleep(max(0, remaining))
+        if not asked.closed:
+            await self._closed(asked, self._words.expired)
+
+    async def _monitor(self, talk: _Talk, agent: Agent) -> None:
+        try:
+            await agent.when_idle()
+        except Exception as error:
+            self._broken(talk, agent, error)
+
+    def _broken(self, talk: _Talk, agent: Agent, error: Exception) -> None:
+        if talk.agent is not agent:
+            return
+        logger.error("An assistant session stopped: %s", error)
+        self._error = f"The conversation stopped: {error}"
+        self._status()
+        talk.agent = None
+        pending = talk.undone()
+        talk.waiting.clear()
+        talk.turns.clear()
+        for request in pending:
+            note = (
+                self._words.storage_failed if talk.group is None else self._words.group_unavailable
+            )
+            self._later(self._closed(request, note))
+        self._later(self._close_failed(agent))
+
+    async def _close_failed(self, agent: Agent) -> None:
+        try:
+            await agent.close()
+        except Exception as error:
+            logger.warning("Failed session cleanup: %s", error)
+
     async def _command(self, text: str, asked: _Asked) -> None:
-        command = text.partition(" ")[0].lower()
+        parts = text.split(maxsplit=1)
+        command = parts[0].lower()
+        rest = parts[1].strip() if len(parts) == 2 else ""
         words = self._words
         if command == "/new":
-            await self._new(asked)
+            await self._new(asked, prompt=rest)
         elif command == "/stop":
             await self._stop(asked)
         elif command == "/help":
@@ -722,8 +823,8 @@ class Assistant:
         else:
             self._say(asked, words.unknown_command)
 
-    async def _new(self, asked: _Asked) -> None:
-        owner = self._owner
+    async def _new(self, asked: _Asked, *, talk: _Talk | None = None, prompt: str = "") -> None:
+        owner = talk or self._owner
         old, owner.agent = owner.agent, None
         dropped = owner.undone()
         owner.turns.clear()
@@ -739,13 +840,19 @@ class Assistant:
             owner.agent = await self._opened(owner, None)
         except (SessionError, AgentError, ValueError) as error:
             logger.error("a new session of the assistant cannot be opened: %s", error)
-            self._say(asked, words.new_failed.format(reason=error))
+            self._say(
+                asked,
+                words.new_failed.format(reason=error) if talk is None else words.group_unavailable,
+            )
+            return
+        if prompt:
+            self._ask(owner, prompt, asked)
             return
         said = words.new_dropped.format(count=len(dropped)) if dropped else words.new
         self._say(asked, said)
 
-    async def _stop(self, asked: _Asked) -> None:
-        owner = self._owner
+    async def _stop(self, asked: _Asked, *, talk: _Talk | None = None) -> None:
+        owner = talk or self._owner
         agent = owner.agent
         words = self._words
         waiting = list(owner.waiting)
@@ -792,6 +899,9 @@ class Assistant:
         if end.reason == "aborted":
             await self._closed(asked, words.stopped_here)
             return
+        if asked.group is not None and end.reason in {"error", "blocked"}:
+            await self._closed(asked, words.group_unavailable)
+            return
         detail = end.detail or end.code or end.reason
         notice = {
             "error": words.failed.format(detail=detail),
@@ -808,7 +918,7 @@ class Assistant:
             return
         asked.closed = True
         pieces = parts(text, _MOST)
-        most = _ANSWERS[asked.group is not None]
+        most = max(1, _ANSWERS[asked.group is not None] - asked.number + 1)
         if len(pieces) > most:
             pieces = [*pieces[: most - 1], f"{pieces[most - 1]}\n{self._words.cut_off}"]
         for piece in pieces:
@@ -825,24 +935,38 @@ class Assistant:
         if api is None:
             return False
         in_group = asked.group is not None
-        if self._clock() - asked.at > _WINDOW[in_group]:
+        number, asked.number = asked.number, asked.number + 1
+        deadline = asked.at + _WINDOW[in_group]
+        refreshed = False
+        attempt = 0
+        while self._clock() < deadline:
+            try:
+                await api.answer(
+                    text,
+                    message_id=asked.message_id,
+                    number=number,
+                    group=asked.group,
+                    user=asked.user,
+                )
+                break
+            except QqError as error:
+                if error.status == 401 and not refreshed:
+                    # Api discarded the rejected token. Keep the same msg_seq.
+                    refreshed = True
+                    continue
+                self._error = f"{_SEND_FAILED}: {error}"
+                self._status()
+                if error.code != "UNREACHABLE" and error.status not in (408, 429):
+                    logger.error("%s: %s", _SEND_FAILED, error)
+                    return False
+                delay = min(30.0, 2.0 ** min(attempt, 5), deadline - self._clock())
+                if delay > 0:
+                    await self._retry(delay)
+                attempt += 1
+        else:
             self._error = f"{_SEND_FAILED}: QQ takes no answer to a message as old as this one"
             self._status()
             logger.error(self._error)
-            return False
-        number, asked.number = asked.number, asked.number + 1
-        try:
-            await api.answer(
-                text,
-                message_id=asked.message_id,
-                number=number,
-                group=asked.group,
-                user=asked.user,
-            )
-        except QqError as error:
-            logger.error("%s: %s", _SEND_FAILED, error)
-            self._error = f"{_SEND_FAILED}: {error}"
-            self._status()
             return False
         if self._error is not None and self._error.startswith(_SEND_FAILED):
             self._error = None

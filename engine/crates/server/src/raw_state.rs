@@ -60,17 +60,12 @@ pub fn is_method(method: &str) -> bool {
     matches!(method, "raw.status" | "raw.get" | "raw.configure")
 }
 
-/// What reading the picture of the clip `clip` of `media` failed with, in words: of an error of
-/// a plugin, with the clip and its media named before it; of any other, as it is.
+/// Identify the clip, media name and source path for every decoding failure.
 pub fn named(clip: &str, media: &Media, error: &MediaError) -> String {
-    if matches!(
-        error,
-        MediaError::NeedsPlugin { .. } | MediaError::Plugin { .. }
-    ) {
-        format!("the clip {clip} ({}) cannot be read: {error}", media.name)
-    } else {
-        error.to_string()
-    }
+    format!(
+        "the clip {clip} ({}, {}) cannot be read: {error}",
+        media.name, media.path
+    )
 }
 
 /// Refuse the export of the frames `range` (the first and the last; all where none) of a
@@ -105,6 +100,7 @@ pub fn exportable_in(
         .tracks
         .iter()
         .filter(|track| track.enabled && track.kind == TrackKind::Video);
+    let mut missing = Vec::new();
     for track in pictures {
         let shown = track
             .clips
@@ -117,7 +113,27 @@ pub fn exportable_in(
             else {
                 continue;
             };
+            if let (Route::Libav, Some(plugin)) =
+                (registry.route_of(media), media.read_by.as_deref())
+            {
+                let detail = gone(registry, media, plugin);
+                let why = detail["message"]
+                    .as_str()
+                    .unwrap_or("source plugin unavailable");
+                return Err(
+                    Fault::new(rpc::CANNOT_READ, format!("clip {}: {why}", clip.id)).with_data(
+                        json!({
+                            "reason": "needs_plugin", "clip": clip.id, "media": media.id,
+                            "track": track.id, "from": clip.start, "to": clip.end() - 1,
+                            "plugin": plugin, "name": plugin, "format": detail["format"],
+                        }),
+                    ),
+                );
+            }
             let Route::Needs(known, problem) = registry.route_of(media) else {
+                if !std::path::Path::new(&media.path).is_file() {
+                    missing.push(format!("{} ({}, {})", clip.id, media.name, media.path));
+                }
                 continue;
             };
             let error = needed(known, problem);
@@ -141,6 +157,11 @@ pub fn exportable_in(
                 "format": known.format,
             })));
         }
+    }
+    if !missing.is_empty() {
+        let message = format!("Missing source media: {}", missing.join(", "));
+        return Err(Fault::new(rpc::CANNOT_READ, message)
+            .with_data(json!({"reason":"not_found", "missing":missing})));
     }
     Ok(())
 }

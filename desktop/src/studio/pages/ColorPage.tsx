@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { pageState, usePageState } from '../pageState';
 import { createPortal } from 'react-dom';
 import { Expand, Film, FolderOpen, GalleryHorizontalEnd, Images, Layers3, Maximize2, Minimize2, Workflow } from 'lucide-react';
 import { keyOf } from '../../app/keys';
@@ -133,7 +134,7 @@ export function ColorPage({
   bridge, native, session, revision, pool, media, timelines, groups = NO_GROUPS, selected, onSelect, timelineMonitor, noticeOf, onRetry, onProblem, color,
   nextId, project = '', language = 'en', photos = NO_PHOTOS, albums = NO_ALBUMS, photoSubject, onPhotoSubject,
 }: {
-  bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'viewRect' | 'viewShow'> & Partial<Pick<EngineBridge, 'importStills' | 'exportStills' | 'exportLut'>>;
+  bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'viewRect' | 'viewShow'> & Partial<Pick<EngineBridge, 'openLutFolder' | 'importStills' | 'exportStills' | 'exportLut'>>;
   native: boolean;
   session: number;
   revision: number;
@@ -172,30 +173,32 @@ export function ColorPage({
   const said = words.hint.studio.colorPage;
   const page = useRef<HTMLDivElement>(null);
   const viewerElement = useRef<HTMLElement>(null);
+  const keptPage = pageState(bridge, session, 'color-page');
+  const keptTimeline = pageState(bridge, session, 'color-selection', selected?.id);
   const [viewerTool, setViewerTool] = useState<ViewerTool>('none');
   const [merged, setMerged] = useState(false);
-  const [side, setSide] = useState<SidePanel | null>('gallery');
-  const [clipsOpen, setClipsOpen] = useState(true);
-  const [miniOpen, setMiniOpen] = useState(true);
-  const [nodesOpen, setNodesOpen] = useState(true);
-  const [nodesExpanded, setNodesExpanded] = useState(false);
-  const [filter, setFilter] = useState<ClipFilter>('all');
+  const [side, setSide] = usePageState<SidePanel | null>(keptPage, 'side', 'gallery');
+  const [clipsOpen, setClipsOpen] = usePageState(keptPage, 'clipsOpen', true);
+  const [miniOpen, setMiniOpen] = usePageState(keptPage, 'miniOpen', true);
+  const [nodesOpen, setNodesOpen] = usePageState(keptPage, 'nodesOpen', true);
+  const [nodesExpanded, setNodesExpanded] = usePageState(keptPage, 'nodesExpanded', false);
+  const [filter, setFilter] = usePageState<ClipFilter>(keptPage, 'filter', 'all');
   const [viewerMode, setViewerMode] = useState<ViewerMode>('normal');
   const [area, setArea] = useState<Area>('viewer');
-  const [headTimecode, setHeadTimecode] = useState<HeadTimecode>('source');
-  // The clip chosen last, which is current where it lies at the playhead with others; the clips chosen together.
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [chosenClips, setChosenClips] = useState<ReadonlySet<string>>(new Set());
+  const [headTimecode, setHeadTimecode] = usePageState<HeadTimecode>(keptPage, 'headTimecode', 'source');
+  // The clip chosen last, which is current where it lies at the playhead with others; the selected clips together.
+  const [chosen, setChosen] = usePageState<string | null>(keptTimeline, 'chosen', null);
+  const [pickedClips, setChosenClips] = usePageState<ReadonlySet<string>>(keptTimeline, 'chosenClips', new Set());
   const anchor = useRef<string | null>(null);
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
-  const [pictures, setPictures] = useState<Record<string, number>>({});
-  const [level, setLevel] = useState<GradeLevel>('clip');
+  const [skipped, setSkipped] = usePageState<ReadonlySet<string>>(keptTimeline, 'skipped', new Set());
+  const [pictures, setPictures] = usePageState<Record<string, number>>(keptTimeline, 'pictures', {});
+  const [level, setLevel] = usePageState<GradeLevel>(keptPage, 'level', 'clip');
   // The node chosen in each grade shown, by level and clip (p. 3314: a clip keeps the node chosen in it last).
-  const [nodes, setNodes] = useState<Record<string, string>>({});
-  const [left, setLeft] = useState<LeftPalette>('primaries');
-  const [center, setCenter] = useState<CenterPalette>('curves');
-  const [last, setLast] = useState<'left' | 'center'>('left');
-  const [right, setRight] = useState<RightPanel>('scopes');
+  const [nodes, setNodes] = usePageState<Record<string, string>>(keptTimeline, 'nodes', {});
+  const [left, setLeft] = usePageState<LeftPalette>(keptPage, 'left', 'primaries');
+  const [center, setCenter] = usePageState<CenterPalette>(keptPage, 'center', 'curves');
+  const [last, setLast] = usePageState<'left' | 'center'>(keptPage, 'last', 'left');
+  const [right, setRight] = usePageState<RightPanel>(keptPage, 'right', 'scopes');
   const [revealed, setRevealed] = useState<RevealedLut | null>(null);
   const thumbnails = useMemo(() => new Thumbnails(bridge), [bridge, session]);
   // What the page grades (Resolve 21): the clips of the timeline, or photos, the photos of an album in the place of its clips.
@@ -210,7 +213,7 @@ export function ColorPage({
   // of a photo's grade alone (the engine refuses them for a layer's): they are off on it.
   const shownLayer = currentPhoto !== null && subject !== null && subject.photo === currentPhoto.id ? adjustLayerOf(currentPhoto, subject.layer) : null;
   const onLayer = shownLayer !== null;
-  const [chosenPhotos, setChosenPhotos] = useState<ReadonlySet<string>>(new Set());
+  const [chosenPhotos, setChosenPhotos] = usePageState<ReadonlySet<string>>(keptPage, 'chosenPhotos', new Set());
   const photoAnchor = useRef<string | null>(null);
   // The photos chosen are those of the strip shown; the current one is among them where none is.
   const chosenShown = useMemo(() => strip.photos.filter(photo => chosenPhotos.has(photo.id)).map(photo => photo.id), [strip.photos, chosenPhotos]);
@@ -253,7 +256,7 @@ export function ColorPage({
   }, []);
 
   // A timeline chosen anew, or another engine: what was chosen of the one before goes.
-  useEffect(() => { setChosen(null); setChosenClips(new Set()); setSkipped(new Set()); setPictures({}); setNodes({}); }, [selected?.id, session]);
+  useEffect(() => { anchor.current = null; }, [selected?.id, session]);
 
   const playing = useTimelineLoad(bridge, selected, timelineMonitor, session, failed);
   const timelineState = timelineMonitor.state?.monitor === 'timeline' && selected !== null && playing === selected.id
@@ -264,7 +267,11 @@ export function ColorPage({
   const numbers = useMemo(() => new Map(numbered.map(each => [each.clip.id, each.number])), [numbered]);
   const visible = useMemo(() => shownClips(numbered, skipped), [numbered, skipped]);
   const listed = useMemo(() => visible.filter(each => keptBy(filter, each.clip)), [visible, filter]);
+  const chosenClips = useMemo(() => new Set(listed.filter(each => pickedClips.has(each.clip.id)).map(each => each.clip.id)), [listed, pickedClips]);
+  useEffect(() => { if (chosenClips.size !== pickedClips.size) setChosenClips(chosenClips); }, [chosenClips, pickedClips, setChosenClips]);
   const current = currentClip(visible, frame, chosen);
+  const source = current?.clip.source;
+  const camera = source?.kind === 'nested' && timelines.find(item => item.id === source.timeline)?.multicam ? source : null;
   const levels = levelsOf(current?.clip ?? null, groups);
   const shownLevel = levels.includes(level) ? level : 'clip';
   // Of a photo, the grade of its current version, or of its adjustment layer shown; its node of the Photo tab is the Photo page's.
@@ -273,7 +280,7 @@ export function ColorPage({
     : `${shownLevel}:${shownLevel === 'timeline' ? selected?.id ?? '' : current?.clip.id ?? ''}`;
   // The grade shown, as the edits name it; undo and redo, = and -, whole grades copied and pasted, and the menu of a thumbnail.
   // A grade without nodes is shown with DaVinci's default node 01 (T3d), which the first change to it makes.
-  const visibleClips = useMemo(() => visible.map(each => each.clip), [visible]);
+  const visibleClips = useMemo(() => listed.map(each => each.clip), [listed]);
   const shotMatch = useShotMatch({ bridge, session, revision, timeline: selected, clips: visibleClips, chosen: chosenClips,
     current: current?.clip.id ?? null, nodes, color });
   // Wipe Timeline Clip, in the menu of a thumbnail other than the current one's (p. 3002).
@@ -417,7 +424,7 @@ export function ColorPage({
   const gallery = useColorGallery({
     bridge, session, project, language, revision, level: shownLevel, timeline: selected, clips: visibleClips, chosenClips, current: current?.clip ?? null,
     groups, wipedStill: wiped, onWipe: still => { if (!photoModeNow.current) comparisonRef.current?.wipeStill(still); }, onRefused: grades.editing.setProblem,
-    onFailed: failed, photos: photoMode ? { current: currentPhoto?.id ?? null, chosen: chosenShown } : null,
+    onFailed: failed, photos: photoMode ? { current: currentPhoto?.id ?? null, chosen: chosenShown, layer: shownLayer?.id } : null,
   });
   const [viewerMenu, setViewerMenu] = useState<Menu | null>(null);
   const closeViewerMenu = useCallback(() => setViewerMenu(null), []);
@@ -490,8 +497,9 @@ export function ColorPage({
     bridge, session, native, loaded: timelineState !== null && timelineMonitor.loaded, timeline: selected, clips: visibleClips, current: current?.clip ?? null,
     frame: frame ?? 0, playing: timelineState?.playing ?? false, comparedAt: timelineState?.compared, chosen: chosenClips, stills: gallery.chosenStills,
     currentStill: gallery.currentStill,
-    // A tile of Selected Clips: the playhead goes to the first frame of its clip, which is current, and the clips chosen stay chosen.
+    // A tile of Selected Clips: the playhead goes to the first frame of its clip, which is current, and the selected clips stay chosen.
     onGo: (clip) => { const entry = numbered.find(each => each.clip.id === clip); if (entry) { setChosen(clip); timelineMonitor.seek(entry.clip.start, false); } },
+    onMissingReference: mode => grades.editing.setProblem(mode === 'timeline' ? words.label.studio.wipeClip : words.label.studio.wipeChoose),
     onProblem: (failure) => { if (failure instanceof EngineError) grades.editing.setProblem(refusalText(failure, now.current.words.hint.studio)); else failed(failure); },
   });
   // Of a photo, the windows of its grade (of its current version, or of the adjustment layer that the subject names: `grades.target`)
@@ -510,10 +518,22 @@ export function ColorPage({
     selection: windows.selection,
     intention: windows.intention, creating: windows.pending, comparison: shownComparison, viewer: viewerElement, onMenu: onPointerMenu,
     onWindowState: windows.onState, onDeleted: windows.onDeleted, onIdleEscape: windows.leaveDraft,
-    picker: viewerTaker(pickers.active, magicMask.tool, effectPage.tool) });
+    picker: viewerTaker(pickers.active, effectPage.tool, magicMask.tool) });
+  const [savedViewport, rememberViewport] = usePageState(pageState(bridge, session, 'color-viewport'), 'viewport', viewerInput.viewport);
+  const zoomSetting = useRef(viewerInput.viewport);
+  zoomSetting.current = viewerInput.viewport;
+  useEffect(() => {
+    if (!native) return;
+    if (savedViewport.mode === 'scale') void callEngine(bridge, 'view.viewport', { monitor: 'timeline', ...savedViewport }, { expectedSession: session }).catch(() => {});
+    return () => {
+      rememberViewport(zoomSetting.current);
+      if (zoomSetting.current.mode === 'scale') void callEngine(bridge, 'view.viewport', { monitor: 'timeline', mode: 'fit' }, { expectedSession: session }).catch(() => {});
+    };
+  }, [bridge, session, native]);
   // The Color › Tracker menu and the track going on are the page's, as in DaVinci (p. 3231): Stop works whichever palette is open.
   // A photo has no frames to track a window through: its windows are not offered to the keys of the menu.
   const tracking = useTracking({ edited, bridge, window: photoMode ? null : windows.selected?.id ?? null, onSeek: frame => timelineMonitor.seek(frame, false) });
+  useEffect(() => { if (tracking.running && current && current.clip.id !== chosen) setChosen(current.clip.id); }, [tracking.running, current, chosen, setChosen]);
   comparisonRef.current = comparison;
   useEffect(() => { setWiped(comparison.wipedStill); }, [comparison.wipedStill]);
   // Append Node to Selected Clips (Color menu, p. 3297), from the menu of the node: the current node, after the grades of the other clips chosen.
@@ -562,7 +582,7 @@ export function ColorPage({
       if (isF && key.alt && !key.ctrl && !key.shift && !key.meta) toggle('enhanced');
       else if (isF && key.shift && !key.ctrl && !key.alt && !key.meta) toggle('full');
       else if (plain && (key.code === 'KeyP' || letter === 'p')) toggle('cinema');
-      else if (plain && letter === 'Escape' && state.viewerMode === 'cinema') { event.preventDefault(); setViewerMode('normal'); }
+      else if (plain && letter === 'Escape' && state.viewerMode !== 'normal') { event.preventDefault(); setViewerMode('normal'); }
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
@@ -609,6 +629,7 @@ export function ColorPage({
   // The video scopes of the timeline monitor (T19): docked in the Scopes panel, or in their floating window.
   const scopes = useColorScopes({ bridge, session, view: 'timeline', loaded: shownLoaded, native, viewerMode, language });
   const realTime = useRealTime(timelineState);
+  const maskPage = useMemo(() => ({ ...magicMask.page, suspended: effectPage.tool !== null }), [magicMask.page, effectPage.tool !== null]);
   const missing = photoMode ? photoMonitor.status?.missing ?? [] : timelineState?.missing_luts ?? [];
   const currentMedia = current?.clip.source.kind === 'media' ? mediaById.get(current.clip.source.media) : undefined;
   const headValue = (() => {
@@ -663,14 +684,14 @@ export function ColorPage({
       </>
       : <>
         <output className="color-head-timecode" aria-label={labels.timecode} data-test="head-timecode">{headValue}</output>
-        <select className="field color-head-kind" aria-label={labels.timecode} value={headTimecode} onChange={event => setHeadTimecode(event.target.value as HeadTimecode)}
+        <select className="field color-head-kind" aria-label={labels.timecode} value={headTimecode} onChange={event => { setHeadTimecode(event.target.value as HeadTimecode); event.currentTarget.blur(); }}
           data-test="head-timecode-kind">
           {(['source', 'record', 'sourceFrame', 'recordFrame'] as const).map(each => <option key={each} value={each}>{labels.timecodes[each]}</option>)}
         </select>
       </>}
     {/* Of a photo, its windows are drawn on the viewer as a clip's are; nothing is wiped, so Image Wipe is not offered. */}
     <select className="field color-osc" aria-label={labels.windowControls.osc} value={viewerTool} title={photoMode ? said.photos.noComparison : undefined}
-      onChange={event => setViewerTool(event.target.value as ViewerTool)} data-test="viewer-osc">
+      onChange={event => { setViewerTool(event.target.value as ViewerTool); event.currentTarget.blur(); }} data-test="viewer-osc">
       {(['none', 'qualifier', 'window', 'image_wipe'] as const).map(tool => <option key={tool} value={tool}
         disabled={photoMode && tool === 'image_wipe'}>{labels.windowControls[tool]}</option>)}
     </select>
@@ -683,9 +704,9 @@ export function ColorPage({
         checked: modes.highlight === mode, run: () => modes.setHighlight(mode),
       })) },
       ...(photoMode ? [] : comparisonMenuItems(comparison, labels.compare))]} />
-    <button type="button" className="icon-btn" aria-pressed={viewerMode === 'enhanced'} aria-label={labels.enhanced}
+    <button type="button" className="icon-btn" aria-pressed={viewerMode !== 'normal'} aria-label={labels.enhanced}
       title={`${labels.enhanced} (${shortcutOf('Alt+F')})`}
-      onClick={event => setViewerMode(old => (event.altKey ? (old === 'full' ? 'normal' : 'full') : old === 'enhanced' ? 'normal' : 'enhanced'))}
+      onClick={event => setViewerMode(old => (event.altKey ? (old === 'full' ? 'normal' : 'full') : old !== 'normal' ? 'normal' : 'enhanced'))}
       data-test="enhanced-viewer">{viewerMode === 'normal' ? <Maximize2 size={14} /> : <Minimize2 size={14} />}</button>
   </div>;
   // Where a LUT of the timeline cannot be read, the viewer says so at its lower right (p. 3413): the one by its name, more as more.
@@ -719,6 +740,14 @@ export function ColorPage({
       event.preventDefault();
       openViewerMenu(event.clientX, event.clientY);
     }}>
+    {(!nodesOpen || viewerMode !== 'normal') && grades.editing.problem && <div className="color-nodes-problem" role="alert">
+      <span>{grades.editing.problem}</span><button type="button" aria-label={words.label.close} onClick={() => grades.editing.setProblem(null)}>×</button>
+    </div>}
+    {!photoMode && (tracking.status || tracking.running) && <div role="status" className="color-missing-luts">
+      {tracking.status}
+      {tracking.running ? <button type="button" className="btn" onClick={tracking.stop}>{labels.trackerPalette.stop}</button>
+        : <button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => tracking.setStatus(null)}>×</button>}
+    </div>}
     {/* Of a photo: the timeline monitor shows it in place of its timeline (`viewer.photo`), with no transport, as it has no frames. */}
     {photoMode ? <section className="monitor" aria-label={words.label.studio.monitor.timelineTitle} data-monitor="timeline" hidden={viewerHidden}
       data-test="color-photo-monitor">
@@ -726,15 +755,27 @@ export function ColorPage({
         data-test="photo-viewer-modes">{highlightButtons}</div></div></header>
       <Viewer bridge={bridge} native={native} monitor="timeline" active={photoMonitor.active && !viewerHidden} notice={noticeOf('timeline')} onRetry={onRetry} />
       {photoNote !== null && <p className="caption monitor-hint" role="status"
-        title={photoMonitor.shown.state === 'failed' ? photoMonitor.shown.message : undefined} data-test="color-photo-note">{photoNote}</p>}
+        title={photoMonitor.shown.state === 'failed' ? photoMonitor.shown.message : undefined} data-test="color-photo-note">{photoNote}
+          {photoMonitor.shown.state === 'failed' && <><span lang="en"> · {photoMonitor.shown.message}</span>
+            <button type="button" className="btn" onClick={photoMonitor.retry}>{words.label.studio.retryDisplay}</button></>}
+        </p>}
       {photoMissing}
     </section> : <MonitorPane controls={timelineMonitor} bridge={bridge} native={native} active hidden={viewerHidden}
       notice={noticeOf('timeline')} onRetry={onRetry} hint={words.hint.studio.timeline.empty}
       switcher={<div className="color-viewer-heads">{viewerHead}<ComparisonBar comparison={comparison}>{highlightButtons}</ComparisonBar></div>}
       footer={missingNotice || shotMatch.notice || generateLut.notice ? <>{missingNotice}{shotMatch.notice && <p role="status" aria-busy={shotMatch.busy}
-        className="color-missing-luts" data-test="shot-match-notice">{shotMatch.notice}</p>}
-        {generateLut.notice && <p role="status" className="color-missing-luts" data-test="lut-notice" onClick={generateLut.dismiss}>
-          {generateLut.notice.kind === 'done' ? said.lutGenerated(generateLut.notice.path, generateLut.notice.ignored) : said.lutFailed(generateLut.notice.message)}</p>}</>
+        className="color-missing-luts" data-test="shot-match-notice">{shotMatch.notice}
+          <button type="button" className="btn" onClick={shotMatch.busy ? shotMatch.cancel : shotMatch.dismiss}>
+            {shotMatch.busy ? words.label.cancel : words.label.close}</button></p>}
+        {generateLut.notice && <p role="status" className="color-missing-luts" data-test="lut-notice">
+          {generateLut.notice.kind === 'done' ? said.lutGenerated(generateLut.notice.path, generateLut.notice.ignored) +
+            (generateLut.notice.omissions.length ? ' ' + words.label.studio.lutExcluded + ' · ' +
+             generateLut.notice.omissions.map(why => why === 'effect' ? words.label.studio.lutEffects : 'Magic Mask').join(', ') : '') : said.lutFailed(generateLut.notice.message)}
+          {generateLut.notice.kind === 'done' && window.clavilux?.revealExport &&
+            <button type="button" className="btn" onClick={() => {
+              if (generateLut.notice?.kind === 'done') void window.clavilux?.revealExport?.(generateLut.notice.path).catch(failed);
+            }}>{words.label.studio.render.reveal}</button>}
+          <button type="button" className="btn" onClick={generateLut.dismiss}>{words.label.close}</button></p>}</>
         : undefined} />}
     {viewerMode === 'cinema' && <button type="button" className="btn color-cinema-exit" onClick={() => setViewerMode('normal')} data-test="exit-cinema">
       {labels.exitCinema}</button>}
@@ -771,7 +812,13 @@ export function ColorPage({
       <span className="color-tool-pair">
         <button type="button" className="color-tool" aria-pressed={clipsOpen} data-filtered={(!photoMode && filter !== 'all') || undefined}
           onClick={() => setClipsOpen(open => !open)} data-test="toggle-clips"><GalleryHorizontalEnd size={14} aria-hidden="true" />{labels.clips}</button>
-        {!photoMode && <select className="field color-filter" aria-label={labels.clipFilter} value={filter} onChange={event => setFilter(event.target.value as ClipFilter)}
+        {!photoMode && camera && <button type="button" className="color-tool" title={words.label.studio.angleGradeHint}
+          onClick={() => {
+            setFilter('all');
+            setChosenClips(new Set(visible.filter(({ clip }) => clip.source.kind === 'nested' && clip.source.timeline === camera.timeline
+              && clip.source.track === camera.track).map(({ clip }) => clip.id)));
+          }}>{words.label.studio.sameAngle}</button>}
+        {!photoMode && <select className="field color-filter" aria-label={labels.clipFilter} value={filter} onChange={event => { setFilter(event.target.value as ClipFilter); event.currentTarget.blur(); }}
           data-test="clip-filter">
           {CLIP_FILTERS.map(each => <option key={each} value={each}>{labels.filter[each]}</option>)}
         </select>}
@@ -809,7 +856,7 @@ export function ColorPage({
           session={session} onPick={pickPhoto} hint={photos.length === 0 ? said.photos.noPhotos : said.photos.emptyAlbum} />
         : <ThumbnailTimeline clips={listed} media={mediaById} rate={selected?.rate ?? { num: 25, den: 1 }} cache={thumbnails}
           current={current?.clip.id ?? null} selected={chosenClips} onPick={pick} pictures={pictures} onPicture={onPicture}
-          hint={selected === null ? noTimeline : said.noClips} reference={comparison.referenceClip} graded={graded.pictures} />}
+          hint={selected === null ? noTimeline : filter !== 'all' && visible.length ? words.label.studio.studioNoClipMatch : said.noClips} reference={comparison.referenceClip} graded={graded.pictures} />}
     </div>}
     {miniOpen && !photoMode && selected !== null && <div className="color-mini-area" {...focusOf('mini')}>
       <MiniTimeline timeline={selected} numbers={numbers} frame={frame ?? 0} current={current?.clip.id ?? null} skipped={skipped}
@@ -817,13 +864,13 @@ export function ColorPage({
     </div>}
     <div className="color-palettes-area" {...focusOf('palettes')}>
       <PickerContext.Provider value={pickers.hub}>
-      <MagicMaskContext.Provider value={magicMask.page}>
+      <MagicMaskContext.Provider value={maskPage}>
       <EffectPageContext.Provider value={effectPage.page}>
       <Palettes merged={merged} left={left} center={center} last={last} right={right} edited={edited} scopes={scopes.docked}
         windows={edit => <WindowPalette edit={edit} controls={windows} capturing={viewerInput.capturing} busy={viewerInput.busy} status={viewerInput.status} notice={viewerInput.notice} points={viewerInput.points}
           photo={photoMode ? said.photos.noKeyframes : null} warped={shownLayer !== null && warpedAbove(currentPhoto, shownLayer.id)} />}
         bodies={{ qualifier: edit => <QualifierPalette key={edit.interaction} edit={edit} />, key: edit => <KeyPalette key={edit.interaction} edit={edit} edited={edited} />,
-          // Camera Raw, of the current clip where it is camera raw (pp. 3052–3057); Use Settings gives its settings to the clips chosen with it.
+          // Camera Raw, of the current clip where it is camera raw (pp. 3052–3057); Use Settings gives its settings to the selected clips with it.
           // Of a photo, the Raw tab of the Photo page: how its current version develops its camera raw.
           raw: () => (photoMode ? <RawTab bridge={bridge} session={session} revision={revision} photo={currentPhoto} media={mediaById}
             onProblem={paletteFailed} />

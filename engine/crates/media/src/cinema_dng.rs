@@ -190,6 +190,7 @@ fn split_name(name: &str) -> Option<(&str, &str, &str)> {
 #[must_use]
 pub fn once_each(paths: Vec<String>) -> Vec<String> {
     let mut seen = BTreeSet::new();
+    let mut scanned = BTreeMap::new();
     paths
         .into_iter()
         .filter(|path| {
@@ -197,10 +198,35 @@ pub fn once_each(paths: Vec<String>) -> Vec<String> {
             if !is_dng(path) && !path.is_dir() {
                 return true;
             }
-            match Sequence::of_path(path) {
-                Ok(Some(sequence)) => seen.insert(sequence.first_path()),
-                _ => true,
-            }
+            let key = path
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .filter(|name| !crate::is_apple_double(name))
+                .and_then(split_name)
+                .map(|(prefix, _, suffix)| {
+                    (
+                        path.parent().map(Path::to_path_buf),
+                        prefix.to_owned(),
+                        suffix.to_ascii_lowercase(),
+                    )
+                });
+            let first = if let Some(key) = key {
+                scanned
+                    .entry(key)
+                    .or_insert_with(|| {
+                        Sequence::of_path(path)
+                            .ok()
+                            .flatten()
+                            .map(|sequence| sequence.first_path())
+                    })
+                    .clone()
+            } else {
+                Sequence::of_path(path)
+                    .ok()
+                    .flatten()
+                    .map(|sequence| sequence.first_path())
+            };
+            first.is_none_or(|first| seen.insert(first))
         })
         .collect()
 }
@@ -704,13 +730,15 @@ pub fn decode(path: &Path) -> Result<Decoded, MediaError> {
 /// waited for by whoever else asks for it, and is to be let go of whatever happens. A frame
 /// behind X-Trans is refused ([`bayer_only`]).
 fn decode_caught(path: &Path) -> Result<Decoded, MediaError> {
-    let decoded = std::panic::catch_unwind(|| decode(path)).unwrap_or_else(|_| {
-        Err(MediaError::Decode(format!(
-            "decoding the frame {} failed",
-            path.display()
-        )))
-    })?;
-    bayer_only(&decoded.mosaic)?;
+    let decoded = std::panic::catch_unwind(|| decode(path))
+        .unwrap_or_else(|_| {
+            Err(MediaError::Decode(format!(
+                "decoding the frame {} failed",
+                path.display()
+            )))
+        })
+        .and_then(|image| bayer_only(&image.mosaic).map(|()| image))
+        .map_err(|why| MediaError::Decode(format!("{}: {why}", path.display())))?;
     Ok(decoded)
 }
 
@@ -1022,13 +1050,18 @@ fn heard(path: &Path) -> Result<(RawFacts, Option<sound::Beside>), MediaError> {
         )));
     }
     let tags = head_tags(&first_path, size)?;
-    let rate = tags
-        .frame_rate
-        .and_then(|(num, den)| rate_of(num, den))
-        .unwrap_or(NO_RATE);
+    let recorded_rate = tags.frame_rate.and_then(|(num, den)| rate_of(num, den));
+    let rate = recorded_rate.unwrap_or(NO_RATE);
     let frames = sequence.count();
     let timecode = tags.time_code.and_then(|code| timecode_of(code, rate));
-    let beside = sound::beside(&sequence, frames, rate, timecode);
+    // The imported media determines the out point for untagged sequences.
+    // Cutting the WAV to an assumed 24 fps here can discard its tail.
+    let limit = if recorded_rate.is_some() {
+        frames
+    } else {
+        i64::MAX
+    };
+    let beside = sound::beside(&sequence, limit, rate, timecode);
     let facts = RawFacts {
         facts: Facts {
             duration: Time {

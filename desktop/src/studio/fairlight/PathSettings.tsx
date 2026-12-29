@@ -1,7 +1,9 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useAutomationTouch } from './AutomationTouch';
 import { ownerOf, laneValue } from './automation';
-import { useState } from 'react';
-import { useOverlay } from '../../app/overlay';
+import { useRef, useState } from 'react';
+import { useWindowFocus } from './windowFocus';
+import { useFloating } from '../floating';
 import { Knob } from '../audio/Knob';
 import type { ProcessorProps } from '../audio/useProcessor';
 import { processorChanges, processorWritable } from '../audio/processorModel';
@@ -11,7 +13,9 @@ import { useFailureText, useFairlightText } from './words';
 import { useShowAutomation } from './ShowAutomationMenu';
 
 export function PathSettings({ context, stripKey, anchor, onClose }: { context: ProcessorProps; stripKey: string; anchor: { x: number; y: number }; onClose: () => void }) {
-  useOverlay();
+  const panel = useRef<HTMLElement>(null);
+  useFloating(panel);
+  useWindowFocus(panel);
   const t = useFairlightText(), strip = mixerStrips(context.timeline).find(s => s.key === stripKey)!;
   const failure = useFailureText(), showMenu = useShowAutomation();
   const [problem, setProblem] = useState(''), [preview, setPreview] = useState<number | null>(null);
@@ -27,9 +31,9 @@ export function PathSettings({ context, stripKey, anchor, onClose }: { context: 
   const gesture = useAudioGesture({ ...context, identity: `${context.timeline.id}/${stripKey}/path`, locked: strip.locked,
     onFailure: error => setProblem(failure(error)) });
   const changes = (path: string, value: unknown) => processorChanges(context.timeline.id, [automation?.enabled===false?{...strip,arm:'off'}:strip], path, value);
-  return <section data-audio-owner={stripKey} className="path-settings" style={{ left: anchor.x, top: anchor.y }} aria-label={t('Path Settings')} onKeyDown={event => { if (event.key === 'Escape') { gesture.cancel(); setPreview(null); event.stopPropagation(); } }}>
-    <header>{strip.name} · {t('Path Settings')}<button type="button" aria-label={t('Close processor')} onClick={onClose}>×</button></header>
-    {problem && <p role="alert">{problem}</p>}
+  return <section ref={panel} tabIndex={-1} data-studio-portal="" data-audio-owner={stripKey} className="path-settings" style={{ left: anchor.x, top: anchor.y }} aria-label={t('Path Settings')} onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Escape') { if (gesture.active()) { gesture.cancel(); setPreview(null); } else onClose(); event.stopPropagation(); } }}>
+    <header>{strip.name} · {t('Path Settings')}<button type="button" aria-label={t('Close processor')} title={t('Close processor')} onClick={onClose}>×</button></header>
+    {problem && <AudioProblem message={problem} />}
     <Knob path="trim_db" label={t('Trim')} value={recording?automation!.reading(target,trim):gesture.active()?preview??trim:trim} min={-20} max={20} fallback={0} unit="dB" disabled={!writable('trim_db')}
       onStart={()=>recording?automation!.start(target,trim):gesture.start(changes('trim_db',baseTrim))} isActive={()=>recording?automation!.active(target):gesture.active()}
       onChange={value=>{setPreview(value);if(recording)automation!.changeBatch([{target,value}]);else gesture.preview(changes('trim_db',value));}}

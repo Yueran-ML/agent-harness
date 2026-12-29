@@ -93,7 +93,7 @@ export function mockDeliver(notify: (method: string, params: unknown) => void, p
   const ok = <T,>(result: T): EngineAnswer<T> => ({ ok: true, result });
   const stamp = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const changed = (jobs: RenderJob[], running = queue.running) => {
-    queue = { jobs, running, serial: queue.serial + 1 };
+    queue = { jobs, running, serial: queue.serial + 1, ...(running ? { run: jobs.filter(job => job.status === 'rendering' || run.includes(job.id)).map(job => job.id) } : {}) };
     notify('render.queue.changed', queue);
   };
   const timelineOf = (id: unknown) => project().project.timelines.find(each => each.id === id);
@@ -213,7 +213,7 @@ export function mockDeliver(notify: (method: string, params: unknown) => void, p
       return;
     }
     notify('render.queue.progress', { ...told, state: 'done' });
-    // A job of clips says the films that it wrote; a job of one film, its file.
+    // A job of clips says the videos that it wrote; a job of one film, its file.
     const ofClips = (rendering.settings as QueueJobAsked['options']).mode === 'clips';
     changed(queue.jobs.map(each => (each.id === rendering.id ? {
       ...each, status: 'done' as const, ended: stamp(), progress: { frame, frames, fps },

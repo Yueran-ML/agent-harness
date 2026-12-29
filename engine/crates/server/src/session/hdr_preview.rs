@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::value::RawValue;
 
 use super::{Connection, Engine, Reply};
-use crate::render::hdr::preview::{preview, Request};
+use crate::render::hdr::preview::{preview_while, Request};
 use crate::rpc::{self, Fault};
 
 /// `render.hdr.preview`: see the module's doc and `PROTOCOL.md` (The HDR of an export).
@@ -18,6 +18,12 @@ pub(super) async fn hdr_preview(
     id: &RawValue,
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
+    struct Ticket(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for Ticket {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
     let request = Request::read(params)?;
     let (project, revision) = {
         let state = engine.state.lock().await;
@@ -25,9 +31,15 @@ pub(super) async fn hdr_preview(
     };
     let probe = Arc::clone(&engine.probe);
     // The frames are drawn and read back off the thread of the connection: a scene is many.
-    let result = tokio::task::spawn_blocking(move || preview(&probe, &project, revision, &request))
-        .await
-        .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    let ticket = Ticket(Arc::default());
+    let stopped = Arc::clone(&ticket.0);
+    let result = tokio::task::spawn_blocking(move || {
+        preview_while(&probe, &project, revision, &request, &|| {
+            stopped.load(std::sync::atomic::Ordering::Acquire)
+        })
+    })
+    .await
+    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),

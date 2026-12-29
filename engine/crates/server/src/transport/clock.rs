@@ -88,6 +88,15 @@ impl Clock {
         frame_of(self.place(now), self.rate)
     }
 
+    /// Frame on the read-ahead grid, anchored at the most recent change of speed.
+    /// The sound and the stop conditions still follow the continuous clock.
+    pub fn picture_frame(&self, now: i128) -> i64 {
+        let start = self.frame(self.since);
+        let step = i64::from(self.speed);
+        let steps = self.frame(now).saturating_sub(start) / step;
+        start.saturating_add(steps.saturating_mul(step))
+    }
+
     /// The same playhead from time `now` on at another speed (not 0): where it is then, it
     /// stays, so that the place does not jump.
     pub fn with_speed(&self, speed: i32, now: i128) -> Clock {
@@ -226,6 +235,19 @@ mod tests {
         assert_eq!(clock.frame(1001 * MS), 30);
         // A minute of 29.97 is 1798.2 frames, exactly.
         assert_eq!(clock.frame(60 * NANOS), 1798);
+    }
+
+    #[test]
+    fn fast_pictures_stay_on_the_read_ahead_grid_in_both_directions() {
+        for speed in [-8, -4, -2, 2, 4, 8] {
+            let clock = Clock::starting(101, speed, PAL, 0);
+            for tick in 0..10 {
+                let expected = 101 + tick * i64::from(speed);
+                let now = i128::from(tick) * 40 * MS;
+                assert_eq!(clock.picture_frame(now), expected);
+                assert_eq!(clock.picture_frame(now + 40 * MS - 1), expected);
+            }
+        }
     }
 
     #[test]

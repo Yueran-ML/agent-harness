@@ -357,19 +357,19 @@ describe('the node that the viewer of the Fusion page shows', () => {
     const { bridge } = await mount();
     fireEvent.contextMenu(card('n6'), { clientX: P.n6.x, clientY: P.n6.y });
     expect((screen.getByRole('menuitem', { name: 'View Output' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('menuitem', { name: 'View' }).dataset.checked).toBeUndefined();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
+    expect(screen.getByRole('menuitemcheckbox', { name: 'View' }).dataset.checked).toBeUndefined();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'View' }));
     await settle();
     expect([views(bridge).at(-1), viewedNodes()]).toEqual([{ clip: 'c1', node: 'n6' }, ['n6']]);
     // The menu of the node that is viewed has View checked, and View Output on.
     fireEvent.contextMenu(card('n6'), { clientX: P.n6.x, clientY: P.n6.y });
-    expect(screen.getByRole('menuitem', { name: 'View' }).dataset.checked).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'View' }).dataset.checked).toBe('true');
     fireEvent.click(screen.getByRole('menuitem', { name: 'View Output' }));
     await settle();
     expect([views(bridge).at(-1), viewedNodes()]).toEqual([{ clip: 'c1' }, []]);
     // The menu of the background has View Output too.
     fireEvent.contextMenu(card('n8'), { clientX: P.n8.x, clientY: P.n8.y });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'View' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'View' }));
     await settle();
     fireEvent.contextMenu(canvas(), { clientX: 590, clientY: 290 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'View Output' }));

@@ -90,7 +90,7 @@ def test_where_all_is_there_a_session_can_start(
     python = platform.python_version()
     assert lines[:2] == [f"clavilux {clavilux.__version__}, Python {python}, {sys.platform}", ""]
     findings = found(lines)
-    assert list(findings) == ["profile", "model", "service", "shell", "sandbox"]
+    assert list(findings) == ["home", "profile", "model", "service", "shell", "sandbox"]
     assert findings["profile"] == ("ok", "cli")
     assert findings["model"] == ("ok", f"{MODEL} of deepseek, at {service.address}")
     state, said = findings["service"]
@@ -101,7 +101,10 @@ def test_where_all_is_there_a_session_can_start(
     )
     assert findings["shell"] == ("ok", shells.find())
     assert findings["sandbox"] == NONE
-    assert lines[-2:] == ["", "A session can start."]
+    assert lines[-2:] == [
+        "",
+        "The checks above passed. Other plugins and project settings are checked at startup.",
+    ]
     assert service.asked == [("/v1/models", f"Bearer {KEY}")]
 
 
@@ -160,7 +163,11 @@ def test_a_key_that_the_service_refuses_is_in_the_way_and_is_not_shown(
     code, lines = asked(capsys)
 
     assert code == 1
-    assert found(lines)["service"] == ("fail", "Authentication Fails, [key] is invalid")
+    assert found(lines)["service"] == (
+        "fail",
+        "The service did not accept the key. Check the provider and credentials. "
+        "Authentication Fails, [key] is invalid",
+    )
     assert KEY not in "\n".join(lines)
 
 
@@ -191,7 +198,7 @@ def test_a_service_that_does_not_list_the_model_is_worth_a_look(
         f", and does not list {MODEL} among its 2 models. A session asks for it all the same, "
         "and the service may refuse it"
     )
-    assert lines[-1] == "A session can start. 1 thing is worth a look."
+    assert lines[-1] == "1 thing is worth a look before starting a session."
     assert code == 0
 
 
@@ -218,7 +225,8 @@ def test_a_service_without_a_list_of_models_is_worth_a_look(
     assert found(lines)["service"] == (
         "warn",
         f"it has no list of models at {service.address}/models, so whether it takes the key "
-        "shows only when a session asks it",
+        "shows only when a session asks it. Check the service URL. "
+        "OpenAI-compatible services often need /v1 at the end.",
     )
     assert code == 0
 
@@ -237,7 +245,7 @@ def test_a_service_that_cannot_be_reached_is_in_the_way(
 
     state, said = found(lines)["service"]
     assert state == "fail"
-    assert said.startswith("ConnectError")
+    assert said.startswith("Cannot reach the service. Check your network and proxy. ConnectError")
     assert code == 1
 
 
@@ -251,7 +259,7 @@ def test_a_profile_that_cannot_be_made_is_in_the_way_and_the_shell_is_still_look
 
     assert code == 1
     findings = found(lines)
-    assert list(findings) == ["profile", "shell"]
+    assert list(findings) == ["home", "profile", "shell"]
     state, said = findings["profile"]
     assert state == "fail"
     assert said.startswith("there is no service 'nosuch'. The services are: deepseek, ")
@@ -530,7 +538,7 @@ async def test_claude_without_a_list_of_models_is_worth_a_look(
         "warn",
         "service",
         f"it has no list of models at {base_url}/v1/models, so whether it takes the key shows "
-        "only when a session asks it",
+        "only when a session asks it. Check the service URL.",
     )
 
 
@@ -638,9 +646,12 @@ def test_a_narrow_terminal_still_gets_some_words_in_a_line() -> None:
 @pytest.mark.parametrize(
     ("states", "last"),
     [
-        (["ok", "ok"], "A session can start."),
-        (["ok", "warn"], "A session can start. 1 thing is worth a look."),
-        (["warn", "warn"], "A session can start. 2 things are worth a look."),
+        (
+            ["ok", "ok"],
+            "The checks above passed. Other plugins and project settings are checked at startup.",
+        ),
+        (["ok", "warn"], "1 thing is worth a look before starting a session."),
+        (["warn", "warn"], "2 things are worth a look before starting a session."),
         (["fail", "warn"], "1 thing is in the way of a session."),
         (["fail", "fail", "warn"], "2 things are in the way of a session."),
     ],

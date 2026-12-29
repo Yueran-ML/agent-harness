@@ -172,13 +172,33 @@ pub(super) fn run(
         None
     } else if context.parts.ai.ready(YAMNET) {
         let asked = json!({"kind": "classify_sound", "media": missing});
-        Some(bins::run_classify_sound(context, &asked)?)
+        Some(context.portion(0.0, 0.2, |job| bins::run_classify_sound(job, &asked))?)
     } else {
         return Err(model(YAMNET));
     };
     let classes = classes_of(&project, classified.as_ref().map(|outcome| &outcome.result));
     let taken = categories(read, &classes);
-    let heard = listened(context, &project, read, &taken)?;
+    if !context.parts.ai.ready("silero_vad")
+        && taken.iter().any(|t| t.category == TrackCategory::Dialogue)
+    {
+        // Check only missing envelopes. Existing envelopes remain usable without Silero.
+        let dry = planned(read, &taken, &BTreeMap::new());
+        let tried = simulated(&project, &dry.changes).map_err(failed)?;
+        let mut dependencies = Vec::new();
+        super::super::plan::needed(
+            &tried,
+            &tried.timelines[at],
+            (i64::MIN, i64::MAX),
+            true,
+            &mut dependencies,
+        );
+        for dependency in dependencies.iter().filter(|job| job["kind"] == "leveler") {
+            context.portion(0.2, 0.2, |job| {
+                super::super::dialogue::leveler_of(job, dependency, &tried)
+            })?;
+        }
+    }
+    let heard = context.portion(0.2, 0.45, |job| listened(job, &project, read, &taken))?;
     let planned = planned(read, &taken, &heard);
     let target = standard.target();
     let mastered = match main_bus(read) {
@@ -203,20 +223,33 @@ pub(super) fn run(
     };
     changes.extend(planned.changes);
     changes.extend(mastered.changes);
-    let result = json!({
+    let mut result = json!({
         "standard": standard,
         "target": target,
         "tracks": planned.told,
         "bus": mastered.told,
     });
+    if let Some(short) = result["bus"].get("short_by_db").cloned() {
+        result["short_by_db"] = short;
+    }
     let (id, kept) = (read.id.clone(), read.clone());
     Ok(JobOutcome {
         changes,
         check: Box::new(move |project: &Project| {
-            let same = project
-                .timelines
-                .iter()
-                .any(|timeline| timeline.id == id && **timeline == kept);
+            let same = project.timelines.iter().any(|timeline| {
+                timeline.id == id
+                    && timeline.rate == kept.rate
+                    && timeline.sample_rate == kept.sample_rate
+                    && timeline.buses == kept.buses
+                    && timeline.vcas == kept.vcas
+                    && timeline.audio == kept.audio
+                    && timeline.track_groups == kept.track_groups
+                    && timeline
+                        .tracks
+                        .iter()
+                        .filter(|t| t.kind == TrackKind::Audio)
+                        .eq(kept.tracks.iter().filter(|t| t.kind == TrackKind::Audio))
+            });
             same && by_classes.as_ref().is_none_or(|check| check(project))
         }),
         result,
@@ -636,29 +669,45 @@ impl Mastering<'_> {
             fader_db: 0.0,
             input_db: 0.0,
         };
-        (context.progress)(progress(READING, 0.0));
-        let measured = self.loudness(flat, context)?;
+        let measured = context.portion(0.45, 0.75, |job| self.loudness(flat, job))?;
         let Some(mut set) = gains(measured, target) else {
             return Ok(Mastered {
                 changes: Vec::new(),
                 told: json!({"bus": self.bus.id, "measured": null, "target": target}),
             });
         };
-        if set.input_db > 0.0 {
-            (context.progress)(progress(READING, 0.5));
-            let boosted = self.loudness(set, context)?;
+        let limiter = self.bus.strip.inserts.len() < MOST_INSERTS
+            || self
+                .bus
+                .strip
+                .inserts
+                .iter()
+                .any(|item| matches!(&item.effect, Effect::Limiter(_)));
+        let mut adjusted = measured + set.fader_db;
+        if set.input_db > 0.0 && limiter {
+            let boosted = context.portion(0.75, 0.89, |job| self.loudness(set, job))?;
+            let before = set.input_db;
             set = refined(set, boosted, target);
+            adjusted = if (before - set.input_db).abs() > 0.05 {
+                context.portion(0.89, 0.99, |job| self.loudness(set, job))?
+            } else {
+                boosted
+            };
+        }
+        let mut told = json!({
+            "bus": self.bus.id, "measured": measured, "target": target,
+            "fader_db": set.fader_db, "adjusted": adjusted,
+            "short_by_db": (target - adjusted).max(0.0),
+        });
+        if limiter {
+            told["input_db"] = json!(set.input_db);
+            told["ceiling_db"] = json!(CEILING_DB);
+        } else {
+            told["reason"] = json!("no_limiter_slot");
         }
         Ok(Mastered {
             changes: bus_changes(self.timeline, self.bus, set),
-            told: json!({
-                "bus": self.bus.id,
-                "measured": measured,
-                "target": target,
-                "fader_db": set.fader_db,
-                "input_db": set.input_db,
-                "ceiling_db": CEILING_DB,
-            }),
+            told,
         })
     }
 
@@ -671,22 +720,28 @@ impl Mastering<'_> {
         let mut changes = self.tracks.to_vec();
         changes.extend(bus_changes(self.timeline, self.bus, gains));
         let tried = Arc::new(simulated(self.project, &changes).map_err(failed)?);
-        ready_mix(context, &tried, self.at)?;
+        context.portion(0.0, 0.4, |job| ready_mix(job, &tried, self.at))?;
         let cancel = &context.cancel;
         let stop = AtomicBool::new(false);
         let done = AtomicBool::new(false);
         let measured = std::thread::scope(|scope| {
+            struct Finish<'a>(&'a AtomicBool);
+            impl Drop for Finish<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Release);
+                }
+            }
             scope.spawn(|| watch(cancel, &stop, &done));
-            let measured = crate::session::bus_loudness(
+            let _finish = Finish(&done);
+            crate::session::measured_bus(
                 &tried,
                 self.at,
                 &self.bus.id,
                 None,
                 &self.hooks,
                 &stop,
-            );
-            done.store(true, Ordering::Release);
-            measured
+                |share| (context.progress)(progress(READING, 0.4 + 0.6 * share)),
+            )
         });
         if cancel.is_cancelled() {
             return Err(cancelled());

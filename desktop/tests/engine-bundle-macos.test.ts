@@ -542,7 +542,7 @@ it('builds, packages and tries the engine of macOS in desktop.yml, for the oldes
   expect(workflow).toContain(FFMPEG_MACOS_SCRIPT);
   expect(workflow).toContain('crates/ocio/ci/build-ocio.sh');
   expect(workflow).toContain(`MACOSX_DEPLOYMENT_TARGET: "${MACOS_LEAST.join('.')}"`);
-  const steps = workflow.split(/\n {6}- /);
+  const steps = workflow.replace(/\r\n/g, '\n').split(/\n {6}- /);
   for (const name of ['LibRaw 0.22.3', 'Rust', 'Build the engine', 'Package', 'Try the engine of the package']) {
     const step = steps.find(one => one.startsWith(`name: ${name}\n`));
     expect(step, name).toBeDefined();

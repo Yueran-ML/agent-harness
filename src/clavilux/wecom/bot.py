@@ -44,6 +44,7 @@ doing and which messages it took.
 """
 
 import asyncio
+import contextlib
 import importlib.util
 import json
 import logging
@@ -63,7 +64,7 @@ from pydantic import BaseModel, Field
 
 import clavilux
 from clavilux import files, frontmatter
-from clavilux.agent import AGENTS, Agent, AgentError, Agents, AgentSpec, replies
+from clavilux.agent import AGENTS, Agent, AgentError, Agents, AgentSpec, clear_inbox, replies
 from clavilux.apps import FRONTEND
 from clavilux.apps.common import open_agent, when_the_input_closes
 from clavilux.apps.terminal_text import harmless
@@ -71,7 +72,7 @@ from clavilux.feishu.messages import parts
 from clavilux.feishu.store import within
 from clavilux.kernel import Context
 from clavilux.llm import CallConfig
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 from clavilux.permissions import PERMISSIONS
 from clavilux.session import (
     SESSION_EVENT,
@@ -372,6 +373,7 @@ class Assistant:
         self._doing: set[asyncio.Future[Any]] = set()
         self._state: store.State = "connecting"
         self._error: str | None = None
+        self._connected = asyncio.Event()
 
     # Starting and ending
 
@@ -388,7 +390,7 @@ class Assistant:
         ):
             _tell(
                 "the assistant in WeCom needs the packages websockets and cryptography, which come "
-                "with 'pip install clavilux[wecom]'"
+                'with pip install "clavilux[wecom]" or uv tool install "clavilux[wecom]"'
             )
             return 2
         folder = config.home / store.FOLDER
@@ -474,16 +476,14 @@ class Assistant:
         Raises:
             WecomError: WeCom refused the bot, or another program signed in with it.
         """
-        if not self._config.json_lines:
-            return await link.run()
         linked = asyncio.ensure_future(link.run())
-        closed = asyncio.ensure_future(when_the_input_closes().wait())
+        closed = asyncio.ensure_future(
+            when_the_input_closes().wait() if self._config.json_lines else asyncio.Event().wait()
+        )
         try:
             await asyncio.wait({linked, closed}, return_when=asyncio.FIRST_COMPLETED)
-            if closed.done() and not linked.done():
-                # The answers being written say so, over the connection that is still open.
-                await self._leave()
         finally:
+            await self._leave()
             closed.cancel()
             if not linked.done():
                 linked.cancel()
@@ -516,7 +516,7 @@ class Assistant:
                 continue
             try:
                 if not agent.at_rest:
-                    agent.cancel("user", keep_inbox=True)
+                    agent.cancel("user")
                 await asyncio.shield(agent.close())
             except Exception as error:
                 logger.error("the agent of the assistant stopped badly: %s", error)
@@ -581,8 +581,9 @@ class Assistant:
             groups = {**settings.groups, chat: agent.id}
             self._settings = settings.model_copy(update={"groups": groups})
             self._save()
-        # A message that was taken and not answered before the program ended is answered now.
-        agent.wake()
+        # Reply IDs and stream handles belong to this connection, not the saved session.
+        # Retrying old input here would pair its answer with a different user's message.
+        clear_inbox(agent.session)
         return agent
 
     def _save(self) -> str | None:
@@ -636,8 +637,21 @@ class Assistant:
         if connected and self._state != "connected":
             _tell("connected to WeCom")
         self._state = "connected" if connected else "connecting"
-        self._error = why
+        if connected:
+            self._connected.set()
+        else:
+            self._connected.clear()
+        if not (self._error or "").startswith(_SEND_FAILED):
+            self._error = why
         self._status()
+
+    async def _retry(self, delay: float) -> None:
+        """Keep the outbound task until the link returns or its backoff expires."""
+        if self._connected.is_set():
+            await self._pause(delay)
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._connected.wait(), timeout=delay)
 
     def _pair_anew(self) -> None:
         minutes = self._config.pairing_minutes
@@ -716,6 +730,8 @@ class Assistant:
                 await self._command(text, req_id)
             elif text:
                 self._ask(self._owner, said.asked(), req_id)
+            else:
+                self._say(req_id, self._words.unread)
         elif isinstance(said, messages.File):
             await self._file(said, req_id, str(message_id))
         else:
@@ -724,12 +740,12 @@ class Assistant:
     async def _pair(self, who: str, req_id: str, said: messages.Said) -> None:
         pairing = self._pairing
         if pairing is None:
+            self._say(req_id, self._words.pair_locked)
             return
         if pairing.until < self._now():
             self._pair_anew()
-            pairing = self._pairing
-            if pairing is None:  # pragma: no cover - set a moment ago
-                return
+            self._say(req_id, self._words.pair_expired)
+            return
         given = said.text.strip() if isinstance(said, messages.Text) else ""
         settings = self._settings
         if given == pairing.code and settings is not None:
@@ -755,8 +771,11 @@ class Assistant:
             )
             self._status()
             _tell(self._error)
+            self._say(req_id, self._words.pair_locked)
         elif tries == 1:
             self._say(req_id, self._words.pair_please)
+        else:
+            self._say(req_id, self._words.pair_retry)
 
     async def _in_group(self, chat: object, who: str, said: messages.Said, req_id: str) -> None:
         """Answer a message in a group, whoever wrote it: they mentioned the bot.
@@ -771,17 +790,28 @@ class Assistant:
             return
         text = _MENTION.sub("", said.text.strip(), count=1).strip()
         if not text:
+            self._say(req_id, words.group_unread)
             return
         talk = self._groups.get(chat)
         if talk is None:
             talk = self._groups[chat] = _Talk(chat)
+        command = text.split(maxsplit=1)[0].lower()
+        if command in {"/new", "/stop"}:
+            if self._settings is None or self._settings.owner != who:
+                self._say(req_id, words.owner_only)
+            elif command == "/new":
+                prompt = text[len(command) :].strip()
+                await self._new(req_id, talk=talk, prompt=prompt)
+            else:
+                await self._stop(req_id, talk=talk)
+            return
         if talk.agent is None:
             known = None if self._settings is None else self._settings.groups.get(chat)
             try:
                 talk.agent = await self._opened(talk, known)
             except (SessionError, AgentError, ValueError, OSError) as error:
                 logger.error("the conversation of a group cannot be opened: %s", error)
-                self._say(req_id, words.group_failed.format(reason=error))
+                self._say(req_id, words.group_unavailable)
                 return
         quoted = messages.Text(text, said.quoted).asked()
         self._ask(talk, f"[{who} wrote:]\n{quoted}", req_id)
@@ -795,17 +825,52 @@ class Assistant:
             return
         asked = _Asked(req_id, request_id("stream"))
         talk.waiting.append(asked)
-        agent.followup(text)
+        try:
+            agent.followup(text)
+        except Exception as error:
+            self._broken(talk, agent, error)
+            return
+        self._later(self._monitor(talk, agent))
         asked.beginning = self._later(self._begin(asked))
 
     # The commands
 
+    async def _monitor(self, talk: _Talk, agent: Agent) -> None:
+        try:
+            await agent.when_idle()
+        except Exception as error:
+            self._broken(talk, agent, error)
+
+    def _broken(self, talk: _Talk, agent: Agent, error: Exception) -> None:
+        if talk.agent is not agent:
+            return
+        logger.error("An assistant session stopped: %s", error)
+        self._error = f"The conversation stopped: {error}"
+        self._status()
+        talk.agent = None
+        pending = talk.undone()
+        talk.waiting.clear()
+        talk.turns.clear()
+        for request in pending:
+            note = (
+                self._words.storage_failed if talk.chat is None else self._words.group_unavailable
+            )
+            self._later(self._closed(request, note))
+        self._later(self._close_failed(agent))
+
+    async def _close_failed(self, agent: Agent) -> None:
+        try:
+            await agent.close()
+        except Exception as error:
+            logger.warning("Failed session cleanup: %s", error)
+
     async def _command(self, text: str, req_id: str) -> None:
-        command, _, rest = text.partition(" ")
-        command, rest = command.lower(), rest.strip()
+        parts = text.split(maxsplit=1)
+        command = parts[0].lower()
+        rest = parts[1].strip() if len(parts) == 2 else ""
         words = self._words
         if command == "/new":
-            await self._new(req_id)
+            await self._new(req_id, prompt=rest)
         elif command == "/stop":
             await self._stop(req_id)
         elif command == "/skills" and (rest == "rm" or rest.startswith("rm ")):
@@ -817,8 +882,8 @@ class Assistant:
         else:
             self._say(req_id, words.unknown_command)
 
-    async def _new(self, req_id: str) -> None:
-        owner = self._owner
+    async def _new(self, req_id: str, *, talk: _Talk | None = None, prompt: str = "") -> None:
+        owner = talk or self._owner
         old, owner.agent = owner.agent, None
         # The messages that the agent was answering or would answer are forgotten.
         dropped = owner.undone()
@@ -836,13 +901,19 @@ class Assistant:
         except (SessionError, AgentError, ValueError) as error:
             # Without a session the assistant answers nothing: the owner is told, and may try again.
             logger.error("a new session of the assistant cannot be opened: %s", error)
-            self._say(req_id, words.new_failed.format(reason=error))
+            self._say(
+                req_id,
+                words.new_failed.format(reason=error) if talk is None else words.group_unavailable,
+            )
+            return
+        if prompt:
+            self._ask(owner, prompt, req_id)
             return
         said = words.new_dropped.format(count=len(dropped)) if dropped else words.new
         self._say(req_id, said)
 
-    async def _stop(self, req_id: str) -> None:
-        owner = self._owner
+    async def _stop(self, req_id: str, *, talk: _Talk | None = None) -> None:
+        owner = talk or self._owner
         agent = owner.agent
         words = self._words
         waiting = list(owner.waiting)
@@ -881,18 +952,24 @@ class Assistant:
         if _NAME.fullmatch(named) is None or not (directory / FILE).is_file():
             self._say(req_id, words.no_such_skill.format(name=named or "?"))
             return
-        listed = list(directory.iterdir())
-        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:
+        try:
+            listed = list(directory.iterdir())
+            files_here = [entry.name for entry in listed if not left_by_the_system(entry)]
+            if files_here != [FILE] or directory.is_symlink():
+                self._say(req_id, words.skill_not_removable.format(name=named, path=directory))
+                return
+            backups = directory.parent.parent / "skill-backups"
+            backups.mkdir(mode=0o700, exist_ok=True)
+            target = backups / f"{named}-{time.time_ns()}"
+            directory.rename(target)
+        except OSError as error:
+            logger.warning("Cannot back up skill %s: %s", named, error)
             self._say(req_id, words.skill_not_removable.format(name=named, path=directory))
             return
-        for entry in listed:
-            if entry.name != FILE:
-                # What the system left there for itself goes with the skill, and before its file,
-                # so that a skill that cannot be deleted is left whole.
-                entry.unlink()
-        (directory / FILE).unlink()
-        directory.rmdir()
-        self._say(req_id, words.skill_removed.format(name=named))
+        self._say(
+            req_id,
+            words.skill_removed.format(name=named) + " " + words.skill_backup.format(path=target),
+        )
 
     # Files and skills
 
@@ -915,6 +992,17 @@ class Assistant:
         if len(content) > MAX_BYTES:
             self._say(req_id, words.too_large.format(most="1 MB"))
             return
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            try:
+                text = content.decode("gb18030")
+                if "\x00" in text or not any("\u4e00" <= ch <= "\u9fff" for ch in text):
+                    raise ValueError
+                content = text.encode("utf-8")
+            except ValueError:
+                self._say(req_id, words.encoding)
+                return
         if got.name is None:
             # WeCom did not name it: a skill and a file of text are known by what they hold.
             if _a_skill(content):
@@ -1008,6 +1096,10 @@ class Assistant:
             if asked is not None:
                 await self._closed(asked, words.stopped_here)
             return
+        if talk.chat is not None and end.reason in {"error", "blocked"}:
+            if asked is None or not await self._closed(asked, words.group_unavailable):
+                await self._pushed(words.group_unavailable, talk.chat)
+            return
         detail = end.detail or end.code or end.reason
         notice = {
             "error": words.failed.format(detail=detail),
@@ -1031,11 +1123,11 @@ class Assistant:
 
     async def _expiring(self, asked: _Asked) -> None:
         """End an answer that the agent takes longer for than it may be written."""
-        await self._pause(_STREAM_SECONDS)
+        await self._pause(max(0.0, _STREAM_SECONDS - 30 - (self._clock() - (asked.began or 0))))
         asked.expiring = None
-        await self._closed(asked, self._words.later)
+        await self._closed(asked, self._words.later, expiring=True)
 
-    async def _closed(self, asked: _Asked, text: str) -> bool:
+    async def _closed(self, asked: _Asked, text: str, *, expiring: bool = False) -> bool:
         """End the answer to a message with a text, once, and say whether WeCom took it.
 
         An answer that was ended, or that may be written no longer, takes nothing more.
@@ -1048,7 +1140,11 @@ class Assistant:
             await asyncio.gather(asked.beginning, return_exceptions=True)
         if asked.expiring is not None:
             asked.expiring.cancel()
-        if asked.began is not None and self._clock() - asked.began >= _STREAM_SECONDS:
+        if (
+            not expiring
+            and asked.began is not None
+            and self._clock() - asked.began >= _STREAM_SECONDS
+        ):
             return False
         return await self._sent(RESPOND, _stream(asked, text, finish=True), asked.req_id, "answer")
 
@@ -1089,6 +1185,12 @@ class Assistant:
         Returns:
             Whether WeCom took it.
         """
+        if req_id is None:
+            req_id = request_id(cmd)
+        if what in {"answer", "message"} and tries == len(_PAUSES) + 1:
+            # Retain completed answers through the reconnect backoff. Short-lived
+            # progress and welcome frames keep their original retry budget.
+            tries += 12
         for attempt in range(tries):
             link = self._link
             if link is None:
@@ -1096,9 +1198,16 @@ class Assistant:
             try:
                 await link.call(cmd, body, req_id)
             except WecomError as error:
-                passing = error.code == "UNREACHABLE" or error.number == _TOO_OFTEN
+                passing = error.code == "UNREACHABLE" or (
+                    error.number == _TOO_OFTEN and attempt < len(_PAUSES)
+                )
                 if passing and attempt + 1 < tries:
-                    await self._pause(_PAUSES[attempt])
+                    if attempt < len(_PAUSES):
+                        await self._pause(_PAUSES[attempt])
+                    else:
+                        self._error = f"{_SEND_FAILED}: {error}"
+                        self._status()
+                        await self._retry(30.0)
                     continue
                 logger.error("%s (%s): %s", _SEND_FAILED, what, error)
                 self._error = f"{_SEND_FAILED}: {error}"
@@ -1117,7 +1226,7 @@ def _downloads(env: Mapping[str, str]) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         timeout=httpx.Timeout(10.0, read=60.0),
         headers={"User-Agent": f"Clavilux/{clavilux.__version__}"},
-        proxy=proxy_for("https://work.weixin.qq.com", env),
+        **http_options("https://work.weixin.qq.com", env),
     )
 
 

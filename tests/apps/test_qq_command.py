@@ -264,7 +264,7 @@ def test_the_profile_of_the_assistant_is_printed(
     out = capsys.readouterr().out
     assert "plugin: clavilux.qq.bot" in out
     assert "preset: read-only" in out
-    assert "reasoning: 'off'" in out
+    assert "reasoning:" not in out
 
 
 def started(monkeypatch: pytest.MonkeyPatch) -> list[tuple[dict[str, Entry], Mapping[str, str]]]:
@@ -308,7 +308,7 @@ def test_the_assistant_works_beside_the_home_of_the_program_or_where_it_is_told(
         assert entries[left_out].disabled
 
 
-def test_the_assistant_thinks_not_at_all_whatever_was_chosen_for_the_service(
+def test_the_assistant_uses_the_effort_chosen_for_the_service(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runs = started(monkeypatch)
@@ -317,11 +317,10 @@ def test_the_assistant_thinks_not_at_all_whatever_was_chosen_for_the_service(
     assert main(["qq"]) == 0
     assert main(["qq", "--provider", "deepseek"]) == 0
 
-    for entries, _ in runs:
-        assert model_of(entries)["reasoning"] == "off"
+    assert [model_of(entries)["reasoning"] for entries, _ in runs] == ["high", "high"]
 
 
-def test_with_no_service_chosen_the_assistant_thinks_not_at_all_either(
+def test_the_assistant_uses_default_service_effort_without_an_explicit_selection(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runs = started(monkeypatch)
@@ -330,7 +329,7 @@ def test_with_no_service_chosen_the_assistant_thinks_not_at_all_either(
     assert main(["qq"]) == 0
 
     ((entries, _),) = runs
-    assert model_of(entries)["reasoning"] == "off"
+    assert model_of(entries)["reasoning"] == "max"
 
 
 def test_an_assistant_without_a_bot_does_not_run(
@@ -389,7 +388,7 @@ def test_a_bot_that_cannot_be_read_keeps_no_model_of_its_own(
     assert main(["qq"]) == 0
 
     ((entries, _),) = runs
-    assert model_of(entries)["reasoning"] == "off"
+    assert "reasoning" not in model_of(entries)
 
 
 # The groups
@@ -412,13 +411,16 @@ def test_the_groups_are_listed_named_and_their_memory_shown_and_forgotten(
         ]
     }
     assert main(["qq", "--name-group", "G1", "家人群"]) == 0
+    assert capsys.readouterr().out == "Group G1 is now named 家人群.\n"
     assert main(["qq", "--groups"]) == 0
     assert capsys.readouterr().out.splitlines()[0] == "G1  家人群  memory 4 of 4000"
     assert (cwd / "groups" / "家人群" / "memory.md").is_file()
     assert main(["qq", "--memory", "G1"]) == 0
     assert capsys.readouterr().out == "cat\n"
     assert main(["qq", "--forget-memory", "G1"]) == 0
+    assert capsys.readouterr().out == "The memory of G1 was emptied.\n"
     assert main(["qq", "--forget-memory", "G1"]) == 0
+    assert capsys.readouterr().out == "No memory of G1 was kept.\n"
     assert main(["qq", "--memory", "G1"]) == 0
     assert capsys.readouterr().out == ""
     assert main(["qq", "--name-group", "G1", " "]) == 0
@@ -448,7 +450,7 @@ def test_what_cannot_be_done_with_the_groups_is_said(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["qq", "--groups"]) == 0
-    assert capsys.readouterr().out == ""
+    assert capsys.readouterr().out == "No groups have been recorded.\n"
     assert main(["qq", "--name-group", "G1", "x", "--json"]) == 2
     assert answer_of(capsys) == {"error": "no bot of QQ is set up"}
     assert main(["qq", "--memory", "G1"]) == 0

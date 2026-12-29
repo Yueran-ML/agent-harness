@@ -31,6 +31,7 @@ body.pet-page {
 }
 
 .pet-bubble {
+  cursor: pointer;
   max-width: 200px;
   margin-bottom: 2px;
   padding: 6px 10px;

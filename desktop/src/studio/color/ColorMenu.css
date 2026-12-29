@@ -3,7 +3,7 @@
 .color-menu-layer {
   position: fixed;
   inset: 0 auto auto 0;
-  z-index: 40;
+  z-index: 10000;
 }
 
 .color-menu {
@@ -34,7 +34,7 @@
   gap: 6px;
   padding: 4px 8px 4px 4px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--type, 1));
   white-space: nowrap;
   cursor: default;
 }
@@ -58,6 +58,6 @@
 
 .color-menu-keys {
   margin-left: var(--s3);
-  color: var(--moon-3);
-  font-size: 11px;
+  color: var(--moon-2);
+  font-size: calc(11px * var(--type, 1));
 }

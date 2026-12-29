@@ -417,10 +417,12 @@ class RunRecord(DiskRecord, frozen=True):
     a resume within the task keeps them over lower ones. Written if any: older records have
     none, and their resume applies the present ceilings alone."""
     fallback_tokens: int = 1_000_000
+    raised_fallback_tokens: int | None = Field(default=None, exclude_if=lambda value: value is None)
     spend_cursors: dict[str, int] = Field(default_factory=dict)
     delivery: Literal["foreground", "background", "silent"] = "background"
     resumed_from: str | None = None
     resumed_by: str | None = None
+    archived: bool = False
     reuse_all: bool = Field(default=False, exclude_if=lambda value: not value)
     """A resume that reuses every finished call whose key comes again (§17.4); written if so."""
     ask_merge: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -462,6 +464,22 @@ class RunRecord(DiskRecord, frozen=True):
     returned: bool = False
     notice: NoticeRecord | None = None
 
+    @property
+    def all_kept(self) -> tuple[KeptRecord, ...]:
+        """Return visible records and additional paths retained on disk."""
+        paths = {item.path for item in self.kept}
+        return self.kept + tuple(
+            KeptRecord(
+                name=item.name,
+                branch=item.branch,
+                path=item.path,
+                label=f"worktree:{item.name}",
+                key=f"worktree:{item.name}",
+            )
+            for item in self.isolation.kept
+            if item.path not in paths
+        )
+
 
 def new_run_id(now_ms: int) -> str:
     """Name a run by UTC time and a random suffix, without hashing script contents."""
@@ -500,7 +518,11 @@ class RunStore:
         """Locate a run; a supplied identifier cannot traverse outside the store."""
         if RUN_ID.fullmatch(run_id) is None:
             raise RunStoreError(f"{run_id!r} is not a run id")
-        directory = self.workspace(cwd) / run_id
+        return self.at(self.workspace(cwd) / run_id)
+
+    @staticmethod
+    def at(directory: Path) -> RunFiles:
+        """Address files in an existing run directory found under the workflow store."""
         return RunFiles(
             directory,
             directory / "run.json",
@@ -536,7 +558,16 @@ class RunStore:
                 )
                 output.flush()
                 synced(output.fileno())
-            temporary.replace(files.record)
+            # A Windows reader can briefly block replacement of the snapshot.
+            # Keep ownership and the already synced contents while it closes.
+            for delay in (0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.4, 0):
+                try:
+                    temporary.replace(files.record)
+                    break
+                except PermissionError:
+                    if os.name != "nt" or not delay:
+                        raise
+                    time.sleep(delay)
         except OSError as error:
             raise RunStoreError(f"cannot write run {record.id}: {error}") from error
 
@@ -670,7 +701,7 @@ class RunStore:
             now = int(time.time() * 1000)
             rows = tuple(
                 row.model_copy(update={"state": "interrupted", "ended_at": now})
-                if row.state in {"starting", "running", "waiting", "held"}
+                if row.state in {"queued", "starting", "running", "waiting", "held"}
                 else row
                 for row in current.agents
             )

@@ -78,6 +78,7 @@ from clavilux.permissions.commands import Splitter, split_bash, split_powershell
 from clavilux.permissions.rules import (
     Place,
     Rule,
+    concerns_command,
     covers_command,
     covers_file,
     parse_rule,
@@ -373,6 +374,15 @@ def decide(
             return Decided("deny", rule, _said_by("deny", rule))
     # A tool that names nothing and has nothing that takes commands apart is no tool for
     # commands. A yes for it is a yes for the tool, as a rule that names it would be.
+    if splitter is not None and apart is None:
+        for rule in (*rules.deny, *rules.ask):
+            if concerns_command(rule, tool):
+                return Decided(
+                    "ask",
+                    rule,
+                    f"Cannot verify this compound command against rule {rule}. "
+                    "Run its parts separately or review it before allowing it.",
+                )
     as_a_whole = target is None and splitter is None
     if granted and (apart is not None or as_a_whole):
         return Decided("allow", None, _GRANTED)
@@ -454,7 +464,7 @@ def _project_rules(cwd: Path) -> RuleSet | _Unreadable:
     except FileNotFoundError:
         return RuleSet()
     except OSError as error:
-        return _Unreadable(f"{source} cannot be opened: {type(error).__name__}.")
+        return _Unreadable(f"{source} cannot be opened: {error.strerror or type(error).__name__}.")
     with file:
         if status.st_size > MAX_FILE_BYTES:
             return _Unreadable(f"{source} are larger than {MAX_FILE_BYTES // 1024} KiB.")
@@ -589,11 +599,11 @@ class Permissions:
             the project cannot be read.
         """
         self._cwd[session] = cwd
-        if session not in self._ready:
+        if not isinstance(self._ready.get(session), RuleSet):
             project = await asyncio.to_thread(_project_rules, cwd)
             if isinstance(project, RuleSet):
                 self._ready[session] = self._rules + project
-            else:
+            elif self._ready.get(session) != project:
                 logger.error("%s", project.why)
                 self._ready[session] = project
         return self.rules(session)
@@ -720,10 +730,8 @@ class Permissions:
         and only a line that can be taken apart, because a line with a
         variable in it may do another thing the next time.
 
-        A tool that runs something and is no tool for commands, such as a
-        tool of a server, names nothing that one of its calls could be told
-        from another by. A yes for it is for every call of the tool, which
-        is what a rule that names the tool allows as well.
+        Calls to MCP servers and computer controls cannot be granted for
+        a whole session. Their arguments may change on every invocation.
 
         Args:
             session: The session.
@@ -735,7 +743,7 @@ class Permissions:
             ``None`` if this call has to be asked about every time.
         """
         known = self._tools.registry.get(tool)
-        if known is None:
+        if known is None or tool == "computer" or tool.startswith("mcp__"):
             return None
         if known.asks_first is not None:
             return f"any call of {tool}"
@@ -769,6 +777,10 @@ class Permissions:
         held = self._grants.get(session, ())
         return tuple(sorted(held, key=lambda one: (one[0], one[1] or "")))
 
+    def revoke_grants(self, session: Session) -> None:
+        """Forget the standing answers of this conversation."""
+        self._grants.pop(session, None)
+
     def set_preset(self, session: Session, preset: str) -> None:
         """Give a session the mode of the sandbox and the policy of approval of a preset.
 
@@ -782,6 +794,8 @@ class Permissions:
         if chosen is None:
             raise ValueError(f"there is no preset {preset!r}")
         mode, policy = chosen
+        if chosen != self.in_force(session):
+            self._grants.pop(session, None)
         self._sandbox.set_mode(session, mode)
         self._approval.set_policy(session, policy)
 
@@ -894,7 +908,11 @@ class Permissions:
                 return Deny(refusal, "DENIED")
         place = None
         captured = None
-        if tool.effect in ("read", "write") and invocation.target is not None:
+        if (
+            tool.effect in ("read", "write")
+            and invocation.target is not None
+            and tool.name not in {"web_fetch", "web_search"}
+        ):
             try:
                 located = self._fs.locate(session, run.cwd, invocation.target)
             except ToolFailure:
@@ -946,8 +964,11 @@ class Permissions:
                     rule=decided.rule or limited.rule,
                     held=decided.held or limited.held,
                 )
+        if run.hook_reason and decided.verdict != "deny":
+            decided = replace(decided, verdict="ask", why=f"Hook: {run.hook_reason}\n{decided.why}")
         if (
-            tool.effect != "run"
+            not run.hook_reason
+            and tool.effect != "run"
             and tool.asks_first is not None
             and decided.verdict == "ask"
             and decided.rule is None
@@ -975,11 +996,24 @@ class Permissions:
                 summary=_summary(tool.name, invocation.target),
                 reason=decided.why,
                 target=invocation.target,
-                standing=self.standing(session, tool.name, invocation.target),
+                standing=(
+                    None
+                    if run.hook_reason
+                    else self.standing(session, tool.name, invocation.target)
+                ),
+                arguments=(
+                    invocation.args.model_dump_json(indent=2, exclude_unset=True)
+                    if not invocation.target or tool.name in {"edit", "write"}
+                    else None
+                ),
             ),
         )
         if outcome == "allowed-once":
+            if decided.held:
+                self._sandbox.expect(session, run.call_id)
             return None
+        if run.hook_reason:
+            return Deny(f"Hook approval not obtained: {run.hook_reason}", "HOOK_BLOCKED")
         if outcome == "rejected":
             asked = (
                 "Nobody is asked in this session, so it was not done."
@@ -992,10 +1026,12 @@ class Permissions:
                 f"{decided.why} It was asked about, and the question was withdrawn.",
                 "APPROVAL_CANCELLED",
             )
-        return Deny(
-            f"{decided.why} Nobody is here who could be asked, so it was not done.",
-            "APPROVAL_UNAVAILABLE",
+        reason = (
+            "Nobody is asked in this session, so it was not done."
+            if self._approval.policy(session) == "never"
+            else "Nobody is here who could be asked, so it was not done."
         )
+        return Deny(f"{decided.why} {reason}", "APPROVAL_UNAVAILABLE")
 
 
 PERMISSIONS = ServiceKey[Permissions]("permissions")

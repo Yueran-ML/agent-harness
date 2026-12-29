@@ -96,7 +96,9 @@ def _edited(one: Schedule, fields: Mapping[str, object], now_ms: int) -> Schedul
     if "every" in fields:
         before.update(dict.fromkeys(_TIMES))
     after = Schedule.model_validate({**before, **fields})
-    if any(getattr(after, key) != getattr(one, key) for key in ("every", *_TIMES)):
+    if (after.enabled and not one.enabled) or any(
+        getattr(after, key) != getattr(one, key) for key in ("every", *_TIMES)
+    ):
         after = after.model_copy(update={"created": now_ms})
     return after
 
@@ -129,6 +131,7 @@ def run(
     as_json: bool,
     now_ms: int,
     say: Callable[[str], None],
+    tell: Callable[[str], None] | None = None,
     answer: Callable[[Mapping[str, object]], None],
 ) -> int:
     """Carry out the command, and return its exit code.
@@ -141,6 +144,7 @@ def run(
         as_json: Whether what is said is a document of JSON.
         now_ms: The time, for when a task is added.
         say: Says a line to a person.
+        tell: Reports errors to the terminal outside JSON output.
         answer: Writes a document of JSON.
     """
 
@@ -148,10 +152,26 @@ def run(
         if as_json:
             answer({"error": said})
         else:
-            say(f"clavilux: {said}")
+            if tell is not None:
+                tell(said)
+            else:
+                say(f"clavilux: {said}")
         return 2
 
+    def invalid(error: ValidationError) -> int:
+        detail = error.errors()[0]
+        field = str(detail["loc"][0]) if detail["loc"] else "every"
+        if field == "at":
+            return failed("--at: use :MM for hourly tasks or HH:MM for daily and weekly tasks")
+        return failed(f"--{field}: {detail['msg']}")
+
     try:
+        if (
+            what in {ADD, EDIT}
+            and given.get("cwd") is not None
+            and not Path(str(given["cwd"])).is_dir()
+        ):
+            return failed(f"--cwd: not an existing directory: {given['cwd']}")
         if what == LIST:
             schedules = read(home)
             if as_json:
@@ -164,7 +184,7 @@ def run(
             try:
                 made = Schedule.model_validate({**fields, "created": now_ms})
             except ValidationError as error:
-                return failed(f"the task cannot be: {error.errors()[0]['msg']}")
+                return invalid(error)
 
             def add(schedules: Schedules) -> Schedules:
                 schedules.schedules.append(made)
@@ -184,7 +204,7 @@ def run(
             try:
                 after = changed(home, lambda schedules: _edit(schedules, key, fields, now_ms))
             except ValidationError as error:
-                return failed(f"the task cannot be: {error.errors()[0]['msg']}")
+                return invalid(error)
             made = next(one for one in after.schedules if one.id == key)
             if as_json:
                 answer(made.model_dump(mode="json"))
@@ -197,6 +217,8 @@ def run(
                 schedules.schedules = [one for one in schedules.schedules if one.id != key]
             for one in schedules.schedules:
                 if one.id == key:
+                    if what == ENABLE and not one.enabled:
+                        one.created = now_ms
                     one.enabled = what == ENABLE
             return schedules
 

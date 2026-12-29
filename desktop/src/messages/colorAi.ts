@@ -81,7 +81,7 @@ const entries = {
   'Crop Bottom': ['底部裁切', '下のクロップ'],
   // Relight (pp. 3542–3549).
   'Surface Map': ['表面贴图', 'サーフェスマップ'],
-  'Use Internal': ['使用内置贴图', '内部を使用'],
+  'Use Internal': ['使用内置贴图', 'マスクの内側を使う'],
   'From Depth': ['由深度图生成', '深度から作成'],
   'Output Surface Map': ['输出表面贴图', 'サーフェスマップを出力'],
   'Light Type': ['光源类型', 'ライトの種類'],
@@ -131,7 +131,7 @@ const entries = {
     '该片段不关联源素材，没有可分析的内容。', 'このクリップはメディアから作られていないため、解析するものがありません。',
   ],
   'The palette is not told where this node is, so it cannot ask for its analysis.': [
-    '无法定位当前节点，暂时不能发起分析。', 'このパレットにはノードの場所が伝えられていないため、解析を依頼できません。',
+    '无法定位当前节点，暂时不能发起分析。', '対象のノードが選択されていないため、解析を依頼できません。',
   ],
   'A model that this effect needs is not installed.': ['这个效果需要的模型还没有安装。', 'このエフェクトに必要なモデルがインストールされていません。'],
   // The panels of Object Removal and Face Refinement (video spec §17.6, wave 4): what both say.
@@ -155,7 +155,7 @@ const entries = {
   'Analysis Boundary': ['分析边界', '解析の境界'],
   'Render': ['渲染', 'レンダリング'],
   'Search Range': ['搜索范围', '検索範囲'],
-  'Blend Mode': ['混合模式', 'ブレンドモード'],
+  'Blend Mode': ['混合模式', '描画モード'],
   'Linear': ['线性', 'リニア'],
   'Adaptive': ['自适应', 'アダプティブ'],
   'Clean Plate': ['干净底板', 'クリーンプレート'],

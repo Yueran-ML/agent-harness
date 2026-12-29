@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EditPage } from '../src/studio/pages/EditPage';
 import { FairlightPage } from '../src/studio/pages/FairlightPage';
 import { useChannelSourceMenu } from '../src/studio/inspector/ChannelSourceMenu';
+import { expectRendererRequest } from './rendererRequests';
 import { ColorMenu, type MenuItem } from '../src/studio/color/ColorMenu';
 import type { EngineBridge } from '../src/bridge';
 import type { MonitorControls } from '../src/studio/useMonitor';
@@ -49,7 +50,8 @@ it.each(['Edit', 'Fairlight'] as const)('%s keeps normal clip commands and chang
   expect(screen.getByRole('menuitem', { name: 'Copy Attributes' })).toBeTruthy();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Audio Channel' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Channel 2' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Stream 5 · Channel 1' })); await settle();
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Stream 5 · Channel 1' })); await settle();
+  expectRendererRequest('transaction.apply', s.writes()[0][1], 'channels');
   expect(s.writes()).toEqual([['transaction.apply', { revision: 7, ops: [{ op: 'set_clip', timeline: 't1', id: 'sound', channels: [
     { source: { stream: 3, channel: 0 }, level_db: -6, enabled: true, mute: true },
     { source: { stream: 5, channel: 0 }, level_db: -3, enabled: false },
@@ -62,8 +64,8 @@ it('Fairlight Ctrl-right-click picks the clicked lane and opens only its sources
   fireEvent.contextMenu(document.querySelector('[data-clip="sound"] [data-channel="0"]')!, { ctrlKey: true, clientX: 10, clientY: 10 });
   expect(screen.queryByRole('menuitem', { name: 'Copy Attributes' })).toBeNull();
   expect(screen.queryByRole('menuitem', { name: 'Audio Channel' })).toBeNull();
-  expect(screen.getByRole('menuitem', { name: 'Stream 3 · Channel 1' }).getAttribute('data-checked')).toBe('true');
-  fireEvent.click(screen.getByRole('menuitem', { name: 'None' })); await settle();
+  expect(screen.getByRole('menuitemcheckbox', { name: 'Stream 3 · Channel 1' }).getAttribute('data-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'None' })); await settle();
   const params = s.writes()[0][1] as { ops: { channels: { source: unknown; level_db: number; mute?: boolean }[] }[] };
   expect(params.ops[0].channels[0]).toEqual({ source: null, level_db: -6, enabled: true, mute: true });
   expect(params.ops[0].channels[1].source).toEqual([{ stream: 3, channel: 0 }, { stream: 3, channel: 1 }]);

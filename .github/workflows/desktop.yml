@@ -22,7 +22,11 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   package:
+    needs: verify
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     # The engine is built for release, and on macOS FFmpeg and OpenColorIO too, which takes a while
@@ -247,6 +251,11 @@ jobs:
       - name: ONNX Runtime 1.32.0
         run: bash ../.github/scripts/onnxruntime.sh
 
+      - name: Load the ONNX Runtime selected for this package
+        working-directory: engine
+        run: |
+          cargo test -p clavilux-infer --locked --lib -- --ignored a_cpu_library_named_by_clavilux_ort_is_loaded_once_and_told_with_its_version --test-threads=1
+
       # The page, the Python with Clavilux built from this commit, the icon of the system, the
       # application around them, and a zip of it. Also the engine, the libraries of FFmpeg and its
       # ffmpeg (checked to be of the LGPL), and their notices, with those of the OpenColorIO of
@@ -331,6 +340,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: packages
+          pattern: '{windows-x64,macos-arm64}'
           merge-multiple: true
 
       # The models that the notes and the settings say are downloaded when they are first used are

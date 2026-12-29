@@ -37,7 +37,12 @@ export function storeLanguage(choice: LanguageChoice): void {
 
 /** The locale that a choice stands for. */
 export function localeOf(choice: LanguageChoice): string {
-  return choice === 'system' ? navigator.language : choice;
+  if (choice === 'system') return navigator.language;
+  if (choice === 'en') {
+    const region = new Intl.Locale(navigator.language).region;
+    return region ? 'en-' + region : 'en';
+  }
+  return choice;
 }
 
 export function wordsFor(choice: LanguageChoice): Messages {

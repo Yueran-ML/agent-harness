@@ -267,11 +267,13 @@ class Connection:
         mode: Literal["auto", "legacy"] = "auto",
         on_tools: Callable[[], Awaitable[None]] | None = None,
         kept_out: Sequence[str] = (),
+        log_path: str | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.server = server
         self._target = target
+        self._log_path = log_path
         self._startup = startup_seconds
         self._mode: Literal["auto", "legacy"] = mode
         self._on_tools = on_tools
@@ -327,6 +329,8 @@ class Connection:
     @property
     def failure(self) -> str | None:
         """Why the connection failed last, or ``None`` while nothing is wrong with it."""
+        if self._failure is not None and self._log_path:
+            return f"{self._failure}. Server errors are in {self._log_path}"
         return self._failure
 
     def start(self) -> None:
@@ -526,8 +530,7 @@ class Connection:
         if self._closing:
             raise CallError(f"the connection to the MCP server {self.server} is closed")
         raise CallError(
-            f"the MCP server {self.server} is not connected, and it is no longer tried: "
-            f"{self._failure}"
+            f"the MCP server {self.server} will retry within five minutes: {self._failure}"
         )
 
     def _move(self) -> None:
@@ -570,13 +573,17 @@ class Connection:
                 self._gave_up = True
                 self._move()
                 logger.error(
-                    "the MCP server %s is no longer tried after %d failures in a row: %s",
+                    "the MCP server %s will retry in 5 minutes after %d failures: %s",
                     self.server,
                     failures,
                     self._failure,
                 )
                 await self._offer(())
-                return
+                await self._sleep(300)
+                self._gave_up = False
+                failures = 0
+                self._move()
+                continue
             if lasted is not None:
                 # An attempt that failed was logged where it failed. A connection that was
                 # there and is lost is logged here, once, however many found it closed.
@@ -634,7 +641,7 @@ class Connection:
                     # A connection that was there and broke is told by the keeper, like
                     # every loss, and with this reason.
                     logger.warning(
-                        "the MCP server %s is not connected: %s", self.server, self._failure
+                        "the MCP server %s is not connected: %s", self.server, self.failure
                     )
         self._settled.set()
         return lasted

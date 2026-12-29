@@ -73,6 +73,7 @@ pub fn file(path: &Path, format: AudioFormat, from: i64) -> Box<dyn Source> {
         format,
         from,
         decoder: None,
+        pending: None,
     })
 }
 
@@ -81,6 +82,7 @@ struct File {
     format: AudioFormat,
     from: i64,
     decoder: Option<AudioDecoder>,
+    pending: Option<clavilux_media::Samples>,
 }
 
 impl Source for File {
@@ -91,12 +93,33 @@ impl Source for File {
             decoder.seek(self.from).map_err(|error| error.to_string())?;
             self.decoder = Some(decoder);
         }
-        self.decoder
-            .as_mut()
-            .expect("opened above")
-            .next()
-            .map(|samples| samples.map(|samples| samples.data))
-            .map_err(|error| error.to_string())
+        if self.pending.is_none() {
+            self.pending = self
+                .decoder
+                .as_mut()
+                .expect("opened above")
+                .next()
+                .map_err(|error| error.to_string())?;
+        }
+        let Some(samples) = self.pending.as_ref() else {
+            return Ok(None);
+        };
+        let channels = usize::from(self.format.channels);
+        if samples.start > self.from {
+            // Large timestamp gaps are not materialized by the media decoder.
+            let silence = samples.start.saturating_sub(self.from).min(4096);
+            self.from += silence;
+            return Ok(Some(vec![
+                0.0;
+                usize::try_from(silence)
+                    .expect("silence is between 1 and 4096")
+                    * channels
+            ]));
+        }
+        self.from = samples
+            .start
+            .saturating_add(i64::try_from(samples.data.len() / channels).unwrap_or(i64::MAX));
+        Ok(self.pending.take().map(|samples| samples.data))
     }
 }
 
@@ -344,7 +367,7 @@ impl Output {
             mute,
             None,
         );
-        let player = player.monitored(Arc::clone(monitor_gain()));
+        let player = player.monitored(Arc::clone(monitor_gain())).with_fades();
         let stream = match supported.sample_format() {
             SampleFormat::F32 => build::<f32>(&device, config, player, &shared, epoch),
             SampleFormat::F64 => build::<f64>(&device, config, player, &shared, epoch),
@@ -511,7 +534,8 @@ impl Output {
             .spawn({
                 let stop = Arc::clone(&stop);
                 let format = self.format;
-                move || feed(producer, &stop, source, format, finite)
+                let shared = Arc::clone(&self.shared);
+                move || feed(producer, &stop, source, format, finite, &shared)
             })
             .map_err(|error| format!("the feeder of the sound cannot be started: {error}"));
         match thread {
@@ -572,8 +596,19 @@ impl Output {
         }
     }
 
-    /// Stop playing at once, let what was waiting to be played go, and end the feeder.
+    /// Fade the tail playing on hardware, release the queued sound and end the feeder.
     pub fn stop(&mut self) {
+        if self.session
+            && matches!(&self.backend, Backend::Device(_))
+            && self.mark().is_some_and(|mark| mark.sound > 0)
+        {
+            self.control.shared.fade(self.generation);
+            // A stalled or disconnected device may never call us back.
+            let deadline = Instant::now() + Duration::from_millis(40);
+            while !self.control.shared.faded(self.generation) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
         match &self.backend {
             Backend::Device(stream) => {
                 let _ = stream.pause();
@@ -928,6 +963,7 @@ fn feed(
     source: Box<dyn Source>,
     format: AudioFormat,
     finite: bool,
+    shared: &Shared,
 ) {
     let mut source = Some(source);
     let channels = usize::from(format.channels);
@@ -956,11 +992,10 @@ fn feed(
                         "sound_failed",
                         &json!({ "message": format!("the sound cannot be decoded on: {error}") }),
                     );
-                    source = None;
-                    if finite {
-                        break;
+                    if !stop.load(Ordering::Acquire) {
+                        shared.fail(format!("the sound cannot be decoded: {error}"));
                     }
-                    silence.clone()
+                    break;
                 }
             };
             at = 0;
@@ -1015,14 +1050,35 @@ mod tests {
         }
     }
 
+    struct EndOfStream;
+
+    impl Source for EndOfStream {
+        fn next(&mut self) -> Result<Option<Vec<f32>>, String> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn a_missing_source_reports_a_decode_error_instead_of_counting_silence() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut output = Output::open(&Kind::Null).unwrap();
+        output
+            .start(file(&dir.path().join("missing.wav"), output.format(), 0))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while output.failed().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let error = output.failed().expect("a missing file must fail playback");
+        assert!(error.starts_with("the sound cannot be decoded:"), "{error}");
+    }
+
     #[test]
     fn the_null_output_plays_as_fast_as_the_clock_and_is_heard_after_its_latency() {
         let mut output = Output::open(&Kind::Null).unwrap();
         assert!(output.current());
-        // A file that is not there plays silence, as a sound that cannot be decoded does.
-        output
-            .start(file(Path::new("not there.wav"), output.format(), 0))
-            .unwrap();
+        // Only a clean end of stream should supply counted silence.
+        output.start(Box::new(EndOfStream)).unwrap();
         let started = Instant::now();
         std::thread::sleep(Duration::from_millis(300));
         let played = output.played(Instant::now()).unwrap();
@@ -1049,18 +1105,14 @@ mod tests {
     #[test]
     fn an_output_that_stalls_or_fails_has_failed() {
         let mut stalled = Output::open(&Kind::Stall).unwrap();
-        stalled
-            .start(file(Path::new("not there.wav"), stalled.format(), 0))
-            .unwrap();
+        stalled.start(Box::new(EndOfStream)).unwrap();
         assert!(stalled.failed().is_none());
         std::thread::sleep(FIRST_RUN + Duration::from_millis(50));
         assert!(stalled.failed().unwrap().contains("asked for no sound"));
         assert!(stalled.played(Instant::now()).is_none());
 
         let mut failing = Output::open(&Kind::FailAfter(Duration::from_millis(100))).unwrap();
-        failing
-            .start(file(Path::new("not there.wav"), failing.format(), 0))
-            .unwrap();
+        failing.start(Box::new(EndOfStream)).unwrap();
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(
             failing.failed().as_deref(),

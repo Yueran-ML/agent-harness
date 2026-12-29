@@ -8,8 +8,7 @@ use super::work::{beyond, covered, edged, reach, set_source_in, Limit, Work};
 use super::{Edge, EditError};
 use crate::ops::OpError;
 use crate::project::{Clip, Id, Track};
-use crate::span::ticks_of_scaled;
-use crate::time::Time;
+use crate::span::shifted_in;
 
 /// The fewest frames that a clip of a track can last, with the transitions that stay at its
 /// start and its end.
@@ -76,9 +75,28 @@ struct Changed {
 /// Whether each of `changed`, as `make` makes it for a delta, keeps within its media.
 fn all_fit(work: &Work, changed: &[Changed], make: impl Fn(&Clip) -> Clip) -> Result<(), Id> {
     for c in changed {
-        if !work.fits(&make(&c.clip), c.before, c.after) {
-            return Err(c.clip.id.clone());
+        let next = make(&c.clip);
+        if work.fits(&next, c.before, c.after) {
+            continue;
         }
+        // An angle can be shortened after it was used. Keep a partial repair possible.
+        if c.clip.nested().is_some() && !work.fits(&c.clip, c.before, c.after) {
+            let extent = |clip: &Clip| {
+                let origin = clip.source_in()?;
+                let shown = crate::span::shown(clip, c.before, c.after, work.rate(), origin.scale)?;
+                Some((
+                    origin.ticks + shown.first,
+                    origin.ticks + shown.last,
+                    origin.ticks + shown.end,
+                ))
+            };
+            if let (Some(old), Some(new)) = (extent(&c.clip), extent(&next)) {
+                if new.0 >= 0 && new.1 <= old.1 && new.2 <= old.2 && next.length <= c.clip.length {
+                    continue;
+                }
+            }
+        }
+        return Err(c.clip.id.clone());
     }
     Ok(())
 }
@@ -149,10 +167,16 @@ pub(super) fn trim(
     ripple: bool,
     linked: bool,
 ) -> Result<(), EditError> {
-    let all = work.group(&[clip.into()], linked)?;
-    let (_, given) = work.owned(clip)?;
+    let mut all = work.group(&[clip.into()], linked)?;
+    let (given_track, given) = work.owned(clip)?;
     // Where the ripple is: the end of the clip, which is where what follows starts.
     let place = given.end();
+    if ripple {
+        all.retain(|id| {
+            work.clip(id)
+                .is_ok_and(|(track, member)| track.id != given_track || member.start < place)
+        });
+    }
     let rate = work.rate();
     if ripple && delta != 0 {
         let group: Vec<(Id, Clip)> = all
@@ -205,7 +229,11 @@ pub(super) fn trim(
         Edge::In => -delta,
     };
     let skip: HashSet<Id> = all.iter().cloned().collect();
-    let tracks = work.all_unlocked();
+    let captions = if edge == Edge::In {
+        given.start + delta.max(0)
+    } else {
+        place
+    };
     for id in &all {
         work.detach(id)?;
     }
@@ -213,14 +241,14 @@ pub(super) fn trim(
         ripple_trimmed_lanes(work, &changed, (edge, delta, shift), place, &skip)?;
     }
     if ripple && shift > 0 {
-        work.shift(&tracks, place, shift, &skip)?;
+        work.shift_with_captions(place, captions, shift, &skip)?;
     }
     for c in &changed {
         let new = work.edged(&c.clip, edge, delta, ripple);
         work.reshape(&new)?;
     }
     if ripple && shift < 0 {
-        work.shift(&tracks, place, shift, &skip)?;
+        work.shift_with_captions(place, captions, shift, &skip)?;
     }
     Ok(())
 }
@@ -325,14 +353,7 @@ fn cuts(work: &Work, left: &str, right: &str, linked: bool) -> Result<Vec<(Id, I
 fn slipped(clip: &Clip, delta: i64, work: &Work) -> Clip {
     let mut new = clip.clone();
     if let Some(begins) = clip.source_in() {
-        let ticks = ticks_of_scaled(delta, clip.speed, work.rate(), begins.scale);
-        set_source_in(
-            &mut new,
-            Time {
-                ticks: begins.ticks.saturating_add(ticks),
-                ..begins
-            },
-        );
+        set_source_in(&mut new, shifted_in(begins, delta, clip.speed, work.rate()));
     }
     new
 }

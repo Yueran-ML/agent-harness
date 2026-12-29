@@ -275,8 +275,31 @@ pub async fn call(
                     .map_err(|error| Fault::params(error.to_string()))?,
                 None => json!({}),
             };
-            let result = blocking(move || gallery_change(&places, &method_name, params)).await?;
-            (result, true)
+            let cancelled = connection.still_cancel.clone();
+            let sender = connection.sender().clone();
+            let result = blocking(move || {
+                let progress = |done: usize, total: usize| {
+                    if let Some(stop) = &cancelled {
+                        if *stop.borrow() || stop.has_changed().is_err() {
+                            return false;
+                        }
+                        if done == total || done.is_multiple_of(total / 100 + 1) {
+                            return sender
+                                .push(rpc::notification_line(
+                                    "still.import.progress",
+                                    &json!({"done": done, "total": total}),
+                                ))
+                                .is_ok();
+                        }
+                    }
+                    true
+                };
+                gallery_change(&places, &method_name, params, &progress)
+            })
+            .await;
+            // A batch may have saved some changes before the error.
+            session::tell_everyone(engine, "gallery.changed", &json!({})).await;
+            (result?, false)
         }
     };
     if changed {
@@ -287,7 +310,12 @@ pub async fn call(
 
 /// The methods that change the albums and stills, but for grabbing one.
 #[allow(clippy::too_many_lines, reason = "an arm a method")]
-fn gallery_change(places: &Places, method: &str, params: Value) -> Result<Value, Fault> {
+fn gallery_change(
+    places: &Places,
+    method: &str,
+    params: Value,
+    progress: &dyn Fn(usize, usize) -> bool,
+) -> Result<Value, Fault> {
     let read = |takes: &'static str| {
         move |error: serde_json::Error| {
             Fault::params(format!("the params of {method}, {takes}: {error}"))
@@ -480,7 +508,7 @@ fn gallery_change(places: &Places, method: &str, params: Value) -> Result<Value,
             }
             let takes = r#"{"paths": ["C:\\ref\\a.png", ...], "album"?: "a1"}"#;
             let request: Import = serde_json::from_value(params).map_err(read(takes))?;
-            import(places, &request.paths, request.album.as_deref())
+            import(places, &request.paths, request.album.as_deref(), progress)
         }
         _ => Err(Fault::new(
             rpc::METHOD_NOT_FOUND,
@@ -756,7 +784,7 @@ fn describe(
         "project": "",
         "timeline": {"id": timeline.id, "name": timeline.name, "rate": timeline.rate},
         "frame": frame,
-        "record_timecode": timecode(frame, timeline.rate),
+        "record_timecode": timeline.start_timecode.after(frame, timeline.rate).text(timeline.rate),
         "clip": null,
         "media": null,
         "group": null,
@@ -812,14 +840,20 @@ fn describe(
         kept.grade = Grade::default();
         source["clip"] = json!(kept);
         source["group"] = json!(clip.group);
-        if let Source::Media { media, .. } = &clip.source {
-            source["media"] = json!(project.media.iter().find(|m| m.id == *media));
-        }
+        let media = match &clip.source {
+            Source::Media { media, .. } => project.media.iter().find(|m| m.id == *media),
+            _ => None,
+        };
+        source["media"] = json!(media);
         source["track"] = json!(track);
         source["shot"] = json!(place + 1);
         source["source_frame"] = json!(at);
         if clock.counts_source() {
-            source["source_timecode"] = json!(timecode(at, clock.rate()));
+            let first = media.and_then(|m| m.facts.timecode);
+            source["source_timecode"] = json!(first.map_or_else(
+                || timecode(at, clock.rate()),
+                |tc| tc.after(at, clock.rate()).text(clock.rate())
+            ));
         }
         name = format!("{track}.{}.1", place + 1);
     }
@@ -1278,6 +1312,19 @@ fn key_frame(project: &Project, target: &Target, at: i64) -> i64 {
 fn move_stills(places: &Places, stills: &[String], album: &str) -> Result<Value, Fault> {
     let to = gallery::kind_of(album, false)?;
     let ids = gallery::still_ids(stills)?;
+    if ids.iter().all(|(_, kind)| *kind == to) {
+        return gallery::with(places, to, |opened| {
+            opened.album_mut(album)?;
+            let mut changed = serde_json::Map::new();
+            for (id, _) in &ids {
+                opened.move_within(id, album)?;
+                let new = id.clone();
+                changed.insert(id.clone(), json!(new));
+            }
+            opened.save()?;
+            Ok(json!({"moved": changed}))
+        });
+    }
     gallery::with_both(places, |project, power| {
         let gallery_of = |kind: Kind| usize::from(kind != Kind::Stills);
         let mut both = [project, power];
@@ -1300,14 +1347,13 @@ fn move_stills(places: &Places, stills: &[String], album: &str) -> Result<Value,
                     (project, power)
                 };
                 let new = into.copy_in(from, id, album)?;
-                into.save()?;
                 from.remove_still(id)?;
                 moved.insert(id.clone(), json!(new));
             }
         }
-        for opened in &mut both {
-            opened.save()?;
-        }
+        // Commit the destination first. On a failed source save the originals still exist.
+        both[gallery_of(to)].save()?;
+        both[1 - gallery_of(to)].save()?;
         Ok(json!({"moved": moved}))
     })
 }
@@ -1350,6 +1396,18 @@ fn restore(places: &Places, stills: &[String]) -> Result<Value, Fault> {
 fn copy_stills(places: &Places, stills: &[String], album: &str) -> Result<Value, Fault> {
     let to = gallery::kind_of(album, false)?;
     let ids = gallery::still_ids(stills)?;
+    if ids.iter().all(|(_, kind)| *kind == to) {
+        return gallery::with(places, to, |opened| {
+            opened.album_mut(album)?;
+            let mut changed = serde_json::Map::new();
+            for (id, _) in &ids {
+                let new = opened.copy_within(id, album)?;
+                changed.insert(id.clone(), json!(new));
+            }
+            opened.save()?;
+            Ok(json!({"copied": changed}))
+        });
+    }
     gallery::with_both(places, |project, power| {
         let gallery_of = |kind: Kind| usize::from(kind != Kind::Stills);
         let mut both = [project, power];
@@ -1392,6 +1450,15 @@ fn absolute(path: &str, what: &str) -> Result<PathBuf, Fault> {
     }
 }
 
+// Names from imported sidecars must be track.shot.version, never file paths.
+fn still_number(name: &str) -> bool {
+    name.len() <= 64
+        && name.split('.').count() == 3
+        && name
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Export stills into `dir`: each its picture and its JSON (in place of `DaVinci`'s DRX, which is
 /// not made), named `<prefix>_<number>` (p. 3271: "the name you typed …, followed by an
 /// underscore, the still ID number"), or the number alone with no prefix.
@@ -1412,13 +1479,14 @@ fn export(
     }
     let ids = gallery::still_ids(stills)?;
     let mut planned = Vec::new();
+    let mut reserved = std::collections::BTreeSet::new();
     for (id, kind) in &ids {
         let (picture, still) = gallery::with(places, *kind, |opened| {
             let still = opened.still(id)?;
             Ok((opened.picture_file(id, &still), still))
         })?;
         let number = match still["name"].as_str() {
-            Some(name) if !name.is_empty() => name.to_string(),
+            Some(name) if still_number(name) => name.to_string(),
             _ => id.clone(),
         };
         let stem = if prefix.is_empty() {
@@ -1426,6 +1494,15 @@ fn export(
         } else {
             format!("{prefix}_{number}")
         };
+        // A still and its JSON metadata must keep the same unique basename, even
+        // with replacement enabled and on case-insensitive drives.
+        let base = stem;
+        let mut stem = base.clone();
+        let mut suffix = 2;
+        while !reserved.insert(stem.to_lowercase()) {
+            stem = format!("{base}_{suffix}");
+            suffix += 1;
+        }
         let extension = picture
             .extension()
             .and_then(|extension| extension.to_str())
@@ -1475,13 +1552,22 @@ fn write_fault(path: &Path, error: &std::io::Error) -> Fault {
 /// Import pictures as stills into `album` (the project's first where none is named): a PNG, a
 /// TIFF or an `OpenEXR` each (p. 3270), with the grades of the JSON of the same name beside it
 /// where it is a still's, as an export leaves it.
-fn import(places: &Places, paths: &[String], album: Option<&str>) -> Result<Value, Fault> {
+fn import(
+    places: &Places,
+    paths: &[String],
+    album: Option<&str>,
+    progress: &dyn Fn(usize, usize) -> bool,
+) -> Result<Value, Fault> {
     if paths.is_empty() {
         return Err(Fault::params("still.import takes at least one path")
             .with_data(json!({"reason": "paths"})));
     }
+    let total = paths.len().saturating_mul(2);
     let mut read = Vec::new();
     for (index, path) in paths.iter().enumerate() {
+        if !progress(index, total) {
+            return Ok(json!({"added": [], "cancelled": true}));
+        }
         let file = absolute(path, "the file").map_err(|fault| {
             fault.with_data(json!({"reason": "relative", "path": path, "index": index}))
         })?;
@@ -1509,31 +1595,46 @@ fn import(places: &Places, paths: &[String], album: Option<&str>) -> Result<Valu
                 })
             });
         still["created"] = json!(gallery::now());
+        if !still["name"].as_str().is_some_and(still_number) {
+            still["name"] = json!("");
+        }
         still["imported"] = json!(path);
         let format = match picture.pixels {
             Pixels::Words(_) => ImageFormat::Png,
             Pixels::Halves(_) if picture.within_unit() => ImageFormat::Png,
             Pixels::Halves(_) => ImageFormat::Exr,
         };
-        read.push((still, picture, format));
+        // Preflight the whole batch but retain no decoded pixel buffers across files.
+        read.push((still, file, format));
     }
     let kind = match album {
         Some(album) => gallery::kind_of(album, false)?,
         None => Kind::Stills,
     };
-    gallery::with(places, kind, |opened| {
+    let album = gallery::with(places, kind, |opened| {
         let album = match album {
             Some(album) => album.to_string(),
             None => first_album(opened)?,
         };
         opened.album_mut(&album)?;
-        let mut added = Vec::new();
-        for (still, picture, format) in read {
-            let still = opened.add_still(&album, still, &picture, format)?;
-            added.push(gallery::summary(&still, &album));
+        Ok(album)
+    })?;
+    let mut added = Vec::new();
+    for (still, file, format) in read {
+        if !progress(paths.len() + added.len(), total) {
+            return Ok(json!({"added": added, "cancelled": true}));
         }
-        Ok(json!({"added": added}))
-    })
+        let picture = gallery::Picture::read(&file).map_err(|message| {
+            Fault::new(rpc::CANNOT_READ, format!("{}: {message}", file.display()))
+                .with_data(json!({"path": file, "reason": "not_a_still", "message": message}))
+        })?;
+        let still = gallery::with(places, kind, |opened| {
+            opened.add_still(&album, still, &picture, format)
+        })?;
+        added.push(gallery::summary(&still, &album));
+    }
+    progress(total, total);
+    Ok(json!({"added": added}))
 }
 
 // ---------------------------------------------------------------------------------------------

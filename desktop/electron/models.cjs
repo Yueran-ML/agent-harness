@@ -107,6 +107,10 @@ const cancelled = (file) => new Refusal('cancelled', 'The download was cancelled
 
 /** The downloads that run, by the id of their entry: what cancels each. */
 const running = new Map();
+const latest = new Map();
+function activeDownloads() {
+  return Array.from(latest, ([model, progress]) => ({ model, ...progress, state: 'running' }));
+}
 /** The session of the downloads, once it is made, and how many requests of it its filter refused. */
 let downloads = null;
 let refusedRequests = 0;
@@ -503,10 +507,16 @@ async function download(entry, file, onProgress, signal) {
 /** Download every file of an entry (as `checkedEntry` gives it) that is not in place and checked, in its order. Answers the last that came, or null where none had to. */
 async function downloadEntry(entry, onProgress, signal) {
   let last = null;
+  const totalOfModel = entry.files.every(file => file.size !== null) ? entry.files.reduce((sum, file) => sum + file.size, 0) : null;
+  let done = entry.files.reduce((sum, file) => sum + (PRESENT.has(file.state) ? file.size ?? 0 : 0), 0);
   for (const file of entry.files) {
     if (PRESENT.has(file.state)) continue;
     if (signal.aborted) throw cancelled(file.name);
-    last = await download(entry, file, onProgress, signal);
+    last = await download(entry, file, progress => {
+      if (totalOfModel === null) onProgress(progress);
+      else onProgress({ ...progress, doneOfModel: done + progress.received, totalOfModel });
+    }, signal);
+    done += last.received;
   }
   return last;
 }
@@ -580,7 +590,9 @@ async function checkRoom(entry, root) {
     if (important !== null && important > free) free = important;
   }
   if (free !== null && left + SPARE > free) {
-    throw new Refusal('disk_space', `${entry.id} needs ${left} bytes on the disk and 1 GiB to spare, and ${free} bytes are free.`);
+    const failure = new Refusal('disk_space', `${entry.id} needs ${left} bytes on the disk and 1 GiB to spare, and ${free} bytes are free.`);
+    failure.data = { ...failure.data, need: left + SPARE, free };
+    throw failure;
   }
 }
 
@@ -605,8 +617,21 @@ async function downloadModel(model, { root, listed, verify, tell, device = null 
   const controller = new AbortController();
   running.set(model, controller);
   let at = { file: null, received: 0, total: null };
+  latest.set(model, at);
+  let expired = false;
+  let timer;
+  const watch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      expired = !controller.signal.aborted;
+      controller.abort();
+    }, 120_000);
+    timer.unref?.();
+  };
   const progress = (now) => {
+    watch();
     at = now;
+    latest.set(model, at);
     tell({ ...now, state: 'running' });
   };
   let outcome;
@@ -617,13 +642,21 @@ async function downloadModel(model, { root, listed, verify, tell, device = null 
     if (controller.signal.aborted) throw cancelled(null);
     await checkRoom(entry, root);
     if (controller.signal.aborted) throw cancelled(null);
+    watch();
     await downloadEntry(entry, progress, controller.signal);
+    clearTimeout(timer);
     // Where the engine cannot check it now, the next `ai.models` does.
     outcome = { stood: await verify().catch(() => null) };
   } catch (error) {
     outcome = { error };
   }
+  clearTimeout(timer);
+  latest.delete(model);
   if (running.get(model) === controller) running.delete(model);
+  if (expired) {
+    tell({ ...at, state: 'failed', reason: 'network' });
+    throw new Refusal('network', 'No download progress for two minutes.', at.file);
+  }
   if ('stood' in outcome) {
     tell({ ...at, state: 'done' });
     return outcome.stood;
@@ -634,7 +667,8 @@ async function downloadModel(model, { root, listed, verify, tell, device = null 
     tell({ ...at, file, state: 'cancelled' });
     throw error instanceof Refusal && error.reason === 'cancelled' ? error : cancelled(file);
   }
-  tell({ ...at, file, state: 'failed', reason: reasonOf(error) });
+  tell({ ...at, file, state: 'failed', reason: reasonOf(error),
+    ...(error?.data?.need == null ? {} : { need: error.data.need, free: error.data.free }) });
   throw error;
 }
 
@@ -662,5 +696,5 @@ function licenceOf(listed, model, root) {
 
 module.exports = {
   PARTITION, IMPORTED_ENDINGS, importedEndings, Refusal, aiRoot, hostAllowed, insideOf, modelOf, entryOf, filesFor, checkedEntry, download, downloadEntry,
-  downloadModel, cancelDownload, downloading, licenceOf,
+  downloadModel, cancelDownload, activeDownloads, downloading, licenceOf,
 };

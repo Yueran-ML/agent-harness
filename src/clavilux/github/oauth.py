@@ -210,7 +210,13 @@ async def wait_for_the_user(
         if now() >= code.expires_at:
             raise GitHubError("the code is no longer good. Ask for a new one", code="EXPIRED")
         await sleep(interval)
-        said = await _posted(http, f"{app.web}/login/oauth/access_token", form)
+        try:
+            said = await _posted(http, f"{app.web}/login/oauth/access_token", form)
+        except GitHubError as transient:
+            if transient.code not in {"TIMEOUT", "UNREACHABLE", "BUSY"}:
+                raise
+            interval = max(interval, 5.0)
+            continue
         error = said.get("error")
         if error == "authorization_pending":
             continue

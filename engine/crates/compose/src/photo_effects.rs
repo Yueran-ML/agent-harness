@@ -378,7 +378,12 @@ fn sharpen_op(sharpen: [f32; 4], luma: [f32; 3]) -> ColorOp {
     operation(
         SHARPEN,
         vec![
-            [amount, most, MASK_LOW * masking, MASK_HIGH * masking],
+            [
+                amount,
+                amount.min(1.0) * most,
+                MASK_LOW * masking,
+                MASK_HIGH * masking,
+            ],
             weights(luma),
         ],
         vec![about(radius)],
@@ -477,7 +482,12 @@ fn vignette_op(vignette: VignetteParams, geometry: &FinishGeometry) -> ColorOp {
         vec![
             across,
             down,
-            [style, vignette.amount, midpoint - spread, midpoint + spread],
+            [
+                style,
+                vignette.amount,
+                (midpoint - spread).max(0.0),
+                midpoint + spread,
+            ],
             [
                 finite(vignette.highlights, 0.0).clamp(0.0, 1.0),
                 exponent,
@@ -1357,6 +1367,18 @@ mod tests {
                 "{made:?} {was:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_vignette_with_full_feather_keeps_the_center() {
+        let settings = VignetteParams {
+            midpoint: 0.0,
+            feather: 1.0,
+            ..vignette_at(HIGHLIGHT_PRIORITY)
+        };
+        let params = vignette_op(settings, &whole()).params;
+        assert_eq!(vignette_strength(&params, [0.5; 2]), 0.0);
+        assert_eq!(vignette_strength(&params, [1.0; 2]), settings.amount);
     }
 
     #[test]

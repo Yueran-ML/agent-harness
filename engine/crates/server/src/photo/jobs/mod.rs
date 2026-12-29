@@ -246,13 +246,19 @@ pub async fn call(
     if let Some(expected) = asked.revision.filter(|expected| *expected != now) {
         return Err(crate::session::stale_revision(expected, now).into());
     }
-    crate::photo::draw::photo_of(&state.snapshot(), &asked.photo)?;
+    let snapshot = state.snapshot();
+    let (photo, media) = crate::photo::draw::photo_of(&snapshot, &asked.photo)?;
+    let mut fields = asked.job;
+    if job_kind == "upscale" {
+        fields["_source_version"] = json!(photo.version);
+        fields["_source_media"] = json!(media.id);
+    }
     let job = parts.jobs.ask(
         kind,
         connection.id,
         &asked.photo,
         &job_kind,
-        asked.job,
+        fields,
         asked.name,
     )?;
     // Answered while the state is held: what is told of the job, which is told while it is held

@@ -38,6 +38,15 @@ async def test_edit_batch_and_human_undo_share_one_project(studio: tuple[Desk, F
     assert len(fake.steps) == 1
     assert not (desk.work / ".clavilux/studio/timeline.json").exists()
     fake.change_by("desktop")
+    stale_edit = await desk.call("video_edit", edits=batch)
+    assert stale_edit.error is not None
+    assert stale_edit.error.code == "VIDEO_STALE_REVISION"
+    stale_undo = await desk.call("video_undo")
+    assert stale_undo.error is not None
+    assert stale_undo.error.code == "VIDEO_STALE_REVISION"
+    assert len(fake.project["timelines"]) == 2
+    assert len(fake.steps) == 2
+    result(await desk.call("video_info"))
     result(await desk.call("video_undo"))
     assert len(fake.project["timelines"]) == 1
     result(await desk.call("video_undo"))
@@ -505,7 +514,9 @@ async def test_real_engine_tool_workflow(
     result(await desk.call("video_edit", timeline=timeline, edits=[{"edit": "blade", "at": 20}]))
     result(await desk.call("video_edit", edits=[edits.ripple_delete_range(timeline, 20, 30)]))
     info = result(await desk.call("video_info", timeline=timeline))
-    clips = info["timelines"][0]["tracks"][0]["clips"]
+    clips = result(await desk.call("video_info", items="clips", timeline=timeline, track="V1"))[
+        "items"
+    ]
     result(
         await desk.call(
             "video_edit",
@@ -982,6 +993,7 @@ async def test_the_edits_of_speed_points_are_sent_and_told_and_what_is_wrong_is_
         {"edit": "reverse_segment", "clip": "c1", "at": 12},
         {"edit": "set_segment_speed", "clip": "c1", "at": 12, "speed": {"num": 2, "den": 1}},
     ]
+    result(await desk.call("video_info"))
     told = result(await desk.call("video_edit", edits=batch))
     assert [one["op"] for one in told["done"]] == ["set_retime"] * 3
     assert fake.edits[-1]["timeline"] == "t1"

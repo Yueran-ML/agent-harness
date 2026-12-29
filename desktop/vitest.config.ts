@@ -9,6 +9,7 @@ import vite from './vite.config';
  */
 export default mergeConfig(vite as UserConfig, defineConfig({
   test: {
+    setupFiles: ['./tests/isolate-studio.ts'],
     projects: [
       { extends: true, test: { name: 'unit', include: ['tests/**/*.test.{ts,tsx}'], exclude: ['tests/**/*.perf.test.{ts,tsx}'] } },
       {

@@ -25,7 +25,10 @@ export function useShotMatch({ bridge, session, revision, timeline, clips, chose
   color?: ColorSettings;
 }) {
   const words = useWords();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, show] = useState<string | null>(null);
+  const release = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const setNotice = (text: string | null) => { clearTimeout(release.current); show(text); };
+  useEffect(() => () => clearTimeout(release.current), []);
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
   const now = useRef({ bridge, session, revision, timeline, clips, chosen, current, nodes, color, words });
@@ -56,7 +59,8 @@ export function useShotMatch({ bridge, session, revision, timeline, clips, chose
         if (ops.length) await callEngine(asked.bridge, 'transaction.apply', { revision: asked.revision, ops });
       } else {
         await matchShots({ bridge: asked.bridge, session: asked.session, revision: asked.revision, timeline: asked.timeline.id,
-          reference, clips: selected, nodes: asked.nodes, signal: abort.signal });
+          reference, clips: selected, nodes: asked.nodes, signal: abort.signal, currentRevision: () => now.current.revision,
+          onProgress: (step, total) => { if (live.current) setNotice(asked.words.label.studio.colorPage.matching + ' ' + step + ' / ' + total); } });
       }
       if (!live.current || abort.signal.aborted) return;
       const matched = selected.filter(clip => clip.id !== reference.id);
@@ -66,10 +70,14 @@ export function useShotMatch({ bridge, session, revision, timeline, clips, chose
         ...(asked.color && asked.color.science !== 'yrgb' ? [text.space] : []),
       ];
       setNotice(notes.join(' ') || null);
+      if (notes.length) release.current = setTimeout(() => show(null), 6000);
     } catch (error) {
       if (!live.current || asked.session !== now.current.session || asked.timeline.id !== now.current.timeline?.id) return;
       if (error instanceof ShotMatchError) {
-        if (error.reason !== 'cancelled') setNotice(text[error.reason]);
+        if (error.reason !== 'cancelled') {
+          const numbers = error.clips.map(id => asked.clips.findIndex(clip => clip.id === id) + 1);
+          setNotice(text[error.reason] + (numbers.length ? ' · ' + numbers.map(n => '#' + n).join(', ') : ''));
+        }
       } else setNotice(refusalText(error, now.current.words.hint.studio));
     } finally {
       active.current = null;
@@ -81,8 +89,9 @@ export function useShotMatch({ bridge, session, revision, timeline, clips, chose
     const state = now.current;
     const reference = state.clips.find(clip => clip.id === id);
     if (!reference) return [];
-    const selected = state.clips.filter(clip => state.chosen.size ? state.chosen.has(clip.id) : clip.id === state.current);
-    const reset = state.chosen.has(id) ? selected : [reference];
+    const useChoice = state.current === null || state.chosen.has(state.current);
+    const selected = state.clips.filter(clip => useChoice ? state.chosen.has(clip.id) : clip.id === state.current);
+    const reset = selected.includes(reference) ? selected : [reference];
     const labels = state.words.label.studio.colorPage.nodeMenu;
     return [
       { id: 'shot-match', label: labels.shotMatch, disabled: active.current !== null || !selected.some(clip => clip.id !== id), run: () => { void start(id, selected.map(clip => clip.id), false); } },
@@ -90,5 +99,5 @@ export function useShotMatch({ bridge, session, revision, timeline, clips, chose
         run: () => { void start(id, reset.map(clip => clip.id), true); } },
     ];
   }, [start]);
-  return { items, notice, busy };
+  return { items, notice, busy, dismiss: () => setNotice(null), cancel: () => { active.current?.abort(); setNotice(null); } };
 }

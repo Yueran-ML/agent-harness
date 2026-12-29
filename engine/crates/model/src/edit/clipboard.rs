@@ -283,6 +283,19 @@ fn frames(value: i64, source: Rate, destination: Rate) -> Result<i64, OpError> {
     })
 }
 
+fn rescale_markers(clip: &mut Clip, source: Rate, destination: Rate) -> Result<(), EditError> {
+    if clip.marks_own_frames() {
+        for marker in &mut clip.markers {
+            let end = frames(marker.at + marker.length, source, destination)?;
+            marker.at = frames(marker.at, source, destination)?;
+            if marker.length > 0 {
+                marker.length = (end - marker.at).max(1);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn paste(
     work: &mut Work,
     clipboard: &ClipClipboard,
@@ -316,8 +329,50 @@ pub(super) fn paste(
         }
         clip.start = start;
         clip.length = (end - start).max(1);
-        clip.fade_in = frames(clip.fade_in, clipboard.rate, work.rate())?.min(clip.length);
-        clip.fade_out = frames(clip.fade_out, clipboard.rate, work.rate())?.min(clip.length);
+        if clipboard.rate != work.rate() {
+            if clip.source_in().is_some() && !work.fits(&clip, 0, 0) {
+                let limit = super::place::longest(work, &clip);
+                if limit > 0 && limit < clip.length {
+                    clip.length = limit;
+                    work.clamp();
+                }
+            }
+            if work.own_frames(&clip) {
+                let failed = std::cell::Cell::new(false);
+                clip.map_key_frames(|at| {
+                    frames(at, clipboard.rate, work.rate()).unwrap_or_else(|_| {
+                        failed.set(true);
+                        at
+                    })
+                });
+                if failed.get() {
+                    return Err(OpError::OutOfRange {
+                        what: "clipboard frame",
+                    }
+                    .into());
+                }
+            }
+            rescale_markers(&mut clip, clipboard.rate, work.rate())?;
+        }
+        clip.fade_in = frames(clip.fade_in, clipboard.rate, work.rate())?;
+        clip.fade_out = frames(clip.fade_out, clipboard.rate, work.rate())?;
+        let before = (
+            clip.fade_in,
+            clip.fade_out,
+            clip.audio_fade_in,
+            clip.audio_fade_out,
+        );
+        super::work::fit_fades(&mut clip, super::Edge::Out, work.rate());
+        if before
+            != (
+                clip.fade_in,
+                clip.fade_out,
+                clip.audio_fade_in,
+                clip.audio_fade_out,
+            )
+        {
+            work.clamp();
+        }
         let key = format!("clipboard:{index}");
         work.keep_snapshot_lanes(&key, &item.lanes);
         copies.push((track.clone(), clip, key));

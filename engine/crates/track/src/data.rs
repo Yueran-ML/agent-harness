@@ -236,11 +236,35 @@ impl TrackData {
         &self.points
     }
 
+    /// Keep each unchanged crosshair's path even if a preceding crosshair was removed.
+    /// A moved or newly added point starts with no samples.
+    #[allow(
+        clippy::float_cmp,
+        reason = "an edited coordinate, however close, must not inherit the original samples"
+    )]
+    pub fn remap_points(&mut self, before: &[[f64; 2]], after: &[[f64; 2]]) {
+        if self.points.is_empty() {
+            return;
+        }
+        let mut paths = std::mem::take(&mut self.points)
+            .into_iter()
+            .map(Some)
+            .collect::<Vec<_>>();
+        self.points = after
+            .iter()
+            .map(|point| {
+                before
+                    .iter()
+                    .zip(&mut paths)
+                    .find_map(|(old, path)| if point == old { path.take() } else { None })
+                    .unwrap_or_default()
+            })
+            .collect();
+    }
+
     /// Set the crosshairs to `n`, each with no path, unless there are `n` already.
     pub fn set_point_count(&mut self, n: usize) {
-        if self.points.len() != n {
-            self.points = vec![BTreeMap::new(); n];
-        }
+        self.points.resize_with(n, BTreeMap::new);
     }
 
     /// Where crosshair `i` is at `frame` (`None` to take it off that frame).
@@ -325,7 +349,10 @@ impl TrackData {
                 let at = self.tracked_anchor(frame);
                 let key = delta.mul(&self.key_at(frame).matrix(at));
                 match Motion::from_matrix(&key, at) {
-                    Some(motion) => {
+                    Some(mut motion) => {
+                        let turn = std::f64::consts::TAU;
+                        motion.rotate +=
+                            ((self.key_at(frame).rotate - motion.rotate) / turn).round() * turn;
                         self.keys.insert(frame, motion);
                         Adjusted::Keyed
                     }
@@ -347,8 +374,12 @@ impl TrackData {
         frames.sort_unstable();
         frames.dedup();
         self.curves.clear();
+        let mut previous = 0.0;
         for f in frames {
-            if let Some(m) = Motion::from_matrix(&source.track_matrix(f), self.anchor) {
+            if let Some(mut m) = Motion::from_matrix(&source.track_matrix(f), self.anchor) {
+                let turn = std::f64::consts::TAU;
+                m.rotate += ((previous - m.rotate) / turn).round() * turn;
+                previous = m.rotate;
                 for c in Component::ALL {
                     self.curves.entry(c).or_default().insert(f, m.get(c));
                 }

@@ -19,7 +19,7 @@ const entries = {
   'Stop': ['停止', '停止'],
   'Tracking': ['正在跟踪', 'トラッキング中'],
   'Show Tracker Coordinates': ['显示跟踪器坐标', 'トラッカー座標を表示'],
-  'Choose a track of sound to write its pan.': ['请选择要写入声像的音频轨道。', 'パンを書き込むオーディオトラックを選んでください。'],
+  'Choose an audio track to write its pan.': ['请选择要写入声像的音频轨道。', 'パンを書き込むオーディオトラックを選んでください。'],
   'Mark In and Out on the timeline: Auto tracks the frames between them.': [
     '请在时间线上标记入点和出点，自动模式将跟踪其间的帧。',
     'タイムラインにイン点とアウト点を付けてください。自動ではその間のフレームをトラッキングします。',
@@ -47,11 +47,11 @@ const entries = {
     'トラックのパンが範囲内でポイントに追従するようになりました。',
   ],
   'The point was lost in some frames, where the pan keeps its last place.': [
-    '该点在部分帧中丢失，这些帧保持其最后的声像。',
+    '有几帧没跟上目标，这几帧沿用之前的声像。',
     '一部のフレームでポイントを見失いました。そのフレームでは最後のパンが保たれます。',
   ],
   'A frame of the timeline could not be drawn for the tracker.': [
-    '无法为跟踪器绘制时间线的帧。',
+    '无法读取时间线画面，跟踪没有进行。请重试。',
     'トラッカーのためにタイムラインのフレームを描画できませんでした。',
   ],
   'The track is locked.': ['该轨道已锁定。', 'このトラックはロックされています。'],

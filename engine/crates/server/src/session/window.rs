@@ -207,7 +207,7 @@ impl State {
         if let Some(gesture) = capture.gesture {
             if self.check_owned_gesture(capture.owner, &gesture).is_ok() {
                 let _ = self.finish_owned_gesture(capture.owner, gesture);
-            } else if self.history.gesture() == Some((gesture.key.as_str(), gesture.base)) {
+            } else if gesture.matches_open(self.history.gesture()) {
                 self.finish_gesture();
             }
         }
@@ -524,14 +524,39 @@ impl State {
     /// released before arming completed still makes it, as one plain step against the
     /// unchanged down revision. Otherwise it ends like any click.
     fn window_finish_unarmed(&mut self, capture: Capture, reason: &str) -> Value {
-        let inserts = capture.gesture.is_none() && capture.movement.edited().is_some();
-        if !inserts {
+        let released = Self::window_released(&capture);
+        if !released || capture.gesture.is_some() || capture.movement.bands() {
             return self.finish_capture(capture, reason);
         }
+        // A native release can precede the frozen frame. Only replay evidence from
+        // the same owner and picture mapping, against the original down revision.
+        let events = capture.registry.events(&capture.pin);
+        let moved = events
+            .iter()
+            .take_while(|event| event.pointer.kind != PointerKind::Up)
+            .filter(|event| event.pointer.kind == PointerKind::Move)
+            .last();
+        let dragged = if let Some(input) = moved {
+            let Some(map) = capture.pin.down.pointer.presentation.and_then(|p| p.map) else {
+                return self.close_capture(capture, "refused", "map");
+            };
+            if input.owner != capture.owner
+                || input.instance != capture.pin.down.instance
+                || input.pointer.presentation.and_then(|p| p.map) != Some(map)
+            {
+                return self.close_capture(capture, "refused", "map");
+            }
+            capture.movement.at(map.on_picture(input.pointer.window).0)
+        } else {
+            None
+        };
+        let Some(windows) = dragged.as_deref().or_else(|| capture.movement.edited()) else {
+            return self.finish_capture(capture, "up");
+        };
         let shown = self.window_photo();
         let op = match (
-            Self::window_released(&capture),
-            capture.movement.edited(),
+            released,
+            Some(windows),
             self.window.selection.clone(),
             capture.pin.down.frame.as_ref(),
         ) {
@@ -595,7 +620,11 @@ impl State {
             .and_then(|p| p.map)
             .ok_or_else(|| refused("map"))?;
         if up.pointer.middle_moved
-            || down.pointer.button != Some(Button::Middle)
+            || !(down.pointer.button == Some(Button::Middle)
+                || (down.pointer.button == Some(Button::Left)
+                    && down.pointer.alt
+                    && down.pointer.window.0.abs_diff(up.pointer.window.0) <= 2
+                    && down.pointer.window.1.abs_diff(up.pointer.window.1) <= 2))
             || !down.pointer.inside
             || up.instance != down.instance
             || up.pointer.presentation.and_then(|p| p.map) != Some(map)
@@ -905,10 +934,12 @@ impl State {
             // A native up retains its preceding move. External retirement removes the
             // queue entirely and must prevent an already-cloned move from writing later.
             events = capture.registry.events(&capture.pin);
-            if !events
-                .iter()
-                .any(|event| matches!(event.pointer.kind, PointerKind::Up | PointerKind::Cancel))
-            {
+            if !events.iter().any(|event| {
+                matches!(
+                    event.pointer.kind,
+                    PointerKind::Up | PointerKind::Cancel | PointerKind::Discard
+                )
+            }) {
                 self.finish_capture(capture, "native_end");
                 return;
             }
@@ -932,7 +963,7 @@ impl State {
                         return;
                     }
                 }
-                PointerKind::Up | PointerKind::Cancel => {
+                PointerKind::Up | PointerKind::Cancel | PointerKind::Discard => {
                     self.finish_capture(capture, "up");
                     return;
                 }
@@ -1311,11 +1342,8 @@ impl Task {
                     .as_ref()
                     .and_then(|d| d["reason"].as_str())
                     .unwrap_or("freeze");
-                if capture.movement.edited().is_some() && State::window_released(&capture) {
-                    state.window_finish_unarmed(capture, reason);
-                } else if capture.movement.bands() && State::window_released(&capture) {
-                    // A released Shift-drag selects even before arming completed.
-                    state.finish_capture(capture, "up");
+                if State::window_released(&capture) {
+                    state.window_finish_unarmed(capture, "up");
                 } else {
                     state.close_capture(capture, "refused", reason);
                 }

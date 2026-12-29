@@ -11,6 +11,7 @@ pub(super) fn state() -> State {
         peers: HashMap::new(),
         kicked: vec![],
         transport: None,
+        proxy_notes: BTreeMap::new(),
         proxies: Proxies::new(
             &proxy::Setup {
                 make: false,
@@ -384,7 +385,7 @@ fn owner_key_and_base_are_checked_before_work_and_finish() {
 #[test]
 fn an_external_revision_or_ended_gesture_never_reopens_an_owned_token() {
     for written in [false, true] {
-        for external in ["ordinary", "gesture", "owned", "undo", "redo", "unrecorded"] {
+        for external in ["ordinary", "gesture", "owned", "undo", "redo"] {
             let mut state = state();
             let now = Instant::now();
             apply(&mut state, None, now, vec![rename("seed")]).unwrap();
@@ -425,18 +426,6 @@ fn an_external_revision_or_ended_gesture_never_reopens_an_owned_token() {
                     state.history.undo("agent").unwrap().unwrap();
                     state.history.redo("agent").unwrap().unwrap();
                 }
-                "unrecorded" => {
-                    state
-                        .history
-                        .apply_unrecorded(
-                            vec![Op::SetProxy {
-                                media: "m1".into(),
-                                proxy: None,
-                            }],
-                            "engine",
-                        )
-                        .unwrap();
-                }
                 _ => unreachable!(),
             }
             let before = state.history.project().clone();
@@ -462,6 +451,33 @@ fn an_external_revision_or_ended_gesture_never_reopens_an_owned_token() {
             assert_eq!(state.history.revision(), revision);
         }
     }
+}
+
+#[test]
+fn unrecorded_proxy_updates_before_and_between_writes_preserve_one_owned_step() {
+    let mut state = state();
+    let now = Instant::now();
+    let before = state.history.project().clone();
+    let mut gesture = state.begin_owned_gesture(7, 0).unwrap();
+    for name in ["first", "second"] {
+        state
+            .history
+            .apply_unrecorded(
+                vec![Op::SetProxy {
+                    media: "m1".into(),
+                    proxy: None,
+                }],
+                "engine",
+            )
+            .unwrap();
+        apply(&mut state, Some((7, &mut gesture)), now, vec![rename(name)]).unwrap();
+        assert_eq!(gesture.base, 0);
+        assert!(gesture.matches_open(state.history.gesture()));
+    }
+    state.finish_owned_gesture(7, gesture).unwrap();
+    state.history.undo("agent").unwrap().unwrap();
+    assert_eq!(state.history.project(), &before);
+    assert!(!state.history.can_undo());
 }
 
 fn windows() -> Value {

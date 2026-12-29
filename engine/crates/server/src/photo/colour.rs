@@ -83,6 +83,7 @@ impl Colouring {
     /// # Errors
     /// A transform cannot be made (`-32004`, `draw`).
     pub fn update(&mut self, gpu: &Arc<Gpu>, project: &Project) -> Result<(), Fault> {
+        self.missing.clear();
         let same_card = self
             .card
             .as_ref()
@@ -188,7 +189,6 @@ impl Colouring {
     /// where it changes nothing, or no card is had yet. The LUTs that it names and that cannot be
     /// read are told ([`Colouring::missing`]).
     pub fn grade(&mut self, photo: &str, grade: &Grade) -> Option<Arc<Prepared>> {
-        self.missing.clear();
         if grade.nodes.is_empty() {
             return None;
         }

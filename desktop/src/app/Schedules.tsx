@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useReturnFocus } from './useReturnFocus';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FolderOpen, MessageSquare, Pencil, Play, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { RpcError } from '../transport';
+import type { OnUnsaved } from './AssistantPanel';
 import type { Workspace } from '../useWorkspace';
 import { useWords } from './locale';
 import {
@@ -25,9 +27,11 @@ const EMPTY_FORM = {
  * Args:
  *   onOpenRun: Open the conversation of a run, in the folder of its task.
  */
-export function Schedules({ workspace, language, onOpenRun }: {
+export function Schedules({ workspace, language, onOpenRun, onUnsaved, sectionRef }: {
   workspace: Workspace;
   language: string;
+  sectionRef?: React.Ref<HTMLElement>;
+  onUnsaved?: OnUnsaved;
   onOpenRun?: (session: string, cwd: string) => void;
 }) {
   const words = useWords();
@@ -46,13 +50,24 @@ export function Schedules({ workspace, language, onOpenRun }: {
   const task = taskOf({ ...form, cwd });
   // The task whose removal is asked about, by its id. The keyboard begins at the answer that changes nothing.
   const [asking, setAsking] = useState<string | null>(null);
+  const returnTo = useReturnFocus(asking);
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (asking !== null) keep.current?.focus(); }, [asking]);
   // What became of a task that was asked to run at once, where it did not: by its id.
   const [notRun, setNotRun] = useState<{ id: string; said: string } | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
 
-  const list = async () => { if (bridge) setTasks(schedulesOf(await bridge.schedules({ what: 'list' }))); };
+  const revision = useRef(0);
+  const list = async () => {
+    if (!bridge) return;
+    const request = ++revision.current;
+    try {
+      const next = schedulesOf(await bridge.schedules({ what: 'list' }));
+      if (request === revision.current) setTasks(next);
+    } catch (problem) {
+      if (request === revision.current) setFailed(`${told.failed} ${failureOf(problem)}`);
+    }
+  };
   const asked = async (what: () => Promise<unknown>) => {
     if (!bridge) return;
     setBusy(true);
@@ -68,13 +83,10 @@ export function Schedules({ workspace, language, onOpenRun }: {
       setBusy(false);
     }
   };
-  // Where the program cannot be asked, as where it is not there, the list stays away without a word. It is asked again as a
-  // task that ran ends, which the service tells of.
+  // Refresh when a run starts or ends.
   useEffect(() => {
-    void list().catch(() => {});
-  }, [workspace.scheduled?.told]);
-  // The part shows once the program has said which tasks there are.
-  if (!bridge || tasks === null) return null;
+    void list();
+  }, [workspace.scheduled?.told, workspace.scheduleCount]);
 
   const clear = () => {
     setForm(EMPTY_FORM);
@@ -82,13 +94,29 @@ export function Schedules({ workspace, language, onOpenRun }: {
     setEditing(null);
   };
   const save = async () => {
-    if (task === null) return;
+    if (!bridge || busy || task === null) {
+      nameField.current?.scrollIntoView({ block: 'center' });
+      return false;
+    }
     const id = editing;
     if (await asked(() => bridge.schedules(id === null ? { what: 'add', task } : { what: 'edit', id, task }))) {
-      if (id === null) setForm(current => ({ ...current, name: '', prompt: '' }));
-      else clear();
+      clear();
+      return true;
     }
+    return false;
   };
+  const original = tasks?.find(one => one.id === editing);
+  const before = original ? formOf(original) : EMPTY_FORM;
+  const dirty = cwd !== (original?.cwd ?? home) || (Object.keys(form) as (keyof typeof form)[]).some(k => form[k] !== before[k]);
+  useLayoutEffect(() => {
+    onUnsaved?.(dirty || busy ? save : null);
+    return () => onUnsaved?.(null);
+  });
+  if (!bridge) return null;
+  if (tasks === null) return <section className="setting" ref={sectionRef}>
+    <h3>{said.title}</h3>
+    {failed && <p role="alert">{failed}</p>}
+  </section>;
   const edit = (one: Schedule) => {
     setForm(formOf(one));
     setCwd(one.cwd);
@@ -128,7 +156,7 @@ export function Schedules({ workspace, language, onOpenRun }: {
   };
   const field = <K extends keyof typeof form>(key: K) => (value: typeof form[K]) => setForm(current => ({ ...current, [key]: value }));
 
-  return <section className="setting" data-test="schedules">
+  return <section className="setting" ref={sectionRef} data-test="schedules">
     <h3>{said.title}</h3>
     <p className="caption">{told.about}</p>
     {tasks.length === 0 && <p className="caption" data-test="schedules-none">{told.none}</p>}
@@ -138,10 +166,10 @@ export function Schedules({ workspace, language, onOpenRun }: {
           <strong>{one.name}</strong>
           <span className="caption">{whenOf(words, one)} · <span className="mono">{one.cwd}</span></span>
           {one.last !== null && one.lastEnd !== null && <span className="caption" data-test="schedule-last">
-            {said.last(Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' }).format(one.last), one.lastEnd)}
+            {said.last(Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' }).format(one.last), one.lastEnd === 'blocked' ? words.hint.work.blockedTask : one.lastEnd)}
           </span>}
           {notRun?.id === one.id && <span className="caption" data-tone="warn" role="alert" data-test="schedule-not-run">{notRun.said}</span>}
-          {one.lastSession !== null && onOpenRun && <button
+          {one.lastSession !== null && one.lastEnd !== 'running' && onOpenRun && <button
             type="button"
             className="btn btn-quiet work-link"
             onClick={() => onOpenRun(one.lastSession!, one.cwd)}
@@ -160,6 +188,9 @@ export function Schedules({ workspace, language, onOpenRun }: {
           />
           {said.on}
         </label>
+        {one.lastEnd === 'running' && <button type="button" className="btn btn-bad"
+          disabled={busy || !canRun} onClick={() => void asked(() => workspace.stopSchedule(one.id))}
+          data-test="schedule-stop">{words.label.stop}</button>}
         <button
           type="button"
           className="icon-btn"
@@ -188,8 +219,8 @@ export function Schedules({ workspace, language, onOpenRun }: {
           className="icon-btn"
           aria-label={said.remove}
           title={said.remove}
-          disabled={busy}
-          onClick={() => setAsking(one.id)}
+          disabled={busy || one.lastEnd === 'running'}
+          ref={returnTo(one.id)} onClick={() => setAsking(one.id)}
           data-test="schedule-remove"
         >
           <Trash2 size={14} />
@@ -203,16 +234,16 @@ export function Schedules({ workspace, language, onOpenRun }: {
         <p>{told.removeAsk(askedAbout.name)}</p>
         <div className="callout-actions">
           <button type="button" ref={keep} className="btn" disabled={busy} onClick={() => setAsking(null)} data-test="schedule-keep">
-            {words.label.work.keep}
+            {words.hint.cancelEdit}
           </button>
-          <button type="button" className="btn btn-bad" disabled={busy} onClick={() => void remove(askedAbout.id)} data-test="schedule-remove-sure">
+          <button type="button" className="btn btn-bad" disabled={busy || askedAbout.lastEnd === 'running'} onClick={() => void remove(askedAbout.id)} data-test="schedule-remove-sure">
             {said.remove}
           </button>
         </div>
       </div>
     </div>}
 
-    <div className="work-form" data-test="schedule-form">
+    <fieldset className="work-form" disabled={busy} style={{ border: 0, margin: 0, minWidth: 0 }} data-test="schedule-form">
       {edited !== null && <p className="caption" data-test="schedule-editing">{told.editing(edited.name)}</p>}
       <div className="setting-row">
         <label className="setting-name" htmlFor="schedule-name">{said.name}</label>
@@ -258,6 +289,7 @@ export function Schedules({ workspace, language, onOpenRun }: {
           <option value="skip">{said.missedKinds.skip}</option>
         </select>
       </div>
+      {task === null && <p className="caption">{words.hint.work.missingTask}</p>}
       <div className="setting-row">
         <button type="button" className="btn" disabled={busy || task === null} onClick={() => void save()} data-test="schedule-add">
           {editing === null ? <Plus size={14} aria-hidden="true" /> : null}{editing === null ? said.add : said.save}
@@ -266,7 +298,7 @@ export function Schedules({ workspace, language, onOpenRun }: {
           {words.label.cancel}
         </button>}
       </div>
-    </div>
+    </fieldset>
     {failed && <p className="caption" data-tone="warn" role="alert" data-test="schedules-failed">{failed}</p>}
   </section>;
 }

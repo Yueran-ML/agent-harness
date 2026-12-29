@@ -688,9 +688,10 @@ fn a_file_that_cannot_fit_is_refused_before_anything_is_written_and_one_that_may
 
 #[test]
 fn a_job_whose_volume_fills_fails_and_its_file_is_begun_again_only_with_room_for_what_it_found() {
-    let Some(project) = filmed() else {
+    let Some(mut project) = filmed() else {
         return;
     };
+    project.media[0].ai.super_scale = Some(SuperScale::new(2));
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let parts = parts_in(dir.path(), &runtime);
@@ -708,6 +709,14 @@ fn a_job_whose_volume_fills_fails_and_its_file_is_begun_again_only_with_room_for
     // Room as it is begun, and too little as its first frame is to be written: the file takes
     // what its `.part` held, and the least of the frames left, which are all of them.
     let filling = [u64::MAX, FREE_BYTES + least - 1];
+    // A job with no matching live settings stops before the mid-encode space check.
+    assert_eq!(
+        why_not(&parts, &project, &path, &filling, false),
+        Some("stale")
+    );
+    assert_eq!(least_found(&file), 0);
+    assert_eq!(names_in(&generated), Vec::<String>::new());
+    *parts.state.blocking_lock() = crate::session::State::with_project_for_tests(project.clone());
     let failed = why_not(&parts, &project, &path, &filling, false);
     assert_eq!(failed, Some("disk_space"));
     assert_eq!(names_in(&generated), [] as [String; 0]);

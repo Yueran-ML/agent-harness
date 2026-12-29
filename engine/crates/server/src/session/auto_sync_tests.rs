@@ -9,6 +9,11 @@ use clavilux_sync::ANALYSIS_RATE;
 
 use super::*;
 
+#[test]
+fn desktop_requests_sync_audio() {
+    let _: SyncAudio = crate::session::desktop_requests::read("media.auto_sync_audio");
+}
+
 const RATE: Rate = Rate { num: 25, den: 1 };
 
 /// The sample's media `m1` as `id`: a picture of `seconds` seconds with sound, its timecode

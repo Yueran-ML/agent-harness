@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
 import { ClipboardPaste, Copy, Maximize2 } from 'lucide-react';
+import { Scrub } from '../timeline/scrub';
+import { onMac } from '../../app/system';
 import { useWords } from '../../app/locale';
 import { shortcutOf } from '../../app/system';
 import { contextClick } from '../clicks';
@@ -26,7 +28,7 @@ export interface CurveClock {
   /** The frames that are in use, first and last: what lies outside is shaded, and a fitted view shows them. */
   range: readonly [number, number] | null;
   /** Move the playhead to a frame. */
-  onSeek: (frame: number) => void;
+  onSeek: (frame: number, scrubbing: boolean) => void;
 }
 /** What a drag of a point of a line leaves: its points, and what the graph says of it meanwhile, where that is not the value and the frame of the point. */
 export interface LineDrag { keys: Keyframe[]; tip?: string }
@@ -188,9 +190,11 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
   /** A drag taken back: the settings are to be what they were before its first `onPreview`. */
   onCancel: () => void;
   /** Move the playhead to a frame of keys. */
-  onSeek: (keyFrame: number) => void;
+  onSeek: (keyFrame: number, scrubbing: boolean) => void;
 }) {
   const words = useWords().label.studio.curves;
+  const studio = useWords().label.studio;
+  const wheels = onMac() ? studio.curveWheelsMac : studio.curveWheels;
   const root = useRef<HTMLElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const clip = `curve-clip-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -237,7 +241,8 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
   }, []);
 
   const listed = useMemo(() => [...curves.filter(hasKeys), ...curves.filter(curve => !hasKeys(curve))], [curves]);
-  const visible = curves.filter(curve => ticked[curve.id] ?? hasKeys(curve));
+  const defaultVisible = listed.some(hasKeys) ? null : listed[0];
+  const visible = curves.filter(curve => ticked[curve.id] ?? (hasKeys(curve) || curve === defaultVisible));
   const active = visible.find(curve => curve.id === chosen.curve) ?? visible.find(hasKeys) ?? visible[0] ?? null;
   /** The frames that the graph is over: those of the curve that is edited. */
   const clock = active?.clock ?? null;
@@ -281,7 +286,11 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
   const capture = (event: PointerEvent<SVGSVGElement>) => {
     try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* A pointer that is no longer down has nothing to keep. */ }
   };
-  const seek = (at: Point) => (clock ? clock.onSeek : onSeek)(Math.round(frameAt(ruler, rect, at.x)) + 0);
+  const seekFrame = useRef(clock ? clock.onSeek : onSeek);
+  seekFrame.current = clock ? clock.onSeek : onSeek;
+  const scrub = useMemo(() => new Scrub((frame, partial) => seekFrame.current(frame, partial)), [clockId]);
+  useEffect(() => () => scrub.cancel(), [scrub]);
+  const seek = (at: Point) => scrub.drag(Math.round(frameAt(ruler, rect, at.x)));
   const commit = (curve: Curve, param: Param) => onCommit([{ id: curve.id, param }]);
 
   /** Put a key on a curve where a pointer is, and choose it. */
@@ -413,11 +422,11 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
     onPreview([{ id: d.curve.id, param }]);
   };
 
-  const up = () => {
+  const up = (event: PointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     if (!d) return;
     drag.current = null;
-    if (d.kind === 'seek') return;
+    if (d.kind === 'seek') { scrub.finish(Math.round(frameAt(ruler, rect, pointOf(event).x))); return; }
     if (d.kind === 'box') {
       setBox(null);
       // A click where nothing is lets go of what is chosen.
@@ -434,6 +443,7 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
   const cancel = (): boolean => {
     const d = drag.current;
     if (!d) return false;
+    if (d.kind === 'seek') scrub.cancel();
     drag.current = null;
     setLive(null); setBox(null); setTip(null);
     if (d.kind === 'box') choose({ curve: active?.id ?? null, frames: [...d.before] });
@@ -558,14 +568,14 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
     data-test="curve-editor" onKeyDown={keyDown}>
     {/* A button pressed with the pointer gives the keyboard back to the editor, so that its keys go on working (and Space does not press the button again). */}
     <header className="curve-editor-bar" onClick={(event) => { if (event.detail > 0) root.current?.focus({ preventScroll: true }); }}>
-      <strong>{title ?? words.title}</strong>
+      <strong title={title ?? words.title}>{title ?? words.title}</strong>
       <div className="curve-editor-tools" role="group" aria-label={words.interpolation}>
         {KEY_EASES.map(kind => <button key={kind} type="button" className="icon-btn" aria-label={names[kind]} title={names[kind]} data-ease={kind}
           aria-pressed={!lined && interpIs(base, picked, kind)} disabled={!able || lined} onClick={() => ease(kind)}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={GLYPHS[kind]} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>)}
       </div>
-      <button type="button" className="icon-btn" aria-label={words.fit} title={words.fit} data-test="curve-fit" onClick={() => { setSpans({}); setScales({}); }}><Maximize2 size={14} /></button>
+      <button type="button" className="icon-btn" aria-label={words.fit} title={words.fit + ' · ' + wheels} data-test="curve-fit" onClick={() => { setSpans({}); setScales({}); }}><Maximize2 size={14} /></button>
       <button type="button" className="icon-btn" aria-label={words.copy} title={`${words.copy} (${shortcutOf('Ctrl+C')})`} data-test="curve-copy" disabled={lined || picked.length === 0} onClick={() => { copy(); }}><Copy size={14} /></button>
       <button type="button" className="icon-btn" aria-label={words.paste} title={`${words.paste} (${shortcutOf('Ctrl+V')})`} data-test="curve-paste"
         disabled={disabled || active === null || lined || playhead === null || clipboard.keys.length === 0} onClick={paste}><ClipboardPaste size={14} /></button>
@@ -574,10 +584,10 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
     </header>
     <ul className="curve-editor-list" aria-label={words.parameters}>
       {listed.map(curve => <li key={curve.id} data-curve={curve.id} data-active={curve.id === active?.id || undefined}>
-        <input type="checkbox" aria-label={curve.label} checked={ticked[curve.id] ?? hasKeys(curve)}
-          onChange={event => { const shown = event.target.checked; setTicked(old => ({ ...old, [curve.id]: shown })); }} />
+        <input type="checkbox" aria-label={curve.label} checked={visible.includes(curve)}
+          onChange={event => { const shown = event.target.checked; setTicked(old => ({ ...old, [curve.id]: shown })); if (shown) { anchor.current = null; choose({ curve: curve.id, frames: [] }); } }} />
         <span className="curve-editor-swatch" style={{ background: curve.color }} aria-hidden="true" />
-        <button type="button" className="curve-editor-name" aria-pressed={curve.id === active?.id}
+        <button type="button" className="curve-editor-name" title={curve.label} aria-pressed={curve.id === active?.id}
           onClick={() => { setTicked(old => ({ ...old, [curve.id]: true })); anchor.current = null; choose({ curve: curve.id, frames: [] }); }}>{curve.label}</button>
         {hasKeys(curve) && <span className="curve-editor-keyed" aria-hidden="true">◆</span>}
       </li>)}

@@ -164,6 +164,27 @@ fn an_arm_written_true_or_false_before_reads_as_armed_or_not_and_safe_and_off_ar
 }
 
 #[test]
+fn arming_an_unarmed_bus_or_vca_yields_a_replayable_boolean_inverse() {
+    let mut project = project(&[]);
+    let add = json!({"op": "add_vca", "timeline": "t1", "vca": {"id": "VCA1", "name": "VCA 1"}});
+    apply(&mut project, serde_json::from_value(add).unwrap()).unwrap();
+    for (op, id) in [("set_bus", "B1"), ("set_vca", "VCA1")] {
+        let before = project.clone();
+        let change = json!({"op": op, "timeline": "t1", "id": id,
+            "patch": {"automation_arm": true}});
+        let undo = apply(&mut project, serde_json::from_value(change).unwrap()).unwrap();
+        let wire = serde_json::to_value(&undo).unwrap();
+        assert_eq!(wire["patch"]["automation_arm"], false);
+        let redo = apply(&mut project, serde_json::from_value(wire).unwrap()).unwrap();
+        assert_eq!(project, before);
+        assert_eq!(
+            serde_json::to_value(redo).unwrap()["patch"]["automation_arm"],
+            true
+        );
+    }
+}
+
+#[test]
 fn the_arm_of_a_bus_or_of_a_vca_is_its_own_among_several() {
     let mut project = project(&[]);
     for op in [
@@ -310,6 +331,23 @@ fn a_range_filled_again_with_the_value_that_it_has_changes_nothing() {
 }
 
 // Copy, Paste and Erase.
+
+#[test]
+fn copy_preserves_both_sides_of_a_jump_at_the_range_end() {
+    let project = project(&[(0, -10.0), (2000, -4.0), (2000, -8.0)]);
+    let of = [LanesOf::Track("A1".into())];
+    let copied = copy_lanes(
+        &project.timelines[0],
+        &of,
+        Some((time(1000), time(2000))),
+        None,
+    )
+    .unwrap();
+    let points = copied[0].points.as_ref().unwrap();
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[1].at, points[2].at);
+    assert_eq!((points[1].value, points[2].value), (-4.0, -8.0));
+}
 
 #[test]
 fn copy_takes_the_points_of_a_range_from_its_start_with_its_values_at_both_ends() {
@@ -716,13 +754,13 @@ fn paste_leaves_a_safe_track_and_a_category_that_is_off_alone() {
     track(&mut project, "A1").audio.automation_arm = AutomationArm::Safe;
     assert_eq!(
         refused(&mut project, paste(snapshot.clone(), 1000, Some(2000))),
-        "empty_range"
+        "automation_protected"
     );
     track(&mut project, "A1").audio.automation_arm = AutomationArm::Off;
     project.timelines[0].audio.record.categories.fader = false;
     assert_eq!(
         refused(&mut project, paste(snapshot.clone(), 1000, Some(2000))),
-        "empty_range"
+        "automation_protected"
     );
     project.timelines[0].audio.record.categories.fader = true;
     edit(&mut project, paste(snapshot, 1000, Some(2000)));
@@ -800,7 +838,7 @@ fn erase_takes_the_points_of_a_range_away_keeping_the_values_at_its_ends() {
     track(&mut project, "A1").audio.automation_arm = AutomationArm::Safe;
     assert_eq!(
         refused(&mut project, erase(json!([{"track": "A1"}]), 0, 3000)),
-        "empty_range"
+        "automation_protected"
     );
 }
 

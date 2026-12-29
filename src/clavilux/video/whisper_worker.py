@@ -67,13 +67,24 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
-    reader = whisper.WhisperModel(model, device=_device(device), local_files_only=True)
-    segments, _ = reader.transcribe(
-        samples(sound), language=language or None, word_timestamps=True, vad_filter=False
-    )
-    for word in words_of(segments):
-        sys.stdout.write(json.dumps(word, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+    selected = _device(device)
+    wrote = False
+    while True:
+        try:
+            reader = whisper.WhisperModel(model, device=selected, local_files_only=True)
+            segments, _ = reader.transcribe(
+                samples(sound), language=language or None, word_timestamps=True, vad_filter=False
+            )
+            for word in words_of(segments):
+                wrote = True
+                sys.stdout.write(json.dumps(word, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+            break
+        except RuntimeError as error:
+            if wrote or device != "auto" or selected != "cuda":
+                raise
+            print(f"CUDA unavailable ({error}), retrying on CPU.", file=sys.stderr)
+            selected = "cpu"
     return 0
 
 

@@ -296,6 +296,16 @@ fn cached(
 
 impl TrackReader {
     pub fn new(sources: Sources, budget: usize) -> std::io::Result<Self> {
+        Self::start(sources, budget, true)
+    }
+
+    /// The grid keeps the last scene of each cell itself. At a reduced draw rate the
+    /// reader must leave room for the next frame, even if only two pictures fit.
+    pub(super) fn for_grid(sources: Sources, budget: usize) -> std::io::Result<Self> {
+        Self::start(sources, budget, false)
+    }
+
+    fn start(sources: Sources, budget: usize, keep_recent: bool) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
         std::thread::Builder::new()
             .name("clavilux-track-read".into())
@@ -303,7 +313,7 @@ impl TrackReader {
                 let shared = Arc::clone(&shared);
                 move || {
                     let _guard = WorkerGuard(Arc::clone(&shared));
-                    run(&shared, &sources, budget);
+                    run(&shared, &sources, budget, keep_recent);
                 }
             })?;
         Ok(Self { shared })
@@ -325,6 +335,34 @@ impl TrackReader {
 
     pub fn ready(&self, generation: u64, want: &Want, exact: bool) -> Option<Result<Read, String>> {
         cached(&self.shared.lock(), generation, want, exact)
+    }
+
+    /// Most recently reached picture of this clip, never a future frame or a different cut.
+    pub fn recent(&self, generation: u64, want: &Want) -> Option<Read> {
+        let state = self.shared.lock();
+        let request = state.request.as_ref()?;
+        if generation != request.generation || request.speed.unsigned_abs() <= 1 {
+            return None;
+        }
+        state
+            .ready
+            .iter()
+            .filter(|cached| {
+                let old = &cached.want;
+                old.clip == want.clip
+                    && old.media == want.media
+                    && cached.result.is_ok()
+                    && if request.speed > 0 {
+                        old.frame < want.frame
+                    } else {
+                        old.frame > want.frame
+                    }
+            })
+            .min_by_key(|cached| cached.want.frame.abs_diff(want.frame))?
+            .result
+            .as_ref()
+            .ok()
+            .cloned()
     }
 
     pub fn wait(
@@ -361,7 +399,7 @@ impl TrackReader {
     clippy::too_many_lines,
     reason = "one loop: what is asked, what is kept of it, and what is read next"
 )]
-fn run(shared: &Shared, sources: &Sources, budget: usize) {
+fn run(shared: &Shared, sources: &Sources, budget: usize, keep_recent: bool) {
     let mut done = 0;
     loop {
         let (request, serial) = {
@@ -390,6 +428,12 @@ fn run(shared: &Shared, sources: &Sources, budget: usize) {
                 if let Some(want) = wanted.iter().find(|want| want.same_source(&cached.want)) {
                     cached.want = want.clone();
                     true
+                } else if keep_recent {
+                    // Keep a recently decoded picture available if the playhead overtook
+                    // the reader. The existing byte budget still limits the ready list.
+                    let speed = i64::from(request.speed);
+                    let age = request.frame.saturating_sub(cached.want.frame) * speed.signum();
+                    speed.abs() > 1 && (1..=speed.abs() * 3).contains(&age) && cached.result.is_ok()
                 } else {
                     false
                 }
@@ -407,6 +451,22 @@ fn run(shared: &Shared, sources: &Sources, budget: usize) {
                 }
                 if cached(&state, request.generation, &want, !request.scrubbing).is_some() {
                     continue;
+                }
+                if want.frame != request.frame && state.ready.len() >= 2 {
+                    let mut used = 0usize;
+                    let mut estimate = 0;
+                    for cached in &state.ready {
+                        if let Ok(read) = &cached.result {
+                            let bytes = read.picture.bytes();
+                            used = used.saturating_add(bytes);
+                            if cached.want.media == want.media {
+                                estimate = bytes;
+                            }
+                        }
+                    }
+                    if used.saturating_add(estimate) > budget {
+                        continue;
+                    }
                 }
             }
             let result = request
@@ -454,7 +514,7 @@ fn run(shared: &Shared, sources: &Sources, budget: usize) {
         if busy {
             let state = shared.lock();
             if state.serial == serial && !state.stopped {
-                // There are at most twelve leases. Let the other track readers return theirs
+                // The pool is full. Let the other track readers return their leases
                 // before retrying, and wake immediately for a newer seek or stop.
                 drop(
                     shared
@@ -744,6 +804,7 @@ mod tests {
         // old proxy) must not be taken for the new one.
         let Some(mut project) = project() else { return };
         let dir = tempfile::tempdir().unwrap();
+        let digest = project.media[0].identity.digest.clone();
         let proxy = |name: &str| {
             let path = dir.path().join(name);
             std::fs::write(&path, b"broken").unwrap();
@@ -752,7 +813,7 @@ mod tests {
                 width: 1920,
                 height: 1080,
                 codec: "h264".into(),
-                digest_of_source: "0".repeat(64),
+                digest_of_source: digest.clone(),
             }
         };
         Arc::make_mut(&mut project).media[0].proxy = Some(proxy("old-proxy.mp4"));
@@ -891,6 +952,38 @@ mod tests {
         assert!(current
             .iter()
             .all(|want| reader.ready(1, want, true).is_some()));
+    }
+
+    #[test]
+    fn a_grid_cell_prefetches_again_when_only_two_pictures_fit() {
+        let Some(project) = project() else { return };
+        let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        // A reader always retains at least two pictures, even below the size of one.
+        let reader = TrackReader::for_grid(sources, 1).unwrap();
+        // At the cut the plan explicitly reads frames 0 and 1. Then the grid slows
+        // down, drawing every third frame while the clip keeps playing.
+        for frame in [0, 1, 4, 7] {
+            let mut next = request(Arc::clone(&project), frame);
+            if frame != 0 {
+                next.speed = 3;
+            }
+            let expected = frame + i64::from(next.speed);
+            let wanted = plan(&next);
+            let ahead = wanted.iter().find(|w| w.frame == expected).unwrap();
+            reader.request(next);
+            let read = reader
+                .wait(1, ahead, true, Duration::from_secs(5))
+                .expect("the previous picture must not displace the upcoming one")
+                .unwrap();
+            assert_eq!(
+                number_in(
+                    &read.picture.luma,
+                    read.picture.luma_stride,
+                    read.picture.bits
+                ),
+                Some(expected)
+            );
+        }
     }
 
     #[test]

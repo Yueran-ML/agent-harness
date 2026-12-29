@@ -1,4 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { onMac } from '../../app/system';
+import { colonAfter } from '../../messages/spacing';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Ellipsis, X } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
@@ -22,8 +24,8 @@ import {
   type FusionAt, type FusionCommand,
 } from './edits';
 import {
-  fusionLinkHalves, fusionLinkNear, fusionLinkPath, hasMaskInput, hasOutput, isPictureInput, layoutComposition, linkEnds, linkName, MASK_INSET, MATTE_INSETS,
-  matteInputs, NAME_ROOM, nameWidth, namesOf, nodesIn, pictureInputs, placesOf, portAt, portName, portPoint, type FusionLayout, type FusionPort,
+  feedsOutput, linkedNodes, fusionLinkHalves, fusionLinkNear, fusionLinkPath, hasMaskInput, hasOutput, isPictureInput, layoutComposition, linkEnds, linkName, MASK_INSET, MATTE_INSETS,
+  matteInputs, portsOf, NAME_ROOM, nameWidth, namesOf, nodesIn, pictureInputs, placesOf, portAt, portName, portPoint, type FusionLayout, type FusionPort,
   type PlacedFusion,
 } from './graph';
 import { ADD_ICONS, SelectTool, TOOLS, type AddableKind } from './SelectTool';
@@ -61,7 +63,8 @@ const isEmpty = (error: unknown): boolean => error instanceof EngineError && typ
  * of its card, where no port and no badge lies. Drawn again only when what it shows changes: while
  * one node is dragged the others are left as they are.
  */
-const NodeCard = memo(function NodeCard({ node, x, y, name, kind, current, chosen, lit, keyed, passed, viewed, ports, onLabel }: {
+const NodeCard = memo(function NodeCard({ node, x, y, name, kind, current, chosen, lit, keyed, passed, viewed, disconnected, ports, onLabel }: {
+  disconnected: string | null;
   node: FusionNode; x: number; y: number; name: string; kind: string; current: boolean; chosen: boolean;
   /** What the mark of the node that the viewer shows says, where this is that node. */
   viewed: string | null;
@@ -77,14 +80,16 @@ const NodeCard = memo(function NodeCard({ node, x, y, name, kind, current, chose
   const maskPort = portName({ side: 'in', input: 'mask' });
   const maskX = x + MASK_INSET;
   const foot = y + NODE_HEIGHT;
-  return <g className="color-node fusion-node" data-node={node.id} data-kind={node.kind} data-current={current || undefined} data-chosen={chosen || undefined}
+  return <g className="color-node fusion-node" role="button" aria-label={name + ' · ' + kind}
+    aria-pressed={current || chosen} tabIndex={current ? 0 : -1} data-node={node.id} data-kind={node.kind} data-current={current || undefined} data-chosen={chosen || undefined}
     data-pass-through={node.pass_through || undefined} data-viewed={viewed !== null || undefined}>
-    <title>{[name, kind, passed ?? '', keyed ?? '', viewed ?? ''].filter(Boolean).join(' · ')}</title>
+    <title>{[name, kind, passed ?? '', keyed ?? '', viewed ?? '', disconnected ?? ''].filter(Boolean).join(' · ')}</title>
     <rect className="color-node-card" x={x} y={y} width={NODE_WIDTH} height={NODE_HEIGHT} rx={5} />
     <rect className="fusion-node-stripe" x={x + 1} y={y + 1} width={NODE_WIDTH - 2} height={6} rx={3} />
     <text className="fusion-node-name" x={x + NODE_WIDTH / 2} y={y + NODE_HEIGHT / 2 + 5} textAnchor="middle" data-test="node-label"
       {...(nameWidth(shownLabel(name)) > NAME_ROOM ? { textLength: NAME_ROOM, lengthAdjust: 'spacingAndGlyphs' } : {})}
-      onDoubleClick={() => onLabel(node.id)}>{shownLabel(name)}</text>
+        onDoubleClick={event => { event.stopPropagation(); onLabel(node.id); }}>{shownLabel(name)}</text>
+    {disconnected && <text x={x + 10} y={foot - 4} fill="currentColor" data-test="node-disconnected"><title>{disconnected}</title>!</text>}
     {keyed !== null && <KeyedMark x={x + NODE_WIDTH / 2} y={y + NODE_HEIGHT - 8} title={keyed} />}
     {viewed !== null && <circle className="fusion-node-viewed" cx={x + NODE_WIDTH - 9} cy={y + NODE_HEIGHT - 9} r={3.5} data-test="node-viewed"><title>{viewed}</title></circle>}
     {inputs.map((input, at) => {
@@ -248,6 +253,9 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
   const [hover, setHover] = useState<{ link: string; half: 'start' | 'end' } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const adding = useRef(false);
+  const awaitingRename = useRef(false);
+  const [afterAdd, setAfterAdd] = useState<string | null>(null);
   const [labelling, setLabelling] = useState<{ id: string; value: string } | null>(null);
   // Select Tool, while it is open: where the node taken is put (where the menu was opened, or where the editor lays it out), and the node that it goes in after, where a menu of a node opened it.
   const [tool, setTool] = useState<{ pos: Point | null; after?: string } | null>(null);
@@ -255,6 +263,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
   const [held, setHeld] = useState<Placed | null>(null);
   const drag = useRef<Drag | null>(null);
 
+  const connected = useMemo(() => feedsOutput(composition), [composition]);
   const names = useMemo(() => namesOf(composition, labels.kinds), [composition, labels.kinds]);
   const portNames = useMemo(() => ({ ...labels.inputs, output: labels.output }), [labels.inputs, labels.output]);
   const kept = useMemo(() => placesOf(composition), [composition]);
@@ -295,24 +304,42 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
   // A track locked while Select Tool is open closes it: it could add nothing.
   useEffect(() => { if (locked) setTool(null); }, [locked]);
 
+  const pendingScroll = useRef<Point | null>(null);
+  useLayoutEffect(() => {
+    const point = pendingScroll.current;
+    pendingScroll.current = null;
+    if (point && canvas.current) {
+      canvas.current.scrollLeft = point.x;
+      canvas.current.scrollTop = point.y;
+    }
+  }, [zoom]);
+
   const setZoom = useCallback((next: number, around?: { client: Point; graph: Point }) => {
     const value = Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, next));
     setZoomState(value);
     const element = canvas.current;
-    if (element && around) {
+    pendingScroll.current = null;
+    if (element && around && value !== now.current.zoom) {
       const box = element.getBoundingClientRect();
-      element.scrollLeft = around.graph.x * value - (around.client.x - box.left);
-      element.scrollTop = around.graph.y * value - (around.client.y - box.top);
+      pendingScroll.current = { x: around.graph.x * value - (around.client.x - box.left), y: around.graph.y * value - (around.client.y - box.top) };
     }
   }, []);
 
+  const zoomToWindow = () => {
+    const element = canvas.current;
+    if (!element) return;
+    setZoom(Math.min(element.clientWidth / base.width, (element.clientHeight || element.clientWidth) / base.height));
+    element.scrollLeft = element.scrollTop = 0;
+  };
+
   /** Send a change as one transaction, the first composition before it where the clip has none; `then` is told what the engine did. */
-  const run = useCallback((ops: Op[], then?: (done: readonly Op[]) => void) => {
+  const run = useCallback((ops: Op[], then?: (done: readonly Op[]) => void, failed?: () => void) => {
     const { editing: sending, at: where, has: there, locked: off } = now.current;
     // Nothing of a clip on a locked track is changed, whatever asks for it.
-    if (off) return;
+    if (off) { failed?.(); return; }
     const sent = withFirst(where, there, ops);
-    if (sent.length > 0) sending.run(sent, applied => then?.(applied.done));
+    if (sent.length > 0) sending.run(sent, applied => then?.(applied.done), failed);
+    else failed?.();
   }, []);
 
   /**
@@ -321,11 +348,18 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
    */
   const add = useCallback((kind: FusionKind, pos: Point | null, into?: string) => {
     const { composition: of, at: where, selection: chosen } = now.current;
+    if (!roomFor(of, 1)) {
+      awaitingRename.current = false;
+      now.current.editing.setProblem(now.current.words.hint.studio.fusionPage.tooManyNodes);
+      return;
+    }
     const after = into ?? (chosen.current !== null && chosen.others.length === 0 ? chosen.current : null);
+    adding.current = true;
     run(addNode(where, of, kind, after, pos), (done) => {
+      adding.current = false;
       const made = addedNode(done);
-      if (made !== null) now.current.onSelection({ current: made, others: [] });
-    });
+      if (made !== null) { setPicked(null); now.current.onSelection({ current: made, others: [] }); setAfterAdd(made); }
+    }, () => { adding.current = false; awaitingRename.current = false; });
   }, [run]);
 
   /** Keep nodes for Paste (Ctrl+C); whether there were any to keep. Nothing of the project is changed, so a locked track does not hinder it. */
@@ -350,7 +384,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     }
     run(pasteNodes(where, of, copied, pos), (done) => {
       const made = addedNodes(done);
-      if (made.length > 0) now.current.onSelection({ current: made[made.length - 1], others: made.slice(0, -1) });
+      if (made.length > 0) { setPicked(null); now.current.onSelection({ current: made[made.length - 1], others: made.slice(0, -1) }); }
     });
     return true;
   }, [run]);
@@ -374,12 +408,24 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     const node = now.current.composition.nodes.find(each => each.id === id);
     if (node) setLabelling({ id, value: node.label });
   }, []);
+  useEffect(() => {
+    if (afterAdd === null || !composition.nodes.some(node => node.id === afterAdd)) return;
+    const element = [...(canvas.current?.querySelectorAll<SVGGElement>('[data-node]') ?? [])].find(node => node.dataset.node === afterAdd);
+    element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (awaitingRename.current) startLabel(afterAdd);
+    awaitingRename.current = false; setAfterAdd(null);
+  }, [composition, afterAdd, startLabel]);
   const commitLabel = useCallback(() => {
     const { composition: of, at: where, labelling: writing } = now.current;
     // Enter, and then the blur of the field as it goes, commit once.
     now.current.labelling = null;
     setLabelling(null);
-    if (writing) run(relabel(where, of, writing.id, writing.value.trim()));
+    if (writing) {
+      const changes = relabel(where, of, writing.id, writing.value.trim());
+      if (changes.length) run(changes, undefined, () => {
+        if (now.current.at.clip === where.clip && !now.current.labelling) setLabelling(writing);
+      });
+    }
   }, [run]);
 
   /** Give a drag up: nodes dragged go back where they were, and what was drawn of it is drawn no longer. */
@@ -403,6 +449,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     if (!state.focused) return false;
     // Choosing and copying change nothing of the project: they are done on a locked track too.
     if (command.kind === 'selectAll') {
+      setPicked(null);
       const ids = state.composition.nodes.map(node => node.id);
       state.onSelection({ current: state.selection.current ?? ids[0] ?? null, others: ids.filter(id => id !== (state.selection.current ?? ids[0])) });
       return true;
@@ -424,8 +471,8 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
       case 'delete': {
         const link = state.pickedLink === null ? undefined : state.composition.links.find(each => linkName(each) === state.pickedLink);
         if (link) { setPicked(null); run(disconnect(state.at, link)); return true; }
-        // Backspace deletes no node, as in the Color page's editor.
-        if (command.key === 'Backspace') return false;
+        // Match the Delete key on a Mac keyboard.
+        if (command.key === 'Backspace' && !onMac()) return false;
         const ops = removeNodes(state.at, state.composition, state.selected);
         if (ops.length === 0) return false;
         run(ops);
@@ -436,6 +483,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
         run(togglePass(state.at, state.composition, state.selected));
         return true;
       case 'rename':
+        if (adding.current) { awaitingRename.current = true; return true; }
         if (state.selection.current === null) return false;
         startLabel(state.selection.current);
         return true;
@@ -457,6 +505,17 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
       if (event.defaultPrevented || !inStudio(event.target)) return;
       const key = keyOf(event);
       if (!editingAllowed(event.target, key) || now.current.menu || now.current.labelling || now.current.tool) return;
+      const state = now.current;
+      if (!early && state.focused && !key.ctrl && !key.alt && !key.meta && !key.shift && ['ArrowUp', 'ArrowDown'].includes(key.key)) {
+        const nodes = state.composition.nodes;
+        if (!nodes.length) return;
+        const current = nodes.findIndex(node => node.id === state.selection.current);
+        const index = current < 0 ? 0 : (current + nodes.length + (key.key === 'ArrowUp' ? -1 : 1)) % nodes.length;
+        const id = nodes[index].id;
+        event.preventDefault(); event.stopPropagation(); setPicked(null); state.onSelection({ current: id, others: [] });
+        [...(canvas.current?.querySelectorAll<SVGGElement>('[data-node]') ?? [])].find(node => node.dataset.node === id)?.focus();
+        return;
+      }
       const command = fusionKey(key);
       if (!command || (command.kind === 'selectTool') !== early) return;
       if (early && event.target instanceof Element && event.target.closest('.curve-editor')) return;
@@ -467,6 +526,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     // only its release through: Shift+Space is then taken on its release, where no press of the Space came before it.
     let spacePressed = false;
     const first = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.code === 'Space' || event.key === ' ') spacePressed = true;
       take(event, true);
     };
@@ -524,15 +584,26 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
       return name === 'out' ? { node: nodeElement.dataset.node!, side: 'out', input: null }
         : { node: nodeElement.dataset.node!, side: 'in', input: name.slice(3) as FusionInput };
     }
-    return portAt(layoutNow, point);
+    return portAt(layoutNow, point, undefined, now.current.zoom);
   };
   /** The port that a link drawn from `from` may end on at a point: one of the other side, of another node. */
-  const endAt = (layoutNow: FusionLayout, from: FusionPort, point: Point) => portAt(layoutNow, point, each => each.side !== from.side && each.node !== from.node);
+  const cardAt = (layout: FusionLayout, point: Point) => layout.nodes.find(node => point.x >= node.x && point.x <= node.x + NODE_WIDTH &&
+    point.y >= node.y && point.y <= node.y + NODE_HEIGHT);
+  const endAt = (layout: FusionLayout, from: FusionPort, point: Point): FusionPort | null => {
+    const blocked = linkedNodes(layout.links, [from.node], from.side === 'out');
+    const accepts = (each: FusionPort) => each.side !== from.side && !blocked.has(each.node);
+    const hit = portAt(layout, point, accepts, now.current.zoom);
+    if (hit) return hit;
+    const card = cardAt(layout, point);
+    if (!card) return null;
+    return portsOf(layout).find(({ port }) => port.node === card.node.id && accepts(port) &&
+      (port.side === 'out' || !layout.links.some(link => link.to === port.node && link.input === port.input)))?.port ?? null;
+  };
 
   const pointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const element = event.target as Element;
     if (element.closest('.color-label-field')) return;
-    if (event.button === 1) {
+    if (event.button === 1 || (event.button === 0 && event.altKey && !element.closest('[data-node], [data-link-hit]'))) {
       event.preventDefault();
       drag.current = { kind: 'pan', x: event.clientX, y: event.clientY, left: canvas.current!.scrollLeft, top: canvas.current!.scrollTop };
       canvas.current!.setPointerCapture?.(event.pointerId ?? 1);
@@ -546,6 +617,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     const port = locked ? null : portUnder(element, point, base);
     const hit = element.closest<SVGElement>('[data-link-hit]');
     const nodeElement = element.closest<SVGElement>('[data-node]');
+    if (!hit) setPicked(null);
     if (port) {
       // From an output, a new link; from an input that has one, the end of that link, taken up; from an input that has none, a link to an output.
       const into = port.side === 'in' ? linkInto(base, port) : null;
@@ -566,7 +638,8 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     } else {
       drag.current = { kind: 'marquee', start: point, moved: false, additive: ctrl || event.shiftKey, base };
     }
-    canvas.current!.setPointerCapture?.(event.pointerId ?? 1);
+    // Keep label clicks addressed to the label. Captured moves still bubble to the canvas.
+    (element.closest('[data-test="node-label"]') ?? canvas.current!).setPointerCapture?.(event.pointerId ?? 1);
   };
 
   const pointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -684,7 +757,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
         return;
       }
       // The end of a link dragged off into nothing takes the link away.
-      if (press.detached) run(disconnect(at, press.detached));
+      if (press.detached && !cardAt(press.base, point) && !portAt(press.base, point, undefined, zoom)) run(disconnect(at, press.detached));
       return;
     }
     if (port && press.from.input !== null) run(connect(at, composition, { from: port.node, to: press.from.node, input: press.from.input }));
@@ -696,7 +769,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
   /** The buttons of the tool bar that add a node of each of these kinds, where the editor lays it out. */
   const addButtons = (kinds: readonly AddableKind[]) => kinds.map((kind) => {
     const Icon = ADD_ICONS[kind];
-    return <button key={kind} type="button" className="color-tool" title={`${menuWords.addNode}: ${labels.kinds[kind]}`} disabled={locked} onClick={() => add(kind, null)}
+    return <button key={kind} type="button" className="color-tool" title={`${colonAfter(menuWords.addNode)}${labels.kinds[kind]}`} disabled={locked} onClick={() => add(kind, null)}
       data-test={`add-${kind}`}><Icon size={14} aria-hidden="true" />{labels.kinds[kind]}</button>;
   });
   /**
@@ -713,6 +786,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     { id: 'zoom-in', label: menuWords.zoomIn, run: () => setZoom(zoom * ZOOM_STEP) },
     { id: 'zoom-out', label: menuWords.zoomOut, run: () => setZoom(zoom / ZOOM_STEP) },
     { id: 'zoom-original', label: menuWords.originalSize, run: () => setZoom(1) },
+    { id: 'zoom-fit', label: menuWords.zoomToWindow, run: zoomToWindow },
   ];
 
   const contextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -740,6 +814,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
       // that are chosen, they stay chosen, and the commands of the menu are about them all, as the keys are; else it alone is chosen.
       const acted = selected.length > 1 && selected.includes(id) ? selected : [id];
       const chosenNow: FusionSelection = { current: id, others: acted.filter(each => each !== id) };
+      setPicked(null);
       if (id !== selection.current || chosenNow.others.length !== selection.others.length) onSelection(chosenNow);
       now.current.selection = chosenNow;
       const copyable = copyNodes(composition, acted) !== null;
@@ -756,7 +831,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
         // The node right-clicked in the viewer, or what comes out of the composition again: the viewer is the page's, so a locked track does not hinder it.
         { id: 'view', label: labels.view, keys: '1', checked: viewed === id, run: () => onView(viewedAfter(composition, viewed, id)) },
         { id: 'view-output', label: labels.viewOutput, keys: '0', disabled: viewed === null, run: () => onView(null) },
-        { id: 'delete', label: menuWords.deleteNode, keys: 'Delete', disabled: locked || removeNodes(at, composition, acted).length === 0,
+        { id: 'delete', label: menuWords.deleteNode, keys: deletingKey(), disabled: locked || removeNodes(at, composition, acted).length === 0,
           run: () => run(removeNodes(at, composition, acted)) },
       ] });
       return;
@@ -809,7 +884,8 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
           {layout.nodes.map(({ node, x, y }) => <NodeCard key={node.id} node={node} x={x} y={y} name={names.get(node.id) ?? node.id} kind={labels.kinds[node.kind]}
             current={node.id === selection.current} chosen={node.id !== selection.current && selection.others.includes(node.id)} lit={litOf(node.id)}
             keyed={hasKeys(node) ? colorLabels.keyframesPanel.keyed : null} passed={node.pass_through ? labels.passedThrough : null}
-            viewed={node.id === viewed ? labels.viewedMark : null} ports={portNames} onLabel={startLabel} />)}
+            disconnected={connected.has(node.id) ? null : words.label.studio.fusionDisconnected}
+              viewed={node.id === viewed ? labels.viewedMark : null} ports={portNames} onLabel={startLabel} />)}
           {preview?.marquee && <rect className="color-marquee" data-test="marquee" x={Math.min(preview.marquee.a.x, preview.marquee.b.x)}
             y={Math.min(preview.marquee.a.y, preview.marquee.b.y)} width={Math.abs(preview.marquee.a.x - preview.marquee.b.x)}
             height={Math.abs(preview.marquee.a.y - preview.marquee.b.y)} />}

@@ -172,6 +172,7 @@ impl Inner {
 /// LUTs read, by the digest of their files.
 pub struct LutCache {
     inner: Mutex<Inner>,
+    generation: std::sync::atomic::AtomicU64,
     budget: usize,
     max_file: u64,
 }
@@ -183,6 +184,19 @@ impl Default for LutCache {
 }
 
 impl LutCache {
+    /// A library refresh or successful export invalidates file stamps, including an
+    /// overwrite of equal size on a filesystem with coarse timestamp resolution.
+    pub fn refresh(&self) {
+        self.inner().paths.clear();
+        self.generation
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
+    }
+
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// A cache that keeps tables of up to about `budget` bytes.
     #[must_use]
     pub fn new(budget: usize) -> LutCache {
@@ -195,6 +209,7 @@ impl LutCache {
     pub fn with_limits(budget: usize, max_file: u64) -> LutCache {
         LutCache {
             inner: Mutex::new(Inner::default()),
+            generation: std::sync::atomic::AtomicU64::new(0),
             budget,
             max_file,
         }

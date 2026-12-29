@@ -145,6 +145,7 @@ describe('the folder of the themes', () => {
       { id: 'large', usable: false, why: 'size' },
       { id: 'old-2', usable: false, why: 'version' },
       { id: 'sakura', usable: true, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, problems: [] },
+      ...['.json', 'Sakura2.json', `${'a'.repeat(65)}.json`, 'with space.json'].map(id => ({ id, usable: false, why: 'filename' })),
     ]);
     // A folder that is not there has no themes.
     expect(themes.listThemes(path.join(folder, 'nowhere'))).toEqual([]);

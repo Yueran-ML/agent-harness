@@ -8,7 +8,7 @@ export const LUT_SIZES = [17, 33, 65] as const;
 export type LutSize = typeof LUT_SIZES[number];
 
 /** What is said of a LUT generated, or of why none was. */
-export type LutNotice = { kind: 'done'; path: string; ignored: number } | { kind: 'failed'; message: string };
+export type LutNotice = { kind: 'done'; path: string; ignored: number; omissions: string[] } | { kind: 'failed'; message: string };
 
 /**
  * Generate LUT ▸ of a thumbnail's right-click menu (p. 3413): the clip's grade baked into a cube of
@@ -44,7 +44,8 @@ export function useGenerateLut({ bridge, language, timeline, media, current, fra
     }).then((answer) => {
       if (!answer.ok) { setNotice({ kind: 'failed', message: new EngineError(answer.error).message }); return; }
       const made: LutExported | null = answer.result;
-      if (made) setNotice({ kind: 'done', path: made.path, ignored: made.ignored.length });
+      if (made) setNotice({ kind: 'done', path: made.path, ignored: made.ignored.length,
+        omissions: [...new Set(made.ignored.map(item => item.why).filter(why => why === 'magic_mask' || why === 'effect'))] });
     }, (failure: unknown) => setNotice({ kind: 'failed', message: failure instanceof Error ? failure.message : String(failure) }));
   }, []);
   const items = useCallback((clip: string): MenuItem[] => (now.current.bridge.exportLut ? [{

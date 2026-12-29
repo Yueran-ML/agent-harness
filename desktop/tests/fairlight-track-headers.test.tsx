@@ -86,14 +86,14 @@ it('changes the colour of the tracks chosen in one transaction from the header m
   press(header('A2')); press(header('A4'), { ctrlKey: true });
   fireEvent.contextMenu(header('A4'));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Change Track Color' }));
-  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Color 3' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Color 3' })); });
   const writes = bridge.call.mock.calls.filter(([method]) => method === 'transaction.apply');
   expect(writes).toHaveLength(1);
   expect((writes[0][1] as { ops: unknown[] }).ops).toEqual(['A2', 'A4'].map(id => ({ op: 'set_track', timeline: 't1', id, color: '#dc8a54ff' })));
   // A header outside the choice changes its own track only.
   fireEvent.contextMenu(header('A1'));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Change Track Color' }));
-  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Color 1' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Color 1' })); });
   expect(bridge.call.mock.calls.filter(([method]) => method === 'transaction.apply')[1][1]).toMatchObject({ ops: [{ id: 'A1', color: '#7f7f7fff' }] });
 });
 
@@ -102,7 +102,7 @@ it('locks track heights to a preset that wheels and group drags leave alone, wit
   press(header('A1')); press(header('A2'), { ctrlKey: true });
   fireEvent.contextMenu(header('A2'));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Lock Track Height To' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Micro' }));
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Micro' }));
   expect([row('A1').style.height, row('A2').style.height]).toEqual(['24px', '24px']);
   expect(screen.getByRole('separator', { name: 'Track height: Audio 1' }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.wheel(header('A3'), { deltaY: -100, shiftKey: true });
@@ -114,7 +114,7 @@ it('locks track heights to a preset that wheels and group drags leave alone, wit
   expect(['A1', 'A2', 'A3', 'A4'].map(id => row(id).style.height)).toEqual(['24px', '24px', '116px', '116px']);
   fireEvent.contextMenu(header('A1'));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Lock Track Height To' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'None' }));
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'None' }));
   press(header('A1')); press(header('A4'), { ctrlKey: true });
   const first = screen.getByRole('separator', { name: 'Track height: Audio 1' });
   fireEvent.pointerDown(first, { button: 0, clientY: 100, altKey: true });
@@ -174,7 +174,7 @@ it('shows on the slider the height of a track it sizes, not of one whose height 
   render(<Page bridge={engine()} />);
   fireEvent.contextMenu(header('A1'));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Lock Track Height To' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Micro' }));
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Micro' }));
   fireEvent.change(screen.getByLabelText('Track heights'), { target: { value: '64' } });
   expect(['A1', 'A2'].map(id => row(id).style.height)).toEqual(['24px', '64px']);
   expect((screen.getByLabelText('Track heights') as HTMLInputElement).value).toBe('64');

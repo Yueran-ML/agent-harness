@@ -855,7 +855,7 @@ async def test_the_requests_go_through_the_proxy_of_the_system(
         made.append(given)
         return real(**given)
 
-    monkeypatch.setattr(openai_responses, "proxy_for", proxy_for)
+    monkeypatch.setattr("clavilux.net.proxy_for", proxy_for)
     monkeypatch.setattr(httpx, "AsyncClient", client)
 
     await OpenAIResponses(CONFIG).aclose()

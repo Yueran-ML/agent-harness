@@ -284,7 +284,7 @@ async def test_in_a_session_where_nobody_is_asked_the_answer_is_no_and_says_so(
     outcome = await at.call("shell", command="make")
 
     assert outcome.error is not None
-    assert outcome.error.code == "APPROVAL_REJECTED"
+    assert outcome.error.code == "APPROVAL_UNAVAILABLE"
     assert outcome.text.endswith("Nobody is asked in this session, so it was not done.")
     assert at.asked == []
     assert at.ran == []
@@ -556,7 +556,7 @@ def served(at: Bench, ctx: Context, name: str = "mcp__notes__add") -> list[str]:
     return given
 
 
-async def test_a_tool_of_a_server_can_be_allowed_as_a_whole_for_the_rest_of_a_session(
+async def test_a_tool_of_a_server_cannot_be_allowed_as_a_whole_for_the_rest_of_a_session(
     ctx: Context, tmp_path: Path
 ) -> None:
     at = await bench(ctx, tmp_path)
@@ -565,18 +565,16 @@ async def test_a_tool_of_a_server_can_be_allowed_as_a_whole_for_the_rest_of_a_se
 
     assert await at.code("mcp__notes__add", text="one") is None
 
-    # The question offers a longer yes, and it is for the tool: one call of it cannot be
-    # told from another by anything that the tool names.
     (asked,) = at.asked
     assert asked.reason == "No rule allows calls of this tool."
-    assert asked.standing == "any call of mcp__notes__add"
-    at.permissions.grant(at.session, "mcp__notes__add", None)
-    # From here on nobody is there to ask, and the call goes ahead all the same.
+    assert asked.standing is None
+    with pytest.raises(ValueError, match="has to be asked about every time"):
+        at.permissions.grant(at.session, "mcp__notes__add", None)
     at.answer = None
-    assert await at.code("mcp__notes__add", text="two") is None
-    assert given == ["one", "two"]
-    assert len(at.asked) == 1
-    assert at.permissions.granted(at.session) == (("mcp__notes__add", None),)
+    assert await at.code("mcp__notes__add", text="two") == "APPROVAL_UNAVAILABLE"
+    assert given == ["one"]
+    assert len(at.asked) == 2
+    assert at.permissions.granted(at.session) == ()
 
 
 async def test_a_yes_for_one_tool_of_a_server_is_none_for_another_or_for_another_session(
@@ -585,7 +583,8 @@ async def test_a_yes_for_one_tool_of_a_server_is_none_for_another_or_for_another
     at = await bench(ctx, tmp_path)
     given = served(at, ctx)
     others = served(at, ctx, "mcp__notes__drop")
-    at.permissions.grant(at.session, "mcp__notes__add", None)
+    with pytest.raises(ValueError, match="has to be asked about every time"):
+        at.permissions.grant(at.session, "mcp__notes__add", None)
     other = at.sessions.create(ctx, at.work)
 
     assert await at.code("mcp__notes__drop", text="one") == "APPROVAL_UNAVAILABLE"
@@ -605,7 +604,8 @@ async def test_a_rule_against_a_tool_of_a_server_stands_above_a_yes_for_the_sess
 ) -> None:
     at = await bench(ctx, tmp_path, deny=["mcp__notes__*"])
     given = served(at, ctx)
-    at.permissions.grant(at.session, "mcp__notes__add", None)
+    with pytest.raises(ValueError, match="has to be asked about every time"):
+        at.permissions.grant(at.session, "mcp__notes__add", None)
 
     assert await at.code("mcp__notes__add", text="one") == "DENIED"
     assert given == []

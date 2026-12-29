@@ -135,13 +135,13 @@ describe('the words of the video jobs', () => {
     expect([jobKindLabel('transcribe'), jobKindLabel('audio_pan'), jobKindLabel('another'), jobKindLabel(null)])
       .toEqual(['Transcribe', 'Audio Panning to Video', null, null]);
     expect([jobStageLabel('queued'), jobStageLabel('recognising_speech'), jobStageLabel('tiling')]).toEqual(['Queued', 'Recognizing speech', 'Running the model']);
-    expect([outcomeLabel('done'), outcomeLabel('cancelled'), outcomeLabel('failed')]).toEqual(['Done', 'Cancelled', 'Failed']);
+    expect([outcomeLabel('done'), outcomeLabel('cancelled'), outcomeLabel('failed')]).toEqual(['Done', 'Canceled', 'Failed']);
     const reasons = ['stale', 'model', 'cancelled', 'not_yet', 'job_kind', 'job_fields', 'mock', 'disk_space', 'vram', 'vda_cpu', 'no_transcript',
       'no_speech', 'no_media', 'no_beats', 'with_missing', 'language'];
     const said = reasons.map(reasonHint);
     expect(new Set(said).size).toBe(reasons.length);
-    expect(said).not.toContain('It failed.');
-    expect([reasonHint('failed'), reasonHint('something else'), reasonHint(undefined), reasonHint(null), reasonHint('toString')]).toEqual(Array(5).fill('It failed.'));
+    expect(said).not.toContain('Try again. If the problem persists, check the log for details.');
+    expect([reasonHint('failed'), reasonHint('something else'), reasonHint(undefined), reasonHint(null), reasonHint('toString')]).toEqual(Array(5).fill('Try again. If the problem persists, check the log for details.'));
     for (const catalogue of [en, zhCN, ja]) {
       const labels = catalogue.label.studio.videoAi;
       const hints = catalogue.hint.studio.videoAi;
@@ -162,8 +162,8 @@ describe('the words of the video jobs', () => {
     const hints = en.hint.studio.videoAi;
     expect(refusalSentence(new EngineError({ code: -32601, message: 'the replay has no video.job', data: { reason: 'mock' } }), hints))
       .toBe('This needs the engine, and this preview has none.');
-    expect(refusalSentence(new EngineError({ code: -32602, message: 'stale', data: null }), hints)).toBe('It failed.');
-    expect(refusalSentence(new Error('broken'), hints)).toBe('It failed.');
+    expect(refusalSentence(new EngineError({ code: -32602, message: 'stale', data: null }), hints)).toBe('Try again. If the problem persists, check the log for details. stale');
+    expect(refusalSentence(new Error('broken'), hints)).toBe('Try again. If the problem persists, check the log for details. broken');
   });
 
   it('of the frame that no table of the round holds are said in every language as the catalogues say theirs', () => {
@@ -266,6 +266,8 @@ describe('the video jobs that the studio follows', () => {
     expect(given.hook.result.current.jobs).toEqual([]);
     // One that ended is put away at once where it is dismissed.
     given.tell(finished('vj10', 'failed', { reason: 'model', result: { model: 'qwen3_asr_06b' } }));
+    act(() => { vi.advanceTimersByTime(ENDED_SHOWN_MS * 2); });
+    expect(given.hook.result.current.jobs[0]).toMatchObject({ job: 'vj10', outcome: 'failed' });
     act(() => { given.hook.result.current.dismiss('vj10'); });
     expect(given.hook.result.current.jobs).toEqual([]);
   });
@@ -336,6 +338,17 @@ describe('the job bar', () => {
     expect([one('video-job-kind', second).textContent, one('video-job-subject', second).textContent]).toEqual(['AI Audio Separation', 'Interview, Poster, Song, …']);
     expect((one('video-job-cancel', second) as HTMLButtonElement).disabled).toBe(true);
     expect(second.querySelector('[data-test="video-job-left"]')).toBeNull();
+  });
+
+  it('shows a runtime diagnostic without offering to install an already installed model', () => {
+    const { ctx } = contextOf(projectOf(), [job({
+      state: 'ended', outcome: 'failed', reason: 'model_runtime', message: 'ONNX Runtime could not be loaded',
+      result: { model: 'transnetv2' },
+    })]);
+    render(<VideoJobBar ctx={ctx} />);
+    expect(one('video-job-why').textContent).toContain('ONNX Runtime could not be loaded');
+    expect(one('video-job-why').textContent).not.toContain('not installed');
+    expect(document.querySelector('[data-test="video-job-download"]')).toBeNull();
   });
 
   it('shows how a job ended and why it failed, names a model that is missing and opens the AI models panel at it', async () => {

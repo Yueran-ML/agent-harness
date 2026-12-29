@@ -16,7 +16,7 @@
 //!
 //! Before it is applied, the job's check holds the project to what it read: the same version
 //! current, the same selection, and the same Retouch layer of the same content (or still none);
-//! else it fails as stale. Its progress is told by stages (`read`, `fill`, `write`), the fill's
+//! else it fails as stale. Its progress is told by stages (`reading`, `filling`, `writing`), the fill's
 //! share as its patches are laid; `photo.job.cancel` stops the fill between two patches.
 
 use std::cell::{Cell, RefCell};
@@ -402,6 +402,78 @@ impl<'p> Planned<'p> {
     }
 
     /// The hole's mask over `rect` of the picture (0 beyond what was read of it).
+    // Separate distant islands at wide empty rows or columns. Limit the number
+    // of regions for sparse, regularly dotted masks.
+    fn regions(&self) -> Vec<Rect> {
+        let mut regions = vec![self.bounds];
+        let mut i = 0;
+        while i < regions.len() && regions.len() < 64 {
+            let bounds = regions[i];
+            let (width, height) = size_of(bounds);
+            if level_for(i64::from(width.max(height))) == 0 {
+                i += 1;
+                continue;
+            }
+            let mut columns = vec![false; width as usize];
+            let mut rows = vec![false; height as usize];
+            for (y, row) in (0..height).zip(&mut rows) {
+                let Some(start) = index_in(self.area, bounds.x0, bounds.y0 + i64::from(y)) else {
+                    continue;
+                };
+                for (x, selected) in self.mask.data[start..start + width as usize]
+                    .iter()
+                    .enumerate()
+                {
+                    if *selected != 0 {
+                        columns[x] = true;
+                        *row = true;
+                    }
+                }
+            }
+            let mut gap = 31;
+            let mut halves = None;
+            for (horizontal, occupied) in [(true, columns), (false, rows)] {
+                let mut start = 0;
+                for (pos, filled) in (0_i64..).zip(&occupied) {
+                    if !filled {
+                        continue;
+                    }
+                    if start > 0 && pos - start > gap {
+                        gap = pos - start;
+                        let (mut first, mut second) = (bounds, bounds);
+                        if horizontal {
+                            first.x1 = bounds.x0 + start;
+                            second.x0 = bounds.x0 + pos;
+                        } else {
+                            first.y1 = bounds.y0 + start;
+                            second.y0 = bounds.y0 + pos;
+                        }
+                        halves = Some([first, second]);
+                    }
+                    start = pos + 1;
+                }
+            }
+            if let Some(halves) = halves {
+                regions.swap_remove(i);
+                for rect in halves {
+                    let mask = self.mask_over(rect);
+                    if let Some([x, y, width, height]) = raster::bounds(&mask) {
+                        let (x0, y0) = (rect.x0 + i64::from(x), rect.y0 + i64::from(y));
+                        regions.push(Rect {
+                            x0,
+                            y0,
+                            x1: x0 + i64::from(width),
+                            y1: y0 + i64::from(height),
+                        });
+                    }
+                }
+            } else {
+                i += 1;
+            }
+        }
+        regions
+    }
+
     fn mask_over(&self, rect: Rect) -> Plane<u8> {
         cropped(&self.mask, self.area, rect)
     }
@@ -531,8 +603,17 @@ fn outcome(
         planned.selection.clone(),
         planned.target.clone(),
     );
-    let check =
-        Box::new(move |project: &Project| holds(project, &photo, version, &selection, &target));
+    let read = planned.look.clone();
+    let until = target.index + usize::from(target.layer.is_some());
+    let check = Box::new(move |project: &Project| {
+        holds(project, &photo, version, &selection, &target)
+            && current(project, &photo).is_ok_and(|(look, _)| {
+                look.media == read.media
+                    && look.raw == read.raw
+                    && look.lens == read.lens
+                    && look.layers.get(..until) == read.layers.get(..until)
+            })
+    });
     Ok(JobOutcome {
         changes: vec![op],
         check,
@@ -565,59 +646,87 @@ pub fn run(
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
     let parts = Arc::clone(&context.parts);
-    (context.progress)("read", 0.0);
+    (context.progress)("reading", 0.0);
     let project = parts.state.blocking_lock().snapshot();
     let picture =
         picture_of(parts.prober.library(), &project, photo).map_err(|fault| failure(&fault))?;
-    let planned = Planned::of(&project, photo, parts.pixels.as_ref(), picture)?;
-    let around = parts
-        .prober
-        .with(|drawer| {
-            let mut stack = StackParts {
-                store: parts.pixels.as_ref(),
-                drawer,
-                project: &project,
-                photo,
-                look: planned.look,
+    let mut planned = Planned::of(&project, photo, parts.pixels.as_ref(), picture)?;
+    let regions = planned.regions();
+    let whole = grown(planned.bounds, MARGIN, picture);
+    let (width, height) = size_of(whole);
+    let mut patch = Patch {
+        origin: (whole.x0, whole.y0),
+        pixels: Plane::new(width, height, [0.0; 4]),
+        mask: planned.mask_over(whole),
+    };
+    let count = f64::from(u32::try_from(regions.len()).expect("at most 64 regions"));
+    for (i, bounds) in (0_u32..).zip(&regions) {
+        if context.cancel.is_cancelled() {
+            return Err(failed("cancelled", "the fill was cancelled".to_owned()));
+        }
+        planned.bounds = *bounds;
+        let report_at = |share: f64| (WRITE_SHARE * f64::from(i) + share) / count;
+        let around = parts
+            .prober
+            .with(|drawer| {
+                let mut stack = StackParts {
+                    store: parts.pixels.as_ref(),
+                    drawer,
+                    project: &project,
+                    photo,
+                    look: planned.look,
+                };
+                Ok(read_around(&planned, &mut |rect, level| {
+                    sampled_in(
+                        &mut stack,
+                        Sample::CurrentAndBelow,
+                        &planned.target,
+                        rect,
+                        level,
+                    )
+                }))
+            })
+            .map_err(|fault| failure(&fault))?
+            .map_err(refused)?;
+        (context.progress)("filling", report_at(FILL_SHARE));
+        let hole = around.hole.data.iter().filter(|value| **value != 0).count();
+        if hole == around.hole.data.len() {
+            return Err(failed(
+                "no_source",
+                "No unselected pixels remain to sample. Shrink the selection.".to_owned(),
+            ));
+        }
+        let hole = u32::try_from(hole).unwrap_or(u32::MAX);
+        let filled = {
+            let cancel = context.cancel.clone();
+            let report = RefCell::new(&mut *context.progress);
+            let asked = Cell::new(0_u32);
+            let stop = || {
+                let count = asked.get().saturating_add(1);
+                asked.set(count);
+                if count.is_multiple_of(TELL_EVERY) {
+                    let mut tell = report.borrow_mut();
+                    (**tell)("filling", report_at(fill_share(count, hole)));
+                }
+                cancel.is_cancelled()
             };
-            Ok(read_around(&planned, &mut |rect, level| {
-                sampled_in(
-                    &mut stack,
-                    Sample::CurrentAndBelow,
-                    &planned.target,
-                    rect,
-                    level,
-                )
-            }))
-        })
-        .map_err(|fault| failure(&fault))?
-        .map_err(refused)?;
-    (context.progress)("fill", FILL_SHARE);
-    let hole = around.hole.data.iter().filter(|value| **value != 0).count();
-    let hole = u32::try_from(hole).unwrap_or(u32::MAX);
-    let filled = {
-        let cancel = context.cancel.clone();
-        let report = RefCell::new(&mut *context.progress);
-        let asked = Cell::new(0_u32);
-        let stop = || {
-            let count = asked.get().saturating_add(1);
-            asked.set(count);
-            if count.is_multiple_of(TELL_EVERY) {
-                let mut tell = report.borrow_mut();
-                (**tell)("fill", fill_share(count, hole));
-            }
-            cancel.is_cancelled()
+            inpainted(&around, &stop)
         };
-        inpainted(&around, &stop)
-    };
-    let Some(filled) = filled else {
-        return Err(failed("cancelled", "the fill was cancelled".to_owned()));
-    };
-    (context.progress)("write", WRITE_SHARE);
-    let patch = parts
-        .prober
-        .with(|drawer| Ok(corrected(&around, &filled, Some(drawer.gpu()))))
-        .map_err(|fault| failure(&fault))?;
+        let Some(filled) = filled else {
+            return Err(failed("cancelled", "the fill was cancelled".to_owned()));
+        };
+        let piece = parts
+            .prober
+            .with(|drawer| Ok(corrected(&around, &filled, Some(drawer.gpu()))))
+            .map_err(|fault| failure(&fault))?;
+        let span = piece.pixels.width as usize;
+        for (y, row) in (0_i64..).zip(piece.pixels.data.chunks_exact(span)) {
+            if let Some(start) = index_in(whole, piece.origin.0, piece.origin.1 + y) {
+                patch.pixels.data[start..start + span].copy_from_slice(row);
+            }
+        }
+    }
+    (context.progress)("writing", WRITE_SHARE);
     let name = context
         .name
         .clone()

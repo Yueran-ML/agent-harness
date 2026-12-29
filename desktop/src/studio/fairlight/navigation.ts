@@ -26,7 +26,7 @@ export function nextFade(timeline: Timeline, frame: number, direction: -1 | 1): 
 }
 
 /**
- * Ctrl+Alt+Left and Right: the next or previous In or Out of a clip on the tracks chosen (p. 3748).
+ * Ctrl+Alt+Left and Right: the next or previous In or Out of a clip on the selected tracks (p. 3748).
  * Timeline markers are not part of this project, so with no track chosen nothing moves.
  */
 export function nextClipEdge(timeline: Timeline, tracks: readonly string[], frame: number, direction: -1 | 1): number | null {
@@ -42,7 +42,7 @@ function nearest(points: number[], frame: number, direction: -1 | 1): number | n
 }
 
 /**
- * Smart Zoom (Ctrl+Alt+E, p. 3671): the tracks chosen share the height of the view between them,
+ * Smart Zoom (Ctrl+Alt+E, p. 3671): the selected tracks share the height of the view between them,
  * and the first of them is scrolled to the top. `order` is the tracks as shown, `height` the height
  * of the view below the ruler. Tracks locked to a height keep it.
  */

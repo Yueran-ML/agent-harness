@@ -101,16 +101,18 @@ describe('the sole viewer input owner', () => {
     h.notify('view.pointer', point('wheel', 23, { buttons: ['middle'], button: null, delta: 120 }));
     fireEvent.keyDown(h.element, { key: '+', ctrlKey: true });
     act(() => h.hook.result.current.setZoom(4));
+    await h.answer('view.viewport', { monitor: 'timeline', instance: 1, geometry, mode: 'fit' }); await settle();
     await h.answer('view.viewport', { monitor: 'timeline', ...first }); await settle();
-    expect(navigation().map(p => p.operation)).toEqual(['zoom', 'zoom']);
+    await h.answer('view.viewport', { monitor: 'timeline', instance: 1, geometry, ...first }); await settle();
+    expect(navigation().map(p => p.operation)).toEqual(['prepare', 'zoom', 'prepare', 'zoom']);
     await h.answer('view.viewport', { monitor: 'timeline', ...base }); await settle();
-    expect(navigation().map(p => p.operation)).toEqual(['zoom', 'zoom', 'prepare']);
+    expect(navigation().map(p => p.operation)).toEqual(['prepare', 'zoom', 'prepare', 'zoom', 'prepare']);
     await h.answer('view.viewport', { monitor: 'timeline', instance: 1, geometry, buttons: ['middle'], ...base }); await settle();
     h.notify('view.pointer', point('move', 24, { button: null, buttons: ['middle'], window: { x: 22, y: 20 }, middle_moved: true })); await settle();
     expect(navigation().at(-1)).toEqual({ monitor: 'timeline', instance: 1, operation: 'pan', base, geometry, offset: { x: 12, y: 0 } });
     await h.answer('view.viewport', { monitor: 'timeline', ...base });
     h.notify('view.pointer', point('up', 25, { button: 'middle', buttons: [], window: { x: 22, y: 20 }, middle_moved: true })); await settle();
-    expect(navigation().map(p => p.operation)).toEqual(['zoom', 'zoom', 'prepare', 'pan']);
+    expect(navigation().map(p => p.operation)).toEqual(['prepare', 'zoom', 'prepare', 'zoom', 'prepare', 'pan']);
     expect(h.inputs()).toEqual([]);
   });
 
@@ -125,20 +127,21 @@ describe('the sole viewer input owner', () => {
     fireEvent.keyDown(h.element, { key: '+', ctrlKey: true });
     act(() => h.hook.result.current.setZoom(1.5));
     h.notify('view.pointer', point('down', 21, { button: 'middle', buttons: ['middle'] }));
+    await h.answer('view.viewport', { monitor: 'timeline', instance: 1, geometry, mode: 'fit' }); await settle();
     await h.answer('view.viewport', { monitor: 'timeline', ...first }); await settle();
     await h.answer('view.viewport', prepared(first)); await settle();
-    expect(navigation().map(p => p.operation)).toEqual(['zoom', 'prepare', 'zoom']);
+    expect(navigation().map(p => p.operation)).toEqual(['prepare', 'zoom', 'prepare', 'zoom']);
     await h.answer('view.viewport', { monitor: 'timeline', ...second }); await settle();
     await h.answer('view.viewport', prepared(second)); await settle();
     expect(navigation().at(-1)).toEqual({ monitor: 'timeline', instance: 1, operation: 'scale', scale: 1.5 });
     await h.answer('view.viewport', { monitor: 'timeline', ...base }); await settle();
-    expect(navigation().map(p => p.operation)).toEqual(['zoom', 'prepare', 'zoom', 'prepare', 'scale', 'prepare']);
+    expect(navigation().map(p => p.operation)).toEqual(['prepare', 'zoom', 'prepare', 'zoom', 'prepare', 'scale', 'prepare']);
     await h.answer('view.viewport', prepared(base)); await settle();
     h.notify('view.pointer', point('move', 22, { button: null, buttons: ['middle'], window: { x: 22, y: 20 }, middle_moved: true })); await settle();
     expect(navigation().at(-1)).toEqual({ monitor: 'timeline', instance: 1, operation: 'pan', base, geometry, offset: { x: 12, y: 0 } });
     await h.answer('view.viewport', { monitor: 'timeline', ...base });
     h.notify('view.pointer', point('up', 23, { button: 'middle', buttons: [], window: { x: 22, y: 20 }, middle_moved: true })); await settle();
-    expect(navigation().map(p => p.operation)).toEqual(['zoom', 'prepare', 'zoom', 'prepare', 'scale', 'prepare', 'pan']);
+    expect(navigation().map(p => p.operation)).toEqual(['prepare', 'zoom', 'prepare', 'zoom', 'prepare', 'scale', 'prepare', 'pan']);
     expect(h.inputs()).toEqual([]);
   });
 
@@ -220,7 +223,7 @@ describe('the sole viewer input owner', () => {
     await h.answer('view.viewport', { monitor: 'timeline', mode: 'scale', scale: 2.2, center: { x: 0.5, y: 0.5 }, instance: 1 }); await settle();
     const navigation = h.call.mock.calls.filter(([method, params]) => method === 'view.viewport' && params.operation).map(([, params]) => params);
     if (h.held.length) await h.answer('view.viewport', { monitor: 'timeline', mode: 'fit', instance: 2 });
-    expect(navigation).toEqual([{ monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1.1, at: { x: 10.5, y: 20.5 } }]);
+    expect(navigation).toEqual([{ monitor: 'timeline', instance: 1, operation: 'prepare' }, { monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1.1, at: { x: 10.5, y: 20.5 } }]);
     expect(h.hook.result.current.viewport).toEqual({ mode: 'fit' });
   });
 
@@ -253,7 +256,8 @@ describe('the sole viewer input owner', () => {
     h.notify('view.pointer', point('wheel', 20, { buttons: [], button: null, delta: 120 })); await settle();
     h.notify('view.pointer', point('down', 21, { button: 'middle', buttons: ['middle'] }));
     h.notify('view.pointer', point('up', 22, { button: 'middle', buttons: [], window: { x: 20, y: 25 } })); await settle();
-    expect(h.call.mock.calls.filter(([method, p]) => method === 'view.viewport' && p.operation === 'prepare')).toHaveLength(0);
+    expect(h.call.mock.calls.filter(([method, p]) => method === 'view.viewport' && p.operation === 'prepare')).toHaveLength(1);
+    await h.answer('view.viewport', { monitor: 'timeline', instance: 1, geometry: { surface: [256, 144], picture: [128, 72] }, mode: 'fit' }); await settle();
     const base = { mode: 'scale', scale: 2.2, center: { x: 0.3, y: 0.7 } };
     await h.answer('view.viewport', { monitor: 'timeline', ...base }); await settle();
     await h.answer('view.viewport', { monitor: 'timeline', instance: 1, geometry: { surface: [256, 144], picture: [128, 72] }, ...base }); await settle();
@@ -410,6 +414,7 @@ describe('the sole viewer input owner', () => {
     await h.answer('down', state()); await settle();
     await h.answer('up', state({ phase: 'ended', sequence: 14, event: 22 })); await settle();
     expect(h.call.mock.calls.filter(([method, params]) => method === 'view.viewport' && params.operation).map(([, params]) => params)).toEqual([
+      { monitor: 'timeline', instance: 1, operation: 'prepare' },
       { monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1.1, at: { x: 10.5, y: 20.5 } },
     ]);
     expect(h.call.mock.calls.filter(([method]) => method === 'window.bind')).toHaveLength(1);

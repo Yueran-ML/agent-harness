@@ -10,9 +10,6 @@ const entries = {
   'Add Marker': ['添加标记', 'マーカーを追加'],
   'Modify Marker': ['修改标记', 'マーカーを編集'],
   'Remove Marker': ['删除标记', 'マーカーを削除'],
-  'Clear All Markers': ['清除全部标记', 'すべてのマーカーを消去'],
-  'Previous Marker': ['上一个标记', '前のマーカー'],
-  'Next Marker': ['下一个标记', '次のマーカー'],
   'Timeline marker': ['时间线标记', 'タイムラインマーカー'],
   'Clip marker': ['片段标记', 'クリップマーカー'],
   'Marker name': ['标记名称', 'マーカー名'],
@@ -20,7 +17,6 @@ const entries = {
   'Marker color': ['标记颜色', 'マーカーのカラー'],
   'Marker time': ['标记时间', 'マーカーの時間'],
   'Marker duration': ['标记时长', 'マーカーの長さ'],
-  'On clip': ['所在片段', 'クリップ上'],
   'Timeline': ['时间线', 'タイムライン'],
   'Done': ['完成', '完了'],
   'Change marker duration': ['调整标记时长', 'マーカーの長さを変更'],
@@ -64,7 +60,7 @@ const entries = {
   // What is said where something cannot be done.
   'A marker is at this place already': ['这个位置已经有标记', 'この位置にはすでにマーカーがあります'],
   'This is not a timecode of this timeline': ['这不是这条时间线上的时间码', 'このタイムラインのタイムコードではありません'],
-  'The clip does not show this place': ['片段没有显示这个位置', 'クリップはこの位置を表示していません'],
+  'The clip does not show this place': ['片段没有显示这个位置', 'この位置はクリップの表示範囲外です'],
   // The name of a clip.
   'Clip name': ['片段名称', 'クリップ名'],
   'Rename Clip': ['重命名片段', 'クリップの名前を変更'],

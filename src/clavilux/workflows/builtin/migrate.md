@@ -7,7 +7,7 @@ when_to_use: 'Move many places from one interface to another. Args: {"old": the 
 A finder lists the places that use the old interface. The script makes a worktree
 for each place; an agent changes the place there, and a checker looks at the change
 in that same worktree. The worktrees of the changes are kept, so that a person
-merges what was checked.
+reviews each working copy and commits the changes before merging its branch.
 
 ```python
 META = {
@@ -87,7 +87,16 @@ async def migrated(index, place):
         schema=DONE,
     )
     if not done or not done["changed"]:
-        return None
+        why = done["summary"] if done else "No change report"
+        log(f"{place['file']}: {why}. Inspect {tree['path']} for partial edits.")
+        return {
+            "file": place["file"],
+            "worktree": tree["path"],
+            "branch": tree["branch"],
+            "changed": False,
+            "ok": False,
+            "summary": why,
+        }
     verdict = await agent(
         f"Check the change of {place['file']} from {old} to {new} in this checkout, on the "
         f"branch {tree['branch']}: {done['summary']}. Answer ok=false where anything is wrong "
@@ -103,6 +112,8 @@ async def migrated(index, place):
         "summary": done["summary"],
         "worktree": tree["path"],
         "branch": tree["branch"],
+        "changed": True,
+        "next": "Review and commit the working copy at this path before merging its branch.",
         "ok": bool(verdict and verdict["ok"]),
     }
 

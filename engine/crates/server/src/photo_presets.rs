@@ -217,8 +217,16 @@ fn take_lock(root: &Path) -> Result<Lock, Fault> {
                         "photo_presets_lock_stale",
                         &json!({"path": path.to_string_lossy()}),
                     );
-                    let _ = fs::remove_dir(&path);
-                    continue;
+                    match fs::remove_dir(&path) {
+                        Ok(()) => continue,
+                        Err(error) if start.elapsed() > LOCK_WITHIN => {
+                            return Err(library_fault(
+                                &format!("cannot remove stale lock {}: {error}", path.display()),
+                                &path,
+                            ));
+                        }
+                        Err(_) => {}
+                    }
                 }
                 if start.elapsed() > LOCK_WITHIN {
                     return Err(library_fault(
@@ -271,7 +279,7 @@ impl Opened {
         let lock = take_lock(root)?;
         let file = root.join("presets.json");
         let library = match fs::read(&file) {
-            Ok(bytes) => read_library(&bytes, &file)?,
+            Ok(bytes) => read_library(&crate::durable::recover_json(&file, bytes), &file)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Library {
                 format: FORMAT,
                 next: 1,
@@ -295,7 +303,7 @@ impl Opened {
     fn save(&self) -> Result<(), Fault> {
         let bytes = serde_json::to_vec_pretty(&self.library)
             .map_err(|error| library_fault(&error.to_string(), &self.file))?;
-        write_whole(&self.file, &bytes).map_err(|error| {
+        crate::durable::write_index(&self.file, &bytes).map_err(|error| {
             library_fault(
                 &format!("cannot write {}: {error}", self.file.display()),
                 &self.file,
@@ -353,14 +361,7 @@ impl Opened {
 /// Write `bytes` to `path` whole: to a file beside it, then put in its place, the file beside it
 /// taken away where that fails.
 fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = PathBuf::from(part);
-    fs::write(&part, bytes)
-        .and_then(|()| fs::rename(&part, path))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&part);
-        })
+    crate::durable::write(path, bytes)
 }
 
 fn read_library(bytes: &[u8], path: &Path) -> Result<Library, Fault> {
@@ -815,8 +816,26 @@ pub async fn call(
             if params.is_some_and(|p| !matches!(p.get().trim(), "{}" | "null")) {
                 return Err(Fault::params("photo_presets.list takes {}").into());
             }
-            let presets = blocking(move || list(&root)).await?;
-            return Ok(answer(connection, id, &json!({"presets": presets})));
+            let answer_value = blocking(move || {
+                Ok(match list(&root) {
+                    Ok(presets) => json!({"presets": presets}),
+                    Err(fault) => {
+                        let presets: Vec<_> = builtin::all()
+                            .into_iter()
+                            .map(|preset| Listed {
+                                id: preset.id(),
+                                name: preset.name.to_owned(),
+                                builtin: true,
+                                category: category_name(preset.category),
+                                look: preset.look,
+                            })
+                            .collect();
+                        json!({"presets": presets, "problem": fault.message})
+                    }
+                })
+            })
+            .await?;
+            return Ok(answer(connection, id, &answer_value));
         }
         "photo_presets.save" => {
             let request: Save = rpc::params(

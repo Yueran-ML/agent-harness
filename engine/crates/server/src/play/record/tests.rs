@@ -623,6 +623,7 @@ fn all_read_stops_what_is_written_where_it_is_asked_and_nothing_touched_after_is
         assert!((got - want).abs() < 1e-3, "{seconds} s: {got}, not {want}");
     }
     // Recording turned on again writes again.
+    recorder.set(false, 0.25);
     recorder.set(true, 0.25);
     recorder.begin(&project, 0, 0);
     touch(&mut recorder, &project, 1.0, "fader_db", -3.0, true);
@@ -873,6 +874,13 @@ fn all_read_is_in_the_state_of_recording() {
     assert!(automation.reads());
     automation.recorder.begin(&project, 0, 0);
     automation.recorder.set(true, 0.25);
+    assert_eq!(automation.state()["read"], true);
+    automation.recorder.set(true, 0.5);
+    assert_eq!(automation.state()["glide_ms"], 500);
+    assert_eq!(automation.state()["read"], true);
+    automation.recorder.set(false, 0.5);
+    assert_eq!(automation.state()["read"], false);
+    automation.recorder.set(true, 0.5);
     assert_eq!(automation.state()["read"], false);
 }
 

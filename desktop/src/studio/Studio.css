@@ -418,13 +418,13 @@ button.pool-column:focus-visible {
 .pool-toolbar { flex-wrap: wrap; min-width: 0; }
 .pool-toolbar .icon-btn[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
 /* The list and what is told of the chosen medium share what the pool has under its head. The list is never
-   under 120px, however much the pane beneath has to tell; the pane has at most half, and scrolls by itself. */
+   shorter than 180px when there is room; the pane beneath scrolls by itself. */
 .pool-body {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(120px, 1fr) auto fit-content(50%);
+  grid-template-rows: minmax(min(180px, 65%), 1fr) auto fit-content(42%);
 }
 .pool-body > * { min-width: 0; }
 .pool-browser { grid-row: 1; display: flex; min-height: 0; }
@@ -439,10 +439,10 @@ button.pool-column:focus-visible {
 .pool-bin:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .pool-bin svg { flex: none; }
 .pool-bin-expand { flex: none; width: 12px; display: flex; }
-.pool-bin-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+.pool-bin-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-caption); }
 .pool-name-field { width: 100%; min-width: 0; border: 1px solid var(--accent); background: var(--ink-1); color: var(--moon-1); padding: 3px; font: inherit; }
 .pool-problem, .pool-told { display: flex; align-items: flex-start; gap: var(--s1); padding: var(--s2); border-bottom: 1px solid var(--line); }
-.pool-problem p, .pool-told p { flex: 1; margin: 0; font-size: 12px; }
+.pool-problem p, .pool-told p { flex: 1; margin: 0; font-size: var(--text-caption); }
 .pool-problem .caption, .pool-told .caption { display: block; overflow-wrap: anywhere; margin-top: 3px; }
 /* The Thumbnail view: cards as wide as the view divides into, each as high as every other: its picture has a height that is
    worked out of its width, and each of its lines stays one line, so that no card grows when its picture comes. The blank
@@ -455,10 +455,10 @@ button.pool-column:focus-visible {
 .pool-thumbnail { display: flex; width: 100%; aspect-ratio: 16 / 9; align-items: center; justify-content: center; background: var(--ink-0); }
 .pool-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
 .pool-details { padding: var(--s2) var(--s3); }
-.pool-details h3 { margin: 0 0 var(--s2); font-size: 12px; overflow-wrap: anywhere; }
-.pool-details dl { margin: 0; font-size: 11px; }
+.pool-details h3 { margin: 0 0 var(--s2); font-size: var(--text-caption); overflow-wrap: anywhere; }
+.pool-details dl { margin: 0; font-size: calc(11px * var(--type, 1)); }
 .pool-details dl > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: var(--s2); margin: 4px 0; }
-.pool-details dt { color: var(--moon-3); }
+.pool-details dt { color: var(--moon-2); }
 .pool-details dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 
 /* --- The source monitor. */
@@ -487,6 +487,18 @@ button.pool-column:focus-visible {
   justify-content: center;
   background: #000;
 }
+
+/* Leave a line outside the native child window for display diagnostics. */
+.viewer-output-issue {
+  position: absolute;
+  inset: auto var(--s2) var(--s2);
+  line-height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--warn, #efbd75);
+}
+.viewer-output-issue + .viewer-box { bottom: calc(var(--s2) + 24px); }
 
 /* In a browser no view is laid over it. */
 .viewer[data-browser] .viewer-box {
@@ -729,7 +741,8 @@ button.pool-column:focus-visible {
 
 .monitor-head {
   flex: none;
-  height: 28px;
+  min-height: 28px;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--s2);
@@ -750,6 +763,10 @@ button.pool-column:focus-visible {
 
 /* The timeline monitor's Bypass Color, at the right of its title bar (Reference Manual 20, p. 672). */
 .monitor-tools {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-left: auto;
   display: inline-flex;
   gap: 2px;
@@ -912,7 +929,7 @@ button.pool-column:focus-visible {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-columns: minmax(168px, 24%) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   font-size: var(--text-caption);
   outline: none;
@@ -934,7 +951,7 @@ button.pool-column:focus-visible {
 
 .curve-editor-bar strong {
   margin-right: var(--s2);
-  font-size: 12px;
+  font-size: var(--text-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1261,7 +1278,7 @@ button.pool-column:focus-visible {
   overflow: hidden;
   background: var(--ink-2);
   color: var(--warn);
-  font-size: 11px;
+  font-size: calc(11px * var(--type, 1));
 }
 
 .key-track-problem span {
@@ -1527,7 +1544,8 @@ button.pool-column:focus-visible {
 .clip-eq .processor-panel { min-width: 0; padding: 4px 0; }
 .clip-eq .eq-bands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .clip-eq .processor-toolbar { flex-wrap: wrap; }
-.audio-config fieldset { min-width: 0; margin: 8px 0; padding: 6px; }
+.audio-config fieldset { min-width: 0; margin: 8px 0; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--r1); }
+.audio-config fieldset .field { min-width: 0; max-width: 100%; }
 .audio-config label { display: flex; align-items: center; gap: 4px; margin: 5px 0; }
 .audio-config select { min-width: 0; flex: 1; }
 .audio-config input[type=number] { width: 72px; }
@@ -1537,7 +1555,7 @@ button.pool-column:focus-visible {
 /* The audio of the chosen medium, in the pane of the pool: set in from its edges as the facts above it are, in the fields of the Inspector. */
 .pool-audio { padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
 .pool-audio p { margin: 4px 0; }
-.pool-audio .media-file h3 { margin: var(--s2) 0; font-size: 12px; overflow-wrap: anywhere; }
+.pool-audio .media-file h3 { margin: var(--s2) 0; font-size: var(--text-caption); overflow-wrap: anywhere; }
 .pool-audio .inspector-label { margin: 0; }
 .pool-audio .btn { min-height: 26px; padding: 0 var(--s2); font-size: var(--text-caption); }
 .media-file-controls .check { flex: none; gap: 4px; }
@@ -1548,7 +1566,7 @@ button.pool-column:focus-visible {
 .file-channel-waveform { position: relative; display: block; width: 100%; height: 54px; overflow: hidden; border: 1px solid var(--line); background: var(--bg); padding: 0; }
 .file-channel-waveform[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .file-channel-waveform:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.file-channel-name { position: absolute; z-index: 1; top: 2px; left: 4px; font-size: 11px; pointer-events: none; }
+.file-channel-name { position: absolute; z-index: 1; top: 2px; left: 4px; font-size: calc(11px * var(--type, 1)); pointer-events: none; }
 .file-channel-waveform .timeline-waveform { top: 0; height: 100%; }
 .file-audition-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); pointer-events: none; z-index: 2; }
 .file-audition > [role=group] { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
@@ -1585,6 +1603,8 @@ button.pool-column:focus-visible {
 }
 
 .cut-viewer {
+  container: cutviewer / inline-size;
+  overflow-y: auto;
   grid-area: viewer;
   min-width: 0;
   min-height: 0;
@@ -1595,22 +1615,28 @@ button.pool-column:focus-visible {
 
 .cut-viewer > .monitor {
   flex: 1;
-  min-height: 0;
+  min-height: 145px;
 }
 
 .cut-buttons {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  justify-content: safe center;
   gap: var(--s3);
   padding: var(--s1) var(--s2);
   box-shadow: inset 0 1px 0 var(--line);
 }
 
+@container cutviewer (max-width: 900px) {
+  .cut-viewer .cut-button span { display: none; }
+  .cut-viewer .cut-buttons { gap: var(--s1); }
+}
 .cut-button-group {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
   gap: 2px;
 }
 
@@ -1663,7 +1689,7 @@ button.pool-column:focus-visible {
   left: 4px;
   right: 4px;
   top: 2px;
-  font-size: 11px;
+  font-size: calc(11px * var(--type, 1));
   color: var(--moon-2);
   white-space: nowrap;
   overflow: hidden;
@@ -1748,9 +1774,12 @@ button.pool-column:focus-visible {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
-  padding-inline: calc(var(--s3) + 28px + var(--s1));
+  padding-inline: calc(var(--s3) + 60px + var(--s1));
 }
 
+.studio-settings-button.studio-shortcuts { right: calc(var(--s3) + 32px); }
+.studio-key-group dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.studio-key-group dd { margin: 0; text-align: right; font-family: monospace; }
 .studio-pages button {
   display: inline-flex;
   align-items: center;
@@ -1854,7 +1883,7 @@ button.pool-column:focus-visible {
 }
 
 /* --- The inspector. */
-.inspector {
+.studio .inspector {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1968,7 +1997,7 @@ span.inspector-label,
 
 .inspector-unit {
   flex: none;
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .inspector-slider {
@@ -2471,3 +2500,11 @@ span.inspector-label,
 .normalize-dialog [role="alert"] { color: var(--bad); }
 .normalize-dialog table { width: 100%; border-collapse: collapse; margin-top: var(--s3); }
 .normalize-dialog th, .normalize-dialog td { padding: var(--s2); border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+
+.studio [data-drop-active] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.pool-bin[data-drop="true"] { background: var(--accent-wash); outline: 1px solid var(--accent); outline-offset: -1px; }

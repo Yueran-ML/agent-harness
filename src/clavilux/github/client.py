@@ -25,7 +25,7 @@ import clavilux
 from clavilux.github.app import App, GitHubError, app
 from clavilux.github.session import access_token
 from clavilux.llm.credentials import origin_of, spellings
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 
 __all__ = ["GitHub", "field"]
 
@@ -71,7 +71,7 @@ class GitHub:
             timeout=httpx.Timeout(10.0, read=30.0),
             headers={"User-Agent": f"Clavilux/{clavilux.__version__}"},
             transport=transport,
-            proxy=None if transport is not None else proxy_for(api, env),
+            **http_options(api, env, transport),
         )
 
     @property

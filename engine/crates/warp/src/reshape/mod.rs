@@ -360,6 +360,8 @@ pub struct Reshaped {
     /// The share of the body's slimming that was kept by its check against folding and the
     /// check of the whole field (1 where nothing was scaled down).
     pub body: f64,
+    /// Whether the requested body adjustment had usable landmarks and a mask.
+    pub body_found: bool,
 }
 
 /// What was done to a face.
@@ -446,16 +448,26 @@ impl Caps {
     /// The most that point `point` may move, picture pixels.
     #[must_use]
     pub fn at(&self, point: [f64; 2]) -> f64 {
-        let mut nearest = f64::INFINITY;
-        let mut width = f64::INFINITY;
-        for &(centre, face) in &self.faces {
-            let away = distance(centre, point);
-            if away < nearest {
-                nearest = away;
-                width = face;
-            }
+        let nearest = self
+            .faces
+            .iter()
+            .map(|&(centre, _)| distance(centre, point))
+            .fold(f64::INFINITY, f64::min);
+        let mut weighted = 0.0;
+        let mut total = 0.0;
+        for &(centre, width) in &self.faces {
+            // A compact blend retains the exact limit near each face. At a
+            // Voronoi boundary either face approaches the same weight.
+            let extra = distance(centre, point) - nearest;
+            let weight = 1.0 - smoothstep(0.0, 0.25 * nearest.max(f64::from(CELL)), extra);
+            weighted += weight * width;
+            total += weight;
         }
-        CAP * width
+        if total > 0.0 {
+            CAP * weighted / total
+        } else {
+            f64::INFINITY
+        }
     }
 
     /// `displacement` at `point` shortened to the bound there.
@@ -589,6 +601,9 @@ pub fn field(scene: &Scene, settings: &Settings, pictures: &mut dyn Pictures) ->
     if share < 1.0 {
         scale(&mut total, share);
     }
+    for done in &mut faces {
+        done.share *= share;
+    }
     let bent = body
         .as_ref()
         .map_or(0, |body| bent_lines(&total, &body.lines));
@@ -597,6 +612,7 @@ pub fn field(scene: &Scene, settings: &Settings, pictures: &mut dyn Pictures) ->
         bent,
         faces,
         body: body.as_ref().map_or(1.0, |body| body.share) * share,
+        body_found: body.is_some(),
     }
 }
 

@@ -227,6 +227,14 @@ def ceilings(
     return caps, task_caps
 
 
+def token_ceiling(config: Config, task: TaskState, previous: RunRecord | None) -> int:
+    """Use the current setting on resume, retaining explicit raises within the same task."""
+    limit = config.fallback_tokens
+    if previous is not None and previous.task_seq == task.begun_at:
+        limit = max(limit, previous.raised_fallback_tokens or 0)
+    return limit
+
+
 def _told(place: str | None, path: str | None) -> str:
     if place is None:
         return "no saved workflow"
@@ -517,9 +525,10 @@ class Workflows:
             raised_task_caps=previous.raised_task_caps
             if previous is not None and previous.task_seq == task.begun_at
             else {},
-            fallback_tokens=self.config.fallback_tokens
-            if previous is None
-            else min(self.config.fallback_tokens, previous.fallback_tokens),
+            fallback_tokens=token_ceiling(self.config, task, previous),
+            raised_fallback_tokens=previous.raised_fallback_tokens
+            if previous is not None and previous.task_seq == task.begun_at
+            else None,
             delivery="background" if self.config.background else "foreground",
             resumed_from=None if previous is None else previous.id,
             reuse_all=reuse_all,
@@ -769,9 +778,19 @@ class Workflows:
         """Pause a run at its next agent boundary."""
         self._controlled(run_id).pause()
 
-    def proceed(self, run_id: str, caps: Mapping[str, float] | None = None) -> None:
+    async def acknowledge_unknown(self, run_id: str) -> None:
+        """Record explicit consent to proceed with the run's unreported usage."""
+        await self._controlled(run_id).acknowledge_unknown()
+
+    def proceed(
+        self,
+        run_id: str,
+        caps: Mapping[str, float] | None = None,
+        *,
+        fallback_tokens: int | None = None,
+    ) -> None:
         """Continue a local run, with ceilings explicitly supplied by a frontend."""
-        self._controlled(run_id).proceed(caps)
+        self._controlled(run_id).proceed(caps, fallback_tokens=fallback_tokens)
 
     def skip(self, run_id: str, key: str) -> None:
         """Skip one unfinished agent of a local run."""
@@ -1027,7 +1046,7 @@ class Workflows:
         now = time.time_ns() // 1_000_000
         rows = tuple(
             row.model_copy(update={"state": "interrupted", "ended_at": now})
-            if row.state in {"starting", "running", "waiting", "held"}
+            if row.state in {"queued", "starting", "running", "waiting", "held"}
             else row
             for row in record.agents
         )
@@ -1305,7 +1324,27 @@ class Workflows:
                 lock.release()
             old_lock.release()
 
-    async def listed(self, cwd: Path, *, superseded: bool = False) -> tuple[RunSummary, ...]:
+    async def archive(self, cwd: Path, run_id: str, archived: bool = True) -> None:
+        """Hide an ended run without removing history, results or worktrees."""
+
+        def update() -> None:
+            files, _ = self._read(cwd, run_id)
+            lock = self._store.lock(files)
+            if lock is None:
+                raise RunError("RUN_STATE", "Wait for the workflow to finish before archiving it.")
+            try:
+                _, record = self._read(cwd, run_id)
+                if record.status in LIVE:
+                    raise RunError("RUN_STATE", "This workflow has not finished yet.")
+                self._store.write(files, record.model_copy(update={"archived": archived}))
+            finally:
+                lock.release()
+
+        await asyncio.to_thread(update)
+
+    async def listed(
+        self, cwd: Path, *, superseded: bool = False, archived: bool = False
+    ) -> tuple[RunSummary, ...]:
         """List live and stored runs, repairing abandoned records without forking resumes."""
         found = await self._recovered(cwd)
         return tuple(
@@ -1313,8 +1352,26 @@ class Workflows:
             if record.id in self._live
             else summary_of(record, here=False)
             for _, record in found
-            if superseded or record.resumed_by is None
+            if (superseded or record.resumed_by is None) and (archived or not record.archived)
         )
+
+    async def result_preview(self, cwd: Path, run_id: str) -> str | None:
+        """Read a bounded preview of a returned value without changing the stored result."""
+        files, record = self._read(cwd, run_id)
+        if not record.returned:
+            return None
+
+        def preview() -> str | None:
+            try:
+                with files.result.open(encoding="utf-8") as source:
+                    data = source.read(65537)
+                if len(data) > 65536:
+                    return data[:65536] + "…"
+                return json.dumps(json.loads(data), ensure_ascii=False, indent=2)[:65536]
+            except (OSError, ValueError, RecursionError):
+                return None
+
+        return await asyncio.to_thread(preview)
 
     async def detail(
         self, cwd: Path, run_id: str
@@ -1528,7 +1585,7 @@ class Workflows:
             money=tuple(Money(currency=k, amount=v) for k, v in record.money.items()),
             unpriced=record.unpriced,
             result=str(files.result) if record.returned else None,
-            kept=tuple(item.path for item in record.kept),
+            kept=tuple(item.path for item in record.all_kept),
         )
 
     def _accounted(self, parent: Agent, files: RunFiles, record: RunRecord, text: str) -> None:

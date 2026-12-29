@@ -23,9 +23,16 @@ import time
 from collections.abc import Sequence
 
 from clavilux.agent import AGENTS, Agent, Agents, AgentSpec
-from clavilux.checkpoints import CHECKPOINTS, CheckpointError, CheckpointEvent, checkpoints_of
-from clavilux.commands import COMMANDS, SWITCH, Command
+from clavilux.checkpoints import (
+    CHECKPOINTS,
+    CheckpointError,
+    CheckpointEvent,
+    CheckpointFailed,
+    checkpoints_of,
+)
+from clavilux.commands import COMMANDS, SWITCH, Command, CommandReply
 from clavilux.kernel import Context
+from clavilux.llm import TextBlock, UserMessage
 from clavilux.session import (
     TURN,
     EventData,
@@ -55,6 +62,10 @@ _USAGE = (
 )
 _RUNNING = "A turn is running. Going back waits until the agent is at rest."
 _NONE = "No checkpoint was kept in this conversation, so there is nothing to go back to."
+_SCOPE = (
+    "Checkpoints leave .gitignore exclusions, nested Git repositories and excluded media "
+    "files untouched. Oversized files (over 32 MiB by default) are skipped."
+)
 
 
 def said_in(session: Session, turn: int) -> str:
@@ -80,7 +91,7 @@ def _listed(session: Session, kept: Sequence[CheckpointEvent], moments: dict[str
     turns = [checkpoint for checkpoint in kept if not checkpoint.before_going_back][-_LISTED:]
     lines = ["The turns that can be gone back to, the last ones last:"]
     for checkpoint in turns:
-        when = time.strftime("%H:%M", time.localtime(moments[checkpoint.commit] / 1000))
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(moments[checkpoint.commit] / 1000))
         said = _short(said_in(session, checkpoint.turn)) or "(nothing was said)"
         lines.append(f"  {checkpoint.turn:>3}  {when}  {said}")
     lines.append("/rewind N goes back to before turn N.")
@@ -109,25 +120,33 @@ def apply(ctx: Context, config: object) -> None:
     agents: Agents = ctx.use(AGENTS)
     checkpoints = ctx.use(CHECKPOINTS)
 
-    async def files_back(agent: Agent, commit: str, turn: int) -> str:
+    async def files_back(
+        agent: Agent, commit: str, turn: int | None
+    ) -> tuple[str, CheckpointEvent | None]:
         session = agent.session
         cwd = agent.spec.cwd
-        try:
-            now = await checkpoints.keep(cwd)
-            session.append(
-                CheckpointEvent(turn=TURN.of(session).turn, commit=now, before_going_back=True)
+        changed, undo = await checkpoints.restore(session, cwd, commit, TURN.of(session).turn)
+        if changed:
+            target = "the previous checkpoint" if turn is None else f"before turn {turn}"
+            note = (
+                f"The user restored project files to {target}. The conversation was retained. "
+                "Re-read affected files before editing. Do not automatically repeat undone edits."
             )
-            changed = await checkpoints.changed(cwd, commit)
-            await checkpoints.go_back(cwd, commit)
-        except CheckpointError as error:
-            return f"The files were not put back: {error}."
+            session.append(
+                UserMessageEvent(
+                    message=UserMessage(content=(TextBlock(text=note),)),
+                    source="context/rewind",
+                )
+            )
+        if turn is None:
+            return f"Restored the files in the previous checkpoint. {_SCOPE}", undo
         if not changed:
-            return f"The files are as they were before turn {turn}: nothing was put back."
+            return f"No checkpointed files differed from before turn {turn}. {_SCOPE}", None
         named = ", ".join(changed[:_NAMED]) + (", ..." if len(changed) > _NAMED else "")
         counted = "1 file was" if len(changed) == 1 else f"{len(changed)} files were"
-        return f"{counted} put back as they were before turn {turn}: {named}."
+        return f"{counted} put back as they were before turn {turn}: {named}. {_SCOPE}", undo
 
-    async def conversation_back(agent: Agent, turn: int) -> str:
+    async def conversation_back(agent: Agent, turn: int, undo: CheckpointEvent | None) -> str:
         switch = ctx.get(SWITCH)
         if switch is None:
             return "This program cannot go over to another session, so the conversation stays."
@@ -138,7 +157,10 @@ def apply(ctx: Context, config: object) -> None:
         said = said_in(session, turn)
 
         async def copied(scope: Context, spec: AgentSpec) -> Agent:
-            return await agents.fork(scope, spec, session, upto=upto)
+            child = await agents.fork(scope, spec, session, upto=upto)
+            if undo is not None:
+                child.session.append(undo)
+            return child
 
         copy = await switch(copied)
         told = (
@@ -153,36 +175,73 @@ def apply(ctx: Context, config: object) -> None:
         if TURN.of(session).in_turn:
             return _RUNNING
         kept = checkpoints_of(session)
+        failed = {
+            event.data.turn: event.data.reason
+            for event in session.events
+            if isinstance(event.data, CheckpointFailed)
+        }
         if not words:
-            if not kept:
-                return _NONE
             moments = {
                 event.data.commit: event.time
                 for event in session.events
                 if isinstance(event.data, CheckpointEvent)
             }
-            return _listed(session, kept, moments)
+            listing = _listed(session, kept, moments) if kept else _NONE
+            if failed:
+                last = max(failed)
+                listing += f"\nNo checkpoint for turn {last}: {failed[last]}."
+            return listing
+        from clavilux.workflows.service import WORKFLOWS
+
+        workflows = ctx.get(WORKFLOWS)
+        if workflows and any(
+            run.parent_session_id == agent.id or run.parent.cwd == agent.spec.cwd
+            for run in workflows.live()
+        ):
+            return "A workflow is active here. Stop it or wait before rewinding."
+        if any(
+            other is not agent and not other.at_rest and other.spec.cwd == agent.spec.cwd
+            for other in agents.live.values()
+        ):
+            return "Another session is working in this directory. Wait before rewinding."
         if words == ["back"]:
             before = [checkpoint for checkpoint in kept if checkpoint.before_going_back]
             if not before:
                 return "The files were never put back in this conversation."
             try:
-                await checkpoints.go_back(agent.spec.cwd, before[-1].commit)
+                result, _ = await files_back(agent, before[-1].commit, None)
             except CheckpointError as error:
-                return f"The files were not put back: {error}."
-            return "The files are as they were before they were last put back."
-        if not words[0].isdigit() or words[1:] not in ([], ["files"], ["conversation"]):
+                return f"Restore failed: {error}."
+            return CommandReply(result, kind="undo")
+        if (
+            not words[0].isdecimal()
+            or len(words[0]) >= 20
+            or words[1:] not in ([], ["files"], ["conversation"])
+        ):
             return _USAGE
         turn = int(words[0])
         what = words[1] if len(words) == 2 else "both"
         found = [c for c in kept if c.turn == turn and not c.before_going_back]
         if not found:
+            if turn in failed:
+                return f"No checkpoint for turn {turn}: {failed[turn]}."
             return f"No checkpoint was kept before turn {turn}."
+        if what != "files" and ctx.get(SWITCH) is None:
+            return (
+                f"Conversation rewind is unavailable here. Use /rewind {turn} files for files only."
+            )
         said: list[str] = []
+        undo = None
         if what in ("files", "both"):
-            said.append(await files_back(agent, found[0].commit, turn))
+            try:
+                result, undo = await files_back(agent, found[0].commit, turn)
+            except CheckpointError as error:
+                return f"Restore failed: {error}."
+            if what == "files":
+                return CommandReply(result, kind="restore", turn=turn, changed=undo is not None)
+            said.append(result)
         if what in ("conversation", "both"):
-            said.append(await conversation_back(agent, turn))
+            said.append(await conversation_back(agent, turn, undo))
         return "\n".join(said)
 
     ctx.use(COMMANDS).registry.add(

@@ -72,7 +72,7 @@ class ToolRun:
             it finds when it runs, and stops if the two differ.
     """
 
-    __slots__ = ("_call_id", "_concludes_turn", "_cwd", "_session", "_target")
+    __slots__ = ("_call_id", "_concludes_turn", "_cwd", "_session", "_target", "hook_reason")
 
     def __init__(
         self, call_id: str, cwd: Path, session: Session, target: str | None = None
@@ -82,6 +82,7 @@ class ToolRun:
         self._session = session
         self._target = target
         self._concludes_turn = False
+        self.hook_reason: str | None = None
 
     @property
     def call_id(self) -> str:
@@ -267,6 +268,20 @@ class Tool(Generic[ArgsT, ValueT]):
         try:
             # Validated as JSON, not as Python objects: a strict model takes a JSON
             # array for a tuple and a JSON string for a date only this way.
+            if (
+                self.parameters is not JsonArguments
+                and self.parameters.model_config.get("extra") is None
+            ):
+                properties = self.parameters.model_json_schema().get("properties")
+                if isinstance(properties, dict):
+                    unexpected = set(cast("dict[str, object]", given)) - set(
+                        cast("dict[str,object]", properties)
+                    )
+                    if unexpected:
+                        raise ToolFailure(
+                            f"Unknown arguments for {self.name}: {', '.join(sorted(unexpected))}",
+                            code="INVALID_ARGS",
+                        )
             return self.parameters.model_validate_json(text)
         except ValidationError as error:
             problems = "\n".join(

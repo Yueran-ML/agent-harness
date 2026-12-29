@@ -13,7 +13,7 @@ from clavilux.video.editing import (
     files_read,
 )
 from clavilux.video.edits import Rate
-from clavilux.video.engine import Engine, EngineError
+from clavilux.video.engine import Engine, EngineError, Progress, relay
 from clavilux.video.span import placed, runs_showing
 from clavilux.video.transcript import PAUSE_LEAST_US, Transcript
 
@@ -208,6 +208,7 @@ class Duck:
             # 255 backgrounds plus dialogue plus sum exceed one job's 256-target limit.
             # Every chunk remains bound to the same project revision and session.
             for start in range(0, len(targets), 256):
+                relay(Progress("duck", "running", stage="measuring"))
                 result = await self.engine.analyze_sound(
                     "audio.analyze",
                     {**request, "targets": targets[start : start + 256]},
@@ -278,6 +279,33 @@ class Duck:
                 "mode": mode,
                 "notice": "No enabled background media clip overlaps the duck envelope.",
             }
+        if mode == "keyframes":
+            for frames in intervals:
+                existing = await measure(frames, None)
+                background = next(
+                    (
+                        row
+                        for target, row in zip(check_targets, existing[1:], strict=True)
+                        if len(ids) == 1 or "sum" in target
+                    ),
+                    None,
+                )
+                if background is None:
+                    break
+                level, bed, _ = paired_levels(existing[0], background)
+                if level is None or (
+                    not background.get("silence") and (bed is None or level - bed < 10)
+                ):
+                    break
+            else:
+                return {
+                    "status": "unchanged",
+                    "changed": False,
+                    "met": True,
+                    "mode": mode,
+                    "timeline": selected["id"],
+                    "notice": "Existing dialogue margin already meets 10 LU throughout.",
+                }
         baseline = [await measure(frames, None) for frames in quiet]
 
         def overall(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -448,7 +476,8 @@ class Duck:
                 }
                 for row in tried
             ],
-            "checks": checks,
+            "checks": checks[:24],
+            "check_count": len(checks),
             "met": False
             if any(row["met"] is False for row in overall_checks)
             else (True if complete else None),
@@ -458,8 +487,17 @@ class Duck:
             ),
             "measurement_phase": "candidate_before_apply",
             "measurement_point": "stereo_post_pan",
-            "ops": ops,
-            "applied": asdict(applied) if applied is not None else None,
+            "ops": ops
+            if len(str(ops)) < 4000
+            else [{"op": op["op"], "id": op.get("id")} for op in ops[:24]],
+            "operation_count": len(ops),
+            "applied": (
+                asdict(applied)
+                if applied is not None and len(str(applied)) < 4000
+                else {"revision": applied.revision}
+                if applied is not None
+                else None
+            ),
             "notice": "Dialogue and backgrounds are measured at the same stereo post-strip, "
             "post-pan point. Multiple backgrounds are verified by their actual PCM sum; "
             "per-track results remain diagnostic. Quiet intervals exclude "

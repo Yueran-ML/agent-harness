@@ -25,12 +25,31 @@ interface Owner {
 }
 type Point = { x: number; y: number };
 /** `deletes` is the native middle down event of an unmoved tap that may delete a Polygon point. */
-interface Pan { instance: number; from: Point; prepared: PreparedViewport | null; valid: boolean; sent: Point; moved: boolean; deletes: number | null }
+interface Pan { button: 'left' | 'middle'; instance: number; from: Point; prepared: PreparedViewport | null; valid: boolean; sent: Point; moved: boolean; deletes: number | null }
 // Project defaults, to be calibrated with a real mouse in T29.
 export const VIEWER_ZOOM_STEP = 1.1;
 export const VIEWER_WHEEL_UNIT = 120;
 export const VIEWER_ZOOM_CHOICES = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 const settingOf = (answer: Viewport): Viewport => answer.mode === 'fit' ? { mode: 'fit' } : { mode: 'scale', scale: answer.scale, center: answer.center };
+const scaleOf = (view: PreparedViewport): number => {
+  const { surface, picture } = view.geometry;
+  return view.mode === 'scale' ? view.scale : Math.min(surface[0] / picture[0], surface[1] / picture[1]);
+};
+const visibleScale = (scale: number) => Math.max(0.02, Math.min(32, scale));
+
+// Limit the displacement in surface pixels. Keep at least a small grab area visible even
+// when the picture is smaller than the viewport or a previous pan has placed it off-centre.
+function visibleOffset(view: PreparedViewport, delta: Point, scale: number): Point {
+  const { surface, picture } = view.geometry;
+  const axis = (side: 0 | 1, key: 'x' | 'y') => {
+    const length = picture[side] * scale;
+    const start = surface[side] / 2 - length * (view.mode === 'fit' ? 0.5 : view.center[key]);
+    const edge = Math.min(16, surface[side] / 2, length / 2);
+    return Math.min(surface[side] - edge - start, Math.max(edge - length - start, delta[key]));
+  };
+  return { x: axis(0, 'x'), y: axis(1, 'y') };
+}
+
 const buttonBits = (buttons: readonly string[]) => (buttons.includes('left') ? 1 : 0) | (buttons.includes('middle') ? 4 : 0);
 export type WindowInputStatus = 'idle' | 'arming' | 'armed' | 'refused';
 
@@ -39,12 +58,15 @@ export type WindowInputStatus = 'idle' | 'arming' | 'armed' | 'refused';
  * A palette's picker of colour (`pickers.ts`), where one is in force, takes the left button before
  * a window or a wipe line does; a split screen keeps the pointer for its tiles.
  */
-export function useViewerInput({ bridge, session, native, loaded, timeline, photo = null, tool, selection, intention, creating = false, comparison,
+export function useViewerInput({ bridge, session, native, loaded, timeline, photo = null, tool, selection, intention, creating = false, comparison, pointerHandoff = false, observeViewport = true,
   viewer, onMenu, onWindowState, onDeleted, onIdleEscape, picker = null }: {
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number; native: boolean; loaded: boolean; timeline: string | null;
   /** The photo that the timeline monitor shows in place of its timeline, where the page grades photos: its frames are the viewer's. */
   photo?: string | null;
-  tool: ViewerTool; selection: BoundSelection | null; intention: number; creating?: boolean; comparison: Comparison;
+  /** A native photo tool is already taking ownership on the same connection. */
+  pointerHandoff?: boolean;
+  observeViewport?: boolean;
+  tool: ViewerTool; selection: BoundSelection | null; intention: number; creating?: boolean; comparison: Pick<Comparison, 'splitting' | 'pointerCursor' | 'handlePointer' | 'resetPointer'>;
   viewer: RefObject<HTMLElement | null>; onMenu: (point: { x: number; y: number }) => void;
   onWindowState: (state: WindowState) => void; onDeleted?: (answer: WindowDeleted | WindowPointsDeleted) => void;
   /** Esc in the viewer with no capture; true when it was used (an unfinished Curve is left, keeping its draft). */
@@ -70,6 +92,8 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
   const key = JSON.stringify([session, timeline, photo, tool, windowOn ? [selection!.target, selection!.node, selection!.clip, intention] : null, cursor]);
   const now = useRef({ key, session, timeline, photo, selection, windowOn, creating, comparison, tool, onMenu, onWindowState, onDeleted, onIdleEscape, picker: picking ? picker : null });
   now.current = { key, session, timeline, photo, selection, windowOn, creating, comparison, tool, onMenu, onWindowState, onDeleted, onIdleEscape, picker: picking ? picker : null };
+  const handingOff = useRef(pointerHandoff);
+  handingOff.current = pointerHandoff;
   const owner = useRef<Owner | null>(null);
   const switching = useRef<Promise<void>>(Promise.resolve());
   const nativeSeen = useRef({ session, instance: -1, event: -1, buttons: 0 });
@@ -140,7 +164,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
     if (!current(of) || of.retryAt !== null || !answer.geometry || typeof answer.instance !== 'number'
       || answer.instance < nativeSeen.current.instance || (instance !== undefined && answer.instance !== instance)) return null;
     if (answer.instance > nativeSeen.current.instance) nativeSeen.current = { session: of.session, instance: answer.instance, event: -1, buttons: 0 };
-    setViewport(settingOf(answer));
+    // Preparation only supplies a baseline. A retired zoom must not publish that baseline.
     return { ...answer, instance: answer.instance, geometry: answer.geometry };
   }, []);
 
@@ -166,7 +190,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
       // Only inherited-button confirmation must reject a pan started in the meantime.
       if (confirmInherited && of.pan) return;
       const event = nativeSeen.current.event;
-      const ready = instance !== undefined && !confirmInherited ? { instance } : await prepared(of, expected);
+      const ready = await prepared(of, expected);
       if (!ready) return;
       if (confirmInherited) {
         if (nativeSeen.current.event !== event || of.capture || of.pan || !('buttons' in ready) || !Array.isArray(ready.buttons)) return;
@@ -174,7 +198,25 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
         of.leftHeld = (nativeSeen.current.buttons & 1) !== 0;
         of.inheritedButtons &= nativeSeen.current.buttons;
       }
-      if (!of.leftHeld && (!confirmInherited || (nativeSeen.current.buttons & 4) === 0)) await publish(of, { monitor: 'timeline', instance: ready.instance, ...intention });
+      if (of.leftHeld || (confirmInherited && (nativeSeen.current.buttons & 4) !== 0)) return;
+      const address = { monitor: 'timeline' as const, instance: ready.instance };
+      if (intention.operation === 'fit') { await publish(of, { ...address, ...intention }); return; }
+      const scale = scaleOf(ready);
+      const next = visibleScale(intention.operation === 'zoom' ? scale * intention.factor : intention.scale);
+      const factor = next / scale;
+      const [width, height] = ready.geometry.surface;
+      const center = { x: width / 2, y: height / 2 };
+      const anchor = intention.operation === 'zoom' ? intention.at ?? center : center;
+      const shift = { x: (anchor.x - center.x) * (1 - factor), y: (anchor.y - center.y) * (1 - factor) };
+      const offset = visibleOffset(ready, shift, next);
+      if (offset.x === shift.x && offset.y === shift.y) {
+        await publish(of, intention.operation === 'zoom' ? { ...address, ...intention, factor } : { ...address, operation: 'scale', scale: next });
+      } else if (factor !== 1) {
+        await publish(of, { ...address, operation: 'zoom', factor,
+          at: { x: center.x + offset.x / (1 - factor), y: center.y + offset.y / (1 - factor) } });
+      } else {
+        await publish(of, { ...address, operation: 'pan', base: settingOf(ready), geometry: ready.geometry, offset });
+      }
     }, confirmInherited);
   }, [enqueue, prepared, publish]);
 
@@ -185,7 +227,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
       if (!pan.valid || !pan.prepared || (at.x === pan.sent.x && at.y === pan.sent.y)) return;
       try {
         await publish(of, { monitor: 'timeline', instance: pan.instance, operation: 'pan', base: settingOf(pan.prepared),
-          geometry: pan.prepared.geometry, offset: { x: at.x - pan.from.x, y: at.y - pan.from.y } });
+          geometry: pan.prepared.geometry, offset: visibleOffset(pan.prepared, { x: at.x - pan.from.x, y: at.y - pan.from.y }, scaleOf(pan.prepared)) });
         pan.sent = at;
       } catch { pan.valid = false; }
     });
@@ -238,7 +280,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
     switching.current = switching.current.then(async () => {
       if (!current(of)) return;
       const queriedAt = of.navigationRevision;
-      void callEngine(bridge, 'view.viewport', { monitor: 'timeline' }, { expectedSession: of.session }).then(answer => {
+      if (observeViewport) void callEngine(bridge, 'view.viewport', { monitor: 'timeline' }, { expectedSession: of.session }).then(answer => {
         if (current(of) && of.navigationRevision === queriedAt && (answer.mode === 'fit' || answer.mode === 'scale')) setViewport(settingOf(answer));
       }).catch(() => {});
       let sentRevision: number | null = null;
@@ -280,12 +322,12 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
         if (capture) await terminal(of, capture);
         try {
           if (of.binding !== null) await callEngine(bridge, 'window.unbind', { binding: of.binding }, { expectedSession: of.session });
-          else if (of.pointer) await callEngine(bridge, 'view.pointer', { monitor: 'timeline', on: false }, { expectedSession: of.session });
+          else if (of.pointer && !handingOff.current) await callEngine(bridge, 'view.pointer', { monitor: 'timeline', on: false }, { expectedSession: of.session });
         } catch { /* The old session or binding may already have ended. */ }
         if (capture) { retiring.current.delete(capture); setClosing(retiring.current.size > 0); }
       });
     };
-  }, [bridge, key, retry]);
+  }, [bridge, key, retry, observeViewport]);
 
   useEffect(() => { if (owner.current) recover(owner.current); }, [selection?.revision, windowOn, key, recover]);
 
@@ -342,14 +384,16 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
       }
       return;
     }
-    if (pointer.kind === 'down' && pointer.button === 'middle') {
+    const alternatePan = pointer.button === 'left' && pointer.alt && !now.current.picker
+      && !now.current.comparison.splitting && now.current.tool !== 'image_wipe';
+    if (pointer.kind === 'down' && (pointer.button === 'middle' || alternatePan)) {
       const geometry = pointer.presentation?.map;
-      if (of.leftHeld || of.pan || pointer.instance === undefined || !geometry) return;
+      if ((of.leftHeld && !alternatePan) || of.pan || pointer.instance === undefined || !geometry) return;
       viewer.current?.focus({ preventScroll: true });
       // Only an idle Window binding's tap may delete; a tap during a closing left capture just navigates.
       const deletes = of.binding !== null && !of.capture && pointer.event !== undefined
         && pointer.snapshot?.window?.binding === of.binding ? pointer.event : null;
-      const pan: Pan = { instance: pointer.instance, from: pointer.window, sent: pointer.window, prepared: null, valid: true, moved: false, deletes };
+      const pan: Pan = { button: alternatePan ? 'left' : 'middle', instance: pointer.instance, from: pointer.window, sent: pointer.window, prepared: null, valid: true, moved: false, deletes };
       of.pan = pan;
       enqueue(of, pan.instance, async () => {
         pan.prepared = await prepared(of, pan.instance);
@@ -359,7 +403,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
     }
     if (of.pan) {
       const pan = of.pan;
-      if (pointer.kind === 'move' || pointer.kind === 'cancel' || (pointer.kind === 'up' && pointer.button === 'middle')) {
+      if (pointer.kind === 'move' || pointer.kind === 'cancel' || (pointer.kind === 'up' && pointer.button === pan.button)) {
         movePan(of, pan, pointer.window, pointer.middle_moved ?? false);
         if (pointer.kind !== 'move') of.pan = null;
         // An unmoved release (native latch and position) is a tap: delete the Polygon point under its down.
@@ -414,6 +458,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
   // and ⇧⌘Z is left to redo there, as Ctrl+Shift+Z is; elsewhere a key with Meta held is not the viewer's.
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const target = event.target;
       if (event.defaultPrevented || (event.metaKey && !onMac()) || !(target instanceof Element) || !viewer.current?.contains(target)
         || target.closest('input,textarea,select,[contenteditable="true"]')) return;
@@ -429,6 +474,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const of = owner.current; const capture = of?.capture;
       if (event.key !== 'Escape' || !of || !current(of)) return;
       if (!capture || capture.done) {
@@ -452,6 +498,7 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
   useEffect(() => {
     // Backspace (the manual's Delete key) deletes a Curve's selected points, idle and within the viewer only.
     const backspace = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const of = owner.current; const target = event.target;
       if (event.key !== 'Backspace' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || !of || !current(of)
         || of.binding === null || of.points === 0 || of.capture || retiring.current.size > 0

@@ -152,7 +152,7 @@ impl Marks {
         }));
         for dots in &self.dots {
             let (radius, own) = dots.kind.look();
-            let radius = if under { radius + HALO } else { radius };
+            let radius = (if under { radius + HALO } else { radius }) * map.ui_scale;
             out.extend(
                 dots.at
                     .iter()

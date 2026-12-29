@@ -183,7 +183,7 @@ export function ObjectRemovalPanel({ edit, effect, place, bridge, session, ctx, 
         onChange={source => edit.commit(plateEdits(removal, source, shown))} test="removal-plate" />
       {removal.clean_plate === 'external' && <>
         {plate === null ? <span className="caption effect-hint" data-test="removal-plate-none">{hints['An external clean plate is a frame of the clip: choose one.']}</span>
-          : <WholeNumberRow edit={edit} path="plate_frame" name={labels['Plate Frame']} spec={REMOVAL_NUMBERS.plate_frame} value={plate} disabled={disabled}
+          : <WholeNumberRow edit={edit} path="plate_frame" name={labels['Plate Frame']} spec={{ ...REMOVAL_NUMBERS.plate_frame, neutral: shown ?? plate }} value={plate} disabled={disabled}
             low={Math.max(0, span?.[0] ?? 0)} high={Math.max(0, span?.[0] ?? 0, span?.[1] ?? plate)} />}
         <button type="button" className="btn btn-quiet" disabled={disabled || shown === null || shown === plate}
           onClick={() => { if (shown !== null) put('plate_frame', shown); }} data-test="removal-plate-current">{labels['Use Current Frame']}</button>
@@ -198,7 +198,7 @@ export function ObjectRemovalPanel({ edit, effect, place, bridge, session, ctx, 
         again={fillSettings(removal)} settled={!edit.pending()} label="Frames filled" empty="These settings have not been analyzed yet." test="removal-filled" />}
     {failed !== null && <p className="caption effects-why" role="status" data-test="removal-failed">{failed}</p>}
     {unfilled !== null && <p className="caption effect-hint" role="status" data-test="removal-unfilled">
-      {unfilled > 0 ? hints['{n} frames could not be filled: they are shown gray.'].replace('{n}', String(unfilled)) : hints['Every frame that was analyzed is filled.']}
+      {unfilled > 0 ? hints['{n} frames could not be filled: they are shown gray.'].replace('{n}', String(unfilled)).replace(/^1 frames could not be filled: they are shown gray\.$/, '1 frame could not be filled. It is shown in gray.') : hints['Every frame that was analyzed is filled.']}
     </p>}
   </div>;
 }

@@ -32,6 +32,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -162,10 +163,13 @@ def calls_of(lines: Sequence[dict[str, Any]]) -> tuple[Call, ...]:
     return tuple(calls)
 
 
-def patch_of(attempt: Attempt, private: Path, *, sandbox: str) -> list[dict[str, Any]]:
+def patch_of(
+    attempt: Attempt, private: Path, *, sandbox: str, prepare: bool = True
+) -> list[dict[str, Any]]:
     """Return the changes to the profile for an attempt, and make what its tools read.
 
-    The steps of a turn are limited to those of the task. Commands run in a
+    The turn gets the task's step and time budgets. The outer process still
+    enforces the wall clock, including startup and shutdown. Commands run in a
     container of :data:`IMAGE` where the sandbox is ``docker``. A task of SQL
     gets its tools and its databases, made in ``private``; a task of
     reckoning gets its tools and its numbers. Last come the parts of the
@@ -173,14 +177,20 @@ def patch_of(attempt: Attempt, private: Path, *, sandbox: str) -> list[dict[str,
     """
     loaded = attempt.loaded
     operations: list[dict[str, Any]] = [
-        {"id": "turn-budget", "config": {"max_steps": loaded.task.max_steps}},
+        {
+            "id": "turn-budget",
+            "config": {
+                "max_steps": loaded.task.max_steps,
+                "max_seconds": loaded.task.timeout_seconds,
+            },
+        },
     ]
     if sandbox == "docker":
         operations.append(
             {"id": "sandbox", "config": {"provider": "docker", "docker": {"image": IMAGE}}}
         )
     if loaded.task.category == "sql":
-        built = database.built(loaded, private)
+        built = database.built(loaded, private) if prepare else private
         entry = {
             "id": "bench-sqlite",
             "plugin": "bench.plugins.sqlite",
@@ -189,7 +199,8 @@ def patch_of(attempt: Attempt, private: Path, *, sandbox: str) -> list[dict[str,
         operations.append({"insert": [entry]})
     elif loaded.task.category == "compute":
         values = private / "values.json"
-        shutil.copyfile(loaded.directory / "private" / "values.json", values)
+        if prepare:
+            shutil.copyfile(loaded.directory / "private" / "values.json", values)
         entry = {
             "id": "bench-lookup",
             "plugin": "bench.plugins.lookup",
@@ -235,7 +246,7 @@ async def attempted(
         extra: More changes to the profile, after all the others.
     """
     loaded = attempt.loaded
-    place = root / attempt.place
+    place = await asyncio.to_thread(root.resolve) / attempt.place
     await asyncio.to_thread(_prepared, attempt, place, sandbox, extra)
     argv = [
         sys.executable, "-m", "clavilux", "run", "--json",
@@ -249,6 +260,7 @@ async def attempted(
             name: value
             for name, value in os.environ.items()
             if not name.startswith(("CLAVILUX_", "COLUMBINA_"))
+            or name in {"CLAVILUX_API_KEY", "COLUMBINA_API_KEY"}
         },
         "CLAVILUX_HOME": str(place / "home"),
         # A directory that is not there: the skills and agents of the user are not looked at.
@@ -268,7 +280,9 @@ async def attempted(
         streams="apart",
     )
     seconds = round(time.monotonic() - began, 1)
-    return await asyncio.to_thread(_finished, attempt, place, done, seconds, container)
+    return await asyncio.to_thread(
+        _finished, attempt, place, done, seconds, container, sandbox, len(extra)
+    )
 
 
 def _prepared(attempt: Attempt, place: Path, sandbox: str, extra: Sequence[dict[str, Any]]) -> None:
@@ -302,6 +316,8 @@ def _finished(
     done: process.Completed,
     seconds: float,
     container: str | None,
+    sandbox: str = "docker",
+    extra_count: int = 0,
 ) -> dict[str, Any]:
     """Keep what a run said, judge the attempt, and write its line. This blocks."""
     loaded, model = attempt.loaded, attempt.model
@@ -312,6 +328,15 @@ def _finished(
     finals = [line for line in said if line.get("type") == "final"]
     final: dict[str, Any] = finals[-1] if finals else {}
     calls = calls_of(said)
+    if not done.timed_out and (
+        (not final and done.exit_code != 0)
+        or final.get("code") == "AUTH"
+        or (final.get("reason") == "error" and not final.get("calls") and not calls)
+    ):
+        detail = final.get("detail") or done.error_output.strip()[-500:] or final.get("code")
+        raise RunError(
+            f"{loaded.task.id}: model request failed before grading ({detail}). See {place}"
+        )
     verdict = judged(
         loaded, place / "workspace", calls, container=container, private=place / "private"
     )
@@ -325,6 +350,7 @@ def _finished(
         "said": verdict.said,
         "reason": final.get("reason", "timeout" if done.timed_out else "none"),
         "code": final.get("code"),
+        "detail": final.get("detail"),
         "requests": final.get("calls", 0),
         "tool_calls": len(calls),
         "usage": final.get("usage", {}),
@@ -332,6 +358,11 @@ def _finished(
         "timed_out": done.timed_out,
         "exit_code": done.exit_code,
         "record": str(place),
+        "sandbox": sandbox,
+        "container": container,
+        "context_window": model.context_window,
+        "base_url": model.base_url,
+        "extra_count": extra_count,
         "at": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
     (place / "result.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
@@ -390,6 +421,58 @@ def done_already(results: Path) -> set[tuple[str, str, str, int]]:
     return keys
 
 
+def _check_docker() -> None:
+    try:
+        subprocess.run(["docker", "version"], check=True, capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RunError(
+            "Code grading requires a running Docker daemon, even with --sandbox none."
+        ) from error
+
+
+def _check_settings(
+    attempts: Sequence[Attempt],
+    root: Path,
+    sandbox: str,
+    container: str | None,
+    extra: Sequence[dict[str, Any]],
+) -> None:
+    # Compare the saved patch itself. Copying its contents into summary records can expose secrets.
+    results = root / "results.jsonl"
+    if not results.exists():
+        return
+    models = {a.model.label: a.model for a in attempts}
+    requested = {a.key: a for a in attempts}
+    for row in results.read_text(encoding="utf-8").splitlines():
+        if not row.strip():
+            continue
+        recorded = json.loads(row)
+        label = recorded["model"]
+        if label not in models:
+            continue
+        model = models[label]
+        place = Path(recorded["record"]).resolve()
+        if not place.is_relative_to(root):
+            raise RunError("The saved attempt belongs to a different output directory.")
+        patch = yaml.safe_load((place / "patch.yml").read_text(encoding="utf-8"))
+        attempt = requested.get((recorded["task"], label, recorded["variant"], recorded["repeat"]))
+        operations = cast("dict[str, Any]", patch).get("patch") if isinstance(patch, dict) else None
+        if (
+            recorded.get("sandbox") != sandbox
+            or recorded.get("container") != container
+            or recorded.get("context_window") != model.context_window
+            or recorded.get("base_url") != model.base_url
+            or recorded.get("extra_count") != len(extra)
+            or not isinstance(operations, list)
+            or (extra and operations[-len(extra) :] != list(extra))
+        ):
+            raise RunError(f"Settings differ for {label}. Choose a new --out directory.")
+        if attempt:
+            expected = patch_of(attempt, place / "private", sandbox=sandbox, prepare=False)
+            if operations != [*expected, *extra]:
+                raise RunError(f"Patch differs for {label}. Choose a new --out directory.")
+
+
 async def made(
     attempts: Sequence[Attempt],
     root: Path,
@@ -408,10 +491,19 @@ async def made(
     Raises:
         RunError: The directory of the run lies in a repository.
     """
+    root = await asyncio.to_thread(root.resolve)
     outside_repositories(root)
+    if jobs < 1:
+        raise RunError("--jobs must be positive")
     results = root / "results.jsonl"
     done = await asyncio.to_thread(done_already, results)
+    try:
+        await asyncio.to_thread(_check_settings, attempts, root, sandbox, container, extra)
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as error:
+        raise RunError("Cannot verify the saved settings. Choose a new --out directory.") from error
     left = [attempt for attempt in attempts if attempt.key not in done]
+    if container is not None and any(a.loaded.task.category == "code" for a in left):
+        await asyncio.to_thread(_check_docker)
     told(f"{len(attempts) - len(left)} of {len(attempts)} attempts are done already")
     gate = asyncio.Semaphore(jobs)
     lock = asyncio.Lock()

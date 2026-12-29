@@ -42,8 +42,7 @@ def test_what_a_reader_sees_is_kept_in_the_shape_of_markdown() -> None:
         "[Other page](https://example.com/docs/other.html) and https://x.org/a and a script "
         "and nowhere and mailto:a@b.c\n\n"
         "[A picture]\n\n"
-        "a\n\n"
-        "b"
+        "| a | b |"
     )
 
 

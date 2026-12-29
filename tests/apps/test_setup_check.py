@@ -137,8 +137,8 @@ async def test_the_key_that_is_given_goes_before_the_one_that_is_stored(
 async def test_without_any_key_the_service_is_not_asked(home: Path, service: Service) -> None:
     answer = await check(home, service="deepseek")
 
-    assert answer["kind"] == "key"
-    assert "no API key" in str(answer["error"])
+    assert answer["kind"] == "missing_key"
+    assert answer["error"] == "No API key is configured."
     assert service.asked == []
 
 
@@ -431,7 +431,8 @@ def test_the_command_says_what_is_wrong_with_a_document(
 
     assert code == 2
     assert one_document(capsys.readouterr().out) == {
-        "error": "the document is not an object of JSON"
+        "kind": "invalid_setup",
+        "error": "the document is not an object of JSON",
     }
 
 

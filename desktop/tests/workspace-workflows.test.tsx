@@ -191,7 +191,7 @@ describe('workflow RPC state in the workspace', () => {
     expect(page.now().runs).toEqual(emptyRuns);
     page.unmount();
     const modern = await started();
-    expect(modern.service.of('workflow/list')).toEqual([{}]);
+    expect(modern.service.of('workflow/list')).toEqual([{ archived: true }]);
     expect(modern.now().runs.order).toEqual(['wr-1']);
   });
 
@@ -468,7 +468,8 @@ describe('leaving a workspace with live workflows', () => {
     act(() => { opening = hook.result.current.openFolder('F:\\work'); });
     await settled();
     act(() => service.shutdown());
-    expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
+    expect(service.bridge.keepOpen).not.toHaveBeenCalled();
+    expect(service.bridge.stop).toHaveBeenCalled();
     await act(async () => { await hook.result.current.cancelStart(); await opening; });
     await act(async () => { greeting.resolve(hello); });
     expect(hook.result.current.hasProject).toBe(false);
@@ -542,7 +543,7 @@ describe('leaving a workspace with live workflows', () => {
     expect(service.bridge.stop).not.toHaveBeenCalled();
   });
 
-  it('keeps a native close waiting through initialization and the first list before asking about live runs', async () => {
+  it('keeps a native close waiting for the first list after initialization before asking about live runs', async () => {
     const service = new Service();
     const greeting = deferred<typeof hello>();
     const inventory = deferred<{ runs: WorkflowRun[] }>();
@@ -553,12 +554,12 @@ describe('leaving a workspace with live workflows', () => {
     let opening!: Promise<void>;
     act(() => { opening = hook.result.current.openFolder('F:\\work'); });
     await settled();
+    await act(async () => { greeting.resolve(hello); await opening; });
     service.bridge.stop.mockClear();
     act(() => service.shutdown());
     expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
     expect(service.of('shutdown')).toEqual([]);
-    await act(async () => { greeting.resolve(hello); await opening; });
-    expect(service.of('workflow/list')).toEqual([{}]);
+    expect(service.of('workflow/list')).toEqual([{ archived: true }]);
     expect(service.bridge.stop).not.toHaveBeenCalled();
     await act(async () => { inventory.resolve({ runs: [run()] }); });
     expect(hook.result.current.askingToClose).toBe('close');
@@ -616,6 +617,46 @@ describe('leaving a workspace with live workflows', () => {
     expect(service.bridge.start).toHaveBeenCalledTimes(2);
     expect(page.now().connected).toBe(true);
     expect(page.now().error).toBeNull();
+  });
+
+  it('lists a running schedule and export together before leaving the project', async () => {
+    const service = new Service();
+    service.runs = [];
+    const listeners = new Set<(event: object) => void>();
+    Object.assign(service.bridge, { engine: {
+      onEvent: (listener: (event: object) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    } });
+    const page = await started(service);
+    await act(async () => {
+      service.tell('schedule.started', { id: 'task', name: 'Nightly', session_id: 'scheduled' });
+      for (const listener of listeners) listener({ kind: 'notification', method: 'render.queue.progress',
+        params: { job: 'job-1', state: 'running', path: 'out.mp4' } });
+      await page.now().openFolder('F:\\next');
+    });
+    expect(page.now().leavingWork).toMatchObject({ schedules: ['Nightly'], exports: ['out.mp4'] });
+    act(() => page.now().cancelClosing());
+    await act(async () => { await page.now().openChat(); });
+    expect(page.now().leavingWork).toMatchObject({ schedules: ['Nightly'], exports: [] });
+  });
+
+  it.each(['project', 'chat', 'close'] as const)('asks before %s during a turn without any workflows', async reason => {
+    const service = new Service();
+    service.runs = [];
+    const page = await started(service);
+    service.bridge.stop.mockClear();
+    act(() => service.tell('session.status', statusOf({ status: 'running' })));
+    await act(async () => {
+      if (reason === 'project') await page.now().openFolder('F:\\next');
+      else if (reason === 'chat') await page.now().openChat();
+      else service.shutdown();
+    });
+    expect(page.now().askingToClose).toBe(reason);
+    expect(page.now().leavingWork?.agent).toBe(true);
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    if (reason === 'close') expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
+    act(() => page.now().cancelClosing());
+    expect(page.now().status?.status).toBe('running');
+    expect(service.of('shutdown')).toEqual([]);
   });
 
   it.each(['project', 'chat'] as const)('keeps the service and visible state until %s navigation is confirmed', async reason => {
@@ -772,7 +813,7 @@ describe('leaving a workspace with live workflows', () => {
     const page = await started();
     page.service.bridge.stop.mockClear();
     await act(async () => { await page.now().reconnect(); });
-    expect(page.now().askingToClose).toBe('project');
+    expect(page.now().askingToClose).toBe('restart');
     expect(page.now().runs.order).toEqual(['wr-1']);
     expect(page.service.bridge.stop).not.toHaveBeenCalled();
     await act(async () => { await page.now().stopAndContinue(); });
@@ -921,9 +962,9 @@ describe('workflow controls through the actual page', () => {
     expect(service.of('workflow/get')).toEqual([{ run_id: 'wr-1' }]);
     expect(service.of('workflow/watch').at(-1)).toEqual({ run_ids: ['wr-1'] });
     expect(screen.getByText('Read parser')).toBeDefined();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Show the whole log' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Show up to 200 lines' })));
     expect(screen.getByText('All log lines')).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'Show the whole log' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show up to 200 lines' })).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Pause' })));
     expect(service.of('workflow/pause')).toEqual([{ run_id: 'wr-1' }]);
     act(() => service.tell('workflow.update', { run: run({ status: 'paused' }) }));
@@ -998,9 +1039,9 @@ describe('workflow controls through the actual page', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
     await settled();
     expect(service.of('workflow/continue')).toEqual([]);
-    fireEvent.change(screen.getByRole('spinbutton', { name: /New spend cap/ }), { target: { value: '35' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /New spend cap/ }), { target: { value: '45' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue with this cap' })));
-    expect(service.of('workflow/continue')).toEqual([{ run_id: 'wr-1', caps: { USD: 35 } }]);
+    expect(service.of('workflow/continue')).toEqual([{ run_id: 'wr-1', caps: { USD: 45 } }]);
   });
 
   it('keeps workflow result text folded and does not create a second foreground result from done', async () => {
@@ -1012,7 +1053,7 @@ describe('workflow controls through the actual page', () => {
     const summary = screen.getByText('Result of a workflow');
     expect(summary.closest('details')?.open).toBe(false);
     fireEvent.click(marked('steps-toggle'));
-    expect(screen.getByText('resume old-run')).toBeDefined();
+    expect(screen.getByText('old-run')).toBeDefined();
     service.runs = [run({ status: 'completed' })];
     await act(async () => service.tell('workflow.done', { run_id: 'wr-1', session_id: 's-1', name: 'Review changes', status: 'completed', detail: null }));
     expect(screen.getAllByText('A background workflow result')).toHaveLength(1);
@@ -1039,13 +1080,15 @@ describe('workflow controls through the actual page', () => {
     expect(workspace.listSaved).toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(501); });
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
-    expect(answer).toHaveBeenCalledWith(9, 'allowed-once', false);
+    expect(answer).not.toHaveBeenCalled();
     expect(answerRun).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Allow for this run' }));
     expect(answerRun).toHaveBeenCalledWith('9', 'allowed-once', true);
     heldPage.workspace = { ...workspace, runQuestions: [] };
     page.rerender(<App />);
     expect(screen.queryByRole('button', { name: 'Allow for this run' })).toBeNull();
+    fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+    expect(answer).toHaveBeenCalledWith(9, 'allowed-once', false);
     expect(workspace.cancel).not.toHaveBeenCalled();
   });
 
@@ -1056,7 +1099,9 @@ describe('workflow controls through the actual page', () => {
     act(() => service.ask('run-question'));
     const questionCard = document.querySelector<HTMLElement>('.workflow-question');
     expect(questionCard).not.toBeNull();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await act(async () => fireEvent.click(within(questionCard!).getByRole('button', { name: 'Skip' })));
+    confirm.mockRestore();
     expect(service.of('workflow/skip')).toEqual([{ run_id: 'wr-1', key: 'agent-1' }]);
     expect(service.of('session/cancel')).toEqual([]);
   });
@@ -1065,17 +1110,17 @@ describe('workflow controls through the actual page', () => {
     const service = await openedApp();
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     act(() => service.tell('workflow.update', { run: run({ status: 'held' }) }));
-    expect(service.bridge.notify).toHaveBeenLastCalledWith({ title: 'A workflow waits for you', body: 'Review changes' });
+    expect(service.bridge.notify).toHaveBeenLastCalledWith({ target: 'workflows', id: 'wr-1', title: 'A workflow waits for you', body: 'Review changes' });
     act(() => service.tell('workflow.update', { run: run({ status: 'held' }) }));
     expect(service.bridge.notify).toHaveBeenCalledTimes(1);
     act(() => { service.ask(4); service.ask('4', question({ target: null, summary: 'Read config' })); });
     expect(service.bridge.notify.mock.calls.slice(1)).toEqual([
-      [{ title: 'A workflow agent needs your consent', body: 'check' }],
-      [{ title: 'A workflow agent needs your consent', body: 'Read config' }],
+      [{ target: 'workflows', id: 'wr-1', title: 'A workflow agent needs your consent', body: 'check' }],
+      [{ target: 'workflows', id: 'wr-1', title: 'A workflow agent needs your consent', body: 'Read config' }],
     ]);
     service.runs = [run({ status: 'completed' })];
     await act(async () => service.tell('workflow.done', { run_id: 'wr-1', session_id: 's-1', name: 'Review changes', status: 'completed', detail: null }));
-    expect(service.bridge.notify).toHaveBeenLastCalledWith({ title: 'A workflow has finished', body: 'Review changes' });
+    expect(service.bridge.notify).toHaveBeenLastCalledWith({ target: 'workflows', id: 'wr-1', title: 'A workflow has finished', body: 'Review changes' });
     const count = service.bridge.notify.mock.calls.length;
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     act(() => { service.tell('workflow.update', { run: run() }); service.ask('foreground'); });
@@ -1084,7 +1129,7 @@ describe('workflow controls through the actual page', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     service.runs = [run({ run_id: 'stopped-run', status: 'stopped' })];
     await act(async () => service.tell('workflow.done', { run_id: 'stopped-run', session_id: 's-1', name: 'Review changes', status: 'stopped', detail: null }));
-    expect(service.bridge.notify).toHaveBeenLastCalledWith({ title: 'A workflow has stopped', body: 'Review changes' });
+    expect(service.bridge.notify).toHaveBeenLastCalledWith({ target: 'workflows', id: 'stopped-run', title: 'A workflow has stopped', body: 'Review changes' });
   });
 
   it('announces a run that starts and ends in one render batch once and never announces an initial historical run', async () => {
@@ -1099,7 +1144,7 @@ describe('workflow controls through the actual page', () => {
       service.tell('workflow.done', done);
       service.tell('workflow.done', done);
     });
-    expect(service.bridge.notify).toHaveBeenCalledExactlyOnceWith({ title: 'A workflow has finished', body: 'Quick review' });
+    expect(service.bridge.notify).toHaveBeenCalledExactlyOnceWith({ target: 'workflows', id: 'quick', title: 'A workflow has finished', body: 'Quick review' });
     await act(async () => service.tell('workflow.done', done));
     expect(service.bridge.notify).toHaveBeenCalledOnce();
   });
@@ -1170,7 +1215,7 @@ describe('workflow words at the existing tool and effort entry points', () => {
   it('names an inline script, a file or an explicit resume without inventing a name', () => {
     expect(objectOf({ script: 'META = {"name": "Read changes"}' }, 'workflow')).toBe('Read changes');
     expect(objectOf({ file: 'workflow.py' }, 'workflow')).toBe('workflow.py');
-    expect(objectOf({ resume: 'wr-old' }, 'workflow')).toBe('resume wr-old');
+    expect(objectOf({ resume: 'wr-old' }, 'workflow')).toBe('wr-old');
     expect(objectOf({ script: 'return 1' }, 'workflow')).toBe('');
     expect(objectOf(null, 'workflow')).toBe('');
   });
@@ -1208,7 +1253,7 @@ function closeShell() {
   const stopService = vi.fn(async () => {});
   const stopAssistants = vi.fn(async () => {});
   const context = {
-    window: nativeWindow, indexUrl: frame.url, service: true, pendingServiceOperations: 0, studio: false,
+    process: { platform: 'win32' }, window: nativeWindow, indexUrl: frame.url, service: true, pendingServiceOperations: 0, studio: false,
     ipcMain: { handle: (name: string, handler: (event: object) => void | Promise<void>) => { handlers.set(name, handler); } },
     setTimeout, clearTimeout, tell: (channel: string) => { sent.push(channel); },
     anyAssistant: () => true, toTray, stopService, stopAssistants, closeStudio: vi.fn(),
@@ -1221,7 +1266,7 @@ function closeShell() {
     .map(name => block(`function ${name}(`, '\n}')).join('\n');
   const registration = ['stop', 'keep-open', 'close-after-runs', 'to-tray']
     .map(name => block(`  ipcMain.handle('clavilux:${name}',`, '\n  });')).join('\n');
-  runInNewContext(`let exiting = false; let quitting = false; let closeTimer; let wanted = false;\n${functions}\n${registration}\n${block("  window.on('close',", '\n  });')}\ninspect = () => ({ exiting, quitting });`, context);
+  runInNewContext(`let pendingTrayHide = null; let exiting = false; let quitting = false; let closeTimer; let wanted = false;\n${functions}\n${registration}\n${block("  window.on('close', (event)", '\n  });')}\ninspect = () => ({ exiting, quitting });`, context);
   const sender = { sender: nativeWindow.webContents, senderFrame: frame };
   const invoke = async (method: string, event: object = sender) => {
     const handler = handlers.get(`clavilux:${method}`);

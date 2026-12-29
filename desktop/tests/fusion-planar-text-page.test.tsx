@@ -229,7 +229,7 @@ describe('a Planar Tracker on the Fusion page', () => {
     expect([select('operation').value, [...select('operation').options].map(each => each.textContent)]).toEqual(['none', ['None', 'Steady', 'Corner Pin']]);
     expect([select('motion').value, [...select('motion').options].map(each => each.textContent)])
       .toEqual(['perspective', ['Translation', 'Translation/Rotation', 'Translation/Rotation/Scale', 'Perspective']]);
-    expect([box('reference').value, marked('planar-path')!.textContent, withKeys()]).toEqual(['0', 'Track: 2 frames, 30–40', []]);
+    expect([box('reference').value, marked('planar-path')!.textContent, withKeys()]).toEqual(['0', 'Track: 2 frames, 00:00:01:05–00:00:01:15', []]);
     expect(marked('planar-region')!.textContent)
       .toBe('Drag the points of the region in the viewer. Click a side of it to add a point there, and Alt+click a point to remove it.');
     bridge.call.mockClear();
@@ -423,9 +423,9 @@ describe('a Text+ on the Fusion page', () => {
       .toEqual(['0.080', '1.000', 'center', 'center', 'characters']);
     bridge.call.mockClear();
     const textArea = row('text').querySelector('textarea')!;
-    fireEvent.change(textArea, { target: { value: 'Hello\nWorld' } }); fireEvent.keyDown(textArea, { key: 'Enter' }); await settle();
+    textArea.focus(); fireEvent.change(textArea, { target: { value: 'Hello\nWorld' } }); fireEvent.keyDown(textArea, { key: 'Enter' }); await settle();
     const font = row('font').querySelector('input')!;
-    fireEvent.change(font, { target: { value: 'Arial' } }); fireEvent.keyDown(font, { key: 'Enter' }); await settle();
+    font.focus(); fireEvent.change(font, { target: { value: 'Arial' } }); fireEvent.keyDown(font, { key: 'Enter' }); await settle();
     fireEvent.change(select('justify'), { target: { value: 'left' } }); await settle();
     fireEvent.change(select('vertical'), { target: { value: 'top' } }); await settle();
     fireEvent.change(select('transform.select'), { target: { value: 'words' } }); await settle();

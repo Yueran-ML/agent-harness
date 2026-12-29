@@ -91,7 +91,7 @@
 .pool-side > .pool-collections {
   flex: none;
   width: 120px;
-  max-height: 45%;
+  max-height: clamp(30px, 100% - 122px, 45%);
   overflow: auto;
 }
 

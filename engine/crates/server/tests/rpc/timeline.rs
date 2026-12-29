@@ -214,6 +214,7 @@ async fn timeline_cuts_dissolve_and_reverse_speed_show_the_expected_frames() {
             scene
                 .layers
                 .push(decoded_layer(&mut decoder, right, opacity));
+            scene.dissolves.push((0, opacity));
         }
         compose.render(&scene, &target).unwrap();
         let expected = format!("{:x}", Sha256::digest(target.read_rgba().unwrap()));

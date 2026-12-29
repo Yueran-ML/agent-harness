@@ -215,8 +215,12 @@ fn preserve(
         let keep = || -> io::Result<bool> {
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(mut file) => {
-                    file.write_all(bytes)?;
-                    file.sync_all()?;
+                    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+                        // Only the create_new winner may remove this unfinished copy.
+                        drop(file);
+                        let _ = fs::remove_file(&path);
+                        return Err(error);
+                    }
                     Ok(true)
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {

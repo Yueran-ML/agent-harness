@@ -675,7 +675,6 @@ impl Teller {
 /// What the sink hands its task, in the order it is told.
 enum Work {
     /// A state told.
-    Tell(Value),
     /// A stroke's commit.
     Commit { binding: u64, commit: Commit },
     /// A job asked.
@@ -692,6 +691,7 @@ enum Work {
 struct Sink {
     teller: Teller,
     work: mpsc::UnboundedSender<Work>,
+    states: mpsc::UnboundedSender<Value>,
     bindings: Arc<Mutex<Bindings>>,
 }
 
@@ -705,10 +705,19 @@ impl Sink {
     ) -> Arc<dyn ToolSink> {
         let (work, inbox) = mpsc::unbounded_channel();
         let runtime = parts.runtime.clone();
-        runtime.spawn(run(parts, teller.clone(), monitor, inbox));
+        let (states, mut notifications) = mpsc::unbounded_channel::<Value>();
+        let notices = teller.clone();
+        let connected = Arc::clone(&parts);
+        runtime.spawn(async move {
+            while let Some(value) = notifications.recv().await {
+                notices.tell(&connected, &value).await;
+            }
+        });
+        runtime.spawn(run(parts, teller.clone(), monitor, inbox, states.clone()));
         Arc::new(Sink {
             teller,
             work,
+            states,
             bindings,
         })
     }
@@ -720,12 +729,11 @@ impl ToolSink for Sink {
         if value.get("phase").and_then(Value::as_str) == Some("ended") {
             lock(&self.bindings).remove(binding);
         }
-        let _ = self
-            .work
-            .send(Work::Tell(self.teller.stated(binding, value)));
+        let _ = self.states.send(self.teller.stated(binding, value));
     }
 
     fn commit(&self, binding: u64, commit: Commit, _revision: u64) {
+        self.state(binding, json!({"phase": "committing"}));
         let _ = self.work.send(Work::Commit { binding, commit });
     }
 
@@ -745,23 +753,29 @@ async fn run(
     teller: Teller,
     monitor: crate::photo::Monitor,
     mut inbox: mpsc::UnboundedReceiver<Work>,
+    states: mpsc::UnboundedSender<Value>,
 ) {
     while let Some(work) = inbox.recv().await {
         match work {
-            Work::Tell(value) => teller.tell(&parts, &value).await,
             Work::Commit { binding, commit } => {
-                let committing = teller.stated(binding, json!({"phase": "committing"}));
-                teller.tell(&parts, &committing).await;
                 let blocking = Arc::clone(&parts);
-                let landed =
-                    tokio::task::spawn_blocking(move || super::commit::run(&blocking, commit))
-                        .await
-                        .unwrap_or_else(|_| {
-                            Err(ToolRefusal::new(
-                                "failed",
-                                "the commit of the stroke stopped",
-                            ))
-                        });
+                let connection = teller.connection;
+                let landed = tokio::task::spawn_blocking(move || {
+                    let sender = blocking.state.blocking_lock().connection_queue(connection);
+                    let Some(sender) = sender else {
+                        blocking.pixels.unstage(&commit.staged);
+                        return Err(ToolRefusal::new("cancelled", "the connection ended"));
+                    };
+                    let _owner = crate::photo::select::ProbeOwner::for_client(Some(sender));
+                    super::commit::run(&blocking, commit)
+                })
+                .await
+                .unwrap_or_else(|_| {
+                    Err(ToolRefusal::new(
+                        "failed",
+                        "the commit of the stroke stopped",
+                    ))
+                });
                 let _ = monitor.tool(ToolOrder::Committed {
                     binding,
                     revision: landed.as_ref().ok().copied(),
@@ -774,7 +788,7 @@ async fn run(
                         "message": refusal.message,
                     }),
                 };
-                teller.tell(&parts, &teller.stated(binding, told)).await;
+                let _ = states.send(teller.stated(binding, told));
             }
             Work::Job {
                 binding,
@@ -795,7 +809,7 @@ async fn run(
                         "message": fault.message,
                     }),
                 };
-                teller.tell(&parts, &teller.stated(binding, told)).await;
+                let _ = states.send(teller.stated(binding, told));
             }
         }
     }

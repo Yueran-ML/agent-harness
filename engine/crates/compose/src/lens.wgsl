@@ -174,6 +174,9 @@ fn fs_lens(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
     let manual = lens.amounts.w;
     if (manual != 0.0) {
+        if (3.0 * MANUAL_DISTORTION * manual * dot(n, n) >= 1.0) {
+            return vec4<f32>(0.0);
+        }
         n = n * (1.0 - MANUAL_DISTORTION * manual * dot(n, n));
     }
     let distortion = lens.amounts.x;
@@ -190,7 +193,7 @@ fn fs_lens(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         blue = n * (1.0 + tca * (tca_factor(lens.tca_blue.xyz, r) - 1.0)) * half + middle;
     }
     var green_at = green;
-    if (lens.warp.x == 1.0 && lens.distortion.x == 0.0 && distortion != 0.0) {
+    if (lens.warp.x == 1.0 && lens.distortion.x == 0.0 && (distortion != 0.0 || tca != 0.0)) {
         var planes = array<i32, 3>(0, 1, 2);
         if (tca == 0.0) {
             planes = array<i32, 3>(1, 1, 1);
@@ -199,9 +202,9 @@ fn fs_lens(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let r = warp_source(min(planes[0], count - 1), green);
         let g = warp_source(min(planes[1], count - 1), green);
         let b = warp_source(min(planes[2], count - 1), green);
-        red = green + distortion * (r - green);
         green_at = green + distortion * (g - green);
-        blue = green + distortion * (b - green);
+        red = green_at + tca * (r - g);
+        blue = green_at + tca * (b - g);
     }
     let alpha = read_level(green_at / scale);
     if (alpha.w < 0.0) {
@@ -209,7 +212,7 @@ fn fs_lens(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
     let r = read_level(red / scale);
     let b = read_level(blue / scale);
-    let red_value = select(r.x * gain_at(red), 0.0, r.w < 0.0);
-    let blue_value = select(b.z * gain_at(blue), 0.0, b.w < 0.0);
+    let red_value = select(r.x * gain_at(red), alpha.x * gain_at(green_at), r.w < 0.0);
+    let blue_value = select(b.z * gain_at(blue), alpha.z * gain_at(green_at), b.w < 0.0);
     return vec4<f32>(red_value, alpha.y * gain_at(green_at), blue_value, alpha.w);
 }

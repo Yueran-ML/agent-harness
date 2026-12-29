@@ -16,7 +16,7 @@ export function EffectsLibrary() {
   const effect = ([id, name]: (typeof AUDIO_EFFECTS)[number], star: boolean) =>
     <div key={id} draggable onDragStart={event => event.dataTransfer.setData(AUDIO_EFFECT_DRAG, id)} className="fairlight-effect">
       <span>{t(name)}</span>
-      {star && <button type="button" aria-label={`${t('Favorite')} ${t(name)}`} aria-pressed={favorites.includes(id)} onClick={() => toggle(id)}>☆</button>}
+      {star && <button type="button" aria-label={`${t('Favorite')} ${t(name)}`} title={`${t('Favorite')} ${t(name)}`} aria-pressed={favorites.includes(id)} onClick={() => toggle(id)}>☆</button>}
     </div>;
   const chosen = favorites.flatMap(id => AUDIO_EFFECTS.filter(([kind]) => kind === id));
   return <section className="fairlight-effects" aria-label={t('Audio effects')}><h2>{t('Audio FX')}</h2><p>{t('Drag to an audio clip or track.')}</p>

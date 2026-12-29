@@ -177,7 +177,8 @@ impl IntelliTracker {
         }
         self.now = found;
         self.prev = next;
-        let Some((matrix, count, rms)) = fit_crosshairs(&self.options, &self.start, &self.now)
+        let Some((matrix, count, rms)) =
+            fit_crosshairs(&self.options, &self.start, &self.now, &self.motion)
         else {
             return Ok(PointStep {
                 step: Step {

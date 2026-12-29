@@ -47,6 +47,7 @@ const MOST_CLIPS: usize = 64;
 /// A clip asked to be aligned, as it is: the first is the reference.
 #[derive(Clone, Debug)]
 struct Asked {
+    earliest: i64,
     id: String,
     start: i64,
     length: i64,
@@ -119,7 +120,21 @@ fn asked_of(
             } else {
                 None
             };
+            let earliest = clip
+                .link
+                .as_ref()
+                .and_then(|link| {
+                    timeline
+                        .tracks
+                        .iter()
+                        .flat_map(|t| &t.clips)
+                        .filter(|c| c.link.as_ref() == Some(link))
+                        .map(|c| c.start)
+                        .min()
+                })
+                .unwrap_or(clip.start);
             Asked {
+                earliest,
                 id: clip.id.clone(),
                 start: clip.start,
                 length: clip.length,
@@ -184,9 +199,34 @@ fn moves(
         // The clip shows its media at `in + (s − start) / rate` at frame s, and its media
         // starts `lag` after the reference's: they run in step where the starts differ by
         // `(in − in of the reference + lag) × rate`.
+        let mut lag = flicks_of(alignment.lag);
+        if let Some(drift) = alignment.sound.and_then(|s| s.drift) {
+            // The fitted lag is measured at the start of common audio. Use the
+            // centre of the part actually present on the timeline.
+            let duration = |frames: i64| {
+                rounded(
+                    i128::from(frames) * i128::from(rate.den) * i128::from(FLICKS),
+                    i128::from(rate.num.max(1)),
+                )
+            };
+            let ours = flicks_of(reference.source_in);
+            let theirs = flicks_of(clip.source_in).saturating_add(lag);
+            let first = ours.max(theirs);
+            let last = (ours + duration(reference.length)).min(theirs + duration(clip.length));
+            if last > first {
+                let elapsed = first + (last - first) / 2 - lag.max(0);
+                #[allow(
+                    clippy::cast_precision_loss,
+                    clippy::cast_possible_truncation,
+                    reason = "round the estimated drift in ppm to the nearest integral flick"
+                )]
+                let shift = (elapsed as f64 * drift.ppm / 1e6).round() as i64;
+                lag = lag.saturating_add(shift);
+            }
+        }
         let apart = i128::from(flicks_of(clip.source_in))
             - i128::from(flicks_of(reference.source_in))
-            + i128::from(flicks_of(alignment.lag));
+            + i128::from(lag);
         let frames = rounded(
             apart * i128::from(rate.num),
             i128::from(rate.den.max(1)) * i128::from(FLICKS),
@@ -198,7 +238,11 @@ fn moves(
             unsynced.push((clip.id.clone(), "no_overlap"));
             continue;
         }
-        let delta = start - clip.start;
+        let delta = start.saturating_sub(clip.start);
+        if clip.earliest.saturating_add(delta) < 0 {
+            unsynced.push((clip.id.clone(), "before_start"));
+            continue;
+        }
         if let Some(link) = &clip.link {
             groups.push((link.clone(), delta));
         }
@@ -356,7 +400,10 @@ fn none_aligned(unsynced: &[(String, &'static str)]) -> Fault {
         .collect();
     Fault::new(
         rpc::REFUSED,
-        "none of the clips could be aligned".to_owned(),
+        sync_job::failures(
+            "none of the clips could be aligned",
+            unsynced.iter().map(|(_, why)| *why),
+        ),
     )
     .with_data(json!({"reason": "unsynced", "unsynced": told}))
 }
@@ -369,38 +416,80 @@ fn finished(
     pairs: &[Pair],
     unsynced: &[Unsynced],
 ) -> Value {
-    let by_media = by_sound(plan.media.len(), pairs, unsynced);
-    let (moved, unsynced) = moves(&plan.asked, plan.rate, &by_media);
-    if moved.is_empty() {
-        let fault = none_aligned(&unsynced);
-        let mut ended = json!({
-            "state": "failed",
-            "method": "timeline.auto_align",
-            "message": fault.message,
-        });
+    let failed = |fault: Fault| {
+        let items = fault
+            .data
+            .as_ref()
+            .and_then(|data| data["unsynced"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut ended = sync_job::refused("timeline.auto_align", &fault, &items);
         if let Some(data) = fault.data {
             ended["reason"] = data["reason"].clone();
-            ended["unsynced"] = data["unsynced"].clone();
         }
-        return ended;
+        ended
+    };
+    if let Some((_, why)) = unsynced.iter().find(|(index, _)| *index == 0) {
+        return failed(none_aligned(&[(plan.asked[0].id.clone(), *why)]));
     }
-    let changes = edits(&plan.timeline, &plan.asked, &moved);
-    let reference = plan.asked[0].id.as_str();
+    // Recompute offsets against the current clip positions. The version guard
+    // below prevents another edit between this snapshot and applying the batch.
+    let (revision, project) = teller.snapshot();
+    let stale = || {
+        Fault::new(rpc::REFUSED, "the clips or media changed during alignment")
+            .with_data(json!({"reason": "stale_revision"}))
+    };
+    let Some(timeline) = project.timelines.iter().find(|t| t.id == plan.timeline) else {
+        return failed(stale());
+    };
+    let ids: Vec<_> = plan.asked.iter().map(|item| item.id.clone()).collect();
+    let (current, media) = match asked_of(&project, timeline, &ids) {
+        Ok(value) => value,
+        Err(fault) => return failed(fault),
+    };
+    if timeline.rate != plan.rate
+        || current
+            .iter()
+            .zip(&plan.asked)
+            .any(|(a, b)| a.id != b.id || a.media != b.media || a.why != b.why)
+        || media.len() != plan.media.len()
+        || media
+            .iter()
+            .zip(&plan.media)
+            .any(|(a, b)| a.id != b.id || a.identity != b.identity || a.path != b.path)
+    {
+        return failed(stale());
+    }
+    let by_media = by_sound(plan.media.len(), pairs, unsynced);
+    let (moved, unsynced) = moves(&current, plan.rate, &by_media);
+    if moved.is_empty() {
+        return failed(none_aligned(&unsynced));
+    }
+    let changes = edits(&plan.timeline, &current, &moved);
+    let reference = current[0].id.as_str();
     let done = if changes.is_empty() {
-        Ok(answer(
-            reference,
-            None,
-            teller.revision(),
-            &moved,
-            &unsynced,
-        ))
+        Ok(answer(reference, None, revision, &moved, &unsynced))
     } else {
         teller
-            .apply(kind, plan.revision, |_| Ok(changes))
+            .apply(kind, plan.revision.or(Some(revision)), |_| Ok(changes))
             .map(|result| answer(reference, Some(&result), result.revision, &moved, &unsynced))
     };
     match done {
         Ok(mut done) => {
+            if let Some(rows) = done["aligned"].as_array_mut() {
+                for row in rows {
+                    if let Some(index) = plan
+                        .asked
+                        .iter()
+                        .find(|c| row["clip"] == c.id)
+                        .and_then(|c| c.media)
+                    {
+                        if let Some(Some(Ok(aligned))) = by_media.get(index) {
+                            sync_job::report_drift(row, *aligned, plan.rate);
+                        }
+                    }
+                }
+            }
             done["state"] = json!("done");
             done["method"] = json!("timeline.auto_align");
             done
@@ -437,7 +526,7 @@ pub(super) async fn align(
         let fault = Fault::params(format!("2 to {MOST_CLIPS} clips are aligned at once"));
         return Err(fault.with_data(json!({"reason": "clips"})).into());
     }
-    let (clips, media, rate) = {
+    let (clips, media, rate, snapshot) = {
         let state = engine.state.lock().await;
         let project = state.history.project();
         let Some(timeline) = project.timelines.iter().find(|t| t.id == asked.timeline) else {
@@ -447,7 +536,7 @@ pub(super) async fn align(
                 .into());
         };
         let (clips, media) = asked_of(project, timeline, &asked.clips)?;
-        (clips, media, timeline.rate)
+        (clips, media, timeline.rate, state.history.revision())
     };
     let reference = &clips[0];
     if let Some(why) = reference.why {
@@ -486,8 +575,13 @@ pub(super) async fn align(
         let line = rpc::result_line(id, &answer(&clips[0].id, None, revision, &moved, &unsynced));
         return Ok(engine.finish(state, connection, line));
     }
-    let applied =
-        state.apply_changes_locked(kind, asked.revision, None, Instant::now(), |_| Ok(changes));
+    let applied = state.apply_changes_locked(
+        kind,
+        asked.revision.or(Some(snapshot)),
+        None,
+        Instant::now(),
+        |_| Ok(changes),
+    );
     let result = match applied {
         Ok(result) => result,
         Err(WorkedOutError::Input(fault)) => return Err(fault.into()),

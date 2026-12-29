@@ -587,6 +587,7 @@ fn grade_clip_colour(c: vec3<f32>) -> vec3<f32> {
     let l = grade_luma(c);
     let least = min(c.r, min(c.g, c.b));
     let most = max(c.r, max(c.g, c.b));
+    if (l < 0.0 || l > 1.0) { return vec3<f32>(l); }
     var o = c;
     if (least < 0.0 && l - least > 0.0) {
         o = vec3<f32>(l) + (o - vec3<f32>(l)) * (l / (l - least));

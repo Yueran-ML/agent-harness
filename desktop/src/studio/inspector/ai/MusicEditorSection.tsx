@@ -142,6 +142,8 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
   const media = mediaOf(project, clip);
   const clock = clockOf(timeline);
   const [target, setTarget] = useState(clip.length);
+  const manual = useRef(false);
+  useEffect(() => { if (!manual.current) setTarget(clip.length); }, [clip.length]);
   const [draft, setDraft] = useState<string | null>(null);
   const [liveTrim, setLiveTrim] = useState(stored?.liveTrim ?? false);
   const [versions, setVersions] = useState<MusicVersions | null>(stored?.versions ?? null);
@@ -229,9 +231,13 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
   const replace = async (length: number, wanted: number, revision: number) => {
     setSending(true);
     const undone = await undoLast(bridge, session, revision, words.hint.studio.videoAi, onProblem);
-    if (undone !== null) own.current.add(undone);
     setSending(false);
+    if (undone === 'stale') {
+      setNote('The project changed after this version was applied, so another version cannot take its place.');
+      return;
+    }
     if (undone === null) return;
+    own.current.add(undone);
     setApplied(null);
     setVersions(null);
     askVersions(length, undone, wanted);
@@ -246,10 +252,8 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
     if (was !== null && was.revision !== null) {
       if (was.number === version.number) return;
       // Only the latest step is taken back: the one applied must still be it.
-      if (now.current.revision !== was.revision) {
-        setNote('The project changed after this version was applied, so another version cannot take its place.');
-        return;
-      }
+      // The engine validates the last undoable revision. An intervening
+      // background analysis may advance the project without adding an undo step.
       void replace(worked.length, version.number, was.revision);
       return;
     }
@@ -276,6 +280,7 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
   /** A trim with Live Trim on: the music worked out again for the clip's new length, and the version of the same number applied. */
   const trimmed = (length: number) => {
     if (music.running) music.cancel();
+    manual.current = false;
     setTarget(length);
     setDraft(null);
     adjust(length, now.current.number ?? 1);
@@ -333,6 +338,7 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
       setNote('Type the length as timecode.');
       return null;
     }
+    manual.current = frames !== clip.length;
     setTarget(frames);
     setDraft(null);
     setNote(null);
@@ -349,7 +355,7 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
     if (length !== null) adjust(length, 1);
   };
   const missing = hasBeats ? [] : missingFor(listed, 'music_edit');
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = (id?: string) => ctx.openSettings('ai', id);
   const pressed = applied?.number ?? null;
   /** What a version is said to be: its number, its length as timecode, and that it cuts the original's ending where it does. */
   const versionTitle = (version: MusicVersion) => [
@@ -378,7 +384,7 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
           data-test="music-editor-live-trim" />
       </span>
     </div>
-    {liveTrim && <p className="caption inspector-note">{hints['With Live Trim on, trimming the clip works the music out again for its new length.']}</p>}
+    {liveTrim && <p className="caption inspector-note">{hints['Live Trim updates the music for the new length while this section is open.']}</p>}
     <div className="inspector-actions">
       <button type="button" className="btn" disabled={locked || busy} onClick={press} data-test="music-editor-adjust">{labels.Adjust}</button>
     </div>

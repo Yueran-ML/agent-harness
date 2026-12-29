@@ -416,14 +416,7 @@ pub fn checked(mut preset: Preset) -> Result<Preset, Fault> {
 /// Write `bytes` to `path` whole: to a file beside it, then put in its place, the file beside it
 /// taken away where that fails.
 fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = PathBuf::from(part);
-    fs::write(&part, bytes)
-        .and_then(|()| fs::rename(&part, path))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&part);
-        })
+    crate::durable::write(path, bytes)
 }
 
 /// The file of the library that holds the user's preset `id`: `<root>/<id>.json`. An id is the
@@ -877,11 +870,9 @@ pub fn apply(preset: &Preset, project: &Project, timeline: &str) -> Result<Value
     let hdr =
         crate::managed::output_of_settings(&project.color).is_ok_and(|output| output.hdr.is_some());
     if hdr && settings.get("codec").and_then(Value::as_str) == Some("h264") {
-        return Err(Fault::params(
-            "an output of HDR (PQ or HLG) is exported as hevc or prores, in 10 bits: this preset \
-             writes h264",
-        )
-        .with_data(json!({"reason": "hdr_codec"})));
+        return Err(
+            Fault::params(crate::render::HDR_CODECS).with_data(json!({"reason": "hdr_codec"}))
+        );
     }
     as_asked(&settings, &preset.extension, timeline).map_err(|error| {
         refused(
@@ -908,6 +899,14 @@ pub fn apply(preset: &Preset, project: &Project, timeline: &str) -> Result<Value
             .and_then(Value::as_str)
             .unwrap_or("fit");
         let same_shape = width * of_height == height * of_width;
+        if scaling == "fit" && !same_shape {
+            warnings.push(json!({
+                "warning": "bars",
+                "message": format!("fitting {of_width}x{of_height} to {width}x{height} adds bars"),
+                "timeline": {"width": of_width, "height": of_height},
+                "size": {"width": width, "height": height},
+            }));
+        }
         if scaling == "fill" && !same_shape {
             warnings.push(json!({
                 "warning": "crop",
@@ -951,7 +950,7 @@ pub fn is_method(method: &str) -> bool {
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Nothing {}
+pub(crate) struct Nothing {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

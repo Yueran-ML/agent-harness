@@ -67,7 +67,7 @@ export interface Comparison {
 const OFF: Compared = { mode: 'off' };
 
 export function useComparison({ bridge, session, native, loaded, timeline, clips, current, frame, playing, comparedAt, chosen, stills, currentStill, onGo,
-  onProblem }: {
+  onProblem, onMissingReference }: {
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>;
   session: number;
   /** Whether the shell lays the engine's view over the viewer: only then is there a picture to drag on. */
@@ -82,7 +82,7 @@ export function useComparison({ bridge, session, native, loaded, timeline, clips
   playing: boolean;
   /** The frames that the references show for the frame shown, as the state of the transport tells them (`compared`): the `at` of an answer is stale once the playhead moves. */
   comparedAt?: readonly (number | null)[];
-  /** The clips chosen in the thumbnail timeline. */
+  /** The selected clips in the thumbnail timeline. */
   chosen: ReadonlySet<string>;
   /** The stills chosen in the Gallery, in its order, and the one chosen last. */
   stills: readonly string[];
@@ -90,6 +90,7 @@ export function useComparison({ bridge, session, native, loaded, timeline, clips
   /** Go to a clip, from a tile of Selected Clips (p. 3005): it is chosen, and the playhead goes to its first frame. */
   onGo: (clip: string) => void;
   onProblem: (failure: unknown) => void;
+  onMissingReference?: (mode: ReferenceMode) => void;
 }): Comparison {
   const [compared, setCompared] = useState<Compared>(OFF);
   const [wipe, setWipe] = useState<WipeSettings>(DEFAULT_WIPE);
@@ -105,17 +106,24 @@ export function useComparison({ bridge, session, native, loaded, timeline, clips
   const [splitShown, setSplitShown] = useState<{ selected: number; clips: (string | null)[] } | null>(null);
 
   const now = useRef({ bridge, compared, wipe, referenceMode, gang, splitMode, outline, timelineWipe, ganged, clips, current, frame, timeline, chosen, stills,
-    currentStill, onGo, onProblem, splitShown });
+    currentStill, onGo, onProblem, onMissingReference, splitShown });
   now.current = { bridge, compared, wipe, referenceMode, gang, splitMode, outline, timelineWipe, ganged, clips, current, frame, timeline, chosen, stills,
-    currentStill, onGo, onProblem, splitShown };
+    currentStill, onGo, onProblem, onMissingReference, splitShown };
 
   // One call at a time; of those asked meanwhile only the last is sent, so that a drag sends as fast as the engine answers.
   const sending = useRef(false);
+  const lastSent = useRef<'viewer.wipe' | 'viewer.split' | null>(null);
   const pending = useRef<{ method: 'viewer.wipe' | 'viewer.split'; params: Record<string, unknown> } | null>(null);
   const identity = JSON.stringify([session, timeline?.id, loaded]);
   const live = useRef({ identity, generation: 0 });
   if (live.current.identity !== identity) { live.current = { identity, generation: live.current.generation + 1 }; pending.current = null; }
-  useEffect(() => () => { live.current = { ...live.current, generation: live.current.generation + 1 }; pending.current = null; }, []);
+  useEffect(() => () => {
+    live.current = { ...live.current, generation: live.current.generation + 1 };
+    pending.current = null;
+    const method = lastSent.current;
+    lastSent.current = null;
+    if (method) void callEngine(bridge, method, { on: false }, { expectedSession: session }).catch(() => {});
+  }, [bridge, session, timeline?.id]);
   const context = useRef(session); context.current = session;
   const send = useCallback((method: 'viewer.wipe' | 'viewer.split', params: Record<string, unknown>) => {
     pending.current = { method, params };
@@ -128,7 +136,9 @@ export function useComparison({ bridge, session, native, loaded, timeline, clips
       const from = live.current;
       const expectedSession = context.current;
       try {
+        lastSent.current = asked.method;
         const answer = await callEngine(now.current.bridge, asked.method, asked.params, { expectedSession });
+        if (from === live.current && answer?.mode === 'off') lastSent.current = null;
         if (from === live.current && answer && typeof answer === 'object' && 'mode' in answer) setCompared(answer);
       } catch (failure) {
         if (from === live.current) now.current.onProblem(failure);
@@ -182,6 +192,7 @@ export function useComparison({ bridge, session, native, loaded, timeline, clips
     if (now.current.compared.mode === 'wipe') { off(); return; }
     const found = referenceNow();
     if (found !== null) sendWipe(now.current.wipe, found.reference, found.clip);
+    else now.current.onMissingReference?.(now.current.referenceMode);
   }, [off, referenceNow, sendWipe]);
 
   const wipeStill = useCallback((still: string) => {
@@ -242,7 +253,8 @@ export function useComparison({ bridge, session, native, loaded, timeline, clips
     if (now.current.compared.mode !== 'wipe') return;
     const found = referenceNow();
     if (found !== null) sendWipe(now.current.wipe, found.reference, found.clip);
-  }, [referenceNow, sendWipe]);
+    else { off(); now.current.onMissingReference?.(mode); }
+  }, [off, referenceNow, sendWipe]);
 
   const setGang = useCallback((on: boolean) => {
     const state = now.current;

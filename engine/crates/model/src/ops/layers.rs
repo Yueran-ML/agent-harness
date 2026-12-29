@@ -154,6 +154,9 @@ pub(super) fn set_layer(
         mut content,
     } = change;
     let (at, mut look) = current(project, photo)?;
+    if id == GRADE_LAYER && look.layers.is_empty() && visible.is_some() {
+        look.layers.push(Layer::grade());
+    }
     let (place_of, _) = find(&look.layers, id).ok_or_else(|| missing("layer", id))?;
     let old = look.layers[place_of].clone();
     // Of the grade layer, only whether it is shown is set.
@@ -206,6 +209,9 @@ pub(super) fn set_layer(
     swap(&mut layer.locked, locked);
     swap(&mut layer.mask, mask);
     swap(&mut layer.content, content);
+    if id == GRADE_LAYER && layer.visible && look.layers.len() == 1 {
+        look.layers.clear();
+    }
     put(project, at, look)?;
     Ok(inverse)
 }

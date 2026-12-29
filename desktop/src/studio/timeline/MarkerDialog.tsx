@@ -42,8 +42,8 @@ export function MarkerDialog({ shown, clock, clip, onDone, onRemove, onClose }: 
   /** The name of the clip that the marker is of; null for a marker of the timeline. */
   clip: string | null;
   /** Make the change; what is given back says why it could not be made. */
-  onDone: (change: MarkerChange) => string | null;
-  onRemove: () => void; onClose: () => void;
+  onDone: (change: MarkerChange) => string | null | Promise<string | null | false>;
+  onRemove: () => void | Promise<boolean>; onClose: () => void;
 }) {
   const words = useWords();
   const t = useMarkerText();
@@ -55,20 +55,24 @@ export function MarkerDialog({ shown, clock, clip, onDone, onRemove, onClose }: 
   const [note, setNote] = useState(shown.marker.note);
   const [color, setColor] = useState<MarkerColor>(shown.marker.color);
   const [problem, setProblem] = useState<string | null>(null);
-  const submit = (event?: FormEvent) => {
+  const [busy, setBusy] = useState(false);
+  const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     // What was not written anew is left as it is, to the tick: a marker of a clip is at a place of its source.
     const from = time.trim() === was.time ? undefined : enteredFrame(time, shown.from, clock);
     const span = duration.trim() === was.duration ? undefined : enteredDuration(duration, clock);
     if (from === null || span === null) { setProblem(t('This is not a timecode of this timeline')); return; }
-    const failed = onDone({ name: name.trim(), note, color, ...(from === undefined ? {} : { from }), ...(span === undefined ? {} : { span }) });
-    if (failed !== null) setProblem(failed);
+    if (busy) return;
+    setBusy(true);
+    const failed = await onDone({ name: name.trim(), note, color, ...(from === undefined ? {} : { from }), ...(span === undefined ? {} : { span }) });
+    setBusy(false);
+    if (failed !== null) setProblem(failed || words.hint.studio.edit.failed);
     else onClose();
   };
   return <Sheet title={t('Modify Marker')} onClose={onClose} foot={<>
-    <button type="button" className="btn btn-quiet marker-dialog-remove" onClick={() => { onRemove(); onClose(); }} data-test="marker-remove">{t('Remove Marker')}</button>
+    <button type="button" className="btn btn-quiet marker-dialog-remove" disabled={busy} onClick={async () => { setBusy(true); if (await onRemove() !== false) onClose(); else setProblem(words.hint.studio.edit.failed); setBusy(false); }} data-test="marker-remove">{t('Remove Marker')}</button>
     <button type="button" className="btn" onClick={onClose}>{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" onClick={() => submit()} data-test="marker-done">{t('Done')}</button>
+    <button type="button" className="btn btn-main" disabled={busy} onClick={() => void submit()} data-test="marker-done">{t('Done')}</button>
   </>}>
     <form className="marker-dialog" onSubmit={submit} data-test="marker-dialog" data-marker={shown.key}>
       <p className="caption marker-dialog-owner">{clip === null ? t('Timeline marker') : `${t('Clip marker')} · ${clip}`}</p>

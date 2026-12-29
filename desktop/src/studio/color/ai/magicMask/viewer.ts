@@ -185,6 +185,7 @@ export function useMaskTool(given: MaskToolGiven): Gesture | null {
   useEffect(() => {
     if (live === null) return undefined;
     const escape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopPropagation();
       drop();
@@ -219,7 +220,8 @@ export function overlayOf(placed: Placed, mask: Mask | null, frame: number, live
  * The marks of the mask over the viewer, sent whenever they change while the palette can mask the clip, and taken away once they are
  * not drawn any more (another page's marks are left as they are where this one drew none).
  */
-export function useMaskOverlay({ bridge, session, where, mask, frame, live, chosen }: {
+export function useMaskOverlay({ bridge, session, where, mask, frame, live, chosen, suspended }: {
+  suspended?: boolean;
   bridge: AiBridge; session: number; where: MaskWhere | null; mask: Mask | null; frame: number | null; live: Gesture | null; chosen: PlacedClick | null;
 }): void {
   const placed = where === null ? null : placedAt(where.clip, where.media, where.timeline.rate, [where.timeline.width, where.timeline.height], where.frame);
@@ -228,6 +230,7 @@ export function useMaskOverlay({ bridge, session, where, mask, frame, live, chos
   const drew = useRef(false);
   useEffect(() => {
     if (session <= 0) return;
+    if (suspended) { drew.current = false; return; }
     if (written === '') {
       if (!drew.current) return;
       drew.current = false;
@@ -236,7 +239,7 @@ export function useMaskOverlay({ bridge, session, where, mask, frame, live, chos
     }
     drew.current = true;
     void callEngine(bridge, 'view.overlay', { monitor: 'timeline', overlay: JSON.parse(written) as ViewOverlay }, { expectedSession: session }).catch(() => {});
-  }, [bridge, session, written]);
+  }, [bridge, session, written, suspended]);
   useEffect(() => () => {
     if (!drew.current) return;
     drew.current = false;

@@ -81,13 +81,20 @@ async fn connection(engine: Arc<Engine>, stream: Stream) {
     let (queue, queued) = queue::queue(engine.limits);
     let writer = tokio::spawn(write(Arc::clone(&stream), queued, stopped.clone()));
     let mut connection = Connection::new(id, queue, stop.clone());
-    let end = read(&engine, &mut connection, &stream, stopped).await;
-    if let End::Full = end {
-        session::log_kicked(id, connection.kind(), engine.limits);
-    }
+    // Keep cleanup outside the request task. Even a panicking handler must
+    // release its subscriptions, close its writer and wake the waiting client.
+    let reader_engine = Arc::clone(&engine);
+    let reader_stream = Arc::clone(&stream);
+    let reader = tokio::spawn(async move {
+        let end = read(&reader_engine, &mut connection, &reader_stream, stopped).await;
+        if let End::Full = end {
+            session::log_kicked(id, connection.kind(), reader_engine.limits);
+        }
+        end
+    });
+    let end = reader.await.unwrap_or(End::Stopped);
     // No more is queued for it: once what is queued is written, the writer ends.
     engine.leave(id).await;
-    drop(connection);
     let mut writer = writer;
     if !matches!(end, End::Closed) || tokio::time::timeout(DRAIN, &mut writer).await.is_err() {
         let _ = stop.send(true);
@@ -112,7 +119,7 @@ fn close(stream: Arc<Stream>) {
 /// Read requests from a connection and answer them, in the order in which they come, until it
 /// ends.
 async fn read(
-    engine: &Engine,
+    engine: &Arc<Engine>,
     connection: &mut Connection,
     stream: &Stream,
     mut stopped: watch::Receiver<bool>,

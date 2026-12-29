@@ -106,6 +106,7 @@ console.log(`Packaging the application in ${folder}`);
 await packager({
   dir: desktop, out: output, name: 'Clavilux', executableName: 'Clavilux',
   platform: process.platform, arch: system.arch, electronVersion: electron.version,
+  appCopyright: 'Copyright (c) 2026 Yueran Ma',
   appVersion: manifest.version, buildVersion: manifest.version,
   icon: path.join(desktop, 'electron', system.icon),
   appBundleId: 'dev.clavilux.desktop', appCategoryType: 'public.app-category.developer-tools',

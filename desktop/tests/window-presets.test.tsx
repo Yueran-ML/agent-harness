@@ -117,7 +117,7 @@ describe('The option menu of window presets (RM20 p. 3199)', () => {
     expect(h.sent('window_presets.delete')).toEqual([{ preset: 'wp1' }]);
     expect(screen.queryByRole('dialog')).toBeNull();
     h.tell({ kind: 'notification', method: 'window_presets.changed', params: {} });
-    await waitFor(() => expect(h.sent('window_presets.list')).toHaveLength(2));
+    await waitFor(() => expect(h.sent('window_presets.list')).toHaveLength(4));
   });
 
   it('has no node to save or recall onto while the palette shows a default node that is not made yet', () => {

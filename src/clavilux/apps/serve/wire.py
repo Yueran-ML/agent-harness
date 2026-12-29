@@ -26,14 +26,15 @@ makes the interpreter end with a fatal error.
 
 import asyncio
 import contextlib
+import logging
 import os
 import queue
 import sys
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Final, Protocol
 
-from clavilux.apps.serve.rpc import on_the_wire
+from clavilux.apps.serve.rpc import on_the_wire, text, told
 from clavilux.kernel import ServiceKey
 
 __all__ = ["MAX_LINE_BYTES", "MAX_UNSENT_BYTES", "WIRE", "Wire", "keep", "over", "taken"]
@@ -72,6 +73,49 @@ class Wire(Protocol):
         ...
 
 
+class Notices(logging.Handler):
+    """Keep actionable startup warnings until initialize has been answered."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self._loop = asyncio.get_running_loop()
+        self._pending: list[str] = []
+        self._send: Callable[[str], None] | None = None
+
+    def emit(self, record: logging.LogRecord) -> None:
+        # Never forward raw subprocess output, hook commands or network exceptions.
+        if record.name == "clavilux.mcp.server.connection":
+            message = "An MCP server reported a problem. See /mcp for connection details."
+        elif record.name == "clavilux.hooks" and record.msg != "%s":
+            message = "A hook reported a problem. Review your hook settings and service log."
+        elif record.name in {
+            "clavilux.skills",
+            "clavilux.hooks",
+            "clavilux.permissions",
+            "clavilux.checkpoints",
+            "clavilux.schedules",
+        }:
+            message = record.getMessage()[:1500]
+        else:
+            return
+        with contextlib.suppress(RuntimeError):
+            self._loop.call_soon_threadsafe(self._notice, message)
+
+    def _notice(self, message: str) -> None:
+        if self._send is not None:
+            self._send(told("service.notice", text({"message": message})))
+        elif len(self._pending) < 32 and message not in self._pending:
+            self._pending.append(message)
+
+    def start(self, send: Callable[[str], None]) -> None:
+        """Connect the desktop transport after the handshake."""
+        self._send = send
+        for message in self._pending:
+            self._notice(message)
+        self._pending.clear()
+
+
+NOTICES = ServiceKey[Notices]("serve/notices")
 WIRE = ServiceKey[Wire]("serve/wire")
 """The wire of the service process. A test provides one. Otherwise the process takes its own."""
 

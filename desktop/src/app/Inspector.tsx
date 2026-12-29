@@ -94,7 +94,17 @@ export function Inspector({ workspace, tab, onTab, onClose, locale }: {
 }) {
   const words = useWords();
   // In a narrow window the panel lies over what is beside it.
-  useOverlay(useNarrow());
+  const narrow = useNarrow();
+  useOverlay(narrow);
+  useEffect(() => {
+    if (!narrow) return;
+    const panel = document.getElementById('task-inspector');
+    if (!panel?.parentElement) return;
+    const others = Array.from(panel.parentElement.children).filter((item): item is HTMLElement =>
+      item instanceof HTMLElement && item !== panel && !item.inert && !item.matches('dialog,.inspector-dismiss'));
+    for (const item of others) item.inert = true;
+    return () => { for (const item of others) item.inert = false; };
+  }, [narrow]);
   const changes = changesOf(workspace);
   const names = { changes: words.label.changes, details: words.label.details };
   // The keyboard goes to the tab that the panel opens at, and back to what opened the panel when it
@@ -111,7 +121,28 @@ export function Inspector({ workspace, tab, onTab, onClose, locale }: {
       (before?.isConnected ? before : named(before?.dataset.test) ?? named(opener))?.focus();
     };
   }, []);
-  return <aside className="inspector" aria-label={names[tab]} data-test="inspector">
+  return <>
+    {narrow && <div className="inspector-dismiss" aria-hidden="true" onClick={onClose} />}
+    <aside id="task-inspector" className="inspector" aria-label={names[tab]} data-test="inspector"
+      role={narrow ? 'dialog' : undefined} aria-modal={narrow || undefined}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          event.preventDefault();
+          onClose();
+        }
+        if (narrow && event.key === 'Tab') {
+          const stops = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:enabled, a[href], input:enabled, summary, [tabindex="0"]'
+          )).filter(item => item.tabIndex >= 0 && !item.closest('[hidden]'));
+          const first = stops[0], last = stops[stops.length - 1];
+          if (event.target === (event.shiftKey ? first : last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }
+      }}>
     <div className="inspector-head">
       {/* Tabs as a keyboard knows them: one of them takes the Tab key, and the arrows go from one to the other. */}
       <div
@@ -147,5 +178,6 @@ export function Inspector({ workspace, tab, onTab, onClose, locale }: {
         : changes.length === 0 ? <p className="caption inspector-none">{words.hint.noChanges}</p>
           : <div className="steps">{changes.map(item => <ToolRow key={item.id} item={item} />)}</div>}
     </div>
-  </aside>;
+    </aside>
+  </>;
 }

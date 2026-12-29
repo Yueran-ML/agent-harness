@@ -471,6 +471,7 @@ struct Warp {
 /// What an element is read within.
 #[derive(Clone, Debug)]
 struct Scope {
+    enabled: bool,
     /// The lane that it lies on, from the primary storyline.
     lane: i64,
     /// The times of the timeline that what holds it shows: all of them, where nothing does.
@@ -633,6 +634,19 @@ impl<'a> Reader<'a> {
     /// Note the children of an item that are neither read nor known to be of no account: an
     /// effect by its name and that of the item, and anything else once for each element.
     fn others(&mut self, node: Xml<'a>) {
+        if node.attribute("srcCh").is_some()
+            || node
+                .children()
+                .any(|child| matches!(name_of(child), "audio-channel-source" | "audio-role-source"))
+        {
+            self.note(
+                NoteKind::Channels,
+                format!(
+                    "the channel routing of {} is not imported",
+                    node.attribute("name").unwrap_or("a clip")
+                ),
+            );
+        }
         let strange: Vec<Xml<'a>> = node
             .children()
             .filter(|child| {
@@ -727,7 +741,7 @@ impl<'a> Reader<'a> {
             ..Media::named(
                 format!("m{}", index + 1),
                 asset.attribute("name").unwrap_or("Media"),
-                path,
+                crate::otio::path_of_url(path),
             )
         });
         self.begins.push(begins);
@@ -781,7 +795,7 @@ impl<'a> Reader<'a> {
                 if (first..first.saturating_add(length)).contains(&frame) {
                     own.push(self.marker(marker, frame - first));
                 }
-            } else if frame >= 0 {
+            } else if frame >= 0 && (first..first.saturating_add(length)).contains(&frame) {
                 let made = self.marker(marker, frame);
                 self.markers.push(made);
             }
@@ -845,8 +859,19 @@ impl<'a> Reader<'a> {
         first: Seconds,
         scale: Option<u32>,
     ) -> (Option<Transform>, Option<Crop>, Option<String>) {
-        let moved = child(node, "adjust-transform");
-        let blend = child(node, "adjust-blend");
+        let enabled = |adjust: &Xml<'a>| adjust.attribute("enabled") != Some("0");
+        let moved = child(node, "adjust-transform").filter(enabled);
+        let blend = child(node, "adjust-blend").filter(enabled);
+        if moved
+            .and_then(|adjust| adjust.attribute("anchor"))
+            .and_then(pair)
+            .is_some_and(|(x, y)| x != 0.0 || y != 0.0)
+        {
+            self.note(
+                NoteKind::Transform,
+                "the non-centre transform anchor is not imported".into(),
+            );
+        }
         // The keys of a setting of two numbers, of which `pick` takes one, and of one.
         let two = |adjust: Option<Xml<'a>>, name: &str, pick: fn((f64, f64)) -> f64| {
             let keys = adjust.map_or_else(Vec::new, |adjust| Self::keys_of(adjust, name));
@@ -908,27 +933,31 @@ impl<'a> Reader<'a> {
             opacity: Keyed::fixed(1.0),
         };
         let transform = (transform != as_it_is).then_some(transform);
-        let crop = child(node, "adjust-crop").and_then(|adjust| {
-            let Some(trim) = child(adjust, "trim-rect") else {
-                let reason = format!(
-                    "the crop of the clip {} is not a trim: it is not read",
-                    node.attribute("name").unwrap_or("")
-                );
-                self.note(NoteKind::Crop, reason);
-                return None;
-            };
-            let edge = |name: &str| {
-                let hundredths = trim.attribute(name).and_then(real).unwrap_or(0.0);
-                Keyed::fixed(hundredths / 100.0)
-            };
-            Some(Crop {
-                left: edge("left"),
-                right: edge("right"),
-                top: edge("top"),
-                bottom: edge("bottom"),
-                softness: Keyed::fixed(0.0),
-            })
-        });
+        let crop = child(node, "adjust-crop")
+            .filter(enabled)
+            .and_then(|adjust| {
+                let Some(trim) = child(adjust, "trim-rect")
+                    .filter(|_| adjust.attribute("mode").is_none_or(|mode| mode == "trim"))
+                else {
+                    let reason = format!(
+                        "the crop of the clip {} is not a trim: it is not read",
+                        node.attribute("name").unwrap_or("")
+                    );
+                    self.note(NoteKind::Crop, reason);
+                    return None;
+                };
+                let edge = |name: &str| {
+                    let hundredths = trim.attribute(name).and_then(real).unwrap_or(0.0);
+                    Keyed::fixed(hundredths / 100.0)
+                };
+                Some(Crop {
+                    left: edge("left"),
+                    right: edge("right"),
+                    top: edge("top"),
+                    bottom: edge("bottom"),
+                    softness: Keyed::fixed(0.0),
+                })
+            });
         let mode = fixed(blend, "mode")
             .and_then(|mode| mode.trim().parse::<u32>().ok())
             .filter(|mode| *mode != 0);
@@ -954,7 +983,8 @@ impl<'a> Reader<'a> {
         first: Seconds,
         scale: Option<u32>,
     ) -> Option<Keyed> {
-        let adjust = child(node, "adjust-volume")?;
+        let adjust =
+            child(node, "adjust-volume").filter(|item| item.attribute("enabled") != Some("0"))?;
         let keys: Vec<(Seconds, f64)> = Self::keys_of(adjust, "amount")
             .into_iter()
             .filter_map(|(time, said)| Some((place(time), decibels(said)?)))
@@ -1024,6 +1054,7 @@ impl<'a> Reader<'a> {
             audio && found.audio.is_some(),
         );
         let scale = found.duration.map(|duration| duration.scale);
+        let still = found.video.is_some_and(|v| v.still);
         let begins = self.begins[index];
         if !video && !audio {
             return;
@@ -1099,14 +1130,24 @@ impl<'a> Reader<'a> {
             Content::Media { media: id, range },
         );
         made.timing = timing;
-        made.enabled = node.attribute("enabled") != Some("0");
+        made.enabled = scope.enabled && node.attribute("enabled") != Some("0");
         if shown_by != of_media {
             made.own_name = Some(shown_by.to_owned());
         }
         let markers = self.markers_of(node, (at, start), (first, length), true);
         // A key is at a time of the clip's own: the place of the source that is shown then.
-        let place = |time: Seconds| path_at(&points, at.plus(time.minus(start))).minus(begins);
-        let begun = path_at(&points, from).minus(begins);
+        let place = |time: Seconds| {
+            if still {
+                time.minus(start)
+            } else {
+                path_at(&points, at.plus(time.minus(start))).minus(begins)
+            }
+        };
+        let begun = if still {
+            from.minus(at)
+        } else {
+            path_at(&points, from).minus(begins)
+        };
         let link = (video && audio).then(|| self.fresh(1, 'l'));
         if video {
             let (transform, crop, composite) = self.picture_of(node, &place, begun, scale);
@@ -1181,7 +1222,7 @@ impl<'a> Reader<'a> {
             .unwrap_or(said)
             .to_owned();
         let mut clip = Clip::new(self.fresh(0, 'c'), name, length, content);
-        clip.enabled = node.attribute("enabled") != Some("0");
+        clip.enabled = scope.enabled && node.attribute("enabled") != Some("0");
         clip.markers = self.markers_of(node, (at, start), (first, length), true);
         if class == Class::Video {
             // A clip with no source counts its keys from its first frame.
@@ -1224,6 +1265,7 @@ impl<'a> Reader<'a> {
             // those alone: `element` counts them.
             let of_one = matches!(name_of(child), "audio" | "video");
             let inner = Scope {
+                enabled: scope.enabled && node.attribute("enabled") != Some("0"),
                 lane: scope.lane.saturating_add(lane_of(child)),
                 warp: scope.warp.as_ref().filter(|_| of_one).cloned(),
                 ..*scope
@@ -1237,8 +1279,15 @@ impl<'a> Reader<'a> {
     /// marker on the first that shows its frame, and left out where none does, as a marker
     /// of a clip that the clip does not show is; a chapter marker on the timeline; and each
     /// setting on every clip that has none of its own.
-    fn settle(&mut self, node: Xml<'a>, (at, start): (Seconds, Seconds), own: &[usize]) {
+    fn settle(
+        &mut self,
+        node: Xml<'a>,
+        (at, start): (Seconds, Seconds),
+        own: &[usize],
+        scope: &Scope,
+    ) {
         let rate = self.rate;
+        let (from, to) = within((at, at.plus(time_of(node, "duration"))), scope.window);
         let marks: Vec<Xml<'a>> = node
             .children()
             .filter(|child| is_named(*child, "marker") || is_named(*child, "chapter-marker"))
@@ -1252,6 +1301,9 @@ impl<'a> Reader<'a> {
                 return;
             }
             let frame = at.plus(time_of(marker, "start").minus(start)).frames(rate);
+            if frame < from.frames(rate).max(0) || frame >= to.frames(rate) {
+                continue;
+            }
             let made = self.marker(marker, frame);
             if !is_named(marker, "marker") {
                 if frame >= 0 {
@@ -1283,12 +1335,24 @@ impl<'a> Reader<'a> {
                 &mut transform.rotation,
                 &mut transform.opacity,
             ];
+            if settings.iter().any(|setting| !setting.keys.is_empty()) {
+                self.note(
+                    NoteKind::Transform,
+                    "container transform keyframes are flattened at its start".into(),
+                );
+            }
             for setting in settings {
                 setting.keys.clear();
             }
         }
         let mut level = Self::level_of(node, &still, Seconds::ZERO, None);
         if let Some(level) = &mut level {
+            if !level.keys.is_empty() {
+                self.note(
+                    NoteKind::ClipSound,
+                    "container volume keyframes are flattened at its start".into(),
+                );
+            }
             level.keys.clear();
         }
         for index in own {
@@ -1333,7 +1397,20 @@ impl<'a> Reader<'a> {
             return;
         }
         let (video, audio) = Self::enabled(node, scope);
-        let warp = time_map(node).map(|(points, _)| Warp { points, at, start });
+        let conform = self.conformed(node);
+        let warp = time_map(node)
+            .map(|(points, _)| points)
+            .or_else(|| {
+                conform.map(|_| vec![(start, start), (start.plus(lasts), start.plus(lasts))])
+            })
+            .map(|mut points| {
+                if let Some(speed) = conform {
+                    for (_, value) in &mut points {
+                        *value = start.plus(value.minus(start).times(speed));
+                    }
+                }
+                Warp { points, at, start }
+            });
         if warp.is_some() && scope.warp.is_some() {
             let reason = format!(
                 "the clip {name} has a speed within a clip that has one: its own speed alone is \
@@ -1342,6 +1419,7 @@ impl<'a> Reader<'a> {
             self.note(NoteKind::Effect, reason);
         }
         let inside = Scope {
+            enabled: scope.enabled && node.attribute("enabled") != Some("0"),
             lane: scope.lane,
             window: Some(within((at, at.plus(lasts)), scope.window)),
             video,
@@ -1376,6 +1454,7 @@ impl<'a> Reader<'a> {
                 Scope {
                     lane: scope.lane.saturating_add(lane),
                     warp: None,
+                    enabled: inside.enabled,
                     ..*scope
                 }
             };
@@ -1385,7 +1464,7 @@ impl<'a> Reader<'a> {
                 own.extend(before..self.placed.len());
             }
         }
-        self.settle(node, (at, start), &own);
+        self.settle(node, (at, start), &own, scope);
         // The name of the clip is the name of what it holds of a file, which has none. It is
         // copied twice for each.
         if !self.takes(0, (2 * name.len()).saturating_mul(own.len())) {
@@ -1431,13 +1510,14 @@ impl<'a> Reader<'a> {
             return;
         }
         let mut reason = format!("the compound clip {name} is laid flat");
-        if time_map(node).is_some() {
+        if time_map(node).is_some() || self.conformed(node).is_some() {
             reason.push_str(", and its speed is not read");
         }
         self.note(NoteKind::Nested, reason);
         let from = self.placed.len();
         let (video, audio) = Self::enabled(node, scope);
         let inside = Scope {
+            enabled: scope.enabled && node.attribute("enabled") != Some("0"),
             lane: scope.lane,
             window: Some(within((at, at.plus(lasts)), scope.window)),
             video,
@@ -1451,7 +1531,7 @@ impl<'a> Reader<'a> {
         self.storyline(&items, at.minus(start), &inside);
         let own: Vec<usize> = (from..self.placed.len()).collect();
         self.anchored(node, (at, start), scope);
-        self.settle(node, (at, start), &own);
+        self.settle(node, (at, start), &own, scope);
     }
 
     /// The multicam clip of the `media` `id`, read once ([`Reader::read_multicam`]): its place
@@ -1505,6 +1585,7 @@ impl<'a> Reader<'a> {
         let joins = std::mem::take(&mut self.joins);
         let markers = std::mem::take(&mut self.markers);
         let scope = Scope {
+            enabled: true,
             lane: 0,
             window: None,
             video: true,
@@ -1694,6 +1775,22 @@ impl<'a> Reader<'a> {
             .filter(|name| !name.is_empty())
             .unwrap_or(of_multicam.as_str())
             .to_owned();
+        let selected = |angle: &Option<String>, kind: &str| {
+            children(node, "mc-source").find(|source| {
+                let enabled = source.attribute("srcEnable").unwrap_or("all");
+                angle.is_some()
+                    && source.attribute("angleID") == angle.as_deref()
+                    && (enabled == "all" || enabled == kind)
+            })
+        };
+        let video_source = selected(&seen, "video");
+        let audio_source = selected(&heard, "audio");
+        for source in video_source
+            .into_iter()
+            .chain(audio_source.filter(|source| Some(*source) != video_source))
+        {
+            self.others(source);
+        }
         let content = Content::Multicam {
             multicam: id,
             range,
@@ -1702,7 +1799,7 @@ impl<'a> Reader<'a> {
         };
         let mut made = Clip::new(String::new(), name.clone(), length, content);
         made.timing = timing;
-        made.enabled = node.attribute("enabled") != Some("0");
+        made.enabled = scope.enabled && node.attribute("enabled") != Some("0");
         if name != of_multicam {
             made.own_name = Some(name);
         }
@@ -1712,7 +1809,17 @@ impl<'a> Reader<'a> {
         let begun = from.minus(at);
         let link = (video && audio).then(|| self.fresh(1, 'l'));
         if video {
-            let (transform, crop, composite) = self.picture_of(node, &place, begun, None);
+            let (mut transform, mut crop, mut composite) =
+                self.picture_of(node, &place, begun, None);
+            if let Some(source) = video_source {
+                let (moved, cut, blend) = self.picture_of(source, &place, begun, None);
+                if (transform.is_some() && moved.is_some()) || (crop.is_some() && cut.is_some()) {
+                    self.note(NoteKind::Transform, "multicam source adjustments overlap clip adjustments. Clip settings take precedence".into());
+                }
+                transform = transform.or(moved);
+                crop = crop.or(cut);
+                composite = composite.or(blend);
+            }
             let clip = Clip {
                 id: self.fresh(0, 'c'),
                 link: link.clone(),
@@ -1735,7 +1842,9 @@ impl<'a> Reader<'a> {
                 id: self.fresh(0, 'c'),
                 link,
                 markers: if video { vec![] } else { markers },
-                level: Self::level_of(node, &place, begun, None),
+                level: Self::level_of(node, &place, begun, None).or_else(|| {
+                    audio_source.and_then(|source| Self::level_of(source, &place, begun, None))
+                }),
                 ..made
             };
             self.put(Placed {
@@ -1814,6 +1923,7 @@ impl<'a> Reader<'a> {
                 return;
             }
             let inside = Scope {
+                enabled: scope.enabled && node.attribute("enabled") != Some("0"),
                 lane: scope.lane,
                 window,
                 video,
@@ -1832,7 +1942,7 @@ impl<'a> Reader<'a> {
         }
         let own: Vec<usize> = (from..self.placed.len()).collect();
         self.anchored(node, (at, start), scope);
-        self.settle(node, (at, start), &own);
+        self.settle(node, (at, start), &own, scope);
     }
 
     /// The items of a storyline, whose time 0 is the time `zero` of the timeline: each where
@@ -1907,6 +2017,24 @@ impl<'a> Reader<'a> {
         }
     }
 
+    fn gap(
+        &mut self,
+        node: Xml<'a>,
+        (at, start, lasts): (Seconds, Seconds, Seconds),
+        scope: &Scope,
+    ) {
+        let (from, to) = within((at, at.plus(lasts)), scope.window);
+        let first = from.frames(self.rate);
+        self.markers_of(
+            node,
+            (at, start),
+            (first, to.frames(self.rate) - first),
+            false,
+        );
+        self.anchored(node, (at, start), scope);
+        self.others(node);
+    }
+
     /// An element of a storyline, or one connected to an item of one, which begins at the
     /// time `at` of the timeline.
     fn element(&mut self, node: Xml<'a>, at: Seconds, scope: &Scope) {
@@ -1924,14 +2052,39 @@ impl<'a> Reader<'a> {
         let lasts = time_of(node, "duration");
         let lies = (at, start, lasts);
         match name_of(node) {
-            "gap" => {
-                // The markers of a gap are of nothing but the timeline.
-                self.markers_of(node, (at, start), (0, 0), false);
-                self.anchored(node, (at, start), scope);
-                self.others(node);
-            }
+            "gap" => self.gap(node, lies, scope),
             "asset-clip" => {
-                self.leaf(node, lies, scope, Self::enabled(node, scope));
+                let (video, audio) = Self::enabled(node, scope);
+                if audio
+                    && (node.attribute("audioStart").is_some()
+                        || node.attribute("audioDuration").is_some())
+                {
+                    let sound_in = node
+                        .attribute("audioStart")
+                        .map_or(start, |_| time_of(node, "audioStart"));
+                    let sound_length = node
+                        .attribute("audioDuration")
+                        .map_or(lasts, |_| time_of(node, "audioDuration"));
+                    let sound_at = at.plus(sound_in.minus(start));
+                    let first = self.placed.len();
+                    if video {
+                        self.leaf(node, lies, scope, (true, false));
+                    }
+                    self.leaf(
+                        node,
+                        (sound_at, sound_in, sound_length),
+                        scope,
+                        (false, true),
+                    );
+                    if self.placed.len() == first + 2 {
+                        let link = self.fresh(1, 'l');
+                        self.placed[first].clip.link = Some(link.clone());
+                        self.placed[first + 1].clip.link = Some(link);
+                        self.placed[first + 1].clip.markers.clear();
+                    }
+                } else {
+                    self.leaf(node, lies, scope, (video, audio));
+                }
                 self.anchored(node, (at, start), scope);
             }
             "video" => {
@@ -1943,6 +2096,15 @@ impl<'a> Reader<'a> {
                 self.anchored(node, (at, start), scope);
             }
             "title" => {
+                if node
+                    .children()
+                    .any(|child| matches!(name_of(child), "param" | "text-style-def"))
+                {
+                    self.note(
+                        NoteKind::TitleStyle,
+                        "title parameters and style definitions are not imported".into(),
+                    );
+                }
                 let content = Content::Title {
                     text: Self::text_of(node),
                 };
@@ -2033,7 +2195,7 @@ impl<'a> Reader<'a> {
                 };
                 let (class, lane) = (first.class, first.lane);
                 // The language of captions is what their role ends with: `iTT.en`.
-                let language = first
+                let mut language = first
                     .role
                     .rsplit_once('.')
                     .map_or("", |(_, language)| language)
@@ -2045,6 +2207,31 @@ impl<'a> Reader<'a> {
                 };
                 *count += 1;
                 let id = format!("{letter}{count}");
+                let enabled = kind != TrackKind::Subtitle || *count == 1;
+                if !enabled {
+                    self.note(
+                        NoteKind::Subtitle,
+                        format!("subtitle track {id} imported disabled; only one may be visible"),
+                    );
+                }
+                if kind == TrackKind::Subtitle && !language.is_empty() {
+                    let mut parts = language.split('-');
+                    let code = parts.next().unwrap_or_default();
+                    if language.len() > 35
+                        || !(2..=3).contains(&code.len())
+                        || !code.bytes().all(|b| b.is_ascii_alphabetic())
+                        || !parts.all(|p| {
+                            (1..=8).contains(&p.len())
+                                && p.bytes().all(|b| b.is_ascii_alphanumeric())
+                        })
+                    {
+                        self.note(
+                            NoteKind::Subtitle,
+                            format!("invalid caption language {language:?} on {id} omitted"),
+                        );
+                        language.clear();
+                    }
+                }
                 let mut items = vec![];
                 let mut end = 0_i64;
                 let mut row = row.into_iter().peekable();
@@ -2090,7 +2277,7 @@ impl<'a> Reader<'a> {
                     id: id.clone(),
                     kind,
                     name: id,
-                    enabled: true,
+                    enabled,
                     locked: false,
                     language,
                     items,
@@ -2257,6 +2444,7 @@ fn standard(root: Xml<'_>, most: Load) -> Result<Timeline, FcpxmlError> {
         .min()
         .unwrap_or(Seconds::ZERO);
     let scope = Scope {
+        enabled: true,
         lane: 0,
         window: None,
         video: true,
@@ -2483,7 +2671,8 @@ mod tests {
             let changed = text.replace("name=\"Gap\"", "name=\"Room\"");
             if changed != text {
                 let read = import(&changed).unwrap();
-                assert!(read.notes[0].reason.contains("was changed"));
+                assert_eq!(read.notes.last().unwrap().kind, NoteKind::Unknown);
+                assert!(read.notes.last().unwrap().reason.contains("was changed"));
             }
         }
     }
@@ -2494,8 +2683,8 @@ mod tests {
         // The file of the cut, with its gaps named otherwise: no longer what the studio wrote.
         let text = export(&cut()).text.replace("name=\"Gap\"", "name=\"Room\"");
         let timeline = import(&text).unwrap();
-        assert_eq!(kinds(&timeline), ["unknown"]);
-        assert!(timeline.notes[0].reason.contains("was changed"));
+        assert_eq!(kinds(&timeline), ["title_style", "unknown"]);
+        assert!(timeline.notes[1].reason.contains("was changed"));
         assert_eq!(
             (timeline.id.as_str(), timeline.name.as_str()),
             ("t1", "Timeline 1")
@@ -2615,7 +2804,7 @@ mod tests {
         };
         assert_eq!(
             (media.id.as_str(), media.name.as_str(), media.path.as_str()),
-            ("m1", "talk.mp4", "file:///C:/media/talk.mp4")
+            ("m1", "talk.mp4", "C:/media/talk.mp4")
         );
         assert_eq!(
             media.duration,
@@ -2718,7 +2907,8 @@ mod tests {
             text.find("-->").unwrap() + "-->".len(),
         );
         let read = import(&format!("{}{}", &text[..before], &text[after..])).unwrap();
-        assert_eq!(kinds(&read), Vec::<&str>::new());
+        assert_eq!(kinds(&read), ["title_style"]);
+        assert!(read.notes[0].reason.contains("style definitions"));
         // The chapter markers are the markers of the timeline, which have no colour there.
         assert_eq!(
             marked(&read.markers),
@@ -2868,6 +3058,13 @@ mod tests {
 "#;
 
     #[test]
+    fn a_local_file_url_is_decoded_once_even_when_the_name_looks_escaped() {
+        let xml = FOREIGN.replace("file:///b.mov", "file:///a%20b%2520c.mov");
+        let timeline = import(&xml).unwrap();
+        assert_eq!(timeline.media[1].path, "/a b%20c.mov");
+    }
+
+    #[test]
     #[allow(clippy::too_many_lines)]
     fn a_file_of_final_cut_is_read_by_its_storylines_and_its_lanes() {
         let timeline = import(FOREIGN).unwrap();
@@ -2876,9 +3073,13 @@ mod tests {
         assert_eq!((timeline.start, timeline.drop_frame), (90000, false));
         // What was passed over and what was laid flat is told: the element that is no
         // FCPXML, the compound clip and the audition.
-        assert_eq!(kinds(&timeline), ["unknown", "nested", "nested"]);
+        assert_eq!(
+            kinds(&timeline),
+            ["unknown", "title_style", "nested", "nested"]
+        );
         assert!(timeline.notes[0].reason.contains("<mystery>"));
-        assert!(timeline.notes[2].reason.contains("the audition"));
+        assert!(timeline.notes[1].reason.contains("title parameters"));
+        assert!(timeline.notes[3].reason.contains("the audition"));
         // The picture of the primary storyline and of the lane above it, and the sound of
         // the primary storyline and of the lane below it.
         assert_eq!(ids(&timeline), ["V1", "V2", "A1", "A2"]);
@@ -2911,8 +3112,8 @@ mod tests {
         assert_eq!(
             media,
             [
-                ("m1", "A001", "file:///Volumes/Card/A001.mov", Some(90000)),
-                ("m2", "B", "file:///b.mov", None),
+                ("m1", "A001", "/Volumes/Card/A001.mov", Some(90000)),
+                ("m2", "B", "/b.mov", None),
             ]
         );
         assert_eq!(timeline.media[0].reel.as_deref(), Some("A001"));

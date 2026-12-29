@@ -789,7 +789,8 @@ fn a_copy_takes_what_is_selected_of_a_layer_and_its_cut_leaves_the_rest() {
         }),
         ..look
     };
-    assert_eq!(reason(&elsewhere, "y1", false), Some(json!("empty")));
+    assert_eq!(reason(&elsewhere, "y1", false), Some(json!("empty_layer")));
+    assert_eq!(reason(&elsewhere, "y1", true), Some(json!("empty_layer")));
 }
 
 #[test]

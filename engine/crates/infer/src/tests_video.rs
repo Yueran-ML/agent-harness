@@ -701,8 +701,11 @@ fn an_entry_whose_files_name_devices_is_judged_for_the_device_in_force_and_told_
             gpu: State::Unpinned
         })
     );
-    // The card wanted (and no library loaded): it is judged for the card.
+    // Requesting an unavailable runtime leaves the CPU in force. Once the
+    // GPU runtime exists, its missing model file must be reported.
     assert_eq!(runtime.set_wanted(Device::Gpu), Ok(false));
+    assert_eq!(runtime.status("split").unwrap().state, State::Imported);
+    install_card_library(&runtime, dir.path());
     assert_eq!(runtime.status("split").unwrap().state, State::Unpinned);
 }
 

@@ -843,6 +843,9 @@ class SavedWorkflows:
                 f"was agreed to. Write workflow({name!r}) in the script, or run it with the "
                 "tool workflow and its name."
             )
+        for broken in found.invalid:
+            if broken.file.name == name + SUFFIX or broken.file.name == name:
+                raise NotSaved(f"Invalid workflow {name!r} in {broken.file}: {broken.reason}")
         there = ", ".join(found.workflows) or "none"
         raise NotSaved(
             f"There is no saved workflow named {name!r}. The saved workflows are: {there}."

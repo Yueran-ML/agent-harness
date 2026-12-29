@@ -46,6 +46,13 @@
   margin-bottom: var(--s3);
 }
 
+.project-settings-panel .project-settings-problem {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ink-1);
+  padding: var(--s1);
+}
 .project-settings-problem {
   margin: 0;
   color: var(--bad);
@@ -111,7 +118,7 @@
 
 /* A setting kept with the project that the engine does not do yet: greyed, and said so beside it. */
 .project-not-yet {
-  color: var(--moon-3);
+  color: var(--moon-2);
 }
 
 .project-check[data-not-yet] {

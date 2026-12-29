@@ -1,3 +1,4 @@
+import { useSetting } from './useSetting';
 import { useWords } from '../../../app/locale';
 import { useAiContext, type AiClipProps } from '../../ai/context';
 import type { MotionEstimation, MotionRange } from '../../videoAiModel';
@@ -33,13 +34,13 @@ export function MotionSection({ bridge, session, project, timeline, clip, onAppl
   const shown = media !== null && moving(media);
   const warped = shown && drawnBySpeedWarp(project, clip);
   const models = useAiModels(bridge, session, warped);
+  const [motion, give] = useSetting(session + '/' + clip.id, clip.ai?.motion);
   if (!shown) return null;
 
-  const motion = clip.ai?.motion;
   const send = (change: MotionChange) => {
     const next = motionWith(motion, change);
     if (sameMotion(motion, next)) return;
-    void onApply([{ op: 'set_clip_ai', timeline: timeline.id, clip: clip.id, motion: next }]);
+    give(next ?? undefined, onApply([{ op: 'set_clip_ai', timeline: timeline.id, clip: clip.id, motion: next }]));
   };
   const estimations: { value: EstimationChoice; label: string }[] = [
     { value: PROJECT, label: labels['Project Settings'] }, ...MOTION_ESTIMATIONS.map(each => ({ value: each, label: labels[ESTIMATION_WORDS[each]] })),

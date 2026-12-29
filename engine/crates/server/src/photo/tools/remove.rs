@@ -254,6 +254,14 @@ impl Tool for Remover {
         context: &mut ToolContext<'_>,
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
+        let (width, height) = context.framing.output;
+        if event.kind == PointerKind::Down
+            && (!(0.0..f64::from(width)).contains(&event.output[0])
+                || !(0.0..f64::from(height)).contains(&event.output[1]))
+        {
+            self.release(context.store);
+            return Ok(Changed::Marks);
+        }
         let picture = picture_of(context);
         let mapped = ToolEvent {
             at_target: super::heal::at_retouch(context, self.chosen.as_deref(), event),
@@ -539,6 +547,7 @@ mod tests {
             on_layer: at,
             pressure: 1.0,
             tilt: [0.0, 0.0],
+            eraser: false,
             button: matches!(kind, PointerKind::Down | PointerKind::Up).then_some(Button::Left),
             shift: false,
             ctrl: false,

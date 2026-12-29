@@ -2,8 +2,6 @@
 //! their check against folding, a picture drawn through a field, the reshapers of a face and of a
 //! body with the protection of what is about it, the rows of longer legs, and the straight lines
 //! of a grey picture.
-//!
-//! None of these has run yet: they were written without a build (2026-11-28).
 
 use super::*;
 use crate::brush::{Brush, Dab};
@@ -78,9 +76,14 @@ fn the_falloff_and_its_slope_are_none_at_its_edge_and_beyond() {
     // Just inside the edge, both all but none.
     assert!(falloff::w(0.999) < 1e-5);
     assert!(falloff::slope(0.999).abs() < 1e-2);
-    // A dab of no density is flat inside its disc.
-    assert_eq!(falloff::mixed(0.9, 0.0), 1.0);
-    assert_eq!(falloff::mixed(1.0, 0.0), 0.0);
+    // The flat core ends a quarter of the way out. The taper is halfway at 5/8.
+    assert_eq!(falloff::mixed(0.25, 0.0), 1.0);
+    assert_eq!(falloff::mixed(0.625, 0.0), 0.5);
+    for density in [0.0, 0.5, 1.0] {
+        assert_eq!(falloff::mixed(-0.9, density), falloff::mixed(0.9, density));
+        assert!(falloff::mixed(0.999, density) < 1e-5);
+        assert_eq!(falloff::mixed(1.0, density), 0.0);
+    }
     assert_eq!(falloff::mixed(0.5, 1.0), falloff::w(0.5));
 }
 
@@ -126,6 +129,35 @@ fn dab(centre: [f64; 2], delta: [f64; 2], radius: f64) -> Dab {
 /// The length of a displacement.
 fn length(value: [f64; 2]) -> f64 {
     value[0].hypot(value[1])
+}
+
+#[test]
+fn a_large_forward_brush_at_default_density_keeps_each_dab_without_a_step_at_the_rim() {
+    let (mut field, mut freeze) = blank(1800, 1000);
+    for step in 0..15 {
+        let stroke = Dab {
+            density: 0.5,
+            strength: 0.5 * 0.8,
+            ..dab([500.0 + 50.0 * f64::from(step), 500.0], [50.0, 0.0], 500.0)
+        };
+        let before = field.clone();
+        let rect = brush::apply(&mut field, &mut freeze, Brush::Forward, &stroke);
+        // A slope of at most 2 and a push of 20 px bound the change between neighbours.
+        let bound = 2.0 * 20.0 * f64::from(field.cell) / stroke.radius + ROUNDED;
+        let row = field.data.height / 2;
+        let change = |x| field.sample(x, row)[0] - before.sample(x, row)[0];
+        for x in 1..field.data.width {
+            assert!(
+                (change(x) - change(x - 1)).abs() <= bound,
+                "dab {step}, column {x}"
+            );
+        }
+        let moved = field.clone();
+        jacobian::limit(&before, &mut field, rect, LEAST);
+        assert!(field == moved, "dab {step} was limited");
+    }
+    assert!(field.largest() > 200.0);
+    assert!(jacobian::least(&field) >= LEAST - FOLD);
 }
 
 #[test]

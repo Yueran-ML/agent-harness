@@ -518,8 +518,13 @@ describe('copying', () => {
     press(nodeOf('c2n'));
     letter('v', { ctrlKey: true }); await settle();
     expect(sent(bridge)).toEqual([
-      [{ edit: 'paste_node', from: C1, from_node: 'n1', to: C1, to_node: 'n3' }],
-      [{ edit: 'paste_node', from: C1, from_node: 'n1', to: { level: 'clip', timeline: 't1', clip: 'c2' }, to_node: 'c2n' }],
+      ...['n3', 'c2n'].map((id, at) => {
+        const grade = at === 0 ? C1 : { level: 'clip', timeline: 't1', clip: 'c2' };
+        return [
+          { op: 'set_node', grade, id, params: { motion: null, magic_mask: null, effect: null } },
+          { op: 'set_node', grade, id, params: parallelGrade().nodes[0].params },
+        ];
+      }),
     ]);
   });
 
@@ -570,10 +575,10 @@ describe('the menus', () => {
     open('n4');
     expect(currentNode()).toBe('n4');
     const menu = screen.getByRole('menu', { name: 'Node menu' });
-    expect(within(menu).getAllByRole('menuitem').map(each => [each.getAttribute('aria-label'), each.getAttribute('aria-keyshortcuts')])).toEqual([
+    expect([...menu.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"]')].map(each => [each.getAttribute('aria-label'), each.getAttribute('aria-keyshortcuts')])).toEqual([
       ['Add Node', null], ['Add Outside Node', 'Alt+O'], ['Change Label', null], ['Delete Node', 'Delete'], ['Reset Node Grade', 'Shift+Home'],
       // Lock Node (T3d, p. 3382).
-      ['Lock Node', null],
+      ['Lock Node', null], ['Enable or disable selected nodes', null],
       // The LUT of the node (T18, p. 3412).
       ['LUT', null], ['Reveal Selected LUT', null],
       ['Reset Shot Match', null],
@@ -603,14 +608,14 @@ describe('the menus', () => {
     ]);
   });
 
-  it('of a node write the key of Delete Node with ⌦ on macOS, where the key marked delete is Backspace, which deletes no node', async () => {
+  it('of a node show the Mac delete key as ⌫ and expose Backspace to a reader', async () => {
     vi.stubGlobal('clavilux', { platform: 'darwin' });
     await mount();
     fireEvent.contextMenu(nodeOf('n4'), { clientX: 200, clientY: 60 });
     const item = screen.getByRole('menuitem', { name: 'Delete Node' });
-    expect(item.querySelector('.color-menu-keys')?.textContent).toBe('⌦');
+    expect(item.querySelector('.color-menu-keys')?.textContent).toBe('⌫');
     // A reader is told the key by its name, as the events of the keyboard name it.
-    expect(item.getAttribute('aria-keyshortcuts')).toBe('Delete');
+    expect(item.getAttribute('aria-keyshortcuts')).toBe('Backspace');
   });
 
   it('of a node write the key of Delete Node as Windows writes it on Windows', async () => {
@@ -629,7 +634,7 @@ describe('the menus', () => {
     const open = () => fireEvent.contextMenu(nodeOf('m'), { clientX: 200, clientY: 60 });
     open(); fireEvent.click(screen.getByRole('menuitem', { name: 'Add One Input' })); await settle();
     open(); fireEvent.click(screen.getByRole('menuitem', { name: 'Composite Mode' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Screen' })); await settle();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Screen' })); await settle();
     open(); fireEvent.click(screen.getByRole('menuitem', { name: 'Morph Into Parallel Node' })); await settle();
     const ops = sent(bridge);
     expect(ops[0]).toEqual([{ op: 'set_node', grade: C1, id: 'm', params: { inputs: 3 } }]);
@@ -720,7 +725,7 @@ describe('refusals and the history', () => {
     refuse({ reason: 'wrong_node', node: 'n5', kind: 'parallel_mixer' });
     press(nodeOf('n5'));
     letter('p', { altKey: true }); await settle();
-    expect(problem()).toBe('This cannot be done with the chosen node.');
+    expect(problem()).toBe('This cannot be done with the selected node.');
     fireEvent.click(within(document.querySelector('[data-test="node-problem"]')!).getByRole('button'));
     expect(problem()).toBeNull();
   });
@@ -875,12 +880,12 @@ describe('Lock Node (T3d, p. 3382)', () => {
     expect(nodeOf('n1').querySelector('[data-test="node-locked"]')).toBeNull();
     bridge.call.mockClear();
     fireEvent.contextMenu(nodeOf('n2'), { clientX: 200, clientY: 60 });
-    const item = screen.getByRole('menuitem', { name: 'Lock Node' });
+    const item = screen.getByRole('menuitemcheckbox', { name: 'Lock Node' });
     expect(item.dataset.checked).toBe('true');
     fireEvent.click(item); await settle();
     fireEvent.contextMenu(nodeOf('n1'), { clientX: 200, clientY: 60 });
-    expect(screen.getByRole('menuitem', { name: 'Lock Node' }).dataset.checked).toBeUndefined();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Lock Node' })); await settle();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Lock Node' }).dataset.checked).toBeUndefined();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Lock Node' })); await settle();
     expect(sent(bridge)).toEqual([
       [{ op: 'set_node', grade: C1, id: 'n2', locked: false }],
       [{ op: 'set_node', grade: C1, id: 'n1', locked: true }],
@@ -959,7 +964,7 @@ describe('the default node 01 (T3d, pp. 3309, 3312)', () => {
     expect(nodeOf('n10').hasAttribute('data-default')).toBe(false);
     bridge.call.mockClear();
     fireEvent.contextMenu(nodeOf('n10'), { clientX: 200, clientY: 60 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Lock Node' })); await settle();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Lock Node' })); await settle();
     expect(sent(bridge)).toEqual([[{ op: 'set_node', grade: C1, id: 'n10', locked: true }]]);
   });
 

@@ -252,6 +252,7 @@ pub(crate) struct Wish {
     /// What the pictures hold.
     content: Content,
     viewport: Viewport,
+    ui_scale: f32,
 }
 
 /// What there is to do.
@@ -287,6 +288,7 @@ fn next(shared: &Shared, again_at: &mut Option<Instant>, check_at: Option<Instan
             hdr_allowed: state.hdr_allowed,
             content: state.content,
             viewport: state.viewport,
+            ui_scale: state.ui_scale,
         };
         let drawable = state.dirty && state.visible() && state.size.0 > 0 && state.size.1 > 0;
         if drawable || state.lose_device {
@@ -553,20 +555,7 @@ impl Screen {
         Ok(())
     }
 
-    /// Draw `shown` into a window of `size`, and present it, with `marks` over it where it is a
-    /// composed picture of their size. A picture that cannot be uploaded is let go, and black
-    /// is drawn.
-    fn frame(
-        &mut self,
-        shown: &mut Option<(Frame, u64)>,
-        size: (u32, u32),
-        wish: Wish,
-        marks: Option<&Marks>,
-    ) -> Outcome {
-        if let Err(message) = self.apply(wish) {
-            self.shared.report(Event::Error { message });
-            return Outcome::Failed;
-        }
+    fn upload_frame(&mut self, shown: &mut Option<(Frame, u64)>) {
         // CPU pictures can be uploaded again after recovery. A composed texture belongs to
         // its old device and must be replaced by the producer, never sampled on a new one.
         if shown.as_ref().is_some_and(|(frame, _)| matches!(frame, Frame::Texture { gpu, .. } if !Arc::ptr_eq(gpu, &self.gpu))) {
@@ -598,6 +587,23 @@ impl Screen {
                 }
             }
         }
+    }
+
+    /// Draw `shown` into a window of `size`, and present it, with `marks` over it where it is a
+    /// composed picture of their size. A picture that cannot be uploaded is let go, and black
+    /// is drawn.
+    fn frame(
+        &mut self,
+        shown: &mut Option<(Frame, u64)>,
+        size: (u32, u32),
+        wish: Wish,
+        marks: Option<&Marks>,
+    ) -> Outcome {
+        if let Err(message) = self.apply(wish) {
+            self.shared.report(Event::Error { message });
+            return Outcome::Failed;
+        }
+        self.upload_frame(shown);
         let rotation = match shown {
             Some((Frame::Picture(_, rotation, _), _)) => *rotation,
             _ => 0,
@@ -641,6 +647,9 @@ impl Screen {
                     continue;
                 }
                 wgpu::CurrentSurfaceTexture::Validation => {
+                    self.shared.report(Event::Error {
+                        message: "the graphics device rejected the viewer surface".into(),
+                    });
                     self.configured = false;
                     return Outcome::Failed;
                 }
@@ -648,7 +657,13 @@ impl Screen {
             let view = texture
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
-            let map = self.painter.viewport_map(size, rotation, wish.viewport);
+            let map = self
+                .painter
+                .viewport_map(size, rotation, wish.viewport)
+                .map(|mut map| {
+                    map.ui_scale = wish.ui_scale;
+                    map
+                });
             let overlay = shown.as_ref().and_then(|(frame, _)| match frame {
                 Frame::Texture { overlay, .. } => overlay.as_deref(),
                 Frame::Picture(..) => None,

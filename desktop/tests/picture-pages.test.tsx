@@ -282,8 +282,10 @@ describe('the section of Motion Estimation', () => {
     fireEvent.change(select('motion-range'), { target: { value: 'large' } });
     expect(set.onApply).toHaveBeenLastCalledWith([{ op: 'set_clip_ai', timeline: 't1', clip: 'c1', motion: { estimation: 'speed_warp_better', range: 'large' } }]);
     fireEvent.change(select('motion-estimation'), { target: { value: 'project' } });
+    expect(set.onApply).toHaveBeenLastCalledWith([{ op: 'set_clip_ai', timeline: 't1', clip: 'c1', motion: { range: 'large' } }]);
+    fireEvent.change(select('motion-range'), { target: { value: 'project' } });
     expect(set.onApply).toHaveBeenLastCalledWith([{ op: 'set_clip_ai', timeline: 't1', clip: 'c1', motion: null }]);
-    // What the clip sets already is not sent again.
+    // Repeating an already applied setting sends nothing.
     set.onApply.mockClear();
     fireEvent.change(select('motion-range'), { target: { value: 'project' } });
     expect(set.onApply).not.toHaveBeenCalled();
@@ -309,7 +311,7 @@ describe('the section of Motion Estimation', () => {
     expect(none('motion-speed-warp')).toBe(false);
     expect(byTest('picture-model-missing').textContent).toContain('Title of rife_425');
     fireEvent.click(byTest('picture-model-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'rife_425');
     expect(byTest('picture-job-stage').textContent).toBe('Running the model');
     expect(byTest('picture-job-left').textContent).toBe('About 2 min left');
     fireEvent.click(byTest('picture-job-cancel'));
@@ -351,7 +353,7 @@ describe('the section of Super Scale', () => {
     fireEvent.change(select('super-scale-noise'), { target: { value: '1' } });
     expect(onApply).toHaveBeenLastCalledWith([{ op: 'set_media_ai', id: 'm1', super_scale: { factor: 2, sharpness: 0.5, noise: 1 } }]);
     fireEvent.click(byTest('super-scale-enhanced'));
-    expect(onApply).toHaveBeenLastCalledWith([{ op: 'set_media_ai', id: 'm1', super_scale: { factor: 2, enhanced: true, sharpness: 0.5, noise: 0.5 } }]);
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'set_media_ai', id: 'm1', super_scale: { factor: 2, enhanced: true, sharpness: 0.5, noise: 1 } }]);
     cleanup();
     const enhanced = mount(scaled({ enhanced: true, sharpness: 0.3 }));
     expect(document.querySelector('[data-field="super-scale-sharpness"] input')).not.toBeNull();
@@ -398,7 +400,7 @@ describe('the section of a Smooth Cut', () => {
     fireEvent.change(select('smooth-mode'), { target: { value: 'faster' } });
     expect(onApply).toHaveBeenLastCalledWith([{ op: 'set_transition', timeline: 't1', id: 'x1', smooth: { mode: 'faster', speed_warp: true } }]);
     fireEvent.click(byTest('smooth-speed-warp'));
-    expect(onApply).toHaveBeenLastCalledWith([{ op: 'set_transition', timeline: 't1', id: 'x1', smooth: { mode: 'better', speed_warp: false } }]);
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'set_transition', timeline: 't1', id: 'x1', smooth: { mode: 'faster', speed_warp: false } }]);
     cleanup();
     const faster = mount(cut({ mode: 'faster', speed_warp: true }));
     fireEvent.change(select('smooth-mode'), { target: { value: 'better' } });

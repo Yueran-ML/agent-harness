@@ -61,6 +61,7 @@ class SpendSnapshot:
     usage: Usage
     unpriced: tuple[str, ...]
     unknown: bool
+    damaged: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "money", MappingProxyType(dict(self.money)))
@@ -78,6 +79,7 @@ class SpendPermit:
     """A request reservation released exactly once, including context-manager exits."""
 
     def __init__(self, release: Callable[[], Awaitable[None]]) -> None:
+        self.allowance: tuple[SpendSnapshot, SpendSnapshot, tuple[int, int]] | None = None
         self._release = release
         self._lock = asyncio.Lock()
         self._released = False
@@ -123,6 +125,7 @@ class _Entry(_Disk):
     money: tuple[Money, ...] = ()
     unpriced: tuple[str, ...] = ()
     unknown: bool = False
+    acknowledged: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def nonnegative(self) -> Self:
@@ -150,6 +153,7 @@ class _Gap(_Disk):
     scope: SpendScope
     sessions: tuple[str, ...]
     reason: str
+    acknowledged: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class _State(_Disk):
@@ -158,6 +162,36 @@ class _State(_Disk):
     sessions: dict[str, _Mark] = Field(default_factory=dict)
     reservations: dict[str, SpendScope] = Field(default_factory=dict)
     gaps: dict[str, _Gap] = Field(default_factory=dict)
+    # Exact event identities still matter when an old session is adopted by another task.
+    compacted: dict[str, set[int]] = Field(default_factory=dict, exclude_if=lambda x: not x)
+
+    def compact(self, session: str) -> None:
+        """Fold settled charges only, retaining the original scope and fallback price basis."""
+        entries = self.events.get(session)
+        if not entries or len(entries) < 32:
+            return
+        heads: dict[tuple[SpendScope, str, tuple[str, ...]], str] = {}
+        for seq, entry in tuple(entries.items()):
+            # Paired asides carry zero amounts and can still gain currencies at reconciliation.
+            if entry.unknown or len(entry.money) != 1 or entry.money[0].amount <= 0:
+                continue
+            amount = entry.money[0]
+            key = (entry.scope, amount.currency, entry.unpriced)
+            head = heads.setdefault(key, seq)
+            if head == seq:
+                continue
+            earlier = entries[head]
+            total = earlier.money[0].amount + amount.amount
+            if not math.isfinite(total):
+                continue
+            entries[head] = earlier.model_copy(
+                update={
+                    "usage": earlier.usage + entry.usage,
+                    "money": (Money(currency=amount.currency, amount=total),),
+                }
+            )
+            self.compacted.setdefault(session, set()).add(int(seq))
+            del entries[seq]
 
 
 @dataclass(slots=True)
@@ -175,6 +209,15 @@ class _Read:
 
 def _held(said: str, code: str = "SPEND_HELD") -> SpendHeld:
     return SpendHeld(Held("spend", None, said, None, code))
+
+
+def refused_before_generation(data: EventData) -> bool:
+    """An explicit rejection before generation has no model output to account for."""
+    return (
+        isinstance(data, AssistantAttemptEvent)
+        and not data.message.content
+        and data.failure.status in {400, 401, 403, 404, 413, 422, 429}
+    )
 
 
 def _tokens(usage: Usage) -> int:
@@ -199,17 +242,26 @@ def _totals(state: _State, scope: SpendScope, *, chain: bool) -> SpendSnapshot:
     usage = Usage()
     money: dict[str, float] = {}
     unpriced: dict[str, None] = {}
-    unknown = any(matches(gap.scope, scope) for gap in state.gaps.values())
+    damaged = None
+    unknown = False
+    for identity, gap in state.gaps.items():
+        if not matches(gap.scope, scope):
+            continue
+        if identity.startswith("session:"):
+            damaged = f"Cannot account for {identity}: {gap.reason}. Restore the log and resume."
+            unknown = True
+        elif not gap.acknowledged:
+            unknown = True
     for entries in state.events.values():
         for entry in entries.values():
             if not matches(entry.scope, scope):
                 continue
             usage += entry.usage
-            unknown |= entry.unknown
+            unknown |= entry.unknown and not entry.acknowledged
             for amount in entry.money:
                 money[amount.currency] = money.get(amount.currency, 0.0) + amount.amount
             unpriced.update(dict.fromkeys(entry.unpriced))
-    return SpendSnapshot(money, usage, tuple(unpriced), unknown)
+    return SpendSnapshot(money, usage, tuple(unpriced), unknown, damaged)
 
 
 def _fallback(state: _State, scope: SpendScope, caps: Mapping[str, float], *, chain: bool) -> int:
@@ -224,6 +276,8 @@ def _fallback(state: _State, scope: SpendScope, caps: Mapping[str, float], *, ch
 
 
 def _fold(state: _State, scope: SpendScope, session_id: str, seq: int, entry: _Entry) -> None:
+    if seq in state.compacted.get(session_id, ()):
+        return
     entries = state.events.setdefault(session_id, {})
     before = entries.get(str(seq))
     if before is None:
@@ -299,7 +353,7 @@ class TaskSpendStore:
             )
             self._lease_path(identity).unlink(missing_ok=True)
 
-    def _attempt(self, operation: Callable[[_State], _T]) -> _T | object:
+    def _attempt(self, operation: Callable[[_State], _T], read: bool = False) -> _T | object:
         self._directory.mkdir(parents=True, exist_ok=True)
         lock = acquire(self._directory / "lock")
         if lock is None:
@@ -307,13 +361,21 @@ class TaskSpendStore:
         result: _T | None = None
         try:
             state = self._read_state()
+            pending = len(state.reservations)
             self._sweep(state)
+            changed = (
+                not read
+                or pending != len(state.reservations)
+                or not (self._directory / "state.json").exists()
+            )
             try:
                 result = operation(state)
             except SpendHeld:
-                self._write_state(state)
+                if changed:
+                    self._write_state(state)
                 raise
-            self._write_state(state)
+            if changed:
+                self._write_state(state)
             return result
         except BaseException:
             if isinstance(result, _Lease):
@@ -323,9 +385,9 @@ class TaskSpendStore:
         finally:
             lock.release()
 
-    async def _operate(self, operation: Callable[[_State], _T]) -> _T:
+    async def _operate(self, operation: Callable[[_State], _T], *, read: bool = False) -> _T:
         while True:
-            task = asyncio.create_task(asyncio.to_thread(self._attempt, operation))
+            task = asyncio.create_task(asyncio.to_thread(self._attempt, operation, read))
             try:
                 result = await asyncio.shield(task)
             except asyncio.CancelledError as cancelled:
@@ -363,12 +425,34 @@ class TaskSpendStore:
         if type(seq) is not int or seq < 0 or not session_id:
             raise ValueError("an accounting identity needs a session and nonnegative sequence")
         entry = _Entry(scope=scope, usage=usage, money=money, unpriced=unpriced, unknown=unknown)
-        await self._operate(lambda state: _fold(state, scope, session_id, seq, entry))
+
+        def record(state: _State) -> None:
+            _fold(state, scope, session_id, seq, entry)
+            state.compact(session_id)
+
+        await self._operate(record)
+
+    async def allowance(
+        self, scope: SpendScope, caps: Mapping[str, float], task_caps: Mapping[str, float]
+    ) -> tuple[SpendSnapshot, SpendSnapshot, tuple[int, int]]:
+        """Read expenditure and fallback allowances in one operation."""
+        return await self._operate(
+            lambda state: (
+                _totals(state, scope, chain=True),
+                _totals(state, scope, chain=False),
+                (
+                    _fallback(state, scope, caps, chain=True),
+                    _fallback(state, scope, task_caps, chain=False),
+                ),
+            ),
+            read=True,
+        )
 
     async def snapshot(self, scope: SpendScope) -> tuple[SpendSnapshot, SpendSnapshot]:
         """Read cumulative chain and task totals under the same store lock."""
         return await self._operate(
-            lambda state: (_totals(state, scope, chain=True), _totals(state, scope, chain=False))
+            lambda state: (_totals(state, scope, chain=True), _totals(state, scope, chain=False)),
+            read=True,
         )
 
     async def fallback_used(
@@ -383,8 +467,29 @@ class TaskSpendStore:
             lambda state: (
                 _fallback(state, scope, chain_caps, chain=True),
                 _fallback(state, scope, parent_caps, chain=False),
-            )
+            ),
+            read=True,
         )
+
+    async def acknowledge(self, scope: SpendScope) -> None:
+        """Accept only existing uncertain requests. Never waive unreadable logs or future gaps."""
+
+        def accept(state: _State) -> None:
+            # A dead request owner can leave no session log to reconcile. Its
+            # reservation, unlike a damaged log, is one identifiable request.
+            for identity, gap in state.gaps.items():
+                if identity.startswith("lease:") and (
+                    _same_chain(gap.scope, scope) or _same_task(gap.scope, scope)
+                ):
+                    state.gaps[identity] = gap.model_copy(update={"acknowledged": True})
+            for entries in state.events.values():
+                for seq, entry in entries.items():
+                    if entry.unknown and (
+                        _same_chain(entry.scope, scope) or _same_task(entry.scope, scope)
+                    ):
+                        entries[seq] = entry.model_copy(update={"acknowledged": True})
+
+        await self._operate(accept)
 
     async def claim(
         self,
@@ -401,12 +506,17 @@ class TaskSpendStore:
         # Copy caller-owned policy before awaiting the shared transaction.
         chain_caps, parent_caps = dict(caps), dict(task_caps)
 
+        snapshots: list[SpendSnapshot] = []
+        tokens: list[int] = []
+
         def reserve(state: _State) -> _Lease:
             for name, ceiling, is_chain in (
                 ("chain", chain_caps, True),
                 ("task", parent_caps, False),
             ):
                 total = _totals(state, scope, chain=is_chain)
+                if total.damaged:
+                    raise _held(total.damaged, "SPEND_RECORDS")
                 if total.unknown:
                     raise _held(f"the {name} has unreconciled request usage", "SPEND_UNKNOWN")
                 for currency, cap in ceiling.items():
@@ -414,6 +524,8 @@ class TaskSpendStore:
                     if spent >= cap:
                         raise _held(f"the {name} {currency} ceiling is {cap:g}; {spent:g} spent")
                 used = _fallback(state, scope, ceiling, chain=is_chain)
+                snapshots.append(total)
+                tokens.append(used)
                 if used >= fallback_tokens:
                     raise _held(
                         f"the {name} fallback ceiling is {fallback_tokens} tokens; {used} used",
@@ -427,7 +539,9 @@ class TaskSpendStore:
             return _Lease(identity, lock)
 
         lease = await self._operate(reserve)
-        return SpendPermit(lambda: self._release(lease))
+        permit = SpendPermit(lambda: self._release(lease))
+        permit.allowance = snapshots[0], snapshots[1], (tokens[0], tokens[1])
+        return permit
 
     async def _release(self, lease: _Lease) -> None:
         def remove(state: _State) -> None:
@@ -546,7 +660,7 @@ class TaskSpendStore:
                 # The marker settles explicit zero even if the process crashed before
                 # the online fold. It applies to one assistant request, never an aside.
                 assistant = isinstance(data, AssistantMessageEvent | AssistantAttemptEvent)
-                certain = assistant and reported
+                certain = (assistant and reported) or refused_before_generation(data)
                 if assistant:
                     reported = False
                 uncertain = _tokens(usage) == 0 and not certain and (known is None or known.unknown)
@@ -563,7 +677,7 @@ class TaskSpendStore:
                         unknown=uncertain,
                     ),
                 )
-                if paired:
+                if paired and event.seq not in state.compacted.get(session_id, ()):
                     saved = state.events[session_id][str(event.seq)]
                     currencies = {amount.currency for amount in saved.money}
                     state.events[session_id][str(event.seq)] = saved.model_copy(
@@ -589,6 +703,7 @@ class TaskSpendStore:
                     waiting = None
         if waiting is not None:
             self._unfinished(state, mark.owner, session_id, waiting)
+        state.compact(session_id)
         state.gaps.pop("session:" + session_id, None)
         state.sessions[session_id] = _Mark(owner=scope, cursor=len(read.events) - 1)
         return True

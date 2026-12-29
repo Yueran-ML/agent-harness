@@ -232,6 +232,7 @@ struct DetectCuts {
 #[serde(deny_unknown_fields)]
 struct Probabilities {
     media: Id,
+    method: Option<Method>,
     /// The first source frame answered; 0 where none is given.
     #[serde(default)]
     from: Option<i64>,
@@ -240,11 +241,21 @@ struct Probabilities {
     to: Option<i64>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Subclip {
+    from: i64,
+    name: String,
+}
+
 /// The params of `scene.add_to_pool`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AddToPool {
     media: Id,
+    /// Keep just the shot beginning here, with its requested name. No other media enter history.
+    #[serde(default)]
+    subclip: Option<Subclip>,
     /// The source frames where shots begin.
     cuts: Vec<i64>,
     /// The bin of the media made; the bin of the media where none is given.
@@ -502,7 +513,7 @@ fn model_failure(error: &InferError) -> JobFailure {
     JobFailure {
         reason,
         message: error.to_string(),
-        result: (reason == "model").then(|| json!({ "model": MODEL })),
+        result: (reason != "cancelled").then(|| json!({ "model": MODEL })),
     }
 }
 
@@ -920,7 +931,7 @@ pub fn series_of(
     };
     match ensure(&mut job, media, frames, method)? {
         Made::Held(series) => Ok(series),
-        Made::Unread(message) => Err(JobFailure::new("failed", message)),
+        Made::Unread(message) => Err(JobFailure::new("unreadable", message)),
     }
 }
 
@@ -1339,10 +1350,22 @@ fn held_series(ai: &Runtime, stores: &Stores, media: &Media) -> Result<(Method, 
 /// # Errors
 /// The media has no moving picture (`-32602`, `no_media`), or its series cannot be read
 /// (`-32002`).
+#[cfg(test)]
 fn read_probabilities(
     ai: &Runtime,
     stores: &Stores,
     media: &Media,
+    from: Option<i64>,
+    to: Option<i64>,
+) -> Result<Value, Fault> {
+    probabilities_by(ai, stores, media, None, from, to)
+}
+
+fn probabilities_by(
+    ai: &Runtime,
+    stores: &Stores,
+    media: &Media,
+    requested: Option<Method>,
     from: Option<i64>,
     to: Option<i64>,
 ) -> Result<Value, Fault> {
@@ -1353,7 +1376,13 @@ fn read_probabilities(
         .clamp(first, count)
         .min(first.saturating_add(MOST_VALUES));
     let last = end - 1;
-    let (method, series) = held_series(ai, stores, media)?;
+    let (method, series) = if let Some(method) = requested {
+        let series = Series::open(stores, &series_by(ai, media, method), CHUNK, ENCODING)
+            .map_err(|error| store_fault(&error))?;
+        (method, series)
+    } else {
+        held_series(ai, stores, media)?
+    };
     let values = values_of(&series, first, last).map_err(|error| store_fault(&error))?;
     let mut bytes: Vec<u8> = Vec::with_capacity(values.len() * 4);
     for value in values {
@@ -1383,8 +1412,8 @@ async fn probabilities(engine: &Engine, asked: &Probabilities) -> Result<Value, 
     };
     let parts = engine.video_parts();
     let (ai, stores) = (Arc::clone(&parts.ai), Arc::clone(&parts.stores));
-    let (from, to) = (asked.from, asked.to);
-    tokio::task::spawn_blocking(move || read_probabilities(&ai, &stores, &media, from, to))
+    let (method, from, to) = (asked.method, asked.from, asked.to);
+    tokio::task::spawn_blocking(move || probabilities_by(&ai, &stores, &media, method, from, to))
         .await
         .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?
 }
@@ -1529,7 +1558,21 @@ async fn add_to_pool(
         return Err(fault.with_data(data).into());
     }
     let bin = asked.bin.as_ref().or(media.bin.as_ref());
-    let made = shot_media(media, &shots, bin);
+    let made = if let Some(subclip) = &asked.subclip {
+        let Some(shot) = shots.iter().find(|shot| shot[0] == subclip.from) else {
+            return Err(Fault::params("the subclip must start at a cut or frame zero").into());
+        };
+        let mut made = shot_media(media, std::slice::from_ref(shot), bin);
+        let Some(item) = made.first_mut() else {
+            return Err(Fault::params("the subclip has no frames").into());
+        };
+        if !subclip.name.trim().is_empty() {
+            subclip.name.trim().clone_into(&mut item.name);
+        }
+        made
+    } else {
+        shot_media(media, &shots, bin)
+    };
     let names: Vec<Id> = made.iter().map(|shot| shot.id.clone()).collect();
     let changes = added(made, place)?;
     let (revision, given) = state.apply_for_named(kind, changes)?;

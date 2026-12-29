@@ -700,6 +700,22 @@
   margin-left: calc(-1 * var(--s3));
 }
 
+.shell[data-studio] .composer-hint {
+  flex: 0 0 100%;
+  order: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.shell[data-studio] .consent-actions > .btn-quiet:first-child {
+  flex-basis: 100%;
+  justify-content: flex-start;
+}
+
+.shell[data-studio] .consent-gap {
+  display: none;
+}
+
 .consent-scope {
   text-align: right;
 }

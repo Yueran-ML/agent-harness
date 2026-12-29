@@ -9,7 +9,7 @@ import { useFairlightText } from '../fairlight/words';
 import { hasKeys, keyFrameOf, keyOps, mediaOf, settingNames } from '../inspector/clipKeys';
 import { refusalOf } from '../inspector/refusal';
 import { useCommit } from '../inspector/useCommit';
-import { timecode } from '../timecode';
+import { clockOf, timecode } from '../timecode';
 import type { Change } from './commands';
 import { HEADER_WIDTH } from './geometry';
 import {
@@ -261,7 +261,10 @@ function KeyframeTrack({ bridge, session, revision, timeline, media, clip, locke
   const paste = () => {
     const frame = Math.floor(playhead());
     // Pasted at the playhead: where it is not on the clip, there is no frame of the clip to paste at.
-    if (!able() || clipboard.settings.length === 0 || frame < clip.start || frame >= clip.start + clip.length) return;
+    if (!able() || clipboard.settings.length === 0) return;
+    if (frame < clip.start || frame >= clip.start + clip.length) {
+      setRefusal({ reason: null, text: words.label.studio.studioPasteRange, longest: null }); return;
+    }
     const made = pasteCopied(clip, clipboard.settings, keyFrameOf(clip, timeline, media, frame));
     anchor.current = null;
     setChosen(new Set(made.chosen));
@@ -273,7 +276,6 @@ function KeyframeTrack({ bridge, session, revision, timeline, media, clip, locke
     const command = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
     const owned = key === 'escape' || key === 'delete' || key === 'backspace' || (command && (key === 'c' || key === 'x' || key === 'v'));
     if (!owned) return;
-    // These are the track's whether or not it has anything to do with them: the timeline would take them for the clip.
     event.preventDefault();
     event.stopPropagation();
     if (key === 'escape') { if (!cancel()) { anchor.current = null; setChosen(NOTHING); } return; }
@@ -283,7 +285,7 @@ function KeyframeTrack({ bridge, session, revision, timeline, media, clip, locke
     paste();
   };
 
-  const said = (at: number) => timecode(at, timeline.rate);
+  const said = (at: number) => timecode(at, clockOf(timeline));
   return <div ref={root} className="key-track" role="group" aria-label={t('Keyframe Editor')} tabIndex={0} data-key-track={clip.id} data-locked={locked || undefined}
     style={{ left: HEADER_WIDTH + clip.start * scale, width, top, height: keyTrackHeight(rows.length) }}
     onKeyDown={keyDown} onPointerDown={down} onPointerMove={move} onPointerUp={up}

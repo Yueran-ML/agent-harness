@@ -109,8 +109,11 @@ async def test_a_plain_request_to_an_allowed_host_is_passed_on(
         through, f"GET http://localhost:{port}/simple/ HTTP/1.1\r\nHost: localhost\r\n\r\n".encode()
     )
 
-    assert made.heard == [b"GET /simple/ HTTP/1.1\r\nHost: localhost\r\n\r\n"]
-    assert answer.startswith(b"echo:GET /simple/")
+    expected = (
+        f"GET /simple/ HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n".encode()
+    )
+    assert made.heard == [expected]
+    assert answer == b"echo:" + expected
 
 
 @pytest.mark.parametrize(

@@ -132,7 +132,7 @@ export function soundFilesOf(codec: SoundCodec): SoundFile[] {
 export const isFilm = (file: DeliverFile): file is FilmFile => (FILM_FILES as readonly string[]).includes(file);
 
 /**
- * The ways that subtitles may be written for a file: beside it as SRT or WebVTT always; as tracks of the film itself in `.mp4`
+ * The ways that subtitles may be written for a file: beside it as SRT or WebVTT always; as tracks of the video itself in `.mp4`
  * and `.mov`; burned into its picture where it has one.
  */
 export function subtitleFormatsOf(file: DeliverFile): RenderSubtitleFormat[] {

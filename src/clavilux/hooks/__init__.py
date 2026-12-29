@@ -601,10 +601,15 @@ class _Bridge:
         if result.decision == "block":
             return Deny(f"a hook stopped the call: {result.reason}", "HOOK_BLOCKED")
         if result.decision == "ask":
+            from clavilux.permissions import PERMISSIONS
+
+            why = result.reason or "A hook wants somebody asked about this call."
+            if ctx.get(PERMISSIONS) and "permissions" in ctx.use(TOOLS).guards:
+                run_.hook_reason = why
+                return None
             approval = ctx.get(APPROVAL)
             outcome = "unavailable"
             if approval is not None:
-                why = result.reason or "A hook wants somebody asked about this call."
                 target = invocation.target
                 outcome = await approval.ask(
                     ctx,
@@ -619,7 +624,7 @@ class _Bridge:
                 )
             if outcome != "allowed-once":
                 return Deny(
-                    "a hook wanted somebody asked about the call, and nobody said yes",
+                    f"Hook approval was not obtained: {why}",
                     "HOOK_BLOCKED",
                 )
         # Nothing against it. Whether it may run is for the other guards to say.

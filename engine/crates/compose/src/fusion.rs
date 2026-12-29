@@ -597,6 +597,75 @@ pub fn drawn_size(
     Some((side(own.0), side(own.1)))
 }
 
+/// Largest magnification of the source on a route to `MediaOut`. A projective transform's
+/// magnification is sampled at the corners and centre, in pixel coordinates.
+pub(crate) fn enlargement(composition: &Fused, size: (u32, u32)) -> f64 {
+    let aspect = f64::from(size.0.max(1)) / f64::from(size.1.max(1));
+    let zoom = |matrix: &[[f64; 3]; 3]| {
+        let [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = *matrix;
+        let mut largest = 1.0_f64;
+        for (x, y) in [(0., 0.), (0., 1.), (1., 0.), (1., 1.), (0.5, 0.5)] {
+            let w = m20 * x + m21 * y + m22;
+            if w.abs() < 1e-8 {
+                return 16384.0;
+            }
+            let u = (m00 * x + m01 * y + m02) / w;
+            let v = (m10 * x + m11 * y + m12) / w;
+            let (ax, ay) = ((m00 - m20 * u) / w, (m01 - m21 * u) * aspect / w);
+            let (bx, by) = ((m10 - m20 * v) / aspect / w, (m11 - m21 * v) / w);
+            largest = largest.max(f64::midpoint(
+                (ax + by).hypot(ay - bx),
+                (ax - by).hypot(ay + bx),
+            ));
+        }
+        largest
+    };
+    let mut previous: Vec<f64> = Vec::with_capacity(composition.nodes.len());
+    for node in &composition.nodes {
+        let read = |id: &Option<usize>| id.and_then(|n| previous.get(n).copied()).unwrap_or(0.0);
+        let scale = match &node.kind {
+            FusedKind::MediaIn => 1.0,
+            FusedKind::Merge {
+                foreground,
+                background,
+                settings,
+                ..
+            } => read(background).max(read(foreground) * settings.size.max(1.0)),
+            FusedKind::Transform {
+                input, settings, ..
+            } => read(input) * settings.size.max(1.0),
+            FusedKind::Tracker {
+                input,
+                foreground,
+                settings,
+                ..
+            } => read(input).max(read(foreground)) * settings.size.max(1.0),
+            FusedKind::PlanarTracker {
+                input,
+                foreground,
+                settings,
+                ..
+            } => read(input).max(read(foreground)) * zoom(&settings.matrix),
+            FusedKind::Stabilize { input, matrix } => read(input) * zoom(matrix),
+            FusedKind::Blur { input, .. }
+            | FusedKind::Mosaic { input, .. }
+            | FusedKind::DeltaKeyer { input, .. }
+            | FusedKind::MagicMask { input, .. }
+            | FusedKind::DepthMap { input, .. }
+            | FusedKind::Relight { input, .. }
+            | FusedKind::ObjectRemoval { input, .. }
+            | FusedKind::Hold { input, .. } => read(input),
+            _ => 0.0,
+        };
+        previous.push(scale.min(16384.0));
+    }
+    composition
+        .output
+        .and_then(|index| previous.get(index).copied())
+        .unwrap_or(1.0)
+        .max(1.0)
+}
+
 /// The sine and the cosine of an angle in degrees: those of a whole number of quarter turns
 /// are 0, 1 and -1 themselves, so that a picture turned a quarter is read at the middles of its
 /// texels.
@@ -1071,6 +1140,29 @@ pub(crate) fn plan_with(
 ) -> Plan {
     let mut passes: Vec<Pass> = Vec::new();
     let mut made: Vec<Reads> = Vec::with_capacity(composition.nodes.len());
+    let mut limits: std::collections::BTreeSet<_> = composition
+        .nodes
+        .iter()
+        .flat_map(|node| {
+            let (garbage, solid) = match &node.kind {
+                FusedKind::DeltaKeyer {
+                    garbage_matte,
+                    solid_matte,
+                    ..
+                } => (*garbage_matte, *solid_matte),
+                FusedKind::ObjectRemoval { matte, .. } => (*matte, None),
+                _ => (None, None),
+            };
+            [node.kind.mask(), garbage, solid].into_iter().flatten()
+        })
+        .collect();
+    // Propagate through intermediate transforms, keyers and merges. A cleared
+    // source remains a transparent picture throughout a connected mask chain.
+    for (index, node) in composition.nodes.iter().enumerate().rev() {
+        if limits.contains(&index) {
+            limits.extend(node.kind.reads().into_iter().filter(|input| *input < index));
+        }
+    }
     for node in &composition.nodes {
         // A node reads the nodes before it alone: one that names another reads nothing.
         let read = |input: Option<usize>| {
@@ -1176,6 +1268,21 @@ pub(crate) fn plan_with(
                 // that is passed through hands it on.
                 None => read(other.first_input()),
             },
+        };
+        // A linked picture with zero coverage limits the consumer to zero.
+        // Missing inputs and bypassed sources still produce no limit.
+        let clear = match &node.kind {
+            FusedKind::TextPlus { settings, .. } => !settings.writes_any(),
+            FusedKind::Background { rgba, .. } => filled(*rgba).is_none(),
+            FusedKind::Transform {
+                input, settings, ..
+            } => settings.size <= 0.0 && read(*input) != Reads::Nothing,
+            _ => false,
+        };
+        let reads = if reads == Reads::Nothing && clear && limits.contains(&made.len()) {
+            drawn(&mut passes, Pass::Fill([0.0; 4]))
+        } else {
+            reads
         };
         made.push(reads);
     }
@@ -1556,6 +1663,11 @@ fn projective(
     let (across, down) = (map.across as f32, map.down as f32);
     params[PROJECTIVE_ACROSS_AT] = across;
     params[PROJECTIVE_DOWN_AT] = down;
+    // Keep ordinary affine passes identical to a Transform. A negative
+    // homogeneous denominator still needs clipping, even if it is constant.
+    if across != 0.0 || down != 0.0 || map.corner < 0.0 {
+        params[19] = map.corner;
+    }
     Some(params)
 }
 
@@ -1718,6 +1830,7 @@ pub(crate) struct Steadied {
     pub across: f64,
     /// What the divisor gains a pixel down.
     pub down: f64,
+    pub corner: f32,
 }
 
 /// The place in the uniform of `fusion.wgsl` of what the divisor of a projective map gains a
@@ -1746,12 +1859,12 @@ pub(crate) fn steadied(matrix: &[[f64; 3]; 3], size: (u32, u32)) -> Option<(Stea
         }
     }
     let back = inverse(&forward)?;
-    // The divisor of the map is made 1 at the corner.
+    // Preserve the sign of w so clipping keeps the visible half-plane.
     let corner = back[2][2];
     if !corner.is_finite() || corner.abs() < 1e-12 {
         return None;
     }
-    let map = back.map(|row| row.map(|cell| cell / corner));
+    let map = back.map(|row| row.map(|cell| cell / corner.abs()));
     // How large the picture is drawn: the square root of the area that the affine part of the
     // matrix gives a pixel.
     let area = forward[0][0] * forward[1][1] - forward[0][1] * forward[1][0];
@@ -1772,6 +1885,7 @@ pub(crate) fn steadied(matrix: &[[f64; 3]; 3], size: (u32, u32)) -> Option<(Stea
             affine,
             across: map[2][0],
             down: map[2][1],
+            corner: if corner.is_sign_negative() { -1.0 } else { 1.0 },
         },
         grown,
     ))
@@ -3688,7 +3802,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mask_that_gives_no_picture_is_no_mask() {
+    fn an_absent_picture_is_no_mask_but_a_transparent_picture_limits_everything() {
         // Every kind that has a mask, each with the mask `mask`: a Background, an Ellipse, a
         // Transform and a Merge, all of which the last Merge reads.
         let graph = |mask: Option<usize>| {
@@ -3737,8 +3851,13 @@ mod tests {
         let unseen = |mask| plan_of(graph(mask), Some(7), SIZE, false);
         assert_eq!(unseen(Some(0)), unseen(None));
         assert_eq!(unseen(None), without);
-        // A picture that is known to be nothing: a Background of which nothing is seen.
-        assert_eq!(planned(graph(Some(1)), Some(7)), without);
+        let transparent = planned(graph(Some(1)), Some(7));
+        assert_ne!(transparent, without);
+        assert_eq!(transparent.passes[0], Pass::Fill([0.0; 4]));
+        assert!(transparent
+            .passes
+            .iter()
+            .any(|p| p.reads().contains(&Reads::Pass(0))));
         // A place that is not before the node.
         assert_eq!(planned(graph(Some(9)), Some(7)), without);
         // But a picture is a mask, whatever made it: the picture of the clip (at 0), which
@@ -4412,8 +4531,8 @@ mod tests {
                 count: 5
             }
         );
-        // The invert of a garbage matte that is not there is nothing; and a matte that names
-        // a node which gives no picture is not there, as a mask is no mask.
+        // A linked transparent picture still supplies all three mattes. Inverting
+        // the garbage matte must not be lost when its coverage is zero.
         let plan = planned(
             vec![
                 node("in", FusedKind::MediaIn),
@@ -4425,7 +4544,7 @@ mod tests {
             ],
             Some(2),
         );
-        let [Pass::Key {
+        let [Pass::Fill(clear), Pass::Key {
             garbage,
             solid,
             mask,
@@ -4433,7 +4552,31 @@ mod tests {
             ..
         }] = plan.passes.as_slice()
         else {
-            panic!("a keyer");
+            panic!("a transparent picture and a keyer");
+        };
+        assert_eq!(*clear, [0.0; 4]);
+        assert_eq!([*garbage, *solid, *mask], [Reads::Pass(0); 3]);
+        assert_eq!(keying.uniform[READS_AT], all);
+
+        let missing = planned(
+            vec![
+                node("in", FusedKind::MediaIn),
+                node(
+                    "key",
+                    delta(Some(0), [None; 3], |k| k.garbage_invert = true),
+                ),
+            ],
+            Some(1),
+        );
+        let [Pass::Key {
+            garbage,
+            solid,
+            mask,
+            keying,
+            ..
+        }] = missing.passes.as_slice()
+        else {
+            panic!("a keyer without mattes");
         };
         assert_eq!([*garbage, *solid, *mask], [Reads::Nothing; 3]);
         assert_eq!(keying.uniform[READS_AT], 0.0);

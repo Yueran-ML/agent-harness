@@ -143,7 +143,7 @@ export interface PhotoToolState {
   reason?: string;
   message?: string;
   layer?: string;
-  source?: [x: number, y: number];
+  source?: [x: number, y: number] | null;
   selection?: boolean;
   face?: string | null;
   job?: string;
@@ -176,7 +176,7 @@ export interface PhotoSelected { revision: number; empty: boolean; bounds: Outpu
  * What `photo.selection.copy` is asked: the selected pixels of a pixel layer (`layer`), or of what the layers below the grade
  * layer make together (`merged`), copied into a new layer; `cut` also clears them from `layer`, as one step.
  */
-export interface PhotoSelectionCopyParams { photo: string; layer?: string; merged?: boolean; cut?: boolean; revision?: number }
+export interface PhotoSelectionCopyParams { photo: string; layer?: string; merged?: boolean; cut?: boolean; add_layer?: boolean; revision?: number }
 /** What `photo.selection.copy` answers: the new layer, not added (the page adds it with `add_layer`), and the revision of a cut. */
 export interface PhotoSelectionCopied { layer: PhotoLayer; revision?: number }
 /** The formats of the pixel store: a pixel layer's (`rgba16f`), a mask's and a selection's (`r8`), a liquify field's (`rg16f`). */
@@ -226,7 +226,11 @@ export interface PhotoJobAsked { job: string }
 /** What `photo.job.cancel` is asked: the job stopped, which then ends as cancelled. */
 export interface PhotoJobCancelParams { job: string }
 /** The notification `photo.job.progress`: the stage it is in (`queued` first) and how far it has come, 0..1. */
-export interface PhotoJobProgress { job: string; photo: string; kind: string; stage: string; share: number }
+export interface PhotoJobProgress {
+  job: string; photo: string; kind: string; stage: string; share: number;
+  ahead?: number;
+  running?: { kind: string; asker: 'agent' | 'desktop' | 'cli' | 'engine' };
+}
 /** How a job ended. */
 export type PhotoJobOutcome = 'done' | 'cancelled' | 'failed';
 /**
@@ -248,6 +252,8 @@ export interface PhotoJobResult {
   spots?: unknown;
   transform?: unknown;
   model?: string;
+  models?: string[];
+  omitted_layers?: number;
   most_factor?: number | null;
 }
 /** The notification `photo.job.finished`: how it ended, the revision of its one step, why it failed, and what it made. */
@@ -281,7 +287,10 @@ export interface PhotoAnalysis {
   analysed: boolean;
   faces: AnalysedFace[];
   people: AnalysedPerson[];
-  reshape?: { bent: number; legs_faces: number };
+  reshape?: {
+    bent: number; legs_faces: number; body?: number | null; body_found?: boolean | null;
+    faces?: { gate: number; covered: boolean; share: number; glasses: boolean; eyes: number; chin: number; face: number }[];
+  };
 }
 /** What `photo.layer_thumbnails` is asked: the layers drawn (all where left out), `height` pixels high (64, at most 256). */
 export interface LayerThumbnailsParams { photo: string; height?: number; layers?: string[] }

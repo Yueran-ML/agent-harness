@@ -213,6 +213,12 @@ fn a_shift_of_subtitles_refuses_what_a_shift_of_clips_does_atomically() {
         (
             shift_cues(&["cue-0"], 20),
             OpError::CueOverlap {
+                with: "cue-1".into(),
+            },
+        ),
+        (
+            shift_cues(&["cue-1"], -20),
+            OpError::CueOverlap {
                 with: "cue-0".into(),
             },
         ),

@@ -59,9 +59,11 @@ use crate::ir::{
 use crate::Exported;
 
 mod archive;
+
+pub(crate) const INFERRED_FORMAT: &str = "The OTIO file omits the picture dimensions. The importer uses the first available picture, or 1920 × 1080. Missing audio rates default to 48 kHz. Review both in timeline settings.";
 mod read;
 
-pub use archive::import_archive;
+pub use archive::{import_archive, import_archive_reader};
 pub use read::{import, OtioError};
 
 /// The version of what is written under `metadata["clavilux"]`.
@@ -301,6 +303,9 @@ fn media_value(media: &Media) -> Value {
     }
     if let Some(start) = media.start {
         own.insert("start".into(), start.into());
+        if media.drop_frame {
+            own.insert("drop_frame".into(), true.into());
+        }
     }
     if let Some(reel) = &media.reel {
         own.insert("reel".into(), reel.clone().into());
@@ -327,6 +332,7 @@ fn marker_value(marker: &Marker, start: f64, length: f64, rate: Rate) -> Value {
         "OTIO_SCHEMA": "Marker.2",
         "metadata": { OWN: own },
         "name": marker.name,
+        "comment": marker.note,
         "color": marker_color(&marker.color),
         "marked_range": range(start, length, rate),
     })
@@ -444,6 +450,16 @@ fn transition_value(
     }
     let mut more = Map::new();
     more.insert("kind".into(), transition_name(transition.kind).into());
+    if transition.native.is_some() {
+        more.insert(
+            "standard".into(),
+            json!({
+                "name": name, "in_offset": time(frames(transition.before), timeline.rate),
+                "out_offset": time(frames(transition.after), timeline.rate),
+                "transition_type": if standard { "SMPTE_Dissolve" } else { "Custom" },
+            }),
+        );
+    }
     json!({
         "OTIO_SCHEMA": "Transition.1",
         "metadata": metadata(&transition.id, more, transition.native.as_ref()),
@@ -479,18 +495,38 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
         more.insert("own_name".into(), true.into());
     }
     if let Some(transform) = &clip.transform {
+        note(
+            NoteKind::Transform,
+            "transform is stored as Clavilux metadata only and other editors may ignore it",
+        );
         more.insert("transform".into(), transform_value(transform));
     }
     if let Some(crop) = &clip.crop {
+        note(
+            NoteKind::Crop,
+            "crop is stored as Clavilux metadata only and other editors may ignore it",
+        );
         more.insert("crop".into(), crop_value(crop));
     }
     if let Some(composite) = &clip.composite {
+        note(
+            NoteKind::Composite,
+            "composite is stored as Clavilux metadata only and other editors may ignore it",
+        );
         more.insert("composite".into(), composite.clone().into());
     }
     if let Some(level) = &clip.level {
+        note(
+            NoteKind::ClipSound,
+            "level is stored as Clavilux metadata only and other editors may ignore it",
+        );
         more.insert("level".into(), keyed(level));
     }
     if let Some(pan) = &clip.pan {
+        note(
+            NoteKind::ClipSound,
+            "pan is stored as Clavilux metadata only and other editors may ignore it",
+        );
         more.insert("pan".into(), keyed(pan));
     }
     let missing = |name: &str, media: Option<&str>| {
@@ -636,6 +672,13 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
             marker_value(marker, at, frames(marker.length) * scale, rate)
         })
         .collect();
+    if clip.native.is_some() {
+        // Preserve exactly what OTIO can describe, to detect subsequent edits by another editor.
+        more.insert("standard".into(), json!({
+            "name": clip.name, "enabled": clip.enabled, "source_range": range(start, duration, rate),
+            "effects": effects, "markers": markers, "target_url": reference.get("target_url"),
+        }));
+    }
     let mut references = Map::new();
     references.insert(DEFAULT_MEDIA.into(), reference);
     json!({
@@ -751,7 +794,17 @@ pub fn path_of_url(url: &str) -> String {
             rest = tail;
         }
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    let decoded = String::from_utf8_lossy(&bytes);
+    let bytes = decoded.as_bytes();
+    if bytes.len() >= 4
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && &bytes[2..4] == b":/"
+    {
+        decoded[1..].to_owned()
+    } else {
+        decoded.into_owned()
+    }
 }
 
 #[cfg(test)]
@@ -1479,6 +1532,7 @@ pub(crate) mod tests {
                         "at": 30, "length": 0, "color": "BLUE", "note": "check the cut",
                     } },
                     "name": "Scene 2",
+                    "comment": "check the cut",
                     "color": "BLUE",
                     "marked_range": {
                         "OTIO_SCHEMA": "TimeRange.1",
@@ -1490,6 +1544,7 @@ pub(crate) mod tests {
                     "OTIO_SCHEMA": "Marker.2",
                     "metadata": { "clavilux": { "at": 100, "length": 12, "color": "", "note": "" } },
                     "name": "",
+                    "comment": "",
                     "color": "RED",
                     "marked_range": {
                         "OTIO_SCHEMA": "TimeRange.1",
@@ -1621,6 +1676,7 @@ pub(crate) mod tests {
             assert_eq!(path_of_url(url), path.replace('\\', "/"), "{url}");
         }
         assert_eq!(path_of_url("file://localhost/media/a.mov"), "/media/a.mov");
+        assert_eq!(path_of_url("file:///D%3A/a%2520b.mov"), "D:/a%20b.mov");
         assert_eq!(path_of_url(r"C:\media\100%.mov"), "C:/media/100%.mov");
     }
 }

@@ -6,7 +6,7 @@ import { contextClick } from '../clicks';
 import { NameField } from '../media/NameField';
 
 /**
- * Which tracks a drag of a header's lower edge sizes: its own; with Alt, the tracks chosen; with
+ * Which tracks a drag of a header's lower edge sizes: its own; with Alt, the selected tracks; with
  * Ctrl+Alt, all of them (Fairlight, Reference Manual 20, pp. 3716-3717). A page that does not take
  * the wider ones sizes the track alone.
  */
@@ -35,7 +35,7 @@ export const TrackHeader = memo(function TrackHeader({ timeline, track, height, 
   // A track of subtitles that is off is not drawn in the timeline viewer. As in DaVinci Resolve, one
   // is shown at a time (Reference Manual 20, p. 1084): showing one hides the one shown, in the same
   // transaction, which the engine takes in that order. Which are saved as SRT is chosen in the export.
-  // The speaker of a track of sound is its mute (p. 3885), not Disable Track: it is on while the
+  // The speaker of a audio track is its mute (p. 3885), not Disable Track: it is on while the
   // track is heard. A click mutes a track that is heard; on one that is not, it clears the mute,
   // and turns on a track that is off (as one of a project of schema 2 may be), so that it is heard.
   const heard = track.kind === 'audio' && track.enabled && !track.mute;

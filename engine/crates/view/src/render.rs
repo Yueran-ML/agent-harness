@@ -749,7 +749,11 @@ fn yuv_pipeline(
 }
 
 fn rgb_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> Pipeline {
-    rgb_pipeline_source(device, format, include_str!("rgb.wgsl"), true)
+    let source = concat!(
+        include_str!("rgb.wgsl"),
+        include_str!("../../compose/src/minify.wgsl")
+    );
+    rgb_pipeline_source(device, format, source, true)
 }
 
 fn rgb_pipeline_source(
@@ -958,14 +962,67 @@ mod tests {
             ));
             before.use_texture(&texture).unwrap();
             now.use_texture(&texture).unwrap();
-            for size in [(53, 17), (31, 65)] {
+            // At full size and above, RGB still follows the original bilinear path.
+            for size in [(53, 17), (32, 65)] {
                 assert_eq!(
                     draw(&now, &gpu, size, 0),
                     draw_using(&gpu, size, |target| before.legacy_draw(target, size, 0)),
                     "RGB {mapped} {size:?}"
                 );
             }
+            // Shrinking 32 to 31 samples uses a three-point tent along each axis.
+            // Compare placement and display at identical filter precision. Collapsing
+            // the nine taps to three changes the final byte near rounding boundaries.
+            // The stripe test below checks the filter against independent exact values.
+            let size = (31, 65);
+            before.rgb_pipeline = Some(rgb_pipeline(&gpu.device, before.stage));
+            before.use_texture(&texture).unwrap();
+            let expected_rect: Vec<u8> = [0.0_f32, 32.0, 31.0, 1.0]
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect();
+            gpu.queue
+                .write_buffer(&before.viewport_uniform, 0, &expected_rect);
+            assert_eq!(
+                draw(&now, &gpu, size, 0),
+                draw_using(&gpu, size, |target| before.legacy_draw(target, size, 0)),
+                "minified RGB {mapped} {size:?}"
+            );
         }
+    }
+
+    #[test]
+    fn fitting_fine_stripes_averages_the_full_footprint_including_clamped_edges() {
+        let Some(gpu) = gpu() else { return };
+        let mut painter = Painter::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Bgra8Unorm);
+        // A single bilinear sample would see only the bright middle pair in every group.
+        let stripes = [[0.0; 3], [0.5; 3], [0.5; 3], [0.0; 3]].repeat(8);
+        let (texture, _) = halves(&gpu, &stripes);
+        painter.use_texture(&texture).unwrap();
+        // At 4:1 the eight taps have weights 1,3,5,7,7,5,3,1 over 32. Bright
+        // samples carry 16/32 inside and 15/32 where one outer tap clamps to black.
+        let mut expected = vec![[0; 3]; 8 * 3];
+        expected[8..16].fill([64; 3]);
+        expected[8] = [60; 3];
+        expected[15] = [60; 3];
+        assert_eq!(draw(&painter, &gpu, (8, 3), 0), expected);
+    }
+
+    #[test]
+    fn shrinking_a_bright_pair_from_32_to_31_uses_a_three_tap_tent() {
+        let Some(gpu) = gpu() else { return };
+        let mut painter = Painter::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Bgra8Unorm);
+        let mut row = [[0.0; 3]; 32];
+        row[15..17].fill([0.5; 3]);
+        let (texture, _) = halves(&gpu, &row);
+        painter.use_texture(&texture).unwrap();
+        // On the central row the tent reads at offsets 0 and ±64/93 source pixels,
+        // weighted 3/5 and 1/5 each. Integrate the two bright texels' linear ramps.
+        let mut expected = vec![[0; 3]; 31 * 65];
+        let center = 32 * 31 + 15;
+        expected[center - 2..=center + 2]
+            .copy_from_slice(&[[3; 3], [61; 3], [118; 3], [61; 3], [3; 3]]);
+        assert_eq!(draw(&painter, &gpu, (31, 65), 0), expected);
     }
 
     #[test]

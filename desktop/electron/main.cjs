@@ -1,6 +1,28 @@
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
-const { createInterface } = require('node:readline');
+// JSON strings can contain U+2028 and U+2029. Only LF separates protocol messages.
+function readDocuments(stream, receive) {
+  const decoder = new StringDecoder('utf8');
+  let rest = '';
+  const read = chunk => {
+    const parts = (rest + decoder.write(chunk)).split('\n');
+    rest = parts.pop() ?? '';
+    for (const line of parts) receive(line.endsWith('\r') ? line.slice(0, -1) : line);
+  };
+  const end = () => {
+    stream.off('data', read);
+    rest += decoder.end();
+    if (rest) receive(rest);
+    rest = '';
+  };
+  stream.on('data', read);
+  stream.once('end', end);
+  return () => {
+    stream.off('end', end);
+    stream.off('data', read);
+    rest = '';
+  };
+}
 const {
   appendFileSync, constants, copyFileSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync,
   statSync, writeFileSync,
@@ -174,6 +196,8 @@ function windowBar(theme) {
 // What the shell says by itself, in every language that the interface speaks, each under the
 // name that a page gives it. Everything else that is said is said by a page.
 const EN_PET_TOOLS = {
+  write: 'writing a file', edit: 'editing a file', patch: 'applying a patch', shell: 'running a command',
+  read: 'reading a file', python: 'running Python', apply_patch: 'applying a patch',
   github_repos: 'listing GitHub repositories',
   github_read: 'reading from GitHub',
   github_checks: 'checking GitHub status',
@@ -184,6 +208,8 @@ const EN_PET_TOOLS = {
   todo_write: 'updating the to-do list',
 };
 const JA_PET_TOOLS = {
+  write: 'ファイルの書き込み', edit: 'ファイルの編集', patch: 'パッチの適用', shell: 'コマンドの実行',
+  read: 'ファイルの読み取り', python: 'Python の実行', apply_patch: 'パッチの適用',
   github_repos: 'GitHub リポジトリ一覧の取得',
   github_read: 'GitHub の読み取り',
   github_checks: 'GitHub チェックの確認',
@@ -194,6 +220,8 @@ const JA_PET_TOOLS = {
   todo_write: 'TODO リストの更新',
 };
 const ZH_PET_TOOLS = {
+  write: '写入文件', edit: '编辑文件', patch: '应用补丁', shell: '运行命令',
+  read: '读取文件', python: '运行 Python', apply_patch: '应用补丁',
   github_repos: '列出 GitHub 仓库',
   github_read: '读取 GitHub 内容',
   github_checks: '查看 GitHub 检查',
@@ -251,7 +279,7 @@ const WORDS = {
     chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
     chooseDeliverFolder: '选择渲染到的文件夹',
     importModel: '选择要导入的模型文件', modelFiles: '模型和库',
-    chooseScript: '选择 IntelliScript 的脚本', chooseSubtitles: '选择要导入的字幕', chooseSceneCuts: '选择要载入的场景切点',
+    chooseScript: '选择 IntelliScript 的剧本', chooseSubtitles: '选择要导入的字幕', chooseSceneCuts: '选择要载入的场景切点',
     saveTranscript: '导出转录文本', saveSubtitles: '导出字幕', saveSceneCuts: '保存场景切点',
     textFiles: '文本文件', subtitleFiles: '字幕（SRT、WebVTT）', sceneCutFiles: '场景切点',
     replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？`,
@@ -263,7 +291,7 @@ const WORDS = {
 // English ones are those that Electron gives the items itself. About, Hide and Quit name the application, set apart from the
 // words beside it by a space, as in the tray, though macOS writes none there.
 const MENU_WORDS = {
-  en: { about: (name) => `About ${name}`, services: 'Services', hide: (name) => `Hide ${name}`, hideOthers: 'Hide Others', showAll: 'Show All',
+  en: { about: (name) => `About ${name}`, settings: 'Settings…', services: 'Services', hide: (name) => `Hide ${name}`, hideOthers: 'Hide Others', showAll: 'Show All',
     quit: (name) => `Quit ${name}`, file: 'File', closeWindow: 'Close Window',
     edit: 'Edit', undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', pasteAndMatchStyle: 'Paste and Match Style',
     delete: 'Delete', selectAll: 'Select All', substitutions: 'Substitutions', showSubstitutions: 'Show Substitutions',
@@ -271,7 +299,7 @@ const MENU_WORDS = {
     speech: 'Speech', startSpeaking: 'Start Speaking', stopSpeaking: 'Stop Speaking',
     view: 'View', actualSize: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', fullScreen: 'Toggle Full Screen',
     developerTools: 'Toggle Developer Tools', window: 'Window', minimize: 'Minimize', zoom: 'Zoom', bringAllToFront: 'Bring All to Front' },
-  ja: { about: (name) => `${name} について`, services: 'サービス', hide: (name) => `${name} を非表示`, hideOthers: 'ほかを非表示', showAll: 'すべてを表示',
+  ja: { about: (name) => `${name} について`, settings: '設定…', services: 'サービス', hide: (name) => `${name} を非表示`, hideOthers: 'ほかを非表示', showAll: 'すべてを表示',
     quit: (name) => `${name} を終了`, file: 'ファイル', closeWindow: 'ウインドウを閉じる',
     edit: '編集', undo: '取り消す', redo: 'やり直す', cut: 'カット', copy: 'コピー', paste: 'ペースト', pasteAndMatchStyle: 'ペーストしてスタイルを合わせる',
     delete: '削除', selectAll: 'すべてを選択', substitutions: '自動置換', showSubstitutions: '自動置換を表示',
@@ -279,7 +307,7 @@ const MENU_WORDS = {
     speech: 'スピーチ', startSpeaking: '読み上げを開始', stopSpeaking: '読み上げを停止',
     view: '表示', actualSize: '実際のサイズ', zoomIn: '拡大', zoomOut: '縮小', fullScreen: 'フルスクリーンを切り替える',
     developerTools: 'デベロッパツールを切り替える', window: 'ウインドウ', minimize: 'しまう', zoom: '拡大/縮小', bringAllToFront: 'すべてを手前に移動' },
-  'zh-CN': { about: (name) => `关于 ${name}`, services: '服务', hide: (name) => `隐藏 ${name}`, hideOthers: '隐藏其他', showAll: '全部显示',
+  'zh-CN': { about: (name) => `关于 ${name}`, settings: '设置…', services: '服务', hide: (name) => `隐藏 ${name}`, hideOthers: '隐藏其他', showAll: '全部显示',
     quit: (name) => `退出 ${name}`, file: '文件', closeWindow: '关闭窗口',
     edit: '编辑', undo: '撤销', redo: '重做', cut: '剪切', copy: '拷贝', paste: '粘贴', pasteAndMatchStyle: '粘贴并匹配样式',
     delete: '删除', selectAll: '全选', substitutions: '替换', showSubstitutions: '显示替换',
@@ -312,8 +340,8 @@ const PAGE_METHODS = new Set([
   // the thumbnails of its layers: photos, layers, sets of the pixel store and jobs by their ids, and no file (a job's result is
   // written where the engine says, inside the project). The AI models: what is installed, the device, a model removed or checked
   // again by its id; a model is imported from a file only where the dialog of the system chose it (`ai.import`, the shell's).
-  'photo.tool', 'photo.tool.set', 'photo.tool.action', 'photo.select', 'photo.selection.copy', 'photo.empty', 'photo.job',
-  'photo.job.cancel', 'photo.analysis', 'photo.layer_thumbnails', 'ai.models', 'ai.configure', 'ai.remove', 'ai.verify',
+  'photo.tool', 'photo.tool.set', 'photo.tool.action', 'photo.select', 'photo.select.preview', 'photo.selection.copy', 'photo.empty', 'photo.job',
+  'photo.job.cancel', 'photo.analysis', 'photo.layer_thumbnails', 'ai.import.cancel', 'ai.models', 'ai.configure', 'ai.remove', 'ai.verify',
   // The AI features of video (spec of the video AI round, §19): its jobs and the cache of AI, transcripts, subtitles, scene cuts,
   // people, smart bins, beats, the noise that UltraNR is set by, faces and the Dialogue Matcher. They name media, timelines, clips,
   // tracks, transitions and jobs by their ids, and no file: the text of a script, of subtitles or of cuts is read from a file chosen
@@ -321,7 +349,7 @@ const PAGE_METHODS = new Set([
   'video.job', 'video.job.cancel', 'video.jobs', 'video.cache', 'video.cache.clear', 'video.series', 'media.transcript', 'transcript.edit',
   'transcript.export', 'transcript.import', 'timeline.transcript', 'timeline.text_edit', 'subtitles.import', 'subtitles.export',
   'scene.probabilities', 'scene.add_to_pool', 'people.list', 'people.face', 'people.assign', 'people.reset', 'smart_bins.members',
-  'media.beats', 'video.nr_analyze', 'face.detect', 'sound.dialogue_profile', 'sound.match_dialogue',
+  'media.beats', 'video.nr_analyze', 'face.detect', 'sound.dialogue_profile', 'sound.match_dialogue', 'sound.measure.cancel', 'timeline.import.cancel', 'still.import.cancel',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',
@@ -352,7 +380,7 @@ const PAGE_METHODS = new Set([
   'render.queue.list', 'render.queue.remove', 'render.queue.reorder', 'render.queue.clear', 'render.queue.start', 'render.queue.stop', 'render.queue.retry',
   'render.presets.list', 'render.presets.get', 'render.presets.save', 'render.presets.rename', 'render.presets.remove', 'render.presets.apply',
   // The preview of HDR Vivid, for its panel of the Deliver page: a timeline, a frame and numbers, and no file (see `hdrPreviewOfThePage`).
-  'render.hdr.preview',
+  'render.hdr.preview', 'render.hdr.preview.cancel',
   // The figures of the frame shown, which the Primaries palette's Auto Color reads.
   'scopes.statistics',
   // The scopes of the Color page, each a subscription of this connection (see `keepScopes`).
@@ -424,13 +452,13 @@ const TEXT_SAVED = {
 };
 /** The endings of the files that the engine reads as media, offered first in the dialog. */
 const MEDIA_ENDINGS = [
-  'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'vob',
+  'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts', 'm2ts', 'm2t', 'mts', 'mpg', 'mpeg', 'vob', 'mxf', 'exr', 'braw',
   'wav', 'mp3', 'flac', 'ogg', 'oga', 'ogv', 'opus', 'aac', 'm4a', 'png', 'jpg', 'jpeg', 'webp',
   'tif', 'tiff', 'heic', 'heif', 'avif',
   // Camera raw that the engine reads with LibRaw: CinemaDNG (a DNG of a sequence), and the raw
   // files of cameras as stills.
   'dng', '3fr', 'arw', 'cr2', 'cr3', 'crw', 'dcr', 'erf', 'iiq', 'kdc', 'mef', 'mos', 'mrw', 'nef',
-  'nrw', 'orf', 'pef', 'raf', 'raw', 'rw2', 'rwl', 'sr2', 'srf', 'srw', 'x3f',
+  'nrw', 'orf', 'pef', 'raf', 'raw', 'rw2', 'rwl', 'sr2', 'srf', 'srw',
 ];
 /**
  * The rates that are offered for a clip of CinemaDNG whose frames say none (`needs_rate` of
@@ -483,7 +511,7 @@ const migrations = new Map();
  */
 const PHOTO_IMPORT_LINE_MOST = 4 * 1024 * 1024;
 const PHOTOS_TOLD_MOST = 1000;
-const PHOTO_PHASES = ['albums', 'photos', 'videos', 'order'];
+const PHOTO_PHASES = ['scan', 'albums', 'photos', 'videos', 'order'];
 const PHOTO_OMISSIONS = ['icloud', 'referenced', 'missing', 'unreadable', 'not_still', 'refused', 'apple'];
 const NO_PHOTO_IMPORT = 'There is no program of the service here to import photos with.';
 /** How far from the corner of the window a viewer may lie, and how large it may be, in pixels of the screen. */
@@ -602,6 +630,7 @@ let tray = null;
 let quitting = false;
 // Whether the window was asked for before it was there: by a second start while the first one began.
 let wanted = false;
+let reopenOnQuit = false;
 let flashing = false;
 // The notification that shows, held so that it is not cleared away while it does.
 let shown = null;
@@ -716,7 +745,19 @@ async function repairWorktrees(cwd, folder) {
   await new Promise((resolve) => {
     let child;
     try {
-      child = spawn('git', ['worktree', 'repair', ...trees], { cwd, env: bundledEnvironment(), windowsHide: true, stdio: 'ignore' });
+      const env = bundledEnvironment();
+      const rootPath = realpathSync(cwd);
+      const git = (env.PATH ?? env.Path ?? '').split(path.delimiter)
+        .filter(dir => path.isAbsolute(dir))
+        .map(dir => path.join(dir, process.platform === 'win32' ? 'git.exe' : 'git'))
+        .find(file => {
+          try {
+            const relative = path.relative(rootPath, realpathSync(file));
+            return (path.isAbsolute(relative) || relative.startsWith('..' + path.sep)) && statSync(file).isFile();
+          } catch { return false; }
+        });
+      if (!git) throw new Error('Git was not found outside the project.');
+      child = spawn(git, ['worktree', 'repair', ...trees], { cwd, env, windowsHide: true, stdio: 'ignore' });
     } catch (error) {
       noteRename(`git worktree repair could not run in ${cwd}: ${error.message}`);
       resolve();
@@ -761,9 +802,26 @@ function listenForErrors(child) {
   return words;
 }
 /** What was kept at the last start, as far as it can be used. Anything else is left out. */
+let preferencesWritable = true;
 function readPreferences() {
   let kept = null;
-  try { kept = JSON.parse(readFileSync(preferencesPath(), 'utf8')); } catch { /* Nothing was kept, or it cannot be read. */ }
+  const source = preferencesPath();
+  try {
+    kept = JSON.parse(readFileSync(source, 'utf8'));
+    if (!kept || typeof kept !== 'object' || Array.isArray(kept)) throw new Error('Expected a preferences object');
+  } catch (problem) {
+    if (problem.code !== 'ENOENT') {
+      const backup = source + '.unreadable-' + Date.now();
+      try {
+        copyFileSync(source, backup, constants.COPYFILE_EXCL);
+        noteRename(`Unreadable preferences saved at ${backup}: ${problem.message}`);
+      } catch (error) {
+        preferencesWritable = false;
+        noteRename(`Could not preserve preferences. Writes disabled: ${error.message}`);
+      }
+    }
+    kept = null;
+  }
   // Whatever the file holds, only a theme that there can be and folders that can be folders are taken from it.
   const given = kept ?? {};
   const theme = isThemeChoice(given.theme) ? given.theme : 'moonveil';
@@ -783,6 +841,8 @@ function readPreferences() {
   // language of the page, in which the menu of the tray speaks before the page has said it.
   const known = (language) => (ASSISTANT_LANGUAGES.includes(language) ? language : null);
   return {
+    scopeBounds: scopesBounds(given.scopeBounds),
+    mainBounds: scopesBounds(given.mainBounds), maximized: given.maximized === true,
     theme, recent, githubSkipped: given.githubSkipped === true,
     feishuOn: given.feishuOn === true, feishuLanguage: known(given.feishuLanguage),
     wecomOn: given.wecomOn === true, wecomLanguage: known(given.wecomLanguage),
@@ -819,6 +879,7 @@ function backUpOlderPreferences() {
 }
 /** Write down what is kept. It is written beside its place and moved there, so that a start never finds half of it. */
 function keepPreferences() {
+  if (!preferencesWritable) return;
   const file = preferencesPath();
   try {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -907,6 +968,7 @@ function checkPetSender(event) {
 }
 /** A window opens no other window, goes to no other page and holds no page inside its own. */
 function closeToTheWorld(opened) {
+  if (process.platform !== 'darwin' && opened !== window) opened.removeMenu?.();
   opened.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   opened.webContents.on('will-navigate', (event) => event.preventDefault());
   opened.webContents.on('will-attach-webview', (event) => event.preventDefault());
@@ -916,7 +978,7 @@ function tell(channel, value) {
 }
 /** Draw the bar of the main window, and what lies behind the page, in the colours of a theme. */
 function showBar(bar) {
-  if (process.platform === 'win32' || process.platform === 'linux') window.setTitleBarOverlay(bar);
+  if (process.platform === 'win32' || process.platform === 'linux') window.setTitleBarOverlay({ ...bar, height: Math.round(bar.height * zoomWanted()) });
   window.setBackgroundColor(bar.color);
 }
 /**
@@ -928,7 +990,7 @@ function watchThemesFolder() {
   try { themeFiles.makeFolder(themesFolder()); } catch { /* It is watched once it can be made. */ }
   themesWatch = themeFiles.watchThemes(themesFolder(), () => {
     const look = customThemeOf(preferences.theme) === null ? null : lookOfChoice(preferences.theme);
-    if (look !== null) themeLook = look;
+    if (look !== null) { themeLook = look; tellScopesContext(); }
     tell('clavilux:themes');
   }, THEMES_SETTLE_MS);
 }
@@ -981,7 +1043,13 @@ function approvedDirectory(options, purpose = 'starting the service') {
   if (typeof options?.cwd !== 'string' || !options.cwd || !path.isAbsolute(options.cwd)) {
     throw new Error(`Choose a project folder before ${purpose}.`);
   }
-  const cwd = realpathSync(options.cwd);
+  let cwd;
+  try { cwd = realpathSync(options.cwd); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const missing = { en: 'Project folder not found. Choose the folder again.', ja: 'プロジェクトフォルダーが見つかりません。選択し直してください。', 'zh-CN': '项目文件夹不存在，请重新选择。' };
+    throw new Error(missing[shellLanguage()] ?? missing.en);
+  }
   if (!approvedDirectories.has(directoryKey(cwd))) {
     throw new Error('The working directory must be selected in the native folder dialog.');
   }
@@ -1013,7 +1081,7 @@ async function stopService() {
     const finish = () => {
       if (done) return;
       done = true; clearTimeout(timer);
-      if (service === child) service = null;
+      if (service === child) { service = null; releaseServicePower(); }
       resolve();
     };
     child.once('close', finish);
@@ -1062,8 +1130,13 @@ async function startServiceIn(where, words, project = false) {
   service = child;
   serviceProject = { child, cwd, mode: config.mode, video: project ? video : null };
   lastWords = listenForErrors(child);
-  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  lines.on('line', (line) => { if (service === child) tell('clavilux:line', line); });
+  readDocuments(child.stdout, (line) => {
+    if (service !== child) return;
+    tell('clavilux:line', line);
+    if (/"(?:session\.status|schedule\.(?:started|done)|workflow\.(?:update|done))"/.test(line)) {
+      try { servicePower(JSON.parse(line)); } catch { /* The RPC client handles malformed messages. */ }
+    }
+  });
   child.stderr.pipe(log);
   child.stdin.on('error', (error) => {
     if (service === child) tell('clavilux:closed', `The service input closed: ${error.message}`);
@@ -1072,10 +1145,10 @@ async function startServiceIn(where, words, project = false) {
     if (service === child) tell('clavilux:closed', `The service could not start: ${error.message}`);
   });
   child.on('close', (code, signal) => {
-    lines.close();
     log.end();
     if (service === child) {
       service = null;
+      releaseServicePower();
       tell('clavilux:closed', code === 0 ? 'The service has shut down.' : `The service process exited (${signal || code}).`);
     }
   });
@@ -1366,10 +1439,22 @@ async function openStudio(cwd) {
   const number = studioNumber;
   let session;
   try {
-    session = await engine.openEngine({
-      program, project, env: engineEnvironment(program), logFile: engineLogPath(), kill: killTree, version: app.getVersion(),
+    const env = engineEnvironment(program);
+    delete env.CLAVILUX_ALLOWED_MEDIA_SHARES;
+    const start = () => engine.openEngine({
+      program, project, env, logFile: engineLogPath(), kill: killTree, version: app.getVersion(),
+      confirmYield: async () => {
+        const lang = shellLanguage();
+        const message = lang === 'zh-CN' ? '打开工作室会中止智能体正在执行的导出、转写或其他后台任务，并清空撤销历史。仍要打开？'
+          : lang === 'ja' ? 'スタジオを開くと書き出しや文字起こしなどの処理が中断され、元に戻す履歴が失われます。開きますか？'
+          : 'Opening Studio interrupts the agent’s export, transcription or other background jobs and clears the undo history. Open Studio?';
+        const buttons = lang === 'zh-CN' ? ['继续运行', '停止并打开'] : lang === 'ja' ? ['処理を続ける', '中断して開く'] : ['Keep running', 'Stop and open'];
+        const answer = await dialog.showMessageBox(window, { type: 'warning', message, buttons, defaultId: 0, cancelId: 0 });
+        return answer.response === 1;
+      },
       onEvent: (what) => {
         if (what.kind === 'exited' && studio?.number === number) {
+          releaseRenderPower();
           stopMigration(studio);
           stopPhotoImport(studio);
           studio = null;
@@ -1382,7 +1467,20 @@ async function openStudio(cwd) {
           tellScopes('clavilux-scopes:event', { ...what, session: number });
           return;
         }
-        if (what.kind === 'notification' && what.method === 'render.progress' && studio?.number === number) heardRender(studio, what.params);
+        if (what.kind === 'notification' && studio?.number === number) {
+          if (/^(photo|video)\.job\.(progress|finished)$/.test(what.method)) {
+            renderPower('ai:' + what.params.job, what.method.endsWith('.progress'));
+          } else if (what.method === 'render.progress') {
+            heardRender(studio, what.params);
+            renderPower(what.params.job, what.params.state === 'running');
+          } else if (what.method === 'render.queue.changed') renderPower('queue', what.params.running);
+        if (what.method === 'render.progress' || what.method === 'render.queue.progress') {
+          const { job, frame, frames, state } = what.params;
+          if (state === 'running') exportProgress.set(job, frames > 0 ? Math.min(1, frame / frames) : 2);
+          else exportProgress.delete(job);
+          if (window && !window.isDestroyed()) window.setProgressBar?.(Math.max(-1, ...exportProgress.values()));
+        }
+        }
         // Whether a view takes the pointer, which a page that is loaded again is told anew.
         if (what.kind === 'notification' && what.method === 'view.pointer_taken' && studio?.number === number
           && MONITORS.includes(what.params?.monitor)) {
@@ -1391,6 +1489,26 @@ async function openStudio(cwd) {
         tellStudio(number, what);
       },
     });
+    try {
+      session = await start();
+    } catch (error) {
+      const prefix = 'Media share permission required: ';
+      if (!error.message?.startsWith(prefix)) throw error;
+      const shares = JSON.parse(error.message.slice(prefix.length));
+      if (!Array.isArray(shares) || !shares.length || shares.some(share =>
+        typeof share !== 'string' || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(share))) throw error;
+      const [message, cancel, allow] = {
+        en: ['Read media from these network shares? Connecting can send your Windows account credentials to the servers.', 'Cancel', 'Allow for this session'],
+        ja: ['次の共有から素材を読み込みますか？接続時に Windows の認証情報がサーバーに送られる場合があります。', 'キャンセル', '今回のみ許可'],
+        'zh-CN': ['要读取以下网络共享中的素材吗？连接时 Windows 可能向这些服务器发送身份验证信息。', '取消', '本次打开允许'],
+      }[shellLanguage()];
+      const choice = await dialog.showMessageBox(window, {
+        type: 'warning', message, detail: shares.join('\n'), buttons: [cancel, allow], defaultId: 0, cancelId: 0,
+      });
+      if (choice.response !== 1 || exiting) throw error;
+      env.CLAVILUX_ALLOWED_MEDIA_SHARES = JSON.stringify(shares);
+      session = await start();
+    }
   } catch (error) {
     tellStudio(number, { kind: 'error', message: error.message });
     throw error;
@@ -1418,6 +1536,12 @@ async function openStudio(cwd) {
 }
 /** Keep where an export of the window writes its film: the engine says so as it goes, and where it fell back to ProRes. */
 function heardRender(open, params) {
+  // A progress report gives permission to stop this job only, never to
+  // reveal a path that was not chosen through a desktop save dialog.
+  if (typeof params?.job === 'string' && params.kind !== 'photos') {
+    if (params.state === 'running') open.activeRender = params.job;
+    else if (open.activeRender === params.job) open.activeRender = null;
+  }
   const job = open.jobs.get(params?.job);
   if (job && typeof params.path === 'string' && path.isAbsolute(params.path)) job.path = params.path;
 }
@@ -1604,7 +1728,7 @@ function stopPhotoImport(open) {
 function photoProgressOf(value) {
   if (value === null || typeof value !== 'object' || !PHOTO_PHASES.includes(value.phase)) return null;
   const { done, total } = value;
-  if (!Number.isSafeInteger(done) || !Number.isSafeInteger(total) || done < 0 || total < done) return null;
+  if (!Number.isSafeInteger(done) || !Number.isSafeInteger(total) || done < 0 || (value.phase !== 'scan' && total < done) || total < 0) return null;
   return { phase: value.phase, done, total };
 }
 /** What the page is told an import did: counts, and what it left out and noted, each a known field. */
@@ -1655,7 +1779,49 @@ function keepOutOfHistory(project) {
   } catch { /* There is one, which is the user's, or none can be written: the studio works all the same. */ }
 }
 /** Close the engine of the studio, if one is open: the engine of the application ends with it. */
+const activeExports = new Set();
+const activeWork = new Set();
+function servicePower({ method, params }) {
+  if (!params) return;
+  const track = (key, running) => {
+    if (running) activeWork.add(key);
+    else activeWork.delete(key);
+    updatePower();
+  };
+  if (method === 'session.status') track('session:' + params.session_id, params.status === 'running');
+  else if (method === 'schedule.started' || method === 'schedule.done') track('schedule:' + params.id, method === 'schedule.started');
+  else if (method === 'workflow.update' && params.run) {
+    track('workflow:' + params.run.run_id, params.run.here && ['starting', 'running', 'stopping'].includes(params.run.status));
+  } else if (method === 'workflow.done') track('workflow:' + params.run_id, false);
+}
+function releaseServicePower() {
+  activeWork.clear();
+  updatePower();
+}
+let powerBlock = null;
+function renderPower(job, running) {
+  if (running) activeExports.add(job);
+  else activeExports.delete(job);
+  updatePower();
+}
+const exportProgress = new Map();
+function releaseRenderPower() {
+  exportProgress.clear();
+  if (window && !window.isDestroyed()) window.setProgressBar?.(-1);
+  activeExports.clear();
+  updatePower();
+}
+function updatePower() {
+  if (!powerSaveBlocker) return;
+  if (activeExports.size || activeWork.size) {
+    if (powerBlock === null) powerBlock = powerSaveBlocker.start('prevent-app-suspension');
+  } else if (powerBlock !== null) {
+    powerSaveBlocker.stop(powerBlock);
+    powerBlock = null;
+  }
+}
 async function closeStudio() {
+  releaseRenderPower();
   const open = studio;
   if (!open) return;
   stopMigration(open);
@@ -1724,11 +1890,27 @@ function openScopesWindow(asked) {
   scopesAsked = { loaded: asked?.loaded === true, language: spoken(asked?.language) };
   if (scopesWindow) { tellScopesContext(); return; }
   const opened = new BrowserWindow({
-    parent: window, width: 640, height: 420, minWidth: 240, minHeight: 180, ...scopesBounds(asked?.bounds),
+    parent: window, width: 640, height: 420, minWidth: 240, minHeight: 180, ...scopesBounds(asked?.bounds), ...scopesBounds(preferences.scopeBounds),
     show: false, backgroundColor: barOf(themeLook).color, title: 'Clavilux', icon: path.join(__dirname, 'icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'scopes-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
   });
   scopesWindow = opened;
+  function rememberScopeBounds() {
+    if (opened.isDestroyed() || opened.isMinimized() || opened.isMaximized()) return;
+    preferences.scopeBounds = scopesBounds(opened.getBounds());
+    keepPreferences();
+  }
+  opened.on('moved', rememberScopeBounds);
+  opened.on('resized', rememberScopeBounds);
+  opened.on('close', rememberScopeBounds);
+  opened.webContents.on('before-input-event', (event, key) => {
+    if (key.type !== 'keyDown' || key.isComposing || key.alt || !studio) return;
+    const command = key.control || key.meta;
+    const playback = !command && ['Space', 'KeyJ', 'KeyK', 'KeyL', 'ArrowLeft', 'ArrowRight'].includes(key.code);
+    if (!playback && !(command && ['KeyZ', 'KeyY'].includes(key.code))) return;
+    event.preventDefault();
+    tell('clavilux:studio-key', { code: key.code, key: key.key, ctrlKey: key.control, metaKey: key.meta, shiftKey: key.shift, repeat: key.isAutoRepeat });
+  });
   opened.setMenuBarVisibility(false);
   closeToTheWorld(opened);
   opened.once('ready-to-show', () => opened.show());
@@ -2007,7 +2189,9 @@ function viewRectOf(given) {
     || !whole(given.width, VIEW_SIZE_MOST) || !whole(given.height, VIEW_SIZE_MOST)) {
     throw new Error('The viewer lies at whole pixels of the screen, from the corner of the window, and is at most 16384 pixels wide and high.');
   }
-  return { x: given.x, y: given.y, width: given.width, height: given.height };
+  const scale = given.scale;
+  if (scale !== undefined && (!Number.isFinite(scale) || scale <= 0)) throw new Error('Invalid viewer scale.');
+  return { x: given.x, y: given.y, width: given.width, height: given.height, ...(scale !== undefined ? { scale } : {}) };
 }
 /** Take where the page keeps the viewer now: the view is made there, or moved there. */
 function takeViewRect(given) {
@@ -2960,6 +3144,7 @@ function transactionOfThePage(params) {
   if (!Array.isArray(ops)) throw new Error('A transaction of the page is a list of operations.');
   for (const op of ops) {
     if (op === null || typeof op !== 'object' || Array.isArray(op)) throw new Error('An operation is an object.');
+    if (op.op === 'relink_media') throw new Error('Relink media only through the file dialog.');
     if (op.op === 'add_media') throw new Error('The page adds no media itself: media is imported from files that are chosen in the dialog.');
     // Whether media is a still picture is a fact of its file, which the engine found as it imported
     // it (or a project made before told); the page does not change it.
@@ -3012,6 +3197,12 @@ function programCommand(words) {
 }
 // What is written through the setup program, one write after the other.
 let writing = Promise.resolve();
+let voiceWriting = Promise.resolve();
+function writeVoice(write) {
+  const turn = voiceWriting.then(write);
+  voiceWriting = turn.then(() => undefined, () => undefined);
+  return turn;
+}
 /**
  * Have the setup program write something once all that was asked to be written before is
  * written. A write reads all that is stored and writes it back, so two at once would lose what
@@ -3051,7 +3242,7 @@ async function runProgram(words, input = '', most = SETUP_OUTPUT_MOST, options =
       act(value);
     };
     const abort = () => { killTree(child); settle(reject, new Error('The Studio project was closed.')); };
-    const timer = setTimeout(() => {
+    const timer = options.timeout === null ? null : setTimeout(() => {
       killTree(child);
       settle(reject, new Error(options.timeout ? 'The program did not end in time.' : 'The setup program did not end in time.'));
     }, options.timeout ?? SETUP_MS);
@@ -3137,7 +3328,15 @@ async function pictureOf(file) {
     const bytes = await handle.readFile();
     // A file that grew after it was measured is held to the same bound.
     if (bytes.length > PICTURE_SHOWN_MOST) return null;
-    // A file handle reads a Buffer of its own, which says itself in Base64.
+    // Decode only the bytes read from the approved handle. Keep the original for unsupported formats.
+    try {
+      const picture = nativeImage.createFromBuffer(bytes);
+      const { width, height } = picture.getSize();
+      if (Math.max(width, height) > 320) {
+        const small = picture.resize(width >= height ? { width: 320 } : { height: 320 });
+        if (!small.isEmpty()) return small.toDataURL();
+      }
+    } catch { /* The renderer may support more image formats. */ }
     return `data:${kind};base64,${bytes.toString('base64')}`;
   } catch {
     return null;
@@ -3242,8 +3441,8 @@ function namesAndPages(list) {
 const userPets = () => path.join(app.getPath('userData'), 'pets');
 const petStateFile = () => path.join(app.getPath('userData'), 'pet-state.json');
 /** The pets that can be chosen: those that come with the application, and those of the user. */
-function petList() {
-  return pets.listPets([{ folder: petsBuiltIn, origin: 'builtin' }, { folder: userPets(), origin: 'user' }]);
+function petList(rejected) {
+  return pets.listPets([{ folder: petsBuiltIn, origin: 'builtin' }, { folder: userPets(), origin: 'user' }], rejected);
 }
 /** The pet that was chosen, or the first one where that one is gone, or none. */
 function chosenPet() {
@@ -3264,10 +3463,18 @@ function tellPet(channel, value) {
   if (petWindow && !petWindow.isDestroyed() && !petWindow.webContents.isDestroyed()) petWindow.webContents.send(channel, value);
 }
 /** Show the pet, where it stood last, over the other windows. */
+function visiblePetPosition(at) {
+  if (!at) return {};
+  const displays = screen.getAllDisplays?.() ?? [];
+  const visible = displays.some(({ workArea: a }) => at.x + PET_SIZE.width / 2 >= a.x &&
+    at.x + PET_SIZE.width / 2 < a.x + a.width && at.y + PET_SIZE.height / 2 >= a.y &&
+    at.y + PET_SIZE.height / 2 < a.y + a.height);
+  return visible || !displays.length ? at : {};
+}
 function openPet() {
   if (petWindow) return;
   const opened = new BrowserWindow({
-    ...PET_SIZE, ...(preferences.petAt ?? {}), transparent: true, frame: false, resizable: false, minimizable: false,
+    ...PET_SIZE, ...visiblePetPosition(preferences.petAt), transparent: true, frame: false, resizable: false, minimizable: false,
     maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false,
     backgroundColor: '#00000000', title: 'Clavilux',
     webPreferences: { preload: path.join(__dirname, 'pet-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
@@ -3412,6 +3619,7 @@ function installHandlers() {
     checkSender(event);
     clearTimeout(closeTimer);
     exiting = false;
+    reopenOnQuit = false;
     quitting = false;
     showWindow();
   });
@@ -3426,6 +3634,7 @@ function installHandlers() {
     checkSender(event);
     clearTimeout(closeTimer);
     exiting = false;
+    reopenOnQuit = false;
     quitting = false;
     toTray();
   });
@@ -3447,6 +3656,15 @@ function installHandlers() {
       throw error;
     } finally { await file?.close(); }
   });
+  ipcMain.on('clavilux:edit-native', (event, method) => {
+    checkSender(event);
+    if (['cut', 'copy', 'paste', 'delete', 'selectAll', 'undo', 'redo'].includes(method)) event.sender[method]();
+  });
+  ipcMain.handle('clavilux:zoom', (event, change) => {
+    checkSender(event);
+    if ([-1, 0, 1].includes(change)) stepZoom(change);
+    return { chosen: preferences.zoom, actual: zoomWanted() };
+  });
   ipcMain.handle('clavilux:set-theme', (event, theme) => {
     checkSender(event);
     // One of the two, or a theme of the user's own whose file can be used now.
@@ -3454,6 +3672,7 @@ function installHandlers() {
     if (look === null) throw new Error('Unknown application theme.');
     showBar(barOf(look));
     themeLook = look;
+    tellScopesContext();
     // The next start opens in this theme, before the page has read anything.
     if (preferences.theme !== theme) {
       preferences.theme = theme;
@@ -3529,9 +3748,10 @@ function installHandlers() {
   ipcMain.handle('clavilux:pets', (event) => {
     checkSender(event);
     const chosen = chosenPet();
+    const rejected = [];
     return {
-      on: preferences.petOn, chosen: chosen?.key ?? null,
-      pets: petList().map(({ key, name, description, origin }) => ({ key, name, description, origin })),
+      rejected, on: preferences.petOn, chosen: chosen?.key ?? null,
+      pets: petList(rejected).map(({ key, name, description, origin }) => ({ key, name, description, origin })),
       folder: userPets(), stateFile: petStateFile(),
     };
   });
@@ -3605,6 +3825,12 @@ function installHandlers() {
     checkPetSender(event);
     return { pet: petSheet(), shown: petShown };
   });
+  ipcMain.on('clavilux-pet:pass-through', (event, ignore) => {
+    checkPetSender(event);
+    if (petWindow && !petWindow.isDestroyed() && !petDrag) {
+      petWindow.setIgnoreMouseEvents(ignore === true, { forward: true });
+    }
+  });
   ipcMain.handle('clavilux-pet:click', (event) => {
     checkPetSender(event);
     showWindow();
@@ -3638,10 +3864,15 @@ function installHandlers() {
     checkSender(event);
     if (typeof language !== 'string' || !Object.hasOwn(WORDS, language)) throw new Error('Unknown language of the page.');
     // The menu of the tray speaks it, and on macOS the menu of the application, also at the next start before the page has said it.
-    if (preferences.language !== language) {
-      preferences.language = language;
-      keepPreferences();
+    const assistantLanguage = assistantLanguageOf(language);
+    let changed = preferences.language !== language;
+    for (const assistant of Object.values(assistants)) {
+      const field = `${assistant.kind}Language`;
+      if (preferences[field] !== assistantLanguage) changed = true;
+      preferences[field] = assistantLanguage;
     }
+    preferences.language = language;
+    if (changed) keepPreferences();
     if (tray) trayMenu();
     if (process.platform === 'darwin') applicationMenu();
   });
@@ -3681,10 +3912,13 @@ function installHandlers() {
     }
     if (Notification.isSupported()) {
       shown = new Notification({ title, body: said(message?.body, 240) });
+      const target = message?.target;
+      const origin = service;
       shown.on('click', () => {
-        if (window.isMinimized()) window.restore();
-        window.show();
-        window.focus();
+        showWindow();
+        if (origin && origin === service && ['conversation', 'workflows', 'schedules'].includes(target)) {
+          tell('clavilux:notice-open', { target, id: message?.id });
+        }
       });
       shown.show();
     }
@@ -3705,6 +3939,12 @@ function installHandlers() {
     // the one that a session would send, so no key comes this way.
     if (typeof name !== 'string' || !mainListed.includes(name)) throw new Error('That service is not among those that are set up.');
     return runProgram(['setup', '--check'], JSON.stringify({ service: name }));
+  });
+  ipcMain.handle('clavilux:read-reasoning', async event => {
+    checkSender(event);
+    if (!programCommand([])) return null;
+    const { language } = await runProgram(['reasoning-language', '--json']);
+    return ['zh', 'en', 'ja'].includes(language) ? language : null;
   });
   ipcMain.handle('clavilux:reasoning-language', async (event, language) => {
     checkSender(event);
@@ -3915,7 +4155,8 @@ function installHandlers() {
       if (what === 'remove' && asked?.force === true) words.push('--force');
       words.push('--', name);
     }
-    const said = await runProgram(words);
+    // Each Git operation has its own deadline. Killing a sequence halfway can leave a partial merge.
+    const said = await runProgram(words, '', SETUP_OUTPUT_MOST, { timeout: null });
     if (typeof said.error === 'string') throw new Error(said.error);
     // A worktree lies in a project that the user chose, and may be opened as one.
     const made = what === 'list' ? (Array.isArray(said.worktrees) ? said.worktrees : []) : what === 'add' ? [said] : [];
@@ -3936,7 +4177,7 @@ function installHandlers() {
     else if (what === 'name') {
       const name = typeof asked?.name === 'string' && !/[\u0000-\u001f]/.test(asked.name) ? asked.name.trim() : null;
       // A name that begins with a dash would be read as an option. No name is a blank, which takes it away.
-      if (name === null || name.length > 64 || name.startsWith('-')) throw new Error('That is no name of a group.');
+      if (name === null || name.length > 60 || name.startsWith('-')) throw new Error('That is no name of a group.');
       words = ['qq', '--name-group', group, name === '' ? ' ' : name];
     } else if (what === 'memory') words = ['qq', `--memory=${group}`];
     else if (what === 'forget') words = ['qq', `--forget-memory=${group}`];
@@ -4001,7 +4242,7 @@ function installHandlers() {
     if (typeof name !== 'string' || !keyListed.names.includes(name)) throw new Error('That service is not among those that are set up.');
     keyStoring += 1;
     try {
-      const answer = await inTurn(() => runProgram(['setup', '--forget', name, '--json']));
+      const answer = await inTurn(() => runProgram(['setup', '--forget', name, '--key-only', '--json']));
       if (answer.forgotten) keyChanged = true;
       return answer;
     } finally {
@@ -4023,7 +4264,7 @@ function installHandlers() {
     for (const name of ['service', 'base_url', 'model', 'api_key']) {
       if (typeof given?.[name] === 'string') document[name] = given[name];
     }
-    if (Number.isInteger(given?.context_window)) document.context_window = given.context_window;
+    if (given?.context_window === null || Number.isInteger(given?.context_window)) document.context_window = given.context_window;
     keyStoring += 1;
     try {
       const answer = await inTurn(() => runProgram(['setup', '--from-stdin'], JSON.stringify(document)));
@@ -4049,6 +4290,21 @@ function installHandlers() {
     // The version that runs, whether this application asks for newer ones at all, the folder of its
     // licences and what the package brings (none of either in development).
     return { version: app.getVersion(), checks: releasesFeed() !== null, licences: licencesFolder(), bundled: packageCredits() };
+  });
+  let lastGeneratedLut = null;
+  ipcMain.handle('clavilux:reveal-export', async (event, file) => {
+    checkSender(event);
+    // Only a LUT written through this window's Save As dialog can be revealed here.
+    if (lastGeneratedLut && file === lastGeneratedLut && (await stat(file)).isFile()) {
+      shell.showItemInFolder(file);
+      return;
+    }
+    const folder = path.join(programHome(), 'exports');
+    if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.(md|html)$/i.test(file)
+      || path.dirname(path.resolve(file)) !== path.resolve(folder)) throw new Error('Invalid export path.');
+    const target = await realpath(file);
+    if (path.dirname(target) !== await realpath(folder) || !(await stat(target)).isFile()) throw new Error('Export unavailable.');
+    shell.showItemInFolder(target);
   });
   ipcMain.handle('clavilux:open-licences', async (event) => {
     checkSender(event);
@@ -4091,8 +4347,7 @@ function installHandlers() {
       detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
     });
     signingIn = child;
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    lines.on('line', (line) => {
+    const stopReading = readDocuments(child.stdout, (line) => {
       // Each line is a document of JSON: the code first, how the sign-in ended last. No line holds a token.
       if (signingIn !== child || line.length > ACCOUNT_OUTPUT_MOST) return;
       let said = null;
@@ -4103,7 +4358,7 @@ function installHandlers() {
     child.stderr.on('data', () => {});
     child.stdin.on('error', () => {});
     child.on('close', () => {
-      lines.close();
+      stopReading();
       if (signingIn !== child) return;
       signingIn = null;
       tell('clavilux:github', { ended: true });
@@ -4171,9 +4426,22 @@ function installHandlers() {
     if (params !== null && (typeof params !== 'object' || Array.isArray(params))) throw new Error('What a method of the engine is given is an object.');
     if (method === 'transaction.apply') transactionOfThePage(params);
     if (method === 'viewer.wipe' || method === 'viewer.split') comparisonOfThePage(params);
-    // The page cancels the exports that it started, not those of an agent on the same engine.
     if (method === 'render.cancel' && !(typeof params?.job === 'string' && studio?.jobs.has(params.job))) {
-      throw new Error('The page cancels only an export that it started.');
+      const current = studio;
+      if (!current || typeof params?.job !== 'string' || current.activeRender !== params.job) {
+        throw new Error('This export is not active.');
+      }
+      const [message, keep, stop] = {
+        en: ['Stop the export started by another client?', 'Keep exporting', 'Stop export'],
+        ja: ['ほかのクライアントによる書き出しを停止しますか？', '続ける', '停止する'],
+        'zh-CN': ['停止由其他客户端发起的导出？', '继续导出', '停止导出'],
+      }[shellLanguage()];
+      const choice = await dialog.showMessageBox(window, {
+        type: 'question', message, buttons: [keep, stop], cancelId: 0, defaultId: 0,
+      });
+      if (choice.response !== 1 || studio !== current || current.activeRender !== params.job) {
+        return { ok: false, error: { code: null, message: keep, data: null } };
+      }
     }
     if (method === 'render.presets.save') renderPresetOfThePage(params);
     if (method === 'render.hdr.preview') hdrPreviewOfThePage(params);
@@ -4239,33 +4507,146 @@ function installHandlers() {
     checkScopesSender(event);
     closeScopesWindow();
   });
+  const missingFiles = async media => {
+    const missing = [];
+    // Bound simultaneous filesystem work even for a project on an unavailable network drive.
+    for (let at = 0; at < media.length; at += 16) {
+      await Promise.all(media.slice(at, at + 16).map(async item => {
+        try { await stat(item.path); } catch { missing.push(item.id); }
+      }));
+    }
+    return missing;
+  };
+  ipcMain.handle('clavilux:engine-missing-media', async (event, number) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open || open.number !== number) return [];
+    const got = await open.session.call('project.get');
+    return missingFiles(got.project.media);
+  });
+  ipcMain.handle('clavilux:engine-relink-media', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    const folder = asked?.folder === true;
+    const ids = asked?.ids;
+    if (!open || open.number !== asked?.session || !Array.isArray(ids) || (!folder && ids.length !== 1)) {
+      throw new Error('Choose media in the open project.');
+    }
+    const words = WORDS[spoken(asked.language)];
+    const choice = await dialog.showOpenDialog(window, dialogOptions({
+      title: words.chooseMedia, properties: folder ? ['openDirectory'] : intoPackages(['openFile']),
+    }));
+    const chosen = choice.filePaths[0];
+    if (choice.canceled || !chosen || studio !== open) return { ok: true, result: null };
+    return answered((async () => {
+      const got = await open.session.call('project.get');
+      const originals = got.project.media;
+      const wanted = new Set(folder ? await missingFiles(originals) : ids);
+      const ops = [];
+      const failed = [];
+      const names = folder ? new Set((await readdir(chosen, { withFileTypes: true })).filter(item => item.isFile()).map(item => item.name)) : null;
+      for (const item of originals) {
+        if (!wanted.has(item.id)) continue;
+        if (studio !== open) return null;
+        const name = path.basename(item.path);
+        if (names && !names.has(name)) { failed.push(item.id); continue; }
+        const file = folder ? path.join(chosen, name) : chosen;
+        if (item.path === file) continue;
+        const read = await answered(open.session.call('media.inspect', {
+          paths: [file], ...(item.facts.video?.still ? { stills: true } : {}),
+        }));
+        const media = read.ok ? read.result.media[0] : null;
+        if (!media || media.identity.size !== item.identity.size || media.identity.digest !== item.identity.digest) {
+          failed.push(item.id);
+          continue;
+        }
+        ops.push({ op: 'relink_media', id: item.id, media });
+      }
+      if (studio !== open) return null;
+      if (ops.length) await open.session.call('transaction.apply', { ops, revision: got.revision });
+      return { linked: ops.map(op => op.id), failed };
+    })());
+  });
+  ipcMain.handle('clavilux:engine-import-cancel', async (event, number) => {
+    checkSender(event);
+    const open = studio;
+    if (open?.number !== number || !open?.importingMedia) return;
+    open.cancelImport = true;
+    await open.session.call('media.import.cancel', {}).catch(() => {});
+  });
   ipcMain.handle('clavilux:engine-import', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
-    const bin = asked?.bin;
-    if (bin !== undefined && (typeof bin !== 'string' || !bin)) throw new Error('Name a bin by its id.');
-    // The Photo page takes raw files in as stills, never as frames of CinemaDNG.
-    const stills = asked?.stills === true;
-    // The engine is given only files that the user chose in the dialog of the system.
-    const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, dialogOptions({
-      title: words.chooseMedia, properties: intoPackages(['openFile', 'multiSelections']),
-      filters: [{ name: words.media, extensions: MEDIA_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
+    if (open.importingMedia) return { ok: true, result: null };
+    open.importingMedia = true;
+    open.cancelImport = false;
+    try {
+      const bin = asked?.bin;
+      if (bin !== undefined && (typeof bin !== 'string' || !bin)) throw new Error('Name a bin by its id.');
+      // The Photo page takes raw files in as stills, never as frames of CinemaDNG.
+      const stills = asked?.stills === true;
+      // The native picker or Files resolved by the isolated preload from a system drop.
+      if (asked?.dropped !== undefined && (asked.session !== open.number || !Array.isArray(asked.dropped)
+          || !asked.dropped.length || asked.dropped.some(file => typeof file !== 'string' || !path.isAbsolute(file)))) {
+        throw new Error('Drop files from the file manager into the open project.');
+      }
+      const words = WORDS[spoken(asked?.language)];
+      const result = asked?.dropped ? { canceled: false, filePaths: asked.dropped } : await dialog.showOpenDialog(window, dialogOptions({
+      title: words.chooseMedia,
+      ...(asked?.folder === true ? { properties: ['openDirectory'] } : {
+        properties: intoPackages(['openFile', 'multiSelections']),
+        filters: [{ name: words.media, extensions: MEDIA_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
+      }),
     }));
-    const paths = result.canceled ? [] : result.filePaths.filter((chosen) => typeof chosen === 'string' && path.isAbsolute(chosen));
-    if (paths.length === 0) return { ok: true, result: null };
+    const chosen = result.canceled ? [] : result.filePaths.filter(file => typeof file === 'string' && path.isAbsolute(file));
+    if (!chosen.length) return { ok: true, result: null };
     const closed = { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
-    if (studio !== open) return closed;
-    const params = { paths, ...(bin === undefined ? {} : { bin }), ...(stills ? { stills: true } : {}) };
-    const said = await answered(open.session.call('media.import', params));
-    // A clip of CinemaDNG whose frames say no rate: the user is asked it, and the same files are imported again with it.
-    if (said.ok || said.error.data?.reason !== 'needs_rate' || studio !== open) return said;
-    const rate = await askSequenceRate(window, words, said.error.data?.path, rateAsked(asked?.rate ?? null));
-    if (rate === null) return { ok: true, result: null };
-    if (studio !== open) return closed;
-    return answered(open.session.call('media.import', { ...params, rate }));
+    const skipped = [];
+    const paths = [];
+    const folders = [];
+    for (const file of chosen) {
+      if (asked?.folder || (asked?.dropped && await stat(file).then(info => info.isDirectory(), () => false))) folders.push(file);
+      else paths.push(file);
+    }
+    // Dirents keep symlinks and junctions out of recursive folder imports.
+    for (const folder of folders) {
+      if (studio !== open) return closed;
+      if (open.cancelImport) return { ok: true, result: null };
+      try {
+        const entries = await readdir(folder, { withFileTypes: true });
+        for (const entry of entries) {
+          const file = path.join(folder, entry.name);
+          if (entry.isDirectory()) folders.push(file);
+          else if (entry.isFile() && MEDIA_ENDINGS.includes(path.extname(file).slice(1).toLowerCase())) paths.push(file);
+        }
+      } catch { skipped.push(folder); }
+    }
+    if (!paths.length) return { ok: false, error: { code: null, message: (skipped.length ? skipped : chosen).join(', '), data: null } };
+    const params = { paths: [...new Set(paths)], ...(bin === undefined ? {} : { bin }), ...(stills ? { stills: true } : {}) };
+    // The engine's batch is atomic. Retry only an identified read failure, leaving the remaining files in a single undo step.
+    for (;;) {
+      if (studio !== open) return closed;
+      if (open.cancelImport) return { ok: true, result: null };
+      const said = await answered(open.session.call('media.import', params));
+      if (!said.ok && open.cancelImport) return { ok: true, result: null };
+      if (said.ok) return skipped.length ? { ...said, result: { ...said.result, skipped } } : said;
+      const data = said.error.data;
+      if (data?.reason === 'needs_rate' && !params.rate) {
+        const rate = await askSequenceRate(window, words, data.path, rateAsked(asked?.rate ?? null));
+        if (rate === null) return { ok: true, result: null };
+        params.rate = rate;
+        continue;
+      }
+      if (!data?.path || !params.paths.includes(data.path) || data.reason === 'needs_rate') return said;
+      skipped.push(data.path);
+      params.paths = params.paths.filter(file => file !== data.path);
+      if (!params.paths.length) return { ...said, error: { ...said.error, message: skipped.join(', ') + ' · ' + said.error.message } };
+    }
+    } finally { open.importingMedia = false; }
   });
   ipcMain.handle('clavilux:engine-still-import', async (event, asked) => {
     checkSender(event);
@@ -4306,7 +4687,9 @@ function installHandlers() {
     if (chosen === undefined) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     if (open.photoImport) throw new Error('Photos are being imported into this project already.');
-    return answered(importPhotosIn(open, words(chosen)));
+    tellStudio(open.number, { kind: 'photo-import', phase: 'scan', done: 0, total: 0 });
+    const language = ['en', 'ja', 'zh-CN'].includes(asked.language) ? asked.language : 'en';
+    return answered(importPhotosIn(open, [...words(chosen), '--language', language]));
   };
   ipcMain.handle('clavilux:engine-import-apple-library', (event, asked) => importPhotosAsked(
     event, asked, ['hidden', 'people'], 'importAppleLibrary',
@@ -4419,23 +4802,25 @@ function installHandlers() {
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     // Save As asked before a file there is replaced; the engine replaces only a file.
-    return answered(open.session.call('grade.export_lut', {
+    const exported = await answered(open.session.call('grade.export_lut', {
       grade: { ...grade }, size: asked.size, path: chosen.filePath, replace: true,
       ...(node === undefined ? {} : { node }), ...(frame === undefined ? {} : { frame }),
     }));
+    if (exported.ok) lastGeneratedLut = chosen.filePath;
+    return exported;
   });
   // The exchange of a timeline with other editors (PROTOCOL.md, "Exchanging a timeline with other
   // editors"): a timeline is written where Save As says, and one is read from a file that the user
   // chose in the dialog of the system. The page names no path either way: of an import it is given
   // a name for the file that was chosen, which is worth nothing but here, until another is chosen.
   const EXCHANGE_WORDS = {
-    en: { importTimeline: 'Import Timeline', exportTimeline: 'Export Timeline', exportMarkers: 'Export Markers', timelines: 'Timelines',
+    en: { offline: 'Offline clips will leave gaps. Restore the files or add the matching media to the media pool first.', gaps: 'Import with gaps', cancelled: 'Timeline import cancelled.', importTimeline: 'Import Timeline', exportTimeline: 'Export Timeline', exportMarkers: 'Export Markers', timelines: 'Timelines',
       markerList: 'Marker list', chooseLuts: 'Choose a folder for the LUTs of the clips',
       replaceLuts: (there, all) => `${there} of the ${all} LUTs of this export are there already. Replace them?` },
-    ja: { importTimeline: 'タイムラインを読み込む', exportTimeline: 'タイムラインを書き出す', exportMarkers: 'マーカーを書き出す', timelines: 'タイムライン',
+    ja: { offline: 'オフラインのクリップはギャップになります。先にファイルを復元するか、対応する素材をメディアプールに追加してください。', gaps: 'ギャップを残して読み込む', cancelled: 'タイムラインの読み込みをキャンセルしました。', importTimeline: 'タイムラインを読み込む', exportTimeline: 'タイムラインを書き出す', exportMarkers: 'マーカーを書き出す', timelines: 'タイムライン',
       markerList: 'マーカーリスト', chooseLuts: 'クリップの LUT を書き出すフォルダーを選択',
       replaceLuts: (there, all) => `この書き出しの ${all} 個の LUT のうち ${there} 個がすでにあります。置き換えますか？` },
-    'zh-CN': { importTimeline: '导入时间线', exportTimeline: '导出时间线', exportMarkers: '导出标记', timelines: '时间线',
+    'zh-CN': { offline: '离线片段会留下空隙。可以先恢复文件，或将匹配的素材导入媒体池。', gaps: '保留空隙并导入', cancelled: '已取消导入时间线。', importTimeline: '导入时间线', exportTimeline: '导出时间线', exportMarkers: '导出标记', timelines: '时间线',
       markerList: '标记列表', chooseLuts: '选择存放片段 LUT 的文件夹',
       replaceLuts: (there, all) => `这次导出的 ${all} 个 LUT 里已有 ${there} 个。要替换它们吗？` },
   };
@@ -4470,7 +4855,7 @@ function installHandlers() {
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     const ending = path.extname(chosen).slice(1).toLowerCase();
     timelinesChosen += 1;
-    timelineChosen = { file: `timeline-file-${timelinesChosen}`, path: chosen, open, format: Object.hasOwn(TIMELINE_ENDINGS, ending) ? TIMELINE_ENDINGS[ending] : null };
+    timelineChosen = { file: `timeline-file-${timelinesChosen}`, path: chosen, open, language: spoken(asked?.language), format: Object.hasOwn(TIMELINE_ENDINGS, ending) ? TIMELINE_ENDINGS[ending] : null };
     // The page is told the name of the file, to suggest it as the name of the timeline, and what the file is, to ask
     // what an EDL does not say; never where it is.
     return { ok: true, result: { file: timelineChosen.file, name: path.basename(chosen, path.extname(chosen)), format: timelineChosen.format } };
@@ -4496,14 +4881,29 @@ function installHandlers() {
     if (cdl !== undefined && typeof cdl !== 'boolean') throw new Error('Whether the CDLs are put as nodes is yes or no.');
     // The file is that which was chosen; what it is is said where the engine does not read it from its name (an `.xml`).
     const named = path.extname(chosen.path).slice(1).toLowerCase();
-    return answered(open.session.call('timeline.import', {
+    const params = {
       path: chosen.path,
       ...(chosen.format !== null && chosen.format !== named ? { format: chosen.format } : {}),
       ...(name === undefined ? {} : { name: name.trim() }),
       ...(rate === undefined ? {} : { rate: { num: rate.num, den: rate.den } }),
       ...(start === undefined ? {} : { start }),
       ...(cdl === true ? { cdl: 'apply' } : {}),
-    }));
+    };
+    const first = await answered(open.session.call('timeline.import', { ...params, approved_offline: [] }));
+    if (first.ok || first.error.data?.reason !== 'offline_media') return first;
+    const { offline, revision } = first.error.data;
+    if (!Array.isArray(offline) || !offline.length || !Number.isSafeInteger(revision)) return first;
+    const words = EXCHANGE_WORDS[chosen.language];
+    const cancelled = { ok: false, error: { code: null, message: words.cancelled, data: null } };
+    if (studio !== open || timelineChosen !== chosen) return cancelled;
+    const choice = await dialog.showMessageBox(window, {
+      type: 'warning', buttons: [WORDS[chosen.language].cancel, words.gaps], defaultId: 0, cancelId: 0, noLink: true,
+      message: words.offline,
+      detail: [String(offline.length), ...offline.slice(0, 12).map(item => item.path || item.name || item.id),
+        ...(offline.length > 12 ? ['…'] : [])].join('\n'),
+    });
+    if (choice?.response !== 1 || studio !== open || timelineChosen !== chosen) return cancelled;
+    return answered(open.session.call('timeline.import', { ...params, revision, approved_offline: offline }));
   });
   ipcMain.handle('clavilux:engine-export-timeline', async (event, asked) => {
     checkSender(event);
@@ -4611,7 +5011,24 @@ function installHandlers() {
       // stale_revision before it writes or replaces anything, and the export is prepared again.
       const { names: srts, revision } = there === null ? { names: [], revision: null } : await srtFilesOf(open, chosen.filePath, options);
       if (studio !== open) return closed;
-      const { replace, blocking } = replacing(chosen.filePath, options, there, srts);
+      const conflicts = replacing(chosen.filePath, options, there, srts);
+      let { replace, blocking } = conflicts;
+      if (blocking && there && srts?.length) {
+        const names = new Set(srts.map(sameName));
+        const existing = there.filter(file => names.has(sameName(file)));
+        const other = replacing(chosen.filePath, options, there.filter(file => !names.has(sameName(file))), srts);
+        // Confirm exactly the sidecars of this revision, never a partial or fallback film.
+        if (existing.length && other.blocking === null) {
+          const answer = await dialog.showMessageBox(window, {
+            type: 'warning', buttons: [words.replace, words.cancel], defaultId: 1, cancelId: 1, noLink: true,
+            message: words.replaceFilms(existing.length, srts.length), detail: existing.join('\n'),
+          });
+          if (studio !== open) return closed;
+          if (answer?.response !== 0) return { ok: true, result: { cancelled: true } };
+          replace = true;
+          blocking = null;
+        } else if (other.blocking) blocking = other.blocking;
+      }
       // A file beside the film that Save As did not ask of: refused naming that file, not the film
       // that the user just confirmed, as the engine would refuse it.
       if (blocking !== null) {
@@ -4786,6 +5203,8 @@ function installHandlers() {
       ok: true,
       result: {
         name: typeof said.name === 'string' ? said.name : null,
+        ...(Number.isFinite(said.estimated_bytes) ? { estimated_bytes: said.estimated_bytes } : {}),
+        ...(placed && Number.isFinite(said.available_bytes) ? { available_bytes: said.available_bytes } : {}),
         files: leaves(said.files),
         exists: placed ? leaves(said.exists) : [],
         duplicate: placed && typeof said.duplicate === 'string' ? said.duplicate : null,
@@ -4805,7 +5224,7 @@ function installHandlers() {
     const listed = await answered(open.session.call('render.queue.list', {}));
     if (studio !== open || !listed.ok) return false;
     const job = (Array.isArray(listed.result?.jobs) ? listed.result.jobs : []).find((one) => one?.id === asked.job);
-    const there = (one) => typeof one === 'string' && path.isAbsolute(one) && existsSync(one);
+    const there = (one) => typeof one === 'string' && !/^[\\/]{2}/.test(one) && path.isAbsolute(one) && existsSync(one);
     // The queue is kept in `renders.json`, beside the project, which may come from anyone: only a folder is opened.
     // A job of clips writes a film of each clip into a folder, which is its `output`: the folder is opened, or that of a film that
     // it wrote where it says none.
@@ -4862,6 +5281,15 @@ function installHandlers() {
     return answered(open.session.call('render.presets.export', { presets: [...presets], path: chosen.filePath, overwrite: true }));
   });
   // --- The end of the Deliver page. ---
+  ipcMain.handle('clavilux:engine-open-plugin-folder', async event => {
+    checkSender(event);
+    const open = studio;
+    if (!open) return false;
+    const { folder } = await open.session.call('plugins.list', {});
+    if (open !== studio || typeof folder !== 'string' || !path.isAbsolute(folder) || /^[\\/]{2}/.test(folder)) return false;
+    mkdirSync(folder, { recursive: true });
+    return (await shell.openPath(folder)) === '';
+  });
   ipcMain.handle('clavilux:engine-open-lut-folder', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
@@ -4963,6 +5391,10 @@ function installHandlers() {
   // be fetched into the folder of AI alone (`models.cjs`), takes in a file only where the dialog of the system chose it (`ai.import`),
   // and opens a licence only where it lies in that folder. How a download goes is told among the events of the engine
   // (`model-download`), of whatever project is open: the models are this computer's, and not a project's.
+  ipcMain.handle('clavilux:models-active', event => {
+    checkSender(event);
+    return aiModels.activeDownloads();
+  });
   ipcMain.handle('clavilux:models-download', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
@@ -5026,8 +5458,15 @@ function installHandlers() {
     if (studio !== open || !listed.ok) return false;
     const file = aiModels.licenceOf(listed.result, model, aiModels.aiRoot(process.env, process.platform));
     if (file === null || !existsSync(file)) return false;
-    const failed = await shell.openPath(file);
-    if (failed) throw new Error(failed);
+    // A licence is text. An extensionless LICENSE has no default viewer on Windows.
+    if ((await stat(file)).size > 2 * 1024 * 1024) {
+      shell.showItemInFolder(file);
+    } else {
+      await dialog.showMessageBox(window, {
+        type: 'info', message: model + ' · ' + path.basename(file),
+        detail: await readFile(file, 'utf8'), noLink: true,
+      });
+    }
     return true;
   });
   installVoice();
@@ -5092,7 +5531,7 @@ function installVoice() {
   ipcMain.handle('clavilux:voice-settings', (event, asked) => {
     checkSender(event);
     const settings = voice.settingsOf(asked);
-    return inTurn(() => runVoice(['settings'], JSON.stringify(settings), voice.TIMEOUTS.settings));
+    return writeVoice(() => runVoice(['settings'], JSON.stringify(settings), voice.TIMEOUTS.settings));
   });
   ipcMain.handle('clavilux:voice-install', (event) => {
     checkSender(event);
@@ -5109,8 +5548,8 @@ function installVoice() {
   // Not while an install, a start or a take runs, which would write into what is being removed.
   ipcMain.handle('clavilux:voice-uninstall', (event) => {
     checkSender(event);
-    if (voiceJobs.jobs().length > 0) return voiceRefused('running', 'Wait until what runs of the voice ends, or cancel it.');
-    return inTurn(() => runVoice(['uninstall'], '', voice.TIMEOUTS.uninstall));
+    if (voiceJobs.jobs().length > 0) return voiceRefused('voice_busy', 'Wait until what runs of the voice ends, or cancel it.');
+    return writeVoice(() => runVoice(['uninstall'], '', voice.TIMEOUTS.uninstall));
   });
   ipcMain.handle('clavilux:voice-voices', (event) => {
     checkSender(event);
@@ -5120,12 +5559,12 @@ function installVoice() {
     checkSender(event);
     const { input, refused } = await voiceInputOf(voice.saveAskedOf(asked));
     if (refused) return refused;
-    return inTurn(() => runVoice(['voices', '--save'], JSON.stringify(input), voice.TIMEOUTS.save));
+    return writeVoice(() => runVoice(['voices', '--save'], JSON.stringify(input), voice.TIMEOUTS.save));
   });
   ipcMain.handle('clavilux:voice-delete', (event, asked) => {
     checkSender(event);
     const name = voice.voiceNameOf(asked?.name);
-    return inTurn(() => runVoice(['voices', '--delete', name], '', voice.TIMEOUTS.delete));
+    return writeVoice(() => runVoice(['voices', '--delete', name], '', voice.TIMEOUTS.delete));
   });
   // A take of the project of the studio, into its folder `Voiceover`.
   ipcMain.handle('clavilux:voice-say', async (event, asked) => {
@@ -5408,8 +5847,7 @@ async function startAssistant(one) {
   one.ended = null;
   const words = listenForErrors(child);
   child.stderr.pipe(log);
-  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  lines.on('line', (line) => {
+  readDocuments(child.stdout, (line) => {
     // Each line is a document of JSON: how the assistant is doing. No line holds a secret.
     if (one.child !== child || line.length > ASSISTANT_LINE_MOST) return;
     let said = null;
@@ -5419,12 +5857,12 @@ async function startAssistant(one) {
   // An assistant that ended before it read is told of by how it ended.
   child.stdin.on('error', () => {});
   child.on('close', (code, signal) => {
-    lines.close();
     log.end();
     if (one.child !== child) return;
     one.child = null;
     const ended = { code: code ?? signal ?? null, said: lastSaid(words) };
     if (ended.code !== 0) one.ended = ended;
+    if (!one.stopping && !exiting) assistantStopped(one);
     tell(`clavilux:${one.kind}`, { ended: true, ...ended });
   });
   let started = false;
@@ -5512,7 +5950,23 @@ const OLD_LOGIN_ITEM = 'dev.columbina.desktop';
 function carryLoginItem() {
   if (!loginItemOffered() || process.platform !== 'win32') return;
   try {
-    const old = app.getLoginItemSettings(loginItemPlace()).launchItems?.find((item) => item?.name === OLD_LOGIN_ITEM);
+    const previous = place => app.getLoginItemSettings(place).launchItems?.find(item => item?.name === OLD_LOGIN_ITEM);
+    let old = previous(loginItemPlace());
+    if (!old && process.env.SystemRoot) {
+      // Electron can filter launchItems by executable. Recover the previous path,
+      // then let Electron verify the item and its Task Manager enabled state.
+      const reg = path.win32.join(process.env.SystemRoot, 'System32', 'reg.exe');
+      const query = require('node:child_process').spawnSync(reg, [
+        'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', OLD_LOGIN_ITEM,
+      ], { windowsHide: true, timeout: 1500, encoding: 'utf8' });
+      const entry = query.status === 0 && query.stdout?.match(/^\s*dev\.columbina\.desktop\s+REG_SZ\s+(?:"([^"\r\n]+)"|([^\r\n]+?\.exe))\s+--hidden\s*$/im);
+      if (entry) {
+        const oldPath = entry[1] || entry[2];
+        if (path.win32.isAbsolute(oldPath) && path.win32.basename(oldPath).toLowerCase() === 'columbina.exe') {
+          old = previous({ path: oldPath, args: [HIDDEN] });
+        }
+      }
+    }
     if (old === undefined) return;
     if (old.enabled !== false) app.setLoginItemSettings({ openAtLogin: true, ...loginItemPlace() });
     app.setLoginItemSettings({ openAtLogin: false, name: OLD_LOGIN_ITEM, path: old.path, args: old.args ?? [] });
@@ -5534,6 +5988,17 @@ function trayWords() {
   return WORDS[shellLanguage()];
 }
 /** The menu of the tray, in the words of the moment. */
+function assistantStopped(one) {
+  if (!window || window.isDestroyed() || window.isFocused()) return;
+  const text = { 'zh-CN': '助手已停止，请在设置中查看详情', ja: 'アシスタントが停止しました。設定を確認してください', en: 'Assistant stopped. Open Settings for details.' };
+  const title = one.name + ' · ' + text[shellLanguage()];
+  tray?.setToolTip(title);
+  if (Notification.isSupported()) {
+    const notice = new Notification({ title });
+    notice.on('click', showWindow);
+    notice.show();
+  }
+}
 function trayMenu() {
   const words = trayWords();
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -5556,16 +6021,28 @@ function trayPicture() {
  * Put the window away, with an icon in the tray that brings it back. What runs goes on, the
  * assistants in Feishu and in WeCom among it, and what plays in the page, such as the music, is not heard.
  */
+let pendingTrayHide = null;
 function toTray() {
   if (!tray) {
     const image = process.platform === 'win32' ? path.join(__dirname, 'icon.ico') : trayPicture();
     tray = new Tray(image);
     tray.setToolTip('Clavilux');
-    tray.on('click', showWindow);
+    if (process.platform !== 'darwin') tray.on('click', showWindow);
     trayMenu();
   }
-  window.hide();
+  if (studio) void studio.session.call('transport.pause', {}).catch(() => {});
   window.webContents.setAudioMuted(true);
+  if (process.platform === 'darwin' && window.isFullScreen()) {
+    if (!pendingTrayHide) {
+      const closing = window;
+      pendingTrayHide = () => {
+        pendingTrayHide = null;
+        if (window === closing && !closing.isDestroyed() && !quitting) closing.hide();
+      };
+      closing.once('leave-full-screen', pendingTrayHide);
+      closing.setFullScreen(false);
+    }
+  } else window.hide();
   // The floating scopes, a child of the window, would stay over nothing and measure for no one.
   closeScopesWindow();
 }
@@ -5574,6 +6051,10 @@ function showWindow() {
   if (!window || window.isDestroyed()) {
     wanted = true;
     return;
+  }
+  if (pendingTrayHide) {
+    window.removeListener('leave-full-screen', pendingTrayHide);
+    pendingTrayHide = null;
   }
   window.webContents.setAudioMuted(false);
   if (window.isMinimized()) window.restore();
@@ -5613,12 +6094,17 @@ function applyZoom() {
   const factor = zoomWanted();
   if (Math.abs(page.getZoomFactor() - factor) < 0.005) return;
   page.setZoomFactor(factor);
+  if (process.platform === 'win32' || process.platform === 'linux') {
+    window.setTitleBarOverlay({ height: Math.round(titleBarThemes.moonveil.height * factor) });
+  }
   // The pixels of the screen that the viewer covers change with the zoom: the page measures it again.
   tell('clavilux:engine-event', { kind: 'measure', session: studio?.number ?? null });
 }
 /** Go one step of zoom in (1) or out (-1), or back to 100 % (0), and keep it for the next start. */
 function stepZoom(direction) {
-  const at = ZOOM_STEPS.indexOf(preferences.zoom);
+  const visible = zoomWanted();
+  if (direction > 0 && zoomFit !== null && visible >= zoomFit) return;
+  const at = direction < 0 ? ZOOM_STEPS.findIndex(step => step >= visible) : ZOOM_STEPS.indexOf(preferences.zoom);
   preferences.zoom = direction === 0 ? 1 : ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, at + direction))];
   keepPreferences();
   applyZoom();
@@ -5645,7 +6131,7 @@ function menuAction(input) {
   if (input?.type !== 'keyDown' || input.alt || input.meta) return null;
   const key = input.key;
   const code = input.code;
-  if (input.control && !input.shift && (key === '0' || code === 'Numpad0')) return 'zoom-reset';
+  if (input.control && !input.shift && (key === '0' || code === 'Digit0' || code === 'Numpad0')) return 'zoom-reset';
   if (input.control && (key === '+' || key === '=' || code === 'NumpadAdd')) return 'zoom-in';
   if (input.control && !input.shift && (key === '-' || code === 'NumpadSubtract')) return 'zoom-out';
   if (!input.control && !input.shift && key === 'F11') return 'full-screen';
@@ -5677,6 +6163,10 @@ function doMenuAction(action) {
 /** A key that comes to the window: whether it was taken here, before the page. */
 function pressed(input) {
   const action = menuAction(input);
+  if (action === 'full-screen' && window.isFullScreen()) {
+    window.setFullScreen(false);
+    return true;
+  }
   if (action === null || pageFirst(action, input)) return false;
   doMenuAction(action);
   return true;
@@ -5729,6 +6219,18 @@ function viewMenu(words) {
  * keeps its role too, so that macOS lists the windows in it, and Services is the menu of the services of macOS. A language
  * that the tray speaks and `MENU_WORDS` has no words for gives the menu in English, so that the window still opens.
  */
+function editMenuItem(label, method, key) {
+  return {
+    label, accelerator: key === 'Delete' ? 'Backspace' : 'Command+' + key,
+    registerAccelerator: false,
+    click: () => {
+      const front = BrowserWindow.getFocusedWindow();
+      if (!front || front.isDestroyed()) return;
+      if (front === window && studio) tell('clavilux:edit-menu', method);
+      else front.webContents[method]();
+    },
+  };
+}
 function applicationMenu() {
   const words = MENU_WORDS[shellLanguage()] ?? MENU_WORDS.en;
   const name = app.name;
@@ -5737,6 +6239,12 @@ function applicationMenu() {
       role: 'appMenu', label: name,
       submenu: [
         { role: 'about', label: words.about(name) }, { type: 'separator' },
+        { label: words.settings, accelerator: 'Command+,', click: () => {
+          if (!window || window.isDestroyed()) return;
+          window.show();
+          window.focus();
+          tell('clavilux:open-settings');
+        } }, { type: 'separator' },
         { role: 'services', label: words.services }, { type: 'separator' },
         { role: 'hide', label: words.hide(name) }, { role: 'hideOthers', label: words.hideOthers }, { role: 'unhide', label: words.showAll },
         { type: 'separator' }, { role: 'quit', label: words.quit(name) },
@@ -5746,10 +6254,10 @@ function applicationMenu() {
     {
       role: 'editMenu', label: words.edit,
       submenu: [
-        { role: 'undo', label: words.undo }, { role: 'redo', label: words.redo }, { type: 'separator' },
-        { role: 'cut', label: words.cut }, { role: 'copy', label: words.copy }, { role: 'paste', label: words.paste },
-        { role: 'pasteAndMatchStyle', label: words.pasteAndMatchStyle }, { role: 'delete', label: words.delete },
-        { role: 'selectAll', label: words.selectAll }, { type: 'separator' },
+        editMenuItem(words.undo, 'undo', 'Z'), editMenuItem(words.redo, 'redo', 'Shift+Z'), { type: 'separator' },
+        editMenuItem(words.cut, 'cut', 'X'), editMenuItem(words.copy, 'copy', 'C'), editMenuItem(words.paste, 'paste', 'V'),
+        { role: 'pasteAndMatchStyle', label: words.pasteAndMatchStyle }, editMenuItem(words.delete, 'delete', 'Delete'),
+        editMenuItem(words.selectAll, 'selectAll', 'A'), { type: 'separator' },
         {
           label: words.substitutions,
           submenu: [
@@ -5782,8 +6290,17 @@ function finishWindowClose() {
   if (window && !window.isDestroyed()) window.destroy();
   // An assistant is given its time to stop showing that it writes an answer, and the engine its
   // time to save the project.
-  if (anyAssistant() || studio) void Promise.allSettled([stopAssistants(), inStudioTurn(closeStudio)]).then(() => app.quit());
-  else app.quit();
+  if (!anyAssistant() && !studio) { app.quit(); return; }
+  let ended = false;
+  const limit = setTimeout(() => {
+    ended = true;
+    studio?.session.abandon();
+    app.quit();
+  }, 20000);
+  void Promise.allSettled([stopAssistants(), inStudioTurn(closeStudio)]).then(() => {
+    clearTimeout(limit);
+    if (!ended) app.quit();
+  });
 }
 function requestWindowClose() {
   if (exiting) return;
@@ -5795,8 +6312,19 @@ function requestWindowClose() {
 }
 // One application at a time. Another start shows the window of the first, also from the tray, and ends.
 const alone = app.requestSingleInstanceLock();
-if (alone) app.on('second-instance', showWindow);
-else app.quit();
+if (alone) app.on('second-instance', () => {
+  if (exiting) {
+    reopenOnQuit = true;
+    return;
+  }
+  showWindow();
+});
+else {
+  if (userDataMoved.error && path.basename(userDataMoved.folder) === oldNames.OLD.name) {
+    dialog.showErrorBox('Clavilux', '请先从系统托盘退出 Columbina，再启动 Clavilux。\nQuit Columbina from the system tray before starting Clavilux.\nシステムトレイから Columbina を終了してから Clavilux を起動してください。');
+  }
+  app.quit();
+}
 app.whenReady().then(() => {
   if (!alone) return;
   if (!existsSync(indexPath)) throw new Error('Build the desktop client before starting Electron: npm run build');
@@ -5832,11 +6360,27 @@ app.whenReady().then(() => {
   // Started at login, the application waits in the tray, and its window shows when it is asked for.
   const hidden = openedAtLogin();
   window = new BrowserWindow({
-    width: 1380, height: 920, minWidth: 760, minHeight: 640, backgroundColor: theme.color, title: 'Clavilux', show: !hidden,
+    width: 1380, height: 920, ...preferences.mainBounds, minWidth: 760, minHeight: 640, backgroundColor: theme.color, title: 'Clavilux', show: !hidden,
     icon: path.join(__dirname, 'icon.ico'),
     ...windowBar(theme),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: 'no-user-gesture-required' },
   });
+  if (preferences.maximized) window.maximize();
+  let boundsTimer;
+  const saveBounds = () => {
+    clearTimeout(boundsTimer);
+    if (window.isDestroyed() || window.isFullScreen() || !window.getNormalBounds) return;
+    preferences.mainBounds = window.getNormalBounds();
+    preferences.maximized = window.isMaximized();
+    keepPreferences();
+  };
+  for (const change of ['resize', 'move', 'maximize', 'unmaximize']) {
+    window.on(change, () => {
+      clearTimeout(boundsTimer);
+      boundsTimer = setTimeout(saveBounds, 350);
+    });
+  }
+  window.on('close', saveBounds);
   window.setMenuBarVisibility(false);
   // The engine draws the viewer in a window of its own at the rectangle that the page gives, from
   // the corner of the client area. A menu, which Alt would bring back, would take the top of it.
@@ -5877,12 +6421,20 @@ app.whenReady().then(() => {
     if (exiting) return;
     // While an assistant runs, the window is put away in the tray and the assistant goes on.
     // Quitting from the tray ends them all.
+    if (process.platform === 'darwin' && !quitting) {
+      event.preventDefault();
+      if (studio) void studio.session.call('transport.pause', {}).catch(() => {});
+      window.webContents.setAudioMuted(true);
+      window.hide();
+      closeScopesWindow();
+      return;
+    }
     if (anyAssistant() && !quitting) {
       event.preventDefault();
       toTray();
       return;
     }
-    if (service || anyAssistant() || pendingServiceOperations) {
+    if (service || studio || anyAssistant() || pendingServiceOperations) {
       event.preventDefault();
       requestWindowClose();
     }
@@ -5896,7 +6448,23 @@ app.whenReady().then(() => {
   if (preferences.petOn) openPet();
   if (hidden && wanted) showWindow();
   else if (hidden) toTray();
-  window.webContents.on('render-process-gone', () => { blankView(); dropScopes(); endPreview(); endFusion(); closeScopesWindow(); stopSigningIn(); void enqueueService(stopService); });
+  window.webContents.on('render-process-gone', async () => {
+    blankView(); dropScopes(); endPreview(); endFusion(); closeScopesWindow(); stopSigningIn();
+    await enqueueService(stopService);
+    if (exiting || !window || window.isDestroyed()) return;
+    const [message, reload, quit] = {
+      'zh-CN': ['界面进程意外退出，正在运行的对话已中断。重新加载窗口？', '重新加载', '退出'],
+      ja: ['画面が予期せず終了し、会話が中断しました。再読み込みしますか？', '再読み込み', '終了'],
+      en: ['The window crashed and interrupted the conversation. Reload the window?', 'Reload', 'Quit'],
+    }[shellLanguage()];
+    showWindow();
+    const answer = await dialog.showMessageBox(window, {
+      type: 'error', title: 'Clavilux', message, buttons: [reload, quit], defaultId: 0, cancelId: 0,
+    });
+    if (exiting || !window || window.isDestroyed()) return;
+    if (answer.response === 0) await window.loadFile(indexPath);
+    else endAll();
+  });
   // The view of the engine is hidden once another page is loaded in the window (it was loaded
   // again), and made anew once the new page says where the viewer is. A navigation that only starts
   // loads none: the window goes to no other page (`closeToTheWorld`), so one that the page asks for,
@@ -5908,10 +6476,11 @@ app.whenReady().then(() => {
   void window.loadFile(indexPath);
   // An assistant runs again where it ran when the application was left.
   for (const one of Object.values(assistants)) {
-    if (preferences[`${one.kind}On`]) void startAssistant(one).catch(() => {});
+    if (preferences[`${one.kind}On`]) void startAssistant(one).catch(() => assistantStopped(one));
   }
 });
-app.on('before-quit', (event) => { if ((service || anyAssistant() || pendingServiceOperations) && !exiting) { event.preventDefault(); requestWindowClose(); } });
+app.on('will-quit', () => { if (reopenOnQuit) app.relaunch(); });
+app.on('before-quit', (event) => { quitting = true; if ((service || studio || anyAssistant() || pendingServiceOperations) && !exiting) { event.preventDefault(); requestWindowClose(); } });
 app.on('window-all-closed', endAll);
 // However the application ends, the stdin of its engine is closed, so that the engine saves the
 // project and ends rather than be left behind.

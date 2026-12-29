@@ -39,14 +39,16 @@ export class Migrations {
 
   answered(session: number, timeline: string): void {
     if (this.told?.session !== session) return;
-    this.told = {...this.told, done: this.told.done.map(report => report.timeline === timeline ? {...report, duck_prompted: true, duck_pending: false} : report)};
+    const done = this.told.done.map(report => report.timeline === timeline ? { ...report, duck_prompted: true, duck_pending: false } : report)
+      .filter(report => !report.existing || (report.duck_pending && !report.duck_prompted));
+    this.told = done.length || this.told.failed.length || this.told.error ? { ...this.told, done } : null;
     this.changed();
   }
 
   private heard(event: EngineEvent): void {
     if (event.kind !== 'migrated') return;
     const reports = Array.isArray(event.migrations) ? event.migrations : [];
-    const done = reports.filter(report => typeof report.error !== 'string');
+    const done = reports.filter(report => typeof report.error !== 'string' && (!report.existing || (report.duck_pending && !report.duck_prompted)));
     const failed = reports.filter(report => typeof report.error === 'string');
     const error = typeof event.error === 'string' && event.error ? event.error : null;
     if (done.length === 0 && failed.length === 0 && error === null) return;

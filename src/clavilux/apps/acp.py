@@ -55,7 +55,7 @@ import clavilux
 from clavilux.agent import AGENTS, STREAM, Agent, AgentError, Agents, AgentSpec, StreamFrame
 from clavilux.approval import APPROVAL_ASK, ApprovalRequest, Outcome
 from clavilux.apps import FRONTEND
-from clavilux.apps.common import DEFAULT_PROMPT
+from clavilux.apps.common import DEFAULT_PROMPT, how_it_ended
 from clavilux.apps.serve import wire as wires
 from clavilux.apps.serve.rpc import (
     INTERNAL_ERROR,
@@ -82,6 +82,7 @@ from clavilux.permissions import PERMISSIONS
 from clavilux.session import (
     SESSION_EVENT,
     TURN,
+    AssistantAttemptEvent,
     Committed,
     EventData,
     SessionError,
@@ -362,6 +363,8 @@ def stop_of(ended: TurnEndEvent | None) -> str:
         raise RpcError(
             INTERNAL_ERROR, f"The turn failed: {ended.detail or ended.code or 'an error'}."
         )
+    if ended.reason == "blocked" and ended.code != "STEP_BUDGET":
+        return "refusal"
     return _STOPS.get(ended.reason, "end_turn")
 
 
@@ -563,6 +566,13 @@ class Server:
             # Only a conversation that a frontend holds may run workflows, and the notices
             # that runs owe it are given to it from now on.
             workflows.adopted(agent)
+        if params.mcp_servers:
+            asyncio.get_running_loop().call_soon(
+                self._note,
+                agent,
+                "Editor-provided MCP servers are not connected. Configure trusted servers in "
+                "Clavilux config.yml and restart the editor session.",
+            )
         return text({"sessionId": agent.id})
 
     async def _prompt(self, params: _Prompt, id: Id) -> str:
@@ -589,7 +599,19 @@ class Server:
             await agent.when_idle()
         except Exception as error:
             raise RpcError(INTERNAL_ERROR, f"The agent has stopped: {error}.") from None
-        return stop_of(_prompt_end(agent.session.events[began:]))
+        ended = _prompt_end(agent.session.events[began:])
+        if ended is not None and ended.reason == "blocked":
+            self._note(agent, how_it_ended(ended) or ended.code or "Blocked.")
+        return stop_of(ended)
+
+    def _note(self, agent: Agent, message: str) -> None:
+        self._update(
+            agent,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": f"\n\n{message}\n\n"},
+            },
+        )
 
     # What happens in a session
 
@@ -633,7 +655,9 @@ class Server:
     def _event(self, held: _Held, committed: Committed) -> None:
         data = committed.event.data
         agent = held.agent
-        if isinstance(data, ToolCallEvent):
+        if isinstance(data, AssistantAttemptEvent) and data.message.text:
+            self._note(agent, "(This reply was interrupted and is incomplete.)")
+        elif isinstance(data, ToolCallEvent):
             held.calls.add(data.call_id)
             try:
                 given: object = json.loads(data.arguments)
@@ -768,7 +792,7 @@ class Server:
                 options.append(
                     {
                         "optionId": ALWAYS,
-                        "name": f"Allow, and do not ask again about {standing}",
+                        "name": f"Allow {standing} for this session",
                         "kind": "allow_always",
                     }
                 )
@@ -785,7 +809,10 @@ class Server:
                     "kind": self._kind(request.tool),
                     "status": "pending",
                     "content": [
-                        {"type": "content", "content": {"type": "text", "text": request.reason}}
+                        {
+                            "type": "content",
+                            "content": {"type": "text", "text": request.details()},
+                        }
                     ],
                 },
                 "options": options,

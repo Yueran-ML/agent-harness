@@ -30,6 +30,9 @@ profile:
     # Nor were workflows: their tool, and the skill that says how to write one.
     - id: workflows
       disabled: true
+    # The video plugin was absent, including its disabled-tools notice.
+    - id: video
+      disabled: true
     - id: permissions
       config:
         preset: workspace-write

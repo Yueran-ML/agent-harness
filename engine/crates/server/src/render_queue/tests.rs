@@ -7,6 +7,38 @@ use std::time::{Duration, Instant};
 use super::names::{civil, fps, rfc3339, safe, Piece};
 use super::*;
 
+#[test]
+fn desktop_requests_use_the_queue_and_decode_each_nested_export() {
+    use crate::session::desktop_requests::read;
+
+    let _: Nothing = read("render.queue.list");
+    let _: Start = read("render.queue.start");
+    let _: Retry = read("render.queue.retry");
+    let _: Jobs = read("render.queue.remove");
+    let _: Jobs = read("render.queue.reorder");
+    let _: Clear = read("render.queue.clear");
+    let _: Nothing = read("render.queue.stop");
+
+    let add: Add = read("render.queue.add");
+    assert_eq!(add.jobs.len(), 2);
+    for job in add.jobs {
+        let settings = Value::Object(job.settings);
+        match job.kind {
+            Kind::Timeline => {
+                let _: crate::render::Request = serde_json::from_value(settings).unwrap();
+            }
+            Kind::Photos => {
+                let _: crate::photo::export::Request = serde_json::from_value(settings).unwrap();
+            }
+        }
+    }
+    let change: Change = read("render.queue.change");
+    let name: Name = read("render.queue.name");
+    for settings in [change.settings.unwrap(), name.settings] {
+        let _: crate::render::Request = serde_json::from_value(Value::Object(settings)).unwrap();
+    }
+}
+
 /// 2026-11-20 15:30:45 UTC, in seconds since 1970.
 const NOW: i64 = 1_795_188_645;
 
@@ -734,6 +766,43 @@ fn the_snapshot_is_taken_when_a_job_starts_and_the_job_keeps_its_revision() {
 }
 
 #[test]
+fn a_revision_bound_run_refuses_a_later_job_after_an_edit() {
+    let bench = Bench::new();
+    bench
+        .add(&[bench.film("A.mp4"), bench.film("B.mp4")])
+        .unwrap();
+    assert_eq!(
+        reason(&bench.queue.start_at(None, Some(1)).unwrap_err()),
+        "stale_revision"
+    );
+    bench.queue.start_at(None, Some(3)).unwrap();
+    let first = bench.export(1);
+    bench.project.lock().unwrap().1 = 4;
+    assert!(bench.end(&first.render, "done"));
+    until(|| !bench.running());
+    let job = bench.job("job-2");
+    assert_eq!(job.status, Status::Failed);
+    assert_eq!(job.result.unwrap()["reason"], "stale_revision");
+    assert_eq!(job.revision, None);
+}
+
+#[test]
+fn retry_reports_a_conflict_before_replacing_the_previous_export() {
+    let bench = Bench::new();
+    bench.add(&[bench.film("A.mp4")]).unwrap();
+    bench.queue.start(None).unwrap();
+    let first = bench.export(1);
+    fs::write(bench.out("A.mp4"), b"complete").unwrap();
+    assert!(bench.end(&first.render, "done"));
+    let selected = ids(&["job-1"]);
+    assert_eq!(reason(&bench.queue.retry(&selected).unwrap_err()), "exists");
+    assert_eq!(fs::read(bench.out("A.mp4")).unwrap(), b"complete");
+    let again = bench.queue.retry_with(&selected, true).unwrap();
+    assert_eq!(again[0].settings["replace"], true);
+    assert_eq!(again[0].status, Status::Queued);
+}
+
+#[test]
 fn a_job_fails_is_stopped_and_is_tried_again() {
     let bench = Bench::new();
     bench
@@ -993,6 +1062,9 @@ fn a_job_that_waits_is_changed_and_one_that_does_not_is_not() {
         .change(request(json!({"job": "job-1", "settings": settings})))
         .unwrap();
     assert_eq!(same.output, changed.output);
+    // Replacing all settings without naming a preset clears its old attribution.
+    assert_eq!(same.preset, None);
+    assert_eq!(same.name, renamed.name);
     let fault = bench
         .queue
         .change(request(
@@ -1007,7 +1079,7 @@ fn a_job_that_waits_is_changed_and_one_that_does_not_is_not() {
         ))
         .unwrap_err();
     assert_eq!(reason(&fault), "settings");
-    assert_eq!(bench.job("job-1"), renamed);
+    assert_eq!(bench.job("job-1"), same);
     let fault = bench
         .queue
         .change(request(json!({"job": "job-9", "name": "None"})))

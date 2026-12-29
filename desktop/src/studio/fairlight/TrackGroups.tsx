@@ -143,7 +143,7 @@ function GroupDialog({ initial, context, onClose }: {
     title={t(initial.id || initial.all_tracks ? 'Modify Group' : 'Create Group')}
     wide
     onClose={() => {
-      if (!saving)
+      if (!saving && (JSON.stringify(initial) === JSON.stringify(value) || window.confirm(t('Discard unsaved changes?'))))
         onClose();
     }}
     foot={<>
@@ -227,7 +227,7 @@ function GroupDialog({ initial, context, onClose }: {
                 setValue({ ...value, members: [...members, ...add] });
                 setAdd([]);
               }}
-              aria-label={t('Add members')}
+              aria-label={t('Add members')} title={t('Add members')}
             >»</button>
             <button
               type="button"
@@ -236,7 +236,7 @@ function GroupDialog({ initial, context, onClose }: {
                 setValue({ ...value, members: members.filter(id => !remove.includes(id)) });
                 setRemove([]);
               }}
-              aria-label={t('Remove members')}
+              aria-label={t('Remove members')} title={t('Remove members')}
             >«</button>
           </div>
 
@@ -268,7 +268,7 @@ function SelectionBox({ label, checked, mixed, onClick }: {
   }, [mixed]);
   return <input
     ref={ref}
-    aria-label={label}
+    aria-label={label} title={label}
     type="checkbox"
     checked={checked}
     onChange={() => {
@@ -385,12 +385,12 @@ export function TrackGroups() {
 
         <button
           type="button"
-          aria-label={`${t('Modify Group')} ${name}`}
+          aria-label={`${t('Modify Group')} ${name}`} title={`${t('Modify Group')} ${name}`}
           onClick={() => open(group)}
         >⚙</button>
         {!group.all_tracks && <button
           type="button"
-          aria-label={`${t('Delete Group')} ${name}`}
+          aria-label={`${t('Delete Group')} ${name}`} title={`${t('Delete Group')} ${name}`}
           onClick={() => setRemove({
             group, revision: context.revision, session: context.session, timeline: timeline.id
           })}
@@ -449,7 +449,7 @@ export function GroupLabel({ track }: {
   return <div className="track-group-label">
     <button
       type="button"
-      aria-label={`${t('Groups')} ${timeline.tracks.find(each => each.id === track)?.name ?? track}`}
+      aria-label={`${t('Groups')} ${timeline.tracks.find(each => each.id === track)?.name ?? track}`} title={`${t('Groups')} ${timeline.tracks.find(each => each.id === track)?.name ?? track}`}
       aria-expanded={Boolean(menu)}
       onClick={event => {
         const box = event.currentTarget.getBoundingClientRect();

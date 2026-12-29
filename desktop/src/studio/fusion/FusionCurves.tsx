@@ -166,7 +166,7 @@ export function FusionCurves({ bridge, session, revision, timeline, clip, media,
     return <section className="curve-panel fusion-curves" aria-label={labels.splineEditor} data-test="fusion-curves">
       <header className="curve-editor-bar"><strong>{labels.splineEditor}</strong><span className="curve-editor-gap" />{close}</header>
       {problem}
-      <p className="caption" data-test="fusion-curves-empty">{words.hint.studio.fusionPage.noCurves}</p>
+      <p className="caption" data-test="fusion-curves-empty">{node !== null ? words.label.studio.fusionNoControls : words.hint.studio.fusionPage.noCurves}</p>
     </section>;
   }
 

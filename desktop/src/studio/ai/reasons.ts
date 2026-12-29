@@ -14,7 +14,7 @@ export type VideoAiLabels = Messages['label']['studio']['videoAi'];
 export type VideoAiHints = Messages['hint']['studio']['videoAi'];
 
 /** The name of each outcome. */
-const OUTCOMES: Readonly<Record<VideoJobOutcome, VideoAiLabel>> = { done: 'Done', cancelled: 'Cancelled', failed: 'Failed' };
+const OUTCOMES: Readonly<Record<VideoJobOutcome, VideoAiLabel>> = { done: 'Done', cancelled: 'Canceled', failed: 'Failed' };
 
 /** Whether a kind is one of the kinds of video jobs. */
 export function isVideoJobKind(kind: string | null): kind is VideoJobKind {
@@ -51,7 +51,10 @@ export function reasonOf(failure: unknown): string | null {
 
 /** The sentence of a refusal of the engine, by its reason, in the words of a catalogue. */
 export function refusalSentence(failure: unknown, hints: VideoAiHints): string {
-  return hints[reasonHint(reasonOf(failure))];
+  const reason = reasonOf(failure);
+  const label = hints[reasonHint(reason)];
+  return failure instanceof Error && (!reason || !Object.hasOwn(VIDEO_AI_REASONS, reason)) && failure.message
+    ? `${label} ${failure.message}` : label;
 }
 
 /**

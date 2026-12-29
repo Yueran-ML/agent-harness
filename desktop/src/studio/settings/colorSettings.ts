@@ -231,7 +231,25 @@ export function draftChanges(settings: ColorSettings, draft: Fields): Fields | n
     }
     return Object.keys(changed).length === 0 ? null : changed;
   };
-  return changes(settings, draft);
+  // The engine accepts edits applicable to the original or final pipeline, but not a
+  // preset that was only visited in between (ColorSettings::applies).
+  const applies = (s: ColorSettings, key: string) => {
+    if (['science', 'lut_interpolation', 'input_lut', 'output_lut', 'viewer_lut', 's_curve_contrast'].includes(key)) return true;
+    if (['aces_version', 'idt', 'odt', 'gamut_compress', 'node_luts_in'].includes(key)) return s.science === 'acescc' || s.science === 'acescct';
+    if (s.science !== 'yrgb_managed') return false;
+    if (['automatic', 'output', 'graphics_white'].includes(key)) return true;
+    if (key === 'processing_mode') return s.automatic;
+    if (s.automatic) return false;
+    if (key === 'preset') return true;
+    if (s.preset !== 'custom') return false;
+    if (key === 'custom_luminance') return s.working_luminance === 'custom';
+    if (key === 'input_sat_rolloff') return s.input_drt === 'saturation_preserving';
+    if (key === 'output_sat_rolloff') return s.output_drt === 'saturation_preserving';
+    return true;
+  };
+  const final = drafted(settings, draft);
+  const applicable = Object.entries(draft).filter(([key]) => applies(settings, key) || applies(final, key));
+  return changes(settings, Object.fromEntries(applicable));
 }
 
 /** The input space that media takes where none is set by hand and its file says none: the project's, as it is in force. */

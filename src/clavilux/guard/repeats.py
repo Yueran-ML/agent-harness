@@ -110,10 +110,13 @@ class _Counts:
         self, invocation: Invocation, proceed: Next[Invocation, Decision]
     ) -> Decision:
         """Refuse a call that was made too often, and count the others that are let through."""
+        tool = invocation.tool
+        if tool.name == "computer" or tool.name.startswith("mcp__"):
+            return await proceed(invocation)
         made = self._made.setdefault(invocation.run.session, {})
         same = _same(invocation)
         times = made.get(same, 0) + 1
-        if times >= self._config.refuse_at:
+        if times >= self._config.refuse_at and tool.effect != "run":
             return Deny(refusal(times), REPEATED_CALL)
         decision = await proceed(invocation)
         if isinstance(decision, Allow):
@@ -128,7 +131,7 @@ class _Counts:
         same = _same(invocation)
         times = made.get(same, 0)
         effect = invocation.tool.effect
-        if effect == "write":
+        if effect == "write" or invocation.tool.name in {"computer", "subagent", "workflow"}:
             made.clear()
         elif effect == "run":
             made.clear()

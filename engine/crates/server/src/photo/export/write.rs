@@ -47,6 +47,13 @@ pub enum Format {
 }
 
 impl Format {
+    pub(super) fn protocol_name(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::Png => "png",
+            Self::Tiff => "tiff",
+        }
+    }
     /// The extension of its files.
     #[must_use]
     pub fn extension(self) -> &'static str {

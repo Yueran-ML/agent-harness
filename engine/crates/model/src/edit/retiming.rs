@@ -230,14 +230,9 @@ pub(super) fn retime(
     }
     let mut changed = vec![];
     let mut clamped = false;
-    for ((track, c), mut play) in group.into_iter().zip(plays) {
-        let after = work
-            .track(&track)?
-            .clips
-            .iter()
-            .filter(|o| o.id != c.id && o.start >= c.end())
-            .map(|o| o.start)
-            .min();
+    let limits = work.speed_limits(&group)?;
+    for ((_, c), mut play) in group.into_iter().zip(plays) {
+        let after = limits.get(&(c.start, c.end())).copied();
         // What stays where it is bounds the clip, which is cut at its end there.
         if let Some(after) = after.filter(|&after| !ripple || after < place) {
             if c.start + play.length > after {
@@ -260,19 +255,29 @@ pub(super) fn retime(
         work.clamp();
     }
     let skip: HashSet<Id> = changed.iter().map(|(c, _)| c.id.clone()).collect();
-    let tracks = work.all_unlocked();
+    let (_, given) = work.owned(clip)?;
+    let captions = match (at, retiming) {
+        (Some(frame), Retiming::Freeze(_)) => given.start + frame,
+        (Some(frame), Retiming::Speed(_)) => given
+            .mapping()
+            .points
+            .iter()
+            .find(|point| point.frame > frame)
+            .map_or(given.end(), |point| given.start + point.frame),
+        _ => place,
+    };
     for (old, _) in &changed {
         work.detach(&old.id)?;
     }
     // Room is made before a clip gets longer, and the gap is closed once it is shorter.
     if ripple && shift > 0 {
-        work.shift(&tracks, place, shift, &skip)?;
+        work.shift_with_captions(place, captions, shift, &skip)?;
     }
     for (_, new) in &changed {
         work.replay(new)?;
     }
     if ripple && shift < 0 {
-        work.shift(&tracks, place, shift, &skip)?;
+        work.shift_with_captions(place, captions, shift, &skip)?;
     }
     Ok(())
 }

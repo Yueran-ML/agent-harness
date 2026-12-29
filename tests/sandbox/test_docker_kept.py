@@ -45,6 +45,11 @@ FAKE = Path(__file__).resolve().parents[1] / "support" / "fake_docker.py"
 FIRST = ["info", "run", "usable", "command", "stop"]
 """What the engine is asked for the first command of a session."""
 
+REPLACED = (
+    "New container because {reason}. Installs outside the working directory "
+    "from the previous container are gone."
+)
+PROTECTION_CHANGED = REPLACED.format(reason="what is protected in its directory is not what it was")
 NEW_ONE = (
     " The next command gets a new container, without what was installed outside the working "
     "directory."
@@ -553,7 +558,7 @@ async def test_a_directory_that_could_not_be_looked_through_costs_the_container(
 
     done = await ran(provider, session, work, "print('said')")
 
-    assert (done.output.strip(), done.notes) == ("said", ())
+    assert (done.output.strip(), done.notes) == ("said", (PROTECTION_CHANGED,))
     assert engine.verbs() == [*FIRST, "rm", "ps", "run", "usable", "command", "stop"]
 
 
@@ -954,7 +959,9 @@ async def test_a_command_that_makes_a_protected_name_costs_the_container_and_say
 
     assert made.output.strip() == "made"
     assert made.notes == (RESHAPED,)
-    assert after.notes == ()
+    assert after.notes == (
+        REPLACED.format(reason="a command changed what is protected in its directory"),
+    )
     assert engine.verbs() == [*FIRST, "rm", "ps", "run", "usable", "command", "stop"]
     # In the new container what the command made cannot be written.
     assert mounted(engine.of("run")[1])[:-1] == docker.mounts("workspace-write", work, target)
@@ -969,8 +976,8 @@ async def test_a_protected_name_that_came_from_elsewhere_costs_the_container_bef
     (work / ".clavilux").mkdir()
     done = await ran(provider, session, work, "print('after')")
 
-    # It was not this command that made it, so the command has nothing to say of it.
-    assert (done.output.strip(), done.notes) == ("after", ())
+    # This command explains why it runs in a fresh container.
+    assert (done.output.strip(), done.notes) == ("after", (PROTECTION_CHANGED,))
     assert engine.verbs() == [*FIRST, "rm", "ps", "run", "usable", "command", "stop"]
 
 
@@ -1048,7 +1055,8 @@ async def test_a_container_that_ends_under_a_command_is_told_with_the_result(
     after = await ran(provider, session, work, "print('after')")
 
     assert done.notes == (ENDED + NEW_ONE,)
-    assert (after.output.strip(), after.notes) == ("after", ())
+    assert after.output.strip() == "after"
+    assert after.notes == (REPLACED.format(reason="it ended while a command ran"),)
     assert engine.verbs().count("run") == 2
 
 
@@ -1598,15 +1606,14 @@ async def test_a_program_that_cannot_be_started_when_a_container_is_let_go_is_no
         ),
         (
             {"info": "template: :1:12: can't evaluate field ServerVersion", "info_exit": 1},
-            "the Docker engine did not say what it is, so it is not known whether it holds a "
-            "command",
+            "docker info failed: template: :1:12: can't evaluate field ServerVersion",
             ["info"],
         ),
         (
-            # What it wrote would do, but it says that it failed.
+            # Even a valid reply is rejected when the engine exits unsuccessfully.
             {"info_exit": 1},
-            "the Docker engine did not say what it is, so it is not known whether it holds a "
-            "command",
+            'docker info failed: {"version":"29.8.2","system":"Docker Desktop",'
+            '"security":["name=seccomp,profile=builtin","name=cgroupns"],"os":"linux"}',
             ["info"],
         ),
         (
@@ -2131,8 +2138,9 @@ async def test_a_command_gets_its_input_and_the_variables_that_the_config_names(
 async def test_what_asks_the_engine_gets_no_secret_of_this_program(
     provider: Docker, engine: Engine, session: Session, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The drawing suite can name its adapter in the same prefix the stand-in records.
+    # The drawing and media suites use the same prefix the stand-in records.
     monkeypatch.delenv("CLAVILUX_TEST_ADAPTER", raising=False)
+    monkeypatch.delenv("CLAVILUX_TEST_FFMPEG", raising=False)
     monkeypatch.setenv("CLAVILUX_TEST_TOKEN", "a-secret")
     monkeypatch.setenv("CLAVILUX_TEST_PLAIN", "no-secret")
 
@@ -2203,7 +2211,9 @@ async def test_a_container_in_which_something_would_not_stop_is_removed(
 
     assert (done.output.strip(), done.exit_code) == ("said", 0)
     assert done.notes == (LEFT + NEW_ONE,)
-    assert after.notes == ()
+    assert after.notes == (
+        REPLACED.format(reason="what a command left running in it could not be stopped"),
+    )
     assert engine.verbs() == [
         *FIRST,
         *["command", *asked, "rm", "ps"],
@@ -2231,8 +2241,9 @@ async def test_a_stop_that_does_not_come_back_does_not_hold_the_command(
     work: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    before = await ran(provider, session, work, "pass")
+    assert before.notes == ()
     quick(monkeypatch, stop=1.0)
-    await ran(provider, session, work, "pass")
     engine.told(stop="hangs")
     began = time.monotonic()
 
@@ -2409,8 +2420,8 @@ async def test_a_command_that_could_not_be_stopped_when_its_time_was_up_costs_th
     work: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    quick(monkeypatch, stop=1.0)
     await ran(provider, session, work, "pass")
+    quick(monkeypatch, stop=1.0)
     before = len(engine.started())
     engine.told(stop="left")
     began = time.monotonic()
@@ -2646,7 +2657,7 @@ async def test_a_container_with_a_network_holds_a_command_in_part_only(
     before = provider.strength(session)
     await ran(provider, session, work, "pass")
 
-    assert (before, provider.strength(session)) == (strength, strength)
+    assert (before, provider.strength(session)) == ("partial" if WINDOWS else strength, strength)
     await provider.close()
 
 
@@ -2674,8 +2685,8 @@ async def test_what_was_found_in_the_directory_of_a_session_lowers_how_well_it_i
     await ran(provider, one, work, "pass")
     await ran(provider, two, other, "pass")
 
-    # Nothing is known of a directory before a container was made for it.
-    assert before == "full"
+    # Even without network access, Windows aliases must be checked on the first mount.
+    assert before == ("partial" if WINDOWS else "full")
     assert (provider.strength(one), provider.strength(two)) == ("partial", "full")
     assert looked == [work, other]
 
@@ -3214,21 +3225,40 @@ async def test_a_container_whose_network_is_allowed_has_a_proxy_in_a_network_of_
     assert engine.verbs() == [
         "info",
         "network",
+        "network",
         "run",
         "network",
-        "logs",
         "run",
         "usable",
         "command",
         "stop",
     ]
     (name,) = engine.containers()
-    made, joined = engine.of("network")
-    assert made == ["network", "create", "--internal", "--label", "clavilux=1", f"{name}-net"]
+    pruned, made, joined = engine.of("network")
+    assert pruned == [
+        "network",
+        "prune",
+        "--force",
+        "--filter",
+        "label=clavilux.private-network=1",
+        "--filter",
+        "until=24h",
+    ]
+    assert made == [
+        "network",
+        "create",
+        "--internal",
+        "--label",
+        "clavilux=1",
+        "--label",
+        "clavilux.private-network=1",
+        f"{name}-net",
+    ]
     assert joined == [
         "network", "connect", "--alias", docker.PROXY_ALIAS, f"{name}-net", f"{name}-proxy"
     ]  # fmt: skip
     proxy, keeper = engine.of("run")
+    assert proxy[1:3] == ["--interactive", "--rm"]
     assert proxy[proxy.index("--name") + 1] == f"{name}-proxy"
     assert proxy[proxy.index("--network") + 1] == "bridge"
     assert proxy[-2:] == ["pypi.org", "*.example.org"]
@@ -3237,6 +3267,7 @@ async def test_a_container_whose_network_is_allowed_has_a_proxy_in_a_network_of_
 
     await provider.close()
 
+    assert (engine.home / "proxy-ended").exists()
     assert ["rm", "--force", f"{name}-proxy"] in engine.calls()
     assert ["network", "rm", f"{name}-net"] in engine.calls()
 
@@ -3245,7 +3276,7 @@ async def test_a_container_whose_network_is_allowed_has_a_proxy_in_a_network_of_
     ("failing", "said"),
     [
         ({"network": "create"}, "its network could not be made for the container"),
-        ({"proxy": "fails"}, "its proxy could not be made for the container"),
+        ({"proxy": "fails"}, "ended before it listened: .*proxy is out of sorts"),
         ({"network": "connect"}, "the way of its proxy into its network could not be made"),
         ({"proxy": "ended"}, "the proxy of the container ended before it listened: .*No such"),
     ],
@@ -3269,11 +3300,15 @@ async def test_a_container_is_started_once_its_proxy_listens(
     engine.told(proxy="late")
     provider = allowed(engine)
 
-    await ran(provider, session, work, "print('one')")
+    running = asyncio.create_task(ran(provider, session, work, "print('one')"))
+    await until((engine.home / "proxy-waiting").exists)
+    assert engine.verbs() == ["info", "network", "network", "run"]
+    (engine.home / "proxy-ready").touch()
+    assert (await running).output.strip() == "one"
     await provider.close()
 
-    assert engine.verbs()[1:7] == ["network", "run", "network", "logs", "logs", "logs"]
-    assert engine.verbs()[7] == "run"
+    assert engine.verbs()[4:6] == ["network", "run"]
+    assert (engine.home / "proxy-ended").exists()
 
 
 async def test_a_proxy_that_does_not_listen_in_time_keeps_commands_from_running(
@@ -3285,7 +3320,9 @@ async def test_a_proxy_that_does_not_listen_in_time_keeps_commands_from_running(
     with pytest.raises(SandboxUnavailableError, match="did not listen within 5 seconds"):
         await ran(provider, session, work, "print('never')")
 
-    assert engine.verbs().count("logs") > 1
+    assert len(engine.of("run")) == 1
+    assert (engine.home / "proxy-ended").exists()
+    assert not engine.of("exec")
     assert engine.containers() == {}
     assert [call[0:2] for call in engine.calls() if call[0] == "network"][-1] == ["network", "rm"]
 

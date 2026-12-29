@@ -40,7 +40,7 @@ describe('the balance of a service, as the program says it', () => {
 
 describe('an amount of money', () => {
   it('has the sign of its currency, or the name of one that has none here', () => {
-    expect(money('110.00', 'CNY')).toBe('¥110.00');
+    expect(money('110.00', 'CNY')).toBe('CNY 110.00');
     expect(money('3.50', 'USD')).toBe('$3.50');
     expect(money('12.5', 'EUR')).toBe('12.5 EUR');
   });

@@ -143,11 +143,11 @@ pub use ffi::virtual_machine;
 pub use identity::identity;
 pub use native::{Alpha, NativePicture, PictureFormat, RawMosaic};
 pub use probe::{
-    frame_count, frame_numbers, gop, origination, probe, probe_in, sounds, Gop, Origination,
-    SoundStream, Sounds, DEMUXERS,
+    frame_count, frame_numbers, gop, origination, probe, probe_in, probe_reporting, sounds, Gop,
+    Origination, SoundStream, Sounds, DEMUXERS,
 };
 pub use raw_audio::{unheard, Unheard};
-pub use subtitle::{TextCue, TextTrack};
+pub use subtitle::{language_code, TextCue, TextTrack};
 
 /// Whether a name is that of an `AppleDouble` file: `._` and the name of another file, with its
 /// extension, which macOS writes beside that file to keep its extended attributes on a volume

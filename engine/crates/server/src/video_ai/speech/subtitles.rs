@@ -13,8 +13,8 @@
 //! is installed, a pause of 3 s or more between words, whose sound as the tracks of sound play
 //! it `YAMNet` hears as music (the mean of the highest score of music of each of its windows at
 //! least 0.5), gets `[Music Playing]`. The subtitles are committed
-//! with the transcripts made, as one step: into the track asked, else the highest track of
-//! subtitles, else a new one (`add_track`, of the language that most words are said in), by one
+//! with the transcripts made, as one step: into the track asked, else a new track
+//! (`add_track`, of the language that most words are said in), by one
 //! `cues_from` that keeps the subtitles of the track that lie wholly outside the range; and only
 //! where the timeline, the media transcribed and the project's speakers are as the job read
 //! them, so that the id of a new track is the one that `add_track` gave it on the project read.
@@ -276,19 +276,45 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
     let timeline = timeline_in(&project, &asked.timeline)
         .cloned()
         .ok_or_else(|| no_timeline(&asked.timeline))?;
-    let settings = settings_of(&project.ai.subtitles, &asked)?;
-    let range = range_of(&asked)?;
+    let mut settings = settings_of(&project.ai.subtitles, &asked)?;
+    let defaults = SubtitleSettings::default();
+    if asked.max_line.is_none() && project.ai.subtitles.max_line == defaults.max_line {
+        settings.max_line = (timeline.width.saturating_mul(18) / timeline.height.max(1))
+            .clamp(1, defaults.max_line);
+        if asked.lines.is_none() {
+            settings.lines = 2;
+        }
+    }
+    let mut range = range_of(&asked)?;
     let onto = job_onto(&timeline, asked.track.as_deref())?;
+    if let Onto::Track(id) = &onto {
+        if let Some(track) = subtitle_track(&timeline, id) {
+            for cue in &track.cues {
+                let end = cue.start.saturating_add(cue.length);
+                if cue.start < range.1 && end > range.0 {
+                    range = (range.0.min(cue.start), range.1.max(end));
+                }
+            }
+        }
+    }
     let read = Transcripts::new(&parts.pixels);
+    // A single outer clip can cover several source recordings. Remember each missing
+    // transcript selected by the same resolver as the actual words, in the requested range.
+    let missing = std::cell::RefCell::new(Vec::new());
     let (_, pending) =
         textcut::timeline_words(&project, &timeline, None, Some(range), &|media: &Media| {
-            read.current(media)
+            let current = read.current(media);
+            if current.is_none() {
+                missing.borrow_mut().push(media.id.clone());
+            }
+            current
         });
     let heard = transcribed(
         context,
         &project,
         &timeline,
         &pending,
+        &missing.into_inner(),
         asked.language.as_deref(),
     )?;
     let (words, _) =
@@ -400,28 +426,31 @@ fn range_of(asked: &Asked) -> Result<(i64, i64), JobFailure> {
     Ok((from, to))
 }
 
-/// Where a job puts its subtitles (§12.5): into the track `asked`, else the highest track of
-/// subtitles of `timeline` (the last of them), else a new one.
+/// Only a named track can have existing captions replaced.
 ///
 /// # Errors
 /// `subtitle_track` where `asked` is not a track of subtitles of `timeline`.
 fn job_onto(timeline: &Timeline, asked: Option<&str>) -> Result<Onto, JobFailure> {
     if let Some(id) = asked {
         return subtitle_track(timeline, id)
-            .map(|track| Onto::Track(track.id.clone()))
+            .map(|track| {
+                if track.locked {
+                    Err(JobFailure::new(
+                        "locked",
+                        format!("subtitle track {id} is locked"),
+                    ))
+                } else {
+                    Ok(Onto::Track(track.id.clone()))
+                }
+            })
             .ok_or_else(|| {
                 JobFailure::new(
                     "subtitle_track",
                     format!("{id} is no track of subtitles of timeline {}", timeline.id),
                 )
-            });
+            })?;
     }
-    Ok(timeline
-        .tracks
-        .iter()
-        .rev()
-        .find(|track| track.kind == TrackKind::Subtitle)
-        .map_or(Onto::New, |track| Onto::Track(track.id.clone())))
+    Ok(Onto::New)
 }
 
 /// The media of the clips `pending` of `timeline`, each once, transcribed in `language` (none:
@@ -436,9 +465,17 @@ fn transcribed(
     project: &Project,
     timeline: &Timeline,
     pending: &[Id],
+    missing: &[Id],
     language: Option<&str>,
 ) -> Result<Heard, JobFailure> {
-    let chosen = pending_media(project, timeline, pending);
+    let mut chosen = pending_media(project, timeline, pending);
+    for id in missing {
+        if !chosen.iter().any(|m| m.id == *id) {
+            if let Some(media) = media_in(project, id) {
+                chosen.push(media);
+            }
+        }
+    }
     if chosen.is_empty() {
         return Ok(Heard::default());
     }
@@ -451,12 +488,22 @@ fn transcribed(
         None
     };
     let mut made = Vec::with_capacity(chosen.len());
-    for media in chosen {
-        let (transcript, reference, _) =
-            transcribe::transcript_of(context, media, language, false)?;
+    let count = chosen.len();
+    for (at, media) in chosen.into_iter().enumerate() {
+        let start = share(at, count);
+        let end = share(at + 1, count);
+        let mid = if detect {
+            start + (end - start) * 0.8
+        } else {
+            end
+        };
+        let (transcript, reference, _) = context.portion(start, mid, |job| {
+            transcribe::transcript_of(job, media, language, false)
+        })?;
         let (transcript, reference) = if detect {
-            let assigned =
-                speakers::assign(context, media, &transcript, &known, prints.as_ref(), None)?;
+            let assigned = context.portion(mid, end, |job| {
+                speakers::assign(job, media, &transcript, &known, prints.as_ref(), None)
+            })?;
             let digest =
                 analyses::put(&pixels, &assigned.transcript).map_err(|fault| faulted(&fault))?;
             known = assigned.speakers;
@@ -518,18 +565,26 @@ fn untranscribed<'p>(
     range: (i64, i64),
 ) -> Vec<&'p Media> {
     let mut found: Vec<&'p Media> = Vec::new();
-    for clip in audible_clips(timeline, range) {
-        let media = clip
-            .media()
-            .and_then(|id| media_in(project, id))
-            .filter(|media| {
-                let current = media
-                    .ai
-                    .transcript
-                    .as_ref()
-                    .is_some_and(|reference| reference.of == media.identity.digest);
-                !current && !found.iter().any(|held| held.id == media.id)
-            });
+    let sample = |at| clavilux_model::resolve::samples_at(at, timeline.rate, timeline.sample_rate);
+    let pieces =
+        clavilux_model::resolve::audio_between(timeline, project, sample(range.0), sample(range.1));
+    let ids = audible_clips(timeline, range)
+        .filter_map(Clip::media)
+        .chain(
+            pieces
+                .iter()
+                .filter(|p| p.outer.is_some())
+                .map(|p| &p.media),
+        );
+    for id in ids {
+        let media = media_in(project, id).filter(|media| {
+            let current = media
+                .ai
+                .transcript
+                .as_ref()
+                .is_some_and(|reference| reference.of == media.identity.digest);
+            !current && !found.iter().any(|held| held.id == media.id)
+        });
         if let Some(media) = media {
             found.push(media);
         }
@@ -579,9 +634,19 @@ fn music_runs(
     let mut music = Vec::new();
     for (done, pause) in pauses.iter().enumerate() {
         tell(context, HEARING, share(done, pauses.len()));
-        let sound = mixed(project, timeline, *pause, &mut ears)?;
-        let scores =
-            yamnet::scores(&sound, &run, &context.cancel).map_err(|error| inferred(&error))?;
+        let scores = match mixed(project, timeline, *pause, &mut ears).and_then(|sound| {
+            yamnet::scores(&sound, &run, &context.cancel).map_err(|error| inferred(&error))
+        }) {
+            Ok(scores) => scores,
+            Err(error) if error.reason == "cancelled" || context.cancelled() => return Err(error),
+            Err(error) => {
+                crate::log::log(
+                    "subtitle_music",
+                    &json!({"range": pause, "message": error.message}),
+                );
+                continue;
+            }
+        };
         if mean_music(&scores) >= MUSIC_SCORE {
             music.push(*pause);
         }
@@ -595,7 +660,7 @@ fn audible_clips(timeline: &Timeline, span: (i64, i64)) -> impl Iterator<Item = 
     timeline
         .tracks
         .iter()
-        .filter(|track| track.kind == TrackKind::Audio && track.enabled)
+        .filter(move |track| clavilux_model::resolve::heard(timeline, track))
         .flat_map(|track| track.clips.iter())
         .map(|clip| &**clip)
         .filter(move |clip| clip.enabled && clip.start < span.1 && clip.end() > span.0)
@@ -1218,26 +1283,33 @@ fn transcript_for<'p>(
     split: Split<'_>,
 ) -> Result<(&'p Media, Transcript), Fault> {
     let media = media_in(project, &asked.media).ok_or_else(|| missing_media(&asked.media))?;
-    let ends_ms = parsed
-        .iter()
-        .map(|subtitle| subtitle.end_ms)
-        .max()
-        .unwrap_or(0);
     let length_us = duration_us(media);
-    if ends_ms.saturating_mul(1000) > length_us {
+    // SRT uses milliseconds and the last cue is often rounded up by a video frame.
+    if let Some(cue) = parsed.iter().find(|cue| {
+        cue.start_ms.saturating_mul(1000) >= length_us
+            || cue.end_ms.saturating_mul(1000) > length_us.saturating_add(250_000)
+    }) {
         return Err(Fault::params(format!(
-            "the subtitles run to {ends_ms} ms, past the end of media {} at {} ms: their times \
-             are taken from the start of the media",
+            "subtitle {}–{} ms runs past the end of media {} at {} ms",
+            cue.start_ms,
+            cue.end_ms,
             media.id,
             length_us / 1000
         ))
         .with_data(json!({"reason": "out_of_range", "what": "srt"})));
     }
     let language = language_of_name(asked.name.as_deref());
-    Ok((
-        media,
-        imported(parsed, &media.identity.digest, &language, split),
-    ))
+    let mut transcript = imported(parsed, &media.identity.digest, &language, split);
+    let mut end = length_us;
+    for word in transcript.words.iter_mut().rev() {
+        if word.end_us <= end {
+            break;
+        }
+        word.end_us = end;
+        word.start_us = word.start_us.min(end - 1);
+        end = word.start_us;
+    }
+    Ok((media, transcript))
 }
 
 /// The transcript of `subtitles` of the media of identity `media`, in `language`, made by
@@ -1391,7 +1463,31 @@ fn language_of_name(name: Option<&str>) -> String {
     let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let mut parts = file.rsplit('.').skip(1);
     match (parts.next(), parts.next()) {
-        (Some(language), Some(stem)) if !stem.is_empty() && is_tag(language) => language.to_owned(),
+        (Some(language), Some(stem))
+            if !stem.is_empty()
+                && is_tag(language)
+                && !matches!(
+                    language.to_ascii_lowercase().as_str(),
+                    "mov"
+                        | "mkv"
+                        | "avi"
+                        | "wav"
+                        | "mxf"
+                        | "aac"
+                        | "ogg"
+                        | "mpg"
+                        | "flv"
+                        | "wmv"
+                        | "wma"
+                        | "ts"
+                        | "vob"
+                        | "aif"
+                        | "dts"
+                        | "mpa"
+                ) =>
+        {
+            language.to_owned()
+        }
         _ => String::new(),
     }
 }
@@ -1529,7 +1625,7 @@ fn no_timeline(id: &str) -> JobFailure {
 /// What a run of `YAMNet` failed with: `cancelled`, or `model` with the model named.
 fn inferred(error: &InferError) -> JobFailure {
     let mut failure = JobFailure::new(error.reason(), error.to_string());
-    if failure.reason == "model" {
+    if failure.reason != "cancelled" {
         failure.result = Some(json!({ "model": YAMNET }));
     }
     failure
@@ -1774,14 +1870,15 @@ mod tests {
     }
 
     #[test]
-    fn subtitles_go_into_the_track_asked_else_the_highest_track_of_subtitles_else_a_new_one() {
+    fn subtitles_only_replace_an_explicitly_chosen_track() {
         let project = Project::sample();
         assert_eq!(job_onto(&project.timelines[0], None), Ok(Onto::New));
         let mut project = with_subtitles(Vec::new());
         let above = Track::new("S2", TrackKind::Subtitle);
         project.timelines[0].tracks.push(Shared::new(above));
         let timeline = &project.timelines[0];
-        assert_eq!(job_onto(timeline, None), Ok(Onto::Track("S2".into())));
+        assert_eq!(job_onto(timeline, None), Ok(Onto::New));
+        assert_eq!(job_onto(timeline, Some("S2")), Ok(Onto::Track("S2".into())));
         assert_eq!(job_onto(timeline, Some("S1")), Ok(Onto::Track("S1".into())));
         assert_eq!(
             job_onto(timeline, Some("A1")).unwrap_err().reason,

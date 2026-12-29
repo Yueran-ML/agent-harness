@@ -183,7 +183,7 @@ describe('the Photo tab', () => {
     await settle();
     expect(given.calls('transaction.apply').at(-1)!.ops).toEqual([{ edit: 'set_photo_basic', photo: 'p1', settings: { contrast: 50 } }]);
     view.catchUp();
-    fireEvent.doubleClick(track('contrast'));
+    fireEvent.doubleClick(track('contrast').querySelector('.photo-slider-thumb')!);
     await settle();
     expect(given.calls('transaction.apply').at(-1)!.ops).toEqual([{ edit: 'set_photo_basic', photo: 'p1', settings: { contrast: 0 } }]);
     // The name, double-clicked, too; nothing where it is at 0 already.
@@ -212,7 +212,7 @@ describe('the Photo tab', () => {
     await settle();
     view.catchUp();
     // Typed: Enter sets it, kept to its bounds; Escape puts it back.
-    fireEvent.focus(field('whites'));
+    field('whites').focus();
     fireEvent.change(field('whites'), { target: { value: '+250' } });
     fireEvent.keyDown(field('whites'), { key: 'Enter' });
     await settle();
@@ -230,7 +230,7 @@ describe('the Photo tab', () => {
     const given = engine();
     mount(given, photoWith('p1', emptyGrade()));
     await settle();
-    fireEvent.focus(field('whites'));
+    field('whites').focus();
     fireEvent.change(field('whites'), { target: { value: '+20' } });
     fireEvent.keyDown(field('whites'), composing('Enter'));
     await settle();

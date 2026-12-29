@@ -45,7 +45,7 @@ from clavilux.session import (
     UserMessageEvent,
     tools_used,
 )
-from clavilux.session.store import SESSION_FILE, read_session, workspace_key
+from clavilux.session.store import SESSION_FILE, read_session, workspaces
 from clavilux.stats import Tally, counted
 
 logger = logging.getLogger("clavilux.session")
@@ -173,7 +173,7 @@ async def run(
     """
     sessions = ctx.use(SESSIONS)
     if what == LIST:
-        return listed(sessions.stored(cwd))
+        return listed(sessions.stored(cwd), marks=sessions.marks(cwd))
     assert source is not None
     if what == SHOW:
         return shown(sessions.read(cwd, source))
@@ -225,7 +225,7 @@ def counted_sessions(ctx: Context, cwd: Path, *, everywhere: bool, days: int, no
         except FileNotFoundError:
             places = []
     else:
-        places = [sessions.root / workspace_key(cwd)]
+        places = list(workspaces(sessions.root, cwd))
     spending = ctx.get(SPENDING)
     prices = Prices() if spending is None else spending.prices
     since = now_ms - days * _DAY_MS

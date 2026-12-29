@@ -192,6 +192,7 @@ struct Track {
     next: Option<i64>,
     /// The sample sought, until the first is given after it.
     sought: Option<i64>,
+    delivered_until: Option<i64>,
     /// Whether the end of the file was sent to the decoder.
     sent_end: bool,
     /// Whether the decoder and the converter have given everything.
@@ -358,7 +359,7 @@ impl AudioDecoder {
         match &mut self.of {
             Decoding::Libav { input, track } => {
                 let stream = track.stream;
-                track.next(&mut || read_packet(input, stream))
+                track.next(&mut || read_packet(input, stream).map(Pull::Packet))
             }
             Decoding::Raw(raw) => raw.next(),
         }
@@ -388,6 +389,7 @@ enum Streams {
         tracks: Vec<Track>,
         /// The packets read for one stream and kept for another, a queue for each.
         kept: Vec<VecDeque<ff::Packet>>,
+        queued_bytes: usize,
         start: clavilux_model::Time,
     },
     /// The one stream of a clip of camera raw, where it was asked for; none where it was not.
@@ -435,6 +437,7 @@ impl AudioStreams {
             of: Streams::Libav {
                 input,
                 kept: tracks.iter().map(|_| VecDeque::new()).collect(),
+                queued_bytes: 0,
                 tracks,
                 start,
             },
@@ -494,13 +497,14 @@ impl AudioStreams {
     /// # Errors
     /// The file cannot be sought in.
     pub fn seek(&mut self, sample: i64) -> Result<(), MediaError> {
-        let (input, tracks, kept) = match &mut self.of {
+        let (input, tracks, kept, queued_bytes) = match &mut self.of {
             Streams::Libav {
                 input,
                 tracks,
                 kept,
+                queued_bytes,
                 ..
-            } => (input, tracks, kept),
+            } => (input, tracks, kept, queued_bytes),
             Streams::Raw(decoders) => {
                 for decoder in decoders {
                     decoder.seek(sample);
@@ -519,6 +523,7 @@ impl AudioStreams {
             .saturating_add(i64::from(first.format.rate) / STREAMS_MARGIN_SECONDS_DIVISOR);
         let tick = first.tick_before(sample, before);
         seek_input(input, first.stream, tick, first.first_tick)?;
+        *queued_bytes = 0;
         for (track, kept) in tracks.iter_mut().zip(kept) {
             track.reset(sample);
             kept.clear();
@@ -531,29 +536,69 @@ impl AudioStreams {
     /// # Errors
     /// The sound cannot be decoded or converted, or the file cannot be read on.
     pub fn next(&mut self, place: usize) -> Result<Option<Samples>, MediaError> {
-        let (input, tracks, kept) = match &mut self.of {
+        self.next_through(place, None)
+    }
+
+    /// In a windowed mix, stop reading ahead when a different track has already
+    /// passed the window by a second. An empty run at the boundary means wait,
+    /// not EOF. The next window can still resume the stream after a long gap.
+    ///
+    /// # Errors
+    /// As for [`Self::next`], including an invalid stream index or excessive non-interleaved packet data.
+    pub fn next_through(
+        &mut self,
+        place: usize,
+        until: Option<i64>,
+    ) -> Result<Option<Samples>, MediaError> {
+        let invalid = || MediaError::Read(format!("invalid audio stream index {place}"));
+        let (input, tracks, kept, queued_bytes) = match &mut self.of {
             Streams::Libav {
                 input,
                 tracks,
                 kept,
+                queued_bytes,
                 ..
-            } => (input, tracks, kept),
-            Streams::Raw(decoders) => return decoders[place].next(),
+            } => (input, tracks, kept, queued_bytes),
+            Streams::Raw(decoders) => return decoders.get_mut(place).ok_or_else(invalid)?.next(),
         };
         let indices: Vec<usize> = tracks.iter().map(|track| track.stream).collect();
-        let mut pull = || -> Result<Option<ff::Packet>, MediaError> {
+        let (before, rest) = tracks.split_at_mut_checked(place).ok_or_else(invalid)?;
+        let (track, after) = rest.split_first_mut().ok_or_else(invalid)?;
+        let mut pull = || -> Result<Pull, MediaError> {
             if let Some(packet) = kept[place].pop_front() {
-                return Ok(Some(packet));
+                *queued_bytes = queued_bytes.saturating_sub(packet.size() + 128);
+                return Ok(Pull::Packet(Some(packet)));
             }
             loop {
                 let mut packet = ff::Packet::empty();
                 match packet.read(input) {
                     Ok(()) => match indices.iter().position(|&index| index == packet.stream()) {
-                        Some(found) if found == place => return Ok(Some(packet)),
-                        Some(found) => kept[found].push_back(packet),
+                        Some(found) if found == place => return Ok(Pull::Packet(Some(packet))),
+                        Some(found) => {
+                            let time = packet.pts().or_else(|| packet.dts());
+                            *queued_bytes = queued_bytes.saturating_add(packet.size() + 128);
+                            if *queued_bytes > 64 * 1024 * 1024 {
+                                return Err(MediaError::Read(
+                                    "audio tracks exceed the 64 MiB packet queue".into(),
+                                ));
+                            }
+                            kept[found].push_back(packet);
+                            if let (Some(end), Some(tick)) = (until, time) {
+                                let other = if found < place {
+                                    &before[found]
+                                } else {
+                                    &after[found - place - 1]
+                                };
+                                if other.sample_of(tick)
+                                    > end.saturating_add(i64::from(other.format.rate))
+                                {
+                                    return Ok(Pull::Wait(end));
+                                }
+                            }
+                        }
                         None => {}
                     },
-                    Err(ff::Error::Eof) => return Ok(None),
+                    Err(ff::Error::Eof) => return Ok(Pull::Packet(None)),
                     Err(error) => {
                         return Err(MediaError::Read(format!(
                             "the file cannot be read on: {error}"
@@ -562,8 +607,13 @@ impl AudioStreams {
                 }
             }
         };
-        tracks[place].next(&mut pull)
+        track.next(&mut pull)
     }
+}
+
+enum Pull {
+    Packet(Option<ff::Packet>),
+    Wait(i64),
 }
 
 impl Track {
@@ -619,6 +669,8 @@ impl Track {
             ChannelLayout::default(format.channels)
         };
         // The pre-roll at the rate given, rounded up.
+        let step = i128::from(source.rate) / gcd(i128::from(source.rate), i128::from(format.rate));
+        let preroll = preroll.max(i64::try_from(step).unwrap_or(i64::from(source.rate)) + 256);
         let preroll = (u128::from(preroll.unsigned_abs()) * u128::from(format.rate))
             .div_ceil(u128::from(source.rate))
             .try_into()
@@ -635,6 +687,7 @@ impl Track {
             resampler: None,
             next: None,
             sought: None,
+            delivered_until: None,
             sent_end: false,
             ended: false,
             failures: 0,
@@ -657,6 +710,7 @@ impl Track {
         self.resampler = None;
         self.next = None;
         self.sought = Some(sample);
+        self.delivered_until = None;
         self.sent_end = false;
         self.ended = false;
         self.failures = 0;
@@ -665,7 +719,7 @@ impl Track {
     /// The next samples, from the packets that `pull` gives; none at the end of the sound.
     fn next(
         &mut self,
-        pull: &mut dyn FnMut() -> Result<Option<ff::Packet>, MediaError>,
+        pull: &mut dyn FnMut() -> Result<Pull, MediaError>,
     ) -> Result<Option<Samples>, MediaError> {
         loop {
             if self.ended {
@@ -695,7 +749,12 @@ impl Track {
                     }
                 }
                 Err(ff::Error::Other { errno }) if errno == ff::util::error::EAGAIN => {
-                    self.feed(pull)?;
+                    if let Some(end) = self.feed(pull)? {
+                        return Ok(Some(Samples {
+                            start: end,
+                            data: Vec::new(),
+                        }));
+                    }
                 }
                 Err(ff::Error::Eof) => {
                     self.ended = true;
@@ -790,7 +849,7 @@ impl Track {
             (None, None) => self.sought.unwrap_or(0),
         };
         // Where the samples given go on from: the sample sought, or the end of the last run.
-        let from = self.sought.or(self.next).unwrap_or(start);
+        let from = self.sought.or(self.delivered_until).unwrap_or(start);
         // The run is where it is, whatever of it is given: so that the runs after a seek that
         // are dropped (the pre-roll) are counted from the first, as the converter gives them.
         let length = i64::try_from(data.len() / channels).unwrap_or(i64::MAX);
@@ -816,6 +875,7 @@ impl Track {
             return None;
         }
         self.sought = None;
+        self.delivered_until = self.next;
         Some(Samples { start, data })
     }
 
@@ -833,23 +893,27 @@ impl Track {
     /// Send the decoder the next packet of the sound that `pull` gives, or the end of the file.
     fn feed(
         &mut self,
-        pull: &mut dyn FnMut() -> Result<Option<ff::Packet>, MediaError>,
-    ) -> Result<(), MediaError> {
+        pull: &mut dyn FnMut() -> Result<Pull, MediaError>,
+    ) -> Result<Option<i64>, MediaError> {
         if self.sent_end {
             return Err(MediaError::Decode(
                 "the decoder of the sound wants more after the end of the file".into(),
             ));
         }
         loop {
-            let Some(packet) = pull()? else {
-                self.sent_end = true;
-                return self
-                    .decoder
-                    .send_eof()
-                    .map_err(|error| MediaError::Decode(error.to_string()));
+            let packet = match pull()? {
+                Pull::Wait(end) => return Ok(Some(end)),
+                Pull::Packet(Some(packet)) => packet,
+                Pull::Packet(None) => {
+                    self.sent_end = true;
+                    self.decoder
+                        .send_eof()
+                        .map_err(|error| MediaError::Decode(error.to_string()))?;
+                    return Ok(None);
+                }
             };
             match self.decoder.send_packet(&packet) {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(None),
                 Err(error) => self.failed(error)?,
             }
         }

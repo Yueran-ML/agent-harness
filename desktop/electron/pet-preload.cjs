@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('claviluxPet', {
   ready: () => ipcRenderer.invoke('clavilux-pet:ready'),
   onShown: (callback) => subscribe('clavilux-pet:shown', callback),
   onSheet: (callback) => subscribe('clavilux-pet:sheet', callback),
+  passThrough: (ignore) => ipcRenderer.send('clavilux-pet:pass-through', ignore),
   click: () => ipcRenderer.invoke('clavilux-pet:click'),
   drag: (phase) => ipcRenderer.invoke('clavilux-pet:drag', phase),
   menu: () => ipcRenderer.invoke('clavilux-pet:menu'),

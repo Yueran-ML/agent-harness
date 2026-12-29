@@ -96,7 +96,7 @@ it('keyboard VCA automation uses touch only and refuses safe or read-only faders
 it('shows inherited gain but numeric input writes only the member base', () => {
   const commit = vi.fn(); render(<Fader label="Member" value={-8} displayOffset={5} onStart={()=>true} onChange={()=>{}} onEnd={()=>{}} onCancel={()=>{}} onCommit={commit}/>);
   expect(screen.getByRole('slider').getAttribute('aria-valuenow')).toBe('-3');
-  fireEvent.doubleClick(screen.getByRole('button',{name:'Member value'}));
+  fireEvent.doubleClick(screen.getByRole('button',{name:'Member · Fader value'}));
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'-2'}}); fireEvent.keyDown(screen.getByRole('textbox'),{key:'Enter'});
   expect(commit).toHaveBeenCalledWith(-7);
 });
@@ -135,7 +135,10 @@ it('records and releases a VCA fader through automation.touch only', async () =>
 it('does not jump the base when inherited gain puts the displayed cap above its travel', () => {
   const change=vi.fn();render(<Fader label="Member" value={8} displayOffset={5} onStart={()=>true} onChange={change} onEnd={()=>{}} onCancel={()=>{}} onCommit={()=>{}}/>);
   const cap=screen.getByRole('slider');fireEvent.pointerDown(cap,{button:0,clientY:100});fireEvent.pointerMove(cap,{clientY:100});
-  expect(change).toHaveBeenCalledWith(8);
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.pointerMove(cap, {clientY:90});
+  fireEvent.pointerMove(cap, {clientY:100});
+  expect(change).toHaveBeenLastCalledWith(8);
 });
 it('keeps the silence floor when a member or inherited VCA is off', () => {
   const props={label:'Member',onStart:()=>true,onChange:()=>{},onEnd:()=>{},onCancel:()=>{},onCommit:()=>{}};
@@ -148,18 +151,18 @@ it('glides a released VCA Trim offset toward zero without adding its base twice'
   vi.useFakeTimers();localStorage.setItem('fairlight.glide_ms','250');
   const c=context();c.timeline.vcas![0].vcas=[];c.timeline.vcas![0].automation_arm=true;
   c.timeline.audio={...c.timeline.audio!,record:{...defaultRecord(),mode:'trim',touch:'snap',preview:false}};
-  function Probe(){const control=useAutomationTouch()!, gain=useVcaGain(c.timeline,['VCA1'],0);return <><output>{gain.toFixed(2)}</output><button onClick={()=>{control.start({of:{vca:'VCA1'},path:'fader_db'},2);control.end();}}>Release Trim</button></>;}
+  function Probe(){const control=useAutomationTouch()!, gain=useVcaGain(c.timeline,['VCA1'],0);return <><output data-testid="gain">{gain.toFixed(2)}</output><button onClick={()=>{control.start({of:{vca:'VCA1'},path:'fader_db'},2);control.end();}}>Release Trim</button></>;}
   render(<AutomationTouchProvider {...c} enabled recording playing show={()=>{}} onFailure={()=>{}}><Probe/></AutomationTouchProvider>);
-  fireEvent.click(screen.getByText('Release Trim'));expect(screen.getByRole('status').textContent).toBe('5.00');
+  fireEvent.click(screen.getByText('Release Trim'));expect(screen.getByTestId('gain').textContent).toBe('5.00');
   await act(async()=>{await vi.advanceTimersByTimeAsync(125);});
-  const middle=Number(screen.getByRole('status').textContent);expect(middle).toBeGreaterThan(3.9);expect(middle).toBeLessThan(4.2);
-  await act(async()=>{await vi.advanceTimersByTimeAsync(140);});expect(screen.getByRole('status').textContent).toBe('3.00');
+  const middle=Number(screen.getByTestId('gain').textContent);expect(middle).toBeGreaterThan(3.9);expect(middle).toBeLessThan(4.2);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(140);});expect(screen.getByTestId('gain').textContent).toBe('3.00');
   localStorage.removeItem('fairlight.glide_ms');
 });
 it.each([[8,5,10],[-100,2,-Infinity],[0,-3,-3],[3,2,5]])('matches DSP VCA Trim limits from %s plus %s', (base,offset,expected) => {
   const c=context();Object.assign(c.timeline.vcas![0],{fader_db:base,vcas:[],automation_arm:true});
   c.timeline.audio={...c.timeline.audio!,record:{...defaultRecord(),mode:'trim',touch:'latch',preview:true}};
-  function Probe(){const control=useAutomationTouch()!,gain=useVcaGain(c.timeline,['VCA1'],0);return <><output>{String(gain)}</output><button onClick={()=>control.start({of:{vca:'VCA1'},path:'fader_db'},offset)}>Trim</button></>;}
+  function Probe(){const control=useAutomationTouch()!,gain=useVcaGain(c.timeline,['VCA1'],0);return <><output data-testid="gain">{String(gain)}</output><button onClick={()=>control.start({of:{vca:'VCA1'},path:'fader_db'},offset)}>Trim</button></>;}
   render(<AutomationTouchProvider {...c} enabled recording show={()=>{}} onFailure={()=>{}}><Probe/></AutomationTouchProvider>);
-  fireEvent.click(screen.getByText('Trim'));expect(screen.getByRole('status').textContent).toBe(String(expected));
+  fireEvent.click(screen.getByText('Trim'));expect(screen.getByTestId('gain').textContent).toBe(String(expected));
 });

@@ -323,6 +323,7 @@ async def test_a_title_is_put_with_its_parts_filled_and_its_runs_found(
         "spans": [{"text": "brave", "bold": True}, {"from": 12, "to": 17, "color": "#FF0000FF"}],
     }
     source: dict[str, Any] = {"kind": "title", "text": TEXT, "length": 25}
+    result(await desk.call("video_info"))
     await edited(desk, [{"edit": "insert", "source": {**source, "style": style}, "at": 60}])
     written: dict[str, Any] = {
         **STYLE,
@@ -375,6 +376,7 @@ async def test_what_the_engine_would_refuse_of_a_title_is_told_before_anything_i
         ({**STYLE, "spans": [{"text": "Brave"}]}, "'Brave' is found nowhere in the text"),
     ]:
         insert = {"edit": "insert", "source": {**source, "style": style}, "at": 60}
+        result(await desk.call("video_info"))
         told = refused(await desk.call("video_edit", edits=[insert]))
         assert why in told, (style, told)
     # Of several edits, the one that is wrong is named by its place.

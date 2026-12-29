@@ -69,12 +69,15 @@ def test_what_the_command_line_cannot_do_is_said(
     home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["schedules", "remove", "none"]) == 2
-    assert "there is no task none" in capsys.readouterr().out
+    assert "there is no task none" in capsys.readouterr().err
     assert main(
         ["schedules", "add", "--name", "x", "--cwd", str(tmp_path), "--prompt", "p",
          "--every", "minutes", "--minutes", "1", "--json"]
     ) == 2  # fmt: skip
-    assert "the task cannot be" in json.loads(capsys.readouterr().out)["error"]
+    assert (
+        json.loads(capsys.readouterr().out)["error"]
+        == "--minutes: Input should be greater than or equal to 5"
+    )
     home.mkdir(parents=True, exist_ok=True)
     (home / FILE).write_text("{", encoding="utf-8")
     assert main(["schedules", "list"]) == 2
@@ -178,7 +181,7 @@ def test_a_change_that_a_task_cannot_take_is_refused_and_changes_nothing(
     assert main(["schedules", "edit", "t1", "--every", "week", "--at", "09:00", "--json"]) == 2
     refused = json.loads(capsys.readouterr().out)["error"]
     assert main(["schedules", "edit", "none", "--name", "x"]) == 2
-    missing = capsys.readouterr().out
+    missing = capsys.readouterr().err
 
     assert "on which day" in refused
     assert "there is no task none" in missing

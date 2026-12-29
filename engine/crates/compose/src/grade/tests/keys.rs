@@ -971,7 +971,7 @@ fn matte_finesse_reads_a_neighbourhood_only_where_its_settings_ever_do_something
     // The filter is of the frame.
     let sigma = |op: &ColorOp| match op.neighbourhoods[0].filter {
         crate::color::Filter::Gaussian { sigma } => sigma[0],
-        crate::color::Filter::Box { .. } => unreachable!(),
+        crate::color::Filter::Box { .. } | crate::color::Filter::Whole => unreachable!(),
     };
     about(sigma(&first[0]), 0.0, 0.0);
     about(sigma(&later[0]), 3.0, 1e-6);

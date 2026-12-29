@@ -357,3 +357,48 @@ def test_the_first_turn_of_a_session_is_told_in_the_order_that_an_interface_goes
     assert kinds[answer] == "answer"
     told.remove("answer")
     assert in_short(told) == FIRST_TURN
+
+
+def test_disconnect_during_approval_releases_the_session(
+    started: Callable[..., Program], home: Path, work: Path
+) -> None:
+    program = started(call(shell.NAME, command="echo unexpected > unauthorized.txt"))
+    program.result("initialize", {"protocol": 1})
+    opened = program.result("session/open", {})
+    program.ask("session/prompt", {"text": "Wait for authorization."})
+    program.until(lambda: "approval/ask" in program.kinds())
+    assert program.left()[0] == 0
+    assert not (work / "unauthorized.txt").exists()
+    (stored,) = home.rglob("session.v1.jsonl")
+    events = [json.loads(line) for line in stored.read_bytes().splitlines()[1:]]
+    decisions = [e["data"]["outcome"] for e in events if e["type"] == "approval/decided"]
+    assert decisions == ["cancelled"]
+    reopened = started({"text": "ok"})
+    reopened.result("initialize", {"protocol": 1})
+    assert reopened.result("session/open", {"session_id": opened["session_id"]})["resumed"]
+    assert reopened.left()[0] == 0
+
+
+def test_serve_explains_how_to_get_the_first_key(home: Path, work: Path) -> None:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("CLAVILUX_", "COLUMBINA_", "DEEPSEEK_"))
+    }
+    env["CLAVILUX_HOME"] = str(home)
+    program = Program(["--provider", "deepseek", "--cwd", str(work)], env)
+    try:
+        program.result("initialize", {"protocol": 1})
+        program.result("session/open", {})
+        program.ask("session/prompt", {"text": "Hello"})
+        worked(program)
+        ends = [
+            event["event"]["data"]
+            for event in program.told("session.event")
+            if event["event"]["type"] == "turn/end"
+        ]
+        assert ends[-1]["reason"] == "error"
+        assert "clavilux setup" in ends[-1]["detail"]
+        assert program.left()[0] == 0
+    finally:
+        program.kill()

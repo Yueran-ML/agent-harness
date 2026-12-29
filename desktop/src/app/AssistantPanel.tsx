@@ -1,9 +1,10 @@
+import { useReturnFocus } from './useReturnFocus';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, FileText, FolderOpen, Play, RefreshCw, Settings2, Square, TriangleAlert } from 'lucide-react';
 import { sentenceOf } from '../key/form';
 import { useAssistant, type AssistantHandle } from '../useAssistant';
 import { doingOf, EFFORTS, type App, type Effort, type Ended, type Kind } from './assistant';
-import { Details } from './GitHubSignIn';
+import { Details } from './Details';
 import { useWords } from './locale';
 import { onMac } from './system';
 
@@ -157,6 +158,7 @@ function AppPart({ kind, app, assistant, onOpen, onUnsaved }: {
   const words = useWords();
   const { busy } = assistant;
   const [asking, setAsking] = useState(false);
+  const returnTo = useReturnFocus(asking ? 'forget' : null);
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const labels = words.label[kind];
@@ -181,6 +183,10 @@ function AppPart({ kind, app, assistant, onOpen, onUnsaved }: {
     />}
     {!app.running && app.ended !== null && app.state !== 'failed' && <EndedNote kind={kind} ended={app.ended} />}
 
+    {app.running && app.own && <p className="caption">{words.hint.assistantLanguage}
+      <button type="button" className="btn btn-quiet" disabled={busy !== null}
+        onClick={() => void assistant.stop().then(() => assistant.start())}>{words.label.restart}</button>
+    </p>}
     {/* An assistant that runs elsewhere goes on with what it read: what is set up is changed where it is stopped. */}
     {!(app.running && !app.own) && <div className="setting-row assistant-actions">
       {!app.running && <button
@@ -201,14 +207,14 @@ function AppPart({ kind, app, assistant, onOpen, onUnsaved }: {
       >
         <Square size={13} aria-hidden="true" />{busy === 'stopping' || app.state === 'stopping' ? labels.stopping : labels.stop}
       </button>}
-      <button type="button" className="btn" disabled={busy !== null} onClick={() => void assistant.setUp()} data-test={`${kind}-change`}>
+      <button type="button" className="btn" aria-disabled={busy !== null} onClick={() => { if (busy === null) void assistant.setUp(); }} data-test={`${kind}-change`}>
         <Settings2 size={14} aria-hidden="true" />{labels.change}
       </button>
       {!asking && <button
         type="button"
         className="btn btn-quiet"
         disabled={busy !== null}
-        onClick={() => setAsking(true)}
+        ref={returnTo('forget')} onClick={() => setAsking(true)}
         data-test={`${kind}-forget`}
       >
         {labels.forget}
@@ -319,7 +325,7 @@ export function AssistantPanel({ kind, language, onOpen, onUnsaved }: {
       {assistant.ended !== null && <EndedNote kind={kind} ended={assistant.ended} />}
       <p className="caption">{hints.lead}</p>
       <div className="setting-row">
-        <button type="button" className="btn btn-main" disabled={busy !== null} onClick={() => void handle.setUp()} data-test={`${kind}-set-up`}>
+        <button type="button" className="btn btn-main" aria-disabled={busy !== null} onClick={() => { if (busy === null) void handle.setUp(); }} data-test={`${kind}-set-up`}>
           <Settings2 size={14} aria-hidden="true" />{words.label[kind].setUp}
         </button>
       </div>

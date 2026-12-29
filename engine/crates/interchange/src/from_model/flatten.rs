@@ -267,6 +267,12 @@ impl Flat<'_> {
             );
             return vec![];
         };
+        if !inner.enabled {
+            self.note(
+                NoteKind::Disabled,
+                format!("disabled nested track {track} is flattened as disabled clips"),
+            );
+        }
         let runs = runs(clip, rate, other.rate, source_in.scale, &inner.clips);
         let mut out = vec![];
         // For each clip of the track, the places in `out` of its first piece and its last.
@@ -276,7 +282,8 @@ impl Flat<'_> {
                 continue;
             };
             let first = out.len();
-            let made = self.cut(rate, clip, other.rate, &inner.clips[index], run);
+            let mut made = self.cut(rate, clip, other.rate, &inner.clips[index], run);
+            made.enabled &= inner.enabled;
             if made.nested().is_some() {
                 let deeper = self.of(rate, &made, depth + 1);
                 out.extend(deeper);
@@ -344,6 +351,26 @@ impl Flat<'_> {
         made.length = length;
         made.enabled = clip.enabled && from.enabled;
         made.link.clone_from(&clip.link);
+        if first != 0 {
+            made.fade_in = 0;
+            made.audio_fade_in = None;
+        }
+        if last != from.length - 1 {
+            made.fade_out = 0;
+            made.audio_fade_out = None;
+        }
+        let local = |frame: i64| {
+            let distance = i128::from(frame) - i128::from(first);
+            let span = i128::from(last) - i128::from(first);
+            if span == 0 {
+                return frame.saturating_sub(first);
+            }
+            let value = (distance * i128::from(length - 1) + span / 2) / span;
+            i64::try_from(value).unwrap_or(if value < 0 { i64::MIN } else { i64::MAX })
+        };
+        if !clavilux_model::keyframes::KeyClock::of(from, self.project, inner).counts_source() {
+            made.map_key_frames(local);
+        }
         if let Some(begins) = from.source_in() {
             let reading = Reading::of(from);
             let scale = begins.scale;
@@ -363,9 +390,11 @@ impl Flat<'_> {
             made.markers = from
                 .markers
                 .iter()
-                .filter(|marker| (first..first + length).contains(&marker.at))
+                .filter(|marker| (first.min(last)..=first.max(last)).contains(&marker.at))
                 .map(|marker| Marker {
-                    at: marker.at - first,
+                    at: local(marker.at),
+                    length: (local(marker.at.saturating_add(marker.length)) - local(marker.at))
+                        .abs(),
                     ..marker.clone()
                 })
                 .collect();
@@ -515,15 +544,18 @@ fn outer_markers(rate: Rate, clip: &Clip, made: &Clip, run: &Run) -> Vec<Marker>
             if !(run.from..run.to).contains(&at) {
                 return None;
             }
-            let begins = place(at - run.from);
+            let mut begins = place(at - run.from);
             let length = if marker.length == 0 {
                 0
             } else {
                 let end = clip
                     .frame_showing(marker.at.saturating_add(marker.length), rate)
-                    .unwrap_or(clip.length)
-                    .min(run.to);
-                place(end - run.from).saturating_sub(begins).abs().max(1)
+                    .unwrap_or(if clip.reverse { 0 } else { clip.length })
+                    .clamp(run.from, run.to);
+                let end = place(end - run.from);
+                let length = end.saturating_sub(begins).abs().max(1);
+                begins = begins.min(end);
+                length
             };
             Some(Marker {
                 at: begins,

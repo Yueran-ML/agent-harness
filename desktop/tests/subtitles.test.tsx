@@ -177,10 +177,10 @@ describe('a track of subtitles', () => {
   it('is added from the "+" over the headers, in the language chosen, as one transaction', async () => {
     const engine = await mount([]);
     fireEvent.click(screen.getByRole('button', { name: 'Add track' }));
-    const menu = screen.getByRole('dialog', { name: 'Add subtitle track' });
+    const menu = screen.getByRole('dialog', { name: 'Add track' });
     // Escape puts it away, and nothing is sent.
     fireEvent.keyDown(within(menu).getByRole('combobox'), { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Add subtitle track' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Add track' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add track' }));
     const language = screen.getByRole('combobox', { name: 'Language' }) as HTMLSelectElement;
     // The language of the page is offered first.
@@ -189,7 +189,7 @@ describe('a track of subtitles', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add subtitle track' }));
     await settle();
     expect(sent(engine.bridge)).toEqual([{ revision: 0, ops: [{ edit: 'add_track', timeline: 't1', kind: 'subtitle', language: 'ja' }] }]);
-    expect(screen.queryByRole('dialog', { name: 'Add subtitle track' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Add track' })).toBeNull();
     expect(document.querySelector('[data-track="S1"] [data-test="track-language"]')!.textContent).toBe(' · ja');
     expect(lane('S1').title).toBe('Double-click empty space on a subtitle track to add a subtitle at the playhead, or right-click it and choose Add subtitle to add one where you clicked.');
   });
@@ -199,8 +199,8 @@ describe('a track of subtitles', () => {
     // Reference Manual 20, p. 1088: right-click a track header and choose Add Subtitle Track.
     fireEvent.contextMenu(document.querySelector('[data-track="v1"] .timeline-track-header')!, { clientX: 40, clientY: 120 });
     const menu = screen.getByRole('menu', { name: 'Track menu' });
-    expect(within(menu).getAllByRole('menuitem').map(each => each.textContent)).toEqual(['Add subtitle track']);
-    expect(document.activeElement).toBe(within(menu).getByRole('menuitem'));
+    expect(within(menu).getAllByRole('menuitem').map(each => each.textContent)).toEqual(['Add video track', 'Add audio track', 'Add subtitle track', 'Delete track']);
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Add video track' }));
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add subtitle track' }));
     await settle();
     expect(screen.queryByRole('menu')).toBeNull();
@@ -365,7 +365,7 @@ describe('a subtitle', () => {
     await settle();
     const field = document.querySelector<HTMLTextAreaElement>('[data-field="cue_text"] textarea')!;
     expect(field.value).toBe('Hello');
-    fireEvent.change(field, { target: { value: 'Hello\nworld' } });
+    field.focus(); fireEvent.change(field, { target: { value: 'Hello\nworld' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     await settle();
     expect(sent(engine.bridge)).toEqual([{ revision: 0, ops: [{ edit: 'set_cue', timeline: 't1', id: 'q1', text: 'Hello\nworld' }] }]);
@@ -435,7 +435,7 @@ describe('a subtitle', () => {
     await mount([subtitles('S1', [cue('q1', 100, 50)])], zhCN);
     expect(screen.getByRole('button', { name: '在检视器中隐藏: S1' })).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: '添加轨道' }));
-    expect(screen.getByRole('dialog', { name: '添加字幕轨道' })).toBeDefined();
+    expect(screen.getByRole('dialog', { name: '添加轨道' })).toBeDefined();
     expect(lane('S1').title).toBe('在字幕轨道的空处双击，会在播放头处添加一条字幕；右键选择“添加字幕”，会在点击的位置添加。');
   });
 });

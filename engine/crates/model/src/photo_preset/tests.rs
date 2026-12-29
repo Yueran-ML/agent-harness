@@ -226,12 +226,17 @@ fn moving_the_amount_is_applying_the_preset_at_that_amount() {
                     amount: to,
                     ..kept.clone()
                 };
-                if grade.photo_node().is_none() && from > 0.0 && to <= 0.0 {
-                    // The node of the Photo tab that the preset made stays, at 0: it changes
-                    // nothing.
-                    assert_eq!(retuned.nodes.len(), 1, "{from} → {to}");
-                    assert_eq!(retuned.nodes[0].id, "new");
-                    assert!(basic_of(&retuned).is_neutral());
+                if from > 0.0 && to <= 0.0 {
+                    assert_eq!(retuned.nodes.len(), made.nodes.len());
+                    assert_eq!(retuned.links, made.links);
+                    let restored = super::retuned(&retuned, &kept, from, "new");
+                    assert_eq!(restored, made);
+                    if grade.photo_node().is_none() {
+                        assert_eq!(retuned.nodes[0].id, "new");
+                        assert!(basic_of(&retuned).is_neutral());
+                    } else {
+                        assert_eq!(stripped(&retuned, &kept, "new"), grade);
+                    }
                 } else {
                     assert_eq!(retuned, expected, "{from} → {to}");
                 }
@@ -258,14 +263,14 @@ fn a_live_preset_is_put_in_place_of_and_a_changed_one_under_the_next() {
     let ids: Vec<&str> = second.nodes.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(ids, ["n3", "n4", "b"]);
     assert_eq!(again.base, change(&[("contrast", 0.0), ("tint", 0.0)]));
-    // Changed by hand, the first stays, and the second goes on top.
+    // A manual slider change survives, but the unmodified preset node is replaced.
     let mut changed = first.clone();
     if let NodeKind::Photo(basic) = &mut changed.nodes[0].kind {
         basic.exposure = 2.0;
     }
     let (stacked, on_top) = applied(&changed, Some(&kept), ("p2", "", &other), FULL, "new");
     let ids: Vec<&str> = stacked.nodes.iter().map(|n| n.id.as_str()).collect();
-    assert_eq!(ids, ["n3", "n4", "a", "b"]);
+    assert_eq!(ids, ["n3", "n4", "b"]);
     assert_eq!(basic_of(&stacked).exposure, 2.0);
     assert_eq!(on_top.base, change(&[("contrast", 40.0), ("tint", 0.0)]));
 }
@@ -348,7 +353,7 @@ fn a_look_and_a_preset_kept_are_checked() {
         basic: None,
         grade: Some(open),
     };
-    assert_eq!(open.check(), range("look"));
+    assert_eq!(open.check(), range("look_incomplete"));
     let many = PresetLook {
         basic: None,
         grade: Some(serial(
@@ -357,7 +362,7 @@ fn a_look_and_a_preset_kept_are_checked() {
                 .collect(),
         )),
     };
-    assert_eq!(many.check(), range("look"));
+    assert_eq!(many.check(), range("look_nodes"));
     // What a version keeps.
     let (_, kept) = applied(&adjusted(), None, ("p1", "Mine", &look()), 40.0, "new");
     kept.check().unwrap();

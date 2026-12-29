@@ -44,6 +44,8 @@ def apply(ctx: Context, config: object) -> None:
             lines.append(_rules("deny", rules.deny))
             lines.append(_rules("ask", rules.ask))
             lines.append(_rules("allow", rules.allow))
+        if permissions.granted(session):
+            lines.append("Use /permissions revoke to clear standing permissions.")
         for tool, target in permissions.granted(session):
             what = tool if target is None else f"{tool}: {target}"
             lines.append(f"allowed for the rest of this session: {what}")
@@ -53,6 +55,9 @@ def apply(ctx: Context, config: object) -> None:
     async def run(agent: Agent, rest: str) -> str:
         if not rest:
             return await shown(agent)
+        if rest == "revoke":
+            permissions.revoke_grants(agent.session)
+            return "Cleared the standing permissions for this session."
         if rest not in PRESETS:
             return f"There is no preset {rest!r}. The presets are: {', '.join(PRESETS)}."
         permissions.set_preset(agent.session, rest)

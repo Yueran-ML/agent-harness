@@ -109,10 +109,10 @@ it('accepts only its acknowledged job including an early terminal and displays a
 });
 it.each([
   [done({ applied: null, clips: [{ clip: 'sound1', measured: null, gain_db: null, clamped: false }], measured: null }), 'Nothing applied'],
-  [done({ applied: null, refused: { code: -32001, message: 'revision changed', data: { reason: 'stale_revision' } } }), 'revision changed'],
+  [done({ applied: null, refused: { code: -32001, message: 'revision changed', data: { reason: 'stale_revision' } } }), 'The project changed during this edit; try again.'],
   [done({ clips: [{ clip: 'sound1', measured: -40, gain_db: 31, clamped: true }] }), 'clamped'],
-  [{ job: 'mine', state: 'failed', message: 'decode failed' }, 'decode failed'],
-  [{ job: 'mine', state: 'cancelled' }, 'Cancelled'],
+  [{ job: 'mine', state: 'failed', message: 'decode failed' }, 'The edit could not be completed. decode failed'],
+  [{ job: 'mine', state: 'cancelled' }, 'Canceled'],
 ])('shows truthful terminal state %#', async (event, text) => {
   const app = setup(); await app.open(); submit(); await settle(); app.tell(event);
   expect(screen.getAllByText(text as string).length).toBeGreaterThan(0);
@@ -124,7 +124,7 @@ it('isolates keys and IME, keeps cancellation pending and reports completion win
   for (const key of [' ', 'j', 'l', 'Delete', 'F4']) fireEvent.keyDown(screen.getByLabelText('Target (dBFS)'), { key, isComposing: key === 'l' });
   expect(app.monitor.run).not.toHaveBeenCalled(); expect(app.call.mock.calls.some(([m]) => m === 'transaction.apply')).toBe(false);
   submit(); await settle(); fireEvent.click(screen.getByRole('button', { name: 'Cancel analysis' })); await settle();
-  expect(screen.queryByText('Cancelled')).toBeNull(); expect((screen.getByRole('button', { name: 'Normalize' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByText('Canceled')).toBeNull(); expect((screen.getByRole('button', { name: 'Normalize' }) as HTMLButtonElement).disabled).toBe(true);
   app.tell(done()); expect(screen.getByText('Applied')).toBeDefined();
 });
 it.each(['close', 'session', 'timeline', 'unmount'] as const)('cancels late acknowledgement safely after %s and rejects stale events', async change => {
@@ -176,7 +176,7 @@ it('cancels an acknowledged job if cancellation was requested before acknowledge
   fireEvent.click(screen.getByRole('button', { name: 'Cancel analysis' }));
   await act(async () => ack({ ok: true, result: { job: 'mine' } }));
   expect(app.call).toHaveBeenCalledWith('audio.cancel', { job: 'mine' }, { expectedSession: 1 });
-  expect(screen.queryByText('Cancelled')).toBeNull(); app.tell({ job: 'mine', state: 'cancelled' }); expect(screen.getByText('Cancelled')).toBeDefined();
+  expect(screen.queryByText('Canceled')).toBeNull(); app.tell({ job: 'mine', state: 'cancelled' }); expect(screen.getByText('Canceled')).toBeDefined();
 });
 it('ignores other sessions and jobs while its job runs', async () => {
   const app = setup(); await app.open(); submit(); await settle();
@@ -217,6 +217,6 @@ it('reports standards lookup failure while peak normalization stays available', 
   const app = setup(); await settle();
   const original = app.call.getMockImplementation()!;
   app.call.mockImplementation((method, params, context) => method === 'audio.standards' ? Promise.resolve({ ok: false, error: { code: -32000, message: 'standards unavailable', data: null } }) : original(method, params, context));
-  await app.open(); expect(screen.getByRole('alert').textContent).toBe('standards unavailable');
+  await app.open(); expect(screen.getByRole('alert').textContent).toBe('The edit could not be completed. standards unavailable');
   submit(); await settle(); expect(app.call).toHaveBeenCalledWith('audio.normalize', expect.objectContaining({ level: 'sample_peak' }), { expectedSession: 1 });
 });

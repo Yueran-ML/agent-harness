@@ -20,9 +20,11 @@ const entries = {
   'Model': ['模型', 'モデル'],
   'Installed': ['已安装', 'インストール済み'],
   'Not installed': ['未安装', '未インストール'],
+  'Port': ['端口', 'ポート'],
+  'Default distribution': ['默认发行版', '既定のディストリビューション'],
   'Server': ['服务器', 'サーバー'],
   'Running': ['运行中', '実行中'],
-  'Stopped': ['已停止', '停止中'],
+  'Stopped': ['已停止', '停止済み'],
   'Your own server': ['你自己的服务器', '自分のサーバー'],
   'Problem': ['问题', '問題'],
   // The licence of the weights, which is accepted before the install.
@@ -77,6 +79,9 @@ const entries = {
 
   // What the section says of Breeze, and of its licence.
   'Voice generation is not available on this system.': ['此系统不支持语音生成。', 'このシステムでは音声生成を利用できません。'],
+  'To generate speech on this system, connect to your own server.': [
+    '此系统无法在本机运行语音模型，请连接自己的服务器生成语音。', 'このシステムで音声を生成するには、ご自分のサーバーに接続してください。',
+  ],
   'Breeze TTS 2 makes speech in Chinese and English on an NVIDIA graphics card with at least 8 GB of free memory, in WSL or on Linux. None of it comes with Clavilux: installing downloads about 7 GB of model files and 3 to 4 GB of packages from their publishers.': [
     'Breeze TTS 2 运行在 WSL 或 Linux 中，可在空闲显存不少于 8 GB 的 NVIDIA 显卡上生成中文和英文语音。Clavilux 不附带它的任何文件：安装时会从各发布方下载约 7 GB 的模型文件和 3–4 GB 的依赖包。',
     'Breeze TTS 2 は WSL または Linux 上で動き、空きメモリーが 8 GB 以上ある NVIDIA のグラフィックカードで中国語と英語の音声を生成します。Clavilux には同梱されておらず、インストール時に約 7 GB のモデルファイルと 3〜4 GB のパッケージを各配布元からダウンロードします。',
@@ -90,7 +95,7 @@ const entries = {
     '安装可能需要很长时间。如果中途停止或被取消，再次点击“安装”会从中断处继续。',
     'インストールには時間がかかることがあります。途中で止まったりキャンセルしたりしても、もう一度「インストール」を押せば続きから再開します。',
   ],
-  'Installing was cancelled. Install again to continue where it left off.': [
+  'Installing was canceled. Install again to continue where it left off.': [
     '安装已取消。再次安装会从中断处继续。', 'インストールをキャンセルしました。もう一度インストールすると、続きから再開します。',
   ],
   'Breeze TTS 2 is installed.': ['Breeze TTS 2 已安装。', 'Breeze TTS 2 をインストールしました。'],
@@ -114,6 +119,15 @@ const entries = {
   'WSL is not installed. Open PowerShell as administrator, run wsl --install, restart the computer, then come back here.': [
     'WSL 尚未安装。请以管理员身份打开 PowerShell，运行 wsl --install，重启电脑后再回到这里。',
     'WSL がインストールされていません。管理者として PowerShell を開いて wsl --install を実行し、コンピューターを再起動してから、ここに戻ってください。',
+  ],
+  'The server port is busy. Choose a different port.': [
+    '服务器端口已占用，请更换端口。', 'サーバーのポートが使用中です。別のポートを選択してください。'
+  ],
+  'Could not check the voice environment. Check WSL or the configured server.': [
+    '无法检查语音环境，请检查 WSL 或已配置的服务器。', '音声環境を確認できません。WSL または設定したサーバーを確認してください。'
+  ],
+  'The selected WSL distribution is unavailable. Choose another distribution.': [
+    '所选 WSL 发行版不可用，请重新选择。', '選択した WSL ディストリビューションは利用できません。別のものを選択してください。'
   ],
   'WSL has no Linux distribution yet. Run wsl --install -d Ubuntu in PowerShell, create its user, then come back here.': [
     'WSL 中还没有 Linux 发行版。请在 PowerShell 中运行 wsl --install -d Ubuntu，创建好用户后再回到这里。',
@@ -141,6 +155,7 @@ const entries = {
   "Confirm that this is your own voice, or that you have the speaker's permission.": [
     '请确认这是你本人的声音，或你已获得说话人的许可。', '自分の声であること、または話者の許可を得ていることを確認してください。',
   ],
+  'Wait for voice jobs to finish or cancel them before unloading.': ['请先等配音任务结束或取消任务，再卸载模型。', '音声の処理が終わるまで待つか、キャンセルしてからモデルを解放してください。'],
   'This is running already.': ['该任务已在运行。', 'すでに実行中です。'],
   'It did not finish in time.': ['未能在限定时间内完成。', '時間内に終わりませんでした。'],
   // The Voiceover dialog.
@@ -163,8 +178,14 @@ const entries = {
   ],
   'Tick this again for each take.': ['每次生成前都需要重新勾选。', '生成するたびに、改めてチェックしてください。'],
   'Speech takes about twice as long to make as it plays.': ['生成语音所需的时间约为语音时长的两倍。', '音声の生成には、再生時間のおよそ 2 倍の時間がかかります。'],
-  'Generating was cancelled.': ['已取消生成。', '生成をキャンセルしました。'],
+  'Generating was canceled.': ['已取消生成。', '生成をキャンセルしました。'],
   'The take could not be played.': ['无法播放生成的语音。', '生成した音声を再生できませんでした。'],
+  'This will replace the saved voice and its recording.': ['这会覆盖已保存的声音及其录音。', '保存済みの声と録音を上書きします。'],
+  'Delete this voice and its recording.': ['删除该声音及其录音。', 'この声と録音を削除します。'],
+  'The voice is deleted.': ['已删除该声音。', '声を削除しました。'],
+  'Enter an HTTP or HTTPS server address.': ['请输入 HTTP 或 HTTPS 服务器地址。', 'HTTP または HTTPS サーバーのアドレスを入力してください。'],
+  'Use a valid file name of 1 to 64 characters.': ['请使用 1 到 64 个字符的有效文件名。', '1～64 文字の有効なファイル名を使用してください。'],
+  'Check the voice settings and try again.': ['请检查声音设置后重试。', '音声設定を確認して再試行してください。'],
   'The voice is saved.': ['声音已保存。', '声を保存しました。'],
   'The voiceover is placed at the playhead.': ['配音已放到播放头处。', 'ボイスオーバーを再生ヘッドの位置に配置しました。'],
   'Generated speech may be used for non-commercial purposes only (Breeze license).': [

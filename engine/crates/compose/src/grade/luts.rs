@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use clavilux_lut::gpu::{Dimension, GpuLut, TexelFormat, TextureData, WGSL};
+use clavilux_lut::gpu::{Dimension, TexelFormat, TextureData, WGSL};
 use clavilux_lut::{Interpolation, Lut, LutCache, Roots};
 use clavilux_model::grade::{Grade, NodeKind};
 
@@ -113,7 +113,7 @@ pub struct CardLuts {
     roots: Roots,
     interpolation: Interpolation,
     /// Each name met: its LUT and code, or why it could not be read.
-    named: Mutex<HashMap<String, Result<Named, String>>>,
+    named: Mutex<Kept<Result<Named, String>>>,
     /// The textures of each content of a LUT, by its digest.
     textures: Mutex<Kept<Vec<OpTexture>>>,
     budget: u64,
@@ -141,7 +141,7 @@ impl CardLuts {
             cache,
             roots,
             interpolation: Interpolation::Trilinear,
-            named: Mutex::new(HashMap::new()),
+            named: Mutex::new(Kept::default()),
             textures: Mutex::new(Kept::default()),
             budget: TEXTURE_BUDGET,
         }
@@ -176,7 +176,7 @@ impl CardLuts {
     pub fn set_interpolation(&mut self, interpolation: Interpolation) {
         if interpolation != self.interpolation {
             self.interpolation = interpolation;
-            self.lock_named().clear();
+            *self.lock_named() = Kept::default();
         }
     }
 
@@ -184,7 +184,7 @@ impl CardLuts {
     pub fn set_roots(&mut self, roots: Roots) {
         if roots != self.roots {
             self.roots = roots;
-            self.lock_named().clear();
+            *self.lock_named() = Kept::default();
         }
     }
 
@@ -195,7 +195,7 @@ impl CardLuts {
             if let NodeKind::Corrector(corrector) = &node.kind {
                 if let Some(name) = &corrector.lut {
                     let read = self.read(name);
-                    self.lock_named().insert(name.clone(), read);
+                    self.remember(name, read);
                 }
             }
         }
@@ -205,7 +205,7 @@ impl CardLuts {
     #[must_use]
     pub fn error(&self, name: &str) -> Option<String> {
         match self.lock_named().get(name) {
-            Some(Err(error)) => Some(error.clone()),
+            Some(Err(error)) => Some(error),
             _ => None,
         }
     }
@@ -216,17 +216,29 @@ impl CardLuts {
         self.named(name).map(|named| named.lut)
     }
 
-    fn lock_named(&self) -> std::sync::MutexGuard<'_, HashMap<String, Result<Named, String>>> {
+    fn lock_named(&self) -> std::sync::MutexGuard<'_, Kept<Result<Named, String>>> {
         self.named.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn named(&self, name: &str) -> Option<Named> {
         if let Some(seen) = self.lock_named().get(name) {
-            return seen.clone().ok();
+            return seen.ok();
         }
         let read = self.read(name);
-        self.lock_named().insert(name.to_owned(), read.clone());
+        self.remember(name, read.clone());
         read.ok()
+    }
+
+    fn remember(&self, name: &str, read: Result<Named, String>) {
+        let bytes = read
+            .as_ref()
+            .map_or_else(String::len, |named| named.lut.bytes());
+        self.lock_named().put(
+            name,
+            read,
+            (bytes + name.len() + 256) as u64,
+            TEXTURE_BUDGET,
+        );
     }
 
     fn read(&self, name: &str) -> Result<Named, String> {
@@ -234,12 +246,7 @@ impl CardLuts {
             .cache
             .load_named(&self.roots, name)
             .map_err(|error| error.to_string())?;
-        let GpuLut {
-            body,
-            params,
-            textures: data,
-        } = loaded.lut.gpu(self.interpolation, FORMAT);
-        self.textures_of(&loaded.digest, || data);
+        let (body, params) = loaded.lut.gpu_program(self.interpolation);
         Ok(Named {
             lut: loaded.lut,
             digest: loaded.digest,
@@ -264,9 +271,7 @@ impl CardLuts {
 
     /// The operation of the LUT `named`, its textures kept or made again.
     fn op(&self, named: &Named) -> ColorOp {
-        let textures = self.textures_of(&named.digest, || {
-            named.lut.gpu(self.interpolation, FORMAT).textures
-        });
+        let textures = self.textures_of(&named.digest, || named.lut.gpu_textures(FORMAT));
         ColorOp {
             body: Arc::clone(&named.body),
             library: WGSL.into(),

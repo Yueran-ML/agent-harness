@@ -918,7 +918,11 @@ impl Clip {
         if by == 0 {
             return;
         }
-        let to = |frame: i64| frame.saturating_add(by);
+        self.map_key_frames(|frame| frame.saturating_add(by));
+    }
+
+    /// Rebase every visual key in the clip's own time domain.
+    pub fn map_key_frames(&mut self, to: impl Fn(i64) -> i64) {
         if self.transform.is_animated() {
             self.transform = self.transform.with_key_frames(&to);
         }

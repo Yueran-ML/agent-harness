@@ -96,7 +96,7 @@ describe('the Curve Editor', () => {
     expect(chosen()).toEqual([0, 1]);
     fireEvent.pointerDown(graph(), { button: 0, buttons: 1, pointerId: 1, ctrlKey: true, clientX: at(1).clientX, clientY: 6 });
     fireEvent.pointerUp(graph(), { button: 0, pointerId: 1, ctrlKey: true, clientX: at(1).clientX, clientY: 6 });
-    expect(editor.onSeek.mock.calls).toEqual([[40]]);
+    expect(editor.onSeek.mock.calls).toEqual([[40, true], [40, false]]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { useWords } from '../../app/locale';
 import { useFairlightText } from './words';
 import { useEffect, useRef, useState } from 'react';
 import type { Op, Timeline, Track } from '../engine';
@@ -42,6 +43,7 @@ export function IndexTracks({ timeline, hidden, onHidden, onSelect, onEdit, sele
   layout?: MixerLayout; onReorder?: (keys: string[], before: string) => void;
 }) {
   const t = useFairlightText();
+  const adcHint = useWords().label.studio.studioDelayCompensation;
   const [renaming, setRenaming] = useState<string | null>(null);
   const [localSelection, setLocalSelection] = useState<string[]>([]);
   const selected = selection ?? localSelection;
@@ -74,7 +76,7 @@ export function IndexTracks({ timeline, hidden, onHidden, onSelect, onEdit, sele
       if (active.field === 'locked') submit.current.onEdit([...active.ids].map(id => ({ op: 'set_track', timeline: timeline.id, id, locked: active.value })));
       else submit.current.switches([...active.ids], active.field, active.value);
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') cancel(); };
+    const escape = (event: KeyboardEvent) => { if (event.isComposing || event.keyCode === 229) return; if (event.key === 'Escape') cancel(); };
     // A sweep can finish outside the starting button; publish only the complete gesture.
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', cancel);
@@ -92,38 +94,53 @@ export function IndexTracks({ timeline, hidden, onHidden, onSelect, onEdit, sele
     else switches([track.id], field, value);
   };
   return <section className="fairlight-index" aria-label={t('Index Tracks')}><h2>{t('Tracks')}</h2><table><thead><tr>
-    {(['Color', 'Visible', '#', 'Name', 'Controls', 'Format', 'ADC', 'Order'] as const).map(label => <th key={label}>{label === '#' || label === 'ADC' ? label : t(label)}</th>)}<th>VCA</th>
+    {(['Color', 'Visible', '#', 'Name', 'Controls', 'Format', 'ADC', 'Order'] as const).map(label => <th key={label} title={label === 'ADC' ? adcHint : undefined}>{label === '#' || label === 'ADC' ? label : t(label)}</th>)}<th>VCA</th>
   </tr></thead><tbody>{rows.map(key => {
-    if (key === MIXER_DIVIDER) return layout?.single ? null : <tr key={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify([key]))} onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={9}><hr aria-label={t('Mixer divider')} /></td></tr>;
+    if (key === MIXER_DIVIDER) return layout?.single ? null : <tr key={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify([key]))} data-studio-drop="" onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={9}><hr aria-label={t('Mixer divider')} /></td></tr>;
     const track = key.startsWith('track:') ? timeline.tracks.find(t => t.id === key.slice(6)) : undefined;
-    if (!track) { const owner = key.startsWith('bus:') ? timeline.buses?.find(b => b.id === key.slice(4)) : timeline.vcas?.find(v => v.id === key.slice(4)); return owner ? <tr key={key} data-index-owner={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify([key]))} onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={3}>{owner.id}</td><td>{owner.name}</td><td colSpan={5}>{key.startsWith('bus:') ? t('Buses') : 'VCA'}</td></tr> : null; }
-    const index = timeline.tracks.indexOf(track);
+    if (!track) { const owner = key.startsWith('bus:') ? timeline.buses?.find(b => b.id === key.slice(4)) : timeline.vcas?.find(v => v.id === key.slice(4)); return owner ? <tr key={key} data-index-owner={key} draggable onDragStart={event => event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify([key]))} data-studio-drop="" onDragOver={event => event.preventDefault()} onDrop={event => drop(event, key)}><td colSpan={3}>{owner.id}</td><td>{owner.name}</td><td colSpan={5}>{key.startsWith('bus:') ? t('Buses') : 'VCA'}</td></tr> : null; }
+    const peers = rows.filter(id => id.startsWith('track:') && timeline.tracks.find(each => id.slice(6) === each.id)?.kind === track.kind);
+    const index = peers.indexOf(key);
+    const move = (by: number) => {
+      const neighbor = peers[index + by];
+      if (!neighbor) return;
+      if (layout && track.kind === 'audio') {
+        const before = by < 0 ? neighbor : key;
+        const moved = by < 0 ? [key] : [neighbor];
+        const ops = mixerTrackMoves(timeline, order, moved, before);
+        if (ops.length) onEdit(ops);
+        onReorder?.(moved, before);
+      } else {
+        const next = timeline.tracks.findIndex(each => each.id === neighbor.slice(6));
+        onEdit([{ op: 'move_track', timeline: timeline.id, id: track.id, index: next }]);
+      }
+    };
     return <tr key={track.id} data-index-track={track.id} aria-selected={selected.includes(track.id)} draggable
     onDragStart={event => { dragged.current = selected.includes(track.id) ? [...selected] : [track.id]; if (layout && track.kind === 'audio') event.dataTransfer.setData('application/x-clavilux-mixer-order', JSON.stringify(dragged.current.map(id => `track:${id}`))); else event.dataTransfer.setData('application/x-fairlight-tracks', dragged.current.join(',')); }}
-    onDragOver={event => { if (dragged.current.length || event.dataTransfer.types.includes('application/x-clavilux-mixer-order')) event.preventDefault(); }}
+    data-studio-drop="" onDragOver={event => { if (dragged.current.length || event.dataTransfer.types.includes('application/x-clavilux-mixer-order')) event.preventDefault(); }}
     onDrop={event => drop(event, key)} onDragEnd={() => { dragged.current = []; }}>
-    <td><select aria-label={`${t('Color')} ${track.name}`} value={track.color ?? TRACK_COLORS[8]} style={{ color: track.color ?? TRACK_COLORS[8] }}
+    <td><select aria-label={`${t('Color')} ${track.name}`} title={`${t('Color')} ${track.name}`} value={track.color ?? TRACK_COLORS[8]} style={{ color: track.color ?? TRACK_COLORS[8] }}
       onChange={event => onEdit((selected.includes(track.id) ? selected : [track.id]).map(id => ({ op: 'set_track', timeline: timeline.id, id, color: event.target.value })))}>
-      {TRACK_COLORS.map((color, at) => <option key={color} value={color}>{at + 1}</option>)}</select></td>
-    <td><input type="checkbox" aria-label={`${t('Visible')} ${track.name}`} checked={!hidden.includes(track.id)} onChange={event => toggle(track, 'visible', event.target.checked)} /></td>
+      {TRACK_COLORS.map((color, at) => <option key={color} value={color} style={{ color }}>■ {at + 1}</option>)}</select></td>
+    <td><input type="checkbox" aria-label={`${t('Visible')} ${track.name}`} title={`${t('Visible')} ${track.name}`} checked={!hidden.includes(track.id)} onChange={event => toggle(track, 'visible', event.target.checked)} /></td>
     <td><button type="button" onClick={event => { onSelect(track.id); setSelected(ctrlHeld(event) ? selected.includes(track.id) ? selected.filter(id => id !== track.id) : [...selected, track.id] : [track.id]); }}>{track.id}</button></td>
     <td>{renaming === track.id ? <NameField name={track.name} onCommit={async name => { onEdit([{ op: 'set_track', timeline: timeline.id, id: track.id, name }]); setRenaming(null); return true; }} onCancel={() => setRenaming(null)} />
       : <button type="button" onClick={() => { onSelect(track.id); setSelected([track.id]); setRenaming(track.id); }}>{track.name}</button>}</td>
     <td>{(['locked', ...(track.kind === 'audio' ? ['solo', 'mute'] : [])] as const).map(field => {
       const checked = field === 'locked' ? track.locked : track.kind === 'audio' && Boolean(track[field as 'solo' | 'mute']);
-      return <button type="button" key={field} aria-label={`${t(field as 'locked' | 'solo' | 'mute')} ${track.name}`} aria-pressed={checked}
+      return <button type="button" key={field} disabled={track.locked && field !== 'locked'} aria-label={`${t(field as 'locked' | 'solo' | 'mute')} ${track.name}`} title={`${t(field as 'locked' | 'solo' | 'mute')} ${track.name}`} aria-pressed={checked}
         onPointerDown={event => { if (event.button !== 0 || contextClick(event)) return; event.preventDefault(); sweep.current = { field: field as 'locked' | 'solo' | 'mute', value: !checked, ids: new Set([track.id]) }; }}
-        onPointerEnter={event => { const active = sweep.current; if (event.buttons === 1 && active?.field === field) active.ids.add(track.id); }}
+        onPointerEnter={event => { const active = sweep.current; if ((!track.locked || field === 'locked') && event.buttons === 1 && active?.field === field) active.ids.add(track.id); }}
         onClick={event => { if (event.detail === 0) toggle(track, field as 'locked' | 'solo' | 'mute', !checked); }}>{field === 'locked' ? 'L' : field === 'solo' ? 'S' : 'M'}</button>;
     })}</td>
-    <td>{track.kind === 'audio' ? <><select aria-label={`${t('Format')} ${track.name}`} value={track.format === '5.1' && track.order === 'film' ? '5.1-film' : track.format ?? 'stereo'} onChange={event => {
+    <td>{track.kind === 'audio' ? <><select aria-label={`${t('Format')} ${track.name}`} title={`${t('Format')} ${track.name}`} value={track.format === '5.1' && track.order === 'film' ? '5.1-film' : track.format ?? 'stereo'} onChange={event => {
       const format = event.target.value; patch(track, { format: format === '5.1-film' ? '5.1' : format, channels: format === 'mono' ? 1 : format.startsWith('5.1') ? 6 : 2, order: format === '5.1-film' ? 'film' : 'smpte' });
     }}><option value="mono">{t('Mono')}</option><option value="stereo">{t('Stereo')}</option><option value="5.1">5.1</option><option value="5.1-film">5.1 Film</option><option value="adaptive">{t('Adaptive')}</option></select>
-      {track.format === 'adaptive' && <select aria-label={`${t('Channels')} ${track.name}`} value={track.channels} onChange={event => patch(track, { channels: Number(event.target.value) })}>
+      {track.format === 'adaptive' && <select aria-label={`${t('Channels')} ${track.name}`} title={`${t('Channels')} ${track.name}`} value={track.channels} onChange={event => patch(track, { channels: Number(event.target.value) })}>
         {Array.from({ length: 24 }, (_, at) => <option key={at + 1}>{at + 1}</option>)}</select>}</> : t(track.kind === 'video' ? 'Video' : 'Subtitles')}</td>
-    <td>{track.kind === 'audio' && <input type="checkbox" aria-label={`ADC ${track.name}`} checked={track.adc ?? true} onChange={event => patch(track, { adc: event.target.checked })} />}</td>
-    <td><button type="button" aria-label={t('Move track up').replace('{name}', track.name)} disabled={index === 0} onClick={() => onEdit([{ op: 'move_track', timeline: timeline.id, id: track.id, index: index - 1 }])}>↑</button>
-      <button type="button" aria-label={t('Move track down').replace('{name}', track.name)} disabled={index === timeline.tracks.length - 1} onClick={() => onEdit([{ op: 'move_track', timeline: timeline.id, id: track.id, index: index + 1 }])}>↓</button></td>
+    <td>{track.kind === 'audio' && <input type="checkbox" aria-label={`ADC ${track.name}`} title={`ADC ${track.name}`} checked={track.adc ?? true} onChange={event => patch(track, { adc: event.target.checked })} />}</td>
+    <td><button type="button" aria-label={t('Move track up').replace('{name}', track.name)} disabled={index === 0} onClick={() => move(-1)}>↑</button>
+      <button type="button" aria-label={t('Move track down').replace('{name}', track.name)} disabled={index === peers.length - 1} onClick={() => move(1)}>↓</button></td>
     <td>{track.kind==='audio' ? (track.strip?.vcas??[]).join(', ') : ''}</td>
   </tr>; })}</tbody></table>{automation&&<fieldset><legend>{t('Buses')}</legend>{timeline.buses?.map(bus=><label key={bus.id}><input type="checkbox" checked={!hidden.includes(`bus:${bus.id}`)} onChange={e=>onHidden(e.target.checked?hidden.filter(id=>id!==`bus:${bus.id}`):[...hidden,`bus:${bus.id}`])}/>{bus.name}</label>)}</fieldset>}</section>;
 }

@@ -4,6 +4,7 @@ import { contextClick } from '../clicks';
 import type { Clip, Media, Rate } from '../engine';
 import { useFairlightText } from '../fairlight/words';
 import { settingNames } from '../inspector/clipKeys';
+import { TimelineClock } from './clock';
 import { timecode } from '../timecode';
 import { keyMarks } from './keyTrack';
 
@@ -53,6 +54,7 @@ export const ClipKeyTracks = createContext<ClipKeyTracksContext | null>(null);
  */
 export function ClipKeyMarks({ clip, media, rate }: { clip: Clip; media: Media | undefined; rate: Rate }) {
   const tracks = useContext(ClipKeyTracks);
+  const clock = useContext(TimelineClock);
   const words = useWords();
   const t = useFairlightText();
   const shown = tracks !== null;
@@ -69,7 +71,7 @@ export function ClipKeyMarks({ clip, media, rate }: { clip: Clip; media: Media |
       <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5,0.5 L9.5,5 L5,9.5 L0.5,5 Z" fill="currentColor" /></svg>
     </button>
     {marks.map(mark => <span key={mark.at} className="clip-key" data-clip-key={mark.at} style={{ '--at': mark.at - clip.start } as CSSProperties}
-      title={`${mark.paths.map(path => names[path]).join(', ')} · ${timecode(mark.at, rate)}`}
+      title={`${mark.paths.map(path => names[path]).join(', ')} · ${timecode(mark.at, clock ?? rate)}`}
       onPointerDown={(event) => {
         // On a Mac the left button pressed with Control is the right one, which opens the menu of the clip: it does not move the playhead.
         if (event.button !== 0 || contextClick(event) || event.currentTarget.closest('.timeline')?.getAttribute('data-tool') === 'blade') return;

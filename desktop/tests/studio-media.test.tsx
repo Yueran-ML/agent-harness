@@ -224,8 +224,10 @@ describe('the keys of the Media page', () => {
     const history = () => call.mock.calls.filter(([method]) => method.startsWith('history.')).map(([method, , context]) => [method, context]);
     fireEvent.keyDown(document.body, { key: 'z', code: 'KeyZ', ctrlKey: true });
     fireEvent.keyDown(document.body, { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+    await act(async () => {});
     expect(history()).toEqual([['history.undo', { expectedSession: 1 }], ['history.redo', { expectedSession: 1 }]]);
     fireEvent.keyDown(document.body, { key: 'y', code: 'KeyY', ctrlKey: true });
+    await act(async () => {});
     expect(history()).toEqual([
       ['history.undo', { expectedSession: 1 }], ['history.redo', { expectedSession: 1 }], ['history.redo', { expectedSession: 1 }],
     ]);

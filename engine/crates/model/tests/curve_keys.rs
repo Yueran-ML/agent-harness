@@ -213,7 +213,7 @@ fn the_points_of_a_curve_are_checked_where_they_have_keys() {
             &mut project,
             json!({"curves": {"y": {"points": unordered}}})
         ),
-        custom
+        Err(OpError::OutOfRange { what: "keys" })
     );
     // The `out` of a point of an HSL curve goes from −1 to 1, with keys as without.
     let low = json!([[0.3, {"keys": [key(0, 0.0), key(10, -1.5)]}]]);

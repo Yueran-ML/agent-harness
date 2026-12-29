@@ -3,7 +3,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import type { LoudnessAction, LoudnessReading, LoudnessStandard, MeterChannel, Timeline } from '../engine';
 import { sameChannel, sameChannels, stripChannels, useMeterReading, type MeterSource } from './audioReadings';
 import type { FairlightText } from '../../messages/fairlight';
-import { Meter as AudioMeter } from '../audio/Meter';
+import { Meter as AudioMeter, meterText } from '../audio/Meter';
 import { defaultMixerLayout, mixerOrder, MIXER_DIVIDER, type MixerLayout } from '../audio/mixerLayout';
 import { defaultMonitoringView, type MonitoringView } from './viewState';
 import { Separator } from './Separator';
@@ -20,8 +20,8 @@ export const standardLabel = (label: string, text: (key: FairlightText) => strin
   (['unofficial preset', 'unofficial', 'unverified', 'Web video'] as const).reduce((shown, key) => shown.replace(key, text(key)), label);
 function Meter({ channel, label }: { channel: MeterChannel; label: string }) {
   // The engine sends dB and the position on the chosen meter scale, not linear amplitudes.
-  return <div className="fairlight-meter" title={`${label}: ${reading(channel.bar, 'dBFS')}`}>
-    <div className="fairlight-meter-well"><AudioMeter label={label} values={[channel]} /></div><small>{reading(channel.bar, 'dBFS')}</small>
+  return <div className="fairlight-meter" title={`${label}: ${meterText(channel.bar)}`}>
+    <div className="fairlight-meter-well"><AudioMeter label={label} values={[channel]} /></div><small>{meterText(channel.bar)}</small>
   </div>;
 }
 type Owner = { track: string } | { bus: string };
@@ -121,19 +121,19 @@ export function Monitoring({ timeline, meters, onAction, onResetPeaks, onPatch, 
     <section className="fairlight-control-room" aria-label={t('Control Room')}><strong>{t('Control Room')}</strong>
       <ControlRoomMeter source={meters} label={t('Control Room')} />
       <TruePeak source={meters} label={t('Reset true peak')} onReset={() => onAction('reset_peak')} />
-      <label>{t('Monitor bus')}<select aria-label={t('Monitor bus')} value={timeline.audio?.monitor === null ? '' : timeline.audio?.monitor ?? (timeline.buses?.some(bus => bus.id === 'B1') ? 'B1' : '')}
+      <label>{t('Monitor bus')}<select aria-label={t('Monitor bus')} title={t('Monitor bus')} value={timeline.audio?.monitor === null ? '' : timeline.audio?.monitor ?? (timeline.buses?.some(bus => bus.id === 'B1') ? 'B1' : '')}
         onChange={event => onPatch({ monitor: event.target.value || null })}>
         <option value="">{t('None')}</option>{[true, false].map(main => <optgroup key={String(main)} label={t(main ? 'Main outputs' : 'Other buses')}>
           {(timeline.buses ?? []).filter(bus => !(bus.strip?.outputs?.length) === main).map(bus => <option key={bus.id} value={bus.id}>{bus.name}</option>)}
         </optgroup>)}</select></label><small>{t('Speakers: Auto')}</small>
     </section>
     <section className="fairlight-loudness" aria-label={t('Loudness')} style={{width:shown.loudnessWidth,flexShrink:0}}>
-      <label>{t('Standard')}<select aria-label={t('Loudness standard')} value={settings?.standard ?? 'ebu_r128'} onChange={event => change({ standard: event.target.value })}>
-        {STANDARDS.map(([id, label]) => <option key={id} value={id}>{standardLabel(label, t)}</option>)}</select></label>
+      <label>{t('Standard')}<select aria-label={t('Loudness standard')} title={t('Loudness standard')} value={settings?.standard ?? 'ebu_r128'} onChange={event => change({ standard: event.target.value })}>
+        {STANDARDS.map(([id, label]) => <option key={id} value={id}>{standardLabel(label, t)}{['atsc_a85', 'netflix'].includes(id) ? ' · ' + t('Dialogue standard, measured over the full programme') : ''}</option>)}</select></label>
       <LoudnessReadout source={meters} value={value} bar={bar} top={top} target={target} relative={relative} t={t} />
       <div aria-label={t('Loudness ruler')}><div className="fairlight-loudness-ruler">{ticks.map(n=><span key={n}>{scaleLabel(n)}</span>)}</div><small>{relative?'LU':'LUFS'}</small></div>
       <label><input type="checkbox" checked={!relative} onChange={event => change({ relative: !event.target.checked })} />{t('Absolute scale')}</label>
-      <select aria-label={t('Loudness scale')} value={settings?.scale ?? 'ebu9'} onChange={event => change({ scale: event.target.value })}><option value="ebu9">EBU +9</option><option value="ebu18">EBU +18</option></select>
+      <select aria-label={t('Loudness scale')} title={t('Loudness scale')} value={settings?.scale ?? 'ebu9'} onChange={event => change({ scale: event.target.value })}><option value="ebu9">EBU +9</option><option value="ebu18">EBU +18</option></select>
       <label><input type="checkbox" checked={settings?.lock_to_transport ?? true} onChange={event => change({ lock_to_transport: event.target.checked })} />{t('Lock Metering to Transport')}</label>
       <button type="button" onClick={() => onAction(running === false ? 'start' : 'pause')}>
         {t(running === false ? measured ? 'Resume' : 'Start' : 'Pause')}</button>

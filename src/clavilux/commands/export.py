@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from clavilux import files
 from clavilux.agent import Agent
-from clavilux.commands import COMMANDS, Command
+from clavilux.commands import COMMANDS, Command, CommandReply
 from clavilux.export import About, exported
 from clavilux.kernel import Context
 
@@ -51,7 +51,9 @@ def apply(ctx: Context, config: Config) -> None:
             await asyncio.to_thread(files.replaced, where, page.encode("utf-8"))
         except OSError as error:
             return f"The page could not be written to {where}: {error}"
-        return f"The conversation is written to {where}"
+        return CommandReply(
+            f"The conversation is written to {where}", kind="export", path=str(where)
+        )
 
     ctx.use(COMMANDS).registry.add(
         ctx,

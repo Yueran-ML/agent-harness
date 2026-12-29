@@ -27,6 +27,7 @@ export interface Saying {
  */
 export function sayModelFailure(messages: Messages, failure: ModelFailure, service: string | null = null): Saying {
   const named: Partial<Record<ModelFailure['kind'], (service: string) => Saying>> = messages.model.named;
+  if (failure.kind === 'requestRefused' && failure.detail) return { ...messages.model.requestRefused, why: failure.detail };
   const said = named[failure.kind];
   return service && said ? said(service) : messages.model[failure.kind];
 }

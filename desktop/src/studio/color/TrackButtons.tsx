@@ -23,8 +23,9 @@ export const PALETTE_BUTTONS: readonly TrackButton[] = ['one_reverse', 'reverse'
  * Tracker's of the Fusion page, each in the order of its own. While a track goes on Stop alone is on; while none does, Stop
  * is off and the others are on, unless `disabled` turns them off too.
  */
-export function TrackButtons({ running, buttons = PALETTE_BUTTONS, disabled = false, onStart, onStop }: {
+export function TrackButtons({ running, stopping = false, buttons = PALETTE_BUTTONS, disabled = false, onStart, onStop }: {
   running: boolean;
+  stopping?: boolean;
   buttons?: readonly TrackButton[];
   /** Whether nothing may be tracked now, as of a clip on a locked track: Stop still stops a track that goes on. */
   disabled?: boolean;
@@ -36,7 +37,7 @@ export function TrackButtons({ running, buttons = PALETTE_BUTTONS, disabled = fa
     {buttons.map((direction) => {
       const { glyph, word } = FACES[direction];
       return <button key={direction} type="button" className="icon-btn" data-test={`tracker-${direction}`} aria-label={said[word]} title={said[word]}
-        disabled={direction === 'stop' ? !running : running || disabled}
+        disabled={direction === 'stop' ? !running || stopping : running || disabled}
         onClick={() => (direction === 'stop' ? onStop() : onStart(direction))}>{glyph}</button>;
     })}
   </div>;

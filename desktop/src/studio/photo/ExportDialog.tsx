@@ -36,7 +36,7 @@ export function ExportDialog({ sets, exports, session, language, onClose }: {
   const photos = which === 'chosen' && sets.chosen.length > 0 ? sets.chosen : sets.album;
   const problem = choicesProblem(choices);
   const set = (change: Partial<ExportChoices>) => { setChoices(old => ({ ...old, ...change })); setRefusal(null); };
-  const number = (text: string) => (text.trim() === '' ? Number.NaN : Number(text.trim().replace(',', '.')));
+  const number = (text: string) => (text.trim() === '' ? Number.NaN : Number(text.normalize('NFKC').trim().replace('−', '-').replace(/[,。、]/g, '.')));
   const insert = (token: string) => set({ name: `${choices.name}{${token}}` });
   const start = async () => {
     if (problem !== null || photos.length === 0) return;
@@ -208,6 +208,7 @@ function ExportStatus({ job, details, unrevealed, names, onDetails, onCancel, on
   const words = useWords();
   const labels = words.label.studio.photoPage.export;
   const said = words.hint.studio.photoPage.export;
+  const cancellationFailure = useWords().label.studio.cancelNotSent;
   const going = job.state === 'running' || job.state === 'cancelling';
   const part = job.total > 0 ? Math.min(1, (job.done + job.part) / job.total) : 0;
   const state = job.state === 'cancelling' ? labels.cancelling : job.state === 'running' ? labels.exporting : labels[job.state];
@@ -226,7 +227,8 @@ function ExportStatus({ job, details, unrevealed, names, onDetails, onCancel, on
     </>}
     {!going && <>
       <span className="caption" data-test="export-written">{labels.written} {written}</span>
-      {notWritten > 0 && <span className="caption photo-export-failed" data-test="export-not-written">{labels.notWritten} {notWritten}</span>}
+      {job.message && <span role="alert">{job.state === 'running' && cancellationFailure + ' · '}{job.message}</span>}
+    {notWritten > 0 && <span className="caption photo-export-failed" data-test="export-not-written">{labels.notWritten} {notWritten}</span>}
       {job.files.length > 0 && <button type="button" className="btn btn-quiet" onClick={() => onDetails(true)} data-test="export-details">{labels.details}</button>}
       {written > 0 && <button type="button" className="btn btn-quiet" onClick={onReveal} data-test="export-reveal">
         <FolderOpen size={14} aria-hidden="true" />{onMac() ? labels.revealMac : labels.reveal}</button>}

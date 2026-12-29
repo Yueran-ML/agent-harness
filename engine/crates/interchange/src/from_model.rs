@@ -375,14 +375,14 @@ fn clip_markers(clip: &ModelClip, rate: Rate) -> Vec<Marker> {
         .iter()
         .filter_map(|marker| {
             let at = clip.frame_showing(marker.at, rate)?;
-            let length = if marker.length == 0 {
-                0
+            let (at, length) = if marker.length == 0 {
+                (at, 0)
             } else {
                 let end = clip
                     .frame_showing(marker.at.saturating_add(marker.length), rate)
-                    .unwrap_or(clip.length);
+                    .unwrap_or(if clip.reverse { 0 } else { clip.length });
                 // A clip that plays backward shows the end before the start.
-                end.saturating_sub(at).abs().max(1)
+                (at.min(end), end.saturating_sub(at).abs().max(1))
             };
             Some(marker_of(marker, at, length))
         })
@@ -503,6 +503,16 @@ fn track_of(
             // A transition is between this clip and the one that begins where it ends.
             let after = track.transitions.iter().find(|t| t.left == clip.id);
             if let Some(transition) = after {
+                if transition.kind == ModelTransitionKind::SmoothCut {
+                    notes.push(Note {
+                        kind: NoteKind::Transition,
+                        place: Place::Item {
+                            track: track.id.clone(),
+                            item: transition.id.clone(),
+                        },
+                        reason: "Smooth Cut is exchanged as a dissolve".into(),
+                    });
+                }
                 items.push(Item::Transition(transition_of(transition)?));
             }
         }
@@ -897,6 +907,7 @@ fn media_of(media: &ModelMedia) -> Result<Media, FromModelError> {
         // As its file says them, where the project read them: the number of its first
         // frame at the rate of its picture.
         start: facts.timecode.map(|timecode| timecode.frame),
+        drop_frame: facts.timecode.is_some_and(|timecode| timecode.drop_frame),
         reel: facts.reel.clone(),
         offline: false,
         native: Some(serde_json::to_value(media)?),
@@ -928,14 +939,27 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
             && clip.effects.is_empty()
             && !clip.pitch_correction
             && clip.pitch == ClipPitch::default()
+            && clip.ai.sound.is_none()
             && clip.channels.is_none();
         if !plain {
             note(
                 NoteKind::ClipSound,
-                "its equalizer, effects, pitch and channels are not carried".into(),
+                "its equalizer, effects, AI audio, pitch and channels are not carried".into(),
             );
         }
         return;
+    }
+    if clip.raw.is_some() {
+        note(
+            NoteKind::Effect,
+            "clip camera RAW development is not carried".into(),
+        );
+    }
+    if clip.ai.motion.is_some() {
+        note(
+            NoteKind::RetimeProcess,
+            "clip motion estimation and range are not carried".into(),
+        );
     }
     if clip.fusion.is_some() {
         note(

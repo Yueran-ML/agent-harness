@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { RotateCw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
+import { refusalText } from '../inspector/refusal';
 import { callEngine, type CameraRaw, type PluginListed, type PluginSetting, type PluginsListed } from '../engine';
 import { RawField, type RawFieldEvents } from '../color/CameraRawPalette';
 import { rawControls, rawGroups, withValue } from '../color/cameraRaw';
@@ -52,7 +53,7 @@ export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSid
       // Media whose plugin was installed, or is gone, is marked as it is now.
       if (params.rescan === true) refresh();
     } catch (error) {
-      if (live.current) setProblem(error instanceof Error ? error.message : String(error));
+      if (live.current) setProblem(refusalText(error, words.hint.studio));
     } finally {
       if (live.current) setBusy(false);
     }
@@ -90,6 +91,16 @@ export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSid
         </button>}
       </div>
       {problem && <p className="project-settings-problem" role="alert" data-test="plugins-problem">{problem}</p>}
+      {listed?.folder && <p className="caption"><code>{listed.folder}</code>
+        {window.clavilux?.engine?.openPluginFolder && <button className="btn btn-quiet" type="button"
+          onClick={() => void window.clavilux?.engine?.openPluginFolder?.().then(ok => {
+            if (!ok) setProblem(words.hint.requestFailed);
+          }).catch(() => setProblem(words.hint.requestFailed))}>{words.label.studio.render.reveal}</button>}
+      </p>}
+      {listed?.known?.map(entry => <p className="caption" key={entry.plugin + entry.extension}>
+        {entry.format} (.{entry.extension}) · {entry.name} · {entry.installed ? labels.states.installed : said.noPlugins}
+        {!entry.installed && entry.extension.toLowerCase() === 'braw' && ' · ' + words.hint.studio.rawConvert}
+      </p>)}
       {listed !== null && plugins.length === 0 && <p className="caption" data-test="plugins-none">{said.noPlugins}</p>}
       {plugins.length > 0 && <table className="camera-raw-plugins" data-test="plugins-list">
         <thead><tr>
@@ -135,7 +146,11 @@ function PluginDefaults({ id: source, name, specs, raw, onChange }: {
       {inGroup.map(control => {
         const { id } = control.spec;
         const has = raw !== null && Object.hasOwn(raw, id);
-        return <RawField key={id} control={control} value={has ? raw[id] : control.spec.default} from={has ? 'project' : 'file'} disabled={false}
+        const enabled = Object.entries(control.spec.when ?? {}).every(([depends, allowed]) => {
+          const current = raw?.[depends] ?? specs?.find(option => option.id === depends)?.default;
+          return current !== undefined && allowed.includes(current);
+        });
+        return <RawField key={id} control={control} value={has ? raw[id] : control.spec.default} from={has ? 'project' : 'file'} disabled={!enabled}
           events={events} onReset={has ? () => onChange(withValue(raw, id, undefined)) : null} />;
       })}
     </div>)}

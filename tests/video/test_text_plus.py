@@ -146,7 +146,9 @@ async def test_a_text_plus_is_added_with_the_parts_that_it_is_given_filled_in(
         "follower": None,
     }
     assert "settings as a new node has them are left out" in shown["note"]
-    thickness = told["settings_of"]["text_plus"]["outline.thickness"]
+    assert "settings_of" not in told
+    info = result(await desk.call("video_fusion_info", clip="c1"))
+    thickness = info["settings_of"]["text_plus"]["outline.thickness"]
     assert thickness == "Outline Thickness: 0 to 0.5, 0.02 at first"
     reference = result(await desk.call("video_fusion_info", reference=True))
     kind = reference["kinds"]["text_plus"]
@@ -155,10 +157,10 @@ async def test_a_text_plus_is_added_with_the_parts_that_it_is_given_filled_in(
     assert '{"outline": null} takes it away' in kind["parts"]
     assert "4096 characters at most" in kind["settings"]["text"]
     assert "256 bytes of UTF-8 at most" in kind["settings"]["font"]
-    # A long text is told short.
+    # The model must see the full text before editing it.
     await node(desk, "set", node=text, settings={"text": "word " * 100})
     shown = told_node(result(await desk.call("video_fusion_info", clip="c1")), text)
-    assert shown["settings"]["text"].endswith("... (500 characters)")
+    assert shown["settings"]["text"] == "word " * 100
 
 
 async def test_a_part_of_a_text_plus_is_added_set_and_taken_away(
@@ -427,7 +429,9 @@ async def test_an_animation_of_a_text_that_is_there_keeps_its_other_keys(
     ]
     assert (told["node"], told["operations"]) == (text, 1)
     assert "merge" not in told
-    assert len(told["notes"]) == 1
+    assert len(told["notes"]) == 2
+    assert "retains prior source-frame keys [19, 29]" in told["notes"][0]
+    assert "video_look" in told["notes"][1]
     assert params(fake, text)["follower"]["opacity"] == both
     # The same again changes nothing.
     said = await refused(desk, fake, "video_text_animate", preset="fade_out", node=text, length=20)

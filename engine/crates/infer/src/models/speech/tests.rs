@@ -573,6 +573,7 @@ fn a_decoding_is_kept_where_it_neither_repeats_itself_nor_is_unsure_or_where_it_
     assert!(!decoded(2.0, -0.5, 0.1).is_kept());
     assert!(!decoded(1.0, -1.5, 0.1).is_kept());
     assert!(decoded(2.0, -1.5, 0.9).is_kept());
+    assert!(!decoded(2.0, -0.5, 0.9).is_kept());
     assert!(decoded(1.0, -1.5, 0.9).is_silence());
     assert!(!decoded(1.0, -0.5, 0.9).is_silence());
 }
@@ -1016,7 +1017,7 @@ fn units_split_chinese_by_character_and_english_by_spaces_keeping_apostrophes_an
         [
             ("«", "", false),
             ("Bonjour", "Bonjour", false),
-            ("»", "", true)
+            ("»", "", false)
         ]
     );
 }

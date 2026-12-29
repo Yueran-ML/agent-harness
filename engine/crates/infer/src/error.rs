@@ -1,6 +1,5 @@
 //! Why a model could not be run, or the runtime that runs it loaded: what every function of the
-//! crate that can fail answers, and what a job that met it fails with (§11 of the photo tiers
-//! spec: `cancelled` for a run that was cancelled, `model` for everything else).
+//! crate that can fail answers, and the reason reported to clients.
 
 use thiserror::Error;
 
@@ -24,7 +23,7 @@ pub enum InferError {
     },
     /// A model, a file of one, or a runtime that is not on this computer (or not known to the
     /// registry): which.
-    #[error("{0} is not installed")]
+    #[error("Unavailable: {0}")]
     Missing(String),
     /// A file whose SHA-256 is not the one that the registry pins or its import recorded, or a
     /// registry that is not well formed: which, and how.
@@ -46,14 +45,33 @@ pub enum InferError {
 }
 
 impl InferError {
-    /// The reason that a job which met this fails with: `cancelled` for a cancelled run, else
-    /// `model` (a model that is missing, damaged, not pinned, a runtime that does not load, a
-    /// run that failed).
+    /// Only missing assets can be fixed by installing the requested model.
     #[must_use]
     pub fn reason(&self) -> &'static str {
         match self {
             InferError::Cancelled => "cancelled",
-            _ => "model",
+            InferError::Missing(_) => "model",
+            InferError::Corrupt(_) => "model_corrupt",
+            InferError::Unpinned(_) => "model_unpinned",
+            InferError::Load(_) | InferError::Version { .. } => "model_runtime",
+            InferError::Io(_) => "model_io",
+            InferError::Run(message) => {
+                // ONNX Runtime reports these as model execution errors with a diagnostic.
+                let detail = message.to_ascii_lowercase();
+                if detail.contains("out of memory")
+                    || detail.contains("failed to allocate memory")
+                    || detail.contains("bad_alloc")
+                {
+                    "model_memory"
+                } else if detail.contains("protobuf parsing failed")
+                    || detail.contains("invalid protobuf")
+                    || detail.contains("invalid model")
+                {
+                    "model_invalid"
+                } else {
+                    "model_run"
+                }
+            }
         }
     }
 }

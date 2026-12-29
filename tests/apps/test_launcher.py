@@ -213,7 +213,10 @@ def test_a_run_that_fails_says_why_and_exits_with_one(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == ""
-    assert captured.err == "clavilux: the turn ended with an error: AUTH: the key is not valid\n"
+    assert captured.err == (
+        "clavilux: the turn ended with an error: The service did not accept the key. "
+        "Check the provider and credentials. AUTH: the key is not valid\n"
+    )
 
 
 def test_a_failed_run_ends_its_json_with_the_reason(
@@ -493,6 +496,24 @@ def test_the_command_line_names_the_preset_and_adds_rules_that_allow(
         "user_file": "${CLAVILUX_HOME}/permissions.yml",
         "allow": ["run(git status*)", "grep"],
     }
+
+
+def test_user_config_preserves_policy_and_workflow_locations(
+    home: Path, work: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home.mkdir()
+    (home / "config.yml").write_text(
+        "- id: permissions\n  config: {preset: workspace-write}\n"
+        "- id: workflows\n  config: {allowed_services: [openai]}\n",
+        encoding="utf-8",
+    )
+    assert main(["run", "Do it.", "--cwd", str(work), "--dump-config"]) == 0
+    entries = {
+        entry["id"]: entry.get("config") for entry in yaml.safe_load(capsys.readouterr().out)
+    }
+    assert entries["permissions"]["user_file"] == "${CLAVILUX_HOME}/permissions.yml"
+    assert entries["workflows"]["home"] == "${CLAVILUX_HOME}/runs"
+    assert entries["workflows"]["allowed_services"] == ["openai"]
 
 
 def test_the_rules_of_the_command_line_come_after_those_of_the_profile(
@@ -861,7 +882,7 @@ def test_a_rule_that_cannot_be_read_stops_the_run(
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert "clavilux: permissions (clavilux.permissions) failed: " in captured.err
+    assert "clavilux: <layer>: permissions (clavilux.permissions) failed: " in captured.err
     assert "read(notes.txt" in captured.err
 
 
@@ -974,19 +995,18 @@ def test_a_plugin_that_does_not_load_stops_the_run(
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out == ""
-    assert "clavilux: tools (clavilux.tools) failed: ValidationError" in captured.err
-    assert (
-        "clavilux: tool-read (clavilux.builtin_tools.read) is waiting for the service 'tools'"
-        in (captured.err)
+    assert captured.err == (
+        "clavilux: <layer>: tools (clavilux.tools) failed: "
+        "timeout_seconds: Input should be greater than 0\n"
     )
 
 
-def test_a_task_is_needed(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        main(["run"])
-
-    assert stopped.value.code == 2
-    assert "TASK" in capsys.readouterr().err
+def test_a_task_is_needed(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["run"]) == 2
+    assert capsys.readouterr().err == "clavilux: Standard input contained no task.\n"
 
 
 def test_the_version_can_be_asked_for(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1070,6 +1090,7 @@ def test_a_conversation_takes_the_preset_the_rules_and_the_session_of_the_comman
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert entries["frontend"]["config"] == {
+        "explicit_permission": "read-only",
         "model": {
             "provider": "deepseek",
             "model": "${CLAVILUX_MODEL:-deepseek-flash}",
@@ -1314,6 +1335,8 @@ def test_the_program_that_serves_holds_a_conversation_over_the_wire_of_its_proce
             "efforts": ["default", "ultra"],
         },
         "sandbox": {"mode": "workspace-write", "strength": "none"},
+        "concurrent_sessions": [],
+        "grants": [],
         "approval": "ask",
         "spent": {},
         # The scripted model of the profile has no known price.

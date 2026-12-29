@@ -95,6 +95,7 @@ class Settings(BaseModel):
     writable: bool = False
     groups: dict[str, str] = Field(default_factory=dict[str, str])
     model: str | None = None
+    model_provider: str | None = None
     effort: Effort | None = None
 
 
@@ -185,6 +186,7 @@ def keep(home: Path, chosen: Settings, secret: str, place: str) -> Kept:
             "writable": before.writable,
             "groups": before.groups,
             "model": before.model,
+            "model_provider": before.model_provider,
             "effort": before.effort,
         }
         chosen = chosen.model_copy(update=kept_of_it)

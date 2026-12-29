@@ -4,6 +4,7 @@
  * transcriptions that wait or run (as the video jobs of the studio tell them, `ctx.jobs`), and whether a model that transcribes is
  * installed (read once, spec §17.2).
  */
+import { useRevisionQuery } from '../useRevisionQuery';
 import { useEffect, useRef, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
 import type { Media, PageMethods, TransportState } from '../engine';
@@ -71,20 +72,14 @@ export function useMediaTranscripts(bridge: Calling, session: number, media: rea
  */
 export function useTimelineTranscript(bridge: Calling, session: number, timeline: string | null, revision: number): Loaded<TimelineTranscript> | null {
   const [loaded, setLoaded] = useState<{ timeline: string; loaded: Loaded<TimelineTranscript> } | null>(null);
-  const asking = useRef(0);
-  useEffect(() => {
-    if (timeline === null) {
-      setLoaded(null);
-      return undefined;
-    }
-    asking.current += 1;
-    const mine = asking.current;
-    let gone = false;
-    const put = (value: Loaded<TimelineTranscript>) => { if (!gone && asking.current === mine) setLoaded({ timeline, loaded: value }); };
-    setLoaded(old => (old !== null && old.timeline === timeline && old.loaded.state === 'loaded' ? old : { timeline, loaded: { state: 'loading' } }));
-    transcriptOfTimeline(bridge, session, timeline).then(value => put({ state: 'loaded', value }), () => put({ state: 'failed' }));
-    return () => { gone = true; };
-  }, [bridge, session, timeline, revision]);
+  useEffect(() => { setLoaded(null); }, [bridge, session, timeline]);
+  useRevisionQuery(bridge, session, timeline, revision, async current => {
+    if (timeline === null) return;
+    try {
+      const value = await transcriptOfTimeline(bridge, session, timeline);
+      if (current()) setLoaded({ timeline, loaded: { state: 'loaded', value } });
+    } catch { if (current()) setLoaded({ timeline, loaded: { state: 'failed' } }); }
+  });
   if (timeline === null) return null;
   return loaded !== null && loaded.timeline === timeline ? loaded.loaded : { state: 'loading' };
 }

@@ -19,7 +19,14 @@ fn all_current() -> Wipe {
     }
 }
 
+struct PreparedOverlay {
+    overlay: WindowOverlay,
+    map: ViewportMap,
+    primitives: Vec<Primitive>,
+}
+
 pub(crate) struct OverlayPainter {
+    prepared: std::sync::Mutex<Option<PreparedOverlay>>,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
 }
@@ -87,7 +94,11 @@ impl OverlayPainter {
             multiview_mask: None,
             cache: None,
         });
-        Self { layout, pipeline }
+        Self {
+            layout,
+            pipeline,
+            prepared: std::sync::Mutex::default(),
+        }
     }
 
     pub fn encode(
@@ -101,15 +112,33 @@ impl OverlayPainter {
     ) {
         let wipe = overlay.coverage.unwrap_or_else(all_current);
         // Selected is last, so the same shape wins drawing and pointer-down overlaps.
-        let primitives = overlay
-            .ordered()
-            .flat_map(|shape| overlay.primitives(shape, map));
+        // Redrawing a static Curve on new frames does not change its offset guides.
+        // Retain only the most recent set, including the map and device scale in its key.
+        let mut cache = self
+            .prepared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache
+            .as_ref()
+            .is_some_and(|cached| cached.map != map || &cached.overlay != overlay)
+        {
+            *cache = None;
+        }
+        let prepared = cache.get_or_insert_with(|| PreparedOverlay {
+            overlay: overlay.clone(),
+            map,
+            primitives: overlay
+                .ordered()
+                .flat_map(|shape| overlay.primitives(shape, map))
+                .collect(),
+        });
+        let primitives = prepared.primitives.iter().copied();
         self.paint(
             device,
             encoder,
             target,
             primitives,
-            overlay.style.width,
+            overlay.style.width * map.ui_scale,
             wipe,
             map,
             output,
@@ -133,7 +162,7 @@ impl OverlayPainter {
                 encoder,
                 target,
                 marks.primitives(map, under).into_iter(),
-                width,
+                width * map.ui_scale,
                 all_current(),
                 map,
                 output,

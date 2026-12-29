@@ -296,6 +296,23 @@ fn the_same_entry_written_twice_is_kept_once_and_one_that_the_user_marks_becomes
 }
 
 #[test]
+fn a_render_plan_that_does_not_fit_cannot_evict_its_first_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path(), room_for(1)).unwrap();
+    write(&mut store, Kind::User, 1, &roomy()).unwrap();
+    let entry = Entry {
+        key: key(2),
+        kind: Kind::User,
+        format: Format::Lossless,
+        frames: &[key(2)],
+        payload: &payload(2),
+    };
+    let result = store.write_preserving(&entry, &roomy(), &nobody, &|frame| frame == key(1));
+    assert!(matches!(result, Err(CacheError::Full { .. })));
+    assert_eq!(there(&store), [1]);
+}
+
+#[test]
 fn the_entry_that_was_used_longest_ago_gives_way_when_the_room_of_the_project_is_full() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path(), room_for(3)).unwrap();

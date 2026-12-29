@@ -5,7 +5,7 @@ import type {
   SkillSummary, StreamNotification, WorkflowAgentEvents, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
 } from './protocol';
 import { NOT_QUEUED } from './protocol';
-import { emptyPreview, projectEvents, reduceChunk } from './state';
+import { createProjector, emptyPreview, emptyProjection, projectEvents, reduceChunk } from './state';
 import { createElectronTransport, RpcClient, RpcError } from './transport';
 import { HISTORY_PAGE } from './app/tell';
 import { listedOf, type Listed } from './key/form';
@@ -14,31 +14,50 @@ import { isCommand } from './uiActions';
 import { emptyRuns, isLive, withDone, withListed, withUpdate, type PendingRunQuestion, type RunsState } from './app/workflows/runs';
 
 export interface PendingApproval extends ApprovalRequest { requestId: string | number }
-export interface WorkflowNotice { id: number; name: string; status: WorkflowRun['status'] }
+export interface WorkflowNotice { id: number; runId: string; name: string; status: WorkflowRun['status'] }
 /**
  * What a command answered. The log does not hold it, so it is gone when the task is opened
  * again. `after` is the number of the last event that the log had when the answer came, and
  * -1 where it had none: that is where the answer stands in the conversation.
  */
-export interface CommandOutput { id: number; line: string; text: string; after: number }
+export type CommandResult =
+  | { kind: 'export'; path: string }
+  | { kind: 'restore'; turn: number; changed: boolean }
+  | { kind: 'undo' }
+  | { kind: 'compact'; changed: boolean; before: number; after: number; error: string | null; dropped: number };
+export interface CommandOutput { id: number; line: string; text: string; after: number; result?: CommandResult }
+
+export interface VideoProgress {
+  job: string;
+  state: string;
+  frame: number;
+  frames: number;
+  stage?: string | null;
+}
 
 export function useWorkspace() {
+  const [videoProgress, setVideoProgress] = useState<Record<string, VideoProgress>>({});
   const [hello, setHello] = useState<Hello | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [listedSessions, setSessions] = useState<SessionSummary[]>([]);
   const [events, setEvents] = useState<SessionEvent[]>([]);
+  const [liveProjection, setLiveProjection] = useState(emptyProjection);
+  const projector = useRef<ReturnType<typeof createProjector> | null>(null);
+  const latestSeq = useRef(-1);
   const [status, setStatus] = useState<SessionStatus | null>(null);
   const [preview, setPreview] = useState(emptyPreview);
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const approvalNow = useRef<PendingApproval | null>(null);
   const [runs, setRuns] = useState<RunsState>(emptyRuns);
   const [runQuestions, setRunQuestions] = useState<PendingRunQuestion[]>([]);
+  const [pendingRun, setPendingRun] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<WorkflowDetail | null>(null);
+  const [invalidWorkflows, setInvalidWorkflows] = useState<{ file: string; reason: string }[]>([]);
   const [savedWorkflows, setSavedWorkflows] = useState<SavedWorkflow[]>([]);
   const [runNotices, setRunNotices] = useState<WorkflowNotice[]>([]);
   const noticeNumber = useRef(0);
   const doneNoticed = useRef(new Set<string>());
-  const [askingToClose, setAskingToClose] = useState<'close' | 'project' | 'chat' | null>(null);
+  const [askingToClose, setAskingToClose] = useState<'close' | 'project' | 'chat' | 'restart' | null>(null);
   const runState = useRef(emptyRuns);
   const questions = useRef<PendingRunQuestion[]>([]);
   const workflows = useRef(false);
@@ -50,6 +69,7 @@ export function useWorkspace() {
   const detailAsked = useRef(0);
   const confirmedClose = useRef(false);
   const closingRuns = useRef(false);
+  const [stoppingRuns, setStoppingRuns] = useState(false);
   const pendingNavigation = useRef<(() => Promise<void>) | null>(null);
   const [outputs, setOutputs] = useState<CommandOutput[]>([]);
   const [connected, setConnected] = useState(false);
@@ -58,6 +78,7 @@ export function useWorkspace() {
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<number | null>(null);
   // Why the connection to the service ended, as the shell said it. Null while it holds.
   const [closed, setClosed] = useState<string | null>(null);
   // How many events the log of the task held when it was opened. What came before is history.
@@ -94,7 +115,17 @@ export function useWorkspace() {
   const statuses = useRef(new Map<string, SessionStatus>());
   const approvalBuffer = useRef(new Map<string, PendingApproval>());
   const connectionCleanup = useRef<() => void>(() => {});
+  const retrySession = useRef<string | undefined>(undefined);
   const streamKey = useRef('');
+  const pendingPreview = useRef(emptyPreview());
+  const frame = useRef<number | null>(null);
+  const clearPreview = useCallback(() => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    streamKey.current = '';
+    pendingPreview.current = emptyPreview();
+    setPreview(pendingPreview.current);
+  }, []);
   const opening = useRef(false);
   // Whether the task that is being opened has answered, and its log is being read.
   const paging = useRef(false);
@@ -104,7 +135,11 @@ export function useWorkspace() {
   const choosingDirectory = useRef(false);
   const selectedDirectory = useRef<string | null>(null);
 
-  const fail = useCallback((problem: unknown) => setError(problem instanceof Error ? problem.message : String(problem)), []);
+  const fail = useCallback((problem: unknown) => {
+    setErrorCode(problem instanceof RpcError ? problem.code : null);
+    const message = problem instanceof Error ? problem.message : String(problem);
+    setError(message.replace(/^Error invoking remote method ['"][^'"]+['"]:\s*(?:Error:\s*)?/, ''));
+  }, []);
   const changeApproval = useCallback((next: PendingApproval | null) => {
     approvalNow.current = next;
     setApproval(next);
@@ -120,8 +155,8 @@ export function useWorkspace() {
   const consumeRunNotices = useCallback((through: number) => {
     setRunNotices(current => current.filter(notice => notice.id > through));
   }, []);
-  const noticeRun = useCallback((name: string, status: WorkflowRun['status']) => {
-    const notice = { id: ++noticeNumber.current, name, status };
+  const noticeRun = useCallback((runId: string, name: string, status: WorkflowRun['status']) => {
+    const notice = { id: ++noticeNumber.current, runId, name, status };
     setRunNotices(current => [...current, notice]);
   }, []);
   const listRuns = useCallback(async () => {
@@ -130,7 +165,7 @@ export function useWorkspace() {
     const asked = ++listAsked.current;
     const revision = runRevision.current;
     let result: { runs: WorkflowRun[] };
-    try { result = await rpc.request<{ runs: WorkflowRun[] }>('workflow/list'); }
+    try { result = await rpc.request<{ runs: WorkflowRun[] }>('workflow/list', { archived: true }); }
     catch (problem) {
       if (client.current === rpc && asked === listAsked.current) throw problem;
       return;
@@ -146,17 +181,26 @@ export function useWorkspace() {
     changeRuns(next);
     runsKnown.current = true;
   }, [changeRuns]);
+  const archiveRun = useCallback(async (id: string, archived: boolean) => {
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return;
+    await rpc.request('workflow/archive', { run_id: id, archived });
+    if (client.current !== rpc) return;
+    if (archived) setRunDetail(current => current?.run.run_id === id ? null : current);
+    await listRuns();
+  }, [listRuns]);
   const getRun = useCallback(async (id: string) => {
     const rpc = client.current;
     if (!rpc || !workflows.current) return;
     const asked = ++detailAsked.current;
+    setPendingRun(id);
     const before = runState.current;
     // Refreshing the same run keeps its script/log disclosure state mounted.
     setRunDetail(current => current?.run.run_id === id ? current : null);
     let detail: WorkflowDetail;
     try { detail = await rpc.request<WorkflowDetail>('workflow/get', { run_id: id }); }
     catch (problem) {
-      if (client.current === rpc && asked === detailAsked.current) throw problem;
+      if (client.current === rpc && asked === detailAsked.current) { setPendingRun(null); throw problem; }
       return;
     }
     if (client.current !== rpc || asked !== detailAsked.current) return;
@@ -168,6 +212,7 @@ export function useWorkspace() {
     }));
     runChanged.current.set(id, ++runRevision.current);
     setRunDetail(detail);
+    setPendingRun(null);
   }, [changeRuns]);
   const watchRuns = useCallback(async (ids: string[]) => {
     const rpc = client.current;
@@ -183,8 +228,9 @@ export function useWorkspace() {
   }, []);
   const stopRun = useCallback((id: string) => runAction('workflow/stop', id), [runAction]);
   const pauseRun = useCallback((id: string) => runAction('workflow/pause', id), [runAction]);
-  const continueRun = useCallback((id: string, caps?: Record<string, number>) =>
-    runAction('workflow/continue', id, caps === undefined ? {} : { caps }), [runAction]);
+  const continueRun = useCallback((id: string, caps?: Record<string, number>, options?: {
+    fallback_tokens?: number; acknowledge_unknown?: boolean;
+  }) => runAction('workflow/continue', id, { ...(caps && { caps }), ...options }), [runAction]);
   const skipAgent = useCallback((id: string, key: string) => runAction('workflow/skip', id, { key }), [runAction]);
   /** Tell a running agent something; it reads the words at its next step. */
   const steerAgent = useCallback((id: string, key: string, text: string) =>
@@ -217,8 +263,55 @@ export function useWorkspace() {
     client.current.respond(requestId, { outcome, ...(outcome === 'allowed-once' && forRun && question.run_standing != null ? { remember: 'run' } : {}) });
     changeQuestions(questions.current.filter(one => one.requestId !== requestId));
   }, [changeQuestions]);
+  const unsent = useRef(false);
+  const activeSchedules = useRef(new Map<string, string>());
+  const [scheduleCount, setScheduleCount] = useState(0);
+  const aiJobs = useRef(new Map<string, string>());
+  const exportsNow = useRef(new Map<string, string>());
+  const saveFailed = useRef(false);
+  const [leavingWork, setLeavingWork] = useState<{
+    agent: boolean; jobs: string[]; exports: string[]; unsent: boolean; schedules: string[]; saveFailed: boolean;
+  } | null>(null);
+  useEffect(() => window.clavilux?.engine?.onEvent?.(event => {
+    if (event.kind === 'exited' || event.kind === 'opened') {
+      exportsNow.current.clear();
+      aiJobs.current.clear();
+      saveFailed.current = false;
+    } else if (event.kind === 'notification') {
+      const data = event.params as { job?: string; state?: string; path?: string; running?: boolean; kind?: string };
+      if (data.job && /^(photo|video)\.job\.(progress|finished)$/.test(event.method)) {
+        if (event.method.endsWith('.finished')) aiJobs.current.delete(data.job);
+        else aiJobs.current.set(data.job, data.kind ?? data.job);
+      }
+      if (event.method === 'engine.error' && data.kind === 'save') saveFailed.current = true;
+      if (event.method === 'engine.saved') saveFailed.current = false;
+      if (event.method === 'render.progress' && data.job) {
+        if (data.state === 'running') exportsNow.current.set(data.job, data.path ?? data.job);
+        else exportsNow.current.delete(data.job);
+      }
+      if (event.method === 'render.queue.progress' && data.state === 'running') {
+        exportsNow.current.set('queue', data.path ?? data.job ?? '');
+      }
+      if (event.method === 'render.queue.changed') {
+        if (data.running) exportsNow.current.set('queue', '');
+        else exportsNow.current.delete('queue');
+      }
+    }
+  }), []);
+  const sendingNow = useRef(false);
+  sendingNow.current = sending;
+  const workAtRisk = useCallback((reason: 'close' | 'project' | 'chat' | 'restart') => {
+    const agent = sendingNow.current || [...statuses.current.values()].some(state => state.status === 'running');
+    const schedules = [...activeSchedules.current.values()];
+    const jobs = reason === 'chat' ? [] : [...aiJobs.current.values()];
+    const exports = reason === 'chat' ? [] : [...exportsNow.current.values()];
+    const failed = reason !== 'chat' && saveFailed.current;
+    const draft = reason === 'close' && unsent.current;
+    return agent || jobs.length || exports.length || draft || schedules.length || failed
+      ? { agent, jobs, exports, unsent: draft, schedules, saveFailed: failed } : null;
+  }, []);
   const localRuns = useCallback(() => Object.values(runState.current.runs).filter(run => run.here && isLive(run)), []);
-  const navigate = useCallback(async (reason: 'close' | 'project' | 'chat', go: () => Promise<void>) => {
+  const navigate = useCallback(async (reason: 'close' | 'project' | 'chat' | 'restart', go: () => Promise<void>) => {
     if (pendingNavigation.current || closingRuns.current) return;
     const rpc = client.current;
     pendingNavigation.current = go;
@@ -228,7 +321,9 @@ export function useWorkspace() {
       if (pendingNavigation.current !== go || client.current !== rpc) return;
       if (workflows.current && !runsKnown.current) await listRuns();
       if (pendingNavigation.current !== go || client.current !== rpc) return;
-      if (localRuns().length) {
+      const other = workAtRisk(reason);
+      if (localRuns().length || other) {
+        setLeavingWork(other);
         setAskingToClose(reason);
         return;
       }
@@ -241,15 +336,17 @@ export function useWorkspace() {
       return;
     }
     await go();
-  }, [fail, listRuns, localRuns]);
+  }, [fail, listRuns, localRuns, workAtRisk]);
   const cancelClosing = useCallback(() => {
     pendingNavigation.current = null;
     setAskingToClose(null);
+    setLeavingWork(null);
   }, []);
   const stopAndContinue = useCallback(async () => {
     const go = pendingNavigation.current;
     if (!go || closingRuns.current) return;
     closingRuns.current = true;
+    setStoppingRuns(true);
     const rpc = client.current;
     try {
       // A stop answers after cleanup. Include runs started while earlier stops were awaited.
@@ -268,29 +365,53 @@ export function useWorkspace() {
       if (pendingNavigation.current !== go) return;
       pendingNavigation.current = null;
       setAskingToClose(null);
+      setLeavingWork(null);
       await go();
     } catch (problem) {
       fail(problem);
     } finally {
       closingRuns.current = false;
+      setStoppingRuns(false);
     }
   }, [fail, localRuns, stopRun]);
   const publish = useCallback((batch: SessionEvent[]) => {
-    for (const event of batch) eventStore.current.set(event.seq, event);
-    setEvents([...eventStore.current.values()].sort((a, b) => a.seq - b.seq));
+    if (batch.length === 0) return;
+    const store = eventStore.current;
+    let replay = store.size === 0 || projector.current === null;
+    let last = store.size === 0 ? -1 : latestSeq.current;
+    for (const event of batch) {
+      if (event.seq <= last) replay = true;
+      last = Math.max(last, event.seq);
+      store.set(event.seq, event);
+    }
+    latestSeq.current = last;
+    if (replay || !projector.current) {
+      // A history page can overlap live events, or replace an earlier sequence.
+      const ordered = Array.from(store.values()).sort((a, b) => a.seq - b.seq);
+      projector.current = createProjector();
+      setLiveProjection(projector.current(ordered));
+      setEvents(ordered);
+    } else {
+      const added = batch.slice();
+      setLiveProjection(projector.current(added));
+      setEvents(previous => previous.concat(added));
+    }
   }, []);
 
   // Whether the tasks that were put away are listed too, as the user chose at the foot of the list.
   const [archivedShown, setArchivedShown] = useState(false);
-  const listAll = useRef(false);
+  const sessions = useMemo(() => archivedShown ? listedSessions : listedSessions.filter(
+    session => !session.archived || session.id === sessionId), [archivedShown, listedSessions, sessionId]);
+  const listing = useRef(0);
   const refreshSessions = useCallback(async () => {
-    if (!client.current) return;
-    const result = await client.current.request<{ sessions: SessionSummary[] }>('session/list', listAll.current ? { all: true } : undefined);
-    setSessions(result.sessions);
+    const rpc = client.current;
+    if (!rpc) return;
+    const request = ++listing.current;
+    const result = await rpc.request<{ sessions: SessionSummary[] }>('session/list', { all: true });
+    if (request === listing.current && rpc === client.current) setSessions(result.sessions);
   }, []);
   /** List the tasks that were put away as well, or no longer. */
   const showArchived = useCallback(async (shown: boolean) => {
-    listAll.current = shown;
     setArchivedShown(shown);
     await refreshSessions();
   }, [refreshSessions]);
@@ -345,16 +466,19 @@ export function useWorkspace() {
     approvalBuffer.current.clear();
     setLoading(true);
     setReading(null);
-    setError(null);
+    if (active.current) setError(null);
     try {
       const opened = await rpc.request<{ session_id: string; events: number }>('session/open', id ? { session_id: id } : {});
       if (version !== generation.current) return;
       // Only now is the task that was shown left behind. Had the other one not opened, this one
       // would still be here, with whatever runs in it: the service keeps it then.
+      if (active.current && active.current !== opened.session_id) statuses.current.delete(active.current);
       active.current = opened.session_id;
+      retrySession.current = opened.session_id;
       eventStore.current.clear();
       setEvents([]);
-      setPreview(emptyPreview());
+      setLiveProjection(emptyProjection());
+      clearPreview();
       streamKey.current = '';
       setOutputs([]);
       setCancelling(false);
@@ -369,19 +493,28 @@ export function useWorkspace() {
       const long = opened.events > HISTORY_PAGE;
       if (long) setReading({ read: 0, of: opened.events });
       let from = 0;
+      const history: SessionEvent[] = [];
       while (from < opened.events) {
         const page = await rpc.request<{ events: SessionEvent[]; next: number | null }>('session/events', { from, limit: Math.min(HISTORY_PAGE, opened.events - from) });
         if (version !== generation.current) return;
-        publish(page.events.filter(event => event.seq < opened.events));
+        for (const event of page.events) if (event.seq < opened.events) history.push(event);
         const next = page.next ?? opened.events;
         if (next <= from) throw new Error('The service did not advance the history page. Reconnect to try again.');
         from = next;
         if (long) setReading({ read: Math.min(from, opened.events), of: opened.events });
       }
+      publish(history);
       await refreshSessions();
       await refreshSkills();
     } catch (problem) {
-      if (version === generation.current) fail(problem);
+      if (version === generation.current) {
+        fail(problem);
+        if (!active.current) {
+          setClosed(problem instanceof Error ? problem.message : String(problem));
+          setConnected(false);
+          await refreshSessions().catch(fail);
+        }
+      }
     } finally {
       // Only the opening that is still wanted puts things back. One that another overtook is
       // over without a word, and the other has the say.
@@ -422,6 +555,7 @@ export function useWorkspace() {
   const connect = useCallback(async (cwd?: string, resumeId?: string) => {
     if (connecting.current || (window.clavilux && !cwd && !inChat.current)) return;
     connecting.current = true;
+    retrySession.current = resumeId;
     const attempt = ++attempts.current;
     // A start that was given up goes on to its next wait, and is to change nothing after that.
     const wanted = () => attempt === attempts.current;
@@ -430,6 +564,12 @@ export function useWorkspace() {
     client.current?.close();
     client.current = null;
     active.current = null;
+    statuses.current.clear();
+    activeSchedules.current.clear();
+    setScheduled(null);
+    setScheduleCount(0);
+    setVideoProgress({});
+    for (const key of exportsNow.current.keys()) if (key.startsWith('agent:')) exportsNow.current.delete(key);
     ++generation.current;
     // Whatever task was being opened belonged to the service before this one.
     opening.current = false;
@@ -446,14 +586,16 @@ export function useWorkspace() {
     setSessions([]);
     eventStore.current.clear();
     setEvents([]);
+      setLiveProjection(emptyProjection());
     setOutputs([]);
-    setPreview(emptyPreview());
+    clearPreview();
     changeApproval(null);
     approvalBuffer.current.clear();
     changeRuns(emptyRuns);
     changeQuestions([]);
     setRunDetail(null);
     setSavedWorkflows([]);
+    setInvalidWorkflows([]);
     setRunNotices([]);
     doneNoticed.current.clear();
     workflows.current = false;
@@ -462,6 +604,7 @@ export function useWorkspace() {
     runChanged.current.clear();
     ++listAsked.current;
     ++detailAsked.current;
+    setPendingRun(null);
     confirmedClose.current = false;
     try {
       const bridge = window.clavilux;
@@ -495,10 +638,10 @@ export function useWorkspace() {
           if (active.current === id) {
             publish([event]);
             if (event.type === 'assistant/message' || event.type === 'assistant/attempt' || event.type === 'turn/end') {
-              setPreview(emptyPreview());
+              clearPreview();
               streamKey.current = '';
             }
-            if (event.type === 'turn/end') void refreshSessions().catch(fail);
+            if (event.type === 'turn/end') { setCancelling(false); void refreshSessions().catch(fail); }
           } else {
             const batch = buffered.current.get(id) ?? [];
             batch.push(event);
@@ -515,15 +658,39 @@ export function useWorkspace() {
           const key = `${id}:${stream.turn}:${stream.step}`;
           const reset = streamKey.current !== key;
           streamKey.current = key;
-          setPreview(current => reduceChunk(reset ? emptyPreview() : current, stream.chunk));
+          pendingPreview.current = reduceChunk(reset ? emptyPreview() : pendingPreview.current, stream.chunk);
+          if (frame.current === null) frame.current = requestAnimationFrame(() => {
+            frame.current = null;
+            setPreview(pendingPreview.current);
+          });
+        } else if (message.method === 'video.progress' && typeof params.call_id === 'string') {
+          const call = params.call_id;
+          const { job, frame, frames, stage, state } = params as unknown as VideoProgress;
+          const key = 'agent:' + call;
+          if (state === 'running') exportsNow.current.set(key, String(params.project ?? job));
+          else exportsNow.current.delete(key);
+          setVideoProgress(previous => {
+            const next = { ...previous };
+            if (state === 'running') next[call] = { job, frame, frames, stage, state };
+            else delete next[call];
+            return next;
+          });
+        } else if (message.method === 'service.notice' && typeof params.message === 'string') {
+          fail(params.message);
+        } else if (message.method === 'schedule.started') {
+          activeSchedules.current.set(String(params.id), String(params.name));
+          setScheduleCount(activeSchedules.current.size);
         } else if (message.method === 'schedule.done') {
+          activeSchedules.current.delete(String(params.id));
+          setScheduleCount(activeSchedules.current.size);
           // A task that runs at set times ran in a session of its own, whichever task is open.
           const done = params as unknown as ScheduleDone;
-          if (typeof done.name === 'string' && typeof done.end === 'string') setScheduled({ ...done, told: Date.now() });
+          void refreshSessions().catch(fail);
+          if (typeof done.name === 'string' && typeof done.end === 'string') setScheduled({ ...done, told: ++noticeNumber.current });
         } else if (message.method === 'workflow.update') {
           const update = params as unknown as WorkflowUpdate;
           if (update.run.status === 'held' && runState.current.runs[update.run.run_id]?.status !== 'held') {
-            noticeRun(update.run.name, 'held');
+            noticeRun(update.run.run_id, update.run.name, 'held');
           }
           runChanged.current.set(update.run.run_id, ++runRevision.current);
           changeRuns(withUpdate(runState.current, update));
@@ -531,7 +698,7 @@ export function useWorkspace() {
           const done = params as unknown as WorkflowDone;
           if (!doneNoticed.current.has(done.run_id)) {
             doneNoticed.current.add(done.run_id);
-            noticeRun(done.name, done.status);
+            noticeRun(done.run_id, done.name, done.status);
           }
           runChanged.current.set(done.run_id, ++runRevision.current);
           changeRuns(withDone(runState.current, done));
@@ -559,6 +726,8 @@ export function useWorkspace() {
         // No running service remains to protect, even if its first inventory never arrived.
         runsKnown.current = true;
         initialRuns.current = null;
+        setVideoProgress({});
+        for (const key of exportsNow.current.keys()) if (key.startsWith('agent:')) exportsNow.current.delete(key);
         setConnected(false);
         setLoading(false);
         changeApproval(null);
@@ -571,7 +740,9 @@ export function useWorkspace() {
         changeRuns(ended);
         pendingNavigation.current = null;
         setAskingToClose(null);
-        setPreview(emptyPreview());
+        clearPreview();
+        statuses.current.clear();
+        activeSchedules.current.clear();
         // Whatever the service was doing went with it. Its last word was that a turn runs.
         setStatus(current => (current?.status === 'running' ? { ...current, status: 'idle' } : current));
         setCancelling(false);
@@ -580,8 +751,12 @@ export function useWorkspace() {
         void bridge?.serviceTail().then(setLastWords).catch(() => {});
       });
       const offShutdown = bridge?.onShutdown(() => {
+        if (connecting.current && !workflows.current && !workAtRisk('close')) {
+          void bridge.stop().catch(fail);
+          return;
+        }
         if (!confirmedClose.current && (initialRuns.current || (workflows.current && !runsKnown.current)
-          || localRuns().length || closingRuns.current || pendingNavigation.current)) {
+          || localRuns().length || workAtRisk('close') || closingRuns.current || pendingNavigation.current)) {
           const kept = bridge.keepOpen();
           void kept.catch(fail);
           void navigate('close', async () => {
@@ -596,7 +771,10 @@ export function useWorkspace() {
         void rpc.request('shutdown').catch(() => {}).finally(() => bridge.stop());
       });
       connectionCleanup.current = () => { unsubscribe(); offClose?.(); offShutdown?.(); };
-      const initialized = rpc.request<Hello>('initialize', { protocol: 1, client: { name: 'clavilux-desktop', version: '0.1.0' } });
+      const about = await bridge?.about?.().catch(() => null) as { version?: unknown } | null | undefined;
+      if (!wanted()) return;
+      const version = typeof about?.version === 'string' ? about.version : bridge ? 'unknown' : 'replay';
+      const initialized = rpc.request<Hello>('initialize', { protocol: 1, client: { name: 'clavilux-desktop', version } });
       const inventory = initialized.then(async greeting => {
         if (!wanted()) return;
         setHello(greeting);
@@ -618,6 +796,8 @@ export function useWorkspace() {
     } catch (problem) {
       if (wanted()) {
         fail(problem);
+        setClosed(problem instanceof Error ? problem.message : String(problem));
+        setConnected(false);
         setLoading(false);
       }
     } finally {
@@ -683,6 +863,7 @@ export function useWorkspace() {
       ++generation.current;
       ++attempts.current;
       pendingNavigation.current = null;
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
       connectionCleanup.current();
       const rpc = client.current;
       client.current = null;
@@ -701,12 +882,15 @@ export function useWorkspace() {
    */
   const command = useCallback(async (line: string, quiet = false) => {
     if (!client.current) return;
-    const result = await client.current.request<{ text: string }>('session/command', { line });
+    const rpc = client.current;
+    const session = active.current;
+    const result = await rpc.request<{ text: string; result?: CommandResult }>('session/command', { line });
+    if (client.current !== rpc || active.current !== session) return;
     if (!result.text || quiet) return;
     // What the command did is in the log by now: the service tells of it before it answers.
     let after = -1;
     for (const seq of eventStore.current.keys()) if (seq > after) after = seq;
-    setOutputs(current => [...current, { id: (current.at(-1)?.id ?? 0) + 1, line, text: result.text, after }]);
+    setOutputs(current => [...current, { id: (current.at(-1)?.id ?? 0) + 1, line, text: result.text, result: result.result, after }]);
   }, []);
 
   const sent = useCallback(async (give: () => Promise<unknown>) => {
@@ -777,10 +961,13 @@ export function useWorkspace() {
   const listSaved = useCallback(async () => {
     const rpc = client.current;
     if (!rpc || !workflows.current) return;
-    let listed: { workflows: SavedWorkflow[] };
+    let listed: { workflows: SavedWorkflow[]; invalid?: { file: string; reason: string }[] };
     try { listed = await rpc.request<{ workflows: SavedWorkflow[] }>('workflow/saved'); }
     catch (problem) { if (client.current === rpc) throw problem; return; }
-    if (client.current === rpc) setSavedWorkflows(listed.workflows);
+    if (client.current === rpc) {
+      setSavedWorkflows(listed.workflows);
+      setInvalidWorkflows(listed.invalid ?? []);
+    }
   }, []);
   /**
    * Save the script of a run as a workflow: the person's doing, never the model's. It fails,
@@ -797,6 +984,21 @@ export function useWorkspace() {
    * conversation, once the run has begun, or null where it could not begin (schedule.done says why). It fails where no
    * service of a project runs: a chat runs no such task.
    */
+  const rewindPreview = useCallback(async (session: string, turn: number | 'back') => {
+    const rpc = client.current;
+    if (!rpc || active.current !== session) throw new Error('The conversation is no longer open.');
+    const result = await rpc.request<{ files: string[] }>('session/rewindPreview', { session_id: session, turn });
+    return result.files;
+  }, []);
+  const revokeGrants = useCallback(async () => {
+    const rpc = client.current;
+    if (rpc && active.current) await rpc.request('session/revokeGrants', { session_id: active.current });
+  }, []);
+  const stopSchedule = useCallback(async (id: string) => {
+    const rpc = client.current;
+    if (!rpc) throw new Error('No service is connected.');
+    await rpc.request('schedule/stop', { id });
+  }, []);
   const runSchedule = useCallback(async (id: string): Promise<string | null> => {
     const rpc = client.current;
     if (!rpc) throw new Error('No service runs to start the task in.');
@@ -850,7 +1052,7 @@ export function useWorkspace() {
    *     titled in it.
    */
   const pickFolder = useCallback(async (language: string): Promise<string | null> => {
-    if (!window.clavilux) { setError('Folder selection is available in the desktop app. This preview uses the replay workspace.'); return null; }
+    if (!window.clavilux) { fail('Folder selection is available in the desktop app. This preview uses the replay workspace.'); return null; }
     if (choosingDirectory.current || connecting.current) return null;
     choosingDirectory.current = true;
     try {
@@ -865,6 +1067,7 @@ export function useWorkspace() {
 
   /** Start the service in a folder that the shell has let through, and open a task there: the one named, or a new one. */
   const openFolder = useCallback(async (chosen: string, resumeId?: string) => navigate('project', async () => {
+    if (connecting.current) return;
     inChat.current = false;
     setChat(false);
     selectedDirectory.current = chosen;
@@ -906,24 +1109,25 @@ export function useWorkspace() {
     }
   }, [fail, refreshRecent]);
 
-  const projection = useMemo(() => projectEvents(events, closed !== null), [events, closed]);
+  const projection = useMemo(() => closed === null ? liveProjection : projectEvents(events, true), [events, closed, liveProjection]);
   // If every run ended naturally while the sheet was open, there is nothing left to stop.
   useEffect(() => {
-    if (askingToClose && localRuns().length === 0) void stopAndContinue();
-  }, [askingToClose, runs, localRuns, stopAndContinue]);
+    if (askingToClose && !leavingWork && localRuns().length === 0) void stopAndContinue();
+  }, [askingToClose, leavingWork, runs, localRuns, stopAndContinue]);
   return {
     hello, sessionId, sessions, events, status, preview, approval, outputs, connected, loading, hasProject, sending,
-    cancelling, error, closed, lastWords, openedAt, folder, chat, recent, services, checkingServices, skills, mode, projection,
-    scheduled, runs, runQuestions, runDetail, runNotices, consumeRunNotices, askingToClose,
-    listRuns, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, steerAgent, repromptAgent, agentEvents,
+    cancelling, error, errorCode, closed, lastWords, openedAt, folder, chat, recent, services, checkingServices, skills, mode, projection,
+    scheduled, scheduleCount, videoProgress, serviceBusy: sending || scheduleCount > 0 || localRuns().length > 0 ||
+      [...statuses.current.values()].some(state => state.status === 'running'), unsent, leavingWork, runs, runQuestions, runDetail, pendingRun, runNotices, consumeRunNotices, askingToClose,
+    listRuns, archiveRun, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, steerAgent, repromptAgent, agentEvents,
     answerRunQuestion,
-    savedWorkflows, listSaved, saveRun, runSaved,
-    runSchedule,
-    cancelClosing, stopAndContinue,
+    savedWorkflows, invalidWorkflows, listSaved, saveRun, runSaved,
+    runSchedule, stopSchedule, revokeGrants, rewindPreview,
+    cancelClosing, stopAndContinue, stoppingRuns,
     archivedShown, showArchived, renameSession, pinSession, archiveSession, deleteSession, unqueue, requeue,
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, forgetRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,
-    reconnect: () => navigate(inChat.current ? 'chat' : 'project', () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined)),
+    reconnect: () => navigate('restart', () => connect(selectedDirectory.current ?? undefined, sessionId ?? retrySession.current)),
     showLog: () => void window.clavilux?.showLog().catch(fail),
     clearError: () => setError(null), fail,
   };

@@ -51,6 +51,8 @@ export function useMonitor(bridge: Pick<EngineBridge, 'call'>, monitor: Monitor,
   const heldNow = useRef<Held | null>(null);
   const setHeld = useCallback((next: Held | null) => { heldNow.current = next; setHeldState(next); }, []);
   const frame = state === null || item === null ? null : held !== null && held.item === item ? held.frame : state.frame;
+  // A timeline can be edited at the exclusive end. Keep its picture on the last decodable frame.
+  const boundary = monitor === 'timeline' && last !== null && held?.frame === last + 1;
   const now = useRef({ rate, last, onError, item, frame, state });
   now.current = { rate, last, onError, item, frame, state };
   useEffect(() => { if (state) intent.current.told(state); else intent.current = new Intent(); }, [state]);
@@ -61,13 +63,19 @@ export function useMonitor(bridge: Pick<EngineBridge, 'call'>, monitor: Monitor,
     if (!held.dragging && (state.frame === held.frame || state.playing)) setHeld(null);
   }, [held, state, item, setHeld]);
   useEffect(() => {
-    if (held === null || held.dragging) return undefined;
+    if (held === null || held.dragging || (boundary && state?.frame === last)) return undefined;
     const timer = setTimeout(() => setHeld(null), LET_GO_HOLD_MS);
     return () => clearTimeout(timer);
-  }, [held, setHeld]);
+  }, [held, setHeld, boundary, last, state]);
   const ask = useCallback((method: TransportCommand['method'] | 'transport.proxies', params?: Record<string, unknown>) => {
-    void callEngine(bridge, method, { ...params, monitor }).catch(error => now.current.onError(error));
-  }, [bridge, monitor]);
+    const end = now.current.last;
+    const picture = monitor === 'timeline' && method === 'transport.seek' && end !== null && params?.frame === end + 1
+      ? { ...params, frame: end } : params;
+    void callEngine(bridge, method, { ...picture, monitor }).catch(error => {
+      if (method === 'transport.seek' && heldNow.current?.frame === params?.frame) setHeld(null);
+      now.current.onError(error);
+    });
+  }, [bridge, monitor, setHeld]);
   const hold = useCallback((to: number, dragging = false) => setHeld({ frame: to, dragging, item: now.current.item }), [setHeld]);
   const run = useCallback((command: TransportCommand) => {
     const { frame: at, last: end, state: told } = now.current;
@@ -77,10 +85,16 @@ export function useMonitor(bridge: Pick<EngineBridge, 'call'>, monitor: Monitor,
     else if (command.method === 'transport.step' && paused && at !== null) {
       // A step while paused goes from the frame shown; one while playing, from where the transport stops.
       const to = Math.max(0, at + command.params.frames);
+      if (monitor === 'timeline' && end !== null && (to > end || at > end)) {
+        const target = Math.min(to, end + 1);
+        hold(target);
+        ask('transport.seek', { frame: target, scrubbing: false });
+        return;
+      }
       hold(end === null ? to : Math.min(end, to));
     } else setHeld(null);
     ask(command.method, command.params);
-  }, [ask, hold, setHeld]);
+  }, [ask, hold, setHeld, monitor]);
   const seek = useCallback((to: number, scrubbing: boolean) => {
     // A seek of a drag that the playhead shows already leaves the drag held.
     if (!(scrubbing && heldNow.current?.dragging)) hold(to);
@@ -88,6 +102,6 @@ export function useMonitor(bridge: Pick<EngineBridge, 'call'>, monitor: Monitor,
   }, [ask, hold]);
   const drag = useCallback((to: number | null, dragging: boolean) => { if (to === null) setHeld(null); else hold(to, dragging); }, [hold, setHeld]);
   const proxies = useCallback((on: boolean) => ask('transport.proxies', { on }), [ask]);
-  const context = useCallback(() => ({ playing: intent.current.playing, speed: intent.current.speed, fps: nominalFps(now.current.rate), last: now.current.last }), []);
+  const context = useCallback(() => ({ playing: intent.current.playing, speed: intent.current.speed, fps: nominalFps(now.current.rate), last: monitor === 'timeline' && now.current.last !== null ? now.current.last + 1 : now.current.last }), [monitor]);
   return { monitor, state, rate, last, loaded, frame, held: frame !== null && held !== null && held.item === item, context, run, seek, drag, proxies };
 }

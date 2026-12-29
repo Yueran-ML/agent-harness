@@ -315,8 +315,8 @@ export function swapNodes(grade: Target, of: Grade, a: string, b: string): Worke
   if (one.kind !== 'corrector' || other.kind !== 'corrector') return { refused: 'wrong_node' };
   if (isLocked(one) || isLocked(other)) return { refused: 'node_locked' };
   return [
-    { op: 'set_node', grade, id: a, params: other.params as unknown as Record<string, unknown> },
-    { op: 'set_node', grade, id: b, params: one.params as unknown as Record<string, unknown> },
+    { op: 'set_node', grade, id: a, params: { motion: null, magic_mask: null, effect: null, ...other.params } as unknown as Record<string, unknown> },
+    { op: 'set_node', grade, id: b, params: { motion: null, magic_mask: null, effect: null, ...one.params } as unknown as Record<string, unknown> },
   ];
 }
 
@@ -345,7 +345,7 @@ export function applyPrior(timeline: string, clips: readonly Clip[], current: st
   return [{ edit: 'copy_grade', from, to: [{ level: 'clip', timeline, clip: clips[at].id }] }];
 }
 
-/** Paste a whole grade, copied with Ctrl+C in the thumbnail timeline, onto the clips chosen (Ctrl+V, p. 3286). */
+/** Paste a whole grade, copied with Ctrl+C in the thumbnail timeline, onto the selected clips (Ctrl+V, p. 3286). */
 export function pasteGrade(from: Target, to: readonly Target[], keepPhotoNode = false): Worked {
   const others = to.filter(each => JSON.stringify(each) !== JSON.stringify(from));
   return others.length === 0 ? null : [{ edit: 'copy_grade', from, to: others, ...(keepPhotoNode ? { keep_photo_node: true } : {}) }];
@@ -446,8 +446,9 @@ export function pageKey(key: Key): PageCommand | null {
     if (letter === 'v') return { kind: 'paste' };
     return null;
   }
-  if (ctrl || key.alt || key.shift) return null;
-  if (key.key === '=') return { kind: 'prior', back: 1 };
+  if (ctrl || key.alt) return null;
+  if (key.key === '=' || (!key.shift && key.code === 'Equal')) return { kind: 'prior', back: 1 };
+  if (key.shift) return null;
   if (key.key === '-') return { kind: 'prior', back: 2 };
   return null;
 }

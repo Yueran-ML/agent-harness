@@ -50,28 +50,19 @@ fn within(values: &[f32], size: (usize, usize), x: isize, y: isize) -> f32 {
 /// colour two away along the direction (the filters `[0, 1, 0, 1, 0] / 2` and
 /// `[−1, 0, 2, 0, −1] / 4` of the paper, summed).
 fn greens(plane: &Plane) -> (Vec<f32>, Vec<f32>) {
-    let mut across = Vec::with_capacity(plane.values.len());
-    let mut down = Vec::with_capacity(plane.values.len());
-    for row in 0..plane.height {
-        for column in 0..plane.width {
+    let along = |dx: isize, dy: isize| {
+        super::bands(plane.width, plane.height, |column, row| {
             let (x, y) = (column as isize, row as isize);
             let own = plane.at(x, y);
             if plane.channel(column, row) == Channel::Green {
-                across.push(own);
-                down.push(own);
-                continue;
+                return own;
             }
-            across.push(
-                f32::midpoint(plane.at(x - 1, y), plane.at(x + 1, y))
-                    + (2.0 * own - plane.at(x - 2, y) - plane.at(x + 2, y)) / 4.0,
-            );
-            down.push(
-                f32::midpoint(plane.at(x, y - 1), plane.at(x, y + 1))
-                    + (2.0 * own - plane.at(x, y - 2) - plane.at(x, y + 2)) / 4.0,
-            );
-        }
-    }
-    (across, down)
+            f32::midpoint(plane.at(x - dx, y - dy), plane.at(x + dx, y + dy))
+                + (2.0 * own - plane.at(x - 2 * dx, y - 2 * dy) - plane.at(x + 2 * dx, y + 2 * dy))
+                    / 4.0
+        })
+    };
+    (along(1, 0), along(0, 1))
 }
 
 /// The direction of each site, decided after both greens are made, and the green of that

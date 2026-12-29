@@ -157,8 +157,10 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Status {
     Ok,
+    Ignored(Vec<clavilux_lut::Ignored>),
     /// It cannot be used: why.
     Error(String),
+    ReadError(String),
     /// It was not parsed in this list (too long, or the time ran out).
     Unchecked,
 }
@@ -233,7 +235,7 @@ fn check(path: &Path, size: u64) -> Checked {
     if let Err(error) = read {
         return Checked {
             kind: None,
-            status: Status::Error(error.to_string()),
+            status: Status::ReadError(error.to_string()),
         };
     }
     if bytes.len() as u64 > CHECK_MOST_BYTES {
@@ -246,7 +248,11 @@ fn check(path: &Path, size: u64) -> Checked {
     match clavilux_lut::parse_cube(&bytes) {
         Ok(lut) => Checked {
             kind: Kind::of(lut.shaper().is_some(), lut.cube().is_some()),
-            status: Status::Ok,
+            status: if lut.ignored().is_empty() {
+                Status::Ok
+            } else {
+                Status::Ignored(lut.ignored().iter().take(32).cloned().collect())
+            },
         },
         Err(error) => Checked {
             kind: declared(&bytes[..bytes.len().min(HEAD_BYTES)]),
@@ -304,7 +310,7 @@ fn checked(found: &[Found], began: Instant) -> Vec<Checked> {
             kept.clear();
         }
         for (index, checked) in parsed {
-            if checked.status != Status::Unchecked {
+            if !matches!(checked.status, Status::Unchecked | Status::ReadError(_)) {
                 kept.insert(
                     found[index].path.clone(),
                     (stamp(&found[index]), checked.clone()),
@@ -349,15 +355,15 @@ pub fn list(places: &LutPlaces, request: &Request) -> Value {
         })
         .filter(|folder| !folder.is_empty());
     let mut found = Vec::new();
-    let mut entries = 0;
     let mut truncated = false;
     let mut written_roots = Vec::new();
     for (index, (place, root)) in roots.iter().enumerate() {
         let exists = root.is_dir();
         written_roots.push(json!({"place": place, "path": root, "exists": exists}));
-        if !exists || truncated {
+        if !exists || found.len() >= MOST_FILES {
             continue;
         }
+        let mut entries = 0;
         let mut files = Vec::new();
         truncated |= walk(
             root,
@@ -403,8 +409,21 @@ pub fn list(places: &LutPlaces, request: &Request) -> Value {
             });
             match checked.status {
                 Status::Ok => lut["status"] = json!("ok"),
+                Status::Ignored(entries) => {
+                    lut["status"] = json!("ok");
+                    lut["ignored"] = Value::Array(
+                        entries
+                            .iter()
+                            .map(|item| {
+                                json!({
+                                    "line": item.line, "keyword": item.keyword
+                                })
+                            })
+                            .collect(),
+                    );
+                }
                 Status::Unchecked => lut["status"] = json!("unchecked"),
-                Status::Error(message) => {
+                Status::Error(message) | Status::ReadError(message) => {
                     lut["status"] = json!("error");
                     lut["message"] = json!(message);
                 }
@@ -470,7 +489,11 @@ fn walk(
                 format!("{prefix}/{name}")
             };
             if kind.is_dir() {
-                if project && relative == "cache" {
+                if project
+                    && ["cache", "pixels", "gallery", "generated"]
+                        .iter()
+                        .any(|name| relative.eq_ignore_ascii_case(name))
+                {
                     continue;
                 }
                 if depth + 1 > MOST_DEPTH {

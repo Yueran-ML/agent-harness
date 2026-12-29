@@ -18,7 +18,7 @@ const PROBLEM_WORDS = {
   variable: 'The name holds a variable that the queue does not fill',
   clip_variables: 'Write the variables of each clip in the file name or in the clip file names, not in both',
   watermark: 'Choose the picture of the watermark',
-  timecode: 'The start timecode is not a timecode at the frame rate of the film',
+  timecode: 'The start timecode is not a timecode at the frame rate of the video',
   channels: 'This audio codec has two channels at the most: render one bus, or one track per channel',
   light: 'Give the light as whole nits: MaxFALL no more than MaxCLL',
   targets: 'Give one or two displays of more than 100 and no more than 10000 nits',
@@ -52,6 +52,21 @@ function PresetRow({ presets, unusable, chosen, onChoose, actions, several, onSe
   const t = useDeliverText();
   const words = useWords();
   const current = presets.find(preset => preset.id === chosen) ?? null;
+  const localized = (preset: RenderPreset) => {
+    if (!preset.builtin || t('ProRes Master') === 'ProRes Master') return preset;
+    const key = preset.id.slice('builtin:'.length);
+    switch (key) {
+      case 'prores_master': return { ...preset, name: t('ProRes Master'), note: t('ProRes master settings') };
+      case 'h264_master': return { ...preset, name: t('H.264 Master'), note: t('H.264 master settings') };
+      case 'h265_master': return { ...preset, name: t('H.265 Master'), note: t('H.265 master settings') };
+      case 'audio_only': return { ...preset, name: t('Audio Only'), note: t('WAV master settings') };
+      case 'douyin_vertical': return { ...preset, name: t('Douyin / TikTok Vertical'), note: t('Portrait upload settings') };
+      default:
+        if (key.startsWith('youtube_')) return { ...preset, note: t(key.endsWith('_av1') ? 'YouTube AV1 upload settings' : 'YouTube upload settings') };
+        if (key.startsWith('bilibili_')) return { ...preset, note: t('Bilibili upload settings') };
+        return preset;
+    }
+  };
   const own = current !== null && !current.builtin;
   const [naming, setNaming] = useState<'save' | 'rename' | null>(null);
   const [name, setName] = useState('');
@@ -79,12 +94,12 @@ function PresetRow({ presets, unusable, chosen, onChoose, actions, several, onSe
         {RENDER_PRESET_GROUPS.map((group) => {
           const of = presets.filter(preset => preset.group === group);
           return of.length === 0 ? null : <optgroup key={group} label={t(GROUP_WORDS[group])}>
-            {of.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+            {of.map(preset => <option key={preset.id} value={preset.id}>{localized(preset).name}</option>)}
           </optgroup>;
         })}
       </select>
     </Row>
-    {current?.note && <p className="caption deliver-note" data-test="deliver-preset-note">{current.note}</p>}
+    {current?.note && <p className="caption deliver-note" data-test="deliver-preset-note">{localized(current).note}</p>}
     {current !== null && current.builtin && current.official === false && <p className="caption deliver-note">{t('Its numbers are not published by the platform: they are what the studio recommends')}</p>}
     <div className="deliver-actions" role="group" aria-label={t('Presets')}>
       <button type="button" className="btn btn-quiet" onClick={() => { setName(current !== null && !current.builtin ? `${current.name} 2` : current?.name ?? ''); setQuick(false); setNaming('save'); setProblem(null); }}
@@ -117,7 +132,7 @@ function PresetRow({ presets, unusable, chosen, onChoose, actions, several, onSe
     <Tick label={t('Add several presets at once')} checked={several !== null} onChange={on => onSeveral(on ? (current ? [current.id] : []) : null)} test="deliver-several" />
     {several !== null && <fieldset className="deliver-group deliver-several" data-test="deliver-several-list">
       <legend className="deliver-label">{t('A job is added for each preset checked')}</legend>
-      {presets.map(preset => <Tick key={preset.id} label={preset.name} checked={several.includes(preset.id)}
+      {presets.map(preset => <Tick key={preset.id} label={localized(preset).name} checked={several.includes(preset.id)}
         onChange={on => onSeveral(on ? [...several.filter(each => each !== preset.id), preset.id] : several.filter(each => each !== preset.id))} />)}
     </fieldset>}
   </div>;
@@ -136,7 +151,7 @@ function PresetRow({ presets, unusable, chosen, onChoose, actions, several, onSe
  */
 export function RenderSettings({
   timeline, form, update, presets, unusable, preset, onPreset, presetActions, warnings, folder, onBrowse, jobName, onJobName, editing, problems, startTimecode,
-  pq, platform, standards, busy, several, onSeveral, onChooseWatermark, onAdd, onUpdate, onCancelEdit, named, bridge, frame, session, revision,
+  pq, platform, standards, standardError = false, busy, several, onSeveral, onChooseWatermark, onAdd, onUpdate, onCancelEdit, named, bridge, frame, session, revision,
 }: {
   /** What the engine makes of the name of the file; null where it is not asked. */
   named: NamePreview | null;
@@ -163,6 +178,7 @@ export function RenderSettings({
   /** The system, as Node names it: its encoders are offered. */
   platform: string;
   standards: readonly AudioStandard[];
+  standardError?: boolean;
   busy: boolean;
   several: readonly string[] | null; onSeveral: (presets: string[] | null) => void;
   onChooseWatermark: () => void;
@@ -171,6 +187,8 @@ export function RenderSettings({
   const t = useDeliverText();
   const words = useWords();
   const [tab, setTab] = useState<Tab>('video');
+  const [handleDraft, setHandleDraft] = useState<string | null>(null);
+  useEffect(() => setHandleDraft(null), [form.handles, form.mode]);
   const tabs = useRef<HTMLDivElement>(null);
   const set = (change: Partial<DeliverForm>) => update(old => ({ ...old, ...change }));
   const videoTracks = timeline?.tracks.filter(track => track.kind === 'video') ?? [];
@@ -185,15 +203,25 @@ export function RenderSettings({
   const panel = { form, update, timeline };
   const clips = rendersClips(form);
   const answer = named?.answer ?? null;
-  const blocked = timeline === null || problems.length > 0 || busy;
+  const blocked = timeline === null || problems.length > 0 || busy || named?.refused != null;
+  const sizeWarnings: RenderPresetWarning[] = [];
+  if (timeline && form.video && form.size) {
+    const size = form.size;
+    const x = size.width / timeline.width;
+    const y = size.height / timeline.height;
+    if (size.scaling === 'fit' && x !== y) sizeWarnings.push({ warning: 'bars', timeline, size, message: '' });
+    if (size.scaling === 'fill' && x !== y) sizeWarnings.push({ warning: 'crop', timeline, size, message: '' });
+    if ((size.scaling === 'fit' ? Math.min(x, y) : Math.max(x, y)) > 1) sizeWarnings.push({ warning: 'enlarged', timeline, size, message: '' });
+  }
+  const gib = (bytes: number) => (bytes / 1073741824).toFixed(2) + ' GiB';
   const count = several?.length ?? 0;
   return <section className="deliver-settings" aria-label={t('Render settings')} data-test="deliver-settings">
     <header className="pool-head"><h2 className="overline">{t('Render settings')}</h2></header>
     <div className="deliver-scroll">
       <PresetRow presets={presets} unusable={unusable} chosen={preset} onChoose={onPreset} actions={presetActions} several={several} onSeveral={onSeveral} busy={busy} />
-      {warnings.map(warning => <p key={warning.warning} className="deliver-warning" role="note" data-test={`deliver-warning-${warning.warning}`}>
+      {(warnings.length ? warnings : sizeWarnings).map(warning => <p key={warning.warning} className="deliver-warning" role="note" data-test={`deliver-warning-${warning.warning}`}>
         {warning.warning === 'crop' ? t('The preset fills another shape than the timeline has: the middle of the picture is kept, and the rest is cropped away')
-          : t('The picture of the timeline is made larger than it is')}
+          : warning.warning === 'bars' ? words.hint.studio.edit.bars_warning : t('The picture of the timeline is made larger than it is')}
         <span className="caption mono"> {warning.timeline.width} × {warning.timeline.height} → {warning.size.width} × {warning.size.height}</span>
       </p>)}
       <div className="deliver-block" data-test="deliver-file">
@@ -216,7 +244,14 @@ export function RenderSettings({
               {clips && <span data-test="deliver-preview-count"> · {answer.files.length} {answer.files.length === 1 ? t('file') : t('files')}</span>}
             </>}
         </p>
-        {named?.refused != null && <p className="deliver-problem" role="alert" data-test="deliver-preview-refused">{named.refused}</p>}
+        {answer && !answer.placed && <p className="caption">{t('Choose a folder to check for existing files')}</p>}
+        {!!answer?.missing_fonts?.length && <p className="caption" data-tone="warn" role="status">
+          {words.hint.studio.edit.font_fallback} {answer.missing_fonts.join(' · ')}
+        </p>}
+        {answer?.estimated_bytes !== undefined && <p className="caption">
+          {t('Estimated size')} {gib(answer.estimated_bytes)}
+          {answer.available_bytes !== undefined && <> · {t('Available space')} {gib(answer.available_bytes)}</>}
+        </p>}
         {answer !== null && answer.exists.length > 0 && <p className="deliver-warning" role="note" data-test="deliver-preview-exists">
           {t('A file of this name is there already')}
           <span className="caption mono"> {answer.exists.slice(0, 3).join(', ')}{answer.exists.length > 3 ? ', …' : ''}</span>
@@ -251,8 +286,17 @@ export function RenderSettings({
           </Line>
           <p className="caption">{t('The variables of each clip may be written in the file name instead')}</p>
           <Row label={t('Handles')} htmlFor="deliver-handles">
-            <input id="deliver-handles" className="field deliver-number" type="number" min={0} max={1000} value={form.handles}
-              onChange={(event) => { const frames = Number(event.target.value); if (Number.isInteger(frames) && frames >= 0 && frames <= 1000) set({ handles: frames }); }} data-test="deliver-handles" />
+            <input id="deliver-handles" className="field deliver-number" type="number" min={0} max={1000} value={handleDraft ?? form.handles}
+              onChange={event => setHandleDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+                if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setHandleDraft(null); }
+              }}
+              onBlur={() => {
+                if (handleDraft?.trim() && Number.isFinite(Number(handleDraft))) set({ handles: Math.max(0, Math.min(1000, Math.round(Number(handleDraft)))) });
+                setHandleDraft(null);
+              }} data-test="deliver-handles" />
             <span className="caption deliver-unit">{t('frames')}</span>
           </Row>
         </>}
@@ -262,16 +306,19 @@ export function RenderSettings({
           onClick={() => setTab(each)} data-test={`deliver-tab-${each}`}>{t(TAB_WORDS[each])}</button>)}
       </div>
       {tab === 'video' && <VideoPanel {...panel} platform={platform} />}
-      {tab === 'audio' && <AudioPanel {...panel} standards={standards} />}
+      {tab === 'audio' && <AudioPanel {...panel} standards={standards} standardError={standardError} />}
       {tab === 'file' && <SubtitlePanel {...panel} />}
       {tab === 'burn' && <BurnPanel {...panel} onChooseWatermark={onChooseWatermark} />}
       {tab === 'hdr' && <HdrPanel {...panel} pq={pq} bridge={bridge} frame={frame} session={session} revision={revision} />}
       {tab === 'advanced' && <AdvancedPanel {...panel} placeholder={startTimecode.placeholder} invalid={startTimecode.invalid} />}
+    </div>
+    <footer className="deliver-foot">
+      {named?.refused != null && <p className="deliver-problem" role="alert" data-test="deliver-preview-refused">{named.refused}</p>}
+      {answer?.estimated_bytes !== undefined && answer.available_bytes !== undefined && answer.estimated_bytes > answer.available_bytes &&
+        <p role="alert" className="deliver-warning">{t('There may not be enough disk space')}</p>}
       {problems.length > 0 && <ul className="deliver-problems" role="alert" data-test="deliver-problems">
         {problems.map(problem => <li key={problem} data-problem={problem}>{t(PROBLEM_WORDS[problem])}</li>)}
       </ul>}
-    </div>
-    <footer className="deliver-foot">
       {editing !== null ? <>
         <span className="caption deliver-editing" title={editing.name}>{t('Changing the job')} {editing.name}</span>
         <button type="button" className="btn" onClick={onCancelEdit} data-test="deliver-edit-cancel">{words.label.cancel}</button>

@@ -31,8 +31,7 @@ export interface Stabilizing {
  * - What is said is said of the clip measured: how far the measure went, how it ended, or why the engine would not measure.
  * - The measure is stopped as another clip is shown and as the Inspector goes (the page left, another tab, the panel closed),
  *   as the Fusion page stops a track of its Tracker.
- * - A measure that the Inspector did not start is not taken over: its news is like that of a track of a window, and a press of
- *   Stabilize while one goes on is refused as busy, in words.
+ * - Measures started by another connection are visible for the same clip. Only an explicit stop cancels them.
  */
 export function useStabilizing({ bridge, session, revision, timeline, clip, locked }: {
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>;
@@ -66,8 +65,11 @@ export function useStabilizing({ bridge, session, revision, timeline, clip, lock
 
   const { running, current, start: startJob, stop: stopJob } = useTrackJob({
     bridge, session, method: 'track.stabilize',
-    adopts: () => false,
-    onProgress: (told: TrackProgress) => progressed(told.done, told.total),
+    adopts: told => told.track_kind === 'stabilize' && told.clip === now.current.clip?.id,
+    onProgress: (told: TrackProgress) => {
+      if (told.external && told.clip && told.clip === now.current.clip?.id) aim(told.clip);
+      progressed(told.done, told.total);
+    },
     onEnded: (told: TrackEnded) => {
       const { target: aimed, words: said } = now.current;
       const stabilize = said.hint.studio.inspector.stabilize;
@@ -111,17 +113,17 @@ export function useStabilizing({ bridge, session, revision, timeline, clip, lock
   const going = running !== null;
   useEffect(() => {
     if (!going || target === null) return;
-    if (target !== clipId) stop();
-  }, [going, target, clipId, stop]);
+    if (target !== clipId && !running?.external) stop();
+  }, [going, target, clipId, stop, running]);
 
   // The Inspector gone (the page left, another tab, the panel closed): the measure goes no further.
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
-      stopJob(now.current.bridge);
+      if (!current()?.external) stopJob(now.current.bridge);
     };
-  }, [stopJob]);
+  }, [current, stopJob]);
 
   return { running: going, asking, status, start, stop };
 }

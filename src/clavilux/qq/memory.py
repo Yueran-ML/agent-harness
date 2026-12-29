@@ -92,8 +92,8 @@ def named(cwd: Path, group: str, names: dict[str, str], name: str | None) -> dic
         name = " ".join(name.split())
         if not name or len(name) > _NAME_MOST:
             raise ValueError(f"the name of a group has 1 to {_NAME_MOST} characters")
-        taken = {safe(other) for key, other in names.items() if key != group}
-        if safe(name) in taken:
+        taken = {safe(other).casefold() for key, other in names.items() if key != group}
+        if safe(name).casefold() in taken:
             raise ValueError(f"another group is called {name!r} already")
         after[group] = name
     before = folder_of(cwd, group, names) / MEMORY
@@ -227,6 +227,10 @@ def forgotten(home: Path, cwd: Path, group: str) -> bool:
     """
     kept = _kept(home)
     file = folder_of(cwd, group, kept.names) / MEMORY
+    groups = dict(kept.groups)
+    if group in groups:
+        del groups[group]
+        store.save(home, kept.model_copy(update={"groups": groups}))
     try:
         file.unlink()
     except FileNotFoundError:

@@ -26,6 +26,8 @@ export const WorkflowsAvailable = createContext(false);
  *   onChoose: Another level is chosen.
  *   afterChoice: Give the keyboard to where it goes once a level is chosen. The button keeps it otherwise.
  */
+import { colonAfter } from '../messages/spacing';
+
 export function EffortPicker({ effort, efforts, choice, placement, onOpen, onChoose, afterChoice }: {
   effort: Effort;
   efforts: readonly Effort[];
@@ -125,7 +127,7 @@ export function EffortPicker({ effort, efforts, choice, placement, onOpen, onCho
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
-      title={`${words.label.effort.title}: ${words.label.effort.names[effort]}`}
+      title={`${colonAfter(words.label.effort.title)}${words.label.effort.names[effort]}`}
       onClick={() => (open ? close(false) : show())}
       data-test="effort-button"
     >

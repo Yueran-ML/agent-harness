@@ -13,14 +13,14 @@ export function useTimelineLoad(bridge: Pick<EngineBridge, 'call'>, selected: Ti
   const now = useRef(onFailure);
   now.current = onFailure;
   useEffect(() => {
-    if (selected === null) return;
+    if (selected === null || playing === selected.id) { requested.current = null; return; }
     const asked = requested.current;
-    if (playing === selected.id || (asked !== null && asked.session === session && asked.timeline === selected.id)) {
-      requested.current = { session, timeline: selected.id };
-      return;
-    }
-    requested.current = { session, timeline: selected.id };
-    void callEngine(bridge, 'transport.load', { monitor: 'timeline', timeline: selected.id }).catch(failure => now.current(failure));
+    if (asked?.session === session && asked.timeline === selected.id) return;
+    const request = { session, timeline: selected.id };
+    requested.current = request;
+    void callEngine(bridge, 'transport.load', { monitor: 'timeline', timeline: selected.id }, { expectedSession: session })
+      .catch(failure => { if (requested.current === request) now.current(failure); })
+      .finally(() => { if (requested.current === request) requested.current = null; });
   }, [bridge, selected?.id, playing, session]);
   return playing;
 }

@@ -381,7 +381,7 @@ impl Plugins {
             let same = before.iter().position(|entry| {
                 entry.folder == folder
                     && entry.text == text
-                    && matches!((&entry.found, &manifest), (Ok((kept, _)), Ok(now)) if kept == now)
+                    && matches!((&entry.found, &manifest), (Ok((kept, plugin)), Ok(now)) if kept == now && plugin.status().state != State::Unusable)
             });
             let kept = same
                 .and_then(|at| before.swap_remove(at).found.ok())

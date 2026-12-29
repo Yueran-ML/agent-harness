@@ -1,6 +1,6 @@
 .pan-surface { display:block; width:240px; max-width:100%; aspect-ratio:1; touch-action:none; user-select:none; }
-.pan-surface rect { fill:var(--panel,#222); stroke:var(--line,#555); }
-.pan-surface text { fill:currentColor; font-size:12px; }
+.pan-surface rect { fill:var(--ink-2); stroke:var(--line,#555); }
+.pan-surface text { fill:currentColor; font-size:calc(12px * var(--type, 1)); }
 .pan-surface circle { fill:#65b4ff; }
 .pan-surface .pan-position { fill:#fff; stroke:#65b4ff; stroke-width:2; }
 .pan-surface .pan-guide { stroke:#555; stroke-dasharray:3 4; }

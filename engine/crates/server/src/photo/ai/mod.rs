@@ -108,7 +108,7 @@ pub fn failure(model: &str, error: &InferError) -> JobFailure {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -402,7 +402,13 @@ mod tests {
         assert_eq!(cancelled.reason, "cancelled");
         assert_eq!(cancelled.result, None);
         let failed = failure(SAM_ENCODER.model, &InferError::Run("no output".to_owned()));
-        assert_eq!(failed.reason, "model");
+        assert_eq!(failed.reason, "model_run");
         assert_eq!(failed.result, Some(json!({ "model": "efficientsam_ti" })));
+        let missing = failure(
+            SAM_ENCODER.model,
+            &InferError::Missing("weights".to_owned()),
+        );
+        assert_eq!(missing.reason, "model");
+        assert_eq!(missing.result, failed.result);
     }
 }

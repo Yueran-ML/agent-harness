@@ -213,10 +213,15 @@ describe('the Keyframe Editor', () => {
     const before = onSeek.mock.calls.length;
     fireEvent.click(button('Next Keyframe'));
     expect(onSeek).toHaveBeenCalledTimes(before);
-    // A key that goes into a field is the field's.
+    // The mode selector passes modified shortcuts, while a text field keeps them.
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Keyframe mode' }), { key: '[', code: 'BracketLeft', ctrlKey: true });
     await settle();
-    expect(applied(call)).toHaveLength(3);
+    expect(applied(call)).toHaveLength(4);
+    const field = document.createElement('input');
+    panel().appendChild(field);
+    fireEvent.keyDown(field, { key: '[', code: 'BracketLeft', ctrlKey: true });
+    await settle();
+    expect(applied(call)).toHaveLength(4);
   });
 
   it('changes a keyframe to static or dynamic and deletes it from the menu of its mark, and keys a track from the menu of the track', async () => {
@@ -358,7 +363,7 @@ describe('the Keyframe Editor', () => {
     fireEvent.pointerMove(lanes(), pointer({ clientX: Math.round(xOf(70)), clientY: 40 }));
     fireEvent.pointerUp(lanes(), pointer({ clientX: Math.round(xOf(70)), clientY: 40 }));
     // The picture 50 is shown at frame 60 of the timeline, and the picture 70 at frame 80.
-    expect(onSeek.mock.calls).toEqual([[60, true], [80, true], [80, false]]);
+    expect(onSeek.mock.calls).toEqual([[60, true], [80, false]]);
     expect(markAt(1, 60).hasAttribute('data-selected')).toBe(false);
     fireEvent.pointerDown(lanes(), pointer(at(1, 60)));
     fireEvent.pointerUp(lanes(), pointer(at(1, 60)));

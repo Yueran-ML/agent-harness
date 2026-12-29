@@ -4,7 +4,7 @@ import type { Cue, SubtitleTrack, Timeline } from '../engine';
 import { useAiContext } from '../ai/context';
 import { CaptionStyleSection } from './ai/CaptionStyleSection';
 import { LONGEST_TEXT } from './ClipTitle';
-import { NumberField, TextField } from './fields';
+import { FieldsLocked, NumberField, TextField } from './fields';
 import type { Build, Commit } from './useCommit';
 
 /** The longest a subtitle may be set to here, in frames: a day at 120 frames a second. */
@@ -35,19 +35,21 @@ function trackOfCue(timeline: Timeline, id: string): SubtitleTrack | null {
  * gives the timeline and the studio has an AI context; its changes are transactions of the inspector too.
  */
 export function CuePanel({ cue, commit, timeline }: { cue: Cue; commit: Commit; timeline?: Timeline | null }) {
-  const labels = useWords().label.studio.inspector;
+  const words = useWords();
+  const labels = words.label.studio.inspector;
   const ai = useAiContext();
   const track = timeline ? trackOfCue(timeline, cue.id) : null;
   const set = (change: Partial<Pick<Cue, 'start' | 'length' | 'text'>>) => {
     const build: Build = timeline => {
       const now = cueOf(timeline, cue.id);
-      if (!now) return null;
+      if (!now || trackOfCue(timeline, cue.id)?.locked) return null;
       const changed = Object.fromEntries(Object.entries(change).filter(([key, value]) => now[key as keyof Cue] !== value));
       return Object.keys(changed).length === 0 ? null : [{ edit: 'set_cue', timeline: timeline.id, id: cue.id, ...changed }];
     };
     void commit(build);
   };
-  return <div className="inspector-panel" data-panel="cue">
+  return <FieldsLocked.Provider value={!!track?.locked}><div className="inspector-panel" data-panel="cue">
+    {track?.locked && <p className="caption" data-test="inspector-locked">{words.hint.studio.inspector.locked}</p>}
     <TextField name="cue_text" label={labels.text} value={cue.text} multiline
       onCommit={text => set({ text: [...text].slice(0, LONGEST_TEXT).join('') })} />
     <NumberField name="cue_start" label={labels.cueStart} value={cue.start} fallback={0} min={0} max={LONGEST_FRAMES} digits={0} scrub={0.25}
@@ -55,12 +57,12 @@ export function CuePanel({ cue, commit, timeline }: { cue: Cue; commit: Commit; 
     <NumberField name="cue_length" label={labels.length} value={cue.length} fallback={cue.length} min={1} max={LONGEST_FRAMES} digits={0} scrub={0.25}
       onCommit={length => set({ length })} />
     <div className="inspector-actions">
-      <button type="button" className="btn btn-quiet" data-test="remove-cue"
+      <button type="button" className="btn btn-quiet" data-test="remove-cue" disabled={!!track?.locked}
         onClick={() => void commit(timeline => (cueOf(timeline, cue.id) ? [{ edit: 'remove_cue', timeline: timeline.id, id: cue.id }] : null))}>
         <Trash2 size={14} aria-hidden="true" />{labels.removeCue}
       </button>
     </div>
     {ai !== null && timeline && track !== null && <CaptionStyleSection bridge={ai.bridge} session={ai.session} revision={ai.revision} timeline={timeline}
       track={track} onApply={ops => commit(() => ops)} onProblem={ai.onProblem} />}
-  </div>;
+  </div></FieldsLocked.Provider>;
 }

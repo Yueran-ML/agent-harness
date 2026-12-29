@@ -298,7 +298,6 @@ describe('the Cut page', () => {
     await settle();
     expect(bridge.call.mock.calls.map(([method, params]) => [method, params])).toEqual([
       ['transport.load', { monitor: 'source', media: 'm2' }],
-      ['transport.seek', { monitor: 'source', frame: 149, scrubbing: true }],
       ['transport.seek', { monitor: 'source', frame: 149, scrubbing: false }],
     ]);
     expect(tape.querySelector('[data-tape-media="m2"]')!.hasAttribute('data-current')).toBe(true);
@@ -702,7 +701,8 @@ describe('the Cut page', () => {
     await mount({ timelines: [] });
     expect((screen.getByRole('button', { name: 'Smart insert' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Dissolve' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Create a timeline on the Edit page to begin.')).toBeDefined();
+    expect(document.querySelector('.timeline-empty')!.textContent).toContain('Choose or create a timeline to begin editing.');
+    expect(document.querySelector('.timeline-empty button')!.textContent).toBe('New timeline');
     // Each says why it cannot be pressed, on itself and on what holds it, which is what a pointer over a disabled button is over.
     expect(screen.getByRole('button', { name: 'Smart insert' }).title).toMatch(/^Create a timeline on the Edit page to begin\. Inserts the source/);
     expect(document.querySelector<HTMLElement>('[data-test="cut-dissolve-why"]')!.title).toMatch(/^Create a timeline on the Edit page to begin\. Adds the transition/);

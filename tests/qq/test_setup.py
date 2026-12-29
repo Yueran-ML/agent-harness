@@ -269,7 +269,7 @@ async def test_a_person_is_told_why_the_bot_is_not_kept(home: Path, qq: FakeApi)
     )
 
     assert code == 2
-    assert shown[1].startswith("The bot is not kept: QQ does not take this AppID")
+    assert shown[1].startswith("The bot is not kept: QQ returned no usable access token")
 
 
 # The model of the assistant, and how hard it thinks

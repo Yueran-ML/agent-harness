@@ -145,7 +145,7 @@ describe('the window for the key', () => {
     expect(one('key-when').textContent).toBe('Clavilux looks for the key with every request, so it needs no new start.');
   });
 
-  it('says that a new start is needed where more than a key was stored', async () => {
+  it('explains when saved model changes take effect', async () => {
     const shell = await opened();
     shell.store.mockResolvedValueOnce({ stored: { name: 'deepseek', model: 'deepseek-other' }, key_in: null });
     write('key-model', 'deepseek-other');
@@ -153,7 +153,7 @@ describe('the window for the key', () => {
     await store();
     expect([...one('key-done').querySelectorAll('p')].map(said => said.textContent)).toEqual([
       'Clavilux talks to DeepSeek now, with the model deepseek-other.',
-      'What was stored is used once Clavilux is started again.',
+      'New connections use these settings. An idle task reconnects automatically.',
     ]);
   });
 
@@ -173,7 +173,7 @@ describe('the window for the key', () => {
     write('key-key', KEY);
     await store();
     expect(one('key-refused').getAttribute('role')).toBe('alert');
-    expect(one('key-refused').textContent).toBe('The service knows no such model.');
+    expect(one('key-refused').querySelector('details')?.textContent).toContain('the service knows no such model');
     // The form is still there to be put right, with what was typed.
     expect(field('key-key').value).toBe(KEY);
     expect(marked('key-done')).toEqual([]);
@@ -191,10 +191,10 @@ describe('the window for the key', () => {
     const shell = await opened();
     shell.store.mockRejectedValueOnce(new Error('the program of the service did not start'));
     await store();
-    expect(one('key-refused').textContent).toBe('The program of the service did not start.');
+    expect(one('key-refused').querySelector('details')?.textContent).toContain('the program of the service did not start');
     shell.store.mockResolvedValueOnce({});
     await store();
-    expect(one('key-refused').textContent).toBe('That did not go through.');
+    expect(one('key-refused').querySelector('p')?.textContent).toBe('Check the service, model and address, then try again.');
     expect((one('key-store') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -245,7 +245,7 @@ describe('the window for the key', () => {
     await store();
     expect(shell.store.mock.calls).toEqual([[{ service: 'openai', model: 'gpt-test', context_window: 128_000 }]]);
     // Another service than the one in use was chosen: that is more than a key.
-    expect(one('key-when').textContent).toBe('What was stored is used once Clavilux is started again.');
+    expect(one('key-when').textContent).toBe('New connections use these settings. An idle task reconnects automatically.');
     expect(one('key-done').querySelector('p')?.textContent).toBe('Clavilux talks to OpenAI now, with the model gpt-test.');
   });
 
@@ -256,11 +256,11 @@ describe('the window for the key', () => {
     expect(one('key-note').textContent).toBe('This service asks for no key.');
     expect(one('key-page').textContent).not.toContain('The key goes from this window to Clavilux');
     expect(field('key-window').value).toBe('');
-    // The address of the service stands under its name.
-    expect(document.querySelector('.key-under.mono')?.textContent).toBe('http://10.0.0.5:8000/v1');
+    // An existing custom service has an editable address.
+    expect(field('key-address').value).toBe('http://10.0.0.5:8000/v1');
     shell.store.mockResolvedValueOnce({ stored: { name: 'lab', model: 'lab-model' }, key_in: null });
     await store();
-    expect(shell.store.mock.calls).toEqual([[{ service: 'lab', model: 'lab-model' }]]);
+    expect(shell.store.mock.calls).toEqual([[{ service: 'lab', model: 'lab-model', base_url: 'http://10.0.0.5:8000/v1' }]]);
     // A service of the user's own is called by the name that the user gave it.
     expect(one('key-done').querySelector('p')?.textContent).toBe('Clavilux talks to lab now, with the model lab-model.');
   });
@@ -298,7 +298,7 @@ describe('the window for the key', () => {
     expect(shell.store.mock.calls).toEqual([[
       { service: 'my-lab_2', base_url: 'http://10.0.0.9/v1', model: 'a-model', context_window: 32_000, api_key: KEY },
     ]]);
-    expect(one('key-when').textContent).toBe('What was stored is used once Clavilux is started again.');
+    expect(one('key-when').textContent).toBe('New connections use these settings. An idle task reconnects automatically.');
   });
 
   it('says under the name what a name of one\'s own may be, and marks one that cannot be a name', async () => {
@@ -338,12 +338,12 @@ describe('the window for the key', () => {
     write('key-window', '');
     expect(shown()).toEqual([null, false]);
     await store();
-    expect(shell.store.mock.calls).toEqual([[{ service: 'deepseek', model: 'deepseek-flash' }]]);
+    expect(shell.store.mock.calls).toEqual([[{ service: 'deepseek', model: 'deepseek-flash', context_window: null }]]);
   });
 
   it('says so where what is set up could not be read, and can be closed then', async () => {
     const shell = await opened({ list: { error: 'the file of the services is no YAML' } });
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The file of the services is no YAML.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The file of the services is no YAML.');
     expect(marked('key-store')).toEqual([]);
     expect(one('key-close').textContent).toBe('Close');
     fireEvent.click(one('key-close'));
@@ -363,7 +363,7 @@ describe('the window for the key', () => {
     render(<KeyApp />);
     expect(document.querySelector('[role="status"]')?.textContent).toBe('Reading what is set up.');
     await settled();
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The shell is busy.');
+    expect(document.querySelector('[role="alert"] details')?.textContent).toContain('The shell is busy.');
     expect(document.querySelector('[role="status"]')).toBeNull();
   });
 
@@ -484,7 +484,7 @@ describe('checking a service, and deleting its key', () => {
     const shell = await opened({ list });
     expect(shell.check).not.toHaveBeenCalled();
     shell.check.mockResolvedValueOnce({ error: 'the service could not be reached', kind: 'network' });
-    choose('Ollama');
+    choose('Ollama on this machine');
     await settled();
     expect(shell.check).toHaveBeenCalledExactlyOnceWith({ service: 'ollama' });
     expect(one('key-checked').textContent).toBe(
@@ -522,7 +522,7 @@ describe('checking a service, and deleting its key', () => {
     write('key-model', 'deepseek-flash');
     expect(marked('key-like-a-key')).toEqual([]);
     write('key-key', 'sk-one two');
-    expect(one('key-blank').textContent).toBe('A key has no blank in it. See whether what was pasted brought more along.');
+    expect(one('key-blank').textContent).toBe('Enter a key with visible ASCII characters and no spaces.');
     expect((one('key-check') as HTMLButtonElement).disabled).toBe(true);
     expect((one('key-store') as HTMLButtonElement).disabled).toBe(true);
     // Nor is it stored where the form is sent by its key rather than its button.
@@ -576,14 +576,14 @@ describe('checking a service, and deleting its key', () => {
     fireEvent.click(one('key-forget'));
     await act(async () => { fireEvent.click(one('key-forget-sure')); });
     await settled();
-    expect(one('key-forgot').textContent).toBe('The keyring did not answer.');
+    expect(one('key-forgot').textContent).toBe('That did not go through. The keyring did not answer.');
     expect(one('key-forgot').dataset.tone).toBe('bad');
 
     shell.forget.mockRejectedValueOnce(new Error('That service is not among those that are set up.'));
     fireEvent.click(one('key-forget'));
     await act(async () => { fireEvent.click(one('key-forget-sure')); });
     await settled();
-    expect(one('key-forgot').textContent).toBe('That service is not among those that are set up.');
+    expect(one('key-forgot').textContent).toBe('That did not go through. That service is not among those that are set up.');
   });
 
   it('offers no deletion for a service without a stored key', async () => {

@@ -115,7 +115,7 @@ def test_of_a_long_line_the_beginning_is_answered_and_the_rest_is_counted() -> N
     line = "needle " + "x" * 30
 
     assert answer(asked("needle", line.encode() + b"\n", max_line=10))[1] == [
-        hit(0, 1, "needle xxx", 27),
+        hit(0, 1, "needle xxx...", 27),
         done(1),
     ]
     assert answer(asked("needle", line.encode() + b"\n", max_line=37))[1] == [

@@ -154,14 +154,17 @@ async def test_text_of_any_script_is_found_and_shown_whole(desk: Desk) -> None:
 async def test_bytes_that_are_no_text_are_shown_with_a_sign_in_their_place(desk: Desk) -> None:
     put(desk, "a.txt", b"caf\xe9 needle\n")
 
-    assert await lines(desk, "needle") == [f"a.txt:1:caf{FFFD} needle"]
+    assert await lines(desk, "needle") == [
+        f"a.txt:1:caf{FFFD} needle",
+        "[Invalid UTF-8 in 1 file(s). Some matches may be missing.]",
+    ]
 
 
 async def test_of_a_long_line_the_beginning_is_shown_and_the_rest_is_counted(desk: Desk) -> None:
     put(desk, "a.txt", "needle " + "x" * 300 + "\nneedle\n")
 
     assert await lines(desk, "needle") == [
-        "a.txt:1:needle " + "x" * 193 + " [107 more characters]",
+        "a.txt:1:needle " + "x" * 193 + "... [107 more characters]",
         "a.txt:2:needle",
     ]
 
@@ -662,7 +665,7 @@ async def test_a_pattern_that_takes_too_long_is_stopped_and_the_agent_stays_awak
     took = time.monotonic() - began
 
     assert code == "SEARCH_TIMEOUT"
-    assert text.startswith("The search took longer than 1.5 seconds and was stopped.")
+    assert text.startswith("Search stopped after 1.5 seconds. Try a narrower path.")
     assert 1.4 < took < 10
     assert len(gaps) > 20
     # Well short of the 1.5 s the search was given, which a loop held up by it would wait; a
@@ -699,7 +702,7 @@ async def test_the_time_of_a_search_counts_while_it_looks_for_files_too(
     code, text = await failed(desk, "needle")
 
     assert code == "SEARCH_TIMEOUT"
-    assert text.startswith("The search took longer than 0.2 seconds and was stopped.")
+    assert text.startswith("Search stopped after 0.2 seconds. Try a narrower path.")
     assert time.monotonic() - began < 0.9
     assert started == []
 

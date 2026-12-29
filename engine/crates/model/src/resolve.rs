@@ -68,9 +68,9 @@
 //! A transition lies over the frames that [`Transition::handles`] gives about its cut, and there
 //! both of its clips are shown, each going on beyond its end with frames of its media. Over a
 //! transition of `length` frames, frame `i` of it is `(i + 1) / (length + 1)` of the way through
-//! it. A dissolve shows the left clip, and the right one over it as far into its opacity as the
-//! transition is through, so that the two are mixed with nothing of the tracks below showing
-//! through. A dip shows the left clip with a colour over it that comes up to opaque by the middle,
+//! it. A dissolve pairs the graded layers and interpolates their premultiplied colour and
+//! alpha before laying the pair over the lower tracks, which are hidden where both are opaque
+//! throughout. A dip shows the left clip with a colour over it that comes up to opaque by the middle,
 //! and then the right clip with the colour over it going away; the colour is a layer of its own,
 //! named by the transition. So a track shows two layers at most, at a transition.
 //!
@@ -213,6 +213,9 @@ pub struct Layer {
     /// How opaque it is, from 0 to 1: the opacity of the clip times its fades and the
     /// transition that it is in.
     pub opacity: f32,
+    /// On the incoming layer, the outgoing clip and incoming weight. Its opacity
+    /// includes this weight so an unavailable left side fades from clear.
+    pub dissolve: Option<(Id, f32)>,
     /// The picture of its media that the one of its content is mixed with, where its clip
     /// shows two (Frame Blend, Optical Flow) and the frame lies between them; none of any
     /// other layer.
@@ -406,8 +409,9 @@ fn across(
         TransitionKind::DipBlack => Rgba([0, 0, 0, 255]),
         TransitionKind::DipWhite => Rgba([255, 255, 255, 255]),
         TransitionKind::Dissolve | TransitionKind::Crossfade => {
-            layers.extend(layer(t, project, track, left, frame, (1.0, depth)));
-            layers.extend(layer(t, project, track, right, frame, (through, depth)));
+            let first = layer(t, project, track, left, frame, (1.0, depth));
+            let second = layer(t, project, track, right, frame, (through, depth));
+            dissolve(first, second, through, layers);
             return;
         }
         TransitionKind::SmoothCut => {
@@ -423,6 +427,7 @@ fn across(
     };
     layers.extend(layer(t, project, track, shown, frame, (1.0, depth)));
     layers.push(Layer {
+        dissolve: None,
         clip: transition.id.clone(),
         track: track.id.clone(),
         content: Content::Color { rgba: colour },
@@ -435,6 +440,23 @@ fn across(
         stabilize: None,
         morph: None,
     });
+}
+
+fn dissolve(
+    mut first: Option<Layer>,
+    mut second: Option<Layer>,
+    through: f64,
+    layers: &mut Vec<Layer>,
+) {
+    if let Some(left) = &mut first {
+        if let Some(right) = &mut second {
+            right.dissolve = Some((left.clip.clone(), unit(through)));
+        } else {
+            left.opacity *= unit(1.0 - through);
+        }
+    }
+    layers.extend(first);
+    layers.extend(second);
 }
 
 /// The layers of a Smooth Cut at `frame`, `through` of the way through it, on a timeline come
@@ -459,16 +481,21 @@ fn smooth_cut(
     ) {
         (Some(first), Some(second)) => (first, second),
         (first, second) => {
-            layers.extend(first);
-            layers.extend(second);
+            dissolve(first, second, through, layers);
             return;
         }
     };
     let settings = transition.smooth.unwrap_or(SmoothCut::DEFAULT);
     if settings.mode == SmoothMode::Faster {
         let cut = right.start;
-        first.content = picture_at(t, left, cut - 1).unwrap_or(first.content);
-        second.content = picture_at(t, right, cut).unwrap_or(second.content);
+        first.content = picture_at(t, project, left, cut - 1).unwrap_or(first.content);
+        second.content = picture_at(t, project, right, cut).unwrap_or(second.content);
+        for (target, clip, at) in [(&mut first, left, cut - 1), (&mut second, right, cut)] {
+            if let Some(frozen) = layer(t, project, track, clip, at, (1.0, depth)) {
+                target.stabilize = frozen.stabilize;
+                target.fusion = frozen.fusion;
+            }
+        }
     }
     let ends = match (&first.content, &second.content) {
         (
@@ -504,22 +531,42 @@ fn smooth_cut(
         first.blend = None;
         second.blend = None;
     }
-    layers.push(first);
-    layers.push(second);
+    dissolve(Some(first), Some(second), through, layers);
 }
 
 /// The picture of media that `clip`, a clip of timeline `t`, shows at `frame`: the one that the
 /// place of the frame is in, as Nearest shows it, beyond the ends of the clip too. None of a
 /// clip that is not of media.
-fn picture_at(t: &Timeline, clip: &Clip, frame: i64) -> Option<Content> {
+fn picture_at(t: &Timeline, project: &Project, clip: &Clip, frame: i64) -> Option<Content> {
     let Source::Media { media, source_in } = &clip.source else {
         return None;
     };
-    let tick = Reading::of(clip).tick(frame - clip.start, t.rate, source_in.scale);
+    let found = project.media.iter().find(|m| m.id == *media)?;
+    let tick = visible_tick(
+        &Reading::of(clip),
+        found,
+        frame - clip.start,
+        t.rate,
+        source_in.scale,
+    );
     Some(Content::Media {
         media: media.clone(),
         tick,
     })
+}
+
+fn visible_tick(reading: &Reading, media: &Media, k: i64, rate: Rate, scale: u32) -> i64 {
+    let duration = media.facts.duration;
+    if let Some(video) = media
+        .facts
+        .video
+        .as_ref()
+        .filter(|v| !v.still && duration.scale == scale)
+    {
+        reading.picture_tick(k, rate, video.rate, duration)
+    } else {
+        reading.tick(k, rate, scale)
+    }
 }
 
 /// A clip as it is seen at a frame, which may be beyond its ends at a transition, at `share` of
@@ -566,15 +613,19 @@ fn layer(
             held = crate::render_cache::held_with(project.cache, clip, found);
             // The place that the frame shows, as `span::source_tick` counts it.
             let reading = Reading::of(clip);
-            let mut tick = reading.tick(k, t.rate, source_in.scale);
-            if clip.retime_process.shows_two() {
+            let tick = if clip.retime_process.shows_two() {
                 let flow = clip.retime_process == RetimeProcess::OpticalFlow;
                 match second_picture(&reading, found, k, t.rate, source_in.scale, flow) {
                     // The place is where the picture after begins: that one is shown, alone.
-                    Some(second) if second.weight >= 1.0 => tick = second.tick,
-                    second => blend = second,
+                    Some(second) if second.weight >= 1.0 => second.tick,
+                    second => {
+                        blend = second;
+                        reading.tick(k, t.rate, source_in.scale)
+                    }
                 }
-            }
+            } else {
+                visible_tick(&reading, found, k, t.rate, source_in.scale)
+            };
             Content::Media {
                 media: media.clone(),
                 tick,
@@ -602,6 +653,7 @@ fn layer(
     let (placed, cropped) = (clip.transform.at(at), clip.crop.at(at));
     let stabilize = stabilize::transform_of(clip, project, t.rate, frame);
     Some(Layer {
+        dissolve: None,
         clip: clip.id.clone(),
         track: track.id.clone(),
         content,
@@ -1003,6 +1055,7 @@ pub struct AudioPiece {
     pub gain: Envelope,
     /// Its pan where it has keyframes.
     pans: Option<(SourceClock, AudioParam)>,
+    outer_pan: Option<(SourceClock, AudioParam, f32)>,
     /// Of a piece of a clip of another timeline: the clip of this timeline, cut from a track of
     /// it, that it sounds within. `clip` is then the clip of the other timeline, by its own id,
     /// whose media, speed, pan and channels it has; `track` is the track of this timeline that
@@ -1031,11 +1084,17 @@ impl AudioPiece {
     #[must_use]
     pub fn pan_at(&self, sample: i64) -> f32 {
         // The keys of a clip of another timeline are read at the sample of that timeline.
-        let sample = sample.saturating_sub(self.outer.as_ref().map_or(0, |outer| outer.shift));
-        match &self.pans {
-            Some((clock, keys)) => single(keys.value_at(clock.seconds(sample))),
-            None => self.pan,
-        }
+        let inner = sample.saturating_sub(self.outer.as_ref().map_or(0, |outer| outer.shift));
+        let base = match &self.pans {
+            Some((clock, keys)) => single(keys.value_at(clock.seconds(inner))),
+            None => self
+                .outer_pan
+                .as_ref()
+                .map_or(self.pan, |(_, _, fixed)| *fixed),
+        };
+        self.outer_pan.as_ref().map_or(base, |(clock, keys, _)| {
+            (base + single(keys.value_at(clock.seconds(sample)))).clamp(-1.0, 1.0)
+        })
     }
 }
 
@@ -1204,11 +1263,54 @@ fn pieces_deep(
                 pan,
                 gain: envelope(t, track, clip, known, start, end),
                 pans,
+                outer_pan: None,
                 outer: None,
             });
         }
     }
     pieces
+}
+/// Enabled nested sound clips that the mixer cannot map onto this timeline.
+/// The range is half-open in timeline frames, so export can inspect just its selection.
+#[must_use]
+pub fn unsupported_nested_audio(
+    timeline: &Timeline,
+    project: &Project,
+    from: i64,
+    to: i64,
+) -> Vec<Id> {
+    let mut missing = Vec::new();
+    for track in &timeline.tracks {
+        if track.kind != TrackKind::Audio || !track.enabled || track.audio.mute {
+            continue;
+        }
+        for clip in &track.clips {
+            if !clip.enabled || clip.start >= to || clip.end() <= from {
+                continue;
+            }
+            let Some((id, angle)) = clip.nested() else {
+                continue;
+            };
+            let Some(inner) = project.timelines.iter().find(|t| t.id == *id) else {
+                continue;
+            };
+            if !inner
+                .tracks
+                .iter()
+                .any(|t| t.id == *angle && t.enabled && t.kind == TrackKind::Audio)
+            {
+                continue;
+            }
+            if clip.retime.is_some()
+                || clip.reverse
+                || clip.speed.num != clip.speed.den
+                || inner.sample_rate != timeline.sample_rate
+            {
+                missing.push(clip.id.clone());
+            }
+        }
+    }
+    missing
 }
 
 /// The pieces of `clip`, a clip of track `track` of `t` cut from a track of another timeline
@@ -1293,7 +1395,17 @@ fn nested_pieces(
             source_start: piece.source_start,
             speed: piece.speed,
             reverse: piece.reverse,
-            pan: piece.pan,
+            pan: (piece.pan
+                + single(
+                    clip.pan
+                        .value_at(SourceClock::of(clip, t.rate, t.sample_rate).seconds(from)),
+                ))
+            .clamp(-1.0, 1.0),
+            outer_pan: Some((
+                SourceClock::of(clip, t.rate, t.sample_rate),
+                clip.pan.clone(),
+                piece.pan,
+            )),
             gain: envelope,
             pans: piece.pans,
             outer: Some(outer),
@@ -1397,6 +1509,7 @@ fn pieces_along(
             pan,
             gain: gain.drawn(from, to, Some((start, end))),
             pans: pans.clone(),
+            outer_pan: None,
             outer: None,
         });
     }
@@ -2580,27 +2693,24 @@ mod tests {
     fn a_place_that_has_come_to_the_next_picture_shows_that_picture_alone() {
         // c3 from the fourth picture of m1, which begins at tick 1843 (1843.2, rounded down),
         // at the speed of m1. At every fifth frame from its third, the tick is rounded down
-        // twice and is one before the picture that the place has come to begins: Nearest reads
-        // the picture before, and a clip that mixes two shows the one that the place is at.
+        // twice by naive tick arithmetic. Both Nearest and a clip that mixes two
+        // must show the picture beginning there, never its predecessor.
         let (nearest, mixed) = nearest_and_mixed(|c3| *c3.source_in_mut().unwrap() = at(1843));
         for k in 0..50 {
             let frame = 100 + k;
             let (was, now) = (one_layer(&nearest, frame), one_layer(&mixed, frame));
             let begins = PAL.ticks_of(3 + k, 15360);
             if k % 5 == 2 {
-                let before = Content::Media {
-                    media: "m1".into(),
-                    tick: begins - 1,
-                };
-                assert_eq!(was.content, before, "frame {frame}");
-                let content = Content::Media {
-                    media: "m1".into(),
-                    tick: begins,
-                };
-                assert_eq!(now, Layer { content, ..was }, "frame {frame}");
-            } else {
-                assert_eq!(now, was, "frame {frame}");
+                assert_eq!(
+                    was.content,
+                    Content::Media {
+                        media: "m1".into(),
+                        tick: begins,
+                    },
+                    "frame {frame}"
+                );
             }
+            assert_eq!(now, was, "frame {frame}");
         }
     }
 
@@ -2673,6 +2783,7 @@ mod tests {
                     pan,
                     gain: envelope(t, track, clip, None, start, end),
                     pans,
+                    outer_pan: None,
                     outer: None,
                 });
             }

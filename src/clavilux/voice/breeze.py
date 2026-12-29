@@ -29,7 +29,7 @@ WEIGHTS_REPOSITORY = "BreezeBlue/Breeze-TTS-2"
 WEIGHTS_REVISION = "3e28c5151381a722f1d8661b4118c298caa77aa4"
 WEIGHTS_BYTES = 7_690_000_000
 """About how many bytes the weights are: what the progress of their download is told against."""
-LICENCE_URL = "https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/main/LICENSE"
+LICENCE_URL = f"https://huggingface.co/BreezeBlue/Breeze-TTS-2/blob/{WEIGHTS_REVISION}/LICENSE"
 UV_VERSION = "0.13.13"
 UV_URL = (
     f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/"

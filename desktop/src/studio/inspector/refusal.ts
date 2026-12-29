@@ -15,18 +15,23 @@ export function refusalOf(error: unknown, words: Messages['hint']['studio'], ove
   const data = error instanceof EngineError && error.data && typeof error.data === 'object' ? error.data as { reason?: unknown; longest?: unknown; what?: unknown } : null;
   const reason = typeof data?.reason === 'string' ? data.reason : null;
   const sentences = words.edit;
-  const ofWhat = reason !== null && typeof data?.what === 'string' ? overrides[`${reason}:${data.what}`] : undefined;
+  const key = reason !== null && typeof data?.what === 'string' ? `${reason}:${data.what}` : null;
+  const ofWhat = key === null ? undefined : overrides[key] ??
+    (Object.hasOwn(sentences, key) ? sentences[key as keyof typeof sentences] : undefined);
+  const detail = error instanceof Error ? error.message.trim() : '';
+  const generic = reason === 'out_of_range' || reason === 'params' || reason === 'failed';
   const text = ofWhat ? ofWhat
     : reason !== null && overrides[reason] ? overrides[reason]!
-    : reason !== null && Object.hasOwn(sentences, reason) ? sentences[reason as keyof typeof sentences]
+    : reason !== null && Object.hasOwn(sentences, reason) ? sentences[reason as keyof typeof sentences] +
+      (generic && detail && detail !== sentences[reason as keyof typeof sentences] ? ` ${detail}` : '')
       : `${sentences.failed}${error instanceof Error ? ` ${error.message}` : ''}`;
   const longest = reason === 'no_handles' && typeof data?.longest === 'number' && data.longest > 0 ? data.longest : null;
   return { reason, text, longest };
 }
 
 /** The refusal in a line: its sentence, and the longest transition that fits after it. */
-export function refusalText(error: unknown, words: Messages['hint']['studio']): string {
-  const { text, longest } = refusalOf(error, words);
+export function refusalText(error: unknown, words: Messages['hint']['studio'], overrides?: Partial<Record<string, string>>): string {
+  const { text, longest } = refusalOf(error, words, overrides);
   if (longest === null) return text;
   const more = words.inspector.longest(longest);
   return /[。．]$/.test(text) ? `${text}${more}` : `${text} ${more}`;

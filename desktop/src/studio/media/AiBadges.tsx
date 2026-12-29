@@ -14,7 +14,7 @@
 import { memo, useState, type MouseEvent, type SyntheticEvent } from 'react';
 import { AudioWaveform, ChevronDown, CircleHelp, MessageSquareText, Music, Speech, VolumeX, type LucideIcon } from 'lucide-react';
 import { useWords } from '../../app/locale';
-import { PEOPLE_SOUND_CATEGORIES } from '../../messages/people';
+import { PEOPLE_SOUND_CATEGORIES, soundLabel } from '../../messages/people';
 import { applyAi, useAiShell } from '../ai/context';
 import type { Menu } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
@@ -33,9 +33,9 @@ const SOUND_ICONS: Readonly<Record<SoundCategory, LucideIcon>> = {
 };
 
 /** What a pointer resting on the class of a sound is told: its category, its subcategories, and that it was set by hand. */
-export function soundTitle(sound: SoundClass, category: string, byHand: string): string {
+export function soundTitle(sound: SoundClass, category: string, byHand: string, words: Readonly<Record<string, string>> = {}): string {
   const parts = [category];
-  if ((sound.labels?.length ?? 0) > 0) parts.push((sound.labels ?? []).join(', '));
+  if ((sound.labels?.length ?? 0) > 0) parts.push((sound.labels ?? []).map(name => soundLabel(name, words)).join(', '));
   if (sound.model === BY_HAND) parts.push(byHand);
   return parts.join(' · ');
 }
@@ -58,7 +58,7 @@ export function AiBadges({ media }: AiBadgesProps) {
   const stale = transcriptStale(media);
   const spoken = stale ? labels['Transcribed from another file'] : labels.Transcribed;
   const Icon = sound === undefined ? null : SOUND_ICONS[sound.category];
-  const heard = sound === undefined ? '' : soundTitle(sound, labels[PEOPLE_SOUND_CATEGORIES[sound.category]], labels['Set by hand']);
+  const heard = sound === undefined ? '' : soundTitle(sound, labels[PEOPLE_SOUND_CATEGORIES[sound.category]], labels['Set by hand'], labels);
   return <span className="ai-badges" data-media={media.id} data-test="ai-badges">
     {transcript !== undefined && <span className="ai-badge" role="img" aria-label={spoken} title={spoken} data-badge="transcript"
       data-stale={stale || undefined} data-test="ai-badge-transcript"><MessageSquareText size={12} aria-hidden="true" /></span>}
@@ -76,13 +76,13 @@ const kept = (event: SyntheticEvent) => event.stopPropagation();
  * keeps the keyboard, as the button that makes a proxy again does) that offers the five categories, the one in force checked.
  * Choosing another sets it by hand.
  */
-export const SoundCell = memo(function SoundCell({ media, said }: { media: Media; said: Said }) {
+export const SoundCell = memo(function SoundCell({ media, said, gridColumn }: { media: Media; said: Said; gridColumn?: number }) {
   const shell = useAiShell();
   const labels = useWords().label.studio.people;
   const [menu, setMenu] = useState<Menu | null>(null);
   const sound = media.ai?.sound;
   const text = soundCell(media, said);
-  const title = sound === undefined ? undefined : soundTitle(sound, text, labels['Set by hand']);
+  const title = sound === undefined ? undefined : soundTitle(sound, text, labels['Set by hand'], labels);
   const settable = shell !== null && hasSound(media);
   const setCategory = (category: SoundCategory) => {
     const ctx = shell?.now() ?? null;
@@ -99,7 +99,7 @@ export const SoundCell = memo(function SoundCell({ media, said }: { media: Media
       })),
     });
   };
-  return <span className="pool-cell pool-cell-sound" data-column="sound" title={title} data-test="pool-sound">
+  return <span className="pool-cell pool-cell-sound" data-column="sound" style={{ gridColumn }} title={title} data-test="pool-sound">
     <span className="pool-sound-word">{text}</span>
     {settable && <button type="button" className="pool-sound-choose" tabIndex={-1} aria-label={labels['Change Audio Category']}
       title={labels['Change Audio Category']} aria-haspopup="menu" aria-expanded={menu !== null} onClick={open} onDoubleClick={kept}

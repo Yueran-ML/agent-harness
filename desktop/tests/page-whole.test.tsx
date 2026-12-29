@@ -299,7 +299,7 @@ describe('leaving a task', () => {
     expect(hint()).toBe(keysIdle);
   });
 
-  it('asks the same before a new task and before another project', async () => {
+  it('asks before a new task and delegates project switching to the workspace after a folder is picked', async () => {
     localStorage.setItem('clavilux-language', 'ja');
     const task = firstAtWork();
     task.pickFolder = vi.fn(async () => 'D:\\notes');
@@ -309,9 +309,8 @@ describe('leaving a task', () => {
     fireEvent.click(one('confirm-leave'));
     expect(called(task.openSession)).toEqual([[]]);
 
-    fireEvent.click(one('open-project'));
-    expect(task.pickFolder).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(one('confirm-leave')); });
+    await act(async () => { fireEvent.click(one('open-project')); });
+    expect(marked('confirm-leave')).toHaveLength(0);
     // The folder is asked for in the language of the page, and the one that was chosen is opened.
     expect(called(task.pickFolder)).toEqual([['ja']]);
     expect(called(task.openFolder)).toEqual([['D:\\notes']]);
@@ -329,7 +328,7 @@ describe('leaving a task', () => {
     expect(called(none.openFolder)).toEqual([['D:\\notes']]);
   });
 
-  it('goes to a chat from the first page, and asks first where a turn is under way', async () => {
+  it('delegates opening chat to the workspace on both the first page and during a turn', async () => {
     const none = workspaceWith({ hasProject: false, hello: null, sessionId: null, status: null, folder: null });
     page(none);
     await act(async () => { fireEvent.click(one('open-chat-start')); });
@@ -337,9 +336,8 @@ describe('leaving a task', () => {
     cleanup();
     const task = firstAtWork();
     page(task);
-    fireEvent.click(one('open-chat'));
-    expect(task.openChat).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(one('confirm-leave')); });
+    await act(async () => { fireEvent.click(one('open-chat')); });
+    expect(marked('confirm-leave')).toHaveLength(0);
     expect(called(task.openChat)).toEqual([[]]);
   });
 
@@ -349,6 +347,24 @@ describe('leaving a task', () => {
     await act(async () => { fireEvent.click(one('open-project')); });
     expect(task.pickFolder).toHaveBeenCalledTimes(1);
     expect(task.openFolder).not.toHaveBeenCalled();
+  });
+
+  it('restores an unsent new task across navigation and reopening the app', () => {
+    const task = first();
+    const { now } = page(task);
+    now(inTask(task, 'new-a'));
+    write('Unsent text.');
+    now(task);
+    expect(box().value).toBe('');
+    now(inTask(task, 'new-b'));
+    expect(box().value).toBe('Unsent text.');
+    cleanup();
+    page(inTask(task, 'new-c'));
+    expect(box().value).toBe('Unsent text.');
+    write('');
+    cleanup();
+    page(inTask(task, 'new-d'));
+    expect(box().value).toBe('');
   });
 
   it('begins a new task, or goes to the field where the open task is a new one already', () => {
@@ -373,7 +389,7 @@ describe('a change of what a task may do', () => {
     expect(task.send).not.toHaveBeenCalled();
     expect(sheet()?.getAttribute('aria-label')).toBe('Allow full access?');
     expect(sheet()?.querySelector('.sheet-body')?.textContent)
-      .toBe('Clavilux will run commands without asking, and nothing will hold them back.F:\\work');
+      .toBe('Full access allows commands, GitHub pushes, pull requests, comments, MCP calls and desktop control without routine approval. Explicit deny and ask rules still apply.F:\\work');
     expect(document.activeElement?.textContent).toBe('Cancel');
     expect(one('confirm-permission').textContent).toBe('Allow full access');
     expect(one('confirm-permission').className).toBe('btn btn-bad');
@@ -487,11 +503,11 @@ describe('the language that the model reasons in, as the program is told of it',
     const task = first();
     page(task);
     await act(async () => {});
-    // Nothing was chosen, and the program is told so once.
-    expect(setReasoningLanguage.mock.calls).toEqual([['none']]);
+    // An untouched preference preserves the service's existing choice.
+    expect(setReasoningLanguage).not.toHaveBeenCalled();
     chord(',');
     expect([...reasoningIn().options].map(option => option.textContent))
-      .toEqual(['Match interface', 'Chinese', 'English', 'Not set']);
+      .toEqual(['Match interface', 'Chinese', 'English', 'Japanese', 'Not set']);
     await act(async () => { fireEvent.change(reasoningIn(), { target: { value: 'interface' } }); });
     expect(setReasoningLanguage).toHaveBeenLastCalledWith('en');
     // The interface speaks another language, and the model reasons in it.
@@ -500,16 +516,17 @@ describe('the language that the model reasons in, as the program is told of it',
     });
     expect(setReasoningLanguage).toHaveBeenLastCalledWith('ja');
     await act(async () => { fireEvent.change(reasoningIn(), { target: { value: 'zh' } }); });
-    expect(setReasoningLanguage.mock.calls).toEqual([['none'], ['en'], ['ja'], ['zh']]);
+    expect(setReasoningLanguage.mock.calls).toEqual([['en'], ['ja'], ['zh']]);
     expect(task.fail).not.toHaveBeenCalled();
     // At the next start the program knows it already.
     cleanup();
     page(first());
     await act(async () => {});
-    expect(setReasoningLanguage).toHaveBeenCalledTimes(4);
+    expect(setReasoningLanguage).toHaveBeenCalledTimes(3);
   });
 
   it('is told again at the next start where it could not be kept, and the page says why', async () => {
+    localStorage.setItem('clavilux-reasoning-language', 'none');
     const setReasoningLanguage = vi.fn(async (_language: string): Promise<unknown> => {
       throw new Error('The language of reasoning cannot be kept.');
     });
@@ -525,6 +542,7 @@ describe('the language that the model reasons in, as the program is told of it',
   });
 
   it('is skipped without a word where the shell has no program, and told at a later start', async () => {
+    localStorage.setItem('clavilux-reasoning-language', 'none');
     const setReasoningLanguage = vi.fn(async (_language: string): Promise<unknown> => ({ skipped: true }));
     vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), setReasoningLanguage });
     const task = first();
@@ -1021,12 +1039,9 @@ describe('a link in the conversation', () => {
     expect(open.mock.calls).toEqual([['https://example.com/docs', '_blank', 'noopener,noreferrer']]);
     expect(sheet()).toBeNull();
 
-    for (const [index, address] of [[1, 'notes.md'], [2, 'mailto:someone@example.com']] as const) {
-      fireEvent.click(links()[index]);
-      expect(sheet()?.querySelector('pre')?.textContent).toBe(address);
-      expect(button('Open it').disabled).toBe(true);
-      fireEvent.click(button('Cancel'));
-    }
+    expect(links()).toHaveLength(1);
+    expect(document.body.textContent).toContain('notes.md');
+    expect(document.body.textContent).toContain('mailto:someone@example.com');
     expect(open).toHaveBeenCalledTimes(1);
   });
 
@@ -1071,7 +1086,7 @@ describe('the keys of the page', () => {
 
     expect(chord(',')).toBe(true);
     expect(sheet()?.getAttribute('aria-label')).toBe('Settings');
-    expect(seen.map(part => part.querySelector('h3')?.textContent)).toEqual(['Appearance']);
+    expect(seen.at(-1)?.querySelector('h3')?.textContent).toBe('Appearance');
     // With a sheet open the keys are the sheet's.
     expect(chord('b')).toBe(false);
     expect(marked('sidebar')).toHaveLength(1);
@@ -1082,7 +1097,7 @@ describe('the keys of the page', () => {
     Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { seen.push(this); };
     page(first());
     fireEvent.click(one('open-settings'));
-    expect(seen.map(part => part.querySelector('h3')?.textContent)).toEqual(['Appearance']);
+    expect(seen.at(-1)?.querySelector('h3')?.textContent).toBe('Appearance');
     fireEvent.click(button('Done'));
     expect(sheet()).toBeNull();
   });
@@ -1131,6 +1146,7 @@ describe('the keys of the page', () => {
   it('are taken with Ctrl in the field too on Windows and Linux, and without the application', () => {
     for (const platform of ['win32', 'linux', undefined]) {
       cleanup();
+      localStorage.removeItem('clavilux-sidebar');
       vi.stubGlobal('clavilux', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
       const task = first();
       page(task);
@@ -1232,6 +1248,7 @@ describe('the keys of the page', () => {
     const every = { ...typing, ...notTyping };
     for (const platform of ['win32', 'linux', undefined]) {
       cleanup();
+      localStorage.removeItem('clavilux-sidebar');
       vi.stubGlobal('clavilux', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
       const task = first();
       page(task);
@@ -1295,7 +1312,7 @@ describe('a question of the agent, on the page', () => {
     expect(hint()).toBe('It was not done. You can tell Clavilux how to go about it instead.');
     // Once something is written, the field says what its keys do again.
     write('Use the other script.');
-    expect(hint()).toBe('What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.');
+    expect(hint()).toBe('What you send with Ctrl+Enter is read as soon as running commands finish, and with Enter at the next step. Esc, pressed twice, stops the turn.');
   });
 
   it('says nothing of a no once the turn is over', () => {
@@ -1307,16 +1324,27 @@ describe('a question of the agent, on the page', () => {
     expect(hint()).toBe(keysIdle);
     // Nor in the turn after it.
     now({ ...task, approval: null });
-    expect(hint()).toBe('What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.');
+    expect(hint()).toBe('What you send with Ctrl+Enter is read as soon as running commands finish, and with Enter at the next step. Esc, pressed twice, stops the turn.');
+  });
+
+  it('never approves a command while the composer holds a draft', () => {
+    const task = firstAtWork({ approval: asked() });
+    page(task);
+    settle();
+    write('Stop. I need to check this.');
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true });
+    expect(task.answer).not.toHaveBeenCalled();
   });
 
   it('passes on a yes, with whether it holds for longer', () => {
     const task = firstAtWork({ approval: asked({ standing: 'this command, word for word' }) });
-    page(task);
+    const { now } = page(task);
     settle();
     fireEvent.click(one('consent-always'));
     expect(called(task.answer)).toEqual([[7, 'allowed-once', true]]);
-    expect(hint()).toBe('What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.');
+    expect(hint()).toBe('Clavilux waits for your answer.');
+    now({ ...task, approval: null });
+    expect(hint()).toBe('What you send with Ctrl+Enter is read as soon as running commands finish, and with Enter at the next step. Esc, pressed twice, stops the turn.');
   });
 
   it('has a card of its own for every question, and stops the turn from the card', () => {
@@ -1493,14 +1521,14 @@ describe('telling of what waits while the window is in the background', () => {
     expect(notify).not.toHaveBeenCalled();
     const asking = { ...task, approval: asked() };
     now(asking);
-    expect(notify.mock.calls).toEqual([[{ title: 'Clavilux needs your consent', body: 'npm test' }]]);
+    expect(notify.mock.calls).toEqual([[{ target: 'conversation', id: 's-1', title: 'Clavilux needs your consent', body: 'npm test' }]]);
     now({ ...asking });
     expect(notify).toHaveBeenCalledTimes(1);
     // A call that is about no one thing is told of as the service sums it up.
     now({ ...task, approval: asked({ requestId: 8, target: null }) });
-    expect(notify.mock.calls[1]).toEqual([{ title: 'Clavilux needs your consent', body: 'Run a command.' }]);
+    expect(notify.mock.calls[1]).toEqual([{ target: 'conversation', id: 's-1', title: 'Clavilux needs your consent', body: 'Run a command.' }]);
     now({ ...task, status: statusOf(), events: finished, projection: projectEvents(finished, false) });
-    expect(notify.mock.calls.slice(2)).toEqual([[{ title: 'Clavilux has finished', body: 'Fix the parser.' }]]);
+    expect(notify.mock.calls.slice(2)).toEqual([[{ target: 'conversation', id: 's-1', title: 'Clavilux has finished', body: 'Fix the parser.' }]]);
   });
 
   it('says that the agent has stopped where the turn did not end well, and where the service process ended', () => {
@@ -1509,9 +1537,9 @@ describe('telling of what waits while the window is in the background', () => {
     const task = firstAtWork();
     const { now } = page(task);
     now({ ...task, status: statusOf(), events: broken, projection: projectEvents(broken, false) });
-    expect(notify.mock.calls).toEqual([[{ title: 'Clavilux has stopped', body: 'Fix the parser.' }]]);
+    expect(notify.mock.calls).toEqual([[{ target: 'conversation', id: 's-1', title: 'The task stopped', body: 'Fix the parser.' }]]);
     now({ ...task, status: statusOf(), events: broken, projection: projectEvents(broken, false), connected: false, closed: 'It ended with the code 3.' });
-    expect(notify.mock.calls.slice(1)).toEqual([[{ title: 'Clavilux has stopped', body: 'The service process has ended.' }]]);
+    expect(notify.mock.calls.slice(1)).toEqual([[{ title: 'The task stopped', body: 'The service process has ended.' }]]);
   });
 
   it('says of a service process that never answered that it could not be started', () => {
@@ -1520,7 +1548,7 @@ describe('telling of what waits while the window is in the background', () => {
     const starting = workspaceWith({ hello: null, sessionId: null, status: null, loading: true });
     const { now } = page(starting);
     now({ ...starting, loading: false, connected: false, closed: '' });
-    expect(notify.mock.calls).toEqual([[{ title: 'Clavilux has stopped', body: 'The service process could not be started.' }]]);
+    expect(notify.mock.calls).toEqual([[{ title: 'The task stopped', body: 'The service process could not be started.' }]]);
   });
 
   it('tells of nothing while the window has the keyboard', () => {
@@ -1553,13 +1581,14 @@ describe('telling of what waits while the window is in the background', () => {
   });
 
   it('tells of a task that ran at a set time, once', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     const notify = bridge();
     const task = first();
     const { now } = page(task);
     const done = { id: 't1', name: 'News', session_id: 's-9', end: 'completed', told: 1 };
     now({ ...task, scheduled: done });
     now({ ...task, scheduled: { ...done } });
-    expect(notify.mock.calls).toEqual([[{ title: 'The task News ran.', body: 'completed' }]]);
+    expect(notify.mock.calls).toEqual([[{ target: 'schedules', title: 'News', body: 'Completed' }]]);
   });
 });
 

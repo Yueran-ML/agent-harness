@@ -278,7 +278,7 @@ const ARROWS: Readonly<Partial<Record<string, readonly [number, number]>>> = {
  * liquify. While a tool is bound: `[` and `]` make it smaller and larger, and with Shift softer and harder; Esc cancels its stroke
  * (or puts it away) and Enter applies it; D gives it its colours again; Ctrl+D deselects, Ctrl+Shift+I inverts the selection and,
  * with a tool that selects, Ctrl+A selects all; Ctrl+J and Ctrl+Shift+J make a layer of the selection by copying and by cutting it,
- * Ctrl+Shift+C copies it merged where there is a clipboard of layers, and Ctrl+E merges the layer down; the arrows move the layer
+ * Ctrl+Alt+Shift+C copies it merged where there is a clipboard of layers, and Ctrl+E merges the layer down; the arrows move the layer
  * of the move tool by a pixel, ten with Shift. A key held down goes on only for a size, a hardness and a move. On a Mac ⌘ is held
  * in the place of Ctrl, as Photoshop there has it (⌘T, ⌘J, ⇧⌘J); elsewhere these keys stay with Ctrl alone.
  */
@@ -287,21 +287,19 @@ export function toolKey(key: Key, context: ToolKeyContext): ToolKeyCommand | nul
   const letter = /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() ?? (key.key.length === 1 ? key.key.toLowerCase() : '');
   const bound = context.bound;
   if (key.ctrl || key.meta) {
+    if (key.alt && key.shift && letter === 'c' && context.clipboard && !key.repeat) return { kind: 'copy', how: 'merged' };
     if (key.alt || key.repeat) return null;
     if (key.shift) {
       if (letter === 'x') return { kind: 'tool', tool: 'liquify' };
-      if (bound === null) return null;
       if (letter === 'i') return { kind: 'select', shape: 'invert' };
       if (letter === 'j') return { kind: 'copy', how: 'cut' };
-      if (letter === 'c') return context.clipboard ? { kind: 'copy', how: 'merged' } : null;
       return null;
     }
     if (letter === 't') return { kind: 'tool', tool: 'transform' };
-    if (bound === null) return null;
     if (letter === 'd') return { kind: 'select', shape: 'none' };
-    if (letter === 'a') return isSelectionTool(bound) ? { kind: 'select', shape: 'all' } : null;
+    if (letter === 'a') return bound !== null && isSelectionTool(bound) ? { kind: 'select', shape: 'all' } : null;
     if (letter === 'j') return { kind: 'copy', how: 'copy' };
-    if (letter === 'e') return { kind: 'merge' };
+    if (letter === 'e' && bound !== null) return { kind: 'merge' };
     return null;
   }
   if (key.alt) return null;

@@ -18,9 +18,9 @@ spec of an agent may name the steps of its own turns, and that number counts
 before the one of the config: a subagent is created with fewer steps than
 the conversation that delegates to it.
 
-A turn is not cut off in the middle of a step. The step that is under way
-when a limit is reached runs to its end, with its calls, and the next one
-does not begin.
+The budget does not cancel a step in progress. A tool can ask how much
+time remains when it actually runs, after permission checks and earlier
+calls. The shell uses this to leave time for the next step.
 
 The model is told of the steps before they run out, since it cannot count
 them itself: when a few are left, and when the step that begins is the last.
@@ -29,18 +29,37 @@ as context and is no word of the user. So it can save what it found and say
 what it did while it still has a step for it.
 """
 
+import math
 import time
 import weakref
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
 from clavilux.agent import CONTEXT_PREFIX, PRE_STEP, Reject, StepDecision, StepInfo
-from clavilux.kernel import Context, Next
+from clavilux.kernel import Context, Next, ServiceKey
 from clavilux.llm import TextBlock, Usage, UserMessage
-from clavilux.session import USAGE, Session, UserMessageEvent
+from clavilux.session import (
+    SESSION_EVENT,
+    USAGE,
+    Committed,
+    Session,
+    TurnEndEvent,
+    UserMessageEvent,
+)
 
-__all__ = ["STEPS_LEFT", "STEP_BUDGET", "TIME_BUDGET", "TOKEN_BUDGET", "Config", "apply", "name"]
+__all__ = [
+    "REMAINING",
+    "STEPS_LEFT",
+    "STEP_BUDGET",
+    "TIME_BUDGET",
+    "TIME_LEFT",
+    "TOKEN_BUDGET",
+    "Config",
+    "apply",
+    "name",
+]
 
 name = "turn-budget"
 
@@ -56,6 +75,12 @@ _now = time.monotonic
 
 STEPS_LEFT = CONTEXT_PREFIX + "steps-left"
 """The source of the message that tells the model how many steps its turn has left."""
+
+TIME_LEFT = CONTEXT_PREFIX + "time-left"
+"""The source of occasional reminders of the time left for this turn."""
+
+REMAINING = ServiceKey[Callable[[Session], float | None]]("turn-budget.remaining")
+"""Seconds left in the session's current turn, or None outside a timed turn."""
 
 _FEW = 5
 """How many steps are left, this one among them, when the model is first told."""
@@ -93,10 +118,10 @@ class Config(BaseModel):
 
     max_steps: int | None = Field(default=None, ge=1, strict=True)
     max_tokens: int | None = Field(default=None, ge=1, strict=True)
-    max_seconds: float | None = Field(default=None, gt=0)
+    max_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Begun:
     """Where a session stood when the turn that is running began.
 
@@ -104,11 +129,13 @@ class _Begun:
         turn: The number of the turn.
         tokens: What the session had cost by then.
         at: When the first step of the turn was asked about.
+        band: The last time reminder given, from the start to the final warning.
     """
 
     turn: int
     tokens: int
     at: float
+    band: int = 0
 
 
 def _tokens(usage: Usage) -> int:
@@ -130,6 +157,44 @@ class _Budget:
         self._config = config
         self._begun: weakref.WeakKeyDictionary[Session, _Begun] = weakref.WeakKeyDictionary()
 
+    def remaining(self, session: Session) -> float | None:
+        """Read the clock at the point of use, including time spent waiting."""
+        begun = self._begun.get(session)
+        seconds = self._config.max_seconds
+        if begun is None or seconds is None:
+            return None
+        return max(0.0, seconds - (_now() - begun.at))
+
+    def ended(self, committed: Committed) -> None:
+        """Do not impose an old turn's deadline on calls between turns."""
+        if isinstance(committed.event.data, TurnEndEvent):
+            self._begun.pop(committed.session, None)
+
+    def _tell_time(self, session: Session, total: float) -> None:
+        left = self.remaining(session)
+        if left is None:
+            return
+        # A long operation may cross several thresholds. Give only the latest one.
+        band = 1 + sum(left <= total * fraction for fraction in (0.5, 0.2, 0.05))
+        begun = self._begun[session]
+        if band <= begun.band:
+            return
+        begun.band = band
+        advice = (
+            "Save usable results now. Leave time for a focused check and your answer."
+            if band >= 3
+            else "Keep slow operations bounded. Save work before waiting on dependencies."
+        )
+        source = TIME_LEFT.removeprefix(CONTEXT_PREFIX)
+        shown = min(total, math.ceil(left)) if left >= 1 else round(left, 3)
+        framed = (
+            f'<context source="{source}">\n'
+            f"At this step about {shown:g} of {total:g} seconds remain in this turn. "
+            f"{advice}\n</context>"
+        )
+        message = UserMessage(content=(TextBlock(text=framed),))
+        session.append(UserMessageEvent(message=message, source=TIME_LEFT))
+
     async def before_a_step(
         self, info: StepInfo, proceed: Next[StepInfo, StepDecision]
     ) -> StepDecision:
@@ -138,6 +203,8 @@ class _Budget:
         if over is not None:
             # Nobody else is asked about a step that does not begin.
             return Reject(*over)
+        if self._config.max_seconds is not None:
+            self._tell_time(info.agent.session, self._config.max_seconds)
         steps = info.agent.spec.max_steps or self._config.max_steps
         told = None if steps is None else _steps_left(steps, info.step)
         if told is not None:
@@ -173,4 +240,8 @@ class _Budget:
 
 def apply(ctx: Context, config: Config) -> None:
     """Have every step asked about before it begins, and before anybody else is asked."""
-    ctx.on(PRE_STEP, _Budget(config).before_a_step, prepend=True)
+    budget = _Budget(config)
+    ctx.on(PRE_STEP, budget.before_a_step, prepend=True)
+    if config.max_seconds is not None:
+        ctx.provide(REMAINING, budget.remaining)
+        ctx.on(SESSION_EVENT, budget.ended)

@@ -151,7 +151,7 @@ pub fn assign(
     let parts = Arc::clone(&context.parts);
     require(&parts.ai)?;
     let vad = vad_of(context, media)?;
-    let mut sound = Sound::open(media, RATE, 1).map_err(|fault| unheard(&media.id, &fault))?;
+    let mut sound = Sound::speech(media, RATE).map_err(|fault| unheard(&media.id, &fault))?;
     let samples = samples_in(sound.duration_us());
     let probabilities = probabilities_of(&vad, samples.div_ceil(BLOCK), &media.id)?;
     let segments = silero::segments(&probabilities, &SPEECH_FOUND, samples);
@@ -446,9 +446,32 @@ fn assigned(
     let mut heard = known.clone();
     let mut moves: Vec<Moves> = vec![Vec::new(); known.len()];
     let mut of_window: Vec<Option<Id>> = vec![None; printed.windows.len()];
-    for cluster in clusters_of(&printed.prints, count) {
+    let clusters = clusters_of(&printed.prints, count);
+    let mut matches: Vec<_> = clusters
+        .iter()
+        .map(|c| nearest(&known, &c.centroid))
+        .collect();
+    if count.is_some() {
+        // A requested count denotes distinct speakers. For each known voice,
+        // reserve its name for the closest cluster and keep the others distinct.
+        for (voice, prior) in known.iter().enumerate() {
+            let best = matches
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| **m == Some(voice))
+                .map(|(i, _)| (i, cluster::cosine(&prior.centroid, &clusters[i].centroid)))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i);
+            for (i, matched) in matches.iter_mut().enumerate() {
+                if *matched == Some(voice) && Some(i) != best {
+                    *matched = None;
+                }
+            }
+        }
+    }
+    for (cluster, matched) in clusters.into_iter().zip(matches) {
         let windows = u32::try_from(cluster.windows.len()).unwrap_or(u32::MAX);
-        let speaker = if let Some(at) = nearest(&known, &cluster.centroid) {
+        let speaker = if let Some(at) = matched {
             moves[at].push((cluster.centroid.clone(), windows));
             known[at].speaker.clone()
         } else {
@@ -819,6 +842,46 @@ fn chosen<'p>(project: &'p Project, asked: Option<&[Id]>) -> Result<Vec<Chosen<'
     Ok(chosen)
 }
 
+fn retain_speakers(
+    pixels: &Store,
+    project: &Project,
+    chosen: &[Chosen<'_>],
+    made: &[Transcript],
+    speakers: &mut Vec<Speaker>,
+    voices: Option<&mut VoicePrints>,
+) -> Read {
+    // Unreadable transcripts may still reference a speaker. Keep the roster in that case.
+    let mut used: BTreeSet<Id> = made
+        .iter()
+        .flat_map(|text| &text.words)
+        .filter_map(|word| word.speaker.clone())
+        .collect();
+    let mut read_all = Vec::new();
+    let complete = project.media.iter().all(|media| {
+        if chosen.iter().any(|each| media.id == each.media.id) {
+            return true;
+        }
+        let Some(reference) = media.ai.transcript.as_ref() else {
+            return true;
+        };
+        read_all.push((media.id.clone(), reference.clone()));
+        let Ok(text) = transcript_at(pixels, &reference.digest) else {
+            return false;
+        };
+        used.extend(text.words.iter().filter_map(|word| word.speaker.clone()));
+        true
+    });
+    if complete {
+        speakers.retain(|speaker| !speaker.name.is_empty() || used.contains(&speaker.id));
+        if let Some(prints) = voices {
+            prints
+                .voices
+                .retain(|voice| speakers.iter().any(|s| s.id == voice.speaker));
+        }
+    }
+    read_all
+}
+
 /// The speakers of `chosen` given by [`assign`], one media after another, and what commits them:
 /// `set_project_ai {speakers, voices}` where they changed, then `set_media_ai {transcript}` of
 /// each media whose transcript changed, one step, applied only where the project's speakers and
@@ -833,10 +896,20 @@ fn detect(
     chosen: &[Chosen<'_>],
     count: Option<usize>,
 ) -> Result<JobOutcome, JobFailure> {
+    // Resolve every recording before the first expensive inference.
+    for each in chosen {
+        if context.cancelled() {
+            return Err(JobFailure::new(
+                "cancelled",
+                "speaker detection was cancelled",
+            ));
+        }
+        Sound::speech(each.media, RATE).map_err(|fault| unheard(&each.media.path, &fault))?;
+    }
     let mut speakers = project.ai.speakers.clone();
     let mut voices = voices_of(pixels, project)?;
     let mut made = Vec::with_capacity(chosen.len());
-    for each in chosen {
+    for (index, each) in chosen.iter().enumerate() {
         let transcript = transcript_at(pixels, &each.read.digest).map_err(|message| {
             JobFailure::new(
                 "no_transcript",
@@ -846,13 +919,19 @@ fn detect(
                 ),
             )
         })?;
-        let assigned = assign(
-            context,
-            each.media,
-            &transcript,
-            &speakers,
-            voices.as_ref(),
-            count,
+        let assigned = context.portion(
+            share(index, chosen.len()),
+            share(index + 1, chosen.len()),
+            |job| {
+                assign(
+                    job,
+                    each.media,
+                    &transcript,
+                    &speakers,
+                    voices.as_ref(),
+                    count,
+                )
+            },
         )?;
         speakers = assigned.speakers;
         voices = Some(assigned.voices);
@@ -865,6 +944,14 @@ fn detect(
             "no speech was heard over the words of the media",
         ));
     }
+    let mut read = retain_speakers(
+        pixels,
+        project,
+        chosen,
+        &made,
+        &mut speakers,
+        voices.as_mut(),
+    );
     tell(context, WRITING, 0.0);
     let voices = voices
         .filter(|prints| !prints.voices.is_empty())
@@ -874,7 +961,6 @@ fn detect(
     let mut changes: Vec<Value> = project_change(project, &speakers, voices.as_deref())
         .into_iter()
         .collect();
-    let mut read = Vec::with_capacity(chosen.len());
     for (each, transcript) in chosen.iter().zip(&made) {
         let digest = analyses::put(pixels, transcript).map_err(|fault| {
             unwritten(
@@ -1060,7 +1146,7 @@ fn model_failure(error: &InferError) -> JobFailure {
     JobFailure {
         reason,
         message: format!("{MODEL}: {error}"),
-        result: (reason == "model").then(|| json!({ "model": MODEL })),
+        result: (reason != "cancelled").then(|| json!({ "model": MODEL })),
     }
 }
 
@@ -1655,7 +1741,7 @@ mod tests {
         };
         assert_eq!(
             refused(InferError::Run("broken".to_owned())),
-            Some(("model", Some(json!({"model": "campplus_zh_en"}))))
+            Some(("model_run", Some(json!({"model": "campplus_zh_en"}))))
         );
         assert_eq!(refused(InferError::Cancelled), Some(("cancelled", None)));
     }

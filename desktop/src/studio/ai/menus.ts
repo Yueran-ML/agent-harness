@@ -21,7 +21,7 @@ import {
   transcribeMissing,
 } from './actions/speech';
 
-/** A Track Category of a track of sound, or none. */
+/** A Track Category of a audio track, or none. */
 type Category = 'dialogue' | 'music' | 'effects' | 'other' | null;
 /** The categories in the order of the header's menu, None last. */
 const CATEGORIES: readonly Category[] = ['dialogue', 'music', 'effects', 'other', null];
@@ -48,24 +48,25 @@ function timelineOf(project: Project, id: string): Timeline | undefined {
   return project.timelines.find(each => each.id === id);
 }
 
-/** The clips chosen on a timeline that lie on tracks of sound, in the order chosen. */
+/** The selected clips on a timeline that lie on tracks of sound, in the order chosen. */
 export function soundClipsOf(timeline: Timeline, selection: readonly string[]): string[] {
   const locations = clipLocations(timeline);
   return selection.filter(id => locations.get(id)?.track.kind === 'audio');
 }
 
 /** The media that clips of a timeline are cut from (all of its clips where none is named), each once, in the order of the project. */
+import { sourceMediaIds } from '../timeline/NestedSound';
 function mediaOfClips(project: Project, timeline: Timeline, clips: readonly string[] | null): Media[] {
   const locations = clipLocations(timeline);
   const used = new Set<string>();
   for (const [id, { clip }] of locations) {
-    if ((clips === null || clips.includes(id)) && clip.source.kind === 'media') used.add(clip.source.media);
+    if (clips === null || clips.includes(id)) for (const media of sourceMediaIds(project, clip, timeline.rate)) used.add(media);
   }
   return project.media.filter(each => used.has(each.id));
 }
 
 /**
- * The items of the AI Tools submenu of the media pool's right click, on the media chosen (Reference Manual 20, pp. 413–415, 848): Audio
+ * The items of the AI Tools submenu of the media pool's right click, on the selected media (Reference Manual 20, pp. 413–415, 848): Audio
  * Transcription (Transcribe, Clear Transcription, Open Transcription, Speaker Detection), Analyze clips for people, Audio
  * Classification (Analyze, Clear Classification), Detect Music Beats, Create New Timeline Using IntelliScript, Scene Cut Detector and
  * People. None where the project has none of the media.
@@ -98,8 +99,8 @@ export function poolAiItems(ctx: AiContext, chosen: readonly string[], labels: V
 }
 
 /**
- * The items of the Edit page's Timeline > AI Tools, and of the Cut page's Timeline Actions, on a timeline and the clips chosen on it:
- * Audio Transcription (Transcribe the media of the clips chosen, else of the timeline; Transcribe Missing Clips; Open Transcription of
+ * The items of the Edit page's Timeline > AI Tools, and of the Cut page's Timeline Actions, on a timeline and the selected clips on it:
+ * Audio Transcription (Transcribe the media of the selected clips, else of the timeline; Transcribe Missing Clips; Open Transcription of
  * the timeline; Speaker Detection), Create Subtitles from Audio, Import Subtitles, Detect Scene Cuts, Remove Silence and AI
  * Checkerboard to New Tracks of the clips of sound chosen, Detect Music Beats of their media, and Multicam SmartSwitch where the one
  * clip chosen is of a multicam clip. None where the project has no such timeline. The page's In and Out points (`marks`), where it
@@ -133,10 +134,10 @@ export function timelineAiItems(
 }
 
 /**
- * The items of the Fairlight page's IntelliCut and AI tools, on a timeline and the clips chosen on it (Reference Manual 20, pp.
+ * The items of the Fairlight page's IntelliCut and AI tools, on a timeline and the selected clips on it (Reference Manual 20, pp.
  * 3791–3793): IntelliCut (Remove Silence, AI Checkerboard to New Tracks) of the clips of sound chosen, the AI Audio Assistant of the
  * timeline, the Dialogue Matcher of the clips of sound chosen, Detect Music Beats of their media, and Voiceover, which speaks a text
- * with Breeze TTS 2 and places it on the track of sound chosen (`track`, else that of the first clip of sound chosen) or a new one.
+ * with Breeze TTS 2 and places it on the audio track chosen (`track`, else that of the first clip of sound chosen) or a new one.
  * None where the project has no such timeline. The page's In and Out points (`marks`), where it gives them, are what the Checkerboard
  * works on from In to Out.
  */
@@ -183,14 +184,14 @@ export function clipSoundAiItems(ctx: AiContext, timeline: string, clip: string,
   return [{ id: 'ai-beats', label: labels['Detect Music Beats'], disabled: media.length === 0, run: () => detectBeats(ctx, media) }];
 }
 
-/** The track of sound of a timeline, by its id. */
+/** The audio track of a timeline, by its id. */
 function soundTrackOf(timeline: Timeline, id: string): ClipTrack | undefined {
   const track = timeline.tracks.find(each => each.id === id);
   return track?.kind === 'audio' ? track : undefined;
 }
 
 /**
- * The Track Category items of the header of a track of sound (spec §15.6 and §17.6): Dialogue, Music, Effects, Other and None, the
+ * The Track Category items of the header of a audio track (spec §15.6 and §17.6): Dialogue, Music, Effects, Other and None, the
  * one in force checked; choosing another sets it, as one step. None for a track that is not of sound.
  */
 export function trackAiItems(ctx: AiContext, timeline: string, track: string, labels: VideoAiLabels = videoAiLabelsEn): MenuItem[] {

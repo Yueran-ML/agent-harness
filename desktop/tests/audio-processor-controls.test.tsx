@@ -15,9 +15,11 @@ it('uses Alt and Shift tenth precision, absolute input, reset and cancel', () =>
   fireEvent.pointerCancel(knob); expect(cancel).toHaveBeenCalled();
   fireEvent.pointerDown(knob, { button: 0, clientY: 100 }); fireEvent.pointerMove(knob, { clientY: 90, shiftKey: true }); expect(change).toHaveBeenLastCalledWith(1);
   fireEvent.pointerUp(knob); fireEvent.doubleClick(screen.getByText('Trim')); expect(commit).toHaveBeenLastCalledWith(0);
-  const input = screen.getByRole('spinbutton'); fireEvent.change(input, { target: { value: '7.25' } }); fireEvent.keyDown(input, { key: 'Enter' }); expect(commit).toHaveBeenLastCalledWith(7.25);
+  const input = screen.getByRole('spinbutton'); input.focus(); fireEvent.change(input, { target: { value: '7.25' } }); fireEvent.keyDown(input, { key: 'Enter' }); expect(commit).toHaveBeenLastCalledWith(7.25);
   fireEvent.change(input, { target: { value: '14' } }); fireEvent.keyDown(input, { key: 'Escape' }); expect(commit).toHaveBeenCalledTimes(2);
-  fireEvent.keyDown(input, { key: 'ArrowUp', altKey: true }); expect(commit).toHaveBeenLastCalledWith(.1);
+  input.focus();
+  fireEvent.keyDown(input, { key: 'ArrowUp', altKey: true }); expect(change).toHaveBeenLastCalledWith(.1);
+  fireEvent.keyUp(input, { key: 'ArrowUp' }); expect(commit).toHaveBeenCalledTimes(2);
   fireEvent.pointerDown(input, { button: 0, clientX: 100 }); fireEvent.pointerMove(input, { clientX: 120, altKey: true });
   expect(change).toHaveBeenLastCalledWith(2); fireEvent.pointerUp(input);
 });

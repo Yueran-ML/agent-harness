@@ -284,12 +284,24 @@ class Telling:
     owners: Mapping[tuple[str, int], str]
     silent: tuple[tuple[str, str], ...]
     digest: str
+    occupied: tuple[tuple[str, int, int], ...] = ()
+
+    def crosses_clip(self, start: int, end: int, left: int, right: int) -> bool:
+        """Do not cut through an intervening clip merely because it has no words."""
+        edges = {self.parts[left].clip.id, self.parts[right].clip.id}
+        return any(
+            clip not in edges and start < stop and end > first
+            for clip, first, stop in self.occupied
+        )
 
     def pause_after(self, place: int) -> int | None:
         """How long the pause after a line is, in microseconds, up to the next line."""
         if place + 1 >= len(self.parts):
             return None
-        frames = self.parts[place + 1].first - self.parts[place].end
+        before, after = self.parts[place].end, self.parts[place + 1].first
+        if self.crosses_clip(before, after, place, place + 1):
+            return None
+        frames = after - before
         return frames * self.rate.den * 1_000_000 // self.rate.num
 
 
@@ -345,7 +357,7 @@ def dialogue_track(timeline: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _track(timeline: Mapping[str, Any], track: str) -> dict[str, Any]:
+def track_of(timeline: Mapping[str, Any], track: str) -> dict[str, Any]:
     for one in _tracks(timeline):
         if one.get("id") == track:
             if one.get("kind") not in ("audio", "video"):
@@ -524,6 +536,13 @@ def telling(
     owners, said = _speech(media, transcripts, rate)
     parts: list[Part] = []
     silent: list[tuple[str, str]] = []
+    occupied: list[tuple[str, int, int]] = []
+    for entry in found.get("clips", []):
+        start = int(entry["start"])
+        occupied.append((str(entry["id"]), start, start + int(entry["length"])))
+        source: dict[str, Any] = entry.get("source") or {}
+        if source.get("kind") == "nested":
+            silent.append((str(entry["id"]), f"nested timeline {source.get('timeline', '')}"))
     for clip in media:
         transcript = transcripts.get(clip.media)
         if transcript is None:
@@ -546,6 +565,7 @@ def telling(
         parts=tuple(parts),
         owners=owners,
         silent=tuple(silent),
+        occupied=tuple(occupied),
         digest=_digest(timeline, track, media, transcripts),
     )
 
@@ -556,7 +576,7 @@ def _read(timeline: Mapping[str, Any], track: str) -> tuple[dict[str, Any], Rate
     Raises:
         StoryError: There is no such track, or it holds subtitles, or a clip of it cannot be read.
     """
-    found = _track(timeline, track)
+    found = track_of(timeline, track)
     try:
         rate = Rate.model_validate(timeline.get("rate"))
         clips = [placed(one) for one in found.get("clips", [])]

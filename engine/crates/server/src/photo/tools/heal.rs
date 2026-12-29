@@ -852,6 +852,19 @@ impl Healing {
     ///
     /// # Errors
     /// The pixels cannot be drawn or read.
+    pub(super) fn source_only(
+        pixels: &mut dyn Pixels,
+        rect: Rect,
+        mask: Plane<u8>,
+        offset: (i64, i64),
+    ) -> Result<Patch, ToolRefusal> {
+        Ok(Patch {
+            origin: (rect.x0, rect.y0),
+            pixels: pixels.shifted(rect, offset)?,
+            mask,
+        })
+    }
+
     pub(super) fn read(
         pixels: &mut dyn Pixels,
         rect: Rect,
@@ -881,6 +894,7 @@ impl Healing {
 
     /// S laid by M, uncorrected: what a stroke shows while it is drawn.
     #[must_use]
+    #[cfg(test)]
     pub(super) fn previewed(self) -> Patch {
         Patch {
             origin: (self.rect.x0, self.rect.y0),
@@ -1214,7 +1228,7 @@ impl Sourced {
         if event.alt {
             self.source = Some(at);
             self.kept = None;
-            return Ok(Changed::Marks);
+            return Ok(Changed::Source(self.source));
         }
         if self.stroke.is_some() {
             return Ok(Changed::Nothing);
@@ -1272,7 +1286,12 @@ impl Sourced {
         let Some(unshown) = stroke.unshown.filter(|_| due) else {
             return Ok(Changed::Marks);
         };
-        let rect = grown(unshown, 1, stroke.picture);
+        // Recompute the accumulated stroke against its original layer, including prior dabs.
+        let rect = grown(
+            stroke.coverage.bounds().unwrap_or(unshown),
+            1,
+            stroke.picture,
+        );
         let patch = {
             let mut parts = StackParts {
                 store: context.store.as_ref(),
@@ -1291,7 +1310,7 @@ impl Sourced {
         };
         let shown = Shown {
             photo: &self.photo,
-            pending: &stroke.pending,
+            pending: &stroke.base,
             chosen: self.chosen.as_deref(),
             name: &self.name,
         };
@@ -1370,7 +1389,7 @@ fn shown_patch(
     rect: Rect,
 ) -> Result<Patch, ToolRefusal> {
     match laying {
-        Laying::Healed => Ok(Healing::read(pixels, rect, coverage.mask(rect), offset)?.previewed()),
+        Laying::Healed => Healing::source_only(pixels, rect, coverage.mask(rect), offset),
         Laying::Copied { opacity, .. } => {
             super::clone::copied(pixels, coverage, offset, opacity, rect)
         }
@@ -1419,9 +1438,12 @@ impl Tool for Sourced {
             PointerKind::Down if pressed(event) => self.down(context, event, at),
             PointerKind::Move => self.moved(context, at),
             PointerKind::Up | PointerKind::Cancel if ends(event) => Ok(self.up(context, at)),
-            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
-                Ok(Changed::Marks)
-            }
+            PointerKind::Down
+            | PointerKind::Up
+            | PointerKind::Cancel
+            | PointerKind::Wheel
+            | PointerKind::Leave
+            | PointerKind::Discard => Ok(Changed::Marks),
         }
     }
 
@@ -1451,7 +1473,7 @@ impl Tool for Sourced {
             Action::ClearSource => {
                 self.source = None;
                 self.kept = None;
-                Changed::Marks
+                Changed::Source(None)
             }
             Action::Reset => {
                 self.source = None;

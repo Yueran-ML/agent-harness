@@ -234,6 +234,7 @@ async def test_list_get_and_watch_return_the_exact_saved_run_shapes(rig: Rig) ->
         "log": list(lines),
         "script": source,
         "args": args,
+        "result_preview": '{\n  "input": [\n    1,\n    2\n  ]\n}',
     }
     assert args == {"input": [1, 2]}
     assert lines[-1].endswith(" first")
@@ -451,11 +452,11 @@ async def test_workflow_listing_does_not_block_the_conversation_wire(
     original = Workflows.listed
 
     async def delayed(
-        self: Workflows, cwd: Path, *, superseded: bool = False
+        self: Workflows, cwd: Path, *, superseded: bool = False, archived: bool = False
     ) -> tuple[RunSummary, ...]:
         began.set()
         await release.wait()
-        return await original(self, cwd, superseded=superseded)
+        return await original(self, cwd, superseded=superseded, archived=archived)
 
     monkeypatch.setattr(Workflows, "listed", delayed)
     request = rig.served.far.ask("workflow/list")
@@ -634,6 +635,7 @@ async def test_workflow_questions_use_the_child_identity_and_only_explicit_run_r
         "tool": "shell",
         "summary": "shell: inspect",
         "reason": "The command requires permission.",
+        "risks": [],
         "target": "inspect",
         "standing": None,
         "run_id": run.id,
@@ -989,8 +991,10 @@ class FakeWorkflows:
         # No conversation began these runs: one that the window leaves is put away as before.
         return ()
 
-    async def listed(self, cwd: Path, *, superseded: bool = False) -> tuple[RunSummary, ...]:
-        self._called("listed", cwd, superseded)
+    async def listed(
+        self, cwd: Path, *, superseded: bool = False, archived: bool = False
+    ) -> tuple[RunSummary, ...]:
+        self._called("listed", cwd, superseded, archived)
         return (self.summary,)
 
     async def detail(
@@ -998,6 +1002,10 @@ class FakeWorkflows:
     ) -> tuple[RunSummary, tuple[AgentRow, ...], tuple[str, ...], str, JsonValue]:
         self._called("detail", cwd, run_id)
         return self.summary, (), ("12:00:00 one line",), "return 1", {"input": [1]}
+
+    async def result_preview(self, cwd: Path, run_id: str) -> str:
+        self._called("result_preview", cwd, run_id)
+        return "1"
 
     def stop(self, run_id: str) -> None:
         self._called("stop", run_id)
@@ -1112,6 +1120,7 @@ async def test_each_method_gives_the_service_what_was_asked_and_answers_its_shap
         "log": ["12:00:00 one line"],
         "script": "return 1",
         "args": {"input": [1]},
+        "result_preview": "1",
     }
     assert await far.result("workflow/watch", {"run_ids": [id, MISSING]}) == {}
     assert await far.result("workflow/pause", {"run_id": id}) == {}
@@ -1120,8 +1129,9 @@ async def test_each_method_gives_the_service_what_was_asked_and_answers_its_shap
     assert await far.result("workflow/skip", {"run_id": id, "key": "v1:a#1"}) == {}
     assert await far.result("workflow/stop", {"run_id": id}) == {}
     assert fake.calls == [
-        ("listed", (cwd, True)),
+        ("listed", (cwd, True, False)),
         ("detail", (cwd, id)),
+        ("result_preview", (cwd, id)),
         ("pause", (id,)),
         ("proceed", (id, {"USD": 5.0})),
         ("proceed", (id, None)),

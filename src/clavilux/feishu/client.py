@@ -27,7 +27,7 @@ import httpx
 import clavilux
 from clavilux.feishu.app import FeishuError, Host
 from clavilux.llm.credentials import spellings
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 
 __all__ = ["AGAIN", "TOKEN", "Feishu", "field"]
 
@@ -106,7 +106,7 @@ class Feishu:
             timeout=httpx.Timeout(10.0, read=60.0),
             headers={"User-Agent": f"Clavilux/{clavilux.__version__}"},
             transport=transport,
-            proxy=None if transport is not None else proxy_for(host.api, env),
+            **http_options(host.api, env, transport),
         )
 
     async def aclose(self) -> None:

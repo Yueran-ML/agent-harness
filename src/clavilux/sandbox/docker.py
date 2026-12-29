@@ -159,9 +159,6 @@ _REMOVE_SECONDS = 30.0
 _KEEPER_SECONDS = 10.0
 """How long what kept a container is waited for once the container is let go."""
 
-_PROXY_LOOK_SECONDS = 0.1
-"""How long is waited between two looks at whether the proxy of a container listens."""
-
 _LOOK_SECONDS = 5.0
 """How often the containers are looked through for those that nobody needs."""
 
@@ -1302,12 +1299,22 @@ def called(
 
 def network_made(program: str, name: str) -> list[str]:
     """Return the command that makes the network of a container, which has no way out."""
-    return [program, "network", "create", "--internal", "--label", "clavilux=1", f"{name}-net"]
+    return [
+        program,
+        "network",
+        "create",
+        "--internal",
+        "--label",
+        "clavilux=1",
+        "--label",
+        "clavilux.private-network=1",
+        f"{name}-net",
+    ]
 
 
 def proxy_started(program: str, config: DockerConfig, name: str) -> list[str]:
     """Return the command that starts the proxy of a container, in the usual network."""
-    argv = [program, "run", "--detach", "--rm", "--pull", "never", "--init"]
+    argv = [program, "run", "--interactive", "--rm", "--pull", "never", "--init"]
     argv += ["--name", f"{name}-proxy", "--label", "clavilux=1", "--network", "bridge"]
     argv += ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64"]
     program_text = Path(proxy.__file__).read_text(encoding="utf-8")
@@ -1320,11 +1327,6 @@ def proxy_started(program: str, config: DockerConfig, name: str) -> list[str]:
         program_text,
         *config.allowed_hosts,
     ]
-
-
-def proxy_said(program: str, name: str) -> list[str]:
-    """Return the command that reads what the proxy of a container has said so far."""
-    return [program, "logs", f"{name}-proxy"]
 
 
 def proxy_joined(program: str, name: str) -> list[str]:
@@ -1504,6 +1506,7 @@ class _Kept:
     used: float
     doubt: str | None = None
     keeper: asyncio.subprocess.Process | None = None
+    proxy_process: asyncio.subprocess.Process | None = None
     gone: bool = False
     never: bool = False
     leaving: asyncio.Future[bool] | None = None
@@ -1537,6 +1540,8 @@ class Docker:
         # By the session itself, not by its name: a session is named within its working
         # directory, and two directories may each have a session of the same name.
         self._kept: dict[Session, _Kept] = {}
+        self._replaced: weakref.WeakKeyDictionary[Session, str] = weakref.WeakKeyDictionary()
+        self._networks_checked = False
         self._starting: dict[Session, asyncio.Future[_Kept]] = {}
         self._turns: weakref.WeakKeyDictionary[Session, asyncio.Lock] = weakref.WeakKeyDictionary()
         self._engine: Engine | None = None
@@ -1554,13 +1559,17 @@ class Docker:
 
         Fully, unless a container has a network, which lets a command send
         away what it reads, or the container of the session was found to
-        leave a door open. Before a session has a container nothing has been
-        found: what is said then is what the config promises. Between two
+        leave a door open. Before the first mount, Windows aliases are
+        unchecked, so the hold there is partial. On other systems the
+        configuration determines the initial hold. Between two
         containers it is what the last one showed, which the next one is
         likely to show as well. A session that was said to be held fully
         until then would have its next command let through and turned back.
         """
         container = self._kept.get(session)
+        if container is None and sys.platform == "win32" and session not in self._found:
+            # Before the first mount is checked, its protected names can have Windows aliases.
+            return "partial"
         if container is None and self._found.get(session) is not None:
             return "partial"
         return self._hold(container)
@@ -1628,9 +1637,17 @@ class Docker:
                 # that is being let go is off them, and they would say what holds before
                 # a container is made.
                 raise held_less_well(container.doubt)
-            return await self._ran(
+            why = self._replaced.pop(session, None)
+            result = await self._ran(
                 container, argv, stdin, timeout_seconds, overflow, max_overflow_bytes
             )
+            if why:
+                message = (
+                    f"New container because {why}. Installs outside the working directory "
+                    "from the previous container are gone."
+                )
+                return replace(result, notes=(*result.notes, message))
+            return result
 
     async def ready(self, cwd: Path) -> Engine:
         """See whether a command of a working directory could run, without making a container.
@@ -1660,6 +1677,16 @@ class Docker:
             raise SandboxUnavailableError(
                 f"the Docker engine could not say whether it has the image {image}: {_first(wrote)}"
             )
+        if self._config.network == "allowed" and self._config.proxy_image != image:
+            proxy_image = self._config.proxy_image
+            answer = await self._docker(
+                [program, "image", "inspect", "--format", "{{.Id}}", proxy_image], _ASK_SECONDS
+            )
+            if answer.exit_code != 0:
+                raise SandboxUnavailableError(
+                    f"Proxy image {proxy_image} unavailable. Run docker pull {proxy_image}. "
+                    f"{_first(answer.error_output or answer.output)}"
+                )
         return engine
 
     async def close(self) -> None:
@@ -1836,9 +1863,25 @@ class Docker:
             SandboxUnavailableError: Either could not be made.
         """
         program, name = container.program, container.name
+        if not self._networks_checked:
+            self._networks_checked = True
+            # Docker only prunes unused networks. Restrict cleanup to old, app-owned ones.
+            with contextlib.suppress(SandboxUnavailableError):
+                await self._docker(
+                    [
+                        program,
+                        "network",
+                        "prune",
+                        "--force",
+                        "--filter",
+                        "label=clavilux.private-network=1",
+                        "--filter",
+                        "until=24h",
+                    ],
+                    _REMOVE_SECONDS,
+                )
         steps = (
             ("its network", network_made(program, name)),
-            ("its proxy", proxy_started(program, self._config, name)),
             ("the way of its proxy into its network", proxy_joined(program, name)),
         )
         container.fenced = True
@@ -1849,37 +1892,44 @@ class Docker:
                     f"{what} could not be made for the container: "
                     f"{_first(done.error_output or done.output)}"
                 )
-        await self._listening(container)
+            if container.proxy_process is None:
+                try:
+                    process_ = container.proxy_process = await asyncio.create_subprocess_exec(
+                        *proxy_started(program, self._config, name),
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        cwd=tempfile.gettempdir(),
+                        env=process.cleaned(os.environ),
+                        **_APART,
+                    )
+                    await self._listening(process_)
+                except OSError as error:
+                    raise SandboxUnavailableError(f"Proxy startup failed: {error}") from error
 
-    async def _listening(self, container: _Kept) -> None:
-        """Wait for the proxy of a container to say that it listens.
-
-        Docker has started it by now, but Python may not yet have begun to listen in it.
-
-        Raises:
-            SandboxUnavailableError: It ended first, or did not say so in time.
-        """
+    async def _listening(self, process_: asyncio.subprocess.Process) -> None:
+        """Wait for an attached proxy's ready line before connecting the private network."""
+        assert process_.stdout is not None
         seconds = self._config.start_timeout_seconds
-        loop = asyncio.get_running_loop()
-        until = loop.time() + seconds
-        while True:
-            done = await self._docker(
-                proxy_said(container.program, container.name), max(until - loop.time(), 1.0)
-            )
-            if done.exit_code not in (0, None):
-                raise SandboxUnavailableError(
-                    "the proxy of the container ended before it listened: "
-                    f"{_first(done.error_output or done.output)}"
-                )
-            if proxy.LISTENING in done.output.splitlines():
-                return
-            if done.timed_out or loop.time() >= until:
-                said = done.error_output.strip() or done.output.strip()
-                raise SandboxUnavailableError(
-                    f"the proxy of the container did not listen within {seconds:g} seconds"
-                    + (f": {_first(said)}" if said else "")
-                )
-            await asyncio.sleep(_PROXY_LOOK_SECONDS)
+        detail = ""
+        try:
+            async with asyncio.timeout(seconds):
+                while line := await process_.stdout.readline():
+                    message = line.decode(errors="replace").strip()
+                    if message == proxy.LISTENING:
+                        return
+                    if message:
+                        detail = f": {_first(message)}"
+        except TimeoutError as error:
+            raise SandboxUnavailableError(
+                f"the proxy of the container did not listen within {seconds:g} seconds{detail}"
+            ) from error
+        except ValueError as error:
+            raise SandboxUnavailableError(f"Invalid proxy startup output: {error}") from error
+        raise SandboxUnavailableError(
+            f"the proxy of the container ended before it listened{detail}. "
+            f"Check docker pull {self._config.proxy_image}"
+        )
 
     async def _ready(self, container: _Kept, token: str) -> None:
         """Wait for a container to say that commands can run in it.
@@ -2048,7 +2098,8 @@ class Docker:
             wrote = f"{answer.output}\n{answer.error_output}"
             if _unreachable(wrote):
                 raise SandboxUnavailableError(unavailable(self._config.image, wrote))
-        self._engine = supported(answer.output if answer.exit_code == 0 else "")
+            raise SandboxUnavailableError(f"docker info failed: {_first(wrote)}")
+        self._engine = supported(answer.output)
         return self._engine
 
     async def _docker(self, argv: Sequence[str], seconds: float) -> Completed:
@@ -2192,6 +2243,7 @@ class Docker:
             if self._kept.get(container.session) is container:
                 del self._kept[container.session]
                 self._found[container.session] = container.doubt
+                self._replaced[container.session] = why
             logger.debug("the container %s is let go: %s", container.name, why)
             container.leaving = asyncio.ensure_future(self._removed(container))
             self._leaving.add(container.leaving)
@@ -2209,6 +2261,8 @@ class Docker:
         """
         keeper = container.keeper
         # With no look to say otherwise, what never came to be is not there.
+        if container.proxy_process and container.proxy_process.stdin:
+            container.proxy_process.stdin.close()
         gone = keeper is None or container.never
         try:
             if keeper is not None:
@@ -2226,6 +2280,8 @@ class Docker:
             await asyncio.to_thread(shutil.rmtree, container.probe, ignore_errors=True)
             if container.fenced:
                 await self._unfenced(container)
+                if container.proxy_process:
+                    await _ended(container.proxy_process)
         if not gone:
             logger.warning(
                 "the container %s may still be there. Remove it with: docker rm -f %s",

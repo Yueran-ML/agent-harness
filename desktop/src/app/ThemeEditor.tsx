@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import type { OnUnsaved } from './AssistantPanel';
 import { Copy, FileDown, FileUp, FolderOpen, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { ThemeEntry, ThemeLeftOut } from '../bridge';
 import type { Messages } from '../messages/en';
@@ -73,7 +74,8 @@ function sayProblem(words: Messages, problem: ContrastProblem): string {
  * made, edited, duplicated, imported, exported and deleted here. While one is made, the whole window
  * and its bar show it; it is given up with the settings unless it is saved.
  */
-export function ThemeSettings({ theme, onTheme, library, onPreview, language }: {
+export function ThemeSettings({ theme, onTheme, library, onPreview, language, onUnsaved }: {
+  onUnsaved?: OnUnsaved;
   theme: ThemeChoice;
   onTheme: (theme: ThemeChoice) => void;
   library: ThemeLibrary;
@@ -142,7 +144,7 @@ export function ThemeSettings({ theme, onTheme, library, onPreview, language }: 
   });
 
   if (editing) {
-    return <ThemeEditor key={editing.id ?? 'new'} draft={editing} onPreview={onPreview} onCancel={giveUp} onSave={save} />;
+    return <ThemeEditor key={editing.id ?? 'new'} draft={editing} onPreview={onPreview} onUnsaved={onUnsaved} onCancel={giveUp} onSave={save} />;
   }
   return <>
     <div className="setting-row setting-themes">
@@ -235,6 +237,7 @@ export function ThemeSettings({ theme, onTheme, library, onPreview, language }: 
             <button
               type="button"
               className="btn btn-quiet"
+              disabled={!isUsable(entry) && entry.why === 'filename'}
               aria-expanded={removing === entry.id}
               onClick={() => setRemoving(removing === entry.id ? null : entry.id)}
               data-test={`theme-delete-${entry.id}`}
@@ -267,7 +270,7 @@ export function ThemeSettings({ theme, onTheme, library, onPreview, language }: 
     {told.length > 0 && <div role="status" data-test="theme-told">
       {told.map(line => <p key={line} className="caption">{line}</p>)}
     </div>}
-    {failed && <p className="caption" data-tone="warn" role="alert" data-test="theme-failed">{failed}</p>}
+    {failed && <p className="caption" data-tone="warn" role="alert" data-test="theme-failed">{words.hint.requestFailed} {failed}</p>}
   </>;
 }
 
@@ -277,7 +280,8 @@ export function ThemeSettings({ theme, onTheme, library, onPreview, language }: 
  * that goes with another is worked out until it is named. What it does to the contrast of text is
  * said beneath, as the whole window shows the theme.
  */
-function ThemeEditor({ draft, onPreview, onCancel, onSave }: {
+function ThemeEditor({ draft, onPreview, onCancel, onSave, onUnsaved }: {
+  onUnsaved?: OnUnsaved;
   draft: ThemeDraft;
   onPreview: (look: ThemeLook) => void;
   onCancel: () => void;
@@ -312,17 +316,25 @@ function ThemeEditor({ draft, onPreview, onCancel, onSave }: {
       return next;
     });
   };
+  const dirty = name !== draft.name || base !== draft.base || Object.keys(typed).length > 0
+    || JSON.stringify(colors) !== JSON.stringify(colorsOf(draft.colors));
   const save = async () => {
-    if (named === null) return;
+    if (saving || named === null || Object.values(typed).some(value => normalHex(value) === null)) return false;
     setSaving(true);
     setFailed(null);
     try {
       await onSave({ id: draft.id, name: named, base, colors });
+      return true;
     } catch (problem) {
       setFailed(saidOf(problem));
       setSaving(false);
+      return false;
     }
   };
+  useLayoutEffect(() => {
+    onUnsaved?.(dirty || saving ? save : null);
+    return () => onUnsaved?.(null);
+  });
 
   return <div className="theme-editor" role="group" aria-labelledby="theme-editor-title" data-test="theme-editor">
     <h4 id="theme-editor-title" className="overline">{said.title}</h4>
@@ -409,7 +421,7 @@ function ThemeEditor({ draft, onPreview, onCancel, onSave }: {
           <p className="caption">{words.hint.themeEditor.contrastNote}</p>
         </>}
     </section>
-    {failed && <p className="caption" data-tone="warn" role="alert">{failed}</p>}
+    {failed && <p className="caption" data-tone="warn" role="alert">{words.hint.requestFailed} {failed}</p>}
     <div className="setting-row theme-editor-foot">
       <button type="button" className="btn btn-quiet" onClick={onCancel} data-test="theme-cancel">{words.label.cancel}</button>
       <button type="button" className="btn btn-main" disabled={named === null || saving} onClick={() => void save()} data-test="theme-save">

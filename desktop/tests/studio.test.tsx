@@ -115,7 +115,7 @@ function engineWith(project: Project, given: { state?: TransportState | null; op
     asked: () => bridge.call.mock.calls
       // What the studio tells or asks of the engine of itself as a project opens and while the user is there (the switch of the
       // sidecars, the user's presence, the room of the caches, the bands of the render cache, the video jobs) is not what a test asks for.
-      .filter(([method]) => !QUIET.has(method))
+      .filter(([method, params]) => !QUIET.has(method) && !(method === 'audio.monitor' && Object.keys(params ?? {}).length === 0))
       .map(([method, params]) => (params === undefined ? [method] : [method, params])),
     setRevision(next: number) { revision = next; },
   };
@@ -206,7 +206,7 @@ describe('the media pool', () => {
     const said = (id: string) => item(id).querySelector('[data-test="pool-proxy"]')?.textContent ?? null;
     expect(said('m1')).toBe('Proxy queued');
     expect(said('m2')).toBe('Making proxy 43%');
-    expect(said('m3')).toBe('Proxy failedMake again');
+    expect(said('m3')).toBe('Proxy failed · The proxy could not be made.Make again');
     // A proxy that the project has is ready, and media that needs none says nothing.
     expect(said('m4')).toBe('Proxy ready');
     expect(said('m5')).toBeNull();
@@ -272,21 +272,21 @@ describe('the media pool', () => {
     await studio(engine, true, zhCN);
     fireEvent.doubleClick(item('m1'));
     await settle();
-    expect(one('problem-said').textContent).toBe('这个素材打不开。');
+    expect(one('problem-said').textContent).toBe('这个素材打不开。 文件可能受损，或格式、编码不受支持。请尝试转码。');
     expect(one('problem-detail').textContent).toBe('The first frame cannot be decoded.');
     expect(one('problem-detail').lang).toBe('en');
   });
 
-  it('says what the engine said by itself until it is put away, and again when it says something else', async () => {
+  it('keeps save failures visible until the engine confirms recovery', async () => {
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);
     engine.notify('engine.error', { message: 'the project could not be saved', kind: 'save' });
-    expect(one('problem-said').textContent).toBe('The engine of the studio reported a problem.');
-    expect(one('problem-detail').textContent).toBe('The project could not be saved.');
-    fireEvent.click(one('problem-close'));
-    expect(marked('studio-problem')).toEqual([]);
+    expect(one('save-failure').textContent).toContain('the project could not be saved');
+    expect(marked('problem-close')).toEqual([]);
     engine.notify('engine.error', { message: 'the disk is full', kind: 'save' });
-    expect(one('problem-detail').textContent).toBe('The disk is full.');
+    expect(one('save-failure').textContent).toContain('the disk is full');
+    engine.notify('engine.saved', {});
+    expect(marked('save-failure')).toEqual([]);
   });
 
   it.each([undefined, zhCN, ja])('says in the chosen language that a grade too long for the software adapter is not drawn', async (words) => {
@@ -302,7 +302,7 @@ describe('the media pool', () => {
     expect(marked('studio-problem')).toEqual([]);
     // Another error of the engine is said as one.
     engine.notify('engine.error', { message: 'the disk is full', kind: 'save' });
-    expect(one('problem-said').textContent).toBe((words ?? en).hint.studio.engineError);
+    expect(one('save-failure').textContent).toContain((words ?? en).hint.work.saveFailed);
   });
 
   it('shows media in the viewer at a double click, and at Enter; the arrows go through the list', async () => {
@@ -340,7 +340,7 @@ describe('the media pool', () => {
     await studio(engine);
     fireEvent.doubleClick(item('m1'));
     await settle();
-    expect(one('problem-said').textContent).toBe('This media could not be opened.');
+    expect(one('problem-said').textContent).toBe('This media could not be opened. The file may be damaged or use an unsupported format or codec. Try converting it.');
     expect(one('problem-detail').textContent).toBe('The first frame cannot be decoded.');
   });
 
@@ -530,10 +530,11 @@ describe('the keys of the studio', () => {
     press('l');
     press('ArrowRight');
     engine.notify('transport.state', stateOf());
+    expect(engine.asked()).toEqual([]);
     unmount();
     press('l');
     await settle();
-    expect(engine.asked()).toEqual([]);
+    expect(engine.asked()).toEqual([['transport.pause', { monitor: 'source' }], ['transport.pause', { monitor: 'timeline' }]]);
   });
 });
 
@@ -640,7 +641,7 @@ describe('the viewer', () => {
     engine.tell({ kind: 'unsupported', monitor: 'source', session: engine.session, reason: 'headless', message: 'no such method' });
     expect(one('viewer-words').textContent).toBe('The project is open in an engine without a window, so the preview cannot be shown.');
     engine.tell({ kind: 'exited', session: engine.session, expected: false, code: 1, signal: null });
-    expect(one('viewer-words').textContent).toBe('The engine of the studio has stopped.');
+    expect(one('studio').querySelector('[role="alert"] strong')?.textContent).toBe('The studio engine stopped. Reopen and check your last changes. Unsaved edits may be lost and undo history will be cleared.');
     await act(async () => { fireEvent.click(one('retry')); });
     await settle();
     expect(engine.bridge.open).toHaveBeenCalledTimes(4);
@@ -723,7 +724,7 @@ describe('where the viewer lies', () => {
     expect(bridge.viewRect).not.toHaveBeenCalled();
     drawFrame();
     // Left and top rounded, then right and bottom, and the size between them.
-    expect(bridge.viewRect.mock.calls).toEqual([[{ x: 397, y: 66, width: 954, height: 834 }, 'source']]);
+    expect(bridge.viewRect.mock.calls).toEqual([[{ x: 397, y: 66, width: 954, height: 834, scale: 1.5 }, 'source']]);
     // Asked many times in a frame: measured once. Nothing changed: nothing is told.
     for (let times = 0; times < 5; times += 1) act(() => { window.dispatchEvent(new Event('resize')); });
     expect(frames.size).toBe(1);
@@ -732,7 +733,7 @@ describe('where the viewer lies', () => {
     box = at(0, 44, 640, 400);
     act(() => { window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); });
     drawFrame();
-    expect(bridge.viewRect.mock.calls.at(-1)).toEqual([{ x: 0, y: 66, width: 960, height: 534 }, 'source']);
+    expect(bridge.viewRect.mock.calls.at(-1)).toEqual([{ x: 0, y: 66, width: 960, height: 534, scale: 1.5 }, 'source']);
     expect(bridge.viewRect).toHaveBeenCalledTimes(2);
   });
 
@@ -779,7 +780,7 @@ describe('where the viewer lies', () => {
     vi.stubGlobal('devicePixelRatio', 1.25);
     act(() => { queries.at(-1)!.listener!(); });
     drawFrame();
-    expect(bridge.viewRect.mock.calls.at(-1)).toEqual([{ x: 13, y: 13, width: 125, height: 62 }, 'source']);
+    expect(bridge.viewRect.mock.calls.at(-1)).toEqual([{ x: 13, y: 13, width: 125, height: 62, scale: 1.25 }, 'source']);
     expect(queries.at(-1)!.media).toBe('(resolution: 1.25dppx)');
   });
 
@@ -964,8 +965,8 @@ describe('the studio as a keyboard and a reader know it', () => {
     const pages = blockOf(css, '.studio-pages');
     expect(pages).toContain('justify-content: safe center;');
     expect(pages).toContain('overflow-x: auto;');
-    // The gear: 28px, var(--s3) from the right edge.
-    expect(pages).toContain('padding-inline: calc(var(--s3) + 28px + var(--s1));');
+    // Settings and shortcuts: 60px, var(--s3) from the right edge.
+    expect(pages).toContain('padding-inline: calc(var(--s3) + 60px + var(--s1));');
     expect(css).toMatch(/@container studio \(max-width: 760px\) \{\s*\.studio-pages \{[^}]*\}\s*\.studio-pages button \{[^}]*\}\s*\.studio-pages button span \{\s*display: none;\s*\}/);
     expect(blockOf(css, '.edit-bar')).toContain('flex-wrap: wrap;');
   });

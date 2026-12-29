@@ -37,7 +37,7 @@ export function ClipEffects({ clips, timeline, media, commit, bridge, session, r
   frame: number;
   onSeek: (frame: number, scrubbing: boolean) => void;
   /** Open the Fusion page on the one clip of picture chosen. */
-  onFusion?: () => void;
+  onFusion?: (clip: string) => void;
 }) {
   const words = useWords();
   const t = useFairlightText();
@@ -105,7 +105,7 @@ export function ClipEffects({ clips, timeline, media, commit, bridge, session, r
     </ol>}
     {hasMoreNodes(composition) && <div className="clip-effects-more" data-test="effects-composition">
       <p className="caption">{said.effectsComposition}</p>
-      {onFusion && <button type="button" className="btn btn-quiet" onClick={onFusion} data-test="open-fusion">{labels.openInFusion}</button>}
+      {onFusion && <button type="button" className="btn btn-quiet" onClick={() => onFusion(clip.id)} data-test="open-fusion">{labels.openInFusion}</button>}
     </div>}
     {menu && <CoveringMenu menu={menu} onClose={() => setMenu(null)} />}
   </div>;

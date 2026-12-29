@@ -229,10 +229,10 @@ fn is_cjk(character: char) -> bool {
 /// Whether a word of `text` ends a sentence: its last character, closing quotes and brackets
 /// passed over, is one of [`FINAL`].
 fn ends_sentence(text: &str) -> bool {
-    text.trim_end_matches(|character: char| {
+    let end = text.trim_end_matches(|character: char| {
         character.is_whitespace() || CLOSERS.contains(character)
-    })
-    .ends_with(FINAL.as_slice())
+    });
+    !super::script::abbreviation(end) && end.ends_with(FINAL.as_slice())
 }
 
 /// The sentences of `words` (see [`transcript`]): `[first, end)` of each, in order, covering them.
@@ -440,7 +440,8 @@ mod tests {
         let short = vec![unit("a", 0, 100_000), unit("b.", 700_000, 800_000)];
         let made = transcript(&[chunk("en", short)], "", "en", "e");
         assert_eq!(made.sentences, [[0, 3]]);
-        assert!(ends_sentence("'U.S.'"));
+        assert!(!ends_sentence("'U.S.'"));
+        assert!(ends_sentence("'Finished.'"));
         assert!(!ends_sentence("hello,"));
     }
 

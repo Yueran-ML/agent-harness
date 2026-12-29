@@ -104,8 +104,8 @@ pub const LOGPROB_LEAST: f32 = -1.0;
 /// A window whose share of no speech is above this holds none.
 pub const NO_SPEECH: f32 = 0.6;
 
-/// The most tokens sampled after the prompt (half the decoder's context of 448).
-pub const SAMPLE_LEN: usize = 224;
+/// The most tokens after the standard four-token prompt, reserving the end marker.
+pub const SAMPLE_LEN: usize = 448 - 4 - 1;
 
 /// The positions of the encoding a second.
 pub const POSITIONS_A_SECOND: f32 = 50.0;
@@ -144,7 +144,7 @@ impl Decoded {
     #[must_use]
     pub fn is_kept(&self) -> bool {
         (self.compression <= COMPRESSION_MOST && self.avg_logprob >= LOGPROB_LEAST)
-            || self.no_speech > NO_SPEECH
+            || self.is_silence()
     }
 
     /// Whether the window holds no speech: its share of no speech is above [`NO_SPEECH`] and its
@@ -192,6 +192,7 @@ pub fn frames_of(samples: usize) -> usize {
 /// languages.
 #[must_use]
 pub fn language_token(code: &str, vocabulary: &Vocabulary) -> Option<u32> {
+    let code = if code == "fil" { "tl" } else { code };
     vocabulary
         .id(&format!("<|{code}|>"))
         .filter(|&id| is_language(id))
@@ -327,7 +328,7 @@ fn sampled(
         }
         let token = next as u32;
         said.push(token);
-        if said.len() == SAMPLE_LEN {
+        if said.len() >= 447_usize.saturating_sub(prompt.len()) {
             break;
         }
         let outputs = next_step(token, encoded, stepper, cancel)?;

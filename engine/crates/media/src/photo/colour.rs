@@ -92,7 +92,24 @@ fn convert(still: &Still, mut put: impl FnMut(usize, &[f32])) -> Result<(), Medi
             pixels.height
         )));
     }
-    let source = source_profile(still);
+    let hdr = still.codes.filter(|codes| {
+        matches!(codes.transfer, 16 | 18)
+            && matches!(pixels.channels, Channels::Rgb | Channels::Rgba)
+            && still
+                .icc
+                .as_deref()
+                .and_then(|bytes| ColorProfile::new_from_slice(bytes).ok())
+                .is_none_or(|profile| profile.color_space != DataColorSpace::Rgb)
+    });
+    let source = if let Some(codes) = hdr {
+        of_codes(Codes {
+            transfer: 8,
+            ..codes
+        })
+        .ok_or_else(|| MediaError::Unsupported("unknown HDR photo primaries".into()))?
+    } else {
+        source_profile(still)
+    };
     let target = linear_rec2020();
     let layout = match pixels.channels {
         Channels::Gray => Layout::Gray,
@@ -125,6 +142,11 @@ fn convert(still: &Still, mut put: impl FnMut(usize, &[f32])) -> Result<(), Medi
         let length = taken * channels;
         input.clear();
         input.extend((first..first + length).map(|at| pixels.samples.unit(at)));
+        if let Some(codes) = hdr {
+            for pixel in input.chunks_exact_mut(channels) {
+                linearize_hdr(pixel, codes);
+            }
+        }
         let into = &mut into[..taken * 4];
         transform.transform(&input, into).map_err(|error| {
             MediaError::Decode(format!("its colours cannot be converted: {error:?}"))
@@ -146,6 +168,32 @@ fn convert(still: &Still, mut put: impl FnMut(usize, &[f32])) -> Result<(), Medi
         done += taken;
     }
     Ok(())
+}
+
+fn linearize_hdr(pixel: &mut [f32], codes: Codes) {
+    let rgb = [pixel[0], pixel[1], pixel[2]].map(|v| f64::from(v.clamp(0.0, 1.0)));
+    let nits = if codes.transfer == 16 {
+        rgb.map(|v| {
+            let p = v.powf(32.0 / 2523.0);
+            10_000.0
+                * ((p - 3424.0 / 4096.0).max(0.0) / (2413.0 / 128.0 - 2392.0 / 128.0 * p))
+                    .powf(16384.0 / 2610.0)
+        })
+    } else {
+        // HLG at its 1000 nit reference display, as in the viewer.
+        let scene = rgb.map(|v| {
+            if v <= 0.5 {
+                v * v / 3.0
+            } else {
+                (((v - 0.559_910_73) / 0.178_832_77).exp() + 0.284_668_92) / 12.0
+            }
+        });
+        let gain = 1000.0 * (0.2627 * scene[0] + 0.6780 * scene[1] + 0.0593 * scene[2]).powf(0.2);
+        scene.map(|v| v * gain)
+    };
+    // PQ spans at most 10,000 nits, HLG at most 1,000. The transform consumes f32.
+    #[allow(clippy::cast_possible_truncation)]
+    pixel[..3].copy_from_slice(&nits.map(|v| (v / 203.0) as f32));
 }
 
 /// The profile that a still's colours are in (see [`working`]).

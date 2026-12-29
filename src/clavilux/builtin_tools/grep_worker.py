@@ -83,17 +83,24 @@ def main(source: BinaryIO, sink: BinaryIO) -> int:
             line = content[start:end].decode("utf-8", errors="replace").removesuffix("\r")
             start = end + 1
             number += 1
-            if pattern.search(line) is None:
+            match = pattern.search(line)
+            if match is None:
                 continue
             if left == 0:
                 cut = True
             else:
                 left -= 1
+                begin = min(max(0, match.start() - width // 4), max(0, len(line) - width))
+                piece = line[begin : begin + width]
+                if begin:
+                    piece = f"[column {match.start() + 1}] ...{piece}"
+                if begin + width < len(line):
+                    piece += "..."
                 say(
                     {
                         "id": announced["id"],
                         "line": number,
-                        "text": line[:width],
+                        "text": piece,
                         "more": max(0, len(line) - width),
                     }
                 )

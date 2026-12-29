@@ -83,4 +83,4 @@ pub use gpu::{
 };
 pub use ready::{Read, ReadBack, Reading, Ready, OPAQUE_ALPHA};
 pub use software::{Compiler, Drawn, Refusal};
-pub use text::{warm_up as warm_up_fonts, Text};
+pub use text::{missing_fonts, warm_up as warm_up_fonts, Text};

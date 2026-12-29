@@ -277,7 +277,8 @@ async def test_the_photos_are_listed_by_pages_with_their_albums(
     assert asked[-1].get("offset") == 1
     assert asked[-1].get("limit") == 1
     assert told["albums"][0]["id"] == "l1"
-    assert told["albums"][0]["photos"] == ["p1", "p2"]
+    assert told["albums"][0]["count"] == 2
+    assert "photos" not in told["albums"][0]
     assert told["photos"][0]["id"] == "p2"
     assert told["next"] is None
     first = {**page, "photos": [listed("p1", 5)], "offset": 0}
@@ -815,6 +816,7 @@ async def test_photos_are_exported_by_a_job_of_the_render_queue_into_a_folder_th
     assert (job["settings"]["format"], job["settings"]["bits"]) == ("png", 16)
     assert "quality" not in job["settings"]
     assert told["status"] == "done"
+    fake.queue_hold = True
     told = result(await desk.call("photo_export", photos=["p1"], wait_seconds=0))
     assert told["status"] == "rendering"
     assert "video_render_queue" in told["note"]

@@ -428,6 +428,17 @@ pub(crate) fn read_moov<F: Read + Seek>(file: &mut F) -> Result<(Top, Vec<u8>), 
 /// As [`patched_moov`]; or the file is not of boxes, has no `moov` or several; or it cannot be
 /// read or written.
 pub fn patch<F: Read + Write + Seek>(file: &mut F) -> Result<u64, BoxError> {
+    patch_reporting(file, |_, _| Ok(()))
+}
+
+/// Patch a temporary file, reporting bytes moved and total bytes to move.
+///
+/// # Errors
+/// As for [`patch`]. An interrupted copy leaves a partial file to discard.
+pub fn patch_reporting<F: Read + Write + Seek>(
+    file: &mut F,
+    mut progress: impl FnMut(u64, u64) -> std::io::Result<()>,
+) -> Result<u64, BoxError> {
     let (moov, bytes) = read_moov(file)?;
     let made = patched_moov(&bytes, moov.end)?;
     let grown = (made.len() - bytes.len()) as u64;
@@ -436,6 +447,7 @@ pub fn patch<F: Read + Write + Seek>(file: &mut F) -> Result<u64, BoxError> {
     let mut buffer = vec![0u8; 4 << 20];
     let mut end = length;
     while end > moov.end {
+        progress(length - end, length - moov.end)?;
         let run = usize::try_from(end - moov.end)
             .unwrap_or(buffer.len())
             .min(buffer.len());
@@ -446,6 +458,7 @@ pub fn patch<F: Read + Write + Seek>(file: &mut F) -> Result<u64, BoxError> {
         file.write_all(&buffer[..run])?;
         end = from;
     }
+    progress(length - moov.end, length - moov.end)?;
     file.seek(SeekFrom::Start(moov.start))?;
     file.write_all(&made)?;
     file.flush()?;

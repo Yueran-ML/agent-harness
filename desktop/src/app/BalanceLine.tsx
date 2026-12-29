@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { sentenceOf } from '../key/form';
 import { balanceOf, money, type Balance } from './balance';
-import { Details } from './GitHubSignIn';
+import { Details } from './Details';
 import { useWords } from './locale';
 
 /**

@@ -97,7 +97,7 @@ pub(crate) fn laid(cues: &[TextCue]) -> VecDeque<TextCue> {
 /// begins with, the three of ISO 639-2 that MP4 says the language by (the terminological
 /// code), and the three that libav knows a language of `QuickTime` by (the bibliographic code,
 /// where the two differ).
-const LANGUAGES: [(&str, &str, &str); 62] = [
+const LANGUAGES: &[(&str, &str, &str)] = &[
     ("en", "eng", "eng"),
     ("fr", "fra", "fra"),
     ("de", "deu", "ger"),
@@ -160,19 +160,34 @@ const LANGUAGES: [(&str, &str, &str); 62] = [
     ("id", "ind", "ind"),
     ("ms", "msa", "may"),
     ("ca", "cat", "cat"),
+    ("af", "afr", "afr"),
+    ("bs", "bos", "bos"),
+    ("hr", "hrv", "hrv"),
+    ("gl", "glg", "glg"),
+    ("mi", "mri", "mao"),
+    ("sr", "srp", "srp"),
+    ("sw", "swa", "swa"),
+    ("tl", "tgl", "tgl"),
+    ("cy", "cym", "wel"),
 ];
 
 /// The code that a file says the language `tag` by (a short tag of BCP 47, `zh`, `en-GB`): in
 /// MP4 (`mp4`) the three letters of ISO 639-2, in `QuickTime` those that libav knows one of
 /// its languages by. A tag that begins with three letters is taken to be such a code already.
 /// None for a language that the file has no code for: it says none (`und`).
-pub(crate) fn language_code(tag: &str, mp4: bool) -> Option<&'static str> {
+#[must_use]
+pub fn language_code(tag: &str, mp4: bool) -> Option<String> {
     let first = tag.split(['-', '_']).next().unwrap_or_default();
     let first = first.to_ascii_lowercase();
     LANGUAGES
         .iter()
         .find(|(two, three, quicktime)| first == *two || first == *three || first == *quicktime)
         .map(|(_, three, quicktime)| if mp4 { *three } else { *quicktime })
+        .map(str::to_owned)
+        .or_else(|| {
+            (mp4 && first.len() == 3 && first.bytes().all(|b| b.is_ascii_lowercase()))
+                .then_some(first)
+        })
 }
 
 #[cfg(test)]
@@ -255,11 +270,13 @@ mod tests {
             ("deu", Some("deu"), Some("ger")),
             ("ger", Some("deu"), Some("ger")),
             ("ja", Some("jpn"), Some("jpn")),
-            ("tlh", None, None),
+            ("tlh", Some("tlh"), None),
+            ("yue", Some("yue"), None),
+            ("hr", Some("hrv"), Some("hrv")),
             ("", None, None),
         ] {
-            assert_eq!(language_code(tag, true), mp4, "{tag}");
-            assert_eq!(language_code(tag, false), quicktime, "{tag}");
+            assert_eq!(language_code(tag, true).as_deref(), mp4, "{tag}");
+            assert_eq!(language_code(tag, false).as_deref(), quicktime, "{tag}");
         }
         // Each language once, by codes of two and of three letters.
         for (at, (two, three, quicktime)) in LANGUAGES.iter().enumerate() {

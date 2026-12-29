@@ -43,6 +43,28 @@ impl Layout {
             ),
         }
     }
+    /// One lane per audible configured channel. The speech reader averages these after
+    /// per-channel levels and stream alignment have been applied.
+    pub(crate) fn speech(media: &clavilux_model::Media) -> Self {
+        let Some(tracks) = &media.audio_config else {
+            return Self::Auto(1);
+        };
+        let mut lanes: Vec<_> = tracks
+            .iter()
+            .flat_map(|track| &track.channels)
+            .filter(|map| map.enabled && !map.mute)
+            .map(|map| {
+                let sources = map.source.0.iter().copied().map(Pick::of).collect();
+                let mut lane = Lane::mean(sources, true, false, map.level_db);
+                lane.remix = map.remix;
+                lane
+            })
+            .collect();
+        if lanes.is_empty() {
+            lanes.push(Lane::mean(Vec::new(), false, true, 0.0));
+        }
+        Self::Mapped(lanes)
+    }
 }
 
 /// A channel of the media: the index of its stream among all the streams of the file (as
@@ -194,12 +216,12 @@ impl Source {
         }
     }
 
-    fn next(&mut self, place: usize) -> Result<Option<Samples>, MediaError> {
+    fn next(&mut self, place: usize, until: i64) -> Result<Option<Samples>, MediaError> {
         match self {
             Self::Mixed(decoder) => decoder.next(),
             Self::Mapped { streams, remixes } => {
                 if place < streams.len() {
-                    streams.next(place)
+                    streams.next_through(place, Some(until))
                 } else {
                     remixes[place - streams.len()].1.next()
                 }
@@ -261,7 +283,9 @@ fn fill_stream(
     let channels = source.channels(place);
     while !lag.ended {
         if lag.pending.is_none() {
-            lag.pending = source.next(place).map_err(|error| error.to_string())?;
+            lag.pending = source
+                .next(place, origin.saturating_add(to))
+                .map_err(|error| error.to_string())?;
             if lag.pending.is_none() {
                 lag.ended = true;
                 break;

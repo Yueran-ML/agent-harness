@@ -87,7 +87,14 @@ def marked(directory: Path, session_id: str, change: Callable[[Mark], Mark]) -> 
     Raises:
         SessionStoreError: The file cannot be written.
     """
-    marks = read_marks(directory)
+    try:
+        marks = Marks.model_validate_json((directory / MARKS_FILE).read_bytes())
+    except FileNotFoundError:
+        marks = Marks()
+    except (OSError, ValidationError) as error:
+        raise SessionStoreError(
+            f"Cannot update {directory / MARKS_FILE} without reading it first: {error}"
+        ) from None
     now = change(marks.sessions.get(session_id, Mark()))
     kept = {
         key: mark

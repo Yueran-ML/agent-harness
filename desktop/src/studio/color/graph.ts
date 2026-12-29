@@ -152,6 +152,19 @@ export function layoutGrade(grade: Grade, placed: Placed = {}): Layout {
     each.x = put ? Math.max(0, put.x) : columnX(each.column);
     each.y = put ? Math.max(TOP, put.y) : rowY(each.row);
   }
+  const fixed = nodes.filter(each => placed[each.node.id] !== undefined);
+  if (fixed.length) {
+    const placedById = new Map(fixed.map(each => [each.node.id, each]));
+    for (const each of nodes.filter(item => !placed[item.node.id]).sort((a, b) => a.column - b.column)) {
+      for (const link of grade.links) {
+        const upstream = placedById.get(link.from);
+        if (upstream && link.to === each.node.id) each.x = Math.max(each.x, upstream.x + NODE_WIDTH + COLUMN_GAP);
+      }
+      while (fixed.some(occupied => Math.abs(occupied.x - each.x) < NODE_WIDTH && Math.abs(occupied.y - each.y) < NODE_HEIGHT))
+        each.y += NODE_HEIGHT + ROW_GAP;
+      fixed.push(each); placedById.set(each.node.id, each);
+    }
+  }
   const autoOutputX = lastColumn === 0 ? sourceX + COLUMN_GAP * 2 + END_RADIUS * 2 : columnX(lastColumn) + NODE_WIDTH + COLUMN_GAP + END_RADIUS;
   // The output stays right of every node, one dragged far right too.
   const outputX = Math.max(autoOutputX, ...nodes.map(each => each.x + NODE_WIDTH + COLUMN_GAP / 2 + END_RADIUS));

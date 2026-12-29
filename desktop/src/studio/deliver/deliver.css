@@ -38,12 +38,13 @@
 .deliver-block, .deliver-panel { display: flex; flex-direction: column; gap: var(--s1); }
 .deliver-panel { padding-top: var(--s1); }
 .deliver-row { display: grid; grid-template-columns: minmax(84px, 38%) minmax(0, 1fr); align-items: center; column-gap: var(--s2); min-height: 26px; font-size: var(--text-caption); }
-.deliver-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--moon-2); font-size: var(--text-caption); }
+.deliver-label { min-width: 0; overflow: hidden;  white-space: normal;
+  overflow-wrap: anywhere; color: var(--moon-2); font-size: var(--text-caption); }
 .deliver-value { min-width: 0; display: flex; align-items: center; gap: var(--s1); }
 .deliver-value .field { flex: 1; width: auto; min-width: 0; }
 .deliver-value .field.deliver-number { flex: 0 1 96px; }
 .deliver-value .field.deliver-variable { flex: 0 1 110px; }
-.deliver-unit { flex: none; color: var(--moon-3); }
+.deliver-unit { flex: none; color: var(--moon-2); }
 .deliver-tick { display: flex; align-items: center; gap: var(--s1); min-height: 24px; font-size: var(--text-caption); color: var(--moon-1); }
 .deliver-tick[data-disabled] { opacity: 0.5; }
 .deliver-group { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: var(--s1) 0 0; border: 0; border-top: 1px solid var(--line); min-width: 0; }
@@ -57,6 +58,7 @@
 .deliver-folder, .deliver-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--moon-1); }
 .deliver-warning { margin: 0; padding: var(--s1) var(--s2); border-radius: var(--r1); background: var(--warn-wash); color: var(--moon-0); font-size: var(--text-caption); }
 .deliver-problem, .deliver-problems { margin: 0; color: var(--bad); font-size: var(--text-caption); overflow-wrap: anywhere; }
+.deliver-foot .deliver-problems { max-height: 5em; overflow: auto; width: 100%; }
 .deliver-problems { padding: 0 0 0 var(--s4); }
 .deliver-danger { color: var(--bad); }
 .deliver-job-films ul { margin: var(--s1) 0 0; padding: 0 0 0 var(--s4); }

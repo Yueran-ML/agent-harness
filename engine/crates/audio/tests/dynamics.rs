@@ -1707,9 +1707,9 @@ fn switched_off_the_ball_shows_the_level_in_and_out() {
 }
 
 #[test]
-fn of_samples_as_loud_the_ball_shows_the_first_of_the_block() {
-    // A block of a quiet level, then one of a loud one: the Compressor, attacking in 100 ms, has
-    // taken next to nothing at the first sample of the second and half a dB at its last.
+fn the_ball_holds_the_peak_output_and_deepest_compression_independently() {
+    // The first loud sample has the largest output. At the last sample, 10 ms
+    // into a 100 ms attack, gain reduction is deepest.
     let settings = on(|s| {
         s.compressor.on = true;
         s.compressor.attack_ms = 100.0;
@@ -1723,7 +1723,15 @@ fn of_samples_as_loud_the_ball_shows_the_first_of_the_block() {
     render(&mut node, &spec, &Run::new(vec![input]), |_| 480);
     let seen = ball.read();
     assert!((seen.input_db - -5.0).abs() < 1e-4, "{seen:?}");
-    assert!(seen.compressor_db > -0.01, "{seen:?}");
+    let reduction = |samples: f32| -5.0 * (1.0 - (-samples / 4800.0).exp());
+    assert!(
+        (seen.output_db - (-5.0 + reduction(1.0))).abs() < 1e-4,
+        "{seen:?}"
+    );
+    assert!(
+        (seen.compressor_db - reduction(480.0)).abs() < 1e-4,
+        "{seen:?}"
+    );
 }
 
 #[test]

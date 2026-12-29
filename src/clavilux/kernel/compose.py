@@ -62,6 +62,17 @@ class Entry(BaseModel):
     plugin: str
     config: Any = None
     disabled: bool = False
+    _origin: str = PrivateAttr(default="")
+
+    def at_source(self, source: str) -> Entry:
+        """Copy the entry and remember its configuration source."""
+        item = self.model_copy()
+        item._origin = source
+        return item
+
+    def location(self) -> str:
+        """Return the source prefix for a diagnostic."""
+        return f"{self._origin}: " if self._origin else ""
 
     # A profile that Columbina, as the program was called before, read names its plugins
     # in the package of that name.
@@ -171,7 +182,9 @@ def parse_layer(text: str, *, source: str = "<layer>") -> Layer:
     try:
         layer = Layer.model_validate(data)
     except ValidationError as error:
-        raise CompositionError(f"{source}: {error}") from error
+        first = error.errors(include_input=False)[0]
+        field = ".".join(map(str, first["loc"]))
+        raise CompositionError(f"{source}: {field}: {first['msg']}") from error
     layer._source = source  # pyright: ignore[reportPrivateUsage]
     return layer
 
@@ -236,7 +249,7 @@ def _apply(entries: list[Entry], layer: Layer) -> list[Entry]:
                 if entry.id in positions:
                     raise CompositionError(f"{layer.source}: entry {entry.id!r} already exists")
                 positions[entry.id] = len(result)
-                result.append(entry)
+                result.append(entry.at_source(layer.source))
             continue
         position = positions.get(operation.id)
         if position is None:
@@ -244,6 +257,8 @@ def _apply(entries: list[Entry], layer: Layer) -> list[Entry]:
         changes = {name: getattr(operation, name) for name in operation.model_fields_set}
         del changes["id"]
         result[position] = result[position].model_copy(update=changes)
+        if "config" in changes or "plugin" in changes:
+            result[position] = result[position].at_source(layer.source)
     return result
 
 
@@ -258,7 +273,7 @@ def interpolate(value: Any, env: Mapping[str, str]) -> Any:
     """Return ``value`` with environment variables filled into its strings.
 
     ``${NAME}`` becomes the value of the variable, ``${NAME:-default}`` falls
-    back to the default when the variable is not set, and ``$$`` is a literal
+    back to the default when the variable is unset or empty, and ``$$`` is a literal
     dollar sign. A default is taken as written and cannot contain braces or
     dollar signs. Mappings and lists are searched all the way down. Everything
     that is not a string is returned unchanged.
@@ -280,11 +295,11 @@ def interpolate(value: Any, env: Mapping[str, str]) -> Any:
             if name is None:
                 return "$"
             if name in env:
-                return env[name]
+                return env[name] or match["default"] or ""
             # A profile of Columbina, as the program was called before, names its variables.
             renamed = former.variable(name)
             if renamed in env:
-                return env[renamed]
+                return env[renamed] or match["default"] or ""
             default = match["default"]
             if default is None:
                 raise CompositionError(f"environment variable {name!r} is not set")
@@ -353,6 +368,7 @@ class Composition:
         because it failed to load or because a service it injects is missing.
         """
         problems: list[str] = []
+        failed: list[str] = []
         for entry_id, fiber in self.fibers.items():
             label = f"{entry_id} ({self._entries[entry_id].plugin})"
             state = fiber.state
@@ -361,13 +377,19 @@ class Composition:
                 continue
             if state is FiberState.FAILED:
                 error = fiber.error
-                problems.append(f"{label} failed: {type(error).__name__}: {error}")
+                if isinstance(error, ValidationError):
+                    first = error.errors(include_input=False)[0]
+                    field = ".".join(map(str, first["loc"])) or "config"
+                    detail = f"{field}: {first['msg']}"
+                else:
+                    detail = f"{type(error).__name__}: {error}"
+                failed.append(f"{self._entries[entry_id].location()}{label} failed: {detail}")
             elif state is FiberState.PENDING and missing:
                 noun = "service" if len(missing) == 1 else "services"
                 problems.append(f"{label} is waiting for the {noun} {', '.join(missing)}")
             else:
                 problems.append(f"{label} is {state.value}")
-        return problems
+        return failed or problems
 
 
 def mount(
@@ -404,6 +426,6 @@ def mount(
             plugin = import_plugin(entry.plugin)
             config = interpolate(entry.config, variables)
         except CompositionError as error:
-            raise CompositionError(f"entry {entry.id!r}: {error}") from error
+            raise CompositionError(f"{entry.location()}entry {entry.id!r}: {error}") from error
         prepared.append((entry, plugin, config))
     return Composition([(entry, ctx.plugin(plugin, config)) for entry, plugin, config in prepared])

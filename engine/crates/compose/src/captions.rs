@@ -278,6 +278,7 @@ pub(crate) fn spec(caption: &Caption, per: f64) -> Spec {
         color: style.color,
         outline: 0,
         dress: Dress {
+            max_width: None,
             stroke: style.outline.map(|outline| Stroke {
                 color: outline.color,
                 width: drawn(outline.width),
@@ -297,6 +298,55 @@ pub(crate) fn spec(caption: &Caption, per: f64) -> Spec {
 /// Where the top left corner of the block of the lines of `caption`, `block` pixels of the
 /// canvas large, is put: its middle where its style puts it, in whole pixels, so that the
 /// letters are drawn as they were made.
+pub(crate) fn placed(
+    caption: &Caption,
+    block: (f64, f64),
+    canvas: (f64, f64),
+    occupied: &[[f64; 4]],
+) -> (f64, f64) {
+    let pad = caption
+        .style
+        .background
+        .map_or(0.0, |b| b.padding)
+        .max(caption.style.outline.map_or(0.0, |s| s.width))
+        .ceil();
+    let fit = |wanted: f64, span: f64, limit: f64, safe: f64| {
+        let last = limit - span - pad;
+        if last < pad {
+            return (limit - span) * 0.5;
+        }
+        wanted.clamp(pad, (last - safe).max(pad))
+    };
+    let (x, y) = origin(caption, block);
+    let x = fit(x, block.0, canvas.0, 0.0);
+    let y = fit(y, block.1, canvas.1, canvas.1 * 0.05);
+    let free = |top: f64| {
+        occupied.iter().all(|r| {
+            r[2] <= x - pad
+                || r[0] >= x + block.0 + pad
+                || r[3] <= top - pad
+                || r[1] >= top + block.1 + pad
+        })
+    };
+    if free(y) {
+        return (x, y);
+    }
+    // Seek a free row above the requested position, then below it.
+    let above = occupied
+        .iter()
+        .map(|r| (r[1] - pad - block.1).floor())
+        .filter(|&v| v >= pad && v < y && free(v))
+        .reduce(f64::max);
+    let below = || {
+        occupied
+            .iter()
+            .map(|r| (r[3] + pad).ceil())
+            .filter(|&v| v > y && v + block.1 + pad <= canvas.1 && free(v))
+            .reduce(f64::min)
+    };
+    (x, above.or_else(below).unwrap_or(y))
+}
+
 pub(crate) fn origin(caption: &Caption, block: (f64, f64)) -> (f64, f64) {
     let style = &caption.style;
     (

@@ -113,7 +113,11 @@ fn patched<T: Serialize + DeserializeOwned>(
     if let Some(name) = fixed.iter().find(|name| fields.contains_key(**name)) {
         return Err(wrong(format!("`{name}` is not set by a patch")));
     }
-    let before = written(before);
+    let mut before = written(before);
+    // Bus and VCA omit an unarmed button on disk. Its inverse must still be a boolean.
+    if fields.contains_key("automation_arm") && before.get("automation_arm").is_none() {
+        before["automation_arm"] = Value::Bool(false);
+    }
     let mut value = before.clone();
     merge(&mut value, patch);
     let after = serde_json::from_value(value).map_err(|error| wrong(error.to_string()))?;

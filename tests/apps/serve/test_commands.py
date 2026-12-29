@@ -26,7 +26,7 @@ from support.terminal import until
 
 NOT_AT_REST = (
     NOT_IDLE,
-    "The agent is not at rest, and a command waits until it is. session/cancel stops the agent.",
+    "Command not queued. Enter it again when the agent is idle. session/cancel stops the agent.",
 )
 
 
@@ -682,11 +682,11 @@ async def test_a_command_of_the_session_that_was_left_does_not_count_for_the_one
 
     # The agent of the second session rests from the start, whatever the first one was at.
     of_the_second = [
-        told["status"]
+        (told["status"], told["concurrent_sessions"])
         for told in served.far.told("session.status")
         if told["session_id"] == "second"
     ]
-    assert of_the_second == ["idle"]
+    assert of_the_second == [("idle", ["first"]), ("idle", [])]
     assert answer["result"] == {"text": "It was stopped."}
 
 

@@ -90,6 +90,23 @@ class _BitmapHeader(ctypes.Structure):
     )
 
 
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+_kernel32.OpenProcess.restype = wintypes.HANDLE
+_kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+_kernel32.QueryFullProcessImageNameW.argtypes = (
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    ctypes.POINTER(wintypes.DWORD),
+)
+_user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.WindowFromPoint.argtypes = (wintypes.POINT,)
+_user32.WindowFromPoint.restype = wintypes.HWND
+_user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+_user32.GetAncestor.restype = wintypes.HWND
+_user32.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
 _user32.GetDC.argtypes = (wintypes.HWND,)
 _user32.GetDC.restype = wintypes.HDC
 _user32.ReleaseDC.argtypes = (wintypes.HWND, wintypes.HDC)
@@ -202,6 +219,34 @@ def _keyboard(virtual: int, scan: int, flags: int) -> _Input:
     event = _Input(type=_KEYBOARD)
     event.ki = _KeyboardInput(wVk=virtual, wScan=scan, dwFlags=flags)
     return event
+
+
+def _check_window(*, pointer: bool = False) -> None:
+    """Block generated input to Clavilux itself, including its approval dialogs."""
+    if pointer:
+        point = wintypes.POINT()
+        if not _user32.GetCursorPos(ctypes.byref(point)):
+            raise DesktopError("Cannot determine the target window")
+        target = _user32.WindowFromPoint(point)
+    else:
+        target = _user32.GetForegroundWindow()
+    if target:
+        title = ctypes.create_unicode_buffer(1024)
+        _user32.GetWindowTextW(_user32.GetAncestor(target, 2) or target, title, len(title))
+        pid = wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(target, ctypes.byref(pid))
+        handle = _kernel32.OpenProcess(0x1000, False, pid.value)
+        image = ctypes.create_unicode_buffer(32768)
+        if handle:
+            try:
+                size = wintypes.DWORD(len(image))
+                _kernel32.QueryFullProcessImageNameW(handle, 0, image, ctypes.byref(size))
+            finally:
+                _kernel32.CloseHandle(handle)
+        if "clavilux" in title.value.casefold() or image.value.casefold().endswith(
+            ("\\clavilux.exe", "\\columbina.exe")
+        ):
+            raise DesktopError("Computer actions on Clavilux windows are disabled.")
 
 
 def _sent(*events: _Input) -> None:
@@ -332,11 +377,14 @@ class Windows:
     def button(self, button: Button, down: bool) -> None:
         """Press a button of the pointer, or let it go."""
         self._as_it_is()
+        if down:
+            _check_window(pointer=True)
         _sent(_mouse(_BUTTONS[button][0 if down else 1]))
 
     def scroll(self, right: int, down: int) -> None:
         """Turn the wheel by so many notches."""
         self._as_it_is()
+        _check_window(pointer=True)
         events: list[_Input] = []
         if down:
             # The wheel counts away from the person as up, and a notch as 120.
@@ -349,6 +397,8 @@ class Windows:
     def key(self, key: str, down: bool) -> None:
         """Press a key, or let it go."""
         self._as_it_is()
+        if down:
+            _check_window()
         up = 0 if down else _UP
         virtual = _VIRTUAL.get(key)
         if virtual is not None:
@@ -373,6 +423,7 @@ class Windows:
     def text(self, text: str) -> None:
         """Type a text as it is, whatever the layout of the keyboard."""
         self._as_it_is()
+        _check_window()
         events: list[_Input] = []
         for character in text.replace("\r\n", "\n").replace("\r", "\n"):
             named = {"\n": "enter", "\t": "tab"}.get(character)

@@ -106,6 +106,10 @@ pub struct ToolSpec {
     dead_code,
     reason = "its output point, the tilt, the keys and the clicks are read by the tools of wave 3"
 )]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "eraser and three independent modifier keys form a single pointer event"
+)]
 pub struct ToolEvent {
     pub kind: clavilux_view::PointerKind,
     /// Output pixels; picture pixels; picture pixels at the target's place (through the warps
@@ -118,6 +122,8 @@ pub struct ToolEvent {
     /// How hard a pen presses, 0 to 1 (1 for the mouse), and how it leans, in degrees.
     pub pressure: f32,
     pub tilt: [f32; 2],
+    /// The eraser end of a stylus, for this stroke only.
+    pub eraser: bool,
     pub button: Option<clavilux_view::Button>,
     pub shift: bool,
     pub ctrl: bool,
@@ -176,6 +182,7 @@ pub enum Changed {
     Marks,
     /// The face selected on the picture, or none after clicking outside it or resetting.
     Face(Option<String>),
+    Source(Option<[f64; 2]>),
     /// What the photo shows changed: the look to show and the rectangles of the picture that
     /// changed (picture pixels: left, top, width and height).
     Pending {
@@ -263,6 +270,13 @@ impl ToolRefusal {
 
 /// A tool bound to the pointer of the timeline monitor, run on the photo monitor's thread.
 pub trait Tool: Send {
+    fn repeat_at(&self) -> Option<std::time::Instant> {
+        None
+    }
+    fn repeat(&mut self, _context: &mut ToolContext<'_>) -> Result<Changed, ToolRefusal> {
+        Ok(Changed::Marks)
+    }
+
     /// A committed pending look has been replaced by the project. Release previews that
     /// only that look kept alive before the monitor checks the next stroke's budget.
     fn settled(&mut self, _context: &ToolContext<'_>) {}

@@ -8,16 +8,11 @@
  * percentile of the draws is what is held. Beside it the time of each step is taken from its event
  * to the end of every draw that follows, which has what the DOM of the tests takes to be changed.
  *
- * The times aimed at are those of a real page (`TARGET_MS`): a draw within a frame of 60 Hz, a bin
- * of 5000 media open in 200 ms, all of them chosen in 100 ms. The code of today is not expected to
- * meet them on a project of this size, and a time changes with how busy the machine is: so each
- * test holds only a loose bound, what today is expected to take (`TODAY_MS`) times `SLACK`, which
- * finds a draw that has become several times slower and no less. What it measured it writes as a
- * line of JSON, to be copied into the baseline: that line, read on a quiet machine, is the result.
+ * TARGET_MS records the interactive targets. The thresholds below catch regressions in the
+ * jsdom benchmark, whose rendering costs differ from those of the app. Calibrate on a quiet
+ * machine with three separate runs of this file and record each JSON result.
  *
- * This file runs in the project of performance tests, alone in one process after the others (see
- * vitest.config.ts). The DOM of the tests draws 8000 clips in seconds, not in milliseconds, so the
- * steps with the whole film in view are few. What is in the DOM is counted, not timed, in
+ * The perf project runs serially (see vitest.config.ts). For exact DOM budgets see
  * large-project.counts.test.tsx.
  */
 import { cleanup } from '@testing-library/react';
@@ -38,35 +33,27 @@ const TARGET_MS = {
 } as const;
 
 /**
- * What the code of today is expected to take, in milliseconds, in the DOM of the tests. None of
- * them was measured when this was written: each was worked out by reading the code, from the 16 ms
- * that a draw of some 35 clips of the thousand-clip timeline takes (about 0.4 ms a clip of sound
- * drawn again, 1 ms one drawn for the first time), and is to be set to what the first run on a
- * quiet machine measures (the line of JSON of each test says it).
+ * Windows 11, Core i9-13980HX, Node 24.14.0, 2026-12-13.
+ * Host CPU before each run was 16.2%, 22.8%, 20.2% respectively.
+ * Run vitest run --project perf --maxWorkers=1 tests/large-project.perf.test.tsx three times.
+ * Median of the three readings in ms. Render times use p95, bin opening uses p50 across
+ * its three mounts, and the fit and selection actions use elapsed time.
  */
-const TODAY_MS = {
-  /** A draw at 4 px a frame, 95th percentile: 32 track rows and some 50 clips, three times the rows of the thousand-clip timeline. */
-  drawAtUsualZoom: 45, // from reading, to be set by the first run
-  /** A draw with half an hour in the window, 95th percentile: some 1800 clips, 1100 of them of sound, each drawn again as the window moves or the zoom changes. */
-  drawAtHalfAnHour: 450, // from reading, to be set by the first run
-  /** A draw of a zoom with the whole film in view, 95th percentile: 5000 clips of sound drawn again. */
-  drawOfWholeFilm: 2000, // from reading, to be set by the first run
-  /** From Shift+Z to the whole film drawn: 8000 clips come into the DOM at once. */
-  arriveAtWholeFilm: 6000, // from reading, to be set by the first run
-  /** From mounting the pool to its 5000 rows in the DOM. */
-  poolOpen: 750, // from reading, to be set by the first run
-  /** From a click on a row to the pool drawn: every row is drawn again. */
-  chooseOne: 150, // from reading, to be set by the first run
-  /** From Ctrl+A to the pool drawn: every row again, and three times 5000 × 5000 comparisons of ids. */
-  chooseAll: 400, // from reading, to be set by the first run
+const BASELINE_MS = {
+  drawAtUsualZoom: 28.49, // 28.49, 34.33, 27.17
+  drawAtHalfAnHour: 82.2, // 82.2, 122.84, 70.32
+  drawOfWholeFilm: 13.72, // 19, 13.72, 13.23
+  arriveAtWholeFilm: 30.25, // 30.25, 24.81, 40.21
+  poolOpen: 64.86, // 72.08, 56.31, 64.86
+  chooseOne: 22.78, // 23.97, 15.3, 22.78
+  chooseAll: 24.72, // 32.43, 19.22, 24.72
 } as const;
 
-/**
- * How many times what is expected a time may be before a test fails. Wide, because `TODAY_MS` was
- * guessed: once the first run has set it, 3 to 5 is enough to tell a busy machine from a slower draw.
- */
-const SLACK = 10;
-/** The file is given long enough for the DOM of the tests to draw 8000 clips a dozen times on a busy machine. */
+// Each cap is five times the median from the first calibration, before the row and gain-line optimizations.
+const SLACK = 5;
+const ceiling = (baseline: number, previous: number) => Math.min(previous, baseline * SLACK);
+
+/** Per-test timeout for shared runners. Each metric has its own stricter limit. */
 const LONG = 600_000;
 /** The frame in the middle of the film. */
 const MIDDLE = L_TIMELINE.frames / 2;
@@ -96,7 +83,7 @@ describe('the timeline of a film of 8000 clips', () => {
     console.log(JSON.stringify({ name: 'L timeline: scroll and zoom at the usual zoom', ...spreadOf('', stage.draws), ...spreadOf('step_', steps),
       clips, nodes: stage.nodes(), target_p95: TARGET_MS.draw }));
     expect(clips).toBeGreaterThan(0);
-    expect(p95, `the 95th percentile of ${stage.draws.length} draws is ${ms(p95)} ms`).toBeLessThan(TODAY_MS.drawAtUsualZoom * SLACK);
+    expect(p95, `the 95th percentile of ${stage.draws.length} draws is ${ms(p95)} ms`).toBeLessThan(ceiling(BASELINE_MS.drawAtUsualZoom, 139.05));
   }, LONG);
 
   it('draws a scroll or a zoom with half an hour in its window within the time counted of it, at the 95th percentile', async () => {
@@ -118,18 +105,17 @@ describe('the timeline of a film of 8000 clips', () => {
     console.log(JSON.stringify({ name: 'L timeline: scroll and zoom with half an hour in the window', ...spreadOf('', stage.draws), ...spreadOf('step_', steps),
       clips, nodes: stage.nodes(), scale: stage.scale(), target_p95: TARGET_MS.draw }));
     expect(clips).toBeGreaterThan(0);
-    expect(p95, `the 95th percentile of ${stage.draws.length} draws is ${ms(p95)} ms`).toBeLessThan(TODAY_MS.drawAtHalfAnHour * SLACK);
+    expect(p95, `the 95th percentile of ${stage.draws.length} draws is ${ms(p95)} ms`).toBeLessThan(ceiling(BASELINE_MS.drawAtHalfAnHour, 334.75));
   }, LONG);
 
   it('draws the whole film as it is fitted to the view, and a zoom of it, within the times counted of it', async () => {
     const stage = await timelineStage(bigTimeline(L_TIMELINE));
-    // Shift+Z: every clip of the film comes into the DOM at once.
+    // Shift+Z fits the whole timeline. Dense tracks can switch to canvas drawing.
     const arriving: number[] = [];
     stage.draws.length = 0;
     timed(arriving, () => stage.fit());
     const arrived = { arrive_ms: ms(arriving[0]), arrive_draw: ms(Math.max(...stage.draws)), clips: stage.clips(), coarse: stage.coarse(), nodes: stage.nodes(), scale: stage.scale() };
-    // A zoom in and back that is not timed; then three of them, six zooms in all. They are few, because the DOM of the tests
-    // takes seconds over each: all the clips of sound are drawn again, and the film stays whole in the window.
+    // Warm up once, then time six zooms with the whole film in view.
     stage.zoomKey(1); stage.zoomKey(-1);
     stage.draws.length = 0;
     const zooms: number[] = [];
@@ -146,8 +132,8 @@ describe('the timeline of a film of 8000 clips', () => {
     console.log(JSON.stringify({ name: 'L timeline: the whole film in view', ...arrived, ...spreadOf('zoom_', zoomDraws), ...spreadOf('zoom_step_', zooms),
       ...spreadOf('scroll_', scrollDraws), ...spreadOf('scroll_step_', scrolls), target_p95: TARGET_MS.draw }));
     expect(arrived.clips + arrived.coarse).toBeGreaterThan(0);
-    expect(arriving[0], `the whole film was drawn ${arrived.arrive_ms} ms after Shift+Z`).toBeLessThan(TODAY_MS.arriveAtWholeFilm * SLACK);
-    expect(p95, `the 95th percentile of ${zoomDraws.length} draws of a zoom is ${ms(p95)} ms`).toBeLessThan(TODAY_MS.drawOfWholeFilm * SLACK);
+    expect(arriving[0], `the whole film was drawn ${arrived.arrive_ms} ms after Shift+Z`).toBeLessThan(ceiling(BASELINE_MS.arriveAtWholeFilm, 115.8));
+    expect(p95, `the 95th percentile of ${zoomDraws.length} draws of a zoom is ${ms(p95)} ms`).toBeLessThan(ceiling(BASELINE_MS.drawOfWholeFilm, 66.2));
   }, LONG);
 });
 
@@ -184,8 +170,8 @@ describe('the media pool of 5000 media', () => {
       open_p50: ms(open.p50), open_max: ms(open.max), open_draw_p50: ms(spread(mounts).p50),
       one_ms: ms(one[0]), one_draw: ms(oneDraw), all_ms: ms(all[0]), all_draw: ms(allDraw),
       target_open: TARGET_MS.poolOpen, target_all: TARGET_MS.chooseAll }));
-    expect(open.p50, `a bin of ${project.media.length} media opened in ${ms(open.p50)} ms`).toBeLessThan(TODAY_MS.poolOpen * SLACK);
-    expect(one[0], `one of ${project.media.length} media was chosen in ${ms(one[0])} ms`).toBeLessThan(TODAY_MS.chooseOne * SLACK);
-    expect(all[0], `all ${project.media.length} media were chosen in ${ms(all[0])} ms`).toBeLessThan(TODAY_MS.chooseAll * SLACK);
+    expect(open.p50, `a bin of ${project.media.length} media opened in ${ms(open.p50)} ms`).toBeLessThan(ceiling(BASELINE_MS.poolOpen, 309.7));
+    expect(one[0], `one of ${project.media.length} media was chosen in ${ms(one[0])} ms`).toBeLessThan(ceiling(BASELINE_MS.chooseOne, 94.95));
+    expect(all[0], `all ${project.media.length} media were chosen in ${ms(all[0])} ms`).toBeLessThan(ceiling(BASELINE_MS.chooseAll, 206.6));
   }, LONG);
 });

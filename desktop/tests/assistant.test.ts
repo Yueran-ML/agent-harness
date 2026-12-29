@@ -250,12 +250,12 @@ describe('the window for the app', () => {
     expect(storedOf({ stored: { app_id: 'cli_a1b2c3d4' }, secret_in: 'elsewhere' }))
       .toEqual({ kind: 'stored', appId: 'cli_a1b2c3d4', secretIn: null });
     expect(storedOf({ error: 'Feishu does not take the app', code: 'REFUSED' }))
-      .toEqual({ kind: 'refused', said: 'Feishu does not take the app', elsewhere: false });
+      .toEqual({ kind: 'refused', code: 'REFUSED', said: 'Feishu does not take the app', elsewhere: false });
     // An app of the other platform is told apart by the code, whatever the words.
     expect(storedOf({ error: 'Feishu does not know this app', code: 'WRONG_PLATFORM' }))
-      .toEqual({ kind: 'refused', said: 'Feishu does not know this app', elsewhere: true });
+      .toEqual({ kind: 'refused', code: 'WRONG_PLATFORM', said: 'Feishu does not know this app', elsewhere: true });
     expect(storedOf({ error: 'WRONG_PLATFORM', code: 'REFUSED' }))
-      .toEqual({ kind: 'refused', said: 'WRONG_PLATFORM', elsewhere: false });
+      .toEqual({ kind: 'refused', code: 'REFUSED', said: 'WRONG_PLATFORM', elsewhere: false });
     expect(storedOf({ stored: { app_id: 7 } })).toEqual({ kind: 'refused', said: '', elsewhere: false });
     expect(storedOf(null)).toEqual({ kind: 'refused', said: '', elsewhere: false });
   });
@@ -315,7 +315,7 @@ describe('the window for the bot', () => {
     expect(wecom.storedOf({ stored: { bot_id: 'aibTestBot0123' }, secret_in: 'elsewhere' }))
       .toEqual({ kind: 'stored', botId: 'aibTestBot0123', secretIn: null });
     expect(wecom.storedOf({ error: 'WeCom refused the bot', code: 'REFUSED' }))
-      .toEqual({ kind: 'refused', said: 'WeCom refused the bot' });
+      .toEqual({ kind: 'refused', code: 'REFUSED', said: 'WeCom refused the bot' });
     expect(wecom.storedOf({ stored: { bot_id: 7 } })).toEqual({ kind: 'refused', said: '' });
     expect(wecom.storedOf(null)).toEqual({ kind: 'refused', said: '' });
   });
@@ -357,6 +357,6 @@ describe('the window for the bot of QQ', () => {
     expect(qq.documentOf({ appId: ' 102030405 ', secret: '\ts3cr3t\n' })).toEqual({ app_id: '102030405', secret: 's3cr3t' });
     expect(qq.storedOf({ stored: { app_id: '102030405' }, secret_in: 'keyring' }))
       .toEqual({ kind: 'stored', appId: '102030405', secretIn: 'keyring' });
-    expect(qq.storedOf({ error: 'QQ refused the bot', code: 'REFUSED' })).toEqual({ kind: 'refused', said: 'QQ refused the bot' });
+    expect(qq.storedOf({ error: 'QQ refused the bot', code: 'REFUSED' })).toEqual({ kind: 'refused', code: 'REFUSED', said: 'QQ refused the bot' });
   });
 });

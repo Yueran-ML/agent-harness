@@ -245,6 +245,10 @@ function steeredAway(items: ConversationItem[]): void {
  *     shown as cut short.
  */
 export function projectEvents(events: readonly SessionEvent[], gone = false): Projection {
+  return createProjector()(events, gone);
+}
+
+export function createProjector() {
   const projection = emptyProjection();
   const calls: ToolItem[] = [];
   const resultsBySeq = new Map<number, ToolItem>();
@@ -276,328 +280,340 @@ export function projectEvents(events: readonly SessionEvent[], gone = false): Pr
     return undefined;
   };
 
-  for (const event of events) {
-    const data = event.data;
-    // An item belongs to the turn that is under way when its event comes. The end of a turn
-    // is such an event too, so the line that says how a turn ended belongs to that turn.
-    const base = { id: `event-${event.seq}`, seq: event.seq, time: event.time, turn: projection.turn };
-    const notice = (text: string, tone: NoticeItem['tone'], cause: NoticeCause) => {
-      projection.items.push({ ...base, type: 'notice', text, tone, cause });
-    };
+  // Advance only on receipt, never in a React render or updater. A closed
+  // connection is rendered with a separate one-shot projector.
+  return (events: readonly SessionEvent[], gone = false): Projection => {
+    for (const event of events) {
+      const data = event.data;
+      // An item belongs to the turn that is under way when its event comes. The end of a turn
+      // is such an event too, so the line that says how a turn ended belongs to that turn.
+      const base = { id: `event-${event.seq}`, seq: event.seq, time: event.time, turn: projection.turn };
+      const notice = (text: string, tone: NoticeItem['tone'], cause: NoticeCause) => {
+        projection.items.push({ ...base, type: 'notice', text, tone, cause });
+      };
 
-    switch (event.type) {
-      case 'user/message': {
-        const source = string(data.source);
-        const text = messageText(messageOf(data.message));
-        if (isReplacement(event)) {
-          // An event that stands in the place of earlier ones takes nothing out of the queue. Where a
-          // hook put it in the place of input of this turn, no model reads that input.
-          if (source.startsWith('hook/')) {
-            for (const seq of event.source_event_seqs ?? []) {
-              const stopped = written.get(seq);
-              if (stopped) projection.dropped.push({ ...stopped, seq: event.seq });
+      switch (event.type) {
+        case 'user/message': {
+          const source = string(data.source);
+          const text = messageText(messageOf(data.message));
+          if (isReplacement(event)) {
+            // An event that stands in the place of earlier ones takes nothing out of the queue. Where a
+            // hook put it in the place of input of this turn, no model reads that input.
+            if (source.startsWith('hook/')) {
+              for (const seq of event.source_event_seqs ?? []) {
+                const stopped = written.get(seq);
+                if (stopped) projection.dropped.push({ ...stopped, seq: event.seq });
+              }
             }
+          } else {
+            const read = taken.findIndex(input => input.source === source && input.text === text);
+            if (read >= 0) written.set(event.seq, taken.splice(read, 1)[0]);
           }
-        } else {
-          const read = taken.findIndex(input => input.source === source && input.text === text);
-          if (read >= 0) written.set(event.seq, taken.splice(read, 1)[0]);
+          if (source === 'compaction') {
+            projection.items.push({ ...base, type: 'compaction', text });
+          } else if (source === 'context/cut-off') {
+            // The reply before this one reached the limit on its length, and the program had the
+            // model go on. What the model says next is the same answer.
+            const note: NoticeItem = {
+              ...base, type: 'notice', text: 'The reply reached its length limit. The model continues.',
+              tone: 'info', cause: { kind: 'cut-off' },
+            };
+            projection.items.push(note);
+            cutOff?.notes.push(note);
+          } else if (!source.startsWith('context/') && !isReplacement(event)) {
+            if (source === 'steer') steeredAway(projection.items);
+            projection.items.push({ ...base, type: 'user', source, text });
+          }
+          // Whatever somebody said stands between: the reply that comes next answers that. What
+          // the program tells the model on the way is nothing that anybody said.
+          if (!source.startsWith('context/')) cutOff = null;
+          break;
         }
-        if (source === 'compaction') {
-          projection.items.push({ ...base, type: 'compaction', text });
-        } else if (source === 'context/cut-off') {
-          // The reply before this one reached the limit on its length, and the program had the
-          // model go on. What the model says next is the same answer.
-          const note: NoticeItem = {
-            ...base, type: 'notice', text: 'The reply reached its length limit. The model continues.',
-            tone: 'info', cause: { kind: 'cut-off' },
+        case 'assistant/message': {
+          const message = messageOf(data.message);
+          const text = messageText(message);
+          const reasoning = messageText(message, 'reasoning');
+          // A reply goes on from one that was cut off once the model was told to go on. The model
+          // wrote on where it had stopped, so the two are one text, and are shown as one answer:
+          // it stands where its last part came, and is known by the event that began it.
+          const before = cutOff && cutOff.notes.length > 0 ? cutOff : null;
+          const began: AssistantItem | null = before?.said ?? null;
+          if (before) {
+            const gone: ConversationItem[] = [...before.notes, ...(began ? [began] : [])];
+            projection.items = projection.items.filter(item => !gone.includes(item));
+          }
+          let said: AssistantItem | null = null;
+          if (began || text || reasoning) {
+            const whole: AssistantItem = {
+              ...(began ?? base), type: 'assistant',
+              text: (began?.text ?? '') + text,
+              reasoning: [began?.reasoning, reasoning].filter(Boolean).join('\n\n'),
+              interrupted: data.finish_reason === null,
+              steered: false,
+            };
+            projection.items.push(whole);
+            said = whole;
+          }
+          cutOff = data.finish_reason === 'max-tokens' ? { said, notes: [] } : null;
+          break;
+        }
+        case 'assistant/attempt': {
+          const failure = record(data.failure);
+          // No request failed: the reply was cut off before it held anything. The message that
+          // tells the model to go on follows, and that is where the interface says so.
+          if (string(failure.code) === 'CUT_OFF') break;
+          const detail = string(failure.message) || string(failure.code);
+          notice(detail ? `Model request failed: ${detail}` : 'Model request failed', 'warning', {
+            kind: 'attempt',
+            failure: {
+              code: string(failure.code),
+              message: string(failure.message),
+              status: typeof failure.status === 'number' ? failure.status : null,
+              retryAfterMs: typeof failure.retry_after_ms === 'number' ? failure.retry_after_ms : null,
+              requestId: typeof failure.request_id === 'string' ? failure.request_id : null,
+            },
+            provider,
+          });
+          break;
+        }
+        case 'tool/call': {
+          const item: ToolItem = {
+            ...base, type: 'tool', callId: string(data.call_id), name: string(data.name),
+            arguments: string(data.arguments), result: null, error: null, beganAt: event.time, durationMs: null,
+            trimmed: false, interrupted: false, approval: null,
           };
-          projection.items.push(note);
-          cutOff?.notes.push(note);
-        } else if (!source.startsWith('context/') && !isReplacement(event)) {
-          if (source === 'steer') steeredAway(projection.items);
-          projection.items.push({ ...base, type: 'user', source, text });
+          calls.push(item);
+          projection.items.push(item);
+          break;
         }
-        // Whatever somebody said stands between: the reply that comes next answers that. What
-        // the program tells the model on the way is nothing that anybody said.
-        if (!source.startsWith('context/')) cutOff = null;
-        break;
-      }
-      case 'assistant/message': {
-        const message = messageOf(data.message);
-        const text = messageText(message);
-        const reasoning = messageText(message, 'reasoning');
-        // A reply goes on from one that was cut off once the model was told to go on. The model
-        // wrote on where it had stopped, so the two are one text, and are shown as one answer:
-        // it stands where its last part came, and is known by the event that began it.
-        const before = cutOff && cutOff.notes.length > 0 ? cutOff : null;
-        const began: AssistantItem | null = before?.said ?? null;
-        if (before) {
-          const gone: ConversationItem[] = [...before.notes, ...(began ? [began] : [])];
-          projection.items = projection.items.filter(item => !gone.includes(item));
+        case 'approval/policy':
+          approvalPolicy = string(data.policy) || null;
+          break;
+        case 'approval/asked': {
+          const call = pendingCall(string(data.call_id));
+          if (call) call.approval = { outcome: null, policy: approvalPolicy };
+          break;
         }
-        let said: AssistantItem | null = null;
-        if (began || text || reasoning) {
-          const whole: AssistantItem = {
-            ...(began ?? base), type: 'assistant',
-            text: (began?.text ?? '') + text,
-            reasoning: [began?.reasoning, reasoning].filter(Boolean).join('\n\n'),
-            interrupted: data.finish_reason === null,
-            steered: false,
-          };
-          projection.items.push(whole);
-          said = whole;
-        }
-        cutOff = data.finish_reason === 'max-tokens' ? { said, notes: [] } : null;
-        break;
-      }
-      case 'assistant/attempt': {
-        const failure = record(data.failure);
-        // No request failed: the reply was cut off before it held anything. The message that
-        // tells the model to go on follows, and that is where the interface says so.
-        if (string(failure.code) === 'CUT_OFF') break;
-        const detail = string(failure.message) || string(failure.code);
-        notice(detail ? `Model request failed: ${detail}` : 'Model request failed', 'warning', {
-          kind: 'attempt',
-          failure: {
-            code: string(failure.code),
-            message: string(failure.message),
-            status: typeof failure.status === 'number' ? failure.status : null,
-            retryAfterMs: typeof failure.retry_after_ms === 'number' ? failure.retry_after_ms : null,
-            requestId: typeof failure.request_id === 'string' ? failure.request_id : null,
-          },
-          provider,
-        });
-        break;
-      }
-      case 'tool/call': {
-        const item: ToolItem = {
-          ...base, type: 'tool', callId: string(data.call_id), name: string(data.name),
-          arguments: string(data.arguments), result: null, error: null, beganAt: event.time, durationMs: null,
-          trimmed: false, interrupted: false, approval: null,
-        };
-        calls.push(item);
-        projection.items.push(item);
-        break;
-      }
-      case 'approval/policy':
-        approvalPolicy = string(data.policy) || null;
-        break;
-      case 'approval/asked': {
-        const call = pendingCall(string(data.call_id));
-        if (call) call.approval = { outcome: null, policy: approvalPolicy };
-        break;
-      }
-      case 'approval/decided': {
-        const call = pendingCall(string(data.call_id));
-        if (call) {
-          // The time that a person takes to answer is no time of the call.
-          call.beganAt = event.time;
-          // The policy is the one that held when the question was put, if the log has the question.
-          call.approval = {
-            outcome: string(data.outcome) || null,
-            policy: call.approval ? call.approval.policy : approvalPolicy,
-          };
-        }
-        break;
-      }
-      case 'tool/result': {
-        const message = messageOf(data.message);
-        if (isReplacement(event)) {
-          // The referenced result is authoritative even if a later call reuses its call_id.
-          const source = event.source_event_seqs?.map(seq => resultsBySeq.get(seq)).find(Boolean);
-          if (source) {
-            source.trimmed = true;
-            resultsBySeq.set(event.seq, source);
+        case 'approval/decided': {
+          const call = pendingCall(string(data.call_id));
+          if (call) {
+            // The time that a person takes to answer is no time of the call.
+            call.beganAt = event.time;
+            // The policy is the one that held when the question was put, if the log has the question.
+            call.approval = {
+              outcome: string(data.outcome) || null,
+              policy: call.approval ? call.approval.policy : approvalPolicy,
+            };
           }
           break;
         }
-        const callId = message.call_id ?? '';
-        let call = pendingCall(callId);
-        if (!call) {
-          call = {
-            ...base, type: 'tool', callId, name: 'Tool result', arguments: '', result: null,
-            error: null, beganAt: event.time, durationMs: null, trimmed: false, interrupted: false, approval: null,
-          };
-          projection.items.push(call);
-        } else {
-          // How long the tool ran, as the program measured it beside the result. A log of a version
-          // that did not measure it has the time from the call, or from the yes, to the result,
-          // which holds the wait for a place to run and for the results of the calls before it.
-          const ran = record(data.meta).duration_ms;
-          call.durationMs = typeof ran === 'number' && ran >= 0 ? ran : Math.max(0, event.time - call.beganAt);
-        }
-        call.result = messageText(message);
-        const error = record(data.error);
-        call.error = data.error && typeof data.error === 'object'
-          ? { code: string(error.code), reason: string(error.reason) }
-          : message.is_error ? { code: 'TOOL_ERROR', reason: 'Tool execution failed' } : null;
-        resultsBySeq.set(event.seq, call);
-        break;
-      }
-      case 'agent/inbox/spliced': {
-        const queue = data.queue;
-        if (queue !== 'next-turn' && queue !== 'next-step') break;
-        const removed = Math.max(0, Math.trunc(number(data.removed)));
-        const added: QueuedEntry[] = Array.isArray(data.added) ? data.added.map((value, index) => {
-          const entry = record(value);
-          return { message: messageOf(entry.message), source: string(entry.source), seq: event.seq, index };
-        }) : [];
-        for (const entry of projection.queues[queue].slice(0, removed)) {
-          taken.push({ seq: event.seq, source: entry.source, text: messageText(entry.message) });
-        }
-        projection.queues[queue] = projection.queues[queue].slice(removed).concat(added);
-        break;
-      }
-      case 'agent/inbox/edited': {
-        // What waits was reworded, or taken back by the person who said it. It was not read: it
-        // is taken out of its queue, or stands where it stood with the same id.
-        const queue = data.queue;
-        if (queue !== 'next-turn' && queue !== 'next-step') break;
-        const waiting = projection.queues[queue];
-        const at = typeof data.at === 'number' && Number.isInteger(data.at) ? data.at : -1;
-        if (at < 0 || at >= waiting.length) break;
-        if (data.item === null) {
-          projection.queues[queue] = [...waiting.slice(0, at), ...waiting.slice(at + 1)];
-        } else if (data.item !== null && typeof data.item === 'object') {
-          const entry = record(data.item);
-          projection.queues[queue] = waiting.map((one, place) => (place === at
-            ? { ...one, message: messageOf(entry.message), source: string(entry.source) } : one));
-        }
-        break;
-      }
-      case 'request/header': {
-        projection.tools = Array.isArray(data.tools) ? data.tools.map(value => {
-          const tool = record(value);
-          return { name: string(tool.name), description: string(tool.description), parameters: record(tool.parameters) };
-        }) : [];
-        // A header holds for the requests that follow it, until the next one.
-        provider = string(record(data.config).provider) || null;
-        if (openTurn) openTurn.provider = provider;
-        break;
-      }
-      case 'turn/start':
-        // A turn takes what it begins with after it has begun.
-        settle();
-        projection.turn = number(data.turn);
-        projection.step = null;
-        openTurn = {
-          number: projection.turn, at: projection.items.length, seq: event.seq, startedAt: event.time,
-          steps: 0, provider, end: null,
-        };
-        projection.turns.push(openTurn);
-        break;
-      case 'step/start':
-        projection.step = number(data.step);
-        if (openTurn && openTurn.number === data.turn) openTurn.steps += 1;
-        break;
-      case 'step/end':
-        if (projection.step === data.step) projection.step = null;
-        break;
-      case 'turn/end': {
-        settle();
-        for (const call of calls) {
-          if (call.result === null) call.interrupted = true;
-        }
-        if (projection.turn === data.turn) {
-          projection.turn = null;
-          projection.step = null;
-          if (openTurn) {
-            openTurn.end = {
-              seq: event.seq, time: event.time, reason: string(data.reason),
-              detail: typeof data.detail === 'string' ? data.detail : null,
-              code: typeof data.code === 'string' ? data.code : null,
-            };
+        case 'tool/result': {
+          const message = messageOf(data.message);
+          if (isReplacement(event)) {
+            // The referenced result is authoritative even if a later call reuses its call_id.
+            const source = event.source_event_seqs?.map(seq => resultsBySeq.get(seq)).find(Boolean);
+            if (source) {
+              source.trimmed = true;
+              resultsBySeq.set(event.seq, source);
+            }
+            break;
           }
-          openTurn = null;
+          const callId = message.call_id ?? '';
+          let call = pendingCall(callId);
+          if (!call) {
+            call = {
+              ...base, type: 'tool', callId, name: 'Tool result', arguments: '', result: null,
+              error: null, beganAt: event.time, durationMs: null, trimmed: false, interrupted: false, approval: null,
+            };
+            projection.items.push(call);
+          } else {
+            // How long the tool ran, as the program measured it beside the result. A log of a version
+            // that did not measure it has the time from the call, or from the yes, to the result,
+            // which holds the wait for a place to run and for the results of the calls before it.
+            const ran = record(data.meta).duration_ms;
+            call.durationMs = typeof ran === 'number' && ran >= 0 ? ran : Math.max(0, event.time - call.beganAt);
+          }
+          call.result = messageText(message);
+          const error = record(data.error);
+          call.error = data.error && typeof data.error === 'object'
+            ? { code: string(error.code), reason: string(error.reason) }
+            : message.is_error ? { code: 'TOOL_ERROR', reason: 'Tool execution failed' } : null;
+          resultsBySeq.set(event.seq, call);
+          break;
         }
-        const reason = string(data.reason);
-        const endings: Record<string, string> = {
-          aborted: 'Turn stopped',
-          blocked: 'Turn blocked',
-          error: 'Turn failed',
-          'max-tokens': 'Response reached the output limit',
-          interrupted: 'Previous run was interrupted',
-          forked: 'Session forked here',
-        };
-        if (reason !== 'completed' && endings[reason]) {
-          const detail = string(data.detail);
-          notice(`${endings[reason]}${detail ? `: ${detail}` : ''}`, reason === 'error' ? 'error' : 'info', {
-            kind: 'turn-end', reason, detail: typeof data.detail === 'string' ? data.detail : null,
+        case 'agent/inbox/spliced': {
+          const queue = data.queue;
+          if (queue !== 'next-turn' && queue !== 'next-step') break;
+          const removed = Math.max(0, Math.trunc(number(data.removed)));
+          const added: QueuedEntry[] = Array.isArray(data.added) ? data.added.map((value, index) => {
+            const entry = record(value);
+            return { message: messageOf(entry.message), source: string(entry.source), seq: event.seq, index };
+          }) : [];
+          for (const entry of projection.queues[queue].slice(0, removed)) {
+            taken.push({ seq: event.seq, source: entry.source, text: messageText(entry.message) });
+          }
+          projection.queues[queue] = projection.queues[queue].slice(removed).concat(added);
+          break;
+        }
+        case 'agent/inbox/edited': {
+          // What waits was reworded, or taken back by the person who said it. It was not read: it
+          // is taken out of its queue, or stands where it stood with the same id.
+          const queue = data.queue;
+          if (queue !== 'next-turn' && queue !== 'next-step') break;
+          const waiting = projection.queues[queue];
+          const at = typeof data.at === 'number' && Number.isInteger(data.at) ? data.at : -1;
+          if (at < 0 || at >= waiting.length) break;
+          if (data.item === null) {
+            projection.queues[queue] = [...waiting.slice(0, at), ...waiting.slice(at + 1)];
+          } else if (data.item !== null && typeof data.item === 'object') {
+            const entry = record(data.item);
+            projection.queues[queue] = waiting.map((one, place) => (place === at
+              ? { ...one, message: messageOf(entry.message), source: string(entry.source) } : one));
+          }
+          break;
+        }
+        case 'request/header': {
+          projection.tools = Array.isArray(data.tools) ? data.tools.map(value => {
+            const tool = record(value);
+            return { name: string(tool.name), description: string(tool.description), parameters: record(tool.parameters) };
+          }) : [];
+          // A header holds for the requests that follow it, until the next one.
+          provider = string(record(data.config).provider) || null;
+          if (openTurn) openTurn.provider = provider;
+          break;
+        }
+        case 'turn/start':
+          // A turn takes what it begins with after it has begun.
+          settle();
+          projection.turn = number(data.turn);
+          projection.step = null;
+          openTurn = {
+            number: projection.turn, at: projection.items.length, seq: event.seq, startedAt: event.time,
+            steps: 0, provider, end: null,
+          };
+          projection.turns.push(openTurn);
+          break;
+        case 'step/start':
+          projection.step = number(data.step);
+          if (openTurn && openTurn.number === data.turn) openTurn.steps += 1;
+          break;
+        case 'step/end':
+          if (projection.step === data.step) projection.step = null;
+          break;
+        case 'turn/end': {
+          settle();
+          for (const call of calls) {
+            if (call.result === null) call.interrupted = true;
+          }
+          if (projection.turn === data.turn) {
+            projection.turn = null;
+            projection.step = null;
+            if (openTurn) {
+              openTurn.end = {
+                seq: event.seq, time: event.time, reason: string(data.reason),
+                detail: typeof data.detail === 'string' ? data.detail : null,
+                code: typeof data.code === 'string' ? data.code : null,
+              };
+            }
+            openTurn = null;
+          }
+          const reason = string(data.reason);
+          const endings: Record<string, string> = {
+            aborted: 'Turn stopped',
+            blocked: 'Turn blocked',
+            error: 'Turn failed',
+            'max-tokens': 'Response reached the output limit',
+            interrupted: 'Previous run was interrupted',
+            forked: 'Session forked here',
+          };
+          if (reason !== 'completed' && endings[reason]) {
+            const detail = string(data.detail);
+            notice(`${endings[reason]}${detail ? `: ${detail}` : ''}`, reason === 'error' ? 'error' : 'info', {
+              kind: 'turn-end', reason, detail: typeof data.detail === 'string' ? data.detail : null,
+            });
+          }
+          break;
+        }
+        case 'llm/retry': {
+          const code = string(data.code);
+          const seconds = number(data.delay_ms) / 1000;
+          notice(`Retrying request${code ? ` (${code})` : ''} in ${seconds}s`, 'warning', {
+            kind: 'retry', attempt: number(data.attempt), code, delayMs: number(data.delay_ms),
           });
+          break;
         }
-        break;
-      }
-      case 'llm/retry': {
-        const code = string(data.code);
-        const seconds = number(data.delay_ms) / 1000;
-        notice(`Retrying request${code ? ` (${code})` : ''} in ${seconds}s`, 'warning', {
-          kind: 'retry', attempt: number(data.attempt), code, delayMs: number(data.delay_ms),
-        });
-        break;
-      }
-      case 'compaction/start':
-        projection.compacting = true;
-        break;
-      case 'compaction/end': {
-        projection.compacting = false;
-        const outcome = record(data.outcome);
-        if (outcome.error) {
-          const detail = typeof outcome.error === 'string'
-            ? outcome.error : string(record(outcome.error).message);
-          notice(`Conversation compaction did not finish${detail ? `: ${detail}` : ''}`, 'warning', {
-            kind: 'compaction-failed', detail,
-          });
-        }
-        break;
-      }
-      case 'verdict': {
-        // What the user said of a turn last is what holds.
-        const turn = number(data.turn);
-        if (turn > 0 && typeof data.right === 'boolean') projection.verdicts[turn] = data.right;
-        break;
-      }
-      case 'checkpoint': {
-        const turn = number(data.turn);
-        if (turn > 0 && !projection.kept.includes(turn)) projection.kept.push(turn);
-        break;
-      }
-      case 'session/end-seed':
-        if (projection.compacting) {
+        case 'compaction/start':
+          projection.compacting = true;
+          break;
+        case 'compaction/end': {
           projection.compacting = false;
-          notice('Previous conversation compaction was interrupted', 'warning', { kind: 'compaction-interrupted' });
+          const outcome = record(data.outcome);
+          if (outcome.error) {
+            const detail = typeof outcome.error === 'string'
+              ? outcome.error : string(record(outcome.error).message);
+            notice(`Conversation compaction did not finish${detail ? `: ${detail}` : ''}`, 'warning', {
+              kind: 'compaction-failed', detail,
+            });
+          }
+          break;
         }
-        break;
-      // System/context updates and unknown event types do not produce conversation cards.
-    }
+        case 'verdict': {
+          // What the user said of a turn last is what holds.
+          const turn = number(data.turn);
+          if (turn > 0 && typeof data.right === 'boolean') projection.verdicts[turn] = data.right;
+          break;
+        }
+        case 'checkpoint': {
+          const turn = number(data.turn);
+          if (turn > 0 && !projection.kept.includes(turn)) projection.kept.push(turn);
+          break;
+        }
+        case 'session/end-seed':
+          if (projection.compacting) {
+            projection.compacting = false;
+            notice('Previous conversation compaction was interrupted', 'warning', { kind: 'compaction-interrupted' });
+          }
+          break;
+        // System/context updates and unknown event types do not produce conversation cards.
+      }
 
-    if (event.type === 'assistant/message' || event.type === 'assistant/attempt' || event.type === 'request/aside') {
-      const usage = usageOf(data.usage);
-      for (const key of Object.keys(projection.usage) as (keyof Usage)[]) projection.usage[key] += usage[key];
-      if (event.type !== 'request/aside') projection.lastInputTokens = inputTokens(usage);
+      if (event.type === 'assistant/message' || event.type === 'assistant/attempt' || event.type === 'request/aside') {
+        const usage = usageOf(data.usage);
+        for (const key of Object.keys(projection.usage) as (keyof Usage)[]) projection.usage[key] += usage[key];
+        if (event.type !== 'request/aside') projection.lastInputTokens = inputTokens(usage);
+      }
     }
-  }
-  if (gone && projection.turn !== null) {
-    // The service is gone before the turn ended, and nothing more of the turn will come. It
-    // is shown as the service writes it down when the task is opened again: cut short, with
-    // every call that had no result left without one. What waited in a queue is not given
-    // back: the service may still hold it when it is started again.
-    for (const call of calls) {
-      if (call.result === null) call.interrupted = true;
+    if (gone && projection.turn !== null) {
+      // The service is gone before the turn ended, and nothing more of the turn will come. It
+      // is shown as the service writes it down when the task is opened again: cut short, with
+      // every call that had no result left without one. What waited in a queue is not given
+      // back: the service may still hold it when it is started again.
+      for (const call of calls) {
+        if (call.result === null) call.interrupted = true;
+      }
+      const last = events[events.length - 1];
+      if (openTurn && openTurn.number === projection.turn) {
+        openTurn.end = { seq: last.seq, time: last.time, reason: 'interrupted', detail: null, code: null };
+      }
+      projection.turn = null;
+      projection.step = null;
+      projection.compacting = false;
+      return projection;
     }
-    const last = events[events.length - 1];
-    if (openTurn && openTurn.number === projection.turn) {
-      openTurn.end = { seq: last.seq, time: last.time, reason: 'interrupted', detail: null, code: null };
-    }
-    projection.turn = null;
-    projection.step = null;
-    projection.compacting = false;
-    return projection;
-  }
-  // While a turn is under way, it may still write down what it took.
-  if (projection.turn === null) settle();
-  // Nothing is gone on from once the turn is over, whatever the log ended with.
-  if (projection.turn !== null && cutOff && cutOff.notes.length > 0) projection.goesOn = cutOff.said?.id ?? null;
-  return projection;
+    // Keep pending queue entries in memory until an actual turn boundary.
+    // Snapshot every mutable record so later events cannot change older renders.
+    return {
+      ...projection,
+      goesOn: projection.turn !== null && cutOff && cutOff.notes.length > 0 ? cutOff.said?.id ?? null : null,
+      dropped: projection.turn === null ? projection.dropped.concat(taken) : [...projection.dropped],
+      items: projection.items.map(item => item.type === 'tool' || item.type === 'assistant' ? { ...item } : item),
+      turns: projection.turns.map(turn => turn === openTurn ? { ...turn } : turn),
+      queues: { ...projection.queues },
+      usage: { ...projection.usage },
+      verdicts: { ...projection.verdicts },
+      kept: [...projection.kept],
+    };
+  };
 }
 
 export interface PreviewBlock {

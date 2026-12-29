@@ -169,7 +169,23 @@ fn texture(plane: &Plane, x: isize, y: isize, step: (isize, isize)) -> f32 {
             if (two_x - x).abs() > AROUND || (two_y - y).abs() > AROUND {
                 continue;
             }
-            if plane.channel_at(one_x, one_y) == plane.channel_at(two_x, two_y) {
+            if x >= AROUND
+                && y >= AROUND
+                && x + AROUND < plane.width as isize
+                && y + AROUND < plane.height as isize
+            {
+                let (a, b, c, d) = (
+                    one_x as usize,
+                    one_y as usize,
+                    two_x as usize,
+                    two_y as usize,
+                );
+                if plane.channel(a, b) == plane.channel(c, d) {
+                    sum += (plane.values[b * plane.width + a] - plane.values[d * plane.width + c])
+                        .abs();
+                    count += 1.0;
+                }
+            } else if plane.channel_at(one_x, one_y) == plane.channel_at(two_x, two_y) {
                 sum += (plane.at(one_x, one_y) - plane.at(two_x, two_y)).abs();
                 count += 1.0;
             }
@@ -206,17 +222,13 @@ fn green_at(plane: &Plane, x: isize, y: isize) -> f32 {
 
 /// The green of every site: of a green site, the site.
 fn green(plane: &Plane) -> Vec<f32> {
-    let mut green = Vec::with_capacity(plane.values.len());
-    for row in 0..plane.height {
-        for column in 0..plane.width {
-            if plane.channel(column, row) == Channel::Green {
-                green.push(plane.values[row * plane.width + column]);
-            } else {
-                green.push(green_at(plane, column as isize, row as isize));
-            }
+    super::bands(plane.width, plane.height, |column, row| {
+        if plane.channel(column, row) == Channel::Green {
+            plane.values[row * plane.width + column]
+        } else {
+            green_at(plane, column as isize, row as isize)
         }
-    }
-    green
+    })
 }
 
 /// What a colour is above green about a site: the weighed mean of it at the sites of that
@@ -253,23 +265,20 @@ fn above(plane: &Plane, green: &[f32], x: usize, y: usize, wanted: Channel) -> f
 #[must_use]
 pub fn xtrans(plane: &Plane) -> Developed {
     let green = green(plane);
-    let mut pixels = Vec::with_capacity(plane.values.len());
-    for row in 0..plane.height {
-        for column in 0..plane.width {
-            let at = row * plane.width + column;
-            let own = plane.values[at];
-            let channel = plane.channel(column, row);
-            let mut red = own;
-            let mut blue = own;
-            if channel != Channel::Red {
-                red = green[at] + above(plane, &green, column, row, Channel::Red);
-            }
-            if channel != Channel::Blue {
-                blue = green[at] + above(plane, &green, column, row, Channel::Blue);
-            }
-            pixels.push([red, green[at], blue]);
+    let pixels = super::bands(plane.width, plane.height, |column, row| {
+        let at = row * plane.width + column;
+        let own = plane.values[at];
+        let channel = plane.channel(column, row);
+        let mut red = own;
+        let mut blue = own;
+        if channel != Channel::Red {
+            red = green[at] + above(plane, &green, column, row, Channel::Red);
         }
-    }
+        if channel != Channel::Blue {
+            blue = green[at] + above(plane, &green, column, row, Channel::Blue);
+        }
+        [red, green[at], blue]
+    });
     Developed {
         width: plane.width,
         height: plane.height,

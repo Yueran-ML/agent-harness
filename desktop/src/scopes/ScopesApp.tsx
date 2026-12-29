@@ -6,7 +6,7 @@
  * and it may go to another display. It reaches the engine for its own scopes alone, and closes
  * with its button, Ctrl+Shift+W or the main window.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { keyOf } from '../app/keys';
 import { Words } from '../app/locale';
 import { onMac } from '../app/system';
@@ -35,7 +35,7 @@ export function ScopesApp() {
   // The theme of the main window, as it was when the shell last told what the window measures.
   const look = context === null ? null : lookOf(context.theme);
   const lookKey = look === null ? null : JSON.stringify(look);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (context === null) return;
     document.documentElement.lang = context.language;
     if (look) applyTheme(look);
@@ -81,6 +81,7 @@ export function ScopesApp() {
     onEvent: listener => (shell ? shell.onEvent(listener) : () => {}),
   }), [shell]);
   const scopes: ScopesContext = { bridge, session: context?.session ?? null, view: 'timeline', loaded: context?.loaded ?? false, native: shell !== undefined };
+  if (shell && !context) return null;
   return <Words.Provider value={words}>
     <main className="scopes-window-page">
       <ScopesWindowBody context={scopes} active={shown && context !== null} settings={settings} onSettings={change} onClose={close} />

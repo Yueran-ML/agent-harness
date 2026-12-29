@@ -233,24 +233,35 @@ impl Gpu {
                 apply_limit_buckets: false,
             }))
         };
-        let adapter = match preference {
-            Preference::HighPerformance => ask(false).or_else(|_| ask(true)),
-            Preference::Hardware => ask(false),
-            Preference::Software => ask(true),
-        }
-        .map_err(|error| GpuError::NoAdapter(error.to_string()))?;
-        if preference == Preference::Hardware
-            && adapter.get_info().device_type == wgpu::DeviceType::Cpu
-        {
-            return Err(no_card());
-        }
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("clavilux"),
-            required_features: wanted_features(&adapter),
-            required_limits: wanted_limits(&adapter),
-            ..wgpu::DeviceDescriptor::default()
-        }))
-        .map_err(|error| GpuError::Device(error.to_string()))?;
+        let open = |fallback| {
+            let adapter = ask(fallback).map_err(|e| GpuError::NoAdapter(e.to_string()))?;
+            if preference == Preference::Hardware
+                && adapter.get_info().device_type == wgpu::DeviceType::Cpu
+            {
+                return Err(no_card());
+            }
+            let (device, queue) =
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                    label: Some("clavilux"),
+                    required_features: wanted_features(&adapter),
+                    required_limits: wanted_limits(&adapter),
+                    ..wgpu::DeviceDescriptor::default()
+                }))
+                .map_err(|error| GpuError::Device(error.to_string()))?;
+            Ok((adapter, device, queue))
+        };
+        let (adapter, device, queue) = match preference {
+            Preference::HighPerformance => open(false).or_else(|first| {
+                open(true).map_err(|fallback| match (&first, &fallback) {
+                    (GpuError::NoAdapter(_), GpuError::NoAdapter(_)) => {
+                        GpuError::NoAdapter(format!("{first}, software: {fallback}"))
+                    }
+                    _ => GpuError::Device(format!("{first}, software: {fallback}")),
+                })
+            }),
+            Preference::Hardware => open(false),
+            Preference::Software => open(true),
+        }?;
         let watchers = Arc::new(Watchers::default());
         device.set_device_lost_callback({
             let watchers = Arc::clone(&watchers);

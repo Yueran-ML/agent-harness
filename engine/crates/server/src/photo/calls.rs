@@ -51,6 +51,8 @@ struct AskedPhoto {
     #[serde(default)]
     uncropped: bool,
     #[serde(default)]
+    ants: Option<bool>,
+    #[serde(default)]
     compare: Option<Compare>,
     #[serde(default)]
     preset: Option<AskedPreset>,
@@ -86,7 +88,7 @@ pub fn read_viewer_photo(
 ) -> Result<Option<(Option<String>, Shows)>, Fault> {
     let asked: AskedPhoto = rpc::params(
         "viewer.photo",
-        r#"{"photo"?: "p1" | null, "monitor"?: "timeline", "uncropped"?: true, "compare"?: {"before": "original" | {"version": 0}, "layout": "split" | "side_by_side"}, "preset"?: {"preset": "builtin:film_warm", "amount"?: 100}}"#,
+        r#"{"photo"?: "p1" | null, "monitor"?: "timeline", "ants"?: false, "uncropped"?: true, "compare"?: {"before": "original" | {"version": 0}, "layout": "split" | "side_by_side"}, "preset"?: {"preset": "builtin:film_warm", "amount"?: 100}}"#,
         params,
     )?;
     if asked.monitor == Some(Monitor::Source) {
@@ -104,6 +106,7 @@ pub fn read_viewer_photo(
     }
     let shows = Shows {
         uncropped: asked.uncropped,
+        hide_ants: asked.ants == Some(false),
         compare: asked.compare,
         tried: asked.preset.map(|preset| super::compare::Tried {
             id: preset.preset,
@@ -204,20 +207,16 @@ impl Thumbnails {
 ///
 /// # Errors
 /// There is no card (`-32004`).
-pub fn thumbnails(prober: &Prober, project: &Project, asked: &Thumbnails) -> Result<Value, Fault> {
-    prober.with(|drawer| {
-        let made: Vec<Value> = asked
-            .photos
-            .iter()
-            .map(
-                |photo| match drawer.thumbnail(project, photo, asked.width, asked.height) {
-                    Ok(made) => made,
-                    Err(fault) => json!({"photo": photo, "error": fault_written(&fault)}),
-                },
-            )
-            .collect();
-        Ok(json!({ "thumbnails": made }))
-    })
+pub fn thumbnails(prober: &Prober, project: &Project, asked: &Thumbnails) -> Value {
+    let mut made = Vec::with_capacity(asked.photos.len());
+    for photo in &asked.photos {
+        let result =
+            prober.with(|drawer| drawer.thumbnail(project, photo, asked.width, asked.height));
+        made.push(
+            result.unwrap_or_else(|fault| json!({"photo": photo, "error": fault_written(&fault)})),
+        );
+    }
+    json!({ "thumbnails": made })
 }
 
 /// The params of `photo.preset_thumbnails`.
@@ -383,6 +382,10 @@ fn at_node(project: &Project, photo: &str, node: &NodeAt) -> Result<(Project, Sh
         Fault::params(format!("photo {photo} has no current version"))
             .with_data(json!({"reason": "version"}))
     })?;
+    look.effects = None;
+    if let Some(grade) = clavilux_model::layers::grade_index(&look.layers) {
+        look.layers.truncate(grade + 1);
+    }
     look.grade = probe::cut(&look.grade, &node.node, node.place)?;
     let showing = if node.place == Place::Key {
         Showing::Look(NodeLook {

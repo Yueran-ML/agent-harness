@@ -326,7 +326,20 @@ async def test_shared_dag_expansions_are_charged() -> None:
 
 
 @pytest.mark.parametrize(
-    "mode", ["equal", "order", "contains", "repeat", "join", "format", "percent"]
+    ("text", "count"),
+    [("", 200000), ("x", -1), ("x", 200000), ("文" * 257, 37), ("z" * 4097, 2)],
+)
+async def test_text_repeat_batches_preserve_step_and_allocation_cost(text: str, count: int) -> None:
+    meter = Meter()
+    assert await binary(meter, ast.Mult(), text, count, HERE) == text * count
+    assert meter.steps == 1 + ((len(text) + 255) // 256) * max(count, 0)
+    assert meter.allocated == 64 + 4 * len(text) * max(count, 0)
+    if len(text) == 1 and count == 200000:
+        assert meter.calls == 1 + (count + 4095) // 4096
+
+
+@pytest.mark.parametrize(
+    "mode", ["equal", "order", "contains", "repeat", "text_repeat", "join", "format", "percent"]
 )
 async def test_long_work_can_be_cancelled(mode: str) -> None:
     def cancel(call: int) -> None:
@@ -345,6 +358,8 @@ async def test_long_work_can_be_cancelled(mode: str) -> None:
             await compare(meter, ast.In(), "xy", text, HERE)
         elif mode == "repeat":
             await binary(meter, ast.Mult(), [1], 100, HERE)
+        elif mode == "text_repeat":
+            await binary(meter, ast.Mult(), "x", 200000, HERE)
         elif mode == "join":
             await binary(meter, ast.Add(), [0] * 10000, [1], HERE)
         elif mode == "format":
@@ -820,7 +835,7 @@ async def test_mutation_during_dictionary_read_is_located() -> None:
             mapping["c"] = 3
 
     with pytest.raises(ScriptError) as caught:
-        await mapping_get(Meter(on_work=mutate), mapping, "missing", HERE)
+        await mapping_get(Meter(on_work=mutate), mapping, ("missing",), HERE)
     assert caught.value.kind == "ValueError"
     assert caught.value.where == HERE
 
@@ -866,7 +881,7 @@ async def test_bad_native_hash_is_not_exposed(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(operators, "hash", fail_hash, raising=False)
     mapping: dict[object, object] = {}
     with pytest.raises(ScriptLimit) as caught:
-        await mapping_set(Meter(), mapping, 1, 2, HERE)
+        await mapping_set(Meter(), mapping, (1,), 2, HERE)
     assert caught.value.kind == "allocation"
     assert mapping == {}
 

@@ -66,6 +66,13 @@ export function useDrag(onCancel: () => void, identity?: () => string, onInvalid
     // Forget the control's local starting values too, without cancelling an engine edit.
     invalidated.current?.();
   };
+  useEffect(() => {
+    const stop = () => { if (drag.current) { drag.current = null; setDragging(false); cancel.current(); } };
+    const lost = (event: globalThis.PointerEvent) => { if (drag.current?.pointer === event.pointerId) stop(); };
+    window.addEventListener('blur', stop);
+    window.addEventListener('lostpointercapture', lost, true);
+    return () => { window.removeEventListener('blur', stop); window.removeEventListener('lostpointercapture', lost, true); };
+  }, []);
   const observedIdentity = identity?.();
   useLayoutEffect(() => {
     // Playback can cross a key and return without any pointer event. Once observed, that key
@@ -85,6 +92,7 @@ export function useDrag(onCancel: () => void, identity?: () => string, onInvalid
   useEffect(() => {
     if (!dragging) return undefined;
     const key = (event: globalThis.KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Escape' || !read()) return;
       event.preventDefault(); event.stopPropagation();
       drag.current = null; setDragging(false); cancel.current();
@@ -124,16 +132,8 @@ export function useDrag(onCancel: () => void, identity?: () => string, onInvalid
 }
 
 /** The place of the digit that Up and Down change, from the cursor in the text of a number: 1 for units, 0.1 for tenths. */
-export function stepAtCursor(text: string, cursor: number, chosenAll: boolean, digits: number): number {
-  const least = 10 ** -digits;
-  if (chosenAll) return least;
-  const point = text.indexOf('.') < 0 ? text.length : text.indexOf('.');
-  // The digit at the left of the cursor; the cursor at the start goes by the first digit.
-  let at = Math.max(1, cursor) - 1;
-  if (text[at] === '.' ) at -= 1;
-  if (at < 0 || !/[0-9]/.test(text[at] ?? '')) return least;
-  return at < point ? 10 ** (point - at - 1) : 10 ** -(at - point);
-}
+export { stepAtCursor } from '../numberText';
+import { stepAtCursor, readFieldNumber } from '../numberText';
 
 /** A number of a palette: a name and a box, both of which drag. */
 export function NumberControl(props: NumberProps) {
@@ -165,7 +165,8 @@ export function NumberControl(props: NumberProps) {
   };
   const up = (event: PointerEvent<HTMLElement>) => {
     const last = drag.last;
-    if (!drag.up(event)) return;
+    const moved = drag.up(event);
+    if (!moved) { if (moved === false && event.currentTarget === box.current) type(); return; }
     setLive(null);
     if (Number.isFinite(last)) props.onCommit(last);
   };
@@ -176,7 +177,8 @@ export function NumberControl(props: NumberProps) {
   };
   const send = () => {
     if (draft === null) return;
-    const read = Number(draft.trim().replace(',', '.'));
+    if (live === null && draft === shown.to(props.value).toFixed(digits)) { setDraft(null); setLive(null); return; }
+    const read = readFieldNumber(draft) ?? Number.NaN;
     setDraft(null); setLive(null);
     if (draft.trim() === '' || !Number.isFinite(read)) { props.onCancel(); return; }
     // Out of range, a number written is kept to the range (the manual does not say).
@@ -186,6 +188,9 @@ export function NumberControl(props: NumberProps) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (draft === null) {
       if (event.key === 'Enter') { event.preventDefault(); type(); }
+      else if (/^[0-9.,+-]$/.test(event.key.normalize('NFKC')) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault(); setDraft(event.key.normalize('NFKC'));
+      }
       return;
     }
     if (event.key === 'Enter') {
@@ -201,7 +206,7 @@ export function NumberControl(props: NumberProps) {
       const start = input.selectionStart ?? draft.length;
       const all = start === 0 && (input.selectionEnd ?? 0) >= draft.length;
       const step = stepAtCursor(draft, start, all, digits);
-      const read = Number(draft.replace(',', '.'));
+      const read = readFieldNumber(draft) ?? Number.NaN;
       if (!Number.isFinite(read)) return;
       const next = toValue(read + (event.key === 'ArrowUp' ? step : -step));
       const written = shown.to(next).toFixed(digits);
@@ -217,7 +222,7 @@ export function NumberControl(props: NumberProps) {
     data-changed={props.value !== props.neutral || undefined}>
     {!props.bare && <label htmlFor={id} className="color-number-name" data-disabled={props.disabled || undefined}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => drag.cancel()}
-      onDoubleClick={(event) => { event.preventDefault(); if (!props.disabled) props.onCommit(props.neutral); }}>{props.label ?? props.name}</label>}
+      onDoubleClick={(event) => { event.preventDefault(); if (!props.disabled) props.onCommit(clamp(props.neutral, props.low, props.high)); }}>{props.label ?? props.name}</label>}
     <input ref={box} id={id} className="color-number-box mono" type="text" inputMode="decimal" autoComplete="off" spellCheck={false}
       aria-label={props.name} value={text} readOnly={draft === null} disabled={props.disabled}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => drag.cancel()}

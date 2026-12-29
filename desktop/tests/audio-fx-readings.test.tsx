@@ -42,7 +42,7 @@ it('shows stale Learn refusal and never submits a static replacement',async()=>{
   render(<NoiseLearn context={{bridge:{call,onEvent:(fn:any)=>{listener=fn;return()=>{};}} as any,session:1,revision:1,timeline:model(),target:{track:'a'}}} slot={0} disabled={false}/>);
   fireEvent.click(screen.getByRole('button',{name:'Learn Noise'}));await settle();
   act(()=>listener({kind:'notification',session:1,method:'audio.analysis',params:{job:'j',state:'done',method:'audio.noise_learn',result:{applied:null,refused:{message:'stale revision'}}}}));
-  expect(screen.getByRole('alert').textContent).toBe('stale revision');expect(call).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('alert').textContent).toBe('The edit could not be completed. stale revision');expect(call).toHaveBeenCalledTimes(1);
 });
 it('keeps Mixer menu changes in shared view state and box selection out of project history',()=>{
   const call=vi.fn(),select=vi.fn();const view=render(<Mixer bridge={{call} as any} session={1} revision={1} timeline={model()} frame={0} meters={null} selected={[]} onSelect={select}/>);

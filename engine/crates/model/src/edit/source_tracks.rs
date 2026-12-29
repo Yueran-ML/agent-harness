@@ -35,10 +35,11 @@ pub(super) fn configured(
         let (index, id) = if let Some(found) = found {
             found
         } else {
+            let position = (from + usize::from(placed.is_empty())).min(tracks.len());
             let id = new_track(
                 work,
                 TrackKind::Audio,
-                Some(from),
+                Some(position),
                 (!source.name.is_empty()).then(|| source.name.clone()),
                 None,
             )?;
@@ -51,7 +52,7 @@ pub(super) fn configured(
                     "order": source.order,
                 }),
             })?;
-            (from, id)
+            (position, id)
         };
         from = index + 1;
         placed.push(id);

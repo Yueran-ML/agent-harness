@@ -41,7 +41,7 @@ export function rawSourceName(words: Messages, plugin: { id: string; name: strin
 /** What the mark of a medium that cannot be read says when pointed at: its plugin by name, and why, in the engine's words where it gave some. */
 export function rawTooltip(words: Messages, state: RawMediaState): string {
   const why = state.state === 'available' && state.sound ? state.sound.message : state.message ?? state.reason ?? rawLabel(words, state);
-  return `${rawSourceName(words, state.plugin)} · ${why}`;
+  return [...new Set([rawSourceName(words, state.plugin), state.format, rawLabel(words, state), why].filter(Boolean))].join(' · ');
 }
 
 /** The few words of the mark: what is wrong, by the state. */

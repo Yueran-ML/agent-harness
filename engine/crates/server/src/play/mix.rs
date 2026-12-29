@@ -25,6 +25,25 @@ use stems::ClipReader;
 
 type Stereo = [f32; 2];
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct MissingMedia {
+    pub clip: String,
+    pub media: String,
+    pub path: String,
+    pub reason: String,
+}
+
+impl MissingMedia {
+    pub(crate) fn new(clip: &str, media: &clavilux_model::Media, reason: String) -> Self {
+        Self {
+            clip: clip.to_owned(),
+            media: media.id.clone(),
+            path: media.path.clone(),
+            reason,
+        }
+    }
+}
+
 /// The most samples that the graph of a mixer processes at once.
 const MAX_BLOCK: usize = 4096;
 
@@ -69,6 +88,7 @@ const KEPT_READERS: usize = 48;
 /// reader moved elsewhere seeks, one that reads on from where it was does not).
 #[derive(Default)]
 pub(crate) struct Readers {
+    missing: std::sync::Mutex<BTreeMap<String, MissingMedia>>,
     kept: std::sync::Mutex<Vec<(ReaderKey, ClipReader)>>,
     /// The parts of video AI that the feeds which take their readers from it read the stems of
     /// clips through (video spec §15.1): those of the monitor that plays; off where none were
@@ -80,9 +100,30 @@ impl Readers {
     /// The readers of the feeds of a monitor that reads the stems of its clips through `video`.
     pub(crate) fn with_video(video: Hooks) -> Self {
         Readers {
+            missing: std::sync::Mutex::default(),
             kept: std::sync::Mutex::default(),
             video,
         }
+    }
+
+    pub(super) fn include_missing(&self, project: &Project, missing: &mut Vec<MissingMedia>) {
+        let mut failures = self
+            .missing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        failures.retain(|_, failure| {
+            project
+                .media
+                .iter()
+                .any(|m| m.id == failure.media && m.path == failure.path)
+                && project
+                    .timelines
+                    .iter()
+                    .flat_map(|t| &t.tracks)
+                    .flat_map(|t| &t.clips)
+                    .any(|c| c.id == failure.clip)
+        });
+        missing.extend(failures.values().cloned());
     }
 
     fn take(&self, key: &ReaderKey) -> Option<ClipReader> {
@@ -279,10 +320,22 @@ impl ClipFeed for Feed {
         out: &mut [&mut [f32]],
     ) -> Result<(), FeedError> {
         self.read.insert(clip);
+        let opening = !self.readers.contains_key(&clip);
         let filled = self.fill(clip, range, out);
         self.prune();
+        let source = &self.sources[clip];
         match filled {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                if self.silenced.remove(&clip) || opening {
+                    if let Some(pool) = &self.pool {
+                        pool.missing
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .remove(&source.clip);
+                    }
+                }
+                Ok(())
+            }
             // A clip that is not heard (a muted track, which a track that was off before schema
             // 4 is) plays silence when its media cannot be read, as it did when it was not read;
             // in playback, a clip that is heard does too, so that the rest plays on.
@@ -291,7 +344,19 @@ impl ClipFeed for Feed {
                     out.fill(0.0);
                 }
                 if self.silenced.insert(clip) {
-                    let event = if self.sources[clip].heard {
+                    let event = if source.heard {
+                        if let (Some(pool), Some(media)) = (
+                            &self.pool,
+                            self.project.media.iter().find(|m| m.id == source.media),
+                        ) {
+                            pool.missing
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .insert(
+                                    source.clip.clone(),
+                                    MissingMedia::new(&source.clip, media, message.clone()),
+                                );
+                        }
                         "sound_failed"
                     } else {
                         "sound_of_a_clip_unread"
@@ -304,7 +369,14 @@ impl ClipFeed for Feed {
                 Ok(())
             }
             Err(message) => {
-                self.error.get_or_insert(message);
+                let path = self
+                    .project
+                    .media
+                    .iter()
+                    .find(|m| m.id == source.media)
+                    .map_or(source.media.as_str(), |media| media.path.as_str());
+                self.error
+                    .get_or_insert_with(|| format!("clip {} ({path}): {message}", source.clip));
                 Err(FeedError { clip })
             }
         }
@@ -684,21 +756,26 @@ mod tests {
         };
         ntsc.timelines[0].tracks[0].clips[0].length = 59;
         assert_eq!(played(&Arc::new(ntsc), stereo, 48000, 60).len(), 49);
-        // For one speaker, the two sides at equal power.
+        // For one speaker, averaging the sides preserves the level of an in-phase signal.
         let one = AudioFormat {
             rate: 44100,
             channels: 1,
         };
         let mono = played(&project, one, 0, 2);
+        assert_eq!(mono.len(), from_start.len());
         for (mono, stereo) in mono.iter().zip(&from_start) {
             assert_eq!(mono.len() * 2, stereo.len());
             for (one, pair) in mono.iter().zip(stereo.as_chunks::<2>().0) {
-                let want = ((pair[0] + pair[1]) * std::f32::consts::FRAC_1_SQRT_2).clamp(-1.0, 1.0);
+                let want = pair[0].midpoint(pair[1]).clamp(-1.0, 1.0);
                 assert!((one - want).abs() < 1e-6, "{one} != {want}");
             }
         }
-        assert!(mono[0].iter().any(|value| value.abs() > 0.1));
-        assert!(mono[0].iter().any(|value| *value < -0.1));
+        // The WAV fixture's 440 Hz sine is at 1/8 full scale, spread over two channels.
+        let peak = std::f32::consts::FRAC_1_SQRT_2 / 8.0;
+        for sign in [-1.0, 1.0] {
+            let got = mono[0].iter().map(|v| v * sign).fold(0.0, f32::max);
+            assert!((got - peak).abs() < 0.001, "{got} != {peak}");
+        }
     }
 
     #[test]

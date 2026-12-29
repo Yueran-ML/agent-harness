@@ -42,15 +42,15 @@ export function PhotoMarks({ photo }: { photo: Photo }) {
 }
 
 /**
- * A photo in the filmstrip or the LightBox: its picture as the engine draws it, graded and framed by its current version (or the
+ * A photo in the videostrip or the LightBox: its picture as the engine draws it, graded and framed by its current version (or the
  * still that the version starts from, where the engine cannot draw it), the name of its own file,
  * and its marks, a live photo's among them. The current photo is outlined in the accent, the others chosen in grey. A click
  * chooses it, Ctrl+click chooses more or fewer, Shift+click the range from the one chosen before; a double-click opens it in the
- * viewer; dragged onto an album the photos chosen with it go into the album, and onto the filmstrip of an album they move there.
+ * viewer; dragged onto an album the photos chosen with it go into the album, and onto the videostrip of an album they move there.
  */
-export const PhotoCard = memo(function PhotoCard({ photo, media, picture, thumbnails, chosen, current, session, dragged, onPick, onOpen }: {
+export const PhotoCard = memo(function PhotoCard({ photo, insertion, media, picture, thumbnails, chosen, current, session, dragged, onPick, onOpen }: {
   /** The photo, its own still, whose name it shows, and the still that its current version shows, whose facts its picture follows. */
-  photo: Photo; media: Media | undefined; picture: Media | undefined;
+  photo: Photo; insertion?: "before" | "after"; media: Media | undefined; picture: Media | undefined;
   thumbnails: PhotoThumbnails; chosen: boolean; current: boolean; session: number;
   /** The photos that a drag of this one carries: those chosen, where it is one of them. */
   dragged: (photo: string) => string[];
@@ -68,7 +68,7 @@ export const PhotoCard = memo(function PhotoCard({ photo, media, picture, thumbn
   };
   return <li role="option" className="photo-card" aria-selected={chosen} aria-current={current || undefined} aria-label={name}
     tabIndex={current ? 0 : -1} draggable onDragStart={drag} onClick={pick} onDoubleClick={onOpen && (() => onOpen(photo.id))}
-    data-photo={photo.id} data-current={current || undefined} data-chosen={chosen || undefined} data-flag={photo.flag} data-test="photo-thumb">
+    data-insert={insertion} data-photo={photo.id} data-current={current || undefined} data-chosen={chosen || undefined} data-flag={photo.flag} data-test="photo-thumb">
     <PhotoPicture request={shown} className="photo-card-picture" />
     <span className="photo-card-foot">
       <span className="photo-card-name" title={name}>{name}</span>

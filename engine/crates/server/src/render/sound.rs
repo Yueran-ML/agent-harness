@@ -8,7 +8,9 @@
 use std::sync::Arc;
 
 use clavilux_audio::analysis::{Analysis, Analyzer, Level};
-use clavilux_audio::deliver::{normalization, Aim, Finish, Mode, Normalization, Render};
+use clavilux_audio::deliver::{
+    normalization_with_tolerance, Aim, Finish, Mode, Normalization, Render,
+};
 use clavilux_audio::graph::{Graph, Options, Purpose};
 use clavilux_audio::node::{Layout, Role};
 use clavilux_audio::standards;
@@ -191,6 +193,7 @@ pub(super) struct SoundPlan {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Normalizing {
     standard: &'static str,
+    tolerance: f64,
     mode: Mode,
     aim: Aim,
 }
@@ -374,6 +377,14 @@ pub(super) fn plan(
             .find(|bus| bus.id == *id)
             .map_or(0, |bus| usize::from(bus.format.channels()))
     };
+    if let AudioCodec::Opus { bitrate } = &codec {
+        if *bitrate > 256_000 && (split || chosen.iter().any(|id| channels(id) == 1)) {
+            return Err(refused(
+                "mono Opus has a maximum bitrate of 256000 bits per second",
+                json!({"reason": "bitrate", "bitrate": bitrate, "maximum": 256_000}),
+            ));
+        }
+    }
     let most = usize::from(codec.most_channels());
     if let Some(bus) = chosen.iter().find(|bus| !split && channels(bus) > most) {
         return Err(refused(
@@ -446,6 +457,11 @@ fn normalizing(asked: &NormalizeRequest, timeline: &Timeline) -> Result<Normaliz
     }
     Ok(Normalizing {
         standard: standard.id,
+        tolerance: f64::from(
+            standard
+                .tolerance
+                .unwrap_or(clavilux_audio::constants::LOUDNESS_DEFAULT_TOLERANCE),
+        ),
         mode: match asked.mode {
             NormalizeMode::Normalize => Mode::Normalize,
             NormalizeMode::Optimize => Mode::Optimize,
@@ -701,26 +717,31 @@ pub(super) fn normalize(
         Mode::Optimize => MOST_PASSES,
     };
     let mut pass = 0;
-    let found = normalization(normalizing.mode, &normalizing.aim, |finish| {
-        pass += 1;
-        let mut told = |done| {
-            progress(Measuring {
-                pass,
-                passes,
-                done,
-                frames,
-            })
-        };
-        measure(
-            project,
-            timeline,
-            plan,
-            finish,
-            (at, frames),
-            video,
-            &mut told,
-        )
-    })?;
+    let found = normalization_with_tolerance(
+        normalizing.mode,
+        &normalizing.aim,
+        normalizing.tolerance,
+        |finish| {
+            pass += 1;
+            let mut told = |done| {
+                progress(Measuring {
+                    pass,
+                    passes,
+                    done,
+                    frames,
+                })
+            };
+            measure(
+                project,
+                timeline,
+                plan,
+                finish,
+                (at, frames),
+                video,
+                &mut told,
+            )
+        },
+    )?;
     Ok(Some((normalizing, found)))
 }
 
@@ -775,6 +796,7 @@ pub(super) fn told(normalizing: &Normalizing, found: &Normalization) -> Value {
         "standard": normalizing.standard,
         "mode": match normalizing.mode { Mode::Normalize => "normalize", Mode::Optimize => "optimize" },
         "target": normalizing.aim.target,
+        "tolerance": normalizing.tolerance,
         "true_peak_max": normalizing.aim.true_peak,
         "gain_db": found.finish.gain_db,
         "ceiling_db": found.finish.ceiling_db,

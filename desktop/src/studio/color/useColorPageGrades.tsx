@@ -55,7 +55,7 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
   /** The clips of the thumbnail timeline, in its order. */
   clips: readonly Clip[];
   current: Clip | null;
-  /** The clips chosen in the thumbnail timeline. */
+  /** The selected clips in the thumbnail timeline. */
   chosen: ReadonlySet<string>;
   /** The grade of the level shown, as the project has it. */
   grade?: Grade | null;
@@ -72,6 +72,7 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
   photos?: { current: string | null; chosen: ReadonlySet<string>; layer?: string | null } | null;
 }): ColorPageGrades {
   const labels = useWords().label.studio.colorPage.nodeMenu;
+  const empty = useWords().label.studio.gradeNothing;
   const target: Target | null = photos !== null ? photosTarget(photos.current, photos.layer ?? null) : targetOf(level, timeline, current);
   const stable = useMemo(() => target, [JSON.stringify(target)]);
   const found = defaultNodeOf(grade, stable, nextId);
@@ -80,11 +81,13 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
   const editing = useGradeEditing({ bridge, revision, session, defaultNode, grade, target: stable });
   const views = useMemo(() => new NodeViews(), [session]);
   const copied = useRef<Target | null>(null);
+  const copiedGrade = useRef<Grade | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
-  useEffect(() => { copied.current = null; setMenu(null); }, [session, timeline?.id, photos === null]);
+  useEffect(() => { copied.current = null; copiedGrade.current = null; setMenu(null); }, [session, photos === null]);
+  useEffect(() => { setMenu(null); }, [timeline?.id]);
 
-  const now = useRef({ editing, area, timeline, clips, current, chosen, thumbnailItems, photos });
-  now.current = { editing, area, timeline, clips, current, chosen, thumbnailItems, photos };
+  const now = useRef({ editing, area, timeline, clips, current, chosen, thumbnailItems, photos, level });
+  now.current = { editing, area, timeline, clips, current, chosen, thumbnailItems, photos, level };
   /** The clips that a command of the thumbnail timeline is for: those chosen, where `clip` is one of them, else it alone. */
   const chosenWith = (clip: string): Clip[] => {
     const { clips: all, chosen: picked } = now.current;
@@ -107,7 +110,7 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
         if (command.kind === 'prior' || state.area !== 'thumbnails' || shown === null) return;
         event.preventDefault();
         if (command.kind === 'copy') { copied.current = photosTarget(shown, layer); return; }
-        if (copied.current === null) return;
+        if (copied.current === null) { state.editing.setProblem(empty); return; }
         const onto = state.photos.chosen.has(shown) ? [...state.photos.chosen] : [shown];
         // The Color page never changes the node of the Photo tab (Resolve 21): each photo keeps its own sliders. The current photo
         // takes the paste on the grade shown of it, its adjustment layer's where that is shown.
@@ -117,6 +120,7 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
       }
       if (state.timeline === null) return;
       if (command.kind === 'prior') {
+      if (state.level !== 'clip' || !state.clips.some(clip => clip.id === state.current?.id)) return;
         event.preventDefault();
         state.editing.run(applyPrior(state.timeline.id, state.clips, state.current?.id ?? null, command.back));
         return;
@@ -124,15 +128,20 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
       // Ctrl+C and Ctrl+V copy and paste whole grades where the thumbnail timeline has the focus (p. 3286).
       if (state.area !== 'thumbnails' || state.current === null) return;
       event.preventDefault();
-      if (command.kind === 'copy') { copied.current = { level: 'clip', timeline: state.timeline.id, clip: state.current.id }; return; }
-      if (copied.current === null) return;
+      if (command.kind === 'copy') { copiedGrade.current = state.current.grade; copied.current = { level: 'clip', timeline: state.timeline.id, clip: state.current.id }; return; }
+      if (copied.current === null) { state.editing.setProblem(empty); return; }
       const to = (state.chosen.has(state.current.id) ? chosenWith(state.current.id) : [state.current])
         .map((clip): Target => ({ level: 'clip', timeline: state.timeline!.id, clip: clip.id }));
-      state.editing.run(pasteGrade(copied.current, to));
+      const source = copied.current, original = copiedGrade.current;
+    const present = source.level === 'clip' && state.timeline.id === source.timeline ? state.timeline.tracks
+      .flatMap(track => track.kind === 'video' ? track.clips : []).find(clip => clip.id === source.clip)?.grade : undefined;
+    if (original && present !== original) {
+      state.editing.run(to.map(grade => ({ op: 'set_grade', grade, value: original })));
+    } else state.editing.run(pasteGrade(source, to));
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
-  }, []);
+  }, [empty]);
 
   const onThumbnailMenu = useCallback((event: ReactMouseEvent) => {
     const clip = (event.target as Element).closest<HTMLElement>('[data-clip]')?.dataset.clip;

@@ -61,16 +61,16 @@ export interface VoiceJobRunning { job: VoiceJob; progress: VoiceProgress | null
 /** A saved voice: made from a description (`design`), or cut from a recording (`recording`, a clone, confirmed at every use). */
 export interface SavedVoice { name: string; kind: 'design' | 'recording'; instruction?: string; transcript?: string; seconds?: number }
 /** The settings that the page changes; an empty `url` takes the user's own server away. */
-export interface VoiceSettingsChange { distro?: string; url?: string; port?: number; idle_minutes?: number; licence_accepted?: boolean }
+export interface VoiceSettingsChange { distro?: string | null; url?: string; port?: number; idle_minutes?: number; licence_accepted?: boolean }
 /** A part of a clip of the project that a voice is cloned from: its media, its seconds (both or neither), and what is said in it. */
 export interface VoiceReference { media: string; start?: number; end?: number; transcript: string }
 /** What a take is made of: the text, and a saved voice, a description or a recording; `confirmed_clone` only where the user ticked it now. */
 export interface VoiceSayAsked { text: string; voice?: string; instruction?: string; reference?: VoiceReference; seed?: number; confirmed_clone?: boolean }
 /** A voice to save: its name, and a description with its seed or a recording. */
-export interface VoiceSaveAsked { name: string; instruction?: string; seed?: number; reference?: VoiceReference; confirmed_clone?: boolean }
+export interface VoiceSaveAsked { name: string; replace?: boolean; instruction?: string; seed?: number; reference?: VoiceReference; confirmed_clone?: boolean }
 /** A take that the shell wrote: the word that names it, the name of its file, and its seconds where the program said them. */
 export interface VoiceTake { take: string; name: string; seconds: number | null }
-/** A take placed at a frame of a timeline, on a track of sound or on a new one (`track: null`, named `name`). */
+/** A take placed at a frame of a timeline, on a audio track or on a new one (`track: null`, named `name`). */
 export interface VoicePlaceAsked { take: string; timeline: string; track: string | null; at: number; revision?: number; name?: string }
 
 /** The address of the licence of the weights, as the Settings show it (the shell opens it itself). */
@@ -203,7 +203,7 @@ export function roundTenth(seconds: number): number {
 
 /**
  * The words of a transcript said from `start` to `end` (seconds of the media), as one text: each word that lies within the range
- * (a tenth of a second spared at either side), without silences and the words struck out, joined as the transcript writes them
+ * (a tenth of a second spared at either side), without silences but including edits struck out of the transcript, as the audio is original, joined as the transcript writes them
  * (with a space, or none where a word is written joined to the one before it, as Chinese and punctuation are).
  */
 export function wordsSaid(words: readonly Word[], start: number, end: number): string {
@@ -211,7 +211,7 @@ export function wordsSaid(words: readonly Word[], start: number, end: number): s
   const to = (end + 0.1) * 1e6;
   let said = '';
   for (const word of words) {
-    if (word.silence === true || word.deleted === true || word.start_us < from || word.end_us > to) continue;
+    if (word.silence === true || word.start_us < from || word.end_us > to) continue;
     const shown = word.text.trim();
     if (shown === '') continue;
     said = said === '' || word.joined === true ? `${said}${shown}` : `${said} ${shown}`;

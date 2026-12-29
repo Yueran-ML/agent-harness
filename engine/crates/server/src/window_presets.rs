@@ -144,8 +144,16 @@ fn take_lock(root: &Path) -> Result<Lock, Fault> {
                         "window_presets_lock_stale",
                         &json!({"path": path.to_string_lossy()}),
                     );
-                    let _ = fs::remove_dir(&path);
-                    continue;
+                    match fs::remove_dir(&path) {
+                        Ok(()) => continue,
+                        Err(error) if start.elapsed() > LOCK_WITHIN => {
+                            return Err(library_fault(
+                                &format!("cannot remove stale lock {}: {error}", path.display()),
+                                &path,
+                            ));
+                        }
+                        Err(_) => {}
+                    }
                 }
                 if start.elapsed() > LOCK_WITHIN {
                     return Err(library_fault(
@@ -198,7 +206,7 @@ impl Opened {
         let lock = take_lock(root)?;
         let file = root.join("presets.json");
         let library = match fs::read(&file) {
-            Ok(bytes) => read_library(&bytes, &file)?,
+            Ok(bytes) => read_library(&crate::durable::recover_json(&file, bytes), &file)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Library {
                 format: FORMAT,
                 next: 1,
@@ -222,16 +230,12 @@ impl Opened {
     fn save(&self) -> Result<(), Fault> {
         let bytes = serde_json::to_vec_pretty(&self.library)
             .map_err(|error| library_fault(&error.to_string(), &self.file))?;
-        let part = self.file.with_extension("json.part");
-        fs::write(&part, bytes)
-            .and_then(|()| fs::rename(&part, &self.file))
-            .map_err(|error| {
-                let _ = fs::remove_file(&part);
-                library_fault(
-                    &format!("cannot write {}: {error}", self.file.display()),
-                    &self.file,
-                )
-            })
+        crate::durable::write_index(&self.file, &bytes).map_err(|error| {
+            library_fault(
+                &format!("cannot write {}: {error}", self.file.display()),
+                &self.file,
+            )
+        })
     }
 
     fn at(&self, id: &str) -> Result<usize, Fault> {

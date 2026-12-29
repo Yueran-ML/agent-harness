@@ -65,6 +65,10 @@ pub struct ReshapeField {
     pub bent: u32,
     /// The faces of other people inside the band that the legs are stretched over.
     pub legs_faces: u32,
+    /// Per-face constraints in analysis order.
+    pub faces: Vec<reshape::Done>,
+    /// Fraction applied, or none when no adjustment was requested.
+    pub body: Option<f64>,
 }
 
 /// The last reshape checked by this drawer, including a missing or mismatched analysis.
@@ -156,20 +160,23 @@ pub(crate) fn reshaped(
 ) -> Option<ReshapeField> {
     let legs_faces = legs_faces(analysis, layer);
     let picture = (analysis.picture[0], analysis.picture[1]);
-    let (field, bent) = if moves(layer) {
+    let (field, bent, faces, body) = if moves(layer) {
         let scene = scene_of(store, analysis, layer);
         let made = reshape::field(&scene, &settings_of(analysis, layer), pictures);
-        (made.field, made.bent)
+        let body = (layer.body > 0.0).then_some(if made.body_found { made.body } else { 0.0 });
+        (made.field, made.bent, made.faces, body)
     } else {
-        (Field::zero(picture, CELL), 0)
+        (Field::zero(picture, CELL), 0, Vec::new(), None)
     };
-    if field.is_zero() && bent == 0 && legs_faces == 0 {
+    if field.is_zero() && bent == 0 && legs_faces == 0 && faces.is_empty() && body.is_none() {
         return None;
     }
     Some(ReshapeField {
         field,
         bent,
         legs_faces,
+        faces,
+        body,
     })
 }
 

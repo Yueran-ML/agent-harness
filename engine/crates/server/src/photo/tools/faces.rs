@@ -37,12 +37,14 @@ use crate::photo::stack::beauty::{analysis_of, contains};
 pub fn make(_spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn Tool>, ToolRefusal> {
     let mut tool = Faces::default();
     tool.refresh(context);
+    tool.warps.refresh(context);
     Ok(Box::new(tool))
 }
 
 /// The faces tool, bound.
 #[derive(Default)]
 struct Faces {
+    warps: super::blemish::Warps,
     /// The analysis shown, where the picture is analysed.
     shown: Option<Shown>,
     /// The face chosen last, by its id.
@@ -90,12 +92,14 @@ impl Tool for Faces {
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
         let refreshed = self.refresh(context);
+        self.warps.refresh(context);
+        let at = self.warps.beneath(context.store, event.at);
         let clicked = event.kind == PointerKind::Down && event.button == Some(Button::Left);
         if clicked {
             let face = self
                 .shown
                 .as_ref()
-                .and_then(|shown| hit(&shown.analysis, event.at))
+                .and_then(|shown| hit(&shown.analysis, at))
                 .map(str::to_owned);
             if face != self.chosen {
                 self.chosen = face;
@@ -134,7 +138,14 @@ impl Tool for Faces {
     }
 
     fn marks(&self, context: &ToolContext<'_>) -> ToolMarks {
-        faces_marks(self.shown.as_ref(), self.chosen.as_deref(), context.look)
+        let mut marks = faces_marks(self.shown.as_ref(), self.chosen.as_deref(), context.look);
+        for at in marks.lines.iter_mut().flatten().chain(&mut marks.handles) {
+            *at = self.warps.above(context.store, *at);
+        }
+        for (at, _) in &mut marks.rings {
+            *at = self.warps.above(context.store, *at);
+        }
+        marks
     }
 
     fn cursor(&self) -> Cursor {

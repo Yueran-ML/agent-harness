@@ -38,15 +38,16 @@ const POLL: Duration = Duration::from_millis(4);
 pub struct Pointers(Arc<Inner>);
 
 struct Inner {
-    sinks: Mutex<Sinks>,
+    sinks: Mutex<PointerState>,
     frames: crate::presentation::Registry,
     /// Wakes the thread that tells the moves held.
     wake: Condvar,
 }
 
 #[derive(Default)]
-struct Sinks {
+struct PointerState {
     instances: [Option<u64>; 2],
+    started: bool,
     sinks: [Option<Sink>; 2],
 }
 
@@ -59,8 +60,6 @@ struct Sink {
     queued: Option<u64>,
     /// A move not told yet.
     held: Option<rpc::Line>,
-    /// Whether the thread that tells the moves held was started.
-    started: bool,
     /// What a tool of the engine bound to this pointer is given of it.
     tap: Option<Tap>,
 }
@@ -119,7 +118,7 @@ impl Pointers {
         }))
     }
 
-    fn sinks(&self) -> MutexGuard<'_, Sinks> {
+    fn sinks(&self) -> MutexGuard<'_, PointerState> {
         self.0.sinks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -158,7 +157,7 @@ impl Pointers {
         let cursor = cursor.unwrap_or_default();
         let lost = {
             let mut sinks = self.sinks();
-            let started = sinks.sinks.iter().flatten().any(|sink| sink.started);
+            // Replacing a sink leaves the existing movement thread attached to this hub.
             tell_taken(&sender, monitor, Some(cursor));
             let replaced = sinks.sinks[monitor.index()].replace(Sink {
                 connection,
@@ -166,7 +165,7 @@ impl Pointers {
                 cursor,
                 queued: None,
                 held: None,
-                started,
+
                 tap: None,
             });
             replaced.and_then(|sink| {
@@ -291,8 +290,8 @@ impl Pointers {
                 sink.queued = sink.sender.push_counted(line).ok();
             } else {
                 sink.held = Some(line);
-                if !sink.started {
-                    sink.started = true;
+                if !sinks.started {
+                    sinks.started = true;
                     drop(sinks);
                     self.start();
                     return;

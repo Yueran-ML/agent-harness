@@ -64,6 +64,11 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
   const { labels } = words;
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<'seek' | 'threshold' | null>(null);
+  const initial = useRef(threshold);
+  const cancel = () => {
+    if (drag.current === 'threshold') onThreshold(initial.current);
+    drag.current = null;
+  };
   // What the wheel has turned that is no step of the scroll yet, on macOS (`wheelSteps`).
   const wheelRest = useRef(0);
   const columns = useMemo(() => columnsOf(found, start, span, cutSet), [found, start, span, cutSet]);
@@ -86,6 +91,9 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
     else if (drag.current === 'threshold') onThreshold(roundThreshold(1 - at.y));
   };
   const keyOfThreshold = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && drag.current === 'threshold') {
+      event.preventDefault(); event.stopPropagation(); cancel(); return;
+    }
     const moves: Readonly<Record<string, number>> = { ArrowUp: STEP, ArrowRight: STEP, ArrowDown: -STEP, ArrowLeft: -STEP, PageUp: PAGE, PageDown: -PAGE };
     const to = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Object.hasOwn(moves, event.key) ? threshold + moves[event.key] : null;
     if (to === null) return;
@@ -110,7 +118,7 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
       }}
       onPointerMove={(event) => { if (drag.current !== null) follow(event); }}
       onPointerUp={() => { drag.current = null; }}
-      onPointerCancel={() => { drag.current = null; }}
+      onPointerCancel={cancel} onLostPointerCapture={cancel}
       onWheel={(event) => {
         const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
         if (delta === 0 || span >= count) return;
@@ -133,7 +141,7 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
         onPointerDown={(event) => {
           if (event.button !== 0 || contextClick(event)) return;
           event.stopPropagation();
-          drag.current = 'threshold';
+          initial.current = threshold; event.currentTarget.focus(); drag.current = 'threshold';
           capture(event);
         }}
         onKeyDown={keyOfThreshold} data-test="scene-threshold" />

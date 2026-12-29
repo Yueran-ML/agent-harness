@@ -8,7 +8,7 @@
  * - The stills of the current album, as large as the Still Size slider makes them, each with its
  *   number and its label beneath, and those whose label holds what is searched for (p. 3263). A
  *   click chooses one, Ctrl+click and Shift+click more (p. 3258); a double-click wipes it (p. 3260);
- *   the middle button applies its grade to the clips chosen (p. 3288); a still dragged onto an
+ *   the middle button applies its grade to the selected clips (p. 3288); a still dragged onto an
  *   album is moved there, and onto a memory is copied into it (pp. 3265, 3272).
  * - The right-click menu of a still: Apply Grade, Append Node Graph, Delete Selected (not confirmed:
  *   Ctrl+Z while the Gallery has the focus brings the stills deleted last back, the interaction
@@ -58,7 +58,7 @@ export interface ColorGallery {
   /** Save Memory A–H (Alt+1…8) and Load Memory A–H (Ctrl+1…8). */
   storeMemory: (slot: number) => void;
   recallMemory: (slot: number) => void;
-  /** Apply Grade or Append Node Graph of a still to the clips chosen (the viewer's Apply Grade ▸ too). */
+  /** Apply Grade or Append Node Graph of a still to the selected clips (the viewer's Apply Grade ▸ too). */
   apply: (still: string, mode: 'apply' | 'append', keyframes?: ApplySettings['keyframes']) => void;
   /** The still chosen last, and those chosen, in the order of the album. */
   currentStill: string | null;
@@ -74,9 +74,10 @@ function StillPicture({ still, height, thumbnail }: { still: Still; height: numb
   const asked = thumbnailHeight(height, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
   useEffect(() => {
     let gone = false;
+    if (still.unreadable) { setPicture(null); return; }
     void thumbnail(still.id, asked).then((found) => { if (!gone) setPicture(found); });
     return () => { gone = true; };
-  }, [still.id, asked, thumbnail]);
+  }, [still.id, still.unreadable, asked, thumbnail]);
   const width = still.image.height > 0 ? Math.round((height * still.image.width) / still.image.height) : Math.round((height * 16) / 9);
   return <span className="gallery-picture" style={{ width, height }}>
     {picture ? <img src={picture} alt="" draggable={false} /> : <Images size={16} aria-hidden="true" />}
@@ -110,7 +111,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
    * Where the page grades photos (Resolve 21): the current photo and those chosen in the strip. A grab is of the current photo,
    * with the grade of its current version, and an apply goes to the photos chosen, or the current one.
    */
-  photos?: { current: string | null; chosen: readonly string[] } | null;
+  photos?: { current: string | null; chosen: readonly string[]; layer?: string | null } | null;
 }): ColorGallery {
   const words = useWords();
   const labels = words.label.studio.colorPage.galleryPanel;
@@ -144,6 +145,14 @@ export function useColorGallery({ bridge, session, project, language, revision, 
   useEffect(() => { setChosen([]); setCurrentStill(null); setProblem(null); setNotice(null); deletions.current = []; restorations.current = []; }, [session]);
   const setSettings = (next: ApplySettings) => { setSettingsState(next); keepApplySettings(next); };
   const setMemories = useCallback((next: Memories) => { setMemoriesState(next); keepMemories(project, next); }, [project]);
+
+  useEffect(() => {
+    const album = gallery.memories;
+    if (!album?.stills.length || memories.album || memories.slots.some(Boolean)) return;
+    // Recover the project's stored stills after a move or on a new computer.
+    // A locally cleared slot stays empty because its mapping retains the album id.
+    setMemories({ album: album.id, slots: MEMORY_LETTERS.map((_, index) => album.stills[index]?.id ?? null) });
+  }, [gallery.memories, memories, setMemories]);
 
   // The albums that the list shows: the engine lists the album of the memories apart.
   const listed = gallery.albums;
@@ -191,11 +200,13 @@ export function useColorGallery({ bridge, session, project, language, revision, 
 
   const apply = useCallback((still: string, mode: 'apply' | 'append', keyframes?: ApplySettings['keyframes']) => {
     const state = now.current;
-    const to: Target[] = state.photos !== null ? photoTargets(state.photos.current, state.photos.chosen)
+    const to: Target[] = state.photos !== null ? photoTargets(state.photos.current, state.photos.chosen, state.photos.layer)
       : applyTargets(state.level, state.timeline, state.clips, state.chosenClips, state.current, state.groups);
     if (to.length === 0) return;
     const using = keyframes === undefined ? state.settings : { ...state.settings, keyframes };
-    callEngine(state.bridge, 'still.apply', applyParams(still, to, mode, using, state.revision)).catch((failure: unknown) => {
+    callEngine(state.bridge, 'still.apply', applyParams(still, to, mode, using, state.revision)).then(() => {
+      deletions.current = [];
+    }).catch((failure: unknown) => {
       if (failure instanceof EngineError) onRefused(refusalOf(failure, words.hint.studio, { ...said.refusals }).text);
       else onFailed(failure);
     });
@@ -229,12 +240,14 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     const old = now.current.memories.slots[slot];
     const slots = now.current.memories.slots.map((each, at) => (at === slot ? still : each));
     setMemories({ album, slots });
+    setNotice(words.label.studio.memoryStored + ' · ' + MEMORY_LETTERS[slot]);
     forget(old, slots);
-  }, [setMemories, forget]);
+  }, [setMemories, forget, words]);
 
   const storeMemory = useCallback((slot: number) => {
     const state = now.current;
     if (grabbing(null) === null || slot < 0 || slot >= MEMORY_LETTERS.length) return;
+    if (state.memories.slots[slot] && !window.confirm(words.label.studio.memoryReplace + ' · ' + MEMORY_LETTERS[slot])) return;
     void (async () => {
       const album = await memoryAlbum();
       if (album === null) return;
@@ -257,7 +270,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     forget(old, slots);
   };
 
-  const pick = (still: string, event: ReactMouseEvent) => {
+  const pick = (still: string, event: Pick<ReactMouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>) => {
     const next = pickStills(shown, chosen, anchor.current, still, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey });
     setChosen(next);
     if (!event.shiftKey) anchor.current = still;
@@ -272,13 +285,25 @@ export function useColorGallery({ bridge, session, project, language, revision, 
       if (!answer.ok) refused(new EngineError(answer.error));
     } catch (failure) { onFailed(failure); }
   };
+  const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
+  useEffect(() => {
+    setImporting(null);
+    return bridge.onEvent(event => {
+      if (event.kind === 'notification' && event.method === 'still.import.progress' && event.session === session) {
+        const progress = event.params as { done: number; total: number };
+        setImporting(progress.done >= progress.total ? null : progress);
+      }
+    });
+  }, [bridge, session]);
   const importStills = async () => {
     if (!bridge.importStills) return;
     setProblem(null);
     try {
       const answer = await bridge.importStills({ language, ...(album === null ? {} : { album: album.id }) });
       if (!answer.ok) refused(new EngineError(answer.error));
+      else if (answer.result?.cancelled) setNotice(words.hint.stillCancelled(answer.result.added.length));
     } catch (failure) { onFailed(failure); }
+    finally { setImporting(null); }
   };
   const properties = async (still: string) => {
     const whole = await galleryCall(callEngine(bridge, 'still.get', { still }));
@@ -288,7 +313,10 @@ export function useColorGallery({ bridge, session, project, language, revision, 
   /** Delete Selected (p. 3258), not confirmed: Ctrl+Z in the Gallery brings them back (§9.2). */
   const deleteStills = async (stills: string[], again = false) => {
     const done = await galleryCall(callEngine(bridge, 'still.delete', { stills }));
-    if (done === null) return;
+    if (done === null) {
+      if (again) restorations.current.push(stills);
+      return;
+    }
     if (!again) restorations.current = [];
     deletions.current = [...deletions.current, done.deleted];
     setChosen([]);
@@ -300,7 +328,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     if (stills === undefined) return false;
     deletions.current = deletions.current.slice(0, -1);
     void galleryCall(callEngine(bridge, 'still.restore', { stills })).then((done) => {
-      if (done === null) return;
+      if (done === null) { deletions.current.push(stills); return; }
       restorations.current = [...restorations.current, stills];
       setChosen(stills); setCurrentStill(stills.at(-1) ?? null);
     });
@@ -315,6 +343,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     return true;
   };
   const galleryKey = (event: ReactKeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const target = event.target as HTMLElement;
     if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
     const z = event.code === 'KeyZ' || event.key.toLowerCase() === 'z';
@@ -345,13 +374,13 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     { id: 'preserve-nodes', label: labels.preserveNodes, items: Array.from({ length: PRESERVE_MOST + 1 }, (_, count) => ({
       id: `preserve-${count}`, label: String(count), checked: settings.preserve === count, run: () => setSettings({ ...settings, preserve: count }),
     })) },
-    { id: 'import', label: labels.import, disabled: !bridge.importStills, run: () => void importStills() },
+    { id: 'import', label: labels.import, disabled: !bridge.importStills || importing !== null, run: () => void importStills() },
   ];
-  const albumItems = (): MenuItem[] => [
+  const albumItems = (target = album): MenuItem[] => [
     { id: 'add-still-album', label: labels.addStillAlbum, run: () => void galleryCall(callEngine(bridge, 'gallery.album.create', { kind: 'stills' })) },
     { id: 'add-powergrade-album', label: labels.addPowerGradeAlbum,
       run: () => void galleryCall(callEngine(bridge, 'gallery.album.create', { kind: 'powergrade' })) },
-    { id: 'remove-album', label: labels.removeAlbum, disabled: album === null, run: () => { if (album) setAsking({ kind: 'removeAlbum', album: album.id }); } },
+    { id: 'remove-album', label: labels.removeAlbum, disabled: target === null, run: () => { if (target) setAsking({ kind: 'removeAlbum', album: target.id }); } },
   ];
   const memoryItems = (slot: number): MenuItem[] => {
     const still = memories.slots[slot];
@@ -391,6 +420,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     const stills = dragged.current;
     dragged.current = null;
     if (!stills || stills.length === 0) return;
+    if (memories.slots[slot] && !window.confirm(words.label.studio.memoryReplace + ' · ' + MEMORY_LETTERS[slot])) return;
     void (async () => {
       const album = await memoryAlbum();
       if (album === null) return;
@@ -449,11 +479,11 @@ export function useColorGallery({ bridge, session, project, language, revision, 
             onChange={event => setAsking({ ...asked, value: event.target.value })} data-test="still-label" />
         </form>
       </Sheet>
-        : <Sheet title={labels.removeAlbum} onClose={() => setAsking(null)} foot={<>
+        : <Sheet title={`${labels.removeAlbum} · ${listed.find(one => one.id === asked.album)?.name ?? asked.album}`} onClose={() => setAsking(null)} foot={<>
           <button type="button" className="btn" onClick={() => setAsking(null)} data-first>{words.label.cancel}</button>
           <button type="button" className="btn btn-main" onClick={() => void confirm()} data-test="confirm-delete">{labels.delete}</button>
         </>}>
-          <p data-test="confirm-words">{said.confirmRemoveAlbum}</p>
+          <p data-test="confirm-words">{said.confirmRemoveAlbum} {listed.find(one => one.id === asked.album)?.kind === 'powergrade' && words.label.studio.studioPowerRemove} · {labels.stills} ({listed.find(one => one.id === asked.album)?.stills.length ?? 0})</p>
         </Sheet>;
 
   const panel = <div ref={panelBox} className="gallery" data-test="gallery" tabIndex={-1} onKeyDown={galleryKey}>
@@ -473,19 +503,30 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     <div className="gallery-body">
       {albumsShown && <ul className="gallery-albums" role="listbox" aria-label={labels.albums} data-test="albums"
         onContextMenu={event => openMenu(event, labels.albumMenu, albumItems())}>
-        {listed.map(each => <li key={each.id} role="option" aria-selected={each.id === album?.id} data-album={each.id} data-kind={each.kind}
+        {listed.map(each => <li key={each.id} role="option" tabIndex={0} aria-selected={each.id === album?.id}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.target !== event.currentTarget || !['Enter', ' ', 'F2'].includes(event.key)) return;
+          event.preventDefault(); event.stopPropagation();
+          if (event.key === 'F2') setRenaming({ album: each.id, value: each.name });
+          else setAlbumId(each.id);
+        }} data-album={each.id} data-kind={each.kind}
           data-test="album" onClick={() => setAlbumId(each.id)}
-          onContextMenu={() => setAlbumId(each.id)}
+          onContextMenu={event => {
+            event.stopPropagation();
+            setAlbumId(each.id);
+            openMenu(event, labels.albumMenu, albumItems(each));
+          }}
           onDoubleClick={() => setRenaming({ album: each.id, value: each.name })}
-          onDragOver={(event) => { if (dragged.current) event.preventDefault(); }} onDrop={event => dropOnAlbum(event, each)}>
+          data-studio-drop="" onDragOver={(event) => { if (dragged.current) event.preventDefault(); }} onDrop={event => dropOnAlbum(event, each)}>
           {renaming?.album === each.id
-            ? <input className="field gallery-rename" value={renaming.value} aria-label={labels.renameAlbum} autoFocus data-test="album-name"
+            ? <input className="field gallery-rename" value={renaming.value} aria-label={labels.renameAlbum} autoFocus data-test="album-name" onDoubleClick={event => event.stopPropagation()}
               onChange={event => setRenaming({ album: each.id, value: event.target.value })}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key === 'Enter') { event.preventDefault(); rename(); } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setRenaming(null); }
               }}
-              onBlur={() => setRenaming(null)} />
+              onBlur={rename} />
             : <span title={each.name}>{each.name}</span>}
         </li>)}
       </ul>}
@@ -494,7 +535,13 @@ export function useColorGallery({ bridge, session, project, language, revision, 
         onClick={(event) => { if (event.target === event.currentTarget) { setChosen([]); } }}>
         {shown.map(still => <div key={still.id} role="option" className="gallery-still" aria-selected={chosen.includes(still.id)}
           data-still={still.id} data-current={still.id === currentStill || undefined} data-wiped={still.id === wipedStill || undefined} draggable
-          data-test="still" title={still.label || still.name}
+          data-test="still" title={still.message || still.label || still.name} tabIndex={0}
+          onKeyDown={event => {
+            if (!['Enter', ' '].includes(event.key)) return;
+            event.preventDefault(); event.stopPropagation();
+            pick(still.id, event);
+            if (event.key === 'Enter') { if (event.shiftKey) apply(still.id, 'apply'); else onWipe(still.id); }
+          }}
           onClick={event => pick(still.id, event)}
           onDoubleClick={() => { setCurrentStill(still.id); setChosen([still.id]); onWipe(still.id); }}
           onPointerDown={(event) => { if (event.button === 1) { event.preventDefault(); apply(still.id, 'apply'); } }}
@@ -505,7 +552,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
           }}
           onDragStart={event => startDrag(event, still.id)} onDragEnd={() => { dragged.current = null; }}>
           <StillPicture still={still} height={size} thumbnail={gallery.thumbnail} />
-          <span className="gallery-still-name" data-test="still-name">{still.name || still.id}</span>
+          <span className="gallery-still-name" data-test="still-name">{still.unreadable && '⚠ '}{still.name || still.id}</span>
           <span className="gallery-still-label" data-test="still-label-text"
             onDoubleClick={(event) => { event.stopPropagation(); setAsking({ kind: 'label', still: still.id, value: still.label }); }}>{still.label}</span>
         </div>)}
@@ -516,16 +563,25 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     {memoriesShown && <ol className="gallery-memories" aria-label={labels.memories} data-test="memories">
       {MEMORY_LETTERS.map((letter, slot) => {
         const still = memoryStill(slot);
-        return <li key={letter} className="gallery-memory" data-slot={letter} data-filled={still !== undefined || undefined} data-test="memory"
+        return <li key={letter} className="gallery-memory" data-slot={letter} data-filled={still !== undefined || undefined} data-test="memory" role="button" tabIndex={0} onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); recallMemory(slot); }
+        }}
           title={`${labels.memory} ${letter}`}
           onPointerDown={(event) => { if (event.button === 1 && still) { event.preventDefault(); apply(still.id, 'apply'); } }}
           onContextMenu={event => openMenu(event, labels.memoryMenu, memoryItems(slot))}
-          onDragOver={(event) => { if (dragged.current) event.preventDefault(); }} onDrop={event => dropOnMemory(event, slot)}>
+          data-studio-drop="" onDragOver={(event) => { if (dragged.current) event.preventDefault(); }} onDrop={event => dropOnMemory(event, slot)}>
           {still ? <StillPicture still={still} height={28} thumbnail={gallery.thumbnail} /> : <span className="gallery-memory-empty" />}
           <span className="gallery-memory-letter">{letter}</span>
         </li>;
       })}
     </ol>}
+    {importing && <div role="status" className="caption">{labels.import}
+      <progress aria-label={labels.import} value={importing.done} max={importing.total} />
+      <button type="button" className="btn btn-quiet" onClick={() => {
+        void callEngine(bridge, 'still.import.cancel', {}, { expectedSession: session }).catch(refused);
+      }}>{words.label.cancel}</button>
+    </div>}
+    {gallery.error && <p className="gallery-problem" role="alert">{gallery.error}</p>}
     {problem && <p className="gallery-problem" role="alert" data-test="gallery-problem">{problem}</p>}
     {!problem && notice && <p className="caption gallery-notice" role="status" data-test="gallery-notice">{notice}</p>}
     {menu && <ColorMenu menu={menu} onClose={closeMenu} />}

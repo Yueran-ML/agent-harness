@@ -115,6 +115,7 @@ class ReadArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     url: str = Field(description="The link to the document, as the user gave it.")
+    start_row: int = Field(default=1, ge=1, description="First spreadsheet row, 200 per page.")
 
 
 def _cell(value: object) -> str:
@@ -163,7 +164,7 @@ async def _document(feishu: Feishu, token: str) -> str:
     return content if isinstance(content, str) else ""
 
 
-async def _spreadsheet(feishu: Feishu, token: str, sheet: str | None) -> str:
+async def _spreadsheet(feishu: Feishu, token: str, sheet: str | None, start: int = 1) -> str:
     data = await feishu.call(
         "GET", f"/open-apis/sheets/v3/spreadsheets/{token}/sheets/query", tries=_TRIES
     )
@@ -187,28 +188,35 @@ async def _spreadsheet(feishu: Feishu, token: str, sheet: str | None) -> str:
         sheet_id = cast("str", one["sheet_id"])
         rows = _count(one, "grid_properties", "row_count")
         columns = _count(one, "grid_properties", "column_count")
+        if rows and start > rows:
+            continue
         last = _column(min(columns or 26, _COLUMNS))
+        stop = start + _ROWS - 1
         values = await feishu.call(
             "GET",
-            f"/open-apis/sheets/v2/spreadsheets/{token}/values/{sheet_id}!A1:{last}{_ROWS}",
+            f"/open-apis/sheets/v2/spreadsheets/{token}/values/{sheet_id}!A{start}:{last}{stop}",
             params={"valueRenderOption": "ToString", "dateTimeRenderOption": "FormattedString"},
             tries=_TRIES,
         )
         lines = _rows(field(values, "valueRange", "values"))
         title = one.get("title")
         heading = f"## Sheet {title if isinstance(title, str) and title else sheet_id}"
-        if rows > _ROWS or columns > _COLUMNS:
+        if start > 1 or rows > _ROWS or columns > _COLUMNS:
             lines.append(
-                f"[Only rows 1 to {_ROWS} and columns A to {last} were read. The sheet has "
+                f"[Only rows {start} to {stop} and columns A to {last} were read. The sheet has "
                 f"{rows} rows and {columns} columns, some of which may be empty.]"
             )
+        if rows > stop:
+            lines.append(f"[Continue at start_row={stop + 1}.]")
         sections.append("\n".join([heading, *(lines or ["(empty)"])]))
     if len(chosen) > _SHEETS:
         sections.append(f"[{len(chosen) - _SHEETS} more sheets are not shown.]")
     return "\n\n".join(sections)
 
 
-async def _node(feishu: Feishu, token: str, sheet: str | None) -> tuple[str, str, str]:
+async def _node(
+    feishu: Feishu, token: str, sheet: str | None, start: int = 1
+) -> tuple[str, str, str]:
     """Read the document that a node of a wiki holds.
 
     Returns:
@@ -227,7 +235,7 @@ async def _node(feishu: Feishu, token: str, sheet: str | None) -> tuple[str, str
         return (
             "a page of a wiki that is a spreadsheet",
             named,
-            await _spreadsheet(feishu, held, sheet),
+            await _spreadsheet(feishu, held, sheet, start),
         )
     what = _UNREAD.get(str(kind), f"something of the kind {kind}")
     raise ToolFailure(
@@ -267,9 +275,9 @@ def read_tool(connected: Callable[[], Feishu | None]) -> Tool[ReadArgs, str]:
                 what, title, text = _KINDS["docx"], "", await _document(feishu, link.token)
             elif link.kind == "sheets":
                 what, title = _KINDS["sheets"], ""
-                text = await _spreadsheet(feishu, link.token, link.sheet)
+                text = await _spreadsheet(feishu, link.token, link.sheet, args.start_row)
             else:
-                what, title, text = await _node(feishu, link.token, link.sheet)
+                what, title, text = await _node(feishu, link.token, link.sheet, args.start_row)
         except FeishuError as error:
             if error.number in _NO_ACCESS or error.code == "FORBIDDEN":
                 raise ToolFailure(_SHARE, code="NO_ACCESS") from None

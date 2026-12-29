@@ -14,7 +14,10 @@ another one to finish, in this process or another, by a lock in the home of the 
 import asyncio
 import contextlib
 import json
+import socket
+import tempfile
 import time
+import wave
 from collections.abc import AsyncGenerator, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -23,7 +26,6 @@ from typing import Any, cast
 
 import httpx
 
-from clavilux.files import replaced
 from clavilux.session.lock import acquire
 from clavilux.voice import install as installing
 from clavilux.voice import settings as chosen
@@ -48,7 +50,7 @@ from clavilux.voice.host import (
 )
 from clavilux.voice.reference import Cutter, prepared
 from clavilux.voice.settings import Settings, VoiceError
-from clavilux.voice.speech import Voicing, generated, sentences, wav_of
+from clavilux.voice.speech import Voicing, generated, sentences
 
 __all__ = ["DEFAULT_INSTRUCTION", "LOCK", "Told", "Voice", "Wanted", "wanted"]
 
@@ -83,10 +85,19 @@ _NO_DISTRO = (
 _HEAD = f"""V="{LINUX_HOME}"
 export PATH="$PATH:/usr/lib/wsl/lib"
 """
-_LAUNCHER = """if [ -f "$V/server.pid" ] && kill -0 "$(cat "$V/server.pid")" 2>/dev/null; then
+_IDENTITY = r"""launcher_alive() {
+  case "$1" in ""|*[!0-9]*|0|1) return 1 ;; esac
+  test -r "/proc/$1/cmdline" &&
+    tr '\000' '\n' < "/proc/$1/cmdline" | grep -Fxq -- "$V/launcher.py"
+}
+"""
+_LAUNCHER = (
+    _IDENTITY
+    + """if [ -f "$V/server.pid" ] && launcher_alive "$(cat "$V/server.pid")"; then
   echo "@@launcher"
 fi
 """
+)
 """Whether the launcher runs, as its file of the process id says."""
 _PROBE = f"""{_HEAD}
 for program in curl tar; do
@@ -103,11 +114,14 @@ _ALIVE = f"""{_HEAD}
 {_LAUNCHER}tail -n 8 "$V/server.log" 2>/dev/null | sed 's/^/@@log /'
 """
 _STOP = f"""{_HEAD}
+{_IDENTITY}
 if [ -f "$V/server.pid" ]; then
   p="$(cat "$V/server.pid")"
-  kill -TERM "$p" 2>/dev/null || true
-  for i in $(seq 1 40); do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
-  if kill -0 "$p" 2>/dev/null; then pkill -KILL -P "$p" || true; kill -KILL "$p" || true; fi
+  if launcher_alive "$p"; then
+    kill -TERM "$p" 2>/dev/null || true
+    for i in $(seq 1 40); do launcher_alive "$p" || break; sleep 0.5; done
+    if launcher_alive "$p"; then echo "Voice launcher is still shutting down"; exit 1; fi
+  fi
   rm -f "$V/server.pid"
 fi
 """
@@ -273,6 +287,12 @@ class Voice:
             return told
         launcher = self._probed(host, told)
         told["running"] = self._ready(settings.address())
+        if not launcher and not told["running"] and _port_busy(settings.port):
+            _problem(
+                told,
+                "port_busy",
+                f"Port {settings.port} is already in use. Choose another voice port.",
+            )
         gpu = told.get("gpu")
         if (
             gpu is not None
@@ -297,7 +317,18 @@ class Voice:
         except OSError:
             _problem(told, "no_wsl", _NO_WSL)
             return None
-        found = distros_of(decoded(ran.out)) if ran.code == 0 else []
+        except VoiceError as error:
+            _problem(told, "probe", f"Could not query WSL: {error}")
+            return None
+        if ran.code != 0:
+            # WSL can report an empty list with a nonzero exit, followed by install hints.
+            output = (decoded(ran.out) + "\n" + decoded(ran.err)).casefold()
+            if "no installed distributions" in output or "没有已安装的分发" in output:
+                _problem(told, "no_distro", _NO_DISTRO)
+            else:
+                _problem(told, "probe", f"Could not list WSL distributions: {ran.complaint()}")
+            return None
+        found = distros_of(decoded(ran.out))
         if not found:
             _problem(told, "no_distro", _NO_DISTRO)
             return None
@@ -308,8 +339,8 @@ class Voice:
             told["distro"] = settings.distro
             _problem(
                 told,
-                "no_distro",
-                f"the distribution {settings.distro} that was chosen is not installed in WSL",
+                "missing_distro",
+                f"WSL no longer has {settings.distro}. Select an installed distribution.",
             )
             return None
         distro = distro or default
@@ -330,10 +361,10 @@ class Voice:
         try:
             ran = host.run(_PROBE, timeout=30.0)
         except (OSError, VoiceError) as error:
-            _problem(told, "no_distro", f"{where} could not be asked: {error}")
+            _problem(told, "probe", f"{where} could not be asked: {error}")
             return False
         if ran.code != 0:
-            _problem(told, "no_distro", f"{where} could not be asked: {ran.complaint()}")
+            _problem(told, "probe", f"{where} could not be asked: {ran.complaint()}")
             return False
         lines = [line.strip() for line in ran.said().splitlines() if line.startswith("@@")]
         missing = [line.split()[1] for line in lines if line.startswith("@@missing ")]
@@ -390,8 +421,13 @@ class Voice:
                 trust_env=False,
                 verify=url.startswith("https:"),
             ) as client:
-                return client.get(f"{url}/docs").status_code == 200
-        except httpx.HTTPError:
+                response = client.get(f"{url.rstrip('/')}/openapi.json")
+                if response.status_code != 200:
+                    return False
+                data = response.json()
+                paths = cast("dict[str,Any]", data).get("paths") if isinstance(data, dict) else None
+                return isinstance(paths, dict) and "/v1/audio/speech" in paths
+        except (httpx.HTTPError, ValueError):
             return False
 
     def _usable(self) -> tuple[Settings, Host, dict[str, Any]]:
@@ -453,7 +489,8 @@ class Voice:
             raise VoiceError(
                 "licence",
                 "the licence of the weights of Breeze has to be accepted first: they, and what is "
-                f"made with them, are for research and non-commercial use only. {LICENCE_URL}",
+                f"made with them, are for research and non-commercial use only. {LICENCE_URL} "
+                "After reading and accepting, run clavilux voice install --accept-licence.",
             )
         host = self._placed()
         installing.installed(host, told, where=_where(host), now=now)
@@ -575,7 +612,36 @@ class Voice:
                 )
 
         async with self._turn(told), httpx.AsyncClient(trust_env=False) as client:
-            made = await generated(client, url, asked.text, voicing, progress)
+            # Each complete sentence updates a playable WAV. The requested file
+            # is replaced only after success, even if generation is interrupted.
+            asked.out.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                dir=asked.out.parent, prefix="voice-", suffix=".partial.wav", delete=False
+            ) as stream:
+                partial = Path(stream.name)
+                done = 0
+                try:
+                    with wave.open(stream, "wb") as audio:
+                        audio.setnchannels(1)
+                        audio.setsampwidth(2)
+                        audio.setframerate(SAMPLE_RATE)
+
+                        def complete(data: bytes) -> None:
+                            nonlocal done
+                            audio.writeframes(data)
+                            stream.flush()
+                            done += 1
+
+                        made = await generated(client, url, asked.text, voicing, progress, complete)
+                except (VoiceError, OSError) as error:
+                    if not done:
+                        stream.close()
+                        await asyncio.to_thread(partial.unlink, missing_ok=True)
+                        raise
+                    raise VoiceError(
+                        error.code if isinstance(error, VoiceError) else "out",
+                        f"{error}. Completed {done} sentences. Partial audio saved at {partial}.",
+                    ) from error
         count = len(sentences(asked.text))
         told(
             {
@@ -586,9 +652,11 @@ class Voice:
             }
         )
         try:
-            await asyncio.to_thread(replaced, asked.out, wav_of(made.pcm))
+            await asyncio.to_thread(partial.replace, asked.out)
         except OSError as error:
-            raise VoiceError("out", f"{asked.out} could not be written: {error}") from None
+            raise VoiceError(
+                "out", f"{asked.out} could not be written: {error}. Audio saved at {partial}."
+            ) from None
         if design is not None and design.wav is None:
             await asyncio.to_thread(voices.kept_take, self.home, design, *made.first)
         return {
@@ -622,14 +690,28 @@ class Voice:
                 if saved.wav is None:
                     raise VoiceError("voice", f"the recording of the voice {saved.name!r} is gone")
             wav = None if saved.wav is None else await asyncio.to_thread(saved.wav.read_bytes)
+            direction = asked.instruction or saved.instruction
+            first_design = saved.kind == "design" and wav is None
+            if (
+                first_design
+                and saved.instruction
+                and asked.instruction
+                and saved.instruction != asked.instruction
+            ):
+                direction = f"{saved.instruction}\n{asked.instruction}"
             voicing = Voicing(
-                asked.instruction or saved.instruction,
+                direction,
                 wav,
                 saved.transcript,
                 asked.cfg_scale,
                 asked.seed if asked.seed is not None else saved.seed,
             )
-            return voicing, saved if saved.kind == "design" else None
+            remember = (
+                first_design
+                and direction == saved.instruction
+                and (asked.seed is None or asked.seed == saved.seed)
+            )
+            return voicing, saved if remember else None
         instruction = asked.instruction or DEFAULT_INSTRUCTION
         return Voicing(instruction, None, None, asked.cfg_scale, asked.seed), None
 
@@ -671,7 +753,12 @@ class Voice:
         reference = _reference(given)
         if reference is None:
             await asyncio.to_thread(
-                voices.saved, self.home, name, instruction=instruction, seed=seed
+                voices.saved,
+                self.home,
+                name,
+                instruction=instruction,
+                seed=seed,
+                replace=given.get("replace") is True,
             )
             return self.voices()
         if given.get("confirmed_clone") is not True:
@@ -694,6 +781,7 @@ class Voice:
                 recording=wav,
                 transcript=transcript,
                 origin=origin,
+                replace=given.get("replace") is True,
             )
         )
         return self.voices()
@@ -707,6 +795,15 @@ class Voice:
         if not voices.deleted(self.home, name):
             raise VoiceError("voice", f"there is no saved voice {name!r}")
         return self.voices()
+
+
+def _port_busy(port: int) -> bool:
+    """Whether something is already listening at the local voice address."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except OSError:
+        return False
 
 
 def _problem(told: dict[str, Any], code: str, message: str) -> None:

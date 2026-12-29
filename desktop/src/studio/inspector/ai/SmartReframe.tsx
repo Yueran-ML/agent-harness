@@ -1,3 +1,4 @@
+import { ModelSetup } from '../../ai/ModelSetup';
 import { useContext, useEffect, useId, useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import { useWords } from '../../../app/locale';
@@ -121,9 +122,7 @@ export function SmartReframe({ bridge, session, project, timeline, clip }: AiCli
       </p>}
       {object === 'auto' && !finders && <p className="caption smart-reframe-line" role="note" data-test="smart-reframe-models">
         {hints['None of the models that find the subject is installed.']}
-        <button type="button" className="btn btn-quiet" onClick={() => ai?.openSettings('ai')} data-test="smart-reframe-download">
-          {words.label.studio.photoAi['AI models…']}
-        </button>
+        <ModelSetup ids={REFRAME_FINDERS} open={id => ai?.openSettings('ai', id)} test="smart-reframe-download" />
       </p>}
       {boxSaid !== null && <p className="caption smart-reframe-line" data-view={box?.shown === true ? store.view : 'off'} data-test="smart-reframe-box">
         {hints[boxSaid]}

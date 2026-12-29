@@ -82,6 +82,15 @@ pub struct Sensing {
     /// The colour temperature of the white balance that it was shot with, in kelvins; 0 where it
     /// cannot be told.
     pub temperature: u32,
+    xtrans: bool,
+}
+
+pub(super) fn specs(temperature: u32, xtrans: bool) -> Vec<SettingSpec> {
+    let mut specs = crate::cinema_dng::specs(temperature);
+    if xtrans {
+        specs.retain(|setting| setting.id != "debayer");
+    }
+    specs
 }
 
 impl Sensing {
@@ -89,7 +98,7 @@ impl Sensing {
     /// ([`crate::cinema_dng::specs`]).
     #[must_use]
     pub fn specs(&self) -> Vec<SettingSpec> {
-        crate::cinema_dng::specs(self.temperature)
+        specs(self.temperature, self.xtrans)
     }
 
     /// How it is developed with `settings` at `size`: as a frame of `CinemaDNG` is
@@ -99,10 +108,18 @@ impl Sensing {
     /// # Errors
     /// The matrix of its sensor cannot be made that of the developing.
     pub fn develop(&self, settings: &RawSettings, size: Size) -> Result<Develop, MediaError> {
-        let tier = if size == Size::Full {
+        let tier = if size == Size::Full || (self.xtrans && size == Size::Half) {
             Tier::Full
         } else {
             Tier::Half
+        };
+        let mut effective;
+        let settings = if self.xtrans && settings.0.contains_key("debayer") {
+            effective = settings.clone();
+            effective.0.remove("debayer");
+            &effective
+        } else {
+            settings
         };
         crate::cinema_dng::develop_of(&self.sensor, self.temperature, settings, tier, true)
     }
@@ -159,6 +176,7 @@ impl Negative {
         Ok(Negative {
             sensing: Sensing {
                 sensor: Arc::new(sensor),
+                xtrans: matches!(mosaic.cfa, Cfa::XTrans(_)),
                 temperature,
             },
             mosaic,

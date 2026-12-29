@@ -586,9 +586,20 @@ impl History {
                 .undo
                 .back_mut()
                 .expect("a gesture that goes on has its step");
-            kept.bytes = kept.bytes.saturating_add(more);
-            kept.step.done.extend(done.iter().cloned());
-            kept.step.inverse.extend(inverse);
+            if let ([before], [after]) = (kept.step.done.as_mut_slice(), done.as_slice()) {
+                if same_node_patch(before, after) {
+                    before.clone_from(after);
+                    kept.bytes = step_bytes(&kept.step.done, &kept.step.inverse);
+                } else {
+                    kept.bytes = kept.bytes.saturating_add(more);
+                    kept.step.done.extend(done.iter().cloned());
+                    kept.step.inverse.extend(inverse);
+                }
+            } else {
+                kept.bytes = kept.bytes.saturating_add(more);
+                kept.step.done.extend(done.iter().cloned());
+                kept.step.inverse.extend(inverse);
+            }
             self.let_go();
         } else {
             if let Some(ending) = self.gesture.take() {
@@ -724,6 +735,45 @@ impl History {
             made_by: made_by.into(),
             next_id: self.project.next_id,
         }
+    }
+}
+
+fn same_node_patch(left: &Op, right: &Op) -> bool {
+    // SetNode merges object fields recursively. Only a patch replacing every
+    // previous leaf can discard its predecessor and retain the first inverse.
+    fn same_fields(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+        match (a, b) {
+            (serde_json::Value::Object(a), serde_json::Value::Object(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .all(|(key, v)| b.get(key).is_some_and(|w| same_fields(v, w)))
+            }
+            (serde_json::Value::Object(_), _) | (_, serde_json::Value::Object(_)) => false,
+            _ => true,
+        }
+    }
+    match (left, right) {
+        (
+            Op::SetNode {
+                grade: before,
+                id: first,
+                params: Some(p),
+                label: None,
+                enabled: None,
+                locked: None,
+                pos: None,
+            },
+            Op::SetNode {
+                grade: after,
+                id: second,
+                params: Some(q),
+                label: None,
+                enabled: None,
+                locked: None,
+                pos: None,
+            },
+        ) => before == after && first == second && same_fields(p, q),
+        _ => false,
     }
 }
 

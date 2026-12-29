@@ -27,6 +27,11 @@ export interface ClaviluxBridge {
   onClose(listener: (reason: string) => void): () => void;
   onShutdown(listener: () => void): () => void;
   /** Hear when the window goes into full screen, and out of it. Told of on macOS only. */
+  zoom?(change?: -1 | 0 | 1): Promise<{ chosen: number; actual: number }>;
+  onEditMenu?(listener: (action: 'cut' | 'copy' | 'paste' | 'selectAll' | 'delete' | 'undo' | 'redo') => void): () => void;
+  editNative?(action: string): void;
+  onOpenSettings?(listener: () => void): () => void;
+  onStudioKey?(listener: (key: KeyboardEventInit) => void): () => void;
   onFullScreen(listener: (full: boolean) => void): () => void;
   /**
    * A key that the page did not take, of those that the menu of the window had (Ctrl with plus,
@@ -61,7 +66,8 @@ export interface ClaviluxBridge {
   /** Show the log of the service in its folder. */
   showLog(): Promise<void>;
   /** Tell the user of something while the window is in the background. False if the window is looked at. */
-  notify(message: { title: string; body: string }): Promise<boolean>;
+  notify(message: { title: string; body: string; target?: 'workflows' | 'schedules' | 'conversation'; id?: string }): Promise<boolean>;
+  onNoticeOpen?(listener: (value: { target: 'workflows' | 'schedules' | 'conversation'; id?: string }) => void): () => void;
   /** The folders that were chosen at earlier times and are still there, the last one first. */
   recentProjects(): Promise<{ path: string; name: string }[]>;
   /** Choose one of the recent projects again. The answer is the folder to start in. */
@@ -97,6 +103,8 @@ export interface ClaviluxBridge {
    * Have the model reason in a language from the next turn on, in every conversation, or in
    * whatever language suits it, for `none`. It fails where the choice cannot be kept.
    */
+  revealExport?(file: string): Promise<void>;
+  readReasoning?(): Promise<'zh' | 'en' | 'ja' | null>;
   setReasoningLanguage(language: 'zh' | 'en' | 'ja' | 'none'): Promise<unknown>;
   /**
    * Keep a model as the one of a service that `services` named, for the next start, with
@@ -372,7 +380,10 @@ export interface EngineBridge {
    * `stills`: raw files are taken in as stills (the Photo page). `rate`: the rate of the timeline that is shown, offered
    * first where a clip of CinemaDNG says none and its rate is asked.
    */
-  importFiles(asked?: { language: string; bin?: string; stills?: boolean; rate?: { num: number; den: number } }): Promise<EngineAnswer<Imported | null>>;
+  missingMedia?(session: number): Promise<string[]>;
+  relinkMedia?(asked: { session: number; ids: string[]; folder: boolean; language: string }): Promise<EngineAnswer<{ linked: string[]; failed: string[] } | null>>;
+  cancelImport?(session: number): Promise<void>;
+  importFiles(asked?: { language: string; folder?: boolean; files?: readonly File[]; session?: number; bin?: string; stills?: boolean; rate?: { num: number; den: number } }): Promise<EngineAnswer<Imported | null>>;
   /**
    * Import (Reference Manual 20, p. 3270): let the user choose pictures in the dialog of the system,
    * titled in the language that is named, and make each a still of the album named (`still.import`).
@@ -450,7 +461,7 @@ export interface EngineBridge {
   exportPhotos?(asked: PhotoExportAsked): Promise<EngineAnswer<{ job: string } | null>>;
   /**
    * Choose an export destination in Save As and start rendering. Existing outputs are not replaced;
-   * of an export of each clip as a file of its own, the shell asks before the films that are there
+   * of an export of each clip as a file of its own, the shell asks before the videos that are there
    * are replaced, and the export is cancelled without a yes.
    */
   render(options: RenderOptions): Promise<EngineAnswer<RenderStarted>>;
@@ -470,7 +481,7 @@ export interface EngineBridge {
   /**
    * Add 1 to 64 jobs to the render queue (`render.queue.add`), into the folder named as `chooseDeliverFolder` named it, or one
    * that the shell asks for now. Each job is what `render` may ask and no more, with the name of its file and its extension. The
-   * engine refuses a file that is there unless the job says `replace`. Null where the dialog was cancelled.
+   * engine refuses a file that is there unless the job says `replace`. Null where the dialog was canceled.
    */
   addToQueue?(asked: { language: string; folder?: string | null; utc_offset?: number; jobs: QueueJobAsked[] }): Promise<EngineAnswer<QueueAdded | null>>;
   /**
@@ -505,6 +516,7 @@ export interface EngineBridge {
    * the file manager of the system. The shell asks the engine for its roots again and opens the
    * folder only where it is one of them and is there; false where it is not.
    */
+  openPluginFolder?(): Promise<boolean>;
   openLutFolder(folder: string): Promise<boolean>;
   // --- The text files of the AI tools (spec of the video AI round, §17.1). ---
   /**
@@ -532,6 +544,7 @@ export interface EngineBridge {
    */
   downloadModel?(model: string, options?: { device?: 'cpu' | 'gpu' }): Promise<EngineAnswer<AiModelStood | null>>;
   /** Cancel the download of a model or a runtime that runs: its part is deleted. False where none runs. */
+  activeDownloads?(): Promise<Omit<ModelDownloadEvent, 'kind' | 'session'>[]>;
   cancelModelDownload?(model: string): Promise<boolean>;
   /**
    * Let the user choose files of a model or a runtime in the dialog of the system, titled in the language of the page, and have the
@@ -591,7 +604,7 @@ export interface VoiceBridge {
   jobs(): Promise<VoiceJobRunning[]>;
   /** The bytes of a take, a WAV, to listen to; null where it is gone. */
   take(take: string): Promise<Uint8Array | null>;
-  /** Place a take at a frame of a timeline, on a track of sound or a new one: its file taken in as media and laid there, one step. */
+  /** Place a take at a frame of a timeline, on a audio track or a new one: its file taken in as media and laid there, one step. */
   place(asked: VoicePlaceAsked): Promise<EngineAnswer>;
   /** Open the licence of the weights of Breeze TTS 2 in the browser of the system. */
   openLicence(): Promise<void>;
@@ -612,6 +625,10 @@ export interface ModelDownloadEvent {
   total: number | null;
   state: 'running' | 'done' | 'failed' | 'cancelled';
   reason?: string;
+  doneOfModel?: number;
+  totalOfModel?: number;
+  need?: number;
+  free?: number;
 }
 
 /** A pet that can be chosen. */
@@ -624,6 +641,7 @@ export interface PetChoice {
 }
 
 export interface PetChoices {
+  rejected?: { name: string; reason: string }[];
   on: boolean;
   chosen: string | null;
   pets: PetChoice[];
@@ -687,7 +705,7 @@ export interface WorkflowSettingsKept {
 export type WorkflowSettingsRead = WorkflowSettingsKept | { state: 'other'; file: string };
 
 /** Why a file of the folder of the themes cannot be used as a theme. */
-export type ThemeFault = 'json' | 'version' | 'base' | 'name' | 'colors' | 'size' | 'unreadable';
+export type ThemeFault = 'filename' | 'json' | 'version' | 'base' | 'name' | 'colors' | 'size' | 'unreadable';
 
 /** A colour of a file that was left out: under a name that a theme does not have, or not in hex. */
 export interface ThemeLeftOut {

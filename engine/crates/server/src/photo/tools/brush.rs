@@ -332,7 +332,7 @@ pub fn finish_stroke(
 
 /// The refusal of what the pixel store cannot do.
 fn pixels(error: &PixelsError) -> ToolRefusal {
-    ToolRefusal::new("missing_pixels", error.to_string())
+    super::fill::store_refused(error)
 }
 
 /// The last stroke, kept while the look shown may name what it staged: what a stroke begun on
@@ -443,9 +443,9 @@ pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn To
 
 impl Brush {
     /// What it lays.
-    fn lay(&self) -> Lay {
+    fn lay(&self, eraser: bool) -> Lay {
         let [red, green, blue] = self.options.colour;
-        match (self.paint, self.erase) {
+        match (self.paint, self.erase || eraser) {
             (Paint::Pixels, false) => Lay::Colour(crate::photo::pictures::from_display([
                 narrow(red),
                 narrow(green),
@@ -530,7 +530,7 @@ impl Brush {
     }
 
     /// A stroke begun on the look of `context`, before its first dab.
-    fn begin(&self, context: &ToolContext<'_>) -> Result<Going, ToolRefusal> {
+    fn begin(&self, context: &ToolContext<'_>, eraser: bool) -> Result<Going, ToolRefusal> {
         let (index, layer) = self.target_in(context.look)?;
         let mut value = Painted::of(&layer, self.paint);
         let photo = context
@@ -606,7 +606,7 @@ impl Brush {
             Arc::clone(context.store),
             base,
             transform,
-            self.lay(),
+            self.lay(eraser),
             options.opacity,
             before,
         );
@@ -648,7 +648,7 @@ impl Brush {
         context: &mut ToolContext<'_>,
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
-        let mut going = self.begin(context)?;
+        let mut going = self.begin(context, event.eraser)?;
         going.dab(event);
         self.going = Some(going);
         self.updated(context)
@@ -767,6 +767,10 @@ impl Tool for Brush {
         context: &mut ToolContext<'_>,
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
+        if event.kind == PointerKind::Leave {
+            self.last_at = None;
+            return Ok(Changed::Marks);
+        }
         if event.at.iter().all(|value| value.is_finite()) {
             self.last_at = Some(event.at);
         }

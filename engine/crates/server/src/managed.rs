@@ -119,6 +119,14 @@ struct MediaKey {
     inverse_drt: bool,
 }
 
+fn input_transform_key(
+    name: &str,
+    inverse: bool,
+    peak: Option<u32>,
+) -> (String, bool, Option<u32>) {
+    (name.to_owned(), inverse, peak)
+}
+
 impl Key {
     /// What colour management makes of `project`.
     #[must_use]
@@ -686,7 +694,18 @@ struct Maker<'a> {
 impl Maker<'_> {
     /// The operation from `from` to `to` (spaces of OCIO), none where it does nothing.
     fn between(&self, from: &str, to: &str) -> Result<Option<ColorOp>, ocio::Error> {
-        self.ops.op(&processor(&self.config, from, to)?)
+        self.ops.op_from(
+            &processor(&self.config, from, to)?,
+            Some((&self.config, from)),
+            |why| {
+                crate::log::log(
+                    "ocio_shader_fallback",
+                    &serde_json::json!({
+                        "from": from, "to": to, "reason": why,
+                    }),
+                );
+            },
+        )
     }
 
     fn push(ops: &mut Vec<ColorOp>, op: Option<ColorOp>) {
@@ -705,7 +724,7 @@ impl Maker<'_> {
         let luma = luma_of(&self.config, &timeline.ocio)?;
         let rec2020 = REC2020_LUMA;
         // Each media, from its space into the timeline's.
-        let mut made: HashMap<(String, bool), Vec<ColorOp>> = HashMap::new();
+        let mut made: HashMap<(String, bool, Option<u32>), Vec<ColorOp>> = HashMap::new();
         for (id, own) in &key.media {
             let Some(MediaInput::Space(name)) = &own.input else {
                 continue;
@@ -722,7 +741,7 @@ impl Maker<'_> {
             let adapt = (!rcm.white_point_adaptation)
                 .then(|| unadapt(white_of(name), D65))
                 .flatten();
-            let made_key = (name.clone(), inverse);
+            let made_key = input_transform_key(name, inverse, own.peak);
             let ops = if let Some(ops) = made.get(&made_key) {
                 ops.clone()
             } else {
@@ -756,13 +775,7 @@ impl Maker<'_> {
         }
         // Out.
         if rcm.output == cm::BYPASS {
-            let out = Output {
-                signal: Signal {
-                    luma,
-                    transfer: timeline.input.map_or(Gamma::Rec709, |space| space.gamma),
-                },
-                ..output_of(&timeline, None)
-            };
+            let out = rcm_output(rcm, custom, luma);
             return Ok((graphics, Vec::new(), luma, out));
         }
         let output = space_of(rcm.output);
@@ -847,12 +860,16 @@ impl Maker<'_> {
                 let config = ocio::builtin_config(aces.version.config())?;
                 Self::push(
                     &mut ops,
-                    self.ops.op(&config.display_view(
+                    self.ops.op_from(&config.display_view(
                         &timeline.ocio,
                         display,
                         view,
                         Direction::Forward,
-                    )?)?,
+                    )?, Some((&config, &timeline.ocio)), |why| {
+                        crate::log::log("ocio_shader_fallback", &serde_json::json!({
+                            "from": timeline.ocio, "display": display, "view": view, "reason": why,
+                        }));
+                    })?,
                 );
                 ops.push(tone::clamp_op(0.0, 1.0));
             }
@@ -906,13 +923,17 @@ fn output_peak(rcm: &Rcm<'_>, custom: bool) -> OutputPeak {
 fn rcm_output(rcm: &Rcm<'_>, custom: bool, luma: [f32; 3]) -> Output {
     if rcm.output == cm::BYPASS {
         let timeline = space_of(rcm.timeline);
-        return Output {
+        let mut out = Output {
             signal: Signal {
                 luma,
                 transfer: timeline.input.map_or(Gamma::Rec709, |space| space.gamma),
             },
             ..output_of(&timeline, None)
         };
+        if let Some(hdr) = out.hdr.as_mut().filter(|hdr| hdr.pq) {
+            hdr.peak = rcm.luminance.0;
+        }
+        return out;
     }
     let mut out = output_of(&space_of(rcm.output), rcm.limit_gamut);
     if let Some(hdr) = &mut out.hdr {
@@ -1528,6 +1549,28 @@ mod tests {
     use super::*;
 
     use clavilux_compose::TextureKind;
+
+    #[test]
+    fn pq_inputs_with_different_mastering_peaks_need_distinct_transforms() {
+        let name = "Rec.2100 ST2084";
+        let space = space_of(name);
+        let peaks = [Some(1_000), Some(4_000)];
+        let transforms: HashMap<_, _> = peaks
+            .into_iter()
+            .map(|peak| {
+                (
+                    input_transform_key(name, true, peak),
+                    source_peak(&space, peak),
+                )
+            })
+            .collect();
+        for peak in peaks {
+            assert_eq!(
+                transforms[&input_transform_key(name, true, peak)],
+                f64::from(peak.unwrap())
+            );
+        }
+    }
 
     /// What each layer's input and the output are made of, as the bodies of their operations.
     fn bodies(ops: &[ColorOp]) -> Vec<String> {

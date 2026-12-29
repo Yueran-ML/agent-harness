@@ -115,7 +115,7 @@ export const TrackRow = memo(function TrackRow({ timeline, track, media, rate, s
   const nested = useContext(NestedTimelines);
   const lane = useRef<HTMLDivElement>(null);
   const transitions = useMemo(() => {
-    if (track.kind === 'subtitle') return [];
+    if (track.kind === 'subtitle' || track.transitions.length === 0) return [];
     const starts = new Map(track.clips.map(clip => [clip.id, clip.start]));
     return track.transitions.map(transition => ({ transition, cut: starts.get(transition.right)!, ...transitionSpan(transition, starts.get(transition.right)!) }));
   }, [track]);

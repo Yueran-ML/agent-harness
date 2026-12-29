@@ -48,6 +48,7 @@ from clavilux.session import (
     AsideEvent,
     AssistantAttemptEvent,
     AssistantMessageEvent,
+    EndSeedEvent,
     EventData,
     RequestHeaderEvent,
     Session,
@@ -118,10 +119,14 @@ class Price(BaseModel):
     cache_write: float | None = Field(default=None, ge=0)
     above: int | None = Field(default=None, gt=0)
     beyond: "Price | None" = None
+    until_ms: int | None = None
+    then: "Price | None" = None
     peak: Literal["deepseek"] | None = None
 
     def of(self, usage: Usage, at_ms: int) -> float:
         """Return what a request cost, in the currency of the price."""
+        if self.until_ms is not None and self.then and at_ms >= self.until_ms:
+            return self.then.of(usage, at_ms)
         price = self
         sent = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
         if self.above is not None and self.beyond is not None and sent > self.above:
@@ -201,8 +206,24 @@ PRICES: tuple[Price, ...] = (
     _price("google", "gemini-4-argon", input=4.00, output=20.00, cache_read=0.20),
     _price("google", "gemini-4-neon", input=3.00, output=15.00, cache_read=0.15),
     _price("google", "gemini-4-hydrogen", input=1.50, output=7.50, cache_read=0.075),
-    _price("google", "gemini-3.8-flash", input=0.75, output=3.75, cache_read=0.075),
-    _price("google", "gemini-3.6-flash", input=0.75, output=3.75, cache_read=0.075),
+    _price(
+        "google",
+        "gemini-3.8-flash",
+        input=0.75,
+        output=3.75,
+        cache_read=0.075,
+        until_ms=int(datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC).timestamp() * 1000),
+        then=_price("google", "gemini-3.8-flash", input=1.50, output=7.50, cache_read=0.15),
+    ),
+    _price(
+        "google",
+        "gemini-3.6-flash",
+        input=0.75,
+        output=3.75,
+        cache_read=0.075,
+        until_ms=int(datetime.datetime(2027, 1, 1, tzinfo=datetime.UTC).timestamp() * 1000),
+        then=_price("google", "gemini-3.6-flash", input=1.50, output=7.50, cache_read=0.15),
+    ),
     _price("google", "gemini-3.5-flash-lite", input=0.30, output=2.50, cache_read=0.03),
     _price(
         "google",
@@ -314,10 +335,12 @@ class Spent:
     def told(self) -> str:
         """Say the sum in a few words, such as ``$0.42`` or ``$0.42 + ¥3.10``."""
         signs = {"USD": "$", "CNY": "¥", "EUR": "€"}
-        parts = [
-            f"{signs[currency]}{amount:.2f}" if currency in signs else f"{amount:.2f} {currency}"
-            for currency, amount in sorted(self.money.items())
-        ]
+        parts: list[str] = []
+        for currency, amount in sorted(self.money.items()):
+            number = f"{amount:.3g}" if 0 < abs(amount) < 0.01 else f"{amount:.2f}"
+            parts.append(
+                f"{signs[currency]}{number}" if currency in signs else f"{number} {currency}"
+            )
         return " + ".join(parts)
 
 
@@ -331,6 +354,10 @@ class _Kept:
 
 def _fold(kept: _Kept, event: SessionEvent[EventData], prices: Prices) -> None:
     data = event.data
+    if isinstance(data, EndSeedEvent) and data.inherited:
+        kept.spent = Spent()
+        kept.priced_elsewhere.clear()
+        return
     if isinstance(data, SpentElsewhereEvent):
         for amount in data.amounts:
             money = kept.spent.money

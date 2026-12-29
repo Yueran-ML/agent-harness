@@ -185,9 +185,10 @@ fn run_ways(
     data.components = job.components;
     let mut report = Report::default();
     let mut busy = 0.0;
+    let mut missing = None;
     for &(way, most) in legs {
         let ask = coarse.as_deref_mut();
-        busy += leg(
+        match leg(
             job,
             data,
             way,
@@ -197,10 +198,17 @@ fn run_ways(
             stop,
             progress,
             &mut report,
-        )?;
+        ) {
+            Ok(elapsed) => busy += elapsed,
+            Err(problem @ TrackError::MissingFrame(_)) => missing = Some(problem),
+            Err(problem) => return Err(problem),
+        }
         if report.stopped {
             break;
         }
+    }
+    if let Some(problem) = missing {
+        return Err(problem);
     }
     if report.frames > 0 {
         #[allow(clippy::cast_precision_loss, reason = "a count of frames")]

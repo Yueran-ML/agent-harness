@@ -352,6 +352,7 @@ export function useFaceTool(given: FaceToolGiven): FaceKey | null {
   useEffect(() => {
     if (live === null) return undefined;
     const escape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();

@@ -30,11 +30,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
+from urllib.parse import urlsplit
 
+import httpx
 from pydantic import BaseModel, ValidationError
 
 import clavilux
 from clavilux import shells
+from clavilux.apps.common import service_error
 from clavilux.builtin_tools.shell import NAME as SHELL
 from clavilux.kernel import CompositionError, Entry, interpolate
 from clavilux.llm import CallConfig, LlmError
@@ -165,12 +168,15 @@ async def _answered(
 ) -> Finding:
     """Ask the service for its models, and say how that went."""
     adapter: OpenAIChat | OpenAIResponses | AnthropicMessages
-    if isinstance(config, AnthropicConfig):
-        adapter = AnthropicMessages(config)
-    elif isinstance(config, ResponsesConfig):
-        adapter = OpenAIResponses(config)
-    else:
-        adapter = OpenAIChat(config)
+    try:
+        if isinstance(config, AnthropicConfig):
+            adapter = AnthropicMessages(config)
+        elif isinstance(config, ResponsesConfig):
+            adapter = OpenAIResponses(config)
+        else:
+            adapter = OpenAIChat(config)
+    except (ImportError, ValueError, httpx.InvalidURL):
+        return Finding("fail", "service", "Check base_url, HTTPS_PROXY, HTTP_PROXY and ALL_PROXY.")
     began = time.monotonic()
     try:
         ids = await adapter.models()
@@ -178,16 +184,31 @@ async def _answered(
         failure = error.failure
         if failure.status == 404:
             listed_at = "v1/models" if isinstance(config, AnthropicConfig) else "models"
+            hint = (
+                ""
+                if isinstance(config, AnthropicConfig)
+                else " OpenAI-compatible services often need /v1 at the end."
+            )
             return Finding(
                 "warn",
                 "service",
                 f"it has no list of models at {config.base_url}/{listed_at}, so whether it "
-                "takes the key shows only when a session asks it",
+                f"takes the key shows only when a session asks it. Check the service URL.{hint}",
             )
-        return Finding("fail", "service", failure.message)
+        if failure.code == "AUTH" and failure.status is None:
+            # Missing credentials or a mismatched origin fail locally before any request.
+            return Finding("fail", "service", failure.message)
+        return Finding("fail", "service", service_error(failure.code, failure.message))
     finally:
         await adapter.aclose()
     seconds = time.monotonic() - began
+    if urlsplit(str(config.base_url)).hostname == "openrouter.ai":
+        available = "listed" if model in ids else "not listed"
+        return Finding(
+            "warn",
+            "service",
+            f"OpenRouter's model list is public. Key validity is unknown. {model} is {available}.",
+        )
     answered = f"answered in {seconds:.1f} s {_key(config, env)}"
     # Ollama lists a model with its tag, and takes it without the tag that is meant by default.
     if model in ids or f"{model}:latest" in ids:
@@ -295,9 +316,11 @@ def shown(findings: Sequence[Finding], width: int) -> str:
     if failed:
         lines.append(f"{_things(failed)} in the way of a session.")
     elif warned:
-        lines.append(f"A session can start. {_things(warned)} worth a look.")
+        lines.append(f"{_things(warned)} worth a look before starting a session.")
     else:
-        lines.append("A session can start.")
+        lines.append(
+            "The checks above passed. Other plugins and project settings are checked at startup."
+        )
     return "\n".join(lines)
 
 

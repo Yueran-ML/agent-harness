@@ -227,7 +227,7 @@ pub(super) fn run(
             progress.more(channels.first().map_or(0, |c| c.len()))
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|_| feed.take_error())?;
     if !completed || stop.load(Ordering::Acquire) {
         return Ok(None);
     }

@@ -421,7 +421,7 @@ async def test_a_prompt_that_is_not_there_can_be_put_away() -> None:
 # Questions
 
 
-async def test_a_question_is_answered_by_one_key() -> None:
+async def test_a_question_is_answered_by_one_letter_and_enter() -> None:
     with desk() as at:
         prompt = Prompt(at.terminal)
         waiting = asyncio.ensure_future(prompt.line())
@@ -429,20 +429,26 @@ async def test_a_question_is_answered_by_one_key() -> None:
         await offered(at, "[y] yes  [a] always  [n] no")
 
         at.type("a")
+        await until(lambda: prompt.typed == "a")
+        assert not asked.done()
+        at.enter()
 
         assert await asyncio.wait_for(asked, 5) == "a"
         at.enter("next")
         assert await asyncio.wait_for(waiting, 5) == "next"
 
 
-async def test_the_first_answer_counts_and_a_second_key_changes_nothing() -> None:
+async def test_two_letters_do_not_approve_even_if_both_are_choices() -> None:
     with desk() as at:
         prompt = Prompt(at.terminal)
         waiting = asyncio.ensure_future(prompt.line())
         asked = asyncio.ensure_future(prompt.ask("yn", "[y] yes  [n] no"))
         await offered(at, "[y] yes  [n] no")
 
-        at.type("yn")
+        at.enter("yn")
+        await at.sees("Draft saved.")
+        assert not asked.done()
+        at.enter("y")
 
         assert await asyncio.wait_for(asked, 5) == "y"
         waiting.cancel()
@@ -500,11 +506,11 @@ async def test_a_key_that_is_no_answer_is_no_answer_and_neither_is_a_line() -> N
         await offered(at, "[y] yes  [n] no")
 
         at.type("aq" + ENTER)
-        at.type("Y")
+        at.enter("Y")
 
-        # The keys before it changed nothing: the answer is the first key that is one.
+        # A longer line survives as a draft and cannot be an approval.
         assert await asyncio.wait_for(asked, 5) == "y"
-        assert prompt.typed == ""
+        assert prompt.typed == "aq"
         assert not waiting.done()
         waiting.cancel()
 
@@ -521,7 +527,10 @@ async def test_a_key_that_does_not_bring_one_letter_is_no_answer(brought: str) -
         await offered(at, "[y] yes  [a] always  [n] no")
 
         at.press(Keys.ControlPageUp, brought)
-        at.type("n")
+        at.enter()
+        await asyncio.sleep(0.05)
+        assert not asked.done()
+        at.enter("n")
 
         assert await asyncio.wait_for(asked, 5) == "n"
         waiting.cancel()
@@ -535,10 +544,10 @@ async def test_what_was_typed_before_a_question_is_there_again_after_it() -> Non
 
         asked = asyncio.ensure_future(prompt.ask("yn", "[y] yes  [n] no"))
         await offered(at, "[y] yes  [n] no")
-        at.type("zz")
-        at.type("n")
+        at.enter("er")
+        at.enter("n")
         await asyncio.wait_for(asked, 5)
-        at.enter("er.")
+        at.enter(".")
 
         assert await asyncio.wait_for(waiting, 5) == "No, the lexer."
 
@@ -557,14 +566,14 @@ async def test_keys_that_were_under_way_when_a_question_came_do_not_answer_it(
         await until(lambda: prompt.typed == "")
         at.type("any day now")
         await offered(at, "[y/a/n]")
-        # The keys are gone: they were no answer, and they are no part of the line either.
+        # The words go to the draft, and never answer the question.
         await asyncio.sleep(0.05)
         assert not asked.done()
-        at.type("n")
+        at.enter("n")
 
         assert await asyncio.wait_for(asked, 5) == "n"
-        at.enter("please.")
-        assert await asyncio.wait_for(waiting, 5) == "Stop that, please."
+        at.enter(" please.")
+        assert await asyncio.wait_for(waiting, 5) == "Stop that, any day now please."
 
 
 async def test_a_question_takes_an_answer_once_the_keys_have_been_still_for_a_while(
@@ -587,7 +596,7 @@ async def test_a_question_takes_an_answer_once_the_keys_have_been_still_for_a_wh
         assert not at_the_prompt(at, "[y/n]")
         assert not asked.done()
         await offered(at, "[y/n]")
-        at.type("y")
+        at.enter("y")
         assert await asyncio.wait_for(asked, 5) == "y"
         waiting.cancel()
 
@@ -666,7 +675,7 @@ async def test_a_line_that_was_submitted_does_not_come_back_after_a_question() -
         await asyncio.sleep(0)
         waiting = asyncio.ensure_future(prompt.line())
         await offered(at, "[y/n]")
-        at.type("n")
+        at.enter("n")
         await asyncio.wait_for(asked, 5)
 
         assert prompt.typed == ""
@@ -714,18 +723,18 @@ async def test_one_question_is_asked_at_a_time() -> None:
         waiting = asyncio.ensure_future(prompt.line())
         first = asyncio.ensure_future(prompt.ask("yn", "[1]", [Text("The first question.")]))
         second = asyncio.ensure_future(prompt.ask("yn", "[2]", [Text("The second question.")]))
-        await stands(lambda: at.window()[:2], ["The first question.", "[1]"])
+        await stands(lambda: at.window()[:2], ["The first question.", "[1] + Enter"])
         # The second question waits, words and all. Whoever reads a question and presses a
         # key must be answering that question.
         await asyncio.sleep(0.1)
         assert "The second question." not in at.shown()
 
-        at.type("y")
+        at.enter("y")
         assert await asyncio.wait_for(first, 5) == "y"
         await stands(
-            lambda: at.window()[:3], ["The first question.", "The second question.", "[2]"]
+            lambda: at.window()[:3], ["The first question.", "The second question.", "[2] + Enter"]
         )
-        at.type("n")
+        at.enter("n")
 
         assert await asyncio.wait_for(second, 5) == "n"
         waiting.cancel()
@@ -739,7 +748,7 @@ async def test_a_question_can_be_asked_while_nobody_waits_for_a_line() -> None:
 
         waiting = asyncio.ensure_future(prompt.line())
         await offered(at, "[y] yes  [n] no")
-        at.type("y")
+        at.enter("y")
 
         assert await asyncio.wait_for(asked, 5) == "y"
         waiting.cancel()

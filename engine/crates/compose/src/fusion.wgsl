@@ -22,7 +22,7 @@ struct Params {
     // (row0.x * x + row0.y * y + row0.z, row1.x * x + row1.y * y + row1.z), in the pixels of
     // the foreground from its top left corner. A pass of the stabilizer or of a Planar Tracker
     // whose map is projective has row0.w and row1.w, by which that place is divided by
-    // (row0.w * x + row1.w * y + 1); every other pass has 0 in both, and is not divided.
+    // (row0.w * x + row1.w * y + luma.w). Affine passes have zero in all three.
     row0: vec4<f32>,
     row1: vec4<f32>,
     // x: the pixels of the picture that comes out to a pixel of the foreground; y: how many
@@ -92,25 +92,39 @@ fn fusion_moved(position: vec2<f32>) -> vec4<f32> {
     );
     // The map of the stabilizer or of a Planar Tracker may be projective: the place is divided
     // by its third row. A map that is not is read as it always was.
-    if params.row0.w != 0.0 || params.row1.w != 0.0 {
-        let w = params.row0.w * position.x + params.row1.w * position.y + 1.0;
+    var across = vec2<f32>(params.row0.x, params.row1.x);
+    var down = vec2<f32>(params.row0.y, params.row1.y);
+    var edge_scale = vec2<f32>(params.extra.x);
+    var points = u32(params.extra.y + 0.5);
+    if params.luma.w != 0.0 {
+        let w = params.row0.w * position.x + params.row1.w * position.y + params.luma.w;
         if w <= 0.0 {
             return vec4<f32>(0.0);
         }
         at = at / w;
+        across = (across - at * params.row0.w) / w;
+        down = (down - at * params.row1.w) / w;
+        let span = vec2<f32>(length(across), length(down));
+        let footprint = max(span.x, span.y);
+        points = select(1u, u32(clamp(ceil(2.0 * footprint), 2.0, 8.0)), footprint > 1.000001);
+        edge_scale = inverseSqrt(max(across * across + down * down, vec2<f32>(1e-12)));
+        // Bilinear reconstruction already covers one texel. Introduce the extra
+        // tent taps continuously as each axis shrinks, reaching the full kernel
+        // at 1.5 texels per pixel. A tiny perspective must not blur a 1:1 image.
+        let spread = smoothstep(vec2<f32>(1.0), vec2<f32>(1.5), span);
+        across *= spread.x;
+        down *= spread.y;
     }
-    let inside = min(min(at.x, size.x - at.x), min(at.y, size.y - at.y)) * params.extra.x;
+    let edges = min(at, size - at) * edge_scale;
+    let inside = min(edges.x, edges.y);
     let coverage = clamp(inside + 0.5, 0.0, 1.0);
     if coverage <= 0.0 {
         return vec4<f32>(0.0);
     }
-    let points = u32(params.extra.y + 0.5);
     var sampled: vec4<f32>;
     if points <= 1u {
         sampled = fusion_at(at, size);
     } else {
-        let across = vec2<f32>(params.row0.x, params.row1.x);
-        let down = vec2<f32>(params.row0.y, params.row1.y);
         var sum = vec4<f32>(0.0);
         var weights = 0.0;
         let count = f32(points);

@@ -66,6 +66,46 @@ fn a_sample_between_samples_is_a_windowed_sinc_of_those_about_it() {
     assert_eq!(got, [pcm[0][77], pcm[1][77]]);
 }
 
+#[test]
+fn integral_shuttle_steps_reuse_the_window_bit_for_bit() {
+    use super::clip::{block_sampler, resampled_with, shuttle_radius, Mapping, LONGEST};
+    use super::Warp;
+
+    let source = Mapping::along(clavilux_model::retime::SoundLine {
+        at: 1,
+        step: 2,
+        per: 2,
+    });
+    let mut taps = vec![0.0; 2 * usize::from(LONGEST)];
+    let pcm: Vec<f32> = (0..4096_i16).map(|i| (f32::from(i) * 0.13).sin()).collect();
+    let channels = [pcm.as_slice()];
+    for speed in [-12, -8, 4, 8, 12] {
+        let mapping = source.warped(Warp::new(i64::from(speed), 0, 0));
+        let cutoff = 1.0 / f64::from(i32::abs(speed));
+        let filter = (cutoff, shuttle_radius(cutoff));
+        let base = mapping.at(0).0 - 2048;
+        let read = block_sampler(&channels, mapping, 0, base, filter, &mut taps);
+        for sample in 0..128 {
+            let (at, phase) = mapping.at(sample);
+            let mut want = [0.0];
+            let mut got = [0.0];
+            resampled_with(
+                &channels,
+                usize::try_from(at - base).unwrap(),
+                phase,
+                filter,
+                &mut want,
+            );
+            read(sample, &mut got);
+            assert_eq!(
+                got[0].to_bits(),
+                want[0].to_bits(),
+                "speed {speed}, sample {sample}"
+            );
+        }
+    }
+}
+
 // The cursor of a lane (T14).
 
 mod cursor {

@@ -304,7 +304,11 @@ impl Pass {
 
     /// The `transcribe` series of it of `media`.
     fn series_id(&self, media: &Media) -> SeriesId {
-        SeriesId::new(KIND, &media.identity.digest, self.settings())
+        let mut settings = self.settings();
+        if media.audio_config.is_some() {
+            settings["audio_config"] = json!(media.audio_config);
+        }
+        SeriesId::new(KIND, &media.identity.digest, settings)
     }
 }
 
@@ -373,11 +377,11 @@ struct Made {
 /// `{"model": "silero_vad", "version": "1", "device": "cpu"}`.
 #[must_use]
 pub fn vad_id(media: &Media) -> SeriesId {
-    SeriesId::new(
-        VAD,
-        &media.identity.digest,
-        json!({"model": SILERO, "version": "1", "device": "cpu"}),
-    )
+    let mut settings = json!({"model": SILERO, "version": "1", "device": "cpu"});
+    if media.audio_config.is_some() {
+        settings["audio_config"] = json!(media.audio_config);
+    }
+    SeriesId::new(VAD, &media.identity.digest, settings)
 }
 
 /// The VAD series of `media` (§6.3, its settings exactly those of the table), made where items are
@@ -394,7 +398,7 @@ pub fn vad_of(context: &mut VideoJobContext<'_>, media: &Media) -> Result<Series
     }
     let parts = Arc::clone(&context.parts);
     let series = vad_series(&parts.stores, media)?;
-    let mut sound = media_io::Sound::open(media, RATE, 1).map_err(|fault| faulted(&fault))?;
+    let mut sound = media_io::Sound::speech(media, RATE).map_err(|fault| faulted(&fault))?;
     let cancel = context.cancel.clone();
     let run = |inputs: Vec<Input>| parts.ai.run(SILERO, SILERO_FILE, inputs, &cancel);
     vad_with(&series, &mut sound, &run, context, false)?;
@@ -444,20 +448,54 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
             return Ok(kept);
         }
     }
-    let made = made(
-        context,
-        &project,
-        media,
-        asked.language.as_deref(),
-        speakers,
-    )?;
+    let language = language_asked(asked.language.as_deref(), &project);
+    let existing = media
+        .ai
+        .transcript
+        .as_ref()
+        .filter(|r| {
+            speakers
+                && !asked.again
+                && !r.speakers
+                && r.of == media.identity.digest
+                && language
+                    .as_ref()
+                    .is_none_or(|language| *language == r.language)
+        })
+        .and_then(|r| read_transcript(&context.parts.pixels, &r.digest).ok());
+    let mut made = if let Some(transcript) = existing {
+        with_speakers(context, &project, media, transcript, true)?
+    } else {
+        made(
+            context,
+            &project,
+            media,
+            asked.language.as_deref(),
+            speakers,
+        )?
+    };
+    let latest = context.parts.state.blocking_lock().snapshot();
+    if made.assigned.is_some()
+        && (project.ai.speakers != latest.ai.speakers || project.ai.voices != latest.ai.voices)
+    {
+        if !same_file(&latest, &media.id, &media.identity)
+            || media_in(&latest, &media.id)
+                .is_none_or(|now| now.ai.transcript != media.ai.transcript)
+        {
+            return Err(JobFailure::new(
+                "stale",
+                "the transcript changed during speaker detection",
+            ));
+        }
+        made = with_speakers(context, &latest, media, made.transcript, true)?;
+    }
     let voices = made
         .assigned
         .as_ref()
         .map(|assigned| analyses::put(&context.parts.pixels, &assigned.voices))
         .transpose()
         .map_err(|fault| faulted(&fault))?;
-    Ok(outcome(&project, media, &made, voices.as_deref()))
+    Ok(outcome(&latest, media, &made, voices.as_deref()))
 }
 
 /// The lane of a job `transcribe` (§7.3): the GPU's where the recogniser of the language that it
@@ -521,7 +559,7 @@ fn made(
     let language = language_asked(language, project);
     let parts = Arc::clone(&context.parts);
     let choice = plan_of(&parts.ai, language.as_deref(), speakers)?;
-    let mut sound = media_io::Sound::open(media, RATE, 1).map_err(|fault| faulted(&fault))?;
+    let mut sound = media_io::Sound::speech(media, RATE).map_err(|fault| faulted(&fault))?;
     let cancel = context.cancel.clone();
     let vad = |inputs: Vec<Input>| parts.ai.run(SILERO, SILERO_FILE, inputs, &cancel);
     let mut ears = |pass: &Pass| ears_of(&parts.ai, pass);
@@ -534,6 +572,17 @@ fn made(
         &mut ears,
         context,
     )?;
+    with_speakers(context, project, media, transcript, speakers)
+}
+
+fn with_speakers(
+    context: &mut VideoJobContext<'_>,
+    project: &Project,
+    media: &Media,
+    transcript: Transcript,
+    speakers: bool,
+) -> Result<Made, JobFailure> {
+    let parts = Arc::clone(&context.parts);
     let spoken = transcript.words.iter().any(|word| !word.silence);
     let assigned = if speakers && spoken {
         Some(speakers_of(context, project, media, &transcript)?)
@@ -656,10 +705,15 @@ fn outcome(project: &Project, media: &Media, made: &Made, voices: Option<&str>) 
     let result = result_of(&made.reference, &made.transcript);
     let (id, identity) = (media.id.clone(), media.identity.clone());
     let (speakers, read_voices) = (project.ai.speakers.clone(), project.ai.voices.clone());
+    let read = media.ai.transcript.clone();
+    let config = media.audio_config.clone();
     JobOutcome {
         changes,
         check: Box::new(move |now: &Project| {
             same_file(now, &id, &identity)
+                && media_in(now, &id).is_some_and(|media| {
+                    media.ai.transcript == read && media.audio_config == config
+                })
                 && (!with_speakers || (now.ai.speakers == speakers && now.ai.voices == read_voices))
         }),
         result,
@@ -1145,7 +1199,7 @@ impl Recogniser for Qwen3Ears {
         let asked = self.language.as_ref().map(|(name, _)| name.as_str());
         // V1-06 gives `recognise` the model's vocabulary beside the arguments of §8.4: the name of
         // the language that the model writes is read by it.
-        let recognised = qwen3_asr::recognise(
+        let (recognised, incomplete) = qwen3_asr::recognise_chunk(
             &audio,
             tokens,
             asked,
@@ -1156,6 +1210,10 @@ impl Recogniser for Qwen3Ears {
             cancel,
         )
         .map_err(|error| inferred(QWEN3_ASR, &error))?;
+        if incomplete {
+            return Err(JobFailure::new("incomplete_transcript",
+                "Qwen3-ASR reached the token limit or repeated the same output. Retry this segment with Whisper."));
+        }
         let text = self
             .text
             .decode(&recognised.text_ids, true)
@@ -1297,6 +1355,36 @@ impl Recogniser for WhisperEars {
         let prompt = [SOT, token, TRANSCRIBING, NO_TIMESTAMPS];
         let decoded =
             whisper::decode(&encoded, &prompt, &mut self.decoder, cancel).map_err(failed)?;
+        // A synthetic end marker at the context limit may hide speech at the
+        // end of the window. Split near the quietest central 20 ms and retime
+        // the second half instead of publishing a truncated transcript.
+        if decoded.tokens.len() >= 448 && samples.len() > 16_000 {
+            let third = samples.len() / 3;
+            let cut = samples[third..2 * third]
+                .as_chunks::<320>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(i, block)| {
+                    (
+                        third + 320 * i + 160,
+                        block.iter().map(|x| x * x).sum::<f32>(),
+                    )
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map_or(samples.len() / 2, |(i, _)| i);
+            let mut head = self.recognise(&samples[..cut], cancel)?;
+            let mut tail = self.recognise(&samples[cut..], cancel)?;
+            let offset = fraction(cut, 16_000);
+            for word in &mut tail.said {
+                word.at = word.at.map(|(a, b)| (a + offset, b + offset));
+            }
+            head.said.extend(tail.said);
+            format!("{} {}", head.text, tail.text)
+                .trim()
+                .clone_into(&mut head.text);
+            return Ok(head);
+        }
         if decoded.no_speech > NO_SPEECH && decoded.avg_logprob < LOW_LOGPROB {
             return Ok(Heard {
                 language: Some(tag),
@@ -1468,7 +1556,7 @@ fn model_missing(model: &str, or: &[&str]) -> JobFailure {
 /// What a run of `model` failed with: `cancelled`, or `model` with the model named.
 fn inferred(model: &str, error: &InferError) -> JobFailure {
     let mut failure = JobFailure::new(error.reason(), error.to_string());
-    if failure.reason == "model" {
+    if failure.reason != "cancelled" {
         failure.result = Some(json!({ "model": model }));
     }
     failure
@@ -1544,6 +1632,8 @@ struct Export {
     /// The names of the speakers before their lines (text only).
     #[serde(default = "yes")]
     speakers: bool,
+    #[serde(default)]
+    speaker_label: Option<String>,
     /// The timecode of each line (text only).
     #[serde(default = "yes")]
     timecodes: bool,
@@ -1691,11 +1781,28 @@ fn exported(
     asked: &Export,
     load: &dyn Fn(&Media) -> Option<Arc<Transcript>>,
 ) -> Result<Value, Fault> {
+    let mut pending = Vec::new();
+    let stale = RefCell::new(std::collections::BTreeSet::new());
+    let load = &|media: &Media| {
+        if media
+            .ai
+            .transcript
+            .as_ref()
+            .is_some_and(|r| r.of != media.identity.digest)
+        {
+            stale.borrow_mut().insert(media.id.clone());
+        }
+        load(media)
+    };
     let spoken = match (&asked.media, &asked.timeline) {
         (Some(media), None) if asked.tracks.is_none() => media_spoken(project, media, load)?,
-        (None, Some(timeline)) => {
-            timeline_spoken(project, timeline, asked.tracks.as_deref(), load)?
-        }
+        (None, Some(timeline)) => timeline_spoken(
+            project,
+            timeline,
+            asked.tracks.as_deref(),
+            load,
+            &mut pending,
+        )?,
         _ => {
             return Err(Fault::params(format!(
                 "transcript.export names one of these: {EXPORT_TAKES}"
@@ -1710,14 +1817,15 @@ fn exported(
                 timecodes: asked.timecodes,
                 deleted: asked.deleted,
             };
-            text_of(&spoken, &names_of(project), shown)
+            let label = asked.speaker_label.as_deref().unwrap_or("Speaker");
+            text_of(&spoken, &names_of(project, label), shown)
         }
         Format::Srt | Format::Vtt => {
             let settings = settings_of(project, asked)?;
             subtitles_of(spoken, &settings, asked.format, asked.deleted)
         }
     };
-    Ok(json!({ "text": text }))
+    Ok(json!({ "text": text, "pending": pending, "stale": stale.into_inner() }))
 }
 
 /// The words of the transcript of media `id`, in frames of its rate from its start.
@@ -1746,13 +1854,15 @@ fn timeline_spoken(
     id: &str,
     tracks: Option<&[Id]>,
     load: &dyn Fn(&Media) -> Option<Arc<Transcript>>,
+    pending: &mut Vec<Id>,
 ) -> Result<Spoken, Fault> {
     let timeline = project
         .timelines
         .iter()
         .find(|timeline| timeline.id == id)
         .ok_or_else(|| missing_timeline(id))?;
-    let (words, _pending) = textcut::timeline_words(project, timeline, tracks, None, load);
+    let (words, missing) = textcut::timeline_words(project, timeline, tracks, None, load);
+    *pending = missing;
     let mut sentences: HashMap<Id, Vec<u32>> = HashMap::new();
     for word in &words {
         if let Entry::Vacant(slot) = sentences.entry(word.media.clone()) {
@@ -1935,12 +2045,12 @@ fn write_line(
 
 /// The names that Export Text gives the speakers of `project`, by their ids: each its name, or
 /// "Speaker N" by its place where it has none.
-fn names_of(project: &Project) -> HashMap<&str, String> {
+fn names_of<'a>(project: &'a Project, label: &str) -> HashMap<&'a str, String> {
     (1_usize..)
         .zip(&project.ai.speakers)
         .map(|(place, speaker)| {
             let name = if speaker.name.is_empty() {
-                format!("Speaker {place}")
+                format!("{label} {place}")
             } else {
                 speaker.name.clone()
             };
@@ -2955,6 +3065,7 @@ mod tests {
             tracks: None,
             format,
             speakers: true,
+            speaker_label: None,
             timecodes: true,
             deleted: false,
             max_line: None,

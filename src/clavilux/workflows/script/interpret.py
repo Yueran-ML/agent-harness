@@ -26,6 +26,7 @@ from .values import (
     Pending,
     TaskValue,
     TypeValue,
+    require_result,
     size_of,
     text_of,
     type_name,
@@ -93,8 +94,9 @@ class _Environment:
 
 
 class _Return(BaseException):
-    def __init__(self, value: object) -> None:
+    def __init__(self, value: object, where: Where) -> None:
         self.value = value
+        self.where = where
 
 
 class _Break(BaseException):
@@ -203,6 +205,7 @@ class Interpreter:
                 )
         self.script = script
         self.host = host
+        self.return_where = NOWHERE
         self._limits = limits
         self._counters = counters if counters is not None else Counters()
         self.nested = nested
@@ -310,6 +313,7 @@ class Interpreter:
             try:
                 await self._block(self.script.tree.body, self.global_env)
             except _Return as returned:
+                self.return_where = returned.where
                 return returned.value
             return None
         except ScriptError as error:
@@ -546,7 +550,7 @@ class Interpreter:
         elif isinstance(node, ast.AugAssign):
             await self._augmented(node, env)
         elif isinstance(node, ast.Return):
-            raise _Return(None if node.value is None else await self._expr(node.value, env))
+            raise _Return(None if node.value is None else await self._expr(node.value, env), where)
         elif isinstance(node, ast.If):
             branch = node.body if _truth(await self._expr(node.test, env), where) else node.orelse
             await self._block(branch, env)
@@ -626,6 +630,7 @@ class Interpreter:
                     isinstance(item, ast.Name) and item.id in ("Exception", error.kind)
                     for item in kinds
                 ):
+                    self.host.log(f"Caught {error}")
                     token = _HANDLED.set(error)
                     try:
                         await self._block(handler.body, env)
@@ -716,12 +721,15 @@ class Interpreter:
             args, kwargs = await self._arguments(node, env)
             return await self.call(function, args, kwargs, where)
         if isinstance(node, ast.Attribute):
-            result = attribute(await self._expr(node.value, env), node.attr, where)
+            source = await self._expr(node.value, env)
+            require_result(source, where)
+            result = attribute(source, node.attr, where)
             if isinstance(result, BoundMethod):
                 self.charge(64, where)
             return result
         if isinstance(node, ast.Subscript):
             container = await self._expr(node.value, env)
+            require_result(container, where)
             return await self._get(container, await self._expr(node.slice, env), where)
         if isinstance(node, ast.Slice):
             parts: list[int | None] = []
@@ -881,13 +889,14 @@ class Interpreter:
                 if count > self.limits.string:
                     raise ScriptLimit("string", str(self.limits.string), where)
                 self.charge(64 + 4 * count, where)
-                parts: list[str] = []
-                for position in positions:
-                    await self.work(1, where)
-                    parts.append(cast(str, values[position]))
+                for start in range(0, count, 4096):
+                    await self.work((min(4096, count - start) + 255) // 256, where)
+                text = container
                 if count > 4096:
-                    return await asyncio.to_thread("".join, parts)
-                return "".join(parts)
+                    return await asyncio.to_thread(
+                        text.__getitem__, cast("slice[int | None, int | None, int | None]", key)
+                    )
+                return text[key]
             self.charge(64, where)
             copied: list[object] = []
             for position in positions:

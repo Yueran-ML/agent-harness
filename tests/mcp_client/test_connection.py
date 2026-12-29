@@ -68,7 +68,7 @@ class Naps:
 
     async def __call__(self, seconds: float) -> None:
         self.asked.append(seconds)
-        if self.held:
+        if self.held or seconds == 300:
             self.begun.set()
             await self._end.wait()
             self._end.clear()
@@ -808,19 +808,19 @@ async def test_the_waits_double_up_to_the_longest_and_after_ten_failures_the_too
         await lose(connection, transport)
         await until(lambda: connection.state == "gave up")
 
-    assert naps.asked == [0.5, 1, 2, 4, 8, 16, 30, 30, 30, 30]
-    assert len(naps.asked) == ATTEMPTS
-    assert max(naps.asked) == LONGEST_WAIT
+    assert naps.asked == [0.5, 1, 2, 4, 8, 16, 30, 30, 30, 30, 300]
+    assert len(naps.asked) == ATTEMPTS + 1
+    assert max(naps.asked[:-1]) == LONGEST_WAIT
     assert connection.tools == ()
     assert told == [BASE, []]
     assert connection.failure == "nobody answers"
     assert caplog.messages == [
-        "the MCP server served is no longer tried after 11 failures in a row: nobody answers"
+        "the MCP server served will retry in 5 minutes after 11 failures: nobody answers"
     ]
     with pytest.raises(CallError) as refused:
         await connection.call("add", TWO, 5)
     assert str(refused.value) == (
-        "the MCP server served is not connected, and it is no longer tried: nobody answers"
+        "the MCP server served will retry within five minutes: nobody answers"
     )
 
 
@@ -848,7 +848,7 @@ async def test_whoever_waits_for_a_server_that_is_given_up_meanwhile_is_told_so_
     with pytest.raises(CallError) as refused:
         await asyncio.wait_for(calling, 5)
     assert str(refused.value) == (
-        "the MCP server served is not connected, and it is no longer tried: nobody answers"
+        "the MCP server served will retry within five minutes: nobody answers"
     )
 
 
@@ -877,7 +877,7 @@ async def test_a_server_that_was_never_connected_is_tried_as_often_and_then_give
     naps.end()
     await until(lambda: connection.state == "gave up")
     assert len(tried) == ATTEMPTS + 1
-    assert naps.asked == [0.5, 1, 2, 4, 8, 16, 30, 30, 30, 30]
+    assert naps.asked == [0.5, 1, 2, 4, 8, 16, 30, 30, 30, 30, 300]
     # Why it is given up stays to be read.
     assert connection.failure == "no such program: mcp-nowhere"
     # There were no tools, so nobody is told that there are none.
@@ -931,7 +931,8 @@ async def test_a_server_that_is_lost_again_and_again_is_given_up_and_no_longer_s
     make: Callable[..., Connection], served: Served, caplog: pytest.LogCaptureFixture
 ) -> None:
     transport = Cuttable(served)
-    connection = await begun(make("served", lambda: transport, sleep=Naps()))
+    naps = Naps()
+    connection = await begun(make("served", lambda: transport, sleep=naps))
 
     def there(for_the: int) -> bool:
         return transport.entered == for_the and connection.state == "connected"
@@ -946,9 +947,12 @@ async def test_a_server_that_is_lost_again_and_again_is_given_up_and_no_longer_s
     assert transport.entered == ATTEMPTS + 1
     assert connection.tools == ()
     assert caplog.messages == [AGAIN] * ATTEMPTS + [
-        "the MCP server served is no longer tried after 11 failures in a row: "
-        "the connection was lost"
+        "the MCP server served will retry in 5 minutes after 11 failures: the connection was lost"
     ]
+    assert naps.asked[-1] == 300
+    naps.end()
+    await until(partial(there, ATTEMPTS + 2))
+    assert names(connection) == BASE
 
 
 class Lingering(Cuttable):

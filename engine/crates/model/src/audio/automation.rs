@@ -462,7 +462,17 @@ pub fn defaults_like(strip: &Strip) -> Strip {
         }),
         order: strip.order.clone(),
         inserts: strip.inserts.iter().map(new).collect(),
-        eq: Equalizer::strip(),
+        eq: {
+            let mut eq = Equalizer::strip();
+            for (band, old) in eq.bands.iter_mut().zip(&strip.eq.bands) {
+                band.range = old.range;
+                if let Some(range) = old.range {
+                    let (low, high) = range.bounds();
+                    band.freq = band.freq.clamp(low, high);
+                }
+            }
+            eq
+        },
         sends: strip
             .sends
             .iter()

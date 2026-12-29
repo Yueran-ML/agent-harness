@@ -170,7 +170,7 @@ describe('the speech actions of the menus', () => {
 
     transcribe(ctx, ['m4']);
     expect(asked()).toHaveLength(2);
-    expect(onProblem).toHaveBeenCalledWith('None of the media chosen has sound to transcribe.');
+    expect(onProblem).toHaveBeenCalledWith('None of the selected media has sound to transcribe.');
   });
 
   it('open the Transcription window where every media chosen is transcribed already, and transcribe none of it again', () => {
@@ -201,7 +201,7 @@ describe('the speech actions of the menus', () => {
     }, { expectedSession: 1 });
 
     clearTranscription(ctx, ['m2']);
-    expect(onProblem).toHaveBeenCalledWith('None of the media chosen has a transcription.');
+    expect(onProblem).toHaveBeenCalledWith('None of the selected media has a transcription.');
   });
 
   it('find the speakers of the media chosen that are transcribed of their files as they are, in one job', () => {
@@ -295,7 +295,7 @@ describe('Create Subtitles from Audio', () => {
 
     fireEvent.click(button('subtitles-create'));
     await settle();
-    expect(asked()).toEqual([{ kind: 'subtitles', timeline: 't1', max_line: 60, lines: 1, gap_frames: 0 }]);
+    expect(asked()).toEqual([{ kind: 'subtitles', timeline: 't1', max_line: 32, lines: 2, gap_frames: 0 }]);
   });
 
   it('cannot be asked with a line length out of its bounds', async () => {
@@ -320,8 +320,9 @@ describe('Create Subtitles from Audio', () => {
       'Title of qwen3_asr_06b + Title of qwen3_aligner_06b or Title of whisper_large_v3_turbo',
       'Title of silero_vad',
     ]);
+    expect(button('subtitles-create').disabled).toBe(true);
     fireEvent.click(screen.getByTestId('speech-models-download'));
-    expect(openSettings).toHaveBeenCalledWith('ai');
+    expect(openSettings).toHaveBeenCalledWith('ai', 'qwen3_asr_06b');
   });
 
   it('needs the models of speech only where a clip of the range that it works on has no transcript', async () => {
@@ -359,7 +360,7 @@ describe('Create Subtitles from Audio', () => {
     expect(screen.getByTestId('speech-ended').getAttribute('data-outcome')).toBe('failed');
     expect(screen.getByTestId('speech-ended-text').textContent).toBe('Failed · A model that this needs is not installed.');
     fireEvent.click(screen.getByTestId('speech-ended-download'));
-    expect(openSettings).toHaveBeenCalledWith('ai');
+    expect(openSettings).toHaveBeenCalledWith('ai', 'qwen3_asr_06b');
     // The form is there again, to be asked once more.
     expect(screen.getByTestId('subtitles-create')).toBeTruthy();
   });
@@ -536,7 +537,7 @@ describe('AI Checkerboard to New Tracks', () => {
     await settle();
     fireEvent.click(button('checkerboard-start'));
     await settle();
-    expect(asked()).toEqual([{ kind: 'checkerboard', timeline: 't1', clips: ['c1', 'c2'] }]);
+    expect(asked()).toEqual([{ kind: 'checkerboard', speaker_label: 'Speaker', timeline: 't1', clips: ['c1', 'c2'] }]);
 
     emit('video.job.progress', { job: 'vj7', kind: 'checkerboard', subject: { timeline: 't1' }, stage: 'speakers', share: 0.25, eta: 90 });
     expect(screen.getByTestId('speech-progress-title').textContent).toBe('Transcribing Audio');
@@ -548,7 +549,7 @@ describe('AI Checkerboard to New Tracks', () => {
 
     emit('video.job.finished', { job: 'vj7', kind: 'checkerboard', subject: { timeline: 't1' }, outcome: 'cancelled' });
     await settle();
-    expect(screen.getByTestId('speech-ended-text').textContent).toBe('Cancelled · It was cancelled.');
+    expect(screen.getByTestId('speech-ended-text').textContent).toBe('Canceled · It was canceled.');
     expect(screen.getByTestId('checkerboard-start')).toBeTruthy();
   });
 
@@ -559,7 +560,7 @@ describe('AI Checkerboard to New Tracks', () => {
     fireEvent.click(screen.getByTestId('checkerboard-range'));
     fireEvent.click(button('checkerboard-start'));
     await settle();
-    expect(first.asked()).toEqual([{ kind: 'checkerboard', timeline: 't1', track: 'a1', from: 20, to: 180 }]);
+    expect(first.asked()).toEqual([{ kind: 'checkerboard', speaker_label: 'Speaker', timeline: 't1', track: 'a1', from: 20, to: 180 }]);
     cleanup();
 
     const two = shellOf();
@@ -576,7 +577,7 @@ describe('AI Checkerboard to New Tracks', () => {
     fireEvent.click(screen.getByTestId('checkerboard-range'));
     fireEvent.click(button('checkerboard-start'));
     await settle();
-    expect(named.asked()).toEqual([{ kind: 'checkerboard', timeline: 't1', track: 'a2', from: 20, to: 180 }]);
+    expect(named.asked()).toEqual([{ kind: 'checkerboard', speaker_label: 'Speaker', timeline: 't1', track: 'a2', from: 20, to: 180 }]);
   });
 
   it('follows a job that ends before the engine has named it', async () => {
@@ -662,15 +663,20 @@ describe('the Subtitles and Transcription panel', () => {
     commit('subtitles-per-second', '0');
     commit('subtitles-gap', '1.5');
     await settle();
-    expect(sent()).toEqual([]);
-    expect(input('subtitles-max-line').value).toBe('60');
+    const setup = { max_line: 200, min_duration_ms: 3000, max_per_second: 30, lines: 1, gap_frames: 0 };
+    expect(sent()).toEqual([
+      { ops: [{ op: 'set_project_ai', subtitles: setup }] },
+      { ops: [{ op: 'set_project_ai', subtitles: { ...setup, max_per_second: 1 } }] },
+      { ops: [{ op: 'set_project_ai', subtitles: { ...setup, max_per_second: 1, gap_frames: 2 } }] },
+    ]);
+    expect(input('subtitles-max-line').value).toBe('200');
   });
 
   it('says what the engine refused, and shows the settings of the project again', async () => {
     const { onProblem } = mount(project(), true);
     commit('subtitles-max-line', '42');
     await settle();
-    expect(onProblem).toHaveBeenCalledTimes(1);
+    expect(onProblem.mock.calls).toEqual([[null], ['A setting is outside its allowed range. refused']]);
     expect(input('subtitles-max-line').value).toBe('60');
   });
 

@@ -174,7 +174,10 @@ pub fn facts_of(described: &Described) -> RawFacts {
         pixels: vec![RawPixels::RgbaF16],
         sound: None,
         metadata,
-        settings: crate::cinema_dng::specs(temperature),
+        settings: negative::specs(
+            temperature,
+            matches!(described.cfa, clavilux_raw::Cfa::XTrans(_)),
+        ),
         camera: crate::prores_raw::camera(temperature),
         sidecar: None,
         targets: Vec::new(),
@@ -189,6 +192,15 @@ pub fn facts_of(described: &Described) -> RawFacts {
 /// decoded.
 pub fn probe(path: &Path) -> Result<RawFacts, MediaError> {
     crate::probe::checked(path)?;
+    if path
+        .extension()
+        .and_then(|suffix| suffix.to_str())
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case("x3f"))
+    {
+        return Err(MediaError::Unsupported(
+            "Foveon X3F images are not supported by this build".into(),
+        ));
+    }
     let described = clavilux_libraw::identify_file(path).map_err(failed)?;
     Ok(facts_of(&described))
 }

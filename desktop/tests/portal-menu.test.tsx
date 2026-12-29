@@ -6,6 +6,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Sheet } from '../src/app/Sheet';
 import { Knob } from '../src/studio/audio/Knob';
 import { PortalMenu } from '../src/studio/audio/PortalMenu';
 import { AutomationTouchProvider } from '../src/studio/fairlight/AutomationTouch';
@@ -14,6 +15,31 @@ import { VcaAssignment } from '../src/studio/fairlight/VcaAssignment';
 import type { Timeline } from '../src/studio/engine';
 import { timeline } from './timeline-fixture';
 import { likeABrowser } from './mounted';
+
+it('mounts a menu in the active sheet while the background remains inert', () => {
+  const outside = vi.fn();
+  const selected = vi.fn();
+  const page = (menu: boolean) => <>
+    <button onClick={outside}>Background</button>
+    <Sheet title="Settings" onClose={() => {}}>
+      <button data-first>Options</button>
+      {menu && <PortalMenu anchor={{ x: 10, y: 10 }} label="Options" onClose={() => {}}>
+        <button role="menuitem" onClick={selected}>Select</button>
+      </PortalMenu>}
+    </Sheet>
+  </>;
+  const shown = render(page(false));
+  const dialog = screen.getByRole('dialog');
+  const background = screen.getByText('Background');
+  background.focus();
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  fireEvent.click(background);
+  expect(outside).not.toHaveBeenCalled();
+  within(dialog).getByText('Options').focus();
+  shown.rerender(page(true));
+  fireEvent.click(within(dialog).getByRole('menuitem'));
+  expect(selected).toHaveBeenCalledOnce();
+});
 
 const song = { ...timeline([]), tracks: [{ id: 'a1', name: 'Voice', kind: 'audio', enabled: true, locked: false, clips: [],
   transitions: [], automation_arm: true, strip: { fader_db: 0 } }] } as unknown as Timeline;

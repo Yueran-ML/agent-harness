@@ -25,7 +25,7 @@ export function withOut(range: RenderRange, frame: number, frames: number): Rend
 }
 
 /** A timecode of the range, typed: taken at Enter or when the field is left, as one typed into Go To Timecode, and put back where it is none. */
-function CodeField({ label, value, onCommit, disabled, test }: { label: string; value: string; onCommit: (text: string) => boolean; disabled: boolean; test: string }) {
+export function CodeField({ label, value, onCommit, disabled, test }: { label: string; value: string; onCommit: (text: string) => boolean; disabled: boolean; test: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   const send = () => {
@@ -62,7 +62,12 @@ export function RangeBar({ timeline, frames, frame, whole, range, onWhole, onRan
   const words = useWords().label.studio.render;
   const clock = clockOf(timeline);
   const strip = useRef<HTMLDivElement>(null);
-  const dragging = useRef<'in' | 'out' | null>(null);
+  const dragging = useRef<{ edge: 'in' | 'out'; x: number; range: RenderRange; whole: boolean; moved: boolean; pointer: number } | null>(null);
+  const cancelDrag = () => {
+    const was = dragging.current;
+    dragging.current = null;
+    if (was?.moved) { onRange(was.range); onWhole(was.whole); }
+  };
   const empty = frames <= 0;
   const share = (at: number) => `${frames > 0 ? Math.max(0, Math.min(1, at / frames)) * 100 : 0}%`;
   const under = (event: { clientX: number }) => {
@@ -83,15 +88,26 @@ export function RangeBar({ timeline, frames, frame, whole, range, onWhole, onRan
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || empty) return;
         event.preventDefault(); event.stopPropagation();
-        dragging.current = edge;
+        dragging.current = { edge, x: event.clientX, range, whole, moved: false, pointer: event.pointerId };
         event.currentTarget.setPointerCapture?.(event.pointerId);
         event.currentTarget.focus();
       }}
-      onPointerMove={(event) => { if (dragging.current === edge) move(edge, under(event)); }}
+      onPointerMove={event => {
+        const held = dragging.current;
+        if (!held || held.edge !== edge || held.pointer !== event.pointerId) return;
+        const width = strip.current?.getBoundingClientRect().width;
+        const by = event.clientX - held.x;
+        if (!width || (!held.moved && Math.abs(by) < 3)) return;
+        held.moved = true;
+        const next = held.range[edge] + Math.round(by * frames / width);
+        onWhole(false);
+        onRange(edge === 'in' ? withIn(held.range, next, frames) : withOut(held.range, next - 1, frames));
+      }}
       onPointerUp={(event) => { dragging.current = null; if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
-      onPointerCancel={() => { dragging.current = null; }}
+      onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag} onBlur={cancelDrag}
       onKeyDown={(event: KeyboardEvent) => {
         if (empty) return;
+        if (event.key === 'Escape' && dragging.current) { event.preventDefault(); event.stopPropagation(); cancelDrag(); return; }
         const by = event.shiftKey ? nominalFps(timeline.rate) : 1;
         const to = event.key === 'ArrowLeft' ? at - by : event.key === 'ArrowRight' ? at + by : event.key === 'Home' ? 0 : event.key === 'End' ? frames : null;
         if (to === null) return;

@@ -459,6 +459,7 @@ pub(crate) struct State {
     display: Option<Display>,
     /// Requested geometry, captured by the drawer with each job.
     viewport: Viewport,
+    ui_scale: f32,
     /// Geometry and identity of the last successful presentation, never of a pending frame.
     presentation: Option<Presentation>,
     /// Whether it takes the pointer, and the cursor that it shows then.
@@ -544,6 +545,7 @@ impl Shared {
                 content: Content::Sdr,
                 display: None,
                 viewport: Viewport::Fit,
+                ui_scale: 1.0,
                 presentation: None,
                 pointer: None,
                 followed: pointer::Followed::default(),
@@ -775,6 +777,20 @@ impl View {
     pub fn place(&self, rect: Rect) -> Result<(), ViewError> {
         let rect = rect.checked()?;
         self.alive(|state| state.rect = rect)
+    }
+
+    /// Set the pixel ratio used to render and hit-test on-screen controls.
+    ///
+    /// # Errors
+    /// The ratio is invalid or the view has been destroyed.
+    pub fn set_ui_scale(&self, scale: f32) -> Result<(), ViewError> {
+        if !scale.is_finite() || !(0.1..=16.0).contains(&scale) {
+            return Err(ViewError::Viewport("invalid display scale".into()));
+        }
+        self.alive(|state| {
+            state.ui_scale = scale;
+            state.dirty = true;
+        })
     }
 
     /// Show the view, or hide it, as while an overlay of the page lies over it. It returns at

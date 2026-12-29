@@ -165,7 +165,7 @@ export function canMergeDown(layers: readonly PhotoLayer[], id: string): boolean
   if (at < 1) return false;
   const upper = layers[at];
   const lower = layers[at - 1];
-  return !isGradeLayer(upper) && !isGradeLayer(lower) && lower.content.kind === 'pixel' && lower.locked !== true && upper.locked !== true;
+  return upper.visible !== false && lower.visible !== false && !isGradeLayer(upper) && !isGradeLayer(lower) && lower.content.kind === 'pixel' && lower.locked !== true && upper.locked !== true;
 }
 
 /** Whether flattening has anything to do (the job `flatten`): a layer below the grade layer that is shown. */
@@ -350,8 +350,8 @@ export function layerRefusals(words: Messages): Partial<Record<string, string>> 
     'out_of_range:layer_locked': jobs['The layer is locked.'],
     'out_of_range:layer_media': jobs['A version with layers or a selection keeps the picture that it starts from.'],
     'missing:layer': said['The layer is not there any more.'],
-    'missing_pixels': jobs['Some pixels that this names are not in the project.'],
-    'pixels_format': jobs["A layer's pixels are not of the kind that their place needs."],
+    'missing_pixels': jobs['Some image data is missing. Undo the last change and retry.'],
+    'pixels_format': jobs["The layer has an incompatible pixel format. Undo the last change and retry."],
     'pixels_size': jobs['A mask, a selection or a field is not of the size of the photo.'],
   };
 }

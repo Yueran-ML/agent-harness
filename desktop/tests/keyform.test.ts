@@ -105,7 +105,7 @@ describe('the form as the window opens with it', () => {
 describe('choosing another service', () => {
   it('puts what is known of it in the place of what stood there', () => {
     const before = form({ model: 'typed-by-hand', window: '99', key: 'sk-made-up' });
-    expect(chosen(before, listed, 'my-server')).toEqual(form({ service: 'my-server', model: 'tiny', window: '32768' }));
+    expect(chosen(before, listed, 'my-server')).toEqual(form({ service: 'my-server', address: 'http://10.0.0.5:8000/v1', model: 'tiny', window: '32768' }));
   });
 
   it('does not take the key that was typed for one service along to another', () => {
@@ -298,8 +298,8 @@ describe('a form that can be sent', () => {
 });
 
 describe('what is sent for a form', () => {
-  it('is the service and the model, and nothing that was not said', () => {
-    expect(documentOf(form(), listed)).toEqual({ service: 'openai', model: 'gpt-test' });
+  it('clears a previously configured context size when the field is emptied', () => {
+    expect(documentOf(form(), listed)).toEqual({ service: 'openai', model: 'gpt-test', context_window: null });
   });
 
   it('holds the size and the key where they were typed, without the blanks around them', () => {
@@ -309,7 +309,7 @@ describe('what is sent for a form', () => {
   });
 
   it('holds no address for a service that is listed, whatever stands in the field of one', () => {
-    expect(documentOf(form({ name: 'lab', address: 'http://10.0.0.9/v1' }), listed)).toEqual({ service: 'openai', model: 'gpt-test' });
+    expect(documentOf(form({ name: 'lab', address: 'http://10.0.0.9/v1' }), listed)).toEqual({ service: 'openai', model: 'gpt-test', context_window: null });
   });
 
   it('holds the name and the address of a service that is added', () => {
@@ -326,7 +326,7 @@ describe('what is sent for a form', () => {
   });
 
   it('holds no key that is nothing but blanks', () => {
-    expect(documentOf(form({ key: '   ' }), listed)).toEqual({ service: 'openai', model: 'gpt-test' });
+    expect(documentOf(form({ key: '   ' }), listed)).toEqual({ service: 'openai', model: 'gpt-test', context_window: null });
   });
 });
 

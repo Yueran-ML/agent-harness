@@ -216,7 +216,7 @@ it('writes a preset or a paste as automation only under Write on Preset or Clipb
     <EqPanel bridge={{ call }} session={1} revision={7} timeline={t} target={{ track: 'a1' }} />
   </AutomationTouchProvider>);
   await settle();
-  copyProcessor('eq', { ...defaultEq(), gain_db: 4 });
+  act(() => copyProcessor('eq', { ...defaultEq(), gain_db: 4 }));
   fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
   await settle();
   expect(calls(call, 'automation.touch')).toEqual([]);

@@ -1,8 +1,11 @@
+import { pageState, usePageState } from '../pageState';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { List, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, Square, StepBack, StepForward, Trash2, ZoomIn, type LucideIcon } from 'lucide-react';
 import { Sheet } from '../../app/Sheet';
 import { ariaShortcutOf, deletingKey } from '../../app/system';
 import { SCENE_FOUND_BY, type ScenesSentence } from '../../messages/scenes';
+import { useWords } from '../../app/locale';
+import { refusalText as editRefusal } from '../inspector/refusal';
 import { problemOf, type AiContext, type AiWindowProps } from '../ai/context';
 import { reasonHint, reasonOf } from '../ai/reasons';
 import type { Media } from '../engine';
@@ -38,9 +41,9 @@ const MOST_PLAYED_RATE = 30;
 interface Notice { problem: boolean; text: string }
 
 /** What a refusal of the engine says: the sentence of its reason where the video jobs have one, else the engine's own words. */
-function refusalText(failure: unknown, words: SceneWords): string {
+function refusalText(failure: unknown, words: SceneWords, studio: ReturnType<typeof useWords>['hint']['studio']): string {
   const hint = reasonHint(reasonOf(failure));
-  return hint === reasonHint('failed') ? problemOf(failure) : words.jobHints[hint];
+  return hint === reasonHint('failed') ? editRefusal(failure, studio) : words.jobHints[hint];
 }
 
 /** What the window says of a reading of the series that failed: the sentence of its reason, else that the analysis could not be read. */
@@ -87,14 +90,16 @@ export function SceneDetectWindow({ ctx, onClose, media, timeline }: SceneDetect
 function SceneDetector({ ctx, media, count, onClose }: { ctx: AiContext; media: Media; count: number; onClose: () => void }) {
   const words = useSceneWords();
   const { labels, hints } = words;
+  const studio = useWords().hint.studio;
   const clock = mediaClock(media);
   const rate = pictureRate(media);
   const job = useSceneJob(ctx, media.id);
-  const scene = useSceneValues(ctx.bridge, ctx.session, media.id, count, job.told);
+  const scene = useSceneValues(ctx.bridge, ctx.session, media.id, count, job.told, job.shown?.result?.method);
   const installed = useModelInstalled(ctx, SCENE_MODEL);
   const pictures = useMemo(() => new FramePictures(ctx.bridge, ctx.session, media.id), [ctx.bridge, ctx.session, media.id]);
-  const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
-  const [decided, setDecided] = useState<Decisions>(() => new Map());
+  const retained = pageState(ctx.bridge, ctx.session, 'scene-cuts', media.id);
+  const [threshold, setThreshold] = usePageState(retained, 'threshold', DEFAULT_THRESHOLD);
+  const [decided, setDecided] = usePageState<Decisions>(retained, 'cuts', () => new Map());
   const [frame, setFrame] = useState(0);
   const [view, setView] = useState({ zoom: 0, start: 0 });
   const [marks, setMarks] = useState<SceneMarks>({ in: null, out: null });
@@ -209,7 +214,7 @@ function SceneDetector({ ctx, media, count, onClose }: { ctx: AiContext; media: 
       const made = Array.isArray(answer?.added) ? answer.added.length : 0;
       setNotice({ problem: false, text: counted(hints['{n} clips were added to the media pool.'], made) });
     } catch (failure) {
-      setNotice({ problem: true, text: refusalText(failure, words) });
+      setNotice({ problem: true, text: refusalText(failure, words, studio) });
     } finally {
       setAdding(false);
     }
@@ -218,13 +223,18 @@ function SceneDetector({ ctx, media, count, onClose }: { ctx: AiContext; media: 
   // The keys of the window (pp. 460–462): N and P, and the Up and Down Arrows, along the cut list; the Left and Right Arrows a frame
   // back and on; Home and End the first and last frames; I and O the marks of Prune; Delete the cut at the playhead.
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || writing(event.target)) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || (writing(event.target)
+      && !(event.target instanceof HTMLButtonElement)
+      && !(event.target instanceof HTMLInputElement && (event.target.type === 'range' || event.target.type === 'checkbox')))) return;
     const go = (to: number | null) => {
       event.preventDefault();
       if (to !== null) seek(to);
     };
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (key === 'n' || key === 'ArrowDown') go(nextCut(cuts, frame));
+    if (key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) setPlaying(previous => previous === 0 ? 1 : 0);
+    } else if (key === 'n' || key === 'ArrowDown') go(nextCut(cuts, frame));
     else if (key === 'p' || key === 'ArrowUp') go(previousCut(cuts, frame));
     else if (key === 'ArrowLeft') go(frame - 1);
     else if (key === 'ArrowRight') go(frame + 1);
@@ -245,14 +255,17 @@ function SceneDetector({ ctx, media, count, onClose }: { ctx: AiContext; media: 
   ];
   const held = framesIn(scene.found.held);
   const analysed = Math.round((held / count) * 100);
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = () => ctx.openSettings('ai', 'transnetv2');
   const shownJob = job.shown;
   const ended = shownJob !== null && shownJob.outcome !== null ? shownJob : null;
   const nothingYet = scene.state === 'read' && held === 0 && !job.busy;
   const noneFound = scene.state === 'read' && held >= count && cuts.length === 0 && !job.busy;
 
   return <Sheet title={labels['Scene Detect']} onClose={onClose}>
-    <div className="scene-detect" tabIndex={-1} data-first onKeyDown={onKey} data-media={media.id} data-test="scene-detect-window">
+    <div className="scene-detect" onPointerUp={event => {
+      if (event.target instanceof HTMLInputElement && event.target.type === 'range') event.currentTarget.focus({ preventScroll: true });
+      else if (event.target instanceof Element && event.target.closest('button')) event.currentTarget.focus({ preventScroll: true });
+    }} tabIndex={-1} data-first onKeyDown={onKey} data-media={media.id} data-test="scene-detect-window">
       <div className="scene-detect-head">
         <span className="scene-detect-media" title={media.name} data-test="scene-detect-media">{media.name}</span>
         {scene.method !== null && <span className="caption" data-test="scene-detect-method">{labels[SCENE_FOUND_BY[scene.method]]}</span>}

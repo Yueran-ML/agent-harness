@@ -137,24 +137,47 @@ fn around(place: vec2<f32>, size: vec2<f32>) -> Around {
     return out;
 }
 
+// Premultiply each straight texel around its encoded black or neutral
+// level before interpolation. Transparent neighbours cannot bleed colour.
+fn straight_input() -> bool {
+    return params.kind.y > 0.5 && params.kind.y < 1.5;
+}
+fn associated_luma(at: vec2<i32>) -> f32 {
+    let raw = luma_at(at);
+    if !straight_input() { return raw; }
+    return mix(params.luma.y / params.luma.x, raw, alpha_at(at) * params.kind.z);
+}
+fn associated_chroma(at: vec2<i32>) -> vec2<f32> {
+    let raw = chroma_at(at);
+    if !straight_input() { return raw; }
+    let place = vec2<f32>(at) / params.chroma.zw + params.siting.xy;
+    let neutral = vec2<f32>(params.chroma.x / params.luma.x);
+    return mix(neutral, raw, alpha(place) * params.kind.z);
+}
+fn associated_rgba(at: vec2<i32>) -> vec4<f32> {
+    let raw = rgba_at(at);
+    if !straight_input() { return raw; }
+    let black = vec3<f32>(params.luma.y / params.kind.z);
+    return vec4<f32>(mix(black, raw.rgb, raw.a * params.kind.z), raw.a);
+}
 fn luma(place: vec2<f32>) -> f32 {
     let a = around(place, params.planes.xy);
-    let top = mix(luma_at(a.low), luma_at(vec2<i32>(a.high.x, a.low.y)), a.blend.x);
-    let bottom = mix(luma_at(vec2<i32>(a.low.x, a.high.y)), luma_at(a.high), a.blend.x);
+    let top = mix(associated_luma(a.low), associated_luma(vec2<i32>(a.high.x, a.low.y)), a.blend.x);
+    let bottom = mix(associated_luma(vec2<i32>(a.low.x, a.high.y)), associated_luma(a.high), a.blend.x);
     return mix(top, bottom, a.blend.y);
 }
 
 fn chroma(place: vec2<f32>) -> vec2<f32> {
     let a = around(place, params.planes.zw);
-    let top = mix(chroma_at(a.low), chroma_at(vec2<i32>(a.high.x, a.low.y)), a.blend.x);
-    let bottom = mix(chroma_at(vec2<i32>(a.low.x, a.high.y)), chroma_at(a.high), a.blend.x);
+    let top = mix(associated_chroma(a.low), associated_chroma(vec2<i32>(a.high.x, a.low.y)), a.blend.x);
+    let bottom = mix(associated_chroma(vec2<i32>(a.low.x, a.high.y)), associated_chroma(a.high), a.blend.x);
     return mix(top, bottom, a.blend.y);
 }
 
 fn rgba(place: vec2<f32>) -> vec4<f32> {
     let a = around(place, params.planes.xy);
-    let top = mix(rgba_at(a.low), rgba_at(vec2<i32>(a.high.x, a.low.y)), a.blend.x);
-    let bottom = mix(rgba_at(vec2<i32>(a.low.x, a.high.y)), rgba_at(a.high), a.blend.x);
+    let top = mix(associated_rgba(a.low), associated_rgba(vec2<i32>(a.high.x, a.low.y)), a.blend.x);
+    let bottom = mix(associated_rgba(vec2<i32>(a.low.x, a.high.y)), associated_rgba(a.high), a.blend.x);
     return mix(top, bottom, a.blend.y);
 }
 
@@ -217,9 +240,6 @@ fn sample_at(shown: vec2<f32>) -> vec4<f32> {
         if params.kind.y > 0.5 {
             opacity = read.a;
         }
-    }
-    if params.kind.y > 0.5 && params.kind.y < 1.5 {
-        value = value * opacity;
     }
     return vec4<f32>(value, opacity);
 }
@@ -318,8 +338,17 @@ fn colour_window_at() -> vec2<f32> {
 
 // R'G'B' of the picture at `shown`, over black where it has alpha.
 fn rgb_at(shown: vec2<f32>) -> vec3<f32> {
-    let sampled = sample_at(shown);
-    if params.kind.y < 0.5 {
+    let stride = vec2<f32>(1.0) / max(params.dest.zw, vec2<f32>(1.0));
+    let span = colour_size() * stride;
+    let factor = max(span.x, span.y);
+    var sampled: vec4<f32>;
+    if factor > 1.000001 {
+        sampled = minified(shown, vec2<f32>(stride.x, 0.0), vec2<f32>(0.0, stride.y),
+            u32(clamp(ceil(2.0 * factor), 2.0, 8.0)));
+    } else {
+        sampled = sample_at(shown);
+    }
+    if params.kind.y < 0.5 || (params.kind.y > 1.5 && sampled.w <= 0.0) {
         return rgb_of(sampled.xyz);
     }
     return rgb_of(unpremultiplied(sampled)) * sampled.w;
@@ -436,15 +465,13 @@ fn fs_layer(layer: Layer) -> @location(0) vec4<f32> {
     }
     let alpha = coverage(layer.local) * params.extra.x * kept(layer.local);
     colour_at = clamp(shown, vec2<f32>(0.0), vec2<f32>(1.0));
-    if params.kind.y < 0.5 {
-        return laid(vec4<f32>(colour(rgb_of(sampled.xyz)) * alpha, alpha), layer.position);
-    }
-    if sampled.w <= 0.0 {
+    // WARP inlines the whole grade at every call site. Share it across the alpha modes.
+    // A premultiplied pixel can emit light at zero opacity, while straight RGB cannot.
+    if straight_input() && sampled.w <= 0.0 {
         return vec4<f32>(0.0);
     }
-    let seen = sampled.w * alpha;
-    return laid(
-        vec4<f32>(colour(rgb_of(unpremultiplied(sampled))) * seen, seen),
-        layer.position,
-    );
+    let additive = params.kind.y > 1.5 && sampled.w <= 0.0;
+    let seen = select(sampled.w * alpha, alpha, params.kind.y < 0.5);
+    let graded = colour(rgb_of(unpremultiplied(sampled)));
+    return laid(vec4<f32>(graded * select(seen, alpha, additive), select(seen, 0.0, additive)), layer.position);
 }

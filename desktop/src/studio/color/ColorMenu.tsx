@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
+import { overlayMoved, useOverlay } from '../../app/overlay';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
 import { ariaShortcutOf, shortcutOf } from '../../app/system';
@@ -15,6 +16,7 @@ export interface MenuItem {
    */
   keys?: string;
   disabled?: boolean;
+  disabledReason?: string;
   /** A check at its left, for a choice of several (a composite mode). */
   checked?: boolean;
   run?: () => void;
@@ -22,9 +24,9 @@ export interface MenuItem {
 }
 
 /** A right-click menu where it was asked for: its items, in window coordinates. */
-export interface Menu { x: number; y: number; label: string; items: MenuItem[] }
+export interface Menu { anchor?: HTMLElement; x: number; y: number; label: string; items: MenuItem[] }
 
-const enabledItems = (box: HTMLElement | null) => [...(box?.querySelectorAll<HTMLElement>(':scope > .color-menu-entry > [role="menuitem"]:not([disabled])') ?? [])];
+const enabledItems = (box: HTMLElement | null) => [...(box?.querySelectorAll<HTMLElement>(':scope > .color-menu-entry > :is([role="menuitem"], [role="menuitemcheckbox"]):not([disabled])') ?? [])];
 
 function List({ items, label, onClose, onBack, style, anchor, id }: {
   items: MenuItem[]; label: string; onClose: () => void; onBack?: () => void; style: CSSProperties; anchor?: HTMLElement; id?: string;
@@ -54,7 +56,11 @@ function List({ items, label, onClose, onBack, style, anchor, id }: {
     const all = enabledItems(box.current);
     const at = all.indexOf(document.activeElement as HTMLElement);
     const go = (to: number) => { event.preventDefault(); event.stopPropagation(); all[(to + all.length) % all.length]?.focus(); };
-    if (event.key === 'ArrowDown') go(at + 1);
+    if (event.key === 'Home') go(0);
+    else if (event.key === 'End') go(all.length - 1);
+    else if ((event.key === ' ' || event.key === 'Enter') && at >= 0) {
+      event.preventDefault(); event.stopPropagation(); all[at].click();
+    } else if (event.key === 'ArrowDown') go(at + 1);
     else if (event.key === 'ArrowUp') go(at < 0 ? all.length - 1 : at - 1);
     else if (event.key === 'ArrowRight' && at >= 0) {
       const item = items.find(each => each.id === all[at].dataset.item);
@@ -71,7 +77,7 @@ function List({ items, label, onClose, onBack, style, anchor, id }: {
       const keys = item.keys === undefined ? undefined : shortcutOf(item.keys);
       const named = item.keys === undefined ? undefined : ariaShortcutOf(item.keys);
       return <div key={item.id} className="color-menu-entry" role="none" onPointerEnter={() => setOpen(sub ? item.id : null)}>
-        <button type="button" role="menuitem" disabled={item.disabled} data-item={item.id}
+        <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} disabled={item.disabled} title={item.disabled ? item.disabledReason : undefined} data-item={item.id}
           data-test={`menu-${item.id}`} aria-label={item.label} aria-keyshortcuts={named} aria-haspopup={sub ? 'menu' : undefined} aria-expanded={sub ? open === item.id : undefined}
           aria-controls={sub && open === item.id ? `${owner}-${item.id}` : undefined}
           data-checked={item.checked || undefined}
@@ -104,6 +110,15 @@ export function ColorMenu({ menu, onClose, layer }: {
 }) {
   const own = useRef<HTMLDivElement>(null);
   const root = layer ?? own;
+  const boxes = useCallback(() => [...(root.current?.querySelectorAll('[role="menu"]') ?? [])].map(each => each.getBoundingClientRect()), [root]);
+  useOverlay(true, boxes);
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (!element || typeof MutationObserver !== 'function') return undefined;
+    const watcher = new MutationObserver(overlayMoved);
+    watcher.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+    return () => watcher.disconnect();
+  }, [root]);
   // What had the focus before the menu took it, read before its first item is focused.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null));
   useLayoutEffect(() => {
@@ -127,13 +142,16 @@ export function ColorMenu({ menu, onClose, layer }: {
     });
   }, [menu]);
   useEffect(() => {
-    const away = (event: PointerEvent) => { if (!(event.target instanceof Node) || !root.current?.contains(event.target)) onClose(); };
+    const away = (event: PointerEvent) => {
+      if (event.target instanceof Node && (root.current?.contains(event.target) || menu.anchor?.contains(event.target))) return;
+      onClose();
+    };
     window.addEventListener('pointerdown', away, true);
     window.addEventListener('blur', onClose);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('blur', onClose); };
-  }, [onClose]);
+  }, [onClose, menu.anchor]);
   return createPortal(<div ref={root} className="color-menu-layer" data-studio-portal="" data-test="color-menu"
     onPointerDown={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}>
     <List items={menu.items} label={menu.label} onClose={onClose} style={{ left: place.left, top: place.top }} />
-  </div>, document.body);
+  </div>, opener?.closest('dialog[open]') ?? [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body);
 }

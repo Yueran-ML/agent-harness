@@ -150,7 +150,9 @@ pub fn parse(text: &str) -> Result<Vec<Parsed>, String> {
 pub fn unspaced(c: char) -> bool {
     matches!(
         c,
-        '\u{2E80}'..='\u{2FDF}'
+        '\u{0E01}'..='\u{0E2E}' | '\u{0E40}'..='\u{0E44}'
+            | '\u{0E81}'..='\u{0EAE}' | '\u{0EC0}'..='\u{0EC4}'
+            | '\u{2E80}'..='\u{2FDF}'
             | '\u{3005}'..='\u{3007}'
             | '\u{3021}'..='\u{3029}'
             | '\u{3040}'..='\u{309F}'
@@ -170,6 +172,7 @@ pub fn unspaced(c: char) -> bool {
 /// A word that a subtitle shows: its text (its spaces made one each), whether it is written
 /// joined to the word before it, its frames, and who says it.
 struct Said<'a> {
+    track: &'a str,
     text: String,
     joined: bool,
     from: i64,
@@ -185,6 +188,7 @@ fn said_of(words: &[TimedWord]) -> Vec<Said<'_>> {
         .filter_map(|word| {
             let text = word.text.split_whitespace().collect::<Vec<_>>().join(" ");
             (!text.is_empty()).then(|| Said {
+                track: &word.track,
                 text,
                 joined: word.joined,
                 from: word.from,
@@ -206,10 +210,8 @@ const ENDS: &str = "。！？.!?…．";
 
 /// Whether `text` ends a sentence: its last mark, closing quotes and brackets aside.
 fn ends_sentence(text: &str) -> bool {
-    text.trim_end_matches(|c: char| CLOSERS.contains(c))
-        .chars()
-        .next_back()
-        .is_some_and(|c| ENDS.contains(c))
+    let end = text.trim_end_matches(|c: char| CLOSERS.contains(c));
+    !super::script::abbreviation(end) && end.chars().next_back().is_some_and(|c| ENDS.contains(c))
 }
 
 /// Whether a line may break between `before` and `word`: at a space, or between two characters
@@ -223,7 +225,16 @@ fn breaks_before(before: &Said<'_>, word: &Said<'_>) -> bool {
     {
         return false;
     }
-    !word.joined || word.text.chars().next().is_some_and(unspaced)
+    !word.joined
+        || word.text.chars().next().is_some_and(unspaced)
+        || (word.text.starts_with(char::is_alphanumeric)
+            && before.text.chars().next_back().is_some_and(|c| {
+                unspaced(c)
+                    || matches!(
+                        c,
+                        '。' | '、' | '，' | '；' | '：' | '！' | '？' | '）' | '」' | '』'
+                    )
+            }))
 }
 
 /// Whether `word` comes [`PAUSE_MS`] or more after `before` ends, at `rate`.
@@ -234,7 +245,8 @@ fn paused(before: &Said<'_>, word: &Said<'_>, rate: Rate) -> bool {
 
 /// Whether two words are said by one speaker, as far as they say.
 fn one_speaker(before: &Said<'_>, word: &Said<'_>) -> bool {
-    before.speaker.is_none() || word.speaker.is_none() || before.speaker == word.speaker
+    before.track == word.track
+        && (before.speaker.is_none() || word.speaker.is_none() || before.speaker == word.speaker)
 }
 
 /// A run of words of a subtitle that no line breaks inside, `first..end`: how wide it is, and
@@ -336,12 +348,15 @@ fn grouped(said: &[Said<'_>], settings: &SubtitleSettings, rate: Rate) -> Vec<Gr
         let joins = groups.last().is_some_and(|group| {
             let before = &said[at - 1];
             let with = &said[group.first..=at];
-            !breaks_before(before, word)
+            (before.track == word.track && !breaks_before(before, word))
                 || (!ends_sentence(&before.text)
                     && !paused(before, word, rate)
                     && one_speaker(before, word)
                     && fits(with, settings)
-                    && !too_fast(with, settings, rate))
+                    && (!too_fast(with, settings, rate)
+                        || too_fast(&said[group.first..at], settings, rate)
+                        || before.to.saturating_sub(said[group.first].from)
+                            < least_frames(settings.min_duration_ms, rate)))
         });
         if let Some(group) = groups.last_mut().filter(|_| joins) {
             group.end = at + 1;
@@ -940,6 +955,16 @@ mod tests {
     }
 
     #[test]
+    fn a_joined_latin_word_can_wrap_after_chinese_text_and_punctuation() {
+        for text in ["很好用", "好用。"] {
+            let mut words = characters(text, 5);
+            words.push(joined("Python", 15, 25));
+            let cues = break_cues(&words, &settings(6, 1), RATE, &[]);
+            assert_eq!(shown(&cues), [(0, 15, text), (15, 10, "Python")]);
+        }
+    }
+
+    #[test]
     fn characters_of_cjk_count_one_each_and_break_anywhere_but_before_their_punctuation() {
         let cues = break_cues(
             &characters("我们今天一起去公园散步吧", 5),
@@ -1020,10 +1045,7 @@ mod tests {
             ..settings(60, 1)
         };
         let cues = break_cues(&words, &rules, RATE, &[]);
-        assert_eq!(
-            shown(&cues),
-            [(0, 20, "aaaa bbbb"), (20, 2, "cccc"), (22, 10, "dddd")]
-        );
+        assert_eq!(shown(&cues), [(0, 20, "aaaa bbbb"), (20, 12, "cccc dddd")]);
     }
 
     #[test]
@@ -1074,10 +1096,14 @@ mod tests {
         let cues = break_cues(&words, &rules, RATE, &[]);
         assert_eq!(shown(&cues), [(0, 17, "One."), (20, 20, "Two.")]);
         assert_eq!(cues[0].words, [cue_word(0, 4, 0, 17)]);
+        // Initials stay together even when a gap is requested.
+        let initials = vec![word("A.", 0, 1), word("B.", 1, 10)];
+        let joined = break_cues(&initials, &rules, RATE, &[]);
+        assert_eq!(shown(&joined), [(0, 10, "A. B.")]);
         // A subtitle that would last less than a frame keeps one, and the next starts later.
-        let words = vec![word("A.", 0, 1), word("B.", 1, 10)];
+        let words = vec![word("A!", 0, 1), word("B?", 1, 10)];
         let cues = break_cues(&words, &rules, RATE, &[]);
-        assert_eq!(shown(&cues), [(0, 1, "A."), (4, 6, "B.")]);
+        assert_eq!(shown(&cues), [(0, 1, "A!"), (4, 6, "B?")]);
         assert_eq!(cues[1].words, [cue_word(0, 2, 0, 6)]);
     }
 

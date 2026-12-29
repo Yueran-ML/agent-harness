@@ -333,18 +333,7 @@ pub(super) async fn call(
                 params,
             )?;
             let audio = settings(engine, &request.timeline).await?;
-            meters::hub()
-                .control(&request.timeline, &audio, request.action)
-                .ok_or_else(|| {
-                    Fault::new(
-                        rpc::REFUSED,
-                        format!(
-                            "timeline {} is not what the meters measure",
-                            request.timeline
-                        ),
-                    )
-                    .with_data(json!({"reason": "not_metered", "timeline": request.timeline}))
-                })?
+            meters::hub().control(&request.timeline, &audio, request.action)
         }
         "audio.monitor" => {
             let change: MonitorChange = rpc::params(
@@ -375,7 +364,8 @@ pub(super) async fn call(
         }
         "audio.cancel" => {
             let request: Cancel = rpc::params(method, r#"{"job": "audio-1"}"#, params)?;
-            let Some(stop) = jobs().running().get(&request.job).cloned() else {
+            let running = jobs().running();
+            let Some(stop) = running.get(&request.job) else {
                 return Err(refused(
                     format!("there is no analysis {} running", request.job),
                     json!({"reason": "missing", "job": request.job}),
@@ -840,6 +830,7 @@ fn start(
         Err(refused) => Reply::Refused(refused),
     };
     let teller = Teller {
+        failed_clip: OnceLock::new(),
         state: Arc::clone(&engine.state),
         limits: engine.limits,
         job: job.clone(),
@@ -851,7 +842,11 @@ fn start(
             move || {
                 let ended = run(&teller, kind, &project, work, &stop);
                 jobs().running().remove(&job);
-                teller.tell(&ended);
+                if stop.load(Ordering::Acquire) {
+                    teller.tell(&json!({"state": "cancelled"}));
+                } else {
+                    teller.tell(&ended);
+                }
             }
         });
     if let Err(error) = started {
@@ -860,6 +855,7 @@ fn start(
         crate::log::log("analysis_failed", &json!({"job": job, "message": message}));
         // Its end is told all the same, after its name (the review of T9b).
         Teller {
+            failed_clip: OnceLock::new(),
             state: Arc::clone(&engine.state),
             limits: engine.limits,
             job: job.clone(),
@@ -871,6 +867,7 @@ fn start(
 
 /// What tells every client of a job.
 struct Teller {
+    failed_clip: OnceLock<String>,
     state: Arc<Mutex<State>>,
     limits: Limits,
     job: String,
@@ -910,6 +907,15 @@ impl Teller {
     /// what `transaction.apply` answers, or why it was refused.
     fn apply(&self, kind: Kind, revision: Option<u64>, edits: Vec<Value>) -> Value {
         let mut state = self.state.blocking_lock();
+        // Removing the job claims the write under the same lock as cancel.
+        // A cancellation acknowledged earlier must never be followed by a write.
+        if jobs()
+            .running()
+            .remove(&self.job)
+            .is_none_or(|stop| stop.load(Ordering::Acquire))
+        {
+            return Value::Null;
+        }
         let result =
             state.apply_changes_locked(kind, revision, None, Instant::now(), |_| Ok(edits));
         let kicked = std::mem::take(&mut state.kicked);
@@ -1152,6 +1158,75 @@ fn found(analysis: &Analysis, measure: Measure) -> Value {
     })
 }
 
+/// List the missing sources of a clip batch before decoding any of them.
+fn offline(project: &Project, work: &Work, stop: &AtomicBool) -> Option<Value> {
+    let mut ids = Vec::new();
+    let timeline = match work {
+        Work::Normalize {
+            timeline, clips, ..
+        } => {
+            ids.extend(clips);
+            *timeline
+        }
+        Work::Match {
+            timeline,
+            clips,
+            reference,
+            ..
+        } => {
+            if let MatchReference::Clip(id) = reference {
+                ids.push(id);
+            }
+            ids.extend(clips);
+            *timeline
+        }
+        Work::Analyze {
+            timeline, targets, ..
+        } => {
+            ids.extend(targets.iter().filter_map(|target| match target {
+                Target::Clip(id) => Some(id),
+                _ => None,
+            }));
+            *timeline
+        }
+        Work::Capture { timeline, clip, .. } => {
+            ids.push(clip);
+            *timeline
+        }
+        Work::NoiseLearn(_) => return None,
+    };
+    let mut missing = Vec::new();
+    let mut details = Vec::new();
+    for id in ids {
+        if stop.load(Ordering::Acquire) {
+            return Some(json!({"state": "cancelled"}));
+        }
+        let media = project.timelines[timeline]
+            .tracks
+            .iter()
+            .flat_map(|track| &track.clips)
+            .find(|clip| &clip.id == id)
+            .and_then(|clip| clip.media())
+            .and_then(|source| project.media.iter().find(|media| &media.id == source));
+        if let Some(media) = media {
+            if std::fs::metadata(&media.path)
+                .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+            {
+                details.push(format!("{id} ({})", media.path));
+                missing.push(id);
+            }
+        }
+    }
+    missing.first().map(|id| {
+        json!({
+            "state": "failed",
+            "clip": id,
+            "offline": missing,
+            "message": format!("Offline audio sources: {}", details.join(", ")),
+        })
+    })
+}
+
 /// Runs `work`: how it ended, as `audio.analysis` tells it.
 fn run(
     teller: &Teller,
@@ -1160,6 +1235,9 @@ fn run(
     work: Work,
     stop: &AtomicBool,
 ) -> Value {
+    if let Some(missing) = offline(project, &work, stop) {
+        return missing;
+    }
     let ended = match work {
         Work::NoiseLearn(work) => noise_learn::run(teller, kind, project, &work, stop),
         Work::Capture {
@@ -1224,7 +1302,13 @@ fn run(
     match ended {
         Ok(Some(done)) => done,
         Ok(None) => json!({"state": "cancelled"}),
-        Err(message) => json!({"state": "failed", "message": message}),
+        Err(message) => {
+            let mut failed = json!({"state": "failed", "message": message});
+            if let Some(id) = teller.failed_clip.get() {
+                failed["clip"] = json!(id);
+            }
+            failed
+        }
     }
 }
 
@@ -1237,6 +1321,22 @@ fn progress<'a>(teller: &'a Teller, stop: &'a AtomicBool, rate: u32, total: u64)
         total,
         told: None,
     }
+}
+
+fn loudness_verdict(analysis: &Analysis, standard: &Standard, target: f32) -> Value {
+    let integrated = match standard.measure {
+        Measure::Gated => analysis.integrated,
+        Measure::Ungated => analysis.integrated_ungated,
+    };
+    integrated
+        .filter(|lufs| lufs.is_finite())
+        .map_or(Value::Null, |lufs| {
+            json!(match standard.verdict(lufs, target) {
+                Verdict::Low => "low",
+                Verdict::Within => "within",
+                Verdict::High => "high",
+            })
+        })
 }
 
 /// `audio.analyze`: the tracks and buses in one pass, then each clip in a pass of its own, each
@@ -1308,10 +1408,17 @@ fn analyze(
         if stop.load(Ordering::Acquire) {
             return Ok(None);
         }
-        let mut pass = Pass::clip(project, timeline, clip)?;
+        let detail = |why: String| {
+            let _ = teller.failed_clip.set(clip.clone());
+            format!("clip {clip}: {why}")
+        };
+        let mut pass = Pass::clip(project, timeline, clip).map_err(detail)?;
         pass.range = limited_clip_range(t, clip, &range);
         let analyzers = pass.analyzers(true);
-        let Some(mut analyses) = pass.run(timeline, analyzers, None, &mut told)? else {
+        let Some(mut analyses) = pass
+            .run(timeline, analyzers, None, &mut told)
+            .map_err(detail)?
+        else {
             return Ok(None);
         };
         found_of[at] = analyses.pop();
@@ -1321,20 +1428,7 @@ fn analyze(
         let analysis = analysis.ok_or("a target was not measured")?;
         let mut result = found(&analysis, standard.measure);
         result["target"] = what.json();
-        let integrated = match standard.measure {
-            Measure::Gated => analysis.integrated,
-            Measure::Ungated => analysis.integrated_ungated,
-        };
-        result["verdict"] =
-            integrated
-                .filter(|lufs| lufs.is_finite())
-                .map_or(Value::Null, |lufs| {
-                    json!(match standard.verdict(lufs, target) {
-                        Verdict::Low => "low",
-                        Verdict::Within => "within",
-                        Verdict::High => "high",
-                    })
-                });
+        result["verdict"] = loudness_verdict(&analysis, standard, target);
         results.push(result);
     }
     Ok(Some(json!({
@@ -1356,6 +1450,7 @@ fn analyze(
 /// # Errors
 /// There is no such timeline, the bus is not in its mix, the sound of a clip cannot be read, or
 /// `stop` was set before the whole range was measured.
+#[cfg(test)]
 pub(crate) fn bus_loudness(
     project: &Arc<Project>,
     timeline: usize,
@@ -1363,6 +1458,18 @@ pub(crate) fn bus_loudness(
     range: Option<Range<i64>>,
     hooks: &crate::video_ai::Hooks,
     stop: &AtomicBool,
+) -> Result<f64, String> {
+    measured_bus(project, timeline, bus, range, hooks, stop, |_| {})
+}
+
+pub(crate) fn measured_bus(
+    project: &Arc<Project>,
+    timeline: usize,
+    bus: &str,
+    range: Option<Range<i64>>,
+    hooks: &crate::video_ai::Hooks,
+    stop: &AtomicBool,
+    mut report: impl FnMut(f64),
 ) -> Result<f64, String> {
     let of = project
         .timelines
@@ -1379,6 +1486,12 @@ pub(crate) fn bus_loudness(
         false,
     )
     .with_video(hooks.clone());
+    let mut frames = 0usize;
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "approximate progress only, never used for seeking"
+    )]
+    let length = (pass.range.end - pass.range.start).max(1) as f64;
     let ran = run_strips(
         &mut pass.graph,
         &mut feed,
@@ -1386,6 +1499,12 @@ pub(crate) fn bus_loudness(
         pass.range.clone(),
         &mut |at, sound| {
             analyzers[at].take(sound);
+            frames += sound.first().map_or(0, |channel| channel.len());
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "approximate progress only, never used for seeking"
+            )]
+            report(frames as f64 / length);
             !stop.load(Ordering::Acquire)
         },
     );
@@ -1415,9 +1534,26 @@ fn clips_measured(
         if told.stop.load(Ordering::Acquire) {
             return Ok(None);
         }
-        let pass = Pass::clip(project, timeline, &clips[at])?;
+        let clip_id = &clips[at];
+        let path = t
+            .tracks
+            .iter()
+            .flat_map(|track| &track.clips)
+            .find(|clip| clip.id == *clip_id)
+            .and_then(|clip| clip.media())
+            .and_then(|id| project.media.iter().find(|media| media.id == *id))
+            .map_or("", |media| media.path.as_str());
+        let teller = told.teller;
+        let detail = |why: String| {
+            let _ = teller.failed_clip.set(clip_id.clone());
+            format!("clip {clip_id} ({path}): {why}")
+        };
+        let pass = Pass::clip(project, timeline, clip_id).map_err(detail)?;
         let analyzers = pass.analyzers(true_peak);
-        let Some(mut found) = pass.run(timeline, analyzers, together.as_deref_mut(), told)? else {
+        let Some(mut found) = pass
+            .run(timeline, analyzers, together.as_deref_mut(), told)
+            .map_err(detail)?
+        else {
             return Ok(None);
         };
         each[at] = found.pop();
@@ -1724,6 +1860,7 @@ mod tests {
     #[test]
     fn cancellation_between_passes_skips_the_next_graph_construction() {
         let teller = Teller {
+            failed_clip: OnceLock::new(),
             state: Arc::new(Mutex::new(super::super::tests::state())),
             limits: Limits {
                 messages: 16,

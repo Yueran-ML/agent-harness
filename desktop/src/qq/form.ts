@@ -47,7 +47,7 @@ export function documentOf(form: Form): { app_id: string; secret: string } {
 /** What the program answered: the bot that it stored and where the AppSecret went, or what is wrong. */
 export type Stored =
   | { kind: 'stored'; appId: string; secretIn: 'keyring' | 'file' | null }
-  | { kind: 'refused'; said: string };
+  | { kind: 'refused'; code?: string; said: string };
 
 /** Read what `clavilux qq --from-stdin` answered. It never holds the AppSecret. */
 export function storedOf(answer: unknown): Stored {
@@ -57,5 +57,5 @@ export function storedOf(answer: unknown): Stored {
     const secretIn = given.secret_in === 'keyring' || given.secret_in === 'file' ? given.secret_in : null;
     return { kind: 'stored', appId: stored.app_id, secretIn };
   }
-  return { kind: 'refused', said: typeof given.error === 'string' ? given.error : '' };
+  return { kind: 'refused', ...(typeof given.code === 'string' ? { code: given.code } : {}), said: typeof given.error === 'string' ? given.error : '' };
 }

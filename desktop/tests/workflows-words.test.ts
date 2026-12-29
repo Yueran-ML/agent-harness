@@ -13,8 +13,8 @@ describe('workflow words', () => {
     for (const hints of [workflowsHintsZh, workflowsHintsJa]) expect(Object.keys(hints)).toEqual(Object.keys(workflowsHintsEn));
     // 11 labels and 3 sentences of these are the saved workflows', 4 labels the composer's and the tray's (the menu bar's on a
     // Mac), 9 labels and 4 sentences the controls of a run while it runs, 7 labels and 9 sentences the settings of workflows.
-    expect(Object.keys(workflowsLabelsEn)).toHaveLength(106);
-    expect(Object.keys(workflowsHintsEn)).toHaveLength(36);
+    expect(Object.keys(workflowsLabelsEn)).toHaveLength(108);
+    expect(Object.keys(workflowsHintsEn)).toHaveLength(45);
   });
   it('places labels and sentences where the shared wording checks see them', () => {
     for (const [catalogue, labels, hints] of [

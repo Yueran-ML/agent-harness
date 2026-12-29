@@ -13,6 +13,7 @@ import { NestedTimelines, nestedName, type TimelineNames } from './nested';
 import { clipAngle } from './multicamClip';
 import { AngleName, MulticamBadge } from './MulticamMark';
 import { OpenRetimeControls } from './useRetimeControls';
+import { NestedSound } from './NestedSound';
 import { Waveform } from './Waveform';
 import { binsOf, type Waveforms } from './waveforms';
 import { useAiShell } from '../ai/context';
@@ -48,6 +49,8 @@ function RetimedSpeeds({ clip, retime }: { clip: string; retime: Retime }) {
  * the other timeline that it is cut from (`timelines`, which only such a clip needs), or what it
  * is (`solid` is the word for a solid colour).
  */
+import { OfflineMark } from '../media/Relink';
+
 export const shownName = (clip: Clip, media: Media | undefined, solid: string, timelines: TimelineNames = NO_NAMES): string =>
   clip.name ?? (clip.source.kind === 'media' ? media?.name ?? clip.source.media
     : clip.source.kind === 'nested' ? nestedName(clip.source, timelines)
@@ -93,6 +96,9 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   const name = shownName(clip, media, words.color, timelines);
   // A clip of a multicam clip has a badge before its name, with it, and the name of its angle where it is wide enough for everything.
   const angle = clipAngle(clip, timelines);
+  const disabled = clip.source.kind === 'nested' && timelines.get(clip.source.timeline)?.disabled?.has(clip.source.track);
+  const disabledText = useWords().label.studio.angleTrackOff;
+  const angleLabel = angle && (disabled ? angle.name + ' · ' + disabledText : angle.name);
   const changedSpeed = clip.reverse || clip.speed.num !== clip.speed.den;
   const type = shownKind(clip, kind);
   // Media of camera raw that cannot be read now (its plugin is not installed, or failed) is marked as it is in the pool.
@@ -108,13 +114,16 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
     : mayShowAiBands(clip) ? <AiBands clip={clip} media={media} pixelsPerFrame={scale} rate={rate} bridge={ai.bridge} session={ai.session} /> : null;
   return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} data-raw={unread?.state} role="option" aria-selected={selected}
     aria-label={named ? undefined : name} style={spanStyle(clip.start, clip.length)}
-    title={`${name}${angle ? ` · ${angle.name}` : ''} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
+    title={`${name}${angle ? ` · ${angleLabel}` : ''} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
     {named && <span className="timeline-clip-name">{angle && <MulticamBadge />}{name}</span>}
-    {detail >= 3 && angle && <AngleName name={angle.name} />}
+    {(detail >= 3 || disabled) && angleLabel && <AngleName name={angleLabel} />}
     {named && (clip.retime ? <RetimedSpeeds clip={clip.id} retime={clip.retime} />
       : changedSpeed && <span className="timeline-clip-speed">{clip.reverse ? '−' : ''}{Number((clip.speed.num / clip.speed.den).toFixed(3))}×</span>)}
-    {detail >= 1 && (children ?? (kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}
+    {detail >= 1 && (children ?? (kind === 'audio' && clip.source.kind === 'nested'
+      ? <NestedSound clip={clip} rate={rate} from={from} to={to} waves={waves} scale={scale} />
+      : kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}
       from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)} length={binsOf(media)} />))}
+    {named && media && <OfflineMark id={media.id} timeline />}
     {named && unread && <RawMark media={unread.id} className="timeline-clip-raw" />}
     {drawn}
     {overlay}

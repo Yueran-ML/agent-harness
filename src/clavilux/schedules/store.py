@@ -12,6 +12,7 @@ tasks and the one that changes them do not undo each other.
 import datetime
 import json
 import secrets
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from clavilux import files
+from clavilux.session.lock import acquire
 
 __all__ = [
     "FILE",
@@ -121,7 +123,18 @@ def read(home: Path) -> Schedules:
     except (OSError, UnicodeDecodeError) as error:
         raise SchedulesError(f"{path} cannot be read: {error}") from None
     try:
-        return Schedules.model_validate(json.loads(text))
+        schedules = Schedules.model_validate(json.loads(text))
+        for item in schedules.schedules:
+            if item.last_end != "running":
+                continue
+            try:
+                held = acquire(home / f"schedule-{item.id}.lock")
+            except OSError:
+                continue
+            if held is not None:
+                held.release()
+                item.last_end = "interrupted"
+        return schedules
     except (ValueError, ValidationError) as error:
         raise SchedulesError(f"{path} is not what this program writes: {error}") from None
 
@@ -132,9 +145,28 @@ def changed(home: Path, change: Callable[[Schedules], Schedules]) -> Schedules:
     Raises:
         SchedulesError: The file cannot be read or written.
     """
-    after = change(read(home))
     try:
-        files.replaced(home / FILE, after.model_dump_json(indent=2) + "\n")
+        home.mkdir(parents=True, exist_ok=True)
+        until = time.monotonic() + 5
+        while (lock := acquire(home / "schedules.lock")) is None:
+            if time.monotonic() >= until:
+                raise SchedulesError("another process is still changing the scheduled tasks")
+            time.sleep(0.05)
+        try:
+            after = change(read(home))
+            content = after.model_dump_json(indent=2) + "\n"
+            # Windows can refuse replacement during a concurrent read.
+            # Retry only the atomic write so change is never applied twice.
+            for attempt in range(6):
+                try:
+                    files.replaced(home / FILE, content)
+                    break
+                except PermissionError:
+                    if attempt == 5:
+                        raise
+                    time.sleep(0.05)
+        finally:
+            lock.release()
     except OSError as error:
         raise SchedulesError(f"{home / FILE} cannot be written: {error}") from None
     return after
@@ -168,6 +200,9 @@ def slot_before(schedule: Schedule, now_ms: int) -> int:
                 slot -= datetime.timedelta(days=7)
         elif slot > now:
             slot -= datetime.timedelta(days=1)
+        # Resolve the scheduled date in the local zone, not today's fixed UTC offset.
+        # Pick the first occurrence when a local time repeats during the autumn transition.
+        slot = slot.replace(tzinfo=None, fold=0)
     return round(slot.timestamp() * 1000)
 
 
@@ -187,7 +222,7 @@ def due(schedule: Schedule, now_ms: int) -> Literal["run", "skip"] | None:
         return None
     slot = slot_before(schedule, now_ms)
     since = _since(schedule)
-    if slot <= since:
+    if slot <= since or slot > now_ms:
         return None
     if schedule.missed == "skip" and now_ms - slot > GRACE_MS:
         return "skip"

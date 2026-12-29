@@ -17,12 +17,12 @@ export type CdlForm = 'comments' | 'reference';
 /** What a note is of: the timeline, a track, something on a track, or media. */
 export type NotePlace = { timeline: true } | { track: string; item?: string } | { media: string };
 /** Something that was not carried: its kind for a program, where it is, and its reason for a reader, in English. */
-export interface ExchangeNote { kind: string; place: NotePlace; reason: string }
+export interface ExchangeNote { code?: string; kind: string; place: NotePlace; reason: string }
 
 /** What the page asks of an export: Save As suggests `name`, and with `luts` a folder is asked for too. */
 export interface TimelineExportAsked {
   language: string; timeline: string; format: ExchangeFormat;
-  /** The track of picture of an EDL or of CDLs: the first, where none is named. */
+  /** The video track of an EDL or of CDLs: the first, where none is named. */
   track?: string;
   /** How the CDLs of the clips go into an EDL: not at all, where it is left out. */
   cdl?: CdlForm;
@@ -82,7 +82,7 @@ export const EXPORT_FORMATS: readonly { id: ExchangeFormat; name?: string; words
   { id: 'ccc', name: 'ASC CDL (.ccc)', ending: 'ccc' },
 ];
 
-/** Whether an export is of one track of picture: an EDL, and the CDLs of the clips of a track. */
+/** Whether an export is of one video track: an EDL, and the CDLs of the clips of a track. */
 export const ofOneTrack = (format: ExchangeFormat): boolean => format === 'edl' || format === 'cdl' || format === 'ccc';
 /** Whether an export writes the clips of the timeline, whose grades can go with it as LUTs: not a list of markers. */
 export const carriesClips = (format: ExchangeFormat): boolean => format !== 'marker_edl' && format !== 'marker_csv';

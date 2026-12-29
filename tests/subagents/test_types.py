@@ -289,7 +289,7 @@ def test_a_kind_is_called_what_its_file_is_called() -> None:
         ("---\nname: 7\ndescription: x\n---\n", "the key 'name' gives 7, which is no text."),
         (
             "---\nname: [\ndescription: x\n---\n",
-            "the lines at the beginning of reviewer.md are not YAML: ",
+            "the lines at the beginning of reviewer.md, line 3, column 15 are not YAML: ",
         ),
         (
             "---\nname: reviewer\ndescription: x\ntools: &few [read]\nmodel: *few\n---\n",

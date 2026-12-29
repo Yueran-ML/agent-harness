@@ -10,10 +10,10 @@ use super::{Created, EditError, Expansion};
 use crate::footage::footage;
 use crate::grade::Target;
 use crate::keyframes::KeyClock;
-use crate::ops::{apply_done, in_source, Op, OpError, LARGEST};
+use crate::ops::{apply_done, in_source, insert_half, BladeIds, Op, OpError, LARGEST};
 use crate::project::{Clip, Cue, Id, Project, Source, Timeline, Track, TrackKind, Transition};
 use crate::retime::Trimmed;
-use crate::span::ticks_of_scaled;
+use crate::span::shifted_in;
 use crate::time::{Rate, Time};
 
 use super::Edge;
@@ -297,6 +297,28 @@ impl<'a> Work<'a> {
             .ripple_before(timeline, track, (from, by), (until, resume), skip);
     }
 
+    /// A cut into the next clip bounds all aligned members of a linked speed edit.
+    pub fn speed_limits(
+        &self,
+        group: &[(Id, Clip)],
+    ) -> Result<std::collections::BTreeMap<(i64, i64), i64>, EditError> {
+        let mut limits = std::collections::BTreeMap::<(i64, i64), i64>::new();
+        for (track, c) in group {
+            if let Some(next) = self
+                .track(track)?
+                .clips
+                .iter()
+                .filter(|other| other.id != c.id && other.start >= c.end())
+                .map(|other| other.start)
+                .min()
+            {
+                let limit = limits.entry((c.start, c.end())).or_insert(next);
+                *limit = (*limit).min(next);
+            }
+        }
+        Ok(limits)
+    }
+
     /// Whether `clip` would show what is in what it is cut from, with `before` and `after`
     /// frames more beyond its ends. A clip that is cut from nothing, a title or a colour,
     /// always does; one whose source the project has not never does.
@@ -337,6 +359,25 @@ impl<'a> Work<'a> {
             self.detached.push(transition);
         }
         Ok(())
+    }
+
+    pub fn reattach_pieces(&mut self, old: &Clip, first: Option<&Clip>, last: Option<&Clip>) {
+        for transition in &mut self.detached {
+            if transition.right == old.id {
+                if let Some(next) = first.filter(|c| c.start == old.start) {
+                    transition.right.clone_from(&next.id);
+                } else {
+                    self.clamped = true;
+                }
+            }
+            if transition.left == old.id {
+                if let Some(previous) = last.filter(|c| c.end() == old.end()) {
+                    transition.left.clone_from(&previous.id);
+                } else {
+                    self.clamped = true;
+                }
+            }
+        }
     }
 
     /// Put back the transitions that were taken off, between clips that still meet on one
@@ -427,11 +468,27 @@ impl<'a> Work<'a> {
     /// Put a clip on a track, and give it back with the ids that it was given.
     /// A clip taken away by [`Work::remove`] and put back takes its automation along.
     pub fn insert(&mut self, track: &str, clip: Clip) -> Result<Clip, EditError> {
-        let done = self.op(Op::InsertClip {
-            timeline: self.timeline_id(),
-            track: track.into(),
-            clip,
-        })?;
+        self.insert_with_ids(track, clip, None)
+    }
+
+    fn insert_with_ids(
+        &mut self,
+        track: &str,
+        clip: Clip,
+        ids: Option<&BladeIds>,
+    ) -> Result<Clip, EditError> {
+        let done = if let Some(ids) = ids {
+            let (done, inverse) = insert_half(self.project, &self.timeline, track, clip, ids)?;
+            self.done.push(done.clone());
+            self.inverse.push(inverse);
+            done
+        } else {
+            self.op(Op::InsertClip {
+                timeline: self.timeline_id(),
+                track: track.into(),
+                clip,
+            })?
+        };
         match done {
             Op::InsertClip { clip, .. } => {
                 self.follow
@@ -627,6 +684,7 @@ impl<'a> Work<'a> {
     /// together.
     pub fn blade(&mut self, clips: &[Id], at: i64) -> Result<(), EditError> {
         let mut groups: HashMap<Id, Id> = HashMap::new();
+        let ids = (clips.len() > 1).then(|| BladeIds::of(self.project));
         for id in clips {
             let (track, clip) = self.owned(id)?;
             let (first, mut second) = halves_of(&clip, at, self.rate(), self.own_frames(&clip));
@@ -635,7 +693,7 @@ impl<'a> Work<'a> {
                 .as_ref()
                 .map(|group| groups.get(group).cloned().unwrap_or_default());
             self.reshape(&first)?;
-            let second = self.insert(&track, second)?;
+            let second = self.insert_with_ids(&track, second, ids.as_ref())?;
             if let (Some(group), Some(made)) = (&clip.link, &second.link) {
                 groups.insert(group.clone(), made.clone());
             }
@@ -807,6 +865,21 @@ impl<'a> Work<'a> {
             self.split_cues(tracks, from)?;
         }
         self.move_after(tracks, from, by, skip)
+    }
+
+    /// Picture and sound ripple after the group. Captions follow the time
+    /// actually inserted or removed, including an edit inside a clip.
+    pub fn shift_with_captions(
+        &mut self,
+        place: i64,
+        captions: i64,
+        by: i64,
+        skip: &HashSet<Id>,
+    ) -> Result<(), EditError> {
+        let tracks = self.unlocked(&[TrackKind::Video, TrackKind::Audio]);
+        self.shift(&tracks, place, by, skip)?;
+        let text = self.unlocked(&[TrackKind::Subtitle]);
+        self.shift(&text, captions, by, skip)
     }
 
     /// Move what starts at `from` or later on `tracks` by `by` frames, but for `skip`, as it is:
@@ -1015,10 +1088,7 @@ pub(super) fn halves_of(clip: &Clip, at: i64, rate: Rate, own: bool) -> (Clip, C
             }
         }
         (Some(begins), None) => {
-            let later = |frames| Time {
-                ticks: begins.ticks + ticks_of_scaled(frames, clip.speed, rate, begins.scale),
-                ..begins
-            };
+            let later = |frames| shifted_in(begins, frames, clip.speed, rate);
             if clip.reverse {
                 set_source_in(&mut first, later(b));
             } else {
@@ -1123,13 +1193,9 @@ pub(super) fn edged(clip: &Clip, edge: Edge, delta: i64, keep_start: bool, rate:
         fit_fades(&mut new, edge, rate);
         return new;
     }
-    let ticks = |frames| ticks_of_scaled(frames, clip.speed, rate, scale);
     // Forward, the start of a clip shows where it begins in its media; backward, its end does.
     let moves_begin = (edge == Edge::In) != clip.reverse;
-    let shift = match edge {
-        Edge::In => ticks(delta),
-        Edge::Out => -ticks(delta),
-    };
+    let shift = if edge == Edge::In { delta } else { -delta };
     match edge {
         Edge::In => {
             new.length = clip.length - delta;
@@ -1140,13 +1206,7 @@ pub(super) fn edged(clip: &Clip, edge: Edge, delta: i64, keep_start: bool, rate:
         Edge::Out => new.length = clip.length + delta,
     }
     if let (true, Some(begins)) = (moves_begin, clip.source_in()) {
-        set_source_in(
-            &mut new,
-            Time {
-                ticks: begins.ticks.saturating_add(shift),
-                scale,
-            },
-        );
+        set_source_in(&mut new, shifted_in(begins, shift, clip.speed, rate));
     }
     fit_fades(&mut new, edge, rate);
     new

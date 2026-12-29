@@ -184,6 +184,7 @@ impl Viewport {
             }
         };
         Some(ViewportMap {
+            ui_scale: 1.0,
             surface,
             picture,
             dest,
@@ -211,6 +212,8 @@ fn axis(surface: u32, picture: u32, scale: f64, center: f64) -> Option<(f32, f32
 /// The exact destination sent to the shader, quantized once. Input uses these same values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewportMap {
+    /// Device pixels per UI pixel on the monitor showing this frame.
+    pub ui_scale: f32,
     pub surface: (u32, u32),
     /// Dimensions after metadata rotation. Timeline RGB is already oriented.
     pub picture: (u32, u32),

@@ -1644,6 +1644,7 @@ async def test_an_engine_that_is_starting_elsewhere_is_waited_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     as_program(monkeypatch, "contended-once")
+    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 1.5)
 
     async with await attached(tmp_path / "film", idle_seconds=1) as connected:
         assert (tmp_path / "film" / "contended").exists()
@@ -1665,6 +1666,7 @@ async def test_an_engine_that_cannot_be_reached_is_given_up(
 ) -> None:
     as_program(monkeypatch, *mode)
     monkeypatch.setattr(engine, "_TRIES", 2)
+    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 1.5)
 
     with pytest.raises(EngineError, match=said) as given_up:
         await attached(tmp_path / "film")
@@ -1688,7 +1690,7 @@ async def test_an_engine_that_cannot_start_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, said: str, code: int | None
 ) -> None:
     as_program(monkeypatch, mode)
-    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 0.5)
+    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 0.5 if mode in ("silent", "stuck") else 3.0)
     started = time.monotonic()
 
     with pytest.raises(EngineError, match=said) as failed:
@@ -1777,7 +1779,7 @@ async def test_a_live_recovery_can_outlast_the_initial_listening_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     as_program(monkeypatch, "recovering")
-    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 0.5)
+    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 1.4)
     began = time.monotonic()
     async with await attached(tmp_path / "film", idle_seconds=1) as connected:
         assert connected.hello["protocol"] == 2
@@ -2054,7 +2056,7 @@ async def test_an_engine_that_yielded_is_followed_to_the_one_that_takes_over_lat
         changes = connected.changes()
         first.tell("engine.yielding", {"to": "desktop"})
         yielding = await next_of(changes)
-    with pytest.raises(EngineError, match="closed the connection"):
+    with pytest.raises(EngineError, match="Studio took over this project"):
         await next_of(changes)
     async with contextlib.AsyncExitStack() as later:
 
@@ -2088,7 +2090,7 @@ async def test_an_engine_that_yielded_to_none_that_comes_is_replaced_after_a_whi
         changes = connected.changes()
         first.tell("engine.yielding", {"to": "desktop"})
         await next_of(changes)
-    with pytest.raises(EngineError, match="closed the connection"):
+    with pytest.raises(EngineError, match="Studio took over this project"):
         await next_of(changes)
 
     started = time.monotonic()

@@ -94,4 +94,21 @@ def read(body: dict[str, Any]) -> Said:
     words = _words(body)
     if words is None:
         return Unread(kind if isinstance(kind, str) else "")
-    return Text(words, _words(_object(body.get("quote"))) or None)
+    quote = _object(body.get("quote"))
+    quoted = _words(quote) or ""
+    missed: list[str] = []
+    for source in (body, quote):
+        if source.get("msgtype") == "mixed":
+            items = _object(source.get("mixed")).get("msg_item")
+            if isinstance(items, list) and any(
+                _object(item).get("msgtype") != "text" for item in cast(list[object], items)
+            ):
+                missed.append("embedded media")
+        elif source.get("msgtype") in {"image", "file", "video"}:
+            missed.append("quoted attachment")
+    if missed:
+        note = f"[Unavailable to the assistant: {', '.join(missed)}. Tell the user.]"
+        quoted = f"{quoted}\n{note}".strip()
+        if not words.strip():
+            return Unread("mixed")
+    return Text(words, quoted or None)

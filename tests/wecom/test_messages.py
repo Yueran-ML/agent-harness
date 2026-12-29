@@ -24,7 +24,9 @@ def test_a_message_of_text_and_pictures_is_read_as_its_text() -> None:
         },
     }
 
-    assert read(body) == Text("看看这张图\n还有这个")
+    assert read(body) == Text(
+        "看看这张图\n还有这个", "[Unavailable to the assistant: embedded media. Tell the user.]"
+    )
     assert read({"msgtype": "mixed", "mixed": {"msg_item": "odd"}}) == Text("")
 
 
@@ -57,6 +59,8 @@ def test_what_a_message_quotes_is_kept_apart_and_given_to_the_agent_before_it() 
     assert said.asked() == "> 第一行\n> 第二行\n\n这句什么意思"
     # A quote of what holds no words, or of nothing, is none.
     pictured = {"msgtype": "text", "text": {"content": "?"}, "quote": {"msgtype": "image"}}
-    assert read(pictured) == Text("?")
+    assert read(pictured) == Text(
+        "?", "[Unavailable to the assistant: quoted attachment. Tell the user.]"
+    )
     assert read({"msgtype": "text", "text": {"content": "?"}, "quote": "odd"}) == Text("?")
     assert Text("只有这句").asked() == "只有这句"

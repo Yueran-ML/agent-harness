@@ -39,7 +39,7 @@ describe('Refresh Media Info of the media pool', () => {
     fireEvent.click(item('m1'));
     fireEvent.click(item('m2'), { ctrlKey: true });
     fireEvent.contextMenu(item('m2'), { clientX: 40, clientY: 40 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh media info' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Media Info' }));
     await settle();
     expect(calls(bridge, 'media.refresh')).toEqual([{ ids: ['m1', 'm2'] }]);
     expect(bridge.call).toHaveBeenCalledWith('media.refresh', { ids: ['m1', 'm2'] }, expect.objectContaining({ expectedSession: expect.any(Number) }));
@@ -68,7 +68,7 @@ describe('Refresh Media Info of the media pool', () => {
     const { bridge } = await mount(projectOf());
     answering(bridge, { error: { code: -32602, message: 'media.refresh takes at least one id' } });
     fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh media info' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Media Info' }));
     await settle();
     expect(screen.getByRole('alert').textContent).toContain('The media pool could not be changed.');
     expect(screen.getByRole('alert').textContent).toContain('media.refresh takes at least one id');

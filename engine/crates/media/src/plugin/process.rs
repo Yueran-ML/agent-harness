@@ -937,15 +937,13 @@ impl Plugin {
     ) -> Result<Answer, MediaError> {
         match process.call(method, params, payload, most, within, cancel) {
             Ok(answer) => {
-                slot.failures.store(0, Ordering::Release);
+                if matches!(method, request::FRAME | request::AUDIO) {
+                    slot.failures.store(0, Ordering::Release);
+                }
                 Ok(answer)
             }
             Err(Failed::Cancelled) => Err(MediaError::Cancelled),
-            Err(Failed::Refused(body)) => {
-                // It answers, so it runs.
-                slot.failures.store(0, Ordering::Release);
-                Err(self.refused(&Refusal::read(&body), at))
-            }
+            Err(Failed::Refused(body)) => Err(self.refused(&Refusal::read(&body), at)),
             Err(failed) => Err(self.error(process.failure(method, &failed))),
         }
     }

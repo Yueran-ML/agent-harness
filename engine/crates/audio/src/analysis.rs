@@ -243,8 +243,8 @@ pub fn normalize_clips(
         .map(|(analysis, volume)| {
             let gain = match set {
                 SetLevel::Independent => normalize(level, target, analysis),
-                // A clip of no level of its own (silence) is left as it is (the review of T9b).
-                SetLevel::Relative => relative.filter(|_| level.of_analysis(analysis).is_some()),
+                // Preserve the balance of even brief or gated-out sounds. Skip only silence.
+                SetLevel::Relative => relative.filter(|_| analysis.sample_peak.is_finite()),
             };
             let (low, high) = CLIP_VOLUME_RANGE;
             let clamped =

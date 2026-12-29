@@ -3,6 +3,7 @@ import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
 import type { MulticamText } from '../../messages/multicam';
+import { EngineError } from '../engine';
 import type { AngleNames, Media, MulticamCreated, MulticamSync } from '../engine';
 import '../exchange/exchange.css';
 import './multicam.css';
@@ -28,10 +29,16 @@ const NAMES: readonly (readonly [AngleNames, MulticamText])[] = [
 ];
 
 /** What the engine says of media that it could not lay, in words. */
-const REASONS: Readonly<Record<string, MulticamText>> = {
-  no_timecode: 'No timecode', no_mark: 'No In or Out point', no_audio: 'No sound', cannot_read: 'The file could not be read',
+export const REASONS: Readonly<Record<string, MulticamText>> = {
+  before_start: 'Before the start of the timeline', no_match: 'No recording overlaps it', no_timecode: 'No timecode', no_mark: 'No In or Out point', no_audio: 'No sound', cannot_read: 'The file could not be read',
   no_overlap: 'No sound in common was found', low_confidence: 'The match is not sure enough', silent: 'Silent',
 };
+
+export function syncFailure(error: unknown, name: (id: string) => string, t: SayMulticam): string {
+  const failed = error instanceof EngineError ? (error.data as { unsynced?: unknown } | null)?.unsynced : undefined;
+  if (!Array.isArray(failed) || !failed.length) return error instanceof Error ? error.message : String(error);
+  return failed.map(({ media, clip, reason }) => name(media ?? clip) + ' · ' + (REASONS[reason] ? t(REASONS[reason]) : reason)).join(' / ');
+}
 
 /**
  * Create New Multicam Clip Using Selected Clips (DaVinci Resolve, Reference Manual 20, pp. 890–891):
@@ -46,7 +53,8 @@ const REASONS: Readonly<Record<string, MulticamText>> = {
  *   bridge: The bridge to the engine.
  *   session: The session of the engine that the media is of.
  */
-export function MakeMulticam({ media, bin, bridge, session, onClose }: {
+export function MakeMulticam({ timeline, media, bin, bridge, session, onClose }: {
+  timeline?: string | null;
   media: readonly Media[];
   bin: string | null;
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>;
@@ -55,8 +63,9 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
 }) {
   const words = useWords();
   const t = useMulticamText();
-  const [name, setName] = useState('Multicam 1');
+  const [name, setName] = useState(t('Multicam') + ' 1');
   const [sync, setSync] = useState<MulticamSync>('timecode');
+  const [group, setGroup] = useState({ reel: false, camera: false, folder: false });
   const [names, setNames] = useState<AngleNames>('sequential');
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,15 +80,15 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
     setPending(true);
     setProblem(null);
     try {
-      const params = { media: media.map(each => each.id), sync, name: named, bin, angle_names: names };
+      const params = { ...(timeline ? { timeline } : {}), media: media.map(each => each.id), sync, name: named, bin, angle_names: names, ...(t('Angle') === 'Angle' ? {} : { angle_label: t('Angle') }), ...(Object.values(group).some(Boolean) ? { same_camera: group } : {}) };
       const ended = await sound.run('multicam.create', params);
       if (!ended.cancelled) {
         const answer = ended.made as unknown as MulticamCreated;
-        if (answer.unsynced.length === 0) onClose();
+        if (answer.unsynced.length === 0 && !answer.isolated?.length && !answer.alignments?.some(a => a.drift?.warns) && (answer.residual_frames ?? 0) <= 0.5) onClose();
         else setMade(answer);
       }
     } catch (failure) {
-      setProblem(failure instanceof Error ? failure.message : String(failure));
+      setProblem(syncFailure(failure, id => media.find(each => each.id === id)?.name ?? id, t));
     }
     setPending(false);
   };
@@ -89,6 +98,9 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
     return <Sheet key="made" title={t('Multicam clip created')} onClose={onClose} foot={
       <button type="button" className="btn btn-main" data-first onClick={onClose} data-test="multicam-done">{t('Done')}</button>
     }>
+      {made.alignments?.map(a => a.drift?.warns && <p key={a.media} role="alert">{nameOf(a.media)} · {t('End drift in frames')} {a.drift.frames.toFixed(1)}</p>)}
+      {(made.residual_frames ?? 0) > 0.5 && <p role="alert">{t('Pair discrepancy in frames')} {made.residual_frames?.toFixed(1)}</p>}
+      {!!made.isolated?.length && <p role="alert">{words.label.studio.isolatedAngles} · {made.isolated.map(nameOf).join(', ')}</p>}
       <section className="exchange-notes" aria-label={t('Media not synced')} data-test="multicam-unsynced">
         <h3 className="overline">{t('Media not synced')}<span className="caption exchange-count">{made.unsynced.length}</span></h3>
         <ul>
@@ -126,7 +138,14 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
         {NAMES.map(([value, said]) => <option key={value} value={value}>{t(said)}</option>)}
       </select>
 
-      {problem !== null && <p className="exchange-problem" role="alert" data-test="multicam-refused">
+      <fieldset disabled={pending}>
+        <legend>{t('Group clips from the same camera')}</legend>
+        {(['reel', 'camera', 'folder'] as const).map(key => <label key={key}>
+          <input type="checkbox" checked={group[key]} onChange={event => setGroup({ ...group, [key]: event.target.checked })} />
+          {t(key === 'reel' ? 'Match reel' : key === 'camera' ? 'Match camera' : 'Match folder')}
+        </label>)}
+      </fieldset>
+      {problem !== null && <p className="exchange-problem"  role="alert" data-test="multicam-refused">
         {t('The multicam clip could not be created')}
         <span className="caption" lang="en" title={problem}>{problem}</span>
       </p>}

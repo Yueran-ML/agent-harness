@@ -268,8 +268,14 @@ fn near(pixels: &mut dyn Pixels, coverage: &Coverage, bounds: Rect) -> Result<Ne
 
 impl Near {
     /// The hole healed from the offset of the ring that fits best: what is written.
-    fn healed(self, gpu: Option<&Arc<Gpu>>) -> Patch {
+    fn healed(self, gpu: Option<&Arc<Gpu>>) -> Result<Patch, ToolRefusal> {
         let offset = clavilux_retouch::heal::proximity_offset(&self.plane, &self.mask);
+        if offset == (0, 0) {
+            return Err(ToolRefusal {
+                reason: "no_source",
+                message: "No matching source fits around this spot. Try a smaller spot.".to_owned(),
+            });
+        }
         let local = [
             self.rect.x0 - self.region.x0,
             self.rect.y0 - self.region.y0,
@@ -282,7 +288,7 @@ impl Near {
             source: clavilux_retouch::heal::shifted(&self.plane, offset, local),
             mask: cropped(&self.mask, self.region, self.rect),
         };
-        healing.healed(gpu)
+        Ok(healing.healed(gpu))
     }
 }
 
@@ -328,6 +334,7 @@ struct Spotting {
     name: String,
     store: Arc<Store>,
     stroke: Option<Spot>,
+    cancelling: clavilux_infer::Cancel,
     /// Where the pointer is shown, for its ring.
     pointer: Option<[f64; 2]>,
 }
@@ -444,7 +451,7 @@ impl Spotting {
     }
 
     /// The commit of `spot`: filled by content or by proximity, then written (§9.3).
-    fn committed(&self, context: &ToolContext<'_>, spot: Spot) -> Changed {
+    fn committed(&mut self, context: &ToolContext<'_>, spot: Spot) -> Changed {
         let Some(bounds) = spot.coverage.bounds() else {
             spot.staged.release(&self.store);
             return Changed::Marks;
@@ -459,18 +466,22 @@ impl Spotting {
         };
         let staged = spot.staged.into_all();
         let coverage = spot.coverage;
+        self.cancelling = clavilux_infer::Cancel::new();
+        let cancelling = self.cancelling.clone();
         let made = match self.filling {
             Filling::ContentAware => commit(
                 job,
                 staged,
                 move |pixels| around(pixels, &|rect| coverage.mask(rect), bounds, LONGEST),
-                |read, gpu| filled(read, &|| false, gpu).ok_or_else(cancelled),
+                move |read, gpu| {
+                    filled(read, &|| cancelling.is_cancelled(), gpu).ok_or_else(cancelled)
+                },
             ),
             Filling::Proximity => commit(
                 job,
                 staged,
                 move |pixels| near(pixels, &coverage, bounds),
-                |read, gpu| Ok(read.healed(gpu)),
+                Near::healed,
             ),
         };
         Changed::Commit(made)
@@ -478,6 +489,7 @@ impl Spotting {
 
     /// The stroke under way dropped and what it staged let go of (§7.6 step 4).
     fn cancel(&mut self) -> Changed {
+        self.cancelling.cancel();
         if let Some(spot) = self.stroke.take() {
             spot.staged.release(&self.store);
         }
@@ -505,9 +517,12 @@ impl Tool for Spotting {
             PointerKind::Down if pressed(event) => self.down(context, at),
             PointerKind::Move => self.moved(context, at),
             PointerKind::Up | PointerKind::Cancel if ends(event) => Ok(self.up(context, at)),
-            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
-                Ok(Changed::Marks)
-            }
+            PointerKind::Down
+            | PointerKind::Up
+            | PointerKind::Cancel
+            | PointerKind::Wheel
+            | PointerKind::Leave
+            | PointerKind::Discard => Ok(Changed::Marks),
         }
     }
 
@@ -579,6 +594,7 @@ pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn To
         name: name_of(spec),
         store: Arc::clone(context.store),
         stroke: None,
+        cancelling: clavilux_infer::Cancel::new(),
         pointer: None,
     };
     tool.set(&spec.options)?;
@@ -688,7 +704,7 @@ mod tests {
         let bounds = coverage.bounds().unwrap();
         let read = near(&mut pixels, &coverage, bounds).unwrap();
         let written = read.rect;
-        let patch = read.healed(None);
+        let patch = read.healed(None).unwrap();
         for y in written.y0..written.y1 {
             for x in written.x0..written.x1 {
                 let at = index_in(written, x, y).unwrap();

@@ -853,10 +853,16 @@ fn fill_rgb(
     // The word of a value of a component of `depth` bits.
     let word = |value: u32, depth: u32| -> u16 {
         if described.float {
-            if depth == 32 {
+            let bits = if depth == 32 {
                 half_of(f32::from_bits(value))
             } else {
                 u16::try_from(value & 0xffff).unwrap_or(0)
+            };
+            // Keep interpolation finite even for overexposed HDR pixels.
+            match bits & 0x7fff {
+                0x7c00 => (bits & 0x8000) | 0x7bff,
+                0x7c01..=0x7fff => 0,
+                _ => bits,
             }
         } else if inverted {
             full_scale(1 - (value & 1), 1)

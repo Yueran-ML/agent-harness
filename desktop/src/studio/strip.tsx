@@ -4,7 +4,7 @@ import { itemsIn, type Stretch } from './windowing';
 
 /**
  * A strip of items laid side by side that scrolls across, of which only what can be seen is drawn:
- * the thumbnail timeline of the Color page, its strip of photos, and the filmstrip of the Photo
+ * the thumbnail timeline of the Color page, its strip of photos, and the videostrip of the Photo
  * page. A film has a thousand clips or more and an album thousands of photos; a strip shows ten.
  *
  * Its items are all as wide (`StripSize`), so where each lies is a product. The window is that of

@@ -1,3 +1,4 @@
+import { ModelSetup } from '../../../ai/ModelSetup';
 /**
  * The Color page as the panels of Object Removal and Face Refinement see it beside what the Effects palette gives them
  * (`EffectPanelProps` of `./parts`; video spec §2, §16, §17.6): the clip, its timeline and its media as models, the playhead as a frame
@@ -19,7 +20,6 @@
  * composition of its own, §11.4).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
 import { useWords } from '../../../../app/locale';
 import type { ColorAiLabel, ColorAiSentence } from '../../../../messages/colorAi';
 import type { AiBridge, AiContext } from '../../../ai/context';
@@ -274,9 +274,7 @@ export function ModelsLine({ wanted, bridge, session, ctx }: { wanted: readonly 
   return <div className="effects-models" role="note" data-test="effects-models">
     <span className="caption">{words.hint.studio.colorAi['A model that this effect needs is not installed.']}</span>
     <span className="caption effects-models-names" data-test="effects-models-names">{missing.map(each => each.title).join(', ')}</span>
-    {ctx !== null && <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai')} data-test="effects-models-download">
-      <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
-    </button>}
+    {ctx !== null && <ModelSetup ids={missing.map(item => item.id)} listed={listed} open={id => ctx.openSettings('ai', id)} test="effects-models-download" />}
   </div>;
 }
 

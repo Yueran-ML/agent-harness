@@ -78,7 +78,7 @@ def test_what_the_command_line_cannot_do_is_said(
     del home
     where = ["--cwd", str(project)]
     assert main(["worktrees", "remove", "none", *where]) == 2
-    assert capsys.readouterr().out == "clavilux: there is no worktree none\n"
+    assert capsys.readouterr().err == "clavilux: there is no worktree none\n"
     assert main(["worktrees", "merge", "none", *where, "--json"]) == 2
     assert json.loads(capsys.readouterr().out) == {"error": "there is no worktree none"}
 
@@ -92,7 +92,7 @@ def test_what_the_command_line_cannot_do_is_said(
         if sys.platform == "darwin"
         else "git is not on the search path"
     )
-    assert capsys.readouterr().out == f"clavilux: {missing}\n"
+    assert capsys.readouterr().err == f"clavilux: {missing}\n"
 
 
 def test_legacy_worktree_can_be_merged_only_into_an_explicit_checkout_from_cli(
@@ -109,7 +109,7 @@ def test_legacy_worktree_can_be_merged_only_into_an_explicit_checkout_from_cli(
     (child / "result.txt").write_text("legacy change", encoding="utf-8")
     command = ["worktrees", "merge", "legacy", "--cwd", str(project)]
     assert main(command) == 2
-    assert "--target" in capsys.readouterr().out
+    assert "--target" in capsys.readouterr().err
     assert child.is_dir()
     assert main([*command, "--target", str(parent)]) == 0
     assert "Merged clavilux/legacy" in capsys.readouterr().out
@@ -127,4 +127,4 @@ def test_explicit_cli_target_cannot_redirect_a_recorded_linked_parent(
     assert main(["worktrees", "add", "new", "--cwd", str(parent)]) == 0
     capsys.readouterr()
     assert main(["worktrees", "merge", "new", "--cwd", str(project), "--target", str(project)]) == 2
-    assert "recorded parent checkout" in capsys.readouterr().out
+    assert "recorded parent checkout" in capsys.readouterr().err

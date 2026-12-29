@@ -65,5 +65,5 @@ def test_limits_name_the_bound_and_place(kind: LimitKind) -> None:
     assert error.kind == kind
     assert error.where == Where(4, 2)
     assert str(error) == (
-        f"line 4, column 2: the script went over a limit of the interpreter: {kind} (32)"
+        f"line 4, column 2: the script went over a limit of the interpreter ({kind}): {kind} (32)"
     )

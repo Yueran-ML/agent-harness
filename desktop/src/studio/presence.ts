@@ -34,7 +34,7 @@ export function seenAt(now: number, lastInput: number, page: Pick<Document, 'has
 const INPUTS = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const;
 
 /** Tell the engine of `session` whether the user is there, for as long as the session is open. */
-export function usePresence(bridge: Pick<EngineBridge, 'call'>, session: number | null): void {
+export function usePresence(bridge: Pick<EngineBridge, 'call'> & Partial<Pick<EngineBridge, 'onEvent'>>, session: number | null): void {
   useEffect(() => {
     if (session === null) return undefined;
     let lastInput = performance.now();
@@ -48,6 +48,9 @@ export function usePresence(bridge: Pick<EngineBridge, 'call'>, session: number 
       lastInput = now;
       if (afterQuiet) tell();
     };
+    const stop = bridge.onEvent?.(event => {
+      if (event.kind === 'notification' && event.session === session && event.method === 'view.pointer') input();
+    });
     void tellMachine(bridge, storedCacheMachine()).catch(() => {});
     tell();
     const timer = window.setInterval(tell, TELL_EVERY_MS);
@@ -56,6 +59,7 @@ export function usePresence(bridge: Pick<EngineBridge, 'call'>, session: number 
     window.addEventListener('blur', tell);
     document.addEventListener('visibilitychange', tell);
     return () => {
+      stop?.();
       window.clearInterval(timer);
       for (const name of INPUTS) window.removeEventListener(name, input, { capture: true });
       window.removeEventListener('focus', tell);

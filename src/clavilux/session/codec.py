@@ -9,7 +9,7 @@ from pydantic import ConfigDict, Field, JsonValue, PrivateAttr, ValidationError
 
 from clavilux.data import Data
 from clavilux.session.errors import UnreadableSessionError
-from clavilux.session.events import EventData, SessionEvent
+from clavilux.session.events import EventData, SessionEvent, ToolResultEvent
 
 FORMAT_VERSION = 1
 """The version of the file format that this program reads and writes."""
@@ -118,16 +118,21 @@ def decode_header(line: str | bytes) -> SessionHeader:
         ) from error
 
 
-def encode_event(event: SessionEvent[EventData]) -> str:
+def encode_event(event: SessionEvent[EventData], *, preview: bool = False) -> str:
     """Return the line that stores ``event``, without the line break."""
     data = event.data
     if isinstance(data, UnknownEvent):
         return data._line  # pyright: ignore[reportPrivateUsage]
+    body = (
+        data.model_dump_json(exclude={"message": {"pictures": {"__all__": {"data"}}}})
+        if preview and isinstance(data, ToolResultEvent) and data.message.pictures
+        else data.model_dump_json()
+    )
     parts = [
         f'"type":{json.dumps(event.type)}',
         f'"seq":{event.seq}',
         f'"time":{event.time}',
-        f'"data":{event.data.model_dump_json()}',
+        f'"data":{body}',
     ]
     if event.data.ignorable:
         parts.append('"ignorable":true')

@@ -247,14 +247,14 @@ describe('the keys of the studio on a control that has the keyboard', () => {
     }
   });
 
-  it('stay with the control where it works by them: Space, the arrows, and keys without Ctrl', () => {
+  it('keep each control’s own keys while allowing timeline shortcuts', () => {
     for (const control of [input('range'), input('checkbox'), input('radio')]) {
       for (const name of [' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
-        expect(editingAllowed(control, key(name))).toBe(false);
+        expect(editingAllowed(control, key(name))).toBe(control.type === 'range' && name === ' ');
         expect(editingAllowed(control, key(name, { ctrl: true }))).toBe(false);
       }
       expect(editingAllowed(control, key('Delete'))).toBe(false);
-      expect(editingAllowed(control, key('z'))).toBe(false);
+      expect(editingAllowed(control, key('z'))).toBe(true);
     }
   });
 
@@ -262,7 +262,8 @@ describe('the keys of the studio on a control that has the keyboard', () => {
     const kept = input('text', true);
     expect(editingAllowed(kept, key('a', { ctrl: true }))).toBe(false);
     expect(editingAllowed(kept, key('c', { ctrl: true }))).toBe(false);
-    for (const field of [input('text'), document.createElement('textarea'), document.createElement('select')]) {
+    expect(editingAllowed(document.createElement('select'), undo)).toBe(true);
+    for (const field of [input('text'), document.createElement('textarea')]) {
       expect(controlPasses(field, undo)).toBe(false);
       expect(editingAllowed(field, undo)).toBe(false);
     }

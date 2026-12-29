@@ -43,7 +43,7 @@ const box = (name: string) => row(name).querySelector<HTMLInputElement>('input.i
 const slider = (name: string) => row(name).querySelector<HTMLInputElement>('input[type="range"]')!;
 const label = (name: string) => row(name).querySelector<HTMLElement>('label')!;
 const applied = (call: Call) => call.mock.calls.filter(([method]) => method === 'transaction.apply').map(([, params]) => params);
-const type = (input: HTMLElement, value: string, key = 'Enter') => { fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key }); };
+const type = (input: HTMLElement, value: string, key = 'Enter') => { input.focus(); fireEvent.change(input, { target: { value } }); fireEvent.keyDown(input, { key }); };
 const transform = (fields: Partial<Clip['transform']>) => ({ x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, ...fields });
 const refused = (reason: string, fields = {}) => ({ ok: false, error: { code: -32001, message: `refused: ${reason}`, data: { reason, ...fields } } });
 
@@ -117,13 +117,13 @@ describe('the fields of the inspector', () => {
     fireEvent.pointerDown(label('y'), { button: 0, pointerId: 4, clientX: 100 });
     fireEvent.pointerMove(label('y'), { pointerId: 4, clientX: 110 });
     fireEvent.pointerMove(label('y'), { pointerId: 4, clientX: 120, shiftKey: true });
-    expect(box('y').value).toBe('200.0');
+    expect(box('y').value).toBe('2.0');
     fireEvent.pointerUp(label('y'), { pointerId: 4, clientX: 120 });
     await settle();
     expect(applied(call)).toEqual([
       { revision: 17, ops: [{ op: 'set_clip', timeline: 't1', id: 'c1', transform: transform({ rotation: 45 }) }] },
       { revision: 17, ops: [{ op: 'set_clip', timeline: 't1', id: 'c1', transform: transform({ x: 0.05 }) }] },
-      { revision: 17, ops: [{ op: 'set_clip', timeline: 't1', id: 'c1', transform: transform({ y: 200 / 1080 }) }] },
+      { revision: 17, ops: [{ op: 'set_clip', timeline: 't1', id: 'c1', transform: transform({ y: 2 / 1080 }) }] },
     ]);
   });
 
@@ -177,7 +177,8 @@ describe('the fields of the inspector', () => {
     type(box('opacity'), '250');
     type(box('fade_in'), '100');
     type(box('rotation'), 'abc');
-    expect(box('rotation').value).toBe('0.0');
+    expect(box('rotation').value).toBe('abc');
+    expect(box('rotation').getAttribute('aria-invalid')).toBe('true');
     await settle();
     expect(applied(call).map(each => (each as { ops: unknown[] }).ops[0])).toEqual([
       { op: 'set_clip', timeline: 't1', id: 'c1', transform: transform({ scale: 0.01 }) },
@@ -285,6 +286,7 @@ describe('the panels', () => {
   it('set a title: its text at Enter, its colour keeping its alpha, its alignment, its size', async () => {
     const { call } = mount({ clips: ['t1'] });
     const text = row('text').querySelector('textarea')!;
+    text.focus();
     fireEvent.change(text, { target: { value: 'Opening' } });
     fireEvent.keyDown(text, { key: 'Enter', shiftKey: true });
     fireEvent.keyDown(text, { key: 'Enter' });

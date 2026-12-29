@@ -122,7 +122,7 @@ impl Failed {
             return Failed::cancelled();
         }
         Failed {
-            reason: "model",
+            reason: error.reason(),
             message: format!("{model}: {error}"),
             model: Some(model),
         }
@@ -295,7 +295,7 @@ pub(crate) fn analysis_for(
             return Ok(found);
         }
     }
-    ready(&parts.ai).map_err(Failed::job)?;
+    ready(&parts.ai)?;
     let background = Background::new(&parts.prober, &parts.pixels, project, photo)
         .map_err(|fault| Failed::from(fault).job())?;
     let cancel = context.cancel.clone();
@@ -332,11 +332,22 @@ fn run_of<'a>(
 
 /// Whether every model of an analysis can run: the session of each of its files made, so that a
 /// model that is missing fails the job at once, before anything is analysed.
-fn ready(ai: &Runtime) -> Result<(), Failed> {
+fn ready(ai: &Runtime) -> Result<(), JobFailure> {
+    let mut missing = Vec::new();
+    let mut first = None;
     for model in MODELS {
         if let Err(error) = ai.session(model.id, model.file) {
-            return Err(Failed::of_model(model.id, &error));
+            let failed = Failed::of_model(model.id, &error).job();
+            if failed.reason != "model" {
+                return Err(failed);
+            }
+            missing.push(model.id);
+            first.get_or_insert(failed);
         }
+    }
+    if let Some(mut failed) = first {
+        failed.result = Some(json!({"model": missing[0], "models": missing}));
+        return Err(failed);
     }
     Ok(())
 }
@@ -667,19 +678,18 @@ fn told(
     let hints = analysis
         .as_ref()
         .and_then(|_| reshape_hints(store, prober, project, photo));
-    answer(project, photo, analysis.as_deref(), hints)
+    let mut result = answer(project, photo, analysis.as_deref(), None)?;
+    if let Some(hints) = hints {
+        result["reshape"] = hints;
+    }
+    Ok(result)
 }
 
 /// What the reshape layer of the current version of `photo` tells (spec §13.4.4, §13.4.5): the
 /// lines that the body's warp bends and the faces of other people inside the band of the legs,
 /// from its field (`stack::reshape::field`); both 0 where it moves nothing; none where the
 /// version has no reshape layer or its field cannot be made (which is told).
-fn reshape_hints(
-    store: &Store,
-    prober: &Prober,
-    project: &Project,
-    photo: &str,
-) -> Option<(u32, u32)> {
+fn reshape_hints(store: &Store, prober: &Prober, project: &Project, photo: &str) -> Option<Value> {
     let (found, _) = draw::photo_of(project, photo).ok()?;
     let look = found.current()?;
     let reshape: &Reshape = look.layers.iter().find_map(|layer| match &layer.content {
@@ -697,7 +707,17 @@ fn reshape_hints(
         stack::reshape::field(&mut parts, reshape)
     });
     match field {
-        Ok(field) => Some(field.map_or((0, 0), |field| (field.bent, field.legs_faces))),
+        Ok(Some(field)) => {
+            let faces: Vec<_> = field.faces.iter().map(|done| json!({
+                "eyes": done.eyes, "glasses": done.glasses, "face": done.face, "chin": done.chin,
+                "gate": done.gate, "share": done.share, "covered": done.covered,
+            })).collect();
+            Some(
+                json!({"bent": field.bent, "legs_faces": field.legs_faces, "faces": faces,
+                "body": field.body, "body_found": field.body.map(|share| share > 0.0)}),
+            )
+        }
+        Ok(None) => Some(json!({"bent": 0, "legs_faces": 0})),
         Err(fault) => {
             log(
                 "photo_analysis_reshape",

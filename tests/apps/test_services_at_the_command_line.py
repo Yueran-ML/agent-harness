@@ -437,6 +437,27 @@ def test_a_patch_goes_before_what_was_stored_and_the_command_line_before_a_patch
     }
 
 
+def test_switching_a_model_plugin_never_inherits_stored_credentials(dump: Dump, home: Path) -> None:
+    chosen(home, OPENAI_CHOSEN)
+    replacement = {"provider": "other", "base_url": "http://localhost:9/v1"}
+    (home / "config.yml").write_text(
+        yaml.safe_dump(
+            [
+                {"id": "permissions", "config": {}},
+                {
+                    "id": "model",
+                    "plugin": "clavilux.llm.adapters.openai_chat",
+                    "config": replacement,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = dump.entries()["model"]
+    assert model["plugin"] == "clavilux.llm.adapters.openai_chat"
+    assert model["config"] == replacement
+
+
 def test_a_profile_that_talks_to_its_model_in_another_way_is_left_as_it_is(
     home: Path, work: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -516,8 +537,8 @@ def test_what_was_chosen_and_cannot_be_read_stops_a_run_and_nothing_else(
     sessions = main(["sessions", "list", "--cwd", str(work)])
 
     assert refused == (
-        f"clavilux: {home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or "
-        "delete the file\n"
+        f"clavilux: {home / 'provider.yml'} is not YAML. "
+        "Fix this file or move it aside before running 'clavilux setup'\n"
     )
     assert (sessions, capsys.readouterr().err) == (0, "")
 
@@ -597,7 +618,8 @@ def test_setup_asks_at_a_terminal_and_stores_the_answers(
         "The model can come from one of these services.\n\n   1  deepseek"
     )
     assert captured.out.endswith(
-        "\nStored. Clavilux talks to openai now, with the model gpt-test.\n"
+        "\nStored openai with the model gpt-test.\n"
+        "Run 'clavilux doctor' to check whether the service answers.\n"
         f"What was chosen is in {home / 'provider.yml'}.\n"
         "No keyring of this system took the key: the keyring that is set up here keeps nothing. "
         f"It is in {home / 'credentials.json'}, as it is and not encrypted. Keep that file to "
@@ -694,14 +716,15 @@ def test_what_setup_shows_and_asks_is_fit_for_a_terminal(
     escape = chr(0x1B)
     said = {"base_url": "http://localhost:8000/v1", "model": f"ti{escape}[2Jny"}
     chosen(home, yaml.safe_dump({"use": "mine", "services": {"mine": said}}))
-    terminal = Terminal(monkeypatch, "", "tiny", "")
+    terminal = Terminal(monkeypatch, "", "", "tiny", "")
 
     code = main(["setup"])
 
     captured = capsys.readouterr()
     assert code == 0
     assert f"In use: mine, with the model ti{STAND_IN}[2Jny." in captured.out
-    assert terminal.asked[1] == f"Model [ti{STAND_IN}[2Jny]: "
+    assert terminal.asked[1] == "Its address [http://localhost:8000/v1]: "
+    assert terminal.asked[2] == f"Model [ti{STAND_IN}[2Jny]: "
     assert escape not in captured.out + "".join(terminal.asked + terminal.asked_unseen)
 
 
@@ -716,8 +739,8 @@ def test_setup_says_what_is_wrong_with_what_was_stored(
     captured = capsys.readouterr()
     assert (code, captured.out) == (2, "")
     assert captured.err == (
-        f"clavilux: {home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or "
-        "delete the file\n"
+        f"clavilux: {home / 'provider.yml'} is not YAML. "
+        "Fix this file or move it aside before running 'clavilux setup'\n"
     )
     assert terminal.asked == []
 
@@ -743,6 +766,19 @@ def test_what_is_stored_for_a_service_is_deleted_from_the_command_line(
     assert refused.err == "clavilux: nothing is stored for 'openai'\n"
 
 
+def test_forgetting_only_the_key_preserves_the_chosen_service(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    chosen(home, OPENAI_CHOSEN)
+    keep(home / "credentials.json", "openai", KEY, "https://api.openai.com")
+    for had_key in (True, False):
+        assert main(["setup", "--forget", "openai", "--key-only", "--json"]) == 0
+        assert one_document(capsys.readouterr().out) == {
+            "forgotten": {"name": "openai", "key": had_key, "chosen": False}
+        }
+        assert (home / "provider.yml").read_text("utf-8") == OPENAI_CHOSEN
+
+
 def test_what_is_deleted_for_another_program_is_said_in_a_document(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -759,7 +795,10 @@ def test_what_is_deleted_for_another_program_is_said_in_a_document(
     # What a person would be shown goes where no program looks for its answer.
     assert told.err.startswith("The key of openai is deleted.\n")
     assert again == 2
-    assert one_document(refused.out) == {"error": "nothing is stored for 'openai'"}
+    assert one_document(refused.out) == {
+        "kind": "invalid_setup",
+        "error": "nothing is stored for 'openai'",
+    }
 
 
 def test_a_key_alone_or_what_was_said_alone_is_said_to_be_deleted(
@@ -871,7 +910,8 @@ def test_setup_stores_what_another_program_writes_and_answers_in_one_document_of
     )
     # What a person would be shown goes where no program looks for its answer.
     assert captured.err == (
-        "\nStored. Clavilux talks to openai now, with the model gpt-test.\n"
+        "\nStored openai with the model gpt-test.\n"
+        "Run 'clavilux doctor' to check whether the service answers.\n"
         f"What was chosen is in {home / 'provider.yml'}.\n"
         f"{NO_KEYRING_TOOK_IT}It is in {home / 'credentials.json'}, as it is and not encrypted. "
         "Keep that file to yourself.\n"
@@ -940,7 +980,7 @@ def test_setup_stores_no_key_where_another_program_writes_none(
     assert code == 0
     assert captured.out == (
         '{"stored": {"name": "openai", "base_url": "https://api.openai.com/v1", '
-        '"model": "gpt-test", "context_window": null}, "key_in": null}\n'
+        '"model": "gpt-test", "context_window": null}, "key_in": null, "missing_key": true}\n'
     )
     assert captured.err.endswith(
         "No key is stored for openai. Set the variable OPENAI_API_KEY before the program is "
@@ -992,7 +1032,10 @@ def test_a_document_that_is_not_right_is_answered_in_json_and_nothing_is_stored(
 
     captured = capsys.readouterr()
     assert code == 2
-    assert one_document(captured.out) == {"error": problem}
+    assert one_document(captured.out) == {
+        "kind": "not_a_key" if "cannot be a key" in problem else "invalid_setup",
+        "error": problem,
+    }
     assert captured.err == ""
     assert KEY not in captured.out
     assert not home.exists()
@@ -1016,8 +1059,9 @@ def test_what_cannot_be_stored_for_another_program_is_answered_in_json(
     captured = capsys.readouterr()
     assert code == 2
     assert one_document(captured.out) == {
+        "kind": "write_failed",
         "error": f"{home / 'provider.yml'} cannot be written: Permission denied. The key was "
-        f"stored all the same, in {home / 'credentials.json'}"
+        f"stored all the same, in {home / 'credentials.json'}",
     }
     assert captured.err == ""
     assert KEY not in captured.out
@@ -1038,8 +1082,9 @@ def test_what_is_set_up_and_cannot_be_read_is_answered_in_json(
     captured = capsys.readouterr()
     assert code == 2
     assert one_document(captured.out) == {
-        "error": f"{home / 'provider.yml'} is not YAML. Run 'clavilux setup' again, or delete "
-        "the file"
+        "kind": "choice_unreadable",
+        "error": f"{home / 'provider.yml'} is not YAML. "
+        "Fix this file or move it aside before running 'clavilux setup'",
     }
     assert captured.err == ""
     assert not (home / "credentials.json").exists()
@@ -1069,7 +1114,7 @@ def test_setup_reads_no_document_at_a_terminal_where_a_key_would_be_shown(
 
     captured = capsys.readouterr()
     assert code == 2
-    assert one_document(captured.out) == {"error": AT_A_TERMINAL}
+    assert one_document(captured.out) == {"kind": "invalid_setup", "error": AT_A_TERMINAL}
     assert captured.err == ""
     # Nothing was read of what would have been typed.
     assert typed.tell() == 0
@@ -1089,7 +1134,7 @@ def test_a_standard_input_that_leads_nowhere_is_answered_in_json_and_stores_noth
     # holds nothing.
     problem = AT_A_TERMINAL if sys.platform == "win32" else NOT_AN_OBJECT
     assert code == 2
-    assert one_document(captured.out) == {"error": problem}
+    assert one_document(captured.out) == {"kind": "invalid_setup", "error": problem}
     assert captured.err == ""
     assert not home.exists()
 
@@ -1133,8 +1178,9 @@ def test_setup_without_a_standard_input_that_can_be_read_answers_in_json(
     captured = capsys.readouterr()
     assert code == 2
     assert one_document(captured.out) == {
+        "kind": "invalid_setup",
         "error": "'clavilux setup --from-stdin' reads a document from its standard input, and "
-        "this process has none that can be read"
+        "this process has none that can be read",
     }
     assert captured.err == ""
     assert not home.exists()
@@ -1150,7 +1196,8 @@ def test_a_document_without_end_is_read_no_further_than_one_may_be_long(
     captured = capsys.readouterr()
     assert code == 2
     assert one_document(captured.out) == {
-        "error": "the document is longer than 65536 bytes, which is more than is read"
+        "kind": "invalid_setup",
+        "error": "the document is longer than 65536 bytes, which is more than is read",
     }
     assert pipe.tell() == 65537
 
@@ -1244,7 +1291,8 @@ def test_no_option_of_setup_takes_a_key(capsys: pytest.CaptureFixture[str]) -> N
     # A key on the command line would stay in the history of the shell, and every program
     # could read it from the list of processes.
     assert told.startswith(
-        "usage: clavilux setup [-h] [--forget NAME | --list | --from-stdin | --check] [--json] "
+        "usage: clavilux setup [-h] [--key-only] "
+        "[--forget NAME | --list | --from-stdin | --check] [--json] "
         "options: "
     )
 
@@ -1409,7 +1457,8 @@ def test_a_real_process_is_told_what_to_store_and_asked_what_is_set_up_over_its_
         "stored",
     )
     assert one_document(refusing.stdout.decode("utf-8").replace("\r\n", "\n")) == {
-        "error": NOT_AN_OBJECT
+        "kind": "invalid_setup",
+        "error": NOT_AN_OBJECT,
     }
     assert (listing.stderr, refusing.stderr) == (b"", b"")
     for heard in (storing, listing, refusing):
@@ -1683,7 +1732,10 @@ def test_a_level_that_is_not_stored_is_answered_in_json_and_nothing_is_stored(
 
     code = main(["setup", "--from-stdin"])
 
-    assert (code, one_document(capsys.readouterr().out)) == (2, {"error": error})
+    assert (code, one_document(capsys.readouterr().out)) == (
+        2,
+        {"kind": "invalid_setup", "error": error},
+    )
     assert (home / "provider.yml").read_text(encoding="utf-8") == CHOSEN_TWO
 
 

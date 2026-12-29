@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   BadgeCheck, Check, ChevronRight, CircleSlash, FilePen, FileText, FolderDown, FolderGit2, FolderSearch, GitPullRequest,
   Hand, ListChecks, MessageSquare, Network, Search, Sparkles, SquareTerminal, TriangleAlert, Upload, Users, Wrench, type LucideIcon,
@@ -83,7 +83,9 @@ function useNow(moving: boolean): number {
  * One call of a tool, as a line: what it does, to what, and how it stands.
  * Opened, it shows what it was given and what came back.
  */
-export function ToolRow({ item }: { item: ToolItem }) {
+export const ToolRow = memo(function ToolRow({ item, progress }: {
+  item: ToolItem; progress?: import('../useWorkspace').VideoProgress;
+}) {
   const words = useWords();
   const args = argumentsOf(item);
   const Icon = icons[toolKind(item.name)];
@@ -124,6 +126,10 @@ export function ToolRow({ item }: { item: ToolItem }) {
         {kind && <span className="tool-kind" title={words.label.subagentKind} data-test="tool-kind">{kind}</span>}
       </span>
       <span className="tool-state">
+        {running && progress && <span className="tool-time" data-test="video-progress">
+          {progress.stage} {progress.frame} / {progress.frames}
+          {progress.frames > 0 && <progress value={progress.frame} max={progress.frames} style={{ width: '5em' }} />}
+        </span>}
         {seconds !== null && <span className="tool-time" data-test="tool-time">{words.duration(seconds)}</span>}
         {outcome.allowedByYou && <span className="tool-note"><Hand size={12} aria-hidden="true" />{words.tool.allowedByYou}</span>}
         {tone === 'ok'
@@ -157,4 +163,4 @@ export function ToolRow({ item }: { item: ToolItem }) {
       {outcome.code && <p className="tool-code mono">{outcome.code}{outcome.detail ? ` · ${outcome.detail}` : ''}</p>}
     </div>
   </details>;
-}
+});

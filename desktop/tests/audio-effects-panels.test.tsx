@@ -47,7 +47,7 @@ it('exposes Voice restrictions, mono Width restriction, integer Pitch and all Li
   expect((screen.getByRole('spinbutton', { name: 'Threshold value' }) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole('spinbutton', { name: 'Dry/Wet value' }) as HTMLInputElement).disabled).toBe(false); nr.unmount();
   const width = setup('stereo_width', { mono: true }); expect((screen.getByRole('spinbutton', { name: 'Width value' }) as HTMLInputElement).disabled).toBe(true); width.unmount();
-  const pitch = setup('pitch'); const semitone = screen.getByRole('spinbutton', { name: 'Semitones value' }); fireEvent.change(semitone, { target: { value: '3.6' } }); fireEvent.keyDown(semitone, { key: 'Enter' }); await settle(); expect(pitch.insert().effect).toMatchObject({ semitones: 4 }); pitch.unmount();
+  const pitch = setup('pitch'); const semitone = screen.getByRole('spinbutton', { name: 'Semitones value' }); semitone.focus(); fireEvent.change(semitone, { target: { value: '3.6' } }); fireEvent.keyDown(semitone, { key: 'Enter' }); await settle(); expect(pitch.insert().effect).toMatchObject({ semitones: 4 }); pitch.unmount();
   setup('limiter'); expect(screen.getByRole('spinbutton', { name: 'Release value' })).toHaveProperty('min', '0.01'); expect(screen.getByRole('checkbox', { name: 'Sidechain' })).toBeTruthy(); expect(screen.getByRole('combobox', { name: 'Sidechain Source' })).toBeTruthy();
 });
 it('keeps full slots replaceable and exposes an actual parameter window', async () => {
@@ -74,7 +74,7 @@ it('records exact insert path and never falls back to static writes when touch i
   const s = setup('gain', { automation }); const knob = screen.getByRole('slider', { name: 'Gain' });
   fireEvent.pointerDown(knob, { button: 0, clientY: 100 }); fireEvent.pointerMove(knob, { clientY: 80 }); fireEvent.pointerUp(knob); await settle();
   expect(automation.start).toHaveBeenCalledWith({ of: { track: 'a' }, path: 'insert.fx1.gain_db' }, 0);
-  const input = screen.getByRole('spinbutton', { name: 'Gain value' }); fireEvent.change(input, { target: { value: '-5' } }); fireEvent.keyDown(input, { key: 'Enter' }); await settle();
+  const input = screen.getByRole('spinbutton', { name: 'Gain value' }); input.focus(); fireEvent.change(input, { target: { value: '-5' } }); fireEvent.keyDown(input, { key: 'Enter' }); await settle();
   expect(automation.instant).toHaveBeenCalledWith({ of: { track: 'a' }, path: 'insert.fx1.gain_db' }, -5); expect(s.requests).toEqual([]);
 });
 it('keeps FX numbers and switches absolute in Trim mode, which only offsets the fader',async()=>{

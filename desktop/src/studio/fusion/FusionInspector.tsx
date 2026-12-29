@@ -27,7 +27,8 @@ import { useAudioGesture } from '../timeline/useAudioGesture';
 import {
   followOf, followOps, insertPoint, LEAST_POINTS, MOST_POINTS, MOST_TRACKERS, newPlanarTracker, relabel, removePoint, shownComposition, withFirst, type FusionAt,
 } from './edits';
-import { isMaskKind, namesOf } from './graph';
+import { feedsOutput, isMaskKind, namesOf } from './graph';
+import { clockOf, timecode } from '../timecode';
 import { clearTrack, CORNERS, pathFrames, PLANAR_PLACE, planarRefusals, setPlanar, type Corner } from './planar';
 import {
   addKey, isPointSetting, keyerRefusals, keyTimesOf, numbered, paramOf, pointPath, putValue, putValues, removeKey, settingOf, textPartsOf, wholeParam, wholeValue,
@@ -224,7 +225,7 @@ const isEmpty = (error: unknown): boolean => error instanceof EngineError && typ
  * composition, with these same controls (`embedded`): the settings alone, under the heading that the tab gives the effect,
  * without the name of the node, its Name field or the sentence of a locked track, which the tab has of its own.
  */
-export function FusionInspector({ bridge, session, revision, timeline, clip, media, node, name, frame, onSeek, locked: onLockedTrack = false, tracking, embedded = false }: {
+export function FusionInspector({ bridge, session, revision, timeline, clip, media, node, name, frame, onSeek, locked: onLockedTrack = false, tracking, playing = false, embedded = false }: {
   bridge: Pick<EngineBridge, 'call'>; session: number; revision: number; timeline: Timeline;
   /** The clip whose composition the node is of. */
   clip: Clip;
@@ -235,6 +236,7 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
   name: string;
   /** The playhead, in frames of the timeline. */
   frame: number;
+  playing?: boolean;
   onSeek: (frame: number, scrubbing: boolean) => void;
   /** Whether the clip lies on a locked track: its settings are shown, and none is changed. */
   locked?: boolean;
@@ -301,6 +303,10 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
     const where = { timeline: current.id, clip: clip.id };
     return withFirst(where, located.clip.fusion !== undefined, ops(found, keyFrameOf(located.clip, current, media, frame), where, composition));
   };
+  const dragSetting = (initial: number, update: (value: number) => Op[]) => ({
+    start: () => gesture.start(update(initial)), preview: (value: number) => gesture.preview(update(value)),
+    end: gesture.end, cancel: gesture.cancel, active: gesture.active,
+  });
   /** The three buttons of a setting: to the key before, a key put or taken away at the playhead, to the key after; all three off with `off`. */
   const keys = (setting: FusionSetting, label: string, off = false) => {
     const param = paramOf(shown, setting);
@@ -331,9 +337,30 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
     if (!setting) return null;
     const shape = shapeOf(setting);
     const param = paramOf(shown, setting);
+    const range = (current: typeof shown) => {
+      let { low, high } = setting.bounds;
+      if (current.kind === 'delta_keyer' && typeof current.params.low === 'number' && typeof current.params.high === 'number') {
+        if (path === 'low') high = current.params.high;
+        if (path === 'high') low = current.params.low;
+      }
+      return { low, high };
+    };
+    const { low, high } = range(shown);
+    const bound = (current: typeof shown, value: number) => {
+      const { low, high } = range(current);
+      return Math.max(low, Math.min(high, value));
+    };
+    const validScreen = (value: number) => {
+      if (shown.kind !== 'delta_keyer' || !path.startsWith('screen.')) return true;
+      const { screen } = shown.params;
+      if ([screen.r, screen.g, screen.b].some(x => typeof x !== 'number')) return true;
+      const [main, next] = (['r', 'g', 'b'] as const).map(key =>
+        Math.fround(path === 'screen.' + key ? value : screen[key] as number)).sort((a, b) => b - a);
+      return Math.fround(main - next) >= Math.fround(1e-4);
+    };
     return <Fragment key={path}>
-      <NumberField name={path} label={label} value={valueAt(param, keyFrame)} fallback={setting.bounds.neutral} min={setting.bounds.low} max={setting.bounds.high}
-        digits={shape.digits} scrub={shape.scrub} unit={shape.unit} slider={shape.slider} disabled={off}
+      <NumberField name={path} label={label} value={valueAt(param, keyFrame)} fallback={setting.bounds.neutral} min={low} max={high}
+        digits={shape.digits} scrub={shape.scrub} unit={shape.unit} slider={shape.slider ? { ...shape.slider, min: Math.max(low, shape.slider.min), max: Math.min(high, shape.slider.max) } : undefined} disabled={off}
         gesture={{
           start: () => {
             // What the drag puts back where it is taken back: the setting as it is now, or no composition where the clip has none.
@@ -343,7 +370,7 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
           },
           preview: (value) => {
             const drag = dragged.current;
-            if (drag?.path === path) gesture.preview(withFirst(at, now.current.has, [wholeValue(at, shown, setting, drag.initial, value, drag.keyFrame)]));
+            if (drag?.path === path && validScreen(value)) gesture.preview(withFirst(at, now.current.has, [wholeValue(at, shown, setting, drag.initial, bound(shown, value), drag.keyFrame)]));
           },
           end: () => { dragged.current = null; gesture.end(); },
           cancel: () => { dragged.current = null; gesture.cancel(); },
@@ -351,7 +378,7 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
         }}
         onCommit={value => void commit(build((found, keyFrameNow, where) => {
           const there = settingOf(found, path);
-          return there ? putValue(where, found, there, value, keyFrameNow) : [];
+          return there ? putValue(where, found, there, bound(found, value), keyFrameNow) : [];
         }))} />
       {keys(setting, label, off)}
     </Fragment>;
@@ -461,21 +488,23 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
     const pathLine = (each: FusionTrackerPattern): string => {
       const samples = pathSamples(each.path);
       if (samples.length === 0) return settings.noPath;
-      const first = String(frameOfKey(clip, timeline, media, samples[0][0]));
+      const first = timecode(frameOfKey(clip, timeline, media, samples[0][0]), clockOf(timeline));
       if (samples.length === 1) return settings.pathOne.replace('{first}', () => first);
-      const last = String(frameOfKey(clip, timeline, media, samples[samples.length - 1][0]));
+      const last = timecode(frameOfKey(clip, timeline, media, samples[samples.length - 1][0]), clockOf(timeline));
       return settings.pathFrames.replace('{count}', () => String(samples.length)).replace('{first}', () => first).replace('{last}', () => last);
     };
     /** A number of the pattern chosen: where it was put, how large it or its search area is, or its offset. */
     const patternNumber = (index: number, field: PatternField, label: string): ReactNode => {
       const { neutral, low, high } = PATTERN_FIELDS[field];
-      return <NumberField key={field} name={field} label={label} value={patternValue(patterns[index], field)} fallback={neutral} min={low} max={high}
+      return <NumberField key={field} name={field} label={label} value={patternValue(patterns[index], field, keyFrame)} fallback={neutral} min={low} max={high}
         digits={3} scrub={0.002} slider={{ min: field.startsWith('offset.') ? -1 : 0, max: 1, step: 0.001 }}
-        onCommit={value => void commit(build((found, _keyFrame, where) => setPatternValue(where, found, index, field, value)))} />;
+        gesture={dragSetting(patternValue(patterns[index], field, keyFrame), value => setPatternValue(at, shown, index, field, value, keyFrame))}
+          onCommit={value => void commit(build((found, here, where) => setPatternValue(where, found, index, field, value, here)))} />;
     };
     /** A place of the pivot given by hand: its X or its Y. */
     const pivotNumber = (axis: 'x' | 'y', label: string): ReactNode => <NumberField key={`pivot_point.${axis}`} name={`pivot_point.${axis}`} label={label}
-      value={params.pivot_point[axis]} fallback={TRACKER_PLACE.neutral} min={TRACKER_PLACE.low} max={TRACKER_PLACE.high} digits={3} scrub={0.002}
+      gesture={dragSetting(params.pivot_point[axis], value => setTracker(at, shown, { pivot_point: { ...params.pivot_point, [axis]: value } }))}
+        value={params.pivot_point[axis]} fallback={TRACKER_PLACE.neutral} min={TRACKER_PLACE.low} max={TRACKER_PLACE.high} digits={3} scrub={0.002}
       slider={{ min: 0, max: 1, step: 0.001 }}
       onCommit={value => void commit(build((found, _keyFrame, where) => (found.kind === 'tracker'
         ? setTracker(where, found, { pivot_point: { ...found.params.pivot_point, [axis]: value } }) : [])))} />;
@@ -597,13 +626,14 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
     const lastFrame = clip.start + Math.max(clip.length, 1) - 1;
     const trackSaid = trackSaidOf();
     const trackLine = frames.length === 0 ? settings.notTracked
-      : frames.length === 1 ? settings.trackOne.replace('{first}', () => String(frameOfKey(clip, timeline, media, frames[0][0])))
-        : settings.trackFrames.replace('{count}', () => String(frames.length)).replace('{first}', () => String(frameOfKey(clip, timeline, media, frames[0][0])))
-          .replace('{last}', () => String(frameOfKey(clip, timeline, media, frames[frames.length - 1][0])));
+      : frames.length === 1 ? settings.trackOne.replace('{first}', () => timecode(frameOfKey(clip, timeline, media, frames[0][0]), clockOf(timeline)))
+        : settings.trackFrames.replace('{count}', () => String(frames.length)).replace('{first}', () => timecode(frameOfKey(clip, timeline, media, frames[0][0]), clockOf(timeline)))
+          .replace('{last}', () => timecode(frameOfKey(clip, timeline, media, frames[frames.length - 1][0]), clockOf(timeline)));
     const corners = params.corners;
     /** A number of a corner of the Corner Pin: the corners are set whole, the others as they are. */
     const cornerNumber = (corner: Corner, axis: 'x' | 'y', label: string): ReactNode => <NumberField key={`corners.${corner}.${axis}`} name={`corners.${corner}.${axis}`}
-      label={label} value={corners[corner][axis]} fallback={newPlanarTracker().corners[corner][axis]} min={PLANAR_PLACE.low} max={PLANAR_PLACE.high}
+      gesture={dragSetting(corners[corner][axis], value => setPlanar(at, shown, { corners: { ...corners, [corner]: { ...corners[corner], [axis]: value } } }))}
+        label={label} value={corners[corner][axis]} fallback={newPlanarTracker().corners[corner][axis]} min={PLANAR_PLACE.low} max={PLANAR_PLACE.high}
       digits={3} scrub={0.002} slider={{ min: 0, max: 1, step: 0.001 }}
       onCommit={value => void commit(build((found, _keyFrame, where) => (found.kind === 'planar_tracker'
         ? setPlanar(where, found, { corners: { ...found.params.corners, [corner]: { ...found.params.corners[corner], [axis]: value } } }) : [])))} />;
@@ -688,8 +718,7 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
       {number('write_on.start', settings.writeOnStart)}
       {number('write_on.end', settings.writeOnEnd)}
       <h3 className="inspector-section">{labels.textTabs.layout}</h3>
-      {number('center.x', settings.centerX)}
-      {number('center.y', settings.centerY)}
+      {centre()}
       <h3 className="inspector-section">{labels.textTabs.transform}</h3>
       <ChoiceField<FusionTextSelect> name="transform.select" label={settings.selectTransform} value={params.transform.select}
         options={SELECTS.map(each => ({ value: each, label: labels.transformSelects[each] }))} onCommit={select => patch({ transform: { select } })} />
@@ -903,7 +932,7 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
     body = textBody(node.params);
   } else if (node.kind === 'magic_mask' || node.kind === 'depth_map' || node.kind === 'relight' || node.kind === 'object_removal') {
     // The nodes whose planes models make have their own settings (spec of the video AI round, §17.1), given what the others are.
-    body = <AiNodeInspector bridge={bridge} session={session} revision={revision} timeline={timeline} clip={clip} media={media} node={node} frame={frame}
+    body = <AiNodeInspector playing={playing} bridge={bridge} session={session} revision={revision} timeline={timeline} clip={clip} media={media} node={node} frame={frame}
       onSeek={onSeek} locked={locked} commit={commit} />;
   } else {
     body = <p className="caption" data-test="fusion-no-settings">{said.noSettings}</p>;
@@ -920,6 +949,7 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
   }
   return <div className="inspector" data-test="fusion-inspector-body" data-node={node.id} data-kind={node.kind}>
     {problem}
+    {!feedsOutput(composition).has(node.id) && <p className="caption" data-test="fusion-disconnected">{words.label.studio.fusionDisconnected}</p>}
     <div className="inspector-what">
       <span className="inspector-name" data-test="fusion-node-name">{name}</span>
       <span className="caption">{labels.kinds[node.kind]}</span>

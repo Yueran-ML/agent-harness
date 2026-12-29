@@ -1,5 +1,7 @@
 # The tables of the benchmark
 
+The raw result rows are not included in this checkout. To collect a new set with your configured models, run `python -m bench run`. This may incur provider charges.
+
 These tables were made by `python -m bench table` from the lines of results of the runs of
 2026-10-14, with the tasks and the program of commit `149822e`, and judged by the judge of
 commit `55e2c18`.
@@ -146,9 +148,8 @@ dollars, at the off-peak price at which the runs were made:
 
 ## Time and memory
 
-What section 14.4 of the design asks for, measured on the machine of the author (Windows 11,
-Python 3.11.9), the median of five runs. `tests/test_performance.py` holds the same
-measurements to loose budgets in CI.
+Each time below is the median of five runs on the author's Windows 11 machine with Python 3.11.9.
+`tests/test_performance.py` checks these operations against broad time limits in CI.
 
 | Measurement | Result |
 |---|---|

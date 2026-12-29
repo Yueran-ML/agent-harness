@@ -182,7 +182,11 @@ pub(crate) trait Models {
 
 impl Models for Runtime {
     fn device(&self, model: &str) -> Device {
-        self.device_of(model)
+        if model == VDA_MODEL && !self.fits_card(model) {
+            Device::Cpu
+        } else {
+            self.device_of(model)
+        }
     }
 
     fn installed(&self, model: &str) -> bool {
@@ -607,11 +611,15 @@ impl DepthWay {
         };
         match quality {
             Quality::Faster => da2,
-            Quality::Better if models.device(VDA_MODEL) == Device::Gpu => DepthWay {
-                model: DepthModel::Vda,
-                device: Device::Gpu,
-                fallback: false,
-            },
+            Quality::Better
+                if models.installed(VDA_MODEL) && models.device(VDA_MODEL) == Device::Gpu =>
+            {
+                DepthWay {
+                    model: DepthModel::Vda,
+                    device: Device::Gpu,
+                    fallback: false,
+                }
+            }
             Quality::Better => DepthWay {
                 fallback: true,
                 ..da2
@@ -1216,15 +1224,16 @@ fn kept_before(series: &Series, held: &Ranges, first: i64) -> Vec<Kept> {
     kept
 }
 
-/// The pictures of `window`: those that `kept` holds of the frames it shares, the others read.
-/// Each that cannot be read is none.
+/// Read the actual source frame numbers rather than a dense interval of frames.
+/// At 2x speed consecutive samples can be several source frames apart.
 fn window_pictures(
-    window: Window,
+    frames: &[i64],
     kept: &[Kept],
     pictures: &mut dyn Pictures,
 ) -> Vec<Option<Plane<[f32; 3]>>> {
-    (window.start..=window.end)
-        .map(|frame| {
+    frames
+        .iter()
+        .map(|&frame| {
             kept.iter()
                 .find(|each| each.frame == frame)
                 .and_then(|each| each.picture.clone())
@@ -1233,8 +1242,9 @@ fn window_pictures(
         .collect()
 }
 
-/// `read` with each picture that could not be read stood in for by the nearest before it (or,
-/// before the first read, the first read); none where none was read.
+/// Replace holes in model context with adjacent valid inputs. The holes
+/// themselves must never be committed as successful depth estimates.
+/// If every frame is missing the entire window fails.
 fn stood_in(read: &[Option<Plane<[f32; 3]>>]) -> Option<Vec<Plane<[f32; 3]>>> {
     let first = read.iter().flatten().next()?;
     let mut last = first;
@@ -1265,47 +1275,58 @@ fn better(
     held: &mut Ranges,
     depth_of: &mut DepthOfWindow<'_>,
 ) -> Result<(), JobFailure> {
+    let Some(&[first, _]) = missing.first() else {
+        return Ok(());
+    };
     let mut pace = Pace::new(count_of(missing));
-    for &[first, last] in missing {
-        let mut kept = kept_before(series, held, first);
-        for window in windows_of(first, last, kept.len()) {
-            stop_if_asked(context)?;
-            let began = Instant::now();
-            // The frames that this window makes first: those after the ones it shares.
-            let new = (window.start + window.shared as i64).max(first);
-            let read = window_pictures(window, &kept, pictures);
-            let Some(stood) = stood_in(&read) else {
-                for frame in new..=window.end {
-                    series.put(frame, &[]).map_err(|e| kept_failure(&e))?;
-                }
-                kept.clear();
-                held.add(new, window.end);
-                continue;
-            };
-            let overlap: Vec<Plane<f32>> = kept
-                .iter()
-                .take(window.shared)
-                .map(|each| each.depth.clone())
-                .collect();
-            let depths = depth_of(&stood, &overlap).map_err(|e| inferred(VDA_MODEL, &e))?;
-            let mut made = Vec::with_capacity(depths.len());
-            for ((frame, depth), picture) in (window.start..).zip(depths).zip(read) {
-                let bytes = picture
-                    .as_ref()
-                    .map_or_else(Vec::new, |picture| depth_bytes(&depth, bars_of(picture)));
-                series.put(frame, &bytes).map_err(|e| kept_failure(&e))?;
-                made.push(Kept {
-                    frame,
-                    depth,
-                    picture,
-                });
-            }
-            let from = made.len().saturating_sub(VDA_OVERLAP);
-            kept = made.split_off(from);
-            held.add(window.start, window.end);
-            pace.made(window.end - new + 1, began.elapsed());
-            told(context, &mut pace, RUNNING, held);
+    let mut kept = kept_before(series, held, first);
+    let mut frames: Vec<i64> = kept.iter().map(|sample| sample.frame).collect();
+    let initial = kept.len();
+    frames.extend(missing.iter().flat_map(|&[first, last]| first..=last));
+    for window in windows_of(initial as i64, frames.len() as i64 - 1, initial) {
+        stop_if_asked(context)?;
+        let began = Instant::now();
+        let numbers = &frames[window.start as usize..=window.end as usize];
+        let read = window_pictures(numbers, &kept, pictures);
+        let Some(stood) = stood_in(&read) else {
+            return Err(JobFailure::new(
+                "unreadable",
+                format!("cannot read depth frame {}", numbers[0]),
+            ));
+        };
+        if let Some((index, _)) = read
+            .iter()
+            .enumerate()
+            .skip(window.shared)
+            .find(|(_, p)| p.is_none())
+        {
+            return Err(JobFailure::new(
+                "unreadable",
+                format!("cannot read depth frame {}", numbers[index]),
+            ));
         }
+        let overlap: Vec<Plane<f32>> = kept
+            .iter()
+            .take(window.shared)
+            .map(|each| each.depth.clone())
+            .collect();
+        let depths = depth_of(&stood, &overlap).map_err(|e| inferred(VDA_MODEL, &e))?;
+        let mut made = Vec::with_capacity(depths.len());
+        for ((&frame, depth), picture) in numbers.iter().zip(depths).zip(read) {
+            if let Some(image) = &picture {
+                let bytes = depth_bytes(&depth, bars_of(image));
+                series.put(frame, &bytes).map_err(|e| kept_failure(&e))?;
+                held.add(frame, frame);
+            }
+            made.push(Kept {
+                frame,
+                depth,
+                picture,
+            });
+        }
+        kept = made.split_off(made.len().saturating_sub(VDA_OVERLAP));
+        pace.made((numbers.len() - window.shared) as i64, began.elapsed());
+        depth_progress(context, &mut pace, held, series)?;
     }
     Ok(())
 }
@@ -1375,8 +1396,36 @@ impl Pace {
 }
 
 /// Tell how far the job of `context` has come, where it is due.
-fn told(context: &mut VideoJobContext<'_>, pace: &mut Pace, stage: &'static str, held: &Ranges) {
+fn depth_progress(
+    context: &mut VideoJobContext<'_>,
+    pace: &mut Pace,
+    held: &Ranges,
+    series: &Series,
+) -> Result<(), JobFailure> {
+    if context.kind == NORMALS {
+        if pace.due(RUNNING) {
+            (context.progress)(Progress {
+                stage: RUNNING,
+                share: pace.share(),
+                done: None,
+                eta: pace.eta(),
+            });
+        }
+    } else {
+        told(context, pace, RUNNING, held, series)?;
+    }
+    Ok(())
+}
+
+fn told(
+    context: &mut VideoJobContext<'_>,
+    pace: &mut Pace,
+    stage: &'static str,
+    held: &Ranges,
+    series: &Series,
+) -> Result<(), JobFailure> {
     if pace.due(stage) {
+        series.flush().map_err(|error| kept_failure(&error))?;
         (context.progress)(Progress {
             stage,
             share: pace.share(),
@@ -1384,6 +1433,7 @@ fn told(context: &mut VideoJobContext<'_>, pace: &mut Pace, stage: &'static str,
             eta: pace.eta(),
         });
     }
+    Ok(())
 }
 
 /// The failure of a job that was cancelled.
@@ -1422,7 +1472,14 @@ fn failed(fault: Fault) -> JobFailure {
 
 /// The failure of a job whose series could not be kept.
 fn kept_failure(error: &StoreError) -> JobFailure {
-    JobFailure::new("failed", error.to_string())
+    JobFailure::new(
+        if matches!(error, StoreError::Full) {
+            "disk_space"
+        } else {
+            "failed"
+        },
+        error.to_string(),
+    )
 }
 
 /// The failure of a job whose run of `model` met `error`.
@@ -1431,7 +1488,7 @@ fn inferred(model: &str, error: &InferError) -> JobFailure {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -1487,10 +1544,12 @@ fn faster(
     let cancel = context.cancel.clone();
     let run = |inputs: Vec<Input>| models.infer(DA2_MODEL, DA2_FILE, inputs, &cancel);
     let mut pace = Pace::new(count_of(missing));
+    let mut chain = Chain {
+        before: missing
+            .first()
+            .and_then(|run| chained_before(series, held, pictures, run[0])),
+    };
     for &[first, last] in missing {
-        let mut chain = Chain {
-            before: chained_before(series, held, pictures, first),
-        };
         for frame in first..=last {
             stop_if_asked(context)?;
             let began = Instant::now();
@@ -1499,13 +1558,15 @@ fn faster(
                 let depth = chain.next(raw, luma_of(&picture));
                 depth_bytes(&depth, bars_of(&picture))
             } else {
-                chain.before = None;
-                Vec::new()
+                return Err(JobFailure::new(
+                    "unreadable",
+                    format!("cannot read depth frame {frame}"),
+                ));
             };
             series.put(frame, &bytes).map_err(|e| kept_failure(&e))?;
             held.add(frame, frame);
             pace.made(1, began.elapsed());
-            told(context, &mut pace, RUNNING, held);
+            depth_progress(context, &mut pace, held, series)?;
         }
     }
     Ok(())
@@ -1541,10 +1602,14 @@ fn make_depth(
 
 /// What a job of this module ends with: the frames held of those wanted, and `vda_cpu` where
 /// Better was made by Faster's model.
-fn outcome(done: &Ranges, fallback: bool) -> JobOutcome {
+fn outcome(done: &Ranges, fallback: bool, models: &dyn Models) -> JobOutcome {
     let mut result = json!({ "done": done });
     if fallback {
-        result["reason"] = json!("vda_cpu");
+        result["reason"] = json!(if models.installed(VDA_MODEL) {
+            "vda_cpu"
+        } else {
+            "vda_missing"
+        });
     }
     JobOutcome {
         changes: Vec::new(),
@@ -1610,7 +1675,7 @@ fn depth_job(
         )?;
     }
     series.flush().map_err(|e| kept_failure(&e))?;
-    Ok(outcome(&within(&wanted, &held), way.fallback))
+    Ok(outcome(&within(&wanted, &held), way.fallback, models))
 }
 
 /// The normals of a depth of an item, as `normals::of_depth` makes them of it.
@@ -1644,15 +1709,18 @@ fn normals_of_depth(
         stop_if_asked(context)?;
         let began = Instant::now();
         let Ok(Some(bytes)) = depth.get(frame) else {
-            continue;
+            return Err(JobFailure::new(
+                "unreadable",
+                format!("missing depth at {frame}"),
+            ));
         };
-        let made = depth_item(&bytes).map_or_else(Vec::new, |item| {
-            normals_bytes(&normals_of(&item), item.bars)
-        });
+        let item = depth_item(&bytes)
+            .ok_or_else(|| JobFailure::new("unreadable", format!("missing depth at {frame}")))?;
+        let made = normals_bytes(&normals_of(&item), item.bars);
         series.put(frame, &made).map_err(|e| kept_failure(&e))?;
         held.add(frame, frame);
         pace.made(1, began.elapsed());
-        told(context, &mut pace, WRITING, held);
+        told(context, &mut pace, WRITING, held, series)?;
     }
     Ok(())
 }
@@ -1723,13 +1791,15 @@ fn moge(
                 let normals = chain.next(surely(&surface), luma_of(&picture));
                 normals_bytes(&normals, bars_of(&picture))
             } else {
-                chain.before = None;
-                Vec::new()
+                return Err(JobFailure::new(
+                    "unreadable",
+                    format!("cannot read normals frame {frame}"),
+                ));
             };
             series.put(frame, &bytes).map_err(|e| kept_failure(&e))?;
             held.add(frame, frame);
             pace.made(1, began.elapsed());
-            told(context, &mut pace, RUNNING, held);
+            told(context, &mut pace, RUNNING, held, series)?;
         }
     }
     Ok(())
@@ -1789,7 +1859,7 @@ fn normals_job(
     let missing = gaps_of(&wanted, &held);
     let fallback = matches!(way, NormalsWay::OfDepth(depth) if depth.fallback);
     if missing.is_empty() {
-        return Ok(outcome(&within(&wanted, &held), fallback));
+        return Ok(outcome(&within(&wanted, &held), fallback, models));
     }
     match way {
         NormalsWay::Moge(_) => {
@@ -1832,7 +1902,7 @@ fn normals_job(
         }
     }
     series.flush().map_err(|e| kept_failure(&e))?;
-    Ok(outcome(&within(&wanted, &held), fallback))
+    Ok(outcome(&within(&wanted, &held), fallback, models))
 }
 
 /// The lane of a job of this module (video spec §7.3): the card where a model that it may run
@@ -1951,6 +2021,33 @@ pub fn wanted(project: &Project) -> Vec<Value> {
         }
     }
     wanted
+}
+
+/// Resolve visible depth and normal jobs before writing any exported frame.
+pub(crate) fn ensure_for_export(
+    hooks: &Hooks,
+    project: &Project,
+    timeline: &str,
+    range: Option<(i64, i64)>,
+    asker: Kind,
+    cancel: &Cancel,
+) -> Result<(), JobFailure> {
+    for params in wanted(project) {
+        let target = target_of(params.get("target"))?;
+        if target.timeline != timeline {
+            continue;
+        }
+        let input = aimed(project, &target)?;
+        let (first, end) = shown_span(input.timeline, input.clip);
+        if range.is_some_and(|(from, to)| end <= from || first >= to) {
+            continue;
+        }
+        let Some(parts) = hooks.parts() else {
+            return Err(JobFailure::new("failed", "depth processing is unavailable"));
+        };
+        parts.jobs.ask_and_wait(asker, params, cancel)?;
+    }
+    Ok(())
 }
 
 /// The series that a job of `params` makes, by media id (video spec §7.9): of a `depth`, its
@@ -2174,8 +2271,18 @@ fn decided(item: Item, wanted: Wanted, ask: impl FnOnce(), wait: impl FnOnce() -
 
 /// Wait for the job `job` as the desktop's, on the thread of an export (video spec §10.6); then
 /// what the series `id` holds of `frame`. Why it could not be made is logged.
-fn waited_for(parts: &VideoParts, job: Value, id: &SeriesId, frame: i64) -> Item {
-    if let Err(failure) = parts.jobs.ask_and_wait(Kind::Desktop, job, &Cancel::new()) {
+fn waited_for(hooks: &Hooks, parts: &VideoParts, job: Value, id: &SeriesId, frame: i64) -> Item {
+    let wait = |cancel: &Cancel| parts.jobs.ask_and_wait(Kind::Desktop, job, cancel);
+    let result = if let Some(cancelled) = &hooks.cancelled {
+        crate::render::waiting(cancelled, wait)
+    } else {
+        wait(&Cancel::new())
+    };
+    if let Err(failure) = result {
+        crate::video_ai::draw::record_failure(format!(
+            "{} frame {frame}: {}",
+            id.kind, failure.message
+        ));
         log(
             "depth_not_made",
             &json!({"kind": id.kind, "frame": frame, "reason": failure.reason, "message": failure.message}),
@@ -2192,14 +2299,20 @@ fn job_of(kind: &str, ask: &PlaneAsk<'_>) -> Value {
 
 /// The item of the frame that `ask` asks for of the series `id`, made by the job of `kind`
 /// (video spec §10.6): held; asked in a preview; waited for in an export.
-fn item_asked(parts: &VideoParts, ask: &PlaneAsk<'_>, kind: &str, id: &SeriesId) -> Item {
+fn item_asked(
+    hooks: &Hooks,
+    parts: &VideoParts,
+    ask: &PlaneAsk<'_>,
+    kind: &str,
+    id: &SeriesId,
+) -> Item {
     decided(
         item_of(&parts.stores, id, ask.frame),
         ask.wanted,
         || {
             parts.jobs.ask_own(job_of(kind, ask));
         },
-        || waited_for(parts, job_of(kind, ask), id, ask.frame),
+        || waited_for(hooks, parts, job_of(kind, ask), id, ask.frame),
     )
 }
 
@@ -2211,11 +2324,12 @@ pub fn depth_plane(hooks: &Hooks, ask: &PlaneAsk<'_>, quality: Quality) -> Found
     let Some(parts) = hooks.parts() else {
         return Found::Pending;
     };
-    depth_plane_with(&parts, parts.ai.as_ref(), ask, quality)
+    depth_plane_with(hooks, &parts, parts.ai.as_ref(), ask, quality)
 }
 
 /// [`depth_plane`] of the parts `parts` and the models of `models`.
 fn depth_plane_with(
+    hooks: &Hooks,
     parts: &VideoParts,
     models: &dyn Models,
     ask: &PlaneAsk<'_>,
@@ -2230,7 +2344,7 @@ fn depth_plane_with(
     if let Some(plane) = planes::kept(plane_id) {
         return Found::Ready(plane);
     }
-    match item_asked(parts, ask, DEPTH, &id) {
+    match item_asked(hooks, parts, ask, DEPTH, &id) {
         Item::Held(bytes) => depth_item(&bytes).map_or(Found::Off, |item| {
             let plane = Arc::new(depth_bitmap(&item, &finish, plane_id));
             planes::keep(&plane);
@@ -2249,11 +2363,12 @@ pub fn normals_plane(hooks: &Hooks, ask: &PlaneAsk<'_>, relight: &Relight) -> Fo
     let Some(parts) = hooks.parts() else {
         return Found::Pending;
     };
-    normals_plane_with(&parts, parts.ai.as_ref(), ask, relight)
+    normals_plane_with(hooks, &parts, parts.ai.as_ref(), ask, relight)
 }
 
 /// [`normals_plane`] of the parts `parts` and the models of `models`.
 fn normals_plane_with(
+    hooks: &Hooks,
     parts: &VideoParts,
     models: &dyn Models,
     ask: &PlaneAsk<'_>,
@@ -2267,7 +2382,7 @@ fn normals_plane_with(
     if let Some(plane) = planes::kept(plane_id) {
         return Found::Ready(plane);
     }
-    match item_asked(parts, ask, NORMALS, &id) {
+    match item_asked(hooks, parts, ask, NORMALS, &id) {
         Item::Held(bytes) => normals_item(&bytes).map_or(Found::Off, |item| {
             let plane = Arc::new(normals_bitmap(&item, plane_id));
             planes::keep(&plane);

@@ -309,6 +309,9 @@ impl LensPass {
                 window.width, window.height
             )));
         }
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let target = Target::preview(gpu, width, height)?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("clavilux lens window"),
@@ -398,6 +401,10 @@ impl LensPass {
             drawn.draw(0..3, 0..1);
         }
         queue.submit([encoder.finish()]);
+        let errors = [validation, internal, memory].map(|s| pollster::block_on(s.pop()));
+        if let Some(error) = errors.into_iter().flatten().next() {
+            return Err(ComposeError::Target(format!("lens correction: {error}")));
+        }
         target.read_floats()
     }
 }

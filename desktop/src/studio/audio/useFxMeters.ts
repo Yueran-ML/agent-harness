@@ -8,7 +8,7 @@ const bridges = new WeakMap<object, Map<string, Poll>>();
 /** Visible panels share one bounded poll; the last unmount releases it and late replies. */
 function subscribe(props: ProcessorProps, listener: Listener) {
   let polls = bridges.get(props.bridge); if (!polls) { polls = new Map(); bridges.set(props.bridge, polls); }
-  const key = `${props.session}/${props.timeline.id}/${props.revision}`;
+  const key = `${props.session}/${props.timeline.id}`;
   let poll = polls.get(key);
   if (!poll) {
     let alive = true, timer: ReturnType<typeof setTimeout> | undefined;
@@ -29,6 +29,6 @@ function subscribe(props: ProcessorProps, listener: Listener) {
 }
 export function useFxMeters(props: ProcessorProps) {
   const [value, setValue] = useState<FxMeters | null>(null);
-  useEffect(() => { setValue(null); return subscribe(props, setValue); }, [props.bridge, props.session, props.timeline.id, props.revision]);
+  useEffect(() => { setValue(null); return subscribe(props, setValue); }, [props.bridge, props.session, props.timeline.id]);
   return value;
 }

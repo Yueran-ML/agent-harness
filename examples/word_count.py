@@ -12,6 +12,11 @@ and from the root of the repository, with Python told where the module is::
 
     PYTHONPATH=examples uv run clavilux run --patch word_count.yml "Count the words in README.md."
 
+In PowerShell::
+
+    $env:PYTHONPATH = "examples"
+    uv run clavilux run --patch word_count.yml "Count the words in README.md."
+
 The tool reaches the file through the seam of the file system, the way the tools that come
 with Clavilux do. So the permissions decide whether a call may go ahead, a path that leads
 out of the working directory is asked about, and what is read is the file that the decision

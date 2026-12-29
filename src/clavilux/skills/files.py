@@ -360,4 +360,4 @@ def roots(
         found.append(Root(user, "user, .agents", own=True))
     found.extend(Root(path, "extra", own=True) for path in extra)
     found.extend(Root(path, "built in", own=True) for path in packaged)
-    return tuple(found)
+    return tuple(sorted(found, key=lambda root: not root.own))

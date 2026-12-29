@@ -15,6 +15,7 @@ export interface DeliverSnapshot {
   session: number | null;
   /** The queue; null until the engine has answered. */
   queue: RenderQueue | null;
+  following?: readonly string[];
   /** What the export of each job that renders told last, by the id of its job. */
   progress: ReadonlyMap<string, RenderQueueProgress>;
   presets: readonly RenderPreset[];
@@ -33,6 +34,13 @@ export class Deliver {
   private readonly listeners = new Set<() => void>();
   /** Counts the listings asked for: an answer to one that another followed is not taken. */
   private asked = 0;
+  private following = new Set<string>();
+
+  /** Runs are snapshots. Save explicit follow-up choices in this session even when Deliver is hidden. */
+  follow(jobs: readonly string[]) {
+    this.following = new Set(jobs);
+    this.set({ following: [...this.following] });
+  }
 
   constructor(private readonly bridge: Pick<EngineBridge, 'call' | 'onEvent'>) {
     bridge.onEvent(event => this.heard(event));
@@ -86,12 +94,18 @@ export class Deliver {
   private heard(event: EngineEvent): void {
     if (event.kind === 'opened') {
       // The serial of a queue counts from the start of its engine: that of another engine is no later than this one's.
-      if (this.snapshot.session !== event.session) this.set({ ...EMPTY, session: event.session });
+      if (this.snapshot.session !== event.session) {
+        this.following.clear();
+        this.set({ ...EMPTY, session: event.session });
+      }
       void this.refresh(event.session);
       return;
     }
     if (event.kind === 'exited') {
-      if (this.snapshot.session === event.session) this.set({ progress: new Map() });
+      if (this.snapshot.session === event.session) {
+        this.following.clear();
+        this.set({ progress: new Map(), following: [] });
+      }
       return;
     }
     if (event.kind !== 'notification' || (this.snapshot.session !== null && event.session !== this.snapshot.session)) return;
@@ -101,7 +115,16 @@ export class Deliver {
       // What a job told while it rendered is kept only while it renders: its table says how it ended.
       const rendering = new Set(queue.jobs.filter(job => job.status === 'rendering').map(job => job.id));
       const progress = new Map([...this.snapshot.progress].filter(([job]) => rendering.has(job)));
-      this.set({ queue, progress });
+      const wasRunning = this.snapshot.queue?.running;
+      for (const id of queue.run ?? []) this.following.delete(id);
+      this.set({ queue, progress, session: event.session, following: [...this.following] });
+      if (wasRunning && !queue.running && this.following.size) {
+        const jobs = queue.jobs.filter(job => job.status === 'queued' && this.following.has(job.id)).map(job => job.id);
+        this.follow([]);
+        if (jobs.length) void callEngine(this.bridge, 'render.queue.start', { jobs }, { expectedSession: event.session }).catch(error => {
+          if (this.snapshot.session === event.session) this.set({ problem: error instanceof Error ? error.message : String(error) });
+        });
+      }
     } else if (event.method === 'render.queue.progress' && isObject(event.params) && typeof event.params.job === 'string') {
       const step = event.params as unknown as RenderQueueProgress;
       const progress = new Map(this.snapshot.progress);

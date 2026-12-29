@@ -112,10 +112,10 @@ fn clear(stores: &Stores, project: &Project, params: Option<&RawValue>) -> Resul
         .as_deref()
         .map(|media| digest_of(project, media))
         .transpose()?;
-    let bytes = stores
-        .clear(kind, digest.as_deref())
+    let (bytes, skipped) = stores
+        .clear_available(kind, digest.as_deref())
         .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
-    Ok(json!({ "bytes": bytes }))
+    Ok(json!({ "bytes": bytes, "skipped": skipped }))
 }
 
 /// The kind of series asked for, where it is one (§6.3).
@@ -209,7 +209,7 @@ mod tests {
         let project = Project::sample();
         assert_eq!(
             clear(&stores, &project, None).unwrap(),
-            json!({ "bytes": 0 })
+            json!({ "bytes": 0, "skipped": 0 })
         );
         for refused in [
             r#"{"what": "all"}"#,

@@ -1,7 +1,7 @@
 /**
  * The class of the sound of media as the page sets it (spec of the video AI round, §13.4 and §17.6; Reference Manual 20,
  * pp. 413–415): the five categories in the order that DaVinci Resolve names them, a category set by hand (its labels kept, what
- * told it `manual`, which a later Audio Classification leaves as it is), and Clear Classification of the media chosen
+ * told it `manual`, which a later Audio Classification leaves as it is), and Clear Classification of the selected media
  * (`set_media_ai {sound: null}` of each, one step).
  */
 import type { Media, Op, Project } from '../engine';

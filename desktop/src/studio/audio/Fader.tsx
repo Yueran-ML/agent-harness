@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useFairlightText } from '../fairlight/words';
 import { contextClick } from '../clicks';
 import { wheelSteps, wheelTurn } from '../wheel';
 import { clamp, dbToPosition, positionToDb, FADER_GAIN } from './taper';
@@ -15,6 +16,7 @@ interface Props {
 }
 /** RM20 pp.3688,3886: only the cap drags, reset at unity, fine drag and wheel (C-F1–4). */
 export function Fader(props: Props) {
+  const t = useFairlightText();
   const { label, value, disabled, readOnly, hasLane, onStart, onChange, onEnd, onCancel, onCommit } = props;
   const contribution = props.displayOffset ?? 0;
   const offset = Number.isFinite(contribution) ? contribution : 0;
@@ -22,7 +24,7 @@ export function Fader(props: Props) {
   const now = useRef(props); now.current = props;
   const well = useRef<HTMLDivElement>(null);
   const cap = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ y: number; db: number; offset: number; height: number } | null>(null);
+  const drag = useRef<{ moved: boolean; y: number; db: number; offset: number; height: number } | null>(null);
   const wheel = useRef<{ value: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   // What the wheel has turned that is no step yet, on macOS (`wheelSteps`).
   const wheelRest = useRef(0);
@@ -77,9 +79,11 @@ export function Fader(props: Props) {
     settled.current = false;
     setText(formatDb(displayed)); setEditing(true);
   };
-  const finish = () => { if (drag.current) { drag.current = null; onEnd(); } };
+  const finish = () => { if (drag.current) { if (!drag.current.moved) return cancel(); drag.current = null; onEnd(); } };
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const d = drag.current; if (!d) return;
+    if (!d.moved && Math.abs(d.y - event.clientY) < 3) return;
+    d.moved = true;
     const position = dbToPosition(d.db + offset) + (d.y - event.clientY) / d.height * (event.shiftKey ? .1 : 1);
     // Continue the shared taper's endpoint slopes for the requested delta. Each strip clamps
     // independently, so the grabbed cap reaching its stop does not stop the other selected caps.
@@ -101,9 +105,9 @@ export function Fader(props: Props) {
     if (event.target instanceof HTMLInputElement || event.nativeEvent.isComposing || event.keyCode === 229) event.stopPropagation();
     if (!event.nativeEvent.isComposing && event.keyCode !== 229 && event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); settled.current = true; cancel(); setEditing(false); }
   }}>
-    {editing ? <input ref={input} aria-label={props.valueLabel ?? `${label} value`} value={text} onChange={event => setText(event.target.value)}
-      onBlur={() => { if (!settled.current) save(); settled.current = true; setEditing(false); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); save(); } }} />
-      : <button ref={valueButton} className="audio-fader-value" type="button" aria-label={props.valueLabel ?? `${label} value`} disabled={disabled || readOnly}
+    {editing ? <input ref={input} aria-label={props.valueLabel ?? (label + ' · ' + t('Fader value'))} value={text} onChange={event => setText(event.target.value)}
+      onBlur={() => { if (!settled.current) save(); settled.current = true; setEditing(false); }} onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); save(); } }} />
+      : <button ref={valueButton} className="audio-fader-value" type="button" aria-label={props.valueLabel ?? (label + ' · ' + t('Fader value'))} disabled={disabled || readOnly}
         onDoubleClick={event => editValue(event.currentTarget, event)}
         onKeyDown={event => { if (!event.nativeEvent.isComposing && ['Enter', 'F2'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); editValue(event.currentTarget, event); } }}>{formatDb(displayed)}</button>}
     <div ref={well} className="audio-fader-well">
@@ -136,7 +140,7 @@ export function Fader(props: Props) {
           // original group snapshot/undo. Do not end the async owner then try to restart it.
           if (!continuing && !onStart(event)) return;
           const db = continuing ? clamp(burst.value, ...FADER_GAIN) : value;
-          drag.current = { y: event.clientY, db, offset: (continuing ? burst.value - db : 0) + (db + offset - clamp(db + offset, ...FADER_GAIN)), height: well.current?.getBoundingClientRect().height || 160 };
+          drag.current = { y: event.clientY, moved: continuing, db, offset: (continuing ? burst.value - db : 0) + (db + offset - clamp(db + offset, ...FADER_GAIN)), height: well.current?.getBoundingClientRect().height || 160 };
           event.currentTarget.setPointerCapture?.(event.pointerId);
         }} onPointerMove={move} onPointerUp={event => { finish(); event.currentTarget.releasePointerCapture?.(event.pointerId); }} onPointerCancel={cancel}
         onLostPointerCapture={() => { if (drag.current) cancel(); }}

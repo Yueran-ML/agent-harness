@@ -7,7 +7,7 @@ const SIDE = 300;
 /** The nits of a tick as it is labelled: 0.01, 1, 100, 1000, 10000. */
 const tick = (nits: number) => nits >= 1 ? String(Math.round(nits)) : String(nits);
 
-/** The statistics that the curves are made of: those of the scene where the film would carry them and they were measured, else the frame's. */
+/** The statistics that the curves are made of: those of the scene where the video would carry them and they were measured, else the frame's. */
 export function basisStatistics(preview: HdrPreview): HdrStatistics {
   return preview.basis === 'scene' && preview.scene.statistics ? preview.scene.statistics : preview.statistics;
 }

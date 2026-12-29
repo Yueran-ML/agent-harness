@@ -48,12 +48,16 @@ export function dropEffectOf(allowed: string): 'copy' | 'move' | 'link' {
  * leaves the other out.
  */
 export function dropMedia(timeline: Timeline, revision: number, media: readonly Media[], ids: readonly string[], track: string, targets: Targets, at: number,
-  mode: DropMode = { insert: false, picture: true, sound: true }): Transaction | null {
+  mode: DropMode = { insert: false, picture: true, sound: true }, nested: string | null = null): Transaction | null {
   const destination = timeline.tracks.find(item => item.id === track);
-  if (!destination || destination.locked || destination.kind === 'subtitle' || !ids.length) return null;
+  if (!destination || destination.locked || destination.kind === 'subtitle' || (!ids.length && !nested)) return null;
   const both = destination.kind === 'video' ? { video_track: track, audio_track: targets.audio_track ?? null } : { video_track: targets.video_track ?? null, audio_track: track };
   const routing = { video_track: mode.picture ? both.video_track : null, audio_track: mode.sound ? both.audio_track : null };
   if (routing.video_track === null && routing.audio_track === null) return null;
+  if (nested) {
+    if (timeline.id === nested || timeline.multicam) return null;
+    return { revision, ops: [{ edit: mode.insert ? 'insert' : 'overwrite', timeline: timeline.id, source: { kind: 'nested', timeline: nested }, at, ...routing }] };
+  }
   const ops: Edit[] = [];
   for (const id of ids) {
     const item = media.find(item => item.id === id);

@@ -49,7 +49,7 @@ import sqlite3
 import tempfile
 import unicodedata
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
@@ -277,7 +277,11 @@ class AppleLibrary:
 
 
 def read_library(
-    path: Path | str, *, include_hidden: bool = False, people: bool = False
+    path: Path | str,
+    *,
+    include_hidden: bool = False,
+    people: bool = False,
+    scan: Callable[[int], None] | None = None,
 ) -> AppleLibrary:
     """Read a Photos library of Photos 5 or later (macOS 10.15 or later).
 
@@ -288,6 +292,7 @@ def read_library(
         path: The folder of the library, whose name ends in ``.photoslibrary``.
         include_hidden: Whether hidden photos and videos are read too.
         people: Whether the names of the people in them are read.
+        scan: Reports the number of assets scanned.
 
     Raises:
         AppleLibraryError: If the library cannot be read, with the reason.
@@ -303,7 +308,12 @@ def read_library(
                 model = schema.model_of(connection)
                 names = schema.schema_of(connection, model, people=people)
                 return _read(
-                    library, connection, names, include_hidden=include_hidden, people=people
+                    library,
+                    connection,
+                    names,
+                    include_hidden=include_hidden,
+                    people=people,
+                    scan=scan,
                 )
         except sqlite3.Error as error:
             raise AppleLibraryError(
@@ -356,6 +366,7 @@ def _read(
     *,
     include_hidden: bool,
     people: bool,
+    scan: Callable[[int], None] | None = None,
 ) -> AppleLibrary:
     known = _Known(
         library=library,
@@ -369,12 +380,19 @@ def _read(
     columns = _asset_columns(names)
     assets: dict[str, Asset] = {}
     left_out: list[LeftOut] = []
-    for values in connection.execute(_assets_query(names, columns, include_hidden)).fetchall():
+    count = 0
+    for count, values in enumerate(
+        connection.execute(_assets_query(names, columns, include_hidden)), 1
+    ):
+        if scan and count % 100 == 0:
+            scan(count)
         made = _asset(dict(zip((key for key, _ in columns), values, strict=True)), known)
         if isinstance(made, LeftOut):
             left_out.append(made)
         elif made is not None:
             assets.setdefault(made.uuid, made)
+    if scan:
+        scan(count)
     version = names.version
     return AppleLibrary(
         path=library,

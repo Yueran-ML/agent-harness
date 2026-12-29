@@ -1,3 +1,4 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useEffect, useRef, useState } from 'react';
 import { PortalMenu } from '../audio/PortalMenu';
 import { callEngine, type LanesOf, type Timeline, type Vca } from '../engine';
@@ -50,12 +51,12 @@ export function VcaAssignment({ context, of, selected = [] }: { context: Routing
     try { await callEngine(bridge,'transaction.apply',{revision,ops},{expectedSession:session});setOpen(false); }
     catch(error) { setProblem(failure(error)); } finally { setPending(false); }
   };
-  return <span className="vca-assignment"><button ref={trigger} type="button" disabled={strip?.locked || pending} aria-haspopup="menu" aria-expanded={open} aria-label={`VCA ${name ?? ''}`} onClick={()=>setOpen(!open)} onContextMenu={event=>{event.preventDefault();event.currentTarget.focus();setOpen(true);}}
+  return <span className="vca-assignment"><button ref={trigger} type="button" disabled={strip?.locked || pending} aria-haspopup="menu" aria-expanded={open} aria-label={`VCA ${name ?? ''}`} title={`VCA ${name ?? ''}`} onClick={()=>setOpen(!open)} onContextMenu={event=>{event.preventDefault();event.currentTarget.focus();setOpen(true);}}
     onKeyDown={event => { if (!event.nativeEvent.isComposing && ['ArrowDown', 'Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); setOpen(true); } }}>
     {owner?.vcas?.map(id=>existing.find(v=>v.id===id)?.name??id).join(', ') || t('No VCA')}</button>
     {open && <PortalMenu anchor={trigger} label={t('Assign VCA')} onClose={() => setOpen(false)}>
       <button type="button" role="menuitem" disabled={pending} onClick={event=>void apply(null,event)}>{t('No VCA')}</button>
-      {choices.map(vca=>{const trial=existing.includes(vca)?timeline:{...timeline,vcas:[...existing,vca]}, choice=vcaChoices(trial,of).find(c=>c.vca.id===vca.id)!;return <button type="button" role="menuitemcheckbox" key={vca.id} aria-checked={choice.assigned} disabled={pending||Boolean(choice.reason)} title={choice.reason??undefined} onClick={event=>void apply(vca,event)}>{vca.name}</button>;})}
-      <button type="button" onClick={()=>setOpen(false)}>{t('Cancel')}</button></PortalMenu>}{problem&&<span role="alert">{problem}</span>}
+      {choices.map(vca=>{const trial=existing.includes(vca)?timeline:{...timeline,vcas:[...existing,vca]}, choice=vcaChoices(trial,of).find(c=>c.vca.id===vca.id)!;return <button type="button" role="menuitemcheckbox" key={vca.id} aria-checked={choice.assigned} disabled={pending||Boolean(choice.reason)} title={choice.reason === 'vca_cycle' ? t('Routing cycle') : choice.reason === 'vca_depth' ? t('Maximum six routing levels') : choice.reason ? t('Duplicate VCA path') : undefined} onClick={event=>void apply(vca,event)}>{vca.name}</button>;})}
+      <button type="button" onClick={()=>setOpen(false)}>{t('Cancel')}</button></PortalMenu>}{problem&&<AudioProblem message={problem} />}
   </span>;
 }

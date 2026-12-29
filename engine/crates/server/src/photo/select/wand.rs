@@ -85,11 +85,20 @@ pub(super) fn selected(
         // A click off the photo finds nothing.
         return Ok(Plane::new(placement.picture.0, placement.picture.1, 0));
     };
-    let colours = if click.all_layers {
-        shown(drawer, project, photo, scale, grid)?
+    let key = drawer.wand_key(project, photo, grid, click.all_layers, click.layer)?;
+    let colours = if let Some((_, kept)) = drawer.wand.as_ref().filter(|(kept, _)| *kept == key) {
+        Arc::clone(kept)
     } else {
-        own(store, drawer, project, photo, placement, click.layer, scale)?
+        drawer.wand = None;
+        let made = Arc::new(if click.all_layers {
+            shown(drawer, project, photo, scale, grid)?
+        } else {
+            own(store, drawer, project, photo, placement, click.layer, scale)?
+        });
+        drawer.wand = Some((key, Arc::clone(&made)));
+        made
     };
+    super::check_owner()?;
     let found = region(
         &colours,
         seed,
@@ -98,6 +107,7 @@ pub(super) fn selected(
         click.antialias,
     );
     drop(colours);
+    super::check_owner()?;
     Ok(to_picture(&found, placement, scale, click.antialias))
 }
 
@@ -180,6 +190,7 @@ fn shown(
     let edge = geometry::TILE.min(most_texture(drawer));
     let mut colours = Plane::new(grid.0, grid.1, [0_u8; 4]);
     for area in areas(grid, edge) {
+        super::check_owner()?;
         let floats = drawer.draw_area(project, photo, scale, Output::Shown, area)?;
         put(&mut colours, area, &floats, |pixel| pixel.map(unit_byte));
     }
@@ -223,6 +234,7 @@ fn own(
     let grid = geometry::grid(placement.framing.output, scale);
     let mut colours = Plane::new(grid.0, grid.1, [0_u8; 4]);
     for block in blocks(grid, BLOCK) {
+        super::check_owner()?;
         let Some(on_picture) = placement.picture_rect(block, scale) else {
             continue;
         };

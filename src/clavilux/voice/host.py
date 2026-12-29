@@ -12,10 +12,14 @@ and the job of this process, so that it outlives it.
 """
 
 import codecs
+import os
+import shlex
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from clavilux.voice.settings import VoiceError
@@ -43,10 +47,6 @@ if sys.platform == "win32":  # pragma: windows only
     _HIDDEN: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW}
 else:  # pragma: posix only
     _HIDDEN: dict[str, Any] = {}
-
-
-_DETACHED: list["subprocess.Popen[Any]"] = []
-"""The detached commands that were started, while they run."""
 
 
 def platform_of(system: str = sys.platform) -> Platform:
@@ -141,6 +141,15 @@ class Runner(Protocol):
         ...
 
 
+def _command(argv: Sequence[str]) -> list[str]:
+    if sys.platform == "win32" and argv[0].lower() == "wsl.exe":
+        root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+        if not root.is_absolute():
+            raise OSError("Windows system directory is not an absolute path")
+        return [str(root / "System32" / "wsl.exe"), *argv[1:]]
+    return list(argv)
+
+
 class SystemRunner:
     """Runs commands on this machine, never in a window of their own."""
 
@@ -155,7 +164,7 @@ class SystemRunner:
         """See :meth:`Runner.run`."""
         try:
             done = subprocess.run(
-                list(argv),
+                _command(argv),
                 input=input,
                 capture_output=True,
                 timeout=timeout,
@@ -177,9 +186,30 @@ class SystemRunner:
         env: Mapping[str, str] | None = None,
     ) -> Lines:
         """See :meth:`Runner.lines`."""
+        command = _command(argv)
+        if input is None:
+            # Keep stdin open as a lifetime signal even across the Windows/WSL boundary.
+            # Stop just this install's process group when the owning process exits.
+            command[-1] = (
+                "setsid bash -c "
+                + shlex.quote(command[-1])
+                + """ </dev/null &
+job=$!
+trap 'kill -TERM -- "-$job" 2>/dev/null || true' HUP TERM INT
+while kill -0 "$job" 2>/dev/null; do
+    read -r -t 0.4 || {
+        if [ "$?" -le 128 ]; then
+            kill -TERM -- "-$job" 2>/dev/null || true
+            break
+        fi
+    }
+done
+wait "$job"
+"""
+            )
         process = subprocess.Popen(
-            list(argv),
-            stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+            command,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             env=None if env is None else dict(env),
@@ -197,9 +227,13 @@ class SystemRunner:
                     yield raw.decode("utf-8", errors="replace").rstrip("\r\n")
 
         def stop() -> None:
-            if process.poll() is None:
+            if process.stdin is not None:
+                process.stdin.close()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
                 process.kill()
-            process.wait()
+                process.wait()
             if process.stdout is not None:
                 process.stdout.close()
 
@@ -209,18 +243,17 @@ class SystemRunner:
         """See :meth:`Runner.detached`."""
 
         def started(**apart: Any) -> None:
-            # Kept, so that it is not told of as a process that was let go while it runs.
-            _DETACHED[:] = [one for one in _DETACHED if one.poll() is None]
-            _DETACHED.append(
-                subprocess.Popen(
-                    list(argv),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    env=None if env is None else dict(env),
-                    **apart,
-                )
+            child = subprocess.Popen(
+                _command(argv),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=None if env is None else dict(env),
+                **apart,
             )
+            # Collect each exit even if no more commands are launched. The daemon
+            # lets the server outlive this process without delaying shutdown.
+            threading.Thread(target=child.wait, daemon=True, name="voice-wait").start()
 
         if sys.platform == "win32":  # pragma: windows only
             flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW

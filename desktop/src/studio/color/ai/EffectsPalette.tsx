@@ -62,7 +62,7 @@ function Library({ effect, disabled, onPut }: { effect: NodeEffect | null; disab
         {category.kinds.map((kind) => {
           const on = effect?.kind === kind;
           return <li key={kind}>
-            <button type="button" className="effects-item" aria-pressed={on} disabled={disabled} onClick={() => onPut(kind)} data-effect={kind}
+            <button type="button" className="color-effects-item" aria-pressed={on} disabled={disabled} onClick={() => onPut(kind)} data-effect={kind}
               data-test={`effects-item-${kind}`}>
               <span className="effects-item-name">{labels[EFFECT_NAMES[kind]]}</span>
               <span className="caption">{hints[EFFECT_ABOUT[kind]]}</span>

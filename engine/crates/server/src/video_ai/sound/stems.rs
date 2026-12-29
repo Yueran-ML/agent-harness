@@ -158,7 +158,14 @@ fn frames_of(media: &Media) -> i64 {
 
 /// The failure of a job whose derived cache could not be read or written.
 fn stored(error: &StoreError) -> JobFailure {
-    JobFailure::new("failed", error.to_string())
+    JobFailure::new(
+        if matches!(error, StoreError::Full) {
+            "disk_space"
+        } else {
+            "failed"
+        },
+        error.to_string(),
+    )
 }
 
 /// What a job gives once it has made what its series lacked: no change, and the blocks held.
@@ -201,7 +208,47 @@ pub(super) fn of_project(
         channels: usize::from(asked.channels),
         length: frames_of(media),
     };
-    if making.lacking(&series.done()).is_empty() {
+    let export = params
+        .get("export_range")
+        .and_then(|range| Some((range[0].as_str()?, range[1].as_i64()?, range[2].as_i64()?)));
+    let mut preferred = Ranges::new();
+    if let Some(audio) = media.facts.audio.as_ref() {
+        for timeline in &project.timelines {
+            let (from, to) = match export {
+                Some((id, from, to)) if id == timeline.id => (from, to),
+                Some(_) => continue,
+                None => (i64::MIN, i64::MAX),
+            };
+            for piece in clavilux_model::resolve::sources_between(timeline, project, from, to) {
+                if piece.media != media.id {
+                    continue;
+                }
+                let start = i128::from(piece.source_start) * i128::from(RATE)
+                    / i128::from(audio.rate.max(1));
+                let duration = i128::from(piece.to - piece.from)
+                    * i128::from(RATE)
+                    * i128::from(piece.speed.0)
+                    / (i128::from(timeline.sample_rate) * i128::from(piece.speed.1.max(1)));
+                let end = if piece.reverse {
+                    start - duration
+                } else {
+                    start + duration
+                };
+                // Include a second on either side, for the overlap between pieces.
+                let first = (start.min(end) - i128::from(SECOND)).max(0) / i128::from(PIECE);
+                let last = (start.max(end) + i128::from(SECOND)).max(0) / i128::from(PIECE);
+                preferred.add(
+                    i64::try_from(first).unwrap_or(i64::MAX),
+                    i64::try_from(last).unwrap_or(i64::MAX),
+                );
+            }
+        }
+    }
+    if making
+        .lacking(&series.done())
+        .iter()
+        .all(|&piece| export.is_some() && !preferred.contains(piece))
+    {
         return Ok(outcome(&series));
     }
     let sound = media_io::Sound::open(media, RATE, asked.channels)
@@ -216,6 +263,8 @@ pub(super) fn of_project(
         channels: making.channels,
     };
     let mut watching = Watching {
+        preferred,
+        export: export.is_some(),
         context,
         told: None,
     };
@@ -315,6 +364,7 @@ trait Processing {
 
 /// What a job is told by, and tells: whether it is to stop now, and how far it is.
 trait Watched {
+    fn prioritize(&self, _pieces: &mut Vec<i64>) {}
     /// Why the job is to stop before its next piece (cancelled; or an engine's own that is to give
     /// way); none where it goes on.
     fn stopped(&mut self) -> Option<JobFailure>;
@@ -390,12 +440,22 @@ impl Processing for Models<'_> {
 /// The job as the queue runs it: its cancel, whether it is to give way, and its progress, told at
 /// most every [`TELL_EVERY`].
 struct Watching<'c, 'a> {
+    preferred: Ranges,
+    export: bool,
     context: &'c mut VideoJobContext<'a>,
     /// When it was last told.
     told: Option<Instant>,
 }
 
 impl Watched for Watching<'_, '_> {
+    fn prioritize(&self, pieces: &mut Vec<i64>) {
+        if self.export {
+            pieces.retain(|piece| self.preferred.contains(*piece));
+        } else {
+            pieces.sort_by_key(|piece| !self.preferred.contains(*piece));
+        }
+    }
+
     fn stopped(&mut self) -> Option<JobFailure> {
         if self.context.cancelled() {
             Some(JobFailure::new("cancelled", "the job was cancelled"))
@@ -587,7 +647,8 @@ impl Making {
         last: &mut Option<Made>,
     ) -> Result<(), JobFailure> {
         let held = series.done();
-        let pieces = self.lacking(&held);
+        let mut pieces = self.lacking(&held);
+        watched.prioritize(&mut pieces);
         let mut done = held.clone();
         watched.tell(0.0, &done);
         for (at, &piece) in pieces.iter().enumerate() {

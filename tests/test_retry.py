@@ -241,5 +241,5 @@ async def test_a_service_wait_above_the_ceiling_ends_without_retrying(harness: H
     assert retries(agent.session) == []
     assert len(harness.model.requests) == 1
     assert agent.session.events[-1].data == TurnEndEvent(
-        turn=1, reason="error", detail="RATE_LIMIT: tomorrow", code="RATE_LIMIT"
+        turn=1, reason="error", detail="RATE_LIMIT: tomorrow Retry in 1 second.", code="RATE_LIMIT"
     )

@@ -23,7 +23,9 @@ export function PetSettings() {
     const load = () => { void bridge.pets().then(setChoices).catch(() => {}); };
     load();
     // The pet may be hidden from its own menu.
-    return bridge.onPet(load);
+    const off = bridge.onPet(load);
+    window.addEventListener('focus', load);
+    return () => { off(); window.removeEventListener('focus', load); };
   }, [bridge]);
   if (!bridge || choices === null) return null;
 
@@ -51,7 +53,7 @@ export function PetSettings() {
     </div>
     {choices.pets.length === 0 ? <p className="caption" data-tone="warn">{words.hint.pet.none}</p>
       : <div className="setting-row" role="radiogroup" aria-label={words.label.pet.choose} data-test="pet-choices">
-        {choices.pets.map(pet => <label key={pet.key} className="check" title={pet.description}>
+        {choices.pets.map(pet => <label key={pet.key} className="check" title={pet.origin === 'builtin' ? (words.hint.petDescription as Record<string, string>)[pet.key.slice('builtin/'.length)] ?? pet.description : pet.description}>
           <input type="radio" name="pet" checked={choices.chosen === pet.key} onChange={() => void change({ chosen: pet.key })} />
           {nameOf(pet)}
         </label>)}
@@ -64,6 +66,9 @@ export function PetSettings() {
       </button>
     </div>
     <p className="caption">{words.hint.pet.own}</p>
-    {failed && <p className="caption" data-tone="warn" role="alert">{failed}</p>}
+    {choices.rejected?.map(pet => <p key={pet.name} className="caption" data-tone="warn">
+      {words.hint.invalidPet} {pet.name} · {pet.reason}
+    </p>)}
+    {failed && <p className="caption" data-tone="warn" role="alert">{words.hint.requestFailed} {failed}</p>}
   </section>;
 }

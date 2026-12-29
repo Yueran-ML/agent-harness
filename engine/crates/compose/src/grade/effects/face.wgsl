@@ -213,7 +213,10 @@ fn face_refine(
         var white_teeth = face_saturated(refined, -0.7 * shadow_teeth.z);
         white_teeth.b = white_teeth.b + 0.04 * shadow_teeth.z;
         white_teeth = face_bent(white_teeth, 1.0 / (1.0 + 0.6 * shadow_teeth.w));
-        refined = mix(refined, white_teeth, teeth);
+        let bright = smoothstep(0.15, 0.35, face_luma(colour));
+        let red = colour.r - max(colour.g, colour.b);
+        let neutral = 1.0 - smoothstep(0.04, 0.18, red);
+        refined = mix(refined, white_teeth, teeth * bright * neutral);
     }
     // Blush, forehead, cheeks and chin: the hue and the colour of each region of the skin.
     if (blush_forehead.x + blush_forehead.y > 0.0) {

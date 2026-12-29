@@ -680,7 +680,7 @@ fn counted(
     frame: i64,
     height: u32,
 ) -> Result<(Histogram, (u32, u32)), Fault> {
-    let drawn = probe.draw_small(project, timeline, frame, None, height)?;
+    let (drawn, _) = probe.draw_small(project, timeline, frame, None, height)?;
     let floats = drawn
         .target
         .read_floats()
@@ -708,7 +708,7 @@ struct SceneFound {
 
 /// The statistics of the scene measured last, for the requests that follow the playhead
 /// through it.
-static KEPT: Mutex<Option<(SceneKey, SceneFound)>> = Mutex::new(None);
+static KEPT: Mutex<Vec<(SceneKey, SceneFound)>> = Mutex::new(Vec::new());
 
 /// The statistics of a scene: kept from the request before where it asked for the same scene,
 /// else of its frames drawn and counted together ([`scene_frames`]).
@@ -716,12 +716,13 @@ fn scene_statistics(
     probe: &Probe,
     project: &Arc<Project>,
     key: SceneKey,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<SceneFound, Fault> {
     let before = KEPT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .filter(|(of, _)| *of == key)
+        .iter()
+        .find(|(of, _)| *of == key)
         .map(|(_, found)| *found);
     if let Some(found) = before {
         return Ok(found);
@@ -729,6 +730,11 @@ fn scene_statistics(
     let frames = scene_frames(key.scene);
     let mut sum = Histogram::empty();
     for frame in &frames {
+        if cancelled() {
+            return Err(
+                Fault::params("HDR preview cancelled").with_data(json!({"reason":"cancelled"}))
+            );
+        }
         let (histogram, _) = counted(probe, project, &key.timeline, *frame, key.height)?;
         sum.add(&histogram);
     }
@@ -738,7 +744,11 @@ fn scene_statistics(
         statistics,
         drawn: frames.len(),
     };
-    *KEPT.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, found));
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept.len() >= 8 {
+        kept.remove(0);
+    }
+    kept.push((key, found));
     Ok(found)
 }
 
@@ -860,11 +870,22 @@ fn answer(request: &Request, measured: &Measured, mastering: f64) -> Value {
 /// output is not of PQ (`-32602`, `{"reason": "hdr", "field": "hdr"}`, as `render.start`
 /// refuses `hdr`); the timeline is not there (`missing`) or has no such frame
 /// (`out_of_range`); or a frame cannot be drawn or read (`-32004`, `draw`).
+#[cfg(test)]
 pub fn preview(
     probe: &Probe,
     held: &impl Snapshot,
     revision: u64,
     request: &Request,
+) -> Result<Value, Fault> {
+    preview_while(probe, held, revision, request, &|| false)
+}
+
+pub(crate) fn preview_while(
+    probe: &Probe,
+    held: &impl Snapshot,
+    revision: u64,
+    request: &Request,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Value, Fault> {
     let project = held.project();
     let output = managed::output_of_settings(&project.color).map_err(|message| {
@@ -918,7 +939,7 @@ pub fn preview(
             scene,
             height: request.height,
         };
-        Some(scene_statistics(probe, &shared, key)?)
+        Some(scene_statistics(probe, &shared, key, cancelled)?)
     } else {
         None
     };

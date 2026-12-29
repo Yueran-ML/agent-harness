@@ -217,9 +217,9 @@ describe('the pop-up menu of a segment', () => {
     ]);
     // The speeds of Change Speed, in hundredths of the speed of the source.
     fireEvent.click(screen.getByRole('menuitem', { name: 'Change Speed' }));
-    expect(within(screen.getByRole('menu', { name: 'Change Speed' })).getAllByRole('menuitem').map(each => each.getAttribute('aria-label'))).toEqual(CHANGE_SPEEDS.map(each => `${each}%`));
+    expect(within(screen.getByRole('menu', { name: 'Change Speed' })).getAllByRole('menuitemcheckbox').map(each => each.getAttribute('aria-label'))).toEqual(CHANGE_SPEEDS.map(each => `${each}%`));
     expect(CHANGE_SPEEDS).toEqual([10, 25, 50, 75, 100, 110, 150, 200, 400, 800]);
-    expect(screen.getByRole('menuitem', { name: '50%' }).hasAttribute('data-checked')).toBe(true);
+    expect(screen.getByRole('menuitemcheckbox', { name: '50%' }).hasAttribute('data-checked')).toBe(true);
     fireEvent.keyDown(screen.getByRole('menu', { name: 'Retime Controls' }), { key: 'Escape' });
     // The first segment has no speed point to clear and is at the speed of the source; a freeze has no way to turn.
     fireEvent.click(speeds()[0]);
@@ -252,7 +252,7 @@ describe('the pop-up menu of a segment', () => {
     await command(0, 'Reset Clip');
     fireEvent.click(speeds()[0]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Change Speed' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '150%' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '150%' }));
     await settle();
     expect(applied(call)).toEqual([
       edit({ edit: 'add_speed_point', at: 15, linked: true }),
@@ -279,7 +279,7 @@ describe('the pop-up menu of a segment', () => {
     // The first was refused: the sentence stays until the next edit goes.
     call.mockResolvedValueOnce(refusal('out_of_source'));
     await command(0, 'Reset Clip');
-    expect(screen.getByRole('alert').textContent).toContain('The chosen range extends beyond the source.');
+    expect(screen.getByRole('alert').textContent).toContain('The selected range extends beyond the source.');
     // The controls stay open, as they were.
     expect(told()).toEqual([[100, 'forward', 0, 20], [0, 'freeze', 20, 10], [-50, 'backward', 30, 30]]);
   });
@@ -434,7 +434,7 @@ describe('the handles of a speed point', () => {
     // c5 lies with it and plays as it does, and c6 is linked too and lies elsewhere: the one edit names the clip, and the engine takes c5 along.
     expect(applied(call)[0].ops).toEqual([setPoints(moved)]);
     await settle();
-    expect(screen.getByRole('alert').textContent).toContain('The chosen range extends beyond the source.');
+    expect(screen.getByRole('alert').textContent).toContain('The selected range extends beyond the source.');
     // The drag is over: the bar shows the clip as it is.
     fireEvent.pointerMove(lower, pointer(140));
     expect(tip()).toBeNull();

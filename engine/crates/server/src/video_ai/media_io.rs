@@ -509,9 +509,25 @@ fn held(value: f64) -> f32 {
 /// developed is black.
 #[must_use]
 pub fn coded(picture: &NativePicture) -> Plane<[f32; 4]> {
+    coded_range(picture, false)
+}
+
+/// Preserve superwhites and negative codes for frame interpolation.
+pub(super) fn coded_range(picture: &NativePicture, extended: bool) -> Plane<[f32; 4]> {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the interpolation model consumes finite code values in f32"
+    )]
+    let colour = |value: f64| {
+        if extended && value.is_finite() {
+            value as f32
+        } else {
+            held(value)
+        }
+    };
     if picture.format == PictureFormat::Mosaic {
         return match picture.developed() {
-            Ok(Some(developed)) => coded(&developed),
+            Ok(Some(developed)) => coded_range(&developed, extended),
             Ok(None) | Err(_) => Plane::new(picture.width, picture.height, BLACK),
         };
     }
@@ -531,9 +547,9 @@ pub fn coded(picture: &NativePicture) -> Plane<[f32; 4]> {
             for x in 0..picture.width {
                 let [red, green, blue, _] = picture.rgba(x, y);
                 pixels.push([
-                    held(value(red)),
-                    held(value(green)),
-                    held(value(blue)),
+                    colour(value(red)),
+                    colour(value(green)),
+                    colour(value(blue)),
                     held(picture.alpha_at(x, y)),
                 ]);
             }
@@ -546,9 +562,9 @@ pub fn coded(picture: &NativePicture) -> Plane<[f32; 4]> {
             for x in 0..picture.width {
                 let [luma, toward_blue, toward_red] = codes.at(x, y);
                 pixels.push([
-                    held(luma + red_weight * toward_red),
-                    held(luma - blue_green * toward_blue - red_green * toward_red),
-                    held(luma + blue_weight * toward_blue),
+                    colour(luma + red_weight * toward_red),
+                    colour(luma - blue_green * toward_blue - red_green * toward_red),
+                    colour(luma + blue_weight * toward_blue),
                     held(picture.alpha_at(x, y)),
                 ]);
             }
@@ -663,6 +679,7 @@ impl Codes<'_> {
 /// it is).
 pub struct Sound {
     reader: SoundReader,
+    mix: usize,
     rate: u32,
     duration_us: i64,
     /// The path of the media, for what is told where it cannot be read.
@@ -687,7 +704,26 @@ impl Sound {
     /// # Errors
     /// The rate or the channels are 0 (`-32602`); the media has no sound (`-32002`,
     /// `no_streams`); or its file cannot be opened (`-32002`, `unreadable`).
+    pub fn speech(media: &Media, rate: u32) -> Result<Sound, Fault> {
+        let layout = Layout::speech(media);
+        let mix = match &layout {
+            Layout::Auto(_) => 1,
+            Layout::Mapped(lanes) => lanes.len(),
+        };
+        Self::with_layout(media, rate, 1, &layout, mix)
+    }
+
     pub fn open(media: &Media, rate: u32, channels: u16) -> Result<Sound, Fault> {
+        Self::with_layout(media, rate, channels, &Layout::Auto(channels), 1)
+    }
+
+    fn with_layout(
+        media: &Media,
+        rate: u32,
+        channels: u16,
+        layout: &Layout,
+        mix: usize,
+    ) -> Result<Sound, Fault> {
         if rate == 0 || channels == 0 {
             return Err(Fault::params(
                 "the sound given to a model has a rate and at least one channel",
@@ -700,10 +736,11 @@ impl Sound {
                 "the media has no sound",
             ));
         }
-        let reader = SoundReader::new(media, rate, &Layout::Auto(channels))
+        let reader = SoundReader::new(media, rate, layout)
             .map_err(|message| cannot_read(&media.path, "unreadable", &message))?;
         Ok(Sound {
             reader,
+            mix,
             rate,
             duration_us: micros_of(media.facts.duration),
             path: media.path.clone(),
@@ -719,9 +756,22 @@ impl Sound {
     pub fn read(&mut self, from_us: i64, to_us: i64) -> Result<Vec<f32>, Fault> {
         let from = sample_at(from_us, self.rate);
         let to = sample_at(to_us, self.rate).max(from);
-        self.reader
+        let samples = self
+            .reader
             .read(from..to)
-            .map_err(|message| cannot_read(&self.path, "read", &message))
+            .map_err(|message| cannot_read(&self.path, "read", &message))?;
+        if self.mix == 1 {
+            return Ok(samples);
+        }
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "channel counts are far below 2^24 for any audio layout"
+        )]
+        let lanes = self.mix as f32;
+        Ok(samples
+            .chunks_exact(self.mix)
+            .map(|frame| frame.iter().sum::<f32>() / lanes)
+            .collect())
     }
 
     /// How long the media lasts, in microseconds.

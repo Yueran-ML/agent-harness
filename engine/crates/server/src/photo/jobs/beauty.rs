@@ -181,7 +181,22 @@ struct Plan {
 /// # Errors
 /// A layer that it would change is locked (`layer_locked`).
 fn plan(look: &Look, analysis: &Analysis, hash: &Hash, asked: &Asked) -> Result<Plan, JobFailure> {
+    if let Some(ids) = &asked.faces {
+        if let Some(id) = ids
+            .iter()
+            .find(|id| !analysis.faces.iter().any(|f| &f.id == *id))
+        {
+            let known: Vec<_> = analysis.faces.iter().map(|face| &face.id).collect();
+            return Err(failure(
+                "params",
+                format!("unknown face {id}; available: {known:?}"),
+            ));
+        }
+    }
     let found = beauty_layer(look);
+    if found.is_some_and(|(_, layer, _)| !layer.visible) {
+        return Err(failure("layer_hidden", "show the beauty layer first"));
+    }
     if found.is_some_and(|(_, layer, _)| layer.locked) {
         return Err(locked("beauty"));
     }
@@ -198,15 +213,26 @@ fn plan(look: &Look, analysis: &Analysis, hash: &Hash, asked: &Asked) -> Result<
             ..fresh
         },
     };
-    let reshape = if asked.deform && shapes_the_face(asked.style, asked.strength) {
+    let reshape = if asked.deform
+        && (reshape_layer(look).is_some_and(|(_, _, reshape)| reshape.style.is_some())
+            || shapes_the_face(asked.style, asked.strength))
+    {
         Some(reshape_planned(look, analysis, hash, asked)?)
     } else {
         None
     };
     Ok(Plan {
+        until: found.map_or_else(
+            || {
+                clavilux_model::layers::placement(
+                    &look.layers,
+                    &LayerContent::Beauty(Box::new(beauty.content.clone())),
+                )
+            },
+            |(at, _, _)| at,
+        ),
         beauty,
         reshape,
-        until: found.map_or(0, |(at, _, _)| at),
     })
 }
 
@@ -221,6 +247,9 @@ fn reshape_planned(
     asked: &Asked,
 ) -> Result<Planned<Reshape>, JobFailure> {
     let found = reshape_layer(look);
+    if found.is_some_and(|(_, layer, _)| !layer.visible) {
+        return Err(failure("layer_hidden", "show the reshape layer first"));
+    }
     if found.is_some_and(|(_, layer, _)| layer.locked) {
         return Err(locked("reshape"));
     }

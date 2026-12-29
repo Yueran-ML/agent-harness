@@ -36,7 +36,7 @@ export function ViewerOptions({ bridge, color, run, comparisons = [] }: {
   const [menu, setMenu] = useState<Menu | null>(null);
   const close = useCallback(() => setMenu(null), []);
   const chosen = color.viewer_lut['3d'];
-  const open = (box: DOMRect) => setMenu({ x: box.left, y: box.bottom, label: labels.viewerOptions, items: [
+  const open = (box: DOMRect, anchor: HTMLElement) => setMenu({ anchor, x: box.left, y: box.bottom, label: labels.viewerOptions, items: [
     { id: 'display-hdr', label: labels.displayHdr, checked: viewer.hdr, run: () => viewer.set(!viewer.hdr) },
     { id: 'viewer-lut', label: labels.viewerLut, items: lutMenuItems(library, favorites, chosen, (name) => {
       if (name !== chosen) run([{ op: 'set_color_settings', settings: { viewer_lut: { '3d': name } } }]);
@@ -47,7 +47,7 @@ export function ViewerOptions({ bridge, color, run, comparisons = [] }: {
   return <>
     <button type="button" className="icon-btn" aria-label={labels.viewerOptions} aria-haspopup="menu" aria-expanded={menu !== null}
       title={off ? `${labels.viewerOptions}\n${onMac() ? words.hint.studio.settings.hdrOffMac : words.hint.studio.settings.hdrOff}` : labels.viewerOptions}
-      onClick={event => (menu ? close() : open(event.currentTarget.getBoundingClientRect()))} data-test="viewer-options"><Ellipsis size={14} /></button>
+      onClick={event => (menu ? close() : open(event.currentTarget.getBoundingClientRect(), event.currentTarget))} data-test="viewer-options"><Ellipsis size={14} /></button>
     {menu && <CoveringMenu menu={menu} onClose={close} />}
   </>;
 }

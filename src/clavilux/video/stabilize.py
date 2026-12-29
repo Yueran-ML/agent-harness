@@ -257,6 +257,8 @@ def _unmeasurable(project: Mapping[str, Any], clip: Mapping[str, Any]) -> str | 
     what = _sourceless(project, clip)
     if what is not None:
         return what
+    if _object(clip.get("source")).get("kind") in ("nested", "multicam"):
+        return "a nested or multicam clip. Stabilize the original source instead"
     media = _media_of(project, clip)
     if media is None:
         return "of media that the project does not have"

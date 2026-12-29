@@ -523,9 +523,10 @@ class Fiber:
                 self.config = plugin.config.model_validate({} if config is None else config)
             except Exception as error:
                 # Usually a ValidationError, but a validator may raise anything.
-                logger.error("plugin %r has an invalid config: %s", plugin.name, error)
                 self.error = error
                 self._broken = True
+                # The composition reports the source and field to the user once.
+                logger.debug("plugin %r has invalid settings", self.name)
 
     @property
     def name(self) -> str:

@@ -525,6 +525,59 @@ KINDS: dict[str, Kind] = {
         ),
         hands_on="mask",
     ),
+    "magic_mask": Kind(
+        told="a tracked object matte. Set the objects and track them in the Fusion inspector",
+        inputs=("input", "garbage_matte", "solid_matte", "mask"),
+        output=True,
+        hands_on="input",
+        settings={
+            "post_multiply": Flag("Post-multiply image", True),
+            "matte_blur": Plain("Matte blur", 0, 0, 100),
+            "erode": Plain("Erode/Dilate", 0, -100, 100),
+            "gamma": Plain("Gamma", 1, 0.1, 10),
+            "restore_fringe": Flag("Restore fringe", False),
+            "invert_matte": Flag("Invert matte", False),
+        },
+    ),
+    "depth_map": Kind(
+        told="depth as a matte, initially showing the depth map",
+        inputs=("input", "mask"),
+        output=True,
+        hands_on="input",
+        settings={
+            "quality": Choice("Quality", "better", ("faster", "better")),
+            "preview": Flag("Preview depth map", True),
+            "invert": Flag("Invert", False),
+            "far": Plain("Far", 0, 0, 1),
+            "near": Plain("Near", 1, 0, 1),
+            "gamma": Plain("Gamma", 1, 0.1, 10),
+        },
+    ),
+    "relight": Kind(
+        told="light the input, initially showing the light map",
+        inputs=("input", "normals", "mask"),
+        output=True,
+        hands_on="input",
+        settings={
+            "quality": Choice("Quality", "better", ("faster", "better")),
+            "preview": Flag("Preview light map", True),
+            "output_surface_map": Flag("Show normals", False),
+            "light": Choice("Light", "directional", ("directional", "point", "spot")),
+            "azimuth": Plain("Azimuth", 0, -180, 180),
+            "elevation": Plain("Elevation", 45, -90, 90),
+        },
+    ),
+    "object_removal": Kind(
+        told="fill an object matte from the background or a clean plate",
+        inputs=("input", "clean_plate", "matte", "mask"),
+        output=True,
+        hands_on="input",
+        settings={
+            "assume_no_motion": Flag("Assume no motion", False),
+            "show_mask": Flag("Show mask", False),
+            "grow": Plain("Grow", 4, 0, 100),
+        },
+    ),
     "blur": Kind(
         told="its input blurred; with a mask, within the mask alone",
         inputs=("input", "mask"),
@@ -1122,10 +1175,6 @@ def _pattern_told(place: int, pattern: Mapping[str, Any], clock: KeyClock) -> di
     return told
 
 
-_LONGEST_TOLD = 160
-"""How many characters of the text of a Text+ are told."""
-
-
 def _homographies_told(value: object, clock: KeyClock) -> Any:
     """The path of a Planar Tracker as it is told, which is not the path itself.
 
@@ -1170,10 +1219,9 @@ def _settings_told(kind: Kind, params: Mapping[str, Any], clock: KeyClock) -> di
             continue  # A center that follows nothing is told as its x and y alone.
         if isinstance(spec, Words):
             words = now if isinstance(now, str) else ""
-            cut = len(words) > _LONGEST_TOLD
-            told[path] = f"{words[:_LONGEST_TOLD]}... ({len(words)} characters)" if cut else words
+            told[path] = words
         elif isinstance(spec, Places):
-            told[path] = {"places": len(_items(now))}
+            told[path] = _items(now)
         elif isinstance(spec, Homographies):
             told[path] = _homographies_told(now, clock)
         elif isinstance(spec, PointList):
@@ -1262,6 +1310,9 @@ def summary(composition: Mapping[str, Any], clock: KeyClock) -> dict[str, Any]:
             if known.settings:
                 params = _object(one.get("params"))
                 item["settings"] = _settings_told(known, params, clock)
+                if kind in {"magic_mask", "depth_map", "relight", "object_removal"}:
+                    item["parameters"] = params
+                    item["editable"] = list(known.settings)
                 kinds[kind] = {path: _spec_told(spec) for path, spec in known.settings.items()}
                 notes = _notes(kind, params)
                 if notes:
@@ -2127,7 +2178,13 @@ def _removed(
             f'engine refuses it as in_use): set {{"center.follow": null}} on {who} first'
         )
     known = KINDS.get(str(target.get("kind")))
-    first = None if known is None else known.hands_on
+    if (
+        known is None
+        and bridge
+        and target.get("kind") not in {"magic_mask", "depth_map", "relight", "object_removal"}
+    ):
+        raise FusionError(f"cannot safely bypass unknown node {id}; disconnect explicitly first")
+    first = "input" if known is None else known.hands_on
     up = _into(composition).get((id, first)) if bridge and first is not None else None
     wired = (
         [
@@ -2230,6 +2287,12 @@ def _set(
         known = _kind_of(target).settings
         patch, points, patterns = _checked(kind, f"node {id}", now, settings)
         _parts_put(kind, now, patch)
+        if (
+            kind == "tracker"
+            and any(key.endswith(("pattern.x", "pattern.y")) for key in settings)
+            and any(_object(item).get("path") for item in _items(now.get("trackers")))
+        ):
+            said.append("Existing paths determine tracking positions. Clear the path to restart.")
         keyed = [
             path
             for path in patch
@@ -2513,6 +2576,7 @@ async def node(
         told["notes"] = list(said)
     try:
         told.update(_state(project, wrote[0], clip))
+        told.pop("settings_of", None)
     except FusionError:  # Another client may have taken the clip away meanwhile.
         told.update(timeline=wrote[0], clip=clip)
     return told
@@ -2773,6 +2837,8 @@ def _untrackable(project: Mapping[str, Any], clip: Mapping[str, Any]) -> str | N
     kind = source.get("kind")
     if kind in ("title", "color"):
         return "a title" if kind == "title" else "a colour"
+    if kind in ("nested", "multicam"):
+        return "a nested or multicam clip. Track its source timeline instead"
     named = source.get("media")
     media = next(
         (one for one in map(_object, _items(project.get("media"))) if one.get("id") == named),
@@ -3084,6 +3150,11 @@ async def track(
             f"of timeline {on['id']}; frame is a frame of the timeline"
         )
     key = clock.at(frame)
+    if planar and not params.get("path") and key != (params.get("reference") or 0):
+        raise FusionError(
+            f"Set the planar reference to timeline frame {frame} before tracking from it, "
+            "or omit frame to start at the existing reference."
+        )
     aim: dict[str, Any] = {"timeline": on["id"], "clip": clip, "node": node}
     if trackers is not None:
         aim["trackers"] = sorted(set(trackers))
@@ -3128,6 +3199,8 @@ async def track(
         ]
         return told
     waited = seconds if late else None
+    if isinstance(end.get("revision"), int):
+        told["revision"] = end["revision"]
     told.update(
         _plane_told(end, clock, waited) if planar else _ended_told(end, patterns, clock, waited)
     )
@@ -3404,7 +3477,14 @@ def _text_animated(
         if path.startswith("follower.") and "follower" in patch:
             _put(patch["follower"], path.removeprefix("follower."), {"keys": keys})
         else:
-            patch[path] = {"keys": _spliced(_at(now, path), keys)}
+            combined = _spliced(_at(now, path), keys)
+            kept = [_frame_of(key) for key in combined if key not in keys]
+            if kept:
+                said.append(
+                    f"Node {id}, {path} retains prior source-frame keys {kept}. "
+                    "Use video_fusion_keys clear before reapplying to replace them all."
+                )
+            patch[path] = {"keys": combined}
     changed = {path: value for path, value in patch.items() if _at(now, path) != value}
     if not changed:
         raise FusionError(
@@ -3484,6 +3564,8 @@ async def animate(
         clock = _clock(project, on, found)
         rate = Rate.model_validate(on["rate"])
         animation = _animation(preset, clip, clock, rate, at, length)
+        if animation.follower is not None and found.get("reverse"):
+            raise FusionError("Per-character animation needs a forward clip. Use a separate title.")
         said.clear()
         if node is None:
             ops = _text_added(place, composition, text or "", style, bool(outline), animation)

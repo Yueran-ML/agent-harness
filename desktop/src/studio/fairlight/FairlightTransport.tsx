@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRightToLine, FastForward, Play, Repeat, Rewind, Square, Volume2, VolumeX } from 'lucide-react';
 import type { EngineBridge } from '../../bridge';
+import { useWords } from '../../app/locale';
 import { keyOf } from '../../app/keys';
 import { shortcutOf } from '../../app/system';
 import { callEngine, type MonitorOutput } from '../engine';
@@ -36,27 +37,51 @@ function MonitorLevel({ bridge, session, onFailure }: {
   const t = useFairlightText();
   const [monitor, setMonitor] = useState<MonitorOutput | null>(null);
   const [moving, setMoving] = useState(false);
-  const now = useRef({ onFailure, live: true });
-  now.current.onFailure = onFailure;
-  const send = useCallback((change: Partial<MonitorOutput>) => {
-    void callEngine(bridge, 'audio.monitor', change, { expectedSession: session })
-      .then(next => { if (now.current.live) setMonitor(next); })
-      .catch(error => now.current.onFailure(error));
+  const retry = useWords().label.studio.retry;
+  const [readFailed, setReadFailed] = useState(false);
+  const failure = useRef(onFailure);
+  failure.current = onFailure;
+  // The monitor is shared by all outputs. Keep one write in flight, merging only the
+  // latest requested values of each field while the previous write is pending.
+  const lane = useRef<{ confirmed: MonitorOutput | null; busy: boolean; next: Partial<MonitorOutput> | null }>({ confirmed: null, busy: false, next: null });
+  const send = useCallback(function write(change: Partial<MonitorOutput>) {
+    const state = lane.current;
+    if (state.busy) { state.next = { ...state.next, ...change }; return; }
+    state.busy = true;
+    setReadFailed(false);
+    void callEngine(bridge, 'audio.monitor', change, { expectedSession: session }).then(next => {
+      if (lane.current !== state) return;
+      state.confirmed = next;
+      setMonitor({ ...next, ...state.next });
+      window.dispatchEvent(new CustomEvent('fairlight-monitor', { detail: { session, next } }));
+    }, error => {
+      if (lane.current !== state) return;
+      setMonitor(state.confirmed && { ...state.confirmed, ...state.next });
+      setReadFailed(!state.confirmed);
+      failure.current(error);
+    }).finally(() => {
+      if (lane.current !== state) return;
+      state.busy = false;
+      const latest = state.next;
+      state.next = null;
+      if (latest) write(latest);
+    });
   }, [bridge, session]);
   useEffect(() => {
-    now.current.live = true;
+    setMonitor(null);
     send({});
-    return () => { now.current.live = false; };
+    return () => { lane.current = { confirmed: null, busy: false, next: null }; };
   }, [send]);
   const level = monitor?.level ?? null;
   const said = `${level === null ? '−∞' : level.toFixed(1)} dB`;
   return <div className="fairlight-monitor-controls">
+    {readFailed && <button type="button" onClick={() => send({})}>{retry}</button>}
     <button type="button" className="icon-btn" disabled={!monitor} aria-label={t('Monitor mute')} title={t('Monitor mute')}
       aria-pressed={monitor?.mute ?? false} data-muted={monitor?.mute || undefined} onClick={() => monitor && send({ mute: !monitor.mute })}>
       {monitor?.mute ? <VolumeX size={15} /> : <Volume2 size={15} />}</button>
     <input type="range" aria-label={t('Monitor level')} title={said} aria-valuetext={said} disabled={!monitor}
       min={MONITOR_FLOOR_DB} max={0} step={0.5} value={level ?? MONITOR_FLOOR_DB} data-dim={monitor?.dim || undefined}
-      onPointerDown={() => setMoving(true)} onPointerUp={() => setMoving(false)} onBlur={() => setMoving(false)}
+      onPointerDown={() => setMoving(true)} onPointerUp={() => setMoving(false)} onPointerCancel={() => setMoving(false)} onBlur={() => setMoving(false)}
       onChange={event => {
         const value = Number(event.target.value);
         const next = value <= MONITOR_FLOOR_DB ? null : value;
@@ -148,6 +173,7 @@ export function FairlightTransport({ bridge, session, monitor, marks, onMark, on
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (!inStudio(event.target)) return;
       const key = keyOf(event);
       if (!editingAllowed(event.target, key)) return;
@@ -173,7 +199,7 @@ export function FairlightTransport({ bridge, session, monitor, marks, onMark, on
       {entry === null
         ? <button type="button" className="fairlight-big-timecode mono" aria-label={t('Playhead timecode')} title={`${t('Go To Timecode')} (=)`}
           disabled={!loaded} onClick={() => setEntry('')}>{timecode(frame, rate)}</button>
-        : <input ref={field} className="fairlight-big-timecode mono" aria-label={t('Go To Timecode')} value={entry} placeholder={timecode(frame, rate)}
+        : <input ref={field} className="fairlight-big-timecode mono" aria-label={t('Go To Timecode')} title={t('Go To Timecode')} value={entry} placeholder={timecode(frame, rate)}
           onChange={event => setEntry(event.target.value)} onBlur={() => setEntry(null)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;

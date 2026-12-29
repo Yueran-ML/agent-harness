@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 import clavilux
-from clavilux.github import client as github_client
 from clavilux.github import store
 from clavilux.github.app import App, GitHubError
 from clavilux.github.client import GitHub
@@ -428,7 +427,7 @@ async def test_the_requests_go_through_the_proxy_of_the_system(
         made.append(given)
         return real(**given)
 
-    monkeypatch.setattr(github_client, "proxy_for", proxy_for)
+    monkeypatch.setattr("clavilux.net.proxy_for", proxy_for)
     monkeypatch.setattr(httpx, "AsyncClient", http)
 
     await GitHub(home, APP_ENV).aclose()

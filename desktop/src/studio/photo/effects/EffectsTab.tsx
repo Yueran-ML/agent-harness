@@ -1,3 +1,4 @@
+import { contextClick } from '../../clicks';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useWords } from '../../../app/locale';
@@ -82,7 +83,7 @@ function EffectSliderView({ setting, label, value, onStart, onPreview, onEnd, on
   };
   const perPixel = () => (high - low) / Math.max(1, track.current?.getBoundingClientRect().width || 200);
   const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || drag.current !== null) return;
+    if (event.button !== 0 || contextClick(event) || drag.current !== null) return;
     event.preventDefault();
     event.currentTarget.focus();
     if (!onStart()) return;
@@ -130,7 +131,7 @@ function EffectSliderView({ setting, label, value, onStart, onPreview, onEnd, on
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const next = keyedShown(setting, keys.current?.value ?? value, event.key, event.shiftKey);
     if (next === null) return;
-    // The key is the slider's: the arrows and Home and End do not go along the filmstrip meanwhile.
+    // The key is the slider's: the arrows and Home and End do not go along the videostrip meanwhile.
     event.preventDefault();
     if (keys.current === null) {
       if (drag.current !== null || !onStart()) return;
@@ -162,7 +163,7 @@ function EffectSliderView({ setting, label, value, onStart, onPreview, onEnd, on
       onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={send}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.key === 'Enter') { event.preventDefault(); send(); }
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); }
         else if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
       }} data-test={`effect-value-${name}`} />
     <div ref={track} className="photo-slider-track" role="slider" tabIndex={0} aria-label={label}
@@ -201,6 +202,9 @@ export function EffectsTab({ bridge, session, revision, photo, chosen, onProblem
     bridge, session, revision, identity: `photo-effects/${targets.map(each => each.id).join(',')}`, locked: targets.length === 0,
     onFailure: (failure) => { setLive({}); onProblem(failure); },
   });
+  useEffect(() => {
+    if (holding.current && !gesture.active()) { holding.current = false; setLive({}); }
+  });
   const effectsOfPhoto = (each: Photo) => effectsOf(each.versions[each.version]);
   const restore = (): Change[] =>
     targets.map(each => setPhotoEffects(each.id, each.versions[each.version]?.effects ?? null) as unknown as Change);
@@ -212,6 +216,7 @@ export function EffectsTab({ bridge, session, revision, photo, chosen, onProblem
     gesture.commit(targets.map(each => setPhotoEffects(each.id, withStyle(effectsOfPhoto(each), style)) as unknown as Change));
   };
   const reset = () => {
+    if (!window.confirm(words.label.studio.confirmPhotoReset.replace('{name}', text('Reset effects')).replace('{n}', String(withEffects.length)))) return;
     setLive({});
     gesture.commit(withEffects.map(each => setPhotoEffects(each.id, null) as unknown as Change));
   };
@@ -246,7 +251,7 @@ export function EffectsTab({ bridge, session, revision, photo, chosen, onProblem
               holding.current = started;
               return started;
             }}
-            onPreview={(next) => { setLive(old => ({ ...old, [setting]: next })); gesture.preview(edits(setting, next)); }}
+            onPreview={(next) => { if (!gesture.active()) return; setLive(old => ({ ...old, [setting]: next })); gesture.preview(edits(setting, next)); }}
             onEnd={() => { holding.current = false; gesture.end(); }}
             onCancel={() => {
               holding.current = false;

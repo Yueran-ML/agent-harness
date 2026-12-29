@@ -153,7 +153,7 @@ def subagent_tool(subagents: Subagents, agents: Agents, seconds: float) -> Tool[
             raise ToolFailure("No agent is there for a subagent to work for.", code="NO_AGENT")
         task = Task(run.call_id, args.description, args.prompt, args.type)
         try:
-            return await subagents.run(parent, task)
+            return await subagents.run(parent, task, seconds=seconds)
         except SubagentFailed as failed:
             raise ToolFailure(str(failed), code=failed.code) from None
 
@@ -162,7 +162,7 @@ def subagent_tool(subagents: Subagents, agents: Agents, seconds: float) -> Tool[
         description=_ABOUT,
         parameters=SubagentArgs,
         execute=hand_over,
-        timeout_seconds=seconds,
+        timeout_seconds=seconds + 30,
         concurrency_safe=True,
     )
 

@@ -323,6 +323,9 @@ fn job(
         &cancel,
         &mut tell,
     );
+    if cancel.is_cancelled() {
+        return Err(cancelled());
+    }
     let places = match followed {
         Ok(places) => places,
         Err(TrackError::MissingFrame(frame)) => {
@@ -446,6 +449,12 @@ fn target_of(project: &Project, fields: &Fields) -> Result<Target, JobFailure> {
         .iter()
         .find(|found| found.id == fields.timeline)
         .ok_or_else(|| gone("timeline", &fields.timeline))?;
+    let end = clavilux_model::resolve::duration(timeline);
+    if to > end {
+        return Err(refused(format!(
+            "the range ends at {to}, past the timeline end {end}"
+        )));
+    }
     let track = timeline
         .tracks
         .iter()

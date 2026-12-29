@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Inspector } from '../src/studio/inspector/Inspector';
 import { Inspector as FairlightInspector } from '../src/studio/fairlight/Inspector';
 import { SpeedDialog } from '../src/studio/inspector/SpeedDialog';
+import { expectRendererRequest } from './rendererRequests';
 import { applyOp, type AudioParam, type Clip, type ClipTrack, type Op, type Project } from '../src/studio/engine';
 import { Words } from '../src/app/locale';
 import { zhCN } from '../src/messages/zh-CN';
@@ -68,7 +69,7 @@ it.each([false, true])('uses the page fine adjustment convention (Fairlight=%s) 
   const v = mount(undefined, fairlight);
   fireEvent.pointerDown(label('volume'), pointer(0));
   fireEvent.pointerMove(label('volume'), pointer(10, { shiftKey: true })); await settle();
-  expect(v.requests()[0].ops.at(-1).value).toBe(fairlight ? -5.9 : 4);
+  expect(v.requests()[0].ops.at(-1).value).toBe(-5.9);
   v.update({ frame: 20, revision: 18 });
   fireEvent.pointerMove(label('volume'), pointer(20, { shiftKey: true })); await settle();
   expect(v.requests().at(-1).ops.at(-1).at).toEqual({ ticks: 24000, scale: 48000 });
@@ -215,6 +216,8 @@ it('combines speed, reverse and pitch correction in one transaction and warns be
   expect(screen.getByRole('status').textContent).toContain('50% to 200%');
   fireEvent.click(screen.getByRole('button', { name: 'Change' })); await settle();
   expect(v.requests()).toHaveLength(1);
+  expect(v.call.mock.calls[0]).toMatchObject({ 0: 'transaction.apply' });
+  expectRendererRequest('transaction.apply', v.requests()[0], 'speed');
   expect(v.requests()[0].ops).toEqual([{ edit: 'set_speed', timeline: 't1', clip: 'a', speed: { num: 5, den: 2 }, reverse: true, ripple: true, linked: false }, { op: 'set_clip', timeline: 't1', id: 'a', pitch_correction: true }]);
 });
 
@@ -234,12 +237,12 @@ it.each([[zhCN, '半音', '音调校正'], [ja, '半音', 'ピッチ補正']] as
   expect(screen.getByRole('checkbox', { name: correction })).toBeTruthy();
 });
 
-it('uses Fairlight fine modifiers in the existing fade fields while Edit keeps Shift tenfold', async () => {
+it('uses Shift for fine adjustment of fades on both Fairlight and Edit', async () => {
   for (const fairlight of [true, false]) {
     const v = mount([clip('a', 0, 100)], fairlight);
     fireEvent.pointerDown(label('fade_in'), pointer(0)); fireEvent.pointerMove(label('fade_in'), pointer(20, { shiftKey: true }));
     fireEvent.pointerUp(label('fade_in'), pointer(20)); await settle();
-    expect(v.requests()[0].ops[0].fade_in).toBe(fairlight ? 1 : 100); v.unmount();
+    expect(v.requests()[0].ops[0].fade_in).toBe(1); v.unmount();
   }
 });
 

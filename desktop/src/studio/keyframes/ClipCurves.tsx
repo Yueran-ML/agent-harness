@@ -107,11 +107,11 @@ interface SpeedPlan { at: number; percent: number; was: number }
  *
  * The page does not know the tool of the timeline nor whether its linked selection is on: these
  * edits take the clips linked to the clip, as the engine does where it is not told, and move
- * nothing that follows a clip that gets longer or shorter.
+ * following clips only when Ripple sequence is selected.
  */
 export function ClipCurves({ bridge, session, revision, timeline, media, clips, frame, onSeek, onClose }: {
   bridge: Pick<EngineBridge, 'call'>; session: number; revision: number; timeline: Timeline | null; media: readonly Media[];
-  /** The clips chosen on the timeline. */
+  /** The selected clips on the timeline. */
   clips: readonly string[];
   /** The playhead, in frames of the timeline. */
   frame: number;
@@ -145,6 +145,7 @@ function Curves({ bridge, session, revision, timeline, media, clip, locked, fram
   const words = useWords();
   const t = useFairlightText();
   const labels = words.label.studio.inspector;
+  const [ripple, setRipple] = useState(false);
   const [selection, setSelection] = useState<CurveSelection>(NO_SELECTION);
   const { commit, refusal, setRefusal } = useCommit({ bridge, revision, session, timeline });
   const gesture = useAudioGesture({
@@ -269,7 +270,7 @@ function Curves({ bridge, session, revision, timeline, media, clip, locked, fram
     // The frames of the clip, from its first: the playhead is kept within the clip, as it is for the keys.
     const own: CurveClock = {
       id: 'clip', playhead: Math.min(Math.max(Math.floor(frame) - clip.start, 0), Math.max(length, 1) - 1), range: [0, length],
-      onSeek: at => onSeek(clip.start + Math.min(Math.max(at, 0), Math.max(length, 1) - 1), false),
+      onSeek: (at, partial) => onSeek(clip.start + Math.min(Math.max(at, 0), Math.max(length, 1) - 1), partial),
     };
     const shown = clip.retime !== undefined;
     return [
@@ -300,7 +301,7 @@ function Curves({ bridge, session, revision, timeline, media, clip, locked, fram
       if (!gesture.start([...now.map(({ path }) => setKeys(path, paramOf(clip, path))), ...(plan ? [setPoints(plan.was, plan.keep)] : [])])) return;
       dragging.current = true;
     }
-    gesture.preview(ops);
+    if (gesture.active()) gesture.preview(ops);
   };
   const commitChanges = (changes: CurveChange[]) => {
     if (locked) return;
@@ -312,7 +313,7 @@ function Curves({ bridge, session, revision, timeline, media, clip, locked, fram
     if (speed && speed.percent !== speed.was) {
       void commit((now): Change[] => {
         const there = clipLocations(now).get(clip.id);
-        return !there || there.track.locked ? [] : [{ edit: 'set_segment_speed', timeline: now.id, clip: clip.id, at: speed.at, speed: speedOfPercent(speed.percent) }];
+        return !there || there.track.locked ? [] : [{ edit: 'set_segment_speed', timeline: now.id, clip: clip.id, at: speed.at, speed: speedOfPercent(speed.percent), ripple }];
       });
     }
     const wanted = keyed(changes);
@@ -337,7 +338,7 @@ function Curves({ bridge, session, revision, timeline, media, clip, locked, fram
     </div>}
     {locked && <p className="caption" data-test="curves-locked">{words.hint.studio.inspector.locked}</p>}
     <CurveEditor curves={curves} playhead={keyFrameOf(clip, timeline, media, frame)} range={range} selection={selection} onSelect={setSelection}
-      disabled={locked} title={`${words.label.studio.curves.title} · ${name}`} tools={close}
-      onPreview={preview} onCommit={commitChanges} onCancel={cancel} onSeek={keyFrame => onSeek(frameOfKey(clip, timeline, media, keyFrame), false)} />
+      disabled={locked} title={`${words.label.studio.curves.title} · ${name}`} tools={<><label className="caption"><input type="checkbox" checked={ripple} disabled={locked} onChange={event => setRipple(event.target.checked)} />{words.label.studio.speed.ripple}</label>{close}</>}
+      onPreview={preview} onCommit={commitChanges} onCancel={cancel} onSeek={(keyFrame, partial) => onSeek(frameOfKey(clip, timeline, media, keyFrame), partial)} />
   </section>;
 }

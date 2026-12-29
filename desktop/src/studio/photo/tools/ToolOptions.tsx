@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftToLine, Check, Expand, Flame, Pointer, RotateCcw, RotateCw, Shrink, Snowflake, Undo2, Waves, X, type LucideIcon } from 'lucide-react';
+import { shortcutOf } from '../../../app/system';
 import { useWords } from '../../../app/locale';
 import type { PhotoToolsLabel } from '../../../messages/photoTools';
 import type { AnyToolOptions, LiquifyBrush, ToolAction, ToolColour, ToolKind, ToolOptionsPatch, ToolTarget } from '../../photoEngine';
@@ -54,11 +55,18 @@ function NumberBox({ control, value, label, onValue, test }: {
     const next = typedValue(control, text);
     if (next !== null && next !== value) onValue(next);
   };
+  useEffect(() => {
+    if (draft === null) return;
+    const next = typedValue(control, draft);
+    if (next === null || next === value) return;
+    const timer = setTimeout(() => { if (typed.current === draft) onValue(next); }, 180);
+    return () => clearTimeout(timer);
+  }, [draft, value, control, onValue]);
   return <input className="field mono tool-option-box" type="text" inputMode="decimal" autoComplete="off" spellCheck={false} aria-label={label}
     value={draft ?? String(shownOf(control, value))} onChange={event => write(event.target.value)} onBlur={commit}
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Enter') { event.preventDefault(); commit(); }
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); }
       else if (event.key === 'Escape' && typed.current !== null) { event.preventDefault(); event.stopPropagation(); write(null); }
     }} data-test={test} />;
 }
@@ -69,6 +77,14 @@ function SliderField({ control, value, label, onValue }: { control: NumberContro
   return <span className="tool-option tool-option-slider" data-test={`tool-option-${control.name}`}>
     <span className="tool-option-name">{label}</span>
     <input type="range" className="tool-slider" min={0} max={SLIDER_PLACES} step={1} value={placeOf(control, value)} aria-label={label}
+      onKeyDown={event => {
+        const by = ({ ArrowLeft: -1, ArrowDown: -1, ArrowUp: 1, ArrowRight: 1, PageUp: 10, PageDown: -10 } as Record<string, number>)[event.key];
+        if (by === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = fitted(control, value + control.step * by);
+        if (next !== value) onValue(next);
+      }}
       aria-valuetext={control.unit === 'percent' ? `${shown}%` : String(shown)}
       onChange={(event) => {
         const next = valueAt(control, Number(event.target.value));
@@ -183,6 +199,11 @@ function ToolActions({ tool, onAction }: { tool: ToolKind; onAction: (action: To
       </button>
     </span>;
   }
+  if (tool === 'blemish') {
+    return <button type="button" className="btn btn-quiet" onClick={() => onAction('reset')} data-test="tool-action-reset">
+      {labels['Clear ignored spots']}
+    </button>;
+  }
   if (tool === 'heal' || tool === 'clone') {
     return <button type="button" className="btn btn-quiet" onClick={() => onAction('clear_source')} data-test="tool-action-clear_source">
       {labels['Clear source']}
@@ -206,8 +227,15 @@ export function ToolOptions({ tool, options, onOptions, onAction, control, jobs 
     {tool !== null && options !== null && <>
       <span className="tool-options-name" data-test="tool-options-name">{labels[TOOL_NAMES[tool]]}</span>
       {takesTarget(tool) && <TargetSwitch target={control.chosen?.target ?? 'pixels'} onTarget={control.setTarget} />}
-      {controlsOf(tool).map(each => <OptionField key={each.name} control={each} value={optionOf(options, each.name)}
+      {control.chosen?.target === 'mask' && tool === 'brush' && <span className="tool-segment">
+      <button type="button" onClick={() => onOptions({ colour: [1, 1, 1] })}>{words.label.studio.maskReveal}</button>
+      <button type="button" onClick={() => onOptions({ colour: [0, 0, 0] })}>{words.label.studio.maskHide}</button>
+    </span>}
+    {controlsOf(tool).filter(each => !(tool === 'brush' && control.chosen?.target === 'mask' && each.name === 'colour')).map(each => <OptionField key={each.name} control={each} value={optionOf(options, each.name)}
         onValue={value => onOptions(optionPatch(each.name, value))} />)}
+      {(tool === 'clone' || tool === 'heal') && !control.state?.source && <span className="caption" role="status">
+        {words.hint.studio.photoJobs['Hold {key} and click the photo to set a sample source first.'].replace('{key}', shortcutOf('Alt'))}
+      </span>}
       <ToolActions tool={tool} onAction={onAction} />
       {isSelectionTool(tool) && <AiSelectActions control={control} jobs={jobs} mode={modeOf(options)} />}
     </>}

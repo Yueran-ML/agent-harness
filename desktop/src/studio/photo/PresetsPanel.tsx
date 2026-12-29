@@ -24,24 +24,27 @@ export const HOVER_MS = 300;
 export type PresetsBridge = Pick<EngineBridge, 'call' | 'onEvent' | 'importPhotoPresets' | 'exportPhotoPresets'>;
 
 /** The presets of the studio and of the user, listed as the panel is first shown, again whenever the engine says `photo_presets.changed`, and when another engine is opened. */
-export function usePhotoPresets(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, session: number): PhotoPreset[] {
+export function usePhotoPresets(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, session: number, onProblem?: (failure: unknown) => void, attempt = 0): PhotoPreset[] {
   const [presets, setPresets] = useState<PhotoPreset[]>([]);
   const asking = useRef(0);
   const list = useCallback(async () => {
     const asked = ++asking.current;
     try {
       const answer = await callEngine(bridge, 'photo_presets.list', undefined, { expectedSession: session });
-      if (asked === asking.current) setPresets(Array.isArray(answer?.presets) ? answer.presets : []);
-    } catch {
-      if (asked === asking.current) setPresets([]);
+      if (asked === asking.current) {
+        setPresets(Array.isArray(answer?.presets) ? answer.presets : []);
+        if (answer?.problem) onProblem?.(new Error(answer.problem));
+      }
+    } catch (failure) {
+      if (asked === asking.current) onProblem?.(failure);
     }
-  }, [bridge, session]);
+  }, [bridge, session, onProblem]);
   useEffect(() => {
     void list();
     return bridge.onEvent((event) => {
       if ((event.kind === 'notification' && event.method === 'photo_presets.changed') || event.kind === 'opened') void list();
     });
-  }, [bridge, list]);
+  }, [bridge, list, attempt]);
   return presets;
 }
 
@@ -86,11 +89,13 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
   const labels = words.label.studio.photoPage.presets;
   const said = words.hint.studio.photoPage.presets;
   const id = useId();
-  const presets = usePhotoPresets(bridge, session);
   const [filter, setFilter] = useState<PresetFilter>('all');
   const [menu, setMenu] = useState<string | null>(null);
   // The "…" of the card whose menu is open, which the menu lies under.
   const opener = useRef<HTMLElement | null>(null);
+  const [dialogProblem, setDialogProblem] = useState<string | null>(null);
+  const confirmSave = useRef<HTMLButtonElement>(null);
+  const confirmRename = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState<{ name: string; sliders: boolean; grade: boolean } | null>(null);
   const [renaming, setRenaming] = useState<{ preset: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<PhotoPreset | null>(null);
@@ -105,6 +110,10 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
   }, []);
 
   // The look of the current photo, which each card's thumbnail is drawn with.
+  const [readFailure, setReadFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const report = useCallback((error: unknown) => setReadFailure(presetProblem(told.current.said, error)), []);
+  const presets = usePhotoPresets(bridge, session, report, attempt);
   const key = photo === null ? null : lookKey(photo, picture, colour);
   const request = (preset: string): PictureRequest | null => (photo === null || key === null ? null : {
     of: `${photo.id}\u0000${preset}`, key, load: () => previews.picture(photo.id, key, preset),
@@ -127,10 +136,13 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
   }, [movable, photo, applied, targets]);
   const gesture = useAudioGesture({
     bridge, session, revision, identity: `photo-presets/${moved.map(each => each.id).join(',')}`, locked: !movable,
-    onFailure: problem,
+    onFailure: failure => { dragging.current = false; setDragged(null); problem(failure); },
   });
   const dragging = useRef(false);
   const [dragged, setDragged] = useState<number | null>(null);
+  useEffect(() => {
+    if (dragging.current && !gesture.active()) { dragging.current = false; setDragged(null); }
+  });
   useEffect(() => { if (!dragging.current) setDragged(null); }, [revision]);
   const amount = dragged ?? applied?.amount ?? 100;
   const edit = (value: number): Change[] => [setPhotoPresetAmount(moved.map(each => each.id), value) as unknown as Change];
@@ -153,7 +165,8 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
       await callEngine(bridge, method, params, { expectedSession: session });
       return true;
     } catch (failure) {
-      problem(failure);
+      if (method === 'photo_presets.save' || method === 'photo_presets.rename') setDialogProblem(presetProblem(told.current.said, failure));
+      else problem(failure);
       return false;
     }
   };
@@ -224,7 +237,7 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
     const current = applied?.preset === preset.id;
     const items = [
       { id: 'duplicate', label: labels.duplicate, run: () => duplicate(preset) },
-      ...(preset.builtin ? [] : [{ id: 'rename', label: labels.rename, run: () => setRenaming({ preset: preset.id, name: preset.name }) }]),
+      ...(preset.builtin ? [] : [{ id: 'rename', label: labels.rename, run: () => { setDialogProblem(null); setRenaming({ preset: preset.id, name: preset.name }); } }]),
       ...(bridge.exportPhotoPresets ? [{ id: 'export', label: labels.export, run: () => void exportPresets([preset.id], name) }] : []),
       ...(preset.builtin ? [] : [{ id: 'delete', label: labels.delete, run: () => setDeleting(preset) }]),
     ];
@@ -269,12 +282,16 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
         <span className="photo-preset-applied" data-test="preset-applied">{appliedName(applied.preset, applied.name, labels.names)}</span>
         <output htmlFor={`${id}-amount`} data-test="preset-amount-value">{Math.round(amount)}%</output>
       </div>
-      <input id={`${id}-amount`} type="range" min={0} max={100} step={1} value={amount} disabled={!movable}
+      <input id={`${id}-amount`} type="range" onDoubleClick={() => { if (movable) { setDragged(100); gesture.commit(edit(100)); } }} min={0} max={100} step={1} value={amount} disabled={!movable}
         aria-label={labels.amount} aria-valuetext={`${Math.round(amount)}%`} aria-describedby={`${id}-amount-said`}
         onPointerDown={() => { dragging.current = gesture.start(restore()); }}
-        onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onBlur={endDrag}
+        onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onBlur={endDrag} onKeyUp={endDrag}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && dragging.current) { event.preventDefault(); dragging.current = false; gesture.cancel(); setDragged(null); }
+          if (/^(Arrow(Left|Right|Up|Down)|PageUp|PageDown|Home|End)$/.test(event.key) && !dragging.current) {
+              dragging.current = gesture.start(restore());
+              if (!dragging.current) event.preventDefault();
+            }
+            if (event.key === 'Escape' && dragging.current) { event.preventDefault(); dragging.current = false; gesture.cancel(); setDragged(null); }
         }}
         onChange={(event) => {
           const value = Number(event.target.value);
@@ -286,6 +303,8 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
       <p id={`${id}-amount-said`} className="caption" data-test="preset-amount-said">{movable ? said.amount : said.changed}</p>
     </div>}
     {photo === null && <p className="caption photo-preset-none" data-test="preset-no-photo">{said.noPhoto}</p>}
+    {readFailure !== null && <div role="alert">{readFailure} <button type="button" className="btn"
+      onClick={() => { setReadFailure(null); setAttempt(value => value + 1); }}>{words.label.studio.retry}</button></div>}
     {note !== null && <p className="caption" role="status" data-test="preset-note">{note}</p>}
     <div className="photo-preset-list">
       {groups.map(group => <div key={group.id} className="photo-preset-group">
@@ -296,12 +315,12 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
       </div>)}
     </div>
     <button type="button" className="btn photo-add" disabled={photo === null}
-      onClick={() => setSaving({ name: '', sliders: true, grade: canSaveGrade })} data-test="preset-save">
+      onClick={() => { setDialogProblem(null); setSaving({ name: '', sliders: true, grade: canSaveGrade }); }} data-test="preset-save">
       <Plus size={14} aria-hidden="true" /><span>{labels.save}</span>
     </button>
     {saving !== null && photo !== null && <Sheet title={labels.saveTitle} onClose={() => setSaving(null)} foot={<>
       <button type="button" className="btn" onClick={() => setSaving(null)}>{words.label.cancel}</button>
-      <button type="button" className="btn btn-main" disabled={!presetNameValid(saving.name) || (!saving.sliders && !saving.grade)}
+      <button ref={confirmSave} type="button" className="btn btn-main" disabled={!presetNameValid(saving.name) || (!saving.sliders && !saving.grade)}
         onClick={() => {
           const asked = saving;
           void library('photo_presets.save', { name: asked.name.trim(), photo: photo.id, parts: { sliders: asked.sliders, grade: asked.grade } })
@@ -311,7 +330,9 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
       <p className="caption">{said.save}</p>
       <label className="setting-name" htmlFor={`${id}-save-name`}>{labels.name}</label>
       <input id={`${id}-save-name`} type="text" className="field" value={saving.name} maxLength={200} data-first autoComplete="off"
-        spellCheck={false} onChange={event => setSaving({ ...saving, name: event.target.value })} data-test="preset-save-name" />
+        spellCheck={false} onChange={event => { setDialogProblem(null); setSaving({ ...saving, name: event.target.value }); }}
+        onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat) { event.preventDefault(); confirmSave.current?.click(); } }} data-test="preset-save-name" />
+      {dialogProblem && <p role="alert">{dialogProblem}</p>}
       <fieldset className="photo-preset-parts">
         <legend>{labels.keep}</legend>
         <label><input type="checkbox" checked={saving.sliders} onChange={event => setSaving({ ...saving, sliders: event.target.checked })}
@@ -322,7 +343,7 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
     </Sheet>}
     {renaming !== null && <Sheet title={labels.renameTitle} onClose={() => setRenaming(null)} foot={<>
       <button type="button" className="btn" onClick={() => setRenaming(null)}>{words.label.cancel}</button>
-      <button type="button" className="btn btn-main" disabled={!presetNameValid(renaming.name)} onClick={() => {
+      <button ref={confirmRename} type="button" className="btn btn-main" disabled={!presetNameValid(renaming.name)} onClick={() => {
         const asked = renaming;
         void library('photo_presets.rename', { preset: asked.preset, name: asked.name.trim() })
           .then((done) => { if (done && live.current) setRenaming(null); });
@@ -330,7 +351,9 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
     </>}>
       <label className="setting-name" htmlFor={`${id}-rename-name`}>{labels.name}</label>
       <input id={`${id}-rename-name`} type="text" className="field" value={renaming.name} maxLength={200} data-first autoComplete="off"
-        spellCheck={false} onChange={event => setRenaming({ ...renaming, name: event.target.value })} data-test="preset-rename-name" />
+        spellCheck={false} onChange={event => { setDialogProblem(null); setRenaming({ ...renaming, name: event.target.value }); }}
+        onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat) { event.preventDefault(); confirmRename.current?.click(); } }} data-test="preset-rename-name" />
+      {dialogProblem && <p role="alert">{dialogProblem}</p>}
     </Sheet>}
     {deleting !== null && <Sheet title={labels.deleteTitle} onClose={() => setDeleting(null)} foot={<>
       <button type="button" className="btn" onClick={() => setDeleting(null)} data-first>{words.label.cancel}</button>

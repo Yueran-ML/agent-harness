@@ -454,7 +454,7 @@ describe('Smart Reframe in the Inspector', () => {
     expect(one('smart-reframe').dataset.clip).toBe('c1');
     expect(one('smart-reframe-models').textContent).toContain('None of the models that find the subject is installed.');
     fireEvent.click(one('smart-reframe-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'dfine_n');
     fireEvent.click(one('smart-reframe-run'));
     await settle();
     expect(asked).toEqual([{ kind: 'reframe', timeline: 't1', clips: ['c1'], object: { auto: {} } }]);
@@ -549,7 +549,7 @@ describe('the dialog of Multicam SmartSwitch', () => {
     expect(none('smart-switch-models')).toBe(true);
     fireEvent.click(one('smart-switch-fast'));
     fireEvent.click(one('smart-switch-download'));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'blazeface_full');
     fireEvent.click(one('smart-switch-analyze'));
     await settle();
     expect(one('smart-switch-progress').textContent).toContain('Running the model');

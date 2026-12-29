@@ -10,7 +10,7 @@ pub(crate) mod raw_sound;
 pub(crate) mod record;
 mod sound;
 pub(crate) mod sources;
-mod timeline;
+pub(crate) mod timeline;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -642,6 +642,7 @@ impl Transport {
     pub async fn photo(
         &self,
         project: &Arc<Project>,
+        revision: u64,
         params: Option<&RawValue>,
     ) -> Result<Value, Fault> {
         let Some(photo) = &self.photo else {
@@ -664,7 +665,9 @@ impl Transport {
                             .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
                     tried.preset = Some(Arc::new(preset));
                 }
-                photo.show_as(shown, Arc::clone(project), how).await
+                photo
+                    .show_revision(shown, Arc::clone(project), how, Some(revision))
+                    .await
             }
         }
     }

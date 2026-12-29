@@ -39,7 +39,7 @@ const film = {
 /** What the studio asks of the engine of itself as a project opens and while the user is there, not for what a test does. */
 const QUIET = new Set(['project.get', 'transport.state', 'view.display', 'raw.configure', 'app.presence', 'background.pause', 'cache.budget', 'cache.status', 'cache.bands',
   'video.jobs']);
-const asked = () => engine.call.mock.calls.map(([method]) => method).filter(method => !QUIET.has(method));
+const asked = () => engine.call.mock.calls.filter(([method, params]) => !(method === 'audio.monitor' && Object.keys(params ?? {}).length === 0)).map(([method]) => method).filter(method => !QUIET.has(method));
 
 /** The engine of the studio, as the shell lets the page reach it. */
 function shellEngine() {
@@ -50,7 +50,7 @@ function shellEngine() {
       for (const listener of [...listeners]) listener({ kind: 'opened', ...opened });
       return opened;
     }),
-    call: vi.fn(async (method: string): Promise<EngineAnswer> => (method === 'project.get'
+    call: vi.fn(async (method: string, _params?: Record<string, unknown>): Promise<EngineAnswer> => (method === 'project.get'
       ? { ok: true, result: { revision: 0, next_id: 2, project: { schema: 6, groups: [], bins: [], next_id: 2, media: [film], timelines: [] } } }
       : method === 'transport.state'
         ? { ok: true, result: { monitor: 'source', media: 'm1', frame: 0, playing: false, speed: 1, exact: true, shown: 0, last: 249, sound: 'off', source: 'original', proxies: true } }
@@ -77,7 +77,7 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem(openingStorageKey, 'seen');
   engine = shellEngine();
-  vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), engine });
+  vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), engine });
   // A window with room for the conversation beside the studio.
   vi.stubGlobal('innerWidth', 1440);
 });
@@ -129,7 +129,7 @@ describe('the studio in the page', () => {
   it('is greyed outside Windows and macOS, says why when chosen by mouse or keyboard, and opens nothing', async () => {
     const said = 'The editing studio runs only on Windows and macOS.';
     for (const platform of ['linux', 'freebsd']) {
-      vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
+      vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
       page(task());
       const way = one('open-studio');
       expect(way.textContent).toBe('Studio');
@@ -158,7 +158,7 @@ describe('the studio in the page', () => {
     }
     // On Windows and macOS the way in is the studio's.
     for (const platform of ['win32', 'darwin']) {
-      vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
+      vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
       page(task());
       expect(one('open-studio').getAttribute('aria-disabled')).toBeNull();
       expect(one('open-studio').title).toBe('');
@@ -172,7 +172,7 @@ describe('the studio in the page', () => {
   });
 
   it('says outside Windows and macOS, in Chinese too, where the studio runs', async () => {
-    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'linux' });
+    vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'linux' });
     localStorage.setItem('clavilux-language', 'zh');
     page(task());
     fireEvent.click(one('open-studio'));
@@ -295,6 +295,25 @@ describe('the studio in the page', () => {
     expect(engine.close).not.toHaveBeenCalled();
   });
 
+  it('reveals pending consent without accepting a shortcut behind the collapsed conversation', async () => {
+    const workspace = task({ status: statusOf({ status: 'running' }) });
+    const view = page(workspace);
+    fireEvent.click(one('open-studio'));
+    await settle();
+    fireEvent.click(one('toggle-conversation'));
+    view.now({ ...workspace, approval: {
+      requestId: 1, session_id: 's-1', call_id: 'c-1', tool: 'bash', target: 'npm test',
+      summary: 'Run tests.', reason: 'Needs consent', standing: null,
+    } });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); });
+    fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true });
+    expect(workspace.answer).not.toHaveBeenCalled();
+    expect(shell().dataset.conversation).toBe('hidden');
+    fireEvent.click(one('studio-awaiting-consent'));
+    expect(shell().dataset.conversation).toBeUndefined();
+    expect(one('consent-target').textContent).toBe('npm test');
+  });
+
   it('puts the conversation away and brings it back, by its button and by Ctrl+Shift+B, and remembers it', async () => {
     page(task());
     fireEvent.click(one('open-studio'));
@@ -309,11 +328,13 @@ describe('the studio in the page', () => {
     expect(fireEvent.keyDown(document.body, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(false);
     expect(shell().dataset.conversation).toBeUndefined();
     expect(localStorage.getItem(conversationKey)).toBe('shown');
-    // Ctrl+B still puts the tasks away.
+    // Ctrl+B belongs to the editor in Studio.
     fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    expect(marked('sidebar')).toHaveLength(1);
+    fireEvent.click(one('sidebar').querySelector('[aria-label="Hide the list of tasks"]')!);
     expect(marked('sidebar')).toEqual([]);
     expect(shell().dataset.conversation).toBeUndefined();
-    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    fireEvent.click(one('show-tasks'));
     // Put away, the choice holds the next time the studio opens.
     fireEvent.click(one('toggle-conversation'));
     fireEvent.click(one('close-studio'));
@@ -324,7 +345,7 @@ describe('the studio in the page', () => {
   });
 
   it('leaves Control+Shift+B to the field of the conversation on macOS, where Control edits the text, and takes ⇧⌘B there', async () => {
-    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
+    vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
     page(task());
     fireEvent.click(one('open-studio'));
     await settle();
@@ -338,7 +359,7 @@ describe('the studio in the page', () => {
   });
 
   it('takes Control+Shift+B on macOS in a check box, a slider, a list and a field of a colour, which type no text, as it takes Ctrl+Shift+B on Windows', async () => {
-    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
+    vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
     page(task());
     fireEvent.click(one('open-studio'));
     await settle();
@@ -358,7 +379,7 @@ describe('the studio in the page', () => {
   });
 
   it('takes Ctrl+Shift+B in the field of the conversation too on Windows', async () => {
-    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'win32' });
+    vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'win32' });
     page(task());
     fireEvent.click(one('open-studio'));
     await settle();
@@ -369,7 +390,7 @@ describe('the studio in the page', () => {
   it('lets the agent use the tools of video from the head of the conversation beside it, and starts the service again at rest', async () => {
     const videoTools = vi.fn(async () => ({ on: false, now: false }));
     const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
-    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), engine, videoTools, setVideoTools });
+    vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), engine, videoTools, setVideoTools });
     const workspace = task();
     page(workspace);
     await settle();
@@ -379,24 +400,26 @@ describe('the studio in the page', () => {
     await settle();
     expect(one('video-tools').getAttribute('aria-pressed')).toBe('false');
     expect(one('video-tools').getAttribute('aria-label')).toBe('Let the agent use the video tools');
-    expect(one('video-tools').title).toBe('Let the agent use the video tools');
+    expect(one('video-tools').title).toBe('Let the agent use the video tools\nEnabling these tools can add about 50,000 tokens of tool definitions to the model context.');
     await act(async () => { fireEvent.click(one('video-tools')); });
     expect(setVideoTools.mock.calls).toEqual([[true]]);
     expect(workspace.reconnect).toHaveBeenCalledTimes(1);
     // Until the service has started again, the button says that the choice waits for that.
-    expect(one('video-tools').getAttribute('aria-pressed')).toBe('true');
-    expect(one('video-tools').title).toBe('Let the agent use the video tools\nThe service of the project has them from its next start.');
+    expect(one('video-tools').getAttribute('aria-pressed')).toBe('false');
+    expect(one('video-tools').querySelector('[role="status"]')?.textContent).toBe('!');
+    expect(one('video-tools').title).toBe('Let the agent use the video tools\nEnabling these tools can add about 50,000 tokens of tool definitions to the model context.\nThe service of the project has them from its next start.');
   });
 
   it('cuts no turn off for the tools of video: the choice waits for the next start', async () => {
     const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
-    vi.stubGlobal('clavilux', { setTheme: vi.fn(async () => {}), engine, videoTools: vi.fn(async () => ({ on: false, now: false })), setVideoTools });
+    vi.stubGlobal('clavilux', { notify: vi.fn(async () => {}), setTheme: vi.fn(async () => {}), engine, videoTools: vi.fn(async () => ({ on: false, now: false })), setVideoTools });
     const workspace = task({ status: statusOf({ status: 'running' }) });
     page(workspace);
     fireEvent.click(one('open-studio'));
     await settle();
     await act(async () => { fireEvent.click(one('video-tools')); });
-    expect(setVideoTools.mock.calls).toEqual([[true]]);
+    expect((one('video-tools') as HTMLButtonElement).disabled).toBe(true);
+    expect(setVideoTools.mock.calls).toEqual([]);
     expect(workspace.reconnect).not.toHaveBeenCalled();
     expect(marked('confirm-leave')).toEqual([]);
   });
@@ -405,7 +428,7 @@ describe('the studio in the page', () => {
     page(task());
     fireEvent.click(one('open-studio'));
     await settle();
-    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    fireEvent.click(one('sidebar').querySelector('[aria-label="Hide the list of tasks"]')!);
     expect(marked('sidebar')).toEqual([]);
     // The conversation has the button while it is shown.
     expect(marked('studio-show-tasks')).toEqual([]);

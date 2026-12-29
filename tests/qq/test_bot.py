@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 import clavilux.approval
@@ -189,7 +190,7 @@ async def test_the_package_that_it_needs_is_named_where_it_is_missing(
     await rig.start()
 
     assert ended(rig) == 2
-    assert "pip install clavilux[qq]" in capsys.readouterr().err
+    assert 'pip install "clavilux[qq]"' in capsys.readouterr().err
 
 
 async def test_a_directory_of_what_the_program_keeps_that_cannot_be_made_ends_the_run(
@@ -307,15 +308,16 @@ async def test_the_one_who_sends_the_code_becomes_the_owner(rig: Rig) -> None:
     await until(lambda: len(rig.said()) == 1)
     rig.tell(private("again", "m2", sender=STRANGER))
     rig.tell(private(the_code(rig), "m3"))
-    await until(lambda: len(rig.said()) == 2)
+    await until(lambda: len(rig.said()) == 3)
 
     assert rig.said()[0] == (
         "m1",
         "这是一个私人助手。请发送配对码，配对码在 Clavilux 里能看到。",
         1,
     )
-    assert rig.said()[1][0] == "m3"
-    assert rig.said()[1][1].startswith("配对成功")
+    assert rig.said()[1] == ("m2", "配对码不对，请核对 Clavilux 当前显示的配对码。", 1)
+    assert rig.said()[2][0] == "m3"
+    assert rig.said()[2][1].startswith("配对成功")
     kept = store.settings(rig.home)
     assert kept is not None
     assert kept.owner == OWNER
@@ -344,10 +346,11 @@ async def test_the_code_is_given_up_after_too_many_wrong_tries(rig: Rig) -> None
     told = store.status(rig.home)
     assert told is not None
     assert "given up on after too many wrong tries" in (told.error or "")
-    # A code that was given up on is no code: nothing more is said.
+    # A code that was given up on is no code: the user is told how to recover.
     rig.tell(private("000000", "m9", sender=STRANGER))
     await asyncio.sleep(0.05)
-    assert len(rig.said()) == 1
+    assert len(rig.said()) == 6
+    assert rig.said()[-1][1].startswith("输入错误次数过多")
     await rig.stop()
 
 
@@ -425,12 +428,16 @@ async def test_a_message_of_the_owner_is_answered_as_an_answer_to_it(rig: Rig) -
 
 
 async def test_what_somebody_else_writes_alone_is_passed_over(rig: Rig) -> None:
+    rig.harness.model.add(Reply(text="ok"))
     await paired(rig)
 
     rig.tell(private("hi", "m1", sender=STRANGER))
-    await asyncio.sleep(0.05)
+    rig.tell(private("mine", "control"))
+    await until(lambda: ("control", "ok", 1) in rig.said())
 
-    assert rig.said() == []
+    assert rig.said() == [("control", "ok", 1)]
+    assert len(rig.harness.model.requests) == 1
+    assert asked_of(rig.harness.model.requests[0]) == "mine"
     await rig.stop()
 
 
@@ -502,6 +509,31 @@ async def test_an_answer_that_comes_too_late_is_not_sent_and_is_said_to_be_so(ri
 
 def _nothing() -> store.Status:
     return store.Status(pid=0, state="connecting", paired=False, at=0)
+
+
+@pytest.mark.parametrize("status", [401, 500])
+async def test_transient_rejection_retries_the_same_answer(rig: Rig, status: int) -> None:
+    rig.harness.model.add(Reply(text="one"))
+    original = rig.qq.transport
+    attempts: list[bytes] = []
+
+    def fail_once(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/messages"):
+            attempts.append(request.content)
+            if len(attempts) == 1:
+                return httpx.Response(status, json={"message": "retry"})
+        return original.handle_request(request)
+
+    rig.qq.transport = httpx.MockTransport(fail_once)
+    await paired(rig)
+    rig.tell(private("hi", "m1"))
+    await until(lambda: len(rig.said()) == 1)
+    assert rig.said() == [("m1", "one", 1)]
+    assert len(attempts) == 2
+    assert attempts[0] == attempts[1]
+    if status == 401:
+        assert rig.qq.tokens == 2
+    await rig.stop()
 
 
 async def test_an_answer_that_qq_refuses_is_said_to_be_so_until_one_goes_out(rig: Rig) -> None:
@@ -748,7 +780,7 @@ async def test_a_group_whose_conversation_cannot_be_opened_says_so_and_tries_aga
     await until(lambda: len(rig.said()) == 2)
 
     assert rig.said() == [
-        ("g1", "这个群的对话没能打开：the disk is full。", 1),
+        ("g1", "暂时无法回答，请稍后重试或联系助手主人。", 1),
         ("g2", "好了", 1),
     ]
     await rig.stop()
@@ -849,11 +881,11 @@ async def test_a_message_from_before_a_new_start_is_answered_where_it_waited(
     harness.model.add(Reply(text="I am"))
 
     await rig.start()
-    await until(lambda: len(harness.model.requests) == 1)
-    await asyncio.sleep(0.05)
-
-    # Nobody knows any more which message it answers, so it is not sent.
+    assert harness.model.requests == []
     assert rig.said() == []
+    rig.tell(private("hello", "fresh"))
+    await until(lambda: len(rig.said()) == 1)
+    assert rig.said() == [("fresh", "I am", 1)]
     await rig.stop()
 
 

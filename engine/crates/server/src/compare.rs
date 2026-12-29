@@ -414,6 +414,16 @@ impl Comparison {
         change: Change,
         loaded: Option<(&Project, usize, i64)>,
     ) -> Result<Value, Fault> {
+        if matches!(&change, Change::Wipe(s) if !s.on && !matches!(self.mode, Mode::Wipe(_)))
+            || matches!(&change, Change::Split(s) if !s.on && !matches!(self.mode, Mode::Split(_)))
+        {
+            return Ok(self.state(loaded));
+        }
+        let same_reference = match (&self.mode, &change) {
+            (Mode::Wipe(a), Change::Wipe(b)) => a.reference == b.reference,
+            (Mode::Split(a), Change::Split(b)) => a.items == b.items,
+            _ => false,
+        };
         let references: Vec<Reference> = match &change {
             Change::Wipe(settings) if settings.on => settings.reference.iter().cloned().collect(),
             Change::Split(settings) if settings.on => settings.items.clone(),
@@ -426,6 +436,10 @@ impl Comparison {
                     Fault::params("a still is named by its path or by its id")
                         .with_data(json!({"reason": "still"}))
                 })?);
+                if let Some(picture) = self.stills.get(&path).filter(|_| same_reference) {
+                    stills.insert(path, Arc::clone(picture));
+                    continue;
+                }
                 let picture = read_still(&path).map_err(|message| {
                     Fault::params(format!(
                         "the still {} cannot be read: {message}",
@@ -507,7 +521,22 @@ impl Comparison {
     /// Before the frame `frame` of the timeline `index` of `project` is drawn: find what it is
     /// compared with, and make the scenes of what is not drawn yet, graded by `grading` (made
     /// ready for this project and card). Nothing where nothing is compared.
-    pub fn prepare(&mut self, project: &Arc<Project>, index: usize, frame: i64, grading: &Grading) {
+    pub fn prepare(
+        &mut self,
+        project: &Arc<Project>,
+        index: usize,
+        frame: i64,
+        grading: &Grading,
+        gpu: &Arc<Gpu>,
+    ) {
+        if self
+            .wiper
+            .as_ref()
+            .is_some_and(|wiper| !Arc::ptr_eq(wiper.gpu(), gpu))
+        {
+            self.forget();
+            self.wiper = None;
+        }
         self.wanted.clear();
         self.scenes.clear();
         self.at.clear();
@@ -635,12 +664,15 @@ impl Comparison {
             .iter()
             .map(|key| {
                 if key.found == Found::Current {
-                    current.texture()
+                    Ok(current.texture())
                 } else {
-                    self.drawn[key].texture()
+                    self.drawn
+                        .get(key)
+                        .map(|target| target.texture())
+                        .ok_or_else(|| "comparison texture was lost, redraw the frame".to_owned())
                 }
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         let wiper = self.wiper.as_ref().expect("made above");
         let drawn = match &self.mode {
             Mode::Wipe(settings) => wiper.wipe(

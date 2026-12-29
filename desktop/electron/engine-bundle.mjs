@@ -113,7 +113,7 @@ import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from '
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import {
-  FFMPEG_FORBIDDEN, FFMPEG_MACOS_SCRIPT, FFMPEG_OWN_LICENSES, FFMPEG_VERSION, FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_RUNTIME, FFMPEG_WINDOWS_SCRIPT,
+  FFMPEG_PINS, FFMPEG_FORBIDDEN, FFMPEG_MACOS_SCRIPT, FFMPEG_OWN_LICENSES, FFMPEG_VERSION, FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_RUNTIME, FFMPEG_WINDOWS_SCRIPT,
   ffmpegBuildNotice, ffmpegLibOptions, ffmpegLibraries, hostTarget, locateLibraw, locateOcio, rustCrates, shippedText, writeCrateNotices,
   writeLensfunNotices, writeLibrawNotices, writeOcioNotices, writeOrtNotices, writeVendoredNotices,
 } from '../scripts/engine-notices.mjs';
@@ -556,9 +556,16 @@ export function checkWindowsBuild(root) {
   const made = `Columbina's build of FFmpeg ${FFMPEG_VERSION} (${FFMPEG_WINDOWS_NAME}), which ${FFMPEG_WINDOWS_SCRIPT} makes and the release ffmpeg-build-<n> of the repository holds`;
   const missing = FFMPEG_WINDOWS_RECORDS.filter((name) => !existsSync(path.join(root, name)));
   if (missing.length > 0) throw new Error(`The FFmpeg of ${root} has no ${missing.join(', ')}: it is to be ${made}.`);
-  const built = readFileSync(path.join(root, 'BUILD.txt'), 'utf8').split(/\r?\n/)[0];
+  const record = readFileSync(path.join(root, 'BUILD.txt'), 'utf8');
+  const built = record.split(/\r?\n/)[0];
   const expected = `Columbina's build of FFmpeg ${FFMPEG_VERSION} for Windows on x64: ${FFMPEG_WINDOWS_NAME} `;
   if (!built.startsWith(expected)) throw new Error(`The BUILD.txt of the FFmpeg of ${root} says "${built}", and the package brings ${FFMPEG_WINDOWS_NAME}: it is to be ${made}.`);
+  // A build can still pass its own manifest after the repository has changed the pinned codecs.
+  const pins = new URL('../../' + FFMPEG_PINS, import.meta.url);
+  const digest = sha256Of(pins);
+  if (!record.includes(FFMPEG_PINS + ' (SHA-256 ' + digest + ')')) {
+    throw new Error('The FFmpeg BUILD.txt does not match ' + FFMPEG_PINS + '. Rebuild the Windows archive.');
+  }
   const named = new Map();
   for (const line of readFileSync(path.join(root, 'MANIFEST.sha256'), 'utf8').split(/\r?\n/)) {
     if (line.trim() === '') continue;

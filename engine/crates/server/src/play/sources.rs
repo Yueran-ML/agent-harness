@@ -161,6 +161,7 @@ struct Slot {
 #[derive(Default)]
 struct Pool {
     slots: Vec<Slot>,
+    limit: usize,
     next: u64,
     clock: u64,
     failed: Vec<Input>,
@@ -176,7 +177,7 @@ impl Pool {
     /// turn opening a decoder and seeking again.
     fn per_key(&self, media: &str) -> usize {
         let tracks = self.demand.get(media).copied().unwrap_or(1);
-        (2 * tracks).clamp(MAX_PER_KEY, MAX_DECODERS)
+        (2 * tracks).clamp(MAX_PER_KEY, self.limit)
     }
 
     fn proxy_version(&self, media: &str) -> u64 {
@@ -190,6 +191,7 @@ impl Pool {
 #[derive(Clone)]
 pub struct Sources {
     shared: Arc<Mutex<Pool>>,
+    grid: bool,
     hardware: Hardware,
     again: Again,
     sessions: Arc<Sessions>,
@@ -274,18 +276,22 @@ impl Lease {
             };
             // A proxy and a file of Super Scale are read at the rate of their media, so that
             // their frames are its frames.
-            let mut decoder = if input.source == Source::Proxy || input.scaled {
-                VideoDecoder::open_at_rate(&input.path, hardware, input.rate)?
+            let rate = (input.source == Source::Proxy || input.scaled).then_some(input.rate);
+            let mut decoder = if self.sources.grid {
+                VideoDecoder::open_for_grid(&input.path, hardware, rate)?
+            } else if let Some(rate) = rate {
+                VideoDecoder::open_at_rate(&input.path, hardware, rate)?
             } else {
                 VideoDecoder::open(&input.path, hardware)?
             };
             // Mirrored as its facts say, as it is turned by their rotation.
             decoder.set_mirrored(input.mirror);
+            let accelerated = decoder.path_used() != clavilux_media::HardwarePath::Software;
             self.reader = Some(Reader {
                 decoder,
                 converter: Converter::new(),
                 picture: Arc::default(),
-                _session: session,
+                _session: session.filter(|_| accelerated),
             });
         }
         let reader = self.reader.as_mut().expect("opened above");
@@ -352,8 +358,32 @@ impl Sources {
     }
 
     pub fn with_sessions(hardware: Hardware, again: Again, sessions: Arc<Sessions>) -> Self {
+        Self::pool(hardware, again, sessions, false)
+    }
+
+    /// The optional 4×4 grid needs a persistent reader per angle. Its hardware sessions
+    /// remain independent of the timeline and are still capped by `GRID_HARDWARE`.
+    pub(super) fn for_grid(again: Again) -> Self {
+        Self::pool(
+            Hardware::Auto,
+            again,
+            Arc::new(Sessions::new(super::multicam::GRID_HARDWARE)),
+            true,
+        )
+    }
+
+    fn pool(hardware: Hardware, again: Again, sessions: Arc<Sessions>, grid: bool) -> Self {
+        let limit = if grid {
+            super::multicam::cells(4)
+        } else {
+            MAX_DECODERS
+        };
         Self {
-            shared: Arc::default(),
+            grid,
+            shared: Arc::new(Mutex::new(Pool {
+                limit,
+                ..Pool::default()
+            })),
             hardware,
             again,
             sessions,
@@ -388,7 +418,15 @@ impl Sources {
 
     /// Tell how many tracks read each media now, so that each may keep a decoder.
     pub fn demand(&self, demand: &std::collections::BTreeMap<String, usize>) {
-        self.lock().demand.clone_from(demand);
+        let mut pool = self.lock();
+        pool.demand.clone_from(demand);
+        pool.slots.retain_mut(|slot| {
+            if !demand.contains_key(&slot.input.media) {
+                slot.retired = true;
+                return slot.busy;
+            }
+            true
+        });
     }
 
     fn lock(&self) -> MutexGuard<'_, Pool> {
@@ -418,7 +456,7 @@ impl Sources {
                     .copied()
                     .filter(|&i| !pool.slots[i].busy)
                     .min_by_key(|&i| pool.slots[i].used)
-            } else if pool.slots.len() == MAX_DECODERS {
+            } else if pool.slots.len() >= pool.limit {
                 pool.slots
                     .iter()
                     .enumerate()
@@ -629,7 +667,7 @@ impl Sources {
 pub(super) mod tests {
     use super::*;
     use crate::test_media::{media, number_in, Sample};
-    use clavilux_model::{Identity, Proxy};
+    use clavilux_model::Proxy;
 
     pub(in crate::play) fn sample() -> Option<Media> {
         sample_of(Sample::Fhd)
@@ -641,11 +679,8 @@ pub(super) mod tests {
         Some(Media {
             id: "m1".into(),
             path: made.path.to_string_lossy().into_owned(),
-            identity: Identity {
-                size: 1,
-                modified_us: 0,
-                digest: "0".repeat(64),
-            },
+            // A mismatched original would disqualify the proxy before any decoder opened it.
+            identity: clavilux_media::identity(&made.path).unwrap(),
             facts,
             proxy: None,
             name: "Numbered frames".into(),
@@ -715,6 +750,25 @@ pub(super) mod tests {
                 assert_eq!(input.frame(boundary - 1), frame - 1);
             }
         }
+    }
+
+    #[test]
+    fn the_grid_can_keep_sixteen_angles_open_but_not_a_seventeenth() {
+        let Some(mut media) = sample() else { return };
+        let sources = Sources::for_grid(Arc::new(|_, _| {}));
+        let mut held = Vec::new();
+        for id in 0..16 {
+            media.id = format!("angle{id}");
+            let input = Input::of(&media, false).unwrap();
+            held.push(sources.borrow(&input, "clip").unwrap());
+        }
+        media.id = "extra".into();
+        let extra = Input::of(&media, false).unwrap();
+        assert!(sources.borrow(&extra, "clip").is_none());
+        held.pop();
+        assert!(sources.borrow(&extra, "clip").is_some());
+        assert_eq!(sources.lock().slots.len(), 16);
+        assert_eq!(sources.sessions.most, 4);
     }
 
     #[test]
@@ -978,6 +1032,11 @@ pub(super) mod tests {
             digest_of_source: media.identity.digest.clone(),
         });
         let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        let first = sources
+            .picture(&media, "clip", 0, true, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.source, Source::Proxy);
         let read = sources
             .picture(&media, "clip", ticks(&media, 73), true, false)
             .unwrap()

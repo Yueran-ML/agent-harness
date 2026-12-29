@@ -51,7 +51,7 @@ def test_settings_of_git_in_the_environment_give_way_to_those_of_the_run() -> No
     assert env["GIT_CONFIG_COUNT"] == "2"
     assert env["GIT_CONFIG_KEY_1"] == "credential.helper"
     assert env["GIT_CONFIG_VALUE_1"] == ""
-    assert (env["GIT_CONFIG_GLOBAL"], env["GIT_CONFIG_NOSYSTEM"]) == ("/settings", "1")
+    assert (env["GIT_CONFIG_GLOBAL"], env["GIT_CONFIG_NOSYSTEM"]) == (os.devnull, "1")
 
 
 def test_the_proxy_of_the_system_is_given_where_none_is() -> None:

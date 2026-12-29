@@ -50,7 +50,7 @@ export function tooLargeHint(result: PhotoJobResult | undefined): PhotoAiSentenc
  * settings (spec of 2026-11-27 §17.4: `onOpenSettings('ai')`), once for each such job, however it was asked: by a button, by a
  * tool (the AI select tool, AI remove), or by another tab of the page. Where the studio gives no way to the settings, nothing opens.
  */
-export function useModelPrompt(jobs: readonly PhotoJob[], onOpenSettings: ((panel: 'ai') => void) | undefined): void {
+export function useModelPrompt(jobs: readonly PhotoJob[], onOpenSettings: ((panel: 'ai', model?: string) => void) | undefined): void {
   const prompted = useRef(new Set<string>());
   const open = useRef(onOpenSettings);
   open.current = onOpenSettings;
@@ -58,7 +58,8 @@ export function useModelPrompt(jobs: readonly PhotoJob[], onOpenSettings: ((pane
     const fresh = jobs.filter(each => modelMissing(each) && !prompted.current.has(each.job));
     if (fresh.length === 0) return;
     for (const each of fresh) prompted.current.add(each.job);
-    open.current?.('ai');
+    const model = fresh[0].result?.model;
+    open.current?.('ai', typeof model === 'string' ? model : undefined);
   }, [jobs]);
 }
 

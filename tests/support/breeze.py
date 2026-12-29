@@ -154,9 +154,12 @@ def served() -> Generator[Breeze]:
             pass
 
         def do_GET(self) -> None:
-            self.send_response(holder[0].docs if self.path == "/docs" else 404)
-            self.send_header("Content-Length", "0")
+            schema = self.path == "/openapi.json"
+            body = b'{"paths":{"/v1/audio/speech":{}}}' if schema else b""
+            self.send_response(holder[0].docs if schema or self.path == "/docs" else 404)
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def do_POST(self) -> None:
             server = holder[0]

@@ -81,7 +81,8 @@ export function currentClip(shown: readonly ColorClip[], frame: number | null, c
   if (frame === null) return null;
   const here = shown.filter(each => covers(each.clip, frame));
   if (here.length === 0) return null;
-  return here.find(each => each.clip.id === chosen) ?? here.reduce((top, each) => (each.trackNumber > top.trackNumber ? each : top));
+  const enabled = here.filter(each => each.clip.enabled !== false);
+  return here.find(each => each.clip.id === chosen) ?? (enabled.length ? enabled : here).reduce((top, each) => (each.trackNumber > top.trackNumber ? each : top));
 }
 
 /**

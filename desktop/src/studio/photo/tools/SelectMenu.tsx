@@ -9,11 +9,13 @@ import { callEngine, type Media, type Photo, type PhotoLayer } from '../../engin
 import type { SelectShape } from '../../photoEngine';
 import { keepMergedLayer } from '../layers/clipboard';
 import { MODIFY_KINDS, MODIFY_WORDS, ModifyDialog, type ModifyKind } from './ModifyDialog';
+import { isSelectionTool } from './tools';
 import type { PhotoTool } from './usePhotoTool';
 import './tools.css';
 
 /** What the items of the Select menu go by: the photo and its selection, the layer chosen, and whether the photo is shown. */
 export interface SelectState {
+  selectionTool?: boolean;
   /** Whether there is a current photo, and whether its current version has a selection. */
   photo: boolean;
   selected: boolean;
@@ -43,7 +45,7 @@ export function selectItems(state: SelectState, labels: Messages['label']['studi
   const pixels = layer !== null && layer.content.kind === 'pixel';
   const off = !state.photo;
   return [
-    { id: 'select-all', label: labels.All, keys: 'Ctrl+A', disabled: off, run: () => run.select({ kind: 'all' }) },
+    { id: 'select-all', label: labels.All, keys: state.selectionTool ? 'Ctrl+A' : undefined, disabled: off, run: () => run.select({ kind: 'all' }) },
     { id: 'select-none', label: labels.Deselect, keys: 'Ctrl+D', disabled: off || !state.selected, run: () => run.select({ kind: 'none' }) },
     { id: 'select-invert', label: labels.Inverse, keys: 'Ctrl+Shift+I', disabled: off, run: () => run.select({ kind: 'invert' }) },
     {
@@ -60,7 +62,7 @@ export function selectItems(state: SelectState, labels: Messages['label']['studi
     },
     { id: 'layer-copy', label: labels['Layer via Copy'], keys: 'Ctrl+J', disabled: off, run: () => run.copy('copy') },
     { id: 'layer-cut', label: labels['Layer via Cut'], keys: 'Ctrl+Shift+J', disabled: off || !pixels || layer?.locked === true, run: () => run.copy('cut') },
-    { id: 'copy-merged', label: labels['Copy Merged'], keys: 'Ctrl+Shift+C', disabled: off, run: () => run.copy('merged') },
+    { id: 'copy-merged', label: labels['Copy Merged'], keys: 'Ctrl+Alt+Shift+C', disabled: off, run: () => run.copy('merged') },
   ];
 }
 
@@ -94,7 +96,7 @@ export function SelectMenu({ bridge, session, control, photo, picture, layers, l
   const [modify, setModify] = useState<ModifyKind | null>(null);
   const look = photo === null ? undefined : photo.versions[photo.version];
   const chosen = layer === null ? undefined : layers.find(each => each.id === layer);
-  const state: SelectState = { photo: photo !== null, selected: look?.selection !== undefined, layer: chosen ?? null, shown: control.available };
+  const state: SelectState = { selectionTool: !!control.keys?.bound && isSelectionTool(control.keys.bound), photo: photo !== null, selected: look?.selection !== undefined, layer: chosen ?? null, shown: control.available };
   const copyMerged = async () => {
     if (photo === null) return;
     const from = photo;

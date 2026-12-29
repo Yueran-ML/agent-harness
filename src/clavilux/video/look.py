@@ -2,7 +2,7 @@
 
 ``timeline.thumbnail`` (``engine/PROTOCOL.md``, Thumbnails of the Color page) draws a frame of a
 timeline off screen as an export draws it: from the original media, graded, through the output
-transform, with every layer, title and composition, and no subtitles; kept to 8 bits, opaque,
+transform, with every layer, title and composition, and optional subtitles; kept to 8 bits, opaque,
 ``height`` lines high (no higher than the timeline) and as wide as the timeline's aspect makes
 it. With ``clip`` it draws that clip's layer alone, fitted to the frame, by the clip's own grades
 (its group's pre-clip grade, its own and its group's post-clip grade) and not the timeline's. It
@@ -73,6 +73,7 @@ async def look(
     frames: Sequence[int] = (),
     clip: str | None = None,
     alone: bool = False,
+    subtitles: bool = False,
     height: int = HIGHEST,
 ) -> Looked:
     """Draw frames of a timeline off screen, and give them back as pictures.
@@ -87,6 +88,8 @@ async def look(
         EngineError: The engine refused a frame, or could not draw it.
     """
     _checked(frames, clip, alone, height)
+    if subtitles and alone:
+        raise LookError("subtitles belong to the timeline. Omit alone to preview them.")
     _, project = await engine.project()
     try:
         on = timeline_of(project, timeline)
@@ -115,9 +118,13 @@ async def look(
     left: list[int] = []
     total = 0
     for frame in asked:
-        width, high, png = await engine.thumbnail(
-            id, frame, clip=clip if alone else None, height=height
-        )
+        if subtitles:
+            thumbnail = await engine.thumbnail(id, frame, height=height, subtitles=True)
+        else:
+            thumbnail = await engine.thumbnail(
+                id, frame, clip=clip if alone else None, height=height
+            )
+        width, high, png = thumbnail
         if total + len(png) > pictures.MOST_BYTES:
             left.append(frame)
             continue
@@ -130,8 +137,11 @@ async def look(
                 "on_top": _on_top(on, frame),
                 "width": width,
                 "height": high,
+                **({"provisional": True} if getattr(thumbnail, "provisional", False) else {}),
             }
         )
+        if transfer := getattr(thumbnail, "transfer", None):
+            shown[-1]["transfer"] = transfer
     if not kept:
         raise LookError(
             f"the picture of frame {asked[0]} is larger than a model takes "
@@ -141,8 +151,23 @@ async def look(
         "timeline": id,
         "shows": _alone(clip) if alone and clip is not None else _EXPORTED,
         "pictures": shown,
-        "note": "the pictures are shown beside this text, in this order",
+        "note": (
+            "Pictures are shown beside this text, in this order. "
+            "If your model cannot see these images, use video_grade_scopes for measurements "
+            "or ask the user to inspect them. Do not infer visual quality from metadata."
+        ),
     }
+    if subtitles:
+        told["shows"] = _EXPORTED.replace("no subtitles", "with visible subtitle tracks")
+    if any(item.get("transfer") for item in shown):
+        told["hdr"] = (
+            "PQ/HLG values in an untagged 8-bit PNG can look wrong on an SDR display. "
+            "Use video_grade_scopes for exposure and colour judgments."
+        )
+    if any(item.get("provisional") for item in shown):
+        told["warning"] = (
+            "Provisional frames are missing model results and may differ from the final render."
+        )
     if left:
         told["left_out"] = {
             "frames": left,

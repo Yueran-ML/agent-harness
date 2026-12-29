@@ -151,11 +151,11 @@ impl Mapping {
 }
 
 /// How many zero crossings of the sinc lie on each side of its centre, at full bandwidth.
-const CROSSINGS: i64 = 16;
+const CROSSINGS: u16 = 16;
 
 /// The most source samples on each side of the centre that one output sample reads: 32 times
 /// the reach at full bandwidth, which keeps 16 zero crossings up to a speed of 32.
-pub(crate) const LONGEST: i64 = CROSSINGS * 32;
+pub(crate) const LONGEST: u16 = CROSSINGS * 32;
 
 /// How many source samples on each side of the centre the filter reads at `cutoff` (the new
 /// band as a part of the old). The sinc is stretched as the band narrows, so that a speed-up
@@ -169,7 +169,7 @@ pub(crate) const LONGEST: i64 = CROSSINGS * 32;
 )]
 #[must_use]
 pub fn radius(cutoff: f64) -> i64 {
-    ((CROSSINGS as f64 / cutoff).ceil() as i64).clamp(CROSSINGS, LONGEST)
+    ((f64::from(CROSSINGS) / cutoff).ceil() as i64).clamp(i64::from(CROSSINGS), i64::from(LONGEST))
 }
 
 /// How many source samples on each side of the centre the filter of a clip read while the
@@ -184,7 +184,7 @@ pub fn radius(cutoff: f64) -> i64 {
 #[must_use]
 pub fn shuttle_radius(cutoff: f64) -> i64 {
     let crossings = crate::constants::SHUTTLE_CROSSINGS;
-    ((crossings as f64 / cutoff).ceil() as i64).clamp(crossings, LONGEST)
+    ((crossings as f64 / cutoff).ceil() as i64).clamp(crossings, i64::from(LONGEST))
 }
 
 /// The cutoff of a clip played at `speed` (its numbers): the new band as a part of the old.
@@ -223,13 +223,31 @@ pub(crate) fn resampled_with(
     (cutoff, radius): (f64, i64),
     out: &mut [f32],
 ) {
-    use std::f64::consts::PI;
     if phase == 0.0 && cutoff == 1.0 {
         for (out, channel) in out.iter_mut().zip(channels) {
             *out = channel[index];
         }
         return;
     }
+    let mut sum = [0.0_f64; MAX_CHANNELS];
+    let weights = each_tap(phase, cutoff, radius, |tap, weight| {
+        let at = index.wrapping_add_signed(tap as isize);
+        for (sum, channel) in sum.iter_mut().zip(channels) {
+            *sum += f64::from(channel[at]) * weight;
+        }
+    });
+    for (out, sum) in out.iter_mut().zip(sum) {
+        *out = (sum / weights) as f32;
+    }
+}
+
+/// Evaluate the window once per phase, in the same order for variable and fixed phases.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "tap offsets are bounded by LONGEST"
+)]
+fn each_tap(phase: f64, cutoff: f64, radius: i64, mut take: impl FnMut(i64, f64)) -> f64 {
+    use std::f64::consts::PI;
     let reach = radius as f64;
     let first = 1 - radius;
     let distance = first as f64 - phase;
@@ -238,7 +256,6 @@ pub(crate) fn resampled_with(
     let (mut sin, mut cos) = (PI * cutoff * distance).sin_cos();
     let (window_step_sin, window_step_cos) = (PI / reach).sin_cos();
     let (mut window_sin, mut window_cos) = (PI * distance / reach).sin_cos();
-    let mut sum = [0.0_f64; MAX_CHANNELS];
     let mut weights = 0.0;
     for tap in first..=radius {
         let angle = PI * cutoff * (tap as f64 - phase);
@@ -248,10 +265,7 @@ pub(crate) fn resampled_with(
             sin / angle
         };
         let weight = sinc * 0.5_f64.mul_add(window_cos, 0.5);
-        let at = index.wrapping_add_signed(tap as isize);
-        for (sum, channel) in sum.iter_mut().zip(channels) {
-            *sum += f64::from(channel[at]) * weight;
-        }
+        take(tap, weight);
         weights += weight;
         (sin, cos) = (
             sin.mul_add(step_cos, cos * step_sin),
@@ -262,8 +276,51 @@ pub(crate) fn resampled_with(
             window_cos.mul_add(window_step_cos, -window_sin * window_step_sin),
         );
     }
-    for (out, sum) in out.iter_mut().zip(sum) {
-        *out = (sum / weights) as f32;
+    weights
+}
+
+/// At an integral source step every frame has the same phase, even for reverse playback.
+/// Reuse its coefficients across the block without changing the tap order or normalization.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the clip mix and source are f32 PCM"
+)]
+pub(super) fn block_sampler<'a>(
+    channels: &'a [&'a [f32]],
+    mapping: Mapping,
+    first: i64,
+    base: i64,
+    (cutoff, radius): (f64, i64),
+    taps: &'a mut [f64],
+) -> impl Fn(i64, &mut [f32]) + 'a {
+    let (_, phase) = mapping.at(first);
+    let (step, denominator) = mapping.speed();
+    let fixed = if cutoff < 1.0 && step % denominator == 0 {
+        let reach = usize::try_from(radius).expect("positive resampling radius");
+        let kernel = &mut taps[..2 * reach];
+        let weight = each_tap(phase, cutoff, radius, |tap, weight| {
+            kernel[usize::try_from(tap + radius - 1).expect("tap within the kernel")] = weight;
+        });
+        Some((reach, weight, kernel))
+    } else {
+        None
+    };
+    move |sample, values| {
+        let (at, phase) = mapping.at(sample);
+        let index = usize::try_from(at - base).unwrap_or(0);
+        if let Some((reach, scale, kernel)) = &fixed {
+            let start = index + 1 - *reach;
+            for (out, channel) in values.iter_mut().zip(channels) {
+                let input = &channel[start..start + kernel.len()];
+                let mut sum = 0.0;
+                for (&x, &weight) in input.iter().zip(kernel.iter()) {
+                    sum += f64::from(x) * weight;
+                }
+                *out = (sum / *scale) as f32;
+            }
+        } else {
+            resampled_with(channels, index, phase, (cutoff, radius), values);
+        }
     }
 }
 
@@ -341,6 +398,7 @@ impl Window {
 #[derive(Debug)]
 pub(crate) struct ClipScratch {
     pub(crate) window: Window,
+    pub(crate) taps: Box<[f64]>,
     pub(crate) before: Planar,
     pub(crate) after: Planar,
     pub(crate) pools: Vec<Pool>,
@@ -782,6 +840,8 @@ pub(crate) struct ClipChain {
     pub(crate) effects: Option<ClipEffects>,
     /// How long its equalizer and effects take to settle, their latency besides (T4c's review).
     pub(crate) settle: u64,
+    /// First source sample on the timeline fed into the effect chain, including handles.
+    pub(crate) effects_from: i64,
     /// How it lies on the samples out of a graph played at a speed (T18).
     pub(crate) warped: Warped,
     /// What it is of its clip: the whole of it, or a piece of a clip with speed points (T10c).
@@ -863,16 +923,16 @@ impl ClipChain {
     pub(crate) fn lasts(&self) -> (i64, i64) {
         match self.part {
             Part::First(joined) => (joined.from, joined.to),
-            Part::Whole | Part::Later { .. } => (self.from, self.to),
+            Part::Whole | Part::Later { .. } => (self.effects_from, self.to),
         }
     }
 
     /// The first sample of its sound for which it reads its media: where it sounds, or where its
     /// stretch warms before that.
     fn busy_at(&self) -> i64 {
-        self.stretch
-            .as_ref()
-            .map_or(self.from, |stretch| stretch.busy_from.min(self.from))
+        self.stretch.as_ref().map_or(self.effects_from, |stretch| {
+            stretch.busy_from.min(self.from)
+        })
     }
 
     /// The samples of the source that the samples `range` of the timeline read, with the reach
@@ -945,12 +1005,18 @@ impl ClipChain {
         let offset = |sample: i64| usize::try_from(sample - start).unwrap_or(0);
         let mut values = [0.0_f32; MAX_CHANNELS];
         let values = &mut values[..channels];
+        let read = block_sampler(
+            window,
+            self.mapping,
+            from,
+            source.start,
+            (self.cutoff, self.radius),
+            &mut scratch.taps,
+        );
         if let Some(eq) = &mut self.eq {
             let count = usize::try_from(to - from).unwrap_or(0);
             for sample in from..to {
-                let (at, phase) = self.mapping.at(sample);
-                let at = usize::try_from(at - source.start).unwrap_or(0);
-                resampled_with(window, at, phase, (self.cutoff, self.radius), values);
+                read(sample, values);
                 let n = usize::try_from(sample - from).unwrap_or(0);
                 for (channel, value) in values.iter().enumerate() {
                     scratch.before.channel_mut(channel)[n] = *value;
@@ -972,9 +1038,7 @@ impl ClipChain {
             }
         } else {
             for sample in from..to {
-                let (at, phase) = self.mapping.at(sample);
-                let at = usize::try_from(at - source.start).unwrap_or(0);
-                resampled_with(window, at, phase, (self.cutoff, self.radius), values);
+                read(sample, values);
                 self.add(sample, values, into, offset(sample));
             }
         }
@@ -993,7 +1057,7 @@ impl ClipChain {
         let pan = match self.pan {
             ClipPan::None => {
                 for (channel, value) in values.iter().enumerate() {
-                    into.channel_mut(channel)[at] += value * gain;
+                    into.channel_mut(channel)[at] += sanitized(*value) * gain;
                 }
                 return;
             }
@@ -1005,7 +1069,7 @@ impl ClipChain {
             ClipPan::Keyed => balance(self.piece.pan_at(sample)),
         };
         for (channel, (value, pan)) in values.iter().zip(pan).enumerate() {
-            into.channel_mut(channel)[at] += value * gain * pan;
+            into.channel_mut(channel)[at] += sanitized(*value) * gain * pan;
         }
     }
 
@@ -1260,15 +1324,15 @@ impl ClipChain {
         );
         let mut result = Ok(());
         if let Some(stretch) = &self.stretch {
-            let (warm, sounds) = (stretch.busy_from.max(first), self.from.min(last));
+            let (warm, sounds) = (stretch.busy_from.max(first), self.effects_from.min(last));
             if warm < sounds {
                 let warmed = self.stretch_into(index, feed, warm..sounds, None, scratch);
                 keep(&mut result, warmed);
             }
         }
-        // Its sound from where it starts, then silence until what is in its effects is out.
+        // Process the handle as well. Only samples within the edit are mixed below.
         let (from, to) = (
-            self.from.max(first),
+            self.effects_from.max(first),
             self.to.saturating_add(ahead).min(last),
         );
         if from < to {

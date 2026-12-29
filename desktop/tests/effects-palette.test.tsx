@@ -461,7 +461,7 @@ describe('the analysis of an effect (video spec §6.2, §7.2, §14.3, §14.4)', 
     await settle();
     expect(byTest('effects-models-names')!.textContent).toBe('Video Depth Anything Small');
     fireEvent.click(byTest('effects-models-download')!);
-    expect(edit.openSettings).toHaveBeenCalledWith('ai');
+    expect(edit.openSettings).toHaveBeenCalledWith('ai', 'vda_small');
   });
 
   it('says nothing of the models where those it needs are there', async () => {

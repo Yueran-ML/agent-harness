@@ -432,9 +432,9 @@ describe('the Beauty tab', () => {
     await settle();
     expect(one('beauty-locked').textContent).toBe(en.hint.studio.photoBeauty['The beauty layer is locked.']);
     expect((one('beauty-slider-beauty-smoothing') as HTMLInputElement).disabled).toBe(true);
-    // The faces are not detected yet: the items of the faces are held still too, the body is not.
+    // No detected face and no body model are available yet.
     expect((one('beauty-slider-reshape-eyes') as HTMLInputElement).disabled).toBe(true);
-    expect((one('beauty-slider-reshape-body') as HTMLInputElement).disabled).toBe(false);
+    expect((one('beauty-slider-reshape-body') as HTMLInputElement).disabled).toBe(true);
     expect((one('beauty-style-natural') as HTMLButtonElement).disabled).toBe(true);
     expect(one('beauty-not-analysed').textContent).toBe(en.hint.studio.photoBeauty['The faces of this photo are not detected yet.']);
     expect(one('beauty-detect').textContent).toBe('Detect faces');

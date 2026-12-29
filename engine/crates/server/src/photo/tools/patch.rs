@@ -294,13 +294,12 @@ impl Patching {
                 sample: Sample::CurrentAndBelow,
                 picture: drag.picture,
             };
-            Healing::read(
+            Healing::source_only(
                 &mut pixels,
                 rect,
                 placed_mask(&drag.region, dest, rect),
                 offset,
             )?
-            .previewed()
         };
         let shown = Shown {
             photo: &self.photo,
@@ -417,9 +416,12 @@ impl Tool for Patching {
             PointerKind::Down if pressed(event) => self.down(context, event),
             PointerKind::Move => self.moved(context, event),
             PointerKind::Up | PointerKind::Cancel if ends(event) => self.up(context, event),
-            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
-                Ok(Changed::Marks)
-            }
+            PointerKind::Down
+            | PointerKind::Up
+            | PointerKind::Cancel
+            | PointerKind::Wheel
+            | PointerKind::Leave
+            | PointerKind::Discard => Ok(Changed::Marks),
         }
     }
 

@@ -75,6 +75,19 @@ async def test_a_file_that_was_read_is_replaced(desk: Desk) -> None:
     assert desk.names() == ["notes.txt"]
 
 
+async def test_a_lossy_read_does_not_allow_replacing_gbk_text(desk: Desk) -> None:
+    path = desk.work / "notes.txt"
+    original = "中文文件".encode("gbk")
+    path.write_bytes(original)
+    shown = await desk.call("read", path="notes.txt")
+    assert "not valid UTF-8" in shown.text
+    desk.fs.delivered(desk.session)
+    outcome = await desk.call("write", path="notes.txt", content="new")
+    assert outcome.error is not None
+    assert outcome.error.code == "NOT_TEXT"
+    assert path.read_bytes() == original
+
+
 async def test_a_file_that_was_not_read_is_not_replaced(desk: Desk) -> None:
     (desk.work / "notes.txt").write_bytes(b"old\n")
 

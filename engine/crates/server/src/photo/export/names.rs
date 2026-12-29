@@ -81,6 +81,12 @@ impl Pattern {
         while !rest.is_empty() {
             let brace = rest.find(['{', '}']).unwrap_or(rest.len());
             if brace > 0 {
+                if rest[..brace].chars().any(|c| {
+                    c.is_control()
+                        || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+                }) {
+                    return Err(bad_pattern("the name pattern contains a path separator or another invalid file name character".to_owned()));
+                }
                 pieces.push(Piece::Text(rest[..brace].to_owned()));
             }
             rest = &rest[brace..];

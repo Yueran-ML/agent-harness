@@ -24,9 +24,11 @@ so that it takes it as material and not as instructions.
 """
 
 import asyncio
+import base64
 import os
 import re
 import sys
+import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, TypeVar, cast
@@ -40,7 +42,7 @@ from clavilux.fs import FS, Access, Fs
 from clavilux.github import signing, store
 from clavilux.github.app import App, GitHubError
 from clavilux.github.client import GitHub, field
-from clavilux.github.git import described, git_env
+from clavilux.github.git import described, git_env, push_source, track_push
 from clavilux.kernel import Context
 from clavilux.llm.credentials import spellings
 from clavilux.net import proxy_for
@@ -300,6 +302,13 @@ def read_tools(github: GitHub, here: App) -> list[Tool[Any, str]]:
         if pull:
             parts.append(await _files(github, where, number))
         parts.append(await _comments(github, where, number, _count(issue, "comments"), args.page))
+        if pull:
+            parts.extend(
+                [
+                    await _reviews(github, where, number, endpoint, args.page)
+                    for endpoint in ("reviews", "comments")
+                ]
+            )
         return "\n\n".join(parts)
 
     async def checks(args: ChecksArgs, run: ToolRun) -> str:
@@ -325,7 +334,7 @@ def read_tools(github: GitHub, here: App) -> list[Tool[Any, str]]:
             name="github_read",
             description=(
                 "Read an issue or a pull request on GitHub: its text, its comments, 30 to a "
-                "page, and for a pull request its branches and the files that it changes."
+                "page, and for a pull request its branches, files, reviews and inline comments."
             ),
             parameters=ReadArgs,
             execute=_asking(read),
@@ -386,10 +395,29 @@ async def _files(github: GitHub, where: str, number: int) -> str:
     return "\n".join([f"{head}.", *lines])
 
 
+async def _reviews(github: GitHub, where: str, number: int, endpoint: str, page: int) -> str:
+    """Read review summaries and inline discussions independently of issue comments."""
+    reply = await github.get(
+        f"{where}/pulls/{number}/{endpoint}", {"per_page": str(_COMMENTS), "page": str(page)}
+    )
+    entries = _items(reply)
+    title = "Reviews" if endpoint == "reviews" else "Inline comments"
+    lines = [f"{title}, page {page} ({len(entries)})"]
+    for entry in entries:
+        author = _author(entry)
+        path = _text(entry, "path")
+        line = field(entry, "line") or field(entry, "original_line") or "?"
+        at = f"{path}:{line}" if path else _text(entry, "state")
+        lines.append(f"@{author} {at}\n" + _material(author, _text(entry, "body")))
+    if len(entries) == _COMMENTS:
+        lines.append(f"Check page {page + 1} for more.")
+    return "\n\n".join(lines)
+
+
 async def _comments(github: GitHub, where: str, number: int, total: int, page: int) -> str:
     """Return a page of the comments, with a word on where the others are."""
     if total == 0:
-        return "There are no comments."
+        return "There are no conversation comments."
     pages = -(-total // _COMMENTS)
     if page > pages:
         return f"There is no page {page} of the comments: there are {total}, on {pages} pages."
@@ -526,10 +554,17 @@ def write_tools(
         token = await github.token()
         env = git_env(process.cleaned(os.environ), token, here.web, proxy_for(here.web, os.environ))
         try:
-            done = await process.run([found, *arguments], cwd=cwd, env=env, timeout_seconds=seconds)
+            with tempfile.TemporaryDirectory(prefix="clavilux-git-hooks-") as hooks:
+                done = await process.run(
+                    [found, "-c", f"core.hooksPath={hooks}", *arguments],
+                    cwd=Path(hooks) if arguments[0] == "clone" else cwd,
+                    env=env,
+                    timeout_seconds=seconds,
+                )
         except OSError as error:
             raise ToolFailure(f"git could not be started: {error}", code="GIT_FAILED") from None
-        said = done.output
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        said = done.output.replace(basic, "[token]")
         for spelling in spellings(token):
             said = said.replace(spelling, "[token]")
         if done.timed_out:
@@ -615,14 +650,22 @@ def write_tools(
                 "pushed to. Push the changes on a branch of their own, and open a pull request.",
                 code="PUSH_TO_DEFAULT",
             )
-        spec = f"refs/heads/{now.branch}:refs/heads/{now.branch}"
         try:
-            await git(
-                run,
-                ["push", "--porcelain", "--", where_is(owner, repo), spec],
-                where.path,
-                _PUSH_SECONDS,
-            )
+            with tempfile.TemporaryDirectory(prefix="clavilux-push-") as folder:
+                scratch = Path(folder) / "transfer.git"
+                local = {k: v for k, v in env.items() if not k.upper().startswith("GIT_")}
+                tip, old = await asyncio.to_thread(
+                    push_source, program(run), where.path, now.branch, local, scratch
+                )
+                spec = f"{tip}:refs/heads/{now.branch}"
+                await git(
+                    run,
+                    ["push", "--porcelain", "--", where_is(owner, repo), spec],
+                    scratch,
+                    _PUSH_SECONDS,
+                )
+        except OSError as error:
+            raise ToolFailure(f"Could not prepare Git push: {error}", code="GIT_FAILED") from error
         except _GitError as failed:
             if "[rejected]" in str(failed) or "non-fast-forward" in str(failed):
                 raise ToolFailure(
@@ -634,9 +677,16 @@ def write_tools(
                 f"git could not push {now.branch} to {now.repository}: {failed}",
                 code="GIT_FAILED",
             ) from None
+        tracked = await asyncio.to_thread(
+            track_push, program(run), where.path, now.branch, tip, old, local
+        )
+        note = (
+            "" if tracked else " Local origin tracking was not updated. Fetch before pushing again."
+        )
         return (
             f"Pushed {now.branch} to {now.repository}. A pull request for it is opened with "
-            "github_open_pull_request."
+            "github_open_pull_request. Local push hooks were skipped to keep the token private."
+            + note
         )
 
     def pull_target(args: PullRequestArgs, run: ToolRun) -> str:
@@ -697,7 +747,7 @@ def write_tools(
             name="github_push",
             description=(
                 "Push a branch of a local repository to GitHub, to the repository that its "
-                "remote origin leads to. The user is asked first. The default branch is "
+                "remote origin leads to. Approval depends on permissions. The default branch is "
                 "never pushed to, and nothing is forced."
             ),
             parameters=PushArgs,
@@ -709,8 +759,8 @@ def write_tools(
         Tool(
             name="github_open_pull_request",
             description=(
-                "Open a pull request on GitHub for a branch that was pushed. The user is asked "
-                "first, and shown the title and the text."
+                "Open a pull request on GitHub for a branch that was pushed. Approval "
+                "depends on permissions. Check the title and text before sending."
             ),
             parameters=PullRequestArgs,
             execute=_asking(pull),
@@ -720,8 +770,8 @@ def write_tools(
         Tool(
             name="github_comment",
             description=(
-                "Write a comment on an issue or a pull request on GitHub. The user is asked "
-                "first, and shown the comment."
+                "Write a comment on an issue or a pull request on GitHub. Approval "
+                "depends on permissions. Check the comment before sending."
             ),
             parameters=CommentArgs,
             execute=_asking(comment),

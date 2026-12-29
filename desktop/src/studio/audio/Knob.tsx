@@ -34,6 +34,7 @@ export function Knob(props: KnobProps) {
   const now = useRef(props);
   now.current = props;
   const cap = useRef<HTMLSpanElement>(null), drag = useRef<{
+    moved: boolean;
     y: number;
     value: number;
   } | null>(null);
@@ -50,12 +51,12 @@ export function Knob(props: KnobProps) {
   } | null>(null);
   // What the wheel has turned that is no step yet, on macOS (`wheelSteps`).
   const wheelRest = useRef(0);
-  const [text, setText] = useState(String(value)), [editing, setEditing] = useState(false);
+  const [text, setText] = useState(shownText(value)), [editing, setEditing] = useState(false);
   const owner = cap.current?.closest<HTMLElement>('[data-audio-owner]')?.dataset.audioOwner;
   const status = owner && props.path && !owner.startsWith('clip:') ? automation?.status({ of: ownerOf(owner), path: props.path }) : null;
   useEffect(() => {
     if (!editing)
-      setText(String(Number(value.toFixed(3))));
+      setText(shownText(value));
   }, [value, editing]);
   const cancel = () => {
     drag.current = null;
@@ -66,7 +67,7 @@ export function Knob(props: KnobProps) {
     wheel.current = null;
     now.current.onCancel();
     setEditing(false);
-    setText(String(now.current.value));
+    setText(shownText(now.current.value));
   };
   useEffect(() => {
     window.addEventListener('blur', cancel);
@@ -109,7 +110,8 @@ export function Knob(props: KnobProps) {
       const previous = wheel.current?.value ?? p.value;
       if (wheel.current)
         clearTimeout(wheel.current.timer);
-      const next = clamp(previous + steps * (p.step ?? .1) * (event.altKey || event.shiftKey ? .1 : 1), p.min, p.max);
+      const amount = steps * (event.altKey || event.shiftKey ? .1 : 1);
+      const next = clamp(p.logarithmic ? previous * Math.pow(1.02, amount) : previous + amount * (p.step ?? .1), p.min, p.max);
       p.onChange(next);
       wheel.current = {
         value: next, timer: setTimeout(() => {
@@ -121,7 +123,20 @@ export function Knob(props: KnobProps) {
     element.addEventListener('wheel', turn, { passive: false });
     return () => element.removeEventListener('wheel', turn);
   }, []);
+  const nudge = (amount: number, initial: number) => {
+    if (wheel.current && props.isActive?.() === false) { clearTimeout(wheel.current.timer); wheel.current = null; }
+    if (!wheel.current && !onStart()) return;
+    const base = wheel.current?.value ?? initial;
+    const next = clamp(Number(shownText(props.logarithmic ? base * Math.pow(1.02, amount) : base + amount * step)), min, max);
+    if (wheel.current) clearTimeout(wheel.current.timer);
+    wheel.current = { value: next, timer: setTimeout(() => { wheel.current = null; now.current.onEnd(); }, 500) };
+    onChange(next);
+    return next;
+  };
   return <label
+    onKeyUp={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (wheel.current && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+      clearTimeout(wheel.current.timer); wheel.current = null; onEnd();
+    } }}
     className="audio-knob"
     data-audio-path={props.path}
     onContextMenu={event => {
@@ -133,9 +148,9 @@ export function Knob(props: KnobProps) {
       }
     }}
     onKeyDown={event => {
-      event.stopPropagation();
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && (typed.current !== null || wheel.current || scrub.current || drag.current)) {
+        event.stopPropagation();
         event.preventDefault();
         cancel();
       }
@@ -173,6 +188,7 @@ export function Knob(props: KnobProps) {
       tabIndex={disabled ? -1 : 0}
       className="audio-knob-cap"
       data-automation={status ?? undefined}
+      aria-description={status ? t(status === 'read' ? 'Automation read' : status === 'write' ? 'Automation write' : 'Preview') : undefined}
       onPointerDown={event => {
         // A click with Control on macOS is the right click, which opens the menu of the knob and drags nothing.
         if (event.button !== 0 || contextClick(event) || disabled)
@@ -183,23 +199,26 @@ export function Knob(props: KnobProps) {
         if (burst)
           clearTimeout(burst.timer);
         wheel.current = null;
+        event.currentTarget.focus({ preventScroll: true });
         if (!continuing && !onStart())
           return;
-        event.currentTarget.focus({ preventScroll: true });
-        drag.current = { y: event.clientY, value: continuing ? burst.value : value };
+        drag.current = { y: event.clientY, moved: continuing, value: continuing ? burst.value : value };
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={event => {
         const d = drag.current;
         if (!d || props.isActive?.() === false)
           return;
+        if (!d.moved && Math.abs(d.y - event.clientY) < 3) return;
+        d.moved = true;
         const delta = (d.y - event.clientY) * (event.altKey || event.shiftKey ? .1 : 1);
         onChange(clamp(props.logarithmic ? d.value * Math.pow(1.02, delta) : d.value + delta * step, min, max));
       }}
       onPointerUp={event => {
         if (drag.current) {
+          const moved = drag.current.moved;
           drag.current = null;
-          onEnd();
+          if (moved) onEnd(); else onCancel();
         }
         event.currentTarget.releasePointerCapture?.(event.pointerId);
       }}
@@ -216,13 +235,14 @@ export function Knob(props: KnobProps) {
         if (disabled || !['ArrowUp', 'ArrowDown'].includes(event.key))
           return;
         event.preventDefault();
-        onCommit(clamp(value + (event.key === 'ArrowUp' ? 1 : -1) * step * (event.altKey || event.shiftKey ? .1 : 1), min, max));
+        const amount = (event.key === 'ArrowUp' ? 1 : -1) * (event.altKey || event.shiftKey ? .1 : 1);
+        event.stopPropagation(); nudge(amount, value);
       }}
     >◉</span>
 
     <input
       type="number"
-      aria-label={joinWords(label, t('value'))}
+      aria-label={joinWords(label, t('value'))} title={joinWords(label, t('value'))}
       min={min}
       max={max}
       step="any"
@@ -236,9 +256,9 @@ export function Knob(props: KnobProps) {
         if (burst)
           clearTimeout(burst.timer);
         wheel.current = null;
+        event.currentTarget.focus({ preventScroll: true });
         if (!continuing && !onStart())
           return;
-        event.currentTarget.focus({ preventScroll: true });
         scrub.current = { x: event.clientX, value: continuing ? burst.value : value, moved: false };
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
@@ -286,26 +306,26 @@ export function Knob(props: KnobProps) {
         if (written !== null && written.trim() && Number.isFinite(Number(written)))
           onCommit(clamp(Number(written), min, max));
         setEditing(false);
-        setText(String(value));
+        setText(shownText(value));
       }}
       onKeyDown={event => {
         if (['ArrowUp', 'ArrowDown'].includes(event.key) && !event.nativeEvent.isComposing) {
           event.preventDefault();
           const base = text.trim() && Number.isFinite(Number(text)) ? Number(text) : value;
-          const next = clamp(base + (event.key === 'ArrowUp' ? 1 : -1) * step * (event.altKey || event.shiftKey ? .1 : 1), min, max);
-          setText(String(next));
-          typed.current = null;
-          onCommit(next);
+          const amount = (event.key === 'ArrowUp' ? 1 : -1) * (event.altKey || event.shiftKey ? .1 : 1);
+          event.stopPropagation();
+          const next = nudge(amount, base);
+          if (next !== undefined) { setText(shownText(next)); typed.current = null; }
           return;
         }
         if (event.key === 'Enter' && !event.nativeEvent.isComposing && text.trim() && Number.isFinite(Number(text))) {
           event.preventDefault();
-          typed.current = null;
-          onCommit(clamp(Number(text), min, max));
-          setEditing(false);
+          event.currentTarget.blur();
         }
       }}
     />
     {props.unit && <small>{props.unit}</small>}
   </label>;
 }
+
+function shownText(value: number): string { return String(Number(value.toFixed(3))); }

@@ -219,9 +219,12 @@ impl Tool for Pupils {
                 corners.to = event.at_target;
                 self.committed(context, &corners)
             }
-            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
-                Ok(Changed::Marks)
-            }
+            PointerKind::Down
+            | PointerKind::Up
+            | PointerKind::Cancel
+            | PointerKind::Wheel
+            | PointerKind::Leave
+            | PointerKind::Discard => Ok(Changed::Marks),
         }
     }
 

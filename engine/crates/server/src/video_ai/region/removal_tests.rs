@@ -136,6 +136,29 @@ fn the_series_of_a_job_is_of_its_clip_s_media_and_a_node_without_object_removal_
 }
 
 #[test]
+fn a_fusion_fill_changes_only_when_its_matte_branch_changes() {
+    use clavilux_model::fusion::{Composition, Input, Kind, Link as Wire, Node as Tool};
+    let mut clip = (*Project::sample().timelines[0].tracks[0].clips[0]).clone();
+    clip.fusion = Some(Composition {
+        nodes: vec![
+            Tool::new("hole", Kind::Ellipse),
+            Tool::new("fill", Kind::ObjectRemoval),
+        ],
+        links: vec![Wire::new("hole", "fill", Input::Matte)],
+    });
+    let key = |clip: &Clip| holder_of(clip, "fill", true).unwrap().key;
+    let original = key(&clip);
+    let composition = clip.fusion.as_mut().unwrap();
+    composition.nodes[0].label = "renamed matte".into();
+    composition
+        .nodes
+        .push(Tool::new("elsewhere", Kind::Rectangle));
+    assert_eq!(key(&clip), original);
+    clip.fusion.as_mut().unwrap().nodes[0] = Tool::new("hole", Kind::Rectangle);
+    assert_ne!(key(&clip), original);
+}
+
+#[test]
 fn the_key_of_the_series_changes_with_what_decides_the_fill_and_not_with_blend_or_show_mask() {
     let key = |removal: ObjectRemoval, pan: f64, lift: f64| {
         let project = project_with(removal, |corrector| {
@@ -362,10 +385,11 @@ fn the_plane_of_a_grade_s_node_holds_the_fill_the_picture_about_it_and_nothing_b
     for beyond in [0, 3, 4, 5, 6, 7] {
         assert_eq!(values[beyond], [0.0, 0.0, 0.0, -1.0], "{beyond}");
     }
-    // Of a composition's node: the fill within the hole, nothing elsewhere.
+    // A composition filters RGB separately from alpha, including the transparent edge.
     let fused = plane_values(&fusion_plane(&item, 6));
     assert_eq!(fused[1], [0.25, 0.5, 0.75, 1.0]);
-    for elsewhere in [0, 2, 3, 4, 5, 6, 7] {
+    assert_eq!(fused[2], [0.125, 0.125, 0.125, 0.0]);
+    for elsewhere in [0, 3, 4, 5, 6, 7] {
         assert_eq!(fused[elsewhere], [0.0; 4], "{elsewhere}");
     }
 }

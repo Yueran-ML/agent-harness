@@ -89,6 +89,12 @@ export const SOFTWARE: readonly Credit[] = [
  */
 export const MODELS: readonly Credit[] = [
   {
+    name: 'Breeze TTS 2',
+    licence: 'BreezeBlue Research and Non-Commercial License',
+    page: 'https://huggingface.co/BreezeBlue/Breeze-TTS-2',
+    use: 'Voice generation. Installed on request on Windows and Linux.',
+  },
+  {
     id: 'migan',
     name: 'MI-GAN',
     licence: 'MIT',

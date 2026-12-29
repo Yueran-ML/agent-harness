@@ -278,6 +278,23 @@ pub struct MagicMask {
 }
 
 impl MagicMask {
+    pub(crate) fn has_frames(&self) -> bool {
+        self.objects
+            .iter()
+            .any(|o| !o.clicks.is_empty() || !o.strokes.is_empty())
+    }
+
+    pub(crate) fn map_frames(&mut self, to: &impl Fn(i64) -> i64) {
+        for object in &mut self.objects {
+            for click in &mut object.clicks {
+                click.frame = to(click.frame).max(0);
+            }
+            for stroke in &mut object.strokes {
+                stroke.frame = to(stroke.frame).max(0);
+            }
+        }
+    }
+
     /// Check it as the mask of a corrector: 1 to [`MOST_OBJECTS`] objects, each with an id of 1 to
     /// [`LONGEST_OBJECT_ID`] characters that no other has, 1 to [`MOST_CLICKS`] clicks at source
     /// frames, and strokes of 1 to [`MOST_STROKE_POINTS`] points at source frames, each place
@@ -703,7 +720,15 @@ pub enum Blanking {
 /// (p. 3544).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent lighting, map output, preview and tracking switches in saved nodes"
+)]
 pub struct Relight {
+    /// Fusion nodes follow the Color page's lighting convention. Older Fusion nodes
+    /// without this flag retain their original light direction and response.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub color_lighting: bool,
     /// Faster (the surfaces made of the depth) or Better. Better at first.
     pub quality: Quality,
     /// Surface Map: Use Internal, at first, or of the depth alone.
@@ -762,6 +787,7 @@ impl Default for Relight {
             output_surface_map: false,
             light: LightKind::Directional,
             preview: true,
+            color_lighting: false,
             diffuse_brightness: 1.0,
             diffuse_softness: 0.5,
             falloff: 0.5,

@@ -73,6 +73,25 @@ def matcher(pattern: str) -> Callable[[tuple[str, ...]], bool]:
         ToolFailure: The pattern does not name files below the directory that
             is searched. The code is ``INVALID_PATTERN``.
     """
+    patterns = [pattern]
+    expanded: list[str] = []
+    while patterns:
+        item = patterns.pop()
+        choice = re.search(r"\{([^{}]*,[^{}]*)\}", item)
+        if choice is None:
+            expanded.append(item)
+            continue
+        pieces = choice[1].split(",")
+        if len(patterns) + len(expanded) + len(pieces) > 128:
+            raise ToolFailure("Too many pattern alternatives.", code="INVALID_PATTERN")
+        patterns.extend(item[: choice.start()] + p + item[choice.end() :] for p in pieces)
+    matches_any = [_matcher(one) for one in expanded]
+    if len(matches_any) == 1:
+        return matches_any[0]
+    return lambda path: any(matches(path) for matches in matches_any)
+
+
+def _matcher(pattern: str) -> Callable[[tuple[str, ...]], bool]:
     spelled = pattern.replace("\\", "/")
     names = [part for part in spelled.split("/") if part not in ("", ".")]
     if spelled.startswith("/") or (names and names[0].endswith(":")):
@@ -166,7 +185,8 @@ def glob_tool(fs: Fs) -> Tool[GlobArgs, str]:
         description=(
             "Find files by the pattern of their paths, for example **/*.py or src/**/*.md. "
             f"The files that were changed last come first, at most {MAX_RESULTS} of them. "
-            "Directories named .git are passed over, and links are not followed."
+            "Brace alternatives such as *.{ts,tsx} are supported. Links, .git, dependencies "
+            "and build directories are skipped. Set path to search a skipped directory."
         ),
         parameters=GlobArgs,
         execute=glob,

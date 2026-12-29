@@ -9,6 +9,9 @@ The content is stored as the model gave it, as UTF-8, with the line breaks it
 came with.
 """
 
+import codecs
+import threading
+
 from pydantic import BaseModel, Field
 
 from clavilux.fs import FS, Access, Fs, carry_out
@@ -55,8 +58,33 @@ def write_tool(fs: Fs) -> Tool[WriteArgs, str]:
         # Arguments are read as JSON in UTF-8, so the content is text that can be stored.
         data = args.content.encode("utf-8")
         was_there = where.path.exists()
+        reading = (
+            fs.permit(Access(run.session, run.cwd, where, "read", "write", call_id=run.call_id))
+            if was_there
+            else None
+        )
+
+        def replace(given_up: threading.Event) -> None:
+            original = None
+            if reading is not None:
+                with reading.open() as opened:
+                    original = opened.fingerprint
+                    fs.must_have_shown(reading, original)
+                    decoder = codecs.getincrementaldecoder("utf-8")()
+                    try:
+                        while not given_up.is_set() and (chunk := opened.file.read(65536)):
+                            decoder.decode(chunk)
+                        decoder.decode(b"", final=True)
+                    except UnicodeDecodeError:
+                        raise ToolFailure(
+                            f"{args.path} is not UTF-8. Replacing it could corrupt the text. "
+                            "Use its original encoding or write to a new file.",
+                            code="NOT_TEXT",
+                        ) from None
+            permit.replace(data, made_from=original, given_up=given_up)
+
         try:
-            await carry_out(lambda given_up: permit.replace(data, given_up=given_up))
+            await carry_out(replace)
         except OSError as error:
             raise ToolFailure(f"{args.path} cannot be written: {error}") from error
         deed = "Replaced" if was_there else "Created"

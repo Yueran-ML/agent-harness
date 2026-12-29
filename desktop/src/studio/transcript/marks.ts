@@ -7,7 +7,7 @@
  */
 
 /** Marks of a timeline: the first frame and the frame after the last, as `timeline/snap.ts` `Marks` keeps them. */
-export interface TranscriptMarks { timeline: string; in: number; out: number }
+export type TranscriptMarks = { timeline: string } & ({ in: number; out: number } | { in: null; out: null });
 
 type Listener = () => void;
 

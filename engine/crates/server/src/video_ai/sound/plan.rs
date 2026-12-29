@@ -441,9 +441,12 @@ pub fn ensure_for_export(
     });
     let mut jobs = Vec::new();
     needed(project, of, samples, true, &mut jobs);
-    for job in jobs {
+    for mut job in jobs {
         if cancel.is_cancelled() {
             return Err(JobFailure::new("cancelled", "the export was cancelled"));
+        }
+        if job["kind"] == "stems" {
+            job["export_range"] = json!([timeline, samples.0, samples.1]);
         }
         parts.jobs.ask_and_wait(asker, job, cancel)?;
     }

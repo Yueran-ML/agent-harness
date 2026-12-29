@@ -91,8 +91,9 @@ describe('a sync of media', () => {
     call.mockResolvedValueOnce({ ok: true, result: { job: 'sync-4' } } as EngineAnswer);
     call.mockResolvedValueOnce({ ok: true, result: {} } as EngineAnswer);
     const { result, unmount } = renderHook(() => useSyncJob(bridge, 1));
-    await started(() => result.current.run('multicam.create', { media: ['m1', 'm2'], sync: 'sound' }));
+    const { ended } = await started(() => result.current.run('multicam.create', { media: ['m1', 'm2'], sync: 'sound' }));
     unmount();
+    await expect(ended).rejects.toThrow('The engine connection ended.');
     expect(call.mock.calls[1][0]).toBe('sync.cancel');
   });
 });

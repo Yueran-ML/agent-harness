@@ -125,6 +125,7 @@ struct Outline {
     width: usize,
     height: usize,
     mask: Vec<u8>,
+    colour: Option<Vec<u8>>,
 }
 
 /// The outline, `radius` pixels about it, of the letter of `key`; none for a letter of no
@@ -173,6 +174,7 @@ fn covered(
         width: columns,
         height: rows,
         mask: cover,
+        colour: (channels == 4 && radius == 0).then(|| image.data.clone()),
     })
 }
 
@@ -209,6 +211,60 @@ fn fonts() -> &'static Mutex<Fonts> {
     })
 }
 
+/// Requested families absent from the engine's font database. Re-read the
+/// system on a miss, throttling repeated requests from the export form.
+#[must_use]
+pub fn missing_fonts(families: &std::collections::BTreeSet<String>) -> Vec<String> {
+    use std::time::{Duration, Instant};
+    static RELOAD: Mutex<Option<Instant>> = Mutex::new(None);
+    if families.is_empty() {
+        return Vec::new();
+    }
+    let absent = |fonts: &Fonts| {
+        let known: std::collections::BTreeSet<_> = fonts
+            .system
+            .db()
+            .faces()
+            .flat_map(|face| {
+                face.families
+                    .iter()
+                    .map(|(family, _)| family.to_lowercase())
+            })
+            .collect();
+        families
+            .iter()
+            .filter(|family| !known.contains(&family.to_lowercase()))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let missing = absent(&fonts().lock().unwrap_or_else(PoisonError::into_inner));
+    if missing.is_empty() {
+        return missing;
+    }
+    let mut last = RELOAD.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(10)) {
+        return absent(&fonts().lock().unwrap_or_else(PoisonError::into_inner));
+    }
+    // Preserve font IDs in already shaped paragraphs. Scan without holding
+    // the glyph lock, then merge only newly installed faces.
+    let mut db = cosmic_text::fontdb::Database::new();
+    db.load_system_fonts();
+    let mut state = fonts().lock().unwrap_or_else(PoisonError::into_inner);
+    let mut known: std::collections::BTreeSet<_> = state
+        .system
+        .db()
+        .faces()
+        .map(|face| face.post_script_name.clone())
+        .collect();
+    for face in db.faces() {
+        if known.insert(face.post_script_name.clone()) {
+            state.system.db_mut().push_face_info(face.clone());
+        }
+    }
+    *last = Some(Instant::now());
+    absent(&state)
+}
+
 /// Read the fonts of the system on a thread of its own, once for the process, so that the first
 /// text drawn does not wait for them (unless it comes before they are read).
 pub fn warm_up() {
@@ -242,6 +298,16 @@ pub(crate) struct Spec {
 }
 
 impl Spec {
+    /// Wrap within the final canvas. Word metadata remains attached to the original text.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "cosmic-text works in f32 pixels"
+    )]
+    pub(crate) fn on_canvas(mut self, width: u32, per: f64) -> Self {
+        self.dress.max_width = Some((f64::from(width) * per * 0.9).floor().max(1.0) as f32);
+        self
+    }
+
     /// A title, of letters `size` pixels high, drawn `scale` pixels to a pixel of the timeline
     /// (in which the lengths of its stroke, its shadow and its box are said).
     pub(crate) fn title(text: &Text, size: f32, scale: f64) -> Spec {
@@ -318,7 +384,7 @@ pub(crate) fn lay_out(spec: &Spec) -> Laid {
         TextAlign::Center => Align::Center,
         TextAlign::Right => Align::Right,
     };
-    buffer.set_size(None, None);
+    buffer.set_size(spec.dress.max_width, None);
     if spec.dress.runs.is_empty() && spec.dress.words.is_empty() {
         buffer.set_text(&spec.text, &attrs, Shaping::Advanced, Some(align));
     } else {
@@ -772,6 +838,18 @@ mod tests {
         assert_eq!(laid.full(), (laid.block.0 + 32, 152));
         let one = lay_out(&Spec::subtitles(&lines[..1], 48.0));
         assert_eq!(one.block.1, 60);
+    }
+
+    #[test]
+    fn long_subtitles_wrap_on_the_final_canvas_without_changing_source_text() {
+        for text in ["一二三四五六七八九十".repeat(4), "Clavilux".repeat(8)] {
+            let original = Spec::subtitles(std::slice::from_ref(&text), 64.0);
+            let wrapped = original.clone().on_canvas(720, 1.0);
+            let laid = lay_out(&wrapped);
+            assert_eq!(wrapped.text, text);
+            assert!(laid.block.0 <= 648);
+            assert!(laid.block.1 > lay_out(&original).block.1);
+        }
     }
 
     #[test]

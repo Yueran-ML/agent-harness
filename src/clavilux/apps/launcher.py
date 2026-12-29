@@ -60,10 +60,12 @@ import argparse
 import asyncio
 import contextlib
 import getpass
+import importlib.util
 import json
 import logging
 import os
 import shutil
+import signal
 import sys
 import time
 import webbrowser
@@ -104,6 +106,7 @@ from clavilux.github.client import GitHub
 from clavilux.github.store import Tokens
 from clavilux.hooks import Config as HooksConfig
 from clavilux.kernel import (
+    Change,
     CompositionError,
     Context,
     Entry,
@@ -209,13 +212,17 @@ def _bundle(name: str) -> Layer:
 def _file_layer(path: Path) -> Layer:
     try:
         text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise _UsageError(f"{path} is not a UTF-8 profile") from error
     except OSError as error:
         raise _UsageError(f"{path} cannot be read: {error.strerror}") from error
     return parse_layer(text, source=str(path))
 
 
 def _profile(name: str) -> Layer:
-    """Return the first layer: a file if ``name`` is the path of one, or else a named profile."""
+    """A built-in name always selects the bundled profile. Files can use an explicit path."""
+    if name in _bundles():
+        return _bundle(name)
     path = Path(name)
     if path.is_file():
         return _file_layer(path)
@@ -228,7 +235,7 @@ def _profile(name: str) -> Layer:
         ) from None
 
 
-def _config_of(entry: Entry) -> dict[str, Any]:
+def _config_of(entry: Entry | Change) -> dict[str, Any]:
     """Return a copy of the config of an entry, which the command line is about to add to."""
     config: object = entry.config
     if config is None:
@@ -298,6 +305,7 @@ def _served(
             f"no model is named for the service {service.name}, and it has none that is used "
             "by default. Name one with --model, or choose one with 'clavilux setup'"
         )
+    chosen_service.check_address(service, env)
     config = adapter_config(service, _STORED_KEYS, env)
     plugin = _ADAPTERS[protocol_at(service, env)]
     entries[at] = entries[at].model_copy(update={"plugin": plugin, "config": config})
@@ -418,9 +426,44 @@ def _flattened(
     layers = [Layer(patch=(Insert(insert=tuple(entries)),))]
     mine = home / "config.yml"
     if mine.is_file():
-        layers.append(_file_layer(mine))
+        layer = _file_layer(mine)
+        known = {entry.id: entry for entry in entries}
+        ops: list[Change | Insert] = []
+        for op in layer.patch:
+            if isinstance(op, Insert):
+                known.update({entry.id: entry for entry in op.insert})
+            elif op.id not in known:
+                print(
+                    f"clavilux: {mine}: skipping {op.id!r}, absent from {args.profile!r}",
+                    file=sys.stderr,
+                )
+                continue
+            elif (
+                op.id in (_PERMISSIONS, "workflows")
+                and isinstance(op.config, dict)
+                and op.plugin in (None, known[op.id].plugin)
+            ):
+                # Keep the paths to per-user policy and workflow files. In
+                # particular never merge credentials into a replacement model.
+                old = known[op.id]
+                if isinstance(old.config, dict):
+                    config = {**_config_of(old), **_config_of(op)}
+                    if op.id == "permissions" and args.profile in ("chat", "feishu", "wecom", "qq"):
+                        config["preset"] = _config_of(old).get("preset", "read-only")
+                    op = op.model_copy(update={"config": config})
+                    known[op.id] = old.model_copy(update={"config": config})
+            ops.append(op)
+        layers.append(layer.model_copy(update={"patch": tuple(ops)}))
     layers.extend(_file_layer(Path(patch)) for patch in args.patch)
-    return flatten(layers)
+    resolved = flatten(layers)
+    if any(entry.id == "mcp" and entry.disabled for entry in resolved):
+        resolved = [
+            entry.model_copy(update={"disabled": True})
+            if entry.plugin == "clavilux.mcp.server"
+            else entry
+            for entry in resolved
+        ]
+    return resolved
 
 
 def _entries_that_know_the_log(args: argparse.Namespace, home: Path) -> list[Entry]:
@@ -474,11 +517,19 @@ def _entries(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> li
     def as_chosen(profile: list[Entry]) -> None:
         # A profile that talks to its model in another way is left as it is. Where the command
         # line names a service, the level that was kept for another one is not what it asks.
-        quick = args.command == _QQ
-        if stored.use is not None:
-            service = chosen_service.service_named(stored.use, stored)
-            _served(profile, service, env, args.model, thinks=not named and not quick)
-        elif not named and not quick:
+        selected = stored.use
+        if not named and selected is None:
+            for entry in profile:
+                if entry.id == _FRONTEND and not entry.disabled:
+                    provider = _call_of(_config_of(entry)).get("provider")
+                    own = stored.services.get(provider) if isinstance(provider, str) else None
+                    if own and (own.base_url or own.model or own.context_window):
+                        selected = provider
+                    break
+        if selected is not None and not named:
+            service = chosen_service.service_named(selected, stored)
+            _served(profile, service, env, args.model, thinks=True)
+        elif not named:
             _thinks_as_kept(profile, stored)
 
     entries = _flattened(args, home, as_chosen)
@@ -486,7 +537,7 @@ def _entries(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> li
     _held(entries, args)
     if named:
         service = chosen_service.service_named(named, stored)
-        if not _served(entries, service, env, args.model, thinks=args.command != _QQ):
+        if not _served(entries, service, env, args.model, thinks=True):
             raise _UsageError(
                 f"the profile has no entry {_MODEL!r} that loads {_SPEAKS_OPENAI}, "
                 f"{_SPEAKS_RESPONSES} or {_SPEAKS_ANTHROPIC}, or it is disabled, so there is "
@@ -518,6 +569,8 @@ def _entries(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> li
             # Whoever is served says over the wire which session is to be open.
             if args.command not in (_SERVE, _ACP) and args.session_id is not None:
                 config["session_id"] = args.session_id
+            if args.command in (_RUN, _CHAT, _SERVE) and args.permission is not None:
+                config["explicit_permission"] = args.permission
             if args.model is not None:
                 config["model"] = {**_call_of(config), "model": args.model.replace("$", "$$")}
             if args.command == _RUN:
@@ -613,9 +666,13 @@ async def _loaded(
         wire: The wire that the program speaks over, if it serves another one.
     """
     root = Context()
+    notices = None
     try:
         if wire is not None:
             root.provide(WIRE, wire)
+            notices = serve_wire.Notices()
+            root.provide(serve_wire.NOTICES, notices)
+            logging.getLogger("clavilux").addHandler(notices)
         composition = mount(root, entries, env=env)
         await root.settled()
         problems = composition.problems()
@@ -625,6 +682,9 @@ async def _loaded(
             return 2
         return await then(root)
     finally:
+        if notices is not None:
+            logging.getLogger("clavilux").removeHandler(notices)
+            notices.close()
         await root.fiber.dispose()
 
 
@@ -840,7 +900,7 @@ def _setup_for_a_program(args: argparse.Namespace, home: Path, env: Mapping[str,
             document = _from_another_program("--check")
             answer = asyncio.run(chosen_service.checked(home, env, document, show))
         elif args.forget is not None:
-            forgot = chosen_service.forget(home, args.forget, show)
+            forgot = chosen_service.forget(home, args.forget, show, key_only=args.key_only)
             what = {"name": args.forget, "key": forgot.key, "chosen": forgot.chosen}
             answer: dict[str, object] = {"forgotten": what}
             if forgot.unasked is not None:
@@ -852,11 +912,11 @@ def _setup_for_a_program(args: argparse.Namespace, home: Path, env: Mapping[str,
             if effort is None:
                 answers = chosen_service.given(home, env, document, show)
                 kept = chosen_service.store(home, env, answers, show)
-                answer = chosen_service.stored(answers, kept)
+                answer = chosen_service.stored(answers, kept, env)
             else:
                 answer = effort
     except chosen_service.SetupError as error:
-        _answer({"error": str(error)})
+        _answer({"error": str(error), "kind": error.kind})
         return 2
     _answer(answer)
     # A service that listed no models is answered as an error is.
@@ -876,6 +936,8 @@ def _setup(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
     def asked_unseen(question: str) -> str:
         return getpass.getpass(harmless(question))
 
+    if args.key_only and args.forget is None:
+        raise _UsageError("--key-only goes with --forget")
     if args.json and args.forget is None:
         raise _UsageError(
             "--json goes with --forget. What setup does for another program besides is "
@@ -884,7 +946,7 @@ def _setup(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
     if args.list or args.from_stdin or args.check or args.json:
         return _setup_for_a_program(args, home, env)
     if args.forget is not None:
-        chosen_service.forget(home, args.forget, show)
+        chosen_service.forget(home, args.forget, show, key_only=args.key_only)
         return 0
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise _UsageError(
@@ -976,7 +1038,7 @@ def _reasoning_language(args: argparse.Namespace, home: Path) -> int:
     return 0
 
 
-def _worktrees(args: argparse.Namespace) -> int:
+def _worktrees(args: argparse.Namespace, home: Path) -> int:
     """List the worktrees of the tasks of a project, make one, or end one."""
     target = getattr(args, "target", None)
     return worktrees_command.run(
@@ -985,9 +1047,11 @@ def _worktrees(args: argparse.Namespace) -> int:
         cwd=Path(args.cwd or ".").resolve(),
         force=getattr(args, "force", False),
         as_json=args.json,
+        tell=_tell,
         say=lambda line: print(harmless(line)),
         answer=_answer,
         target=None if target is None else Path(target).resolve(),
+        runs=home / "runs",
     )
 
 
@@ -1002,6 +1066,7 @@ def _schedules(args: argparse.Namespace, home: Path) -> int:
         home=home,
         as_json=args.json,
         now_ms=round(time.time() * 1000),
+        tell=_tell,
         say=lambda line: print(harmless(line)),
         answer=_answer,
     )
@@ -1047,8 +1112,14 @@ def _doctor(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int
         patches = [*([str(mine)] if mine.is_file() else []), *args.patch]
         said = f"{args.profile}, with {', '.join(patches)}" if patches else args.profile
         cwd = Path() if args.cwd is None else Path(args.cwd)
+        if sys.stderr.isatty():
+            print("Checking the model service, shell and sandbox…", file=sys.stderr, flush=True)
         looked = asyncio.run(health.looked(entries, env, cwd.resolve()))
         findings = [health.Finding("ok", "profile", said), *looked]
+    config_files = ("config.yml", "provider.yml", "permissions.yml", "workflows.yml", "hooks.json")
+    present = [name for name in config_files if (home / name).is_file()]
+    location = str(home) + (" — " + ", ".join(present) if present else "")
+    findings.insert(0, health.Finding("ok", "home", location))
     width = shutil.get_terminal_size().columns
     # What was found repeats what files and services wrote.
     print(harmless(health.shown(findings, width)))
@@ -1512,6 +1583,27 @@ def _feishu_given() -> dict[str, Any]:
     return feishu_setup.read_given(read.decode("utf-8", errors="replace"))
 
 
+def _assistant_input(question: str, *, secret: bool = False) -> str:
+    # asyncio's first SIGINT only cancels the task. Blocking input needs an immediate interrupt.
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return (getpass.getpass if secret else input)(harmless(question))
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
+
+
+def _require_assistant_packages(assistant: str) -> None:
+    packages = ["websockets"]
+    if assistant == "wecom":
+        packages.append("cryptography")
+    if any(importlib.util.find_spec(package) is None for package in packages):
+        raise _UsageError(
+            f'Install support with pip install "clavilux[{assistant}]" '
+            f'or uv tool install "clavilux[{assistant}]"'
+        )
+
+
 def _feishu_status(said: Mapping[str, object]) -> str:
     """Say how the assistant in Feishu is doing, for a person."""
     if not said["set_up"]:
@@ -1531,6 +1623,9 @@ def _feishu_status(said: Mapping[str, object]) -> str:
         lines.append("Nobody has paired with it yet.")
     if said["error"]:
         lines.append(f"What went wrong last: {said['error']}")
+    lines.append(
+        f"Model: {said.get('model') or 'default'}. Effort: {said.get('effort') or 'default'}."
+    )
     return "\n".join(lines)
 
 
@@ -1539,6 +1634,7 @@ def _feishu(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int
     if args.json and (args.setup or args.dump_config):
         raise _UsageError("--json goes with --status, --forget or a run of the assistant")
     if args.setup:
+        _require_assistant_packages("feishu")
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise _UsageError(
                 "'clavilux feishu --setup' asks its questions at a terminal, and this is none. "
@@ -1553,8 +1649,8 @@ def _feishu(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int
                 feishu_setup.at_a_terminal(
                     home,
                     env,
-                    lambda question: input(harmless(question)),
-                    lambda question: getpass.getpass(harmless(question)),
+                    _assistant_input,
+                    lambda question: _assistant_input(question, secret=True),
                     show,
                 )
             )
@@ -1587,7 +1683,7 @@ def _feishu(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int
     if args.profile == _FEISHU and _writable(home):
         # Its owner lets its agent change the files of its directory.
         args = argparse.Namespace(**{**vars(args), "profile": _FEISHU_WRITABLE})
-    args = _as_kept_for_the_assistant(args, lambda: feishu_store.settings(home))
+    args = _as_kept_for_the_assistant(args, lambda: feishu_store.settings(home), home, env)
     entries = _entries(args, home, env)
     if args.dump_config:
         dumped = _dump(entries)
@@ -1647,6 +1743,9 @@ def _wecom_status(said: Mapping[str, object]) -> str:
         lines.append("Nobody has paired with it yet.")
     if said["error"]:
         lines.append(f"What went wrong last: {said['error']}")
+    lines.append(
+        f"Model: {said.get('model') or 'default'}. Effort: {said.get('effort') or 'default'}."
+    )
     return "\n".join(lines)
 
 
@@ -1655,6 +1754,7 @@ def _wecom(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
     if args.json and (args.setup or args.dump_config):
         raise _UsageError("--json goes with --status, --forget or a run of the assistant")
     if args.setup:
+        _require_assistant_packages("wecom")
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise _UsageError(
                 "'clavilux wecom --setup' asks its questions at a terminal, and this is none. "
@@ -1669,8 +1769,8 @@ def _wecom(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
                 wecom_setup.at_a_terminal(
                     home,
                     env,
-                    lambda question: input(harmless(question)),
-                    lambda question: getpass.getpass(harmless(question)),
+                    _assistant_input,
+                    lambda question: _assistant_input(question, secret=True),
                     show,
                 )
             )
@@ -1703,7 +1803,7 @@ def _wecom(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
     if args.profile == _WECOM and _wecom_writable(home):
         # Its owner lets its agent change the files of its directory.
         args = argparse.Namespace(**{**vars(args), "profile": _WECOM_WRITABLE})
-    args = _as_kept_for_the_assistant(args, lambda: wecom_store.settings(home))
+    args = _as_kept_for_the_assistant(args, lambda: wecom_store.settings(home), home, env)
     entries = _entries(args, home, env)
     if args.dump_config:
         dumped = _dump(entries)
@@ -1746,6 +1846,9 @@ def _qq_status(said: Mapping[str, object]) -> str:
         lines.append("Nobody has paired with it yet.")
     if said["error"]:
         lines.append(f"What went wrong last: {said['error']}")
+    lines.append(
+        f"Model: {said.get('model') or 'default'}. Effort: {said.get('effort') or 'default'}."
+    )
     return "\n".join(lines)
 
 
@@ -1761,6 +1864,8 @@ def _qq_groups(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> 
             groups = qq_memory.listed(home, cwd)
             if args.json:
                 _answer({"groups": groups})
+            elif not groups:
+                print("No groups have been recorded.")
             for one in [] if args.json else groups:
                 name = one["name"] or "(no name)"
                 print(harmless(f"{one['id']}  {name}  memory {one['memory']} of {one['most']}"))
@@ -1770,6 +1875,8 @@ def _qq_groups(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> 
             qq_memory.renamed(home, cwd, group, name.strip() or None)
             if args.json:
                 _answer({"id": group, "name": name.strip() or None})
+            else:
+                print(harmless(f"Group {group} is now named {name.strip() or '(no name)'}."))
             return 0
         if args.memory is not None:
             kept = qq_store.settings(home)
@@ -1781,9 +1888,13 @@ def _qq_groups(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> 
                 print(harmless(memory), end="")
             return 0
         if args.forget_memory is not None:
-            qq_memory.forgotten(home, cwd, args.forget_memory)
+            forgotten = qq_memory.forgotten(home, cwd, args.forget_memory)
             if args.json:
-                _answer({"id": args.forget_memory, "forgotten": True})
+                _answer({"id": args.forget_memory, "forgotten": forgotten})
+            elif forgotten:
+                print(harmless(f"The memory of {args.forget_memory} was emptied."))
+            else:
+                print(harmless(f"No memory of {args.forget_memory} was kept."))
             return 0
     except (QqError, ValueError, OSError) as error:
         if args.json:
@@ -1802,6 +1913,7 @@ def _qq(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
     if args.json and (args.setup or args.dump_config):
         raise _UsageError("--json goes with --status, --forget or a run of the assistant")
     if args.setup:
+        _require_assistant_packages("qq")
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise _UsageError(
                 "'clavilux qq --setup' asks its questions at a terminal, and this is none. "
@@ -1816,8 +1928,8 @@ def _qq(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
                 qq_setup.at_a_terminal(
                     home,
                     env,
-                    lambda question: input(harmless(question)),
-                    lambda question: getpass.getpass(harmless(question)),
+                    _assistant_input,
+                    lambda question: _assistant_input(question, secret=True),
                     show,
                 )
             )
@@ -1846,7 +1958,7 @@ def _qq(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
         else:
             print("The bot of QQ is deleted." if answer["forgotten"] else "No bot was set up.")
         return 0
-    args = _as_kept_for_the_assistant(args, lambda: qq_store.settings(home))
+    args = _as_kept_for_the_assistant(args, lambda: qq_store.settings(home), home, env)
     entries = _entries(args, home, env)
     if args.dump_config:
         dumped = _dump(entries)
@@ -1856,7 +1968,7 @@ def _qq(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> int:
 
 
 def _as_kept_for_the_assistant(
-    args: argparse.Namespace, kept: Callable[[], object]
+    args: argparse.Namespace, kept: Callable[[], object], home: Path, env: Mapping[str, str]
 ) -> argparse.Namespace:
     """Have an assistant ask the model and think as hard as was kept for it.
 
@@ -1868,6 +1980,15 @@ def _as_kept_for_the_assistant(
     except (FeishuError, WecomError, QqError):
         settings = None
     model = getattr(settings, "model", None)
+    if model and not args.model:
+        # The bundled assistants all use DeepSeek when no service is selected.
+        selected = args.provider or env.get("CLAVILUX_PROVIDER") or chosen_service.chosen(home).use
+        saved = getattr(settings, "model_provider", None)
+        if (saved or "deepseek") != (selected or "deepseek") or (args.provider and not saved):
+            logging.getLogger("clavilux").warning(
+                "Ignoring assistant model for a different or unspecified provider."
+            )
+            model = None
     effort = getattr(settings, "effort", None)
     return argparse.Namespace(
         **{**vars(args), "model": args.model or model, "effort": args.effort or effort}
@@ -1890,6 +2011,11 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="clavilux",
         description="A plugin-based agent harness. Without a command, a conversation begins.",
+        epilog=(
+            "See clavilux chat --help for --continue, --session-id, --model and --permission. "
+            "Settings live under CLAVILUX_HOME (~/.clavilux). CLAVILUX_PROVIDER, CLAVILUX_MODEL "
+            "and CLAVILUX_CONTEXT_WINDOW override stored choices."
+        ),
     )
     parser.add_argument("--version", action="version", version=f"clavilux {clavilux.__version__}")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
@@ -1902,7 +2028,9 @@ def _parser() -> argparse.ArgumentParser:
         help="take up the session of this directory that was used last",
     )
     run = commands.add_parser(_RUN, help="run one task and print the answer")
-    run.add_argument("task", metavar="TASK", help="what the agent is asked to do")
+    run.add_argument(
+        "task", metavar="TASK", nargs="?", help="task text or - for standard input (UTF-8)"
+    )
     _shared(run, "headless")
     run.add_argument(
         "--json",
@@ -1925,7 +2053,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _shared(editor, "acp", session=False)
     stored = commands.add_parser(
-        _SESSIONS, help="list, show or copy the sessions that are stored, without a conversation"
+        _SESSIONS, help="list, show, copy, count or export stored sessions without a conversation"
     )
     _stored(stored)
     written = commands.add_parser(
@@ -1938,6 +2066,9 @@ def _parser() -> argparse.ArgumentParser:
         help="choose the service that the model comes from, and store the API key for it",
     )
     # No option takes a key. On the command line it would stay in the history of the shell.
+    setup.add_argument(
+        "--key-only", action="store_true", help="with --forget: keep the service and model settings"
+    )
     instead = setup.add_mutually_exclusive_group()
     instead.add_argument(
         "--forget",
@@ -2247,7 +2378,7 @@ def _parser() -> argparse.ArgumentParser:
         )
     planned = commands.add_parser(
         schedules_command.SCHEDULES,
-        help="list, add or change the tasks that run at set times while the desktop app is open",
+        help="manage timed tasks. They run while a desktop project is open, not in chat or Home",
     )
     planned_whats = planned.add_subparsers(dest="what", metavar="WHAT", required=True)
     planned_whats.add_parser(schedules_command.LIST, help="list the tasks")
@@ -2341,6 +2472,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     env.setdefault("CLAVILUX_AGENTS_HOME", str(Path.home() / ".agents"))
     try:
         home = Path(env["CLAVILUX_HOME"])
+        if not home.is_absolute():
+            raise _UsageError("CLAVILUX_HOME must be an absolute path.")
+        if args.command == _RUN and args.task in (None, "-"):
+            if sys.stdin.isatty() and args.task is None:
+                raise _UsageError("Give clavilux run a task or pipe UTF-8 text into it.")
+            try:
+                if hasattr(sys.stdin, "buffer"):
+                    args.task = sys.stdin.buffer.read().decode("utf-8-sig")
+                else:
+                    args.task = sys.stdin.read()
+            except (UnicodeDecodeError, OSError) as error:
+                raise _UsageError("The task must be readable UTF-8 text.") from error
+            if not args.task.strip():
+                raise _UsageError("Standard input contained no task.")
         if args.command == _SESSIONS:
             return asyncio.run(_look(_entries_that_know_the_log(args, home), env, args))
         if args.command == _HOOKS:
@@ -2358,11 +2503,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == _REASONING_LANGUAGE:
             return _reasoning_language(args, home)
         if args.command == search_key.SEARCH_KEY:
-            return _search_key(args, home, env)
+            try:
+                return _search_key(args, home, env)
+            except (EOFError, KeyboardInterrupt):
+                _tell("nothing was stored")
+                return _INTERRUPTED
         if args.command == schedules_command.SCHEDULES:
             return _schedules(args, home)
         if args.command == worktrees_command.WORKTREES:
-            return _worktrees(args)
+            return _worktrees(args, home)
         if args.command == video_command.VIDEO:
             return video_command.run(args, lambda line: print(harmless(line)))
         if args.command == voice_command.VOICE:
@@ -2371,6 +2520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 home=home,
                 env=env,
                 answer=_answer,
+                tell=_tell,
                 say=lambda line: print(harmless(line)),
                 read_input=_utf8_input,
             )

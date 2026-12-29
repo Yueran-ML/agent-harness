@@ -16,7 +16,7 @@ use crate::rpc::{self, Fault};
 /// The params of `media.metadata`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Asked {
+pub(super) struct Asked {
     id: String,
 }
 

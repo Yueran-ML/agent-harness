@@ -87,8 +87,8 @@ def test_a_tool_without_a_word_on_what_it_is_for_and_without_properties_is_offer
         (None, "run", False),
         (ToolAnnotations(), "run", False),
         (ToolAnnotations(read_only_hint=False), "run", False),
-        (ToolAnnotations(read_only_hint=True), "read", True),
-        (ToolAnnotations(read_only_hint=True, destructive_hint=True), "read", True),
+        (ToolAnnotations(read_only_hint=True), "run", True),
+        (ToolAnnotations(read_only_hint=True, destructive_hint=True), "run", True),
         (ToolAnnotations(destructive_hint=False, idempotent_hint=True), "run", False),
     ],
     ids=[

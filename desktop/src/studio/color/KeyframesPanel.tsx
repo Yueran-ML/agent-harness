@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { Eraser, Eye, EyeOff, Lock, StepBack, StepForward, Trash2, Unlock } from 'lucide-react';
+import { Scrub } from '../timeline/scrub';
 import { useWords } from '../../app/locale';
 import { shortcutOf } from '../../app/system';
 import { Sheet } from '../../app/Sheet';
@@ -143,6 +144,10 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
   const page = words.label.studio.colorPage;
   const labels = page.keyframesPanel;
   const root = useRef<HTMLElement>(null);
+  const seeker = useRef(onSeek);
+  seeker.current = onSeek;
+  const scrub = useMemo(() => new Scrub((frame, partial) => seeker.current(frame, partial)), [session]);
+  useEffect(() => () => scrub.cancel(), [scrub]);
   const svg = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(LANES_WIDTH);
   const [chosen, setChosen] = useState<Chosen | null>(null);
@@ -198,6 +203,7 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
   const height = lanesHeight(tracks.length);
   // The track that the tool bar is for: the master track in the All mode, the current node's in Color.
   const scoped = keys.scope === 'all' ? tracks[0] : tracks.find(track => track.node !== null && track.node === current);
+  const picked = chosen && tracks.some(track => track.node === chosen.node && track.keyframes.some(key => key.frame === chosen.frame)) ? chosen : null;
   const here = playhead !== null && (scoped?.keyframes.some(each => each.frame === playhead) ?? false);
   const any = (scoped?.keyframes.length ?? 0) > 0;
   const can = target !== null && playhead !== null;
@@ -211,7 +217,10 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
   const capture = (event: PointerEvent<SVGSVGElement>) => {
     try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* A pointer that is no longer down has nothing to keep. */ }
   };
-  const seekTo = (x: number, scrubbing: boolean) => onSeek(timelineFrameOf(shownSpan, frameAtX(frames, width, x)), scrubbing);
+  const seekTo = (x: number, scrubbing: boolean) => {
+    const frame = timelineFrameOf(shownSpan, frameAtX(frames, width, x));
+    if (scrubbing) scrub.drag(frame); else scrub.finish(frame);
+  };
   const tracksOn = (node: string | null): KeyTracks => (node === null ? 'master' : { node });
 
   const down = (event: PointerEvent<SVGSVGElement>) => {
@@ -266,12 +275,27 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
     if (!d.moved) onSeek(timelineFrameOf(shownSpan, d.mark.frame), false);
   };
   const cancel = () => {
+    scrub.cancel();
     const d = drag.current;
     drag.current = null;
     if (dragging.current) { dragging.current = false; gesture.cancel(); }
     if (d?.kind === 'mark') setLive(null);
   };
   const keyDown = (event: KeyboardEvent) => {
+    if (event.target === svg.current && marks.length && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Delete'].includes(event.key)) {
+      event.preventDefault(); event.stopPropagation();
+      if (event.key === 'Delete') {
+        if (picked) { keys.remove(tracksOn(picked.node), picked.frame); setChosen(null); }
+        return;
+      }
+      const at = marks.findIndex(mark => mark.node === picked?.node && mark.frame === picked.frame);
+      const index = event.key === 'Home' ? 0 : event.key === 'End' ? marks.length - 1
+        : at < 0 ? 0 : (at + marks.length + (event.key === 'ArrowRight' ? 1 : -1)) % marks.length;
+      const mark = marks[index];
+      setChosen({ node: mark.node, frame: mark.frame });
+      onSeek(timelineFrameOf(shownSpan, mark.frame), false);
+      return;
+    }
     if (event.key !== 'Escape' || !drag.current) return;
     event.preventDefault();
     event.stopPropagation();
@@ -319,8 +343,8 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
         onClick={() => keys.add('dynamic')} data-test="kf-add-dynamic"><AddGlyph kind="dynamic" /></button>
       <button type="button" className="icon-btn" disabled={!can} aria-label={labels.addStatic} title={`${labels.addStatic} (${shortcutOf('Ctrl+]')})`}
         onClick={() => keys.add('static')} data-test="kf-add-static"><AddGlyph kind="static" /></button>
-      <button type="button" className="icon-btn" disabled={!can || !here} aria-label={labels.deleteKey} title={`${labels.deleteKey} (${shortcutOf('Alt+]')})`}
-        onClick={() => keys.remove()} data-test="kf-delete"><Trash2 size={13} /></button>
+      <button type="button" className="icon-btn" disabled={target === null || (!picked && (!can || !here))} aria-label={labels.deleteKey} title={`${labels.deleteKey} (${shortcutOf('Alt+]')})`}
+        onClick={() => { if (picked) { keys.remove(tracksOn(picked.node), picked.frame); setChosen(null); } else keys.remove(); }} data-test="kf-delete"><Trash2 size={13} /></button>
       <button type="button" className="icon-btn" disabled={target === null || !any} aria-label={labels.deleteAll} title={labels.deleteAll}
         onClick={() => keys.removeAll()} data-test="kf-delete-all"><Eraser size={13} /></button>
       <span className="color-kf-gap" />
@@ -353,7 +377,7 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
           </div>;
         })}
       </div>
-      <svg ref={svg} className="color-kf-lanes" width="100%" height={height} role="group" aria-label={labels.lanes} data-test="kf-lanes"
+      <svg ref={svg} tabIndex={0} className="color-kf-lanes" width="100%" height={height} role="group" aria-label={labels.lanes} data-test="kf-lanes"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onContextMenu={context}>
         <rect className="color-kf-ruler" x={0} y={0} width={width} height={LANE.ruler} />
         {ticks.map((tick) => {

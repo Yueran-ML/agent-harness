@@ -538,7 +538,19 @@ fn source_timecode(
 /// them where `boxed`, a third of their height about them.
 fn lettered(text: &str, place: &Place, size: (u32, u32), boxed: bool) -> SceneLayer {
     let whole = (f64::from(size.0), f64::from(size.1));
-    let letters = (place.size * whole.1).max(1.0);
+    let requested = (place.size * whole.1).max(1.0);
+    // Budget one full em for wide glyphs and the capitals that occupy most of an em.
+    let ems = text
+        .chars()
+        .map(|ch| match ch {
+            ' ' | '.' | ':' | ',' | 'i' | 'l' => 0.4,
+            '0'..='9' | 'a'..='z' if ch != 'm' && ch != 'w' => 0.68,
+            _ => 1.05,
+        })
+        .sum::<f64>()
+        + if boxed { 0.8 } else { 0.0 };
+    let usable = whole.0 - 2.0 * MARGIN * whole.1;
+    let letters = requested.min(usable / ems.max(1.0)).max(1.0);
     let pad = if boxed { (letters / 3.0).round() } else { 0.0 };
     // A line is a quarter higher than its letters, as the text is laid out; its width is not
     // known before it is, so it is put by the side of it that its place lies on.

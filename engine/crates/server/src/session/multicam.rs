@@ -30,6 +30,8 @@ use crate::rpc::{self, Fault};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Create {
+    #[serde(default)]
+    timeline: Option<String>,
     /// The media, in the order of their angles.
     media: Vec<String>,
     /// How they are laid.
@@ -43,6 +45,9 @@ struct Create {
     /// How its angles are named.
     #[serde(default)]
     angle_names: AngleNames,
+    /// Localized prefix for generated names only.
+    #[serde(default)]
+    angle_label: Option<String>,
     /// How the media of one camera are told, to share an angle (Detect clips from same
     /// camera, p. 891): by their reel, the camera of their slate, their folder; by none where it
     /// is left out, each media an angle of its own.
@@ -80,13 +85,46 @@ fn by_marks(media: &[Media], sync: SyncBy) -> Found {
         SyncBy::Timecode => {
             let clocks: Vec<Option<Clock>> =
                 media.iter().map(|m| Clock::of_facts(&m.facts)).collect();
+            // Put every start on the same side of midnight. The recording day
+            // begins after the longest gap in the circular set of start times.
+            let mut starts: Vec<i64> = clocks
+                .iter()
+                .flatten()
+                .map(|clock| clock.flicks())
+                .collect();
+            starts.sort_unstable();
+            let day = clocks
+                .iter()
+                .flatten()
+                .next()
+                .map_or(0, |clock| clock.day());
+            let first = starts.first().copied().unwrap_or(0);
+            let last = starts.last().copied().unwrap_or(0);
+            let mut gap = day + first - last;
+            let mut origin = first;
+            for pair in starts.windows(2) {
+                if pair[1] - pair[0] > gap {
+                    gap = pair[1] - pair[0];
+                    origin = pair[1];
+                }
+            }
+            let start = |clock: Clock| {
+                let at = clock.flicks();
+                if at < origin {
+                    at.saturating_add(clock.day())
+                } else {
+                    at
+                }
+            };
             about = clocks.iter().position(Option::is_some);
             star(&clocks, &mut unsynced, "no_timecode", |first, second| {
                 let (a, b) = (&media[first].facts, &media[second].facts);
                 let (Some(x), Some(y)) = (clocks[first], clocks[second]) else {
                     return Outcome::Failed(Reason::NoOverlap);
                 };
-                Outcome::Aligned(by_timecode(x, a.duration, y, b.duration))
+                let mut aligned = by_timecode(x, a.duration, y, b.duration);
+                aligned.lag.ticks = start(y).saturating_sub(start(x));
+                Outcome::Aligned(aligned)
             })
         }
         SyncBy::In | SyncBy::Out => {
@@ -254,6 +292,15 @@ fn start_of(media: &[Media], placed: &[(usize, Time)], sync: SyncBy, rate: Rate)
     let Some(clock) = earliest.and_then(|(at, _)| Clock::of_facts(&media[*at].facts)) else {
         return hour;
     };
+    if let Clock::Timecode {
+        timecode,
+        rate: source,
+    } = clock
+    {
+        if source == rate && timecode.drop_frame && Timecode::drops_at(rate) {
+            return timecode;
+        }
+    }
     let frames = i128::from(clock.flicks()) * i128::from(rate.num)
         / (i128::from(rate.den) * i128::from(FLICKS));
     let timecode = Timecode {
@@ -273,14 +320,45 @@ struct Plan {
     bin: Option<String>,
     sync: SyncBy,
     names: AngleNames,
+    angle_label: String,
     rules: Rules,
     revision: Option<u64>,
     media: Vec<Media>,
     /// The rate of the first timeline, if there is one.
     first_rate: Option<Rate>,
+    sample_rate: u32,
 }
 
 impl Plan {
+    /// Sources with no simultaneous recording on any other angle, measured
+    /// before frame rounding. Adjacent files of one camera do not count.
+    fn isolated(&self, placed: &[(usize, Time)]) -> Vec<&str> {
+        let angles = angles_of(&self.media, placed, self.rules);
+        let span = |(index, start): &(usize, Time)| {
+            let first = flicks_of(*start);
+            (
+                first,
+                first.saturating_add(flicks_of(self.media[*index].facts.duration)),
+            )
+        };
+        let mut result = Vec::new();
+        for (i, angle) in angles.iter().enumerate() {
+            for item in angle {
+                let (first, last) = span(item);
+                if !angles.iter().enumerate().any(|(j, other)| {
+                    i != j
+                        && other.iter().any(|next| {
+                            let (start, end) = span(next);
+                            start < last && first < end
+                        })
+                }) {
+                    result.push(self.media[item.0].id.as_str());
+                }
+            }
+        }
+        result
+    }
+
     /// The multicam clip of the media `placed`, where each starts (see [`laid`]).
     fn made(&self, placed: &[(usize, Time)]) -> MakeMulticam {
         let media = &self.media;
@@ -308,6 +386,7 @@ impl Plan {
             bin: self.bin.clone(),
             sync: self.sync,
             names: self.names,
+            angle_label: self.angle_label.clone(),
             rate,
             start_timecode: start_of(media, placed, self.sync, rate),
             angles,
@@ -339,9 +418,10 @@ impl Plan {
 }
 
 /// The change that adds the multicam clip `made` to `project`.
-fn added(project: &Project, made: &MakeMulticam) -> Result<Vec<Change>, Fault> {
+fn added(project: &Project, made: &MakeMulticam, sample_rate: u32) -> Result<Vec<Change>, Fault> {
     let mut timeline = make(project, made)
         .map_err(|error| Fault::new(rpc::REFUSED, error.to_string()).with_data(json!(error)))?;
+    timeline.sample_rate = sample_rate;
     MADE.clone_into(&mut timeline.id);
     Ok(vec![Change::Op(Op::AddTimeline {
         timeline,
@@ -366,9 +446,14 @@ fn answer(result: &PreparedResult, unsynced: &[Value], alignments: &[Value]) -> 
 /// The pairs of `plan`'s media that a job found by their sound, laid and made into a multicam
 /// clip: how the job ended.
 fn finished(plan: &Plan, teller: &Teller, kind: Kind, found: Found) -> Value {
+    let placement = place(plan.media.len(), &found.pairs, &PlaceOptions::default());
+    let pairs = found.pairs.clone();
     let (placed, unsynced) = laid(plan.media.len(), SyncBy::Sound, found);
-    let told = plan.told(&unsynced);
-    if placed.is_empty() {
+    let mut told = plan.told(&unsynced);
+    if plan.media.len() > 1 && placed.len() == 1 {
+        told.push(json!({"media":plan.media[placed[0].index].id, "reason":"no_match"}));
+    }
+    if placed.is_empty() || (plan.media.len() > 1 && placed.len() == 1) {
         return json!({
             "state": "failed",
             "method": "multicam.create",
@@ -379,9 +464,43 @@ fn finished(plan: &Plan, teller: &Teller, kind: Kind, found: Found) -> Value {
     }
     let starts: Vec<(usize, Time)> = placed.iter().map(|one| (one.index, one.at)).collect();
     let made = plan.made(&starts);
-    match teller.apply(kind, plan.revision, |project| added(project, &made)) {
+    match teller.apply(kind, plan.revision, |project| {
+        added(project, &made, plan.sample_rate)
+    }) {
         Ok(result) => {
             let mut done = answer(&result, &told, &plan.alignments(&placed));
+            if let Some(rows) = done["alignments"].as_array_mut() {
+                for (row, item) in rows.iter_mut().zip(&placed) {
+                    let Some(link) = item.by else { continue };
+                    let Some(pair) = pairs.iter().find(|p| {
+                        (p.first == item.index && p.second == link.to)
+                            || (p.second == item.index && p.first == link.to)
+                    }) else {
+                        continue;
+                    };
+                    if let Outcome::Aligned(aligned) = pair.outcome {
+                        sync_job::report_drift(row, aligned, made.rate);
+                        row["relative_to"] = json!(plan.media[link.to].id);
+                        if pair.first == item.index && row["drift"].is_object() {
+                            for key in ["ppm", "seconds", "frames"] {
+                                if let Some(value) = row["drift"][key].as_f64() {
+                                    row["drift"][key] = json!(-value);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let residual = placement.worst();
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "frame residuals are for display only"
+            )]
+            let frames = residual.ticks as f64 / f64::from(residual.scale)
+                * f64::from(made.rate.num)
+                / f64::from(made.rate.den);
+            done["residual_frames"] = json!(frames.abs());
+            done["isolated"] = json!(plan.isolated(&starts));
             done["state"] = json!("done");
             done["method"] = json!("multicam.create");
             done
@@ -419,7 +538,7 @@ pub(super) async fn create(
         return Err(fault.with_data(json!({"reason": "name"})).into());
     }
     // The media as they are now, and the rate of the first timeline.
-    let (media, first_rate) = {
+    let (media, first_rate, sample_rate) = {
         let state = engine.state.lock().await;
         let project = state.history.project();
         let mut media = Vec::with_capacity(asked.media.len());
@@ -433,17 +552,28 @@ pub(super) async fn create(
             media.push(Media::clone(found));
         }
         let rate = project.timelines.first().map(|timeline| timeline.rate);
-        (media, rate)
+        let sample_rate = project
+            .timelines
+            .iter()
+            .find(|t| Some(&t.id) == asked.timeline.as_ref())
+            .or_else(|| project.timelines.first())
+            .map_or(48_000, |t| t.sample_rate);
+        (media, rate, sample_rate)
     };
     let plan = Plan {
         name,
         bin: asked.bin,
         sync: asked.sync,
         names: asked.angle_names,
+        angle_label: asked
+            .angle_label
+            .filter(|label| !label.trim().is_empty() && label.chars().count() <= 24)
+            .unwrap_or_else(|| "Angle".into()),
         rules: asked.same_camera.unwrap_or(Rules::NONE),
         revision: asked.revision,
         media,
         first_rate,
+        sample_rate,
     };
     // By sound, a job reads the sound of each and makes the multicam clip as it ends.
     if plan.sync == SyncBy::Sound {
@@ -477,7 +607,7 @@ pub(super) async fn create(
     let mut state = engine.state.lock().await;
     let applied =
         state.apply_changes_locked(kind, plan.revision, None, Instant::now(), |project| {
-            added(project, &made)
+            added(project, &made, plan.sample_rate)
         });
     let result = match applied {
         Ok(result) => result,
@@ -489,7 +619,9 @@ pub(super) async fn create(
     if let Some(due) = result.due {
         tell_when_due(engine, due);
     }
-    let line = rpc::result_line(id, &answer(&result, &told, &plan.alignments(&placed)));
+    let mut response = answer(&result, &told, &plan.alignments(&placed));
+    response["isolated"] = json!(plan.isolated(&starts));
+    let line = rpc::result_line(id, &response);
     Ok(engine.finish(state, connection, line))
 }
 
@@ -498,6 +630,17 @@ mod tests {
     use clavilux_sync::ANALYSIS_RATE;
 
     use super::*;
+
+    #[test]
+    fn desktop_requests_create_a_multicam_clip() {
+        use crate::session::desktop_requests::{params, read};
+
+        let _: Create = read("multicam.create");
+        let mut typo = params("multicam.create", None);
+        let names = typo.as_object_mut().unwrap().remove("angle_names").unwrap();
+        typo["angleNames"] = names;
+        assert!(serde_json::from_value::<Create>(typo).is_err());
+    }
 
     /// The sample's media `m1`, as `id`, with the timecode `frame` at 25 frames a second.
     fn timed(id: &str, frame: Option<i64>) -> Media {
@@ -542,6 +685,36 @@ mod tests {
             .iter()
             .map(|(at, start)| (*at, framed(*start, rate).frame))
             .collect()
+    }
+
+    #[test]
+    fn drop_frame_source_sets_the_multicam_origin() {
+        let mut media = timed("m1", Some(107_892));
+        let rate = Rate {
+            num: 30_000,
+            den: 1001,
+        };
+        media.facts.video.as_mut().unwrap().rate = rate;
+        let expected = Timecode {
+            frame: 107_892,
+            drop_frame: true,
+        };
+        media.facts.timecode = Some(expected);
+        assert_eq!(
+            start_of(
+                &[media],
+                &[(
+                    0,
+                    Time {
+                        ticks: 0,
+                        scale: FLICKS
+                    }
+                )],
+                SyncBy::Timecode,
+                rate
+            ),
+            expected
+        );
     }
 
     #[test]

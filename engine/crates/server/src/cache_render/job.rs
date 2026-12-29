@@ -89,12 +89,14 @@ impl State {
 pub(crate) struct Job {
     /// What it is known by: `cache-` and a number.
     pub(crate) id: String,
+    pub(crate) timeline: Option<String>,
     /// What was asked.
     pub(crate) ask: Ask,
     /// Where it is.
     pub(crate) state: State,
     /// How many of its frames were made, or found cached already.
     pub(crate) done: usize,
+    pub(crate) failed: usize,
     /// How many frames it has: known once the keys of the timeline are made.
     pub(crate) total: Option<usize>,
     /// Why it failed.
@@ -108,8 +110,10 @@ impl Job {
         Self {
             id: format!("cache-{number}"),
             ask,
+            timeline: None,
             state: State::Running,
             done: 0,
+            failed: 0,
             total: None,
             message: None,
         }
@@ -118,13 +122,17 @@ impl Job {
     /// What `cache.progress` tells of it.
     #[must_use]
     pub(crate) fn note(&self) -> Value {
-        json!({
+        let mut note = json!({
             "job": self.id,
             "state": self.state,
             "done": self.done,
             "total": self.total,
             "message": self.message,
-        })
+        });
+        if self.failed > 0 {
+            note["failed"] = json!(self.failed);
+        }
+        note
     }
 }
 

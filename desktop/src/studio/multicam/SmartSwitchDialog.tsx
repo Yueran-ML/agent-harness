@@ -1,5 +1,5 @@
+import { ModelSetup } from '../ai/ModelSetup';
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Download } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EditAiLabel } from '../../messages/editAi';
@@ -138,9 +138,7 @@ export function SmartSwitchDialog({ ctx, onClose, timeline, clip }: SmartSwitchD
         </fieldset>
         {missing && <p className="caption smart-reframe-line" role="note" data-test="smart-switch-models">
           {hints['Some of the models that this needs are not installed.']}
-          <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai')} data-test="smart-switch-download">
-            <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
-          </button>
+          <ModelSetup ids={switchModels(settings.fast).filter(model => !installed?.has(model))} open={id => ctx.openSettings('ai', id)} test="smart-switch-download" />
         </p>}
         {job !== null && job.outcome === null && <div className="smart-switch-progress" role="status" data-test="smart-switch-progress">
           <span className="caption">{jobLabels[jobStageLabel(job.stage)]}</span>

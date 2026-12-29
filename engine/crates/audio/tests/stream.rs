@@ -1,6 +1,6 @@
 //! The mix made into the sound of the device as a stream (plan T5, `src/stream.rs`): the same
-//! frames however the mix is handed over and the frames taken, and the very frames that the
-//! window of phases 1 and 2 (T4b's `OutputSource`) made of the same mix.
+//! frames however the mix is handed over and the frames taken. The phase 2 window
+//! is the reference for resampling. Mono uses the headroom-preserving mean.
 
 use clavilux_audio::graph::{radius, resampled};
 use clavilux_audio::stream::Resampler;
@@ -34,8 +34,7 @@ fn window_of_phase_2(
             &mut stereo,
         );
         if channels == 1 {
-            output
-                .push(((stereo[0] + stereo[1]) * std::f32::consts::FRAC_1_SQRT_2).clamp(-1.0, 1.0));
+            output.push(f32::midpoint(stereo[0], stereo[1]).clamp(-1.0, 1.0));
         } else {
             output.extend(stereo.map(|side| side.clamp(-1.0, 1.0)));
             output.extend(std::iter::repeat_n(0.0, channels - 2));

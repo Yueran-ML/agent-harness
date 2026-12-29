@@ -1186,7 +1186,10 @@ async fn undo_and_redo_are_told_to_everyone() {
     let undone = agent.result("history.undo", None).await;
     assert_eq!(
         undone,
-        json!({ "revision": 2, "done": [{ "op": "remove_media", "id": "m1" }], "next_id": 2 })
+        json!({
+            "revision": 2, "made_by": "desktop",
+            "done": [{ "op": "remove_media", "id": "m1" }], "next_id": 2
+        })
     );
     let changed = agent.take_notifications();
     assert_eq!(changed.len(), 1);
@@ -1203,6 +1206,7 @@ async fn undo_and_redo_are_told_to_everyone() {
     let redone = desktop.result("history.redo", None).await;
     desktop.take_notifications();
     assert_eq!(redone["revision"], 3);
+    assert_eq!(redone["made_by"], "desktop");
     assert_eq!(
         redone["done"],
         json!([{ "op": "add_media", "media": media("m1", "a.mp4"), "index": 0 }])
@@ -5863,11 +5867,19 @@ async fn a_proxy_that_could_not_be_made_is_not_tried_again_until_asked() {
     let mut agent = engine.client("agent").await;
     let got = project(&mut agent).await;
     assert_eq!(got["project"]["media"][0].get("proxy"), None);
+    // Connecting replays the saved failures. They precede both explicit attempts.
+    let saved = agent.proxies_of(&["m1", "m2"]).await;
+    for id in ["m1", "m2"] {
+        let note = saved.iter().find(|note| note["media"] == id).unwrap();
+        assert_eq!(note["state"], "failed", "{note}");
+        assert_eq!(note["reason"], "failed_before", "{note}");
+    }
     // Asked for, it is made; the other media of the same file is given the same proxy.
     agent
         .result("media.make_proxy", Some(json!({ "media": "m1" })))
         .await;
-    agent.proxies_of(&["m1"]).await;
+    let first = agent.proxies_of(&["m1"]).await;
+    assert_eq!(first.last().unwrap()["state"], "done", "{first:?}");
     agent
         .result("media.make_proxy", Some(json!({ "media": "m2" })))
         .await;

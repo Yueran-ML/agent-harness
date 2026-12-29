@@ -32,7 +32,15 @@ import httpx
 from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from clavilux.kernel import Context
-from clavilux.llm.adapters.common import events, failure_of, retry_after_ms, secret_of
+from clavilux.llm.adapters.common import (
+    billing_error,
+    error_body,
+    events,
+    failure_of,
+    over_window,
+    retry_after_ms,
+    secret_of,
+)
 from clavilux.llm.credentials import trimmed
 from clavilux.llm.runtime import LLM, LlmError
 from clavilux.llm.types import (
@@ -57,7 +65,7 @@ from clavilux.llm.types import (
     UsageChunk,
     UserMessage,
 )
-from clavilux.net import proxy_for
+from clavilux.net import http_options
 
 __all__ = ["Config", "OpenAIResponses", "apply", "build_body", "inject", "name"]
 
@@ -182,6 +190,7 @@ class _Event(BaseModel):
     delta: JsonValue = None
     item: _Item | None = None
     response: _Response | None = None
+    error: _Error | None = None
     message: str | None = None
     code: str | int | None = None
 
@@ -322,10 +331,15 @@ def build_body(request: LlmRequest, config: Config) -> dict[str, JsonValue]:
         body["temperature"] = call.temperature
     if call.top_p is not None:
         body["top_p"] = call.top_p
-    if config.summary is not None:
+    reasons = (
+        not call.model.lower()
+        .split("/")[-1]
+        .startswith(("gpt-4o", "gpt-4.1", "gpt-4-turbo", "gpt-3.5"))
+    )
+    if reasons and config.reasoning_style == "openai" and config.summary is not None:
         body["reasoning"] = {"summary": config.summary}
     body.update(call.options)
-    if config.reasoning_style == "openai" and call.reasoning in _EFFORT:
+    if reasons and config.reasoning_style == "openai" and call.reasoning in _EFFORT:
         said = body.get("reasoning")
         reasoning: dict[str, JsonValue] = dict(said) if isinstance(said, dict) else {}
         reasoning["effort"] = _EFFORT[call.reasoning]
@@ -383,7 +397,10 @@ class _Translator:
         kind = event.type
         if kind == "error":
             raise LlmError(
-                _failed(_Error(message=event.message or _Error().message, code=event.code))
+                _failed(
+                    event.error
+                    or _Error(message=event.message or _Error().message, code=event.code)
+                )
             )
         if kind == "response.output_item.added" and event.item is not None:
             yield from self._begin(event.output_index, event.item)
@@ -517,8 +534,14 @@ class _Translator:
 
 
 def _failed(error: _Error) -> LlmFailure:
+    if over_window(error.code, error.message):
+        return LlmFailure(message=error.message, code="CONTEXT_WINDOW_EXCEEDED")
     """Return the failure that a stream reported."""
-    code = "QUOTA" if error.code in _NO_MONEY else _IN_A_STREAM.get(str(error.code))
+    code = (
+        "QUOTA"
+        if error.code in _NO_MONEY or billing_error(error.code, error.message)
+        else _IN_A_STREAM.get(str(error.code))
+    )
     return LlmFailure(message=error.message, code=code or "INVALID_REQUEST")
 
 
@@ -540,18 +563,20 @@ def _refusal(response: httpx.Response) -> LlmFailure:
     text = response.text
     message = text or f"HTTP {status} {response.reason_phrase}"
     try:
-        error = _ErrorBody.model_validate_json(text).error
+        error = _ErrorBody.model_validate_json(error_body(text)).error
     except ValidationError:
         pass
     else:
         message = error.message
         lowered = message.lower()
-        if error.code in _NO_MONEY:
+        if error.code in _NO_MONEY or billing_error(error.code, message):
             code = "QUOTA"
-        elif status == 400 and (
-            error.code == "context_length_exceeded" or "context length" in lowered
-        ):
+        elif "api key not valid" in lowered or "invalid api key" in lowered:
+            code = "AUTH"
+        elif over_window(error.code, message):
             code = "CONTEXT_WINDOW_EXCEEDED"
+    if status == 413 or (code != "QUOTA" and over_window(None, message)):
+        code = "CONTEXT_WINDOW_EXCEEDED"
     return LlmFailure(
         message=message,
         code=code,
@@ -608,7 +633,7 @@ class OpenAIResponses:
             headers=config.headers,
             timeout=httpx.Timeout(config.connect_timeout_seconds, read=None),
             transport=transport,
-            proxy=None if transport is not None else proxy_for(config.base_url, os.environ),
+            **http_options(config.base_url, os.environ, transport),
         )
 
     @property
@@ -619,6 +644,10 @@ class OpenAIResponses:
     async def aclose(self) -> None:
         """Close the connections to the service."""
         await self._client.aclose()
+
+    def takes_pictures(self, model: str) -> bool:
+        """Whether this model accepts images as input."""
+        return self._config.pictures
 
     async def stream(self, request: LlmRequest) -> AsyncIterator[Chunk]:
         """Yield the chunks of the reply to ``request``.

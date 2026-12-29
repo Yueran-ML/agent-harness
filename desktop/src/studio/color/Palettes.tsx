@@ -51,8 +51,9 @@ interface Filled {
 
 /** The palette of an AI feature, on the current node, with the engine of the studio; null for a palette that is not one of them. */
 function aiPalette(palette: Palette, edit: NodeEdit, ai: AiContext, edited: EditedNode | null): ReactNode {
-  if (palette === 'motion_effects') return <MotionEffectsPalette key={edit.interaction} edited={edited} edit={edit} bridge={ai.bridge} session={ai.session} />;
-  if (palette === 'magic_mask') return <MagicMaskPalette key={edit.interaction} edit={edit} bridge={ai.bridge} session={ai.session} />;
+  const nodeKey = JSON.stringify([ai.session, edited?.target, edited?.node.id]);
+  if (palette === 'motion_effects') return <MotionEffectsPalette key={nodeKey} edited={edited} edit={edit} bridge={ai.bridge} session={ai.session} />;
+  if (palette === 'magic_mask') return <MagicMaskPalette key={nodeKey} edit={edit} bridge={ai.bridge} session={ai.session} />;
   if (palette === 'effects') return <EffectsPalette key={edit.interaction} edited={edited} edit={edit} bridge={ai.bridge} session={ai.session} />;
   return null;
 }
@@ -91,7 +92,7 @@ function PaletteGroup<T extends Palette>({ name, palettes, chosen, onChoose, sid
   })();
   return <section className="color-palette-group" data-side={side} aria-label={name} data-test={`palettes-${side}`}>
     <div className="color-palette-tabs" role="tablist" aria-label={name} onKeyDown={keys}>
-      {palettes.map(each => <button key={each} type="button" role="tab" aria-selected={each === chosen} tabIndex={each === chosen ? 0 : -1}
+      {palettes.map(each => <button key={each} type="button" role="tab" aria-label={labels[each]} aria-description={filled.changed.has(each) ? words.label.studio.colorPage.changed : undefined} aria-selected={each === chosen} tabIndex={each === chosen ? 0 : -1}
         data-palette={each} data-changed={filled.changed.has(each) || undefined} onClick={() => onChoose(each)}>
         {labels[each]}
         {filled.changed.has(each) && <span className="color-palette-dot" role="img" aria-label={words.label.studio.colorPage.changed}
@@ -110,13 +111,21 @@ function PaletteGroup<T extends Palette>({ name, palettes, chosen, onChoose, sid
  * on, as one step to undo. Where the frame is too flat to tell by, it says so and does nothing.
  */
 function useAutoColor(edited: EditedNode | null, edit: NodeEdit) {
+  const pause = useWords().label.studio.autoPause;
   const said = useWords().hint.studio.colorPage;
   const [status, setStatus] = useState<string | null>(null);
   const now = useRef({ edited, edit, said });
   now.current = { edited, edit, said };
   const request = useRef(0);
-  useEffect(() => { request.current += 1; setStatus(null); }, [edit.interaction, edited?.revision, edited?.timelineFrame]);
+  useEffect(() => { request.current += 1; setStatus(null); }, [edit.interaction, edited?.revision]);
+  const measuredFrame = useRef(edited?.timelineFrame);
+  const moved = useRef(0);
+  if (measuredFrame.current !== edited?.timelineFrame) {
+    measuredFrame.current = edited?.timelineFrame;
+    moved.current++;
+  }
   const run = useCallback(() => {
+    const epoch = moved.current;
     const { edited: context, edit: editing } = now.current;
     const generation = ++request.current;
     if (context === null || !editing.enabled || editing.pending()) return;
@@ -131,12 +140,16 @@ function useAutoColor(edited: EditedNode | null, edit: NodeEdit) {
     setStatus(null);
     void callEngine(context.bridge, 'scopes.statistics', { view: 'timeline' },
       context.session === undefined ? undefined : { expectedSession: context.session }).then((stats) => {
-      if (!valid() || (context.timelineFrame !== undefined && stats.frame !== undefined && stats.frame !== context.timelineFrame)) return;
+      if (generation === request.current && context.timelineFrame !== undefined &&
+          (epoch !== moved.current || context.timelineFrame !== now.current.edited?.timelineFrame || (stats.frame !== undefined && stats.frame !== context.timelineFrame))) {
+        setStatus(pause); return;
+      }
+      if (!valid()) return;
       const result = autoColor(stats, original);
       if (result === null) { setStatus(now.current.said.autoFlat); return; }
       editing.commit(channels.flatMap((ch, i) => [[`primaries.lift.${ch}`, result.lift[i]], [`primaries.gain.${ch}`, result.gain[i]]] as const));
     }).catch(failure => { if (valid()) context.onFailure(failure); });
-  }, []);
+  }, [pause]);
   return { run, status };
 }
 
@@ -179,6 +192,10 @@ export function Palettes({ merged, left, center, last, right, onLeft, onCenter, 
     if (edit.corrector.qualifier != null) set.add('qualifier');
     if (keyChanged(edit.corrector)) set.add('key');
     if (blurChanged(edit.corrector)) set.add('blur');
+    if (edit.corrector.windows?.length) set.add('window');
+    if (edit.corrector.magic_mask) set.add('magic_mask');
+    if (edit.corrector.effect) set.add('effects');
+    if (edit.corrector.motion?.spatial) set.add('motion_effects');
     return set;
   }, [edit.enabled, edit.corrector]);
 

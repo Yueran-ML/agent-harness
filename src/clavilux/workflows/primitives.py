@@ -133,6 +133,7 @@ class ScriptHost:
         self.phase: ContextVar[str | None] = ContextVar("workflow_phase", default=None)
         self._main: asyncio.Task[object] | None = None
         self._started: list[ScriptTask] = []
+        self._joined: set[ScriptTask] = set()
 
     def bind_main(self) -> None:
         """Bind while preparing the main interpreter inside Scheduler.run's coroutine."""
@@ -150,6 +151,7 @@ class ScriptHost:
         if not isinstance(task.handle, ScriptTask):
             raise ScriptError("TypeError", "the task belongs to no script run", where)
         try:
+            self._joined.add(task.handle)
             return await self.run.scheduler.join(task.handle)
         except ScriptError as error:
             error.located(where)
@@ -178,6 +180,17 @@ class ScriptHost:
         handle = self.run.scheduler.spawn(begin(), label=pending.label)
         self._started.append(handle)
         return TaskValue(pending.label, handle)
+
+    def report_unobserved(self) -> None:
+        """Report errors from completed tasks whose result nobody read."""
+        for task in self._started:
+            future = task.future
+            if task not in self._joined and future and future.done() and not future.cancelled():
+                failure = future.exception()
+                if failure is not None:
+                    raise ScriptError(
+                        "WorkflowError", f"Unawaited task {task.label!r} failed: {failure}"
+                    ) from failure
 
     def unfinished(self) -> tuple[ScriptTask, ...]:
         """Read start() tasks still alive when the main script returns, for run cleanup."""
@@ -236,6 +249,7 @@ class _Primitives:
     ) -> None:
         self.run, self.host = run, host
         self.nested, self.may_choose_model = nested, may_choose_model
+        self.phase_models: dict[str, str] = {}
 
     def _shown(self, phase: str | None) -> str | None:
         if self.nested is None:
@@ -279,7 +293,7 @@ class _Primitives:
         ]
         if label_value is None:
             # Looking for the first line only needs the prefix that can fit in the label.
-            label = _cut(prompt[:61].splitlines()[0], 60)
+            label = _cut((prompt.lstrip()[:61] or "Agent").splitlines()[0], 60)
         else:
             label = _cut(_str(label_value, "label", where), 80)
         caller.charge(size_of(label), where)
@@ -342,12 +356,13 @@ class _Primitives:
         read_paths = tuple(paths)
 
         async def begin() -> object:
+            chosen_phase = self.host.phase.get() if phase is None else phase
             request = AgentCall(
                 prompt,
                 label,
-                self._shown(self.host.phase.get() if phase is None else phase),
+                self._shown(chosen_phase),
                 schema,
-                model,
+                model if model is not None else self.phase_models.get(chosen_phase or ""),
                 effort,
                 agent_type,
                 cast(Literal["worktree"] | None, isolation),
@@ -637,6 +652,12 @@ async def globals_for(
         nested,
         run.source.may_choose_model if may_choose_model is None else may_choose_model,
     )
+    if isinstance(caller, Interpreter):
+        primitives.phase_models = {
+            phase.title: phase.model
+            for phase in caller.script.meta.phases
+            if phase.model is not None
+        }
     entries: tuple[tuple[str, Native], ...] = (
         ("agent", primitives.agent),
         ("parallel", primitives.parallel),

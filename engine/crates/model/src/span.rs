@@ -71,6 +71,35 @@ pub fn ticks_of_scaled(frames: i64, speed: Speed, rate: Rate, scale: u32) -> i64
     saturated(ticks, frames < 0)
 }
 
+/// Move a source in-point by timeline frames. For an in-point on a frame boundary,
+/// convert the absolute frame once. Adding two separately rounded offsets would
+/// lose up to one tick per edit. Arbitrary sub-frame in-points keep their offset.
+pub(crate) fn shifted_in(begins: Time, frames: i64, speed: Speed, rate: Rate) -> Time {
+    let scale = begins.scale;
+    if speed == Speed::ONE && scale != 0 && begins.ticks >= 0 {
+        let first = media_frame(
+            begins.ticks,
+            rate,
+            Time {
+                ticks: i64::MAX,
+                scale,
+            },
+        );
+        if rate.ticks_of(first, scale) == begins.ticks {
+            return Time {
+                ticks: rate.ticks_of(first.saturating_add(frames), scale),
+                scale,
+            };
+        }
+    }
+    Time {
+        ticks: begins
+            .ticks
+            .saturating_add(ticks_of_scaled(frames, speed, rate, scale)),
+        scale,
+    }
+}
+
 /// The ticks of its media that a clip shows, at the rate of its timeline, in the scale of its
 /// media: [`ticks_of_scaled`] of its length at its speed. With speed points it is what lies
 /// from the lowest place of their path to the highest ([`Course::span`]), and nothing where
@@ -172,6 +201,22 @@ impl Reading {
             i128::from(self.begins).checked_add(offset.into()),
             offset < 0,
         )
+    }
+
+    /// The picture visible at this frame. Two rounded offsets can leave the nominal
+    /// tick one short of a picture boundary that the exact position has reached.
+    #[must_use]
+    pub fn picture_tick(&self, k: i64, rate: Rate, pictures: Rate, duration: Time) -> i64 {
+        let tick = self.tick(k, rate, duration.scale);
+        if self.begins == 0
+            || (u64::from(duration.scale) * u64::from(pictures.den))
+                .is_multiple_of(u64::from(pictures.num))
+        {
+            return tick;
+        }
+        self.between(k, rate, pictures, duration)
+            .filter(|between| between.share == Share::WHOLE)
+            .map_or(tick, |between| between.tick)
     }
 
     /// The exact place that frame `k` of the clip shows, above where the clip begins in its
@@ -1003,6 +1048,20 @@ mod tests {
         let plain = Clip::of_media("c1", "m1", begins, 0, 4);
         let ticks: Vec<i64> = (0..4).map(|k| source_tick(&plain, k, NTSC, 1000)).collect();
         assert_eq!(ticks, [66, 99, 132, 166]);
+        let reading = Reading::of(&plain);
+        let duration = Time {
+            ticks: 10_000,
+            scale: 1000,
+        };
+        let visible: Vec<_> = (0..4)
+            .map(|k| reading.picture_tick(k, NTSC, NTSC, duration))
+            .collect();
+        assert_eq!(visible, [66, 100, 133, 166]);
+        let mut cursor = begins;
+        for frame in 3..150 {
+            cursor = shifted_in(cursor, 1, Speed::ONE, NTSC);
+            assert_eq!(cursor.ticks, NTSC.ticks_of(frame, 1000));
+        }
         assert_eq!(
             between_of(&plain, 4, NTSC, NTSC, 1000),
             [None, halfway(2, 100, 1, 1), halfway(3, 133, 1, 1), None]

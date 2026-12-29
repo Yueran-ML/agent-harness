@@ -40,6 +40,7 @@
 
 use std::collections::HashMap;
 use std::sync::PoisonError;
+use unicode_segmentation::UnicodeSegmentation;
 
 use clavilux_model::fusion::{
     Bordered, Followed, TextJustify, TextPlused, TextSelect, TextVertical,
@@ -221,6 +222,7 @@ fn put(matrix: Turn, point: [f64; 2]) -> [f64; 2] {
 struct Frame {
     /// The centre, in pixels of the picture from its top left corner.
     anchor: [f64; 2],
+    size: (u32, u32),
     /// The turn of the whole about the centre.
     whole: Turn,
     /// The height of the picture, in pixels: what the size and the offsets are shares of.
@@ -261,6 +263,7 @@ struct Plane {
     columns: usize,
     rows: usize,
     cover: Vec<u8>,
+    colour: Option<Vec<u8>>,
     map: Affine,
 }
 
@@ -282,6 +285,7 @@ pub(crate) fn draw(settings: &TextPlused, size: (u32, u32)) -> Option<Lettering>
         return None;
     }
     let frame = Frame {
+        size,
         anchor: [
             settings.center[0] * width,
             (1.0 - settings.center[1]) * height,
@@ -367,11 +371,23 @@ fn lay_out(system: &mut FontSystem, settings: &TextPlused, em: f64) -> Layout {
         let of_byte = characters_of_line(line, number, first, select, &mut layout.units);
         let line_top = top + number as f64 * pitch;
         // Each glyph moved by the tracking of the characters before its own in the line.
-        let tracked: Vec<(LayoutGlyph, f64, usize, f64)> = shaped(system, line, &attrs, metrics)
+        // Count clusters in visual order. A right-to-left run's byte offsets descend.
+        let shaped_line = shaped(system, line, &attrs, metrics);
+        let mut visual: Vec<_> = shaped_line.iter().map(|(g, _)| (g.start, g.x)).collect();
+        visual.sort_by_key(|(offset, _)| *offset);
+        visual.dedup_by_key(|(offset, _)| *offset);
+        visual.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let positions: std::collections::BTreeMap<_, _> = visual
+            .into_iter()
+            .enumerate()
+            .map(|(n, (offset, _))| (offset, n))
+            .collect();
+        let tracked: Vec<(LayoutGlyph, f64, usize, f64)> = shaped_line
             .into_iter()
             .map(|(glyph, baseline)| {
                 let character = of_byte.get(glyph.start).copied().unwrap_or(first);
-                let shift = tracking * (character - first) as f64;
+                let shift =
+                    tracking * positions.get(&glyph.start).copied().unwrap_or_default() as f64;
                 (glyph, f64::from(baseline), character, shift)
             })
             .collect();
@@ -400,7 +416,7 @@ fn lay_out(system: &mut FontSystem, settings: &TextPlused, em: f64) -> Layout {
                 cell,
             });
         }
-        first += line.chars().count();
+        first += line.graphemes(true).count();
     }
     layout
 }
@@ -418,12 +434,12 @@ fn characters_of_line(
 ) -> Vec<usize> {
     let mut of_byte = vec![first; line.len() + 1];
     let mut word = None;
-    for (index, (byte, character)) in line.char_indices().enumerate() {
+    for (index, (byte, character)) in line.grapheme_indices(true).enumerate() {
         let place = first + index;
-        of_byte[byte..byte + character.len_utf8()].fill(place);
+        of_byte[byte..byte + character.len()].fill(place);
         let unit = match select {
             TextSelect::Characters => place,
-            TextSelect::Words if character.is_whitespace() => {
+            TextSelect::Words if character.chars().next().is_some_and(char::is_whitespace) => {
                 word = None;
                 place
             }
@@ -539,7 +555,26 @@ fn ink(
         let Some(map) = glyph_map(frame, settings, placed, centre, followed, raster) else {
             continue;
         };
-        let (map, nudge) = snapped(map);
+        // Cull before asking Swash to rasterize. Allow overhang on each side
+        // of the glyph cell and include the full stroke under the local map.
+        let margin = frame.em * (1.0 + settings.outline.map_or(0.0, |s| s.thickness));
+        let [left, top, right, bottom] = placed.cell;
+        let mut bounds = None;
+        for x in [left - margin, right + margin] {
+            for y in [top - margin, bottom + margin] {
+                spread(
+                    &mut bounds,
+                    map.apply(((x - placed.pen[0]) * raster, (y - placed.pen[1]) * raster)),
+                );
+            }
+        }
+        if bounds
+            .and_then(|b| pixels_within(b, [0, 0, frame.size.0, frame.size.1]))
+            .is_none()
+        {
+            continue;
+        }
+        let (map, nudge) = snapped(map, frame.anchor);
         let physical = placed.glyph.physical((nudge, 0.0), raster as f32);
         let cache = if frame.em * raster > f64::from(LARGE) {
             &mut once
@@ -608,19 +643,23 @@ fn glyph_map(
 /// sharp as that of a title, each pixel of its image a pixel of the picture. Any other map is
 /// as it is, with no nudge.
 #[allow(clippy::cast_possible_truncation, reason = "a share of a pixel")]
-fn snapped(map: Affine) -> (Affine, f32) {
+fn snapped(map: Affine, anchor: [f64; 2]) -> (Affine, f32) {
     let near = |value: f64, wanted: f64| (value - wanted).abs() < 1e-9;
     if !(near(map.a, 1.0) && near(map.d, 1.0) && near(map.b, 0.0) && near(map.c, 0.0)) {
         return (map, 0.0);
     }
-    let across = map.tx.floor();
+    // Snap the baseline relative to the block. Its animated fractional
+    // translation must remain the same for every glyph.
+    let dx = anchor[0] - anchor[0].round();
+    let dy = anchor[1] - anchor[1].round();
+    let across = (map.tx - dx).floor() + dx;
     let moved = Affine {
         a: 1.0,
         b: 0.0,
         c: 0.0,
         d: 1.0,
         tx: across,
-        ty: map.ty.round(),
+        ty: (map.ty - dy).round() + dy,
     };
     (moved, (map.tx - across) as f32)
 }
@@ -636,6 +675,7 @@ fn plane(made: Outline, at: (i32, i32), map: &Affine) -> Plane {
         columns: made.width,
         rows: made.height,
         cover: made.mask,
+        colour: made.colour,
         map: Affine {
             tx: map.a * origin.0 + map.b * origin.1 + map.tx,
             ty: map.c * origin.0 + map.d * origin.1 + map.ty,
@@ -780,7 +820,7 @@ fn over(pixel: &mut [f32; 4], colour: [f64; 4]) {
     clippy::cast_sign_loss,
     reason = "a place within an image, checked to be"
 )]
-fn sampled(plane: &Plane, across: f64, down: f64) -> f64 {
+fn sampled(plane: &Plane, across: f64, down: f64, channel: Option<usize>) -> f64 {
     let (column, row) = (across - 0.5, down - 0.5);
     let (left, top) = (column.floor(), row.floor());
     let (right_share, lower_share) = (column - left, row - top);
@@ -792,7 +832,12 @@ fn sampled(plane: &Plane, across: f64, down: f64) -> f64 {
         if column >= plane.columns || row >= plane.rows {
             return 0.0;
         }
-        f64::from(plane.cover[row * plane.columns + column]) / 255.0
+        let i = row * plane.columns + column;
+        let alpha = f64::from(plane.cover[i]) / 255.0;
+        match (channel, &plane.colour) {
+            (Some(c), Some(rgb)) => alpha * f64::from(rgb[i * 4 + c]) / 255.0,
+            _ => alpha,
+        }
     };
     let between = |first: f64, second: f64, share: f64| first + (second - first) * share;
     let upper = between(texel(left, top), texel(left + 1.0, top), right_share);
@@ -823,12 +868,19 @@ fn lay(out: &mut [[f32; 4]], region: [u32; 4], plane: &Plane, colour: [f64; 4], 
     for row in within[1]..within[3] {
         for column in within[0]..within[2] {
             let (across, down) = back.apply((f64::from(column) + 0.5, f64::from(row) + 0.5));
-            let cover = sampled(plane, across, down) * opacity;
+            let cover = sampled(plane, across, down, None) * opacity;
             if cover <= 0.0 {
                 continue;
             }
             let at = (row - region[1]) as usize * columns + (column - region[0]) as usize;
-            over(&mut out[at], colour.map(|channel| channel * cover));
+            let ink = if plane.colour.is_some() {
+                let rgb =
+                    [0, 1, 2].map(|c| sampled(plane, across, down, Some(c)) * opacity * colour[3]);
+                [rgb[0], rgb[1], rgb[2], cover * colour[3]]
+            } else {
+                colour.map(|channel| channel * cover)
+            };
+            over(&mut out[at], ink);
         }
     }
 }

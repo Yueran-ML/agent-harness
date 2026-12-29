@@ -116,6 +116,7 @@ struct Hub {
     /// The signal of what each monitor shows, by the output space of the project's colour
     /// management ([`Scopes::signal`]): what a scope that follows the project measures by.
     signals: [compose::Signal; 2],
+    primaries: [u8; 2],
     /// Whether the thread of the scopes was started.
     started: bool,
     stopping: bool,
@@ -133,6 +134,8 @@ struct Subscribed {
     settings: compose::ScopeSettings,
     /// Whether it measures by the signal of the project ([`Hub::signals`]).
     follows: bool,
+    follow_space: bool,
+    default_gamuts: bool,
     /// Raised by each change of settings: a frame counted by settings before is not sent.
     version: u64,
     /// Whether a frame is to be counted and sent.
@@ -146,6 +149,42 @@ struct Subscribed {
     unwritten: Option<u64>,
     /// Whether the last frame failed (so that a failure is logged once, not every second).
     failing: bool,
+}
+
+impl Subscribed {
+    fn settings_for(&self, signal: compose::Signal, primaries: u8) -> compose::ScopeSettings {
+        let mut settings = self.settings.clone();
+        if !self.follows {
+            return settings;
+        }
+        settings.signal = signal;
+        if !self.follow_space {
+            return settings;
+        }
+        if let compose::Kind::Chromaticity(diagram) = &mut settings.kind {
+            use compose::Primaries;
+            let (name, space) = match primaries {
+                5 => ("Rec.601 PAL", Primaries::REC601_PAL),
+                6 => ("Rec.601 NTSC", Primaries::REC601_NTSC),
+                9 => ("Rec.2020", Primaries::REC2020),
+                11 => ("DCI-P3", Primaries::DCI_P3),
+                12 => ("P3-D65", Primaries::P3_D65),
+                _ => ("Rec.709", Primaries::REC709),
+            };
+            diagram.space = space;
+            if self.default_gamuts {
+                diagram.gamuts.clear();
+            }
+            diagram.gamuts.insert(
+                0,
+                compose::Triangle {
+                    name: name.into(),
+                    primaries: space,
+                },
+            );
+        }
+        settings
+    }
 }
 
 /// A frame to count for a scope.
@@ -166,7 +205,7 @@ struct Card {
     /// What composes the pictures of the source monitor.
     compositor: Option<Compositor>,
     /// The last picture composed, by its address, and the target it was composed into.
-    composed: Option<(usize, Arc<Target>)>,
+    composed: Option<(Arc<NativePicture>, i16, Arc<Target>)>,
 }
 
 /// The id of a scope as it is written.
@@ -300,8 +339,13 @@ impl Scopes {
             r#"{"view": "timeline" | "source", "settings": {"kind": "waveform", ...}}"#,
             params,
         )?;
-        let (written, made) = read_settings(asked.settings)?;
+        let follow_space = asked.settings.get("space").is_none();
+        let default_gamuts = asked.settings.get("gamuts").is_none();
+        let (written, mut made) = read_settings(asked.settings)?;
         let mut hub = self.hub();
+        if written.signal.project {
+            made.signal = hub.signals[asked.view.index()];
+        }
         let had = hub
             .subscribed
             .values()
@@ -326,6 +370,8 @@ impl Scopes {
                     view: asked.view,
                     settings: made,
                     follows: written.signal.project,
+                    follow_space,
+                    default_gamuts,
                     version: 0,
                     owed: true,
                     reading: false,
@@ -371,7 +417,9 @@ impl Scopes {
             r#"{"scope_id": "scope-1", "settings": {"kind": "waveform", ...}}"#,
             params,
         )?;
-        let (written, made) = read_settings(asked.settings)?;
+        let follow_space = asked.settings.get("space").is_none();
+        let default_gamuts = asked.settings.get("gamuts").is_none();
+        let (written, mut made) = read_settings(asked.settings)?;
         let mut hub = self.hub();
         let id = read_id(&asked.scope_id)
             .filter(|id| {
@@ -380,11 +428,16 @@ impl Scopes {
                     .is_some_and(|scope| scope.connection == connection)
             })
             .ok_or_else(|| missing(&asked.scope_id))?;
+        if written.signal.project {
+            made.signal = hub.signals[hub.subscribed[&id].view.index()];
+        }
         let line = rpc::result_line(request, &described(id, &written, &made));
         let answered = sender.push(line);
         let scope = hub.subscribed.get_mut(&id).expect("found above");
         scope.settings = made;
         scope.follows = written.signal.project;
+        scope.follow_space = follow_space;
+        scope.default_gamuts = default_gamuts;
         scope.version += 1;
         scope.owed = true;
         scope.due = Instant::now();
@@ -460,11 +513,16 @@ impl Scopes {
     /// The signal of what a monitor shows: of the output space of its project's colour
     /// management. Each scope of the monitor that follows the project is owed a frame by it.
     pub fn signal(&self, view: Monitor, signal: compose::Signal) {
+        self.signal_for_output(view, signal, 1);
+    }
+
+    pub fn signal_for_output(&self, view: Monitor, signal: compose::Signal, primaries: u8) {
         let mut hub = self.hub();
-        if hub.signals[view.index()] == signal {
+        if hub.signals[view.index()] == signal && hub.primaries[view.index()] == primaries {
             return;
         }
         hub.signals[view.index()] = signal;
+        hub.primaries[view.index()] = primaries;
         let now = Instant::now();
         for scope in hub.subscribed.values_mut() {
             if scope.view == view && scope.follows {
@@ -479,7 +537,22 @@ impl Scopes {
 
     /// A monitor shows nothing (it was unloaded).
     pub fn cleared(&self, view: Monitor) {
-        self.hub().shown[view.index()] = None;
+        let mut hub = self.hub();
+        hub.shown[view.index()] = None;
+        for (&id, scope) in &mut hub.subscribed {
+            if scope.view == view {
+                scope.version += 1;
+                scope.failing = false;
+                scope.owed = false;
+                let _ = scope.queue.push(rpc::notification_line(
+                    "scopes.frame",
+                    &json!({
+                        "scope_id": written_id(id), "view": view, "rgba": null,
+                        "width": 0, "height": 0, "frame": 0
+                    }),
+                ));
+            }
+        }
     }
 
     /// End the thread of the scopes, as the engine ends.
@@ -680,6 +753,7 @@ impl Inner {
                 subscribed,
                 shown,
                 signals,
+                primaries,
                 ..
             } = &mut *hub;
             for (&id, scope) in subscribed.iter_mut() {
@@ -708,13 +782,8 @@ impl Inner {
                     id,
                     version: scope.version,
                     view: scope.view,
-                    settings: {
-                        let mut settings = scope.settings.clone();
-                        if scope.follows {
-                            settings.signal = signals[scope.view.index()];
-                        }
-                        settings
-                    },
+                    settings: scope
+                        .settings_for(signals[scope.view.index()], primaries[scope.view.index()]),
                     shown: shown.clone(),
                 });
             }
@@ -774,24 +843,23 @@ impl Inner {
         let card = card.as_mut().expect("made above");
         let texture = match &job.shown {
             Shown::Target { target, .. } => Arc::clone(target.texture()),
-            Shown::Picture { picture, rotation } => {
-                let address = Arc::as_ptr(picture) as usize;
-                match &card.composed {
-                    Some((composed, target)) if *composed == address => {
-                        Arc::clone(target.texture())
-                    }
-                    _ => {
-                        let into = card.composed.take().map(|(_, target)| target);
-                        let compositor = card
-                            .compositor
-                            .get_or_insert_with(|| Compositor::new(Arc::clone(&gpu)));
-                        let target = self.compose(&gpu, compositor, picture, *rotation, into)?;
-                        let texture = Arc::clone(target.texture());
-                        card.composed = Some((address, target));
-                        texture
-                    }
+            Shown::Picture { picture, rotation } => match &card.composed {
+                Some((composed, angle, target))
+                    if *angle == *rotation && Arc::ptr_eq(composed, picture) =>
+                {
+                    Arc::clone(target.texture())
                 }
-            }
+                _ => {
+                    let into = card.composed.take().map(|(_, _, target)| target);
+                    let compositor = card
+                        .compositor
+                        .get_or_insert_with(|| Compositor::new(Arc::clone(&gpu)));
+                    let target = self.compose(&gpu, compositor, picture, *rotation, into)?;
+                    let texture = Arc::clone(target.texture());
+                    card.composed = Some((Arc::clone(picture), *rotation, target));
+                    texture
+                }
+            },
         };
         let fresh = card
             .made
@@ -828,6 +896,7 @@ fn frame_line(job: &Job, image: &ScopeImage) -> Line {
             "frame": job.shown.frame(),
             "width": image.width,
             "height": image.height,
+            "graticule": settings::graticule(&compose::graticule::graticule(&job.settings)),
             "rgba": base64::engine::general_purpose::STANDARD.encode(&image.rgba),
         }),
     )
@@ -857,6 +926,10 @@ fn deliver(hub: &mut Hub, job: &Job, result: Result<Line, String>) {
         },
         Err(message) => {
             if !scope.failing {
+                let _ = scope.queue.push(rpc::notification_line("scopes.frame", &json!({
+                    "scope_id": written_id(job.id), "view": job.view, "frame": job.shown.frame(),
+                    "width": 0, "height": 0, "rgba": null, "error": message
+                })));
                 log(
                     "scope_failed",
                     &json!({"scope_id": written_id(job.id), "message": message}),

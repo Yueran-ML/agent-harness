@@ -10,7 +10,7 @@ import { encodedBySystem, fellBack, type RenderJob, type RenderStage, type Rende
 import '../inspector/ai/picture.css';
 
 /** What an export says while it waits before its first frame, by what it waits for. */
-const WAITS_FOR: Readonly<Record<RenderStage, PictureAiSentence>> = {
+const WAITS_FOR: Readonly<Record<Exclude<RenderStage, 'finishing' | 'vivid_patch' | 'vivid_check'>, PictureAiSentence>> = {
   super_scale: 'The export waits for Super Scale to make the files that it needs.',
   stems: 'The export waits for the stems of its sound to be made.',
 };
@@ -31,7 +31,7 @@ export function ExportProgress({ renders }: { renders: Renders }) {
  * While it runs it shows how far it is, how fast, and with which encoder, and it can be cancelled;
  * once it is done, the file can be shown in its folder, in the Finder on a Mac; where it failed, it says why, in the words
  * of the engine; where the computer had no encoder for H.264 or HEVC, that ProRes was written instead; and where the graphics
- * card had none for the film, that Windows or macOS encoded it, by the name of the encoder that wrote it.
+ * card had none for the video, that Windows or macOS encoded it, by the name of the encoder that wrote it.
  */
 export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
   job: RenderJob;
@@ -50,7 +50,7 @@ export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
       : job.state === 'cancelled' ? hints.cancelled
         : job.state === 'stopped' ? hints.stopped : null;
   const detail = job.state === 'failed' && job.message ? sentenceOf(job.message) : null;
-  const name = job.path ? fileName(job.path) : job.name;
+  const name = (job.external ? words.hint.studio.externalRender + ' · ' : '') + (job.path ? fileName(job.path) : job.name);
   // What a screen reader is told: that the export started, is being cancelled, or how it ended; not
   // each frame, which the bar shows.
   const announced = going ? `${job.state === 'cancelling' ? labels.cancelling : labels.exporting} ${job.name}` : `${said ?? ''} ${name}`;
@@ -67,12 +67,13 @@ export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
           <span style={{ width: `${(part * 100).toFixed(1)}%` }} />
         </div>
         <p className="mono caption" data-test="render-numbers">
+          {job.measuring && <>{words.hint.studio.measurePass[job.measuring]} · </>}
           {labels.frames(job.frame, job.frames)}
           {job.fps > 0 && <> · {words.label.studio.fps(job.fps.toFixed(1))}</>}
           {job.encoder && <> · <span title={labels.encoder}>{job.encoder}</span></>}
         </p>
         {job.stage !== null && <p className="caption render-progress-stage" data-stage={job.stage} data-test="render-stage">
-          <strong>{words.label.studio.videoAi[VIDEO_AI_STAGES[job.stage]]}</strong>{' '}{words.hint.studio.pictureAi[WAITS_FOR[job.stage]]}
+          {job.stage === 'vivid_patch' || job.stage === 'vivid_check' ? <>{words.label.studio.deliver[job.stage === 'vivid_patch' ? 'Writing HDR Vivid metadata' : 'Checking HDR Vivid metadata']}{job.stagePercent != null && ` ${job.stagePercent}%`}</> : job.stage === 'finishing' ? words.hint.studio.edit.finishing : <><strong>{words.label.studio.videoAi[VIDEO_AI_STAGES[job.stage]]}</strong>{' '}{words.hint.studio.pictureAi[WAITS_FOR[job.stage]]}</>}
         </p>}
       </>}
       {detail && <p className="caption" lang="en" title={detail} data-test="render-detail">{detail}</p>}
@@ -83,7 +84,7 @@ export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
       {unrevealed && <p className="caption" lang="en">{job.path}</p>}
     </div>
     {going && <button type="button" className="btn btn-quiet" disabled={job.state === 'cancelling'} onClick={onCancel} data-test="render-cancel">{words.label.cancel}</button>}
-    {job.state === 'done' && <button type="button" className="btn btn-quiet" onClick={() => void onReveal().then(shown => setUnrevealed(!shown), () => setUnrevealed(true))}
+    {job.state === 'done' && !job.external && <button type="button" className="btn btn-quiet" onClick={() => void onReveal().then(shown => setUnrevealed(!shown), () => setUnrevealed(true))}
       data-test="render-reveal"><FolderOpen size={14} aria-hidden="true" />{onMac() ? labels.revealMac : labels.reveal}</button>}
     {!going && <button type="button" className="icon-btn" onClick={onDismiss} aria-label={words.label.close} title={words.label.close} data-test="render-dismiss">
       <X size={14} />

@@ -54,9 +54,15 @@ export function useVividPreview(
       if (wanted.current.key === sent.key) setState({ key: sent.key, preview, problem });
       if (again.current) { again.current = false; ask.current(); }
     };
-    const call = session.current === undefined
-      ? callEngine(bridged.current, 'render.hdr.preview', sent.params)
-      : callEngine(bridged.current, 'render.hdr.preview', sent.params, { expectedSession: session.current });
+    const request = sent.params;
+    const measure = (params: Record<string, unknown>) => session.current === undefined
+      ? callEngine(bridged.current, 'render.hdr.preview', params)
+      : callEngine(bridged.current, 'render.hdr.preview', params, { expectedSession: session.current });
+    const call = request.scene === true ? measure({ ...request, scene: false }).then(preview => {
+      if (!live.current || wanted.current.key !== sent.key) return preview;
+      setState({ key: '', preview, problem: null });
+      return measure(request);
+    }) : measure(request);
     call.then(preview => answered(preview, null), error => answered(null, failed.current(error)));
   };
 
@@ -68,7 +74,13 @@ export function useVividPreview(
   useEffect(() => {
     if (key === '') return undefined;
     const timer = setTimeout(() => ask.current(), PREVIEW_DELAY_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (flying.current) {
+        const options = session.current === undefined ? undefined : { expectedSession: session.current };
+        void callEngine(bridged.current, 'render.hdr.preview.cancel', {}, options).catch(() => {});
+      }
+    };
   }, [key]);
 
   if (params === null) return { preview: null, problem: null, pending: false };

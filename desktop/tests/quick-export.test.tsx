@@ -272,7 +272,7 @@ describe('a preset of Quick Export that is chosen', () => {
     await mount(everyPreset, ja);
     expect(text('render-preset-custom')).toBe('カスタム');
     await pick('builtin:audio_only');
-    expect(text('render-preset-codec')).toBe('音声のみ');
+    expect(text('render-preset-codec')).toBe('オーディオのみ');
   });
 });
 

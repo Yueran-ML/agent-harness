@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Download } from 'lucide-react';
+import { ModelSetup } from '../ai/ModelSetup';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { AiModels } from '../photoEngine';
@@ -25,7 +25,7 @@ export function SpeechRow({ label, htmlFor, children, test }: { label: string; h
  * the AI models panel (spec of 2026-11-28 §17.2). Each need is one line: the models of each of its choices, the choices joined by
  * "or". Nothing where every need is met, or where the engine has not said yet what is installed.
  */
-export function MissingModels({ listed, needs, onDownload }: { listed: AiModels | null; needs: readonly ModelNeed[]; onDownload: () => void }) {
+export function MissingModels({ listed, needs, onDownload }: { listed: AiModels | null; needs: readonly ModelNeed[]; onDownload: (id?: string) => void }) {
   const words = useWords();
   const labels = words.label.studio.subtitles;
   const unmet = unmetNeeds(listed, needs);
@@ -37,9 +37,7 @@ export function MissingModels({ listed, needs, onDownload }: { listed: AiModels 
         {needTitles(listed, need).map(option => option.join(' + ')).join(` ${labels.or} `)}
       </li>)}
     </ul>
-    <button type="button" className="btn" onClick={onDownload} data-test="speech-models-download">
-      <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
-    </button>
+    <ModelSetup ids={unmet.flat(2)} listed={listed} open={onDownload} test="speech-models-download" />
   </div>;
 }
 
@@ -48,7 +46,7 @@ export function MissingModels({ listed, needs, onDownload }: { listed: AiModels 
  * p. 3793), its stage, how far it has come and the time left; or how it ended, and why where it did not end well, with Download
  * where a model was missing. A job not told of yet is queued. A failure's own words from the engine are its tooltip.
  */
-export function JobState({ job, title, onDownload }: { job: VideoJob | null; title?: string; onDownload: () => void }) {
+export function JobState({ job, title, onDownload }: { job: VideoJob | null; title?: string; onDownload: (id?: string) => void }) {
   const words = useWords();
   const labels = words.label.studio.videoAi;
   const said = words.hint.studio.videoAi;
@@ -70,9 +68,9 @@ export function JobState({ job, title, onDownload }: { job: VideoJob | null; tit
     <p className={failed ? 'project-settings-problem' : 'caption'} title={job?.message} data-test="speech-ended-text">
       {outcome === 'done' ? labels.Done : `${labels[outcomeLabel(outcome)]} · ${said[reasonHint(failed ? job?.reason : 'cancelled')]}`}
     </p>
-    {failed && job?.reason === 'model' && <button type="button" className="btn" onClick={onDownload} data-test="speech-ended-download">
-      <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
-    </button>}
+    {failed && job?.reason?.startsWith('model_') && job.message && <p className="caption" lang="en">{job.message}</p>}
+    {failed && job?.reason === 'model' && <ModelSetup
+      ids={typeof job.result?.model === 'string' ? [job.result.model] : []} open={onDownload} test="speech-ended-download" />}
   </div>;
 }
 
@@ -115,8 +113,9 @@ export function SubtitlesDialog({ ctx, onClose, timeline, from, to }: AiWindowPr
   const shown = timelineOf(ctx.project, timeline);
   const range = givenRange(from, to);
   const [language, setLanguage] = useState(setup.language);
-  const [maxLine, setMaxLine] = useState(String(setup.max_line));
-  const [lines, setLines] = useState<1 | 2>(setup.lines);
+  const fit = shown && shown.height > 0 ? Math.min(60, Math.max(1, Math.floor(18 * shown.width / shown.height))) : 32;
+  const [maxLine, setMaxLine] = useState(String(ctx.project?.ai?.subtitles?.max_line ?? fit));
+  const [lines, setLines] = useState<1 | 2>(ctx.project?.ai?.subtitles?.lines === 1 ? 1 : 2);
   const [gap, setGap] = useState(String(setup.gap_frames));
   const [inOut, setInOut] = useState(range !== null);
   const listed = useModels(ctx);
@@ -126,16 +125,20 @@ export function SubtitlesDialog({ ctx, onClose, timeline, from, to }: AiWindowPr
   // The job transcribes first the media of the clips that it works on that have no transcript (§12.5).
   const needs = shown !== null && missingTranscripts(ctx.project, shown, inOut ? range : null).length > 0 ? [NEEDS_ASR, NEEDS_VAD] : [];
   const ended = !job.running && job.job !== null && job.job.outcome !== 'done' ? job.job : null;
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = (id?: string) => ctx.openSettings('ai', id);
 
   const create = () => {
     if (shown === null || maxLineValue === null || gapValue === null || job.running) return;
+    const affected = shown.tracks.filter(track => track.kind === 'subtitle' && track.cues.some(cue =>
+      !inOut || !range || (cue.start < range.to && cue.start + cue.length > range.from)));
+    if (affected.length && !window.confirm(said['This replaces existing subtitles in the selected range.'] + '\n' +
+      affected.map(track => track.name).join(', '))) return;
     void job.ask(subtitlesJob(shown.id, { language, maxLine: maxLineValue, lines, gapFrames: gapValue, range: inOut ? range : null }));
   };
 
   return <Sheet title={words.label.studio.videoAi['Create Subtitles from Audio']} onClose={onClose} foot={!job.running ? <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="subtitles-cancel">{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" disabled={shown === null || maxLineValue === null || gapValue === null} onClick={create}
+    <button type="button" className="btn btn-main" disabled={unmetNeeds(listed, needs).length > 0 || shown === null || maxLineValue === null || gapValue === null} onClick={create}
       data-test="subtitles-create">{labels.Create}</button>
   </> : <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="subtitles-close">{words.label.close}</button>

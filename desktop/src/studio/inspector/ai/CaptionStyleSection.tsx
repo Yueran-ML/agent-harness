@@ -578,7 +578,7 @@ export function CaptionStyleSection({ bridge, session, revision, timeline, track
         {hints['Words are animated as they are said only in subtitles made by Create Subtitles from Audio. A subtitle whose text or timing is changed by hand is drawn whole.']}
       </p>}
       <p className="caption inspector-note" data-test="caption-burn-note">
-        {hints['The style is drawn in the viewer and burned into an export. Subtitle files written beside it carry the text alone.']}
+        {hints['To export the style shown in the viewer, select one track and turn on Burn into video. SRT files contain text only.']}
       </p>
       <div className="inspector-actions">
         <button type="button" className="btn btn-quiet" disabled={locked} data-test="caption-style-clear" onClick={() => send(null)}>

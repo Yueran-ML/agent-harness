@@ -246,18 +246,18 @@ async def test_a_caller_cancelled_while_it_waits_is_cancelled_and_the_log_says_s
 # The policy of a session
 
 
-async def test_with_the_policy_never_nobody_is_asked_and_the_answer_is_no(
+async def test_policy_never_does_not_ask_or_attribute_a_rejection_to_the_user(
     ctx: Context, approval: Approval, session: Session
 ) -> None:
     asked = answering(ctx, "allowed-once")
     approval.set_policy(session, "never")
 
-    assert await approval.ask(ctx, question(session)) == "rejected"
+    assert await approval.ask(ctx, question(session)) == "unavailable"
     assert asked == []
     assert written(session) == [
         ("policy", "never"),
         ("asked", "call-1", "powershell", "powershell: git push"),
-        ("decided", "call-1", "rejected"),
+        ("decided", "call-1", "unavailable"),
     ]
 
 
@@ -305,7 +305,7 @@ async def test_a_change_of_the_policy_counts_from_the_next_question_on(
     approval.set_policy(session, "ask")
     second = await approval.ask(ctx, question(session, "call-2"))
 
-    assert (first, second) == ("rejected", "allowed-once")
+    assert (first, second) == ("unavailable", "allowed-once")
 
 
 async def test_the_policy_of_one_session_is_not_the_policy_of_another(

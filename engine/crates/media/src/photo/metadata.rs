@@ -118,6 +118,9 @@ pub fn metadata(exif: &[u8]) -> Result<Metadata, MediaError> {
 /// # Errors
 /// [`MediaError::Io`]: the file cannot be opened or read.
 pub fn metadata_of_file(path: &Path) -> Result<Option<Metadata>, MediaError> {
+    if let Some(read) = crate::lens::facts::raw_exif(path) {
+        return Ok(Some(of(&read)));
+    }
     let mut file = BufReader::new(std::fs::File::open(path)?);
     match exif::Reader::new().read_from_container(&mut file) {
         Ok(read) => Ok(Some(of(&read))),
@@ -276,9 +279,11 @@ fn of(read: &exif::Exif) -> Metadata {
         model: text(Tag::Model),
         lens: text(Tag::LensModel),
         iso,
-        exposure: field(Tag::ExposureTime).and_then(fraction),
-        aperture: field(Tag::FNumber).and_then(real),
-        focal_length: field(Tag::FocalLength).and_then(real),
+        exposure: field(Tag::ExposureTime)
+            .and_then(fraction)
+            .filter(|v| v[0] != 0 && v[1] != 0),
+        aperture: field(Tag::FNumber).and_then(real).filter(|v| *v > 0.0),
+        focal_length: field(Tag::FocalLength).and_then(real).filter(|v| *v > 0.0),
         gps: gps(read),
         thumbnail: thumbnail(read),
     }

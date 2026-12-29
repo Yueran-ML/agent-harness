@@ -87,17 +87,22 @@ impl Tool for Gradient {
             }
             PointerKind::Move => match self.drag.as_mut() {
                 Some(drag) => {
-                    drag.reach(event);
+                    drag.reach(event, context, self.layer.as_deref());
                     Ok(Changed::Marks)
                 }
                 None => Ok(Changed::Nothing),
             },
+            PointerKind::Up if !super::marquee::released(event) => Ok(Changed::Nothing),
             PointerKind::Up | PointerKind::Cancel => {
                 let Some(mut drag) = self.drag.take() else {
                     return Ok(Changed::Nothing);
                 };
-                drag.reach(event);
-                if drag.length() < LEAST_DRAG {
+                drag.reach(event, context, self.layer.as_deref());
+                let dx = drag.from_shown[0] - drag.to_shown[0];
+                let dy = drag.from_shown[1] - drag.to_shown[1];
+                if drag.length() < LEAST_DRAG
+                    || dx.hypot(dy) * super::marquee::device(context) < 4.0
+                {
                     return Ok(Changed::Marks);
                 }
                 let (version, look) = version_of(context.project, context.photo)?;
@@ -114,7 +119,7 @@ impl Tool for Gradient {
                 };
                 Ok(Changed::Commit(plan.commit()))
             }
-            PointerKind::Wheel => Ok(Changed::Nothing),
+            PointerKind::Wheel | PointerKind::Leave | PointerKind::Discard => Ok(Changed::Nothing),
         }
     }
 
@@ -246,13 +251,18 @@ struct Drag {
 impl Drag {
     /// Its end taken to where `event` is (turned to a multiple of 45 degrees with Shift); as it was
     /// where the pointer is on no picture.
-    fn reach(&mut self, event: &ToolEvent) {
+    fn reach(&mut self, event: &ToolEvent, context: &ToolContext<'_>, layer: Option<&str>) {
         if !finite(event.at_target) || !finite(event.at) {
             return;
         }
         if event.shift {
-            self.to = snapped(self.from, event.at_target);
-            self.to_shown = snapped(self.from_shown, event.at);
+            let mapping = Mapping::of(context);
+            let from = mapping.output_of_picture(self.from_shown);
+            self.to_shown = mapping.picture_of_output(snapped(from, event.output));
+            let found = layer.and_then(|id| clavilux_model::layers::find(&context.look.layers, id));
+            self.to = found.map_or(self.to_shown, |(index, _)| {
+                mapping.through_warps(self.to_shown, index + 1)
+            });
         } else {
             self.to = event.at_target;
             self.to_shown = event.at;

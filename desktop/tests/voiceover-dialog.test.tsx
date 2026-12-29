@@ -208,7 +208,7 @@ describe('the Voiceover dialog', () => {
     expect(voice.cancel).toHaveBeenCalledWith('say');
     await end({ ok: false, error: { code: 'cancelled', message: 'It was cancelled.' } });
     expect(screen.queryByTestId('voiceover-progress')).toBeNull();
-    expect(screen.getByTestId('voiceover-note').textContent).toBe('Generating was cancelled.');
+    expect(screen.getByTestId('voiceover-note').textContent).toBe('Generating was canceled.');
     expect(screen.queryByTestId('voiceover-take')).toBeNull();
   });
 
@@ -235,8 +235,13 @@ describe('the Voiceover dialog', () => {
     const tracks = screen.getByTestId('voiceover-track') as HTMLSelectElement;
     expect(tracks.value).toBe('A1');
     expect([...tracks.options].map(option => [option.value, option.disabled])).toEqual([['A1', false], ['A2', true], ['', false]]);
+    const overwrite = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     fireEvent.click(screen.getByTestId('voiceover-place'));
     await settle();
+    expect(voice.place).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('voiceover-place'));
+    await settle();
+    expect(overwrite).toHaveBeenCalledTimes(2);
     expect(call).toHaveBeenCalledWith('transport.state', { monitor: 'timeline' }, { expectedSession: 1 });
     expect(voice.place).toHaveBeenLastCalledWith({ take: 'take-1', timeline: 't1', track: 'A1', at: 120, revision: 7, name: 'Voiceover' });
     expect(screen.getByTestId('voiceover-note').textContent).toBe('The voiceover is placed at the playhead.');

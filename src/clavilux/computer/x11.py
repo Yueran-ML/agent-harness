@@ -139,6 +139,18 @@ class X11:
         x.XDisplayHeight.argtypes = (ctypes.c_void_p, ctypes.c_int)
         x.XSync.argtypes = (ctypes.c_void_p, ctypes.c_int)
         x.XCloseDisplay.argtypes = (ctypes.c_void_p,)
+        ref = ctypes.POINTER(ctypes.c_ulong)
+        x.XGetInputFocus.argtypes = (ctypes.c_void_p, ref, ctypes.POINTER(ctypes.c_int))
+        x.XFetchName.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_char_p))
+        x.XGetClassHint.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p)
+        x.XQueryTree.argtypes = (
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ref,
+            ref,
+            ctypes.POINTER(ref),
+            ctypes.POINTER(ctypes.c_uint),
+        )
         x.XQueryPointer.argtypes = (
             ctypes.c_void_p,
             ctypes.c_ulong,
@@ -309,13 +321,74 @@ class X11:
         self._xtst.XTestFakeMotionEvent(self._display, -1, x, y, 0)
         self._settled("move the pointer")
 
+    def _check_window(self, *, pointer: bool = False) -> None:
+        """Inspect the focused client or the chain of windows below the pointer."""
+        window = ctypes.c_ulong()
+        if not pointer:
+            self._x.XGetInputFocus(
+                self._display, ctypes.byref(window), ctypes.byref(ctypes.c_int())
+            )
+        if pointer or window.value == 1:  # PointerRoot
+            pointer = True
+            window.value = self._root
+        for _ in range(32):
+            if pointer:
+                child = ctypes.c_ulong()
+                if not self._x.XQueryPointer(
+                    self._display,
+                    window,
+                    ctypes.byref(ctypes.c_ulong()),
+                    ctypes.byref(child),
+                    *(ctypes.byref(ctypes.c_int()) for _ in range(4)),
+                    ctypes.byref(ctypes.c_uint()),
+                ):
+                    raise DesktopError("Cannot determine the pointer window")
+                window = child
+            if not window.value or window.value == self._root:
+                return
+            title = ctypes.c_char_p()
+            hints = (ctypes.c_void_p * 2)()
+            self._x.XFetchName(self._display, window, ctypes.byref(title))
+            self._x.XGetClassHint(self._display, window, ctypes.byref(hints))
+            try:
+                names = [title.value or b"", *(ctypes.string_at(hint) for hint in hints if hint)]
+                if any(
+                    b"clavilux" in name.lower() or b"columbina" in name.lower() for name in names
+                ):
+                    raise DesktopError("Computer actions on Clavilux windows are disabled.")
+            finally:
+                if title:
+                    self._x.XFree(title)
+                for hint in hints:
+                    if hint:
+                        self._x.XFree(hint)
+            if not pointer:
+                parent = ctypes.c_ulong()
+                children = ctypes.POINTER(ctypes.c_ulong)()
+                if not self._x.XQueryTree(
+                    self._display,
+                    window,
+                    ctypes.byref(ctypes.c_ulong()),
+                    ctypes.byref(parent),
+                    ctypes.byref(children),
+                    ctypes.byref(ctypes.c_uint()),
+                ):
+                    raise DesktopError("Cannot determine the focused window")
+                if children:
+                    self._x.XFree(children)
+                window = parent
+        raise DesktopError("Cannot determine the target window")
+
     def button(self, button: Button, down: bool) -> None:
         """Press a button of the pointer, or let it go."""
+        if down:
+            self._check_window(pointer=True)
         self._xtst.XTestFakeButtonEvent(self._display, _BUTTONS[button], int(down), 0)
         self._settled("press a button of the pointer")
 
     def scroll(self, right: int, down: int) -> None:
         """Turn the wheel by so many notches: X counts a notch as a click of a button."""
+        self._check_window(pointer=True)
         turns = (
             (_WHEEL_DOWN if down > 0 else _WHEEL_UP, abs(down)),
             (_WHEEL_RIGHT if right > 0 else _WHEEL_LEFT, abs(right)),
@@ -375,6 +448,8 @@ class X11:
 
     def key(self, key: str, down: bool) -> None:
         """Press a key, or let it go."""
+        if down:
+            self._check_window()
         code, shifted = self._code(keysym_of(key))
         shift = self._x.XKeysymToKeycode(self._display, _NAMED["shift"])
         if down:

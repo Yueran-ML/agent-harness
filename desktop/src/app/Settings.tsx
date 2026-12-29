@@ -32,7 +32,7 @@ import { videoToolsWaiting } from './videoTools';
 import { DxcSettings } from './Dxc';
 
 /** The part of the settings that a way into them leads to. */
-export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
+export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions' | 'schedules';
 
 /** What the keyboard can be at in a part of the settings. */
 const FIRST_CONTROL = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
@@ -232,6 +232,20 @@ export function Settings({
   useEffect(() => {
     start.current?.scrollIntoView({ block: 'start' });
     if (part !== 'appearance') start.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus({ preventScroll: true });
+    const parts = partsBox.current;
+    if (!parts || !start.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => start.current?.scrollIntoView({ block: 'start' }));
+    const watch = () => { for (const section of parts.children) observer.observe(section); };
+    watch();
+    const additions = new MutationObserver(watch);
+    additions.observe(parts, { childList: true });
+    const stop = () => {
+      observer.disconnect();
+      additions.disconnect();
+      for (const type of ['pointerdown', 'wheel', 'keydown']) document.removeEventListener(type, stop, true);
+    };
+    for (const type of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(type, stop, true);
+    return stop;
   }, []);
   const at = (name: SettingsPart) => (part === name ? start : undefined);
   // The list of the parts, at their side, or above them as a list to choose from where the sheet is narrow.
@@ -241,6 +255,16 @@ export function Settings({
   const { about, found } = updates;
   // Whether the application starts with the system, where the shell can say. Where it cannot, as
   // in a replay, nothing is offered.
+  const [zoom, setZoom] = useState<{ chosen: number; actual: number } | null>(null);
+  const adjustZoom = (change?: -1 | 0 | 1) => {
+    void window.clavilux?.zoom?.(change).then(setZoom).catch(workspace.fail);
+  };
+  useEffect(() => {
+    const update = () => adjustZoom();
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   const [loginItem, setLoginItem] = useState<LoginItem | null>(null);
   useEffect(() => {
     void (async () => {
@@ -269,23 +293,50 @@ export function Settings({
     else unsaved.current.set(name, save);
   };
   const [leaving, setLeaving] = useState<'asking' | 'saving' | null>(null);
-  const close = () => {
+  const destination = useRef(onClose);
+  const leave = (next: () => void) => {
+    destination.current = next;
     if (unsaved.current.size > 0) setLeaving('asking');
-    else onClose();
+    else next();
   };
+  const close = () => leave(onClose);
   // Each form is saved. Where one is not, the settings stay open, at what it says of it.
   const saveAndClose = async () => {
     setLeaving('saving');
-    let all = true;
-    for (const save of [...unsaved.current.values()]) if (!await save()) all = false;
-    if (all) onClose();
-    else setLeaving(null);
+    let failed: string | undefined;
+    for (const [name, save] of [...unsaved.current]) {
+      try {
+        if (!await save()) failed ??= name;
+      } catch (problem) {
+        workspace.fail(problem);
+        failed ??= name;
+      }
+    }
+    if (!failed) return destination.current();
+    setLeaving(null);
+    const target = failed === 'groupNames' ? 'qq' : failed === 'workflows' ? 'workflow-settings' : failed;
+    requestAnimationFrame(() => {
+      const index = sections.findIndex(part => part.element.dataset.test === target);
+      if (index >= 0) go(index, true);
+    });
   };
 
   return <><Sheet
     title={words.label.settings}
     onClose={close}
     wide={920}
+    navigation={<div className="settings-nav-narrow">
+        {/* Choosing with the arrows of a list that is closed changes it at once: the keyboard stays in it. */}
+        <select
+          className="field"
+          aria-label={words.label.settingsSections}
+          value={sections.length > 0 ? reading : ''}
+          onChange={event => go(Number(event.target.value), false)}
+          data-test="settings-nav-select"
+        >
+          {sections.map((section, index) => <option key={index} value={index}>{section.title}</option>)}
+        </select>
+      </div>}
     foot={<button type="button" className="btn btn-main" onClick={close} data-test="settings-done">{words.label.done}</button>}
   >
     <div className="settings-layout"><div className="settings-grid">
@@ -303,22 +354,20 @@ export function Settings({
         </li>)}
       </ul>
     </nav>
-    <div className="settings-nav-narrow">
-      {/* Choosing with the arrows of a list that is closed changes it at once: the keyboard stays in it. */}
-      <select
-        className="field"
-        aria-label={words.label.settingsSections}
-        value={sections.length > 0 ? reading : ''}
-        onChange={event => go(Number(event.target.value), false)}
-        data-test="settings-nav-select"
-      >
-        {sections.map((section, index) => <option key={index} value={index}>{section.title}</option>)}
-      </select>
-    </div>
     <div className="settings-parts" ref={partsBox}>
-    <section className="setting" ref={at('appearance')}>
+    {workspace.error && <p className="caption" style={{ position: 'sticky', top: 0, zIndex: 2, background: 'Canvas', color: 'CanvasText' }} role="alert" data-tone="warn">{words.hint.requestFailed} {workspace.error}</p>}
+    {(workspace.approval || workspace.runQuestions.length > 0) && <button role="alert" type="button" className="btn"
+      style={{ position: 'sticky', top: 0, zIndex: 1 }} onClick={close}>{words.label.notice.consent}</button>}
+    <section className="setting" ref={at('appearance')} data-test="theme">
       <h3>{words.label.appearance}</h3>
-      <ThemeSettings theme={theme} onTheme={onTheme} library={themeLibrary} onPreview={onThemePreview} language={shownLanguage} />
+      {zoom && <div className="setting-row">
+        <span>{words.hint.zoomWindow} {Math.round(zoom.actual * 100)}%
+          {zoom.actual !== zoom.chosen && ' (' + Math.round(zoom.chosen * 100) + '%)'}</span>
+        <button className="btn" type="button" onClick={() => adjustZoom(-1)}>−</button>
+        <button className="btn" type="button" onClick={() => adjustZoom(0)}>100%</button>
+        <button className="btn" type="button" onClick={() => adjustZoom(1)}>+</button>
+      </div>}
+      <ThemeSettings onUnsaved={unsavedIn('theme')} theme={theme} onTheme={onTheme} library={themeLibrary} onPreview={onThemePreview} language={shownLanguage} />
       <div className="setting-row">
         <label className="setting-name" htmlFor="setting-language">{words.label.language}</label>
         <select
@@ -408,14 +457,18 @@ export function Settings({
           <span className="caption service-key" data-key={service.key}>{keyFrom(service)}</span>
         </li>)}
       </ul>}
-      {services === null && <p className="caption">{words.hint.key.unavailable}</p>}
+      {services === null && <p className="caption">{workspace.mode === 'mock' ? words.hint.key.unavailable
+        : workspace.checkingServices ? words.hint.work.loadingServices : words.hint.work.servicesFailed}
+        {workspace.mode !== 'mock' && !workspace.checkingServices && <button className="btn" type="button"
+          onClick={() => void workspace.refreshServices()}>{words.actions.retry}</button>}
+      </p>}
       {inUse !== null && workspace.mode !== 'mock' && <BalanceLine key={inUse} service={inUse} />}
       <div className="setting-row">
         <button
           type="button"
           className="btn"
-          disabled={services === null || settingUp}
-          onClick={() => void setUp(inUse)}
+          disabled={services === null} aria-disabled={settingUp || services === null}
+          onClick={() => { if (!settingUp) void setUp(inUse); }}
           data-test="set-up-service"
         >
           <KeyRound size={14} aria-hidden="true" />{words.label.key.setUp}
@@ -423,7 +476,7 @@ export function Settings({
       </div>
       {stored && <div className="setting-row" data-test="stored-note">
         <p className="caption setting-grow">{words.hint.key.restart}</p>
-        <button type="button" className="btn" disabled={running || workspace.loading} onClick={() => void workspace.reconnect()}>
+        <button type="button" className="btn" disabled={workspace.serviceBusy || running || workspace.loading || !!workspace.approval} onClick={() => void workspace.reconnect()}>
           {words.label.restart}
         </button>
       </div>}
@@ -447,10 +500,11 @@ export function Settings({
     <section className="setting" data-test="qq">
       <h3>{words.label.qq.title}</h3>
       <AssistantPanel kind="qq" language={shownLanguage} onOpen={onOpen} onUnsaved={unsavedIn('qq')} />
-      <QqGroups />
+      <QqGroups onUnsaved={unsavedIn('groupNames')} />
     </section>
 
-    <Schedules workspace={workspace} language={shownLanguage} onOpenRun={onOpenScheduled} />
+    <Schedules workspace={workspace} language={shownLanguage} sectionRef={at('schedules')} onUnsaved={unsavedIn('schedules')}
+      onOpenRun={onOpenScheduled && ((session, cwd) => leave(() => onOpenScheduled(session, cwd)))} />
 
     <PetSettings />
 
@@ -463,26 +517,38 @@ export function Settings({
           <input
             type="checkbox"
             checked={videoTools.on}
+            disabled={workspace.serviceBusy || running || workspace.loading || !!workspace.approval}
             onChange={event => videoTools.onChoose(event.target.checked)}
             data-test="video-tools-on"
           />
           {words.label.work.videoTools.allow}
         </label>
       </div>
-      <p className="caption">{words.hint.work.videoTools.about}</p>
+      <p className="caption">{words.hint.work.videoTools.about} {words.hint.work.videoContext}
+        {(workspace.serviceBusy || running) && ' ' + words.hint.settingsWhenIdle}</p>
       {/* The service of the project that runs was started otherwise. It is started again at once where nothing is under way. */}
       {videoToolsWaiting(videoTools) && <div className="setting-row" data-test="video-tools-restart">
         <p className="caption setting-grow">{words.hint.work.videoTools.restart}</p>
-        <button type="button" className="btn" disabled={running || workspace.loading} onClick={() => void workspace.reconnect()}>
+        <button type="button" className="btn" disabled={workspace.serviceBusy || running || workspace.loading || !!workspace.approval} onClick={() => void workspace.reconnect()}>
           {words.label.restart}
         </button>
       </div>}
     </section>}
 
+    <section className="setting"><h3>MCP</h3><p className="caption">{words.hint.configureMcp}</p></section>
     <DxcSettings onLink={onOpen} />
 
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>
+      {workspace.chat ? <p className="caption">{words.hint.justChat}</p> : <>
+      <p className="caption">{words.hint.accessScope}</p>
+      {!!status?.grants?.length && <div>
+        <strong>{words.hint.taskGrants}</strong>
+        <ul>{status.grants.map((grant, i) => <li key={i}><code>{grant.tool} {grant.target}</code></li>)}</ul>
+        <button className="btn" type="button" disabled={running}
+          onClick={() => void workspace.revokeGrants().catch(workspace.fail)}>{words.hint.revokeGrants}</button>
+      </div>}
+      <p className="caption">{words.hint.permissionScope} {!workspace.hasProject && words.hint.openForPermissions}</p>
       {running && <p className="caption">{words.hint.settingsWhenIdle}</p>}
       {/* What holds now, also where it is none of the three below. */}
       {status && !current && <p className="setting-now">{sayPermissions(words, mode, policy)}</p>}
@@ -505,6 +571,7 @@ export function Settings({
         </button>)}
       </div>
       {confinement && <p className="caption">{confinement}</p>}
+      </>}
     </section>
 
     <section className="setting">
@@ -514,7 +581,7 @@ export function Settings({
           <input type="checkbox" checked={playOpening} onChange={event => onPlayOpening(event.target.checked)} data-test="play-opening" />
           {words.label.playOpening}
         </label>
-        <button type="button" className="btn" disabled={running || workspace.loading || workspace.approval !== null} onClick={onPlayNow}>
+        <button type="button" className="btn" disabled={running || workspace.loading || workspace.approval !== null} onClick={() => leave(onPlayNow)}>
           {words.label.playOpeningNow}
         </button>
       </div>
@@ -598,7 +665,7 @@ export function Settings({
       </p>
       {hello && <p className="caption mono setting-path">{hello.cwd}</p>}
       <div className="setting-row">
-        <button type="button" className="btn" disabled={running || workspace.loading} onClick={() => void workspace.reconnect()}>
+        <button type="button" className="btn" disabled={workspace.serviceBusy || running || workspace.loading || !!workspace.approval} onClick={() => void workspace.reconnect()}>
           {words.label.restart}
         </button>
         {/* Where the service process writes what goes wrong. The shell shows the file in its folder. */}
@@ -637,7 +704,7 @@ export function Settings({
       <button type="button" className="btn" data-first disabled={leaving === 'saving'} onClick={() => setLeaving(null)} data-test="unsaved-keep">
         {words.label.unsavedSettings.keepEditing}
       </button>
-      <button type="button" className="btn btn-bad" disabled={leaving === 'saving'} onClick={onClose} data-test="unsaved-discard">
+      <button type="button" className="btn btn-bad" disabled={leaving === 'saving'} onClick={() => destination.current()} data-test="unsaved-discard">
         {words.label.unsavedSettings.discard}
       </button>
       <button type="button" className="btn btn-main" disabled={leaving === 'saving'} onClick={() => void saveAndClose()} data-test="unsaved-save">
@@ -645,7 +712,7 @@ export function Settings({
       </button>
     </>}
   >
-    <p data-test="unsaved-ask">{words.hint.unsavedSettings}</p>
+    <p role="status" data-test="unsaved-ask">{leaving === 'saving' ? words.hint.key.saving : words.hint.unsavedSettings}</p>
   </Sheet>}
   </>;
 }
@@ -852,6 +919,7 @@ export function WorkflowSettingsPart({ workspace, onUnsaved }: {
       {text('taskCaps', said['Task spend cap'], {
         lines: true, placeholder: 'USD 20', hint: told["One currency and amount a line, such as USD 20. Left empty, the program's own applies."],
       })}
+      <p className="caption">{words.hint.workflowLimits}</p>
       {text('tokens', said['Token ceiling'], { placeholder: '1000000' })}
       {text('services', said['Allowed services'], {
         lines: true, hint: told['One service a line. Besides the service of the conversation, a script may give its agents these.'],
@@ -864,7 +932,7 @@ export function WorkflowSettingsPart({ workspace, onUnsaved }: {
       </div>
     </div>}
     {wrong.size > 0 && <p className="caption" data-tone="warn" role="alert" data-test="workflow-wrong">{told['The marked values cannot be used.']}</p>}
-    {failed && <p className="caption" data-tone="warn" role="alert" data-test="workflow-failed">{failed}</p>}
+    {failed && <p className="caption" data-tone="warn" role="alert" data-test="workflow-failed">{words.hint.requestFailed} {failed}</p>}
     {saved && <div className="setting-row" data-test="workflow-saved">
       <p className="caption setting-grow">{told['The settings were saved. They count from the next start of Clavilux.']}</p>
       {workspace.hasProject && <button

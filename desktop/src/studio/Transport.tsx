@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Layers, Pause, Play, StepBack, StepForward, Volume2, VolumeOff, VolumeX } from 'lucide-react';
 import { useWords } from '../app/locale';
-import type { Rate, TransportState } from './engine';
+import type { Media, Rate, TransportState } from './engine';
 import { transportItem } from './useMonitor';
 import type { TransportCommand } from './keys';
 import { timecode } from './timecode';
@@ -18,7 +18,8 @@ export { LET_GO_HOLD_MS } from './useMonitor';
  * does not scrub, so that the frame itself is shown. A drag that the bar can no longer take (the
  * media was unloaded, the engine ended) sends nothing more.
  */
-export function Scrubber({ frame, last, disabled, valueText, onSeek, onDrag }: {
+export function Scrubber({ frame, last, disabled, valueText, onSeek, onDrag, marks }: {
+  marks?: { start: number; end: number };
   /** The frame that the bar shows: where the playhead is, or is being dragged to. */
   frame: number;
   last: number;
@@ -120,22 +121,29 @@ export function Scrubber({ frame, last, disabled, valueText, onSeek, onDrag }: {
     data-test="scrubber"
   >
     <span className="scrubber-track" aria-hidden="true"><span className="scrubber-done" style={{ width: `${share * 100}%` }} /></span>
+    {marks && <span data-test="source-marks" aria-hidden="true" style={{ position: 'absolute', left: marks.start + '%',
+      width: Math.max(0, marks.end - marks.start) + '%', top: '25%', bottom: '25%', borderInline: '2px solid var(--accent)',
+      background: 'color-mix(in srgb, var(--accent) 35%, transparent)', pointerEvents: 'none' }} />}
     <span className="scrubber-head" aria-hidden="true" style={{ left: `${share * 100}%` }} />
   </div>;
 }
 
 /** The sign of how the sound stands, which says it in full when it is pointed at. */
-function Sound({ sound, playing, speed }: { sound: TransportState['sound']; playing: boolean; speed: number }) {
+function Sound({ sound, playing, speed, underruns = 0, short = 0 }: { sound: TransportState['sound']; playing: boolean; speed: number; underruns?: number; short?: number }) {
   const words = useWords();
+  const warning = sound === 'on' && playing ? [
+    underruns > 0 ? words.label.studio.soundUnderrun.replace('{n}', String(underruns)) : '',
+    short > 0 ? words.label.studio.soundShort.replace('{n}', String(short)) : '',
+  ].filter(Boolean).join(' ') : '';
   const Icon = sound === 'on' ? Volume2 : sound === 'off' ? VolumeX : VolumeOff;
   // Sound is off while paused, and while it plays at another speed than 1: which, is said.
   const why = sound === 'off' && playing && speed !== 1 ? 'offSpeed' : sound;
   return <span
     className="transport-sound"
     role="img"
-    data-tone={sound === 'unavailable' ? 'warn' : sound === 'on' ? 'ok' : undefined}
-    aria-label={words.label.studio.sound[sound]}
-    title={words.hint.studio.sound[why]}
+    data-tone={warning || sound === 'unavailable' ? 'warn' : sound === 'on' ? 'ok' : undefined}
+    aria-label={warning || words.label.studio.sound[sound]}
+    title={warning || words.hint.studio.sound[why]}
     data-test="sound"
     data-sound={sound}
   >
@@ -151,7 +159,8 @@ function Sound({ sound, playing, speed }: { sound: TransportState['sound']; play
  * until the transport tells it (or a second has passed), so that it does not jump back meanwhile
  * and the marks are set at the frame that is shown.
  */
-export function Transport({ state, rate, last, frame: shownFrame = state?.frame ?? null, held = false, onCommand, onSeek, onDrag, onProxies }: {
+export function Transport({ state, sourceMedia, rate, last, frame: shownFrame = state?.frame ?? null, held = false, onCommand, onSeek, onDrag, onProxies }: {
+  sourceMedia?: Media | null;
   state: TransportState | null;
   rate: Rate;
   /** The last frame of the media loaded, where it is known. */
@@ -172,6 +181,30 @@ export function Transport({ state, rate, last, frame: shownFrame = state?.frame 
   const frame = shownFrame ?? 0;
   const playing = loaded && state.playing;
   const speed = state?.speed ?? 1;
+  const duration = sourceMedia?.facts.duration;
+  const position = (mark: Media['mark_in'], fallback: number) => mark && duration && duration.ticks > 0
+    ? Math.min(100, Math.max(0, 100 * mark.ticks * duration.scale / (mark.scale * duration.ticks))) : fallback;
+  const marks = state?.monitor === 'source' && (sourceMedia?.mark_in || sourceMedia?.mark_out)
+    ? { start: position(sourceMedia.mark_in, 0), end: position(sourceMedia.mark_out, 100) } : undefined;
+  const [preparing, setPreparing] = useState(false);
+  useEffect(() => {
+    if (!preparing) return;
+    if (playing || !loaded) { setPreparing(false); return; }
+    const timer = setTimeout(() => setPreparing(false), 10000);
+    return () => clearTimeout(timer);
+  }, [preparing, playing, loaded]);
+  const late = state?.monitor === 'timeline' ? state.late : 0;
+  const lastLate = useRef(late);
+  const [dropping, setDropping] = useState(false);
+  useEffect(() => {
+    const dropped = playing && late > lastLate.current;
+    lastLate.current = late;
+    setDropping(dropped);
+    if (!dropped) return;
+    const timer = setTimeout(() => setDropping(false), 1200);
+    return () => clearTimeout(timer);
+  }, [playing, late]);
+  const feedback = words.hint.studio.transportFeedback;
   const space = words.label.studio.space;
   return <div className="transport" data-test="transport">
     <div className="transport-row">
@@ -188,10 +221,13 @@ export function Transport({ state, rate, last, frame: shownFrame = state?.frame 
           onClick={() => onCommand({ method: 'transport.step', params: { frames: -1 } })} data-test="step-back">
           <StepBack size={16} />
         </button>
-        <button type="button" className="icon-btn transport-play" disabled={!loaded}
+        <button type="button" className="icon-btn transport-play" disabled={!loaded || (preparing && !playing)} aria-busy={preparing}
           aria-label={playing ? words.label.studio.pause : words.label.studio.play}
           title={`${playing ? words.label.studio.pause : words.label.studio.play} (${space})`}
-          onClick={() => onCommand(playing ? { method: 'transport.pause' } : { method: 'transport.play', params: { speed: 1 } })}
+          onClick={() => {
+            setPreparing(!playing);
+            onCommand(playing ? { method: 'transport.pause' } : { method: 'transport.play', params: { speed: 1 } });
+          }}
           data-test="play">
           {playing ? <Pause size={18} /> : <Play size={18} />}
         </button>
@@ -218,11 +254,24 @@ export function Transport({ state, rate, last, frame: shownFrame = state?.frame 
           <Layers size={15} className="transport-proxies-sign" aria-hidden="true" />
           <span className="transport-proxies-words">{words.label.studio.useProxies}</span>
         </button>
-        {loaded && <Sound sound={state.sound} playing={state.playing} speed={state.speed} />}
+        {preparing && !playing && <span role="status">{feedback.preparing}</span>}
+      {dropping && <span role="status" title={feedback.proxy}>{feedback.dropping}</span>}
+      {state?.monitor === 'source' && state.decode_error && <span role="alert" title={state.decode_error[1]}>
+        {feedback.decode} · {state.decode_error[0]}
+      </span>}
+      {loaded && state.monitor === 'timeline' && state.flow_error &&
+        <span role="status" title={state.flow_error}>{words.hint.studio.edit.flow_fallback}</span>}
+      {loaded && (state.monitor === 'timeline' && state.sound === 'unavailable' && state.sound_reason
+        ? <span role="status" title={state.sound_message}>{state.sound_reason === 'graph'
+          ? words.hint.studio.edit.mix_failed : feedback[state.sound_reason]}</span>
+        : state.monitor === 'timeline' && state.sound === 'none' ? <span title={feedback.silent}><VolumeOff aria-label={feedback.silent} size={14}/></span>
+          : <Sound sound={state.sound} playing={state.playing} speed={state.speed}
+          underruns={state.monitor === 'timeline' ? state.audio_underruns ?? 0 : 0}
+          short={state.monitor === 'timeline' ? state.audio_short_runs ?? 0 : 0} />)}
         <span className="timecode timecode-last mono" aria-hidden="true">{last === null ? '' : timecode(last, rate)}</span>
       </div>
     </div>
-    <Scrubber
+    <Scrubber marks={marks}
       frame={frame}
       last={last ?? 0}
       disabled={!loaded || last === null}

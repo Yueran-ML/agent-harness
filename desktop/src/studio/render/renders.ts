@@ -8,7 +8,7 @@ import type { EngineBridge } from '../../bridge';
 import { callEngine, type EngineEvent, type RenderCodec, type RenderOptions, type RenderProgress } from '../engine';
 
 /** Why the engine (or the shell) would not start an export, as the page says it. */
-export type RenderRefusal = 'busy' | 'exists' | 'part_exists' | 'source' | 'invalid' | 'other';
+export type RenderRefusal = 'busy' | 'exists' | 'output_busy' | 'part_exists' | 'source' | 'invalid' | 'other';
 
 /** What came of asking for an export. */
 export type RenderStart =
@@ -34,11 +34,14 @@ export interface RenderJob {
   fps: number;
   path: string | null;
   encoder: string | null;
-  /** Whether the engine said that the film was not written by an encoder of the graphics card as it was asked (`fallback`). */
+  /** Whether the engine said that the video was not written by an encoder of the graphics card as it was asked (`fallback`). */
   fallback: boolean;
   message: string | null;
   /** What the export waits for before its first frame, as the engine told it last (`stage`): the files of Super Scale, or the stems; none once it writes frames. */
   stage: RenderStage | null;
+  stagePercent?: number | null;
+  measuring?: 'audio' | 'light' | null;
+  external?: boolean;
 }
 
 /** What an export waits for before its first frame (`render.progress` `stage`). */
@@ -46,7 +49,7 @@ export type RenderStage = NonNullable<RenderProgress['stage']>;
 
 /** The stage that the engine told, where it is one that the page knows; none of anything else, nor where it told none. */
 export function stageOf(told: unknown): RenderStage | null {
-  return told === 'super_scale' || told === 'stems' ? told : null;
+  return told === 'super_scale' || told === 'stems' || told === 'finishing' || told === 'vivid_patch' || told === 'vivid_check' ? told : null;
 }
 
 /** How many tellings of exports that the page has not started yet are kept: they may come before the answer that names their job. */
@@ -116,7 +119,7 @@ export class Renders {
     this.job = { ...job, state: 'cancelling' };
     this.changed();
     try {
-      await callEngine(this.bridge, 'render.cancel', { job: job.job });
+      await callEngine(this.bridge, 'render.cancel', { job: job.job }, { expectedSession: job.session });
     } catch {
       // It ended meanwhile, or its engine did: what it was told last stands.
       if (this.job?.job === job.job && this.job.state === 'cancelling') this.job = { ...this.job, state: 'running' };
@@ -150,7 +153,8 @@ export class Renders {
     }
     if (event.kind !== 'notification' || event.method !== 'render.progress') return;
     const told = event.params as RenderProgress | null;
-    if (told === null || typeof told !== 'object' || typeof told.job !== 'string') return;
+    if (told === null || typeof told !== 'object' || typeof told.job !== 'string' || told.kind === 'photos') return;
+    if (this.session !== null && this.session !== event.session) return;
     if (this.job && this.job.session === event.session && this.job.job === told.job) {
       this.take(told);
       this.changed();
@@ -158,6 +162,14 @@ export class Renders {
       // The engine tells of a job before the answer that names it comes through the shell.
       this.early.set(told.job, told);
       if (this.early.size > EARLY_MOST) this.early.delete(this.early.keys().next().value!);
+    } else if (!this.running() && told.state === 'running') {
+      this.job = {
+        session: event.session, job: told.job, name: told.job, external: true,
+        codec: null, state: 'running', frame: 0, frames: 0, fps: 0, path: null,
+        encoder: null, fallback: false, message: null, stage: null,
+      };
+      this.take(told);
+      this.changed();
     }
   }
 
@@ -170,8 +182,9 @@ export class Renders {
     this.job = {
       ...job,
       state: ['running', 'done', 'failed', 'cancelled', 'cancelling'].includes(state) ? state : job.state,
-      frame: number(told.frame, job.frame),
-      frames: number(told.frames, job.frames),
+      frame: number(told.measuring?.frame ?? told.light_pass?.frame ?? told.frame, job.frame),
+      frames: number(told.measuring?.frames ?? told.light_pass?.frames ?? told.frames, job.frames),
+      measuring: told.measuring ? 'audio' : told.light_pass ? 'light' : null,
       fps: number(told.fps, job.fps),
       path: typeof told.path === 'string' ? told.path : job.path,
       encoder: typeof told.encoder === 'string' ? told.encoder : job.encoder,
@@ -179,6 +192,7 @@ export class Renders {
       message: typeof told.message === 'string' ? told.message : job.message,
       // Each telling says the stage that it is in: one that says none writes frames, or has ended.
       stage: stageOf(told.stage),
+      stagePercent: told.stage_total ? Math.floor(100 * number(told.stage_done, 0) / told.stage_total) : null,
     };
   }
 
@@ -200,7 +214,7 @@ export class Renders {
 export function refusalOf(code: number | null, data: unknown, message: string): Extract<RenderStart, { kind: 'refused' }> {
   const reason = data !== null && typeof data === 'object' ? (data as { reason?: unknown }).reason : undefined;
   const path = data !== null && typeof data === 'object' && typeof (data as { path?: unknown }).path === 'string' ? (data as { path: string }).path : '';
-  if (code === -32001 && (reason === 'busy' || reason === 'exists' || reason === 'part_exists' || reason === 'source')) {
+  if (code === -32001 && (reason === 'busy' || reason === 'output_busy' || reason === 'exists' || reason === 'part_exists' || reason === 'source')) {
     return { kind: 'refused', reason, detail: path };
   }
   if (code === -32602) return { kind: 'refused', reason: 'invalid', detail: message };

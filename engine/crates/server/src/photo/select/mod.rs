@@ -41,6 +41,40 @@ mod shapes;
 mod tests;
 mod wand;
 
+thread_local! {
+    // A prober executes synchronously on one blocking worker. Never attach an owner to
+    // its shared drawer, which is later reused by a different connection.
+    static PROBE_OWNER: std::cell::RefCell<Option<crate::queue::Sender>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
+pub(super) struct ProbeOwner(Option<crate::queue::Sender>);
+
+impl ProbeOwner {
+    pub(super) fn for_client(sender: Option<crate::queue::Sender>) -> Self {
+        Self(PROBE_OWNER.replace(sender))
+    }
+}
+
+impl Drop for ProbeOwner {
+    fn drop(&mut self) {
+        PROBE_OWNER.set(self.0.take());
+    }
+}
+
+fn check_owner() -> Result<(), Fault> {
+    if PROBE_OWNER
+        .with_borrow(|sender| sender.as_ref().is_some_and(crate::queue::Sender::is_closed))
+    {
+        return Err(refused(
+            "cancelled",
+            "the connection that asked for the selection ended",
+        ));
+    }
+    Ok(())
+}
+
 use std::sync::Arc;
 
 use clavilux_model::grade::Qualifier;
@@ -177,8 +211,8 @@ enum Written {
         tolerance: u8,
         #[serde(default = "yes")]
         contiguous: bool,
-        #[serde(default = "yes")]
-        all_layers: bool,
+        #[serde(default)]
+        all_layers: Option<bool>,
         #[serde(default)]
         layer: Option<String>,
     },
@@ -287,13 +321,21 @@ fn shape_of(written: Written) -> Result<Shape, Fault> {
             contiguous,
             all_layers,
             layer,
-        } => Shape::Wand {
-            at: [x, y],
-            tolerance,
-            contiguous,
-            all_layers,
-            layer,
-        },
+        } => {
+            if all_layers == Some(true) && layer.is_some() {
+                return Err(refused(
+                    "shape",
+                    "a wand layer requires all_layers to be false".to_owned(),
+                ));
+            }
+            Shape::Wand {
+                at: [x, y],
+                tolerance,
+                contiguous,
+                all_layers: all_layers.unwrap_or(layer.is_none()),
+                layer,
+            }
+        }
         Written::Range { qualifier } => Shape::Range(qualifier),
         Written::All => Shape::All,
         Written::None => Shape::None,
@@ -955,7 +997,7 @@ fn narrow(value: f64) -> f32 {
 pub fn is_method(method: &str) -> bool {
     matches!(
         method,
-        "photo.select" | "photo.selection.copy" | "photo.empty"
+        "photo.select" | "photo.select.preview" | "photo.selection.copy" | "photo.empty"
     )
 }
 
@@ -969,7 +1011,8 @@ pub async fn call(
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
     let result = match method {
-        "photo.select" => select(engine, kind, params).await?,
+        "photo.select" => select(engine, connection.sender().clone(), kind, params).await?,
+        "photo.select.preview" => preview(engine, params).await?,
         "photo.selection.copy" => copy::call(engine, kind, params).await?,
         "photo.empty" => empty::call(engine, params).await?,
         _ => {
@@ -1000,11 +1043,70 @@ struct Select {
     revision: Option<u64>,
 }
 
+/// A range matte on the output grid. No selection is written or staged.
+async fn preview(engine: &Engine, params: Option<&RawValue>) -> Result<Value, Fault> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let asked: Select = rpc::params("photo.select.preview", SELECT_TAKES, params)?;
+    let Shape::Range(qualifier) = Shape::read(&asked.shape)? else {
+        return Err(Fault::params(
+            "photo.select.preview requires a range qualifier",
+        ));
+    };
+    let feather = checked_px("feather", asked.feather)?;
+    let parts = engine.parts();
+    blocking(move || {
+        let project = begun(&parts, asked.revision)?;
+        let photo = &asked.photo;
+        parts.prober.with(|drawer| {
+            drawer.set_pixels(Arc::clone(&parts.pixels));
+            let placement = Placement::of(&project, drawer, photo)?;
+            let output = placement.framing.output;
+            let scale = (512.0 / f64::from(output.0.max(output.1))).min(1.0);
+            let mask = range::preview(drawer, &project, photo, &qualifier, scale)?;
+            let (width, height) = (mask.width, mask.height);
+            let mut old = None;
+            if !matches!(asked.mode, Mode::Replace) {
+                if let Some(selection) = &current_look(&project, photo)?.selection {
+                    let source = read_mask(&parts.pixels, &selection.mask, placement.picture)?;
+                    let mut down = Plane::new(width, height, 0_u8);
+                    let sx = f64::from(output.0) / f64::from(width);
+                    let sy = f64::from(output.1) / f64::from(height);
+                    for y in 0..height {
+                        for x in 0..width {
+                            let [px, py] = placement.picture_of_output([
+                                (f64::from(x) + 0.5) * sx,
+                                (f64::from(y) + 0.5) * sy,
+                            ]);
+                            down.data[(y * width + x) as usize] =
+                                byte(bilinear_u8(&source, (0, 0), px - 0.5, py - 0.5));
+                        }
+                    }
+                    old = Some(down);
+                }
+            }
+            let options = Options {
+                mode: asked.mode.combine(),
+                feather: feather * scale,
+                antialias: asked.antialias,
+            };
+            let combined = shapes::combine_planes(old.as_ref(), mask, &options)
+                .unwrap_or_else(|| Plane::new(width, height, 0_u8));
+            let png = super::layer_thumbnails::encode_grey(width, height, &combined.data)
+                .ok_or_else(|| {
+                    Fault::new(rpc::CANNOT_READ, "could not encode selection preview")
+                })?;
+            Ok(json!({"png": STANDARD.encode(png), "width": width, "height": height}))
+        })
+    })
+    .await
+}
+
 /// `photo.select`: the selection that the shape asked makes, set by one `set_photo_selection`
 /// (none where it is the selection the version has); `{revision, empty, bounds}`, the bounds in
 /// output pixels.
 async fn select(
     engine: &Engine,
+    sender: crate::queue::Sender,
     kind: session::Kind,
     params: Option<&RawValue>,
 ) -> Result<Value, Fault> {
@@ -1018,6 +1120,8 @@ async fn select(
     let (photo, revision) = (asked.photo, asked.revision);
     let parts = engine.parts();
     blocking(move || {
+        let _owner = ProbeOwner::for_client(Some(sender));
+        check_owner()?;
         let project = begun(&parts, revision)?;
         let (mask, bounds) = parts.prober.with(|drawer| {
             // The wand and the range draw the photo with its layers, read from the project's
@@ -1035,6 +1139,7 @@ async fn select(
             Ok((mask, bounds))
         })?;
         let mut state = parts.state.blocking_lock();
+        check_owner()?;
         unchanged(&project, &state.snapshot(), &photo)?;
         let was = current_look(&project, &photo)?
             .selection

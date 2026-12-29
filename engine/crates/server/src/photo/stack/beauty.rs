@@ -60,7 +60,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clavilux_model::beauty::{Beauty, Spot};
-use clavilux_model::layers::{Hash, LayerContent};
+use clavilux_model::layers::{Hash, Layer, LayerContent};
 use clavilux_model::photo_analysis::{mesh, Analysis, Face};
 use clavilux_model::Look;
 use clavilux_pixels::{raster, read_r8, Digest, Format, Plane, Rect, Store};
@@ -172,6 +172,7 @@ pub fn apply(
     rect: Rect,
     level: u32,
     missing: &mut bool,
+    lower: Option<&Layer>,
 ) -> Result<bool, Fault> {
     let Some(analysis) = layer
         .analysis
@@ -188,13 +189,33 @@ pub fn apply(
         analysis: &analysis,
         key: key.as_deref(),
     };
+    let mut cache = std::mem::take(&mut parts.drawer.faces);
     let mut below = |wanted: Rect, at: u32| {
+        if let Some(lower) = lower {
+            let (width, height) = wanted
+                .size()
+                .ok_or_else(|| Fault::params("empty face region"))?;
+            let base = Plane::new(width, height, [0.0; 4]);
+            return super::apply_complete(parts, base, &[lower], wanted, at);
+        }
         super::composited(&mut *parts, until, wanted, at).map(|(made, lost)| {
-            *missing |= lost;
+            *missing |= lost.is_some();
             made
         })
     };
-    beautify(&of, layer, c, rect, level, &mut below)
+    let result = cached_beautify(&of, layer, c, rect, level, &mut below, &mut cache);
+    parts.drawer.faces = cache;
+    result
+}
+
+/// Reuse a correction only for identical lower pixels, analysis and face settings.
+pub(crate) struct CachedChange {
+    layer: Beauty,
+    unit: usize,
+    level: u32,
+    bounds: Rect,
+    source: Plane<[f32; 4]>,
+    change: Arc<Plane<[f32; 4]>>,
 }
 
 /// What a beauty layer is drawn from: the store that the masks of the analysis are read from,
@@ -212,13 +233,26 @@ pub(crate) struct Analysed<'a> {
 ///
 /// # Errors
 /// `below` failed.
-pub(crate) fn beautify(
+#[cfg(test)]
+fn beautify(
     of: &Analysed<'_>,
     layer: &Beauty,
     c: &mut Plane<[f32; 4]>,
     rect: Rect,
     level: u32,
     below: &mut dyn FnMut(Rect, u32) -> Result<Plane<[f32; 4]>, Fault>,
+) -> Result<bool, Fault> {
+    cached_beautify(of, layer, c, rect, level, below, &mut Vec::new())
+}
+
+fn cached_beautify(
+    of: &Analysed<'_>,
+    layer: &Beauty,
+    c: &mut Plane<[f32; 4]>,
+    rect: Rect,
+    level: u32,
+    below: &mut dyn FnMut(Rect, u32) -> Result<Plane<[f32; 4]>, Fault>,
+    cache: &mut Vec<CachedChange>,
 ) -> Result<bool, Fault> {
     if of.key != Some(of.analysis.key.as_str()) || rect.size() != Some((c.width, c.height)) {
         return Ok(false);
@@ -230,7 +264,7 @@ pub(crate) fn beautify(
     }
     let original = c.clone();
     let mut changed = false;
-    for unit in &units {
+    for (index, unit) in units.iter().enumerate() {
         let Some(span) = Span::of(unit.bounds, level, picture) else {
             continue;
         };
@@ -249,11 +283,49 @@ pub(crate) fn beautify(
             origin: (span.coarse.x0, span.coarse.y0),
             level: span.level,
         };
-        let Some(result) = unit.done(of.store, of.analysis, &source, placing) else {
-            continue;
+        let change = if let Some(saved) = cache.iter().find(|entry| {
+            entry.level == span.level
+                && entry.bounds == span.coarse
+                && entry.unit == index
+                && entry.layer == *layer
+                && entry.source.data == source.data
+        }) {
+            Arc::clone(&saved.change)
+        } else {
+            let Some(result) = unit.done(of.store, of.analysis, &source, placing) else {
+                continue;
+            };
+            let change = Arc::new(difference(&source, &result));
+            if layer.analysis.is_some() {
+                while !cache.is_empty()
+                    && (cache.len() >= 12
+                        || cache
+                            .iter()
+                            .map(|entry| entry.source.data.len())
+                            .sum::<usize>()
+                            + source.data.len()
+                            > 2_500_000)
+                {
+                    cache.remove(0);
+                }
+                cache.push(CachedChange {
+                    layer: layer.clone(),
+                    unit: index,
+                    level: span.level,
+                    bounds: span.coarse,
+                    source,
+                    change: Arc::clone(&change),
+                });
+            }
+            change
         };
-        let delta = span.delta(&source, &result);
-        changed |= added(c, rect, &delta, span.fine);
+        let part = rect.intersection(span.fine);
+        if span.coarser == 0 {
+            changed |= added(c, rect, &change, span.fine);
+        } else {
+            let delta = span.delta(&change, part);
+            changed |= added(c, rect, &delta, part);
+        }
     }
     Ok(changed)
 }
@@ -911,20 +983,27 @@ impl Span {
     }
 
     /// What `result` changes of `source` (both over `coarse`), at the level drawn over `fine`.
-    fn delta(&self, source: &Plane<[f32; 4]>, result: &Plane<[f32; 4]>) -> Plane<[f32; 4]> {
-        let change = difference(source, result);
-        if self.coarser == 0 {
-            return change;
-        }
+    fn delta(&self, change: &Plane<[f32; 4]>, part: Rect) -> Plane<[f32; 4]> {
         let step = 1_u32 << self.coarser;
-        let large = filter::bicubic(&change, change.width * step, change.height * step);
+        let scale = i64::from(step);
+        // Include the bicubic support on all four sides. Keeping the integer
+        // pixel origin makes neighbouring tiles use the same sampling phase.
+        let region = Rect::new(
+            part.x0 / scale - 2,
+            part.y0 / scale - 2,
+            (part.x1 + scale - 1) / scale + 2,
+            (part.y1 + scale - 1) / scale + 2,
+        )
+        .intersection(self.coarse);
+        let small = crop(change, self.coarse, region);
+        let large = filter::bicubic(&small, small.width * step, small.height * step);
         let whole = Rect::new(
-            self.fine.x0,
-            self.fine.y0,
-            self.fine.x0 + i64::from(large.width),
-            self.fine.y0 + i64::from(large.height),
+            region.x0 * scale,
+            region.y0 * scale,
+            region.x1 * scale,
+            region.y1 * scale,
         );
-        crop(&large, whole, self.fine)
+        crop(&large, whole, part)
     }
 }
 
@@ -1297,7 +1376,7 @@ fn inside(bounds: [f64; 4], [x, y]: [f64; 2]) -> bool {
 
 /// What healing `spot` on a face of width `width` reads about it, picture pixels.
 fn spot_bounds(spot: &Spot, width: f64) -> [f64; 4] {
-    let reach = 3.0 * spot.radius + 0.1 * width + 4.0;
+    let reach = 5.0 * spot.radius + 0.1 * width + 4.0;
     [
         spot.x - reach,
         spot.y - reach,

@@ -118,10 +118,10 @@ describe('the operations of the layers of a version in the copy of the project',
     // Right below the grade layer, for a pixel layer of one's own, an adjustment, smoothing and liquify.
     const smoothing: PhotoLayerContent = { kind: 'smooth', strength: 0.35, texture: 1, radius: 20 };
     for (const content of [pixel('').content, adjust('').content, smoothing, liquify('').content]) expect(placeOfNewLayer(layers, content)).toBe(4);
-    // A beauty layer at the bottom, and a reshape layer right above it, or at the bottom without one.
-    expect(placeOfNewLayer(layers.slice(1), beauty('').content)).toBe(0);
+    // Beauty and reshape both stay above the base pixels, with reshape above beauty.
+    expect(placeOfNewLayer(layers.slice(1), beauty('').content)).toBe(1);
     expect(placeOfNewLayer([beauty('y18'), gradeLayer()], reshape('').content)).toBe(1);
-    expect(placeOfNewLayer([pixel('y19'), gradeLayer()], reshape('').content)).toBe(0);
+    expect(placeOfNewLayer([pixel('y19'), gradeLayer()], reshape('').content)).toBe(1);
     const added = applyOp(withLook({ layers }), addLayer('p11', retouch('y30')));
     expect(idsOf(added)).toEqual(['y18', 'y19', 'y30', 'y20', 'y21', GRADE_LAYER, 'y22']);
   });

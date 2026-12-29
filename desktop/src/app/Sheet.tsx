@@ -8,9 +8,10 @@ import { useOverlay } from './overlay';
  * anything else. Escape and the cross close it, and the keyboard goes back to
  * where it was when it opened.
  */
-export function Sheet({ title, children, foot, onClose, wide = false }: {
+export function Sheet({ title, children, navigation, foot, onClose, wide = false }: {
   title: string;
   children: ReactNode;
+  navigation?: ReactNode;
   foot?: ReactNode;
   onClose: () => void;
   /** Wider than a sheet that asks something: 720 pixels at most, or as many as are given. */
@@ -37,7 +38,17 @@ export function Sheet({ title, children, foot, onClose, wide = false }: {
     className="sheet"
     style={wide ? { width: `min(${wide === true ? 720 : wide}px, calc(100vw - 48px))` } : undefined}
     aria-label={title}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onClose();
+    }}
     onCancel={event => { event.preventDefault(); onClose(); }}
+    onClose={event => {
+      // A browser can force a non-cancelable close after repeated Escape.
+      if (event.currentTarget.isConnected && !event.currentTarget.open) event.currentTarget.showModal();
+    }}
   >
     <div className="sheet-head">
       <h2>{title}</h2>
@@ -45,6 +56,7 @@ export function Sheet({ title, children, foot, onClose, wide = false }: {
         <X size={16} />
       </button>
     </div>
+    {navigation}
     <div className="sheet-body">{children}</div>
     {foot && <div className="sheet-foot">{foot}</div>}
   </dialog>;

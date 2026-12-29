@@ -17,7 +17,9 @@ function Question({ question, onAnswer, onSkip }: {
         onAnswer={outcome => onAnswer(question.requestId, outcome, false)}
         onForRun={question.run_standing ? () => onAnswer(question.requestId, 'allowed-once', true) : undefined} />
       {agent && <button type="button" className="btn btn-quiet" onClick={() => {
-        setSkipping(true); onSkip(question.run_id, agent.key);
+        if (!window.confirm(`${agent.label}\n${words.label.workflows['Skip permanently?']}`)) return;
+        setSkipping(true);
+        void Promise.resolve(onSkip(question.run_id, agent.key)).finally(() => setSkipping(false));
       }}>{words.label.workflows.Skip}</button>}
     </>}
   </div>;

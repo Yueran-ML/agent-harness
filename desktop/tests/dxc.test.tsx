@@ -73,7 +73,7 @@ describe('the sheet that asks for the terms', () => {
     await drawn(<DxcPrompt onLink={vi.fn()} />);
     fireEvent.click(one('dxc-decline'));
     await act(async () => {});
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The preferences could not be written.');
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('That did not go through. The preferences could not be written.');
     fireEvent.click(one('dxc-decline'));
     await act(async () => {});
     expect(bridge.setDxc.mock.calls).toEqual([['declined'], ['declined']]);

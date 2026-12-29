@@ -152,8 +152,7 @@ export function pictureSize(kind: ScopeKind, width: number, height: number, rati
  * The settings of `scopes.subscribe` and `scopes.set` for a pane (PROTOCOL.md, "Scopes"): its
  * scope and what of its controls and of the options the engine draws, at the size given. The
  * graticule is not drawn into the picture (`look.graticule` 0): the page draws it. The signal is
- * left to the engine, Rec.709 in luma and transfer, as DaVinci YRGB is; the chromaticity diagram
- * is of Rec.709, with a second triangle where one is chosen.
+ * derived from the project output. The engine draws the primary triangle. The page only supplies an optional comparison gamut.
  */
 export function engineSettings(pane: PaneSettings, options: ScopeOptions, size: PictureSize): Record<string, unknown> {
   const look = (brightness: number) => ({ brightness: clamp01(brightness), graticule: 0 });
@@ -179,9 +178,8 @@ export function engineSettings(pane: PaneSettings, options: ScopeOptions, size: 
     }
     case 'chromaticity': {
       const { extra, brightness } = pane.chromaticity;
-      const gamuts = [{ name: GAMUT_NAMES.rec709, primaries: 'rec709' }];
-      if (extra !== null && extra !== 'rec709') gamuts.push({ name: GAMUT_NAMES[extra], primaries: extra });
-      return { kind: 'chromaticity', ...size, space: 'rec709', gamuts, look: look(brightness) };
+      const gamuts = extra === null ? [] : [{ name: GAMUT_NAMES[extra], primaries: extra }];
+      return { kind: 'chromaticity', ...size, signal: { project: true }, gamuts, look: look(brightness) };
     }
   }
 }

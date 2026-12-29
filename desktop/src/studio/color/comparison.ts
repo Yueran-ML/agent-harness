@@ -134,7 +134,7 @@ export interface SplitItems { items: ViewerReference[]; selected: number; clips:
 
 /**
  * The pictures of a split screen mode (pp. 3004–3006), in reading order, at most 16:
- * - Selected Clips: the clips chosen in the thumbnail timeline (the current one where none is), the
+ * - Selected Clips: the selected clips in the thumbnail timeline (the current one where none is), the
  *   current one at the playhead and each other at its first frame;
  * - Selected Still Images: the current clip, then the stills chosen in the Gallery;
  * - Neighbor Clips: the two clips before the current one above, the current one and the next below

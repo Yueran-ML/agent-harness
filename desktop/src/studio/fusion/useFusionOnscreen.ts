@@ -256,7 +256,7 @@ export function useFusionOnscreen({ bridge, session, revision, native, timeline,
       // The place where a pattern of a Tracker is put: the list of patterns set whole at each move, the others as they are.
       const index = held.handle.index ?? -1;
       const place = draggedPattern(held.node, index, held.keyFrame, held.picture, dx, dy);
-      const placed = place === null ? null : placedPattern(held.at, held.node, index, place[0], place[1]);
+      const placed = place === null ? null : placedPattern(held.at, held.node, index, place[0], place[1], held.keyFrame);
       if (place === null || placed === null) return;
       const { gesture: sending } = now.current;
       if (!held.began) {
@@ -332,6 +332,7 @@ export function useFusionOnscreen({ bridge, session, revision, native, timeline,
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const held = drag.current;
       if (event.key !== 'Escape' || !held || held.cancelled) return;
       event.preventDefault();

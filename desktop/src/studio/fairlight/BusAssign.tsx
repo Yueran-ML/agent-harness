@@ -53,7 +53,7 @@ export function BusAssign({ onClose, ...context }: RoutingContext & { onClose: (
   }}>
     <header><h2>{t('Bus Assign')}</h2><button type="button" onClick={() => setIcons(!icons)}>{t(icons ? 'List view' : 'Icon view')}</button><button type="button" onClick={onClose}>{t('Close')}</button></header>
     {problem && <p role="alert">{problem}</p>}
-    <div className="routing-actions">{context.timeline.buses?.map(b => <div key={b.id}>{b.name}{(['sends', 'outputs'] as const).map(f => <button key={f} type="button" aria-label={`${t(f === 'outputs' ? 'Out' : 'Send')} ${b.name}`}
+    <div className="routing-actions">{context.timeline.buses?.map(b => <div key={b.id}>{b.name}{(['sends', 'outputs'] as const).map(f => <button key={f} type="button" aria-label={`${t(f === 'outputs' ? 'Out' : 'Send')} ${b.name}`} title={`${t(f === 'outputs' ? 'Out' : 'Send')} ${b.name}`}
       aria-pressed={bus === b.id && field === f} onClick={() => { sweep.current = null; setBus(b.id); setField(f); }}>{t(f === 'outputs' ? 'Out' : 'Send')}</button>)}</div>)}</div>
     <div className="assignment-targets" data-icons={icons || undefined} role="group" aria-label={t('Assignment targets')}>{strips.map(strip => {
       const choice = busChoices(context.timeline, targetOf(strip), field).find(c => c.bus.id === bus);

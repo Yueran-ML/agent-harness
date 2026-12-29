@@ -41,17 +41,23 @@ export function intelliTrackReady(models: readonly ModelState[] | undefined): bo
  * of its models is installed, false where neither is, null while it is not known or not chosen. A page says so above its controls
  * where it is false (spec of the video AI, §17.2).
  */
-export function useIntelliTrackReady(bridge: Pick<EngineBridge, 'call'> | null, chosen: boolean): boolean | null {
+export function useIntelliTrackReady(bridge: (Pick<EngineBridge, 'call'> & Partial<Pick<EngineBridge, 'onEvent'>>) | null, chosen: boolean): boolean | null {
   const [ready, setReady] = useState<boolean | null>(null);
   useEffect(() => {
     if (!chosen || bridge === null) return undefined;
     let live = true;
+    let version = 0;
+    const read = () => {
+    const current = ++version;
     setReady(null);
     void callEngine(bridge, 'ai.models').then(
-      (answer) => { if (live) setReady(intelliTrackReady(answer?.models)); },
-      () => { if (live) setReady(null); },
+      (answer) => { if (live && current === version) setReady(intelliTrackReady(answer?.models)); },
+      () => { if (live && current === version) setReady(null); },
     );
-    return () => { live = false; };
+    };
+    read();
+    const off = bridge.onEvent?.(event => { if (event.kind === 'notification' && event.method === 'ai.changed') read(); });
+    return () => { live = false; off?.(); };
   }, [bridge, chosen]);
   return chosen ? ready : null;
 }

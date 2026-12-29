@@ -108,7 +108,12 @@ export function SmartBinEditor({ bin, name, onSave, onClose }: {
       {bin === null ? labels.Create : labels.Save}
     </button>
   </>}>
-    <form className="smart-bin-editor" onSubmit={event => void save(event)} data-test="smart-bin-editor">
+    <form className="smart-bin-editor" onKeyDown={event => {
+      if (event.target instanceof HTMLInputElement && event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat) {
+        event.preventDefault();
+        void save();
+      }
+    }} onSubmit={event => void save(event)} data-test="smart-bin-editor">
       <div className="smart-bin-head">
         <label className="setting-name" htmlFor={`${ids}-name`}>{labels.Name}</label>
         <input id={`${ids}-name`} className="field" value={draft.name} maxLength={LONGEST_BIN_NAME} data-first autoComplete="off" spellCheck={false}
@@ -134,6 +139,7 @@ export function SmartBinEditor({ bin, name, onSave, onClose }: {
       {draft.rules.some(rule => LIST_FIELDS.has(rule.field) && (rule.test === 'is_not' || rule.test === 'excludes')) && <p className="caption"
         data-test="smart-bin-none">{hints['Is Not and Does Not Contain hold of media that names no one or has no subcategories.']}</p>}
       {problem === 'name' && <p className="caption" data-test="smart-bin-problem">{hints['A smart bin needs a name and at least one rule.']}</p>}
+      {problem === 'text' && <p className="caption" data-test="smart-bin-problem">{words.label.studio.ruleTextRequired}</p>}
       {problem === 'number' && <p className="caption" data-test="smart-bin-problem">{hints['A rule of a number needs a number as its value.']}</p>}
       {failed && <p className="people-problem" role="alert" data-test="smart-bin-failed">{hints['The smart bin could not be saved.']}</p>}
       <p className="caption">{hints['Smart bins collect the media whose fields match their rules.']}</p>

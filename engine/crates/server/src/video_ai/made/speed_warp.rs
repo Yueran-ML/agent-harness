@@ -50,7 +50,7 @@ use crate::play::sources::{Provenance, Read};
 use crate::rpc::Fault;
 use crate::video_ai::draw::{self, Found, Wanted};
 use crate::video_ai::jobs::{Lane, Progress, VideoJobContext};
-use crate::video_ai::media_io::{coded, Frames, FramesWant};
+use crate::video_ai::media_io::{coded_range, Frames, FramesWant};
 use crate::video_ai::store::{Encoding, Series, SeriesId};
 use crate::video_ai::{Hooks, VideoParts};
 
@@ -58,7 +58,7 @@ use crate::video_ai::{Hooks, VideoParts};
 pub const MODEL: &str = "rife_425";
 
 /// The version of what makes them, in the settings of their series.
-pub const VERSION: &str = "1";
+pub const VERSION: &str = "2";
 
 /// The head of RIFE: the feature of one picture.
 pub const HEAD: &str = "rife425_head.onnx";
@@ -373,7 +373,7 @@ pub fn smooth_id(
 
 /// R'G'B' of a picture as its file holds it, in its own coding: what RIFE takes.
 fn rgb_of(picture: &NativePicture) -> Plane<[f32; 3]> {
-    let coded = coded(picture);
+    let coded = coded_range(picture, true);
     Plane {
         width: coded.width,
         height: coded.height,
@@ -565,6 +565,28 @@ fn made_of(
     {
         return Ok(None);
     }
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for &value in first.data.iter().chain(&second.data).flatten() {
+        low = low.min(value);
+        high = high.max(value);
+    }
+    // Cached heads are keyed by frame, so keep pair-specific scaling local.
+    let mut local = Kept::default();
+    let scaled;
+    let (first, second, heads) = if low < 0.0 || high > 1.0 {
+        scaled = [first, second].map(|picture| Plane {
+            width: picture.width,
+            height: picture.height,
+            data: picture
+                .data
+                .iter()
+                .map(|pixel| pixel.map(|v| (v - low) / (high - low)))
+                .collect(),
+        });
+        (&scaled[0], &scaled[1], &mut local)
+    } else {
+        (first, second, heads)
+    };
     let head = |inputs: Vec<Input>| run_of(ai, HEAD, inputs, cancel);
     let flow = |inputs: Vec<Input>| run_of(ai, scale.file(), inputs, cancel);
     for (known, picture) in [(at_first, first), (at_second, second)] {
@@ -577,7 +599,7 @@ fn made_of(
             "the features of RIFE's head were let go before their pair was made".into(),
         ));
     };
-    let made = rife::between(
+    let mut made = rife::between(
         first,
         second,
         of_first,
@@ -586,6 +608,11 @@ fn made_of(
         scale.rife(),
         &flow,
     )?;
+    if low < 0.0 || high > 1.0 {
+        for value in made.data.iter_mut().flatten() {
+            *value = *value * (high - low) + low;
+        }
+    }
     Ok(Some(Picture::of(&rgba_of(&made))))
 }
 
@@ -735,7 +762,7 @@ fn inferred(error: &InferError) -> JobFailure {
         return failure("cancelled", "the job was cancelled");
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{MODEL}: {error}"),
         result: Some(json!({ "model": MODEL })),
     }
@@ -888,6 +915,9 @@ fn source_picture(
     frame: i64,
 ) -> Option<Plane<[f32; 3]>> {
     let picture = frames.native(frame)?;
+    if picture.alpha != clavilux_media::Alpha::Opaque {
+        return None;
+    }
     if grade::ai::source_nr(clip).is_none() {
         return Some(rgb_of(&picture));
     }
@@ -895,7 +925,8 @@ fn source_picture(
     Some(
         match ultra_nr::denoised(hooks, project, clip, media, &read, Wanted::Export) {
             Found::Ready(denoised) => rgb_of(&denoised),
-            Found::Pending | Found::Off => rgb_of(&picture),
+            Found::Pending => return None,
+            Found::Off => rgb_of(&picture),
         },
     )
 }

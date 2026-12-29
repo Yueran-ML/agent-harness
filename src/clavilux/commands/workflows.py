@@ -43,12 +43,25 @@ name = "command-workflows"
 inject = (COMMANDS,)
 
 _USAGE = (
-    "Usage: /workflows [list | show ID | log ID | stop ID | pause ID | "
+    "Usage: /workflows [list [--archived] | archive ID | restore ID | "
+    "show ID | log ID | stop ID | pause ID | "
     "continue ID [CAP] | resume ID [--all] | skip ID KEY_OR_LABEL | "
     "steer ID KEY_OR_LABEL TEXT | reprompt ID KEY_OR_LABEL PROMPT | saved | "
     "save ID NAME [--home] [--replace]]"
 )
-_VERBS = {"show", "log", "stop", "pause", "continue", "resume", "skip", "steer", "reprompt"}
+_VERBS = {
+    "archive",
+    "restore",
+    "show",
+    "log",
+    "stop",
+    "pause",
+    "continue",
+    "resume",
+    "skip",
+    "steer",
+    "reprompt",
+}
 _TOLD = {"steer", "reprompt"}
 """The verbs that name an agent of the run and then say something to it."""
 _FLAGS = {"--home", "--replace"}
@@ -66,7 +79,7 @@ def _header(run: RunSummary) -> str:
     done = counts.done + counts.cached + counts.skipped
     held = "" if run.held is None else f"  held: {run.held.why}"
     money = Spent({item.currency: item.amount for item in run.spent}).told() or "—"
-    started = datetime.fromtimestamp(run.started_at / 1000).strftime("%H:%M")
+    started = datetime.fromtimestamp(run.started_at / 1000).strftime("%Y-%m-%d %H:%M")
     return (
         f"{run.run_id}  {run.name}  {run.status}  {done}/{run.agents}"
         f"{held}  {money}  started {started}"
@@ -102,9 +115,9 @@ def _shown(run: RunSummary, rows: Sequence[AgentRow]) -> str:
         )
         if phase.detail:
             lines.append(f"  {phase.detail}")
-    lines.append("state  label  model  steps  tool  why")
+    lines.append("key  state  label  model  steps  tool  why")
     lines.extend(
-        f"{row.state}  {row.label}  {row.model or '—'}  {row.steps}  "
+        f"{row.key}  {row.state}  {row.label}  {row.model or '—'}  {row.steps}  "
         f"{row.tool or '—'}  {row.why or '—'}"
         for row in rows[:_ROWS]
     )
@@ -144,6 +157,7 @@ async def _saved(workflows: Workflows, agent: Agent) -> str:
         f"{one.qualified}  {one.place}  passed over for one of the same name"
         for one in found.shadowed
     ]
+    lines.extend(f"Invalid workflow {one.file}: {one.reason}" for one in found.invalid)
     return "\n".join(lines) or "No saved workflows."
 
 
@@ -155,7 +169,15 @@ async def _save(workflows: Workflows, agent: Agent, words: Sequence[str]) -> str
     path = await workflows.save(
         agent.cwd, run_id, words[1], home="--home" in flags, replace="--replace" in flags
     )
-    return f"Saved workflow {run_id} as {words[1]} at {path}."
+    note = (
+        ""
+        if "--home" in flags
+        else (
+            " Project workflows inherit the parent model. "
+            "Save with --home to preserve model choices."
+        )
+    )
+    return f"Saved workflow {run_id} as {words[1]} at {path}.{note}"
 
 
 async def _run(workflows: Workflows, agent: Agent, rest: str) -> str:
@@ -165,8 +187,13 @@ async def _run(workflows: Workflows, agent: Agent, rest: str) -> str:
     if every[:1] == ["save"]:
         return await _save(workflows, agent, every[1:])
     words = rest.split(maxsplit=2)
-    if not words or words == ["list"]:
-        runs = await workflows.listed(agent.cwd)
+    if not words or words in (["list"], ["list", "--archived"]):
+        if words == ["list", "--archived"]:
+            runs = tuple(
+                run for run in await workflows.listed(agent.cwd, archived=True) if run.archived
+            )
+        else:
+            runs = await workflows.listed(agent.cwd)
         newest = sorted(runs, key=lambda run: (run.started_at, run.run_id), reverse=True)[:_LISTED]
         return "\n".join(_header(run) for run in newest) or "No workflows in this workspace."
     verb = words[0]
@@ -182,6 +209,12 @@ async def _run(workflows: Workflows, agent: Agent, rest: str) -> str:
     ):
         return _USAGE
     caps = _cap(extra) if verb == "continue" and extra else None
+    if verb in {"archive", "restore"}:
+        run_id = _identified(
+            await workflows.listed(agent.cwd, superseded=True, archived=True), words[1]
+        )
+        await workflows.archive(agent.cwd, run_id, archived=verb == "archive")
+        return f"{'Archived' if verb == 'archive' else 'Restored'} workflow {run_id}."
     run_id = _identified(await workflows.listed(agent.cwd, superseded=True), words[1])
     if verb in {"show", "log", "skip", *_TOLD}:
         summary, rows, log, _, _ = await workflows.detail(agent.cwd, run_id)

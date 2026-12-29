@@ -1,10 +1,14 @@
+import { automationDescription } from './words';
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useEffectAutomation } from '../audio/useEffectAutomation';
 import { laneValue } from '../audio/mixerModel';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { PortalMenu } from '../audio/PortalMenu';
 import type { Effect, InsertsOf } from '../engine';
 import type { ProcessorProps } from '../audio/useProcessor';
 import { useAudioGesture } from '../timeline/useAudioGesture';
-import { addEffect, defaultEffect, effectOwner, insertDrop, insertParameters } from '../audio/effectModel';
+import { addEffect, defaultEffect, effectOwner, insertDrop, insertParameters, pasteChain } from '../audio/effectModel';
+import { useWords } from '../../app/locale';
 import { EffectPanel } from '../audio/EffectPanel';
 import { useEffectFavorites } from '../audio/effectFavorites';
 import { targetKey } from '../audio/processorModel';
@@ -30,6 +34,14 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
   const control = useEffectAutomation(props), { automation, recording } = control;
   const showMenu = useShowAutomation();
   const key = targetKey(props.target), chainClipboard = sharedChain.use();
+  const copiedHint = useWords().hint.studio.edit.fair_fx_copied;
+  const [copied, showCopied] = useState<string | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => showCopied(null), 1800);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const gesture = useAudioGesture({
     ...props, identity: `${props.timeline.id}/${key}/inserts`, locked: owner.locked || recording, onFailure: error => setProblem(failure(error))
@@ -66,6 +78,7 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
   }) => {
     if (!writable)
       return;
+    setMenuOpen(false);
     const targets: InsertsOf[] = 'clip' in props.target ? [props.target] : operationTargets(mixerStrips(props.timeline), key, props.selected ?? [], event).map(s => s.kind === 'track' ? { track: s.id } : { bus: s.id });
     gesture.commit(targets.flatMap(of => addEffect(props.timeline, of, kind)));
   };
@@ -101,11 +114,11 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
     data-audio-owner={key}
     className="insert-slots"
     aria-label={t('Effects')}
-    onDragOver={accept}
+    data-studio-drop="" onDragOver={accept}
     onDrop={event => drop(event, owner.inserts.length)}
   >
 
-    {(problem || control.problem) && <p role="alert">{problem || control.problem}</p>}
+    {(problem || control.problem) && <AudioProblem message={problem || control.problem} />}
 
     {showMenu.menu}
 
@@ -119,14 +132,15 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
           session: props.session, timeline: props.timeline.id, of: props.target, index
         }));
       }}
-      onDragOver={accept}
+      data-studio-drop="" onDragOver={accept}
       onDrop={event => drop(event, index)}
     >
 
       <button
         type="button"
-        aria-label={`${t('Enable')} ${name(insert.effect.kind)}`}
+        aria-label={`${t('Enable')} ${name(insert.effect.kind)}`} title={`${t('Enable')} ${name(insert.effect.kind)}`}
         aria-pressed={switchValue(index)}
+        aria-description={automationDescription(text, control.status(switchPath(index)))}
         data-automation-state={control.status(switchPath(index)) ?? undefined}
         onContextMenu={showMenu.open('clip' in props.target ? null : { of: props.target, path: switchPath(index) })}
         disabled={!switchWritable(index)}
@@ -136,7 +150,7 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
       <button type="button" onClick={() => setOpen(identity(index))}>{name(insert.effect.kind)}</button>
 
       <select
-        aria-label={`${text('Replace effect')} ${index + 1}`}
+        aria-label={`${text('Replace effect')} ${index + 1}`} title={`${text('Replace effect')} ${index + 1}`}
         value=""
         disabled={!writable}
         onChange={event => gesture.commit([{
@@ -149,7 +163,7 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
 
       <button
         type="button"
-        aria-label={`${text('Delete effect')} ${index + 1}`}
+        aria-label={`${text('Delete effect')} ${index + 1}`} title={`${text('Delete effect')} ${index + 1}`}
         disabled={!writable}
         onClick={() => gesture.commit([{
           edit: 'set_insert', timeline: props.timeline.id, of: props.target, slot: index, insert: null
@@ -159,12 +173,13 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
 
     <button
       type="button"
-      aria-label={text('Add effect')}
+      ref={trigger}
+      aria-label={text('Add effect')} title={text('Add effect')}
       aria-expanded={menuOpen}
       disabled={!writable || !('clip' in props.target) && owner.inserts.length >= 6}
       onClick={() => setMenuOpen(old => !old)}
     >+</button>
-    {menuOpen && <div role="menu" className="insert-add-menu">
+    {menuOpen && <PortalMenu anchor={trigger} label={text('Add effect')} onClose={() => setMenuOpen(false)} className="insert-add-menu">
 
       {favorites.length > 0 && <fieldset>
         <legend>{t('Favorite')}</legend>
@@ -189,28 +204,33 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
           {name(kind)}
         </button>)}
       </fieldset>)}
-    </div>}
+    </PortalMenu>}
 
     <div className="insert-chain-actions">
       <button type="button" onClick={() => {
+        const name = mixerStrips(props.timeline).find(strip => strip.key === key)?.name ?? key;
         sharedChain.set({
-          bridge: props.bridge, session: props.session, timeline: props.timeline.id, of: props.target
+          bridge: props.bridge, session: props.session, timeline: props.timeline.id, of: props.target,
+          inserts: structuredClone(owner.inserts), name,
         });
+        setMenuOpen(false);
+        showCopied(name);
       }}>
         {text('Copy effects')}
       </button>
       <button
         type="button"
+        title={chainClipboard?.name}
         disabled={!writable || !chainClipboard || chainClipboard.bridge !== props.bridge || chainClipboard.session !== props.session || chainClipboard.timeline !== props.timeline.id}
         onClick={() => {
-          if (chainClipboard)
-            gesture.commit([{
-              edit: 'copy_effects', timeline: props.timeline.id, from: chainClipboard.of, to: [props.target]
-            }]);
+          if (!chainClipboard) return;
+          const changes = pasteChain(props.timeline, props.target, chainClipboard.inserts);
+          if (changes.length) gesture.commit(changes);
         }}
       >
         {text('Paste effects')}
       </button>
+      {copied && <small role="status">{copiedHint} · {copied}</small>}
     </div>
 
     {owner.inserts.map((insert, index) => {

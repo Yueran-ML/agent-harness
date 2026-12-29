@@ -629,10 +629,12 @@ pub(super) fn clip_gain_range(
         interp: interp_of(time, outer),
     };
     let mut keys = vec![
-        at(outer_a, old.value_at(seconds(outer_a)), Some(true)),
         at(inner_a, moved(old.value_at(seconds(inner_a))), None),
         at(outer_b, old.value_at(seconds(outer_b)), Some(false)),
     ];
+    if !earlier(outer_a, source_range(&c, work.rate()).0) {
+        keys.push(at(outer_a, old.value_at(seconds(outer_a)), Some(true)));
+    }
     if inner_b != inner_a {
         keys.push(at(inner_b, moved(old.value_at(seconds(inner_b))), None));
     }
@@ -733,15 +735,16 @@ pub(super) fn nudge_clip_gain(
     }
 }
 
+fn gcd(mut a: i128, mut b: i128) -> i128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a.abs()
+}
+
 /// `at` - `from` + `to`, exactly, in the smallest scale that holds it; none where that scale does
 /// not fit in 32 bits or the ticks are further than [`crate::ops::LARGEST`] from 0.
-fn shifted(at: Time, from: Time, to: Time) -> Option<Time> {
-    fn gcd(mut a: i128, mut b: i128) -> i128 {
-        while b != 0 {
-            (a, b) = (b, a % b);
-        }
-        a.abs()
-    }
+pub(super) fn shifted(at: Time, from: Time, to: Time) -> Option<Time> {
     let lcm = |a: i128, b: i128| a / gcd(a, b) * b;
     let scale = lcm(
         lcm(i128::from(at.scale), i128::from(from.scale)),
@@ -795,13 +798,42 @@ fn volume_for(from: &Clip, to: &Clip, rate: crate::time::Rate) -> Result<AudioPa
     let mirror = from.reverse != to.reverse;
     match &from.gain_db {
         AudioParam::Keys(_) if from.retime.is_some() || to.retime.is_some() => {
-            Err(range("retimed"))
+            Err(EditError::RetimedVolume {
+                clip: if from.retime.is_some() {
+                    &from.id
+                } else {
+                    &to.id
+                }
+                .clone(),
+            })
         }
-        AudioParam::Keys(keys) if mirror || !same(a, b) => {
+        AudioParam::Keys(keys) if mirror || !same(a, b) || from.speed != to.speed => {
             let mut moved = keys
                 .iter()
                 .map(|k| {
-                    let at = if mirror {
+                    let at = if from.speed != to.speed {
+                        let zero = Time { ticks: 0, scale: 1 };
+                        let delta =
+                            shifted(k.at, a, zero).ok_or(OpError::TooLarge { what: "at" })?;
+                        let n = i128::from(delta.ticks)
+                            * i128::from(to.speed.num)
+                            * i128::from(from.speed.den);
+                        let d = i128::from(delta.scale)
+                            * i128::from(to.speed.den)
+                            * i128::from(from.speed.num);
+                        let common = gcd(n, d);
+                        let scaled = Time {
+                            ticks: i64::try_from(n / common)
+                                .map_err(|_| OpError::TooLarge { what: "at" })?,
+                            scale: u32::try_from(d / common)
+                                .map_err(|_| OpError::TooLarge { what: "at" })?,
+                        };
+                        if mirror {
+                            mirrored(scaled, zero, b)
+                        } else {
+                            shifted(scaled, zero, b)
+                        }
+                    } else if mirror {
                         mirrored(k.at, a, b)
                     } else {
                         shifted(k.at, a, b)

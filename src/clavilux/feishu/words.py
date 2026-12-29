@@ -23,6 +23,12 @@ class Words:
     post: str
     """The key of the language in a message of rich text."""
     pair_please: str
+    pair_expired: str
+    pair_locked: str
+    pair_retry: str
+    storage_failed: str
+    skill_backup: str
+    encoding: str
     paired: str
     pair_not_kept: str
     help: str
@@ -54,6 +60,12 @@ class Words:
 
 
 CHINESE = Words(
+    pair_expired="配对码已过期，请在 Clavilux 里查看新配对码。",
+    pair_locked="输入错误次数过多，请重启 Clavilux 里的助手并使用新配对码。",
+    pair_retry="配对码不对，请核对 Clavilux 当前显示的配对码。",
+    storage_failed="对话无法写入。请检查磁盘空间和写入权限，然后发送 /new 重试。",
+    skill_backup="已备份到 {path}。",
+    encoding="无法读取此编码，请另存为 UTF-8 后再发送。",
     post="zh_cn",
     pair_please="这是一个私人助手。请发送配对码，配对码在 Clavilux 里能看到。",
     paired="配对成功，以后我只回复你。发 /help 看看我能做什么。",
@@ -96,6 +108,13 @@ CHINESE = Words(
 )
 
 ENGLISH = Words(
+    pair_expired="The code expired. Check Clavilux for a new pairing code.",
+    pair_locked="Too many attempts. Restart the assistant in Clavilux for a fresh code.",
+    pair_retry="Incorrect code. Try the current code shown in Clavilux.",
+    storage_failed="I could not save this conversation. "
+    "Check disk space and write access, then send /new.",
+    skill_backup="Backup saved at {path}.",
+    encoding="Save this file as UTF-8 and send it again.",
     post="en_us",
     pair_please="This is a personal assistant. Send the pairing code, which Clavilux shows.",
     paired="Paired. From now on I answer only you. Send /help to see what I can do.",

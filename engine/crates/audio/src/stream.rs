@@ -17,7 +17,7 @@
 //! equal every position is a whole sample, which is passed on as it is.
 //!
 //! The device has as many channels as it has: the two sides of the mix go to the first two and
-//! nothing to the rest; a device of one channel takes the two at equal power, `(L + R) / √2`.
+//! nothing to the rest; a device of one channel takes their mean to preserve headroom.
 //! Every sample for the device is clipped to −1…1 here, after the resampling, and nowhere else on
 //! the way to the device (T4b: only the copy for a device is clipped).
 //!
@@ -221,7 +221,7 @@ impl Resampler {
                 &mut pair,
             );
             if channels == 1 {
-                frame[0] = ((pair[0] + pair[1]) * std::f32::consts::FRAC_1_SQRT_2).clamp(-1.0, 1.0);
+                frame[0] = ((pair[0] + pair[1]) * crate::constants::MONO_SUM_GAIN).clamp(-1.0, 1.0);
             } else {
                 frame[0] = pair[0].clamp(-1.0, 1.0);
                 frame[1] = pair[1].clamp(-1.0, 1.0);

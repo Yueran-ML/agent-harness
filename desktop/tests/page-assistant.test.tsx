@@ -240,7 +240,7 @@ describe('the assistant in the settings', () => {
     expect(shell.feishuStart.mock.calls).toEqual([[{ language: 'en' }]]);
     expect(one('feishu-doing').textContent).toBe('Connecting to Feishu.');
     expect(one('feishu-app').querySelector('.assistant-light')?.hasAttribute('data-on')).toBe(true);
-    expect(buttons()).toEqual(['Stop', 'Change the app', 'Delete the app', 'Keep', 'Open the developer console', 'Show the log']);
+    expect(buttons()).toEqual(['Start it again', 'Stop', 'Change the app', 'Delete the app', 'Keep', 'Open the developer console', 'Show the log']);
 
     await tell({ state: 'connected', paired: false, code: '123456', error: null });
     expect(one('feishu-code').textContent).toBe('123456');
@@ -588,7 +588,7 @@ describe('the assistant in WeCom in the settings', () => {
     await drawnWecom('zh-CN');
     expect(one('wecom-pair').textContent).toContain('在企业微信里和机器人单聊，发送这个配对码');
     expect(one('wecom-app').textContent).toBe('企业微信aibTestBot0123');
-    expect(one('wecom-not-heard').textContent).toContain('用的是「长连接」');
+    expect(one('wecom-not-heard').textContent).toContain('用的是“长连接”');
   });
 });
 

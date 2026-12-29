@@ -351,6 +351,7 @@ async def run(
         return Result("failed", warnings=(why,))
     env = shells.environment()
     env["CLAUDE_PROJECT_DIR"] = env["CLAVILUX_PROJECT_DIR"] = str(project)
+    env["COLUMBINA_PROJECT_DIR"] = str(project)
     try:
         done = await process.run(
             invocation(shell, hook.command),

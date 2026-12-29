@@ -80,7 +80,7 @@ export function timecodeText(code: Timecode, rate: Rate): string {
  * rate that drops no frames is read as not dropping any.
  */
 export function parseTimecode(text: string, rate: Rate): Required<Timecode> | null {
-  const written = /^(\d{2}):(\d{2}):(\d{2})([:;])(\d{2,3})$/.exec(text.trim());
+  const written = /^(\d{2}):(\d{2}):(\d{2})([:;])(\d{2,3})$/.exec(text.normalize('NFKC').trim());
   if (!written) return null;
   const [hours, minutes, seconds, frames] = [written[1], written[2], written[3], written[5]].map(Number);
   const fps = nominalFps(rate);
@@ -177,11 +177,11 @@ export function timecodeAtRate(code: Timecode, from: Rate, to: Rate): Required<T
  * whichever is typed. Null where it is not a timecode of the day.
  */
 export function enteredStart(text: string, rate: Rate, dropFrame: boolean): Required<Timecode> | null {
-  const read = parseTimecode(text.trim().replace(';', ':'), rate);
+  const read = parseTimecode(text.normalize('NFKC').trim().replace(';', ':'), rate);
   if (read === null) return null;
   const drop = dropFrame && dropsFrames(rate);
   if (!drop) return read;
-  const written = /^(\d{2}):(\d{2}):(\d{2}):(\d{2,3})$/.exec(text.trim().replace(';', ':'))!;
+  const written = /^(\d{2}):(\d{2}):(\d{2}):(\d{2,3})$/.exec(text.normalize('NFKC').trim().replace(';', ':'))!;
   const [hours, minutes, seconds, frames] = written.slice(1).map(Number);
   return { frame: Math.max(0, labelled(hours, minutes, seconds, frames, rate, true)), drop_frame: true };
 }
@@ -231,12 +231,16 @@ export function fileName(path: string): string {
  * frame. A move by `+` or `-` counts so many hours, minutes, seconds and frames, as it did.
  */
 export function enteredFrame(text: string, frame: number, rate: Clock): number | null {
-  const entry = /^([+-]?)([0-9.:;]+)$/.exec(text.replace(/\s+/g, ''));
+  const entry = /^([+-]?)([0-9.:;]+)$/.exec(text.normalize('NFKC').replace('−', '-').replace(/\s+/g, ''));
   if (!entry) return null;
-  const digits = entry[2].replace(/[:;]/g, '').replace(/\./g, '00');
-  if (!digits || digits.length > 8) return null;
-  const [hours, minutes, seconds, frames] = digits.padStart(8, '0').match(/../g)!.map(Number);
   const fps = nominalFps(rate);
+  const width = fps > 100 ? 3 : 2;
+  const raw = entry[2];
+  const digits = raw.replace(/[:;]/g, '').replace(/\./g, (_, at: number) => at === raw.length - 1 ? '0'.repeat(width) : '00');
+  if (!digits || digits.length > 6 + width) return null;
+  const frameDigits = Math.min(width, raw.match(/[:;](\d+)$/)?.[1].length ?? width);
+  const [hours, minutes, seconds] = digits.slice(0, -frameDigits).padStart(6, '0').match(/../g)!.map(Number);
+  const frames = Number(digits.slice(-frameDigits));
   const count = ((hours * 60 + minutes) * 60 + seconds) * fps + frames;
   if (entry[1] === '+') return Math.max(0, frame + count);
   if (entry[1] === '-') return Math.max(0, frame - count);

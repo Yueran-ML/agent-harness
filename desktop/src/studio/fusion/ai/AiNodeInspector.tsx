@@ -4,7 +4,13 @@ import { useWords } from '../../../app/locale';
 import { onMac } from '../../../app/system';
 import type { EngineBridge } from '../../../bridge';
 import type { Messages } from '../../../messages/en';
-import { refusalSentence } from '../../ai/reasons';
+import { useAiContext } from '../../ai/context';
+import { useAudioGesture } from '../../timeline/useAudioGesture';
+import { sourceDirection } from '../../color/ai/sourceDirection';
+import { ModelsLine } from '../../color/ai/effects/effectPage';
+import { DEPTH_MODELS, SURFACE_MODEL } from '../../color/ai/effects/settings';
+import { QUALITY_MODELS } from '../../color/ai/magicMask/jobs';
+import { reasonHint, refusalSentence } from '../../ai/reasons';
 import { sourceFrameAt } from '../../color/clips';
 import { TrackButtons, type TrackButton } from '../../color/TrackButtons';
 import { callEngine, type Clip, type FusionNode, type Media, type Timeline, type TrackDirection } from '../../engine';
@@ -13,7 +19,7 @@ import type { Build } from '../../inspector/useCommit';
 import { clipLocations } from '../../timeline/selection';
 import type { TrackDirection as JobDirection, VideoJobAsk, VideoJobTarget } from '../../videoAiEngine';
 import type {
-  Blanking, CleanPlate, LightKind, MaskClick, MaskObject, MaskQuality, MatteFilter, Quality, RemovalBlend, SceneMode, SurfaceSource,
+  Blanking, CleanPlate, LightKind, MaskClick, MaskObject, MaskQuality, MatteFilter, Quality, SceneMode, SurfaceSource,
 } from '../../videoAiModel';
 import { shownComposition, withFirst, type FusionAt } from '../edits';
 
@@ -26,6 +32,7 @@ type NodeOf<K extends AiNodeKind> = Extract<FusionNode, { kind: K }>;
 
 /** What the Inspector of the Fusion page gives the settings of a node, as it gives them to the settings of the other kinds. */
 export interface AiNodeInspectorProps {
+  playing?: boolean;
   bridge: Pick<EngineBridge, 'call'>;
   session: number;
   revision: number;
@@ -187,6 +194,10 @@ type Hints = Messages['hint']['studio']['fusionAi'];
 
 /** What every inspector of the four kinds is given. */
 interface Common {
+  playing: boolean;
+  gesture: ReturnType<typeof useAudioGesture>;
+  start: () => boolean;
+  preview: (write: () => void) => void;
   labels: Labels;
   said: Hints;
   /** Whether nothing of the node is changed. */
@@ -210,9 +221,11 @@ const GAMMA: Shape = { min: 0.1, max: 10, digits: 2, scrub: 0.01, slider: { min:
 const degrees = (min: number, max: number): Shape => ({ min, max, digits: 1, scrub: 0.5, unit: '°', slider: { min, max, step: 0.1 } });
 
 /** A number of the node with its label, which commits `made` of the value typed or dragged. */
-function numberField(name: string, label: string, value: number, fallback: number, shape: Shape, onCommit: (value: number) => void): ReactNode {
+function numberField(common: Common, name: string, label: string, value: number, fallback: number, shape: Shape, onCommit: (value: number) => void): ReactNode {
   return <NumberField key={name} name={name} label={label} value={value} fallback={fallback} min={shape.min} max={shape.max} digits={shape.digits}
-    scrub={shape.scrub} slider={shape.slider} unit={shape.unit} onCommit={onCommit} />;
+    gesture={{ start: common.start, preview: next => common.preview(() => onCommit(next)),
+        end: common.gesture.end, cancel: common.gesture.cancel, active: common.gesture.active }}
+      scrub={shape.scrub} slider={shape.slider} unit={shape.unit} onCommit={onCommit} />;
 }
 
 /** A switch of the node, which takes no keys. */
@@ -234,7 +247,7 @@ const BLANKINGS: readonly Blanking[] = ['entire', 'automatic', 'automatic_crop',
 const SURFACES: readonly SurfaceSource[] = ['internal', 'depth'];
 const LIGHTS: readonly LightKind[] = ['directional', 'point', 'spot'];
 const SCENES: readonly SceneMode[] = ['background', 'boundary', 'object'];
-const BLENDS: readonly RemovalBlend[] = ['linear', 'adaptive'];
+
 const PLATES: readonly CleanPlate[] = ['gray', 'internal', 'external'];
 /** The buttons that track a Magic Mask, in the order of Fusion's (p. 2461): Track Reverse, one frame back, Stop, Forward Then Reverse, one forward, Forward. */
 export const MAGIC_TRACK_BUTTONS: readonly TrackButton[] = ['reverse', 'one_reverse', 'stop', 'forward_and_back', 'one_forward', 'forward'];
@@ -246,7 +259,7 @@ const BLANKING_NAMES = { entire: 'Process Entire Frame', automatic: 'Handle Auto
 const SURFACE_NAMES = { internal: 'Use Internal', depth: 'From Depth' } as const;
 const LIGHT_NAMES = { directional: 'Directional', point: 'Point Source', spot: 'Spotlight' } as const;
 const SCENE_NAMES = { background: 'Background', boundary: 'Boundary', object: 'Object' } as const;
-const BLEND_NAMES = { linear: 'Linear', adaptive: 'Adaptive' } as const;
+
 const PLATE_NAMES = { gray: 'Gray Image', internal: 'Internal', external: 'External' } as const;
 
 /** The direction of a job of a Magic Mask that a button of a tracker asks: Track Forward Then Reverse is both ways. */
@@ -271,21 +284,23 @@ function StrokePad({ bridge, media, frame, aspect, clicks, adds, locked, common,
   common: Common;
   onStroke: (points: SharePoint[], add: boolean) => void;
 }) {
-  const [picture, setPicture] = useState<{ png: string; aspect: number } | null>(null);
+  const [picture, setPicture] = useState<{ png: string; aspect: number; frame: number; media: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [stroke, setStroke] = useState<{ points: SharePoint[]; add: boolean } | null>(null);
   useEffect(() => {
     let live = true;
     setFailed(false);
-    if (media === null || frame === null) {
+    setStroke(null);
+    if (common.playing || media === null || frame === null) {
       setPicture(null);
       return () => { live = false; };
     }
     callEngine(bridge, 'media.thumbnail', { media, frame, height: PAD_HEIGHT })
-      .then((answer) => { if (live) setPicture({ png: answer.png, aspect: answer.height > 0 ? answer.width / answer.height : aspect }); })
+      .then((answer) => { if (live) setPicture({ media, frame, png: answer.png, aspect: answer.height > 0 ? answer.width / answer.height : aspect }); })
       .catch(() => { if (live) { setPicture(null); setFailed(true); } });
     return () => { live = false; };
-  }, [bridge, media, frame, aspect]);
+  }, [bridge, media, frame, aspect, common.playing]);
+  const stale = common.playing || !picture || picture.frame !== frame || picture.media !== media;
   const shown = picture?.aspect ?? aspect;
   const placeOf = (event: ReactPointerEvent<SVGSVGElement>): SharePoint => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -294,7 +309,7 @@ function StrokePad({ bridge, media, frame, aspect, clicks, adds, locked, common,
     return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
   };
   const down = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (locked || frame === null || event.button !== 0) return;
+    if (stale || locked || frame === null || event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setStroke({ points: [placeOf(event)], add: adds && !event.altKey });
@@ -309,15 +324,15 @@ function StrokePad({ bridge, media, frame, aspect, clicks, adds, locked, common,
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     const done = { ...stroke, points: [...stroke.points, placeOf(event)] };
     setStroke(null);
-    onStroke(done.points, done.add);
+    if (!stale && !locked) onStroke(done.points, done.add);
   };
   const colourOf = (add: boolean) => (add ? 'var(--accent)' : 'var(--red)');
   return <div className="fusion-ai-pad" data-test="fusion-ai-pad"
     style={{ position: 'relative', width: '100%', aspectRatio: `${shown}`, background: 'var(--ink-0)', borderRadius: 'var(--r1)', overflow: 'hidden' }}>
-    {picture && <img src={`data:image/png;base64,${picture.png}`} alt="" draggable={false}
+    {!stale && picture && <img src={`data:image/png;base64,${picture.png}`} alt="" draggable={false}
       style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'fill' }} data-test="fusion-ai-picture" />}
     <svg viewBox="0 0 1 1" preserveAspectRatio="none" role="img" aria-label={common.labels['Strokes']}
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', touchAction: 'none', cursor: locked ? 'default' : 'crosshair' }}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', touchAction: 'none', opacity: stale ? 0 : 1, cursor: locked || stale ? 'default' : 'crosshair' }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setStroke(null)} data-test="fusion-ai-strokes">
       {clicks.map((click, index) => <circle key={index} cx={click.x} cy={click.y} r={0.01} style={{ fill: colourOf(click.add) }} data-add={click.add || undefined} />)}
       {stroke && <polyline points={stroke.points.map(([x, y]) => `${x},${y}`).join(' ')}
@@ -353,7 +368,11 @@ function MagicMaskSettings({ node, common, bridge, timeline, clip, source, frame
   const at = sourceFrameOf(clip, timeline, source, frame);
   const aspect = uprightAspect(source);
   const [mode, setMode] = useState<'add' | 'subtract'>('add');
-  const [running, setRunning] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [localJob, setRunning] = useState<string | null>(null);
+  const ctx = useAiContext();
+  const running = ctx?.jobs.of({ timeline: timeline.id, clip: clip.id, node: node.id })
+    .find(job => job.kind === 'magic_mask' && job.outcome === null)?.job ?? localJob;
   const [problem, setProblem] = useState<string | null>(null);
   const target: VideoJobTarget = { fusion: { timeline: timeline.id, clip: clip.id, node: node.id } };
   /** The job of the mask in `direction` from the source frame `from`: its id. */
@@ -364,18 +383,18 @@ function MagicMaskSettings({ node, common, bridge, timeline, clip, source, frame
   // While a track that the inspector asked goes on, the engine is asked now and then whether it still does: once it ended, the buttons
   // are on again.
   useEffect(() => {
-    if (running === null) return undefined;
+    if (localJob === null) return undefined;
     const timer = setInterval(() => {
       callEngine(bridge, 'video.jobs')
-        .then((listed) => { if (!listed.jobs.some(each => each.job === running)) setRunning(null); })
-        .catch(() => setRunning(null));
+        .then((listed) => { if (!listed.jobs.some(each => each.job === localJob)) setRunning(old => old === localJob ? null : old); })
+        .catch(error => setProblem(jobRefusal(words, error)));
     }, JOB_POLL_MS);
     return () => clearInterval(timer);
-  }, [bridge, running]);
+  }, [bridge, localJob]);
 
   const stroked = (points: SharePoint[], add: boolean) => {
     if (at === null) return;
-    const clicks = strokeClicks(points, aspect, add, at, clickRoom(objects));
+    const clicks = strokeClicks(points, aspect, add, at, Math.min(12, clickRoom(objects)));
     if (clicks.length === 0) {
       setProblem(said['The mask holds as many clicks as it can. Clear some strokes first.']);
       return;
@@ -388,12 +407,17 @@ function MagicMaskSettings({ node, common, bridge, timeline, clip, source, frame
   const start = (direction: TrackDirection) => {
     if (at === null) return;
     setProblem(null);
-    void ask(jobDirection(direction), at).then(setRunning).catch((failure: unknown) => setProblem(jobRefusal(words, failure)));
+    void ask(sourceDirection(clip, frame, jobDirection(direction)), at).then(setRunning).catch((failure: unknown) => setProblem(jobRefusal(words, failure)));
   };
   const stop = () => {
     const job = running;
-    setRunning(null);
-    if (job !== null) void callEngine(bridge, 'video.job.cancel', { job }).catch(() => undefined);
+    if (job === null || job === cancelling) return;
+    setCancelling(job);
+    setProblem(null);
+    void callEngine(bridge, 'video.job.cancel', { job }).catch(error => {
+      setCancelling(null);
+      setProblem(jobRefusal(words, error));
+    });
   };
   const reference = params.reference ?? firstClickFrame(objects);
   /** The generation of the mask of the node as it is sent, raised by one. */
@@ -405,13 +429,15 @@ function MagicMaskSettings({ node, common, bridge, timeline, clip, source, frame
     <p className="caption" data-test="fusion-ai-strokes-hint">{said[onMac()
       ? 'Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with ⌥ held.'
       : 'Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with Alt held.']}</p>
+    <output className="caption">{MOST_CLICKS - clickRoom(objects)} / {MOST_CLICKS}</output>
     <StrokePad bridge={bridge} media={source?.id ?? null} frame={at} aspect={aspect} clicks={clicksAt(objects, at)} adds={mode === 'add'} locked={locked}
       common={common} onStroke={stroked} />
     {problem !== null && <p className="caption" role="alert" data-test="fusion-ai-problem">{problem}</p>}
     <SegmentField<'add' | 'subtract'> name="stroke_mode" label={labels['Stroke Mode']} value={mode}
       options={[{ value: 'add', label: labels['Add'] }, { value: 'subtract', label: labels['Subtract'] }]} onCommit={setMode} />
     <div className="fusion-track" data-test="fusion-ai-track">
-      <TrackButtons running={running !== null} buttons={MAGIC_TRACK_BUTTONS} disabled={locked || at === null || objects.length === 0}
+      {cancelling && cancelling === running && <span role="status">{words.label.studio.cancelWaiting}</span>}
+    <TrackButtons running={running !== null} stopping={cancelling === running} buttons={MAGIC_TRACK_BUTTONS} disabled={locked || at === null || objects.length === 0}
         onStart={start} onStop={stop} />
     </div>
     <div className="fusion-points-tools" role="group" aria-label={labels['Clear Strokes']}>
@@ -425,11 +451,17 @@ function MagicMaskSettings({ node, common, bridge, timeline, clip, source, frame
     </div>
     <div className="fusion-points-tools" role="group" aria-label={labels['Disk Cache']}>
       {/* What the tracking made is made again: the generation of the mask is in the key of its series. */}
-      <button type="button" className="color-tool" disabled={locked} data-test="ai-regenerate"
-        onClick={() => void send(found => (found.kind === 'magic_mask' ? { mask: { generation: raised(found) } } : null))}>
+      <button type="button" className="color-tool" disabled={locked || at === null || reference === null || running !== null} data-test="ai-regenerate"
+        onClick={() => {
+          if (at === null || reference === null || running !== null) return;
+          setProblem(null);
+          void send(found => (found.kind === 'magic_mask' ? { mask: { generation: raised(found) } } : null))
+            .then(async sent => { if (sent) setRunning(await ask('both', at)); })
+            .catch((error: unknown) => setProblem(jobRefusal(words, error)));
+        }}>
         <RefreshCw size={14} aria-hidden="true" />{labels['Regenerate All']}</button>
     </div>
-    <NumberField name="reference" label={labels['Reference Time']} value={reference ?? 0} fallback={0} min={0} max={Number.MAX_SAFE_INTEGER} digits={0}
+    <NumberField name="reference" label={labels['Reference Time'] + ' · ' + words.label.studio.fusionSourceFrame} value={reference ?? 0} fallback={0} min={0} max={Number.MAX_SAFE_INTEGER} digits={0}
       scrub={0} disabled onCommit={() => {}} />
     {(params.reference ?? null) === null
       && <p className="caption" data-test="fusion-ai-no-reference">{said['No Reference Time is set: it is the frame of the first stroke.']}</p>}
@@ -449,11 +481,11 @@ function MagicMaskSettings({ node, common, bridge, timeline, clip, source, frame
     <h3 className="inspector-section">{labels['Matte']}</h3>
     <ChoiceField<MatteFilter> name="filter" label={labels['Filter']} value={params.filter}
       options={FILTERS.map(each => ({ value: each, label: labels[FILTER_NAMES[each]] }))} onCommit={filter => set({ filter })} />
-    {numberField('matte_blur', labels['Blur'], params.matte_blur, 0, LENGTH, value => set({ matte_blur: value }))}
-    {numberField('erode', labels['Erode/Dilate'], params.erode, 0, EITHER, value => set({ erode: value }))}
-    {numberField('gamma', labels['Gamma'], params.gamma, 1, GAMMA, value => set({ gamma: value }))}
-    {numberField('threshold.low', labels['Threshold Low'], low, 0, { ...SHARE, max: high }, value => set({ threshold: [Math.min(value, high), high] }))}
-    {numberField('threshold.high', labels['Threshold High'], high, 1, { ...SHARE, min: low }, value => set({ threshold: [low, Math.max(value, low)] }))}
+    {numberField(common, 'matte_blur', labels['Blur'], params.matte_blur, 0, LENGTH, value => set({ matte_blur: value }))}
+    {numberField(common, 'erode', labels['Erode/Dilate'], params.erode, 0, EITHER, value => set({ erode: value }))}
+    {numberField(common, 'gamma', labels['Gamma'], params.gamma, 1, GAMMA, value => set({ gamma: value }))}
+    {numberField(common, 'threshold.low', labels['Threshold Low'], low, 0, { ...SHARE, max: high }, value => set({ threshold: [Math.min(value, high), high] }))}
+    {numberField(common, 'threshold.high', labels['Threshold High'], high, 1, { ...SHARE, min: low }, value => set({ threshold: [low, Math.max(value, low)] }))}
     <Switch name="restore_fringe" label={labels['Restore Fringe']} checked={params.restore_fringe} locked={locked} onChange={on => set({ restore_fringe: on })} />
     <Switch name="invert_matte" label={labels['Invert Matte']} checked={params.invert_matte} locked={locked} onChange={on => set({ invert_matte: on })} />
   </>;
@@ -470,7 +502,7 @@ function DepthMapSettings({ node, common }: { node: NodeOf<'depth_map'>; common:
   const set = (patch: Record<string, unknown>) => void send(found => (found.kind === 'depth_map' ? patch : null));
   const isolate = params.isolate ?? null;
   const crop = params.crop;
-  const cropField = (side: 0 | 1 | 2 | 3, name: string, label: string) => numberField(name, label, crop[side], 0, { ...SHARE, max: 0.5, slider: { min: 0, max: 0.5, step: 0.001 } },
+  const cropField = (side: 0 | 1 | 2 | 3, name: string, label: string) => numberField(common, name, label, crop[side], 0, { ...SHARE, max: 0.5, slider: { min: 0, max: 0.5, step: 0.001 } },
     value => void send(found => (found.kind === 'depth_map' ? { crop: found.params.crop.map((each, at) => (at === side ? value : each)) } : null)));
   return <>
     <ChoiceField<Quality> name="quality" label={labels['Mode']} value={params.quality}
@@ -478,21 +510,21 @@ function DepthMapSettings({ node, common }: { node: NodeOf<'depth_map'>; common:
     <Switch name="preview" label={labels['Depth Map Preview']} checked={params.preview} locked={locked} onChange={on => set({ preview: on })} />
     <Switch name="invert" label={labels['Invert']} checked={params.invert} locked={locked} onChange={on => set({ invert: on })} />
     <h3 className="inspector-section">{labels['Adjust Map Levels']}</h3>
-    {numberField('far', labels['Far Limit'], params.far, 0, { ...SHARE, max: Math.max(0, params.near - 0.001) }, value => set({ far: value }))}
-    {numberField('near', labels['Near Limit'], params.near, 1, { ...SHARE, min: Math.min(1, params.far + 0.001) }, value => set({ near: value }))}
-    {numberField('gamma', labels['Gamma'], params.gamma, 1, GAMMA, value => set({ gamma: value }))}
+    {numberField(common, 'far', labels['Far Limit'], params.far, 0, { ...SHARE, max: Math.max(0, params.near - 0.001) }, value => set({ far: value }))}
+    {numberField(common, 'near', labels['Near Limit'], params.near, 1, { ...SHARE, min: Math.min(1, params.far + 0.001) }, value => set({ near: value }))}
+    {numberField(common, 'gamma', labels['Gamma'], params.gamma, 1, GAMMA, value => set({ gamma: value }))}
     <h3 className="inspector-section">{labels['Isolate Specific Depth']}</h3>
     <Switch name="isolate" label={labels['Isolation']} checked={isolate !== null} locked={locked}
       onChange={on => set({ isolate: on ? { target: 0.5, tolerance: 0.2, softness: 0.1 } : null })} />
     {isolate !== null && <>
-      {numberField('isolate.target', labels['Target Depth'], isolate.target, 0.5, SHARE, value => set({ isolate: { target: value } }))}
-      {numberField('isolate.tolerance', labels['Tolerance'], isolate.tolerance, 0.2, SHARE, value => set({ isolate: { tolerance: value } }))}
-      {numberField('isolate.softness', labels['Softness'], isolate.softness, 0.1, SHARE, value => set({ isolate: { softness: value } }))}
+      {numberField(common, 'isolate.target', labels['Target Depth'], isolate.target, 0.5, SHARE, value => set({ isolate: { target: value } }))}
+      {numberField(common, 'isolate.tolerance', labels['Tolerance'], isolate.tolerance, 0.2, SHARE, value => set({ isolate: { tolerance: value } }))}
+      {numberField(common, 'isolate.softness', labels['Softness'], isolate.softness, 0.1, SHARE, value => set({ isolate: { softness: value } }))}
     </>}
     <h3 className="inspector-section">{labels['Map Finesse']}</h3>
-    {numberField('post_filter', labels['Post Filter'], params.post_filter, 0, LENGTH, value => set({ post_filter: value }))}
-    {numberField('contract', labels['Contract/Expand'], params.contract, 0, EITHER, value => set({ contract: value }))}
-    {numberField('blur', labels['Blur'], params.blur, 0, LENGTH, value => set({ blur: value }))}
+    {numberField(common, 'post_filter', labels['Post Filter'], params.post_filter, 0, LENGTH, value => set({ post_filter: value }))}
+    {numberField(common, 'contract', labels['Contract/Expand'], params.contract, 0, EITHER, value => set({ contract: value }))}
+    {numberField(common, 'blur', labels['Blur'], params.blur, 0, LENGTH, value => set({ blur: value }))}
     <ChoiceField<Blanking> name="blanking" label={labels['Blanking Regions']} value={params.blanking}
       options={BLANKINGS.map(each => ({ value: each, label: labels[BLANKING_NAMES[each]] }))} onCommit={blanking => set({ blanking })} />
     {params.blanking === 'manual' && <>
@@ -512,10 +544,11 @@ function DepthMapSettings({ node, common }: { node: NodeOf<'depth_map'>; common:
 function RelightSettings({ node, common, normalsLinked }: { node: NodeOf<'relight'>; common: Common; normalsLinked: boolean }) {
   const { labels, said, locked, send } = common;
   const params = node.params;
+  const words = useWords();
   const set = (patch: Record<string, unknown>) => void send(found => (found.kind === 'relight' ? patch : null));
-  const placeField = (axis: 0 | 1 | 2, name: string, label: string, shape: Shape) => numberField(name, label, params.position[axis], [0.5, 0.5, 0.5][axis], shape,
+  const placeField = (axis: 0 | 1 | 2, name: string, label: string, shape: Shape) => numberField(common, name, label, params.position[axis], [0.5, 0.5, 0.5][axis], shape,
     value => void send(found => (found.kind === 'relight' ? { position: found.params.position.map((each, at) => (at === axis ? value : each)) } : null)));
-  const targetField = (axis: 0 | 1, name: string, label: string) => numberField(name, label, params.target[axis], 0.5, { ...SHARE, min: -10, max: 10 },
+  const targetField = (axis: 0 | 1, name: string, label: string) => numberField(common, name, label, params.target[axis], 0.5, { ...SHARE, min: -10, max: 10 },
     value => void send(found => (found.kind === 'relight' ? { target: found.params.target.map((each, at) => (at === axis ? value : each)) } : null)));
   const shares: Shape = { ...SHARE, min: -10, max: 10 };
   return <>
@@ -526,27 +559,29 @@ function RelightSettings({ node, common, normalsLinked }: { node: NodeOf<'religh
     {normalsLinked && <p className="caption" data-test="fusion-ai-normals">{said['With its Normals input linked, the node lights the map of surfaces that comes into it.']}</p>}
     <Switch name="output_surface_map" label={labels['Output Surface Map']} checked={params.output_surface_map} locked={locked}
       onChange={on => set({ output_surface_map: on })} />
+    <Switch name="color_lighting" label={words.hint.studio.edit.match_color_lighting}
+      checked={!!params.color_lighting} locked={locked} onChange={value => set({ color_lighting: value })} />
     <ChoiceField<LightKind> name="light" label={labels['Light']} value={params.light}
       options={LIGHTS.map(each => ({ value: each, label: labels[LIGHT_NAMES[each]] }))} onCommit={light => set({ light })} />
     <Switch name="preview" label={labels['Relighting Map Preview']} checked={params.preview} locked={locked} onChange={on => set({ preview: on })} />
     <h3 className="inspector-section">{labels['Diffuse Reflection']}</h3>
-    {numberField('diffuse_brightness', labels['Brightness'], params.diffuse_brightness, 1, { ...SHARE, max: 2, slider: { min: 0, max: 2, step: 0.001 } },
+    {numberField(common, 'diffuse_brightness', labels['Brightness'], params.diffuse_brightness, 1, { ...SHARE, max: 2, slider: { min: 0, max: 2, step: 0.001 } },
       value => set({ diffuse_brightness: value }))}
-    {numberField('diffuse_softness', labels['Softness'], params.diffuse_softness, 0.5, SHARE, value => set({ diffuse_softness: value }))}
-    {numberField('falloff', labels['Distance Falloff'], params.falloff, 0.5, SHARE, value => set({ falloff: value }))}
+    {numberField(common, 'diffuse_softness', labels['Softness'], params.diffuse_softness, 0.5, SHARE, value => set({ diffuse_softness: value }))}
+    {numberField(common, 'falloff', labels['Distance Falloff'], params.falloff, 0.5, SHARE, value => set({ falloff: value }))}
     <h3 className="inspector-section">{labels['Light Properties']}</h3>
-    {numberField('brightness', labels['Brightness'], params.brightness, 1, { ...SHARE, max: 4, slider: { min: 0, max: 4, step: 0.001 } },
+    {numberField(common, 'brightness', labels['Brightness'], params.brightness, 1, { ...SHARE, max: 4, slider: { min: 0, max: 4, step: 0.001 } },
       value => set({ brightness: value }))}
-    {numberField('reach', labels['Reach'], params.reach, 0.5, SHARE, value => set({ reach: value }))}
-    {numberField('contrast', labels['Contrast'], params.contrast, 1, { ...SHARE, max: 2, slider: { min: 0, max: 2, step: 0.001 } }, value => set({ contrast: value }))}
+    {numberField(common, 'reach', labels['Reach'], params.reach, 0.5, SHARE, value => set({ reach: value }))}
+    {numberField(common, 'contrast', labels['Contrast'], params.contrast, 1, { ...SHARE, max: 2, slider: { min: 0, max: 2, step: 0.001 } }, value => set({ contrast: value }))}
     <h3 className="inspector-section">{labels['Surface Properties']}</h3>
-    {numberField('glossiness', labels['Glossiness'], params.glossiness, 0, SHARE, value => set({ glossiness: value }))}
-    {numberField('specularity', labels['Specularity'], params.specularity, 0.5, SHARE, value => set({ specularity: value }))}
-    {numberField('shadow_softness', labels['Shadow Softness'], params.shadow_softness, 0, SHARE, value => set({ shadow_softness: value }))}
+    {numberField(common, 'glossiness', labels['Glossiness'], params.glossiness, 0, SHARE, value => set({ glossiness: value }))}
+    {numberField(common, 'specularity', labels['Specularity'], params.specularity, 0.5, SHARE, value => set({ specularity: value }))}
+    {numberField(common, 'shadow_softness', labels['Shadow Softness'], params.shadow_softness, 0, SHARE, value => set({ shadow_softness: value }))}
     {params.light === 'directional' && <>
       <h3 className="inspector-section">{labels['Light Direction']}</h3>
-      {numberField('azimuth', labels['Azimuth'], params.azimuth, 0, degrees(-180, 180), value => set({ azimuth: value }))}
-      {numberField('elevation', labels['Elevation'], params.elevation, 45, degrees(-90, 90), value => set({ elevation: value }))}
+      {numberField(common, 'azimuth', labels['Azimuth'], params.azimuth, 0, degrees(-180, 180), value => set({ azimuth: value }))}
+      {numberField(common, 'elevation', labels['Elevation'], params.elevation, 45, degrees(-90, 90), value => set({ elevation: value }))}
     </>}
     {params.light !== 'directional' && <>
       <h3 className="inspector-section">{labels['Light Position']}</h3>
@@ -556,8 +591,8 @@ function RelightSettings({ node, common, normalsLinked }: { node: NodeOf<'religh
     </>}
     {params.light === 'spot' && <>
       <h3 className="inspector-section">{labels['Spot']}</h3>
-      {numberField('beam_angle', labels['Beam Angle'], params.beam_angle, 45, degrees(1, 170), value => set({ beam_angle: value }))}
-      {numberField('edge_softness', labels['Edge Softness'], params.edge_softness, 0.5, SHARE, value => set({ edge_softness: value }))}
+      {numberField(common, 'beam_angle', labels['Beam Angle'], params.beam_angle, 45, degrees(1, 170), value => set({ beam_angle: value }))}
+      {numberField(common, 'edge_softness', labels['Edge Softness'], params.edge_softness, 0.5, SHARE, value => set({ edge_softness: value }))}
       {targetField(0, 'target.x', labels['Spot Target X'])}
       {targetField(1, 'target.y', labels['Spot Target Y'])}
     </>}
@@ -570,10 +605,12 @@ function RelightSettings({ node, common, normalsLinked }: { node: NodeOf<'religh
  * Boundary; Render, Search Range and Blend Mode; and the Clean Plate Source, of which External is a frame of the clip (`plate_frame`,
  * the source frame at the playhead where none is chosen yet), with Use Current Frame and Go to Frame, as the Color page's palette has it.
  */
-function ObjectRemovalSettings({ node, common, bridge, timeline, clip, source, frame, onSeek }: {
+function ObjectRemovalSettings({ node, common, bridge, timeline, clip, source, frame, onSeek, session, revision }: {
   node: NodeOf<'object_removal'>;
   common: Common;
-  bridge: Pick<EngineBridge, 'call'>;
+  bridge: Pick<EngineBridge, 'call'> & Partial<Pick<EngineBridge, 'onEvent'>>;
+  session: number;
+  revision: number;
   timeline: Timeline;
   clip: Clip;
   source: Media | undefined;
@@ -585,47 +622,83 @@ function ObjectRemovalSettings({ node, common, bridge, timeline, clip, source, f
   const params = node.params;
   const at = sourceFrameOf(clip, timeline, source, frame);
   const plate = params.plate_frame ?? null;
+  const [filled, setFilled] = useState<number | null>(null);
+  useEffect(() => {
+    let request = 0;
+    setFilled(null);
+    const refresh = () => {
+      const index = ++request;
+      const target = { fusion: { timeline: timeline.id, clip: clip.id, node: node.id } };
+      void callEngine(bridge, 'video.series', { job: { kind: 'object_removal', target } }, { expectedSession: session }).then(answer => {
+        if (index !== request) return;
+        const done = answer?.series?.[0]?.done ?? [];
+        setFilled(done.reduce((count, [first, last]) => count + last - first + 1, 0));
+      }, () => { if (index === request) setFilled(null); });
+    };
+    refresh();
+    const off = bridge.onEvent?.(event => {
+      if (event.kind === 'notification' && event.session === session && event.method === 'video.job.finished') refresh();
+    });
+    return () => { ++request; off?.(); };
+  }, [bridge, session, revision, timeline.id, clip.id, node.id]);
   const [problem, setProblem] = useState<string | null>(null);
   const set = (patch: Record<string, unknown>) => void send(found => (found.kind === 'object_removal' ? patch : null));
   const choosePlate = (chosen: CleanPlate) => void send(found => (found.kind !== 'object_removal' ? null
     // An external clean plate is a frame of the clip: the one at the playhead where none is chosen yet.
     : chosen === 'external' && (found.params.plate_frame ?? null) === null && at !== null ? { clean_plate: chosen, plate_frame: at }
       : { clean_plate: chosen }));
+  const context = useAiContext();
+  const [starting, setStarting] = useState(false);
+  const active = context?.jobs.of({ timeline: timeline.id, clip: clip.id, node: node.id })
+    .find(item => item.kind === 'object_removal' && item.outcome === null);
   const analyse = () => {
+    if (starting || active) return;
+    setStarting(true);
     setProblem(null);
     const target: VideoJobTarget = { fusion: { timeline: timeline.id, clip: clip.id, node: node.id } };
     const job: VideoJobAsk = { kind: 'object_removal', target };
     void send(found => (found.kind === 'object_removal' ? { generation: found.params.generation + 1 } : null))
-      .then(async (sent) => { if (sent) await callEngine(bridge, 'video.job', { job }); })
-      .catch((failure: unknown) => setProblem(jobRefusal(words, failure)));
+      .then(async (sent) => {
+        if (!sent) return;
+        if (context) await context.jobs.ask(job);
+        else await callEngine(bridge, 'video.job', { job }, { expectedSession: session });
+      })
+      .catch((failure: unknown) => setProblem(jobRefusal(words, failure)))
+      .finally(() => setStarting(false));
   };
   return <>
     <Switch name="show_mask" label={labels['Show Mask Overlay']} checked={params.show_mask} locked={locked} onChange={on => set({ show_mask: on })} />
     <h3 className="inspector-section">{labels['Analysis']}</h3>
+    {filled !== null && <p className="caption" role="status" data-test="fusion-ai-removal-filled">
+      {filled ? `${words.label.studio.colorAi['Frames filled']} · ${filled}` : words.hint.studio.colorAi['These settings have not been analyzed yet.']}
+    </p>}
     <p className="caption" data-test="fusion-ai-removal-hint">{said['Link a mask of what to remove to the Matte input, then press Scene Analysis. Press it again after changing these settings.']}</p>
     <div className="fusion-points-tools">
-      <button type="button" className="color-tool" disabled={locked} onClick={analyse} data-test="ai-scene-analysis">
-        <Scan size={14} aria-hidden="true" />{labels['Scene Analysis']}</button>
+      <button type="button" className="color-tool" disabled={locked || starting || !!active} onClick={analyse} data-test="ai-scene-analysis">
+        <Scan size={14} aria-hidden="true" />{starting ? words.label.studio.jobStarting : labels['Scene Analysis']}</button>
+      {active && <><progress max={1} value={active.share} aria-label={labels['Scene Analysis']} />
+        <button type="button" className="btn" disabled={active.cancelling} onClick={() => context?.jobs.cancel(active.job)}>
+          {active.cancelling ? words.label.studio.cancelWaiting : words.label.cancel}
+        </button></>}
     </div>
     {problem !== null && <p className="caption" role="alert" data-test="fusion-ai-problem">{problem}</p>}
     <Switch name="assume_no_motion" label={labels['Assume No Motion']} checked={params.assume_no_motion} locked={locked}
       onChange={on => set({ assume_no_motion: on })} />
     <ChoiceField<SceneMode> name="scene" label={labels['Scene Mode']} value={params.scene}
       options={SCENES.map(each => ({ value: each, label: labels[SCENE_NAMES[each]] }))} onCommit={scene => set({ scene })} />
-    {numberField('grow', labels['Analysis Boundary'], params.grow, 4, { min: 0, max: 64, digits: 1, scrub: 0.1, slider: { min: 0, max: 64, step: 0.1 }, unit: 'px' },
+    {numberField(common, 'grow', labels['Analysis Boundary'], params.grow, 4, { min: 0, max: 64, digits: 1, scrub: 0.1, slider: { min: 0, max: 64, step: 0.1 }, unit: 'px' },
       value => set({ grow: value }))}
     <h3 className="inspector-section">{labels['Render']}</h3>
-    {numberField('search', labels['Search Range'], params.search, 10, { min: 1, max: 120, digits: 0, scrub: 0.25, slider: { min: 1, max: 120, step: 1 } },
+    {numberField(common, 'search', labels['Search Range'], params.search, 10, { min: 1, max: 120, digits: 0, scrub: 0.25, slider: { min: 1, max: 120, step: 1 } },
       value => set({ search: Math.round(value) }))}
-    <ChoiceField<RemovalBlend> name="blend" label={labels['Blend Mode']} value={params.blend}
-      options={BLENDS.map(each => ({ value: each, label: labels[BLEND_NAMES[each]] }))} onCommit={blend => set({ blend })} />
+    <p className="caption">{words.hint.studio.edit.removal_linear}</p>
     <h3 className="inspector-section">{labels['Clean Plate']}</h3>
     <ChoiceField<CleanPlate> name="clean_plate" label={labels['Clean Plate Source']} value={params.clean_plate}
       options={PLATES.map(each => ({ value: each, label: labels[PLATE_NAMES[each]] }))} onCommit={choosePlate} />
     {params.clean_plate === 'external' && <>
       {plate === null
         ? <p className="caption" data-test="fusion-ai-no-plate">{said['An external clean plate is a frame of the clip: choose one.']}</p>
-        : numberField('plate_frame', labels['Plate Frame'], plate, 0, { min: 0, max: Number.MAX_SAFE_INTEGER, digits: 0, scrub: 0.2 },
+        : numberField(common, 'plate_frame', labels['Plate Frame'] + ' · ' + words.label.studio.fusionSourceFrame, plate, 0, { min: 0, max: Number.MAX_SAFE_INTEGER, digits: 0, scrub: 0.2 },
           value => set({ plate_frame: Math.max(0, Math.round(value)) }))}
       <div className="fusion-points-tools">
         <button type="button" className="color-tool" disabled={locked || at === null || at === plate} data-test="ai-plate-current"
@@ -647,12 +720,35 @@ function ObjectRemovalSettings({ node, common, bridge, timeline, clip, source, f
  * cut from no media, and the node has no plane. Each change is one transaction of the Inspector (`nodePatch`), a patch of the node's
  * settings; none takes keys.
  */
-export function AiNodeInspector({ bridge, timeline, clip, media, node, frame, onSeek, locked, commit }: AiNodeInspectorProps) {
+export function AiNodeInspector({ bridge, session, revision, timeline, clip, media, node, frame, onSeek, playing = false, locked, commit }: AiNodeInspectorProps) {
   const words = useWords();
   const labels = words.label.studio.fusionAi;
   const said = words.hint.studio.fusionAi;
   const at: FusionAt = { timeline: timeline.id, clip: clip.id };
-  const common: Common = { labels, said, locked, send: made => commit(nodePatch(at, node.id, made)) };
+  const ctx = useAiContext();
+  const [problem, setProblem] = useState<string | null>(null);
+  const gesture = useAudioGesture({ bridge, session, revision, identity: JSON.stringify([timeline.id, clip.id, node.id]),
+    locked, onFailure: error => setProblem(jobRefusal(words, error)) });
+  let previewing = false;
+  const common: Common = {
+    labels, said, locked, playing, gesture,
+    start: () => {
+      setProblem(null);
+      return gesture.start([{ op: 'set_fusion_node', ...at, id: node.id, params: { ...node.params } }]);
+    },
+    preview: write => { previewing = true; try { write(); } finally { previewing = false; } },
+    send: made => {
+      if (!previewing) return commit(nodePatch(at, node.id, made));
+      const params = made(node);
+      if (params) gesture.preview([{ op: 'set_fusion_node', ...at, id: node.id, params }]);
+      return Promise.resolve(false);
+    },
+  };
+  const job = ctx?.jobs.of({ ...at, node: node.id }).at(-1);
+  const wanted = node.kind === 'magic_mask' ? [QUALITY_MODELS[node.params.mask.quality]]
+    : node.kind === 'depth_map' ? [DEPTH_MODELS[node.params.quality]]
+    : node.kind === 'object_removal' ? ['migan']
+    : node.params.surface !== 'internal' ? [] : [node.params.quality === 'better' ? SURFACE_MODEL : DEPTH_MODELS.faster];
   const source = mediaOf(clip, media);
   let body: ReactNode = null;
   if (node.kind === 'magic_mask') {
@@ -663,15 +759,18 @@ export function AiNodeInspector({ bridge, timeline, clip, media, node, frame, on
     const linked = (clip.fusion?.links ?? []).some(link => link.to === node.id && link.input === 'normals');
     body = <RelightSettings node={node} common={common} normalsLinked={linked} />;
   } else if (node.kind === 'object_removal') {
-    body = <ObjectRemovalSettings node={node} common={common} bridge={bridge} timeline={timeline} clip={clip} source={source} frame={frame}
+    body = <ObjectRemovalSettings session={session} revision={revision} node={node} common={common} bridge={bridge} timeline={timeline} clip={clip} source={source} frame={frame}
       onSeek={onSeek} />;
   }
   return <div className="fusion-ai-node" data-node={node.id} data-kind={node.kind} data-test="ai-node-inspector">
+     {ctx && wanted.length > 0 && <ModelsLine wanted={wanted} bridge={ctx.bridge} session={session} ctx={ctx} />}
+    {problem && <p role="alert">{problem}</p>}
+    {job?.outcome === 'failed' && <p role="alert">{words.hint.studio.videoAi[reasonHint(job.reason)]}</p>}
     {source === undefined
-      ? <p className="caption" data-test="fusion-ai-no-media">{said['The clip is cut from no media, so the node has no plane and hands its input on as it is.']}</p>
+      ? <p className="caption" data-test="fusion-ai-no-media">{said['This clip has no source media. The node passes its input through unchanged.']}</p>
       : <>
         <p className="caption" data-test="fusion-ai-source">{said["The node works on the picture of the clip's source at the frame that the clip shows. Fed by the MediaIn, or by nodes that do not move the picture, its plane lies over its input; after a Transform or a Merge that moves the picture, it lies where the source's picture was."]}</p>
-        <p className="caption" data-test="fusion-ai-pending">{said['Until its plane is made, the node hands its input on as it is.']}</p>
+        <p className="caption" data-test="fusion-ai-pending">{said['The node passes its input through until processing finishes.']}</p>
       </>}
     {body}
   </div>;

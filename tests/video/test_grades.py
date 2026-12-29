@@ -914,6 +914,7 @@ async def test_the_engine_grades_as_the_tools_ask(
         edits.insert("$film", edits.of_color("#808080ff", 50), 0, audio_track=None),
         edits.insert("$film", edits.of_color("#406080ff", 50), 50, audio_track=None),
     ]
+    result(await desk.call("video_info"))
     result(await desk.call("video_edit", edits=batch))
     clips = result(await desk.call("video_info"))["timelines"][0]["tracks"][0]["clips"]
     first, second = (one["id"] for one in clips)
@@ -996,6 +997,7 @@ async def test_video_edit_sends_edits_of_grades_as_the_engine_reads_them(
         edits.insert("$film", edits.of_color("#808080ff", 50), 0, audio_track=None),
         edits.insert("$film", edits.of_color("#406080ff", 50), 50, audio_track=None),
     ]
+    result(await desk.call("video_info"))
     result(await desk.call("video_edit", edits=batch))
     timeline = result(await desk.call("video_info"))["timelines"][0]
     first, second = (one["id"] for one in timeline["tracks"][0]["clips"])
@@ -1039,6 +1041,7 @@ async def test_a_grade_is_exported_as_a_cube_that_the_engine_bakes(
         ),
         edits.insert("$film", edits.of_color("#808080ff", 50), 0, audio_track=None),
     ]
+    result(await desk.call("video_info"))
     result(await desk.call("video_edit", edits=batch))
     (clip,) = result(await desk.call("video_info"))["timelines"][0]["tracks"][0]["clips"]
     first = clip["id"]

@@ -70,7 +70,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips, t
     <div role="group" aria-label={t('Inspector mode')}><button type="button" aria-pressed={mode === 'clip'} onClick={() => setMode('clip')}>{t('Clip')}</button>
       <button type="button" aria-pressed={mode === 'track'} onClick={() => setMode('track')}>{t('Track')}</button></div>
     <div role="tablist" aria-label={t('Inspector tabs')}>{(['audio', 'effects', 'file'] as const).map(each => <button type="button" role="tab" key={each} aria-selected={tab === each} onClick={() => setTab(each)}>{t(each === 'audio' ? 'Audio' : each === 'effects' ? 'Effects' : 'File')}</button>)}</div>
-    <strong>{mode === 'track' ? track?.name ?? t('Select a track') : `${chosen.length} ${t('clips')}`}</strong>
+    <strong>{mode === 'track' ? track?.name ?? t('Select a track') : `${chosen.length} ${chosen.length === 1 && t('clips') === 'clips' ? 'clip' : t('clips')}`}</strong>
     {refusal && <p role="alert">{refusal.text}</p>}
     {tab === 'audio' && mode === 'clip' && (chosen.length ? <FieldsLocked.Provider value={locked}>
       {onSpeed && <button type="button" disabled={locked} onClick={() => onSpeed(chosen.map(clip => clip.id))}>{words.label.studio.inspector.changeSpeed}</button>}
@@ -88,7 +88,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips, t
       <span>{track.format === '5.1' ? '5.1' : t(track.format === 'mono' ? 'Mono' : track.format === 'adaptive' ? 'Adaptive' : 'Stereo')}</span>
       <DuckerPanel seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ track: track.id }} automation={automation} />
     </>}
-    {tab === 'effects' && (mode === 'track' && track?.kind === 'audio' ? <InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ track: track.id }} automation={automation} inline /> : chosen.map(clip => <div key={clip.id}><strong>{clipName(clip, media) ?? t('Audio clip')}</strong><InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ clip: clip.id }} inline /></div>))}
+    {tab === 'effects' && (mode === 'track' && track?.kind === 'audio' ? <InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ track: track.id }} automation={automation} inline /> : mode === 'track' ? <p>{t('Select a track')}</p> : chosen.map(clip => <div key={clip.id}><strong>{clipName(clip, media) ?? t('Audio clip')}</strong><InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ clip: clip.id }} inline /></div>))}
     {tab === 'file' && chosen.some(clip => clip.source.kind === 'media') && <FieldsLocked.Provider value={locked}>
       <AudioConfig key={JSON.stringify([session, timeline.id, chosen.map(clip => clip.id)])} clips={chosen.filter(clip => clip.source.kind === 'media')} timeline={timeline} media={media} commit={commit} bridge={bridge} session={session} />
     </FieldsLocked.Provider>}

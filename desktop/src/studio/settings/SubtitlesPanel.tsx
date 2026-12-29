@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type Project } from '../engine';
@@ -25,7 +25,11 @@ function NumberSetting({ id, label, value, bounds, step, scale = 1, unit, onComm
   const commit = () => {
     if (typed === null) return;
     setTyped(null);
-    const number = typedNumber(typed, [bounds[0] / scale, bounds[1] / scale], scale === 1 && step >= 1);
+    if (!typed.trim()) return;
+    const parsed = Number(typed.normalize('NFKC').replace(',', '.'));
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.min(bounds[1] / scale, Math.max(bounds[0] / scale, parsed));
+    const number = typedNumber(String(scale === 1 && step >= 1 ? Math.round(clamped) : clamped), [bounds[0] / scale, bounds[1] / scale], scale === 1 && step >= 1);
     if (number === null) return;
     const kept = Math.round(number * scale);
     if (kept !== value) onCommit(kept);
@@ -40,6 +44,8 @@ function NumberSetting({ id, label, value, bounds, step, scale = 1, unit, onComm
           if (event.key === 'Enter') { event.preventDefault(); commit(); }
           else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTyped(null); }
         }} data-test={test} />
+      {typed !== null && (!typed.trim() || Number(typed) < bounds[0] / scale || Number(typed) > bounds[1] / scale) &&
+        <span role="alert" className="caption">{bounds[0] / scale} – {bounds[1] / scale}</span>}
       {unit !== undefined && <span className="caption">{unit}</span>}
     </div>
   </div>;
@@ -61,12 +67,14 @@ export function SubtitlesPanel({ bridge, session, project, onProblem }: {
   session: number;
   revision: number;
   project: Project | null;
-  onProblem: (problem: string) => void;
+  onProblem: (problem: string | null) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.subtitles;
   const said = words.hint.studio.subtitles;
   // What was sent last, shown until the project shows the settings again.
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, [session]);
   const [sent, setSent] = useState<SubtitleSetup | null>(null);
   const kept = project?.ai?.subtitles;
   useEffect(() => { setSent(null); }, [kept]);
@@ -76,9 +84,12 @@ export function SubtitlesPanel({ bridge, session, project, onProblem }: {
     if (project === null) return;
     const next: SubtitleSetup = { ...setup, ...patch };
     if (sameSubtitleSetup(next, setup)) return;
+    const asked = ++request.current;
+    onProblem(null);
     setSent(next);
     callEngine(bridge, 'transaction.apply', { ops: [{ op: 'set_project_ai', subtitles: writtenSubtitleSetup(next) }] }, { expectedSession: session })
       .catch((error: unknown) => {
+      if (asked !== request.current) return;
         setSent(null);
         onProblem(refusalText(error, words.hint.studio));
       });

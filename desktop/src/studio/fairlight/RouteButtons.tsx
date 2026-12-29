@@ -1,6 +1,6 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useOverlay } from '../../app/overlay';
+import { PortalMenu } from '../audio/PortalMenu';
 import type { ProcessorProps } from '../audio/useProcessor';
 import { ctrlHeld, mixerStrips, operationTargets, type MixerStrip, type Modifiers } from '../audio/mixerModel';
 import { targetOf } from '../audio/processorModel';
@@ -18,19 +18,7 @@ export function RouteButtons({ context, strip, field, onOpen }: {
   const t = useFairlightText(), [open, setOpen] = useState(false), [problem, setProblem] = useState('');
   const failure = useFailureText();
   const automation = useAutomationTouch(), recording = Boolean(automation?.enabled && automation.recording);
-  const [anchor, setAnchor] = useState({ x: 0, y: 0 });
-  const trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
-  useOverlay(open);
-  useEffect(() => {
-    if (!open)
-      return;
-    const outside = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node) && !trigger.current?.contains(event.target as Node))
-        setOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [open]);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [context.session, context.timeline.id, strip.key]);
   const gesture = useAudioGesture({
     ...context, identity: `${context.timeline.id}/${strip.key}/${field}`, locked: strip.locked, onFailure: e => setProblem(failure(e))
@@ -76,7 +64,7 @@ export function RouteButtons({ context, strip, field, onOpen }: {
         <button
           type="button"
           className="route-switch"
-          aria-label={`${t('Enable')} ${bus?.name}`}
+          aria-label={`${t('Enable')} ${bus?.name}`} title={`${t('Enable')} ${bus?.name}`}
           aria-pressed={on}
           disabled={strip.locked || !recording && automation?.enabled !== false && strip.arm !== 'off' && Boolean(strip.lanes?.[path])}
           onClick={event => apply(route.bus, 'toggle', event)}
@@ -94,7 +82,7 @@ export function RouteButtons({ context, strip, field, onOpen }: {
         <button
           type="button"
           className="route-remove"
-          aria-label={`${t('Remove')} ${bus?.name}`}
+          aria-label={`${t('Remove')} ${bus?.name}`} title={`${t('Remove')} ${bus?.name}`}
           disabled={strip.locked || recording}
           onClick={event => apply(route.bus, 'remove', event)}
         >×</button>
@@ -107,21 +95,10 @@ export function RouteButtons({ context, strip, field, onOpen }: {
       aria-label={`${t(field === 'outputs' ? 'Add output' : 'Add send')} ${strip.name}`}
       disabled={strip.locked || recording || routes.length >= 10 || field === 'sends' && (context.timeline.buses?.length ?? 0) < 2}
       title={field === 'sends' && (context.timeline.buses?.length ?? 0) < 2 ? t('Add another bus before creating a send.') : undefined}
-      onClick={event => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        setAnchor({ x: Math.max(4, Math.min(window.innerWidth - 180, rect.left)), y: Math.max(4, Math.min(window.innerHeight - 260, rect.bottom)) });
-        setOpen(!open);
-      }}
+      aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}
     >+</button>
 
-    {open && createPortal(<div
-      ref={menu}
-      className="route-menu"
-      role="menu"
-      style={{ left: anchor.x, top: anchor.y }}
-      aria-label={t(field === 'outputs' ? 'Outputs' : 'Sends')}
-    >
-
+    {open && <PortalMenu anchor={trigger} label={t(field === 'outputs' ? 'Outputs' : 'Sends')} onClose={() => setOpen(false)}>
       {choices.map(({ bus, assigned, reason }) => <button
         key={bus.id}
         type="button"
@@ -138,8 +115,8 @@ export function RouteButtons({ context, strip, field, onOpen }: {
       >
         {bus.name}
       </button>)}
-    </div>, document.body)}
+    </PortalMenu>}
 
-    {problem && <span role="alert">{problem}</span>}
+    {problem && <AudioProblem message={problem} />}
   </div>;
 }

@@ -35,7 +35,13 @@ export class RpcClient {
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: (value) => resolve(value as T), reject });
       try {
-        this.transport.send({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
+        const message = { jsonrpc: '2.0' as const, id, method, ...(params === undefined ? {} : { params }) };
+        // The server cannot correlate an oversized JSONL frame with its request.
+        const serialized = JSON.stringify(message);
+        if (serialized.length > 4 * 1024 * 1024 && new TextEncoder().encode(serialized).length + 1 > 16 * 1024 * 1024) {
+          throw new Error('Request exceeds 16 MiB. Shorten the message or send the content as a file.');
+        }
+        this.transport.send(message);
       } catch (error) {
         this.pending.delete(id);
         reject(error instanceof Error ? error : new Error(String(error)));

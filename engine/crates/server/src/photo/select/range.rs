@@ -77,6 +77,38 @@ pub(super) fn keyed(
     Ok(keyed)
 }
 
+pub(super) fn preview(
+    drawer: &mut Drawer,
+    project: &Project,
+    photo: &str,
+    qualifier: &Qualifier,
+    scale: f64,
+) -> Result<Plane<u8>, Fault> {
+    let keyed = keyed(project, photo, qualifier)?;
+    let drawn = drawer.draw(
+        &keyed,
+        &Request {
+            output: Output::Graded,
+            quality: draw::Quality::Draft,
+            showing: Showing::Look(NodeLook {
+                node: NODE.to_owned(),
+                show: Show::Matte,
+            }),
+            ..Request::whole(photo, scale)
+        },
+    )?;
+    let (width, height) = drawn.target.size();
+    let pixels = drawn
+        .target
+        .read_floats()
+        .map_err(|e| drawing(&e.to_string()))?;
+    let mut mask = Plane::new(width, height, 0_u8);
+    for (value, pixel) in mask.data.iter_mut().zip(pixels.as_chunks::<4>().0) {
+        *value = unit_byte(pixel[0]);
+    }
+    Ok(mask)
+}
+
 /// The key of `qualifier` on the current version of `photo`, over its picture (`placement`):
 /// drawn at the size of the output, in tiles of [`geometry::TILE`] pixels at most, its key as
 /// bytes, then taken back to the picture.

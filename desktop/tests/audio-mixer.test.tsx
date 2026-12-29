@@ -38,17 +38,17 @@ it('uses taper pixels without jumping on the slot, Shift fine precision, wheel s
   act(() => vi.advanceTimersByTime(500));
   fireEvent.wheel(knob, { deltaY: 1, shiftKey: true }); expect(change).toHaveBeenLastCalledWith(-.1);
   act(() => vi.advanceTimersByTime(500));
-  fireEvent.doubleClick(screen.getByRole('button', { name: 'Gain value' }));
+  fireEvent.doubleClick(screen.getByRole('button', { name: 'Gain · Fader value' }));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '-7.2' } }); fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
   expect(change).toHaveBeenLastCalledWith(-7.2);
 });
 it('shows engine meter positions, null silence and disabled state without simulated motion', () => {
   const view = render(<Meter label="Signal" channels={2} values={[{ bar: -18, peak: -4, bar_position: .73, peak_position: .91 }]} />);
   expect(screen.getAllByRole('meter')).toHaveLength(2);
-  expect(document.querySelector('.audio-meter-bar')?.getAttribute('style')).toContain('73%');
+  expect(document.querySelector('.audio-meter-bar')?.getAttribute('style')).toContain('clip-path: inset(27% 0 0)');
   expect(document.querySelector('.audio-meter-peak')?.getAttribute('style')).toContain('91%');
   view.rerender(<Meter label="Signal" channels={2} disabled values={[{ bar: -18, peak: -4, bar_position: .73, peak_position: .91 }]} />);
-  expect(document.querySelector('.audio-meter-bar')?.getAttribute('style')).toContain('0%');
+  expect(document.querySelector('.audio-meter-bar')?.getAttribute('style')).toContain('clip-path: inset(100% 0 0)');
   expect(document.querySelector('.audio-meter-peak')).toBeNull();
 });
 it('previews a real transaction, restores every group member on Escape and shares one undo gesture', async () => {
@@ -188,7 +188,7 @@ it.each([en, zhCN, ja])('translates active strip controls and automation explana
 it('keeps Alt modifiers for a typed value and releases a lost pointer capture', () => {
   const start = vi.fn(() => true), commit = vi.fn(), cancel = vi.fn();
   render(<Fader label="Gain" value={0} onStart={start} onChange={() => {}} onEnd={() => {}} onCancel={cancel} onCommit={commit} />);
-  fireEvent.doubleClick(screen.getByRole('button', { name: 'Gain value' }), { altKey: true, ctrlKey: true });
+  fireEvent.doubleClick(screen.getByRole('button', { name: 'Gain · Fader value' }), { altKey: true, ctrlKey: true });
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '3' } }); fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
   expect(commit).toHaveBeenCalledWith(3, { altKey: true, ctrlKey: true, shiftKey: false });
   const cap = screen.getByRole('slider'); fireEvent.pointerDown(cap, pointer(30)); fireEvent.lostPointerCapture(cap);
@@ -284,7 +284,7 @@ it('queues the wheel-to-drag final value behind an in-flight preview without end
 it('saves the value written in the fader\'s box as the box is left, and nothing more after Escape or Enter', () => {
   const commit = vi.fn();
   render(<Fader label="Gain" value={0} onStart={() => true} onChange={() => {}} onEnd={() => {}} onCancel={() => {}} onCommit={commit} />);
-  const open = () => { fireEvent.doubleClick(screen.getByRole('button', { name: 'Gain value' })); return screen.getByRole('textbox'); };
+  const open = () => { fireEvent.doubleClick(screen.getByRole('button', { name: 'Gain · Fader value' })); return screen.getByRole('textbox'); };
   let box = open();
   fireEvent.change(box, { target: { value: '-4' } });
   fireEvent.blur(box);

@@ -1,3 +1,5 @@
+import { pageState, usePageState } from '../pageState';
+import { namesOf, numberedName } from '../photo/layers/layers';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   ArrowLeft, ArrowRight, ClipboardPaste, Copy, ImageDown, ImageMinus, Keyboard, LayoutGrid, Palette, RefreshCw, RotateCcw, X,
@@ -34,6 +36,7 @@ import { LightBox } from '../photo/LightBox';
 import { PhotoInspector, type InspectorTab } from '../photo/PhotoInspector';
 import { PhotoImport } from '../photo/PhotoImport';
 import { PhotoThumbnails, StillPictures } from '../photo/PhotoPicture';
+import { useViewerInput } from '../color/useViewerInput';
 import { PhotoViewer, type Comparing, type ShownPhoto } from '../photo/PhotoViewer';
 import { PresetsPanel } from '../photo/PresetsPanel';
 import { layerRefusals } from '../photo/layers/layers';
@@ -55,7 +58,7 @@ import { usePhotoTool } from '../photo/tools/usePhotoTool';
 import '../photo/photo.css';
 
 /**
- * How high the engine draws the thumbnails of photos: of the filmstrip, of the LightBox, and of the viewer where it has no view
+ * How high the engine draws the thumbnails of photos: of the videostrip, of the LightBox, and of the viewer where it has no view
  * (the most that `photo.thumbnail` draws); and the stills of their files where it cannot draw them (`media.thumbnail` draws 270 at
  * the most).
  */
@@ -115,11 +118,11 @@ interface Props {
 /**
  * The Photo page, laid out as the Photo page of DaVinci Resolve 21 (the author's choice, Q1): the albums and the stills of the
  * project at the left, the viewer in the middle, which the LightBox replaces, the inspector with its tabs Raw, Photo, Beauty,
- * Effects and File at the right, and the filmstrip of the album at the foot, in the place of a timeline.
+ * Effects and File at the right, and the videostrip of the album at the foot, in the place of a timeline.
  *
  * What it changes goes through the operations of photos (`photos.ts`), each gesture one transaction, so the one undo of the
  * engine takes it back. The engine draws the photos: the current one on the timeline monitor in place of its timeline
- * (`viewer.photo`), given back as the page is left, and the thumbnails of the filmstrip and the LightBox (`photo.thumbnail`).
+ * (`viewer.photo`), given back as the page is left, and the thumbnails of the videostrip and the LightBox (`photo.thumbnail`).
  * Photos are imported from Apple Photos or a folder by the shell (`PhotoImport`). The keys are those of Lightroom's Library
  * (`photoKey`). The crop tool (R) crops and straightens the current photo on the viewer (`useCropTool`), and `\` compares it with
  * its own file or another version, side by side or split (`viewer.photo` `compare`). The settings of the current photo are copied
@@ -146,13 +149,14 @@ function PhotoSession({
   const keysHint = useId();
   const keysSaid = said.keys(shortcutOf('Alt'), shortcutOf('Ctrl+Shift+C'), shortcutOf('Ctrl+Shift+V'), shortcutOf('Ctrl+Shift+S'), shortcutOf('Ctrl+Shift+E'));
   const root = useRef<HTMLDivElement>(null);
-  const [album, setAlbum] = useState<string | null>(null);
-  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
-  const [lightbox, setLightbox] = useState(false);
-  const [filter, setFilter] = useState<LightBoxFilter>(NO_FILTER);
-  const [tab, setTab] = useState<InspectorTab>('file');
+  const keptPhoto = pageState(bridge, session, 'photo');
+  const [album, setAlbum] = usePageState<string | null>(keptPhoto, 'album', null);
+  const [selection, setSelection] = usePageState<Selection>(keptPhoto, 'selection', EMPTY_SELECTION);
+  const [lightbox, setLightbox] = usePageState(keptPhoto, 'lightbox', false);
+  const [filter, setFilter] = usePageState<LightBoxFilter>(keptPhoto, 'filter', NO_FILTER);
+  const [tab, setTab] = usePageState<InspectorTab>(keptPhoto, 'tab', 'file');
   // What the left of the page shows: the albums and the stills, the presets, or the layers.
-  const [side, setSide] = useState<Side>('albums');
+  const [side, setSide] = usePageState<Side>(keptPhoto, 'side', 'albums');
   // The preset that the pointer rests on in the Presets panel, which the viewer shows on the photo meanwhile.
   const [trying, setTrying] = useState<string | null>(null);
   // What is said of the last import, until it is put away; the photos that removing from the project asks about.
@@ -187,11 +191,11 @@ function PhotoSession({
     : (photo: string, given: string | null, layer?: string) => openInColor(photo, given ?? shownAlbum, layer)), [openInColor, shownAlbum]);
   const inAlbum = useMemo(() => photosOf(photos, albums, shownAlbum), [photos, albums, shownAlbum]);
   const inLightBox = useMemo(() => inAlbum.filter(photo => passes(photo, filter)), [inAlbum, filter]);
-  // The photos that the keys go along: those of the LightBox where it is shown, else those of the filmstrip.
+  // The photos that the keys go along: those of the LightBox where it is shown, else those of the videostrip.
   const shownIds = useMemo(() => (lightbox ? inLightBox : inAlbum).map(photo => photo.id), [lightbox, inLightBox, inAlbum]);
-  const albumIds = useMemo(() => new Set(inAlbum.map(photo => photo.id)), [inAlbum]);
-  const chosenIds = selection.ids.filter(id => albumIds.has(id));
-  const chosenSet = new Set(chosenIds);
+  const albumIds = useMemo(() => new Set(shownIds), [shownIds]);
+  const chosenIds = useMemo(() => selection.ids.filter(id => albumIds.has(id)), [selection.ids, albumIds]);
+  const chosenSet = useMemo(() => new Set(chosenIds), [chosenIds]);
   // The current photo: the one clicked last, while it is chosen or nothing is; else the last one chosen.
   const current = selection.focus !== null && albumIds.has(selection.focus) && (chosenIds.length === 0 || chosenIds.includes(selection.focus))
     ? selection.focus : chosenIds.at(-1) ?? null;
@@ -203,20 +207,38 @@ function PhotoSession({
   const currentLook = currentPhoto === null ? null : lookKey(currentPhoto, currentPicture, colour);
   const fallback = useMemo(() => (currentPhoto === null ? null : viewerThumbnails.request(currentPhoto, currentPicture)), [viewerThumbnails, currentLook]);
   // What the keys and the File tab change: the photos chosen, or the current one.
-  const targets = chosenIds.length > 0 ? inAlbum.filter(photo => chosenSet.has(photo.id)) : currentPhoto === null ? [] : [currentPhoto];
+  const targets = useMemo(() => chosenIds.length > 0 ? inAlbum.filter(photo => chosenSet.has(photo.id)) : currentPhoto === null ? [] : [currentPhoto], [chosenIds, chosenSet, inAlbum, currentPhoto]);
   // The layer chosen in the Layers panel, of the current version of the current photo: none where it is gone, or another photo is
   // current.
-  const [layer, setLayer] = useState<string | null>(null);
-  useEffect(() => { setLayer(null); }, [current]);
+  const [layer, setLayer] = usePageState<string | null>(keptPhoto, 'layer', null);
+  const lastPhoto = useRef(current);
+  useEffect(() => {
+    if (lastPhoto.current !== current) setLayer(null);
+    lastPhoto.current = current;
+  }, [current, setLayer]);
   const layers = (currentPhoto === null ? undefined : currentPhoto.versions[currentPhoto.version]?.layers) ?? NO_LAYERS;
   const chosenLayer = layer !== null && layers.some(each => each.id === layer) ? layer : null;
 
-  // An album opened, or the photo shown gone: the first photo of the album is chosen.
+  const previousStrip = useRef({ album: shownAlbum, ids: shownIds, current });
+  const returnToCard = useRef(false);
   useEffect(() => {
-    if (current !== null || inAlbum.length === 0) return;
-    const first = inAlbum[0].id;
-    setSelection({ ids: [first], focus: first, anchor: first });
-  }, [current, inAlbum]);
+    const previous = previousStrip.current;
+    previousStrip.current = { album: shownAlbum, ids: shownIds, current };
+    if (current !== null) {
+      if (chosenIds.length !== selection.ids.length || current !== selection.focus) {
+        setSelection({ ids: chosenIds, focus: current, anchor: current });
+      }
+      return;
+    }
+    if (!shownIds.length) {
+      returnToCard.current = false;
+      if (selection.ids.length || selection.focus !== null) setSelection(EMPTY_SELECTION);
+      return;
+    }
+    const index = previous.album === shownAlbum && previous.current !== null ? previous.ids.indexOf(previous.current) : 0;
+    const next = shownIds[Math.min(shownIds.length - 1, Math.max(0, index))];
+    setSelection({ ids: [next], focus: next, anchor: next });
+  }, [current, shownAlbum, shownIds, selection]);
 
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -271,7 +293,7 @@ function PhotoSession({
   useEffect(() => { if (compareKey !== '') viewport({ mode: 'fit' }); }, [compareKey !== '']);
   // Whether the picture shown is a draft, the LUTs that it lacks, and whether pixels of its layers cannot be read: asked again as
   // the project changes, and once the sharp picture has followed.
-  const [status, setStatus] = useState<{ photo: string; draft: boolean; missing: MissingLut[]; missingPixels: boolean } | null>(null);
+  const [status, setStatus] = useState<{ photo: string; draft: boolean; missing: MissingLut[]; missingPixels: boolean; error?: string | undefined } | null>(null);
   useEffect(() => {
     if (shown.state === 'shown') {
       setStatus({
@@ -285,7 +307,7 @@ function PhotoSession({
     let over = false;
     const ask = () => callEngine(bridge, 'viewer.photo', {}, { expectedSession: session }).then((answer) => {
       if (!over && live.current && answer.photo === shownPhoto) {
-        setStatus({ photo: shownPhoto, draft: answer.draft === true, missing: answer.missing_luts ?? [], missingPixels: answer.missing_pixels === true });
+        setStatus({ photo: shownPhoto, draft: answer.draft === true, missing: answer.missing_luts ?? [], missingPixels: answer.missing_pixels === true, error: answer.error });
       }
     }, () => {});
     void ask();
@@ -300,6 +322,10 @@ function PhotoSession({
     // A change that changes nothing, as a key pressed again before the copy was told of the first, is no problem.
     if (data?.reason === 'empty') return;
     const { words: catalogue, onProblem: say } = told.current;
+    if (data?.reason === 'empty_layer') {
+      say(catalogue.hint.studio.photoJobs['The selection contains no pixels on this layer.'], failure);
+      return;
+    }
     say(refusalOf(failure, catalogue.hint.studio, photoRefusals(catalogue)).text, failure);
   }, []);
   /** Send the operations of one gesture, as one transaction: what the engine did, or null where it refused. */
@@ -323,8 +349,26 @@ function PhotoSession({
   const jobs = useJobs({ bridge, session, onFailure: refused });
   const toolWords = words.label.studio.photoTools;
   const bindable = native && !lightbox && !croppingNow && compare === null && shown.state === 'shown' && shown.photo === current;
+  const adding = useRef<{ photo: string; before: Set<string> } | null>(null);
+  useEffect(() => {
+    const pending = adding.current;
+    if (!pending || current !== pending.photo) { adding.current = null; return; }
+    const made = layers.find(layer => layer.content.kind === 'pixel' && !pending.before.has(layer.id));
+    if (made) { adding.current = null; setLayer(made.id); setSide('layers'); }
+  }, [layers, current, setLayer, setSide]);
   const tool = usePhotoTool({
-    bridge, session, photo: current, enabled: bindable, layers, layer: chosenLayer, words: toolWords, jobs, onApply: apply, onFailure: refused,
+    bridge, session, photo: current, enabled: bindable, layers, layer: chosenLayer, words: toolWords, jobs, onFailure: refused,
+    onApply: async ops => {
+      const op = ops[0];
+      if (ops.length !== 1 || op.op !== 'add_layer') return apply(ops);
+      if (op.photo !== current) return false;
+      const labels = words.label.studio.photoLayers;
+      const name = op.layer.name || numberedName(labels.Layer, namesOf(layers, labels));
+      adding.current = { photo: op.photo, before: new Set(layers.map(layer => layer.id)) };
+      const ok = await apply([{ ...op, layer: { ...op.layer, id: '', name } }]);
+      if (!ok) adding.current = null;
+      return ok;
+    },
     // Copy Merged by its key while a tool is bound (Ctrl+Shift+C), as by the Select menu: into the page's clipboard of layers.
     onCopied: (copied, from) => {
       const source = photos.find(each => each.id === from);
@@ -342,6 +386,15 @@ function PhotoSession({
   // Select ▸ Color Range, above the view where the crop panel goes, while the photo is shown as it is (its picker samples it there);
   // and a job that lacks the model it needs opens the AI models of the settings.
   const [ranging, setRanging] = useState(false);
+  const viewer = useRef<HTMLElement>(null);
+  // A bound photo tool owns native pointer events until it is dismissed. Navigation
+  // takes them only when the viewer is free, just as it does when grading a photo.
+  useViewerInput({
+    bridge, session, native, viewer, photo: current, timeline: null, loaded: bindable && !tool.chosen && !ranging,
+    observeViewport: false, pointerHandoff: (bindable && !!tool.chosen && !tool.needsLayer) || ranging || croppingNow,
+    tool: 'none', selection: null, intention: 0, onMenu: () => {}, onWindowState: () => {},
+    comparison: { splitting: false, pointerCursor: null, handlePointer: () => {}, resetPointer: () => {} },
+  });
   useEffect(() => { if (!tool.available) setRanging(false); }, [tool.available]);
   useModelPrompt(jobs.jobs, onOpenSettings);
   const rangePanel = ranging && currentPhoto !== null ? <ColorRangeDialog bridge={bridge} session={session} photo={currentPhoto} control={tool}
@@ -392,6 +445,7 @@ function PhotoSession({
 
   const remove = (ids: readonly string[]) => {
     if (ids.length === 0) return;
+    returnToCard.current = Boolean(document.activeElement?.closest('.photo-card'));
     if (shownAlbum !== null) send([takePhotos(shownAlbum, ids)]);
     else setRemoving([...ids]);
   };
@@ -402,8 +456,12 @@ function PhotoSession({
     // The key is the page's wherever it is pressed: Alt+← would otherwise go back in a browser.
     return true;
   };
-  const canMove = (to: AlbumOrder) => shownAlbumOf !== null && moveWithin(shownAlbumOf, targets.map(photo => photo.id), to) !== null;
-  // Photos dropped on the filmstrip of an album: moved there, or put in there where it does not hold them.
+  const canMove = useMemo(() => {
+    const ids = targets.map(photo => photo.id);
+    return { earlier: !!shownAlbumOf && moveWithin(shownAlbumOf, ids, 'earlier') !== null,
+      later: !!shownAlbumOf && moveWithin(shownAlbumOf, ids, 'later') !== null };
+  }, [shownAlbumOf, targets]);
+  // Photos dropped on the videostrip of an album: moved there, or put in there where it does not hold them.
   const dropOnStrip = (ids: string[], before: string | null) => {
     if (shownAlbumOf === null) return;
     const known = new Set(photos.map(photo => photo.id));
@@ -445,17 +503,42 @@ function PhotoSession({
   };
 
   // The keys, read at each press with what is shown then.
+  const chosenForRemoval = useRef(false);
+  chosenForRemoval.current = chosenIds.length > 0;
+  // Rating keys can arrive before the previous project notification. Compare with the pending
+  // settings, keeping them until the project copy catches up with the transaction's revision.
+  const marks = useRef(new Map<string, { value: Pick<Photo, 'rating' | 'flag' | 'label'>; until: number }>());
+  useEffect(() => {
+    for (const [id, mark] of marks.current) if (revision >= mark.until) marks.current.delete(id);
+  }, [revision]);
   const run = useRef<(command: PhotoCommand) => boolean>(() => false);
   run.current = (command) => {
-    const set = (ops: Op[]) => {
-      if (targets.length === 0) return false;
-      send(ops);
+    const currentTargets = targets.map(photo => ({ ...photo, ...marks.current.get(photo.id)?.value }));
+    const set = (settings: Parameters<typeof settingOps>[1]) => {
+      if (!currentTargets.length) return false;
+      const ops = settingOps(currentTargets, settings);
+      if (!ops.length) return true;
+      const issued = currentTargets.map(photo => {
+        const mark = { until: Infinity, value: {
+          rating: settings.rating ?? photo.rating, flag: settings.flag ?? photo.flag,
+          label: settings.label === undefined ? photo.label : settings.label,
+        } };
+        marks.current.set(photo.id, mark);
+        return { id: photo.id, mark };
+      });
+      void edit(ops).then(answer => {
+        for (const { id, mark } of issued) {
+          if (marks.current.get(id) !== mark) continue;
+          if (answer) mark.until = answer.revision;
+          else marks.current.delete(id);
+        }
+      });
       return true;
     };
     switch (command.kind) {
-      case 'rating': return set(settingOps(targets, { rating: command.rating }));
-      case 'flag': return set(settingOps(targets, { flag: command.flag }));
-      case 'label': return set(settingOps(targets, { label: toggledLabel(targets, command.label) }));
+      case 'rating': return set({ rating: command.rating });
+      case 'flag': return set({ flag: command.flag });
+      case 'label': return set({ label: toggledLabel(currentTargets, command.label) });
       case 'step':
       case 'end': {
         const ids = shownIds;
@@ -524,6 +607,11 @@ function PhotoSession({
       if (!editingAllowed(event.target, key)) return;
       // The keys that a tool bound on the photo takes are its own: the page's yield to them.
       const command = photoKey(key, each => toolTakes.current(event.target, each));
+      if (command?.kind === 'remove') {
+        // A photo can be removed by the keys only from an explicit choice in its list.
+        if (event.repeat || !(event.target instanceof Element)
+          || !event.target.closest('.photo-strip-list, .photo-grid') || !chosenForRemoval.current) return;
+      }
       if (command !== null && run.current(command)) event.preventDefault();
     };
     window.addEventListener('keydown', down);
@@ -532,7 +620,10 @@ function PhotoSession({
   // Where the keyboard is on a photo, it goes with the current one as the keys move it.
   useEffect(() => {
     const active = document.activeElement;
-    if (current === null || !(active instanceof HTMLElement) || !active.matches('.photo-card')) return;
+    if (current === null || !(active instanceof HTMLElement)) return;
+    const removed = returnToCard.current && active === document.body;
+    returnToCard.current = false;
+    if (!removed && !active.matches('.photo-card')) return;
     root.current?.querySelector<HTMLElement>(`${lightbox ? '.photo-grid' : '.photo-strip-list'} [data-photo="${current}"]`)?.focus();
   }, [current, lightbox]);
 
@@ -544,18 +635,33 @@ function PhotoSession({
   // While the photo is edited (the viewer shows it, the crop tool is off), the tool bar at the left of the view and the options of
   // the tool above it, with why the tool was refused or let go, or that it needs a layer.
   const editing = !lightbox && currentPhoto !== null && !croppingNow;
-  const toolNote = tool.stopped !== null ? words.hint.studio.photoJobs[reasonHint(tool.stopped.reason)]
-    : tool.needsLayer ? words.hint.studio.photoTools['Choose a layer in the Layers panel for this tool.'] : null;
+  const selecting = currentPhoto?.versions[currentPhoto.version]?.selection !== undefined;
+  const toolNote = compare !== null ? words.hint.studio.photoJobs['Exit comparison to use editing tools.']
+    : tool.stopped !== null ? words.hint.studio.photoJobs[reasonHint(tool.stopped.reason)].replace('{key}', shortcutOf('Alt'))
+    : selecting && tool.chosen?.kind === 'move' ? words.hint.studio.photoJobs['Move affects the entire layer, including pixels outside the selection.']
+    : selecting && tool.chosen?.kind === 'patch' ? words.hint.studio.photoJobs['Draw a new patch outline. The current selection is ignored.']
+    : tool.needsLayer && layers.length === 0 ? words.label.studio.addPixelsFirst
+      : tool.needsLayer ? words.hint.studio.photoTools['Choose a layer in the Layers panel for this tool.'] : null;
+  useEffect(() => bridge.onEvent(event => {
+    if (event.kind !== 'notification' || event.session !== session || event.method !== 'view.pointer') return;
+    const pointer = event.params as { monitor?: string; kind?: string };
+    if (pointer.monitor === 'timeline' && pointer.kind === 'down' && !lightbox) viewer.current?.focus({ preventScroll: true });
+  }), [bridge, session, lightbox]);
   const toolBar = editing ? <ToolBar tool={tool.chosen?.kind ?? null} onTool={kind => tool.pick(kind)} disabled={!tool.available} /> : null;
   const toolOptions = editing ? <>
     <ToolOptions tool={tool.chosen?.kind ?? null} options={tool.chosen?.options ?? null} onOptions={tool.setOptions}
       onAction={(action) => { void tool.action(action); }} control={tool} jobs={jobs} />
-    {toolNote !== null && <p className="caption photo-tool-note" role="status" data-test="tool-note">{toolNote}</p>}
+    {(tool.chosen || toolNote !== null) && <div className="caption photo-tool-note" role="status">
+      {toolNote !== null && <span data-test="tool-note" title={tool.stopped?.message}>{toolNote}
+        {tool.stopped?.message && ['layer_hidden', 'layer_locked'].includes(tool.stopped.reason) &&
+          <span lang="en"> · {tool.stopped.message}</span>}
+      </span>}
+    </div>}
   </> : null;
   const empty = photos.length === 0 ? said.noPhotos : shownAlbum !== null && inAlbum.length === 0 ? said.emptyAlbum : said.noPhoto;
   const settingsLabels = labels.settings;
   const removeWords = shownAlbum !== null ? labels.removeFromAlbum : labels.removePhotos;
-  return <div ref={root} className="studio-body photo-page" data-test="photo-page" data-lightbox={lightbox || undefined}>
+  return <div ref={root} onChange={event => { if (event.target instanceof HTMLSelectElement && event.target.matches(':focus:not(:focus-visible)')) event.target.blur(); }} className="studio-body photo-page"  data-test="photo-page" data-lightbox={lightbox || undefined}>
     <div className="photo-bar">
       <button type="button" className="photo-tool" aria-pressed={lightbox} title={`${labels.lightbox} (G)`} onClick={() => setLightbox(on => !on)}
         data-test="lightbox-toggle">
@@ -594,11 +700,11 @@ function PhotoSession({
         title={`${labels.export.open} (${shortcutOf('Ctrl+Shift+E')})`} onClick={() => run.current({ kind: 'export' })} data-test="export-open">
         <ImageDown size={14} aria-hidden="true" /><span>{labels.export.open}</span>
       </button>}
-      <button type="button" className="photo-tool" disabled={!canMove('earlier')} aria-label={labels.moveEarlier}
+      <button type="button" className="photo-tool" disabled={!canMove.earlier} aria-label={labels.moveEarlier}
         title={`${labels.moveEarlier} (${shortcutOf('Alt+←')})`} onClick={() => reorder('earlier')} data-test="move-earlier">
         <ArrowLeft size={14} aria-hidden="true" />
       </button>
-      <button type="button" className="photo-tool" disabled={!canMove('later')} aria-label={labels.moveLater}
+      <button type="button" className="photo-tool" disabled={!canMove.later} aria-label={labels.moveLater}
         title={`${labels.moveLater} (${shortcutOf('Alt+→')})`} onClick={() => reorder('later')} data-test="move-later">
         <ArrowRight size={14} aria-hidden="true" />
       </button>
@@ -641,7 +747,7 @@ function PhotoSession({
             selected={chosenLayer} onSelected={setLayer} onEdit={send} onApply={apply} onProblem={refused} tool={tool} jobs={jobs} />}
       </div>
     </div>
-    <section className="photo-center" aria-label={lightbox ? labels.lightbox : labels.viewer}>
+    <section ref={viewer} tabIndex={-1} className="photo-center" aria-label={lightbox ? labels.lightbox : labels.viewer}>
       {lightbox
         ? <LightBox photos={inLightBox} total={inAlbum.length} empty={photos.length === 0 ? said.noPhotos : said.emptyAlbum} media={mediaById}
           thumbnails={lightboxThumbnails} chosen={chosenSet} current={current} session={session} filter={filter} onFilter={setFilter} dragged={dragged}
@@ -670,7 +776,7 @@ function PhotoSession({
       <button type="button" className="btn" onClick={() => setRemoving(null)} data-first>{words.label.cancel}</button>
       <button type="button" className="btn btn-bad" onClick={confirmRemove} data-test="confirm-remove">{labels.removeConfirm}</button>
     </>}>
-      <p data-test="confirm-remove-words">{said.removePhotos}</p>
+      <p data-test="confirm-remove-words">{said.removePhotos} ({removing.length})</p>
     </Sheet>}
   </div>;
 }

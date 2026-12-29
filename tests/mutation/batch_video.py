@@ -266,8 +266,9 @@ _ENGINE = (
     mutant(
         "a revision read from another engine is taken",
         ENGINE,
-        "\n        if session is not None and session != self._session:",
-        "\n        if False:",
+        'params["gesture"] = dict(gesture)\n        wire = await self._ensure()\n'
+        "        if session is not None and session != self._session:",
+        'params["gesture"] = dict(gesture)\n        wire = await self._ensure()\n        if False:',
     ),
     mutant(
         "a render given up on while its start is answered goes on in the engine",
@@ -367,10 +368,10 @@ _MIGRATE = (
         "    found = None\n",
     ),
     mutant(
-        "a migration that was undone is not made again",
+        "a migration that the user undid is automatically run again",
         MIGRATE,
-        "        for directory in sorted({*found, *undone}):",
-        "        for directory in sorted(found):",
+        '        or (not marked and (directory / "migrated.json").exists())\n',
+        "",
     ),
     mutant(
         "a refused migration leaves a note that a later timeline is taken for",
@@ -423,8 +424,8 @@ _VIDEO_PLUGIN = (
     mutant(
         "the tools are given whatever the config says",
         VIDEO_PLUGIN,
-        "    if not config.enabled:\n        return",
-        "    if False:\n        return",
+        "    if not config.enabled:\n",
+        "    if False:\n",
     ),
     mutant(
         "a source is read without asking the file seam",
@@ -497,8 +498,8 @@ _VIDEO_COMMAND = (
     mutant(
         "a command that answers in JSON says where it runs in words",
         VIDEO_COMMAND,
-        'json.dumps({"error": missing})\n            if getattr(args, "json", False)',
-        'json.dumps({"error": missing})\n            if False',
+        "        _failed(args, say, missing)\n",
+        "        say(missing)\n",
     ),
 )
 
@@ -714,8 +715,8 @@ _WORKTREES = (
     mutant(
         "a merge that conflicts is left half done",
         WORKTREES,
-        '            _tried(git, top, "merge", "--abort")\n',
-        "",
+        '            aborted = _tried(git, top, "merge", "--abort")[0]\n',
+        "            aborted = True\n",
     ),
     mutant(
         "what was not committed is left out of a merge",

@@ -247,7 +247,9 @@ impl LaneScale {
             Self::Linear => from + (to - from) * share,
             Self::Log => {
                 let (low, high) = (from.ln(), to.ln());
-                (low + (high - low) * share).exp()
+                (low + (high - low) * share)
+                    .exp()
+                    .clamp(from.min(to), from.max(to))
             }
         }
     }

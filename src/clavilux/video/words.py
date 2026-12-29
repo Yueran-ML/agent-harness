@@ -294,7 +294,8 @@ def corrected(directory: Path, digest: str, sentence: int, wrong: str, right: st
         said = line_of([(transcript.text(index), False) for index in range(first, last)])
         raise WordsError(
             f'"{wrong}" is {"not" if not found else "more than once"} a word of sentence '
-            f'{sentence}, which says "{said}"'
+            f'{sentence}, which says "{said}". Use one token at a time. For engine '
+            "transcripts, use video_transcript_edit with kind replace or numbered text edits."
         )
     changed = words.model_copy(update={"shown": {**words.shown, found[0]: right.strip()}})
     keep_words(directory, changed)
@@ -534,7 +535,8 @@ async def engine_corrected(
         shown = line_of([(str(words[at].get("text", "")), False) for at in places])
         raise WordsError(
             f'"{wrong}" is {"not" if not found else "more than once"} a word of sentence '
-            f'{sentence}, which says "{shown}"'
+            f'{sentence}, which says "{shown}". For multi-token text use '
+            "video_transcript_edit with kind replace or numbered text edits."
         )
     change = {"kind": "text", "word": found[0], "text": right.strip()}
     step = await engine.transcript_edit(media, [change], revision=revision, session=session)

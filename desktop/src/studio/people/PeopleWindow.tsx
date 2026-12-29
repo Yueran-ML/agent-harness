@@ -1,3 +1,4 @@
+import { ModelSetup } from '../ai/ModelSetup';
 /**
  * The People Management window (spec of the video AI round, §13.2 and §17.6; Reference Manual 20, pp. 415–417), opened by
  * Workspace > People and once Analyze clips for people is done:
@@ -16,7 +17,7 @@
  * The faces never leave the project's folder (research Q5): the window shows them, and keeps their pictures while it is open.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { Download, Hand, ScanFace, UserPlus, Users, UserX } from 'lucide-react';
+import { Hand, ScanFace, UserPlus, Users, UserX } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { PeopleLabel } from '../../messages/people';
@@ -49,35 +50,37 @@ const NONE: ReadonlySet<string> = new Set();
 type Labels = Readonly<Record<PeopleLabel, string>>;
 
 /** The people of the project as `people.list` tells them: asked at each revision and again after the window changed them. */
-function usePeople(ctx: AiContext): { listed: Listed; failed: boolean; again: () => void } {
+function usePeople(ctx: AiContext): { listed: Listed; loading: boolean; failed: boolean; again: () => void } {
   const { bridge, session, revision } = ctx;
+  const [loading, setLoading] = useState(true);
   const [listed, setListed] = useState<Listed>(NO_ONE);
   const [failed, setFailed] = useState(false);
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     let gone = false;
+    setLoading(true);
     callEngine(bridge, 'people.list', {}, { expectedSession: session }).then((answer) => {
       if (gone) return;
       const told: PeopleAnswered = answer;
       setListed(listedOf(told));
       setFailed(false);
-    }, () => { if (!gone) setFailed(true); });
+    }, () => { if (!gone) setFailed(true); }).finally(() => { if (!gone) setLoading(false); });
     return () => { gone = true; };
   }, [bridge, session, revision, asked]);
   const again = useCallback(() => setAsked(count => count + 1), []);
-  return { listed, failed, again };
+  return { listed, loading, failed, again };
 }
 
 /** Whether a model that finds or tells faces apart is listed and is not there (`ai.models`, read once a window). */
-function useFaceModelsMissing(ctx: AiContext): boolean {
+function useFaceModelsMissing(ctx: AiContext): string[] {
   const { bridge, session } = ctx;
-  const [missing, setMissing] = useState(false);
+  const [missing, setMissing] = useState<string[]>([]);
   useEffect(() => {
     let gone = false;
     callEngine(bridge, 'ai.models', {}, { expectedSession: session }).then((listed) => {
       if (gone) return;
       const models = Array.isArray(listed?.models) ? listed.models : [];
-      setMissing(models.some(model => FACE_MODELS.includes(model.id) && !PRESENT.has(model.state)));
+      setMissing(models.filter(model => FACE_MODELS.includes(model.id) && !PRESENT.has(model.state)).map(model => model.id));
     }, () => { /* Without the list, nothing is said of the models. */ });
     return () => { gone = true; };
   }, [bridge, session]);
@@ -115,14 +118,22 @@ function NameField({ value, placeholder, label, onCommit, test }: {
 
 /** The picture of a face, asked of the engine; the mark of a face while it comes, or where it could not be made. */
 function FaceImage({ cache, face, label }: { cache: FaceCache; face: FaceShown | null; label: string }) {
-  const { image, failed } = useFace(cache, face);
-  return <span className="people-face" data-failed={failed || undefined}>
+  const ref = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver !== 'function');
+  useEffect(() => {
+    if (!ref.current || typeof IntersectionObserver !== 'function') return;
+    const observer = new IntersectionObserver(entries => setVisible(!!entries[0]?.isIntersecting), { rootMargin: '60px' });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  const { image, failed } = useFace(cache, visible ? face : null);
+  return <span ref={ref} className="people-face" data-failed={failed || undefined}>
     {image !== null ? <img src={image} alt={label} draggable={false} /> : <ScanFace size={28} aria-hidden="true" />}
   </span>;
 }
 
 /** What a part of the window that takes faces dropped on it is given: the handlers of a drag over it and of a drop. */
-interface DropProps { onDragOver: (event: DragEvent) => void; onDrop: (event: DragEvent) => void }
+interface DropProps { onDragLeave: (event: DragEvent) => void; onDragOver: (event: DragEvent) => void; onDrop: (event: DragEvent) => void }
 
 /** A person's cell of People: their face, their name and role to write, and how many faces are theirs. */
 function PersonCard({ person, cache, labels, drop, onShow, onName, onRole }: {
@@ -239,12 +250,15 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
 
   /** What takes faces dropped on it: given to `to`. */
   const dropOn = (to: FacesTo): DropProps => ({
+    onDragLeave: event => event.currentTarget.removeAttribute('data-dropping'),
     onDragOver: (event) => {
       if (!event.dataTransfer.types.includes(FACES_DRAG)) return;
       event.preventDefault();
+      event.currentTarget.setAttribute('data-dropping', 'true');
       event.dataTransfer.dropEffect = 'move';
     },
     onDrop: (event) => {
+      event.currentTarget.removeAttribute('data-dropping');
       if (!event.dataTransfer.types.includes(FACES_DRAG)) return;
       event.preventDefault();
       void give(draggedFaces(event.dataTransfer.getData(FACES_DRAG), session), to);
@@ -284,6 +298,7 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
   };
 
   const nothing = listed.people.length === 0 && listed.others.length === 0 && listed.unassigned === 0;
+  const titles = new Map(listed.people.map((each, i) => [each.id, each.name || labels.Unnamed + ' ' + (i + 1)]));
   const others = listed.people.filter(each => view.kind !== 'person' || each.id !== view.id);
   const mainLabel = view.kind === 'all' ? labels.People : person === null ? labels['Other People'] : nameOf(labels, person);
 
@@ -304,7 +319,8 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
     </li>
     {listed.people.map(each => <li key={each.id} role="option" aria-selected={view.kind === 'person' && view.id === each.id} className="people-bin"
       data-person={each.id} {...opens({ kind: 'person', id: each.id })} data-test="people-bin" {...dropOn({ person: each.id })}>
-      <span className="people-bin-name">{nameOf(labels, each)}</span><span className="caption">{each.tracks}</span>
+      <FaceImage cache={cache} face={each.sample} label={titles.get(each.id) ?? labels.Unnamed} />
+        <span className="people-bin-name">{titles.get(each.id)}</span><span className="caption">{each.tracks}</span>
     </li>)}
     <li role="option" aria-selected={view.kind === 'others'} className="people-bin" {...opens({ kind: 'others' })} data-test="people-bin-others"
       {...dropOn({ untag: true })}>
@@ -323,7 +339,7 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
   </>;
 
   const facesShown = <>
-    {person !== null && <div className="people-person" data-person={person.id} data-test="people-person">
+    {person !== null && <div key={person.id} className="people-person" data-person={person.id} data-test="people-person">
       <FaceImage cache={cache} face={person.sample} label={nameOf(labels, person)} />
       <NameField value={person.name} placeholder={labels.Unnamed} label={labels.Name} test="person-name"
         onCommit={typed => write(nameOps(ctx.project, person.id, typed, person.media))} />
@@ -338,7 +354,7 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
       <select className="field people-tag-as" aria-label={labels['Tag As']} value="" disabled={pickedFaces.length === 0 || busy || others.length === 0}
         onChange={(event) => { const id = event.target.value; if (id !== '') void give(pickedFaces, { person: id }); }} data-test="faces-tag-as">
         <option value="">{labels['Tag As']}</option>
-        {others.map(each => <option key={each.id} value={each.id}>{nameOf(labels, each)}</option>)}
+        {others.map(each => <option key={each.id} value={each.id}>{titles.get(each.id)} · {each.tracks}</option>)}
       </select>
     </div>
     <p className="caption">{hints['Drag faces onto a person to tag them, onto Other People to untag them, or onto New Person.']}</p>
@@ -362,11 +378,9 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
 
   return <Sheet title={labels['People Management']} wide onClose={onClose} foot={foot}>
     <div className="people-window" data-view={view.kind} data-test="people-window">
-      {missing && <p className="people-models" role="status" data-test="people-models">
+      {missing.length > 0 && <p className="people-models" role="status" data-test="people-models">
         {hints['The models that find and recognize faces are not installed.']}
-        <button type="button" className="btn btn-quiet" onClick={() => { onClose(); ctx.openSettings('ai'); }} data-test="people-download">
-          <Download size={14} aria-hidden="true" />{labels.Download}
-        </button>
+        <ModelSetup ids={missing} open={id => { onClose(); ctx.openSettings('ai', id); }} test="people-download" />
       </p>}
       {people.failed && <p className="people-problem" role="alert" data-test="people-failed">{hints['The people could not be listed.']}</p>}
       {problem !== null && <p className="people-problem" role="alert" data-test="people-problem">
@@ -374,7 +388,9 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
       </p>}
       {resetting ? <p className="people-ask" data-test="people-reset-words">
         {hints['All analyzed faces and people will be removed from the project. Undo brings them back.']}
-      </p> : nothing ? <p className="people-empty" data-test="people-empty">
+      </p> : nothing && people.loading ? <progress aria-label={labels.People} />
+          : nothing && people.failed ? <button type="button" className="btn" onClick={people.again}>{words.label.studio.retryPeople}</button>
+          : nothing ? <p className="people-empty" data-test="people-empty">
         {hints['No faces have been analyzed yet: choose media in the media pool, then Analyze clips for people in its AI Tools.']}
       </p> : <div className="people-body">
         {bins}

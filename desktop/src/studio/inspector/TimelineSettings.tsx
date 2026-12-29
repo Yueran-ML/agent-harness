@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useWords } from '../../app/locale';
 import type { Op, Rate, Timeline } from '../engine';
 import { dropsFrames, enteredStart, rateText, startTimecode, timecodeAtRate, timecodeText } from '../timecode';
@@ -40,15 +40,20 @@ export function TimelineSettings({ timeline, commit }: { timeline: Timeline; com
   const set = (change: Omit<Extract<Op, { op: 'set_timeline' }>, 'op' | 'id'>) =>
     void commit(() => [{ op: 'set_timeline', id: timeline.id, ...change }], { overrides: { out_of_source: hints.rateRefused } });
   const rateNote = useId();
+  const [custom, setCustom] = useState<string | null>(null);
   const hasClips = timeline.tracks.some(track => track.kind === 'subtitle' ? track.cues.length > 0 : track.clips.length > 0);
   const size = SIZES.find(([width, height]) => width === timeline.width && height === timeline.height);
   const rates = RATES.some(rate => rateKey(rate) === rateKey(timeline.rate)) ? RATES : [...RATES, timeline.rate];
   return <div className="inspector-panel" data-panel="timeline">
     <TextField name="name" label={labels.name} value={timeline.name} onCommit={name => set({ name: name.trim() })} />
-    <ChoiceField name="resolution" label={labels.resolution} value={size ? `${size[0]}x${size[1]}` : 'custom'}
+    <ChoiceField name="resolution" label={labels.resolution} value={size && custom !== timeline.id ? `${size[0]}x${size[1]}` : 'custom'}
       options={[...SIZES.map(([width, height]) => ({ value: `${width}x${height}`, label: `${width} × ${height}` })), { value: 'custom', label: labels.custom }]}
       onCommit={value => {
-        if (value === 'custom') return;
+        setCustom(value === 'custom' ? timeline.id : null);
+        if (value === 'custom') {
+          document.querySelector<HTMLInputElement>('[data-panel="timeline"] [data-field="width"] input')?.select();
+          return;
+        }
         const [width, height] = value.split('x').map(Number);
         set({ width, height });
       }} />
@@ -63,7 +68,7 @@ export function TimelineSettings({ timeline, commit }: { timeline: Timeline; com
         set({ rate: { num, den }, ...(timeline.start_timecode ? { start_timecode: timecodeAtRate(timeline.start_timecode, timeline.rate, { num, den }) } : {}) });
       }} />
     {hasClips && <p id={rateNote} className="caption inspector-note" data-test="rate-locked">{hints.rate}</p>}
-    <TextField name="start_timecode" label={mt('Start timecode')} value={startText}
+    <TextField name="start_timecode" label={mt('Start timecode')} value={startText} validate={text => enteredStart(text, timeline.rate, start.drop_frame) ? null : words.label.studio.invalidStudioStart}
       onCommit={text => { const read = enteredStart(text, timeline.rate, start.drop_frame); if (read) set({ start_timecode: read }); }} />
     {dropsFrames(timeline.rate) && <ChoiceField name="drop_frame" label={mt('Drop frame timecode')} value={start.drop_frame ? 'drop' : 'whole'}
       options={[{ value: 'whole', label: mt('Non-drop frame') }, { value: 'drop', label: mt('Drop frame') }]}

@@ -1,4 +1,4 @@
-"""A tool of a server in a conversation at a terminal: asked about once, for the session.
+"""A tool of a server in a conversation at a terminal: each call needs a yes.
 
 The program is the one that ``clavilux`` starts without a command. The model
 is scripted, the person at the terminal is a script, and the server is a
@@ -19,7 +19,7 @@ from support.launch import profile, stored
 SUMS = Path(__file__).parents[2] / "fixtures" / "mcp_server.py"
 ENTER = "\r"
 TASK = "Add 2 and 3, and 20 and 22."
-ASKED = "mcp__sums__add asks for a yes.\n"
+ASKED = "mcp__sums__add asks for a yes:\n"
 
 
 def call(name: str, **arguments: object) -> dict[str, Any]:
@@ -27,7 +27,7 @@ def call(name: str, **arguments: object) -> dict[str, Any]:
 
 
 @pytest.mark.timeout(120)
-def test_a_yes_for_the_session_is_asked_for_once_however_often_the_tool_is_called(
+def test_each_server_call_shows_its_arguments_and_requires_new_consent(
     home: Path, work: Path, tmp_path: Path
 ) -> None:
     sums = {
@@ -42,8 +42,9 @@ def test_a_yes_for_the_session_is_asked_for_once_however_often_the_tool_is_calle
     }
     steps = [
         {"sees": "/help lists the commands.", "keys": TASK + ENTER},
-        # The tool runs what a server likes, so it needs a yes. One is given for the session.
-        {"sees": ASKED, "asked": True, "keys": "a"},
+        # A server may act on different arguments every time.
+        {"sees": ASKED, "asked": True, "keys": "y" + ENTER},
+        {"sees": ASKED, "asked": True, "keys": "y" + ENTER},
         # The end, once the turn is over: the line under the answer says so.
         {"sees": "5 and 42.\n\n", "keys": "/exit" + ENTER},
     ]
@@ -62,19 +63,17 @@ def test_a_yes_for_the_session_is_asked_for_once_however_often_the_tool_is_calle
 
     assert code == 0
     shown = "".join(at_the_terminal.SCREENS[-1].printed).replace("\r\n", "\n")
-    # The question says why it is put, and what the longer yes would be for: the tool, since
-    # the tool names nothing that one call of it could be told from another by.
-    assert (
-        f"{ASKED}"
-        "No rule allows calls of this tool.\n"
-        "  y  yes, this once\n"
-        "  a  yes, and do not ask again in this session about any call of mcp__sums__add\n"
-        "  n  no\n"
-        "(allowed, and not asked about again in this session)\n"
-    ) in shown
-    # The tool was called twice, and both calls were answered by the server. It was asked
-    # about once.
-    assert shown.count(ASKED) == 1
+    assert "do not ask again" not in shown
+    assert shown.count(ASKED) == 2
+    for a, b in ((2, 3), (20, 22)):
+        assert (
+            f"{ASKED}"
+            f'    {{\n      "a": {a},\n      "b": {b}\n    }}\n'
+            "No rule allows calls of this tool.\n"
+            "  y  yes, this once\n"
+            "  n  no\n"
+            "(allowed, this once)\n"
+        ) in shown
     came = [
         (event.data.message.content[0].text, event.data.error)
         for event in stored(home, work).events

@@ -594,6 +594,12 @@ impl Store {
         });
     }
 
+    /// Last access recorded by the index. Used to avoid writing unchanged usage data.
+    #[must_use]
+    pub const fn access_clock(&self) -> u64 {
+        self.clock
+    }
+
     /// The index: what the gate answers from.
     #[must_use]
     pub const fn index(&self) -> &Index {
@@ -695,6 +701,20 @@ impl Store {
         volume: &dyn Volume,
         live: &dyn Fn(Key) -> bool,
     ) -> Result<Record, CacheError> {
+        self.write_preserving(entry, volume, live, &|_| false)
+    }
+
+    /// As [`Self::write`], with the frames of an active render plan excluded from eviction.
+    ///
+    /// # Errors
+    /// As [`Self::write`]. Returns [`CacheError::Full`] if the plan cannot fit.
+    pub fn write_preserving(
+        &mut self,
+        entry: &Entry<'_>,
+        volume: &dyn Volume,
+        live: &dyn Fn(Key) -> bool,
+        wanted: &dyn Fn(Key) -> bool,
+    ) -> Result<Record, CacheError> {
         let count = u32::try_from(entry.frames.len()).map_err(|_| CacheError::Entry)?;
         if count == 0 || count > MOST_FRAMES || entry.kind == Kind::Proxy {
             return Err(CacheError::Entry);
@@ -716,7 +736,7 @@ impl Store {
         let more = bytes.saturating_sub(before.map_or(0, |(_, old)| old));
         // The one that it takes the place of is not deleted for its room.
         self.hold(entry.key, entry.format);
-        let room = self.make_room(more, volume, live);
+        let room = self.room_preserving(more, volume, live, wanted);
         self.release(entry.key, entry.format);
         if !room.enough {
             return Err(CacheError::Full { bytes });
@@ -822,6 +842,7 @@ impl Store {
         more: u64,
         free: Option<u64>,
         live: &dyn Fn(Key) -> bool,
+        wanted: &dyn Fn(Key) -> bool,
     ) -> (Vec<(Key, Format)>, bool) {
         let budget = self.budget;
         let over = |used: u64, free: Option<u64>| {
@@ -840,6 +861,7 @@ impl Store {
             .index
             .records()
             .filter(|record| !self.held.contains_key(&(record.key, record.format)))
+            .filter(|record| !record.frames.iter().any(|key| wanted(*key)))
             .map(|record| {
                 (
                     record.kind == Kind::User,
@@ -903,6 +925,16 @@ impl Store {
         volume: &dyn Volume,
         live: &dyn Fn(Key) -> bool,
     ) -> Room {
+        self.room_preserving(more, volume, live, &|_| false)
+    }
+
+    fn room_preserving(
+        &mut self,
+        more: u64,
+        volume: &dyn Volume,
+        live: &dyn Fn(Key) -> bool,
+        wanted: &dyn Fn(Key) -> bool,
+    ) -> Room {
         let mut evicted = vec![];
         let Ok(free) = volume.free_bytes(&self.index.dir) else {
             return Room {
@@ -910,7 +942,7 @@ impl Store {
                 enough: false,
             };
         };
-        let (planned, enough) = self.plan(more, Some(free), live);
+        let (planned, enough) = self.plan(more, Some(free), live, wanted);
         let enough = enough && self.evict(planned, &mut evicted);
         Room { evicted, enough }
     }
@@ -922,7 +954,7 @@ impl Store {
     /// project is looked at.
     pub fn trim(&mut self, volume: &dyn Volume, live: &dyn Fn(Key) -> bool) -> Room {
         let free = volume.free_bytes(&self.index.dir).ok();
-        let (planned, enough) = self.plan(0, free, live);
+        let (planned, enough) = self.plan(0, free, live, &|_| false);
         let mut evicted = vec![];
         let enough = self.evict(planned, &mut evicted) && enough;
         Room { evicted, enough }

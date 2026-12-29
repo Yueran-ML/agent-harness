@@ -200,6 +200,15 @@ impl Jobs {
             cancel: Cancel::new(),
         };
         let mut inner = self.inner();
+        if let Some(other) = inner.running.iter().chain(&inner.queue).find(|other| {
+            !other.cancel.is_cancelled()
+                && other.connection == job.connection
+                && other.photo == job.photo
+                && other.params == job.params
+                && other.name == job.name
+        }) {
+            return Ok(other.id.clone());
+        }
         Ok(self.push(&mut inner, job))
     }
 
@@ -237,24 +246,58 @@ impl Jobs {
     fn push(&self, inner: &mut Inner, mut job: Queued) -> String {
         inner.next += 1;
         job.id = format!("pj{}", inner.next);
-        if let Some(connection) = job.connection {
-            let params = json!({
-                "job": job.id,
-                "photo": job.photo,
-                "kind": job.kind,
-                "stage": "queued",
-                "share": 0.0,
-            });
-            let _ = self.notes.send(Note {
-                connection,
-                method: "photo.job.progress",
-                params,
-            });
+        if job.connection.is_some() {
+            let ahead = inner
+                .queue
+                .iter()
+                .filter(|q| q.connection.is_some())
+                .count();
+            self.tell_wait(&job, ahead, inner.running.as_ref());
         }
         let id = job.id.clone();
-        inner.queue.push_back(job);
+        if job.connection.is_some() {
+            let at = inner
+                .queue
+                .iter()
+                .position(|q| q.connection.is_none())
+                .unwrap_or(inner.queue.len());
+            inner.queue.insert(at, job);
+        } else {
+            inner.queue.push_back(job);
+        }
         self.wake.notify_all();
         id
+    }
+
+    fn tell_wait(&self, job: &Queued, waiting: usize, running: Option<&Queued>) {
+        let Some(connection) = job.connection else {
+            return;
+        };
+        let mut params = json!({
+            "job": job.id, "photo": job.photo, "kind": job.kind,
+            "stage": "queued", "share": 0.0,
+        });
+        let ahead = waiting + usize::from(running.is_some());
+        if ahead != 0 {
+            params["ahead"] = json!(ahead);
+        }
+        if let Some(other) = running {
+            params["running"] = json!({
+                "kind": other.kind,
+                "asker": if other.connection.is_some() { other.asker.as_str() } else { "engine" },
+            });
+        }
+        let _ = self.notes.send(Note {
+            connection,
+            method: "photo.job.progress",
+            params,
+        });
+    }
+
+    fn refresh_waiting(&self, inner: &Inner) {
+        for (ahead, job) in inner.queue.iter().enumerate() {
+            self.tell_wait(job, ahead, inner.running.as_ref());
+        }
     }
 
     /// Cancel the job `job`: the one that runs is cancelled (its `Cancel` set), and one that
@@ -270,6 +313,7 @@ impl Jobs {
         }
         if let Some(at) = inner.queue.iter().position(|queued| queued.id == job) {
             let gone = inner.queue.remove(at);
+            self.refresh_waiting(&inner);
             drop(inner);
             if let Some(gone) = gone {
                 gone.cancel.cancel();
@@ -294,6 +338,7 @@ impl Jobs {
     pub fn cancel_of(&self, connection: u64) {
         let mut inner = self.inner();
         inner.queue.retain(|job| job.connection != Some(connection));
+        self.refresh_waiting(&inner);
         if let Some(running) = inner
             .running
             .as_ref()
@@ -301,6 +346,15 @@ impl Jobs {
         {
             running.cancel.cancel();
         }
+    }
+
+    pub(crate) fn client_busy(&self) -> bool {
+        let inner = self.inner();
+        inner
+            .running
+            .iter()
+            .chain(&inner.queue)
+            .any(|job| job.connection.is_some())
     }
 
     /// Hold every job back while the garbage of the pixel store is collected (photo spec §5.6):
@@ -356,6 +410,7 @@ impl Jobs {
             if !inner.collecting {
                 if let Some(job) = inner.queue.pop_front() {
                     inner.running = Some(job.clone());
+                    self.refresh_waiting(&inner);
                     return Some(job);
                 }
             }
@@ -500,7 +555,9 @@ fn run_one(run: &Runner, parts: &Arc<EngineParts>, job: &Queued, notes: &Sender<
         cancel: job.cancel.clone(),
     };
     let returned = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        run(&mut context, &job.photo, &job.params)
+        parts.ai.retry_crowded();
+        job.cancel
+            .during(|| run(&mut context, &job.photo, &job.params))
     }));
     let cancelled = context.cancelled();
     drop(context);
@@ -822,8 +879,9 @@ mod tests {
         });
         let told = Arc::new(Told::default());
         let (parts, _runtime) = parts(dir.path(), run, &told);
-        let asked: Vec<Value> = (0..3)
-            .map(|_| json!(ask(&parts, 1, json!({"layer": "y1"}))))
+        let asked: Vec<Value> = ["y1", "y2", "y3"]
+            .into_iter()
+            .map(|layer| json!(ask(&parts, 1, json!({"layer": layer}))))
             .collect();
         let ended: Vec<Value> = told
             .finished(3)
@@ -832,6 +890,39 @@ mod tests {
             .collect();
         assert_eq!(ended, asked);
         assert_eq!(most.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_repeat_of_a_running_or_waiting_request_reuses_only_its_own_connections_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = Arc::new(AtomicBool::new(false));
+        let release = Arc::new(AtomicBool::new(false));
+        let run = runner({
+            let started = Arc::clone(&started);
+            let release = Arc::clone(&release);
+            move |_, _, _| {
+                started.store(true, Ordering::SeqCst);
+                until(|| release.load(Ordering::SeqCst));
+                Ok(nothing())
+            }
+        });
+        let told = Arc::new(Told::default());
+        let (parts, _runtime) = parts(dir.path(), run, &told);
+        let request = |connection, layer: &str| ask(&parts, connection, json!({"layer": layer}));
+        let first = request(1, "y1");
+        until(|| started.load(Ordering::SeqCst));
+        let second = request(1, "y2");
+        assert_eq!(request(1, "y1"), first);
+        assert_eq!(request(1, "y2"), second);
+        let other = request(2, "y1");
+        assert_ne!(other, first);
+        release.store(true, Ordering::SeqCst);
+        let ended: Vec<Value> = told
+            .finished(3)
+            .into_iter()
+            .map(|note| note["job"].clone())
+            .collect();
+        assert_eq!(ended, [json!(first), json!(second), json!(other)]);
     }
 
     #[test]

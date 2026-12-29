@@ -142,6 +142,10 @@ def test_the_settings_and_their_bounds_are_those_of_the_engines_catalog() -> Non
     # A tracker and a planar tracker have numbers, but none of them takes keys: the catalog has
     # no fusion_tracker and no fusion_planar_tracker.
     assert set(fusion.KINDS) - {name.removeprefix("fusion_") for name in with_numbers} == {
+        "magic_mask",
+        "relight",
+        "object_removal",
+        "depth_map",
         "media_in",
         "media_out",
         "tracker",
@@ -190,7 +194,13 @@ def test_a_new_node_has_every_setting_that_the_engine_writes_and_its_defaults() 
         written.setdefault(one["kind"], []).append(one["params"])
     assert followed > 0
     assert set(written) <= set(fusion.KINDS)
-    assert set(fusion.KINDS) - set(written) <= {"rectangle"}
+    assert set(fusion.KINDS) - set(written) <= {
+        "rectangle",
+        "magic_mask",
+        "relight",
+        "object_removal",
+        "depth_map",
+    }
     blank = fusion.new_pattern()
     for kind, each in written.items():
         parts = fusion.KINDS[kind].parts
@@ -986,7 +996,9 @@ async def test_the_points_of_a_polygon_are_set_whole_and_one_number_by_its_place
     assert params(fake, polygon)["points"] == points
     assert told_node(told, polygon)["settings"]["points"] == points
     assert "note" not in told_node(told, polygon)
-    assert "points.N.x" in told["settings_of"]["polygon"]["points"]
+    assert "settings_of" not in told
+    info = result(await desk.call("video_fusion_info", clip="c1"))
+    assert "points.N.x" in info["settings_of"]["polygon"]["points"]
 
     async def wrong(**settings: Any) -> str:
         return await refused(
@@ -1099,7 +1111,9 @@ async def test_a_tracker_is_added_with_its_patterns_given_in_part(
     assert [one["name"] for one in shown["settings"]["trackers"]] == ["eye", ""]
     assert shown["settings"]["trackers"][1]["path"] == "none: not tracked"
     assert shown["note"].startswith("no pattern has a path yet")
-    assert "tracking on the Fusion page" in told["settings_of"]["tracker"]["trackers"]
+    assert "settings_of" not in told
+    info = result(await desk.call("video_fusion_info", clip="c1"))
+    assert "tracking on the Fusion page" in info["settings_of"]["tracker"]["trackers"]
     # Its foreground is an input as any other.
     back = (await node(desk, "add", kind="background"))["added"]
     await node(desk, "connect", **{"from": back}, node=tracker, input="foreground")

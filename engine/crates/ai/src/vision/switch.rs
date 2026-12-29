@@ -382,6 +382,12 @@ pub fn wide_angles(measured: &[Measured], settings: &Settings) -> Vec<bool> {
         }
     }
     if wide.iter().all(|is| *is) {
+        let manual: Vec<bool> = (0..measured.len())
+            .map(|i| settings.wide.contains(&i))
+            .collect();
+        if manual.contains(&false) {
+            return manual;
+        }
         return vec![false; measured.len()];
     }
     wide
@@ -681,6 +687,17 @@ pub fn plan(
     speakers: &[Option<usize>],
     settings: &Settings,
 ) -> Vec<Segment> {
+    plan_available(measured, speakers, settings, &[])
+}
+
+/// Restrict automatic cuts to the pictures actually present on each angle.
+#[must_use]
+pub fn plan_available(
+    measured: &[Measured],
+    speakers: &[Option<usize>],
+    settings: &Settings,
+    pictures: &[Vec<bool>],
+) -> Vec<Segment> {
     let worths = scores(measured, speakers, settings);
     let blocks = worths.iter().map(Vec::len).max().unwrap_or(0);
     let wide = wide_angles(measured, settings);
@@ -690,7 +707,39 @@ pub fn plan(
         vec![false; blocks]
     };
     let least = blocks_of(settings.min_edit_s).max(1);
-    segments(&choose(&worths, &wide, &wanted, least))
+    let available = |angle: usize, block: usize| {
+        pictures
+            .get(angle)
+            .and_then(|row| row.get(block))
+            .copied()
+            .unwrap_or(true)
+    };
+    let values: Vec<Vec<_>> = (0..worths.len())
+        .map(|angle| {
+            (0..blocks)
+                .map(|block| {
+                    if available(angle, block) {
+                        worth(&worths, &wide, &wanted, angle, block)
+                    } else {
+                        -1.0e6
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let mut chosen = choose(&values, &[], &[], least);
+    // A physical gap takes precedence over the preferred minimum edit length.
+    for (block, active) in chosen.iter_mut().enumerate() {
+        if !available(*active, block) {
+            if let Some(best) = (0..values.len())
+                .filter(|i| available(*i, block))
+                .max_by(|a, b| values[*a][block].total_cmp(&values[*b][block]))
+            {
+                *active = best;
+            }
+        }
+    }
+    segments(&chosen)
 }
 
 #[cfg(test)]

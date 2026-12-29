@@ -215,7 +215,9 @@ def made_thinking(home: Path, given: Mapping[str, object]) -> dict[str, object]:
         chosen = store.settings(home)
         if chosen is None:
             raise FeishuError("no app of Feishu is set up", code="NONE")
-        store.save(home, chosen.model_copy(update={"model": model, "effort": effort}))
+        update = {"model": model, "effort": effort}
+        update["model_provider"] = thinking.provider(home) if model else None
+        store.save(home, chosen.model_copy(update=update))
     return {"model": model, "effort": effort}
 
 
@@ -368,9 +370,15 @@ async def at_a_terminal(
         "developer console, https://open.feishu.cn/app for Feishu or "
         "https://open.larksuite.com/app for Lark: a custom app with the ability of a bot."
     )
-    where = ask("Is the app in Feishu or in Lark? [feishu] ").strip().lower() or "feishu"
-    given = {"domain": where, "app_id": ask("App ID: "), "app_secret": ask_unseen("App Secret: ")}
     try:
+        if _running(home):
+            show("Stop the running Feishu assistant before setup.")
+            return 2
+        where = _domain(
+            ask("Is the app in Feishu or in Lark? [feishu] ").strip().lower() or "feishu"
+        )
+        app_id = _app_id(ask("App ID: "))
+        given = {"domain": where, "app_id": app_id, "app_secret": ask_unseen("App Secret: ")}
         answer = await kept_from(home, given, env, transport=transport)
     except FeishuError as error:
         show(f"The app is not kept: {error}.")

@@ -89,8 +89,9 @@ impl Move {
         match event.kind {
             PointerKind::Down => self.down(seen, event),
             PointerKind::Move => self.drag(seen, event),
+            PointerKind::Up if !is_left(event) => Ok(Step::Nothing),
             PointerKind::Up | PointerKind::Cancel => Ok(self.up(seen, event)),
-            PointerKind::Wheel => Ok(Step::Nothing),
+            PointerKind::Wheel | PointerKind::Leave | PointerKind::Discard => Ok(Step::Nothing),
         }
     }
 
@@ -464,6 +465,22 @@ impl Boxes {
 fn content_box(store: &Store, pixels: &Hash) -> Result<[f64; 4], ToolRefusal> {
     let set = set_of(store, pixels)?;
     let mut found: Option<[f64; 4]> = None;
+    if set.tiles.len() > 16 {
+        // A conservative dirty region avoids reading an entire large sparse layer on pointer down.
+        for placed in &set.tiles {
+            let rect = tile_rect(&set, placed.0, placed.1);
+            let bounds = [
+                float(rect.x0),
+                float(rect.y0),
+                float(rect.x1),
+                float(rect.y1),
+            ];
+            found = Some(found.map_or(bounds, |before| joined(before, bounds)));
+        }
+        if let Some(bounds) = found {
+            return Ok(bounds);
+        }
+    }
     for placed in &set.tiles {
         let rect = tile_rect(&set, placed.0, placed.1);
         let plane = read_rgba(store, &set, rect, 0).map_err(|error| store_refused(&error))?;
@@ -527,6 +544,7 @@ pub(super) mod tests {
             on_layer: at,
             pressure: 1.0,
             tilt: [0.0; 2],
+            eraser: false,
             button: matches!(kind, PointerKind::Down | PointerKind::Up).then_some(Button::Left),
             shift: false,
             ctrl: false,

@@ -27,8 +27,8 @@ export const Toolbar = memo(function Toolbar({ name, tool, snapping, linked, fol
   const labels = words.label.studio.timeline;
   return <header className="timeline-toolbar">
     <strong>{name}</strong>
-    {onEditMenu && <button type="button" aria-haspopup="menu" onClick={event => onEditMenu(event.currentTarget)}>{words.label.studio.page.edit}</button>}
-    {onPlaybackMenu && <button type="button" aria-haspopup="menu" data-test="timeline-playback-menu"
+    {onEditMenu && <button type="button" className="btn btn-quiet timeline-menu-button" aria-haspopup="menu" onClick={event => onEditMenu(event.currentTarget)}>{words.label.studio.page.edit}</button>}
+    {onPlaybackMenu && <button type="button" className="btn btn-quiet timeline-menu-button" aria-haspopup="menu" data-test="timeline-playback-menu"
       onClick={event => onPlaybackMenu(event.currentTarget)}>{words.label.studio.cache['Playback']}</button>}
     {([['select', 'A', MousePointer2], ['trim', 'T', UnfoldHorizontal], ['blade', 'B', Scissors]] as const).map(([each, key, Icon]) => <button key={each} type="button" className="icon-btn"
       aria-label={labels[each]} title={`${labels[each]} (${key})`} aria-pressed={tool === each} onClick={() => onTool(each)}><Icon size={14} /></button>)}

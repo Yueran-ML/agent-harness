@@ -491,12 +491,13 @@
 
 .ending {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--s4);
 }
 
 .ending-words {
-  flex: 1;
+  flex: 1 1 210px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -505,7 +506,7 @@
 
 /* What can be done about the end of a turn. On a narrow page the buttons go under one another. */
 .ending-actions {
-  flex: none;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

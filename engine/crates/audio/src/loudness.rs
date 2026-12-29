@@ -290,6 +290,22 @@ impl LoudnessTap {
         }
     }
 
+    /// Keep the physical filter history from preroll, without publishing any levels or
+    /// including discarded frames in the first measured cell.
+    pub(crate) fn warm(&mut self, input: &[&[f32]]) {
+        for (channel, samples) in input.iter().take(self.channels).enumerate() {
+            let state = &mut self.states[channel];
+            let mut peak = self.true_peaks.get_mut(channel);
+            for &sample in *samples {
+                let x = f64::from(finite(sample));
+                let _ = state.push(&self.filter, x);
+                if let Some(detector) = &mut peak {
+                    let _ = detector.push(x);
+                }
+            }
+        }
+    }
+
     /// Hears a block: `input` planar, a slice for each channel (as many as the tap's; more are
     /// not heard, fewer are silence), all of one length. Publishes each cell that it completes.
     /// Does not allocate, lock or wait.

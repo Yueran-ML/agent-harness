@@ -1,5 +1,6 @@
+import { ModelSetup } from '../../ai/ModelSetup';
 /**
- * The Track FX of models of a track of sound (Reference Manual 20, pp. 3937–3942; spec of the video AI round, §3.10, §15.1–§15.4,
+ * The Track FX of models of a audio track (Reference Manual 20, pp. 3937–3942; spec of the video AI round, §3.10, §15.1–§15.4,
  * §17.6): Voice Isolation (Amount, Strong), the Dialogue Leveler (its preset, Reduce Loud Dialogue, Lift Soft Dialogue, Background
  * Reduction, Output Gain), the Dialogue Separator (the levels of the voice, the background and the ambience) and the Music Remixer (the
  * level and the Mute of each of its four stems). Each has a fixed slot in the Track FX row of the strip, beside the Ducker, which opens
@@ -13,7 +14,6 @@
  * and for the tests.
  */
 import { useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Download } from 'lucide-react';
 import { useWords } from '../../../app/locale';
 import type { SoundAiLabel, SoundAiSentence } from '../../../messages/soundAi';
 import { callEngine, EngineError, type Clip, type ClipTrack, type Op, type Timeline } from '../../engine';
@@ -161,7 +161,7 @@ export function processOf(forced: SoundAi): StemsProcess | null {
 // --- The operations (spec §4.1, §15.3).
 
 /**
- * The one operation that gives the strip of a track of sound `value`, whole, as its item `item`, or takes the item away (`null`): a
+ * The one operation that gives the strip of a audio track `value`, whole, as its item `item`, or takes the item away (`null`): a
  * patch of the strip (`set_track_audio`), whose merge leaves its other items as they are. The last item taken away takes the strip's
  * sound by models with it, so that a strip that sets none is written as before.
  */
@@ -187,7 +187,7 @@ export function clipItemOp<K extends SoundAiItem>(timeline: string, clip: Clip, 
 export type SoundJobKind = 'stems' | 'leveler';
 
 /**
- * The media of the clips of a track of sound (of `clips` alone where they are named) that need what a job of `kind` makes: stems where
+ * The media of the clips of a audio track (of `clips` alone where they are named) that need what a job of `kind` makes: stems where
  * a process of models is in force for the clip (its own items over the track's) and its channels are not mapped one by one (such a
  * clip has no stems, spec §15.1), an envelope where its Dialogue Leveler is in force. Of clips cut from media; each once, in the order
  * of the clips.
@@ -268,7 +268,7 @@ export function useSoundModels(bridge: AiBridge, session: number, wanted: boolea
 
 // --- Who a section sets, and how.
 
-/** Who owns the sound by models that a section sets: a track of sound (its strip), or a clip (its own, over its track's). */
+/** Who owns the sound by models that a section sets: a audio track (its strip), or a clip (its own, over its track's). */
 export type SoundAiOwner =
   | { kind: 'track'; timeline: string; track: ClipTrack }
   | { kind: 'clip'; timeline: string; clip: Clip; track: ClipTrack | null };
@@ -289,7 +289,7 @@ export interface SoundAiPlace {
   /** What `ai.models` answered, or null. */
   models: AiModels | null;
   /** Open the AI models panel of the Project Settings. */
-  onDownload(): void;
+  onDownload(id?: string): void;
 }
 
 /** The owner's own sound by models: the strip's of a track, a clip's own. */
@@ -503,9 +503,7 @@ function ItemFrame<T>({ item, place, editing, models, children }: {
     {missing.length > 0 && <div className="inspector-problem" role="note" data-test={`sound-ai-${item}-models`}>
       <p>{hints['A model that this needs is not installed.']}</p>
       <p className="caption" data-test={`sound-ai-${item}-missing`}>{missing.map(id => modelTitle(place.models, id)).join(' · ')}</p>
-      <button type="button" className="btn" onClick={() => place.onDownload()} data-test={`sound-ai-${item}-download`}>
-        <Download size={13} aria-hidden="true" />{labels.Download}
-      </button>
+      <ModelSetup ids={missing} listed={place.models} open={place.onDownload} test={`sound-ai-${item}-download`} />
     </div>}
     {notesOf(item, place.owner, forced, editing.on).map(sentence => <p key={sentence} className="caption inspector-note" data-tone="warn"
       data-test={`sound-ai-${item}-note`}>{hints[sentence]}</p>)}
@@ -603,9 +601,9 @@ export function SoundAiSection({ item, place }: { item: SoundAiItem; place: Soun
 const NO_JOBS: readonly VideoJob[] = [];
 
 /** The video jobs of the project as the AI context of the studio holds them (none outside it), and what opens the AI models panel. */
-export function useSoundShell(): { jobs: readonly VideoJob[]; onDownload(): void } {
+export function useSoundShell(): { jobs: readonly VideoJob[]; onDownload(id?: string): void } {
   const ai = useAiContext();
-  return { jobs: ai?.jobs.jobs ?? NO_JOBS, onDownload: () => { ai?.openSettings('ai'); } };
+  return { jobs: ai?.jobs.jobs ?? NO_JOBS, onDownload: id => { ai?.openSettings('ai', id); } };
 }
 
 // --- The Track FX of the strip.
@@ -615,7 +613,7 @@ export interface TrackAiFxProps {
   bridge: AiBridge;
   session: number;
   revision: number;
-  /** The timeline as the copy has it, and the track of sound of the strip. */
+  /** The timeline as the copy has it, and the audio track of the strip. */
   timeline: Timeline;
   track: ClipTrack;
   /** Send operations as one transaction: whether the engine took it. */
@@ -645,7 +643,7 @@ function TrackAiWindow({ item, props, onClose }: { item: SoundAiItem; props: Tra
 }
 
 /**
- * The Track FX of models of a track of sound, in the Track FX row of its channel strip (spec §15.3, §17.6): a slot of each item,
+ * The Track FX of models of a audio track, in the Track FX row of its channel strip (spec §15.3, §17.6): a slot of each item,
  * pressed where the item is on, which opens the item's window; and, while the stems or the envelopes of the media of its clips are
  * made, "Analysing" with how far the jobs have come (the sound plays as it is meanwhile).
  */

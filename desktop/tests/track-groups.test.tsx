@@ -115,8 +115,8 @@ it('deletion asks confirmation and deletes only the group, while GroupLabel edit
   fireEvent.click(screen.getByRole('button', { name: 'Delete Group Voices' })); fireEvent.click(screen.getByRole('button', { name: 'Delete' })); await settle();
   expect((call.mock.calls[0] as any)[1].ops).toEqual([{ op: 'remove_track_group', timeline: 't1', id: 'TG1' }]);
   fireEvent.click(screen.getByRole('button', { name: 'Groups A1' })); const menu = within(screen.getByRole('menu'));
-  expect(menu.getByRole('menuitem', { name: 'Voices ●' })).toBeTruthy();
-  fireEvent.click(menu.getByRole('menuitem', { name: 'Voices ●' })); await settle();
+  expect(menu.getByRole('menuitemcheckbox', { name: 'Voices ●' })).toBeTruthy();
+  fireEvent.click(menu.getByRole('menuitemcheckbox', { name: 'Voices ●' })); await settle();
   expect(call.mock.calls[1].slice(0, 2)).toMatchObject(['transaction.apply', { ops: [{ patch: { members: ['A2'] } }] }]);
 });
 it.each(['timeline', 'session'] as const)('keeps a group deletion bound to its original %s even when revisions and IDs match', async identity => {
@@ -193,7 +193,7 @@ it('Modify removes members in one saved patch and GroupLabel adds membership wit
   fireEvent.click(screen.getByRole('button', { name: 'Save' })); await settle();
   expect((call.mock.calls[0] as any)[1].ops).toMatchObject([{ op: 'set_track_group', patch: { members: ['A2'], active: false } }]);
   cleanup(); song.track_groups![0].members = ['A2']; render(ui()); fireEvent.click(screen.getByRole('button', { name: 'Groups A1' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Voices ○' })); await settle();
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Voices ○' })); await settle();
   expect((call.mock.calls[1] as any)[1].ops).toEqual([{ op: 'set_track_group', timeline: 't1', id: 'TG1', patch: { members: ['A2', 'A1'] } }]);
 });
 it('readonly Pan followers are excluded, writable followers get relative deltas and Send pan/pre stay local', () => {

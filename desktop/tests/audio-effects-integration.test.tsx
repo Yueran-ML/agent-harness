@@ -40,7 +40,7 @@ it.each([false,true])('uses model metadata for recordability and never records u
   const s=processor(ducker);await settle();
   expect(screen.getByRole('slider',{name:ducker?'Rise Time':'Ceiling'}).getAttribute('aria-disabled')).toBe('true');
   const input=screen.getByRole('spinbutton',{name:ducker?'Rise Time value':'Ceiling value'});
-  fireEvent.change(input,{target:{value:'50'}});fireEvent.keyDown(input,{key:'Enter'});await settle();
+  input.focus();fireEvent.change(input,{target:{value:'50'}});fireEvent.keyDown(input,{key:'Enter'});await settle();
   expect(writes(s.bridge)).toEqual([]);expect(writes(s.bridge,'transaction.apply')).toEqual([]);
   expect(s.bridge.call).toHaveBeenCalledWith('automation.parameters',{timeline:'t1',of:{track:'a'}},{expectedSession:1});
 });
@@ -62,7 +62,7 @@ it.each([false,true])('shows editable static baseline when Automation is bypasse
   const s=processor(ducker,'latch',true,t);await settle();expect(screen.getByRole('slider',{name:ducker?'Duck Amount':'Input Level'}).getAttribute('aria-valuenow')).toBe(ducker?'20':'9');
   s.rerender(s.element(false));await settle();const input=screen.getByRole('spinbutton',{name:ducker?'Duck Amount value':'Input Level value'});
   expect(input).toHaveProperty('disabled',false);expect(input).toHaveProperty('value',ducker?'2.7':'-6');
-  fireEvent.change(input,{target:{value:'3'}});fireEvent.keyDown(input,{key:'Enter'});await settle();
+  input.focus();fireEvent.change(input,{target:{value:'3'}});fireEvent.keyDown(input,{key:'Enter'});await settle();
   expect(writes(s.bridge)).toEqual([]);expect(writes(s.bridge,'transaction.apply')).toHaveLength(1);
 });
 
@@ -90,7 +90,7 @@ it('keeps shared Edit/Cut clip EQ/File controls and exposes real clip Effects wr
   const t=song();(t.tracks[0] as any).clips=[clip('c1',0,25,{effects:[{on:true,effect:{kind:'gain',gain_db:3}}]})];const bridge=wire();
   render(<Inspector bridge={bridge} session={1} revision={7} timeline={t} media={[media]} clips={['c1']} transition={null} frame={12} onSpeed={()=>{}}/>);
   expect(screen.getByRole('button',{name:'Equalizer'})).toBeTruthy();expect(screen.getByRole('tab',{name:'File'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab',{name:'Effects'}));const value=screen.getByRole('spinbutton',{name:'Gain value'});fireEvent.change(value,{target:{value:'5'}});fireEvent.keyDown(value,{key:'Enter'});await settle();
+  fireEvent.click(screen.getByRole('tab',{name:'Effects'}));const value=screen.getByRole('spinbutton',{name:'Gain value'});value.focus();fireEvent.change(value,{target:{value:'5'}});fireEvent.keyDown(value,{key:'Enter'});await settle();
   expect(writes(bridge,'transaction.apply')[0].ops).toEqual([{op:'set_clip',timeline:'t1',id:'c1',effects:[{on:true,id:undefined,effect:{kind:'gain',gain_db:5}}]}]);
 });
 

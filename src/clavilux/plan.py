@@ -53,8 +53,8 @@ PLANNING = (
 """What the model is told while the conversation is in plan mode."""
 
 LEFT = (
-    "Plan mode is over. Carry out the plan that the user agreed to, as it stands after what "
-    "they said of it."
+    "Plan mode is over. Leaving it does not signal approval. Follow the user's latest "
+    "instructions and execute a proposed plan only if the user approved it."
 )
 """What the model is told when the conversation leaves plan mode."""
 

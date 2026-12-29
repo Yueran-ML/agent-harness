@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { contextClick } from '../clicks';
 import type { Timeline } from '../engine';
 import { timecode, type Clock } from '../timecode';
@@ -51,6 +51,18 @@ export const MarkerMarks = memo(function MarkerMarks({ where, markers, timeline,
   const drag = useRef<Drag | null>(null);
   // Where the marker dragged would be, until it is let go.
   const [preview, setPreview] = useState<{ key: string; from: number; span: number } | null>(null);
+  useEffect(() => {
+    const cancel = (event: globalThis.KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Escape' || !drag.current) return;
+      drag.current = null;
+      setPreview(null);
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('keydown', cancel, true);
+    return () => window.removeEventListener('keydown', cancel, true);
+  }, []);
   const down = (event: PointerEvent<HTMLElement>, shown: ShownMarker, part: 'move' | 'length') => {
     // On a Mac the left button pressed with Control is the right one, which opens the menu of the marker: it does not drag it.
     if (event.button !== 0 || contextClick(event) || disabled) return;

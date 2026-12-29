@@ -615,13 +615,13 @@ fn missing(model: &'static str) -> JobFailure {
 }
 
 /// The failure of a job whose run of `model` failed with `error`: `cancelled` where the run was
-/// cancelled, else reason `model` with the result naming it.
+/// cancelled, else the inference error's reason with the result naming the model.
 fn failed(model: &'static str, error: &InferError) -> JobFailure {
     if matches!(error, InferError::Cancelled) {
         return cancelled();
     }
     JobFailure {
-        reason: "model",
+        reason: error.reason(),
         message: format!("{model}: {error}"),
         result: Some(json!({ "model": model })),
     }
@@ -1082,7 +1082,10 @@ mod tests {
             ..Fake::new()
         };
         let failure = voice_by(&broken, &sound, false, &Cancel::new(), &mut |_| {}).unwrap_err();
-        assert_eq!(refused(failure), ("model", Some(json!({"model": DFN3}))));
+        assert_eq!(
+            refused(failure),
+            ("model_run", Some(json!({"model": DFN3})))
+        );
         let stopped = Fake {
             failing: Some(InferError::Cancelled),
             ..Fake::new()

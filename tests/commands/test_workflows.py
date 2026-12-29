@@ -101,7 +101,7 @@ async def test_show_reports_held_reason_phases_and_two_hundred_rows(harness: Har
     )
     commands = await loaded(harness, service)
     text = await commands.run(await harness.agent(), "/workflows show abc")
-    started = datetime.fromtimestamp(1).strftime("%H:%M")
+    started = datetime.fromtimestamp(1).strftime("%Y-%m-%d %H:%M")
     assert text.startswith(
         f"{RUN_ID}  review  running  12/40  held: spend  $3.50  started {started}\n"
         "Held: At the cap.\n"
@@ -122,7 +122,7 @@ async def test_show_of_a_run_with_no_rows_does_not_invent_a_phase(harness: Harne
     commands = await loaded(harness, service)
     lines = (await commands.run(await harness.agent(), "/workflows show abc")).splitlines()
     assert len(lines) == 2
-    assert lines[1] == "state  label  model  steps  tool  why"
+    assert lines[1] == "key  state  label  model  steps  tool  why"
 
 
 @pytest.mark.parametrize("size", [0, 2, 100, 101])
@@ -364,7 +364,7 @@ async def test_the_commands_control_a_real_run_and_only_raise_its_cap(harness: H
         )
         # A cap below the one in force is refused in the words of the run.
         assert await commands.run(agent, f"/workflows continue {short} $1") == (
-            "continuing a run cannot lower a spending ceiling"
+            "continuing a run must raise a spending ceiling"
         )
         assert await commands.run(agent, f"/workflows continue {short} $40") == (
             f"Continued workflow {run.id}."
@@ -413,6 +413,8 @@ async def test_the_user_saves_a_run_as_a_workflow_and_lists_the_saved_ones(
 
         assert await commands.run(agent, f"/workflows save {short} review") == (
             f"Saved workflow {run.id} as review at {path}."
+            " Project workflows inherit the parent model. "
+            "Save with --home to preserve model choices."
         )
 
         listed = (await commands.run(agent, "/workflows saved")).splitlines()
@@ -422,6 +424,8 @@ async def test_the_user_saves_a_run_as_a_workflow_and_lists_the_saved_ones(
         assert taken.startswith("A saved workflow review is there already")
         assert await commands.run(agent, f"/workflows save {short} review --replace") == (
             f"Saved workflow {run.id} as review at {path}."
+            " Project workflows inherit the parent model. "
+            "Save with --home to preserve model choices."
         )
         assert await commands.run(agent, f"/workflows save {short} mine --home") == (
             "This program has no directory for workflows of the user."

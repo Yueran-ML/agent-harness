@@ -30,6 +30,14 @@ class Words:
     dropped_here: str
     """What an answer says where its message will not be answered."""
     pair_please: str
+    pair_expired: str
+    pair_locked: str
+    pair_retry: str
+    storage_failed: str
+    group_unavailable: str
+    owner_only: str
+    skill_backup: str
+    encoding: str
     paired: str
     pair_not_kept: str
     help: str
@@ -65,6 +73,14 @@ class Words:
 
 
 CHINESE = Words(
+    pair_expired="配对码已过期，请在 Clavilux 里查看新配对码。",
+    pair_locked="输入错误次数过多，请重启 Clavilux 里的助手并使用新配对码。",
+    pair_retry="配对码不对，请核对 Clavilux 当前显示的配对码。",
+    storage_failed="对话无法写入。请检查磁盘空间和写入权限，然后发送 /new 重试。",
+    group_unavailable="暂时无法回答，请稍后重试或联系助手主人。",
+    owner_only="只有助手主人可以使用此命令。",
+    skill_backup="已备份到 {path}。",
+    encoding="无法读取此编码，请另存为 UTF-8 后再发送。",
     thinking="正在想……",
     later="（还在想，想好了另发一条。）",
     stopped_here="（停下了，没有答完。）",
@@ -110,6 +126,15 @@ CHINESE = Words(
 )
 
 ENGLISH = Words(
+    pair_expired="The code expired. Check Clavilux for a new pairing code.",
+    pair_locked="Too many attempts. Restart the assistant in Clavilux for a fresh code.",
+    pair_retry="Incorrect code. Try the current code shown in Clavilux.",
+    storage_failed="I could not save this conversation. "
+    "Check disk space and write access, then send /new.",
+    group_unavailable="I could not answer. Please try later or contact the assistant owner.",
+    owner_only="Only the assistant owner can use this command.",
+    skill_backup="Backup saved at {path}.",
+    encoding="Save this file as UTF-8 and send it again.",
     thinking="Thinking…",
     later="(Still thinking. The answer comes in a message of its own.)",
     stopped_here="(Stopped before the answer was done.)",

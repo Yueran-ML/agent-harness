@@ -479,6 +479,7 @@ async def test_the_style_of_a_title_is_keyed_on_a_title_only_and_within_its_boun
             "keys": keys,
         }
 
+    result(await desk.call("video_info"))
     refused = await desk.call("video_edit", edits=[splice("c2", 0, [first])])
     assert refused.error is not None
     assert refused.error.code == "VIDEO_MISSING"

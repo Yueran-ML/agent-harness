@@ -49,7 +49,7 @@
 
 /* The others chosen are white; the current node stays orange (p. 3314). */
 .color-node[data-chosen] .color-node-card {
-  stroke: #f2f0ea;
+  stroke: var(--moon-0);
   stroke-width: 2;
 }
 
@@ -73,7 +73,7 @@
 }
 
 .color-port[data-lit], .color-end[data-lit] circle {
-  stroke: #f2f0ea;
+  stroke: var(--moon-0);
   stroke-width: 1.5;
 }
 
@@ -110,8 +110,8 @@
 }
 
 .color-marquee {
-  fill: #ffffff14;
-  stroke: #f2f0ea;
+  fill: var(--accent-soft);
+  stroke: var(--moon-0);
   stroke-dasharray: 3 2;
   pointer-events: none;
 }
@@ -121,5 +121,5 @@
   height: 22px;
   min-width: 80px;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--type, 1));
 }

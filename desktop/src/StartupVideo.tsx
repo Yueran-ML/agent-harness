@@ -142,6 +142,7 @@ export function StartupVideo({ onComplete, hasBackgroundMusic, muted, onMutedCha
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const place = showEntry ? 'end' : playback === 'waiting' ? 'waiting' : 'film';
       const action = openingKey(keyOf(event), place, event.target instanceof HTMLButtonElement);
       if (action !== null) {

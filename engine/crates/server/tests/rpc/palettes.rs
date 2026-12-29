@@ -196,6 +196,16 @@ fn saturation(
     params
 }
 
+/// Repeated writes to the same fields keep the first inverse and the final patch.
+fn assert_saturation_step(reply: &Value, target: &Value, node: &str, value: f64) {
+    assert_eq!(
+        reply["done"],
+        json!([{"op": "set_node", "grade": target, "id": node,
+            "params": {"primaries": {"saturation": value}}}]),
+        "{reply}"
+    );
+}
+
 #[tokio::test]
 #[allow(
     clippy::too_many_lines,
@@ -303,7 +313,7 @@ async fn a_dragged_control_is_seen_as_it_goes_and_is_one_step_to_undo() {
 
     // One undo takes the whole drag back, and the picture with it; the next takes the node.
     let undone = agent.result("history.undo", None).await;
-    assert_eq!(undone["done"].as_array().unwrap().len(), 30);
+    assert_saturation_step(&undone, &target, &node, 50.0);
     let saved = node_of(&project(&mut agent).await, &names["$orange"]);
     assert_eq!(saved["params"]["primaries"]["saturation"], 50.0, "{saved}");
     let deadline = Instant::now() + super::WAIT;
@@ -441,13 +451,22 @@ async fn a_gesture_ends_as_another_change_comes_and_its_revisions_then_are_stale
             .as_f64()
             .unwrap()
     };
-    for (count, after) in [(2, 0.5), (1, 0.6), (1, 0.8), (1, 0.8), (2, 1.0)] {
+    for after in [0.5, 0.6, 0.8] {
         let undone = agent.result("history.undo", None).await;
-        assert_eq!(undone["done"].as_array().unwrap().len(), count, "{undone}");
+        assert_saturation_step(&undone, &target, &node, after);
         assert_eq!(saturation_now(&project(&mut agent).await), after);
     }
-    let label = node_of(&project(&mut agent).await, &names["$orange"])["label"].clone();
-    assert_eq!(label, "");
+    let undone = agent.result("history.undo", None).await;
+    assert_eq!(
+        undone["done"],
+        json!([{"op": "set_node", "grade": target, "id": node, "label": ""}])
+    );
+    let unlabelled = project(&mut agent).await;
+    assert_eq!(saturation_now(&unlabelled), 0.8);
+    assert_eq!(node_of(&unlabelled, &names["$orange"])["label"], "");
+    let undone = agent.result("history.undo", None).await;
+    assert_saturation_step(&undone, &target, &node, 1.0);
+    assert_eq!(saturation_now(&project(&mut agent).await), 1.0);
 
     // A drag let go where it began leaves no step: the next undo takes the node away.
     for (value, end) in [(0.2, false), (1.0, true)] {
@@ -557,10 +576,18 @@ async fn failed_wire_transactions_preserve_a_gesture_until_its_explicit_end() {
             Some(saturation(&target, &node, 35.0, &gesture, Some(base + 2))),
         )
         .await;
-    let undone = agent.result("history.undo", None).await;
-    assert_eq!(undone["done"].as_array().unwrap().len(), 1);
-    let undone = agent.result("history.undo", None).await;
-    assert_eq!(undone["done"].as_array().unwrap().len(), 2);
+    // Each side of the failed end remains a distinct step, even with the same gesture id.
+    for (method, value) in [
+        ("history.undo", 40.0),
+        ("history.undo", 50.0),
+        ("history.redo", 40.0),
+        ("history.redo", 35.0),
+    ] {
+        let reply = agent.result(method, None).await;
+        assert_saturation_step(&reply, &target, &node, value);
+        let saved = node_of(&project(&mut agent).await, &names["$orange"]);
+        assert_eq!(saved["params"]["primaries"]["saturation"], value);
+    }
 }
 
 #[tokio::test]
@@ -905,6 +932,21 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
         taken,
         json!({"monitor": "timeline", "on": true, "cursor": "crosshair"})
     );
+    // PostMessage does not move the system cursor. TrackMouseEvent can therefore
+    // append a leave after a posted drag releases capture, even in the same batch.
+    let posted_events = |client: &mut Client| {
+        let mut events = pointer_events(client);
+        events.retain(|event| {
+            if event["kind"] == "leave" {
+                assert_eq!(event["inside"], false, "{event}");
+                assert_eq!(event["buttons"], json!([]), "{event}");
+                assert_eq!(event["button"], Value::Null, "{event}");
+                return false;
+            }
+            true
+        });
+        events
+    };
     // A press with Shift, a drag, a release.
     post(WM_LBUTTONDOWN, 1 | 4, (20, 40));
     for x in [30, 40, 50, 60] {
@@ -915,7 +957,7 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
     let mut told = Vec::new();
     while told.last().is_none_or(|last: &Value| last["kind"] != "up") {
         changes_for(&mut desktop, Duration::from_millis(50)).await;
-        told.extend(pointer_events(&mut desktop));
+        told.extend(posted_events(&mut desktop));
         assert!(Instant::now() < deadline, "{told:?}");
     }
     assert_eq!(told[0]["kind"], "down", "{told:?}");
@@ -963,7 +1005,7 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
         post(double, flag, (20, 40));
         post(up, 0, (20, 40));
         changes_for(&mut desktop, Duration::from_millis(100)).await;
-        let clicks = pointer_events(&mut desktop);
+        let clicks = posted_events(&mut desktop);
         assert_eq!(
             clicks
                 .iter()
@@ -980,14 +1022,16 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
     post(WM_MOUSEMOVE, 16, (20, 40));
     post(WM_MBUTTONUP, 0, (20, 40));
     changes_for(&mut desktop, Duration::from_millis(100)).await;
-    let middle = pointer_events(&mut desktop);
+    let middle = posted_events(&mut desktop);
+    assert_eq!(middle.first().unwrap()["kind"], "down");
+    assert_eq!(middle.last().unwrap()["kind"], "up");
     assert_eq!(middle.first().unwrap()["middle_moved"], false);
     assert_eq!(middle.last().unwrap()["middle_moved"], true);
     post(WM_MBUTTONDOWN, 16, (20, 40));
     post(WM_MBUTTONUP, 0, (20, 40));
     changes_for(&mut desktop, Duration::from_millis(100)).await;
     assert_eq!(
-        pointer_events(&mut desktop).last().unwrap()["middle_moved"],
+        posted_events(&mut desktop).last().unwrap()["middle_moved"],
         false
     );
     for delta in [30_i16, -30, 120, -120] {
@@ -1006,7 +1050,7 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
             (screen.x as isize, screen.y as isize),
         );
         changes_for(&mut desktop, Duration::from_millis(100)).await;
-        let wheel = pointer_events(&mut desktop);
+        let wheel = posted_events(&mut desktop);
         assert_eq!(wheel.len(), 1);
         assert_eq!(wheel[0]["kind"], "wheel");
         assert_eq!(wheel[0]["delta"], delta);
@@ -1595,7 +1639,11 @@ async fn a_blur_dragged_in_its_palette_is_drawn_and_is_one_step_to_undo() {
     assert!(rgb[0].as_f64().unwrap() < BAR - 0.05, "{blurred}");
     // One undo takes the drag back, and the picture with it.
     let undone = client.result("history.undo", None).await;
-    assert_eq!(undone["done"].as_array().unwrap().len(), 3, "{undone}");
+    assert_eq!(
+        undone["done"],
+        json!([{"op": "set_node", "grade": target, "id": node,
+            "params": {"blur": {"radius": {"r": 0.5, "g": 0.5, "b": 0.5}}}}])
+    );
     let back = slow(&mut client, "view.sample", sample).await;
     assert!(near(&back["rgb"], [BAR, 0.0, 0.0], 2e-3), "{back}");
 }

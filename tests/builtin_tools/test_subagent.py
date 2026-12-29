@@ -243,14 +243,14 @@ async def test_a_call_for_a_session_without_an_agent_fails(harness: Harness) -> 
 async def test_a_subagent_has_longer_than_other_calls(harness: Harness) -> None:
     await loaded(harness)
 
-    assert harness.tools.registry[TOOL].timeout_seconds == 1800
+    assert harness.tools.registry[TOOL].timeout_seconds == 1800 + 30
 
 
 async def test_how_long_a_subagent_has_is_a_matter_of_the_config(harness: Harness) -> None:
     await loaded(harness, timeout_seconds=90)
 
     tool = harness.tools.registry[TOOL]
-    assert tool.timeout_seconds == 90
+    assert tool.timeout_seconds == 90 + 30
     assert tool.effect == "none"
     assert tool.is_concurrency_safe(tool.parse('{"description": "x", "prompt": "y"}'))
 

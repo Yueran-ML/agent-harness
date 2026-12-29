@@ -64,7 +64,7 @@ it('draws no row and no automation lane again as the playhead moves, and a lane 
   expect(drawn).toEqual({ rows: 0, lanes: 0 });
   // Clear Track Automation, Hold: at the frame where the playhead is now, not where it was drawn.
   fireEvent.contextMenu(document.querySelector('[data-track="a0"] .automation-lane-header')!);
-  fireEvent.click(screen.getByRole('button', { name: 'Hold' })); await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear all lanes and keep current values' })); await settle();
   const write = bridge.call.mock.calls.find(([method]) => method === 'transaction.apply')!;
   expect((write[1] as { ops: { at: { ticks: number } }[] }).ops[0]).toMatchObject({
     edit: 'clear_lanes', then: 'hold', at: { ticks: 30 / 25 * 48000, scale: 48000 },

@@ -1,6 +1,8 @@
+import { AudioProblem } from '../fairlight/AudioProblem';
 import type { Modifiers } from './mixerModel';
 import { useEffect, useRef, useState } from 'react';
-import { callEngine, type AudioPreset, type AudioPresetPayload } from '../engine';
+import { useWords } from '../../app/locale';
+import { EngineError, callEngine, type AudioPreset, type AudioPresetPayload } from '../engine';
 import type { ProcessorProps } from './useProcessor';
 import { cleanAudioPreset, factoryAudioPresets, presetKind } from './audioPresets';
 import { ABCompare } from './ABCompare';
@@ -16,6 +18,7 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
 }) {
   const t = useFairlightText(), [users, setUsers] = useState<AudioPreset[]>([]), [selected, setSelected] = useState('factory:0'), [name, setName] = useState(''), [naming, setNaming] = useState(false), [problem, setProblem] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const failure = useFailureText();
+  const duplicate = useWords().hint.studio.edit.audio_preset_taken;
   const scope = `${context.session}/${context.timeline.id}/${targetKey(context.target)}/${identity}`;
   const alive = useRef(true), generation = useRef(0);
   useEffect(() => {
@@ -40,7 +43,8 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
     }
     catch (error) {
       if (alive.current && generation.current === turn)
-        setProblem(failure(error));
+        setProblem(error instanceof EngineError && (error.data as { reason?: string } | null)?.reason === 'name_taken'
+          ? duplicate : failure(error));
     }
   };
   const latestLoad = useRef(load);
@@ -50,6 +54,10 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
       void latestLoad.current();
   }), [context.bridge, context.session]);
   const presets = [...factoryAudioPresets(value), ...users.filter(p => presetKind(p.payload) === presetKind(value))];
+  const current = presets.find(p => p.id === selected);
+  const modified = !current || JSON.stringify(cleanAudioPreset(value)) !== JSON.stringify(cleanAudioPreset(current.payload));
+  const confirmChange = (operation: 'Update preset' | 'Delete preset') =>
+    !!current && !current.id.startsWith('factory:') && window.confirm(t(operation) + ' · ' + current.name + '?');
   const choose = (id: string, modifiers: Modifiers = {}) => {
     const preset = presets.find(p => p.id === id);
     if (!preset || disabled)
@@ -58,7 +66,7 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
     apply(structuredClone(preset.payload), modifiers);
   };
   const save = async (update: boolean) => {
-    if (busy || update && selected.startsWith('factory:'))
+    if (busy || update && !confirmChange('Update preset'))
       return;
     const turn = generation.current;
     setBusy(true);
@@ -85,38 +93,39 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
     <label>
       {t('Preset')}
       <select
-        aria-label={t('Preset')}
+        aria-label={t('Preset')} title={t('Preset')}
         disabled={disabled}
-        value={selected}
+        value={modified ? '' : selected}
         onFocus={() => void load()}
         onChange={event => choose(event.target.value, event.nativeEvent as MouseEvent)}
       >
+        {modified && <option value="" disabled>{t('Custom settings')}{current && !current.id.startsWith('factory:') ? ' · ' + current.name : ''}</option>}
         {presets.map(p => <option key={p.id} value={p.id}>{p.id.startsWith('factory:') ? t(p.name as FairlightText) : p.name}</option>)}
       </select>
     </label>
 
     <button
       type="button"
-      aria-label={t('Previous preset')}
+      aria-label={t('Previous preset')} title={t('Previous preset')}
       disabled={disabled || presets.findIndex(p => p.id === selected) <= 0}
       onClick={() => choose(presets[presets.findIndex(p => p.id === selected) - 1]?.id)}
     >‹</button>
     <button
       type="button"
-      aria-label={t('Next preset')}
+      aria-label={t('Next preset')} title={t('Next preset')}
       disabled={disabled || presets.findIndex(p => p.id === selected) >= presets.length - 1}
       onClick={() => choose(presets[presets.findIndex(p => p.id === selected) + 1]?.id)}
     >›</button>
 
     <button
       type="button"
-      aria-label={t('Save preset')}
+      aria-label={t('Save preset')} title={t('Save preset')}
       disabled={busy}
       onClick={() => setNaming(old => !old)}
     >+</button>
     <button
       type="button"
-      disabled={busy || selected.startsWith('factory:')}
+      disabled={busy || !current || selected.startsWith('factory:')}
       onClick={() => void save(true)}
     >
       {t('Update preset')}
@@ -124,8 +133,9 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
 
     <button
       type="button"
-      disabled={busy || selected.startsWith('factory:')}
+      disabled={busy || !current || selected.startsWith('factory:')}
       onClick={async () => {
+        if (!confirmChange('Delete preset')) return;
         const turn = generation.current;
         setBusy(true);
         try {
@@ -153,7 +163,7 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
       void save(false);
     }}>
       <input
-        aria-label={t('Preset name')}
+        aria-label={t('Preset name')} title={t('Preset name')}
         maxLength={100}
         value={name}
         onChange={event => setName(event.target.value)}
@@ -169,6 +179,6 @@ export function EffectPresets({ context, identity, value, disabled, apply }: {
       apply={apply}
     />
 
-    {problem && <p role="alert">{problem}</p>}
+    {problem && <AudioProblem message={problem} />}
   </div>;
 }

@@ -26,9 +26,18 @@ __all__ = [
     "DesktopError",
     "find",
     "keys_of",
+    "screen_pixel",
 ]
 
 Button = Literal["left", "right", "middle"]
+
+
+def screen_pixel(
+    at: tuple[int, int], real: tuple[int, int], shown: tuple[int, int]
+) -> tuple[int, int]:
+    """Map a preview pixel to the centre of its physical screen region."""
+    x, y = at
+    return ((2 * x + 1) * real[0] // (2 * shown[0]), (2 * y + 1) * real[1] // (2 * shown[1]))
 
 
 class DesktopError(Exception):

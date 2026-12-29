@@ -45,6 +45,10 @@ pub enum PointerKind {
     Down,
     /// It moved.
     Move,
+    /// The pointer left the viewer while no drag was captured.
+    Leave,
+    /// A pen took over a touch. Externally this is a cancellation.
+    Discard,
     /// The vertical wheel turned; its signed native delta is retained.
     Wheel,
     /// A button was released.
@@ -63,7 +67,8 @@ impl PointerKind {
             Self::Move => "move",
             Self::Wheel => "wheel",
             Self::Up => "up",
-            Self::Cancel => "cancel",
+            Self::Cancel | Self::Discard => "cancel",
+            Self::Leave => "leave",
         }
     }
 }

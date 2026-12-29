@@ -8,7 +8,7 @@ export type NestedSource = Extract<ClipSource, { kind: 'nested' }>;
  * What a timeline and its tracks are called, by their ids: all that a clip cut from one needs of it to be named; and, of a
  * multicam clip, its angles, which name the angle that such a clip shows.
  */
-export interface TimelineNamed { name: string; tracks: ReadonlyMap<string, string>; angles?: readonly MulticamAngle[] }
+export interface TimelineNamed { name: string; disabled?: ReadonlySet<string>; sampleRate?: number; tracks: ReadonlyMap<string, string>; angles?: readonly MulticamAngle[] }
 export type TimelineNames = ReadonlyMap<string, TimelineNamed>;
 
 const NONE: TimelineNames = new Map();
@@ -21,9 +21,9 @@ const NONE: TimelineNames = new Map();
 export const NestedTimelines = createContext<TimelineNames>(NONE);
 
 /** What the names are made of, in the order of the project: each timeline's id and name, those of its tracks, and the angles of a multicam clip. */
-type Named = [id: string, name: string, tracks: [id: string, name: string][], angles: MulticamAngle[] | null][];
-const namedOf = (timelines: readonly Timeline[]): Named => timelines.map(each => [each.id, each.name, each.tracks.map(track => [track.id, track.name]), each.multicam?.angles ?? null]);
-const namesOf = (named: Named): TimelineNames => new Map(named.map(([id, name, tracks, angles]) => [id, { name, tracks: new Map(tracks), ...(angles ? { angles } : {}) }]));
+type Named = [id: string, name: string, tracks: [id: string, name: string][], angles: MulticamAngle[] | null, sampleRate: number, disabled: string[]][];
+const namedOf = (timelines: readonly Timeline[]): Named => timelines.map(each => [each.id, each.name, each.tracks.map(track => [track.id, track.name]), each.multicam?.angles ?? null, each.sample_rate, each.tracks.filter(track => !track.enabled).map(track => track.id)]);
+const namesOf = (named: Named): TimelineNames => new Map(named.map(([id, name, tracks, angles, sampleRate, disabled]) => [id, { name, sampleRate, ...(disabled.length ? { disabled: new Set(disabled) } : {}), tracks: new Map(tracks), ...(angles ? { angles } : {}) }]));
 
 /** The names of `timelines` and of their tracks. */
 export const timelineNames = (timelines: readonly Timeline[]): TimelineNames => namesOf(namedOf(timelines));

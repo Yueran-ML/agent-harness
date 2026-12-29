@@ -1,4 +1,4 @@
-"""The smallest plugin of a tool: it tells the agent what time it is, in UTC."""
+"""UTC clock. Use word_count.py's patch with ``plugin: clock`` and no config block."""
 
 from datetime import UTC, datetime
 

@@ -289,6 +289,19 @@ fn unbakeable(node: &Node) -> Option<&'static str> {
     let NodeKind::Corrector(corrector) = &node.kind else {
         return None;
     };
+    if corrector.magic_mask.is_some() {
+        return Some("magic_mask");
+    }
+    if corrector.effect.is_some() {
+        return Some("effect");
+    }
+    if corrector
+        .motion
+        .as_ref()
+        .is_some_and(|m| m.spatial.is_some())
+    {
+        return Some("motion");
+    }
     if corrector.qualifier.is_some() {
         return Some("qualifier");
     }

@@ -119,13 +119,27 @@ export function addEffect(timeline: Timeline, of: InsertsOf, kind: Effect['kind'
     op: 'add_insert', timeline: timeline.id, of, insert: { on: true, effect: defaultEffect(kind) }
   }];
 }
+/** Replacing the chain removes the destination's insert lanes and allocates new insert ids. */
+export function pasteChain(timeline: Timeline, to: InsertsOf, saved: readonly Insert[]): Change[] {
+  const destination = effectOwner(timeline, to);
+  if (destination.locked || !destination.exists) return [];
+  const changes: Change[] = [];
+  for (let slot = destination.inserts.length - 1; slot >= 0; slot--) {
+    changes.push({ edit: 'set_insert', timeline: timeline.id, of: to, slot, insert: null });
+  }
+  for (const { on, effect } of saved) {
+    changes.push({ op: 'add_insert', timeline: timeline.id, of: to, insert: { on, effect: structuredClone(effect) } });
+  }
+  return changes;
+}
+
 /** Whole-strip copy keeps the destination's identity and routing. Insert lanes follow copy_effects. */
 export function copyStripSettings(timeline: Timeline, from: Exclude<InsertsOf, {
   clip: string;
 }>, to: Exclude<InsertsOf, {
   clip: string;
-}>): Change[] {
-  const strips = mixerStrips(timeline), source = strips.find(s => s.key === targetKey(from)), destination = strips.find(s => s.key === targetKey(to));
+}>, snapshot?: import('./mixerModel').MixerStrip): Change[] {
+  const strips = mixerStrips(timeline), source = snapshot ?? strips.find(s => s.key === targetKey(from)), destination = strips.find(s => s.key === targetKey(to));
   if (!source || !destination || destination.locked || destination.arm !== 'off' && Object.keys(destination.lanes ?? {}).some(path => !path.startsWith('insert.')))
     return [];
   const strip = source.strip, dynamics = structuredClone(strip?.dynamics ?? defaultDynamics());
@@ -137,9 +151,9 @@ export function copyStripSettings(timeline: Timeline, from: Exclude<InsertsOf, {
       on: true, x: 0, y: 0, rotate: 0, spread: 99, divergence: 0, lfe_db: -100, lfe_on: false, lfe_pre: false
     }
   };
-  return [{
-    edit: 'copy_effects', timeline: timeline.id, from, to: [to]
-  }, stripChange(timeline.id, destination, { strip: patch })];
+  const inserts: Change[] = snapshot ? pasteChain(timeline, to, snapshot.strip?.inserts ?? [])
+    : [{ edit: 'copy_effects', timeline: timeline.id, from, to: [to] }];
+  return [...inserts, stripChange(timeline.id, destination, { strip: patch })];
 }
 /** Drop onto an occupied slot swaps; Alt replaces that slot with a new copy while retaining its source. */
 export function insertDrop(timeline: Timeline, from: InsertsOf, sourceIndex: number, to: InsertsOf, targetIndex: number, copy: boolean): Change[] {

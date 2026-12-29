@@ -13,22 +13,20 @@ The prompt serves three things at once.
 - The line of a reply that is not complete yet is drawn above the place where
   the user types, and drawn anew as it grows. Only a complete line is printed
   for good, because what was printed cannot be changed.
-- A question is answered by one key. While it is asked, what the user had
-  typed is put aside and comes back afterwards. Keys cannot be shut out one
-  by one, since each has a meaning of its own in the line editor, so the
-  line editor is given an empty line to work on instead, and the keys that
-  write are swallowed.
+- A question is answered by typing one offered letter and pressing Enter.
+  Other text is kept with the draft while the question remains open.
 
 A question may come while somebody is typing, and a letter of the word they
 are in the middle of must not answer it. So the keys of a question count
 only once the question stands on the screen and no key has been pressed for
 a moment, and they are shown in the place of the prompt from then on and not
-before. Whoever sees keys offered and presses one has answered. The answer
+before. Only a complete answer on its own line counts. The answer
 that changes nothing can be given at any time.
 """
 
 import asyncio
 import contextlib
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 
 from prompt_toolkit import PromptSession, print_formatted_text
@@ -36,7 +34,6 @@ from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
-from prompt_toolkit.keys import Keys
 from prompt_toolkit.utils import get_cwidth
 from rich.text import Text
 
@@ -94,7 +91,9 @@ class Prompt:
         "_asking",
         "_busy",
         "_choices",
+        "_closed",
         "_counting",
+        "_draft",
         "_keys",
         "_last_key",
         "_leaving",
@@ -110,9 +109,11 @@ class Prompt:
         self.status: Callable[[], str] = status or str
         self.on_cancel: Callable[[], None] | None = None
         self._busy = False
+        self._closed = False
         self._partial = Text()
         self._answer: asyncio.Future[str] | None = None
         self._counting = False
+        self._draft = ""
         self._last_key = 0.0
         self._keys = ""
         self._choices = ""
@@ -159,6 +160,11 @@ class Prompt:
         self._partial = text
         self._redraw()
 
+    @property
+    def disconnected(self) -> bool:
+        """EOF on the input stream, as distinct from a request to quit with Ctrl+D."""
+        return self._closed
+
     async def line(self) -> str | None:
         """Wait for the user to submit a line, and return it as it was typed.
 
@@ -172,6 +178,10 @@ class Prompt:
         try:
             return await self._session.prompt_async()
         except EOFError:
+            # A disconnected terminal cannot answer the active or queued questions.
+            self._closed = True
+            if self._answer is not None:
+                self._answered(self._keys[-1])
             return None
 
     def put_away(self) -> None:
@@ -186,7 +196,7 @@ class Prompt:
             app.exit(result=None)
 
     async def ask(self, keys: str, choices: str, about: Sequence[Text] = ()) -> str:
-        """Ask for one key, and return the key that was pressed.
+        """Ask for a letter followed by Enter, and return the chosen letter.
 
         Escape, Ctrl+C and Ctrl+D count as the last of the keys, which is
         where the answer that changes nothing belongs, and they count from
@@ -195,10 +205,8 @@ class Prompt:
         its turn has come.
 
         The other keys count once the words stand on the screen and no key
-        has been pressed for a moment. Until then they are swallowed, and
-        ``choices`` is not shown. So a key that was under way when the
-        question came answers nothing, and whoever sees the choices and
-        presses a key answers this question and no other.
+        has been pressed for a moment. Text already being entered belongs
+        to the draft. A longer reply is saved there too.
 
         Args:
             keys: The keys that are answers, in lower case.
@@ -207,12 +215,15 @@ class Prompt:
             about: The question in words, shown above the prompt.
         """
         async with self._asking:
+            if self._closed:
+                return keys[-1]
             app = self._session.app
             buffer = self._session.default_buffer
             # Only a line that is being typed is put aside. One that was submitted stays in
             # the editor until the next line is begun, and it must not come back then.
             aside = buffer.document if app.is_running and not app.is_done else None
             buffer.reset()
+            self._draft = ""
             self._keys, self._choices = keys, choices
             self._counting = False
             self._answer = answer = asyncio.get_running_loop().create_future()
@@ -224,11 +235,13 @@ class Prompt:
             finally:
                 self._answer = None
                 self._counting = False
-                if aside is None:
-                    # What got into the line meanwhile was meant for nobody.
-                    buffer.reset()
-                else:
+                saved = self._draft + buffer.text
+                buffer.reset()
+                if aside is not None:
                     buffer.set_document(aside, bypass_readonly=True)
+                if saved:
+                    buffer.insert_text(saved)
+                self._draft = ""
                 self._redraw()
 
     def show(self, lines: Sequence[Text]) -> None:
@@ -254,6 +267,8 @@ class Prompt:
         while not answer.done():
             left = self._last_key + _SETTLE_SECONDS - loop.time()
             if left <= 0:
+                self._draft += self.typed
+                self._session.default_buffer.reset()
                 self._counting = True
                 self._redraw()
                 return
@@ -297,7 +312,7 @@ class Prompt:
             parts.append(("", _MARK))
         else:
             # The keys of a question are offered from the moment at which they count.
-            parts.append(("", f"{self._choices} " if self._counting else _WAIT))
+            parts.append(("", f"{self._choices} + Enter " if self._counting else _WAIT))
         return parts
 
     def _redraw(self) -> None:
@@ -307,6 +322,8 @@ class Prompt:
     def _stays(self, _: object) -> None:
         # Somebody who types has not made up their mind to leave.
         self._leaving = False
+        if self._answer is not None and not self._counting:
+            self._last_key = asyncio.get_running_loop().time()
 
     def _answered(self, key: str) -> None:
         if self._answer is not None and not self._answer.done():
@@ -331,21 +348,21 @@ class Prompt:
         def decline(event: KeyPressEvent) -> None:
             self._answered(self._keys[-1])
 
-        @bindings.add(Keys.Any, filter=asking)
-        def answer(event: KeyPressEvent) -> None:
-            if not self._counting:
-                # Somebody is still typing: the keys have to be still for a while again.
-                self._last_key = asyncio.get_running_loop().time()
-                return
-            # One letter, and one that was offered. Some keys come without any text, and
-            # nothing at all is found in every text.
-            key = event.data.lower()
-            if len(key) == 1 and key in self._keys:
-                self._answered(key)
+        @bindings.add("c-j", filter=~asking)
+        def newline(event: KeyPressEvent) -> None:
+            event.current_buffer.insert_text("\n")
 
         @bindings.add("enter", filter=asking)
-        def no_line(event: KeyPressEvent) -> None:
-            """Take a line for no answer: the question stays."""
+        def answer(event: KeyPressEvent) -> None:
+            line = event.current_buffer.text
+            key = unicodedata.normalize("NFKC", line).lower()
+            event.current_buffer.reset()
+            if self._counting and len(key) == 1 and key in self._keys:
+                self._answered(key)
+                return
+            if line:
+                self._draft += line
+                self.show([Text("Draft saved. Type one choice and press Enter.", style="dim")])
 
         @bindings.add("c-c")
         def interrupt(event: KeyPressEvent) -> None:

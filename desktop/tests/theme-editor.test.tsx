@@ -294,8 +294,8 @@ describe('the themes in the settings', () => {
       cleanup();
     }
     expect(zhCN.hint.themeEditor.removeAskMac('Sakura')).toBe('“Sakura”会被移到废纸篓，之后可以从那里恢复。');
-    // English names it alike on both.
-    expect(en.label.themeEditor.moveToTrashMac).toBe(en.label.themeEditor.moveToTrash);
+    expect(en.label.themeEditor.moveToTrashMac).toBe('Move to Trash');
+    expect(en.label.themeEditor.moveToTrash).toBe('Move to Recycle Bin');
   });
 
   it('import a file that the user chooses, and say what came of it', async () => {
@@ -313,7 +313,7 @@ describe('the themes in the settings', () => {
     expect(shelf.list).toHaveBeenCalledTimes(2);
     shelf.importFile.mockRejectedValueOnce(new Error('The dialog could not be opened.'));
     await press('theme-import');
-    expect(one('theme-failed').textContent).toBe('The dialog could not be opened.');
+    expect(one('theme-failed').textContent).toBe('That did not go through. The dialog could not be opened.');
   });
 
   it('export a theme and open the folder of the themes through the shell', async () => {
@@ -359,7 +359,7 @@ describe('the words of the themes', () => {
     for (const words of [en, zhCN, ja]) {
       expect(Object.keys(words.label.themeEditor.tokens).sort()).toEqual([...themeTokens].sort());
       expect(new Set(Object.values(words.label.themeEditor.tokens)).size).toBe(themeTokens.length);
-      expect(Object.keys(words.hint.themeEditor.faults).sort()).toEqual(['base', 'colors', 'json', 'name', 'size', 'unreadable', 'version']);
+      expect(Object.keys(words.hint.themeEditor.faults).sort()).toEqual(['base', 'colors', 'filename', 'json', 'name', 'size', 'unreadable', 'version']);
     }
   });
 });

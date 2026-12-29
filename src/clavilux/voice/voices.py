@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from clavilux.files import replaced
+from clavilux.session.lock import acquire
 from clavilux.voice.settings import VoiceError
 from clavilux.voice.speech import pcm_of
 
@@ -123,9 +124,18 @@ def voice_of(home: Path, name: str) -> Saved:
     return found
 
 
-def _write(home: Path, name: str, document: dict[str, Any], wav: bytes | None) -> Saved:
+def _write(
+    home: Path, name: str, document: dict[str, Any], wav: bytes | None, *, replace: bool
+) -> Saved:
     folder = _folder(home)
+    lock = None
     try:
+        folder.mkdir(parents=True, exist_ok=True)
+        lock = acquire(folder / ".save.lock")
+        if lock is None:
+            raise VoiceError("voice", "another voice is being saved")
+        if not replace and any((folder / f"{name}.{ext}").exists() for ext in ("json", "wav")):
+            raise VoiceError("voice", f"voice {name!r} already exists. Confirm replacement first.")
         if wav is not None:
             replaced(folder / f"{name}.wav", wav)
         else:
@@ -133,6 +143,9 @@ def _write(home: Path, name: str, document: dict[str, Any], wav: bytes | None) -
         replaced(folder / f"{name}.json", json.dumps(document, ensure_ascii=False, indent=2) + "\n")
     except OSError as error:
         raise VoiceError("voice", f"the voice {name!r} could not be saved: {error}") from None
+    finally:
+        if lock is not None:
+            lock.release()
     return voice_of(home, name)
 
 
@@ -145,8 +158,9 @@ def saved(
     recording: bytes | None = None,
     transcript: str | None = None,
     origin: str | None = None,
+    replace: bool = False,
 ) -> Saved:
-    """Save a voice, in the place of one of the same name. This blocks.
+    """Save a voice. Overwrite a name only after explicit confirmation. This blocks.
 
     A voice of a recording is given its WAV (``recording``) and its exact words; a designed voice
     its description, and has no WAV until it says something.
@@ -163,13 +177,13 @@ def saved(
             document["origin"] = origin
         if instruction:
             document["instruction"] = instruction
-        return _write(home, name, document, recording)
+        return _write(home, name, document, recording, replace=replace)
     if not instruction or not instruction.strip():
         raise VoiceError("voice", "a designed voice needs a description: instruction")
     document = {"kind": "design", "instruction": instruction.strip()}
     if seed is not None:
         document["seed"] = seed
-    return _write(home, name, document, None)
+    return _write(home, name, document, None, replace=replace)
 
 
 def kept_take(home: Path, voice: Saved, wav: bytes, transcript: str) -> Saved:
@@ -178,7 +192,7 @@ def kept_take(home: Path, voice: Saved, wav: bytes, transcript: str) -> Saved:
     if voice.seed is not None:
         document["seed"] = voice.seed
     document["transcript"] = transcript
-    return _write(home, voice.name, document, wav)
+    return _write(home, voice.name, document, wav, replace=True)
 
 
 def deleted(home: Path, name: str) -> bool:

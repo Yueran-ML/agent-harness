@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EngineBridge } from '../src/bridge';
 import {
-  applyOp, callEngine, deviceRect, emptyGrade, EngineError, ProjectCopy,
+  acceptsRevision, applyOp, callEngine, deviceRect, emptyGrade, EngineError, ProjectCopy,
   type Clip, type ClipTrack, type EngineAnswer, type EngineEvent, type Media, type Op, type Project, type ProjectChanged, type Proxy,
 } from '../src/studio/engine';
 
@@ -52,6 +52,27 @@ const settle = async () => { for (let at = 0; at < 10; at += 1) await new Promis
 const change = (revision: number, next_id: number, ...done: Op[]): ProjectChanged => ({ revision, by: 'agent', made_by: 'agent', done, next_id });
 
 describe('the copy of the project', () => {
+  it('keeps edits valid across proxy notifications but rejects a subsequent recorded change', async () => {
+    const engine = engineOf({ revision: 3, project: { ...empty(), media: [media('m1')] } });
+    const copy = new ProjectCopy(engine.bridge);
+    engine.opened();
+    await settle();
+    for (const revision of [4, 5]) {
+      engine.changed({ ...change(revision, 2, { op: 'set_proxy', media: 'm1', proxy }), by: 'engine', made_by: 'engine' });
+    }
+    expect(acceptsRevision(engine.bridge, 1, 3, 5)).toBe(true);
+    expect(acceptsRevision(engine.bridge, 1, 2, 5)).toBe(false);
+    expect(acceptsRevision(engine.bridge, 2, 3, 5)).toBe(false);
+    engine.changed(change(6, 2, { op: 'set_media', id: 'm1', name: 'New name' }));
+    expect(acceptsRevision(engine.bridge, 1, 3, 6)).toBe(false);
+    copy.dispose();
+  });
+  it('relinks the source file without replacing edited metadata or source marks', () => {
+    const original = { ...media('m1'), mark_in: { ticks: 50, scale: SCALE }, name: 'Interview' };
+    const replacement = { ...media(''), path: 'C:/new/renamed.mp4', identity: { ...original.identity, modified_us: 22 } };
+    const project = applyOp({ ...empty(), media: [original] }, { op: 'relink_media', id: original.id, media: replacement });
+    expect(project.media).toEqual([{ ...original, path: replacement.path, identity: replacement.identity }]);
+  });
   it('keeps hello recovery notices through the first fetch and only for their own session', async () => {
     const engine = engineOf({ revision: 0, project: empty() });
     const copy = new ProjectCopy(engine.bridge);
@@ -221,7 +242,7 @@ describe('the copy of the project', () => {
     expect(engine.call).toHaveBeenCalledOnce();
   });
 
-  it('is disconnected once the engine has ended, keeps the project as it was, and fetches it when an engine is opened again', async () => {
+  it('is disconnected once the engine has ended, clears the old project, and fetches it when an engine is opened again', async () => {
     const engine = engineOf({ revision: 0, project: empty() });
     const copy = new ProjectCopy(engine.bridge);
     engine.opened();
@@ -229,10 +250,10 @@ describe('the copy of the project', () => {
     engine.tell({ kind: 'notification', session: 1, method: 'transport.state', params: { monitor: 'source', media: 'm1', frame: 0 } });
     engine.tell({ kind: 'attached', session: 1, monitor: 'source', adapter: 'A', backend: 'Dx12' });
     engine.tell({ kind: 'exited', session: 1, expected: false, code: 1, signal: null });
-    expect(copy.getSnapshot()).toMatchObject({ status: 'disconnected', revision: 0, project: empty(), transports: { source: null, timeline: null }, views: { source: { state: 'none' }, timeline: { state: 'none' } } });
+    expect(copy.getSnapshot()).toMatchObject({ status: 'disconnected', revision: null, project: null, transports: { source: null, timeline: null }, views: { source: { state: 'none' }, timeline: { state: 'none' } } });
     // What is told now is passed over: a new engine is fetched from.
     engine.changed(change(1, 2, { op: 'add_media', media: media('m1') }));
-    expect(copy.getSnapshot().revision).toBe(0);
+    expect(copy.getSnapshot().revision).toBeNull();
     engine.have(0, { ...empty(), next_id: 2, media: [media('m1')] });
     engine.opened(2);
     await settle();
@@ -267,11 +288,15 @@ describe('the copy of the project', () => {
     engine.tell({ kind: 'unsupported', session: 1, monitor: 'source', reason: 'headless', message: 'no such method' });
     expect(copy.getSnapshot()).toMatchObject({
       transports: { source: state }, proxies: { m1: { media: 'm1', state: 'done' }, m2: { media: 'm2', state: 'queued' } },
-      error: 'the project could not be saved', views: { source: { state: 'unsupported', reason: 'headless' } },
+      saveFailure: 'the project could not be saved', views: { source: { state: 'unsupported', reason: 'headless' } },
     });
     engine.tell({ kind: 'attached', session: 1, monitor: 'source', adapter: 'A', backend: 'Dx12' });
     expect(copy.getSnapshot().views.source).toEqual({ state: 'attached', adapter: 'A', backend: 'Dx12' });
     engine.tell({ kind: 'error', session: 1, message: 'the view could not be made' });
+    expect(copy.getSnapshot().error).toBe('the view could not be made');
+    expect(copy.getSnapshot().saveFailure).toBe('the project could not be saved');
+    engine.tell({ kind: 'notification', session: 1, method: 'engine.saved', params: {} });
+    expect(copy.getSnapshot().saveFailure).toBeNull();
     expect(copy.getSnapshot().error).toBe('the view could not be made');
   });
 

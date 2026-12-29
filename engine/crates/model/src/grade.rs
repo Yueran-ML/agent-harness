@@ -245,6 +245,17 @@ impl Param {
     /// Check that it is a value from `low` to `high`, or keys of such values at frames in order
     /// within [`LARGEST`] of 0, with handles that are finite shares from 0 to 1.
     pub(crate) fn check(&self, what: &'static str, low: f64, high: f64) -> Result<(), OpError> {
+        if let Self::Keys(keys) = self {
+            for pair in keys.windows(2) {
+                if let Interp::Bezier { out, into } = pair[0].interp {
+                    if !(low..=high).contains(&(pair[0].value + out[1]))
+                        || !(low..=high).contains(&(pair[1].value + into[1]))
+                    {
+                        return Err(OpError::OutOfRange { what });
+                    }
+                }
+            }
+        }
         self.check_with(what, |value| (low..=high).contains(&value))
     }
 
@@ -259,18 +270,21 @@ impl Param {
         let ok = match self {
             Self::Fixed(value) => fits(*value),
             Self::Keys(keys) => {
-                !keys.is_empty()
-                    && keys.windows(2).all(|pair| pair[0].frame < pair[1].frame)
-                    && keys.iter().all(|key| {
-                        key.frame.unsigned_abs() <= LARGEST.unsigned_abs()
-                            && fits(key.value)
-                            && match key.interp {
-                                Interp::Bezier { out, into } => [out, into].iter().all(|handle| {
-                                    (0.0..=1.0).contains(&handle[0]) && handle[1].is_finite()
+                if keys.is_empty()
+                    || keys.windows(2).any(|pair| pair[0].frame >= pair[1].frame)
+                    || keys.iter().any(|key| {
+                        key.frame.unsigned_abs() > LARGEST.unsigned_abs()
+                            || match key.interp {
+                                Interp::Bezier { out, into } => [out, into].iter().any(|handle| {
+                                    !(0.0..=1.0).contains(&handle[0]) || !handle[1].is_finite()
                                 }),
-                                _ => true,
+                                _ => false,
                             }
                     })
+                {
+                    return Err(OpError::OutOfRange { what: "keys" });
+                }
+                keys.iter().all(|key| fits(key.value))
             }
         };
         if ok {
@@ -2021,6 +2035,14 @@ impl Grade {
     pub fn with_key_frames(&self, to: impl Fn(i64) -> i64) -> Grade {
         let mut grade = self.clone();
         for node in &mut grade.nodes {
+            if let NodeKind::Corrector(corrector) = &mut node.kind {
+                if let Some(magic) = &mut corrector.magic_mask {
+                    magic.map_frames(&to);
+                }
+                if let Some(ai::NodeEffect::ObjectRemoval(removal)) = &mut corrector.effect {
+                    removal.plate_frame = removal.plate_frame.map(|f| to(f).max(0));
+                }
+            }
             let mut params = node.kind.params();
             if move_keys(&mut params, &to) {
                 node.kind = NodeKind::from_params(node.kind.kind(), params)
@@ -2040,7 +2062,16 @@ impl Grade {
                 _ => false,
             }
         }
-        self.nodes.iter().any(|node| keyed(&node.kind.params()))
+        self.nodes.iter().any(|node| {
+            if let NodeKind::Corrector(corrector) = &node.kind {
+                if corrector.magic_mask.as_ref().is_some_and(ai::MagicMask::has_frames)
+                    || matches!(&corrector.effect, Some(ai::NodeEffect::ObjectRemoval(r)) if r.plate_frame.is_some())
+                {
+                    return true;
+                }
+            }
+            keyed(&node.kind.params())
+        })
     }
 
     /// Put its links in the order of the inputs that they go into.

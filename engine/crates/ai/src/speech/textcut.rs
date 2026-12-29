@@ -16,10 +16,9 @@
 //! that the place of no frame lies within, as one shorter than a frame at a high speed, is told
 //! at the frame where its frames would begin, and lasts no frame.
 //!
-//! The clips read are those that are on, of the tracks of sound that are on, or of the tracks
-//! named; a clip of a title, a colour or another timeline has no words. A clip whose media has
-//! no transcript is pending ("Transcription Pending", p. 858). The words are in the order of the
-//! timeline: by their first frame, then by the place of their track among the tracks.
+//! Read the audible tracks unless particular tracks were named. Nested audio follows the
+//! mixer's source selection. A clip whose source has no transcript is pending. Simultaneous
+//! dialogue is kept in clip order, with each clip's words in time order.
 //!
 //! # Where a cut falls
 //!
@@ -42,6 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use clavilux_model::project::{Clip, Id, Media, Project, Timeline, Track, TrackKind};
+use clavilux_model::resolve;
 use clavilux_model::retime::SignedSpeed;
 use clavilux_model::span::{self, Reading};
 use clavilux_model::time::Rate;
@@ -113,12 +113,43 @@ pub fn timeline_words(
 ) -> (Vec<TimedWord>, Vec<Id>) {
     let mut found: Vec<(usize, TimedWord)> = Vec::new();
     let mut pending = Vec::new();
+    let mut nested = BTreeMap::<String, Vec<resolve::AudioPiece>>::new();
+    if timeline
+        .tracks
+        .iter()
+        .any(|track| track.clips.iter().any(|c| c.nested().is_some()))
+    {
+        let sample = |frame| resolve::samples_at(frame, timeline.rate, timeline.sample_rate);
+        let (from, to) = range.unwrap_or((0, resolve::duration(timeline)));
+        for piece in resolve::sources_between(timeline, project, sample(from), sample(to)) {
+            if let Some(outer) = &piece.outer {
+                nested.entry(outer.clip.clone()).or_default().push(piece);
+            }
+        }
+    }
     for (place, track) in timeline.tracks.iter().enumerate() {
-        if !read(track, tracks) {
+        if !read(timeline, track, tracks) {
             continue;
         }
         for clip in &track.clips {
             if !clip.enabled || !meets(clip.start, clip.end(), range) {
+                continue;
+            }
+            if let Some(pieces) = nested.get(&clip.id) {
+                for piece in pieces {
+                    let Some(media) = project.media.iter().find(|m| m.id == piece.media) else {
+                        continue;
+                    };
+                    let Some(transcript) = transcript_of(media) else {
+                        if !pending.contains(&clip.id) {
+                            pending.push(clip.id.clone());
+                        }
+                        continue;
+                    };
+                    for word in nested_words(project, timeline, piece, &transcript) {
+                        found.push((place, word));
+                    }
+                }
                 continue;
             }
             let Some(media) = media_of(project, clip) else {
@@ -136,15 +167,73 @@ pub fn timeline_words(
         }
     }
     found.sort_by_key(|(place, word)| (word.from, *place, word.to, word.word));
+    if tracks.is_none() {
+        // Two mono tracks of the same recording have the same source words and timing.
+        // Keep the first occurrence. Explicit track selection retains their edit identities.
+        let mut seen = std::collections::BTreeSet::new();
+        found.retain(|(_, w)| seen.insert((w.media.clone(), w.word, w.from, w.to)));
+        let mut starts = BTreeMap::new();
+        for (_, word) in &found {
+            starts.entry(word.clip.clone()).or_insert(word.from);
+        }
+        found.sort_by_key(|(place, word)| (starts[&word.clip], *place));
+    }
     (found.into_iter().map(|(_, word)| word).collect(), pending)
+}
+
+/// Project the words of a nested recording back onto the containing clip. The mixer
+/// already resolved the selected angle and accumulated sample offsets through every nest.
+fn nested_words(
+    project: &Project,
+    timeline: &Timeline,
+    piece: &resolve::AudioPiece,
+    transcript: &Transcript,
+) -> Vec<TimedWord> {
+    let Some(outer) = &piece.outer else {
+        return Vec::new();
+    };
+    let Some(inner) = project.timelines.iter().find(|t| t.id == outer.timeline) else {
+        return Vec::new();
+    };
+    let Some(source) = inner
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .find(|c| c.id == piece.clip)
+    else {
+        return Vec::new();
+    };
+    let sample =
+        |at| resolve::samples_at(at, inner.rate, inner.sample_rate).saturating_add(outer.shift);
+    let frame = |at: i64| {
+        let units = i128::from(timeline.rate.den) * i128::from(timeline.sample_rate);
+        i64::try_from(
+            (i128::from(at) * i128::from(timeline.rate.num) + units / 2).div_euclid(units),
+        )
+        .unwrap_or(i64::MAX)
+    };
+    clip_words(source, &piece.track, transcript, inner.rate)
+        .into_iter()
+        .filter_map(|mut word| {
+            let start = sample(word.from);
+            let end = sample(word.to);
+            if start >= piece.to || end.max(start.saturating_add(1)) <= piece.from {
+                return None;
+            }
+            word.clip.clone_from(&outer.clip);
+            word.from = frame(start.max(piece.from));
+            word.to = frame(end.min(piece.to)).max(word.from);
+            Some(word)
+        })
+        .collect()
 }
 
 /// Whether the clips of `track` are read: a track named, or, where none are, a track of sound
 /// that is on. A track of subtitles has no clips.
-fn read(track: &Track, tracks: Option<&[Id]>) -> bool {
+fn read(timeline: &Timeline, track: &Track, tracks: Option<&[Id]>) -> bool {
     match tracks {
         Some(named) => track.kind != TrackKind::Subtitle && named.contains(&track.id),
-        None => track.kind == TrackKind::Audio && track.enabled,
+        None => resolve::heard(timeline, track),
     }
 }
 
@@ -816,12 +905,60 @@ mod tests {
             sound("A1", vec![clip("c1", "m1", 0, 0, 125)]),
             sound("A2", vec![clip("c2", "m1", 0, 0, 125)]),
         ];
-        let (words, _) = words_of(&timeline(tracks), None, Some((14, 21)));
+        let timeline = timeline(tracks);
+        let (deduplicated, _) = words_of(&timeline, None, Some((14, 21)));
+        assert_eq!(frames(&deduplicated), [("uh", 15, 20)]);
+        // Explicitly selected tracks still expose both distinct clip identities for editing.
+        let named = ["A1".to_owned(), "A2".to_owned()];
+        let (words, _) = words_of(&timeline, Some(&named), Some((14, 21)));
         let told: Vec<(&str, &str)> = words
             .iter()
             .map(|word| (word.text.as_str(), word.track.as_str()))
             .collect();
         assert_eq!(told, [("uh", "A1"), ("uh", "A2")]);
+    }
+
+    #[test]
+    fn only_heard_tracks_contribute_words_or_pending_recordings() {
+        let mut timeline = timeline(vec![
+            sound("A1", vec![clip("c1", "m1", 0, 0, 125)]),
+            sound("A2", vec![clip("c2", "m2", 0, 0, 125)]),
+        ]);
+        timeline.tracks[0].audio.mute = true;
+        let (words, pending) = words_of(&timeline, None, None);
+        assert_eq!(words, [] as [TimedWord; 0]);
+        assert_eq!(pending, ["c2"]);
+        timeline.tracks[0].audio.mute = false;
+        timeline.tracks[0].audio.solo = true;
+        let (words, pending) = words_of(&timeline, None, None);
+        assert_eq!(words.len(), 9);
+        assert_eq!(pending, [] as [Id; 0]);
+    }
+
+    #[test]
+    fn nested_audio_follows_the_named_angle_and_the_offset_of_the_parent_clip() {
+        let mut project = project();
+        let mut child = timeline(vec![
+            sound("A1", vec![clip("c1", "m2", 0, 0, 125)]),
+            sound("A2", vec![clip("c2", "m1", 0, 0, 125)]),
+        ]);
+        child.id = "nested".into();
+        project.timelines.push(Shared::new(child));
+        let mut outer = clip("parent", "m1", 0, 50, 100);
+        outer.source = clavilux_model::project::Source::Nested {
+            timeline: "nested".into(),
+            track: "A2".into(),
+            source_in: at(10 * 512),
+        };
+        let timeline = timeline(vec![sound("A1", vec![outer])]);
+        let (words, pending) = timeline_words(&project, &timeline, None, None, &|_| None);
+        assert_eq!(words, [] as [TimedWord; 0]);
+        assert_eq!(pending, ["parent"]);
+        let load = |media: &Media| (media.id == "m1").then(|| Arc::new(talk()));
+        let (words, pending) = timeline_words(&project, &timeline, None, None, &load);
+        assert_eq!(pending, [] as [Id; 0]);
+        assert!(words.iter().all(|w| w.clip == "parent" && w.track == "A1"));
+        assert!(frames(&words).contains(&("today", 63, 73)));
     }
 
     /// The talk on one clip of 125 frames, and its words.

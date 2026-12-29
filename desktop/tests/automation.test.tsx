@@ -49,11 +49,11 @@ it('reads held Polarity so stopped Preview can toggle on and back off',async()=>
 it('rejects stopped non-Preview touches without held values carrying into playback',async()=>{
  const t={...timeline([]),tracks:[{id:'a1',kind:'audio',name:'Voice',enabled:true,locked:false,clips:[],transitions:[],automation_arm:true}],audio:{record:{...defaultRecord(),touch:'latch'}}} as unknown as Timeline;
  const call=vi.fn(async()=>({ok:true as const,result:{}})),target={of:{track:'a1'},path:'fader_db'};
- function Control(){const a=useAutomationTouch()!;return <><button onClick={()=>{a.start(target,0);a.change(5);a.end();}}>Touch stopped</button><output data-state={a.status(target)}>{a.reading(target,0)}</output></>;}
+ function Control(){const a=useAutomationTouch()!;return <><button onClick={()=>{a.start(target,0);a.change(5);a.end();}}>Touch stopped</button><output data-testid="touch-status" data-state={a.status(target)}>{a.reading(target,0)}</output></>;}
  const props={bridge:{call},session:1,timeline:t,enabled:true,recording:true,show:()=>{},onFailure:(e:unknown)=>{throw e;}};
  const s=render(<AutomationTouchProvider {...props} playing={false}><Control/></AutomationTouchProvider>);
- fireEvent.click(screen.getByText('Touch stopped'));await settle();expect(screen.getByRole('status').textContent).toBe('0');expect(screen.getByRole('status').hasAttribute('data-state')).toBe(false);expect(call).not.toHaveBeenCalled();
- s.rerender(<AutomationTouchProvider {...props} playing><Control/></AutomationTouchProvider>);expect(screen.getByRole('status').textContent).toBe('0');
+ fireEvent.click(screen.getByText('Touch stopped'));await settle();expect(screen.getByTestId('touch-status').textContent).toBe('0');expect(screen.getByTestId('touch-status').hasAttribute('data-state')).toBe(false);expect(call).not.toHaveBeenCalled();
+ s.rerender(<AutomationTouchProvider {...props} playing><Control/></AutomationTouchProvider>);expect(screen.getByTestId('touch-status').textContent).toBe('0');
 });
 it('uses restored Active Range endpoints after undo for a single mark and Enable',()=>{
  const point=(seconds:number)=>({ticks:seconds*48000,scale:48000});
@@ -93,7 +93,7 @@ it('lane keyboard cut cannot escape into clip edits',async()=>{
  const t=timeline([]), call=vi.fn(async(method:string):Promise<EngineAnswer>=>({ok:true,result:method==='automation.parameters'?{revision:7,of:{track:'a1'},parameters:[{path:'fader_db',kind:'continuous',scale:'linear',value:0,min:-100,max:10}]}:{revision:8,done:[]}}));
  const bubbled=vi.fn();render(<div onKeyDown={bubbled}><AutomationLane bridge={{call} as never} session={1} revision={7} timeline={t} of={{track:'a1'}} lanes={{fader_db:{points:[{at:{ticks:0,scale:48000},value:-10},{at:{ticks:48000,scale:48000},value:0}]}}} scale={4} from={0} to={100} height={128} snapping={false} marks={()=>({in:null,out:null})} path="fader_db" pencil={false} onPath={()=>{}} onEdit={()=>{}} name="Voice"/></div>);await settle();
  fireEvent.click(screen.getByRole('button',{name:'Automation parameter Voice'}));
- fireEvent.click(screen.getByRole('menuitem',{name:'Fader'}));
+ fireEvent.click(screen.getByRole('menuitemcheckbox',{name:'Fader'}));
  const svg=screen.getByLabelText('Voice Fader');fireEvent.keyDown(svg,{key:'a',ctrlKey:true});fireEvent.keyDown(svg,{key:'x',ctrlKey:true});await settle();
  expect(bubbled).not.toHaveBeenCalled();expect(call.mock.calls.filter(c=>c[0]==='transaction.apply')).toHaveLength(1);
  const ops=(call.mock.calls as any[]).find(c=>c[0]==='transaction.apply')[1].ops;
@@ -132,7 +132,7 @@ it('records both EQ handle axes, switches Q wheel to the two-axis gesture, and r
 });
 it('records processor numeric entry and teardown release; disabled recording categories never fall through to static edits',async()=>{
  const s=recordingProcessor('dynamics',{gate:false});await settle();
- const ratio=screen.getByRole('spinbutton',{name:'Compressor Ratio value'});fireEvent.change(ratio,{target:{value:'3.7'}});fireEvent.keyDown(ratio,{key:'Enter'});await settle();expect(s.touches().at(-1)).toMatchObject({path:'dynamics.compressor.ratio',value:3.7,touching:false});
+ const ratio=screen.getByRole('spinbutton',{name:'Compressor Ratio value'});ratio.focus();fireEvent.change(ratio,{target:{value:'3.7'}});fireEvent.keyDown(ratio,{key:'Enter'});await settle();expect(s.touches().at(-1)).toMatchObject({path:'dynamics.compressor.ratio',value:3.7,touching:false});
  fireEvent.click(screen.getByRole('checkbox',{name:'Expander'}));await settle();expect(s.touches().some(m=>m.path.startsWith('dynamics.expander'))).toBe(false);
  const knob=screen.getByRole('slider',{name:'Make Up'});fireEvent.pointerDown(knob,{button:0,clientY:80});fireEvent.pointerMove(knob,{clientY:60});s.unmount();await settle();
  expect(s.touches().at(-1)).toMatchObject({path:'dynamics.makeup_db',value:2,touching:false});expect(s.call.mock.calls.some(c=>c[0]==='transaction.apply')).toBe(false);
@@ -141,27 +141,27 @@ it('holds Preview between stops and returns a released Trim fader to unity under
  vi.useFakeTimers();localStorage.setItem('fairlight.glide_ms','250');
  const t={...timeline([]),tracks:[{id:'a1',kind:'audio',name:'Voice',enabled:true,locked:false,clips:[],transitions:[],automation_arm:true}],audio:{record:{...defaultRecord(),touch:'snap',mode:'trim'}}} as unknown as Timeline;
  const call=vi.fn(async()=>({ok:true as const,result:{}})),target={of:{track:'a1'},path:'fader_db'};
- function Control(){const a=useAutomationTouch()!;return <><button onClick={()=>{a.start(target,0);a.change(5);a.end();}}>Touch</button><output>{a.reading(target,0).toFixed(1)}</output></>;}
+ function Control(){const a=useAutomationTouch()!;return <><button onClick={()=>{a.start(target,0);a.change(5);a.end();}}>Touch</button><output data-testid="touch-status">{a.reading(target,0).toFixed(1)}</output></>;}
  const props={bridge:{call},session:1,timeline:t,enabled:true,recording:true,show:()=>{},onFailure:(e:unknown)=>{throw e;}};
  const s=render(<AutomationTouchProvider {...props}><Control/></AutomationTouchProvider>);
- fireEvent.click(screen.getByText('Touch'));expect(screen.getByRole('status').textContent).toBe('5.0');
- await act(async()=>vi.advanceTimersByTimeAsync(300));expect(screen.getByRole('status').textContent).toBe('0.0');
+ fireEvent.click(screen.getByText('Touch'));expect(screen.getByTestId('touch-status').textContent).toBe('5.0');
+ await act(async()=>vi.advanceTimersByTimeAsync(300));expect(screen.getByTestId('touch-status').textContent).toBe('0.0');
  const preview={...t,audio:{...t.audio!,record:{...t.audio!.record,preview:true}}};
  s.rerender(<AutomationTouchProvider {...props} timeline={preview}><Control/></AutomationTouchProvider>);fireEvent.click(screen.getByText('Touch'));
- s.rerender(<AutomationTouchProvider {...props} timeline={preview} playing={false}><Control/></AutomationTouchProvider>);await act(async()=>vi.advanceTimersByTimeAsync(500));expect(screen.getByRole('status').textContent).toBe('5.0');
- s.rerender(<AutomationTouchProvider {...props} timeline={preview} read><Control/></AutomationTouchProvider>);expect(screen.getByRole('status').textContent).toBe('0.0');
+ s.rerender(<AutomationTouchProvider {...props} timeline={preview} playing={false}><Control/></AutomationTouchProvider>);await act(async()=>vi.advanceTimersByTimeAsync(500));expect(screen.getByTestId('touch-status').textContent).toBe('5.0');
+ s.rerender(<AutomationTouchProvider {...props} timeline={preview} read><Control/></AutomationTouchProvider>);expect(screen.getByTestId('touch-status').textContent).toBe('0.0');
 });
 it.each([true, false])('does not continuously redraw held Preview/Latch values (preview=%s)', async preview => {
  vi.useFakeTimers();
  const t={...timeline([]),tracks:[{id:'a1',kind:'audio',name:'Voice',enabled:true,locked:false,clips:[],transitions:[],automation_arm:true}],audio:{record:{...defaultRecord(),touch:'latch',preview}}} as unknown as Timeline;
  const call=vi.fn(async()=>({ok:true as const,result:{}})),target={of:{track:'a1'},path:'fader_db'};
  let renders=0;
- function Control(){renders++;const a=useAutomationTouch()!;return <><button onClick={()=>{a.start(target,0);a.change(5);a.end();}}>Hold</button><output>{a.reading(target,0)}</output></>;}
+ function Control(){renders++;const a=useAutomationTouch()!;return <><button onClick={()=>{a.start(target,0);a.change(5);a.end();}}>Hold</button><output data-testid="touch-status">{a.reading(target,0)}</output></>;}
  render(<AutomationTouchProvider bridge={{call}} session={1} timeline={t} enabled recording show={()=>{}} onFailure={e=>{throw e;}}><Control/></AutomationTouchProvider>);
  fireEvent.click(screen.getByText('Hold'));await settle();
  const held=renders;
  await act(async()=>vi.advanceTimersByTimeAsync(500));
- expect(screen.getByRole('status').textContent).toBe('5');
+ expect(screen.getByTestId('touch-status').textContent).toBe('5');
  expect(renders).toBe(held);
  expect(vi.getTimerCount()).toBe(0);
 });
@@ -172,7 +172,7 @@ it('toolbar keeps Active Range marks separate, remaps copied automation to the s
  const s=render(<AutomationToolbar {...props}/>);fireEvent.click(screen.getByText('Mark Active In'));
  s.rerender(<AutomationToolbar {...props} frame={20}/>);fireEvent.click(screen.getByText('Mark Active Out'));fireEvent.click(screen.getByLabelText('Active Range'));
  expect(edit.mock.calls.at(-1)?.[0][0].patch.record.active_range).toMatchObject({on:true,start:sampleAtTime(10),end:sampleAtTime(20)});
- fireEvent.click(screen.getByText('Copy automation'));await settle();s.rerender(<AutomationToolbar {...props} selected={['track:a2']}/>);fireEvent.click(screen.getByText('Paste automation'));
+ fireEvent.click(screen.getByText('Copy automation'));await settle();s.rerender(<AutomationToolbar {...props} selected={['track:a2']} marks={()=>({in:10,out:20})}/>);fireEvent.click(screen.getByText('Paste automation'));
  expect(edit.mock.calls.at(-1)?.[0][0].lanes).toEqual([{of:{track:'a2'},path:'fader_db',value:-12}]);
  fireEvent.click(screen.getByLabelText('Automation Follows Edit'));expect(edit.mock.calls.at(-1)?.[0][0]).toMatchObject({op:'set_timeline_audio',patch:{follows_edit:false}});expect(fail).not.toHaveBeenCalled();
  function sampleAtTime(frame:number){return {ticks:Math.round(frame*t.rate.den/t.rate.num*t.sample_rate),scale:t.sample_rate};}
@@ -263,7 +263,7 @@ it('keeps a touch across edits made while recording, and lets it go when its own
   const call = vi.fn(async () => ({ ok: true as const, result: {} })), target = { of: { track: 'a1' }, path: 'fader_db' };
   function Control() {
     const a = useAutomationTouch()!;
-    return <><button onClick={() => { a.start(target, 0); a.change(5); }}>Hold</button><output>{String(a.active(target))}</output></>;
+    return <><button onClick={() => { a.start(target, 0); a.change(5); }}>Hold</button><output data-testid="touch-status">{String(a.active(target))}</output></>;
   }
   const props = { bridge: { call }, session: 1, enabled: true, recording: true, show: () => {}, onFailure: (e: unknown) => { throw e; } };
   const s = render(<AutomationTouchProvider {...props} timeline={t([voice, other])} revision={7}><Control /></AutomationTouchProvider>);
@@ -272,12 +272,12 @@ it('keeps a touch across edits made while recording, and lets it go when its own
   // Another strip is edited (a new revision, a new timeline): the touch goes on.
   s.rerender(<AutomationTouchProvider {...props} timeline={t([voice, { ...other, mute: true }])} revision={8}><Control /></AutomationTouchProvider>);
   await settle();
-  expect(screen.getByRole('status').textContent).toBe('true');
+  expect(screen.getByTestId('touch-status').textContent).toBe('true');
   expect(released()).toHaveLength(0);
   // Its own track is taken away: the touch is let go, once.
   s.rerender(<AutomationTouchProvider {...props} timeline={t([other])} revision={9}><Control /></AutomationTouchProvider>);
   await settle();
-  expect(screen.getByRole('status').textContent).toBe('false');
+  expect(screen.getByTestId('touch-status').textContent).toBe('false');
   expect(released()).toHaveLength(1);
 });
 it('reads a Glide time that storage holds only when it is a number, and sends a typed one once, on Enter or on leaving', async () => {

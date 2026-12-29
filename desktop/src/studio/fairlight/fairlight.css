@@ -1,9 +1,15 @@
 .fairlight-page { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 /* The page is also the body of the studio (`.studio-body` in Studio.css, loaded after this), whose background is the colour of its lines. */
 .studio-body.fairlight-page { background: var(--surface); }
-.fairlight-page h2 { font-size: 12px; margin: 8px; }
-.fairlight-page button, .fairlight-page select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 3px; padding: 3px 6px; }
-.fairlight-page button[aria-pressed=true], .fairlight-page [aria-selected=true] { border-color: var(--accent); background-color: var(--accent-wash); }
+.studio-body.fairlight-page { overflow-y: auto; }
+.fairlight-page .fairlight-workspace { min-height: 555px; }
+.fairlight-center .fairlight-timeline { min-height: min-content; }
+.fairlight-center .fairlight-timeline .timeline { min-height: 288px; }
+.fairlight-center .fairlight-mixer-slot { min-height: 155px; container-type: size; }
+.fairlight-record-status { position: fixed; z-index: 12; bottom: 42px; right: 12px; max-width: min(500px, 70%); background: var(--raised); color: var(--moon-0); border: 1px solid var(--bad); border-radius: var(--r1); padding: 4px 8px; pointer-events: none; }
+.fairlight-page h2 { font-size: calc(12px * var(--type, 1)); margin: 8px; }
+:where(.fairlight-page) :where(button, select) { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 3px; padding: 3px 6px; }
+:where(.fairlight-page) :where(button[aria-pressed=true], [aria-selected=true]) { border-color: var(--accent); background-color: var(--accent-wash); }
 .fairlight-page button:disabled { opacity: .5; }
 .fairlight-toolbar, .fairlight-footer, .fairlight-timeline-options { display: flex; align-items: center; gap: 6px; padding: 6px; flex-wrap: wrap; }
 .fairlight-toolbar { border-bottom: 1px solid var(--line); }
@@ -17,22 +23,22 @@
 .fairlight-monitoring[data-wide=false] .fairlight-strip-meter { min-width: 25px; max-width: 45px; overflow: hidden; }
 .fairlight-meter-channels { display: flex; flex: 1; min-height: 0; }
 .fairlight-meter { display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 12px; min-height: 55px; }
-.fairlight-meter small { font-size: 9px; white-space: nowrap; }
+.fairlight-meter small { font-size: calc(9px * var(--type, 1)); white-space: nowrap; }
 .fairlight-meter-well { position: relative; width: 12px; flex: 1; background: var(--ink-0); min-height: 24px; overflow: hidden; }
 .fairlight-meter-well i { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(to top, var(--ok), var(--warn) 85%, var(--bad)); }
 .fairlight-meter-well b { position: absolute; left: 0; right: 0; border-top: 2px solid var(--moon-0); }
 .fairlight-control-room { display: flex; flex-direction: column; width: 125px; flex-shrink: 0; }
 .fairlight-control-room .fairlight-meter-well i { background: #bca85c; }
 .fairlight-control-room select { max-width: 125px; }
-.fairlight-loudness { min-width: 240px; overflow: auto; font-size: 11px; }
+.fairlight-loudness { min-width: 240px; overflow: auto; font-size: calc(11px * var(--type, 1)); }
 .fairlight-loudness label { display: inline-block; margin: 3px; }
 .fairlight-loudness-values { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 5px; }
 .fairlight-loudness-values span { position: relative; background: var(--ink-1); padding: 3px; }
 .fairlight-loudness-values output { display: block; font-variant-numeric: tabular-nums; }
 .fairlight-loudness-bar { display: block; height: 3px; background: currentColor; }
-.fairlight-page [data-verdict=low] { color: #65a5d0; }
-.fairlight-page [data-verdict=within] { color: #e2c758; }
-.fairlight-page [data-verdict=high] { color: #e77c75; }
+.fairlight-page [data-verdict=low] { color: var(--accent); }
+.fairlight-page [data-verdict=within] { color: var(--warn); }
+.fairlight-page [data-verdict=high] { color: var(--bad); }
 .fairlight-small-viewer { min-width: 190px; width: 300px; overflow: auto; flex-shrink: 0; }
 .fairlight-loudness-sum { padding: 4px 5px; background: var(--ink-1); }
 .fairlight-loudness-sum span { display: flex; justify-content: space-between; }
@@ -47,10 +53,10 @@
 .fairlight-center { flex: 1; display: flex; flex-direction: column; min-width: 180px; min-height: 0; }
 .fairlight-timeline { flex: 1; display: flex; flex-direction: column; min-height: 170px; overflow: hidden; }
 .fairlight-timeline .timeline { flex: 1; min-height: 0; }
-.fairlight-timeline-options { font-size: 11px; }
+.fairlight-timeline-options { font-size: calc(11px * var(--type, 1)); }
 .fairlight-channel-lanes { display: grid; position: absolute; left: 0; right: 0; top: 22px; bottom: 0; pointer-events: none; }
 .fairlight-channel-lane { position: relative; overflow: hidden; border-bottom: 1px solid var(--line-strong); }
-.fairlight-channel-lane small { position: absolute; z-index: 1; left: 2px; font-size: 9px; opacity: .8; }
+.fairlight-channel-lane small { position: absolute; z-index: 1; left: 2px; font-size: calc(9px * var(--type, 1)); opacity: .8; }
 .fairlight-channel-lane .timeline-waveform { top: 0; height: 100%; }
 .fairlight-channel-lane .timeline-wave-tiles { position: absolute; top: 0; bottom: 0; }
 .fairlight-timeline .pool-thumbnail { display: block; height: calc(100% - 18px); margin-top: 18px; }
@@ -60,21 +66,21 @@
 .fairlight-separator[aria-orientation=vertical] { width: 5px; height: auto; cursor: col-resize; }
 .fairlight-separator:focus { outline: 1px solid var(--focus); }
 .fairlight-mixer-slot { overflow: auto; flex-shrink: 1; min-height: 64px; border-top: 1px solid var(--line-strong); }
-.fairlight-mixer-slot p, .fairlight-left p { padding: 6px; font-size: 12px; opacity: .7; }
-.fairlight-index { overflow: auto; font-size: 11px; }
+.fairlight-mixer-slot p, .fairlight-left p { padding: 6px; font-size: calc(12px * var(--type, 1)); opacity: .7; }
+.fairlight-index { overflow: auto; font-size: calc(11px * var(--type, 1)); }
 .fairlight-index th { font-weight: 500; }
 .fairlight-index td { white-space: nowrap; padding: 3px; }
 .fairlight-index select { max-width: 90px; }
 .fairlight-index input[type=checkbox] { width: 13px; }
 .fairlight-effect { padding: 8px; display: flex; justify-content: space-between; cursor: grab; }
-.fairlight-level-matcher { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; }
+.fairlight-level-matcher { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: calc(11px * var(--type, 1)); }
 .fairlight-analysis { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fairlight-cinema { position: fixed; z-index: 80; inset: 0; display: flex; flex-direction: column; background: var(--ink-0); }
 .fairlight-cinema .monitor { flex: 1; min-height: 0; }
-@container studio (max-width: 1100px) { .fairlight-left { max-width: 35cqi; } .fairlight-inspector { max-width: 28cqi; } .fairlight-toolbar { font-size: 11px; } }
+@container studio (max-width: 1100px) { .fairlight-left { max-width: 35cqi; } .fairlight-inspector { max-width: 28cqi; } .fairlight-toolbar { font-size: calc(11px * var(--type, 1)); } }
 /* Track headers: number in the track's colour, format, and the track's own meter (p. 3669). */
 .fairlight-timeline .timeline-track-header { overflow: hidden; }
-.fairlight-header-detail { display: flex; align-items: center; gap: 4px; height: 16px; border-left: 3px solid; padding-left: 3px; font-size: 10px; }
+.fairlight-header-detail { display: flex; align-items: center; gap: 4px; height: 16px; border-left: 3px solid; padding-left: 3px; font-size: calc(10px * var(--type, 1)); }
 .fairlight-track-number { font-weight: 600; font-variant-numeric: tabular-nums; }
 .fairlight-track-format { opacity: .75; white-space: nowrap; }
 .fairlight-header-meter { display: flex; margin-left: auto; width: 22px; height: 14px; }
@@ -86,9 +92,9 @@
 .fairlight-timeline[data-full-waveforms] .fairlight-channel-lanes { top: 0; }
 .fairlight-timeline[data-waveform-borders] .timeline-waveform { filter: drop-shadow(0 0 .6px #e8fff4) drop-shadow(0 0 .6px #0c2219); }
 /* The transport above the timeline: timecode, Range In and Out, and the transport buttons (p. 3667). */
-.fairlight-transport { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line); font-size: 11px; }
+.fairlight-transport { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line); font-size: calc(11px * var(--type, 1)); }
 .fairlight-timecodes, .fairlight-transport-buttons { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.fairlight-big-timecode { font-size: 18px; min-width: 9.5em; text-align: left; font-variant-numeric: tabular-nums; }
+.fairlight-big-timecode { font-size: calc(18px * var(--type, 1)); min-width: 9.5em; text-align: left; font-variant-numeric: tabular-nums; }
 .fairlight-timecodes output { font-variant-numeric: tabular-nums; opacity: .85; }
 .fairlight-shuttle { min-width: 3.5em; color: var(--warn); }
 /* The playhead off the view: an orange mark on the scroll bar where it is (p. 3670). */

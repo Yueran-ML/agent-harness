@@ -154,7 +154,7 @@ describe('the AI models panel', () => {
     expect(screen.getByTestId('ai-runtime-detail').textContent).toContain('onnxruntime.dll is not there');
     expect(screen.getByTestId('ai-cannot-run').textContent).toBe('The engine cannot run models now.');
     expect(screen.getByTestId('ai-gpu-missing').textContent)
-      .toBe('The runtime for the graphics card is not installed: download it to run models on the graphics card.');
+      .toBe('The graphics runtime requires manual import of its files and licenses.');
     expect((screen.getByTestId('ai-device') as HTMLSelectElement).value).toBe('gpu');
   });
 
@@ -217,7 +217,7 @@ describe('the AI models panel', () => {
     fireEvent.click(within(rowOf('birefnet_lite')).getByTestId('ai-cancel'));
     expect(cancelModelDownload).toHaveBeenCalledWith('birefnet_lite');
     await tell(told({ received: MIB, state: 'cancelled' }));
-    expect(within(rowOf('birefnet_lite')).getByTestId('ai-download-cancelled').textContent).toBe('The download was cancelled.');
+    expect(within(rowOf('birefnet_lite')).getByTestId('ai-download-cancelled').textContent).toBe('The download was canceled.');
   });
 
   it('says why a download failed, by the reason that the shell gives, also where it refused before anything began', async () => {
@@ -243,6 +243,10 @@ describe('the AI models panel', () => {
   it('removes a model through the engine, imports its files through the shell, and opens its licence', async () => {
     const { call, importModel, openModelLicence } = panelWith(listing());
     await settle();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true).mockReturnValueOnce(false);
+    fireEvent.click(within(rowOf('migan')).getByTestId('ai-remove'));
+    expect(confirm).toHaveBeenCalledWith('Remove · migan?');
+    expect(call).not.toHaveBeenCalledWith('ai.remove', { model: 'migan' });
     fireEvent.click(within(rowOf('migan')).getByTestId('ai-remove'));
     await settle();
     expect(call).toHaveBeenCalledWith('ai.remove', { model: 'migan' });
@@ -257,14 +261,15 @@ describe('the AI models panel', () => {
     openModelLicence.mockResolvedValueOnce(false);
     fireEvent.click(within(rowOf('migan')).getByTestId('ai-open-licence'));
     await settle();
-    expect(screen.getByTestId('ai-problem').textContent).toBe('The license could not be opened.');
+    expect(within(rowOf('migan')).getByTestId('ai-problem').textContent).toBe('The license could not be opened.');
     // What the engine refuses of an import is said by its reason.
     importModel.mockResolvedValueOnce({
       ok: false, error: { code: -32602, message: 'pose.onnx is named as none of the files of birefnet_lite', data: { reason: 'file_name' } },
     });
     fireEvent.click(within(rowOf('birefnet_lite')).getByTestId('ai-import'));
     await settle();
-    expect(screen.getByTestId('ai-problem').textContent).toBe('The file is named as none of the files of this model.');
+    expect(within(rowOf('birefnet_lite')).getByTestId('ai-problem').textContent).toBe('The file is named as none of the files of this model.');
+    expect(within(rowOf('migan')).getByTestId('ai-problem').textContent).toBe('The license could not be opened.');
   });
 
   it('says what a model in place lacks of its licence, and offers a download only of what is published', async () => {
@@ -386,7 +391,7 @@ describe('the AI models panel, of the models of video', () => {
   /** What `ai.models` answers of these models, of a runtime that wants `wanted` and has loaded `loaded`. */
   const ofRuntime = (models: AiModelEntry[], wanted: 'cpu' | 'gpu', loaded: 'cpu' | 'gpu' | null = null) => {
     const shown = listing({ models });
-    return { ...shown, runtime: { ...shown.runtime, wanted, loaded: loaded === null ? null : { version: '1.32.0', device: loaded } } };
+    return { ...shown, runtime: { ...shown.runtime, wanted, device: loaded ?? wanted, loaded: loaded === null ? null : { version: '1.32.0', device: loaded } } };
   };
 
   it('names every video job that a model is used for by the words of video AI, the analysis of people apart from Select People', async () => {

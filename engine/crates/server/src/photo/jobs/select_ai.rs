@@ -44,10 +44,10 @@ pub const LONG: u32 = 2048;
 
 /// The stages of the progress of the jobs: the picture drawn for the model, the model run, its
 /// mask made a mask of the picture, the selection set.
-const PICTURE: &str = "picture";
+const PICTURE: &str = "reading";
 const MODEL: &str = "model";
-const MASK: &str = "mask";
-const SELECTION: &str = "selection";
+const MASK: &str = "model";
+const SELECTION: &str = "writing";
 
 /// The labels of the prompts of `EfficientSAM` (§12.6.6): a point of the object, and the top left
 /// and the bottom right corners of a box about it.
@@ -307,6 +307,12 @@ pub fn run(
     let mask = selected(&mut drawn, &request, size, &runs, progress, &|| {
         cancel.is_cancelled()
     })?;
+    if !mask.data.iter().any(|value| *value != 0) {
+        return Err(JobFailure::new(
+            "no_subject",
+            "no matching region was detected",
+        ));
+    }
     progress(SELECTION, 0.95);
     let hash = combine(
         &parts.pixels,
@@ -399,7 +405,11 @@ fn model_point(
     point: [f64; 2],
 ) -> Result<[f32; 2], JobFailure> {
     let [x, y] = source.picture_of_output(point)?;
-    Ok(held(back.apply((x, y)), size))
+    let (u, v) = back.apply((x, y));
+    if !(0.0..f64::from(size.0)).contains(&u) || !(0.0..f64::from(size.1)).contains(&v) {
+        return Err(ai::params("the point is outside the picture".to_owned()));
+    }
+    Ok(held((u, v), size))
 }
 
 /// The box about the corners of a box of output pixels (`[x, y, width, height]`) in the pixels of
@@ -425,6 +435,9 @@ fn model_box(
         let (u, v) = back.apply((px, py));
         low = (low.0.min(u), low.1.min(v));
         high = (high.0.max(u), high.1.max(v));
+    }
+    if low.0 < 0.0 || low.1 < 0.0 || high.0 > f64::from(size.0) || high.1 > f64::from(size.1) {
+        return Err(ai::params("the box is outside the picture".to_owned()));
     }
     Ok([held(low, size), held(high, size)])
 }

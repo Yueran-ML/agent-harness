@@ -140,6 +140,9 @@ pub enum LibRawError {
     /// Its samples are compressed in a way that this build of `LibRaw` does not decode.
     #[error("its samples are compressed in a way that is not decoded ({0})")]
     Compression(String),
+    /// The file and camera table supplied no colour calibration.
+    #[error("no colour calibration was supplied for {0}")]
+    NoColour(String),
     /// `LibRaw` read past errors in its data.
     #[error("its data has errors ({0} of them), which LibRaw read past")]
     Data(u32),
@@ -341,7 +344,30 @@ fn opened(bytes: Vec<u8>) -> Result<(ffi::Handle, Box<ffi::Info>), LibRawError> 
 /// As [`read`], but of what is found before anything is unpacked.
 pub fn identify(bytes: Vec<u8>) -> Result<Described, LibRawError> {
     let (_handle, info) = opened(bytes)?;
+    required_colour(&info)?;
     described_of(&info)
+}
+
+fn required_colour(info: &ffi::Info) -> Result<CameraColour, LibRawError> {
+    colour_of(info).map_err(|error| {
+        if info.cam_xyz.iter().flatten().all(|&v| v == 0.0)
+            && info
+                .colormatrix
+                .iter()
+                .flatten()
+                .flatten()
+                .all(|&v| v == 0.0)
+        {
+            let camera = format!("{} {}", text_of(&info.make), text_of(&info.model));
+            LibRawError::NoColour(if camera.trim().is_empty() {
+                "this camera".into()
+            } else {
+                camera.trim().into()
+            })
+        } else {
+            error
+        }
+    })
 }
 
 /// Read a raw file from its bytes: its mosaic, its sensor and what it says of itself.
@@ -387,7 +413,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Raw, LibRawError> {
     drop(handle);
     let (levels, excess) = levels_of(&info);
     if let Some(excess) = &excess {
-        excess.take_from(&mut samples, width as usize);
+        excess.take_from(&mut samples, width as usize, levels.white);
     }
     let bits = bits_of(&info);
     let mosaic = Mosaic {
@@ -403,7 +429,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Raw, LibRawError> {
         linearization: None,
         area: area_of(&info),
         as_shot: as_shot_of(&info),
-        colour: colour_of(&info)?,
+        colour: required_colour(&info)?,
         gain: gain_of(&info),
     };
     clavilux_raw::develop::area_of(&mosaic, &sensor)?;
@@ -455,7 +481,11 @@ fn check_decoder(info: &ffi::Info) -> Result<(), LibRawError> {
         return Err(LibRawError::Compression(compression.to_owned()));
     }
     if info.decoder_flags & UNSUPPORTED_DECODER != 0 {
-        return Err(LibRawError::Compression(decoder));
+        let name = match decoder.as_str() {
+            "nikon_he_load_raw()" => "Nikon High Efficiency",
+            _ => "unsupported camera compression",
+        };
+        return Err(LibRawError::Compression(name.to_owned()));
     }
     Ok(())
 }
@@ -522,6 +552,11 @@ pub(crate) fn cfa_of(info: &ffi::Info) -> Result<Cfa, LibRawError> {
             "of a Foveon sensor, three colours a site",
         ));
     }
+    if info.filters == 0 && info.colors == 1 {
+        return Err(LibRawError::NotMosaic(
+            "from a monochrome sensor without colour filters, which is not developed yet",
+        ));
+    }
     if info.filters == 0 {
         return Err(LibRawError::NotMosaic(
             "of three colours a site (a linear DNG, or one already demosaiced)",
@@ -574,11 +609,14 @@ pub struct Excess {
 
 impl Excess {
     /// Take it from the samples of a mosaic of `width` sites a row (cut at 0).
-    pub fn take_from(&self, samples: &mut [u16], width: usize) {
+    pub fn take_from(&self, samples: &mut [u16], width: usize, white: f32) {
         if width == 0 || self.rows == 0 || self.columns == 0 {
             return;
         }
         for (at, sample) in samples.iter_mut().enumerate() {
+            if f32::from(*sample) >= white {
+                continue;
+            }
             let (y, x) = (at / width, at % width);
             let excess = self.values[(y % self.rows) * self.columns + x % self.columns];
             *sample = sample.saturating_sub(u16::try_from(excess).unwrap_or(u16::MAX));

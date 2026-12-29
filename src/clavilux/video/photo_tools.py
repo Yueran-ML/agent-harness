@@ -36,7 +36,15 @@ from clavilux.llm import Picture
 from clavilux.tools import Tool, ToolFailure, ToolRun
 from clavilux.video import edits, grading, look
 from clavilux.video.editing import receipt
-from clavilux.video.engine import Applied, Engine, EngineError, RenderJob
+from clavilux.video.engine import (
+    Applied,
+    Engine,
+    EngineError,
+    Progress,
+    RenderJob,
+    relay,
+    tool_progress,
+)
 
 if TYPE_CHECKING:
     from clavilux.video import Videos
@@ -283,7 +291,10 @@ class _PhotoFrame(_Photo):
     )
     whole: bool = Field(default=False, description="Take the crop away.")
     angle: float | None = Field(
-        default=None, ge=-45, le=45, description="Straighten: degrees clockwise."
+        default=None,
+        ge=-45,
+        le=45,
+        description="Straighten clockwise. Crop separately to avoid blank corners.",
     )
     turn: Literal["right", "left"] | None = Field(
         default=None, description="A quarter turn as it is seen, the crop turned with it."
@@ -533,7 +544,16 @@ def _upright(project: Mapping[str, Any], photo: Mapping[str, Any]) -> tuple[int,
         raise PhotoError(f"the media of photo {photo.get('id')} says no size of its picture")
     rotation = video.get("rotation")
     turned = type(rotation) is int and rotation % 180 == 90
-    return (height, width) if turned else (width, height)
+    if turned:
+        width, height = height, width
+    layer = _of_kind(look, "reshape")
+    if layer and layer.get("visible") is not False:
+        content = _content(layer)
+        band = _items(content.get("band"))
+        if len(band) == 2:
+            legs = float(content.get("legs") or 0)
+            height += round(0.12 * legs * (float(band[1]) - float(band[0])))
+    return width, height
 
 
 def _sliders_moved(grade: Mapping[str, Any]) -> dict[str, float]:
@@ -620,7 +640,16 @@ async def _job(
         JobError: It failed, or was cancelled.
         EngineError: The engine refused it.
     """
-    finished = await engine.photo_job(photo, job, name=name)
+    finished = await engine.photo_job(
+        photo,
+        job,
+        name=name,
+        told=lambda event: relay(
+            Progress(
+                event["job"], "running", round(event["share"] * 100), 100, stage=event["stage"]
+            )
+        ),
+    )
     outcome = finished["outcome"]
     if outcome != "done":
         said = finished.get("message") or f"it ended {outcome}"
@@ -654,7 +683,11 @@ async def _listed(args: _PhotoList, engine: Engine) -> dict[str, Any]:
     """A page of the photos of the project, with its albums."""
     page = await engine.photos_list(album=args.album, offset=args.offset, limit=args.limit)
     after = page["offset"] + len(page["photos"])
-    return {**page, "next": {"offset": after} if after < page["total"] else None}
+    albums = [
+        {**{k: v for k, v in album.items() if k != "photos"}, "count": len(album["photos"])}
+        for album in page["albums"]
+    ]
+    return {**page, "albums": albums, "next": {"offset": after} if after < page["total"] else None}
 
 
 def _effects_merged(
@@ -843,7 +876,12 @@ async def _framed(args: _PhotoFrame, engine: Engine) -> dict[str, Any]:
 
     done, project = await grading.applied(engine, build)
     frame = _look_of(_photo_in(project, args.photo)).get("frame")
-    return {"revision": done.revision, "photo": args.photo, "frame": frame}
+    result = {"revision": done.revision, "photo": args.photo, "frame": frame}
+    if args.angle and args.crop is None:
+        result["note"] = (
+            "Straightening can expose blank corners. Inspect photo_look and crop the result."
+        )
+    return result
 
 
 async def _copied(args: _PhotoCopy, engine: Engine) -> dict[str, Any]:
@@ -851,8 +889,15 @@ async def _copied(args: _PhotoCopy, engine: Engine) -> dict[str, Any]:
     if args.photo in args.to:
         raise PhotoError("to names the photos pasted onto, which are not the one copied")
 
+    copied = list(args.parts)
+
     def build(project: Mapping[str, Any]) -> list[dict[str, Any]]:
         photo = _photo_in(project, args.photo)
+        copied[:] = args.parts
+        if "preset" in copied and _look_of(photo).get("preset") is None:
+            copied.remove("preset")
+            if not copied:
+                raise PhotoError("The source photo has no preset to copy.")
         for other in args.to:
             _photo_in(project, other)
         upright = _upright(project, photo) if "frame" in args.parts else None
@@ -866,7 +911,8 @@ async def _copied(args: _PhotoCopy, engine: Engine) -> dict[str, Any]:
         "revision": done.revision,
         "from": args.photo,
         "to": list(args.to),
-        "parts": list(args.parts),
+        "parts": copied,
+        "skipped": [] if copied == args.parts else ["preset: source has no preset"],
         "operations": len(done.done),
     }
 
@@ -1299,6 +1345,8 @@ def _legs(content: dict[str, Any], analysis: "PhotoAnalysis", person: str | None
     Raises:
         PhotoError: The person named is not in the analysis.
     """
+    if not analysis["analysed"]:
+        raise PhotoError("Run photo_beauty with action analyze before setting legs or person.")
     people = analysis["people"]
     wanted = person if person is not None else content.get("person")
     chosen = next((one for one in people if one["id"] == wanted), None)
@@ -1307,9 +1355,7 @@ def _legs(content: dict[str, Any], analysis: "PhotoAnalysis", person: str | None
     if chosen is None and people:
         chosen = people[0]
     if chosen is None:
-        content.pop("person", None)
-        content.pop("band", None)
-        return {"legs": "no person is found in the photo: the legs stretch nothing"}
+        raise PhotoError("No person was found. Existing reshape settings are unchanged.")
     content["person"] = chosen["id"]
     band = chosen.get("band")
     if band is None:
@@ -1472,6 +1518,13 @@ async def _beautified(args: _PhotoBeauty, engine: Engine) -> dict[str, Any]:
     if args.beauty is None and args.reshape is None and not (args.off or args.on):
         raise PhotoError("set takes beauty or reshape items, or faces off or on")
     analysis = await engine.photo_analysis(args.photo)
+    if analysis["analysed"]:
+        known = {face["id"] for face in analysis["faces"]}
+        requested = set(args.faces or ()) | set(args.off or ()) | set(args.on or ())
+        if requested - known:
+            raise PhotoError(
+                f"Unknown faces {sorted(requested - known)}. Available faces: {sorted(known)}"
+            )
     built: list[_Beautified] = []
     looks: list[dict[str, Any]] = []
 
@@ -1498,6 +1551,12 @@ async def _beautified(args: _PhotoBeauty, engine: Engine) -> dict[str, Any]:
         "photo": args.photo,
         "faces": _changed(looks[0], after, faces),
     }
+    if args.faces is None and (args.beauty or args.reshape):
+        told["layers"] = {
+            name: _content(layer)
+            for name in ("beauty", "reshape")
+            if (layer := _of_kind(after, name)) is not None
+        }
     if legs:
         told["legs"] = legs
     if not analysis["analysed"]:
@@ -1550,18 +1609,25 @@ async def _exported(
     try:
         if args.wait_seconds > 0:
             async with asyncio.timeout(args.wait_seconds):
-                ended = await run.finished()
+                ended = await run.finished(relay)
     except TimeoutError:
         ended = []
     finally:
         await run.aclose()
     found = next((one for one in ended if one.id == job.id), None)
     if found is None:
-        told["status"] = "rendering"
-        told["note"] = (
-            "the export goes on in the render queue: video_render_queue with action wait follows it"
-        )
-        return told
+        queue = await engine.render_queue()
+        found = next((one for one in queue.jobs if one.id == job.id), None)
+        if found is None:
+            told.update(status="unknown", note="Job is no longer in the render queue.")
+            return told
+        if found.status in ("queued", "rendering", "waiting", "running"):
+            told["status"] = found.status
+            told["note"] = (
+                "the export goes on in the render queue: video_render_queue "
+                "with action wait follows it"
+            )
+            return told
     told["status"] = found.status
     result = found.result or {}
     for key in ("files", "failed", "message"):
@@ -1679,6 +1745,13 @@ def tools_of(videos: "Videos") -> list[Tool[Any, str | look.Looked]]:
     """
 
     async def execute(args: _Photos, run: ToolRun, tool: str) -> str | look.Looked:
+        from clavilux.video import RenderProgress
+
+        def progress(item: Progress) -> None:
+            if videos.progress is not None:
+                videos.progress(RenderProgress(run.call_id, run.cwd / args.project, item))
+
+        token = tool_progress.set(progress)
         try:
             folder = (
                 videos.checked(run, tool, args.folder, "write")
@@ -1700,6 +1773,8 @@ def tools_of(videos: "Videos") -> list[Tool[Any, str | look.Looked]]:
                 return receipt(await _done(args, editor.engine))
         except _FAILURES as error:
             raise _failing(error) from None
+        finally:
+            tool_progress.reset(token)
 
     def tool(
         name: str,
@@ -1766,6 +1841,7 @@ _FRAME = (
     "Frame a photo's current version, one undo step: crop keeps a rectangle of the photo as "
     "it is framed now (output px; photo_look shows them), whole takes the crop away, angle "
     "straightens, turn turns a quarter as seen and flip flips as seen (the crop with them), "
+    "Rotation or flips can shift the image under existing layers, masks and selections. "
     "reset is the whole picture upright. Tells the frame after, its crop in pixels of the "
     "turned picture."
 )
@@ -1789,7 +1865,8 @@ _LENS = (
     "Transform), one undo step. set merges what is given: profile auto|none|{maker, model}, "
     "distortion, tca, vignetting (0-2, 1 as measured), manual_distortion, manual_vignetting, "
     "vertical, horizontal, aspect (-1-1), rotate (degrees), scale; constrain crops to the "
-    "picture. clear takes them away. upright (mode auto|level|vertical|full) sets the "
+    "picture. Lens correction and Upright can shift the image under layers and masks. "
+    "clear takes them away. upright (mode auto|level|vertical|full) sets the "
     "Transform from the lines of the picture (a job)."
 )
 

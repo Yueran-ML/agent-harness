@@ -214,6 +214,7 @@
 }
 
 .trace-scroll {
+  scroll-padding-top: 40px;
   height: 100%;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -277,6 +278,10 @@
   text-align: left;
   color: var(--moon-1);
   transition: background var(--quick) var(--ease);
+}
+
+.trace-row:focus-visible {
+  outline-offset: -3px;
 }
 
 .trace-row:hover,
@@ -400,7 +405,7 @@
 }
 
 /* In a narrow window what a row took stands under what it says. */
-@media (max-width: 760px) {
+@container stage (max-width: 760px) {
   .trace-wrap {
     padding: var(--s2) var(--s3) 0;
   }

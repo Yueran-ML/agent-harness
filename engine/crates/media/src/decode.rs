@@ -332,7 +332,13 @@ impl Converter {
             )),
         };
         let mut output = ff::frame::Video::empty();
-        scaler.thumbnail_colors().map_err(MediaError::Decode)?;
+        let colors = color::of_codes(
+            decoded.said.before(ffi::frame_colors(source)),
+            Some(source.format()),
+        );
+        scaler
+            .thumbnail_colors(&colors)
+            .map_err(MediaError::Decode)?;
         scaler
             .0
             .run(source, &mut output)
@@ -586,6 +592,8 @@ fn copy_planes(source: &ff::frame::Video, planes: Planes<'_>) {
 #[allow(clippy::struct_excessive_bools)]
 pub struct VideoDecoder {
     source: PathBuf,
+    /// Zero lets libav choose. Keep the caller's limit on a device fallback too.
+    cpu_threads: i32,
     /// The width and height of the picture as it is stored, and the bits of its luma, as the
     /// stream says.
     shape: (u32, u32, u8),
@@ -684,7 +692,7 @@ impl VideoDecoder {
     /// As [`VideoDecoder::open`].
     #[doc(hidden)]
     pub fn open_trying(path: &Path, devices: &[HardwarePath]) -> Result<Self, MediaError> {
-        Self::open_with(path, devices, None)
+        Self::open_with(path, devices, None, 0)
     }
 
     /// As [`VideoDecoder::open`], with the frames numbered at `rate` rather than the rate of
@@ -699,7 +707,25 @@ impl VideoDecoder {
             Hardware::Auto => tried(),
             Hardware::Off => &[],
         };
-        Self::open_with(path, devices, Some(rate))
+        Self::open_with(path, devices, Some(rate), 0)
+    }
+
+    /// Open one angle of a grid whose readers already run in parallel. Each software
+    /// decoder uses a single thread instead of starting a full set of workers per angle.
+    /// A proxy uses the frame rate of the original when supplied.
+    ///
+    /// # Errors
+    /// As [`VideoDecoder::open`].
+    pub fn open_for_grid(
+        path: &Path,
+        hardware: Hardware,
+        rate: Option<Rate>,
+    ) -> Result<Self, MediaError> {
+        let devices = match hardware {
+            Hardware::Auto => tried(),
+            Hardware::Off => &[],
+        };
+        Self::open_with(path, devices, rate, 1)
     }
 
     /// Open the picture of a file, trying `devices` in turn before the processor, its frames
@@ -708,13 +734,14 @@ impl VideoDecoder {
         path: &Path,
         devices: &[HardwarePath],
         forced: Option<Rate>,
+        cpu_threads: i32,
     ) -> Result<Self, MediaError> {
         let mut fallbacks = Vec::new();
         for &device in devices {
             if device == HardwarePath::Software {
                 break;
             }
-            match Self::open_on(path, Some(device), forced) {
+            match Self::open_on(path, Some(device), forced, cpu_threads) {
                 Ok(mut decoder) => {
                     decoder.fallbacks = fallbacks;
                     return Ok(decoder);
@@ -723,7 +750,8 @@ impl VideoDecoder {
                 Err(Attempt::File(error)) => return Err(error),
             }
         }
-        let mut decoder = Self::open_on(path, None, forced).map_err(Attempt::into_error)?;
+        let mut decoder =
+            Self::open_on(path, None, forced, cpu_threads).map_err(Attempt::into_error)?;
         decoder.fallbacks = fallbacks;
         Ok(decoder)
     }
@@ -772,6 +800,7 @@ impl VideoDecoder {
         path: &Path,
         device: Option<HardwarePath>,
         forced: Option<Rate>,
+        cpu_threads: i32,
     ) -> Result<Self, Attempt> {
         let mut input = probe::open(path)?;
         let photo = crate::photo::still_heif(path).is_some();
@@ -786,9 +815,11 @@ impl VideoDecoder {
             let shape = shape_of(&found);
             let said = ffi::stream_colors(&found);
             let base = probe::base(&found)?;
-            let rate = forced.or_else(|| probe::rate(&found)).ok_or_else(|| {
-                MediaError::Unsupported("its picture has no rate of frames".into())
-            })?;
+            let rate = forced
+                .or_else(|| probe::rate(&found, path))
+                .ok_or_else(|| {
+                    MediaError::Unsupported("its picture has no rate of frames".into())
+                })?;
             let start = Some(found.start_time()).filter(|&start| start != ff::ffi::AV_NOPTS_VALUE);
             let timing = Timing {
                 base,
@@ -838,7 +869,7 @@ impl VideoDecoder {
             // future frames before returning the one sought, then throws that work away at the
             // next backward seek. Decode slices of the requested frame in parallel instead.
             let independent = matches!(codec, ff::codec::Id::PRORES | ff::codec::Id::PRORES_RAW);
-            ffi::set_threads(&mut context, 0, !independent);
+            ffi::set_threads(&mut context, cpu_threads, !independent);
             None
         };
         let opened = context
@@ -863,6 +894,7 @@ impl VideoDecoder {
         let (device_kept, format) = hardware.unzip();
         let mut decoder = Self {
             source: path.to_owned(),
+            cpu_threads,
             shape,
             said,
             mirrored: false,
@@ -1078,8 +1110,8 @@ impl VideoDecoder {
         given: Option<i64>,
     ) -> Result<(), MediaError> {
         let forced = Some(self.timing.rate);
-        let mut software =
-            Self::open_on(&self.source, None, forced).map_err(Attempt::into_error)?;
+        let mut software = Self::open_on(&self.source, None, forced, self.cpu_threads)
+            .map_err(Attempt::into_error)?;
         let mut fallbacks = std::mem::take(&mut self.fallbacks);
         fallbacks.push((self.path, error.to_string()));
         software.fallbacks = fallbacks;

@@ -176,7 +176,11 @@ def _counted(
 ) -> dict[str, Any]:
     """How many things a list of an answer has, and the first few, each as ``of`` tells it."""
     listed = _listed(items)
-    return {"count": len(listed), "first": [of(item) for item in listed[:first]]}
+    items_told = [of(item) for item in listed]
+    result: dict[str, Any] = {"count": len(listed), "first": items_told[:first]}
+    if len(items_told) > first:
+        result["all"] = items_told
+    return result
 
 
 async def exported(
@@ -279,7 +283,17 @@ async def imported(
     media: object = would.get("media")
     for file in cast("list[object]", media) if isinstance(media, list) else []:
         # One that is not a whole path is not read by the engine either: it is offline.
-        if isinstance(file, str) and Path(file).is_absolute():
+        if (
+            isinstance(file, str)
+            and Path(file).is_absolute()
+            and not file.startswith(("//", "\\\\"))
+        ):
+            try:
+                await asyncio.to_thread(Path(file).stat)
+            except FileNotFoundError:
+                continue
+            check(file)
+        elif isinstance(file, str) and Path(file).is_absolute():
             check(file)
     said = await engine.import_timeline(
         path, format=source, name=name, rate=rate, start=start, cdl=cdl == "apply"
@@ -292,7 +306,8 @@ async def imported(
     except Exception:
         # The file named other media than when it was asked about: what came in is taken back.
         with contextlib.suppress(EngineError):
-            await engine.undo()
+            if type(said.get("revision")) is int:
+                await engine.undo(revision=said["revision"])
         raise
     beside: object = said.get("beside")
     aside: Mapping[str, Any] = (
@@ -312,6 +327,11 @@ async def imported(
             lambda one: {"track": one.get("track"), "at": one.get("at"), "name": one.get("name")},
         ),
     }
+    if cdl == "apply" and source in (None, "edl"):
+        result["cdl_note"] = (
+            "Only inline CDL comments can be applied. External *ASC_CC_XML references "
+            "are not loaded. See cdls for the number applied."
+        )
     cdls = _listed(said.get("cdls"))
     if cdls:
         result["cdls"] = {"count": len(cdls), "applied": all(one.get("applied") for one in cdls)}

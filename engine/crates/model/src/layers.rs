@@ -756,21 +756,33 @@ fn of_content<'a>(content: &'a LayerContent, found: &mut Vec<(&'a Hash, Needs)>)
 /// added without a place: a pixel layer of the retouching tools directly below the lowest warp
 /// (liquify or reshape) below the grade layer, or directly below the grade layer where there is
 /// none; the other pixel, adjustment, smoothing and liquify layers directly below the grade
-/// layer; a beauty layer at the bottom; a reshape layer directly above the beauty layer, or at the
-/// bottom where there is none.
+/// layer. Beauty and reshape go above the topmost visible full-opacity normal pixel
+/// layer below the grade with no mask, transform or retouch, or at the bottom
+/// without one. Reshape also goes above any existing beauty layer.
 #[must_use]
 pub fn placement(layers: &[Layer], content: &LayerContent) -> usize {
     let grade = grade_index(layers).unwrap_or(layers.len());
+    let base = || {
+        layers[..grade]
+            .iter()
+            .rposition(|layer| {
+                layer.visible && layer.mask.is_none() && layer.blend == Composite::Normal
+                    && layer.opacity >= 1.0
+                    && matches!(&layer.content, LayerContent::Pixel { retouch: false, transform, .. }
+                        if transform.is_identity())
+            })
+            .map_or(0, |at| at + 1)
+    };
     match content {
         LayerContent::Pixel { retouch: true, .. } => layers[..grade]
             .iter()
             .position(|layer| layer.content.is_warp())
             .unwrap_or(grade),
-        LayerContent::Beauty(_) => 0,
+        LayerContent::Beauty(_) => base(),
         LayerContent::Reshape(_) => layers
             .iter()
             .position(|layer| matches!(layer.content, LayerContent::Beauty(_)))
-            .map_or(0, |at| at + 1),
+            .map_or_else(base, |at| base().max(at + 1)),
         LayerContent::Grade
         | LayerContent::Pixel { .. }
         | LayerContent::Adjust { .. }

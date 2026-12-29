@@ -713,7 +713,10 @@ async def test_the_clock_of_a_run_goes_on_in_the_quiet_hours_while_an_agent_of_i
     night.now_at = at(23, 0)
     runner.release(key_of(runner, "gate"))
     await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
-    factory.clock.advance(121_000)
+    for _ in range(12):
+        factory.clock.advance(10000)
+        run.phase("working")
+    factory.clock.advance(1000)
     run.phase("past the time")
     end = await factory.finish(run)
     assert end.status == "failed"
@@ -734,7 +737,9 @@ async def test_the_clock_of_a_run_stops_when_its_last_working_agent_ends_in_the_
     runner.release(key_of(runner, "gate"))
     await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
     # Counted: one works.
-    factory.clock.advance(100_000)
+    for _ in range(10):
+        factory.clock.advance(10000)
+        run.phase("working")
     runner.release(key_of(runner, "one"))
     # The run is told so once the task of one is over, which nothing else shows.
     await until(lambda: run._resting)  # pyright: ignore[reportPrivateUsage]
@@ -746,7 +751,9 @@ async def test_the_clock_of_a_run_stops_when_its_last_working_agent_ends_in_the_
     morning(night)
     await until(lambda: len(runner.orders) == 3)
     # Counted again: two works, and with the 100 s before the night the run is out of time.
-    factory.clock.advance(21_000)
+    for _ in range(3):
+        factory.clock.advance(7000)
+        run.phase("working")
     run.phase("in the morning")
     end = await factory.finish(run)
     assert end.status == "failed"

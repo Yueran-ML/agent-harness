@@ -228,7 +228,7 @@ async def test_the_model_does_not_put_the_pointer_where_the_person_stops_the_too
         coordinate=(0, 0),
     )
 
-    assert desktop.did[0] == ("move", 1, 1)
+    assert desktop.did[0] == ("move", 6, 6)
 
 
 @pytest.mark.parametrize("coordinate", [(1280, 10), (10, 720), (-1, 5)])

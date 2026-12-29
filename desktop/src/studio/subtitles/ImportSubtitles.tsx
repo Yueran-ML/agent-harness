@@ -42,7 +42,11 @@ export function ImportSubtitles({ ctx, onClose, timeline }: AiWindowProps & { ti
     try {
       const answer = await at.bridge.chooseTextFile({ language: pageLocale(), kind: 'subtitles' });
       if (!live.current) return;
-      if (!answer.ok) setProblem(sentences['The file could not be read.']);
+      if (!answer.ok) {
+        const reason = (answer.error.data as { reason?: string } | null)?.reason;
+        setProblem(sentences[reason === 'not_text' ? 'Save the file as UTF-8 or UTF-16 and try again.'
+          : reason === 'too_large' ? 'Choose a text file of at most 16 MiB.' : 'The file could not be read.']);
+      }
       else if (answer.result !== null) setFile(answer.result);
       // Nothing chosen when the dialog opened: there is nothing to import.
       else if (now.current.file === null) now.current.onClose();

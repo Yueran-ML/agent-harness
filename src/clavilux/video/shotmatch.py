@@ -439,6 +439,15 @@ def _clipped(value: float) -> bool:
     return value <= _EDGE or value >= 1.0 - _EDGE
 
 
+def comparable(one: Figures, other: Figures) -> bool:
+    """Whether the frames share a measurable, unclipped level."""
+    return any(
+        not (_clipped(a) or _clipped(b))
+        for x, y in zip(one.levels, other.levels, strict=True)
+        for a, b in zip(x, y, strict=True)
+    )
+
+
 def _rms(one: Figures, other: Figures, kept: Figures) -> float:
     """The root mean square of the differences of the levels of two frames.
 
@@ -450,7 +459,9 @@ def _rms(one: Figures, other: Figures, kept: Figures) -> float:
         for a, b, c in zip(x, y, z, strict=True)
         if not (_clipped(b) or _clipped(c))
     ]
-    return math.sqrt(sum(squares) / len(squares)) if squares else 0.0
+    if not squares:
+        raise ValueError("no comparable unclipped levels")
+    return math.sqrt(sum(squares) / len(squares))
 
 
 def solve(clip: Figures, target: Figures, bounds: Bounds = BOUNDS) -> Solved:

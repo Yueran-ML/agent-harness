@@ -61,8 +61,15 @@ class Held:
         flags: tuple[str, ...] = (),
         docker: dict[str, Any] | None = None,
         extra: list[dict[str, Any]] | None = None,
+        check_mount: bool = False,
     ) -> list[tuple[str, str | None]]:
         """Run a task with these replies of the model, and return the result of each call."""
+        # Windows cannot claim a full hold until the first mount has been checked.
+        # Allow only the probe. The commands under test still need a full hold.
+        probe = WINDOWS and check_mount
+        if probe:
+            replies = (bash("echo mounted"), *replies)
+            flags = (*flags, "--allow", "run(echo mounted)")
         config = {"program": self.program, "image": IMAGE, **(docker or {})}
         sandbox = {"id": "sandbox", "config": {"provider": "docker", "docker": config}}
         chosen = profile(
@@ -73,11 +80,14 @@ class Held:
         )
         captured = self.capsys.readouterr()
         assert code == 0, captured.err
-        return [
+        results = [
             (line["text"], line["error"])
             for line in lines(captured.out)
             if line["type"] == "tool_result"
         ]
+        if probe:
+            assert said(results.pop(0)) == ["mounted"]
+        return results
 
 
 @pytest.fixture
@@ -102,7 +112,7 @@ def said(result: tuple[str, str | None]) -> list[str]:
 
 
 def test_what_a_command_writes_in_the_working_directory_is_on_this_machine(held: Held) -> None:
-    (result,) = held.run(bash("cat notes.txt; echo made > made.txt; echo $?"))
+    (result,) = held.run(bash("cat notes.txt; echo made > made.txt; echo $?"), check_mount=True)
 
     assert said(result) == ["The answer is 42.", "0"]
     assert (held.work / "made.txt").read_text(encoding="utf-8") == "made\n"
@@ -118,7 +128,8 @@ def test_what_a_command_writes_outside_the_working_directory_changes_nothing_her
         bash(
             "echo x 2>/dev/null > ../beside.txt; echo $?; echo x 2>/dev/null > /etc/planted; "
             "echo $?; echo kept > /tmp/kept && cat /tmp/kept; ls .. | wc -l"
-        )
+        ),
+        check_mount=True,
     )
 
     # Above the working directory the container has a directory of its own, with nothing of
@@ -139,6 +150,7 @@ def test_a_session_that_is_read_only_cannot_write_the_working_directory(held: He
     (result,) = held.run(
         bash("cat notes.txt; echo x 2>/dev/null > made.txt; echo $?"),
         flags=("--permission", "read-only"),
+        check_mount=True,
     )
 
     assert said(result) == ["The answer is 42.", "1"]
@@ -169,14 +181,18 @@ def test_in_a_repository_a_command_is_held_as_well_as_the_disk_keeps_to_one_name
     # A disk that does not tell upper case from lower finds the directory under both.
     respelled = (held.work / ".GIT").is_dir()
 
-    first, second = held.run(bash("echo ran >> ran.txt"), bash("echo ran >> ran.txt"))
+    first, second = held.run(
+        bash("echo ran >> ran.txt"), bash("echo ran >> ran.txt"), check_mount=True
+    )
 
     if respelled:
         # What is mounted over `.git` does not lie over its other name, so the commands are
-        # held in part. The first was let through for a full hold when there was no
-        # container yet, and is turned back. The second is asked about, and nobody is there.
-        assert first[1] == "SANDBOX_UNAVAILABLE"
-        assert "can be reached under another name" in first[0]
+        # held in part. Windows already checked the mount with the approved probe.
+        if WINDOWS:
+            assert first[1] == NOBODY_TO_ASK
+        else:
+            assert first[1] == "SANDBOX_UNAVAILABLE"
+            assert "can be reached under another name" in first[0]
         assert second[1] == NOBODY_TO_ASK
         assert not (held.work / "ran.txt").exists()
     else:
@@ -193,6 +209,7 @@ def test_a_file_that_a_command_made_is_read_by_the_path_that_the_container_has_i
     first, second = held.run(
         bash("echo from the container > made.txt; pwd"),
         call("read", path=f"{there}/made.txt"),
+        check_mount=True,
     )
 
     assert said(first) == [there]
@@ -204,7 +221,9 @@ def test_a_file_that_a_command_made_is_read_by_the_path_that_the_container_has_i
 
 
 def test_a_command_reaches_no_network(held: Held) -> None:
-    (result,) = held.run(bash('(exec 3<>/dev/tcp/1.1.1.1/53) 2>&1; echo "status $?"'))
+    (result,) = held.run(
+        bash('(exec 3<>/dev/tcp/1.1.1.1/53) 2>&1; echo "status $?"'), check_mount=True
+    )
 
     wrote = said(result)
     assert any("Network is unreachable" in line for line in wrote)
@@ -215,15 +234,27 @@ def test_a_command_reaches_no_network(held: Held) -> None:
 
 
 def test_a_command_runs_although_nobody_is_there_to_ask(held: Held) -> None:
-    (result,) = held.run(bash("echo held"))
-
-    assert said(result) == ["held"]
+    if WINDOWS:
+        before, probe, after = held.run(
+            bash("echo held"),
+            bash("echo mounted"),
+            bash("echo held"),
+            flags=("--allow", "run(echo mounted)"),
+        )
+        assert before[1] == NOBODY_TO_ASK
+        assert said(probe) == ["mounted"]
+        assert said(after) == ["held"]
+    else:
+        (result,) = held.run(bash("echo held"))
+        assert said(result) == ["held"]
 
 
 def test_a_rule_that_asks_still_asks(held: Held) -> None:
     asking = {"id": "permissions", "config": {"preset": "workspace-write", "ask": ["run(rm *)"]}}
 
-    kept, asked = held.run(bash("echo held"), bash("rm notes.txt"), extra=[asking])
+    kept, asked = held.run(
+        bash("echo held"), bash("rm notes.txt"), extra=[asking], check_mount=True
+    )
 
     assert said(kept) == ["held"]
     assert asked[1] == NOBODY_TO_ASK
@@ -231,7 +262,7 @@ def test_a_rule_that_asks_still_asks(held: Held) -> None:
 
 
 def test_a_command_in_a_container_with_a_network_is_asked_about(held: Held) -> None:
-    (result,) = held.run(bash("echo x > made.txt"), docker={"network": "bridge"})
+    (result,) = held.run(bash("echo x > made.txt"), docker={"network": "bridge"}, check_mount=True)
 
     assert result[1] == NOBODY_TO_ASK
     assert not (held.work / "made.txt").exists()
@@ -244,6 +275,7 @@ def test_a_command_whose_time_is_up_is_stopped_with_all_that_it_started(held: He
     stopped, after = held.run(
         bash("setsid sleep 300 & sleep 300 & sleep 300", timeout_seconds=2),
         bash(SLEEPERS),
+        check_mount=True,
     )
 
     assert stopped == ("[the command was stopped after 2 seconds]", None)
@@ -254,7 +286,11 @@ def test_a_command_whose_time_is_up_is_stopped_with_all_that_it_started(held: He
 
 
 def test_an_image_that_is_not_on_this_machine_is_said_and_nothing_is_run(held: Held) -> None:
-    (result,) = held.run(bash("echo x > made.txt"), docker={"image": "clavilux-no-such-image:1"})
+    (result,) = held.run(
+        bash("echo x > made.txt"),
+        docker={"image": "clavilux-no-such-image:1"},
+        flags=("--allow", "bash"),
+    )
 
     text, error = result
     assert error == "SANDBOX_UNAVAILABLE"
@@ -263,7 +299,9 @@ def test_an_image_that_is_not_on_this_machine_is_said_and_nothing_is_run(held: H
 
 
 def test_an_image_without_bash_is_said_and_nothing_is_run(held: Held) -> None:
-    (result,) = held.run(bash("echo x > made.txt"), docker={"image": BARE})
+    (result,) = held.run(
+        bash("echo x > made.txt"), docker={"image": BARE}, flags=("--allow", "bash")
+    )
 
     text, error = result
     assert error == "SANDBOX_UNAVAILABLE"
@@ -286,7 +324,7 @@ def test_with_no_engine_behind_the_docker_program_no_command_runs_on_this_machin
     monkeypatch.chdir(tmp_path / "started")
     program = Held(work, tmp_path, capsys, sys.executable)
 
-    (result,) = program.run(bash("echo x > ran-here.txt"))
+    (result,) = program.run(bash("echo x > ran-here.txt"), flags=("--allow", "bash"))
 
     text, error = result
     assert error == "SANDBOX_UNAVAILABLE"

@@ -47,7 +47,7 @@ export function HeaderDetail({ track, meters }: { track: Track; meters: MeterSou
 
 /**
  * The Fairlight items of a header's right-click menu: Change Track Color and Lock Track Height To,
- * for the tracks chosen where the header is one of them, else for its track alone (p. 3670).
+ * for the selected tracks where the header is one of them, else for its track alone (p. 3670).
  */
 export function headerMenuItems({ id, timeline, selected, view, update, onEdit, t }: {
   id: string; timeline: { id: string; tracks: readonly Track[] }; selected: readonly string[];

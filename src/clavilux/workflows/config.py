@@ -142,10 +142,15 @@ class Config(BaseModel):
     @field_validator("caps", "task_caps")
     @classmethod
     def _caps(cls, given: dict[str, float]) -> dict[str, float]:
-        for currency, amount in given.items():
+        normalized: dict[str, float] = {}
+        for key, amount in given.items():
+            currency = key.strip().upper()
+            if currency in normalized:
+                raise ValueError(f"duplicate spending ceiling for {currency}")
+            normalized[currency] = amount
             if not currency or not math.isfinite(amount) or amount < 0:
                 raise ValueError("a spending cap needs a currency and a finite, nonnegative amount")
-        return given
+        return normalized
 
     @field_validator("heavy")
     @classmethod

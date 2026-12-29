@@ -22,7 +22,9 @@ describe('comparison request ownership', () => {
     await act(async () => answers.shift()!({ ok: true, result: { mode: 'wipe', wipe: { reference: { kind: 'still', still: 's1' } } } }));
     await settle();
     expect(h.result.current.compared).toEqual({ mode: 'off' });
-    expect(call).toHaveBeenCalledTimes(1); // The queued old split was discarded as well.
+    // Release the old output when switching owner. Never send the old queued split.
+    expect(call).toHaveBeenCalledTimes(change === 'unload' ? 1 : 2);
+    if (change !== 'unload') expect(call.mock.calls[1]).toEqual(['viewer.wipe', { on: false }, { expectedSession: 1 }]);
     expect(call.mock.calls[0]).toMatchObject(['viewer.wipe', expect.anything(), { expectedSession: 1 }]);
     expect(onProblem).not.toHaveBeenCalled();
     expect(onEvent).not.toHaveBeenCalled(); // Input is owned solely by useViewerInput.

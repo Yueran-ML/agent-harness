@@ -67,7 +67,7 @@
 .camera-raw-level:not([data-level="file"]) {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--ink-1);
+  color: var(--moon-0);
 }
 
 .camera-raw-why {

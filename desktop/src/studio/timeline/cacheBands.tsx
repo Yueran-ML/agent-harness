@@ -43,6 +43,7 @@ export function jobOf(value: unknown): CacheJob | null {
   if (!state) return null;
   return {
     job: value.job, state, done: value.done,
+    ...(typeof value.failed === 'number' && { failed: value.failed }),
     total: typeof value.total === 'number' ? value.total : null,
     message: typeof value.message === 'string' ? value.message : null,
   };
@@ -165,10 +166,14 @@ export const CacheJobBar = memo(function CacheJobBar({ rendering }: { rendering:
   if (!job || job.state === 'cancelled') return null;
   const ended = job.state === 'done' || job.state === 'failed';
   const what = job.state === 'paused' ? said['Waiting for the studio to come to the front']
-    : job.state === 'failed' ? said['Render cache could not be rendered'] : said['Rendering cache'];
+    : job.state === 'done' ? said['Render cache completed']
+      : job.state === 'failed' ? said['Render cache could not be rendered'] : said['Rendering cache'];
   const count = job.total === null ? `${job.done}` : `${job.done} / ${job.total}`;
   return <div className="timeline-cache-job" role="status" data-state={job.state} data-test="cache-job">
     <span>{what}</span>
+    {!!job.failed && <span>{said['Frames not cached']} · {job.failed}</span>}
+    {job.message && <span role="alert">{job.message === 'the render cache is full'
+      ? said['The cache is full'] + ' · ' + words.label.studio.cache['Render Cache'] : job.message}</span>}
     {job.state !== 'failed' && <span className="timeline-cache-count">{count}</span>}
     {job.total !== null && job.total > 0 && <progress max={job.total} value={job.done} />}
     {ended

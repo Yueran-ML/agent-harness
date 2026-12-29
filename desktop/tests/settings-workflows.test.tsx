@@ -228,7 +228,7 @@ describe('the part of the settings for workflows', () => {
     bridge.setWorkflowSettings.mockRejectedValueOnce(new Error('The file of the settings of workflows was not written here.'));
     await drawn();
     await act(async () => { fireEvent.click(one('workflow-save')); });
-    expect(one('workflow-failed').textContent).toBe('The file of the settings of workflows was not written here.');
+    expect(one('workflow-failed').textContent).toBe('That did not go through. The file of the settings of workflows was not written here.');
     expect(marked('workflow-saved')).toEqual([]);
   });
 

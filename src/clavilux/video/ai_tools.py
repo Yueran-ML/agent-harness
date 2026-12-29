@@ -40,7 +40,7 @@ from clavilux.video.engine import (
     probabilities_of,
 )
 from clavilux.video.project import ProjectError, written
-from clavilux.video.transcribe import models_transcribe
+from clavilux.video.transcribe import models_transcribe, untranscribed
 
 if TYPE_CHECKING:
     from clavilux.video import Videos
@@ -53,13 +53,13 @@ _LONG_SECONDS = 6 * 60 * 60.0
 
 _WORDS = 300
 """The words of a page of ``video_transcript`` where none are asked."""
-_WORDS_MOST = 2000
+_WORDS_MOST = 500
 """The most words of a page of ``video_transcript``."""
 _LINES = 200
 """The lines of a page of ``video_transcript`` as text where none are asked."""
 _BEATS = 200
 """The beats of a page of ``video_beats`` where none are asked."""
-_BEATS_MOST = 5000
+_BEATS_MOST = 1000
 """The most beats of a page of ``video_beats``."""
 _SUBTITLES_MOST = 16 << 20
 """The most bytes of a file of subtitles that the engine takes."""
@@ -86,11 +86,21 @@ _SPATIAL: dict[str, Any] = {
 _HINTS = {
     "missing": "video_info lists the media, the timelines, their tracks and clips",
     "stale": "the project changed while the job ran, so nothing was applied: ask again",
+    "stale_revision": "read the project again before retrying",
+    "disk_space": "free space on the output drive or choose another folder",
+    "busy": "wait for the current job to finish before retrying",
     "not_yet": "this engine does not do it yet",
     "no_transcript": "the media has no transcript yet: video_transcribe makes one",
     "no_speech": "no speech was heard in it",
     "no_beats": "no beats were found in it",
     "no_media": "the job names no media that it can work on",
+    "model_memory": "free memory or use a smaller model before retrying",
+    "model_invalid": "import a valid model file in Settings > AI models",
+    "model_corrupt": "replace the damaged model files with verified copies",
+    "model_runtime": "check the inference runtime version and installation",
+    "model_io": "check access to the model files and available disk space",
+    "model_run": "check the inference diagnostic and model compatibility",
+    "model_unpinned": "download is unavailable. Import the original model files manually",
     "language": "no installed model transcribes that language: video_ai_models tells them",
     "cancelled": "the job was cancelled, by the user or another client: video_ai_jobs lists them",
 }
@@ -122,8 +132,9 @@ def _model_hint(data: Mapping[str, Any]) -> str:
     if others:
         named += f" (or {', '.join(others)})"
     return (
-        f"{named} is not installed: the user downloads it in the AI models of the settings; "
-        "video_ai_models tells which are"
+        f"check {named} in video_ai_models and open Settings > AI models. "
+        "For unpinned models, online download is unavailable. Import the listed original files "
+        "manually, or use an installed alternative"
     )
 
 
@@ -601,7 +612,10 @@ async def _media_words(args: _Transcript, engine: Engine, media: str) -> dict[st
     said = await engine.media_transcript(media)
     transcript = said["transcript"]
     if transcript is None:
-        raise AiError(f"media {media} has no transcript: video_transcribe makes one")
+        raise AiError(
+            f"media {media} has no engine transcript. Download a speech model in Settings "
+            "and run video_transcribe. Local words work only with video_story and video_correct."
+        )
     words = _items(transcript.get("words"))
     starts: dict[int, int] = {}
     for number, pair in enumerate(_items(transcript.get("sentences"))):
@@ -646,6 +660,16 @@ async def _timeline_words(args: _Transcript, engine: Engine) -> dict[str, Any]:
     return told
 
 
+def _warnings(text: str) -> dict[str, Any]:
+    missing = {name: getattr(text, name, []) for name in ("pending", "stale")}
+    if not any(missing.values()):
+        return {}
+    return {
+        **missing,
+        "note": "Incomplete transcript: transcribe pending clips and refresh stale media.",
+    }
+
+
 async def _transcript_text(args: _Transcript, engine: Engine) -> dict[str, Any]:
     """A page of the lines of a transcript as text: a line a sentence, with its timecode."""
     if args.media is not None:
@@ -657,6 +681,7 @@ async def _transcript_text(args: _Transcript, engine: Engine) -> dict[str, Any]:
             timeline=timeline, tracks=args.tracks, deleted=args.deleted or None
         )
         of = {"timeline": timeline}
+    of.update(_warnings(said))
     lines = said.splitlines()
     limit = args.limit or _LINES
     page = lines[args.offset : args.offset + limit]
@@ -686,7 +711,10 @@ async def _transcript_edited(args: _TranscriptEdit, engine: Engine) -> dict[str,
     revision, project = await engine.project()
     reference = _object(_ai_of(_media_in(project, args.media)).get("transcript"))
     if not reference:
-        raise AiError(f"media {args.media} has no transcript: video_transcribe makes one")
+        raise AiError(
+            f"media {args.media} has no engine transcript. Download a speech model in Settings "
+            "and run video_transcribe. Local words work only with video_story and video_correct."
+        )
     if args.digest is not None and reference.get("digest") != args.digest:
         raise AiError(
             f"the transcript of media {args.media} changed since it was read: read it again "
@@ -733,7 +761,7 @@ async def _speakers(args: _Speakers, engine: Engine, told: Told) -> dict[str, An
             job.update(_given(media=args.media, count=args.count))
         ended = await _job(engine, job, told)
         _, project = await engine.project()
-        return {**ended, "speakers": _speakers_told(project)}
+        return {**ended, "project_speakers": _speakers_told(project)}
     _, project = await engine.project()
     return {
         "speakers": _speakers_told(project),
@@ -817,6 +845,7 @@ async def _subtitles(
         text = await engine.subtitles_export(timeline, args.track, format)
         of = {"timeline": timeline, "track": args.track}
     await _file_written(path, text, args.replace)
+    of.update(_warnings(text))
     return {**of, "path": str(path), "format": format, "bytes": len(text.encode("utf-8"))}
 
 
@@ -847,7 +876,10 @@ def _pruned(values: Sequence[float], first: int, threshold: float) -> list[int]:
 async def _cuts_found(args: _SceneCuts, engine: Engine, media: str) -> dict[str, Any]:
     """The cuts that the scene series of media holds at the threshold (``scene.probabilities``)."""
     frames = None if args.range is None else (args.range.start, args.range.to)
-    said = await engine.scene_probabilities(media, frames=frames)
+    if args.method is None:
+        said = await engine.scene_probabilities(media, frames=frames)
+    else:
+        said = await engine.scene_probabilities(media, frames=frames, method=args.method)
     values = probabilities_of(said)
     told: dict[str, Any] = {
         "media": media,
@@ -1088,6 +1120,12 @@ async def _beats(args: _Beats, engine: Engine, told: Told) -> dict[str, Any]:
     return {
         "media": args.media,
         **{key: ended[key] for key in ("job", "revision") if key in ended},
+        **{key: ended[key] for key in ("confidence", "reason") if key in ended},
+        **(
+            {"warning": "Weak rhythm. Check the beat positions before editing."}
+            if ended.get("reason") == "weak_beat"
+            else {}
+        ),
         "bpm": found["bpm"],
         "meter": found["meter"],
         "count": len(beats),
@@ -1302,7 +1340,10 @@ def _nr_told(target: Mapping[str, Any], node: Mapping[str, Any] | None) -> dict[
         "clip": target["clip"],
         "node": node.get("id"),
         "ultra_nr": spatial or None,
-        "in_force": bool(spatial) and node.get("enabled", True) is not False,
+        "in_force": bool(
+            spatial.get("luma") or (not spatial.get("linked", True) and spatial.get("chroma"))
+        )
+        and node.get("enabled", True) is not False,
     }
 
 
@@ -1348,6 +1389,14 @@ async def _denoise(args: _Denoise, engine: Engine, told: Told) -> dict[str, Any]
         if args.action != "remove":
             motion = _object(_object(node.get("params")).get("motion"))
             spatial = {**_SPATIAL, **_object(motion.get("spatial")), **given}
+            if spatial["linked"] and "chroma" in given and spatial["luma"] != spatial["chroma"]:
+                if given.get("linked"):
+                    raise AiError(
+                        "linked thresholds must match. Use linked=false for separate values"
+                    )
+                spatial["linked"] = False
+            if spatial["linked"]:
+                spatial["chroma"] = spatial["luma"]
             patch = {"motion": {"spatial": spatial}}
         return [{"op": "set_node", "grade": target, "id": node.get("id"), "params": patch}]
 
@@ -1393,6 +1442,13 @@ async def _ai_models(args: _AiModels, engine: Engine) -> dict[str, Any]:
         }
         if model.get("by_device") is not None:
             one["by_device"] = model["by_device"]
+        if model.get("state") == "unpinned":
+            one["downloadable"] = False
+            one["import_files"] = [
+                file.get("name")
+                for file in map(_object, _items(model.get("files")))
+                if file.get("name")
+            ]
         one["for"] = features if not args.every else purposes
         models.append(one)
     return {"runtime": shown, "models": models, "transcribes": models_transcribe(said)}
@@ -1401,6 +1457,46 @@ async def _ai_models(args: _AiModels, engine: Engine) -> dict[str, Any]:
 # ---------------------------------------------------------------------------------------------
 # The tools
 # ---------------------------------------------------------------------------------------------
+
+
+async def _sources(args: _Ai, engine: Engine) -> list[Path]:
+    """Resolve the project media that this analysis may read before starting its job."""
+    ids: list[str] | None
+    if isinstance(args, _Subtitles) and args.action == "create":
+        return await untranscribed(engine, await _timeline_id(engine, args.timeline))
+    if isinstance(args, _Beats):
+        ids = [args.media]
+    elif isinstance(args, (_People, _ClassifySound)) and args.action == "analyze":
+        ids = args.media
+    elif isinstance(args, _SceneCuts) and args.action != "cuts":
+        ids = [args.media] if args.media else None
+    elif (isinstance(args, _SuperScale) and args.action == "generate") or (
+        isinstance(args, _Speakers) and args.action == "detect"
+    ):
+        ids = args.media
+    elif isinstance(args, (_Reframe, _SmartSwitch)) or (
+        isinstance(args, (_Motion, _Denoise)) and args.action in {"analyze", "generate"}
+    ):
+        ids = None
+    else:
+        return []
+    _, project = await engine.project()
+    if not ids and isinstance(args, _OnTimeline):
+        timeline = _timeline_in(project, args.timeline)
+        ids = [
+            str(media)
+            for track in timeline.get("tracks", [])
+            for clip in track.get("clips", [])
+            if (media := clip.get("source", {}).get("media"))
+        ]
+        # Nested and multicam sources reference other timelines.
+        if any(
+            not clip.get("source", {}).get("media")
+            for track in timeline.get("tracks", [])
+            for clip in track.get("clips", [])
+        ):
+            ids = None
+    return [Path(item["path"]) for item in project.get("media", []) if not ids or item["id"] in ids]
 
 
 async def _done(args: _Ai, engine: Engine, path: Path | None, told: Told) -> dict[str, Any]:
@@ -1457,6 +1553,8 @@ def tools_of(videos: "Videos") -> list[Tool[Any, str]]:
                 return receipt(await _ai_models(args, editor.engine))
             told = told_of(videos, run, editor.directory)
             async with editor.lock:
+                for source in await _sources(args, editor.engine):
+                    videos.checked(run, tool, str(source), "read")
                 return receipt(await _done(args, editor.engine, path, told))
         except _FAILURES as error:
             raise failure_of(error) from None
@@ -1511,6 +1609,8 @@ def tools_of(videos: "Videos") -> list[Tool[Any, str]]:
 
 
 _TRANSCRIPT = (
+    "Reads engine transcripts only. Local faster-whisper words belong to video_story and "
+    "video_correct; download the engine speech model in Settings for this tool. "
     "Read what was said, as the project's transcripts hold it (the Transcription window). Of "
     "media: its words in order, each with its place (word), text, start and end in seconds of "
     "the media, joined (no space before it), silence, deleted (struck out), speaker, and "
@@ -1539,6 +1639,7 @@ _SPEAKERS = (
 )
 
 _SUBTITLES = (
+    "Prefer create for dialogue captions with word timings for animation. "
     "Subtitles of what is said. create: Create Subtitles from Audio of a timeline (or a range of "
     "frames), its media transcribed where they lack a transcript, broken by the project's "
     "subtitle settings (or max_line, lines, gap_frames), into track (replaced; default the "
@@ -1628,6 +1729,7 @@ _DENOISE = (
 )
 
 _AI_JOBS = (
+    "Cancelling can interrupt the user's own jobs. Ask before cancelling. "
     "The video jobs of the project that wait or run (transcriptions, analyses, Speed Warp, Super "
     "Scale and the like), of every client and the engine's own (own): kind, subject, lane, "
     "state, stage, share. cancel stops job; what it made of its series is kept."

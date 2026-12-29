@@ -194,6 +194,7 @@ class _Part:
     lines: int
     complete: bool
     fingerprint: Fingerprint
+    lossy: bool = False
 
 
 def _load(permit: Permit, offset: int, limit: int, stopped: threading.Event) -> _Part | None:
@@ -206,6 +207,8 @@ def _load(permit: Permit, offset: int, limit: int, stopped: threading.Event) -> 
         What was found, or ``None`` if the file does not look like text.
     """
     reader = _Reader(offset, limit)
+    decoder = _Utf8(errors="strict")
+    lossy = False
     scanned = 0
     complete = False
     with permit.open() as opened:
@@ -218,6 +221,11 @@ def _load(permit: Permit, offset: int, limit: int, stopped: threading.Event) -> 
             if scanned == 0 and b"\x00" in chunk[:_SNIFF_BYTES]:
                 return None
             scanned += len(chunk)
+            if not lossy:
+                try:
+                    decoder.decode(chunk)
+                except UnicodeDecodeError:
+                    lossy = True
             reader.feed(chunk)
         else:
             # The file may end exactly where the read stops looking.
@@ -226,7 +234,12 @@ def _load(permit: Permit, offset: int, limit: int, stopped: threading.Event) -> 
     if reader.open:
         reader.end_line(cut_short=not complete)
         seen += 1
-    return _Part(reader.shown, seen, complete, opened.fingerprint)
+    if complete and not lossy:
+        try:
+            decoder.decode(b"", final=True)
+        except UnicodeDecodeError:
+            lossy = True
+    return _Part(reader.shown, seen, complete, opened.fingerprint, lossy)
 
 
 def _amount(size: int) -> str:
@@ -251,7 +264,14 @@ def _note(part: _Part, offset: int) -> str | None:
 def _told(part: _Part, offset: int) -> str:
     """Return what a model reads of a part: its lines, and what is said after them."""
     note = _note(part, offset)
-    return "\n".join(part.shown if note is None else [*part.shown, note])
+    lines = part.shown if note is None else [*part.shown, note]
+    if part.lossy:
+        warning = (
+            "[This file is not valid UTF-8. Some bytes could not be decoded. "
+            "Do not write this preview back. Preserve the original encoding.]"
+        )
+        return "\n".join([warning, *lines])
+    return "\n".join(lines)
 
 
 def _fitting(part: _Part, offset: int, tokens: int) -> _Part:
@@ -336,6 +356,12 @@ async def _looked_at(permit: Permit, path: str) -> ReadResult | None:
             code="TOO_LARGE",
         )
     size = pictures.size_of(data)
+    if size and max(size) > 8000:
+        raise ToolFailure(
+            f"The image is {size[0]} x {size[1]} pixels. "
+            "Resize or crop it to at most 8000 pixels on each side before reading.",
+            code="TOO_LARGE",
+        )
     pixels = "" if size is None else f", {size[0]}x{size[1]}"
     said = f"(A picture, {kind}{pixels}, {_amount(len(data))}. It is shown beside this text.)"
     picture = Picture(media_type=kind, data=base64.b64encode(data).decode("ascii"))  # type: ignore[arg-type]

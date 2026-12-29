@@ -119,6 +119,14 @@ fn an_export_whose_range_holds_a_clip_of_a_plugin_that_is_not_installed_is_refus
         exportable_in(&registry, &project, &timeline, beyond),
         Ok(())
     );
+    // With the right plugin, the file itself must still exist.
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("shot.braw");
+    project.media[0].path = source.to_string_lossy().into_owned();
+    let missing = exportable_in(&installed(false), &project, &timeline, None).unwrap_err();
+    assert_eq!(missing.code, rpc::CANNOT_READ);
+    assert_eq!(missing.data.unwrap()["reason"], "not_found");
+    std::fs::write(&source, b"raw").unwrap();
     assert_eq!(
         exportable_in(&installed(false), &project, &timeline, None),
         Ok(())
@@ -131,7 +139,10 @@ fn an_export_whose_range_holds_a_clip_of_a_plugin_that_is_not_installed_is_refus
     }
     assert_eq!(exportable_in(&registry, &project, &timeline, None), Ok(()));
     // Media that libav reads is nothing of this.
-    let plain = Project::sample();
+    let mut plain = Project::sample();
+    let path = dir.path().join("plain.mp4");
+    std::fs::write(&path, b"video").unwrap();
+    plain.media[0].path = path.to_string_lossy().into_owned();
     let timeline = plain.timelines[0].id.clone();
     assert_eq!(
         exportable_in(&Registry::new(), &plain, &timeline, None),
@@ -234,13 +245,13 @@ fn an_error_of_a_plugin_is_told_with_the_clip_that_it_kept_from_being_read() {
     };
     assert_eq!(
         named("c7", media, &failed),
-        "the clip c7 (A001_C003.braw) cannot be read: the plugin blackmagic-raw failed: its \
+        "the clip c7 (A001_C003.braw, D:/shots/A001_C003.braw) cannot be read: the plugin blackmagic-raw failed: its \
          process ended"
     );
-    // Any other error is as it was.
+    // Other errors must also identify the source.
     assert_eq!(
         named("c7", media, &MediaError::NoVideo),
-        "it has no picture"
+        "the clip c7 (A001_C003.braw, D:/shots/A001_C003.braw) cannot be read: it has no picture"
     );
 }
 

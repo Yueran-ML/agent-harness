@@ -1,3 +1,4 @@
+import { useRangeDrag } from '../useRangeDrag';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Eraser, RefreshCw, RotateCcw, Scan, Sparkles, WandSparkles } from 'lucide-react';
 import { useWords } from '../../../app/locale';
@@ -134,7 +135,7 @@ function useFaceSource(bridge: Pick<EngineBridge, 'call'>, session: number, phot
  * a slider of 0 to 100 shows it, and its track, whose drag, or run of keys, is one step to undo. A hint under it says what the engine
  * found of it.
  */
-function BeautySlider({ slider, label, least, most, value, disabled, deformation, hint, onStart, onMove, onEnd, onReset }: {
+function BeautySlider({ slider, label, least, most, value, disabled, deformation, hint, onStart, onMove, onEnd, onCancel, onReset }: {
   slider: SliderId; label: string; least: number; most: number;
   /** The share that it is at. */
   value: number;
@@ -142,9 +143,10 @@ function BeautySlider({ slider, label, least, most, value, disabled, deformation
   /** The mark of a deformation, or none. */
   deformation: string | null;
   hint: string | null;
-  onStart: () => void; onMove: (value: number) => void; onEnd: () => void; onReset: () => void;
+  onStart: () => void; onMove: (value: number) => void; onEnd: () => void; onCancel: () => void; onReset: () => void;
 }) {
   const id = useId();
+  const rangeDrag = useRangeDrag(onStart, amount => onMove(amount / 100), onEnd, onCancel);
   const shown = Math.round(value * 100);
   return <div className="photo-beauty-slider" data-slider={slider} data-disabled={disabled || undefined} data-test={`beauty-${slider}`}>
     <label className="photo-beauty-slider-name" htmlFor={id}
@@ -153,9 +155,8 @@ function BeautySlider({ slider, label, least, most, value, disabled, deformation
       {deformation !== null && <span className="photo-beauty-deformation" data-test="beauty-deformation-mark">{deformation}</span>}
     </label>
     <output className="mono photo-beauty-slider-value" htmlFor={id} data-test={`beauty-value-${slider}`}>{shown}</output>
-    <input id={id} type="range" min={Math.round(least * 100)} max={Math.round(most * 100)} step={1} value={shown} disabled={disabled}
-      onPointerDown={() => { if (!disabled) onStart(); }} onChange={event => onMove(Number(event.target.value) / 100)}
-      onPointerUp={onEnd} onPointerCancel={onEnd} onKeyUp={onEnd} onBlur={onEnd} data-test={`beauty-slider-${slider}`} />
+    <input id={id} type="range" onDoubleClick={() => { if (!disabled) onReset(); }} min={Math.round(least * 100)} max={Math.round(most * 100)} step={1} value={shown} disabled={disabled}
+      {...rangeDrag} data-test={`beauty-slider-${slider}`} />
     {hint !== null && <p className="caption photo-beauty-hint" data-test={`beauty-hint-${slider}`}>{hint}</p>}
   </div>;
 }
@@ -248,6 +249,12 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
     const sent = sliderSent(at.photoId, at.version, slider, value, at.context);
     if (sent !== null && !sent.added) gesture.preview(changes(sent.ops));
   };
+  const cancelDrag = () => {
+    const current = held.current;
+    if (!current) return;
+    held.current = null; setDragged(null);
+    if (!current.added) gesture.cancel();
+  };
   const end = () => {
     const mine = held.current;
     if (mine === null) return;
@@ -302,12 +309,25 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
   // The person whose body and legs are reshaped, the band of that person's legs, and what the engine found of the reshaping.
   const person = personOf(people, reshape?.content.person);
   const band = person?.band ?? reshape?.content.band;
+  const legsPending = (reshape?.content.legs ?? 0) > 0 && reshape?.content.band === undefined;
   const bent = analysis?.reshape?.bent ?? 0;
   const stretched = analysis?.reshape?.legs_faces ?? 0;
   const hintOf = (row: ItemRow): string | null => {
     if (row.layer !== 'reshape') return null;
-    if (row.value === 'body') return bent > 0 ? said['The background bends near the body.'] : null;
-    if (row.value !== 'legs') return null;
+    if (row.value === 'body') {
+      if (analysed && (people.length === 0 || analysis?.reshape?.body_found === false)) return said['No usable body shape was found.'];
+      if (bent > 0) return said['The background bends near the body.'];
+      return (analysis?.reshape?.body ?? 1) < 1 ? said['The effect was reduced to prevent distortion.'] : null;
+    }
+    if (row.value !== 'legs') {
+      const done = (analysis?.reshape?.faces ?? []).filter((_, i) => ownFace === null || faces[i]?.id === ownFace);
+      if (done.some(face => face.gate <= 0)) return said['Some faces were excluded by selection, pose or detection quality.'];
+      if (row.value !== 'eyes' && done.some(face => face.covered)) return said['The lower face is covered.'];
+      if (row.value === 'eyes' && done.some(face => face.glasses)) return said['Glasses limit eye enlargement.'];
+      if (done.some(face => face.gate < 1 || face.share < 1)) return said['The effect was reduced to prevent distortion.'];
+      return null;
+    }
+    if (legsPending) return said['Leg length is unchanged. Analyse the photo and apply the detected legs.'];
     if (band === undefined) return analysed ? said['The legs of a person are not found in this photo.'] : null;
     return stretched > 0 ? said['Another person is stretched with the legs.'] : null;
   };
@@ -316,11 +336,13 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
   const faceless = !analysed || faces.length === 0;
   const itemSlider = (row: ItemRow) => {
     const legsLost = row.layer === 'reshape' && row.value === 'legs' && band === undefined;
+    const bodyLost = row.layer === 'reshape' && row.value === 'body'
+      && (people.length === 0 || analysis?.reshape?.body_found === false) && !shownValue(row.id);
     const ofFaces = row.layer === 'beauty' || row.own !== null;
     return <BeautySlider key={row.id} slider={row.id} label={labels[row.label]} least={row.least} most={row.most} value={shownValue(row.id)}
-      disabled={(row.layer === 'beauty' ? beautyLocked : reshapeLocked) || legsLost || (ofFaces && faceless)}
+      disabled={(row.layer === 'beauty' ? beautyLocked : reshapeLocked) || bodyLost || legsLost || (ofFaces && faceless)}
       deformation={isDeformation(row) ? labels.Reshaping : null} hint={hintOf(row)}
-      onStart={() => { start(row.id); }} onMove={value => move(row.id, value)} onEnd={end} onReset={() => reset(row.id)} />;
+      onStart={() => { start(row.id); }} onMove={value => move(row.id, value)} onEnd={end} onCancel={cancelDrag} onReset={() => reset(row.id)} />;
   };
 
   // Show mesh and Erase: the page's tool, bound on the photo shown.
@@ -352,11 +374,40 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
       </div>
       <BeautySlider slider="strength" label={labels.Strength} least={0} most={1} value={shownValue('strength')}
         disabled={strengthOps(on, version, 1).length === 0} deformation={null} hint={null}
-        onStart={() => { start('strength'); }} onMove={value => move('strength', value)} onEnd={end} onReset={() => reset('strength')} />
+        onStart={() => { start('strength'); }} onMove={value => move('strength', value)} onEnd={end} onCancel={cancelDrag} onReset={() => reset('strength')} />
+    </section>
+
+    <section className="photo-beauty-group" aria-labelledby={`${id}-faces`} data-test="beauty-faces-group">
+      <h3 id={`${id}-faces`} className="overline">{labels.Faces}</h3>
+      <div className="photo-beauty-row">
+        <button type="button" className="btn" aria-pressed={meshing} disabled={!tool.available}
+          onClick={() => tool.pick(meshing ? null : 'faces')} data-test="beauty-show-mesh">
+          <Scan size={14} aria-hidden="true" />{labels['Show mesh']}</button>
+        <button type="button" className="btn" disabled={detecting !== null || running('analyze')}
+          onClick={() => { void ask({ kind: 'analyze', force: true }).then((job) => { if (job !== null) setDetecting(job); }); }}
+          data-test="beauty-detect"><RefreshCw size={14} aria-hidden="true" />
+          {analysed ? labels['Detect faces again'] : labels['Detect faces']}</button>
+      </div>
+      {analysis !== null && !analysed && <p className="caption photo-beauty-note" data-test="beauty-not-analysed">
+        {said['The faces of this photo are not detected yet.']}</p>}
+      {analysed && faces.length === 0 && <p className="caption photo-beauty-note" data-test="beauty-no-faces">
+        {said['No faces are found in this photo.']}</p>}
+      {faces.length > 0 && <FacesList faces={faces} source={source} beauty={beauty?.content} reshape={reshape?.content}
+        beautyOpen={beautyOpen} reshapeOpen={reshapeOpen} chosen={chosen} onChoose={setChosen}
+        onOff={(face, off) => send(faceOffOps(on, version, face, off))}
+        onOwn={(face, own) => send(faceOwnOps(on, version, face, own))}
+        onGlasses={(face, glasses) => send(faceGlassesOps(on, version, face, glasses))} />}
     </section>
 
     <section className="photo-beauty-group" aria-labelledby={`${id}-items`} data-test="beauty-items">
       <h3 id={`${id}-items`} className="overline">{labels['Beauty items']}</h3>
+      {faceless && <div className="caption photo-beauty-note">
+        {analysed ? said['No faces are found in this photo.'] : said['The faces of this photo are not detected yet.']}
+        <button type="button" className="btn" disabled={detecting !== null || running('analyze')}
+          onClick={() => { void ask({ kind: 'analyze', force: true }).then(job => { if (job !== null) setDetecting(job); }); }}>
+          {analysed ? labels['Detect faces again'] : labels['Detect faces']}
+        </button>
+      </div>}
       {beautyLocked && <p className="caption photo-beauty-note" data-test="beauty-locked">{said['The beauty layer is locked.']}</p>}
       {ownFace !== null && <p className="caption photo-beauty-note" data-test="beauty-own">
         {`${labels.Face} ${faceNumber(ownFace, chosenAt)} · ${labels['On its own']}`}</p>}
@@ -396,6 +447,8 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
           onChange={event => send(allFacesOps(on, version, event.target.checked))} data-test="beauty-all-faces" />
           {labels['Reshape every face']}</label>
       </div>
+      {legsPending && person?.band && <button type="button" className="btn" disabled={!reshapeOpen}
+        onClick={() => send(personOps(on, version, person.id, people))}>{labels['Apply detected legs']}</button>}
       {people.length > 0 && <div className="photo-beauty-row">
         <label className="photo-beauty-select"><span>{labels.Person}</span>
           <select value={person?.id ?? ''} disabled={!reshapeOpen} aria-label={labels.Person}
@@ -410,28 +463,6 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
       </div>
       {erasingNow && <p className="caption photo-beauty-note" data-test="beauty-erasing">
         {said['Paint black on the photo to take this away there, and white to bring it back.']}</p>}
-    </section>
-
-    <section className="photo-beauty-group" aria-labelledby={`${id}-faces`} data-test="beauty-faces-group">
-      <h3 id={`${id}-faces`} className="overline">{labels.Faces}</h3>
-      <div className="photo-beauty-row">
-        <button type="button" className="btn" aria-pressed={meshing} disabled={!tool.available}
-          onClick={() => tool.pick(meshing ? null : 'faces')} data-test="beauty-show-mesh">
-          <Scan size={14} aria-hidden="true" />{labels['Show mesh']}</button>
-        <button type="button" className="btn" disabled={detecting !== null || running('analyze')}
-          onClick={() => { void ask({ kind: 'analyze', force: true }).then((job) => { if (job !== null) setDetecting(job); }); }}
-          data-test="beauty-detect"><RefreshCw size={14} aria-hidden="true" />
-          {analysed ? labels['Detect faces again'] : labels['Detect faces']}</button>
-      </div>
-      {analysis !== null && !analysed && <p className="caption photo-beauty-note" data-test="beauty-not-analysed">
-        {said['The faces of this photo are not detected yet.']}</p>}
-      {analysed && faces.length === 0 && <p className="caption photo-beauty-note" data-test="beauty-no-faces">
-        {said['No faces are found in this photo.']}</p>}
-      {faces.length > 0 && <FacesList faces={faces} source={source} beauty={beauty?.content} reshape={reshape?.content}
-        beautyOpen={beautyOpen} reshapeOpen={reshapeOpen} chosen={chosen} onChoose={setChosen}
-        onOff={(face, off) => send(faceOffOps(on, version, face, off))}
-        onOwn={(face, own) => send(faceOwnOps(on, version, face, own))}
-        onGlasses={(face, glasses) => send(faceGlassesOps(on, version, face, glasses))} />}
     </section>
 
     <button type="button" className="btn photo-beauty-reset" disabled={!resettable} onClick={() => setResetting(true)} data-test="beauty-reset">

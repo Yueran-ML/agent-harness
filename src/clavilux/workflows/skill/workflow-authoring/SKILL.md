@@ -27,42 +27,41 @@ This is a deterministic subset of Python, interpreted rather than executed by Py
 ## 4. The primitives
 
 ### agent
-
 `agent(prompt, *, label=None, phase=None, schema=None, model=None, effort=None, isolation=None, agent_type=None, read=None, cwd=None)` returns a pending result. Await it to get the last reply string, structured schema data, or `None`. None means failed, skipped or no answer; the log explains which. Use a nonblank prompt of at most 200,000 characters and a useful label. Labels longer than 80 characters are shortened; a default comes from the prompt's first line. Bad types raise TypeError; invalid options or exhausted agent count raise WorkflowError. The script's output-token target can raise BudgetExceeded before another call begins. Example expression: `answer = await agent("Check the parser's empty-input behavior.", label="empty")`.
 
 ### parallel
-
 `parallel(items)` returns a pending list in input order, even when completion order differs. Items can be pending calls, started tasks, zero-argument functions or ordinary values. Functions are called and a pending result is awaited; ordinary values pass through. An item's script error becomes None and a log line; resource limits still fail the run. A non-list/tuple raises TypeError; more than 4096 items raises WorkflowError. Example expression: `answers = await parallel([agent("Check A"), agent("Check B")])`. Do not await inside the input list: that would finish each call before parallel starts.
 
 ### pipeline
-
 `pipeline(items, *stages)` returns a pending list in input order. Each item goes through stages immediately; other items need not finish the previous stage. A stage receives `(previous, original_item, index)`, trimmed to its 1–3 positional parameters. A builtin stage receives only the previous value; the first previous value is the item. A pending stage result is awaited. A failed stage yields None and skips later stages of that item. Bad item/stage types raise TypeError; no stages or more than 4096 items raises WorkflowError. Example expression: `notes = await pipeline(paths, lambda path: agent(f"Read {path}"))`.
 
 ### start
-
 `start(pending)` starts work now and returns a task, not None. Await that task later, repeatedly if needed; its result or error is retained. Wrong input or a pending call already begun raises TypeError. Tasks still running when the main script returns are stopped and reported in the log. Example expression: `task = start(agent("Check compatibility"))`; later use `answer = await task`.
 
 ### phase
-
 `phase(title)` returns None and sets the phase for this script task and its future child tasks. Another already-running task keeps its own phase; an explicit agent phase overrides the default. The main task's last phase is the run's displayed current phase. A non-string raises TypeError; blank or over-80-character titles raise WorkflowError. Example expression: `phase("Verify")`.
 
 ### log and print
-
 `log(message)` returns None and records its textual representation. `print(*values, sep=" ")` returns None and logs the joined values. A line is cut at 2000 characters; after 10,000 lines a final counter records dropped lines. They have no special workflow error cases; bounded conversion still observes script limits. Example expression: `log(f"{len(remaining)} items remain for another run")`.
 
 ### args
-
 `args` is data, not a function. It is None when the caller supplied no value. Its copy can be changed without changing the tool's original input. There is no special error on reading args; normal indexing/type errors apply. Example expression: `paths = (args or {}).get("paths", [])`.
 
 ### budget
-
-`budget.total` is the output-token target, or None when none was specified. `budget.spent()` and `budget.remaining()` describe deterministic delivered spending. Remaining is None when total is None; check this before writing a budget-driven loop. These accessors have no special error case and do not change currency ceilings. Example expression: `bounded = budget.total is not None`.
+`budget.total` is the output-token target, or None when none was specified. `budget.spent()` and `budget.remaining()` describe deterministic delivered spending. Remaining is positive infinity when total is None. Check `budget.total is not None` before entering a budget-driven loop. These accessors have no special error case and do not change currency ceilings. Example expression: `bounded = budget.total is not None`.
 
 ### workflow
-
 `workflow(name=None, args=None, *, path=None)` returns a pending nested workflow's data result. Its result can be None if that script returns None. Choose exactly one of a saved name or a path; nesting is only one level deep. Unknown names, unreadable files, invalid scripts and deeper nesting raise WorkflowError. A name is looked for first in the project's `.clavilux/workflows`, then among the user's saved workflows, then among the built-in ones; `builtin:<name>` always reaches the built-in one. A project's workflow cannot choose models. Write the name as text: the consent shows it with the workflow it reaches, and a name computed at run time does not reach the project's workflows unless this script is one of them. The nested script shares limits, budget, scheduler and spend ceilings with its parent. Example expression: `checks = await workflow(path="checks/seams.py", args={"base": "main"})`.
 
+### Built-ins
+
+Available names include `str int float bool list tuple dict len range min max sum sorted reversed enumerate zip abs round any all isinstance print`. Use `parse_json(text)` to read JSON, `to_json(value)` to encode it, `unique(items)` to remove duplicates, `chunks(items, size)` to group items and `majority(items)` to count votes. JSON object keys must be strings. Access a record with `value["field"]`.
+
+A model on a META phase supplies the default for agents of that phase. An agent's explicit model takes priority. Project scripts inherit the parent's model. Save to the user's workflows with `--home` to retain model selection.
+
 ### worktree and merge
+
+New worktrees start at a Git commit. Commit the parent's uncommitted changes first if the agents need them.
 
 `worktree(name, base=None)` returns a pending dict with the name, path, branch, base and head of a worktree that the script owns. The name has 1 to 31 characters of a-z, 0-9, ".", "_" and "-", is not digits alone, has no "..", and does not end in "." or ".lock"; base is a Git ref and defaults to the run's recorded base. The same name and base give the same worktree again, also after a resume and after the base branch moved; the same name with another base raises WorkflowError, and so does any worktree() in a read-only or plan-mode run. `agent(..., cwd=tree)` runs an agent in that worktree, at the subdirectory matching the parent's directory. Several agents may share it, so cwd= does not go with isolation=. `merge(tree, into=None)` commits the worktree's work with the user's Git identity and merges it with --no-ff. With `into=` it goes into another worktree of the script, whose own work is committed first. Without it, it goes into the parent checkout recorded when the worktree was made, which must still be on that branch, descend from the recorded head and be clean. It returns `{"merged": ..., "head": ..., "conflicts": [...]}`: a conflict is aborted and listed, not raised. A missing Git identity, a changed parent checkout, a read-only or plan-mode run, and Git settings that would run a program (filters, merge drivers, signing) raise WorkflowError, and so does a merge while an agent still works in either worktree: await those agents first. A merge into the parent checkout is written to the run's log, and the consent question says when a script may do one. Where a person agreed to the run and can be asked while it runs, each merge into the parent checkout that would bring something new asks them first; a no raises WorkflowError, and a resume asks again. Both calls are journaled like agent calls, so a resume reuses their values without acting again, except that a resume that reuses all performs every merge again. The worktrees stay after the run and count against the retained-worktree and copy allowances. Example expression: `tree = await worktree("parser")`.
 
@@ -338,7 +337,7 @@ found = await parallel(
 )
 fresh = unique(
     [finding for result in found for finding in (result or {}).get("findings", [])],
-    key=lambda finding: f"{finding['file']}:{finding['line']}",
+    key=lambda finding: (finding["file"], finding["line"], finding["claim"]),
 )
 log(f"{len(fresh)} findings to verify")
 kept = await parallel([verified(finding) for finding in fresh])
@@ -449,7 +448,7 @@ return {"answer": draft, "missing": missing, "sources": [note["where"] for note 
 
 ### Migrate
 
-Find uses, change each in a worktree that the script makes with `worktree()`, and check each change in that same worktree as soon as it is ready. Both agents get the worktree as `cwd=`, so the checker looks where the change was made and nothing depends on a path that an agent reports. The worktrees stay after the run and nothing here calls `merge()`: a person merges what was checked. Neither a result nor read= can widen the parent's permissions.
+Find uses, change each in a worktree that the script makes with `worktree()`, and check each change in that same worktree as soon as it is ready. Both agents get the worktree as `cwd=`, so the checker looks where the change was made and nothing depends on a path that an agent reports. The worktrees stay after the run and nothing here calls `merge()`: a person reviews the working copies and commits the changes before merging their branches. Neither a result nor read= can widen the parent's permissions.
 
 ```python
 META = {
@@ -509,7 +508,16 @@ async def migrated(index, place):
         schema=DONE,
     )
     if not done or not done["changed"]:
-        return None
+        why = done["summary"] if done else "No change report"
+        log(f"{place['file']}: {why}. Inspect {tree['path']} for partial edits.")
+        return {
+            "file": place["file"],
+            "worktree": tree["path"],
+            "branch": tree["branch"],
+            "changed": False,
+            "ok": False,
+            "summary": why,
+        }
     verdict = await agent(
         f"Check the change of {place['file']} from {args['old']} to {args['new']} in this "
         f"checkout, on the branch {tree['branch']}: {done['summary']}. "
@@ -525,6 +533,8 @@ async def migrated(index, place):
         "summary": done["summary"],
         "worktree": tree["path"],
         "branch": tree["branch"],
+        "changed": True,
+        "next": "Review and commit the working copy at this path before merging its branch.",
         "ok": bool(verdict and verdict["ok"]),
     }
 

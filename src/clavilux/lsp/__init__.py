@@ -39,9 +39,12 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, Field
 
 from clavilux import programs
+from clavilux.agent import AGENTS
+from clavilux.approval import APPROVAL, ApprovalRequest
 from clavilux.fs import FS, Access, Fs
 from clavilux.kernel import Context, Next, Registry, ServiceKey
 from clavilux.lsp.client import Diagnostic, LspError, Server, path_of, uri_of
+from clavilux.sandbox import SANDBOX
 from clavilux.session import Session
 from clavilux.tools import (
     POST_EXECUTE,
@@ -166,23 +169,68 @@ class _Key:
 class Servers:
     """The servers of a run, started when first needed, one for each language and root."""
 
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: Config, ctx: Context | None = None) -> None:
         self._config = config
+        self._ctx = ctx
+        self._consent: dict[_Key, asyncio.Lock] = {}
+        self._approved: set[_Key] = set()
         known = {language.id: language for language in SERVERS}
         known.update({language.id: language for language in config.languages})
         self._languages = tuple(known.values())
         self._running: dict[_Key, Server] = {}
         self._starting: dict[_Key, asyncio.Future[Server | None]] = {}
         self._failed: set[_Key] = set()
+        self._errors: dict[_Key, str] = {}
         self.withheld: Registry[Callable[[Session], bool]] = Registry("language server withholding")
 
     def withholds(self, session: Session) -> bool:
         """Whether this session may ask no language server, including after writes."""
+        sandbox = None if self._ctx is None else self._ctx.get(SANDBOX)
+        if sandbox is not None and not sandbox.permits_host_process(session):
+            return True
         return any(check(session) for check in self.withheld.values())
+
+    async def permitted(self, run: ToolRun, path: Path) -> bool:
+        """Only start a host process with consent for this language and project."""
+        language = self.language_of(path)
+        if language is None or self.withholds(run.session):
+            return False
+        key = _Key(run.cwd.resolve(), language.id)
+        if self._ctx is None:
+            return True
+        async with self._consent.setdefault(key, asyncio.Lock()):
+            if key in self._approved:
+                return True
+            if not any(
+                programs.found(cmd[0], _search_path(), outside=[key.root], windows=(".exe", ".cmd"))
+                for cmd in language.servers
+            ):
+                return False
+            agents = self._ctx.get(AGENTS)
+            agent = None if agents is None else agents.live.get(run.session.id)
+            approval = self._ctx.get(APPROVAL)
+            if agent is None or agent.session is not run.session or approval is None:
+                return False
+            target = f"Start the {language.id} language server for {key.root}"
+            outcome = await approval.ask(
+                agent.ctx,
+                ApprovalRequest(
+                    session=run.session,
+                    call_id=run.call_id,
+                    tool="lsp",
+                    summary=target,
+                    target=target,
+                    reason="This runs on the host and may run tools configured by the project.",
+                ),
+            )
+            if outcome != "allowed-once" or self.withholds(run.session):
+                return False
+            self._approved.add(key)
+            return True
 
     async def release(self, root: Path) -> None:
         """End and forget servers rooted here or below, allowing a later fresh start."""
-        present = self._running.keys() | self._starting.keys() | self._failed
+        present = self._running.keys() | self._starting.keys() | self._failed | self._approved
 
         def below() -> set[_Key]:
             resolved = root.resolve()
@@ -197,6 +245,9 @@ class Servers:
         for key in keys:
             self._starting.pop(key, None)
             self._failed.discard(key)
+            self._errors.pop(key, None)
+            self._approved.discard(key)
+            self._consent.pop(key, None)
         await asyncio.gather(*(server.stop() for server in servers))
 
     @property
@@ -218,6 +269,8 @@ class Servers:
         running = self._running.get(key)
         if running is not None and running.ended is None:
             return running
+        if running is not None and running.ended:
+            self._errors[key] = running.ended
         if key in self._failed or (running is not None and running.ended is not None):
             return None
         starting = self._starting.get(key)
@@ -237,6 +290,7 @@ class Servers:
                 try:
                     await server.start(self._config.start_seconds)
                 except LspError as error:
+                    self._errors[key] = f"{command[0]} did not start: {error}"
                     logger.warning("the language server %s did not start: %s", command[0], error)
                     await server.stop()
                     continue
@@ -244,12 +298,22 @@ class Servers:
                     # The run ends while the server starts. It is not left running.
                     await server.stop()
                     raise
+                self._errors.pop(key, None)
                 self._running[key] = server
                 return server
             self._failed.add(key)
             return None
         finally:
             self._starting.pop(key, None)
+
+    def unavailable(self, root: Path, path: Path) -> str:
+        """Explain why this file has no running language server."""
+        language = self.language_of(path)
+        if language and (why := self._errors.get(_Key(root, language.id))):
+            return f"Language server unavailable: {why}. Restart the conversation service to retry."
+        if language and _Key(root, language.id) in self._running:
+            return f"No language server said anything of {path.name}."
+        return f"No active language server for {path}. Check installation and startup logs."
 
     async def diagnostics(self, root: Path, path: Path) -> tuple[Diagnostic, ...] | None:
         """Return what the server of a file says of it now, or ``None`` if it says nothing."""
@@ -389,18 +453,18 @@ def lsp_tool(servers: Servers, fs: Fs) -> Tool[LspArgs, str]:
             raise ToolFailure(f"No language server is known for {args.path}.", code="NO_SERVER")
         if not path.is_file():
             raise ToolFailure(f"There is no file {args.path}.", code="NOT_FOUND")
+        if not await servers.permitted(run, path):
+            raise ToolFailure(
+                "No installed language server was authorized for this project.", code="NO_SERVER"
+            )
         if args.operation == "diagnostics":
             found = await servers.diagnostics(run.cwd, path)
             if found is None:
-                raise ToolFailure(
-                    f"No language server said anything of {args.path}.", code="NO_SERVER"
-                )
+                raise ToolFailure(servers.unavailable(run.cwd, path), code="NO_SERVER")
             return told(args.path, found) or f"The server says nothing is wrong in {args.path}."
         server = await servers.of(run.cwd, path)
         if server is None:
-            raise ToolFailure(
-                f"No language server for {args.path} is on the search path.", code="NO_SERVER"
-            )
+            raise ToolFailure(servers.unavailable(run.cwd, path), code="NO_SERVER")
         text = await asyncio.to_thread(path.read_text, encoding="utf-8", errors="replace")
         await server.show(path, text)
         document = {"uri": uri_of(path)}
@@ -455,7 +519,7 @@ LSP = ServiceKey[Servers]("lsp")
 
 def apply(ctx: Context, config: Config) -> None:
     """Start servers as they are needed, tell what they say after a change, and give the tool."""
-    servers = Servers(config)
+    servers = Servers(config, ctx)
     ctx.provide(LSP, servers)
 
     async def after_a_call(executed: Executed, proceed: Next[Executed, Verdict]) -> Verdict:
@@ -471,9 +535,11 @@ def apply(ctx: Context, config: Config) -> None:
         ):
             return verdict
         path = invocation.run.cwd / target
-        if servers.language_of(path) is None:
+        if not await servers.permitted(invocation.run, path):
             return verdict
         found = await servers.diagnostics(invocation.run.cwd, path)
+        if found is None:
+            return Accept(text=f"{verdict.text}\n\n{servers.unavailable(invocation.run.cwd, path)}")
         if not found:
             return verdict
         wrong = told(target, found)

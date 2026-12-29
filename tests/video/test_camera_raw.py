@@ -184,6 +184,7 @@ async def test_the_default_of_a_plugin_is_set_by_its_id_or_by_media_that_it_read
         {"op": "set_raw_default", "source": "blackmagic-raw", "raw": {"iso": 400.0}}
     ]
     assert by_id == {
+        "note": "No plugin specs available. Saved settings may not apply.",
         "revision": fake.revision,
         "level": "project",
         "source": "blackmagic-raw",

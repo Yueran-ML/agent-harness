@@ -207,6 +207,9 @@ impl Stabilize {
         self.cropping_ratio = given.cropping_ratio.unwrap_or(self.cropping_ratio);
         self.smooth = given.smooth.unwrap_or(self.smooth);
         self.strength = given.strength.unwrap_or(self.strength);
+        if let Some(analysis) = &mut self.analysis {
+            analysis.solved = Solved::default();
+        }
     }
 
     /// Check its controls and its analysis: the Cropping Ratio and Smooth from 0 to 1, the

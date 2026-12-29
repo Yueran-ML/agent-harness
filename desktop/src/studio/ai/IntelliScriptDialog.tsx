@@ -4,7 +4,7 @@ import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import { JobState, MissingModels, SpeechRow } from '../subtitles/SubtitlesDialog';
 import {
-  currentTranscript, intelliScriptJob, NEEDS_ASR, NEEDS_VAD, pageLocale, soundMedia, useModels, useSpeechJob,
+  currentTranscript, intelliScriptJob, NEEDS_ASR, NEEDS_VAD, pageLocale, soundMedia, unmetNeeds, useModels, useSpeechJob,
 } from './actions/speech';
 import type { AiWindowProps } from './context';
 import '../settings/settings.css';
@@ -19,7 +19,7 @@ const SHOWN_LINES = 6;
  * Create New Timeline Using IntelliScript (AI Tools of the media pool, Reference Manual 20, pp. 856–857; spec of 2026-11-28 §12.6,
  * §17.6): the plain text of a script of spoken lines, a full stop after each sentence, chosen in the dialog of the system and read
  * by the shell (`chooseTextFile` of kind `script`) as soon as the dialog opens, as Resolve prompts for it; and the name of the new
- * timeline (the engine's "IntelliScript" where none is given). Create asks the job `intelliscript` of the media chosen that hold
+ * timeline (the engine's "IntelliScript" where none is given). Create asks the job `intelliscript` of the selected media that hold
  * sound, which transcribes those that are not, lays the best take of each sentence on the first tracks in the order of the script
  * and the other takes on tracks that are turned off; the dialog shows its progress and closes once the timeline is made.
  */
@@ -38,14 +38,19 @@ export function IntelliScriptDialog({ ctx, onClose, media }: AiWindowProps & {
   const [problem, setProblem] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const listed = useModels(ctx);
-  const job = useSpeechJob(ctx, (ended) => { if (ended.outcome === 'done') onClose(); });
+  const [missing, setMissing] = useState<string[]>([]);
+  const job = useSpeechJob(ctx, (ended) => {
+    if (ended.outcome !== 'done') return;
+    if (ended.result?.missing?.length) setMissing(ended.result.missing);
+    else onClose();
+  });
   const live = useRef(true);
   const asked = useRef(false);
   const now = useRef({ ctx, said });
   now.current = { ctx, said };
   const needs = takes.some(each => currentTranscript(each) === null) ? [NEEDS_ASR, NEEDS_VAD] : [];
   const ended = !job.running && job.job !== null && job.job.outcome !== 'done' ? job.job : null;
-  const openModels = () => ctx.openSettings('ai');
+  const openModels = (id?: string) => ctx.openSettings('ai', id);
 
   const choose = useCallback(async () => {
     const { ctx: at, said: sentences } = now.current;
@@ -55,7 +60,11 @@ export function IntelliScriptDialog({ ctx, onClose, media }: AiWindowProps & {
     try {
       const answer = await at.bridge.chooseTextFile({ language: pageLocale(), kind: 'script' });
       if (!live.current) return;
-      if (!answer.ok) setProblem(sentences['The file could not be read.']);
+      if (!answer.ok) {
+        const reason = (answer.error.data as { reason?: string } | null)?.reason;
+        setProblem(sentences[reason === 'not_text' ? 'Save the file as UTF-8 or UTF-16 and try again.'
+          : reason === 'too_large' ? 'Choose a text file of at most 16 MiB.' : 'The file could not be read.']);
+      }
       else if (answer.result !== null) setScript(answer.result);
     } catch {
       if (live.current) setProblem(sentences['The file could not be read.']);
@@ -78,9 +87,9 @@ export function IntelliScriptDialog({ ctx, onClose, media }: AiWindowProps & {
     void job.ask(intelliScriptJob(takes.map(each => each.id), script.text, name));
   };
 
-  return <Sheet title={words.label.studio.videoAi['Create New Timeline Using IntelliScript']} onClose={onClose} foot={!job.running ? <>
+  return <Sheet title={words.label.studio.videoAi['Create New Timeline Using IntelliScript']} onClose={onClose} foot={missing.length ? <button type="button" className="btn" onClick={onClose}>{words.label.close}</button> : !job.running ? <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="intelliscript-cancel">{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" disabled={script === null || takes.length === 0 || choosing} onClick={create}
+    <button type="button" className="btn btn-main" disabled={unmetNeeds(listed, needs).length > 0 || script === null || takes.length === 0 || choosing} onClick={create}
       data-test="intelliscript-create">{labels.Create}</button>
   </> : <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="intelliscript-close">{words.label.close}</button>
@@ -90,6 +99,8 @@ export function IntelliScriptDialog({ ctx, onClose, media }: AiWindowProps & {
     <div className="project-settings-panel" data-test="intelliscript-dialog">
       {job.running ? <JobState job={job.job} title={labels['Transcribing Audio']} onDownload={openModels} /> : <>
         {ended !== null && <JobState job={ended} onDownload={openModels} />}
+        {missing.length > 0 && <div role="status">{words.hint.studio.videoAi['Some lines could not be matched.']}
+          <ul>{missing.map((line, index) => <li key={index}>{line}</li>)}</ul></div>}
         {problem !== null && <p className="project-settings-problem" role="alert" data-test="intelliscript-problem">{problem}</p>}
         {takes.length === 0 && <p className="project-settings-problem" role="alert" data-test="intelliscript-no-media">
           {said['Choose media with sound in the media pool.']}</p>}

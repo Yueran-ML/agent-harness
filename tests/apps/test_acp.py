@@ -612,7 +612,7 @@ async def test_a_call_that_needs_a_yes_is_put_to_the_editor(
         "kind": "read",
         "status": "pending",
         "content": [
-            {"type": "content", "content": {"type": "text", "text": "No rule allows this."}}
+            {"type": "content", "content": {"type": "text", "text": "No rule allows this.\na.txt"}}
         ],
     }
     # Without the permissions, nothing would write a longer yes down.
@@ -633,7 +633,7 @@ async def test_a_longer_yes_is_written_down(editor: Editor) -> None:
     always = asked["params"]["options"][1]
     assert always == {
         "optionId": "allow-always",
-        "name": "Allow, and do not ask again about peek of a.txt",
+        "name": "Allow peek of a.txt for this session",
         "kind": "allow_always",
     }
     editor.far.reply(asked["id"], {"outcome": {"outcome": "selected", "optionId": "allow-always"}})
@@ -701,7 +701,7 @@ def test_a_call_is_titled_by_what_it_acts_on(arguments: str, title: str) -> None
     [
         ("completed", "end_turn"),
         ("aborted", "cancelled"),
-        ("blocked", "max_turn_requests"),
+        ("blocked", "refusal"),
         ("max-tokens", "max_tokens"),
         ("interrupted", "end_turn"),
     ],

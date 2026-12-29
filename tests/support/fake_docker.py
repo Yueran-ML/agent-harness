@@ -2,9 +2,8 @@
 
 It is run as a program, with the arguments that ``docker`` would get, and
 answers the few commands that the provider of the sandbox uses: ``info``,
-``image inspect``, ``run``, ``exec``, ``ps``, ``rm``, ``network`` and ``logs``. A
-container that is run detached, the proxy of a network that is allowed, is only
-noted, and ``logs`` says that it listens.
+``image inspect``, ``run``, ``exec``, ``ps``, ``rm`` and ``network``.
+The attached proxy announces readiness on stdout and exits when stdin closes.
 A container is a process of this program that reads its input to the end, as
 the real one does. A command in a
 container is run on this machine, in the directory that was mounted where
@@ -206,23 +205,22 @@ def image(argv: list[str], how: dict[str, Any]) -> int:
     return 0
 
 
-def detached(argv: list[str], how: dict[str, Any]) -> int:
-    if how.get("proxy") == "fails":
+def proxy_run(name: str, how: dict[str, Any]) -> int:
+    """Announce readiness on the attached stream and stay until the parent goes away."""
+    state = how.get("proxy")
+    if state == "fails":
         return fail(125, "docker: Error response from daemon: the proxy is out of sorts")
-    print("c0ffee", flush=True)
-    return 0
-
-
-def logs(argv: list[str], how: dict[str, Any]) -> int:
-    """What the proxy said: that it listens, at once, at the third look (``late``) or never."""
-    if how.get("proxy") == "ended":
-        return fail(1, f"Error response from daemon: No such container: {argv[-1]}")
-    looks = HOME / "proxy-looks"
-    looked = len(looks.read_bytes()) if looks.exists() else 0
-    looks.write_bytes(b"x" * (looked + 1))
-    if how.get("proxy") == "silent" or (how.get("proxy") == "late" and looked < 2):
-        return 0
-    print(LISTENING, flush=True)
+    if state == "ended":
+        return fail(1, f"Error response from daemon: No such container: {name}")
+    if state == "late":
+        print("Starting proxy...", flush=True)
+        print("Still starting...", flush=True)
+        (HOME / "proxy-waiting").touch()
+        until((HOME / "proxy-ready").exists)
+    if state != "silent":
+        print(LISTENING, flush=True)
+    sys.stdin.buffer.read(1)
+    (HOME / "proxy-ended").touch()
     return 0
 
 
@@ -233,9 +231,9 @@ def network(argv: list[str], how: dict[str, Any]) -> int:
 
 
 def run(argv: list[str], how: dict[str, Any]) -> int:
-    if "--detach" in argv:
-        return detached(argv, how)
     name = argv[argv.index("--name") + 1]
+    if name.endswith("-proxy"):
+        return proxy_run(name, how)
     image = argv[argv.index("--entrypoint") + 2]
     mounted = [fields(argv[at + 1]) for at, word in enumerate(argv) if word == "--mount"]
     if how.get("engine") == "down":
@@ -431,8 +429,6 @@ def main(argv: list[str]) -> int:
         return remove(rest, how)
     if verb == "network":
         return network(rest, how)
-    if verb == "logs":
-        return logs(rest, how)
     return fail(2, f"the stand-in knows no command {verb!r}")
 
 

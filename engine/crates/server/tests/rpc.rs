@@ -4065,19 +4065,22 @@ async fn played_again_and_again_from_the_start(args: &[&str]) {
             .source_result("transport.play", Some(json!({ "speed": 1 })))
             .await;
         let states = agent.states_for(Duration::from_millis(500)).await;
+        // At 25 fps a frame takes 40 ms. Allow two frames for the reading.
+        let most = |from: i64, elapsed: Duration| {
+            from + i64::try_from(elapsed.as_millis() / 40).unwrap() + 2
+        };
         let mut moved = 1;
+        let mut last = played;
         for (state, at) in &states {
             assert_eq!(state["playing"], true, "round {round}: {states:?}");
             let frame = state["frame"].as_i64().unwrap();
-            // 25 frames a second from frame 1, and a frame or two for the reading.
-            let most = 1.0 + at.duration_since(played).as_secs_f64() * 25.0 + 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let ahead = frame as f64 > most;
+            let limit = most(1, at.duration_since(played));
             assert!(
-                !ahead,
-                "round {round}: frame {frame} at most {most}: {states:?}"
+                (moved..=limit).contains(&frame),
+                "round {round}: frame {frame} outside {moved}..={limit}: {states:?}"
             );
-            moved = moved.max(frame);
+            moved = frame;
+            last = *at;
         }
         assert!(moved >= 6, "round {round}: it did not play: {states:?}");
         let paused_at = Instant::now();
@@ -4091,9 +4094,13 @@ async fn played_again_and_again_from_the_start(args: &[&str]) {
             at.duration_since(paused_at)
         );
         let frame = paused["frame"].as_i64().unwrap();
+        // Notifications are rate limited. The clock runs from the last one until
+        // the pause request, but the time waiting for the reply must not count.
+        let limit = most(moved, paused_at.duration_since(last))
+            .min(most(1, paused_at.duration_since(played)));
         assert!(
-            (moved..=moved + 2).contains(&frame),
-            "round {round}: {paused} after {moved}"
+            (moved..=limit).contains(&frame),
+            "round {round}: {paused} outside {moved}..={limit}: {states:?}"
         );
         // Paused, it stays.
         let after = agent.states_for(Duration::from_millis(300)).await;

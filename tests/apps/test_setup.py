@@ -13,6 +13,7 @@ from clavilux.apps.setup import Chosen, Own, SetupError, chosen, forget, service
 from clavilux.llm import credentials
 from clavilux.llm.credentials import CredentialsError, Kept, keep
 from clavilux.llm.services import PRESETS, Service, adapter_config
+from support.timestamps import timestamp_error
 from support.vault import Memory
 
 KEY = "sk-test-0123456789"
@@ -748,7 +749,7 @@ def test_the_variables_that_go_before_what_is_stored_are_named(home: Path) -> No
         ),
         (
             "use: 2026-13-01\n",
-            "gives a value that cannot be read: month must be in 1..12. "
+            f"gives a value that cannot be read: {timestamp_error('2026-13-01')}. "
             "Fix this file or move it aside before running 'clavilux setup'",
         ),
         (

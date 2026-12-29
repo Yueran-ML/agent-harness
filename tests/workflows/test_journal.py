@@ -200,6 +200,7 @@ def test_missing_journal_is_an_error(tmp_path: Path) -> None:
 
 class Broken(io.BytesIO):
     def close(self) -> None:
+        super().close()
         raise OSError("close failed")
 
 

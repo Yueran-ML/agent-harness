@@ -60,10 +60,17 @@ async def test_a_server_that_does_not_run_is_let_go_without_a_word(tmp_path: Pat
     await server.__aexit__(None, None, None)
 
 
-async def test_a_server_that_ended_by_itself_is_not_stopped_again(tmp_path: Path) -> None:
+@pytest.mark.parametrize("status", [0, 5])
+async def test_a_server_that_ended_by_itself_is_not_stopped_again(
+    tmp_path: Path, status: int
+) -> None:
     port = free_port()
-    server = Ollama(tmp_path, port=port, command=(sys.executable, "-c", "pass"), seconds=1.0)
+    command = (sys.executable, "-c", f"raise SystemExit({status})")
+    # Give the interpreter time to start even on a busy runner. A hung child is tested above.
+    server = Ollama(tmp_path, port=port, command=command, seconds=10.0)
 
-    with pytest.raises(RuntimeError, match="did not answer"):
+    message = rf"^Ollama exited on port {port} with status {status}\. See stderr\.$"
+    with pytest.raises(OSError, match=message):
         async with server:
             pass
+    await server.__aexit__(None, None, None)

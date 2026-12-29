@@ -1,6 +1,7 @@
 """Skill files: what counts as a skill, and which of two skills of one name is the skill."""
 
 import itertools
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from clavilux.skills.files import (
     scan,
 )
 from support.links import link_directory, link_file
+from support.timestamps import timestamp_error
 
 
 @pytest.fixture
@@ -179,7 +181,7 @@ def test_three_dashes_inside_a_value_do_not_end_the_first_lines() -> None:
         # It says so with an error that is not one of its own.
         (
             "---\nname: deploy\ndescription: Deploy.\nreleased: 2024-02-30\n---\n",
-            "give a value that cannot be read: day is out of range for month",
+            "give a value that cannot be read: " + re.escape(timestamp_error("2024-02-30")),
         ),
         (
             "---\nname: deploy\ndescription: Deploy.\nflag: !!bool maybe\n---\n",

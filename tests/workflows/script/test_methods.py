@@ -224,6 +224,14 @@ async def test_replace_matches_python(text: str, old: str, new: str, count: int)
     assert await invoke(Meter(), text, "replace", old, new, count) == text.replace(old, new, count)
 
 
+async def test_replace_takes_count_only_by_position_as_in_python_311() -> None:
+    # Python 3.13 added a keyword argument. The script language keeps the 3.11 signature.
+    with pytest.raises(ScriptError) as refused:
+        await invoke(Meter(), "abc", "replace", "a", "b", count=1)
+    assert refused.value.kind == "TypeError"
+    assert refused.value.where == HERE
+
+
 @pytest.mark.parametrize(
     ("separator", "values"),
     [("-", []), ("/", ["a", "b"]), ("", "abc"), ("中", ("x", "y")), ("-", {"a": 1, "b": 2})],
@@ -242,7 +250,6 @@ async def test_join_matches_python(separator: str, values: Any) -> None:
         ("abc", "lower", (), {"x": 1}),
         ("abc", "find", (1,), {}),
         ("abc", "startswith", (["a"],), {}),
-        ("abc", "replace", ("a", "b"), {"count": 1}),
         ("abc", "split", (",",), {"sep": " "}),
         ("abc", "join", (["a", 2],), {}),
         ([], "append", (), {}),

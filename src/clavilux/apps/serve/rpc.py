@@ -17,6 +17,7 @@ and written again on its way.
 """
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
@@ -87,6 +88,8 @@ Id = int | str
 """What a request is known by. Each side numbers its own."""
 
 _VERSION = "2.0"
+_MAX_NESTING = 512
+_STRUCTURE = re.compile(r'\\.|["{}\[\]]')
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +179,26 @@ def _whole(written: str) -> int:
         raise _NotReadError("holds a whole number that is too long to be read") from None
 
 
+def _check_nesting(written: str) -> None:
+    """Bound the containers before decoding, even on a non-recursive JSON reader."""
+    if len(written) <= _MAX_NESTING or written.count("[") + written.count("{") <= _MAX_NESTING:
+        return
+    depth = 0
+    quoted = False
+    for match in _STRUCTURE.finditer(written):
+        token = match[0]
+        # Each escape is one token, so only an unescaped quote changes state.
+        if token == '"':
+            quoted = not quoted
+        elif not quoted:
+            if token in ("[", "{"):
+                depth += 1
+                if depth > _MAX_NESTING:
+                    raise _NotReadError("is nested more deeply than this program reads")
+            elif token in ("]", "}"):
+                depth -= 1
+
+
 def _id_of(message: Mapping[str, object]) -> Id | None:
     """Return the id of a message, if it has one that can be an id."""
     given = message.get("id")
@@ -199,6 +222,7 @@ def parsed(line: bytes) -> Request | Notification | Response:
     except UnicodeDecodeError:
         raise MalformedLineError(PARSE_ERROR, "The line is not UTF-8.") from None
     try:
+        _check_nesting(written)
         read: object = json.loads(written, parse_constant=_no_such_number, parse_int=_whole)
     except _NotReadError as error:
         raise MalformedLineError(PARSE_ERROR, f"The line {error}.") from None

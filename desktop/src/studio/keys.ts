@@ -195,7 +195,11 @@ export function controlPasses(target: EventTarget | null, key: Key): boolean {
 
 /** Shared by the focused timeline and the Edit page's source/timeline keyboard dispatcher. */
 export function editingAllowed(target: EventTarget | null, key: Key): boolean {
-  if ((key.ctrl || key.meta) && key.key.toLowerCase() === 'c' && window.getSelection()?.toString()) return false;
+  if ((key.ctrl || key.meta) && key.key.toLowerCase() === 'c') {
+    const selection = window.getSelection();
+    // A caret has no text to copy. Reading its range can walk the entire node graph.
+    if (selection && !selection.isCollapsed && selection.toString()) return false;
+  }
   if (target instanceof Element && target.closest('.marker-list, .pool')) {
     if (key.key === 'Delete' || key.key === 'Backspace' || ((key.ctrl || key.meta) && ['a', 'c', 'x', 'v'].includes(key.key.toLowerCase()))) return false;
   }

@@ -238,6 +238,32 @@ describe('the keys of the studio on a control that has the keyboard', () => {
   };
   const undo = key('z', { ctrl: true });
 
+  it('does not read a collapsed selection for Copy and leaves selected text to the browser', () => {
+    const selection = window.getSelection()!;
+    const read = vi.spyOn(selection, 'toString');
+    const label = document.createElement('span');
+    label.textContent = 'Clip name';
+    document.body.append(label);
+    try {
+      selection.collapse(document.body, 0);
+      expect(editingAllowed(document.body, key('c', { ctrl: true }))).toBe(true);
+      expect(read).not.toHaveBeenCalled();
+
+      selection.selectAllChildren(label);
+      expect(editingAllowed(label, key('C', { meta: true }))).toBe(false);
+      expect(editingAllowed(label, key('c', { ctrl: true }))).toBe(false);
+
+      label.replaceChildren(document.createElement('img'));
+      selection.selectAllChildren(label);
+      expect(selection.isCollapsed).toBe(false);
+      expect(editingAllowed(label, key('c', { ctrl: true }))).toBe(true);
+    } finally {
+      read.mockRestore();
+      selection.removeAllRanges();
+      label.remove();
+    }
+  });
+
   it('go on to the studio with Ctrl from a slider, a check box, a radio button and a field that is read only', () => {
     for (const control of [input('range'), input('checkbox'), input('radio'), input('text', true)]) {
       expect(controlPasses(control, undo)).toBe(true);

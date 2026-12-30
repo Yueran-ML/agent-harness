@@ -313,6 +313,7 @@ async fn until_number(parent: &parent::Parent, frame: i64, what: &str) {
 /// its native `instance` and `geometry`, as `view.viewport` prepares a navigation, which changes
 /// nothing and draws nothing (and is refused while no picture is presented).
 async fn until_picture(
+    engine: &Engine,
     desktop: &mut Client,
     monitor: &str,
     wanted: impl Fn(&Value) -> bool,
@@ -328,7 +329,20 @@ async fn until_picture(
         if let Some(result) = answer.get("result").filter(|result| wanted(result)) {
             return result.clone();
         }
-        assert!(Instant::now() < deadline, "no picture presented: {answer}");
+        if Instant::now() >= deadline {
+            let status: Vec<_> = desktop
+                .notifications
+                .iter()
+                .filter(|note| {
+                    note["method"] == "view.status" && note["params"]["monitor"] == monitor
+                })
+                .map(|note| &note["params"])
+                .collect();
+            panic!(
+                "no picture presented on {monitor}: {answer}; view status: {status:?}\n{}",
+                engine.stderr()
+            );
+        }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -391,7 +405,7 @@ async fn the_view_shows_its_frame_once_shown_again_and_once_made_again() {
     })
     .await;
     until_number(&parent, 77, "shown again").await;
-    let before = until_picture(&mut desktop, "source", |_| true).await;
+    let before = until_picture(&engine, &mut desktop, "source", |_| true).await;
 
     // Made anew where it lay, as for a page loaded again, with nothing else asked: the paused
     // frame is drawn into it at once.
@@ -400,7 +414,7 @@ async fn the_view_shows_its_frame_once_shown_again_and_once_made_again() {
         views.len() == 1 && views[0].0 != window
     })
     .await;
-    let presented = until_picture(&mut desktop, "source", |result| {
+    let presented = until_picture(&engine, &mut desktop, "source", |result| {
         result["instance"] != before["instance"]
     })
     .await;
